@@ -1,13 +1,13 @@
 #include "kernel/tests/spawn/elf_spawn_test_internal.h"
 
-static const struct micros_vfs_process_record *elf_spawn_vfs_process(
+static const struct vfs_process_record *elf_spawn_vfs_process(
     const struct micros_vfs_state *state, micros_endpoint_t endpoint
 )
 {
     size_t index;
 
-    for (index = 0; index < MICROS_VFS_PROCESS_CAPACITY; ++index) {
-        if (state->processes[index].state == MICROS_VFS_PROCESS_ACTIVE
+    for (index = 0; index < VFS_PROCESS_CAPACITY; ++index) {
+        if (state->processes[index].state == VFS_PROCESS_ACTIVE
             && state->processes[index].endpoint == endpoint) {
             return &state->processes[index];
         }
@@ -45,41 +45,41 @@ static bool elf_spawn_only_init_vfs(
     const struct micros_vfs_state *state, micros_endpoint_t endpoint
 )
 {
-    const struct micros_vfs_process_record *init = elf_spawn_vfs_process(state, endpoint);
+    const struct vfs_process_record *init = elf_spawn_vfs_process(state, endpoint);
     size_t processes = 0;
     uint64_t references = 0;
     size_t vnodes = 0;
     size_t index;
 
-    if (init == NULL || state->spawn.phase != MICROS_VFS_SPAWN_IDLE
-        || state->pending.state != MICROS_VFS_PENDING_NONE
-        || state->client_page_owner != MICROS_VFS_PAGE_FREE
-        || state->backend_page_owner != MICROS_VFS_PAGE_FREE) {
+    if (init == NULL || state->spawn.phase != VFS_SPAWN_IDLE
+        || state->pending.state != VFS_PENDING_NONE
+        || state->client_page_owner != VFS_PAGE_FREE
+        || state->backend_page_owner != VFS_PAGE_FREE) {
         return false;
     }
-    for (index = 0; index < MICROS_VFS_PROCESS_CAPACITY; ++index) {
-        processes += state->processes[index].state == MICROS_VFS_PROCESS_ACTIVE;
+    for (index = 0; index < VFS_PROCESS_CAPACITY; ++index) {
+        processes += state->processes[index].state == VFS_PROCESS_ACTIVE;
     }
-    for (index = 0; index < MICROS_VFS_DESCRIPTOR_CAPACITY; ++index) {
+    for (index = 0; index < VFS_DESCRIPTOR_CAPACITY; ++index) {
         uint16_t open_file = init->descriptors[index];
 
         if (index < 3) {
-            if (open_file == 0 || open_file > MICROS_VFS_OPEN_FILE_CAPACITY
-                || state->open_files[open_file - 1].state != MICROS_VFS_OPEN_FILE_ACTIVE
-                || state->open_files[open_file - 1].kind != MICROS_VFS_OBJECT_CONSOLE) {
+            if (open_file == 0 || open_file > VFS_OPEN_FILE_CAPACITY
+                || state->open_files[open_file - 1].state != VFS_OPEN_FILE_ACTIVE
+                || state->open_files[open_file - 1].kind != VFS_OBJECT_CONSOLE) {
                 return false;
             }
         } else if (open_file != 0) {
             return false;
         }
     }
-    for (index = 0; index < MICROS_VFS_OPEN_FILE_CAPACITY; ++index) {
-        if (state->open_files[index].state == MICROS_VFS_OPEN_FILE_ACTIVE) {
+    for (index = 0; index < VFS_OPEN_FILE_CAPACITY; ++index) {
+        if (state->open_files[index].state == VFS_OPEN_FILE_ACTIVE) {
             references += state->open_files[index].reference_count;
         }
     }
-    for (index = 0; index < MICROS_VFS_VNODE_CAPACITY; ++index) {
-        if (state->vnodes[index].state == MICROS_VFS_VNODE_ACTIVE) {
+    for (index = 0; index < VFS_VNODE_CAPACITY; ++index) {
+        if (state->vnodes[index].state == VFS_VNODE_ACTIVE) {
             if (!state->vnodes[index].mount_root) {
                 return false;
             }
@@ -153,19 +153,19 @@ bool elf_spawn_test_child_descriptors(
     micros_endpoint_t parent_endpoint, micros_endpoint_t child_endpoint
 )
 {
-    const struct micros_vfs_process_record *parent =
+    const struct vfs_process_record *parent =
         elf_spawn_vfs_process(&snapshot->vfs, parent_endpoint);
-    const struct micros_vfs_process_record *child =
+    const struct vfs_process_record *child =
         elf_spawn_vfs_process(&snapshot->vfs, child_endpoint);
     size_t index;
 
     if (parent == NULL || child == NULL || parent == child
         || parent->root_vnode != child->root_vnode
         || parent->working_directory_vnode != child->working_directory_vnode
-        || snapshot->vfs.spawn.phase != MICROS_VFS_SPAWN_IDLE) {
+        || snapshot->vfs.spawn.phase != VFS_SPAWN_IDLE) {
         return false;
     }
-    for (index = 0; index < MICROS_VFS_DESCRIPTOR_CAPACITY; ++index) {
+    for (index = 0; index < VFS_DESCRIPTOR_CAPACITY; ++index) {
         if (index < 3) {
             if (parent->descriptors[index] == 0
                 || child->descriptors[index] != parent->descriptors[index]) {

@@ -220,25 +220,25 @@ static __attribute__((noinline)) void csprng_fill_bytes(
 }
 
 
-enum micros_vfs_core_error vfs_dev_handle_chardev_write(
+enum vfs_core_error vfs_dev_handle_chardev_write(
     struct micros_vfs_state *state,
-    const struct micros_vfs_open_file *open_file,
-    const struct micros_vfs_request *request,
+    const struct vfs_open_file *open_file,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 )
 {
-    if (open_file->special == MICROS_VFS_DEV_FULL) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_NO_SPACE, action);
-        return MICROS_VFS_CORE_OK;
+    if (open_file->special == VFS_DEV_FULL) {
+        vfs_prepare_result(request, VFS_RESULT_NO_SPACE, action);
+        return VFS_CORE_OK;
     }
-    if (open_file->special == MICROS_VFS_DEV_URANDOM || open_file->special == MICROS_VFS_DEV_RANDOM) {
+    if (open_file->special == VFS_DEV_URANDOM || open_file->special == VFS_DEV_RANDOM) {
         uint8_t mix[64];
         uint64_t ticks = vfs_virt_query_monotonic_ticks(io);
         size_t done = 0U;
 
         if (io == NULL || io->client_copy == NULL) {
-            return MICROS_VFS_CORE_ERROR_INVARIANT;
+            return VFS_CORE_ERROR_INVARIANT;
         }
         while (done < (size_t)request->count) {
             size_t take = (size_t)request->count - done;
@@ -246,49 +246,49 @@ enum micros_vfs_core_error vfs_dev_handle_chardev_write(
             if (take > sizeof(mix)) {
                 take = sizeof(mix);
             }
-            enum micros_vfs_client_result cr = io->client_copy(
-                io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
+            enum vfs_client_result cr = io->client_copy(
+                io->context, VFS_CLIENT_FROM_APPLICATION,
                 request->source, request->grant, request->grant_offset + done, mix, take
             );
 
-            if (cr == MICROS_VFS_CLIENT_INVARIANT) {
+            if (cr == VFS_CLIENT_INVARIANT) {
                 csprng_wipe(mix, sizeof(mix));
-                return MICROS_VFS_CORE_ERROR_INVARIANT;
+                return VFS_CORE_ERROR_INVARIANT;
             }
-            if (cr == MICROS_VFS_CLIENT_REJECTED) {
+            if (cr == VFS_CLIENT_REJECTED) {
                 csprng_wipe(mix, sizeof(mix));
-                vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
-                return MICROS_VFS_CORE_OK;
+                vfs_prepare_result(request, VFS_RESULT_GRANT, action);
+                return VFS_CORE_OK;
             }
             csprng_mix_entropy(state, mix, take, ticks, io);
             done += take;
         }
         csprng_wipe(mix, sizeof(mix));
     }
-    vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+    vfs_prepare_result(request, VFS_RESULT_OK, action);
     action->transferred_count = request->count;
-    return MICROS_VFS_CORE_OK;
+    return VFS_CORE_OK;
 }
 
-enum micros_vfs_core_error vfs_dev_handle_chardev_read(
+enum vfs_core_error vfs_dev_handle_chardev_read(
     struct micros_vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_open_file *open_file,
-    const struct micros_vfs_request *request,
+    const struct vfs_open_file *open_file,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 )
 {
-    if (open_file->special == MICROS_VFS_DEV_NULL) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+    if (open_file->special == VFS_DEV_NULL) {
+        vfs_prepare_result(request, VFS_RESULT_OK, action);
         action->transferred_count = 0;
-        return MICROS_VFS_CORE_OK;
+        return VFS_CORE_OK;
     }
     if (io == NULL || io->client_copy == NULL) {
-        return MICROS_VFS_CORE_ERROR_INVARIANT;
+        return VFS_CORE_ERROR_INVARIANT;
     }
-    bool is_rand = (open_file->special == MICROS_VFS_DEV_URANDOM
-                    || open_file->special == MICROS_VFS_DEV_RANDOM);
+    bool is_rand = (open_file->special == VFS_DEV_URANDOM
+                    || open_file->special == VFS_DEV_RANDOM);
     uint64_t ticks = is_rand ? vfs_virt_query_monotonic_ticks(io) : 0U;
     uint64_t pid = state->processes[process_slot].semantic_pid;
     uint8_t chunk[VFS_VIRTUAL_CHUNK_CAP];
@@ -306,12 +306,12 @@ enum micros_vfs_core_error vfs_dev_handle_chardev_read(
         if (is_rand) {
             csprng_fill_bytes(
                 state, ticks, pid, io,
-                open_file->special == MICROS_VFS_DEV_RANDOM && done == 0U,
+                open_file->special == VFS_DEV_RANDOM && done == 0U,
                 chunk, step
             );
         }
-        enum micros_vfs_client_result cr = io->client_copy(
-            io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
+        enum vfs_client_result cr = io->client_copy(
+            io->context, VFS_CLIENT_TO_APPLICATION,
             request->source, request->grant, request->grant_offset + done, chunk, step
         );
 
@@ -319,16 +319,16 @@ enum micros_vfs_core_error vfs_dev_handle_chardev_read(
             csprng_wipe(chunk, step);
         }
 
-        if (cr == MICROS_VFS_CLIENT_INVARIANT) {
-            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        if (cr == VFS_CLIENT_INVARIANT) {
+            return VFS_CORE_ERROR_INVARIANT;
         }
-        if (cr == MICROS_VFS_CLIENT_REJECTED) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
-            return MICROS_VFS_CORE_OK;
+        if (cr == VFS_CLIENT_REJECTED) {
+            vfs_prepare_result(request, VFS_RESULT_GRANT, action);
+            return VFS_CORE_OK;
         }
         done += step;
     }
-    vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+    vfs_prepare_result(request, VFS_RESULT_OK, action);
     action->transferred_count = (uint64_t)done;
-    return MICROS_VFS_CORE_OK;
+    return VFS_CORE_OK;
 }

@@ -22,7 +22,7 @@ static bool execute_namespace_phase(struct vfs_model *selected, size_t phase, ui
     case 3:
         record_operation(selected, MODEL_OPERATION_OPEN, (uint32_t)random);
         return model_open_path(selected, VFS_MODEL_FIRST_ENDPOINT, "/etc/motd",
-                               MICROS_VFS_OPEN_READ, 0, 3, false);
+                               VFS_OPEN_READ, 0, 3, false);
     case 4:
         record_operation(selected, MODEL_OPERATION_SHARE, (uint32_t)random);
         return model_share_motd(selected);
@@ -50,8 +50,8 @@ static bool execute_regular_io_phase(struct vfs_model *selected, size_t phase, u
     case 10:
         record_operation(selected, MODEL_OPERATION_CREATE, (uint32_t)random);
         return model_open_path(selected, VFS_MODEL_FIRST_ENDPOINT, "tmp/note",
-                               MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE |
-                                   MICROS_VFS_OPEN_CREATE,
+                               VFS_OPEN_READ | VFS_OPEN_WRITE |
+                                   VFS_OPEN_CREATE,
                                UINT32_C(0644), 3, true);
     case 11:
         record_operation(selected, MODEL_OPERATION_WRITE, (uint32_t)random);
@@ -70,7 +70,7 @@ static bool execute_directory_phase(struct vfs_model *selected, size_t phase, ui
         return model_chdir_path(selected, "/tmp");
     case 14:
         record_operation(selected, MODEL_OPERATION_OPEN, (uint32_t)random);
-        return model_open_path(selected, VFS_MODEL_FIRST_ENDPOINT, "note", MICROS_VFS_OPEN_READ, 0,
+        return model_open_path(selected, VFS_MODEL_FIRST_ENDPOINT, "note", VFS_OPEN_READ, 0,
                                3, false);
     case 15:
         record_operation(selected, MODEL_OPERATION_READ, (uint32_t)random);
@@ -84,7 +84,7 @@ static bool execute_directory_phase(struct vfs_model *selected, size_t phase, ui
     case 17:
         record_operation(selected, MODEL_OPERATION_OPEN, (uint32_t)random);
         return model_open_path(selected, VFS_MODEL_FIRST_ENDPOINT, "/",
-                               MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0, 3, false);
+                               VFS_OPEN_READ | VFS_OPEN_DIRECTORY, 0, 3, false);
     case 18:
         record_operation(selected, MODEL_OPERATION_GETDENTS, (uint32_t)random);
         return model_getdents(selected, false, 3, 160);
@@ -115,7 +115,7 @@ static bool execute_console_phase(struct vfs_model *selected, size_t phase, uint
     case 23:
         record_operation(selected,
                          selected->reference.pending.state ==
-                                 MICROS_VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
+                                 VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
                              ? MODEL_OPERATION_TTY_COMPLETION
                              : MODEL_OPERATION_MALFORMED,
                          (uint32_t)random);

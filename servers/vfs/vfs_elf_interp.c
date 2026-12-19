@@ -175,7 +175,7 @@ enum vfs_elf_interp_status vfs_elf_parse_interp(
     return VFS_ELF_INTERP_OK;
 }
 
-enum micros_vfs_control_result vfs_elf_rewrite_interp_request(
+enum vfs_control_result vfs_elf_rewrite_interp_request(
     const uint8_t *orig_request_bytes,
     const struct micros_spawn_request *orig_decoded,
     const char *interp_path,
@@ -207,11 +207,11 @@ enum micros_vfs_control_result vfs_elf_rewrite_interp_request(
         || out_size == NULL
         || expected_stack_out == NULL
     ) {
-        return MICROS_VFS_CONTROL_RESULT_STATE;
+        return VFS_CONTROL_RESULT_STATE;
     }
 
     if ((size_t)orig_decoded->argument_count + 4U > MICROS_SPAWN_ARGUMENT_CAPACITY) {
-        return MICROS_VFS_CONTROL_RESULT_TOO_BIG;
+        return VFS_CONTROL_RESULT_TOO_BIG;
     }
 
     new_argv[new_argc++] = interp_path;
@@ -252,18 +252,18 @@ enum micros_vfs_control_result vfs_elf_rewrite_interp_request(
         &built_size
     );
     if (build_err == MICROS_SPAWN_REQUEST_BUILD_ERROR_TOO_BIG) {
-        return MICROS_VFS_CONTROL_RESULT_TOO_BIG;
+        return VFS_CONTROL_RESULT_TOO_BIG;
     }
     if (build_err != MICROS_SPAWN_REQUEST_BUILD_OK) {
-        return MICROS_VFS_CONTROL_RESULT_STATE;
+        return VFS_CONTROL_RESULT_STATE;
     }
     if (
         micros_spawn_request_decode(out_bytes, built_size, &re_decoded) != MICROS_SPAWN_REQUEST_OK
         || micros_spawn_stack_layout_plan(&re_decoded, &layout) != MICROS_SPAWN_STACK_LAYOUT_OK
     ) {
-        return MICROS_VFS_CONTROL_RESULT_TOO_BIG;
+        return VFS_CONTROL_RESULT_TOO_BIG;
     }
     *out_size = (uint32_t)built_size;
     *expected_stack_out = MICROS_APPLICATION_STACK_TOP - layout.occupied_size;
-    return MICROS_VFS_CONTROL_RESULT_OK;
+    return VFS_CONTROL_RESULT_OK;
 }

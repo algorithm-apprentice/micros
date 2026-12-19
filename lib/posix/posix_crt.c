@@ -265,7 +265,7 @@ int micros_posix_fail_vfs(
     if (err != MICROS_APPLICATION_CLIENT_OK) {
         return micros_posix_set_errno(micros_posix_errno_from_client(err));
     }
-    if (res == MICROS_VFS_RESULT_SANDBOX) {
+    if (res == VFS_RESULT_SANDBOX) {
         crt_trigger_sandbox_kill();
     }
     return micros_posix_set_errno(micros_posix_errno_from_vfs(res));

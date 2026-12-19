@@ -35,11 +35,11 @@ void record_operation(struct vfs_model *selected, enum model_operation operation
     selected->trace[selected->step] = (uint32_t)operation << 24 | (detail & UINT32_C(0x00ffffff));
 }
 
-struct micros_vfs_request model_request(uint32_t type, micros_endpoint_t source,
+struct vfs_request model_request(uint32_t type, micros_endpoint_t source,
                                         uint64_t reply_token) {
-    struct micros_vfs_request request = {
+    struct vfs_request request = {
         .type = type,
-        .version = MICROS_VFS_PROTOCOL_VERSION,
+        .version = VFS_PROTOCOL_VERSION,
         .source = source,
         .reply_token = reply_token,
     };
@@ -47,10 +47,10 @@ struct micros_vfs_request model_request(uint32_t type, micros_endpoint_t source,
     return request;
 }
 
-struct micros_vfs_request model_path_request(struct vfs_model *selected, uint32_t type,
+struct vfs_request model_path_request(struct vfs_model *selected, uint32_t type,
                                              micros_endpoint_t endpoint, uint64_t reply_token,
                                              const char *path, uint32_t open_flags, uint32_t mode) {
-    struct micros_vfs_request request = model_request(type, endpoint, reply_token);
+    struct vfs_request request = model_request(type, endpoint, reply_token);
     size_t length = strlen(path) + 1;
 
     request.grant = vfs_test_fixture_add_application_grant(
@@ -61,12 +61,12 @@ struct micros_vfs_request model_path_request(struct vfs_model *selected, uint32_
     return request;
 }
 
-bool revoke_request_grant(struct vfs_model *selected, const struct micros_vfs_request *request) {
+bool revoke_request_grant(struct vfs_model *selected, const struct vfs_request *request) {
     return vfs_test_fixture_revoke_application_grant(&selected->fixture, request->grant);
 }
 
 bool vfs_model_initialize(struct vfs_model *selected) {
-    enum micros_vfs_trusted_result result;
+    enum vfs_trusted_result result;
 
     memset(selected, 0, sizeof(*selected));
     selected->seed = UINT64_C(0x6d6963726f735646);
@@ -74,19 +74,19 @@ bool vfs_model_initialize(struct vfs_model *selected) {
     vfs_test_fixture_initialize(&selected->fixture, VFS_MODEL_VFS_ENDPOINT, VFS_MODEL_VM_ENDPOINT,
                                 VFS_MODEL_PM_ENDPOINT, VFS_MODEL_RAMFS_ENDPOINT,
                                 VFS_MODEL_TTY_ENDPOINT);
-    if (micros_vfs_state_initialize(&selected->production, VFS_MODEL_VFS_ENDPOINT,
+    if (vfs_state_initialize(&selected->production, VFS_MODEL_VFS_ENDPOINT,
                                     VFS_MODEL_VM_ENDPOINT, VFS_MODEL_PM_ENDPOINT,
                                     VFS_MODEL_RAMFS_ENDPOINT,
-                                    VFS_MODEL_TTY_ENDPOINT) != MICROS_VFS_CORE_OK ||
-        micros_vfs_mount(&selected->production, &selected->fixture.io) != MICROS_VFS_CORE_OK ||
-        micros_vfs_attach_console(&selected->production, VFS_MODEL_FIRST_ENDPOINT, 0, &result) !=
-            MICROS_VFS_CORE_OK ||
-        result != MICROS_VFS_TRUSTED_OK) {
+                                    VFS_MODEL_TTY_ENDPOINT) != VFS_CORE_OK ||
+        micros_vfs_mount(&selected->production, &selected->fixture.io) != VFS_CORE_OK ||
+        vfs_attach_console(&selected->production, VFS_MODEL_FIRST_ENDPOINT, 0, &result) !=
+            VFS_CORE_OK ||
+        result != VFS_TRUSTED_OK) {
         return false;
     }
     selected->reference.next_tty_request_id = 1;
-    selected->reference.vnodes[0] = (struct micros_vfs_vnode){
-        .state = MICROS_VFS_VNODE_ACTIVE,
+    selected->reference.vnodes[0] = (struct vfs_vnode){
+        .state = VFS_VNODE_ACTIVE,
         .mount_root = true,
         .node = reference_node_handle(0),
         .mode = RAMFS_MODE_DIRECTORY | UINT32_C(0755),

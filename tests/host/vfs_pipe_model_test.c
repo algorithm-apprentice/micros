@@ -10,7 +10,7 @@
  */
 enum {
     PROCESS_COUNT = 2,
-    TEST_UNIT = MICROS_VFS_PIPE_BUF / 2,
+    TEST_UNIT = VFS_PIPE_BUF / 2,
     READ_FD = 3,
     WRITE_FD = 4,
     MAX_DEPTH = 32,
@@ -77,7 +77,7 @@ static bool model_transfer(struct model *model, unsigned index, struct expected_
     bool peer = read ? model->processes[0].write_end || model->processes[1].write_end
                      : model->processes[0].read_end || model->processes[1].read_end;
 
-    *reply = (struct expected_reply){.result = MICROS_VFS_RESULT_OK};
+    *reply = (struct expected_reply){.result = VFS_RESULT_OK};
     if (read) {
         if (model->buffered == 0) {
             return !peer;
@@ -90,7 +90,7 @@ static bool model_transfer(struct model *model, unsigned index, struct expected_
         return true;
     }
     if (!peer) {
-        reply->result = MICROS_VFS_RESULT_BROKEN_PIPE;
+        reply->result = VFS_RESULT_BROKEN_PIPE;
         return true;
     }
     unsigned units = step->operation == WRITE_ONE ? 1 : 2;
@@ -106,7 +106,7 @@ static bool model_transfer(struct model *model, unsigned index, struct expected_
 }
 
 static bool result_matches(
-    const struct micros_vfs_result_action *action, struct expected_reply reply,
+    const struct vfs_result_action *action, struct expected_reply reply,
     unsigned index, micros_grant_t grant
 )
 {
@@ -131,24 +131,24 @@ static bool result_matches(
 
 static bool start(void)
 {
-    struct micros_vfs_request request;
-    struct micros_vfs_result_action action;
-    enum micros_vfs_trusted_result trusted;
+    struct vfs_request request;
+    struct vfs_result_action action;
+    enum vfs_trusted_result trusted;
 
     if (!vfs_core_test_initialize_full(&fixture)) {
         return false;
     }
-    request = vfs_core_test_request(&fixture, MICROS_VFS_MESSAGE_PIPE);
-    if (micros_vfs_handle_request(&fixture.state, &request, &fixture.fixture.io, &action) != MICROS_VFS_CORE_OK
-        || !action.active || action.result != MICROS_VFS_RESULT_OK || action.descriptor != READ_FD
+    request = vfs_core_test_request(&fixture, VFS_MESSAGE_PIPE);
+    if (vfs_handle_request(&fixture.state, &request, &fixture.fixture.io, &action) != VFS_CORE_OK
+        || !action.active || action.result != VFS_RESULT_OK || action.descriptor != READ_FD
         || action.mode != WRITE_FD
-        || micros_vfs_attach_console(&fixture.state, second_endpoint, 0, &trusted) != MICROS_VFS_CORE_OK
-        || trusted != MICROS_VFS_TRUSTED_OK) {
+        || vfs_attach_console(&fixture.state, second_endpoint, 0, &trusted) != VFS_CORE_OK
+        || trusted != VFS_TRUSTED_OK) {
         return false;
     }
     for (uint32_t fd = READ_FD; fd <= WRITE_FD; ++fd) {
-        if (micros_vfs_share_descriptor(&fixture.state, fixture.application_endpoint, fd,
-                second_endpoint, fd, &trusted) != MICROS_VFS_CORE_OK || trusted != MICROS_VFS_TRUSTED_OK) {
+        if (vfs_share_descriptor(&fixture.state, fixture.application_endpoint, fd,
+                second_endpoint, fd, &trusted) != VFS_CORE_OK || trusted != VFS_TRUSTED_OK) {
             return false;
         }
     }
@@ -159,7 +159,7 @@ static bool start(void)
 static bool replay(unsigned length, struct model *model)
 {
     micros_grant_t grants[MAX_DEPTH] = {0};
-    uint8_t bytes[MICROS_VFS_PIPE_BUF];
+    uint8_t bytes[VFS_PIPE_BUF];
 
     fixture.state = fixture.snapshot;
     memset(fixture.fixture.application_grants, 0, sizeof(fixture.fixture.application_grants));
@@ -169,21 +169,21 @@ static bool replay(unsigned length, struct model *model)
         unsigned peer = step->process ^ 1U;
         struct process *process = &model->processes[step->process];
         micros_endpoint_t endpoint = step->process == 0 ? fixture.application_endpoint : second_endpoint;
-        struct expected_reply reply = {.result = MICROS_VFS_RESULT_OK};
+        struct expected_reply reply = {.result = VFS_RESULT_OK};
 
         fixture.fixture.async_reply_count = 0;
         if (step->operation == EXIT) {
-            struct micros_vfs_control_request request = vfs_core_test_exit_request(&fixture, endpoint);
-            struct micros_vfs_control_result_action action;
+            struct vfs_control_request request = vfs_core_test_exit_request(&fixture, endpoint);
+            struct vfs_control_result_action action;
 
-            if (micros_vfs_handle_control(&fixture.state, &request, &fixture.fixture.io, &action)
-                    != MICROS_VFS_CORE_OK || !action.active || action.result != MICROS_VFS_CONTROL_RESULT_OK) {
+            if (vfs_handle_control(&fixture.state, &request, &fixture.fixture.io, &action)
+                    != VFS_CORE_OK || !action.active || action.result != VFS_CONTROL_RESULT_OK) {
                 return fail(i + 1, "exit failed");
             }
             *process = (struct process){0};
         } else {
-            struct micros_vfs_request request = vfs_core_test_request(&fixture, MICROS_VFS_MESSAGE_CLOSE);
-            struct micros_vfs_result_action action;
+            struct vfs_request request = vfs_core_test_request(&fixture, VFS_MESSAGE_CLOSE);
+            struct vfs_result_action action;
             bool complete = true;
 
             request.source = endpoint;
@@ -199,7 +199,7 @@ static bool replay(unsigned length, struct model *model)
                 bool read = step->operation == READ;
                 unsigned waiting = model->processes[peer].waiting;
 
-                request.type = read ? MICROS_VFS_MESSAGE_READ : MICROS_VFS_MESSAGE_WRITE;
+                request.type = read ? VFS_MESSAGE_READ : VFS_MESSAGE_WRITE;
                 request.descriptor = read ? READ_FD : WRITE_FD;
                 request.count = (step->operation == WRITE_TWO ? 2 : 1) * TEST_UNIT;
                 memset(bytes, (int)(step->process + 1), request.count);
@@ -212,8 +212,8 @@ static bool replay(unsigned length, struct model *model)
                     && model_transfer(model, i, &reply);
                 process->waiting = complete ? 0 : i + 1;
             }
-            if (micros_vfs_handle_request(&fixture.state, &request, &fixture.fixture.io, &action)
-                    != MICROS_VFS_CORE_OK || action.active != complete
+            if (vfs_handle_request(&fixture.state, &request, &fixture.fixture.io, &action)
+                    != VFS_CORE_OK || action.active != complete
                 || (complete && !result_matches(&action, reply, i, grants[i]))) {
                 return fail(i + 1, "immediate result differs");
             }
@@ -228,7 +228,7 @@ static bool replay(unsigned length, struct model *model)
         if (wake) {
             model->processes[peer].waiting = 0;
         }
-        if (micros_vfs_state_validate(&fixture.state) != MICROS_VFS_CORE_OK) {
+        if (vfs_state_validate(&fixture.state) != VFS_CORE_OK) {
             return fail(i + 1, "core state invariant failed");
         }
     }

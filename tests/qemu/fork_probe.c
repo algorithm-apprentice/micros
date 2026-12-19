@@ -20,7 +20,7 @@ static bool write_str(uint32_t fd, const char *text)
     }
     return micros_application_write_all(&client, fd, (const uint8_t *)text, len, &result)
             == MICROS_APPLICATION_CLIENT_OK
-        && result == MICROS_VFS_RESULT_OK;
+        && result == VFS_RESULT_OK;
 }
 
 static bool close_fd(uint32_t fd)
@@ -28,7 +28,7 @@ static bool close_fd(uint32_t fd)
     struct micros_application_vfs_result result;
 
     return micros_application_close(fd, &result) == MICROS_APPLICATION_CLIENT_OK
-        && result.result == MICROS_VFS_RESULT_OK;
+        && result.result == VFS_RESULT_OK;
 }
 
 static bool bytes_equal(const uint8_t *a, const char *b, size_t len)
@@ -67,7 +67,7 @@ static bool read_exact(uint32_t fd, uint8_t *out, size_t len)
         if (
             micros_application_read(&client, fd, len - got, &res)
                 != MICROS_APPLICATION_CLIENT_OK
-            || res.result != MICROS_VFS_RESULT_OK
+            || res.result != VFS_RESULT_OK
             || res.count == 0
             || res.count > len - got
         ) {
@@ -86,7 +86,7 @@ static bool read_eof(uint32_t fd)
     struct micros_application_vfs_result res;
 
     return micros_application_read(&client, fd, 1, &res) == MICROS_APPLICATION_CLIENT_OK
-        && res.result == MICROS_VFS_RESULT_OK
+        && res.result == VFS_RESULT_OK
         && res.count == 0;
 }
 
@@ -150,9 +150,9 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
     /* 2. Open /etc/motd ("micros ramfs\n") and read 3 bytes ("mic") -> shared offset = 3. */
     if (
         micros_application_open(
-            &client, "/etc/motd", MICROS_VFS_OPEN_READ, 0, &vfs_res
+            &client, "/etc/motd", VFS_OPEN_READ, 0, &vfs_res
         ) != MICROS_APPLICATION_CLIENT_OK
-        || vfs_res.result != MICROS_VFS_RESULT_OK
+        || vfs_res.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -164,7 +164,7 @@ static bool scenario_cow_and_shared_offset(uint64_t *dyn_base_out)
     /* 3. Create pipe for child -> parent confirmation. */
     if (
         micros_application_pipe(0, &vfs_res) != MICROS_APPLICATION_CLIENT_OK
-        || vfs_res.result != MICROS_VFS_RESULT_OK
+        || vfs_res.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -291,7 +291,7 @@ static bool scenario_fork_exec_pipeline(void)
 
     if (
         micros_application_pipe(0, &vfs_res) != MICROS_APPLICATION_CLIENT_OK
-        || vfs_res.result != MICROS_VFS_RESULT_OK
+        || vfs_res.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -299,8 +299,8 @@ static bool scenario_fork_exec_pipeline(void)
     out_w = vfs_res.mode;
 
     if (
-        micros_application_pipe(MICROS_VFS_FD_CLOEXEC, &vfs_res) != MICROS_APPLICATION_CLIENT_OK
-        || vfs_res.result != MICROS_VFS_RESULT_OK
+        micros_application_pipe(VFS_FD_CLOEXEC, &vfs_res) != MICROS_APPLICATION_CLIENT_OK
+        || vfs_res.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -319,14 +319,14 @@ static bool scenario_fork_exec_pipeline(void)
         static const char *const envp[] = {"PATH=/bin"};
 
         if (
-            micros_application_fcntl(clo_w, MICROS_VFS_FCNTL_GETFD, 0, &vfs_res)
+            micros_application_fcntl(clo_w, VFS_FCNTL_GETFD, 0, &vfs_res)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vfs_res.result != MICROS_VFS_RESULT_OK
-            || vfs_res.descriptor != MICROS_VFS_FD_CLOEXEC
+            || vfs_res.result != VFS_RESULT_OK
+            || vfs_res.descriptor != VFS_FD_CLOEXEC
             || !close_fd(out_r)
             || !close_fd(clo_r)
             || micros_application_dup2(out_w, 1, 0, &vfs_res) != MICROS_APPLICATION_CLIENT_OK
-            || vfs_res.result != MICROS_VFS_RESULT_OK
+            || vfs_res.result != VFS_RESULT_OK
             || !close_fd(out_w)
         ) {
             micros_application_exit(20);

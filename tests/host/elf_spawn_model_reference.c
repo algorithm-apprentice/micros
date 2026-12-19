@@ -238,7 +238,7 @@ bool elf_reference_apply_spawn(struct elf_spawn_model_context *context)
         return true;
     }
     if (!plan->frozen || context->supplied_slot == ELF_MODEL_NO_SLOT
-        || context->supplied_slot >= MICROS_VFS_PROCESS_CAPACITY
+        || context->supplied_slot >= VFS_PROCESS_CAPACITY
         || context->supplied_load == 0 || context->supplied_mapping == 0) {
         return false;
     }

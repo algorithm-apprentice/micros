@@ -31,7 +31,7 @@ static uint64_t mfsb_fnv1a(const void *data, size_t len)
 
 static uint64_t mfsb_make_node(uint8_t mount_id, uint32_t gen, uint16_t ino)
 {
-    return MICROS_VFS_TMPFS_NODE_TAG
+    return VFS_TMPFS_NODE_TAG
         | ((uint64_t)(mount_id & 0xfU) << 48)
         | ((uint64_t)gen << 16)
         | (uint64_t)ino;
@@ -96,7 +96,7 @@ static bool mfsb_inode_is_valid(const struct mfs_disk_inode *in)
     if (vfs_mode_is_symlink(in->mode)) {
         return (in->mode & ~(RAMFS_MODE_TYPE_MASK | RAMFS_MODE_PERMISSIONS)) == 0U
             && in->size != 0U
-            && in->size <= MICROS_VFS_SYMLINK_MAX;
+            && in->size <= VFS_SYMLINK_MAX;
     }
     if (!vfs_mode_is_canonical(in->mode)) {
         return false;
@@ -112,8 +112,8 @@ static bool mfsb_inode_is_valid(const struct mfs_disk_inode *in)
 
 static bool mfsb_node_is_open(const struct micros_vfs_state *state, uint64_t node)
 {
-    for (size_t i = 0U; i < MICROS_VFS_VNODE_CAPACITY; ++i) {
-        if (state->vnodes[i].state == MICROS_VFS_VNODE_ACTIVE
+    for (size_t i = 0U; i < VFS_VNODE_CAPACITY; ++i) {
+        if (state->vnodes[i].state == VFS_VNODE_ACTIVE
             && state->vnodes[i].node == node
             && state->vnodes[i].local_reference_count > 0U) {
             return true;
@@ -125,35 +125,35 @@ static bool mfsb_node_is_open(const struct micros_vfs_state *state, uint64_t nod
 static enum micros_vfs_result mfsb_read_blk(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     uint32_t blk,
     uint8_t out[MFS_BLOCK_SIZE]
 )
 {
     if (blk >= vol->total_blocks) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     return vfs_blk_read_block_ex(
-        state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, blk, out
+        state, io, (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, blk, out
     );
 }
 
 static enum micros_vfs_result mfsb_write_blk(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     uint32_t blk,
     const uint8_t in[MFS_BLOCK_SIZE]
 )
 {
     if (vol->readonly != 0U) {
-        return MICROS_VFS_RESULT_READ_ONLY;
+        return VFS_RESULT_READ_ONLY;
     }
     if (blk >= vol->total_blocks) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     return vfs_blk_write_block_ex(
-        state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, blk, in
+        state, io, (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, blk, in
     );
 }
 
@@ -162,48 +162,48 @@ static enum micros_vfs_result mfsb_write_blk(
 static enum micros_vfs_result mfsb_read_inode(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     uint32_t ino,
     struct mfs_disk_inode *out
 )
 {
     if (ino < MFS_ROOT_INODE || ino >= vol->inode_count) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     uint32_t blk = vol->inode_table_block + (ino / 32U);
     uint32_t slot = ino % 32U;
     enum micros_vfs_result r = mfsb_read_blk(state, io, vol, blk, mfsb_blk0.bytes);
 
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     vfs_copy_bytes(out, &mfsb_blk0.inodes[slot], sizeof(*out));
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 static enum micros_vfs_result mfsb_write_inode(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     uint32_t ino,
     const struct mfs_disk_inode *in
 )
 {
     if (ino < MFS_ROOT_INODE || ino >= vol->inode_count) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     uint32_t blk = vol->inode_table_block + (ino / 32U);
     uint32_t slot = ino % 32U;
     enum micros_vfs_result r = mfsb_read_blk(state, io, vol, blk, mfsb_blk0.bytes);
 
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     vfs_copy_bytes(&mfsb_blk0.inodes[slot], in, sizeof(mfsb_blk0.inodes[slot]));
     return mfsb_write_blk(state, io, vol, blk, mfsb_blk0.bytes);
 }
 
-static struct micros_vfs_mfs_blk_vol *mfsb_vol_for_node(
+static struct vfs_mfs_blk_vol *mfsb_vol_for_node(
     struct micros_vfs_state *state,
     uint64_t node
 )
@@ -213,13 +213,13 @@ static struct micros_vfs_mfs_blk_vol *mfsb_vol_for_node(
     }
     uint8_t mid = vfs_tmpfs_node_mount_id(node);
 
-    if (mid == 0U || mid >= MICROS_VFS_MOUNT_CAPACITY
-        || state->mounts[mid].kind != MICROS_VFS_MOUNT_KIND_MFS_BLK) {
+    if (mid == 0U || mid >= VFS_MOUNT_CAPACITY
+        || state->mounts[mid].kind != VFS_MOUNT_KIND_MFS_BLK) {
         return NULL;
     }
     uint8_t vslot = state->mounts[mid].tmpfs_slot;
 
-    if (vslot >= MICROS_VFS_MFS_BLK_CAPACITY || state->mfs_vols[vslot].in_use == 0U) {
+    if (vslot >= VFS_MFS_BLK_CAPACITY || state->mfs_vols[vslot].in_use == 0U) {
         return NULL;
     }
     return &state->mfs_vols[vslot];
@@ -227,7 +227,7 @@ static struct micros_vfs_mfs_blk_vol *mfsb_vol_for_node(
 
 bool vfs_mfs_blk_node_is_valid(const struct micros_vfs_state *state, uint64_t node)
 {
-    const struct micros_vfs_mfs_blk_vol *vol =
+    const struct vfs_mfs_blk_vol *vol =
         mfsb_vol_for_node((struct micros_vfs_state *)state, node);
     uint16_t ino = mfsb_node_ino(node);
     uint32_t gen = mfsb_node_gen(node);
@@ -238,16 +238,16 @@ bool vfs_mfs_blk_node_is_valid(const struct micros_vfs_state *state, uint64_t no
 static enum micros_vfs_result mfsb_free_block(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     uint32_t blk
 )
 {
     if (blk < vol->first_data_block || blk >= vol->data_end) {
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     enum micros_vfs_result r = mfsb_read_blk(state, io, vol, vol->zmap_block, mfsb_blk0.bytes);
 
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     mfsb_bm_clr(mfsb_blk0.bytes, blk);
@@ -257,43 +257,43 @@ static enum micros_vfs_result mfsb_free_block(
 static enum micros_vfs_result mfsb_alloc_block(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     uint32_t *blk_out
 )
 {
     enum micros_vfs_result r = mfsb_read_blk(state, io, vol, vol->zmap_block, mfsb_blk0.bytes);
 
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     for (uint32_t b = vol->first_data_block; b < vol->data_end; ++b) {
         if (!mfsb_bm_get(mfsb_blk0.bytes, b)) {
             mfsb_bm_set(mfsb_blk0.bytes, b);
             r = mfsb_write_blk(state, io, vol, vol->zmap_block, mfsb_blk0.bytes);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
             vfs_zero_bytes(mfsb_blk0.bytes, MFS_BLOCK_SIZE);
             r = mfsb_write_blk(state, io, vol, b, mfsb_blk0.bytes);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 (void)mfsb_free_block(state, io, vol, b);
                 return r;
             }
             *blk_out = b;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
     }
-    return MICROS_VFS_RESULT_NO_SPACE;
+    return VFS_RESULT_NO_SPACE;
 }
 
 static void mfsb_clr_imap_bit(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     uint32_t ino
 )
 {
-    if (mfsb_read_blk(state, io, vol, vol->imap_block, mfsb_blk0.bytes) == MICROS_VFS_RESULT_OK) {
+    if (mfsb_read_blk(state, io, vol, vol->imap_block, mfsb_blk0.bytes) == VFS_RESULT_OK) {
         mfsb_bm_clr(mfsb_blk0.bytes, ino);
         (void)mfsb_write_blk(state, io, vol, vol->imap_block, mfsb_blk0.bytes);
     }
@@ -302,7 +302,7 @@ static void mfsb_clr_imap_bit(
 static enum micros_vfs_result mfsb_alloc_inode(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     uint32_t mode,
     uint32_t uid,
     uint32_t gid,
@@ -312,13 +312,13 @@ static enum micros_vfs_result mfsb_alloc_inode(
 {
     enum micros_vfs_result r = mfsb_read_blk(state, io, vol, vol->imap_block, mfsb_blk1.bytes);
 
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     for (uint32_t ino = 2U; ino < vol->inode_count; ++ino) {
         if (!mfsb_bm_get(mfsb_blk1.bytes, ino)) {
             r = mfsb_read_inode(state, io, vol, ino, &mfsb_ino_helper);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
             if (mfsb_ino_helper.generation == UINT32_MAX) {
@@ -328,7 +328,7 @@ static enum micros_vfs_result mfsb_alloc_inode(
 
             mfsb_bm_set(mfsb_blk1.bytes, ino);
             r = mfsb_write_blk(state, io, vol, vol->imap_block, mfsb_blk1.bytes);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
             vfs_zero_bytes(inode_out, sizeof(*inode_out));
@@ -338,21 +338,21 @@ static enum micros_vfs_result mfsb_alloc_inode(
             inode_out->gid = gid;
             inode_out->nlink = vfs_mode_is_directory(mode) ? 2U : 1U;
             r = mfsb_write_inode(state, io, vol, ino, inode_out);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 mfsb_clr_imap_bit(state, io, vol, ino);
                 return r;
             }
             *ino_out = ino;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
     }
-    return MICROS_VFS_RESULT_NO_SPACE;
+    return VFS_RESULT_NO_SPACE;
 }
 
 static enum micros_vfs_result mfsb_free_inode_blocks_from(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     struct mfs_disk_inode *in,
     uint32_t start_lblk
 )
@@ -362,7 +362,7 @@ static enum micros_vfs_result mfsb_free_inode_blocks_from(
     for (uint32_t i = start_lblk; i < MFS_DIRECT_BLOCKS; ++i) {
         if (in->direct[i] != 0U) {
             r = mfsb_free_block(state, io, vol, in->direct[i]);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
             in->direct[i] = 0U;
@@ -372,7 +372,7 @@ static enum micros_vfs_result mfsb_free_inode_blocks_from(
         uint32_t ind_start = start_lblk > MFS_DIRECT_BLOCKS
             ? start_lblk - MFS_DIRECT_BLOCKS : 0U;
         r = mfsb_read_blk(state, io, vol, in->indirect, mfsb_blk1.bytes);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         bool any_left = false;
@@ -386,14 +386,14 @@ static enum micros_vfs_result mfsb_free_inode_blocks_from(
 
                 mfsb_blk1.ptrs[i] = 0U;
                 r = mfsb_free_block(state, io, vol, b);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     return r;
                 }
             }
         }
         if (any_left) {
             r = mfsb_write_blk(state, io, vol, in->indirect, mfsb_blk1.bytes);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
         } else {
@@ -401,7 +401,7 @@ static enum micros_vfs_result mfsb_free_inode_blocks_from(
 
             in->indirect = 0U;
             r = mfsb_free_block(state, io, vol, ib);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
         }
@@ -410,7 +410,7 @@ static enum micros_vfs_result mfsb_free_inode_blocks_from(
         uint32_t di_base = start_lblk > MFS_SINGLE_INDIRECT_END
             ? start_lblk - MFS_SINGLE_INDIRECT_END : 0U;
         r = mfsb_read_blk(state, io, vol, in->dindirect, mfsb_blk2.bytes);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         bool dany = false;
@@ -429,7 +429,7 @@ static enum micros_vfs_result mfsb_free_inode_blocks_from(
             }
             uint32_t local_start = di_base > seg_start ? di_base - seg_start : 0U;
             r = mfsb_read_blk(state, io, vol, sub, mfsb_blk1.bytes);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
             bool sany = false;
@@ -443,7 +443,7 @@ static enum micros_vfs_result mfsb_free_inode_blocks_from(
 
                     mfsb_blk1.ptrs[j] = 0U;
                     r = mfsb_free_block(state, io, vol, b);
-                    if (r != MICROS_VFS_RESULT_OK) {
+                    if (r != VFS_RESULT_OK) {
                         return r;
                     }
                 }
@@ -451,20 +451,20 @@ static enum micros_vfs_result mfsb_free_inode_blocks_from(
             if (sany) {
                 dany = true;
                 r = mfsb_write_blk(state, io, vol, sub, mfsb_blk1.bytes);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     return r;
                 }
             } else {
                 mfsb_blk2.ptrs[i] = 0U;
                 r = mfsb_free_block(state, io, vol, sub);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     return r;
                 }
             }
         }
         if (dany) {
             r = mfsb_write_blk(state, io, vol, in->dindirect, mfsb_blk2.bytes);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
         } else {
@@ -472,28 +472,28 @@ static enum micros_vfs_result mfsb_free_inode_blocks_from(
 
             in->dindirect = 0U;
             r = mfsb_free_block(state, io, vol, db);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
         }
     }
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 static enum micros_vfs_result mfsb_reclaim_inode(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     uint32_t ino,
     struct mfs_disk_inode *in
 )
 {
     if (ino <= MFS_ROOT_INODE || in->nlink != 0U) {
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     enum micros_vfs_result r = mfsb_free_inode_blocks_from(state, io, vol, in, 0U);
 
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     uint32_t gen = in->generation;
@@ -501,11 +501,11 @@ static enum micros_vfs_result mfsb_reclaim_inode(
     vfs_zero_bytes(in, sizeof(*in));
     in->generation = gen;
     r = mfsb_write_inode(state, io, vol, ino, in);
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     r = mfsb_read_blk(state, io, vol, vol->imap_block, mfsb_blk0.bytes);
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     mfsb_bm_clr(mfsb_blk0.bytes, ino);
@@ -515,7 +515,7 @@ static enum micros_vfs_result mfsb_reclaim_inode(
 static enum micros_vfs_result mfsb_map_lblock(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     struct mfs_disk_inode *in,
     uint32_t lblk,
     bool allocate,
@@ -528,13 +528,13 @@ static enum micros_vfs_result mfsb_map_lblock(
     if (lblk < MFS_DIRECT_BLOCKS) {
         if (in->direct[lblk] == 0U && allocate) {
             r = mfsb_alloc_block(state, io, vol, &in->direct[lblk]);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
             *inode_dirty_out = true;
         }
         *phys_out = in->direct[lblk];
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     if (lblk < MFS_SINGLE_INDIRECT_END) {
         uint32_t idx = lblk - MFS_DIRECT_BLOCKS;
@@ -544,17 +544,17 @@ static enum micros_vfs_result mfsb_map_lblock(
         if (in->indirect == 0U) {
             if (!allocate) {
                 *phys_out = 0U;
-                return MICROS_VFS_RESULT_OK;
+                return VFS_RESULT_OK;
             }
             r = mfsb_alloc_block(state, io, vol, &in->indirect);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
             alloc_ind = true;
             *inode_dirty_out = true;
         }
         r = mfsb_read_blk(state, io, vol, in->indirect, mfsb_blk1.bytes);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             if (alloc_ind) {
                 (void)mfsb_free_block(state, io, vol, in->indirect);
                 in->indirect = 0U;
@@ -566,7 +566,7 @@ static enum micros_vfs_result mfsb_map_lblock(
             uint32_t nb = 0U;
 
             r = mfsb_alloc_block(state, io, vol, &nb);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 if (alloc_ind) {
                     (void)mfsb_free_block(state, io, vol, in->indirect);
                     in->indirect = 0U;
@@ -575,11 +575,11 @@ static enum micros_vfs_result mfsb_map_lblock(
                 return r;
             }
             r = mfsb_read_blk(state, io, vol, in->indirect, mfsb_blk1.bytes);
-            if (r == MICROS_VFS_RESULT_OK) {
+            if (r == VFS_RESULT_OK) {
                 mfsb_blk1.ptrs[idx] = nb;
                 r = mfsb_write_blk(state, io, vol, in->indirect, mfsb_blk1.bytes);
             }
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 (void)mfsb_free_block(state, io, vol, nb);
                 if (alloc_ind) {
                     (void)mfsb_free_block(state, io, vol, in->indirect);
@@ -590,7 +590,7 @@ static enum micros_vfs_result mfsb_map_lblock(
             }
         }
         *phys_out = mfsb_blk1.ptrs[idx];
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     uint32_t rem = lblk - MFS_SINGLE_INDIRECT_END;
     uint32_t di = rem / MFS_INDIRECT_ENTRIES;
@@ -600,22 +600,22 @@ static enum micros_vfs_result mfsb_map_lblock(
     bool was_dirty = *inode_dirty_out;
 
     if (di >= MFS_INDIRECT_ENTRIES) {
-        return MICROS_VFS_RESULT_RANGE;
+        return VFS_RESULT_RANGE;
     }
     if (in->dindirect == 0U) {
         if (!allocate) {
             *phys_out = 0U;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
         r = mfsb_alloc_block(state, io, vol, &in->dindirect);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         alloc_dind = true;
         *inode_dirty_out = true;
     }
     r = mfsb_read_blk(state, io, vol, in->dindirect, mfsb_blk2.bytes);
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         if (alloc_dind) {
             (void)mfsb_free_block(state, io, vol, in->dindirect);
             in->dindirect = 0U;
@@ -628,10 +628,10 @@ static enum micros_vfs_result mfsb_map_lblock(
     if (sub == 0U) {
         if (!allocate) {
             *phys_out = 0U;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
         r = mfsb_alloc_block(state, io, vol, &sub);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             if (alloc_dind) {
                 (void)mfsb_free_block(state, io, vol, in->dindirect);
                 in->dindirect = 0U;
@@ -640,11 +640,11 @@ static enum micros_vfs_result mfsb_map_lblock(
             return r;
         }
         r = mfsb_read_blk(state, io, vol, in->dindirect, mfsb_blk2.bytes);
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             mfsb_blk2.ptrs[di] = sub;
             r = mfsb_write_blk(state, io, vol, in->dindirect, mfsb_blk2.bytes);
         }
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             (void)mfsb_free_block(state, io, vol, sub);
             if (alloc_dind) {
                 (void)mfsb_free_block(state, io, vol, in->dindirect);
@@ -656,32 +656,32 @@ static enum micros_vfs_result mfsb_map_lblock(
         alloc_sub = true;
     }
     r = mfsb_read_blk(state, io, vol, sub, mfsb_blk1.bytes);
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         goto dind_rollback;
     }
     if (mfsb_blk1.ptrs[si] == 0U && allocate) {
         uint32_t nb = 0U;
 
         r = mfsb_alloc_block(state, io, vol, &nb);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             goto dind_rollback;
         }
         r = mfsb_read_blk(state, io, vol, sub, mfsb_blk1.bytes);
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             mfsb_blk1.ptrs[si] = nb;
             r = mfsb_write_blk(state, io, vol, sub, mfsb_blk1.bytes);
         }
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             (void)mfsb_free_block(state, io, vol, nb);
             goto dind_rollback;
         }
     }
     *phys_out = mfsb_blk1.ptrs[si];
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 
 dind_rollback:
     if (alloc_sub) {
-        if (!alloc_dind && mfsb_read_blk(state, io, vol, in->dindirect, mfsb_blk2.bytes) == MICROS_VFS_RESULT_OK) {
+        if (!alloc_dind && mfsb_read_blk(state, io, vol, in->dindirect, mfsb_blk2.bytes) == VFS_RESULT_OK) {
             mfsb_blk2.ptrs[di] = 0U;
             (void)mfsb_write_blk(state, io, vol, in->dindirect, mfsb_blk2.bytes);
         }
@@ -711,7 +711,7 @@ static bool mfsb_name_eq(const char *a, size_t alen, const uint8_t *b, size_t bl
 static enum micros_vfs_result mfsb_dir_find(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     struct mfs_disk_inode *dir,
     const uint8_t *name,
     size_t name_len,
@@ -730,14 +730,14 @@ static enum micros_vfs_result mfsb_dir_find(
         bool dirty = false;
         enum micros_vfs_result r = mfsb_map_lblock(state, io, vol, dir, lb, false, &pb, &dirty);
 
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         if (pb == 0U) {
             continue;
         }
         r = mfsb_read_blk(state, io, vol, pb, mfsb_blk0.bytes);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         for (uint32_t s = 0U; s < MFS_DIRENTS_PER_BLOCK; ++s) {
@@ -753,17 +753,17 @@ static enum micros_vfs_result mfsb_dir_find(
                 if (slot_out != NULL) {
                     *slot_out = s;
                 }
-                return MICROS_VFS_RESULT_OK;
+                return VFS_RESULT_OK;
             }
         }
     }
-    return MICROS_VFS_RESULT_NOT_FOUND;
+    return VFS_RESULT_NOT_FOUND;
 }
 
 static enum micros_vfs_result mfsb_dir_is_ancestor(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     uint32_t anc_ino,
     uint32_t cur_ino,
     bool *is_anc_out
@@ -776,37 +776,37 @@ static enum micros_vfs_result mfsb_dir_is_ancestor(
     for (uint32_t steps = 0U; steps < vol->inode_count; ++steps) {
         if (walk == anc_ino) {
             *is_anc_out = true;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
         if (walk == MFS_ROOT_INODE) {
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
         enum micros_vfs_result r = mfsb_read_inode(state, io, vol, walk, &mfsb_ino_helper);
 
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         if (!vfs_mode_is_directory(mfsb_ino_helper.mode)) {
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
         uint32_t parent_ino = 0U;
 
         r = mfsb_dir_find(state, io, vol, &mfsb_ino_helper, dotdot, 2U, &parent_ino, NULL, NULL);
-        if (r != MICROS_VFS_RESULT_OK) {
-            return r == MICROS_VFS_RESULT_NOT_FOUND ? MICROS_VFS_RESULT_IO : r;
+        if (r != VFS_RESULT_OK) {
+            return r == VFS_RESULT_NOT_FOUND ? VFS_RESULT_IO : r;
         }
         if (parent_ino == walk) {
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
         walk = parent_ino;
     }
-    return MICROS_VFS_RESULT_IO;
+    return VFS_RESULT_IO;
 }
 
 static enum micros_vfs_result mfsb_dir_add(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     uint32_t dir_ino,
     struct mfs_disk_inode *dir,
     uint32_t child_ino,
@@ -816,7 +816,7 @@ static enum micros_vfs_result mfsb_dir_add(
 )
 {
     if (name_len == 0U || name_len > MICROS_MFS_NAME_MAX) {
-        return MICROS_VFS_RESULT_RANGE;
+        return VFS_RESULT_RANGE;
     }
     uint32_t nblks = (uint32_t)((dir->size + MFS_BLOCK_SIZE - 1U) / MFS_BLOCK_SIZE);
 
@@ -828,14 +828,14 @@ static enum micros_vfs_result mfsb_dir_add(
         bool dirty = false;
         enum micros_vfs_result r = mfsb_map_lblock(state, io, vol, dir, lb, false, &pb, &dirty);
 
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         if (pb == 0U) {
             continue;
         }
         r = mfsb_read_blk(state, io, vol, pb, mfsb_blk0.bytes);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         for (uint32_t s = 0U; s < MFS_DIRENTS_PER_BLOCK; ++s) {
@@ -852,13 +852,13 @@ static enum micros_vfs_result mfsb_dir_add(
         }
     }
     if (nblks >= MFS_DIRECTORY_BLOCKS_MAX) {
-        return MICROS_VFS_RESULT_NO_SPACE;
+        return VFS_RESULT_NO_SPACE;
     }
     uint32_t pb = 0U;
     bool dirty = false;
     enum micros_vfs_result r = mfsb_map_lblock(state, io, vol, dir, nblks, true, &pb, &dirty);
 
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     vfs_zero_bytes(mfsb_blk0.bytes, MFS_BLOCK_SIZE);
@@ -867,7 +867,7 @@ static enum micros_vfs_result mfsb_dir_add(
     mfsb_blk0.dirents[0].file_type = mfsb_mode_to_dtype(child_mode);
     vfs_copy_bytes(mfsb_blk0.dirents[0].name, name, name_len);
     r = mfsb_write_blk(state, io, vol, pb, mfsb_blk0.bytes);
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         (void)mfsb_free_inode_blocks_from(state, io, vol, dir, nblks);
         return r;
     }
@@ -875,7 +875,7 @@ static enum micros_vfs_result mfsb_dir_add(
 
     dir->size = (uint64_t)(nblks + 1U) * MFS_BLOCK_SIZE;
     r = mfsb_write_inode(state, io, vol, dir_ino, dir);
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         dir->size = old_size;
         (void)mfsb_free_inode_blocks_from(state, io, vol, dir, nblks);
     }
@@ -885,7 +885,7 @@ static enum micros_vfs_result mfsb_dir_add(
 static enum micros_vfs_result mfsb_dir_is_empty(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_mfs_blk_vol *vol,
+    const struct vfs_mfs_blk_vol *vol,
     struct mfs_disk_inode *dir,
     bool *empty_out
 )
@@ -900,14 +900,14 @@ static enum micros_vfs_result mfsb_dir_is_empty(
         bool dirty = false;
         enum micros_vfs_result r = mfsb_map_lblock(state, io, vol, dir, lb, false, &pb, &dirty);
 
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         if (pb == 0U) {
             continue;
         }
         r = mfsb_read_blk(state, io, vol, pb, mfsb_blk0.bytes);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         for (uint32_t s = 0U; s < MFS_DIRENTS_PER_BLOCK; ++s) {
@@ -921,11 +921,11 @@ static enum micros_vfs_result mfsb_dir_is_empty(
                 continue;
             }
             *empty_out = false;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
     }
     *empty_out = true;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 /* ---------- Mount, Remount & Unmount ---------- */
@@ -934,7 +934,7 @@ enum micros_vfs_result vfs_mfs_blk_mount(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
     uint8_t mount_id,
-    enum micros_vfs_blk_dev_kind dev_kind,
+    enum vfs_blk_dev_kind dev_kind,
     uint8_t dev_slot,
     bool readonly,
     uint8_t *vol_slot_out,
@@ -943,28 +943,28 @@ enum micros_vfs_result vfs_mfs_blk_mount(
     uint64_t *root_owner_out
 )
 {
-    uint8_t vslot = MICROS_VFS_MFS_BLK_CAPACITY;
+    uint8_t vslot = VFS_MFS_BLK_CAPACITY;
 
-    for (uint8_t i = 0U; i < MICROS_VFS_MFS_BLK_CAPACITY; ++i) {
+    for (uint8_t i = 0U; i < VFS_MFS_BLK_CAPACITY; ++i) {
         if (state->mfs_vols[i].in_use == 0U) {
             vslot = i;
             break;
         }
     }
-    if (vslot >= MICROS_VFS_MFS_BLK_CAPACITY) {
-        return MICROS_VFS_RESULT_NO_SPACE;
+    if (vslot >= VFS_MFS_BLK_CAPACITY) {
+        return VFS_RESULT_NO_SPACE;
     }
     uint64_t dev_bytes = vfs_blk_dev_size_bytes_ex(state, dev_kind, dev_slot);
     uint64_t dev_blocks = dev_bytes / MFS_BLOCK_SIZE;
 
     if (dev_blocks < MFS_MIN_TOTAL_BLOCKS) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
     enum micros_vfs_result r = vfs_blk_read_block_ex(
         state, io, dev_kind, dev_slot, 0U, mfsb_blk1.bytes
     );
 
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     const struct mfs_superblock *sb = &mfsb_blk1.sb;
@@ -987,9 +987,9 @@ enum micros_vfs_result vfs_mfs_blk_mount(
         || !vfs_bytes_are_zero(sb->reserved, sizeof(sb->reserved))
         || sb->checksum != exp_csum
     ) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
-    struct micros_vfs_mfs_blk_vol *vol = &state->mfs_vols[vslot];
+    struct vfs_mfs_blk_vol *vol = &state->mfs_vols[vslot];
 
     vfs_zero_bytes(vol, sizeof(*vol));
     vol->in_use = 1U;
@@ -1009,10 +1009,10 @@ enum micros_vfs_result vfs_mfs_blk_mount(
 
     /* Read and validate root inode BEFORE marking the on-disk superblock DIRTY. */
     r = mfsb_read_inode(state, io, vol, MFS_ROOT_INODE, &mfsb_ino_helper);
-    if (r != MICROS_VFS_RESULT_OK || !mfsb_inode_is_valid(&mfsb_ino_helper)
+    if (r != VFS_RESULT_OK || !mfsb_inode_is_valid(&mfsb_ino_helper)
         || !vfs_mode_is_directory(mfsb_ino_helper.mode) || mfsb_ino_helper.nlink < 2U) {
         vfs_zero_bytes(vol, sizeof(*vol));
-        return r != MICROS_VFS_RESULT_OK ? r : MICROS_VFS_RESULT_MALFORMED;
+        return r != VFS_RESULT_OK ? r : VFS_RESULT_MALFORMED;
     }
     if (!readonly) {
         mfsb_blk1.sb.mount_state = MICROS_MFS_STATE_DIRTY;
@@ -1021,7 +1021,7 @@ enum micros_vfs_result vfs_mfs_blk_mount(
             &mfsb_blk1.sb, offsetof(struct mfs_superblock, checksum)
         );
         r = mfsb_write_blk(state, io, vol, 0U, mfsb_blk1.bytes);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             vfs_zero_bytes(vol, sizeof(*vol));
             return r;
         }
@@ -1031,7 +1031,7 @@ enum micros_vfs_result vfs_mfs_blk_mount(
     *root_node_out = mfsb_make_node(mount_id, mfsb_ino_helper.generation, MFS_ROOT_INODE);
     *root_mode_out = mfsb_ino_helper.mode;
     *root_owner_out = (uint64_t)mfsb_ino_helper.uid | ((uint64_t)mfsb_ino_helper.gid << 32);
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result vfs_mfs_blk_set_readonly(
@@ -1041,19 +1041,19 @@ enum micros_vfs_result vfs_mfs_blk_set_readonly(
     bool readonly
 )
 {
-    if (vol_slot >= MICROS_VFS_MFS_BLK_CAPACITY || state->mfs_vols[vol_slot].in_use == 0U) {
-        return MICROS_VFS_RESULT_STATE;
+    if (vol_slot >= VFS_MFS_BLK_CAPACITY || state->mfs_vols[vol_slot].in_use == 0U) {
+        return VFS_RESULT_STATE;
     }
-    struct micros_vfs_mfs_blk_vol *vol = &state->mfs_vols[vol_slot];
+    struct vfs_mfs_blk_vol *vol = &state->mfs_vols[vol_slot];
 
     if ((vol->readonly != 0U) == readonly) {
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     if (readonly) {
         /* rw -> ro: mark superblock CLEAN and sync while still writable. */
         enum micros_vfs_result r = mfsb_read_blk(state, io, vol, 0U, mfsb_blk0.bytes);
 
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         mfsb_blk0.sb.mount_state = MICROS_MFS_STATE_CLEAN;
@@ -1062,27 +1062,27 @@ enum micros_vfs_result vfs_mfs_blk_set_readonly(
             &mfsb_blk0.sb, offsetof(struct mfs_superblock, checksum)
         );
         r = mfsb_write_blk(state, io, vol, 0U, mfsb_blk0.bytes);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         r = vfs_blk_sync_dev_ex(
-            state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
+            state, io, (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
         );
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         vol->readonly = 1U;
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     /* ro -> rw: verify backing device is writable, mark superblock DIRTY. */
     if (vfs_blk_dev_is_readonly_ex(
-            state, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
+            state, (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
         )) {
-        return MICROS_VFS_RESULT_READ_ONLY;
+        return VFS_RESULT_READ_ONLY;
     }
     enum micros_vfs_result r = mfsb_read_blk(state, io, vol, 0U, mfsb_blk0.bytes);
 
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     vol->readonly = 0U;
@@ -1093,11 +1093,11 @@ enum micros_vfs_result vfs_mfs_blk_set_readonly(
         &mfsb_blk0.sb, offsetof(struct mfs_superblock, checksum)
     );
     r = mfsb_write_blk(state, io, vol, 0U, mfsb_blk0.bytes);
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         vol->readonly = 1U;
         return r;
     }
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result vfs_mfs_blk_unmount(
@@ -1106,13 +1106,13 @@ enum micros_vfs_result vfs_mfs_blk_unmount(
     uint8_t vol_slot
 )
 {
-    if (vol_slot >= MICROS_VFS_MFS_BLK_CAPACITY || state->mfs_vols[vol_slot].in_use == 0U) {
-        return MICROS_VFS_RESULT_STATE;
+    if (vol_slot >= VFS_MFS_BLK_CAPACITY || state->mfs_vols[vol_slot].in_use == 0U) {
+        return VFS_RESULT_STATE;
     }
-    struct micros_vfs_mfs_blk_vol *vol = &state->mfs_vols[vol_slot];
+    struct vfs_mfs_blk_vol *vol = &state->mfs_vols[vol_slot];
 
     if (vol->readonly == 0U) {
-        if (mfsb_read_blk(state, io, vol, 0U, mfsb_blk0.bytes) == MICROS_VFS_RESULT_OK) {
+        if (mfsb_read_blk(state, io, vol, 0U, mfsb_blk0.bytes) == VFS_RESULT_OK) {
             mfsb_blk0.sb.mount_state = MICROS_MFS_STATE_CLEAN;
             mfsb_blk0.sb.commit_seq = vol->commit_seq;
             mfsb_blk0.sb.checksum = mfsb_fnv1a(
@@ -1121,32 +1121,32 @@ enum micros_vfs_result vfs_mfs_blk_unmount(
             (void)mfsb_write_blk(state, io, vol, 0U, mfsb_blk0.bytes);
         }
         (void)vfs_blk_sync_dev_ex(
-            state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
+            state, io, (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
         );
     }
     vfs_blk_dev_set_mounted_ex(
-        state, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, false
+        state, (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, false
     );
     vfs_zero_bytes(vol, sizeof(*vol));
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 /* ---------- VFS Backend Call Dispatch ---------- */
 
-static void mfsb_fail(struct micros_vfs_ramfs_response *resp, enum micros_vfs_result r)
+static void mfsb_fail(struct vfs_ramfs_response *resp, enum micros_vfs_result r)
 {
     switch (r) {
-    case MICROS_VFS_RESULT_NOT_FOUND: resp->result = RAMFS_RESULT_NOT_FOUND; break;
-    case MICROS_VFS_RESULT_EXISTS: resp->result = RAMFS_RESULT_EXISTS; break;
-    case MICROS_VFS_RESULT_NOT_DIRECTORY: resp->result = RAMFS_RESULT_NOT_DIRECTORY; break;
-    case MICROS_VFS_RESULT_IS_DIRECTORY: resp->result = RAMFS_RESULT_IS_DIRECTORY; break;
-    case MICROS_VFS_RESULT_NOT_EMPTY: resp->result = RAMFS_RESULT_NOT_EMPTY; break;
-    case MICROS_VFS_RESULT_NO_SPACE: resp->result = RAMFS_RESULT_NO_SPACE; break;
-    case MICROS_VFS_RESULT_RANGE: resp->result = RAMFS_RESULT_RANGE; break;
-    case MICROS_VFS_RESULT_MALFORMED: resp->result = RAMFS_RESULT_MALFORMED; break;
+    case VFS_RESULT_NOT_FOUND: resp->result = RAMFS_RESULT_NOT_FOUND; break;
+    case VFS_RESULT_EXISTS: resp->result = RAMFS_RESULT_EXISTS; break;
+    case VFS_RESULT_NOT_DIRECTORY: resp->result = RAMFS_RESULT_NOT_DIRECTORY; break;
+    case VFS_RESULT_IS_DIRECTORY: resp->result = RAMFS_RESULT_IS_DIRECTORY; break;
+    case VFS_RESULT_NOT_EMPTY: resp->result = RAMFS_RESULT_NOT_EMPTY; break;
+    case VFS_RESULT_NO_SPACE: resp->result = RAMFS_RESULT_NO_SPACE; break;
+    case VFS_RESULT_RANGE: resp->result = RAMFS_RESULT_RANGE; break;
+    case VFS_RESULT_MALFORMED: resp->result = RAMFS_RESULT_MALFORMED; break;
     default:
         resp->result = RAMFS_RESULT_STATE;
-        resp->failure = MICROS_VFS_RESULT_IO;
+        resp->failure = VFS_RESULT_IO;
         break;
     }
 }
@@ -1155,7 +1155,7 @@ static void mfsb_fill_node_resp(
     uint8_t mid,
     uint32_t ino,
     const struct mfs_disk_inode *in,
-    struct micros_vfs_ramfs_response *resp
+    struct vfs_ramfs_response *resp
 )
 {
     resp->result = RAMFS_RESULT_OK;
@@ -1172,42 +1172,42 @@ static enum micros_vfs_result mfsb_resolve_inode(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
     uint64_t node,
-    struct micros_vfs_mfs_blk_vol **vol_out,
+    struct vfs_mfs_blk_vol **vol_out,
     uint32_t *ino_out,
     struct mfs_disk_inode *inode_out
 )
 {
-    struct micros_vfs_mfs_blk_vol *vol = mfsb_vol_for_node(state, node);
+    struct vfs_mfs_blk_vol *vol = mfsb_vol_for_node(state, node);
     uint16_t ino = mfsb_node_ino(node);
     uint32_t gen = mfsb_node_gen(node);
 
     if (vol == NULL || ino < MFS_ROOT_INODE || ino >= vol->inode_count || gen == 0U) {
-        return MICROS_VFS_RESULT_NOT_FOUND;
+        return VFS_RESULT_NOT_FOUND;
     }
     enum micros_vfs_result r = mfsb_read_inode(state, io, vol, ino, inode_out);
 
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     if (inode_out->generation != gen) {
-        return MICROS_VFS_RESULT_NOT_FOUND;
+        return VFS_RESULT_NOT_FOUND;
     }
     if (!mfsb_inode_is_valid(inode_out)) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     *vol_out = vol;
     *ino_out = ino;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
-enum micros_vfs_backend_status vfs_mfs_blk_call(
+enum vfs_backend_status vfs_mfs_blk_call(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_ramfs_request *req,
-    struct micros_vfs_ramfs_response *resp
+    const struct vfs_ramfs_request *req,
+    struct vfs_ramfs_response *resp
 )
 {
-    struct micros_vfs_mfs_blk_vol *vol = NULL;
+    struct vfs_mfs_blk_vol *vol = NULL;
     struct mfs_disk_inode *in_ptr = &mfsb_ino_main;
     uint32_t ino = 0U;
     enum micros_vfs_result r;
@@ -1215,22 +1215,22 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
     #define in (*in_ptr)
 
     if (state == NULL || req == NULL || resp == NULL) {
-        return MICROS_VFS_BACKEND_INVARIANT;
+        return VFS_BACKEND_INVARIANT;
     }
     vfs_zero_bytes(resp, sizeof(*resp));
 
     switch (req->operation) {
-    case MICROS_VFS_RAMFS_LOOKUP: {
+    case VFS_RAMFS_LOOKUP: {
         const uint8_t *path = req->path != NULL ? req->path : state->client_page;
 
         r = mfsb_resolve_inode(state, io, req->start, &vol, &ino, &in);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (req->length < 2U || path[req->length - 1U] != 0U) {
             resp->result = RAMFS_RESULT_MALFORMED;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         size_t len = (size_t)(req->length - 1U);
         size_t pos = 0U;
@@ -1240,17 +1240,17 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
             : state->mounts[vol->mount_id].root_node;
 
         if (path[0] == '/') {
-            struct micros_vfs_mfs_blk_vol *rvol = NULL;
+            struct vfs_mfs_blk_vol *rvol = NULL;
 
             r = mfsb_resolve_inode(state, io, root_handle, &rvol, &ino, &in);
-            if (r != MICROS_VFS_RESULT_OK || rvol != vol) {
-                mfsb_fail(resp, r != MICROS_VFS_RESULT_OK ? r : MICROS_VFS_RESULT_NOT_FOUND);
-                return MICROS_VFS_BACKEND_OK;
+            if (r != VFS_RESULT_OK || rvol != vol) {
+                mfsb_fail(resp, r != VFS_RESULT_OK ? r : VFS_RESULT_NOT_FOUND);
+                return VFS_BACKEND_OK;
             }
         } else {
             if (in.nlink == 0U) {
                 resp->result = RAMFS_RESULT_NOT_FOUND;
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (vfs_mode_is_directory(in.mode)
                 && req->root != 0U && vfs_node_is_tmpfs(req->root)
@@ -1260,13 +1260,13 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
                 r = mfsb_dir_is_ancestor(
                     state, io, vol, mfsb_node_ino(req->root), ino, &is_anc
                 );
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     mfsb_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
                 if (!is_anc) {
                     resp->result = RAMFS_RESULT_RANGE;
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
             }
         }
@@ -1279,11 +1279,11 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
             }
             if (!vfs_mode_is_directory(in.mode)) {
                 resp->result = RAMFS_RESULT_NOT_DIRECTORY;
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (in.nlink == 0U) {
                 resp->result = RAMFS_RESULT_NOT_FOUND;
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             size_t cs = pos;
 
@@ -1294,7 +1294,7 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
 
             if (clen > MICROS_MFS_NAME_MAX) {
                 resp->result = RAMFS_RESULT_RANGE;
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (clen == 1U && path[cs] == '.') {
                 continue;
@@ -1306,84 +1306,84 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
             uint32_t next_ino = 0U;
 
             r = mfsb_dir_find(state, io, vol, &in, path + cs, clen, &next_ino, NULL, NULL);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             ino = next_ino;
             r = mfsb_read_inode(state, io, vol, ino, &in);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (!mfsb_inode_is_valid(&in)) {
-                mfsb_fail(resp, MICROS_VFS_RESULT_IO);
-                return MICROS_VFS_BACKEND_OK;
+                mfsb_fail(resp, VFS_RESULT_IO);
+                return VFS_BACKEND_OK;
             }
             if (vfs_mode_is_symlink(in.mode) && pos < len) {
                 resp->result = RAMFS_RESULT_SYMLINK;
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
         }
         mfsb_fill_node_resp(vol->mount_id, ino, &in, resp);
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    case MICROS_VFS_RAMFS_CREATE:
-    case MICROS_VFS_RAMFS_MKDIR:
-    case MICROS_VFS_RAMFS_MKFIFO:
-    case MICROS_VFS_RAMFS_MKSOCK: {
+    case VFS_RAMFS_CREATE:
+    case VFS_RAMFS_MKDIR:
+    case VFS_RAMFS_MKFIFO:
+    case VFS_RAMFS_MKSOCK: {
         const uint8_t *name = req->path != NULL ? req->path : state->client_page;
 
         r = mfsb_resolve_inode(state, io, req->node, &vol, &ino, &in);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (!vfs_mode_is_directory(in.mode)) {
             resp->result = RAMFS_RESULT_NOT_DIRECTORY;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (in.nlink == 0U) {
             resp->result = RAMFS_RESULT_NOT_FOUND;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (req->length < 2U) {
             resp->result = RAMFS_RESULT_MALFORMED;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         size_t nlen = (size_t)(req->length - 1U);
 
         if (nlen > MICROS_MFS_NAME_MAX) {
             resp->result = RAMFS_RESULT_RANGE;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         r = mfsb_dir_find(state, io, vol, &in, name, nlen, NULL, NULL, NULL);
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             resp->result = RAMFS_RESULT_EXISTS;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
-        if (r != MICROS_VFS_RESULT_NOT_FOUND) {
+        if (r != VFS_RESULT_NOT_FOUND) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         uint32_t child_ino = 0U;
         struct mfs_disk_inode *child_ptr = &mfsb_ino_aux0;
         #define child (*child_ptr)
 
         r = mfsb_alloc_inode(state, io, vol, req->mode, req->uid, req->gid, &child_ino, &child);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
-        if (req->operation == MICROS_VFS_RAMFS_MKDIR) {
+        if (req->operation == VFS_RAMFS_MKDIR) {
             uint32_t db = 0U;
 
             r = mfsb_alloc_block(state, io, vol, &db);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 child.nlink = 0U;
                 (void)mfsb_reclaim_inode(state, io, vol, child_ino, &child);
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             vfs_zero_bytes(mfsb_blk0.bytes, MFS_BLOCK_SIZE);
             mfsb_blk0.dirents[0].inode = child_ino;
@@ -1396,170 +1396,170 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
             mfsb_blk0.dirents[1].name[0] = '.';
             mfsb_blk0.dirents[1].name[1] = '.';
             r = mfsb_write_blk(state, io, vol, db, mfsb_blk0.bytes);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 (void)mfsb_free_block(state, io, vol, db);
                 child.nlink = 0U;
                 (void)mfsb_reclaim_inode(state, io, vol, child_ino, &child);
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             child.direct[0] = db;
             child.size = MFS_BLOCK_SIZE;
             r = mfsb_write_inode(state, io, vol, child_ino, &child);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 child.nlink = 0U;
                 (void)mfsb_reclaim_inode(state, io, vol, child_ino, &child);
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
         }
         r = mfsb_dir_add(state, io, vol, ino, &in, child_ino, child.mode, name, nlen);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             child.nlink = 0U;
             (void)mfsb_reclaim_inode(state, io, vol, child_ino, &child);
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
-        if (req->operation == MICROS_VFS_RAMFS_MKDIR) {
+        if (req->operation == VFS_RAMFS_MKDIR) {
             ++in.nlink;
             r = mfsb_write_inode(state, io, vol, ino, &in);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
         }
         ++vol->commit_seq;
-        if (req->operation == MICROS_VFS_RAMFS_CREATE) {
+        if (req->operation == VFS_RAMFS_CREATE) {
             mfsb_fill_node_resp(vol->mount_id, child_ino, &child, resp);
         } else {
             resp->result = RAMFS_RESULT_OK;
         }
         #undef child
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    case MICROS_VFS_RAMFS_SYMLINK: {
+    case VFS_RAMFS_SYMLINK: {
         const uint8_t *buf = req->path != NULL ? req->path : state->backend_page;
 
         r = mfsb_resolve_inode(state, io, req->node, &vol, &ino, &in);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (!vfs_mode_is_directory(in.mode)) {
             resp->result = RAMFS_RESULT_NOT_DIRECTORY;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (in.nlink == 0U) {
             resp->result = RAMFS_RESULT_NOT_FOUND;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (req->length < 2U || req->count == 0U || req->count > MICROS_MFS_SYMLINK_MAX) {
             resp->result = RAMFS_RESULT_MALFORMED;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         size_t nlen = (size_t)(req->length - 1U);
 
         if (nlen > MICROS_MFS_NAME_MAX) {
             resp->result = RAMFS_RESULT_RANGE;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         r = mfsb_dir_find(state, io, vol, &in, buf, nlen, NULL, NULL, NULL);
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             resp->result = RAMFS_RESULT_EXISTS;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
-        if (r != MICROS_VFS_RESULT_NOT_FOUND) {
+        if (r != VFS_RESULT_NOT_FOUND) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         uint32_t child_ino = 0U;
         uint32_t db = 0U;
         struct mfs_disk_inode *sym_child = &mfsb_ino_aux0;
 
         r = mfsb_alloc_block(state, io, vol, &db);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         vfs_zero_bytes(mfsb_blk0.bytes, MFS_BLOCK_SIZE);
         vfs_copy_bytes(mfsb_blk0.bytes, buf + req->length, req->count);
         r = mfsb_write_blk(state, io, vol, db, mfsb_blk0.bytes);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             (void)mfsb_free_block(state, io, vol, db);
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         r = mfsb_alloc_inode(
             state, io, vol, MICROS_MFS_MODE_SYMLINK | UINT32_C(0777),
             req->uid, req->gid, &child_ino, sym_child
         );
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             (void)mfsb_free_block(state, io, vol, db);
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         sym_child->direct[0] = db;
         sym_child->size = req->count;
         r = mfsb_write_inode(state, io, vol, child_ino, sym_child);
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             r = mfsb_dir_add(state, io, vol, ino, &in, child_ino, sym_child->mode, buf, nlen);
         }
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             sym_child->nlink = 0U;
             (void)mfsb_reclaim_inode(state, io, vol, child_ino, sym_child);
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         ++vol->commit_seq;
         resp->result = RAMFS_RESULT_OK;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    case MICROS_VFS_RAMFS_READLINK: {
+    case VFS_RAMFS_READLINK: {
         uint8_t *dst = req->direct_buf != NULL ? req->direct_buf : state->backend_page;
 
         r = mfsb_resolve_inode(state, io, req->node, &vol, &ino, &in);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (!vfs_mode_is_symlink(in.mode) || in.direct[0] == 0U || req->count == 0U) {
             resp->result = RAMFS_RESULT_MALFORMED;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         r = mfsb_read_blk(state, io, vol, in.direct[0], mfsb_blk0.bytes);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         size_t copy_len = in.size < req->count ? (size_t)in.size : (size_t)req->count;
 
         vfs_copy_bytes(dst, mfsb_blk0.bytes, copy_len);
         resp->result = RAMFS_RESULT_OK;
         resp->count = (uint32_t)copy_len;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    case MICROS_VFS_RAMFS_READ:
-    case MICROS_VFS_RAMFS_WRITE: {
+    case VFS_RAMFS_READ:
+    case VFS_RAMFS_WRITE: {
         uint8_t *buf = req->direct_buf != NULL ? req->direct_buf : state->backend_page;
-        bool is_write = req->operation == MICROS_VFS_RAMFS_WRITE;
+        bool is_write = req->operation == VFS_RAMFS_WRITE;
 
         r = mfsb_resolve_inode(state, io, req->node, &vol, &ino, &in);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
-        if (req->count > MICROS_VFS_TRANSFER_MAX) {
-            return MICROS_VFS_BACKEND_INVARIANT;
+        if (req->count > VFS_TRANSFER_MAX) {
+            return VFS_BACKEND_INVARIANT;
         }
         if (is_write) {
             if (req->file_offset > MICROS_MFS_FILE_SIZE_MAX
                 || req->count > MICROS_MFS_FILE_SIZE_MAX - req->file_offset) {
                 resp->result = RAMFS_RESULT_NO_SPACE;
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             size_t done = 0U;
             bool inode_dirty = false;
-            enum micros_vfs_result werr = MICROS_VFS_RESULT_OK;
+            enum micros_vfs_result werr = VFS_RESULT_OK;
 
             while (done < req->count) {
                 uint64_t pos = req->file_offset + done;
@@ -1573,23 +1573,23 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
                 uint32_t pb = 0U;
 
                 werr = mfsb_map_lblock(state, io, vol, &in, lblk, true, &pb, &inode_dirty);
-                if (werr != MICROS_VFS_RESULT_OK) {
+                if (werr != VFS_RESULT_OK) {
                     break;
                 }
                 if (boff != 0U || chunk != MFS_BLOCK_SIZE) {
                     werr = mfsb_read_blk(state, io, vol, pb, mfsb_blk0.bytes);
-                    if (werr != MICROS_VFS_RESULT_OK) {
+                    if (werr != VFS_RESULT_OK) {
                         break;
                     }
                 }
                 vfs_copy_bytes(&mfsb_blk0.bytes[boff], buf + done, chunk);
                 werr = mfsb_write_blk(state, io, vol, pb, mfsb_blk0.bytes);
-                if (werr != MICROS_VFS_RESULT_OK) {
+                if (werr != VFS_RESULT_OK) {
                     break;
                 }
                 done += chunk;
             }
-            if (werr != MICROS_VFS_RESULT_OK) {
+            if (werr != VFS_RESULT_OK) {
                 /* Never grow on-disk in.size when returning an error (VFS keeps old vnode->size);
                  * roll back any newly allocated blocks at or beyond original in.size. */
                 uint32_t keep = (uint32_t)(
@@ -1601,7 +1601,7 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
                     (void)mfsb_write_inode(state, io, vol, ino, &in);
                 }
                 mfsb_fail(resp, werr);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (req->file_offset + done > in.size) {
                 in.size = req->file_offset + done;
@@ -1609,9 +1609,9 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
             }
             if (inode_dirty) {
                 r = mfsb_write_inode(state, io, vol, ino, &in);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     mfsb_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
             }
             ++vol->commit_seq;
@@ -1619,7 +1619,7 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
             resp->count = (uint32_t)done;
             resp->file_size = in.size;
             resp->position = req->file_offset + done;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         uint64_t avail = req->file_offset < in.size ? (in.size - req->file_offset) : 0U;
         size_t want = avail < req->count ? (size_t)avail : (size_t)req->count;
@@ -1638,17 +1638,17 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
             bool dirty = false;
 
             r = mfsb_map_lblock(state, io, vol, &in, lblk, false, &pb, &dirty);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (pb == 0U) {
                 vfs_zero_bytes(buf + done, chunk);
             } else {
                 r = mfsb_read_blk(state, io, vol, pb, mfsb_blk0.bytes);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     mfsb_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
                 vfs_copy_bytes(buf + done, &mfsb_blk0.bytes[boff], chunk);
             }
@@ -1658,21 +1658,21 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
         resp->count = (uint32_t)done;
         resp->file_size = in.size;
         resp->position = req->file_offset + done;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    case MICROS_VFS_RAMFS_GETDENTS: {
+    case VFS_RAMFS_GETDENTS: {
         uint8_t *out = req->direct_buf != NULL ? req->direct_buf : state->backend_page;
         size_t rec_size = RAMFS_DIRECTORY_RECORD_SIZE;
         uint64_t dir_end = vfs_node_directory_end(state, req->node);
 
         r = mfsb_resolve_inode(state, io, req->node, &vol, &ino, &in);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (!vfs_mode_is_directory(in.mode)) {
             resp->result = RAMFS_RESULT_NOT_DIRECTORY;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         uint32_t nblks = (uint32_t)((in.size + MFS_BLOCK_SIZE - 1U) / MFS_BLOCK_SIZE);
 
@@ -1690,18 +1690,18 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
             bool dirty = false;
 
             r = mfsb_map_lblock(state, io, vol, &in, lb, false, &pb, &dirty);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (pb == 0U) {
                 cursor = ((uint64_t)lb + 1U) * MFS_DIRENTS_PER_BLOCK;
                 continue;
             }
             r = mfsb_read_blk(state, io, vol, pb, mfsb_blk1.bytes);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             const struct mfs_dirent *de = &mfsb_blk1.dirents[s];
 
@@ -1710,9 +1710,9 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
                 continue;
             }
             r = mfsb_read_inode(state, io, vol, de->inode, &mfsb_ino_aux0);
-            if (r != MICROS_VFS_RESULT_OK || !mfsb_inode_is_valid(&mfsb_ino_aux0)) {
-                mfsb_fail(resp, r != MICROS_VFS_RESULT_OK ? r : MICROS_VFS_RESULT_IO);
-                return MICROS_VFS_BACKEND_OK;
+            if (r != VFS_RESULT_OK || !mfsb_inode_is_valid(&mfsb_ino_aux0)) {
+                mfsb_fail(resp, r != VFS_RESULT_OK ? r : VFS_RESULT_IO);
+                return VFS_BACKEND_OK;
             }
             uint8_t *rec = out + written;
 
@@ -1726,71 +1726,71 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
         resp->result = RAMFS_RESULT_OK;
         resp->count = (uint32_t)written;
         resp->position = cursor >= total_slots ? dir_end : cursor;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    case MICROS_VFS_RAMFS_PUTNODE:
+    case VFS_RAMFS_PUTNODE:
         /* When the last local VFS vnode reference drops on an unlinked inode, reclaim on disk. */
         r = mfsb_resolve_inode(state, io, req->node, &vol, &ino, &in);
-        if (r == MICROS_VFS_RESULT_OK && in.nlink == 0U && !mfsb_node_is_open(state, req->node)) {
+        if (r == VFS_RESULT_OK && in.nlink == 0U && !mfsb_node_is_open(state, req->node)) {
             (void)mfsb_reclaim_inode(state, io, vol, ino, &in);
         }
         resp->result = RAMFS_RESULT_OK;
-        return MICROS_VFS_BACKEND_OK;
-    case MICROS_VFS_RAMFS_UNLINK:
-    case MICROS_VFS_RAMFS_RMDIR: {
+        return VFS_BACKEND_OK;
+    case VFS_RAMFS_UNLINK:
+    case VFS_RAMFS_RMDIR: {
         const uint8_t *name = req->path != NULL ? req->path : state->client_page;
-        bool is_rmdir = req->operation == MICROS_VFS_RAMFS_RMDIR;
+        bool is_rmdir = req->operation == VFS_RAMFS_RMDIR;
 
         r = mfsb_resolve_inode(state, io, req->node, &vol, &ino, &in);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (!vfs_mode_is_directory(in.mode)) {
             resp->result = RAMFS_RESULT_NOT_DIRECTORY;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (in.nlink == 0U) {
             resp->result = RAMFS_RESULT_NOT_FOUND;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         size_t nlen = (size_t)(req->length - 1U);
 
         if (nlen == 0U || nlen > MICROS_MFS_NAME_MAX) {
             resp->result = RAMFS_RESULT_RANGE;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         uint32_t child_ino = 0U;
         uint32_t dblk = 0U;
         uint32_t dslot = 0U;
 
         r = mfsb_dir_find(state, io, vol, &in, name, nlen, &child_ino, &dblk, &dslot);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         struct mfs_disk_inode *u_child = &mfsb_ino_aux0;
 
         r = mfsb_read_inode(state, io, vol, child_ino, u_child);
-        if (r != MICROS_VFS_RESULT_OK || !mfsb_inode_is_valid(u_child)) {
-            mfsb_fail(resp, r != MICROS_VFS_RESULT_OK ? r : MICROS_VFS_RESULT_IO);
-            return MICROS_VFS_BACKEND_OK;
+        if (r != VFS_RESULT_OK || !mfsb_inode_is_valid(u_child)) {
+            mfsb_fail(resp, r != VFS_RESULT_OK ? r : VFS_RESULT_IO);
+            return VFS_BACKEND_OK;
         }
         if (is_rmdir) {
             if (!vfs_mode_is_directory(u_child->mode)) {
                 resp->result = RAMFS_RESULT_NOT_DIRECTORY;
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             bool empty = false;
 
             r = mfsb_dir_is_empty(state, io, vol, u_child, &empty);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (!empty) {
                 resp->result = RAMFS_RESULT_NOT_EMPTY;
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             u_child->nlink = 0U;
             if (in.nlink > 2U) {
@@ -1799,22 +1799,22 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
         } else {
             if (vfs_mode_is_directory(u_child->mode)) {
                 resp->result = RAMFS_RESULT_IS_DIRECTORY;
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (u_child->nlink > 0U) {
                 --u_child->nlink;
             }
         }
         r = mfsb_read_blk(state, io, vol, dblk, mfsb_blk0.bytes);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         vfs_zero_bytes(&mfsb_blk0.dirents[dslot], sizeof(struct mfs_dirent));
         r = mfsb_write_blk(state, io, vol, dblk, mfsb_blk0.bytes);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (is_rmdir) {
             (void)mfsb_write_inode(state, io, vol, ino, &in);
@@ -1828,87 +1828,87 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
         }
         ++vol->commit_seq;
         resp->result = RAMFS_RESULT_OK;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    case MICROS_VFS_RAMFS_LINK: {
+    case VFS_RAMFS_LINK: {
         const uint8_t *name = req->path != NULL ? req->path : state->client_page;
-        struct micros_vfs_mfs_blk_vol *tvol = NULL;
+        struct vfs_mfs_blk_vol *tvol = NULL;
         struct mfs_disk_inode *target = &mfsb_ino_aux0;
         uint32_t target_ino = 0U;
 
         r = mfsb_resolve_inode(state, io, req->node, &vol, &ino, &in);
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             r = mfsb_resolve_inode(state, io, req->start, &tvol, &target_ino, target);
         }
-        if (r != MICROS_VFS_RESULT_OK || tvol != vol) {
-            mfsb_fail(resp, r != MICROS_VFS_RESULT_OK ? r : MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+        if (r != VFS_RESULT_OK || tvol != vol) {
+            mfsb_fail(resp, r != VFS_RESULT_OK ? r : VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         if (!vfs_mode_is_directory(in.mode)) {
             resp->result = RAMFS_RESULT_NOT_DIRECTORY;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (in.nlink == 0U || target->nlink == 0U) {
             resp->result = RAMFS_RESULT_NOT_FOUND;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (vfs_mode_is_directory(target->mode)) {
             resp->result = RAMFS_RESULT_IS_DIRECTORY;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         size_t nlen = (size_t)(req->length - 1U);
 
         if (nlen == 0U || nlen > MICROS_MFS_NAME_MAX) {
             resp->result = RAMFS_RESULT_RANGE;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         r = mfsb_dir_find(state, io, vol, &in, name, nlen, NULL, NULL, NULL);
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             resp->result = RAMFS_RESULT_EXISTS;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
-        if (r != MICROS_VFS_RESULT_NOT_FOUND) {
+        if (r != VFS_RESULT_NOT_FOUND) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         r = mfsb_dir_add(state, io, vol, ino, &in, target_ino, target->mode, name, nlen);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         ++target->nlink;
         r = mfsb_write_inode(state, io, vol, target_ino, target);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         ++vol->commit_seq;
         resp->result = RAMFS_RESULT_OK;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    case MICROS_VFS_RAMFS_RENAME: {
+    case VFS_RAMFS_RENAME: {
         const uint8_t *buf = req->path != NULL ? req->path : state->client_page;
-        struct micros_vfs_mfs_blk_vol *nvol = NULL;
+        struct vfs_mfs_blk_vol *nvol = NULL;
         struct mfs_disk_inode *new_p = &mfsb_ino_aux0;
         struct mfs_disk_inode *src = &mfsb_ino_aux1;
         struct mfs_disk_inode *dst = &mfsb_ino_aux2;
         uint32_t new_pino = 0U;
 
         r = mfsb_resolve_inode(state, io, req->start, &vol, &ino, &in);
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             r = mfsb_resolve_inode(state, io, req->root, &nvol, &new_pino, new_p);
         }
-        if (r != MICROS_VFS_RESULT_OK || nvol != vol) {
-            mfsb_fail(resp, r != MICROS_VFS_RESULT_OK ? r : MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+        if (r != VFS_RESULT_OK || nvol != vol) {
+            mfsb_fail(resp, r != VFS_RESULT_OK ? r : VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         if (!vfs_mode_is_directory(in.mode) || !vfs_mode_is_directory(new_p->mode)) {
             resp->result = RAMFS_RESULT_NOT_DIRECTORY;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (in.nlink == 0U || new_p->nlink == 0U) {
             resp->result = RAMFS_RESULT_NOT_FOUND;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         const uint8_t *old_name = buf;
         size_t old_len = (size_t)(req->length - 1U);
@@ -1918,72 +1918,72 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
         if (old_len == 0U || old_len > MICROS_MFS_NAME_MAX
             || new_len == 0U || new_len > MICROS_MFS_NAME_MAX) {
             resp->result = RAMFS_RESULT_RANGE;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         uint32_t src_ino = 0U, src_blk = 0U, src_slot = 0U;
 
         r = mfsb_dir_find(state, io, vol, &in, old_name, old_len, &src_ino, &src_blk, &src_slot);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         r = mfsb_read_inode(state, io, vol, src_ino, src);
-        if (r != MICROS_VFS_RESULT_OK || !mfsb_inode_is_valid(src)) {
-            mfsb_fail(resp, r != MICROS_VFS_RESULT_OK ? r : MICROS_VFS_RESULT_IO);
-            return MICROS_VFS_BACKEND_OK;
+        if (r != VFS_RESULT_OK || !mfsb_inode_is_valid(src)) {
+            mfsb_fail(resp, r != VFS_RESULT_OK ? r : VFS_RESULT_IO);
+            return VFS_BACKEND_OK;
         }
         if (vfs_mode_is_directory(src->mode)) {
             bool is_anc = false;
 
             r = mfsb_dir_is_ancestor(state, io, vol, src_ino, new_pino, &is_anc);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (is_anc) {
                 resp->result = RAMFS_RESULT_MALFORMED;
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
         }
         uint32_t dst_ino = 0U, dst_blk = 0U, dst_slot = 0U;
         enum micros_vfs_result dr = mfsb_dir_find(
             state, io, vol, new_p, new_name, new_len, &dst_ino, &dst_blk, &dst_slot
         );
-        if (dr != MICROS_VFS_RESULT_OK && dr != MICROS_VFS_RESULT_NOT_FOUND) {
+        if (dr != VFS_RESULT_OK && dr != VFS_RESULT_NOT_FOUND) {
             mfsb_fail(resp, dr);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         bool replaced_dir = false;
 
-        if (dr == MICROS_VFS_RESULT_OK) {
+        if (dr == VFS_RESULT_OK) {
             if (dst_ino == src_ino) {
                 resp->result = RAMFS_RESULT_OK;
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             r = mfsb_read_inode(state, io, vol, dst_ino, dst);
-            if (r != MICROS_VFS_RESULT_OK || !mfsb_inode_is_valid(dst)) {
-                mfsb_fail(resp, r != MICROS_VFS_RESULT_OK ? r : MICROS_VFS_RESULT_IO);
-                return MICROS_VFS_BACKEND_OK;
+            if (r != VFS_RESULT_OK || !mfsb_inode_is_valid(dst)) {
+                mfsb_fail(resp, r != VFS_RESULT_OK ? r : VFS_RESULT_IO);
+                return VFS_BACKEND_OK;
             }
             if (vfs_mode_is_directory(src->mode) && !vfs_mode_is_directory(dst->mode)) {
                 resp->result = RAMFS_RESULT_NOT_DIRECTORY;
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (!vfs_mode_is_directory(src->mode) && vfs_mode_is_directory(dst->mode)) {
                 resp->result = RAMFS_RESULT_IS_DIRECTORY;
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (vfs_mode_is_directory(dst->mode)) {
                 bool empty = false;
 
                 r = mfsb_dir_is_empty(state, io, vol, dst, &empty);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     mfsb_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
                 if (!empty) {
                     resp->result = RAMFS_RESULT_NOT_EMPTY;
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
                 dst->nlink = 0U;
                 replaced_dir = true;
@@ -1991,16 +1991,16 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
                 --dst->nlink;
             }
             r = mfsb_read_blk(state, io, vol, dst_blk, mfsb_blk0.bytes);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             mfsb_blk0.dirents[dst_slot].inode = src_ino;
             mfsb_blk0.dirents[dst_slot].file_type = mfsb_mode_to_dtype(src->mode);
             r = mfsb_write_blk(state, io, vol, dst_blk, mfsb_blk0.bytes);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             uint64_t dst_node = mfsb_make_node(vol->mount_id, dst->generation, (uint16_t)dst_ino);
 
@@ -2011,9 +2011,9 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
             }
         } else {
             r = mfsb_dir_add(state, io, vol, new_pino, new_p, src_ino, src->mode, new_name, new_len);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (vfs_mode_is_directory(src->mode) && new_pino != ino) {
                 ++new_p->nlink;
@@ -2021,13 +2021,13 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
             }
         }
         r = mfsb_read_blk(state, io, vol, src_blk, mfsb_blk0.bytes);
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             vfs_zero_bytes(&mfsb_blk0.dirents[src_slot], sizeof(struct mfs_dirent));
             r = mfsb_write_blk(state, io, vol, src_blk, mfsb_blk0.bytes);
         }
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (vfs_mode_is_directory(src->mode)) {
             if (new_pino != ino || replaced_dir) {
@@ -2037,42 +2037,42 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
                 }
             }
             if (new_pino != ino && src->direct[0] != 0U
-                && mfsb_read_blk(state, io, vol, src->direct[0], mfsb_blk0.bytes) == MICROS_VFS_RESULT_OK) {
+                && mfsb_read_blk(state, io, vol, src->direct[0], mfsb_blk0.bytes) == VFS_RESULT_OK) {
                 mfsb_blk0.dirents[1].inode = new_pino;
                 (void)mfsb_write_blk(state, io, vol, src->direct[0], mfsb_blk0.bytes);
             }
         }
         ++vol->commit_seq;
         resp->result = RAMFS_RESULT_OK;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    case MICROS_VFS_RAMFS_TRUNCATE: {
+    case VFS_RAMFS_TRUNCATE: {
         r = mfsb_resolve_inode(state, io, req->node, &vol, &ino, &in);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         uint64_t new_size = req->file_offset;
 
         if (new_size > MICROS_MFS_FILE_SIZE_MAX) {
             resp->result = RAMFS_RESULT_NO_SPACE;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (new_size < in.size) {
             uint32_t keep = (uint32_t)((new_size + MFS_BLOCK_SIZE - 1U) / MFS_BLOCK_SIZE);
 
             r = mfsb_free_inode_blocks_from(state, io, vol, &in, keep);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 mfsb_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (keep > 0U && (new_size % MFS_BLOCK_SIZE) != 0U) {
                 uint32_t pb = 0U;
                 bool dirty = false;
 
                 r = mfsb_map_lblock(state, io, vol, &in, keep - 1U, false, &pb, &dirty);
-                if (r == MICROS_VFS_RESULT_OK && pb != 0U) {
-                    if (mfsb_read_blk(state, io, vol, pb, mfsb_blk0.bytes) == MICROS_VFS_RESULT_OK) {
+                if (r == VFS_RESULT_OK && pb != 0U) {
+                    if (mfsb_read_blk(state, io, vol, pb, mfsb_blk0.bytes) == VFS_RESULT_OK) {
                         size_t toff = (size_t)(new_size % MFS_BLOCK_SIZE);
 
                         vfs_zero_bytes(&mfsb_blk0.bytes[toff], MFS_BLOCK_SIZE - toff);
@@ -2083,35 +2083,35 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
         }
         in.size = new_size;
         r = mfsb_write_inode(state, io, vol, ino, &in);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         ++vol->commit_seq;
         resp->result = RAMFS_RESULT_OK;
         resp->file_size = in.size;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    case MICROS_VFS_RAMFS_FSYNC: {
+    case VFS_RAMFS_FSYNC: {
         vol = mfsb_vol_for_node(state, req->node);
         if (vol == NULL) {
-            return MICROS_VFS_BACKEND_INVARIANT;
+            return VFS_BACKEND_INVARIANT;
         }
         r = vfs_blk_sync_dev_ex(
-            state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
+            state, io, (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
         );
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
         } else {
             resp->result = RAMFS_RESULT_OK;
         }
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    case MICROS_VFS_RAMFS_SETATTR: {
+    case VFS_RAMFS_SETATTR: {
         r = mfsb_resolve_inode(state, io, req->node, &vol, &ino, &in);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if ((req->attr_mask & RAMFS_SETATTR_MODE) != 0U) {
             in.mode = (in.mode & MICROS_MFS_MODE_TYPE_MASK) | (req->mode & MFS_MODE_PERMISSIONS);
@@ -2132,19 +2132,19 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
             in.ctime = req->ctime_ns;
         }
         r = mfsb_write_inode(state, io, vol, ino, &in);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
         } else {
             ++vol->commit_seq;
             resp->result = RAMFS_RESULT_OK;
         }
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    case MICROS_VFS_RAMFS_STAT_META: {
+    case VFS_RAMFS_STAT_META: {
         r = mfsb_resolve_inode(state, io, req->node, &vol, &ino, &in);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         resp->result = RAMFS_RESULT_OK;
         resp->node = in.atime;
@@ -2152,20 +2152,20 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
         resp->position = in.ctime;
         resp->count = in.nlink;
         resp->mode = in.mode;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    case MICROS_VFS_RAMFS_STATVFS: {
+    case VFS_RAMFS_STATVFS: {
         vol = mfsb_vol_for_node(state, req->node);
         if (vol == NULL) {
-            return MICROS_VFS_BACKEND_INVARIANT;
+            return VFS_BACKEND_INVARIANT;
         }
         uint32_t bfree = 0U;
         uint32_t ffree = 0U;
 
         r = mfsb_read_blk(state, io, vol, vol->zmap_block, mfsb_blk0.bytes);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         for (uint32_t b = vol->first_data_block; b < vol->data_end; ++b) {
             if (!mfsb_bm_get(mfsb_blk0.bytes, b)) {
@@ -2173,9 +2173,9 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
             }
         }
         r = mfsb_read_blk(state, io, vol, vol->imap_block, mfsb_blk0.bytes);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             mfsb_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         for (uint32_t i = MFS_ROOT_INODE; i < vol->inode_count; ++i) {
             if (!mfsb_bm_get(mfsb_blk0.bytes, i)) {
@@ -2192,10 +2192,10 @@ enum micros_vfs_backend_status vfs_mfs_blk_call(
         resp->position = (uint64_t)total_files | ((uint64_t)ffree << 32);
         resp->count = MICROS_MFS_NAME_MAX;
         resp->mode = (uint32_t)(0x200U + vol->mount_id);
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
     default:
-        return MICROS_VFS_BACKEND_INVARIANT;
+        return VFS_BACKEND_INVARIANT;
     }
     #undef in
 }

@@ -48,9 +48,9 @@ static enum pm_coordinator_error sync_job_state_to_vfs(
     if (
         pm_coordinator_vfs_exchange(
             coordinator, backend, backend_context,
-            MICROS_VFS_CONTROL_SYNC_JOB_STATE, arguments, &result
+            VFS_CONTROL_SYNC_JOB_STATE, arguments, &result
         ) != PM_COORDINATOR_OK
-        || result.result != MICROS_VFS_CONTROL_RESULT_OK
+        || result.result != VFS_CONTROL_RESULT_OK
     ) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
@@ -806,24 +806,24 @@ static enum pm_coordinator_error handle_tiocsctty(
 
     if (rec->pid == rec->sid && !rec->has_ctty) {
         uint64_t arguments[5] = {
-            MICROS_VFS_PTY_ATTACH, rec->endpoint | ((uint64_t)request->flags << 32), rec->sid, rec->pgid, 0,
+            VFS_PTY_ATTACH, rec->endpoint | ((uint64_t)request->flags << 32), rec->sid, rec->pgid, 0,
         };
         struct pm_coordinator_control_result response_vfs;
 
         if (pm_coordinator_vfs_exchange(coordinator, backend, backend_context,
-                MICROS_VFS_CONTROL_PTY_JOB, arguments, &response_vfs) != PM_COORDINATOR_OK) {
+                VFS_CONTROL_PTY_JOB, arguments, &response_vfs) != PM_COORDINATOR_OK) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
-        switch ((enum micros_vfs_control_result)response_vfs.result) {
-        case MICROS_VFS_CONTROL_RESULT_OK:
+        switch ((enum vfs_control_result)response_vfs.result) {
+        case VFS_CONTROL_RESULT_OK:
             if (response_vfs.output[0] != 0) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
             result = PM_RESULT_OK;
             break;
-        case MICROS_VFS_CONTROL_RESULT_STATE: result = PM_RESULT_NOT_TTY; break;
-        case MICROS_VFS_CONTROL_RESULT_DESCRIPTOR: result = PM_RESULT_DESCRIPTOR; break;
-        case MICROS_VFS_CONTROL_RESULT_ACCESS: result = PM_RESULT_ACCESS; break;
+        case VFS_CONTROL_RESULT_STATE: result = PM_RESULT_NOT_TTY; break;
+        case VFS_CONTROL_RESULT_DESCRIPTOR: result = PM_RESULT_DESCRIPTOR; break;
+        case VFS_CONTROL_RESULT_ACCESS: result = PM_RESULT_ACCESS; break;
         default: return PM_COORDINATOR_ERROR_INVARIANT;
         }
     }
@@ -849,24 +849,24 @@ static enum pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
     if (
         pm_coordinator_vfs_exchange(
             coordinator, backend, backend_context,
-            MICROS_VFS_CONTROL_CHECK_TTY, check_args, &check_res
+            VFS_CONTROL_CHECK_TTY, check_args, &check_res
         ) != PM_COORDINATOR_OK
     ) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
-    if (check_res.result == MICROS_VFS_CONTROL_RESULT_DESCRIPTOR) {
+    if (check_res.result == VFS_CONTROL_RESULT_DESCRIPTOR) {
         return pm_coordinator_reply_response(
             request->type, request->reply_token, PM_RESULT_DESCRIPTOR,
             0, PM_EXIT_NONE, 0, response
         );
     }
-    if (check_res.result == MICROS_VFS_CONTROL_RESULT_STATE) {
+    if (check_res.result == VFS_CONTROL_RESULT_STATE) {
         return pm_coordinator_reply_response(
             request->type, request->reply_token, PM_RESULT_NOT_TTY,
             0, PM_EXIT_NONE, 0, response
         );
     }
-    if (check_res.result != MICROS_VFS_CONTROL_RESULT_OK) {
+    if (check_res.result != VFS_CONTROL_RESULT_OK) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
     bool pty = check_res.output[0] != 0;
@@ -946,19 +946,19 @@ static enum pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
     }
     if (pty) {
         uint64_t arguments[5] = {
-            MICROS_VFS_PTY_SET_FOREGROUND, rec->endpoint | ((uint64_t)request->flags << 32),
+            VFS_PTY_SET_FOREGROUND, rec->endpoint | ((uint64_t)request->flags << 32),
             rec->sid, request->child_pid, 0,
         };
 
         err = pm_coordinator_vfs_exchange(coordinator, backend, backend_context,
-                                          MICROS_VFS_CONTROL_PTY_JOB, arguments, &check_res);
+                                          VFS_CONTROL_PTY_JOB, arguments, &check_res);
         if (err == PM_COORDINATOR_OK) {
-            if (check_res.result == MICROS_VFS_CONTROL_RESULT_STATE || check_res.result == MICROS_VFS_CONTROL_RESULT_DESCRIPTOR) {
+            if (check_res.result == VFS_CONTROL_RESULT_STATE || check_res.result == VFS_CONTROL_RESULT_DESCRIPTOR) {
                 return pm_coordinator_reply_response(request->type, request->reply_token,
-                    check_res.result == MICROS_VFS_CONTROL_RESULT_STATE ? PM_RESULT_NOT_TTY : PM_RESULT_DESCRIPTOR,
+                    check_res.result == VFS_CONTROL_RESULT_STATE ? PM_RESULT_NOT_TTY : PM_RESULT_DESCRIPTOR,
                     0, PM_EXIT_NONE, 0, response);
             }
-            if (check_res.result != MICROS_VFS_CONTROL_RESULT_OK || (check_res.output[0] != 0 && check_res.output[2] == 0)) {
+            if (check_res.result != VFS_CONTROL_RESULT_OK || (check_res.output[0] != 0 && check_res.output[2] == 0)) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
             if (check_res.output[2] != 0) {
@@ -1068,16 +1068,16 @@ static enum pm_coordinator_error drain_pty_events(
     void *backend_context
 )
 {
-    const uint64_t arguments[5] = {MICROS_VFS_PTY_POP_EVENT, 0, 0, 0, 0};
+    const uint64_t arguments[5] = {VFS_PTY_POP_EVENT, 0, 0, 0, 0};
     const struct pm_process_handle none = {0};
 
     /* Newly posted events can raise another notification during this batch. */
-    for (size_t i = 0; i < 2 * MICROS_VFS_PTY_CAPACITY; ++i) {
+    for (size_t i = 0; i < 2 * VFS_PTY_CAPACITY; ++i) {
         struct pm_coordinator_control_result result;
 
         if (pm_coordinator_vfs_exchange(coordinator, backend, backend_context,
-                MICROS_VFS_CONTROL_PTY_JOB, arguments, &result) != PM_COORDINATOR_OK
-            || result.result != MICROS_VFS_CONTROL_RESULT_OK) {
+                VFS_CONTROL_PTY_JOB, arguments, &result) != PM_COORDINATOR_OK
+            || result.result != VFS_CONTROL_RESULT_OK) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
         if (result.output[0] == 0) {
@@ -1128,21 +1128,21 @@ static enum pm_coordinator_error drain_bg_ttin_waiters(
         uint64_t job_flags;
         bool is_pty;
         bool is_ttou;
-        uint64_t reply_mode = MICROS_VFS_BG_TTIN_REPLY_IO;
+        uint64_t reply_mode = VFS_BG_TTIN_REPLY_IO;
         uint32_t send_signal = 0;
         uint64_t target_pgid = 0;
         uint64_t target_sid = 0;
 
         pm_common_zero_bytes(peek_args, sizeof(peek_args));
-        peek_args[0] = MICROS_VFS_BG_TTIN_PEEK;
+        peek_args[0] = VFS_BG_TTIN_PEEK;
         pm_common_zero_bytes(reply_args, sizeof(reply_args));
 
         if (
             pm_coordinator_vfs_exchange(
                 coordinator, backend, backend_context,
-                MICROS_VFS_CONTROL_POP_BG_TTIN, peek_args, &peek_res
+                VFS_CONTROL_POP_BG_TTIN, peek_args, &peek_res
             ) != PM_COORDINATOR_OK
-            || peek_res.result != MICROS_VFS_CONTROL_RESULT_OK
+            || peek_res.result != VFS_CONTROL_RESULT_OK
         ) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
@@ -1151,14 +1151,14 @@ static enum pm_coordinator_error drain_bg_ttin_waiters(
         }
         ep = (micros_endpoint_t)peek_res.output[0];
         job_flags = peek_res.output[1];
-        is_pty = (job_flags & MICROS_VFS_BG_JOB_PTY) != 0;
-        is_ttou = (job_flags & MICROS_VFS_BG_JOB_TTOU) != 0;
+        is_pty = (job_flags & VFS_BG_JOB_PTY) != 0;
+        is_ttou = (job_flags & VFS_BG_JOB_TTOU) != 0;
         if (pm_core_find_running_by_endpoint_prevalidated(table, ep, &target, &pid) == PM_MODEL_OK) {
             const struct pm_process_record *rec = &table->records[target.slot];
             uint32_t signo = is_ttou ? MICROS_SIGTTOU : MICROS_SIGTTIN;
             uint64_t sig_bit = MICROS_SIGNAL_BIT(signo);
             bool not_bg = is_pty
-                ? ((job_flags & MICROS_VFS_BG_JOB_NOT_BG) != 0)
+                ? ((job_flags & VFS_BG_JOB_NOT_BG) != 0)
                 : (!rec->has_ctty
                    || table->ctty_sid == 0
                    || rec->sid != table->ctty_sid
@@ -1167,11 +1167,11 @@ static enum pm_coordinator_error drain_bg_ttin_waiters(
             target_pgid = rec->pgid;
             target_sid = rec->sid;
             if (not_bg) {
-                reply_mode = is_ttou ? MICROS_VFS_BG_TTIN_REPLY_ALLOW : MICROS_VFS_BG_TTIN_REPLY_EINTR;
+                reply_mode = is_ttou ? VFS_BG_TTIN_REPLY_ALLOW : VFS_BG_TTIN_REPLY_EINTR;
             } else if ((rec->signals.ignored & sig_bit) != 0 || (rec->signals.mask & sig_bit) != 0) {
-                reply_mode = is_ttou ? MICROS_VFS_BG_TTIN_REPLY_ALLOW : MICROS_VFS_BG_TTIN_REPLY_IO;
+                reply_mode = is_ttou ? VFS_BG_TTIN_REPLY_ALLOW : VFS_BG_TTIN_REPLY_IO;
             } else if (!pm_job_is_pgrp_orphaned(table, target_pgid, target_sid)) {
-                reply_mode = MICROS_VFS_BG_TTIN_REPLY_EINTR;
+                reply_mode = VFS_BG_TTIN_REPLY_EINTR;
                 send_signal = signo;
             }
         }
@@ -1180,9 +1180,9 @@ static enum pm_coordinator_error drain_bg_ttin_waiters(
         if (
             pm_coordinator_vfs_exchange(
                 coordinator, backend, backend_context,
-                MICROS_VFS_CONTROL_POP_BG_TTIN, reply_args, &reply_res
+                VFS_CONTROL_POP_BG_TTIN, reply_args, &reply_res
             ) != PM_COORDINATOR_OK
-            || reply_res.result != MICROS_VFS_CONTROL_RESULT_OK
+            || reply_res.result != VFS_CONTROL_RESULT_OK
         ) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
@@ -1214,7 +1214,7 @@ enum pm_coordinator_error pm_coordinator_vfs_notification(
         coordinator == NULL
         || !job_backend_is_complete(backend)
         || events == 0
-        || (events & ~MICROS_VFS_PM_EVENT_DEFINED_MASK) != 0
+        || (events & ~VFS_PM_EVENT_DEFINED_MASK) != 0
     ) {
         return PM_COORDINATOR_ERROR_ARGUMENT;
     }
@@ -1226,7 +1226,7 @@ enum pm_coordinator_error pm_coordinator_vfs_notification(
     }
     table = coordinator->table;
     if (table->ctty_sid != 0 && table->ctty_fg_pgid != 0) {
-        if ((events & MICROS_VFS_PM_EVENT_SIGINT) != 0) {
+        if ((events & VFS_PM_EVENT_SIGINT) != 0) {
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context,
                 table->ctty_fg_pgid, table->ctty_sid, MICROS_SIGINT,
@@ -1236,7 +1236,7 @@ enum pm_coordinator_error pm_coordinator_vfs_notification(
                 return err;
             }
         }
-        if ((events & MICROS_VFS_PM_EVENT_SIGQUIT) != 0) {
+        if ((events & VFS_PM_EVENT_SIGQUIT) != 0) {
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context,
                 table->ctty_fg_pgid, table->ctty_sid, MICROS_SIGQUIT,
@@ -1246,7 +1246,7 @@ enum pm_coordinator_error pm_coordinator_vfs_notification(
                 return err;
             }
         }
-        if ((events & MICROS_VFS_PM_EVENT_SIGTSTP) != 0) {
+        if ((events & VFS_PM_EVENT_SIGTSTP) != 0) {
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context,
                 table->ctty_fg_pgid, table->ctty_sid, MICROS_SIGTSTP,
@@ -1256,7 +1256,7 @@ enum pm_coordinator_error pm_coordinator_vfs_notification(
                 return err;
             }
         }
-        if ((events & MICROS_VFS_PM_EVENT_SIGWINCH) != 0) {
+        if ((events & VFS_PM_EVENT_SIGWINCH) != 0) {
             err = pm_job_post_signal_to_pgrp(
                 coordinator, backend, backend_context,
                 table->ctty_fg_pgid, table->ctty_sid, MICROS_SIGWINCH,
@@ -1267,19 +1267,19 @@ enum pm_coordinator_error pm_coordinator_vfs_notification(
             }
         }
     }
-    if ((events & MICROS_VFS_PM_EVENT_BG_TTIN) != 0) {
+    if ((events & VFS_PM_EVENT_BG_TTIN) != 0) {
         err = drain_bg_ttin_waiters(coordinator, backend, backend_context);
         if (err != PM_COORDINATOR_OK) {
             return err;
         }
     }
-    if ((events & MICROS_VFS_PM_EVENT_PTY) != 0) {
+    if ((events & VFS_PM_EVENT_PTY) != 0) {
         err = drain_pty_events(coordinator, backend, backend_context);
         if (err != PM_COORDINATOR_OK) {
             return err;
         }
     }
-    if ((events & MICROS_VFS_PM_EVENT_SANDBOX) != 0) {
+    if ((events & VFS_PM_EVENT_SANDBOX) != 0) {
         err = pm_sandbox_drain_vfs_kills(coordinator, backend, backend_context);
         if (err != PM_COORDINATOR_OK) {
             return err;

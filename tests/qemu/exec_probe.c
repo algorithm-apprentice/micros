@@ -15,7 +15,7 @@ static bool close_fd(uint32_t descriptor)
     struct micros_application_vfs_result result;
 
     return micros_application_close(descriptor, &result) == MICROS_APPLICATION_CLIENT_OK
-        && result.result == MICROS_VFS_RESULT_OK;
+        && result.result == VFS_RESULT_OK;
 }
 
 static bool write_all(uint32_t fd, const uint8_t *bytes, size_t count)
@@ -24,16 +24,16 @@ static bool write_all(uint32_t fd, const uint8_t *bytes, size_t count)
 
     return micros_application_write_all(&client, fd, bytes, count, &result)
             == MICROS_APPLICATION_CLIENT_OK
-        && result == MICROS_VFS_RESULT_OK;
+        && result == VFS_RESULT_OK;
 }
 
 static bool fd_flags_are(uint32_t fd, uint32_t flags)
 {
     struct micros_application_vfs_result result;
 
-    return micros_application_fcntl(fd, MICROS_VFS_FCNTL_GETFD, 0, &result)
+    return micros_application_fcntl(fd, VFS_FCNTL_GETFD, 0, &result)
             == MICROS_APPLICATION_CLIENT_OK
-        && result.result == MICROS_VFS_RESULT_OK
+        && result.result == VFS_RESULT_OK
         && result.descriptor == flags;
 }
 
@@ -104,14 +104,14 @@ static int run_stage1(void)
 
     /* 1. Mark fd 3 FD_CLOEXEC and seek fd 5 (/etc/motd) to -5 from EOF. */
     if (
-        micros_application_fcntl(3, MICROS_VFS_FCNTL_SETFD, MICROS_VFS_FD_CLOEXEC, &vfs_result)
+        micros_application_fcntl(3, VFS_FCNTL_SETFD, VFS_FD_CLOEXEC, &vfs_result)
             != MICROS_APPLICATION_CLIENT_OK
-        || vfs_result.result != MICROS_VFS_RESULT_OK
-        || !fd_flags_are(3, MICROS_VFS_FD_CLOEXEC)
+        || vfs_result.result != VFS_RESULT_OK
+        || !fd_flags_are(3, VFS_FD_CLOEXEC)
         || !fd_flags_are(4, 0)
-        || micros_application_lseek(5, -5, MICROS_VFS_SEEK_END, &vfs_result)
+        || micros_application_lseek(5, -5, VFS_SEEK_END, &vfs_result)
             != MICROS_APPLICATION_CLIENT_OK
-        || vfs_result.result != MICROS_VFS_RESULT_OK
+        || vfs_result.result != VFS_RESULT_OK
     ) {
         return 11;
     }
@@ -150,7 +150,7 @@ static int run_stage1(void)
         ) != MICROS_APPLICATION_CLIENT_OK
         || pm_result.result != PM_RESULT_NOT_FOUND
         || dyn[0] != UINT8_C(0x5a)
-        || !fd_flags_are(3, MICROS_VFS_FD_CLOEXEC)
+        || !fd_flags_are(3, VFS_FD_CLOEXEC)
     ) {
         return 14;
     }
@@ -198,12 +198,12 @@ static int run_stage2(int argc, char *argv[], char *envp[])
 
     /* 2. Verify FD_CLOEXEC fd 3 is closed, non-CLOEXEC fd 4 is open, seeked fd 5 reads "amfs\n". */
     if (
-        micros_application_fcntl(3, MICROS_VFS_FCNTL_GETFD, 0, &vfs_result)
+        micros_application_fcntl(3, VFS_FCNTL_GETFD, 0, &vfs_result)
             != MICROS_APPLICATION_CLIENT_OK
-        || vfs_result.result != MICROS_VFS_RESULT_DESCRIPTOR
+        || vfs_result.result != VFS_RESULT_DESCRIPTOR
         || !fd_flags_are(4, 0)
         || micros_application_read(&client, 5, 5, &vfs_result) != MICROS_APPLICATION_CLIENT_OK
-        || vfs_result.result != MICROS_VFS_RESULT_OK
+        || vfs_result.result != VFS_RESULT_OK
         || vfs_result.count != 5
         || !micros_text_bytes_equal(client.page, (const uint8_t *)"amfs\n", 5)
         || !close_fd(5)
@@ -233,7 +233,7 @@ static int run_stage2(int argc, char *argv[], char *envp[])
     if (
         !write_all(4, (const uint8_t *)"STAGE2-OK\n", 10)
         || micros_application_dup2(4, 1, 0, &vfs_result) != MICROS_APPLICATION_CLIENT_OK
-        || vfs_result.result != MICROS_VFS_RESULT_OK
+        || vfs_result.result != VFS_RESULT_OK
         || !close_fd(4)
     ) {
         return 25;
@@ -261,8 +261,8 @@ static bool run_parent(void)
     size_t expected_ps_len = 0;
 
     if (
-        micros_application_pipe(MICROS_VFS_FD_CLOEXEC, &vfs_result) != MICROS_APPLICATION_CLIENT_OK
-        || vfs_result.result != MICROS_VFS_RESULT_OK
+        micros_application_pipe(VFS_FD_CLOEXEC, &vfs_result) != MICROS_APPLICATION_CLIENT_OK
+        || vfs_result.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -271,7 +271,7 @@ static bool run_parent(void)
 
     if (
         micros_application_pipe(0, &vfs_result) != MICROS_APPLICATION_CLIENT_OK
-        || vfs_result.result != MICROS_VFS_RESULT_OK
+        || vfs_result.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -279,9 +279,9 @@ static bool run_parent(void)
     keep_w = vfs_result.mode;
 
     if (
-        micros_application_open(&client, "/etc/motd", MICROS_VFS_OPEN_READ, 0, &vfs_result)
+        micros_application_open(&client, "/etc/motd", VFS_OPEN_READ, 0, &vfs_result)
             != MICROS_APPLICATION_CLIENT_OK
-        || vfs_result.result != MICROS_VFS_RESULT_OK
+        || vfs_result.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -319,7 +319,7 @@ static bool run_parent(void)
         if (
             micros_application_read(&client, cloexec_r, sizeof(cloexec_buf) - cloexec_len, &vfs_result)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vfs_result.result != MICROS_VFS_RESULT_OK
+            || vfs_result.result != VFS_RESULT_OK
         ) {
             return false;
         }
@@ -346,7 +346,7 @@ static bool run_parent(void)
         if (
             micros_application_read(&client, keep_r, sizeof(keep_buf) - keep_len, &vfs_result)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vfs_result.result != MICROS_VFS_RESULT_OK
+            || vfs_result.result != VFS_RESULT_OK
         ) {
             return false;
         }

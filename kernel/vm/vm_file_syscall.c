@@ -200,7 +200,7 @@ enum micros_syscall_return vm_file_syscall_handle(
         )) {
         return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
     }
-    vfs = micros_bootstrap_control_find_binding(bootstrap, MICROS_VFS_SERVICE_ID);
+    vfs = micros_bootstrap_control_find_binding(bootstrap, VFS_SERVICE_ID);
     pm = micros_bootstrap_control_find_binding(bootstrap, bootstrap->plan.pm_service_id);
     if (vfs == NULL || pm == NULL) {
         return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);

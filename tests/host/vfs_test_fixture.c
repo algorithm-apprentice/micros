@@ -3,9 +3,9 @@
 
 #include <string.h>
 
-static enum micros_vfs_backend_status fixture_reply_application(
+static enum vfs_backend_status fixture_reply_application(
     void *context,
-    const struct micros_vfs_result_action *result
+    const struct vfs_result_action *result
 )
 {
     struct vfs_test_fixture *fixture = context;
@@ -18,10 +18,10 @@ static enum micros_vfs_backend_status fixture_reply_application(
         || fixture->async_reply_count
             >= sizeof(fixture->async_replies) / sizeof(fixture->async_replies[0])
     ) {
-        return MICROS_VFS_BACKEND_INVARIANT;
+        return VFS_BACKEND_INVARIANT;
     }
     fixture->async_replies[fixture->async_reply_count++] = *result;
-    return MICROS_VFS_BACKEND_OK;
+    return VFS_BACKEND_OK;
 }
 
 static bool fixture_vm_authorize_shared(
@@ -65,7 +65,7 @@ static bool fixture_vm_populate_shared(
     size_t slot = (size_t)(grant - UINT32_C(0x100));
     if (!fixture->backend_grants[slot].active
         || fixture->backend_grants[slot].endpoint != fixture->vm_endpoint
-        || fixture->backend_grants[slot].length != MICROS_VFS_TRANSFER_MAX) {
+        || fixture->backend_grants[slot].length != VFS_TRANSFER_MAX) {
         return false;
     }
     ++fixture->vm_populate_calls;

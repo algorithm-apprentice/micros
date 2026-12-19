@@ -13,10 +13,10 @@ struct micros_vfs_mfs {
     micros_endpoint_t endpoint;
 };
 
-enum micros_vfs_backend_status micros_vfs_mfs_call(
+enum vfs_backend_status vfs_mfs_call(
     const struct micros_vfs_mfs *mount,
-    const struct micros_vfs_ramfs_request *request,
-    struct micros_vfs_ramfs_response *response
+    const struct vfs_ramfs_request *request,
+    struct vfs_ramfs_response *response
 );
 
 #endif

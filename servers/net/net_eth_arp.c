@@ -303,9 +303,9 @@ static void ndp_send_ns(
     icmp[24] = 1U;
     icmp[25] = 1U;
     net_copy(&icmp[26], state->cfg.mac, 6U);
-    uint16_t ck = net_ipv6_l4_checksum(src_ip, dst_ip, MICROS_VFS_IPPROTO_ICMPV6, icmp, sizeof(icmp));
+    uint16_t ck = net_ipv6_l4_checksum(src_ip, dst_ip, VFS_IPPROTO_ICMPV6, icmp, sizeof(icmp));
     net_wr16(&icmp[2], ck);
-    (void)net_ipv6_tx(state, io, 0U, src_ip, dst_ip, MICROS_VFS_IPPROTO_ICMPV6, 255U, icmp, sizeof(icmp));
+    (void)net_ipv6_tx(state, io, 0U, src_ip, dst_ip, VFS_IPPROTO_ICMPV6, 255U, icmp, sizeof(icmp));
 }
 
 void net_ndp_rx(
@@ -363,11 +363,11 @@ void net_ndp_rx(
             na[25] = 1U;
             net_copy(&na[26], state->cfg.mac, 6U);
             uint16_t ck = net_ipv6_l4_checksum(
-                target, reply_dst, MICROS_VFS_IPPROTO_ICMPV6, na, sizeof(na)
+                target, reply_dst, VFS_IPPROTO_ICMPV6, na, sizeof(na)
             );
             net_wr16(&na[2], ck);
             (void)net_ipv6_tx(
-                state, io, 0U, target, reply_dst, MICROS_VFS_IPPROTO_ICMPV6, 255U, na, sizeof(na)
+                state, io, 0U, target, reply_dst, VFS_IPPROTO_ICMPV6, 255U, na, sizeof(na)
             );
         }
     } else if (type == NET_ICMPV6_NEIGHBOR_ADV && len >= 24U) {

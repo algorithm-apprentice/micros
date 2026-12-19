@@ -39,7 +39,7 @@ static bool cat_write_error(const char *path)
             5,
             &result
         ) != MICROS_APPLICATION_CLIENT_OK
-        || result != MICROS_VFS_RESULT_OK
+        || result != VFS_RESULT_OK
         || micros_application_write_all(
             &cat_client,
             2,
@@ -47,7 +47,7 @@ static bool cat_write_error(const char *path)
             path_length,
             &result
         ) != MICROS_APPLICATION_CLIENT_OK
-        || result != MICROS_VFS_RESULT_OK
+        || result != VFS_RESULT_OK
         || micros_application_write_all(
             &cat_client,
             2,
@@ -58,7 +58,7 @@ static bool cat_write_error(const char *path)
     ) {
         return false;
     }
-    return result == MICROS_VFS_RESULT_OK;
+    return result == VFS_RESULT_OK;
 }
 
 static int cat_copy_descriptor(
@@ -80,7 +80,7 @@ static int cat_copy_descriptor(
         ) {
             return -1;
         }
-        if (read_result.result != MICROS_VFS_RESULT_OK) {
+        if (read_result.result != VFS_RESULT_OK) {
             return cat_write_error(display) ? 1 : -1;
         }
         if (read_result.count == 0) {
@@ -97,7 +97,7 @@ static int cat_copy_descriptor(
         ) {
             return -1;
         }
-        if (write_result != MICROS_VFS_RESULT_OK) {
+        if (write_result != VFS_RESULT_OK) {
             return cat_write_error(display) ? 1 : -1;
         }
     }
@@ -113,14 +113,14 @@ static int cat_copy_path(const char *path)
         micros_application_open(
             &cat_client,
             path,
-            MICROS_VFS_OPEN_READ,
+            VFS_OPEN_READ,
             0,
             &open_result
         ) != MICROS_APPLICATION_CLIENT_OK
     ) {
         return -1;
     }
-    if (open_result.result != MICROS_VFS_RESULT_OK) {
+    if (open_result.result != VFS_RESULT_OK) {
         return cat_write_error(path) ? 1 : -1;
     }
     result = cat_copy_descriptor(open_result.descriptor, path);
@@ -135,7 +135,7 @@ static int cat_copy_path(const char *path)
     if (result < 0) {
         return result;
     }
-    if (close_result.result != MICROS_VFS_RESULT_OK) {
+    if (close_result.result != VFS_RESULT_OK) {
         return cat_write_error(path) ? 1 : -1;
     }
     return result;

@@ -73,7 +73,7 @@ static int ps_write(
     ) {
         return -1;
     }
-    return result == MICROS_VFS_RESULT_OK ? 0 : 1;
+    return result == VFS_RESULT_OK ? 0 : 1;
 }
 
 static bool ps_write_error(void)

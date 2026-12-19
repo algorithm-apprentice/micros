@@ -222,40 +222,40 @@ enum pm_coordinator_step pm_coordinator_classify_vfs_result(
     struct pm_coordinator_spawn *spawn, uint32_t command, int32_t result
 )
 {
-    if (result == MICROS_VFS_CONTROL_RESULT_OK) {
+    if (result == VFS_CONTROL_RESULT_OK) {
         return PM_COORDINATOR_ADVANCED;
     }
     if (
-        result == MICROS_VFS_CONTROL_RESULT_NO_SPACE
-        && (command == MICROS_VFS_CONTROL_PREPARE_IMAGE
-            || command == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS
-            || command == MICROS_VFS_CONTROL_COMMIT_HIDDEN)
+        result == VFS_CONTROL_RESULT_NO_SPACE
+        && (command == VFS_CONTROL_PREPARE_IMAGE
+            || command == VFS_CONTROL_PREPARE_DESCRIPTORS
+            || command == VFS_CONTROL_COMMIT_HIDDEN)
     ) {
         spawn->rejection = PM_RESULT_NO_SPACE;
         return PM_COORDINATOR_REJECTED;
     }
-    if (command == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS
-        && result == MICROS_VFS_CONTROL_RESULT_DESCRIPTOR) {
+    if (command == VFS_CONTROL_PREPARE_DESCRIPTORS
+        && result == VFS_CONTROL_RESULT_DESCRIPTOR) {
         spawn->rejection = PM_RESULT_DESCRIPTOR;
         return PM_COORDINATOR_REJECTED;
     }
-    if (command != MICROS_VFS_CONTROL_PREPARE_IMAGE) {
+    if (command != VFS_CONTROL_PREPARE_IMAGE) {
         return PM_COORDINATOR_CORRUPT;
     }
     switch (result) {
-    case MICROS_VFS_CONTROL_RESULT_NOT_FOUND:
+    case VFS_CONTROL_RESULT_NOT_FOUND:
         spawn->rejection = PM_RESULT_NOT_FOUND;
         break;
-    case MICROS_VFS_CONTROL_RESULT_ACCESS:
+    case VFS_CONTROL_RESULT_ACCESS:
         spawn->rejection = PM_RESULT_ACCESS;
         break;
-    case MICROS_VFS_CONTROL_RESULT_TOO_BIG:
+    case VFS_CONTROL_RESULT_TOO_BIG:
         spawn->rejection = PM_RESULT_TOO_BIG;
         break;
-    case MICROS_VFS_CONTROL_RESULT_IO:
+    case VFS_CONTROL_RESULT_IO:
         spawn->rejection = PM_RESULT_IO;
         break;
-    case MICROS_VFS_CONTROL_RESULT_EXECUTABLE:
+    case VFS_CONTROL_RESULT_EXECUTABLE:
         spawn->rejection = PM_RESULT_EXECUTABLE;
         break;
     default:

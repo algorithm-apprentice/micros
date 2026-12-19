@@ -13,7 +13,7 @@ int micros_application_main(int argc, char *argv[], char *envp[])
             argv[i] == NULL
             || micros_application_unlink(&rmtmp_client, argv[i], &res)
                 != MICROS_APPLICATION_CLIENT_OK
-            || res.result != MICROS_VFS_RESULT_OK
+            || res.result != VFS_RESULT_OK
         ) {
             return 1;
         }

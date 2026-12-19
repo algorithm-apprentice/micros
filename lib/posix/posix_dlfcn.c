@@ -805,8 +805,8 @@ static bool dl_fd_read_at(void *ctx, uint64_t offset, uint8_t *dst, size_t lengt
         size_t chunk = length - total;
         int cslot = -1;
 
-        if (chunk > MICROS_VFS_TRANSFER_MAX) {
-            chunk = MICROS_VFS_TRANSFER_MAX;
+        if (chunk > VFS_TRANSFER_MAX) {
+            chunk = VFS_TRANSFER_MAX;
         }
         client = micros_posix_acquire_client(&cslot);
         if (client == NULL) {
@@ -814,7 +814,7 @@ static bool dl_fd_read_at(void *ctx, uint64_t offset, uint8_t *dst, size_t lengt
             return false;
         }
         cerr = micros_application_read(client, (uint32_t)r->fd, chunk, &res);
-        if (cerr == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_OK) {
+        if (cerr == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK) {
             if (res.count > 0) {
                 memcpy(dst + total, client->page, res.count);
                 total += (size_t)res.count;
@@ -827,7 +827,7 @@ static bool dl_fd_read_at(void *ctx, uint64_t offset, uint8_t *dst, size_t lengt
             continue;
         }
         micros_posix_release_client(cslot);
-        if (cerr == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_INTERRUPTED) {
+        if (cerr == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_INTERRUPTED) {
             continue;
         }
         r->cursor_known = false;

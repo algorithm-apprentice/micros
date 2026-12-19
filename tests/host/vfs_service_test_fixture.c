@@ -84,20 +84,20 @@ vfs_service_test_request_message(const struct vfs_service_test_context *context,
         .reply_token = UINT64_C(0x55),
     };
 
-    vfs_service_test_write_u32_le(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    vfs_service_test_write_u32_le(&message.payload[0], VFS_PROTOCOL_VERSION);
     return message;
 }
 
 struct micros_ipc_message
 vfs_service_test_pm_control_message(const struct vfs_service_test_context *context,
-                                    enum micros_vfs_control_command command) {
+                                    enum vfs_control_command command) {
     struct micros_ipc_message message = {
         .source = context->pm_endpoint,
-        .type = MICROS_VFS_MESSAGE_PM_CONTROL,
+        .type = VFS_MESSAGE_PM_CONTROL,
         .reply_token = UINT64_C(0x66),
     };
 
-    vfs_service_test_write_u32_le(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    vfs_service_test_write_u32_le(&message.payload[0], VFS_PROTOCOL_VERSION);
     vfs_service_test_write_u32_le(&message.payload[4], (uint32_t)command);
     return message;
 }
@@ -106,14 +106,14 @@ struct micros_bootstrap_service_config vfs_service_test_production_config(void) 
     struct micros_bootstrap_service_config config = {
         .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,
         .manifest_version = MICROS_BOOTSTRAP_MANIFEST_VERSION,
-        .service_id = MICROS_VFS_SERVICE_ID,
+        .service_id = VFS_SERVICE_ID,
         .self_endpoint = UINT32_C(0x00001005),
         .launcher_endpoint = UINT32_C(0x00001000),
-        .service_count = MICROS_VFS_SERVICE_ID,
+        .service_count = VFS_SERVICE_ID,
     };
     size_t index;
 
-    for (index = 0; index < MICROS_VFS_SERVICE_ID; ++index) {
+    for (index = 0; index < VFS_SERVICE_ID; ++index) {
         config.services[index].service_id = (uint32_t)index + 1;
         config.services[index].endpoint = UINT32_C(0x00001000) + (uint32_t)index;
     }
@@ -124,23 +124,23 @@ struct micros_bootstrap_service_config
 vfs_service_test_config(const struct vfs_service_test_context *context) {
     struct micros_bootstrap_service_config config = vfs_service_test_production_config();
 
-    config.service_count = MICROS_VFS_SERVICE_ID + 1;
+    config.service_count = VFS_SERVICE_ID + 1;
     config.services[6].service_id = 7;
     config.services[6].endpoint = context->application_endpoint;
     return config;
 }
 
 bool vfs_service_test_initialize_fixture(struct vfs_service_test_context *context) {
-    enum micros_vfs_trusted_result result;
+    enum vfs_trusted_result result;
 
     vfs_test_fixture_initialize(&context->fixture, context->vfs_endpoint, context->vm_endpoint,
                                 context->pm_endpoint, context->ramfs_endpoint,
                                 context->tty_endpoint);
-    return (micros_vfs_state_initialize(
+    return (vfs_state_initialize(
                 &context->state, context->vfs_endpoint, context->vm_endpoint, context->pm_endpoint,
-                context->ramfs_endpoint, context->tty_endpoint) == MICROS_VFS_CORE_OK &&
-            micros_vfs_mount(&context->state, &context->fixture.io) == MICROS_VFS_CORE_OK &&
-            micros_vfs_attach_console(&context->state, context->application_endpoint, 0, &result) ==
-                MICROS_VFS_CORE_OK &&
-            result == MICROS_VFS_TRUSTED_OK);
+                context->ramfs_endpoint, context->tty_endpoint) == VFS_CORE_OK &&
+            micros_vfs_mount(&context->state, &context->fixture.io) == VFS_CORE_OK &&
+            vfs_attach_console(&context->state, context->application_endpoint, 0, &result) ==
+                VFS_CORE_OK &&
+            result == VFS_TRUSTED_OK);
 }

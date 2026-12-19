@@ -520,8 +520,8 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     vfs.fixture.io.query_lockstat = mock_vfs_query_lockstat;
     {
         const char *path = "/proc/lockstat";
-        struct micros_vfs_request oreq = vfs_core_test_request(&vfs, MICROS_VFS_MESSAGE_OPEN);
-        struct micros_vfs_result_action oact = {0};
+        struct vfs_request oreq = vfs_core_test_request(&vfs, VFS_MESSAGE_OPEN);
+        struct vfs_result_action oact = {0};
         micros_grant_t g = vfs_test_fixture_add_application_grant(
             &vfs.fixture, vfs.application_endpoint, MICROS_GRANT_PERMISSION_READ,
             (const uint8_t *)path, strlen(path) + 1U
@@ -530,11 +530,11 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
         oreq.source = vfs.application_endpoint;
         oreq.grant = g;
         oreq.path_length = (uint32_t)(strlen(path) + 1U);
-        oreq.open_flags = MICROS_VFS_OPEN_READ;
-        CHECK(micros_vfs_handle_request(&vfs.state, &oreq, &vfs.fixture.io, &oact) == MICROS_VFS_CORE_OK);
-        CHECK(oact.result == MICROS_VFS_RESULT_OK);
+        oreq.open_flags = VFS_OPEN_READ;
+        CHECK(vfs_handle_request(&vfs.state, &oreq, &vfs.fixture.io, &oact) == VFS_CORE_OK);
+        CHECK(oact.result == VFS_RESULT_OK);
         /* Validate VFS state WHILE /proc/lockstat descriptor is open! */
-        CHECK(micros_vfs_state_validate(&vfs.state) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_state_validate(&vfs.state) == VFS_CORE_OK);
 
         uint8_t rbuf[1024];
         memset(rbuf, 0, sizeof(rbuf));
@@ -542,14 +542,14 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
             &vfs.fixture, vfs.application_endpoint, MICROS_GRANT_PERMISSION_WRITE,
             rbuf, sizeof(rbuf) - 1U
         );
-        struct micros_vfs_request rreq = vfs_core_test_request(&vfs, MICROS_VFS_MESSAGE_READ);
-        struct micros_vfs_result_action ract = {0};
+        struct vfs_request rreq = vfs_core_test_request(&vfs, VFS_MESSAGE_READ);
+        struct vfs_result_action ract = {0};
         rreq.source = vfs.application_endpoint;
         rreq.descriptor = oact.descriptor;
         rreq.grant = rg;
         rreq.count = (uint32_t)(sizeof(rbuf) - 1U);
-        CHECK(micros_vfs_handle_request(&vfs.state, &rreq, &vfs.fixture.io, &ract) == MICROS_VFS_CORE_OK);
-        CHECK(ract.result == MICROS_VFS_RESULT_OK && ract.transferred_count > 0U);
+        CHECK(vfs_handle_request(&vfs.state, &rreq, &vfs.fixture.io, &ract) == VFS_CORE_OK);
+        CHECK(ract.result == VFS_RESULT_OK && ract.transferred_count > 0U);
         uint8_t *gbytes = vfs_test_fixture_application_bytes(&vfs.fixture, rg);
         CHECK(gbytes != NULL && ract.transferred_count < sizeof(rbuf));
         memcpy(rbuf, gbytes, (size_t)ract.transferred_count);

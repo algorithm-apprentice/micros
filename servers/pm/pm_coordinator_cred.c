@@ -37,7 +37,7 @@ enum pm_coordinator_error pm_cred_sync_ids_to_vfs(
 )
 {
     uint64_t args[5] = {
-        MICROS_VFS_SYNC_CRED_IDS | ((uint64_t)record->endpoint << 32),
+        VFS_SYNC_CRED_IDS | ((uint64_t)record->endpoint << 32),
         (uint64_t)record->ruid | ((uint64_t)record->euid << 32),
         (uint64_t)record->rgid | ((uint64_t)record->egid << 32),
         0,
@@ -47,9 +47,9 @@ enum pm_coordinator_error pm_cred_sync_ids_to_vfs(
 
     if (
         pm_coordinator_vfs_exchange(
-            coordinator, backend, backend_context, MICROS_VFS_CONTROL_SYNC_CRED, args, &res
+            coordinator, backend, backend_context, VFS_CONTROL_SYNC_CRED, args, &res
         ) != PM_COORDINATOR_OK
-        || res.result != MICROS_VFS_CONTROL_RESULT_OK
+        || res.result != VFS_CONTROL_RESULT_OK
     ) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
@@ -64,7 +64,7 @@ static enum pm_coordinator_error cred_sync_groups_to_vfs(
 )
 {
     uint64_t args[5] = {
-        MICROS_VFS_SYNC_CRED_GROUPS
+        VFS_SYNC_CRED_GROUPS
             | ((uint64_t)record->ngroups << 8)
             | ((uint64_t)record->endpoint << 32),
         (uint64_t)record->groups[0] | ((uint64_t)record->groups[1] << 32),
@@ -76,9 +76,9 @@ static enum pm_coordinator_error cred_sync_groups_to_vfs(
 
     if (
         pm_coordinator_vfs_exchange(
-            coordinator, backend, backend_context, MICROS_VFS_CONTROL_SYNC_CRED, args, &res
+            coordinator, backend, backend_context, VFS_CONTROL_SYNC_CRED, args, &res
         ) != PM_COORDINATOR_OK
-        || res.result != MICROS_VFS_CONTROL_RESULT_OK
+        || res.result != VFS_CONTROL_RESULT_OK
     ) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
@@ -98,14 +98,14 @@ enum pm_coordinator_error pm_cred_apply_exec_setid(
     uint32_t exec_gid = (uint32_t)(owner_word >> 32);
     bool changed = false;
 
-    if ((setid_mask & MICROS_VFS_MODE_ISUID) != 0) {
+    if ((setid_mask & VFS_MODE_ISUID) != 0) {
         if (record->euid != exec_uid) {
             changed = true;
         }
         record->euid = exec_uid;
         record->suid = exec_uid;
     }
-    if ((setid_mask & MICROS_VFS_MODE_ISGID) != 0) {
+    if ((setid_mask & VFS_MODE_ISGID) != 0) {
         if (record->egid != exec_gid) {
             changed = true;
         }

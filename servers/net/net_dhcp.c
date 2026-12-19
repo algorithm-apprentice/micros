@@ -64,7 +64,7 @@ static void dhcp_send_message(
     net_wr16(&udp[2], 67U);
     net_wr16(&udp[4], (uint16_t)ulen);
     net_wr16(&udp[6], 0U);
-    uint16_t ck = net_ipv4_l4_checksum(0U, UINT32_C(0xffffffff), MICROS_VFS_IPPROTO_UDP, udp, ulen);
+    uint16_t ck = net_ipv4_l4_checksum(0U, UINT32_C(0xffffffff), VFS_IPPROTO_UDP, udp, ulen);
     net_wr16(&udp[6], ck == 0U ? UINT16_C(0xffff) : ck);
 
     /* Bypass src_be auto-fill by building raw IPv4 header with src 0.0.0.0 -> 255.255.255.255 */
@@ -77,7 +77,7 @@ static void dhcp_send_message(
     net_wr16(&ip[4], ++state->ipv4_id_seq);
     net_wr16(&ip[6], UINT16_C(0x4000));
     ip[8] = 64U;
-    ip[9] = MICROS_VFS_IPPROTO_UDP;
+    ip[9] = VFS_IPPROTO_UDP;
     ip[10] = 0U;
     ip[11] = 0U;
     net_zero(&ip[12], 4U);

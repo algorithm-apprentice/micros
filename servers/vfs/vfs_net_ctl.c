@@ -937,13 +937,13 @@ bool vfs_net_ctl_parse(
             if (ctl_tok_eq(t[4], l[4], "any")) {
                 out->u8_d = 0U;
             } else if (ctl_tok_eq(t[4], l[4], "icmp")) {
-                out->u8_d = MICROS_VFS_IPPROTO_ICMP;
+                out->u8_d = VFS_IPPROTO_ICMP;
             } else if (ctl_tok_eq(t[4], l[4], "tcp")) {
-                out->u8_d = MICROS_VFS_IPPROTO_TCP;
+                out->u8_d = VFS_IPPROTO_TCP;
             } else if (ctl_tok_eq(t[4], l[4], "udp")) {
-                out->u8_d = MICROS_VFS_IPPROTO_UDP;
+                out->u8_d = VFS_IPPROTO_UDP;
             } else if (ctl_tok_eq(t[4], l[4], "icmpv6")) {
-                out->u8_d = MICROS_VFS_IPPROTO_ICMPV6;
+                out->u8_d = VFS_IPPROTO_ICMPV6;
             } else {
                 return false;
             }
@@ -1540,9 +1540,9 @@ bool vfs_net_ctl_parse(
                     return false;
                 }
                 if (ctl_tok_eq(tp, lp, "tcp")) {
-                    out->u8_a = MICROS_VFS_IPPROTO_TCP;
+                    out->u8_a = VFS_IPPROTO_TCP;
                 } else if (ctl_tok_eq(tp, lp, "udp")) {
-                    out->u8_a = MICROS_VFS_IPPROTO_UDP;
+                    out->u8_a = VFS_IPPROTO_UDP;
                 } else {
                     return false;
                 }

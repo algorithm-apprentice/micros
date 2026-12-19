@@ -22,12 +22,12 @@ enum {
     BLK_CRYPT_TAGS_PER_BLOCK = 128,
     BLK_CRYPT_MIN_BACKING_BLOCKS = 4,
 
-    MICROS_VFS_LOOP_CAPACITY = 4,
-    MICROS_VFS_CRYPT_CAPACITY = 4,
-    MICROS_VFS_MFS_BLK_CAPACITY = 2,
-    MICROS_VFS_BLK_NAME_MAX = 32,
-    MICROS_VFS_BLK_PATH_MAX = 128,
-    MICROS_VFS_BLK_PASS_MAX = 128,
+    VFS_LOOP_CAPACITY = 4,
+    VFS_CRYPT_CAPACITY = 4,
+    VFS_MFS_BLK_CAPACITY = 2,
+    VFS_BLK_NAME_MAX = 32,
+    VFS_BLK_PATH_MAX = 128,
+    VFS_BLK_PASS_MAX = 128,
 };
 
 #define BLK_CRYPT_MAGIC_0 ((uint8_t)'M')
@@ -114,9 +114,9 @@ struct micros_blkctl_wire {
     uint64_t auth_failures;
     uint32_t cipher_id;
     uint32_t sector_size;
-    char name[MICROS_VFS_BLK_NAME_MAX];
-    char path[MICROS_VFS_BLK_PATH_MAX];
-    uint8_t passphrase[MICROS_VFS_BLK_PASS_MAX];
+    char name[VFS_BLK_NAME_MAX];
+    char path[VFS_BLK_PATH_MAX];
+    uint8_t passphrase[VFS_BLK_PASS_MAX];
 };
 
 _Static_assert(sizeof(struct micros_blkctl_wire) == 368, "blkctl wire struct size must be fixed");

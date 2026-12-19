@@ -17,10 +17,10 @@ struct probe_vfs_result {
 };
 
 struct vfs_service_probe_context {
-    uint8_t buffer[MICROS_VFS_TRANSFER_MAX];
+    uint8_t buffer[VFS_TRANSFER_MAX];
 };
 
-_Static_assert(sizeof(struct vfs_service_probe_context) == MICROS_VFS_TRANSFER_MAX,
+_Static_assert(sizeof(struct vfs_service_probe_context) == VFS_TRANSFER_MAX,
                "VFS service probe context must remain one transfer page");
 
 void probe_clear_bytes(void *storage, size_t size);

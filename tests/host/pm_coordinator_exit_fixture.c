@@ -45,9 +45,9 @@ micros_runtime_result_t coordinator_exit_fixture_vfs(
         return MICROS_SYSCALL_ABI_STATE;
     }
     spawn_fixture_result(message, fixture->coordinator.bindings.vfs,
-                         MICROS_VFS_MESSAGE_PM_CONTROL_RESULT, MICROS_VFS_CONTROL_EXIT_PROCESS,
+                         VFS_MESSAGE_PM_CONTROL_RESULT, VFS_CONTROL_EXIT_PROCESS,
                          fixture->fail_step == COORDINATOR_MOCK_VFS_EXIT
-                            ? MICROS_VFS_CONTROL_RESULT_STATE : MICROS_VFS_CONTROL_RESULT_OK);
+                            ? VFS_CONTROL_RESULT_STATE : VFS_CONTROL_RESULT_OK);
     if (fixture->fail_step != COORDINATOR_MOCK_VFS_EXIT) {
         fixture->vfs_process_live = false;
         fixture->descriptors_live = false;

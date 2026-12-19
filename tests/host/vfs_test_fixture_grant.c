@@ -62,7 +62,7 @@ struct vfs_test_backend_grant *vfs_test_fixture_lookup_backend_grant(
     return &fixture->backend_grants[slot];
 }
 
-enum micros_vfs_client_result vfs_test_fixture_client_validate(
+enum vfs_client_result vfs_test_fixture_client_validate(
     void *context,
     micros_endpoint_t endpoint,
     micros_grant_t grant,
@@ -75,7 +75,7 @@ enum micros_vfs_client_result vfs_test_fixture_client_validate(
 
     ++fixture->client_validate_calls;
     if (fixture->reject_client_validate) {
-        return MICROS_VFS_CLIENT_REJECTED;
+        return VFS_CLIENT_REJECTED;
     }
     return resolve_application_grant(
         fixture,
@@ -85,13 +85,13 @@ enum micros_vfs_client_result vfs_test_fixture_client_validate(
         length,
         permission
     ) == NULL
-        ? MICROS_VFS_CLIENT_REJECTED
-        : MICROS_VFS_CLIENT_OK;
+        ? VFS_CLIENT_REJECTED
+        : VFS_CLIENT_OK;
 }
 
-enum micros_vfs_client_result vfs_test_fixture_client_copy(
+enum vfs_client_result vfs_test_fixture_client_copy(
     void *context,
-    enum micros_vfs_client_direction direction,
+    enum vfs_client_direction direction,
     micros_endpoint_t endpoint,
     micros_grant_t grant,
     uint64_t offset,
@@ -104,7 +104,7 @@ enum micros_vfs_client_result vfs_test_fixture_client_copy(
 
     ++fixture->client_copy_calls;
     if (fixture->reject_client_copy || local == NULL) {
-        return MICROS_VFS_CLIENT_REJECTED;
+        return VFS_CLIENT_REJECTED;
     }
     record = resolve_application_grant(
         fixture,
@@ -112,14 +112,14 @@ enum micros_vfs_client_result vfs_test_fixture_client_copy(
         grant,
         offset,
         length,
-        direction == MICROS_VFS_CLIENT_FROM_APPLICATION
+        direction == VFS_CLIENT_FROM_APPLICATION
             ? MICROS_GRANT_PERMISSION_READ
             : MICROS_GRANT_PERMISSION_WRITE
     );
     if (record == NULL) {
-        return MICROS_VFS_CLIENT_REJECTED;
+        return VFS_CLIENT_REJECTED;
     }
-    if (direction == MICROS_VFS_CLIENT_FROM_APPLICATION) {
+    if (direction == VFS_CLIENT_FROM_APPLICATION) {
         memcpy(local, &record->bytes[offset], length);
     } else {
         memcpy(
@@ -128,10 +128,10 @@ enum micros_vfs_client_result vfs_test_fixture_client_copy(
             length
         );
     }
-    return MICROS_VFS_CLIENT_OK;
+    return VFS_CLIENT_OK;
 }
 
-enum micros_vfs_backend_grant_result
+enum vfs_backend_grant_result
 vfs_test_fixture_backend_grant_create(
     void *context,
     micros_endpoint_t endpoint,
@@ -161,7 +161,7 @@ vfs_test_fixture_backend_grant_create(
             || (
                 endpoint != fixture->vm_endpoint
                 && (
-                    length > MICROS_VFS_TRANSFER_MAX
+                    length > VFS_TRANSFER_MAX
                     || (
                         permission != MICROS_GRANT_PERMISSION_READ
                         && permission
@@ -178,7 +178,7 @@ vfs_test_fixture_backend_grant_create(
         )
         || grant == NULL
     ) {
-        return MICROS_VFS_BACKEND_GRANT_INVARIANT;
+        return VFS_BACKEND_GRANT_INVARIANT;
     }
     if (
         fixture->force_backend_grant_capacity
@@ -189,7 +189,7 @@ vfs_test_fixture_backend_grant_create(
         )
         || fixture->backend_grant_count >= MICROS_GRANT_CAPACITY
     ) {
-        return MICROS_VFS_BACKEND_GRANT_CAPACITY;
+        return VFS_BACKEND_GRANT_CAPACITY;
     }
     for (slot = 0; slot < MICROS_GRANT_CAPACITY; ++slot) {
         if (!fixture->backend_grants[slot].active) {
@@ -205,13 +205,13 @@ vfs_test_fixture_backend_grant_create(
             *grant = (micros_grant_t)(
                 UINT32_C(0x100) + slot
             );
-            return MICROS_VFS_BACKEND_GRANT_OK;
+            return VFS_BACKEND_GRANT_OK;
         }
     }
-    return MICROS_VFS_BACKEND_GRANT_INVARIANT;
+    return VFS_BACKEND_GRANT_INVARIANT;
 }
 
-enum micros_vfs_backend_status vfs_test_fixture_backend_grant_revoke(
+enum vfs_backend_status vfs_test_fixture_backend_grant_revoke(
     void *context,
     micros_grant_t grant
 )
@@ -224,14 +224,14 @@ enum micros_vfs_backend_status vfs_test_fixture_backend_grant_revoke(
         fixture->force_backend_revoke_invariant
         || grant < UINT32_C(0x100)
     ) {
-        return MICROS_VFS_BACKEND_INVARIANT;
+        return VFS_BACKEND_INVARIANT;
     }
     slot = grant - UINT32_C(0x100);
     if (
         slot >= MICROS_GRANT_CAPACITY
         || !fixture->backend_grants[slot].active
     ) {
-        return MICROS_VFS_BACKEND_INVARIANT;
+        return VFS_BACKEND_INVARIANT;
     }
     memset(
         &fixture->backend_grants[slot],
@@ -239,7 +239,7 @@ enum micros_vfs_backend_status vfs_test_fixture_backend_grant_revoke(
         sizeof(fixture->backend_grants[slot])
     );
     --fixture->backend_grant_count;
-    return MICROS_VFS_BACKEND_OK;
+    return VFS_BACKEND_OK;
 }
 
 micros_grant_t vfs_test_fixture_add_application_grant(
@@ -252,7 +252,7 @@ micros_grant_t vfs_test_fixture_add_application_grant(
 {
     size_t slot;
 
-    if (length > MICROS_VFS_TRANSFER_MAX) {
+    if (length > VFS_TRANSFER_MAX) {
         return MICROS_GRANT_NONE;
     }
     for (

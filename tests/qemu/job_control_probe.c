@@ -21,7 +21,7 @@ static bool write_line(const char *text)
     }
     return micros_application_write_all(&client, 1, (const uint8_t *)text, len, &ignored)
         == MICROS_APPLICATION_CLIENT_OK
-        && ignored == MICROS_VFS_RESULT_OK;
+        && ignored == VFS_RESULT_OK;
 }
 
 static bool str_eq(const char *a, const char *b)
@@ -80,7 +80,7 @@ static bool check_pgid_and_sid(void)
     /* 2. Parent sets childA's pgid to childA before childA execs. */
     if (
         micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -126,7 +126,7 @@ static bool check_pgid_and_sid(void)
     /* 3. ChildB execs /sbin/jobtest exec_hold -> parent setpgid(childB, childB) returns ACCESS! */
     if (
         micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -134,7 +134,7 @@ static bool check_pgid_and_sid(void)
     w0 = vr.mode;
     if (
         micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -154,9 +154,9 @@ static bool check_pgid_and_sid(void)
         (void)micros_application_close(w1, &vr);
         if (
             micros_application_dup2(w0, 4, 0, &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || micros_application_dup2(r1, 5, 0, &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
         ) {
             micros_application_exit(21);
         }
@@ -174,7 +174,7 @@ static bool check_pgid_and_sid(void)
     (void)micros_application_close(r1, &vr);
     if (
         micros_application_read(&client, r0, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || client.page[0] != 'E'
         || micros_application_setpgid(child_pid, child_pid, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_ACCESS
@@ -265,7 +265,7 @@ static bool check_tc_and_pgid_wait_kill(void)
 
     if (
         micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -393,7 +393,7 @@ static bool check_bg_ttin_and_orphan(void)
 
     if (
         micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -434,7 +434,7 @@ static bool check_bg_ttin_and_orphan(void)
              * when subshell exits, PM orphans our pgrp and delivers SIGHUP + SIGCONT! */
             if (
                 micros_application_read(&client, 0, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-                || vr.result != MICROS_VFS_RESULT_INTERRUPTED
+                || vr.result != VFS_RESULT_INTERRUPTED
                 || hup_count != 1
             ) {
                 micros_application_exit(53);
@@ -442,7 +442,7 @@ static bool check_bg_ttin_and_orphan(void)
             /* Now orphaned -> background console read must fail immediately with EIO! */
             if (
                 micros_application_read(&client, 0, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-                || vr.result != MICROS_VFS_RESULT_IO
+                || vr.result != VFS_RESULT_IO
             ) {
                 micros_application_exit(54);
             }
@@ -476,12 +476,12 @@ static bool check_bg_ttin_and_orphan(void)
         || pm.exit_code != 0
         /* Worker writes "O" after surviving SIGHUP+SIGCONT and observing orphaned EIO, then exits. */
         || micros_application_read(&client, r_done, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || vr.count != 1
         || client.page[0] != 'O'
         /* Wait for pipe EOF confirming worker closed its write end during exit. */
         || micros_application_read(&client, r_done, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || vr.count != 0
         || micros_application_close(r_done, &vr) != MICROS_APPLICATION_CLIENT_OK
     ) {
@@ -508,7 +508,7 @@ static bool check_uart_ctrl_c_and_z(void)
 
     if (
         micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -516,7 +516,7 @@ static bool check_uart_ctrl_c_and_z(void)
     bg_w = vr.mode;
     if (
         micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -524,7 +524,7 @@ static bool check_uart_ctrl_c_and_z(void)
     fg_w = vr.mode;
     if (
         micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -532,7 +532,7 @@ static bool check_uart_ctrl_c_and_z(void)
     sync_w = vr.mode;
     if (
         micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -566,7 +566,7 @@ static bool check_uart_ctrl_c_and_z(void)
             || micros_application_write(&client, sync_w, (const uint8_t *)"B", 1, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
             || micros_application_read(&client, bg_r, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || client.page[0] != 'D'
             || bg_sig_count != 0
         ) {
@@ -602,9 +602,9 @@ static bool check_uart_ctrl_c_and_z(void)
          * (releasing VFS state->pending!), verifies console is unlocked, and resumes us with SIGCONT. */
         if (
             micros_application_read(&client, fg_r, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || micros_application_read(&client, 0, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_INTERRUPTED
+            || vr.result != VFS_RESULT_INTERRUPTED
             || micros_application_write(&client, fg_ack_w, (const uint8_t *)"R", 1, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
         ) {
@@ -624,10 +624,10 @@ static bool check_uart_ctrl_c_and_z(void)
     /* Wait until both BG and FG have joined their own process groups. */
     if (
         micros_application_read(&client, sync_r, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || vr.count != 1
         || micros_application_read(&client, sync_r, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || vr.count != 1
         || micros_application_close(sync_r, &vr) != MICROS_APPLICATION_CLIENT_OK
         /* Give controlling terminal foreground to FG (pgid == fg_pid), release FG into read(0). */
@@ -643,7 +643,7 @@ static bool check_uart_ctrl_c_and_z(void)
         if (micros_application_stat(&client, "/", &vr) != MICROS_APPLICATION_CLIENT_OK) {
             return false;
         }
-        if (vr.result == MICROS_VFS_RESULT_BUSY) {
+        if (vr.result == VFS_RESULT_BUSY) {
             break;
         }
     }
@@ -658,7 +658,7 @@ static bool check_uart_ctrl_c_and_z(void)
         || pm.exit_kind != PM_EXIT_STOPPED
         || pm.exit_code != MICROS_SIGTSTP
         || micros_application_stat(&client, "/", &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || !write_line("MICROS_JOB_CONSOLE_UNLOCKED\n")
         /* Resume FG and verify its cancelled console read(0) returned INTERRUPTED! */
         || micros_application_kill_group(fg_pid, MICROS_SIGCONT, &pm)
@@ -671,7 +671,7 @@ static bool check_uart_ctrl_c_and_z(void)
         || pm.exit_kind != PM_EXIT_CONTINUED
         || pm.exit_code != MICROS_SIGCONT
         || micros_application_read(&client, fg_ack_r, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || client.page[0] != 'R'
         || micros_application_close(fg_ack_r, &vr) != MICROS_APPLICATION_CLIENT_OK
         /* Now exercise real hardware UART Ctrl-Z (0x1a) and Ctrl-C (0x03)! */

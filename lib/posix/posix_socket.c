@@ -26,13 +26,13 @@ static bool encode_sock_flags(int posix_flags, uint32_t *vfs_flags_out)
         return false;
     }
     if ((posix_flags & SOCK_NONBLOCK) != 0) {
-        out |= MICROS_VFS_SOCK_FLAG_NONBLOCK;
+        out |= VFS_SOCK_FLAG_NONBLOCK;
     }
     if ((posix_flags & SOCK_CLOEXEC) != 0) {
-        out |= MICROS_VFS_SOCK_FLAG_CLOEXEC;
+        out |= VFS_SOCK_FLAG_CLOEXEC;
     }
     if ((posix_flags & SOCK_CLOFORK) != 0) {
-        out |= MICROS_VFS_SOCK_FLAG_CLOFORK;
+        out |= VFS_SOCK_FLAG_CLOFORK;
     }
     *vfs_flags_out = out;
     return true;
@@ -41,7 +41,7 @@ static bool encode_sock_flags(int posix_flags, uint32_t *vfs_flags_out)
 static int encode_sockaddr_to_wire(
     const struct sockaddr *addr,
     socklen_t addrlen,
-    struct micros_vfs_socket_addr_wire *wire
+    struct vfs_socket_addr_wire *wire
 )
 {
     (void)micros_runtime_memset(wire, 0, sizeof(*wire));
@@ -54,7 +54,7 @@ static int encode_sockaddr_to_wire(
     sa_family_t fam = addr->sa_family;
 
     if (fam == AF_UNSPEC) {
-        wire->family = MICROS_VFS_AF_UNSPEC;
+        wire->family = VFS_AF_UNSPEC;
         return 0;
     }
     if (fam == AF_UNIX) {
@@ -74,10 +74,10 @@ static int encode_sockaddr_to_wire(
         while (len < max_len && un->sun_path[len] != '\0') {
             ++len;
         }
-        if (len == 0 || len >= MICROS_VFS_SOCKET_UNIX_PATH_MAX) {
+        if (len == 0 || len >= VFS_SOCKET_UNIX_PATH_MAX) {
             return EINVAL;
         }
-        wire->family = MICROS_VFS_AF_UNIX;
+        wire->family = VFS_AF_UNIX;
         wire->path_len = (uint32_t)len;
         (void)micros_runtime_memcpy(wire->path, un->sun_path, len);
         return 0;
@@ -89,7 +89,7 @@ static int encode_sockaddr_to_wire(
         struct sockaddr_in sin;
 
         (void)micros_runtime_memcpy(&sin, addr, sizeof(sin));
-        wire->family = MICROS_VFS_AF_INET;
+        wire->family = VFS_AF_INET;
         wire->port = sin.sin_port;
         wire->ipv4 = sin.sin_addr.s_addr;
         return 0;
@@ -101,7 +101,7 @@ static int encode_sockaddr_to_wire(
         struct sockaddr_in6 sin6;
 
         (void)micros_runtime_memcpy(&sin6, addr, sizeof(sin6));
-        wire->family = MICROS_VFS_AF_INET6;
+        wire->family = VFS_AF_INET6;
         wire->port = sin6.sin6_port;
         wire->ipv4 = sin6.sin6_flowinfo;
         wire->reserved = sin6.sin6_scope_id;
@@ -112,7 +112,7 @@ static int encode_sockaddr_to_wire(
 }
 
 static void decode_wire_to_sockaddr(
-    const struct micros_vfs_socket_addr_wire *wire,
+    const struct vfs_socket_addr_wire *wire,
     struct sockaddr *addr,
     socklen_t *addrlen
 )
@@ -120,7 +120,7 @@ static void decode_wire_to_sockaddr(
     if (addr == NULL || addrlen == NULL) {
         return;
     }
-    if (wire->family == MICROS_VFS_AF_INET) {
+    if (wire->family == VFS_AF_INET) {
         struct sockaddr_in sin;
 
         (void)micros_runtime_memset(&sin, 0, sizeof(sin));
@@ -135,7 +135,7 @@ static void decode_wire_to_sockaddr(
         *addrlen = (socklen_t)sizeof(sin);
         return;
     }
-    if (wire->family == MICROS_VFS_AF_INET6) {
+    if (wire->family == VFS_AF_INET6) {
         struct sockaddr_in6 sin6;
 
         (void)micros_runtime_memset(&sin6, 0, sizeof(sin6));
@@ -152,11 +152,11 @@ static void decode_wire_to_sockaddr(
         *addrlen = (socklen_t)sizeof(sin6);
         return;
     }
-    if (wire->family == MICROS_VFS_AF_UNIX) {
+    if (wire->family == VFS_AF_UNIX) {
         struct sockaddr_un un;
         size_t off = offsetof(struct sockaddr_un, sun_path);
-        uint32_t plen = wire->path_len < MICROS_VFS_SOCKET_UNIX_PATH_MAX
-            ? wire->path_len : (MICROS_VFS_SOCKET_UNIX_PATH_MAX - 1U);
+        uint32_t plen = wire->path_len < VFS_SOCKET_UNIX_PATH_MAX
+            ? wire->path_len : (VFS_SOCKET_UNIX_PATH_MAX - 1U);
 
         (void)micros_runtime_memset(&un, 0, sizeof(un));
         un.sun_family = AF_UNIX;
@@ -230,12 +230,12 @@ int socket(int domain, int type, int protocol)
     }
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
-        NULL, (uint32_t)domain, MICROS_VFS_SOCKET_CREATE,
+        NULL, (uint32_t)domain, VFS_SOCKET_CREATE,
         (uint32_t)base_type | vfs_flags | ((uint32_t)protocol << 16),
         0U, 0U, &res
     );
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return (int)res.descriptor;
@@ -255,12 +255,12 @@ int socketpair(int domain, int type, int protocol, int socket_vector[2])
     }
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
-        NULL, (uint32_t)domain, MICROS_VFS_SOCKET_PAIR,
+        NULL, (uint32_t)domain, VFS_SOCKET_PAIR,
         (uint32_t)base_type | vfs_flags | ((uint32_t)protocol << 16),
         0U, 0U, &res
     );
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     socket_vector[0] = (int)res.descriptor;
@@ -279,7 +279,7 @@ int bind(int sockfd, const struct sockaddr *address, socklen_t address_len)
     if (client == NULL) {
         return -1;
     }
-    struct micros_vfs_socket_wire *wire = (struct micros_vfs_socket_wire *)client->page;
+    struct vfs_socket_wire *wire = (struct vfs_socket_wire *)client->page;
 
     (void)micros_runtime_memset(wire, 0, sizeof(*wire));
     int enc_err = encode_sockaddr_to_wire(address, address_len, &wire->addr);
@@ -290,11 +290,11 @@ int bind(int sockfd, const struct sockaddr *address, socklen_t address_len)
     }
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
-        client, (uint32_t)sockfd, MICROS_VFS_SOCKET_BIND, 0U,
+        client, (uint32_t)sockfd, VFS_SOCKET_BIND, 0U,
         MICROS_GRANT_PERMISSION_READ, sizeof(*wire), &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -308,10 +308,10 @@ int listen(int sockfd, int backlog)
     uint32_t bl = backlog <= 0 ? 1U : (uint32_t)backlog;
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
-        NULL, (uint32_t)sockfd, MICROS_VFS_SOCKET_LISTEN, bl, 0U, 0U, &res
+        NULL, (uint32_t)sockfd, VFS_SOCKET_LISTEN, bl, 0U, 0U, &res
     );
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -345,20 +345,20 @@ int accept4(int sockfd, struct sockaddr *restrict address, socklen_t *restrict a
     if (client == NULL) {
         return -1;
     }
-    struct micros_vfs_socket_wire *wire = (struct micros_vfs_socket_wire *)client->page;
+    struct vfs_socket_wire *wire = (struct vfs_socket_wire *)client->page;
 
     (void)micros_runtime_memset(wire, 0, sizeof(*wire));
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
-        client, (uint32_t)sockfd, MICROS_VFS_SOCKET_ACCEPT, vfs_flags,
+        client, (uint32_t)sockfd, VFS_SOCKET_ACCEPT, vfs_flags,
         MICROS_GRANT_PERMISSION_WRITE, sizeof(*wire), &res
     );
-    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_OK
+    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK
         && address != NULL && address_len != NULL) {
         decode_wire_to_sockaddr(&wire->addr, address, address_len);
     }
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return (int)res.descriptor;
@@ -380,7 +380,7 @@ int connect(int sockfd, const struct sockaddr *address, socklen_t address_len)
     if (client == NULL) {
         return -1;
     }
-    struct micros_vfs_socket_wire *wire = (struct micros_vfs_socket_wire *)client->page;
+    struct vfs_socket_wire *wire = (struct vfs_socket_wire *)client->page;
 
     (void)micros_runtime_memset(wire, 0, sizeof(*wire));
     int enc_err = encode_sockaddr_to_wire(address, address_len, &wire->addr);
@@ -391,11 +391,11 @@ int connect(int sockfd, const struct sockaddr *address, socklen_t address_len)
     }
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
-        client, (uint32_t)sockfd, MICROS_VFS_SOCKET_CONNECT, 0U,
+        client, (uint32_t)sockfd, VFS_SOCKET_CONNECT, 0U,
         MICROS_GRANT_PERMISSION_READ, sizeof(*wire), &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -411,13 +411,13 @@ static uint32_t map_send_flags(int flags, bool *valid)
         return 0;
     }
     if ((flags & MSG_DONTWAIT) != 0) {
-        out |= MICROS_VFS_MSG_DONTWAIT;
+        out |= VFS_MSG_DONTWAIT;
     }
     if ((flags & MSG_NOSIGNAL) != 0) {
-        out |= MICROS_VFS_MSG_NOSIGNAL;
+        out |= VFS_MSG_NOSIGNAL;
     }
     if ((flags & MSG_EOR) != 0) {
-        out |= MICROS_VFS_MSG_EOR;
+        out |= VFS_MSG_EOR;
     }
     *valid = true;
     return out;
@@ -434,22 +434,22 @@ static uint32_t map_recv_flags(int flags, bool *valid)
         return 0;
     }
     if ((flags & MSG_PEEK) != 0) {
-        out |= MICROS_VFS_MSG_PEEK;
+        out |= VFS_MSG_PEEK;
     }
     if ((flags & MSG_TRUNC) != 0) {
-        out |= MICROS_VFS_MSG_TRUNC;
+        out |= VFS_MSG_TRUNC;
     }
     if ((flags & MSG_DONTWAIT) != 0) {
-        out |= MICROS_VFS_MSG_DONTWAIT;
+        out |= VFS_MSG_DONTWAIT;
     }
     if ((flags & MSG_WAITALL) != 0) {
-        out |= MICROS_VFS_MSG_WAITALL;
+        out |= VFS_MSG_WAITALL;
     }
     if ((flags & MSG_CMSG_CLOEXEC) != 0) {
-        out |= MICROS_VFS_MSG_CMSG_CLOEXEC;
+        out |= VFS_MSG_CMSG_CLOEXEC;
     }
     if ((flags & MSG_CMSG_CLOFORK) != 0) {
-        out |= MICROS_VFS_MSG_CMSG_CLOFORK;
+        out |= VFS_MSG_CMSG_CLOFORK;
     }
     *valid = true;
     return out;
@@ -483,7 +483,7 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
         }
         total_len += message->msg_iov[i].iov_len;
     }
-    if (total_len > MICROS_VFS_SOCKET_PAYLOAD_MAX) {
+    if (total_len > VFS_SOCKET_PAYLOAD_MAX) {
         int stype = 0;
         socklen_t slen = (socklen_t)sizeof(stype);
 
@@ -500,7 +500,7 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
     if (client == NULL) {
         return -1;
     }
-    struct micros_vfs_socket_wire *wire = (struct micros_vfs_socket_wire *)client->page;
+    struct vfs_socket_wire *wire = (struct vfs_socket_wire *)client->page;
 
     (void)micros_runtime_memset(wire, 0, sizeof(*wire));
     if (message->msg_name != NULL && message->msg_namelen > 0) {
@@ -533,7 +533,7 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
                 size_t datalen = (size_t)cm->cmsg_len - CMSG_LEN(0);
                 size_t n = datalen / sizeof(int);
 
-                if (wire->fd_count + n > MICROS_VFS_SOCKET_SCM_RIGHTS_MAX) {
+                if (wire->fd_count + n > VFS_SOCKET_SCM_RIGHTS_MAX) {
                     micros_posix_release_client(slot);
                     return micros_posix_set_errno(EMSGSIZE);
                 }
@@ -549,14 +549,14 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
         }
     }
     /* Gather payload bytes from iovec into client->page + 192. */
-    uint8_t *dst = client->page + MICROS_VFS_SOCKET_WIRE_HEADER_SIZE;
+    uint8_t *dst = client->page + VFS_SOCKET_WIRE_HEADER_SIZE;
     size_t copied = 0;
 
-    for (int i = 0; i < message->msg_iovlen && copied < MICROS_VFS_SOCKET_PAYLOAD_MAX; ++i) {
+    for (int i = 0; i < message->msg_iovlen && copied < VFS_SOCKET_PAYLOAD_MAX; ++i) {
         size_t take = message->msg_iov[i].iov_len;
 
-        if (take > MICROS_VFS_SOCKET_PAYLOAD_MAX - copied) {
-            take = MICROS_VFS_SOCKET_PAYLOAD_MAX - copied;
+        if (take > VFS_SOCKET_PAYLOAD_MAX - copied) {
+            take = VFS_SOCKET_PAYLOAD_MAX - copied;
         }
         if (take > 0) {
             (void)micros_runtime_memcpy(dst + copied, message->msg_iov[i].iov_base, take);
@@ -566,12 +566,12 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
     wire->data_len = (uint32_t)copied;
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
-        client, (uint32_t)sockfd, MICROS_VFS_SOCKET_SEND, vfs_flags,
-        MICROS_GRANT_PERMISSION_READ, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + copied, &res
+        client, (uint32_t)sockfd, VFS_SOCKET_SEND, vfs_flags,
+        MICROS_GRANT_PERMISSION_READ, VFS_SOCKET_WIRE_HEADER_SIZE + copied, &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
-        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_BROKEN_PIPE
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
+        if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_BROKEN_PIPE
             && (flags & MSG_NOSIGNAL) == 0) {
             (void)raise(SIGPIPE);
         }
@@ -625,12 +625,12 @@ static ssize_t recvmsg_once(
         size_t avail = (size_t)message->msg_controllen - CMSG_LEN(0);
 
         max_fds = (uint32_t)(avail / sizeof(int));
-        if (max_fds > MICROS_VFS_SOCKET_SCM_RIGHTS_MAX) {
-            max_fds = MICROS_VFS_SOCKET_SCM_RIGHTS_MAX;
+        if (max_fds > VFS_SOCKET_SCM_RIGHTS_MAX) {
+            max_fds = VFS_SOCKET_SCM_RIGHTS_MAX;
         }
     }
-    size_t cap = max_bytes > MICROS_VFS_SOCKET_PAYLOAD_MAX
-        ? MICROS_VFS_SOCKET_PAYLOAD_MAX : max_bytes;
+    size_t cap = max_bytes > VFS_SOCKET_PAYLOAD_MAX
+        ? VFS_SOCKET_PAYLOAD_MAX : max_bytes;
     int slot = -1;
     struct micros_application_client *client = micros_posix_acquire_client(&slot);
 
@@ -639,17 +639,17 @@ static ssize_t recvmsg_once(
     }
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
-        client, (uint32_t)sockfd, MICROS_VFS_SOCKET_RECV,
+        client, (uint32_t)sockfd, VFS_SOCKET_RECV,
         vfs_flags | (max_fds << 16),
-        MICROS_GRANT_PERMISSION_WRITE, MICROS_VFS_SOCKET_WIRE_HEADER_SIZE + cap, &res
+        MICROS_GRANT_PERMISSION_WRITE, VFS_SOCKET_WIRE_HEADER_SIZE + cap, &res
     );
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         micros_posix_release_client(slot);
         return micros_posix_fail_vfs(err, res.result);
     }
-    const struct micros_vfs_socket_wire *wire = (const struct micros_vfs_socket_wire *)client->page;
-    const uint8_t *src = client->page + MICROS_VFS_SOCKET_WIRE_HEADER_SIZE;
+    const struct vfs_socket_wire *wire = (const struct vfs_socket_wire *)client->page;
+    const uint8_t *src = client->page + VFS_SOCKET_WIRE_HEADER_SIZE;
     size_t copy_len = (size_t)res.count;
 
     if (copy_len > cap) {
@@ -685,10 +685,10 @@ static ssize_t recvmsg_once(
         message->msg_namelen = nlen;
     }
     message->msg_flags = 0;
-    if ((wire->flags & MICROS_VFS_MSG_TRUNC) != 0) {
+    if ((wire->flags & VFS_MSG_TRUNC) != 0) {
         message->msg_flags |= MSG_TRUNC;
     }
-    if ((wire->flags & MICROS_VFS_MSG_CTRUNC) != 0) {
+    if ((wire->flags & VFS_MSG_CTRUNC) != 0) {
         message->msg_flags |= MSG_CTRUNC;
     }
     if (message->msg_control != NULL) {
@@ -842,10 +842,10 @@ int shutdown(int sockfd, int how)
     }
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
-        NULL, (uint32_t)sockfd, MICROS_VFS_SOCKET_SHUTDOWN, (uint32_t)how, 0U, 0U, &res
+        NULL, (uint32_t)sockfd, VFS_SOCKET_SHUTDOWN, (uint32_t)how, 0U, 0U, &res
     );
 
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -853,7 +853,7 @@ int shutdown(int sockfd, int how)
 
 static int sock_getname(
     int sockfd,
-    enum micros_vfs_socket_command cmd,
+    enum vfs_socket_command cmd,
     struct sockaddr *restrict address,
     socklen_t *restrict address_len
 )
@@ -873,15 +873,15 @@ static int sock_getname(
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
         client, (uint32_t)sockfd, cmd, 0U,
-        MICROS_GRANT_PERMISSION_WRITE, sizeof(struct micros_vfs_socket_wire), &res
+        MICROS_GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire), &res
     );
-    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_OK) {
-        const struct micros_vfs_socket_wire *wire =
-            (const struct micros_vfs_socket_wire *)client->page;
+    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK) {
+        const struct vfs_socket_wire *wire =
+            (const struct vfs_socket_wire *)client->page;
         decode_wire_to_sockaddr(&wire->addr, address, address_len);
     }
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -889,12 +889,12 @@ static int sock_getname(
 
 int getsockname(int sockfd, struct sockaddr *restrict address, socklen_t *restrict address_len)
 {
-    return sock_getname(sockfd, MICROS_VFS_SOCKET_GETSOCKNAME, address, address_len);
+    return sock_getname(sockfd, VFS_SOCKET_GETSOCKNAME, address, address_len);
 }
 
 int getpeername(int sockfd, struct sockaddr *restrict address, socklen_t *restrict address_len)
 {
-    return sock_getname(sockfd, MICROS_VFS_SOCKET_GETPEERNAME, address, address_len);
+    return sock_getname(sockfd, VFS_SOCKET_GETPEERNAME, address, address_len);
 }
 
 int getsockopt(
@@ -920,14 +920,14 @@ int getsockopt(
     struct micros_application_vfs_result res = {0};
     uint32_t arg = ((uint32_t)level << 16) | (uint32_t)option_name;
     enum micros_application_client_error err = micros_application_socket_call(
-        client, (uint32_t)sockfd, MICROS_VFS_SOCKET_GETSOCKOPT, arg,
-        MICROS_GRANT_PERMISSION_WRITE, sizeof(struct micros_vfs_socket_wire), &res
+        client, (uint32_t)sockfd, VFS_SOCKET_GETSOCKOPT, arg,
+        MICROS_GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire), &res
     );
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         micros_posix_release_client(slot);
         return micros_posix_fail_vfs(err, res.result);
     }
-    const struct micros_vfs_socket_wire *wire = (const struct micros_vfs_socket_wire *)client->page;
+    const struct vfs_socket_wire *wire = (const struct vfs_socket_wire *)client->page;
 
     if (level == SOL_SOCKET && option_name == SO_LINGER) {
         struct linger lg = {.l_onoff = (int)wire->opt_val[0], .l_linger = (int)wire->opt_val[1]};
@@ -989,7 +989,7 @@ int setsockopt(
     if (client == NULL) {
         return -1;
     }
-    struct micros_vfs_socket_wire *wire = (struct micros_vfs_socket_wire *)client->page;
+    struct vfs_socket_wire *wire = (struct vfs_socket_wire *)client->page;
 
     (void)micros_runtime_memset(wire, 0, sizeof(*wire));
     if (level == SOL_SOCKET && option_name == SO_LINGER) {
@@ -1035,11 +1035,11 @@ int setsockopt(
     struct micros_application_vfs_result res = {0};
     uint32_t arg = ((uint32_t)level << 16) | (uint32_t)option_name;
     enum micros_application_client_error err = micros_application_socket_call(
-        client, (uint32_t)sockfd, MICROS_VFS_SOCKET_SETSOCKOPT, arg,
+        client, (uint32_t)sockfd, VFS_SOCKET_SETSOCKOPT, arg,
         MICROS_GRANT_PERMISSION_READ, sizeof(*wire), &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -1083,7 +1083,7 @@ ssize_t readv(int fd, const struct iovec *iov, int iovcnt)
     if (iovcnt == 1) {
         return read(fd, iov[0].iov_base, iov[0].iov_len);
     }
-    size_t chunk = total_req > MICROS_VFS_TRANSFER_MAX ? MICROS_VFS_TRANSFER_MAX : total_req;
+    size_t chunk = total_req > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : total_req;
     uint8_t *buf = chunk <= sizeof(small_buf) ? small_buf : (uint8_t *)malloc(chunk);
 
     if (buf == NULL) {
@@ -1140,7 +1140,7 @@ ssize_t writev(int fd, const struct iovec *iov, int iovcnt)
     if (iovcnt == 1) {
         return write(fd, iov[0].iov_base, iov[0].iov_len);
     }
-    size_t chunk_cap = total_req > MICROS_VFS_TRANSFER_MAX ? MICROS_VFS_TRANSFER_MAX : total_req;
+    size_t chunk_cap = total_req > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : total_req;
     uint8_t *buf = chunk_cap <= sizeof(small_buf) ? small_buf : (uint8_t *)malloc(chunk_cap);
 
     if (buf == NULL) {

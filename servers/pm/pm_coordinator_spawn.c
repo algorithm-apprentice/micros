@@ -65,7 +65,7 @@ static enum pm_coordinator_step prepare_vfs_image(struct pm_coordinator_spawn *s
     arguments[3] = (uint64_t)spawn->request_size << 32 | grant;
     arguments[4] = (uint64_t)spawn->init;
     if (pm_coordinator_build_vfs_control(
-        MICROS_VFS_CONTROL_PREPARE_IMAGE, arguments, &message
+        VFS_CONTROL_PREPARE_IMAGE, arguments, &message
     ) != PM_COORDINATOR_PROTOCOL_OK) {
         return PM_COORDINATOR_CORRUPT;
     }
@@ -78,13 +78,13 @@ static enum pm_coordinator_step prepare_vfs_image(struct pm_coordinator_spawn *s
     if (
         status != MICROS_SYSCALL_ABI_OK
         || pm_coordinator_decode_vfs_result(
-            spawn->coordinator->bindings.vfs, MICROS_VFS_CONTROL_PREPARE_IMAGE, &message, &result
+            spawn->coordinator->bindings.vfs, VFS_CONTROL_PREPARE_IMAGE, &message, &result
         ) != PM_COORDINATOR_PROTOCOL_OK
     ) {
         return PM_COORDINATOR_CORRUPT;
     }
     step = pm_coordinator_classify_vfs_result(
-        spawn, MICROS_VFS_CONTROL_PREPARE_IMAGE, result.result
+        spawn, VFS_CONTROL_PREPARE_IMAGE, result.result
     );
     if (step != PM_COORDINATOR_ADVANCED) {
         return step;
@@ -137,7 +137,7 @@ static enum pm_coordinator_step prepare_vfs_descriptors(struct pm_coordinator_sp
     };
     struct pm_coordinator_control_result result;
     enum pm_coordinator_step step = pm_coordinator_vfs_call(
-        spawn, MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS, arguments, &result
+        spawn, VFS_CONTROL_PREPARE_DESCRIPTORS, arguments, &result
     );
 
     if (step != PM_COORDINATOR_ADVANCED) {
@@ -192,7 +192,7 @@ static enum pm_coordinator_step commit_hidden_records(struct pm_coordinator_spaw
     };
     struct pm_coordinator_control_result result;
     enum pm_coordinator_step step = pm_coordinator_vfs_call(
-        spawn, MICROS_VFS_CONTROL_COMMIT_HIDDEN, arguments, &result
+        spawn, VFS_CONTROL_COMMIT_HIDDEN, arguments, &result
     );
 
     if (step != PM_COORDINATOR_ADVANCED) {
@@ -315,11 +315,11 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
         struct pm_process_record *child =
             &spawn->coordinator->table->records[spawn->child.slot];
 
-        if ((spawn->exec_setid & MICROS_VFS_MODE_ISUID) != 0) {
+        if ((spawn->exec_setid & VFS_MODE_ISUID) != 0) {
             child->euid = (uint32_t)spawn->exec_owner;
             child->suid = child->euid;
         }
-        if ((spawn->exec_setid & MICROS_VFS_MODE_ISGID) != 0) {
+        if ((spawn->exec_setid & VFS_MODE_ISGID) != 0) {
             child->egid = (uint32_t)(spawn->exec_owner >> 32);
             child->sgid = child->egid;
         }
@@ -346,7 +346,7 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
     if (reply_token != spawn->parent_reply_token
         || pm_coordinator_vm_call(spawn, VM_CONTROL_COMMIT_LOAD, vm_arguments, &result)
             != PM_COORDINATOR_ADVANCED
-        || pm_coordinator_vfs_call(spawn, MICROS_VFS_CONTROL_RELEASE_IMAGE, vfs_arguments, &result)
+        || pm_coordinator_vfs_call(spawn, VFS_CONTROL_RELEASE_IMAGE, vfs_arguments, &result)
             != PM_COORDINATOR_ADVANCED) {
         return PM_COORDINATOR_CORRUPT;
     }
@@ -417,7 +417,7 @@ static bool release_spawn_resource(
         arguments[3] = resources->prepared_endpoint;
         arguments[4] = 0;
         return pm_coordinator_vfs_call(
-            spawn, MICROS_VFS_CONTROL_REVERT_HIDDEN, arguments, &result
+            spawn, VFS_CONTROL_REVERT_HIDDEN, arguments, &result
         ) == PM_COORDINATOR_ADVANCED;
     case PM_ROLLBACK_KERNEL_EXECUTION:
         return spawn->backend->abort_prepared(
@@ -431,7 +431,7 @@ static bool release_spawn_resource(
         arguments[3] = 0;
         arguments[4] = 0;
         return pm_coordinator_vfs_call(
-            spawn, MICROS_VFS_CONTROL_ABORT_DESCRIPTORS, arguments, &result
+            spawn, VFS_CONTROL_ABORT_DESCRIPTORS, arguments, &result
         ) == PM_COORDINATOR_ADVANCED;
     case PM_ROLLBACK_VM_MAPPINGS:
         arguments[0] = resources->vm_load_token;
@@ -449,7 +449,7 @@ static bool release_spawn_resource(
         arguments[3] = 0;
         arguments[4] = 0;
         return pm_coordinator_vfs_call(
-            spawn, MICROS_VFS_CONTROL_RELEASE_IMAGE, arguments, &result
+            spawn, VFS_CONTROL_RELEASE_IMAGE, arguments, &result
         ) == PM_COORDINATOR_ADVANCED;
     case PM_ROLLBACK_KERNEL_PROCESS:
         return spawn->backend->abort_reserved(

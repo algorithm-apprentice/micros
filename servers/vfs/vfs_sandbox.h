@@ -3,10 +3,10 @@
 
 #include "servers/vfs/vfs_core.h"
 
-#define MICROS_VFS_ACTIVE_SB_SKIP_UNVEIL     UINT8_C(0x01)
-#define MICROS_VFS_ACTIVE_SB_REQUIRE_TMPPATH UINT8_C(0x02)
-#define MICROS_VFS_ACTIVE_SB_SKIP_FOR_PARENT UINT8_C(0x04)
-#define MICROS_VFS_ACTIVE_SB_REQUIRE_VMINFO  UINT8_C(0x08)
+#define VFS_ACTIVE_SB_SKIP_UNVEIL     UINT8_C(0x01)
+#define VFS_ACTIVE_SB_REQUIRE_TMPPATH UINT8_C(0x02)
+#define VFS_ACTIVE_SB_SKIP_FOR_PARENT UINT8_C(0x04)
+#define VFS_ACTIVE_SB_REQUIRE_VMINFO  UINT8_C(0x08)
 
 void vfs_sandbox_init_process(struct micros_vfs_state *state, size_t process_slot);
 void vfs_sandbox_clear_process(struct micros_vfs_state *state, size_t process_slot);
@@ -35,15 +35,15 @@ enum micros_vfs_result vfs_sandbox_trigger_pledge_violation(
 bool vfs_sandbox_check_request(
     struct micros_vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_request *request,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 );
 
 bool vfs_sandbox_check_virtual_path(
     struct micros_vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_request *request,
+    const struct vfs_request *request,
     const uint8_t *path,
     uint32_t path_length,
     uint8_t required_perms,
@@ -79,22 +79,22 @@ bool vfs_sandbox_lookup_parent_name_entry(
     uint8_t *perms_out
 );
 
-enum micros_vfs_core_error vfs_sandbox_handle_sync(
+enum vfs_core_error vfs_sandbox_handle_sync(
     struct micros_vfs_state *state,
-    const struct micros_vfs_control_request *request,
-    struct micros_vfs_control_result_action *action
+    const struct vfs_control_request *request,
+    struct vfs_control_result_action *action
 );
 
-enum micros_vfs_core_error vfs_sandbox_handle_unveil(
+enum vfs_core_error vfs_sandbox_handle_unveil(
     struct micros_vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_request *request,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 );
 
 /* Implemented in vfs_namespace_walk.c: checks unveil + tmppath on a resolved real node/parent. */
-enum micros_vfs_core_error vfs_namespace_check_unveil_node(
+enum vfs_core_error vfs_namespace_check_unveil_node(
     struct micros_vfs_state *state,
     size_t process_slot,
     uint8_t mount_id,

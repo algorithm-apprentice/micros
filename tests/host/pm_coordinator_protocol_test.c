@@ -100,14 +100,14 @@ bool test_coordinator_vfs_control_contract(void)
     const micros_endpoint_t peer =
         (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(5);
     const struct coordinator_control_case cases[] = {
-        {MICROS_VFS_CONTROL_PREPARE_IMAGE, {11, 2, child, request, 0}},
-        {MICROS_VFS_CONTROL_PREPARE_IMAGE, {11, 1, 0, request, 1}},
-        {MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS, {11, 77, 2, 0, 0}},
-        {MICROS_VFS_CONTROL_COMMIT_HIDDEN, {11, 77, 88, child, 0}},
-        {MICROS_VFS_CONTROL_REVERT_HIDDEN, {11, 77, 88, child, 0}},
-        {MICROS_VFS_CONTROL_ABORT_DESCRIPTORS, {11, 77, 88, 0, 0}},
-        {MICROS_VFS_CONTROL_RELEASE_IMAGE, {11, 77, 0, 0, 0}},
-        {MICROS_VFS_CONTROL_EXIT_PROCESS, {99, child, 2, 0, 0}},
+        {VFS_CONTROL_PREPARE_IMAGE, {11, 2, child, request, 0}},
+        {VFS_CONTROL_PREPARE_IMAGE, {11, 1, 0, request, 1}},
+        {VFS_CONTROL_PREPARE_DESCRIPTORS, {11, 77, 2, 0, 0}},
+        {VFS_CONTROL_COMMIT_HIDDEN, {11, 77, 88, child, 0}},
+        {VFS_CONTROL_REVERT_HIDDEN, {11, 77, 88, child, 0}},
+        {VFS_CONTROL_ABORT_DESCRIPTORS, {11, 77, 88, 0, 0}},
+        {VFS_CONTROL_RELEASE_IMAGE, {11, 77, 0, 0, 0}},
+        {VFS_CONTROL_EXIT_PROCESS, {99, child, 2, 0, 0}},
     };
     struct pm_coordinator_control_result result;
     struct micros_ipc_message message;
@@ -116,17 +116,17 @@ bool test_coordinator_vfs_control_contract(void)
 
     for (index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index) {
         COORDINATOR_EXPECT(check_control_request(
-            pm_coordinator_build_vfs_control, MICROS_VFS_MESSAGE_PM_CONTROL,
+            pm_coordinator_build_vfs_control, VFS_MESSAGE_PM_CONTROL,
             &cases[index]
         ));
         message = control_reply(
-            peer, MICROS_VFS_MESSAGE_PM_CONTROL_RESULT, cases[index].command, 0
+            peer, VFS_MESSAGE_PM_CONTROL_RESULT, cases[index].command, 0
         );
-        if (cases[index].command == MICROS_VFS_CONTROL_PREPARE_IMAGE) {
+        if (cases[index].command == VFS_CONTROL_PREPARE_IMAGE) {
             coordinator_test_write_word(&message.payload[16], 77);
             coordinator_test_write_word(&message.payload[24], executable);
             coordinator_test_write_word(&message.payload[32], request);
-        } else if (cases[index].command == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS) {
+        } else if (cases[index].command == VFS_CONTROL_PREPARE_DESCRIPTORS) {
             coordinator_test_write_word(&message.payload[16], 88);
         }
         COORDINATOR_EXPECT(
@@ -135,26 +135,26 @@ bool test_coordinator_vfs_control_contract(void)
             ) == PM_COORDINATOR_PROTOCOL_OK
             && result.result == 0 && result.reserved == 0
             && result.output[0] == (
-                cases[index].command == MICROS_VFS_CONTROL_PREPARE_IMAGE ? 77
-                    : cases[index].command == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS ? 88 : 0
+                cases[index].command == VFS_CONTROL_PREPARE_IMAGE ? 77
+                    : cases[index].command == VFS_CONTROL_PREPARE_DESCRIPTORS ? 88 : 0
             )
             && result.output[1] == (
-                cases[index].command == MICROS_VFS_CONTROL_PREPARE_IMAGE ? executable : 0
+                cases[index].command == VFS_CONTROL_PREPARE_IMAGE ? executable : 0
             )
             && result.output[2] == (
-                cases[index].command == MICROS_VFS_CONTROL_PREPARE_IMAGE ? request : 0
+                cases[index].command == VFS_CONTROL_PREPARE_IMAGE ? request : 0
             )
             && result.output[3] == 0
         );
     }
-    for (failure = MICROS_VFS_CONTROL_RESULT_EXECUTABLE; failure < 0; ++failure) {
+    for (failure = VFS_CONTROL_RESULT_EXECUTABLE; failure < 0; ++failure) {
         message = control_reply(
-            peer, MICROS_VFS_MESSAGE_PM_CONTROL_RESULT,
-            MICROS_VFS_CONTROL_PREPARE_IMAGE, failure
+            peer, VFS_MESSAGE_PM_CONTROL_RESULT,
+            VFS_CONTROL_PREPARE_IMAGE, failure
         );
         COORDINATOR_EXPECT(
             pm_coordinator_decode_vfs_result(
-                peer, MICROS_VFS_CONTROL_PREPARE_IMAGE, &message, &result
+                peer, VFS_CONTROL_PREPARE_IMAGE, &message, &result
             ) == PM_COORDINATOR_PROTOCOL_OK
             && result.result == failure
             && result.output[0] == 0 && result.output[1] == 0
@@ -292,7 +292,7 @@ static bool check_control_envelope_rejections(
 static bool check_vfs_output_rejections(micros_endpoint_t peer)
 {
     struct micros_ipc_message baseline = control_reply(
-        peer, MICROS_VFS_MESSAGE_PM_CONTROL_RESULT, MICROS_VFS_CONTROL_PREPARE_IMAGE, 0
+        peer, VFS_MESSAGE_PM_CONTROL_RESULT, VFS_CONTROL_PREPARE_IMAGE, 0
     );
     struct micros_ipc_message message;
     const struct {
@@ -321,17 +321,17 @@ static bool check_vfs_output_rejections(micros_endpoint_t peer)
         coordinator_test_write_word(&message.payload[invalid[index].offset], invalid[index].word);
         COORDINATOR_EXPECT(rejects_control_reply(
             pm_coordinator_decode_vfs_result, peer,
-            MICROS_VFS_CONTROL_PREPARE_IMAGE, &message
+            VFS_CONTROL_PREPARE_IMAGE, &message
         ));
     }
     message = control_reply(
-        peer, MICROS_VFS_MESSAGE_PM_CONTROL_RESULT, MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS, 0
+        peer, VFS_MESSAGE_PM_CONTROL_RESULT, VFS_CONTROL_PREPARE_DESCRIPTORS, 0
     );
     coordinator_test_write_word(&message.payload[16], 88);
     coordinator_test_write_word(&message.payload[24], 1);
     COORDINATOR_EXPECT(rejects_control_reply(
         pm_coordinator_decode_vfs_result, peer,
-        MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS, &message
+        VFS_CONTROL_PREPARE_DESCRIPTORS, &message
     ));
     return true;
 }
@@ -380,7 +380,7 @@ bool test_coordinator_control_rejections(void)
     COORDINATOR_EXPECT(
         check_control_envelope_rejections(
             pm_coordinator_decode_vfs_result, vfs,
-            MICROS_VFS_MESSAGE_PM_CONTROL_RESULT, MICROS_VFS_CONTROL_PREPARE_IMAGE
+            VFS_MESSAGE_PM_CONTROL_RESULT, VFS_CONTROL_PREPARE_IMAGE
         )
         && check_control_envelope_rejections(
             pm_coordinator_decode_vm_result, vm,
@@ -389,11 +389,11 @@ bool test_coordinator_control_rejections(void)
         && check_vfs_output_rejections(vfs)
         && check_vm_output_rejections(vm)
     );
-    message = control_reply(vfs, MICROS_VFS_MESSAGE_PM_CONTROL_RESULT,
-                            MICROS_VFS_CONTROL_PREPARE_IMAGE, 0);
+    message = control_reply(vfs, VFS_MESSAGE_PM_CONTROL_RESULT,
+                            VFS_CONTROL_PREPARE_IMAGE, 0);
     COORDINATOR_EXPECT(rejects_control_reply(
         pm_coordinator_decode_vfs_result, vfs,
-        MICROS_VFS_CONTROL_PREPARE_IMAGE, &message
+        VFS_CONTROL_PREPARE_IMAGE, &message
     ));
     message = control_reply(vm, VM_MESSAGE_PM_CONTROL_RESULT,
                             VM_CONTROL_LOAD, 0);

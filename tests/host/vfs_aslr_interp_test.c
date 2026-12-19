@@ -53,19 +53,19 @@ static enum micros_vfs_result h_vm_aslr_ctl(
         if (mode_out != NULL) {
             *mode_out = g_h->aslr_mode;
         }
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     if (op == VM_ASLR_CTL_SET) {
         if (mode > 2U) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         g_h->aslr_mode = mode;
         if (mode_out != NULL) {
             *mode_out = g_h->aslr_mode;
         }
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
-    return MICROS_VFS_RESULT_MALFORMED;
+    return VFS_RESULT_MALFORMED;
 }
 
 static bool init_harness(struct vfs_aslr_harness *h)
@@ -146,10 +146,10 @@ static bool dispatch_path(
     const char *path,
     uint32_t open_flags,
     uint32_t mode,
-    struct micros_vfs_result_action *act
+    struct vfs_result_action *act
 )
 {
-    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, msg_type);
+    struct vfs_request req = vfs_core_test_request(&h->vfs, msg_type);
     micros_grant_t g = MICROS_GRANT_NONE;
     size_t plen = strlen(path) + 1U;
 
@@ -159,7 +159,7 @@ static bool dispatch_path(
     req.path_length = (uint32_t)plen;
     req.open_flags = open_flags;
     req.mode = mode;
-    CHECK(micros_vfs_handle_request(&h->vfs.state, &req, &h->io, act) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_handle_request(&h->vfs.state, &req, &h->io, act) == VFS_CORE_OK);
     CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
     return true;
 }
@@ -173,25 +173,25 @@ static bool read_all_path(
     size_t *len_out
 )
 {
-    struct micros_vfs_result_action act;
+    struct vfs_result_action act;
     uint32_t fd;
     size_t total = 0U;
 
-    CHECK(dispatch_path(h, ep, MICROS_VFS_MESSAGE_OPEN, path, MICROS_VFS_OPEN_READ, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path(h, ep, VFS_MESSAGE_OPEN, path, VFS_OPEN_READ, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
     fd = act.descriptor;
     for (;;) {
         uint8_t chunk[256] = {0};
         micros_grant_t g = MICROS_GRANT_NONE;
-        struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_READ);
+        struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_READ);
 
         CHECK(add_grant(h, ep, chunk, sizeof(chunk), MICROS_GRANT_PERMISSION_WRITE, &g));
         req.source = ep;
         req.descriptor = fd;
         req.grant = g;
         req.count = sizeof(chunk);
-        CHECK(micros_vfs_handle_request(&h->vfs.state, &req, &h->io, &act) == MICROS_VFS_CORE_OK);
-        CHECK(act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_handle_request(&h->vfs.state, &req, &h->io, &act) == VFS_CORE_OK);
+        CHECK(act.result == VFS_RESULT_OK);
         size_t n = (size_t)act.transferred_count;
         if (n > 0U) {
             uint8_t *gbytes = vfs_test_fixture_application_bytes(&h->vfs.fixture, g);
@@ -207,11 +207,11 @@ static bool read_all_path(
     out[total] = '\0';
     *len_out = total;
 
-    struct micros_vfs_request creq = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_CLOSE);
+    struct vfs_request creq = vfs_core_test_request(&h->vfs, VFS_MESSAGE_CLOSE);
     creq.source = ep;
     creq.descriptor = fd;
-    CHECK(micros_vfs_handle_request(&h->vfs.state, &creq, &h->io, &act) == MICROS_VFS_CORE_OK);
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_handle_request(&h->vfs.state, &creq, &h->io, &act) == VFS_CORE_OK);
+    CHECK(act.result == VFS_RESULT_OK);
     return true;
 }
 
@@ -222,16 +222,16 @@ static bool write_aslr_path(
     enum micros_vfs_result *write_res_out
 )
 {
-    struct micros_vfs_result_action act;
+    struct vfs_result_action act;
     uint32_t fd;
     micros_grant_t g = MICROS_GRANT_NONE;
-    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_WRITE);
+    struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_WRITE);
 
     CHECK(dispatch_path(
-        h, ep, MICROS_VFS_MESSAGE_OPEN, "/proc/sys/kernel/randomize_va_space",
-        MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_TRUNC, 0U, &act
+        h, ep, VFS_MESSAGE_OPEN, "/proc/sys/kernel/randomize_va_space",
+        VFS_OPEN_WRITE | VFS_OPEN_TRUNC, 0U, &act
     ));
-    if (act.result != MICROS_VFS_RESULT_OK) {
+    if (act.result != VFS_RESULT_OK) {
         *write_res_out = act.result;
         return true;
     }
@@ -241,14 +241,14 @@ static bool write_aslr_path(
     req.descriptor = fd;
     req.grant = g;
     req.count = (uint32_t)strlen(text);
-    CHECK(micros_vfs_handle_request(&h->vfs.state, &req, &h->io, &act) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_handle_request(&h->vfs.state, &req, &h->io, &act) == VFS_CORE_OK);
     *write_res_out = act.result;
     CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
 
-    struct micros_vfs_request creq = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_CLOSE);
+    struct vfs_request creq = vfs_core_test_request(&h->vfs, VFS_MESSAGE_CLOSE);
     creq.source = ep;
     creq.descriptor = fd;
-    CHECK(micros_vfs_handle_request(&h->vfs.state, &creq, &h->io, &act) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_handle_request(&h->vfs.state, &creq, &h->io, &act) == VFS_CORE_OK);
     return true;
 }
 
@@ -320,7 +320,7 @@ static size_t build_pie_elf(
 static bool test_elf_interp_parser_and_rewriter(void)
 {
     uint8_t elf[512];
-    char interp[MICROS_VFS_ELF_INTERP_PATH_MAX];
+    char interp[VFS_ELF_INTERP_PATH_MAX];
     size_t sz;
 
     /* Valid PIE ET_DYN with PT_INTERP */
@@ -383,7 +383,7 @@ static bool test_elf_interp_parser_and_rewriter(void)
     CHECK(vfs_elf_rewrite_interp_request(
         orig_req, &dec, "/lib/ld.so", false, 0U, false,
         new_req, sizeof(new_req), &new_sz, &new_sp
-    ) == MICROS_VFS_CONTROL_RESULT_OK);
+    ) == VFS_CONTROL_RESULT_OK);
     CHECK(micros_spawn_request_decode(new_req, new_sz, &re_dec) == MICROS_SPAWN_REQUEST_OK);
     CHECK(re_dec.argument_count == 6U);
     CHECK(re_dec.environment_count == 4U);
@@ -400,7 +400,7 @@ static bool test_elf_interp_parser_and_rewriter(void)
     CHECK(vfs_elf_rewrite_interp_request(
         orig_req, &dec, "/lib/ld.so", false, 0U, true,
         new_req, sizeof(new_req), &new_sz, &new_sp
-    ) == MICROS_VFS_CONTROL_RESULT_OK);
+    ) == VFS_CONTROL_RESULT_OK);
     CHECK(micros_spawn_request_decode(new_req, new_sz, &re_dec) == MICROS_SPAWN_REQUEST_OK);
     CHECK(re_dec.environment_count == 2U);
     CHECK(strcmp((const char *)&new_req[re_dec.arguments[1].offset], "--exec-secure") == 0);
@@ -413,10 +413,10 @@ static bool test_elf_interp_parser_and_rewriter(void)
 static bool test_proc_maps_and_aslr_sysctl(void)
 {
     static struct vfs_aslr_harness h;
-    struct micros_vfs_result_action act;
+    struct vfs_result_action act;
     char buf[2048];
     size_t len = 0U;
-    enum micros_vfs_result wres = MICROS_VFS_RESULT_OK;
+    enum micros_vfs_result wres = VFS_RESULT_OK;
     micros_endpoint_t ep;
     size_t pslot = 0U;
 
@@ -436,8 +436,8 @@ static bool test_proc_maps_and_aslr_sysctl(void)
     CHECK(strstr(buf, "[stack]") != NULL);
 
     /* stat("/proc/self/maps") reports mode 0400 and size 0 (non-leaking) */
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_STAT, "/proc/self/maps", 0U, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_STAT, "/proc/self/maps", 0U, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
     CHECK((act.mode & 0777U) == 0400U);
     CHECK(act.transferred_count == 0U);
 
@@ -445,22 +445,22 @@ static bool test_proc_maps_and_aslr_sysctl(void)
     CHECK(read_all_path(&h, ep, "/proc/sys/kernel/randomize_va_space", buf, sizeof(buf), &len));
     CHECK(strcmp(buf, "2\n") == 0);
 
-    CHECK(write_aslr_path(&h, ep, "0\n", &wres) && wres == MICROS_VFS_RESULT_OK);
+    CHECK(write_aslr_path(&h, ep, "0\n", &wres) && wres == VFS_RESULT_OK);
     CHECK(read_all_path(&h, ep, "/proc/sys/kernel/randomize_va_space", buf, sizeof(buf), &len));
     CHECK(strcmp(buf, "0\n") == 0);
 
-    CHECK(write_aslr_path(&h, ep, "3\n", &wres) && wres == MICROS_VFS_RESULT_MALFORMED);
-    CHECK(write_aslr_path(&h, ep, "abc\n", &wres) && wres == MICROS_VFS_RESULT_MALFORMED);
-    CHECK(write_aslr_path(&h, ep, "2\n", &wres) && wres == MICROS_VFS_RESULT_OK);
+    CHECK(write_aslr_path(&h, ep, "3\n", &wres) && wres == VFS_RESULT_MALFORMED);
+    CHECK(write_aslr_path(&h, ep, "abc\n", &wres) && wres == VFS_RESULT_MALFORMED);
+    CHECK(write_aslr_path(&h, ep, "2\n", &wres) && wres == VFS_RESULT_OK);
     CHECK(h.aslr_mode == 2U);
 
     /* Attach a second unprivileged process (alice, pid 20) via canonical attach_console */
     micros_endpoint_t user_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 12U);
-    enum micros_vfs_trusted_result trusted = MICROS_VFS_TRUSTED_NO_SPACE;
+    enum vfs_trusted_result trusted = VFS_TRUSTED_NO_SPACE;
     size_t user_slot = 0U;
 
-    CHECK(micros_vfs_attach_console(&h.vfs.state, user_ep, 0, &trusted) == MICROS_VFS_CORE_OK
-          && trusted == MICROS_VFS_TRUSTED_OK);
+    CHECK(vfs_attach_console(&h.vfs.state, user_ep, 0, &trusted) == VFS_CORE_OK
+          && trusted == VFS_TRUSTED_OK);
     CHECK(vfs_find_process(&h.vfs.state, user_ep, &user_slot));
     h.vfs.state.processes[user_slot].semantic_pid = 20U;
     h.vfs.state.processes[user_slot].ruid = 1000U;
@@ -469,16 +469,16 @@ static bool test_proc_maps_and_aslr_sysctl(void)
     /* Non-root alice can read randomize_va_space, cannot write it */
     CHECK(read_all_path(&h, user_ep, "/proc/sys/kernel/randomize_va_space", buf, sizeof(buf), &len));
     CHECK(strcmp(buf, "2\n") == 0);
-    CHECK(write_aslr_path(&h, user_ep, "0\n", &wres) && wres == MICROS_VFS_RESULT_ACCESS);
+    CHECK(write_aslr_path(&h, user_ep, "0\n", &wres) && wres == VFS_RESULT_ACCESS);
 
     /* Alice can read own /proc/self/maps, gets EACCES on root's /proc/42/maps */
     CHECK(read_all_path(&h, user_ep, "/proc/self/maps", buf, sizeof(buf), &len));
     CHECK(strstr(buf, "[stack]") != NULL);
 
-    CHECK(dispatch_path(&h, user_ep, MICROS_VFS_MESSAGE_OPEN, "/proc/42/maps", MICROS_VFS_OPEN_READ, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_ACCESS);
-    CHECK(dispatch_path(&h, user_ep, MICROS_VFS_MESSAGE_ACCESS, "/proc/42/maps", 0U, MICROS_VFS_R_OK, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_ACCESS);
+    CHECK(dispatch_path(&h, user_ep, VFS_MESSAGE_OPEN, "/proc/42/maps", VFS_OPEN_READ, 0U, &act));
+    CHECK(act.result == VFS_RESULT_ACCESS);
+    CHECK(dispatch_path(&h, user_ep, VFS_MESSAGE_ACCESS, "/proc/42/maps", 0U, VFS_R_OK, &act));
+    CHECK(act.result == VFS_RESULT_ACCESS);
 
     /* Root CAN read alice's /proc/20/maps */
     CHECK(read_all_path(&h, ep, "/proc/20/maps", buf, sizeof(buf), &len));
@@ -491,8 +491,8 @@ static bool test_proc_maps_and_aslr_sysctl(void)
     size_t child_slot = 0U;
     uint32_t held_fd = 0U;
 
-    CHECK(micros_vfs_attach_console(&h.vfs.state, child_ep, 0, &trusted) == MICROS_VFS_CORE_OK
-          && trusted == MICROS_VFS_TRUSTED_OK);
+    CHECK(vfs_attach_console(&h.vfs.state, child_ep, 0, &trusted) == VFS_CORE_OK
+          && trusted == VFS_TRUSTED_OK);
     CHECK(vfs_find_process(&h.vfs.state, child_ep, &child_slot));
     h.vfs.state.processes[child_slot].semantic_pid = 21U;
     h.vfs.state.processes[child_slot].ruid = 1000U;
@@ -500,8 +500,8 @@ static bool test_proc_maps_and_aslr_sysctl(void)
     h.vfs.state.processes[child_slot].rgid = 1000U;
     h.vfs.state.processes[child_slot].egid = 1000U;
 
-    CHECK(dispatch_path(&h, user_ep, MICROS_VFS_MESSAGE_OPEN, "/proc/21/maps", MICROS_VFS_OPEN_READ, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path(&h, user_ep, VFS_MESSAGE_OPEN, "/proc/21/maps", VFS_OPEN_READ, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
     held_fd = act.descriptor;
 
     /* Elevate child to setuid-root (same endpoint across transactional exec) */
@@ -509,58 +509,58 @@ static bool test_proc_maps_and_aslr_sysctl(void)
     {
         uint8_t sink[128];
         micros_grant_t rg = MICROS_GRANT_NONE;
-        struct micros_vfs_request rreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_READ);
-        struct micros_vfs_request sreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_LSEEK);
+        struct vfs_request rreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_READ);
+        struct vfs_request sreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_LSEEK);
 
         CHECK(add_grant(&h, user_ep, sink, sizeof(sink), MICROS_GRANT_PERMISSION_WRITE, &rg));
         rreq.source = user_ep;
         rreq.descriptor = held_fd;
         rreq.grant = rg;
         rreq.count = sizeof(sink);
-        CHECK(micros_vfs_handle_request(&h.vfs.state, &rreq, &h.io, &act) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_handle_request(&h.vfs.state, &rreq, &h.io, &act) == VFS_CORE_OK);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, rg));
-        CHECK(act.result == MICROS_VFS_RESULT_ACCESS);
+        CHECK(act.result == VFS_RESULT_ACCESS);
 
         sreq.source = user_ep;
         sreq.descriptor = held_fd;
-        sreq.command = MICROS_VFS_SEEK_END;
+        sreq.command = VFS_SEEK_END;
         sreq.seek_offset = 0;
-        CHECK(micros_vfs_handle_request(&h.vfs.state, &sreq, &h.io, &act) == MICROS_VFS_CORE_OK);
-        CHECK(act.result == MICROS_VFS_RESULT_OK && act.position == 0U);
+        CHECK(vfs_handle_request(&h.vfs.state, &sreq, &h.io, &act) == VFS_CORE_OK);
+        CHECK(act.result == VFS_RESULT_OK && act.position == 0U);
     }
 
     /* Setgid-elevated child (euid==1000, rgid!=egid) is also blocked for non-root alice */
     h.vfs.state.processes[child_slot].euid = 1000U;
     h.vfs.state.processes[child_slot].egid = 42U;
-    CHECK(dispatch_path(&h, user_ep, MICROS_VFS_MESSAGE_OPEN, "/proc/21/maps", MICROS_VFS_OPEN_READ, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_ACCESS);
-    CHECK(dispatch_path(&h, user_ep, MICROS_VFS_MESSAGE_ACCESS, "/proc/21/maps", 0U, MICROS_VFS_R_OK, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_ACCESS);
+    CHECK(dispatch_path(&h, user_ep, VFS_MESSAGE_OPEN, "/proc/21/maps", VFS_OPEN_READ, 0U, &act));
+    CHECK(act.result == VFS_RESULT_ACCESS);
+    CHECK(dispatch_path(&h, user_ep, VFS_MESSAGE_ACCESS, "/proc/21/maps", 0U, VFS_R_OK, &act));
+    CHECK(act.result == VFS_RESULT_ACCESS);
     {
         uint8_t sink[128];
         micros_grant_t rg = MICROS_GRANT_NONE;
-        struct micros_vfs_request rreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_READ);
+        struct vfs_request rreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_READ);
 
         CHECK(add_grant(&h, user_ep, sink, sizeof(sink), MICROS_GRANT_PERMISSION_WRITE, &rg));
         rreq.source = user_ep;
         rreq.descriptor = held_fd;
         rreq.grant = rg;
         rreq.count = sizeof(sink);
-        CHECK(micros_vfs_handle_request(&h.vfs.state, &rreq, &h.io, &act) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_handle_request(&h.vfs.state, &rreq, &h.io, &act) == VFS_CORE_OK);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, rg));
-        CHECK(act.result == MICROS_VFS_RESULT_ACCESS);
+        CHECK(act.result == VFS_RESULT_ACCESS);
     }
     /* Root can still read setgid child's maps */
     CHECK(read_all_path(&h, ep, "/proc/21/maps", buf, sizeof(buf), &len));
     CHECK(strstr(buf, "[image]") != NULL);
     {
-        struct micros_vfs_request creq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_CLOSE);
+        struct vfs_request creq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_CLOSE);
         creq.source = user_ep;
         creq.descriptor = held_fd;
-        CHECK(micros_vfs_handle_request(&h.vfs.state, &creq, &h.io, &act) == MICROS_VFS_CORE_OK);
-        CHECK(act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_handle_request(&h.vfs.state, &creq, &h.io, &act) == VFS_CORE_OK);
+        CHECK(act.result == VFS_RESULT_OK);
     }
-    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
 
     return true;
 }
@@ -574,42 +574,42 @@ static bool write_ramfs_file(
     uint32_t mode
 )
 {
-    struct micros_vfs_result_action act;
+    struct vfs_result_action act;
     uint32_t fd;
     micros_grant_t g = MICROS_GRANT_NONE;
-    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_WRITE);
+    struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_WRITE);
 
     CHECK(dispatch_path(
-        h, ep, MICROS_VFS_MESSAGE_OPEN, path,
-        MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_TRUNC, mode, &act
+        h, ep, VFS_MESSAGE_OPEN, path,
+        VFS_OPEN_WRITE | VFS_OPEN_CREATE | VFS_OPEN_TRUNC, mode, &act
     ));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(act.result == VFS_RESULT_OK);
     fd = act.descriptor;
     CHECK(add_grant(h, ep, data, len, MICROS_GRANT_PERMISSION_READ, &g));
     req.source = ep;
     req.descriptor = fd;
     req.grant = g;
     req.count = (uint32_t)len;
-    CHECK(micros_vfs_handle_request(&h->vfs.state, &req, &h->io, &act) == MICROS_VFS_CORE_OK);
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_handle_request(&h->vfs.state, &req, &h->io, &act) == VFS_CORE_OK);
+    CHECK(act.result == VFS_RESULT_OK);
     CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
 
-    struct micros_vfs_request creq = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_CLOSE);
+    struct vfs_request creq = vfs_core_test_request(&h->vfs, VFS_MESSAGE_CLOSE);
     creq.source = ep;
     creq.descriptor = fd;
-    CHECK(micros_vfs_handle_request(&h->vfs.state, &creq, &h->io, &act) == MICROS_VFS_CORE_OK);
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_handle_request(&h->vfs.state, &creq, &h->io, &act) == VFS_CORE_OK);
+    CHECK(act.result == VFS_RESULT_OK);
 
-    CHECK(dispatch_path(h, ep, MICROS_VFS_MESSAGE_CHMOD, path, 0U, mode, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path(h, ep, VFS_MESSAGE_CHMOD, path, 0U, mode, &act));
+    CHECK(act.result == VFS_RESULT_OK);
     return true;
 }
 
 static bool test_vfs_spawn_prepare_image_pt_interp(void)
 {
     static struct vfs_aslr_harness h;
-    struct micros_vfs_result_action act;
-    struct micros_vfs_control_result_action cact;
+    struct vfs_result_action act;
+    struct vfs_control_result_action cact;
     uint8_t interp_elf[512];
     uint8_t pie_elf[512];
     uint8_t rec_elf[512];
@@ -625,8 +625,8 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
     ep = h.vfs.application_endpoint;
 
     /* Create /lib/ld.so (ET_EXEC), /pie_app (ET_DYN + PT_INTERP=/lib/ld.so), /rec_app (recursive interp) */
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_MKDIR, "/lib", 0U, 0755U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_MKDIR, "/lib", 0U, 0755U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
 
     interp_sz = build_pie_elf(interp_elf, sizeof(interp_elf), 2U, 0x40000000U, NULL, false);
     pie_sz = build_pie_elf(pie_elf, sizeof(pie_elf), 3U, 0x1d8U, "/lib/ld.so", false);
@@ -645,9 +645,9 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
     ) == MICROS_SPAWN_REQUEST_BUILD_OK);
     CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, MICROS_GRANT_PERMISSION_READ, &req_grant));
 
-    struct micros_vfs_control_request creq = {
-        .version = MICROS_VFS_PROTOCOL_VERSION,
-        .command = MICROS_VFS_CONTROL_PREPARE_IMAGE,
+    struct vfs_control_request creq = {
+        .version = VFS_PROTOCOL_VERSION,
+        .command = VFS_CONTROL_PREPARE_IMAGE,
         .source = h.vfs.state.pm_endpoint,
         .reply_token = 100U,
         .lifecycle_token = 1U,
@@ -656,9 +656,9 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
         .request_grant = req_grant,
         .request_size = (uint32_t)spawn_sz,
     };
-    CHECK(micros_vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == VFS_CORE_OK);
     CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, req_grant));
-    CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+    CHECK(cact.result == VFS_CONTROL_RESULT_OK);
     CHECK(cact.rewritten_stack != 0U && (cact.rewritten_stack & 15U) == 0U);
     CHECK(cact.executable_size == interp_sz);
 
@@ -671,20 +671,20 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
     CHECK(rewritten.environment_count == 1U);
     CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.environment[0].offset], "PATH=/bin") == 0);
 
-    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
 
     /* Release the prepared transaction cleanly so VFS returns to IDLE with balanced vnode refcounts! */
-    struct micros_vfs_control_request abreq = {
-        .version = MICROS_VFS_PROTOCOL_VERSION,
-        .command = MICROS_VFS_CONTROL_RELEASE_IMAGE,
+    struct vfs_control_request abreq = {
+        .version = VFS_PROTOCOL_VERSION,
+        .command = VFS_CONTROL_RELEASE_IMAGE,
         .source = h.vfs.state.pm_endpoint,
         .reply_token = 101U,
         .lifecycle_token = 1U,
         .image_token = cact.image_token,
     };
-    CHECK(micros_vfs_handle_control(&h.vfs.state, &abreq, &h.io, &cact) == MICROS_VFS_CORE_OK);
-    CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK);
-    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_handle_control(&h.vfs.state, &abreq, &h.io, &cact) == VFS_CORE_OK);
+    CHECK(cact.result == VFS_CONTROL_RESULT_OK);
+    CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
 
     /* 2. Recursive PT_INTERP (/rec_app -> /pie_app -> /lib/ld.so) MUST be rejected with EXECUTABLE! */
     const char *rargv[] = {"rec_app"};
@@ -696,14 +696,14 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
     creq.lifecycle_token = 2U;
     creq.request_grant = req_grant;
     creq.request_size = (uint32_t)spawn_sz;
-    CHECK(micros_vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == VFS_CORE_OK);
     CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, req_grant));
-    CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_EXECUTABLE);
-    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    CHECK(cact.result == VFS_CONTROL_RESULT_EXECUTABLE);
+    CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
 
     /* 3. fexecve (by_fd) on non-O_CLOEXEC setuid PIE descriptor rewrites to --exec-fd-secure */
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/pie_app", MICROS_VFS_OPEN_READ, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/pie_app", VFS_OPEN_READ, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
     uint32_t exec_fd = act.descriptor;
     {
         char fd_path[32];
@@ -716,31 +716,31 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
         creq.lifecycle_token = 3U;
         creq.request_grant = req_grant;
         creq.request_size = (uint32_t)spawn_sz;
-        creq.extra = MICROS_VFS_PREPARE_IMAGE_BY_FD | (uint64_t)exec_fd;
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == MICROS_VFS_CORE_OK);
+        creq.extra = VFS_PREPARE_IMAGE_BY_FD | (uint64_t)exec_fd;
+        CHECK(vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == VFS_CORE_OK);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, req_grant));
-        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        CHECK(cact.result == VFS_CONTROL_RESULT_OK);
         CHECK(micros_spawn_request_decode(h.vfs.state.spawn_request_bytes, cact.request_size, &rewritten)
               == MICROS_SPAWN_REQUEST_OK);
         CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.arguments[1].offset],
                      "--exec-fd-secure") == 0);
         CHECK(rewritten.environment_count == 1U);
-        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
 
         abreq.reply_token = 104U;
         abreq.lifecycle_token = 3U;
         abreq.image_token = cact.image_token;
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &abreq, &h.io, &cact) == MICROS_VFS_CORE_OK);
-        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK);
-        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_handle_control(&h.vfs.state, &abreq, &h.io, &cact) == VFS_CORE_OK);
+        CHECK(cact.result == VFS_CONTROL_RESULT_OK);
+        CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
     }
     {
-        struct micros_vfs_request close_req = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_CLOSE);
+        struct vfs_request close_req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_CLOSE);
         close_req.source = ep;
         close_req.descriptor = exec_fd;
-        CHECK(micros_vfs_handle_request(&h.vfs.state, &close_req, &h.io, &act) == MICROS_VFS_CORE_OK);
-        CHECK(act.result == MICROS_VFS_RESULT_OK);
-        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_handle_request(&h.vfs.state, &close_req, &h.io, &act) == VFS_CORE_OK);
+        CHECK(act.result == VFS_RESULT_OK);
+        CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
     }
 
     /*
@@ -770,22 +770,22 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
         creq.extra = 0U;
         creq.request_grant = req_grant;
         creq.request_size = (uint32_t)spawn_sz;
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == VFS_CORE_OK);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, req_grant));
-        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        CHECK(cact.result == VFS_CONTROL_RESULT_OK);
         CHECK(cact.executable_size == interp_sz);
         CHECK(micros_spawn_request_decode(h.vfs.state.spawn_request_bytes, cact.request_size, &rewritten)
               == MICROS_SPAWN_REQUEST_OK);
         CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.path.offset], "/lib/ld.so") == 0);
         CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.arguments[2].offset], "/big_pie") == 0);
-        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
 
         abreq.reply_token = 106U;
         abreq.lifecycle_token = 4U;
         abreq.image_token = cact.image_token;
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &abreq, &h.io, &cact) == MICROS_VFS_CORE_OK);
-        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK);
-        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_handle_control(&h.vfs.state, &abreq, &h.io, &cact) == VFS_CORE_OK);
+        CHECK(cact.result == VFS_CONTROL_RESULT_OK);
+        CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
 
         /* Oversized ET_EXEC without PT_INTERP must still fail with TOO_BIG and zeroed state. */
         memset(big_buf, 0, 512U);
@@ -802,10 +802,10 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
         creq.lifecycle_token = 5U;
         creq.request_grant = req_grant;
         creq.request_size = (uint32_t)spawn_sz;
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == VFS_CORE_OK);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, req_grant));
-        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_TOO_BIG);
-        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+        CHECK(cact.result == VFS_CONTROL_RESULT_TOO_BIG);
+        CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
         free(big_buf);
     }
 

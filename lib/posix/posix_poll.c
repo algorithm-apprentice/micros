@@ -169,12 +169,12 @@ static int poll_core(
     if (has_oor_nval || (timeout != NULL && timeout->tv_sec == 0 && timeout->tv_nsec == 0)) {
         if (check_valid != 0) {
             err = micros_application_poll(want_in, want_out, check_valid, 0, &res);
-            if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+            if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
                 return micros_posix_fail_vfs(err, res.result);
             }
         }
     } else if (timeout == NULL) {
-        uint32_t poll_flags = micros_posix_pthread_hooks != NULL ? 0U : MICROS_VFS_POLL_BLOCK;
+        uint32_t poll_flags = micros_posix_pthread_hooks != NULL ? 0U : VFS_POLL_BLOCK;
 
         for (;;) {
             micros_posix_testcancel_if_active();
@@ -184,7 +184,7 @@ static int poll_core(
             err = micros_application_poll(
                 want_in, want_out, check_valid, poll_flags, &res
             );
-            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_OK
+            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK
                 && poll_flags == 0U && (res.position | res.count | (uint64_t)res.mode) == 0) {
                 struct timespec slice = {.tv_sec = 0, .tv_nsec = 2000000L};
 
@@ -193,7 +193,7 @@ static int poll_core(
                 }
                 continue;
             }
-            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_AGAIN) {
+            if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_AGAIN) {
                 struct timespec slice = {.tv_sec = 0, .tv_nsec = 5000000L};
 
                 if (poll_sleep_monotonic(&slice, signal_epoch) != 0) {
@@ -201,7 +201,7 @@ static int poll_core(
                 }
                 continue;
             }
-            if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+            if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
                 return micros_posix_fail_vfs(err, res.result);
             }
             break;
@@ -216,7 +216,7 @@ static int poll_core(
         timespec_add_sat(&now, timeout, &deadline);
         for (;;) {
             err = micros_application_poll(want_in, want_out, check_valid, 0, &res);
-            if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+            if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
                 return micros_posix_fail_vfs(err, res.result);
             }
             if ((res.position | res.count | (uint64_t)res.mode) != 0) {
@@ -409,7 +409,7 @@ int pselect(
             0, 0, except_only_mask, 0, &probe
         );
 
-        if (err != MICROS_APPLICATION_CLIENT_OK || probe.result != MICROS_VFS_RESULT_OK) {
+        if (err != MICROS_APPLICATION_CLIENT_OK || probe.result != VFS_RESULT_OK) {
             return micros_posix_fail_vfs(err, probe.result);
         }
         if (probe.mode != 0) {

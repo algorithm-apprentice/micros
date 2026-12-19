@@ -162,11 +162,11 @@ enum micros_application_client_error application_client_vfs_call(
     service_result = (int32_t)application_client_payload_read_u32(message, 8);
     if (
         message->source != micros_application_vfs_endpoint
-        || message->type != MICROS_VFS_MESSAGE_RESULT
+        || message->type != VFS_MESSAGE_RESULT
         || message->reply_token != 0
-        || application_client_payload_read_u32(message, 0) != MICROS_VFS_PROTOCOL_VERSION
+        || application_client_payload_read_u32(message, 0) != VFS_PROTOCOL_VERSION
         || application_client_payload_read_u32(message, 4) != request_type
-        || !micros_vfs_result_is_defined(service_result)
+        || !vfs_result_is_defined(service_result)
         || application_client_payload_read_u32(message, 12) != 0
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
@@ -182,40 +182,40 @@ enum micros_application_client_error application_client_vfs_call(
     if (
         (candidate.uid | candidate.gid) != 0
         && (
-            candidate.result != MICROS_VFS_RESULT_OK
+            candidate.result != VFS_RESULT_OK
             || (
-                request_type != MICROS_VFS_MESSAGE_STAT
-                && request_type != MICROS_VFS_MESSAGE_FSTAT
-                && request_type != MICROS_VFS_MESSAGE_FLOCK
+                request_type != VFS_MESSAGE_STAT
+                && request_type != VFS_MESSAGE_FSTAT
+                && request_type != VFS_MESSAGE_FLOCK
             )
         )
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
-    if (candidate.result == MICROS_VFS_RESULT_TIMED_WAIT || candidate.result == MICROS_VFS_RESULT_TRY_DRAIN) {
+    if (candidate.result == VFS_RESULT_TIMED_WAIT || candidate.result == VFS_RESULT_TRY_DRAIN) {
         if (candidate.descriptor != 0
-            || !micros_vfs_transfer_result_is_valid(request_type, candidate.result,
+            || !vfs_transfer_result_is_valid(request_type, candidate.result,
                                                     candidate.mode, candidate.count, candidate.position)) {
             return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
         }
     } else if (
         (
-            candidate.result != MICROS_VFS_RESULT_OK
+            candidate.result != VFS_RESULT_OK
             && ((candidate.descriptor | candidate.mode) != 0
                 || (candidate.count | candidate.position) != 0)
         )
         || (
-            candidate.result == MICROS_VFS_RESULT_OK
-            && !micros_vfs_success_fields_are_valid(
+            candidate.result == VFS_RESULT_OK
+            && !vfs_success_fields_are_valid(
                 request_type,
                 candidate.descriptor, candidate.mode, candidate.count, candidate.position
             )
         )
         || (
-            candidate.result == MICROS_VFS_RESULT_OK
-            && request_type == MICROS_VFS_MESSAGE_FLOCK
-            && candidate.descriptor != MICROS_VFS_LOCK_RD
-            && candidate.descriptor != MICROS_VFS_LOCK_WR
+            candidate.result == VFS_RESULT_OK
+            && request_type == VFS_MESSAGE_FLOCK
+            && candidate.descriptor != VFS_LOCK_RD
+            && candidate.descriptor != VFS_LOCK_WR
             && (candidate.uid | candidate.gid) != 0
         )
     ) {
@@ -248,7 +248,7 @@ enum micros_application_client_error micros_application_write_all(
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     if (count == 0) {
-        *result = MICROS_VFS_RESULT_OK;
+        *result = VFS_RESULT_OK;
         return MICROS_APPLICATION_CLIENT_OK;
     }
     page_start = (uintptr_t)client->page;
@@ -277,7 +277,7 @@ enum micros_application_client_error micros_application_write_all(
             if (error != MICROS_APPLICATION_CLIENT_OK) {
                 return error;
             }
-            if (write_result.result != MICROS_VFS_RESULT_OK) {
+            if (write_result.result != VFS_RESULT_OK) {
                 *result = write_result.result;
                 return MICROS_APPLICATION_CLIENT_OK;
             }
@@ -289,7 +289,7 @@ enum micros_application_client_error micros_application_write_all(
             }
             offset += (size_t)write_result.count;
         }
-        *result = MICROS_VFS_RESULT_OK;
+        *result = VFS_RESULT_OK;
         return MICROS_APPLICATION_CLIENT_OK;
     }
     while (offset < count) {
@@ -314,7 +314,7 @@ enum micros_application_client_error micros_application_write_all(
             if (error != MICROS_APPLICATION_CLIENT_OK) {
                 return error;
             }
-            if (write_result.result != MICROS_VFS_RESULT_OK) {
+            if (write_result.result != VFS_RESULT_OK) {
                 *result = write_result.result;
                 return MICROS_APPLICATION_CLIENT_OK;
             }
@@ -328,6 +328,6 @@ enum micros_application_client_error micros_application_write_all(
         }
         offset += chunk;
     }
-    *result = MICROS_VFS_RESULT_OK;
+    *result = VFS_RESULT_OK;
     return MICROS_APPLICATION_CLIENT_OK;
 }

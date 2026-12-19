@@ -316,18 +316,18 @@ static bool wg_send_outer_udp(
         uint32_t dst_be = net_ipv4_from_bytes(dst_ip);
         uint32_t src_be = net_ipv4_is_loopback(dst_be)
             ? net_ipv4_make(127U, 0U, 0U, 1U) : state->cfg.ipv4_be;
-        uint16_t ck = net_ipv4_l4_checksum(src_be, dst_be, MICROS_VFS_IPPROTO_UDP, udp, ulen);
+        uint16_t ck = net_ipv4_l4_checksum(src_be, dst_be, VFS_IPPROTO_UDP, udp, ulen);
 
         net_wr16(&udp[6], ck == 0U ? UINT16_C(0xffff) : ck);
-        ok = net_ipv4_tx(state, io, 0U, src_be, dst_be, MICROS_VFS_IPPROTO_UDP, 64U, udp, ulen);
+        ok = net_ipv4_tx(state, io, 0U, src_be, dst_be, VFS_IPPROTO_UDP, 64U, udp, ulen);
     } else if (dst_family == 6U) {
         uint8_t src6[16];
 
         net_ipv6_select_src(state, 0U, dst_ip, src6);
-        uint16_t ck = net_ipv6_l4_checksum(src6, dst_ip, MICROS_VFS_IPPROTO_UDP, udp, ulen);
+        uint16_t ck = net_ipv6_l4_checksum(src6, dst_ip, VFS_IPPROTO_UDP, udp, ulen);
 
         net_wr16(&udp[6], ck == 0U ? UINT16_C(0xffff) : ck);
-        ok = net_ipv6_tx(state, io, 0U, src6, dst_ip, MICROS_VFS_IPPROTO_UDP, 64U, udp, ulen);
+        ok = net_ipv6_tx(state, io, 0U, src6, dst_ip, VFS_IPPROTO_UDP, 64U, udp, ulen);
     }
     state->wg.encapsulating = false;
     return ok;
@@ -1197,18 +1197,18 @@ enum micros_vfs_result net_cfg_wg_dispatch(
             | NET_WG_IFACE_SET_IPV6;
 
         if (req->flags == 0U || (req->flags & ~allowed) != 0U) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if ((req->flags & NET_WG_IFACE_SET_ENTROPY) != 0U
             && (req->flags & NET_WG_IFACE_SET_IPV6) != 0U) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if ((req->flags & NET_WG_IFACE_SET_PORT) != 0U && req->u16_a == 0U) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if ((req->flags & NET_WG_IFACE_SET_IPV6) != 0U) {
             if (req->u8_a > 128U || (req->u8_a == 0U && !net_ipv6_is_zero(req->ip_a))) {
-                return MICROS_VFS_RESULT_MALFORMED;
+                return VFS_RESULT_MALFORMED;
             }
         }
         if ((req->flags & NET_WG_IFACE_SET_ENTROPY) != 0U) {
@@ -1224,7 +1224,7 @@ enum micros_vfs_result net_cfg_wg_dispatch(
             uint8_t ts[8];
 
             if (!net_wg_x25519_base(pub, req->key_a)) {
-                return MICROS_VFS_RESULT_MALFORMED;
+                return VFS_RESULT_MALFORMED;
             }
             net_copy(wg->private_key, req->key_a, 32U);
             net_copy(wg->public_key, pub, 32U);
@@ -1241,7 +1241,7 @@ enum micros_vfs_result net_cfg_wg_dispatch(
             net_copy(wg->ipv6, req->ip_a, 16U);
             wg->ipv6_prefix_len = req->u8_a;
         }
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
 
     case NET_CFG_WG_SET_PEER: {
@@ -1251,7 +1251,7 @@ enum micros_vfs_result net_cfg_wg_dispatch(
             | NET_WG_PEER_INITIATE;
 
         if ((req->flags & ~allowed) != 0U) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         uint8_t nz = 0U;
 
@@ -1259,14 +1259,14 @@ enum micros_vfs_result net_cfg_wg_dispatch(
             nz |= req->key_a[i];
         }
         if (nz == 0U) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if (wg->has_privkey && net_wg_ct_eq(wg->public_key, req->key_a, 32U)) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if ((req->flags & NET_WG_PEER_SET_ENDPOINT) != 0U) {
             if ((req->u8_a != 4U && req->u8_a != 6U) || req->u16_a == 0U) {
-                return MICROS_VFS_RESULT_MALFORMED;
+                return VFS_RESULT_MALFORMED;
             }
         }
         struct net_wg_peer *peer = wg_find_peer_by_pub(wg, req->key_a);
@@ -1282,7 +1282,7 @@ enum micros_vfs_result net_cfg_wg_dispatch(
                 }
             }
             if (peer == NULL) {
-                return MICROS_VFS_RESULT_NO_SPACE;
+                return VFS_RESULT_NO_SPACE;
             }
         }
         if (wg->has_privkey) {
@@ -1303,14 +1303,14 @@ enum micros_vfs_result net_cfg_wg_dispatch(
         if ((req->flags & NET_WG_PEER_INITIATE) != 0U && wg->link_up) {
             (void)wg_send_initiation(state, io, peer, wg_now_ms(io));
         }
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
 
     case NET_CFG_WG_SET_PEER_PSK: {
         struct net_wg_peer *peer = wg_find_peer_by_pub(wg, req->key_a);
 
         if (peer == NULL) {
-            return MICROS_VFS_RESULT_NOT_FOUND;
+            return VFS_RESULT_NOT_FOUND;
         }
         net_copy(peer->psk, req->ip_a, 16U);
         net_copy(peer->psk + 16U, req->ip_b, 16U);
@@ -1320,20 +1320,20 @@ enum micros_vfs_result net_cfg_wg_dispatch(
             nz |= peer->psk[i];
         }
         peer->has_psk = (nz != 0U);
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
 
     case NET_CFG_WG_ADD_ALLOWED_IP: {
         struct net_wg_peer *peer = wg_find_peer_by_pub(wg, req->key_a);
 
         if (peer == NULL) {
-            return MICROS_VFS_RESULT_NOT_FOUND;
+            return VFS_RESULT_NOT_FOUND;
         }
         uint8_t fam = req->u8_a;
         uint8_t pfx = req->u8_b;
 
         if ((fam != 4U || pfx > 32U) && (fam != 6U || pfx > 128U)) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         uint8_t masked[16];
 
@@ -1346,11 +1346,11 @@ enum micros_vfs_result net_cfg_wg_dispatch(
         for (size_t i = 0U; i < peer->allowed_count; ++i) {
             if (peer->allowed[i].family == fam && peer->allowed[i].prefix_len == pfx
                 && net_eq(peer->allowed[i].ip, masked, 16U)) {
-                return MICROS_VFS_RESULT_OK;
+                return VFS_RESULT_OK;
             }
         }
         if (peer->allowed_count >= NET_WG_ALLOWED_IPS_MAX) {
-            return MICROS_VFS_RESULT_NO_SPACE;
+            return VFS_RESULT_NO_SPACE;
         }
         /* WireGuard Cryptokey Routing uniqueness: steal matching CIDR from any other peer. */
         for (size_t k = 0U; k < NET_WG_PEER_CAPACITY; ++k) {
@@ -1377,17 +1377,17 @@ enum micros_vfs_result net_cfg_wg_dispatch(
         dst->family = fam;
         dst->prefix_len = pfx;
         net_copy(dst->ip, masked, 16U);
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
 
     case NET_CFG_WG_DEL_PEER: {
         struct net_wg_peer *peer = wg_find_peer_by_pub(wg, req->key_a);
 
         if (peer == NULL) {
-            return MICROS_VFS_RESULT_NOT_FOUND;
+            return VFS_RESULT_NOT_FOUND;
         }
         net_wg_zero(peer, sizeof(*peer));
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
 
     case NET_CFG_WG_FLUSH: {
@@ -1407,11 +1407,11 @@ enum micros_vfs_result net_cfg_wg_dispatch(
         net_wg_rng_mix(&wg->rng, ts, sizeof(ts));
         net_wg_rng_bytes(&wg->rng, NULL, 0U);
         net_route_sync_system(state);
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
 
     default:
-        return MICROS_VFS_RESULT_BAD_TYPE;
+        return VFS_RESULT_BAD_TYPE;
     }
 }
 

@@ -45,9 +45,9 @@ static enum pm_coordinator_error rollback_exec_staging(
         if (
             pm_coordinator_vfs_exchange(
                 coordinator, backend, backend_context,
-                MICROS_VFS_CONTROL_RELEASE_IMAGE, arguments, &result
+                VFS_CONTROL_RELEASE_IMAGE, arguments, &result
             ) != PM_COORDINATOR_OK
-            || result.result != MICROS_VFS_CONTROL_RESULT_OK
+            || result.result != VFS_CONTROL_RESULT_OK
         ) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
@@ -90,29 +90,29 @@ static enum pm_coordinator_step classify_exec_vfs_prepare(
     int32_t vfs_result, enum micros_pm_result *rejection
 )
 {
-    if (vfs_result == MICROS_VFS_CONTROL_RESULT_OK) {
+    if (vfs_result == VFS_CONTROL_RESULT_OK) {
         return PM_COORDINATOR_ADVANCED;
     }
     switch (vfs_result) {
-    case MICROS_VFS_CONTROL_RESULT_NO_SPACE:
+    case VFS_CONTROL_RESULT_NO_SPACE:
         *rejection = PM_RESULT_NO_SPACE;
         return PM_COORDINATOR_REJECTED;
-    case MICROS_VFS_CONTROL_RESULT_NOT_FOUND:
+    case VFS_CONTROL_RESULT_NOT_FOUND:
         *rejection = PM_RESULT_NOT_FOUND;
         return PM_COORDINATOR_REJECTED;
-    case MICROS_VFS_CONTROL_RESULT_ACCESS:
+    case VFS_CONTROL_RESULT_ACCESS:
         *rejection = PM_RESULT_ACCESS;
         return PM_COORDINATOR_REJECTED;
-    case MICROS_VFS_CONTROL_RESULT_TOO_BIG:
+    case VFS_CONTROL_RESULT_TOO_BIG:
         *rejection = PM_RESULT_TOO_BIG;
         return PM_COORDINATOR_REJECTED;
-    case MICROS_VFS_CONTROL_RESULT_IO:
+    case VFS_CONTROL_RESULT_IO:
         *rejection = PM_RESULT_IO;
         return PM_COORDINATOR_REJECTED;
-    case MICROS_VFS_CONTROL_RESULT_EXECUTABLE:
+    case VFS_CONTROL_RESULT_EXECUTABLE:
         *rejection = PM_RESULT_EXECUTABLE;
         return PM_COORDINATOR_REJECTED;
-    case MICROS_VFS_CONTROL_RESULT_DESCRIPTOR:
+    case VFS_CONTROL_RESULT_DESCRIPTOR:
         *rejection = PM_RESULT_DESCRIPTOR;
         return PM_COORDINATOR_REJECTED;
     default:
@@ -312,12 +312,12 @@ enum pm_coordinator_error pm_coordinator_exec_request(
             caller_endpoint,
             ((uint64_t)request.request_size << 32) | vfs_grant,
             (request.flags & PM_EXEC_FLAG_FD) != 0
-                ? (MICROS_VFS_PREPARE_IMAGE_BY_FD | (uint64_t)request.time_arg0)
+                ? (VFS_PREPARE_IMAGE_BY_FD | (uint64_t)request.time_arg0)
                 : 0,
         };
         enum pm_coordinator_error exchange_error = pm_coordinator_vfs_exchange(
             coordinator, backend, backend_context,
-            MICROS_VFS_CONTROL_PREPARE_IMAGE, vfs_args, &vfs_result
+            VFS_CONTROL_PREPARE_IMAGE, vfs_args, &vfs_result
         );
 
         if (backend->grant_revoke(backend_context, vfs_grant) != MICROS_SYSCALL_ABI_OK) {
@@ -406,9 +406,9 @@ enum pm_coordinator_error pm_coordinator_exec_request(
         if (
             pm_coordinator_vfs_exchange(
                 coordinator, backend, backend_context,
-                MICROS_VFS_CONTROL_EXEC_COMMIT, vfs_commit_args, &vfs_result
+                VFS_CONTROL_EXEC_COMMIT, vfs_commit_args, &vfs_result
             ) != PM_COORDINATOR_OK
-            || vfs_result.result != MICROS_VFS_CONTROL_RESULT_OK
+            || vfs_result.result != VFS_CONTROL_RESULT_OK
         ) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }

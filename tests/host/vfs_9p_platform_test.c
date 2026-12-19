@@ -764,17 +764,17 @@ static bool init_h(struct harness *h, bool rng_online)
     return true;
 }
 
-static bool vfs_call(struct harness *h, const struct micros_vfs_request *req, struct micros_vfs_result_action *act)
+static bool vfs_call(struct harness *h, const struct vfs_request *req, struct vfs_result_action *act)
 {
-    return micros_vfs_handle_request(&h->vfs.state, req, &h->io, act) == MICROS_VFS_CORE_OK;
+    return vfs_handle_request(&h->vfs.state, req, &h->io, act) == VFS_CORE_OK;
 }
 
 static bool path_op(
     struct harness *h, uint32_t msg_type, const char *path, uint32_t flags, uint32_t mode,
-    struct micros_vfs_result_action *act
+    struct vfs_result_action *act
 )
 {
-    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, msg_type);
+    struct vfs_request req = vfs_core_test_request(&h->vfs, msg_type);
     micros_endpoint_t ep = h->vfs.application_endpoint;
     size_t plen = strlen(path) + 1U;
     micros_grant_t g = vfs_test_fixture_add_application_grant(
@@ -794,8 +794,8 @@ static bool read_all(struct harness *h, uint32_t fd, uint8_t *out, size_t cap, s
 {
     size_t total = 0U;
     while (total < cap) {
-        struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_READ);
-        struct micros_vfs_result_action act;
+        struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_READ);
+        struct vfs_result_action act;
         size_t want = cap - total > 256U ? 256U : cap - total;
         uint8_t tmp[256] = {0};
         micros_grant_t g = vfs_test_fixture_add_application_grant(
@@ -806,7 +806,7 @@ static bool read_all(struct harness *h, uint32_t fd, uint8_t *out, size_t cap, s
         req.grant = g;
         req.count = (uint32_t)want;
         CHECK(vfs_call(h, &req, &act));
-        CHECK(act.result == MICROS_VFS_RESULT_OK);
+        CHECK(act.result == VFS_RESULT_OK);
         if (act.transferred_count > 0U) {
             uint8_t *gbytes = vfs_test_fixture_application_bytes(&h->vfs.fixture, g);
 
@@ -825,20 +825,20 @@ static bool read_all(struct harness *h, uint32_t fd, uint8_t *out, size_t cap, s
 
 static bool close_fd(struct harness *h, uint32_t fd)
 {
-    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_CLOSE);
-    struct micros_vfs_result_action act;
+    struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_CLOSE);
+    struct vfs_result_action act;
 
     req.descriptor = fd;
     CHECK(vfs_call(h, &req, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(act.result == VFS_RESULT_OK);
     return true;
 }
 
 static bool mount_9p(struct harness *h, const char *tag, const char *target, uint32_t flags, const char *opts)
 {
-    struct micros_vfs_mount_wire wire;
-    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_MOUNT);
-    struct micros_vfs_result_action act;
+    struct vfs_mount_wire wire;
+    struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_MOUNT);
+    struct vfs_result_action act;
 
     memset(&wire, 0, sizeof(wire));
     wire.flags = flags;
@@ -861,21 +861,21 @@ static bool mount_9p(struct harness *h, const char *tag, const char *target, uin
     req.path_length = sizeof(wire);
     CHECK(vfs_call(h, &req, &act));
     CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
-    return act.result == MICROS_VFS_RESULT_OK;
+    return act.result == VFS_RESULT_OK;
 }
 
 static bool test_proc_platform_and_hw_urandom(void)
 {
     static struct harness h;
-    struct micros_vfs_result_action act;
+    struct vfs_result_action act;
     char text[2048];
     size_t n = 0U;
 
     CHECK(init_h(&h, true));
 
     /* Read /dev/urandom -> must pull hardware entropy on seed */
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/dev/urandom", MICROS_VFS_OPEN_READ, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/dev/urandom", VFS_OPEN_READ, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
     uint8_t r1[32], r2[32];
     size_t rn = 0U;
     CHECK(read_all(&h, act.descriptor, r1, sizeof(r1), &rn) && rn == 32U);
@@ -887,9 +887,9 @@ static bool test_proc_platform_and_hw_urandom(void)
     CHECK(h.snap.rng_bytes_generated >= 32U);
 
     /* Read /proc/platform -> verify state stays valid while FD is open + fields */
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/proc/platform", MICROS_VFS_OPEN_READ, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
-    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/proc/platform", VFS_OPEN_READ, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
+    CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
     memset(text, 0, sizeof(text));
     CHECK(read_all(&h, act.descriptor, (uint8_t *)text, sizeof(text) - 1U, &n));
     CHECK(close_fd(&h, act.descriptor));
@@ -905,8 +905,8 @@ static bool test_proc_platform_and_hw_urandom(void)
     /* Fallback without hardware RNG (sifive_u case): serves /dev/urandom cleanly
      * with at most 1 initial probe syscall across multi-chunk reads (no syscall storm). */
     CHECK(init_h(&h, false));
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/dev/urandom", MICROS_VFS_OPEN_READ, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/dev/urandom", VFS_OPEN_READ, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
     uint8_t big_rand[1024];
     CHECK(read_all(&h, act.descriptor, big_rand, sizeof(big_rand), &rn) && rn == sizeof(big_rand));
     CHECK(close_fd(&h, act.descriptor));
@@ -918,31 +918,31 @@ static bool test_proc_platform_and_hw_urandom(void)
 static bool test_9p_mount_lifecycle(void)
 {
     static struct harness h;
-    struct micros_vfs_result_action act;
+    struct vfs_result_action act;
 
     CHECK(init_h(&h, true));
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKDIR, "/mnt", 0U, 0755U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_MKDIR, "/mnt", 0U, 0755U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
 
     /* Non-existent tag fails cleanly */
     CHECK(!mount_9p(&h, "nosuchtag", "/mnt", 0U, NULL));
 
     /* Mount with Linux-standard options */
     CHECK(mount_9p(&h, "hostshare", "/mnt", 0U, "trans=virtio,version=9p2000.L"));
-    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
 
     /* Verify /proc/mounts shows 9p */
     char mounts[1024] = {0};
     size_t mn = 0U;
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/proc/mounts", MICROS_VFS_OPEN_READ, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/proc/mounts", VFS_OPEN_READ, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
     CHECK(read_all(&h, act.descriptor, (uint8_t *)mounts, sizeof(mounts) - 1U, &mn));
     CHECK(close_fd(&h, act.descriptor));
     CHECK(strstr(mounts, "hostshare /mnt 9p rw") != NULL);
 
     /* Read host-authored file */
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mnt/greeting.txt", MICROS_VFS_OPEN_READ, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mnt/greeting.txt", VFS_OPEN_READ, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
     char gbuf[64] = {0};
     size_t gn = 0U;
     CHECK(read_all(&h, act.descriptor, (uint8_t *)gbuf, sizeof(gbuf) - 1U, &gn));
@@ -951,14 +951,14 @@ static bool test_9p_mount_lifecycle(void)
 
     /* Create & write guest file + fsync + read back */
     CHECK(path_op(
-        &h, MICROS_VFS_MESSAGE_OPEN, "/mnt/guest.txt",
-        MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_CREATE, 0644U, &act
+        &h, VFS_MESSAGE_OPEN, "/mnt/guest.txt",
+        VFS_OPEN_WRITE | VFS_OPEN_READ | VFS_OPEN_CREATE, 0644U, &act
     ));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(act.result == VFS_RESULT_OK);
     uint32_t wfd = act.descriptor;
     {
         const char *msg = "written-by-micros\n";
-        struct micros_vfs_request wreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_WRITE);
+        struct vfs_request wreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_WRITE);
         micros_grant_t wg = vfs_test_fixture_add_application_grant(
             &h.vfs.fixture, h.vfs.application_endpoint, MICROS_GRANT_PERMISSION_READ,
             (const uint8_t *)msg, strlen(msg)
@@ -968,13 +968,13 @@ static bool test_9p_mount_lifecycle(void)
         wreq.grant = wg;
         wreq.count = (uint32_t)strlen(msg);
         CHECK(vfs_call(&h, &wreq, &act));
-        CHECK(act.result == MICROS_VFS_RESULT_OK && act.transferred_count == strlen(msg));
+        CHECK(act.result == VFS_RESULT_OK && act.transferred_count == strlen(msg));
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, wg));
 
-        struct micros_vfs_request freq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_FSYNC);
+        struct vfs_request freq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_FSYNC);
         freq.descriptor = wfd;
         CHECK(vfs_call(&h, &freq, &act));
-        CHECK(act.result == MICROS_VFS_RESULT_OK && h.p9.fsync_calls >= 1U);
+        CHECK(act.result == VFS_RESULT_OK && h.p9.fsync_calls >= 1U);
     }
     CHECK(close_fd(&h, wfd));
 
@@ -984,32 +984,32 @@ static bool test_9p_mount_lifecycle(void)
           && memcmp(h.p9.inodes[gi].data, "written-by-micros\n", 18U) == 0);
 
     /* Mkdir + getdents + unlink + rmdir + umount */
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKDIR, "/mnt/sub", 0U, 0755U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_MKDIR, "/mnt/sub", 0U, 0755U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
 
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mnt", MICROS_VFS_OPEN_READ, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mnt", VFS_OPEN_READ, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
     uint32_t dfd = act.descriptor;
     {
         uint8_t dbuf[1024] = {0};
-        struct micros_vfs_request dreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_GETDENTS);
+        struct vfs_request dreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_GETDENTS);
         micros_grant_t dg = vfs_test_fixture_add_application_grant(
             &h.vfs.fixture, h.vfs.application_endpoint, MICROS_GRANT_PERMISSION_WRITE, dbuf, sizeof(dbuf)
         );
         CHECK(dg != MICROS_GRANT_NONE);
         dreq.descriptor = dfd;
         dreq.grant = dg;
-        dreq.flags = MICROS_VFS_GETDENTS_POSIX;
+        dreq.flags = VFS_GETDENTS_POSIX;
         dreq.count = sizeof(dbuf);
         CHECK(vfs_call(&h, &dreq, &act));
-        CHECK(act.result == MICROS_VFS_RESULT_OK && act.transferred_count > 0U);
+        CHECK(act.result == VFS_RESULT_OK && act.transferred_count > 0U);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, dg));
     }
     CHECK(close_fd(&h, dfd));
 
     /* Symlink + readlink */
     {
-        struct micros_vfs_request sreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SYMLINK);
+        struct vfs_request sreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SYMLINK);
         const char *tgt = "greeting.txt";
         const char *lnk = "/mnt/link1";
         uint8_t sbuf[64] = {0};
@@ -1026,15 +1026,15 @@ static bool test_9p_mount_lifecycle(void)
         sreq.path_length = (uint32_t)tlen;
         sreq.count = (uint32_t)llen;
         CHECK(vfs_call(&h, &sreq, &act));
-        CHECK(act.result == MICROS_VFS_RESULT_OK);
+        CHECK(act.result == VFS_RESULT_OK);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, sg));
     }
 
     /* Chmod + Truncate */
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_CHMOD, "/mnt/guest.txt", 0U, 0600U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_CHMOD, "/mnt/guest.txt", 0U, 0600U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
     {
-        struct micros_vfs_request treq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_TRUNCATE);
+        struct vfs_request treq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_TRUNCATE);
         const char *p = "/mnt/guest.txt";
         micros_grant_t tg = vfs_test_fixture_add_application_grant(
             &h.vfs.fixture, h.vfs.application_endpoint, MICROS_GRANT_PERMISSION_READ,
@@ -1045,14 +1045,14 @@ static bool test_9p_mount_lifecycle(void)
         treq.path_length = (uint32_t)(strlen(p) + 1U);
         treq.seek_offset = 7;
         CHECK(vfs_call(&h, &treq, &act));
-        CHECK(act.result == MICROS_VFS_RESULT_OK);
+        CHECK(act.result == VFS_RESULT_OK);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, tg));
         CHECK(h.p9.inodes[gi].size == 7U && (h.p9.inodes[gi].mode & 0777U) == 0600U);
     }
 
     /* Rename */
     {
-        struct micros_vfs_request rreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_RENAME);
+        struct vfs_request rreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_RENAME);
         const char *oldp = "/mnt/guest.txt";
         const char *newp = "/mnt/renamed.txt";
         uint8_t rbuf[64] = {0};
@@ -1069,45 +1069,45 @@ static bool test_9p_mount_lifecycle(void)
         rreq.path_length = (uint32_t)olen;
         rreq.count = (uint32_t)nlen;
         CHECK(vfs_call(&h, &rreq, &act));
-        CHECK(act.result == MICROS_VFS_RESULT_OK);
+        CHECK(act.result == VFS_RESULT_OK);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, rg));
     }
 
     /* Remount read-only -> write must fail with READ_ONLY */
-    CHECK(mount_9p(&h, "hostshare", "/mnt", MICROS_VFS_MOUNT_REMOUNT | MICROS_VFS_MOUNT_RDONLY, NULL));
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKDIR, "/mnt/deny", 0U, 0755U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_READ_ONLY);
+    CHECK(mount_9p(&h, "hostshare", "/mnt", VFS_MOUNT_REMOUNT | VFS_MOUNT_RDONLY, NULL));
+    CHECK(path_op(&h, VFS_MESSAGE_MKDIR, "/mnt/deny", 0U, 0755U, &act));
+    CHECK(act.result == VFS_RESULT_READ_ONLY);
 
     /* Remount rw -> unlink + rmdir succeed */
-    CHECK(mount_9p(&h, "hostshare", "/mnt", MICROS_VFS_MOUNT_REMOUNT, NULL));
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_UNLINK, "/mnt/link1", 0U, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_UNLINK, "/mnt/renamed.txt", 0U, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_RMDIR, "/mnt/sub", 0U, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(mount_9p(&h, "hostshare", "/mnt", VFS_MOUNT_REMOUNT, NULL));
+    CHECK(path_op(&h, VFS_MESSAGE_UNLINK, "/mnt/link1", 0U, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_UNLINK, "/mnt/renamed.txt", 0U, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_RMDIR, "/mnt/sub", 0U, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
 
     /* Unmount -> MUST clunk EVERY FID cleanly (active_fids == 0)! */
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_UMOUNT, "/mnt", 0U, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_UMOUNT, "/mnt", 0U, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
     CHECK(h.p9.active_fids == 0U);
-    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
     return true;
 }
 
 static bool test_9p_review_regressions(void)
 {
     static struct harness h;
-    struct micros_vfs_result_action act;
+    struct vfs_result_action act;
 
     CHECK(init_h(&h, true));
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKDIR, "/mnt", 0U, 0755U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_MKDIR, "/mnt", 0U, 0755U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
     CHECK(mount_9p(&h, "hostshare", "/mnt", 0U, NULL));
 
     /* (a) mkfifo on 9P returns NOT_SUPPORTED cleanly (no VFS invariant error) */
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_MKFIFO, "/mnt/fifo1", 0U, 0644U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_NOT_SUPPORTED);
+    CHECK(path_op(&h, VFS_MESSAGE_MKFIFO, "/mnt/fifo1", 0U, 0644U, &act));
+    CHECK(act.result == VFS_RESULT_NOT_SUPPORTED);
 
     /* (b) Host char device node lookup returns NOT_SUPPORTED cleanly */
     int cidx = mock_alloc_inode(&h.p9);
@@ -1117,8 +1117,8 @@ static bool test_9p_review_regressions(void)
     h.p9.inodes[cidx].nlink = 1U;
     h.p9.inodes[cidx].parent = 0;
     strcpy(h.p9.inodes[cidx].name, "chrdev");
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_STAT, "/mnt/chrdev", 0U, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_NOT_SUPPORTED);
+    CHECK(path_op(&h, VFS_MESSAGE_STAT, "/mnt/chrdev", 0U, 0U, &act));
+    CHECK(act.result == VFS_RESULT_NOT_SUPPORTED);
 
     /* (c) Oversized (>255 B) host symlink returns RANGE cleanly; FIFO with st_size!=0 zeroes size */
     int sidx = mock_alloc_inode(&h.p9);
@@ -1130,7 +1130,7 @@ static bool test_9p_review_regressions(void)
     h.p9.inodes[sidx].size = 300U;
     strcpy(h.p9.inodes[sidx].name, "bigsym");
     {
-        struct micros_vfs_request lsreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_STAT);
+        struct vfs_request lsreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_STAT);
         const char *sp = "/mnt/bigsym";
         micros_grant_t lsg = vfs_test_fixture_add_application_grant(
             &h.vfs.fixture, h.vfs.application_endpoint, MICROS_GRANT_PERMISSION_READ,
@@ -1139,9 +1139,9 @@ static bool test_9p_review_regressions(void)
         CHECK(lsg != MICROS_GRANT_NONE);
         lsreq.grant = lsg;
         lsreq.path_length = (uint32_t)(strlen(sp) + 1U);
-        lsreq.flags = MICROS_VFS_STAT_NOFOLLOW;
+        lsreq.flags = VFS_STAT_NOFOLLOW;
         CHECK(vfs_call(&h, &lsreq, &act));
-        CHECK(act.result == MICROS_VFS_RESULT_RANGE);
+        CHECK(act.result == VFS_RESULT_RANGE);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, lsg));
     }
 
@@ -1153,14 +1153,14 @@ static bool test_9p_review_regressions(void)
     h.p9.inodes[fidx].parent = 0;
     h.p9.inodes[fidx].size = 123U;
     strcpy(h.p9.inodes[fidx].name, "hostfifo");
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_STAT, "/mnt/hostfifo", 0U, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 0U);
+    CHECK(path_op(&h, VFS_MESSAGE_STAT, "/mnt/hostfifo", 0U, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK && act.transferred_count == 0U);
 
     /* (d) Rstatfs with bfree > blocks & ffree > files is clamped cleanly */
     h.p9.bogus_statfs = true;
     {
-        struct micros_vfs_statvfs sv;
-        struct micros_vfs_request sreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_STATVFS);
+        struct vfs_statvfs sv;
+        struct vfs_request sreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_STATVFS);
         const char *mp = "/mnt";
         uint8_t sbuf[sizeof(sv) + 16] = {0};
         memcpy(sbuf, mp, 5U);
@@ -1173,19 +1173,19 @@ static bool test_9p_review_regressions(void)
         sreq.path_length = 5U;
         sreq.count = sizeof(sv);
         CHECK(vfs_call(&h, &sreq, &act));
-        CHECK(act.result == MICROS_VFS_RESULT_OK);
+        CHECK(act.result == VFS_RESULT_OK);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, sg));
     }
     h.p9.bogus_statfs = false;
 
     /* (e) Host EACCES on Tlopen (read) and Tsetattr (chmod) return ACCESS cleanly */
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_OPEN, "/mnt/greeting.txt", MICROS_VFS_OPEN_READ, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_OPEN, "/mnt/greeting.txt", VFS_OPEN_READ, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK);
     uint32_t gfd = act.descriptor;
 
     h.p9.fail_lopen_ecode = P9_EACCES;
     {
-        struct micros_vfs_request rreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_READ);
+        struct vfs_request rreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_READ);
         uint8_t rbuf[16] = {0};
         micros_grant_t rg = vfs_test_fixture_add_application_grant(
             &h.vfs.fixture, h.vfs.application_endpoint, MICROS_GRANT_PERMISSION_WRITE, rbuf, sizeof(rbuf)
@@ -1195,14 +1195,14 @@ static bool test_9p_review_regressions(void)
         rreq.grant = rg;
         rreq.count = 16U;
         CHECK(vfs_call(&h, &rreq, &act));
-        CHECK(act.result == MICROS_VFS_RESULT_ACCESS);
+        CHECK(act.result == VFS_RESULT_ACCESS);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, rg));
     }
     h.p9.fail_lopen_ecode = 0U;
 
     h.p9.fail_setattr_ecode = P9_EPERM;
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_CHMOD, "/mnt/greeting.txt", 0U, 0600U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_PERM);
+    CHECK(path_op(&h, VFS_MESSAGE_CHMOD, "/mnt/greeting.txt", 0U, 0600U, &act));
+    CHECK(act.result == VFS_RESULT_PERM);
     h.p9.fail_setattr_ecode = 0U;
 
     /* (f) Short Tread chunking (max_read_chunk = 5) + external host shrink + fstat sync */
@@ -1216,8 +1216,8 @@ static bool test_9p_review_regressions(void)
     /* Externally truncate greeting.txt on host from 16 -> 5 bytes while gfd is open */
     h.p9.inodes[1].size = 5U;
     {
-        struct micros_vfs_stat_info si = {0};
-        struct micros_vfs_request fsreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_FSTAT);
+        struct vfs_stat_info si = {0};
+        struct vfs_request fsreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_FSTAT);
         micros_grant_t fsg = vfs_test_fixture_add_application_grant(
             &h.vfs.fixture, h.vfs.application_endpoint, MICROS_GRANT_PERMISSION_WRITE,
             (const uint8_t *)&si, sizeof(si)
@@ -1227,17 +1227,17 @@ static bool test_9p_review_regressions(void)
         fsreq.grant = fsg;
         fsreq.count = sizeof(si);
         CHECK(vfs_call(&h, &fsreq, &act));
-        CHECK(act.result == MICROS_VFS_RESULT_OK && act.transferred_count == 5U);
+        CHECK(act.result == VFS_RESULT_OK && act.transferred_count == 5U);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, fsg));
     }
     /* Now shrink externally again (5 -> 2) WITHOUT fstat and read from offset 0 -> EOF-shortened cleanly! */
     h.p9.inodes[1].size = 2U;
     {
-        struct micros_vfs_request lreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_LSEEK);
+        struct vfs_request lreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_LSEEK);
         lreq.descriptor = gfd;
-        lreq.command = MICROS_VFS_SEEK_SET;
+        lreq.command = VFS_SEEK_SET;
         lreq.seek_offset = 0;
-        CHECK(vfs_call(&h, &lreq, &act) && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_call(&h, &lreq, &act) && act.result == VFS_RESULT_OK);
 
         memset(srbuf, 0, sizeof(srbuf));
         CHECK(read_all(&h, gfd, srbuf, 5U, &srn) && srn == 2U && memcmp(srbuf, "he", 2U) == 0);
@@ -1245,8 +1245,8 @@ static bool test_9p_review_regressions(void)
     CHECK(close_fd(&h, gfd));
 
     /* (g) Node-table exhaustion during CREATE preflights NO_SPACE without issuing Tlcreate */
-    struct micros_vfs_9p_vol *vol = &h.vfs.state.p9_vols[0];
-    for (size_t i = 1U; i < MICROS_VFS_9P_NODE_CAPACITY; ++i) {
+    struct vfs_9p_vol *vol = &h.vfs.state.p9_vols[0];
+    for (size_t i = 1U; i < VFS_9P_NODE_CAPACITY; ++i) {
         if (vol->nodes[i].in_use == 0U) {
             vol->nodes[i].in_use = 1U;
             vol->nodes[i].generation = 999U;
@@ -1255,21 +1255,21 @@ static bool test_9p_review_regressions(void)
     }
     uint32_t before_lcreate = h.p9.lcreate_calls;
     CHECK(path_op(
-        &h, MICROS_VFS_MESSAGE_OPEN, "/mnt/no_orphan.txt",
-        MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act
+        &h, VFS_MESSAGE_OPEN, "/mnt/no_orphan.txt",
+        VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act
     ));
-    CHECK(act.result == MICROS_VFS_RESULT_NO_SPACE);
+    CHECK(act.result == VFS_RESULT_NO_SPACE);
     CHECK(h.p9.lcreate_calls == before_lcreate);
     CHECK(mock_find_child(&h.p9, 0, (const uint8_t *)"no_orphan.txt", 13U) < 0);
-    for (size_t i = 1U; i < MICROS_VFS_9P_NODE_CAPACITY; ++i) {
+    for (size_t i = 1U; i < VFS_9P_NODE_CAPACITY; ++i) {
         if (vol->nodes[i].generation == 999U) {
             memset(&vol->nodes[i], 0, sizeof(vol->nodes[i]));
         }
     }
 
-    CHECK(path_op(&h, MICROS_VFS_MESSAGE_UMOUNT, "/mnt", 0U, 0U, &act));
-    CHECK(act.result == MICROS_VFS_RESULT_OK && h.p9.active_fids == 0U);
-    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    CHECK(path_op(&h, VFS_MESSAGE_UMOUNT, "/mnt", 0U, 0U, &act));
+    CHECK(act.result == VFS_RESULT_OK && h.p9.active_fids == 0U);
+    CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
     return true;
 }
 

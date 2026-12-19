@@ -39,7 +39,7 @@ static uint64_t fw_now_ms(const struct net_io *io)
 
 static uint64_t fw_ct_ttl_ms(uint8_t proto, uint8_t ct_state)
 {
-    if (proto == MICROS_VFS_IPPROTO_TCP) {
+    if (proto == VFS_IPPROTO_TCP) {
         if (ct_state == NET_CT_ESTABLISHED) {
             return FW_CT_TCP_ESTAB_MS;
         }
@@ -48,7 +48,7 @@ static uint64_t fw_ct_ttl_ms(uint8_t proto, uint8_t ct_state)
         }
         return FW_CT_TCP_NEW_MS;
     }
-    if (proto == MICROS_VFS_IPPROTO_UDP) {
+    if (proto == VFS_IPPROTO_UDP) {
         return ct_state == NET_CT_ESTABLISHED ? FW_CT_UDP_ESTAB_MS : FW_CT_UDP_NEW_MS;
     }
     return FW_CT_ICMP_MS;
@@ -111,7 +111,7 @@ static bool fw_extract_l4(
     size_t l4_len
 )
 {
-    if (m->proto == MICROS_VFS_IPPROTO_TCP) {
+    if (m->proto == VFS_IPPROTO_TCP) {
         if (l4_len < 20U) {
             return false;
         }
@@ -129,7 +129,7 @@ static bool fw_extract_l4(
         m->tcp_data_len = (uint32_t)(l4_len - doff);
         return true;
     }
-    if (m->proto == MICROS_VFS_IPPROTO_UDP) {
+    if (m->proto == VFS_IPPROTO_UDP) {
         if (l4_len < 8U) {
             return false;
         }
@@ -138,7 +138,7 @@ static bool fw_extract_l4(
         m->dport = net_rd16(&l4[2]);
         return true;
     }
-    if (m->proto == MICROS_VFS_IPPROTO_ICMP) {
+    if (m->proto == VFS_IPPROTO_ICMP) {
         if (l4_len < 8U) {
             return false;
         }
@@ -157,7 +157,7 @@ static bool fw_extract_l4(
         }
         return true;
     }
-    if (m->proto == MICROS_VFS_IPPROTO_ICMPV6) {
+    if (m->proto == VFS_IPPROTO_ICMPV6) {
         if (l4_len < 4U) {
             return false;
         }
@@ -220,7 +220,7 @@ static bool fw_ct_lookup_and_update(
         }
         /* For ICMP/ICMPv6 Echo, only allow Echo Request forward or Echo Reply reverse. */
         if (
-            (m->proto == MICROS_VFS_IPPROTO_ICMP || m->proto == MICROS_VFS_IPPROTO_ICMPV6)
+            (m->proto == VFS_IPPROTO_ICMP || m->proto == VFS_IPPROTO_ICMPV6)
             && ((fwd && !m->is_echo_req) || (rev && !m->is_echo_rep))
         ) {
             continue;
@@ -229,7 +229,7 @@ static bool fw_ct_lookup_and_update(
             ct->ct_state = NET_CT_ESTABLISHED;
         }
         if (
-            m->proto == MICROS_VFS_IPPROTO_TCP
+            m->proto == VFS_IPPROTO_TCP
             && (m->tcp_flags & (NET_TCP_FIN | NET_TCP_RST)) != 0U
         ) {
             ct->ct_state = NET_CT_CLOSING;
@@ -254,14 +254,14 @@ static void fw_ct_create(
     }
     bool trackable = false;
 
-    if (m->proto == MICROS_VFS_IPPROTO_TCP) {
+    if (m->proto == VFS_IPPROTO_TCP) {
         /* Only create new TCP state on initial SYN (not SYN-ACK or stray ACK/FIN). */
         trackable = m->has_ports
             && (m->tcp_flags & NET_TCP_SYN) != 0U
             && (m->tcp_flags & (NET_TCP_ACK | NET_TCP_RST | NET_TCP_FIN)) == 0U;
-    } else if (m->proto == MICROS_VFS_IPPROTO_UDP) {
+    } else if (m->proto == VFS_IPPROTO_UDP) {
         trackable = m->has_ports && m->sport != 0U && m->dport != 0U;
-    } else if (m->proto == MICROS_VFS_IPPROTO_ICMP || m->proto == MICROS_VFS_IPPROTO_ICMPV6) {
+    } else if (m->proto == VFS_IPPROTO_ICMP || m->proto == VFS_IPPROTO_ICMPV6) {
         trackable = m->is_echo_req;
     }
     if (!trackable) {
@@ -382,7 +382,7 @@ static bool fw_rule_matches(
     }
     if ((r->flags & NET_FW_RULE_TCP_SYN) != 0U) {
         if (
-            m->proto != MICROS_VFS_IPPROTO_TCP
+            m->proto != VFS_IPPROTO_TCP
             || !m->has_ports
             || (m->tcp_flags & NET_TCP_SYN) == 0U
             || (m->tcp_flags & (NET_TCP_ACK | NET_TCP_RST | NET_TCP_FIN)) != 0U
@@ -417,7 +417,7 @@ static void fw_send_reject(
     } else {
         return;
     }
-    if (m->proto == MICROS_VFS_IPPROTO_TCP) {
+    if (m->proto == VFS_IPPROTO_TCP) {
         if (!m->has_ports || (m->tcp_flags & NET_TCP_RST) != 0U) {
             return;
         }
@@ -452,19 +452,19 @@ static void fw_send_reject(
         if (m->family == NET_FW_AF_IPV4) {
             uint32_t s_be = net_ipv4_from_bytes(m->dst_ip);
             uint32_t d_be = net_ipv4_from_bytes(m->src_ip);
-            uint16_t ck = net_ipv4_l4_checksum(s_be, d_be, MICROS_VFS_IPPROTO_TCP, rst, sizeof(rst));
+            uint16_t ck = net_ipv4_l4_checksum(s_be, d_be, VFS_IPPROTO_TCP, rst, sizeof(rst));
 
             net_wr16(&rst[16], ck);
-            if (net_ipv4_tx(state, io, ns, s_be, d_be, MICROS_VFS_IPPROTO_TCP, 64U, rst, sizeof(rst))) {
+            if (net_ipv4_tx(state, io, ns, s_be, d_be, VFS_IPPROTO_TCP, 64U, rst, sizeof(rst))) {
                 ++fw->reject_sent;
             }
         } else {
             uint16_t ck = net_ipv6_l4_checksum(
-                m->dst_ip, m->src_ip, MICROS_VFS_IPPROTO_TCP, rst, sizeof(rst)
+                m->dst_ip, m->src_ip, VFS_IPPROTO_TCP, rst, sizeof(rst)
             );
 
             net_wr16(&rst[16], ck);
-            if (net_ipv6_tx(state, io, ns, m->dst_ip, m->src_ip, MICROS_VFS_IPPROTO_TCP, 64U, rst, sizeof(rst))) {
+            if (net_ipv6_tx(state, io, ns, m->dst_ip, m->src_ip, VFS_IPPROTO_TCP, 64U, rst, sizeof(rst))) {
                 ++fw->reject_sent;
             }
         }
@@ -474,7 +474,7 @@ static void fw_send_reject(
 
     if (m->family == NET_FW_AF_IPV4) {
         /* Never send ICMP errors in response to ICMP error messages (RFC 1812). */
-        if (m->proto == MICROS_VFS_IPPROTO_ICMP && !m->is_echo_req) {
+        if (m->proto == VFS_IPPROTO_ICMP && !m->is_echo_req) {
             return;
         }
         size_t quote = m->ihl + 8U;
@@ -498,7 +498,7 @@ static void fw_send_reject(
         uint32_t d_be = net_ipv4_from_bytes(m->src_ip);
 
         state->fw_sending_reject = true;
-        if (net_ipv4_tx(state, io, ns, s_be, d_be, MICROS_VFS_IPPROTO_ICMP, 64U, icmp, 8U + quote)) {
+        if (net_ipv4_tx(state, io, ns, s_be, d_be, VFS_IPPROTO_ICMP, 64U, icmp, 8U + quote)) {
             ++fw->reject_sent;
         }
         state->fw_sending_reject = false;
@@ -506,7 +506,7 @@ static void fw_send_reject(
     }
 
     if (m->family == NET_FW_AF_IPV6) {
-        if (m->proto == MICROS_VFS_IPPROTO_ICMPV6 && !m->is_echo_req) {
+        if (m->proto == VFS_IPPROTO_ICMPV6 && !m->is_echo_req) {
             return;
         }
         size_t quote = 48U;
@@ -521,12 +521,12 @@ static void fw_send_reject(
         icmp6[1] = 1U; /* Communication Administratively Prohibited */
         net_copy(&icmp6[8], ip_pkt, quote);
         uint16_t ck = net_ipv6_l4_checksum(
-            m->dst_ip, m->src_ip, MICROS_VFS_IPPROTO_ICMPV6, icmp6, 8U + quote
+            m->dst_ip, m->src_ip, VFS_IPPROTO_ICMPV6, icmp6, 8U + quote
         );
 
         net_wr16(&icmp6[2], ck);
         state->fw_sending_reject = true;
-        if (net_ipv6_tx(state, io, ns, m->dst_ip, m->src_ip, MICROS_VFS_IPPROTO_ICMPV6, 64U, icmp6, 8U + quote)) {
+        if (net_ipv6_tx(state, io, ns, m->dst_ip, m->src_ip, VFS_IPPROTO_ICMPV6, 64U, icmp6, 8U + quote)) {
             ++fw->reject_sent;
         }
         state->fw_sending_reject = false;
@@ -752,7 +752,7 @@ bool net_fw_check_v4(
     if (
         ns == 0U
         && dir == NET_FW_DIR_IN
-        && m.proto == MICROS_VFS_IPPROTO_UDP
+        && m.proto == VFS_IPPROTO_UDP
         && m.sport == 67U
         && m.dport == 68U
         && (state->dhcp.phase == MICROS_DHCP_SELECTING
@@ -804,7 +804,7 @@ bool net_fw_check_v6(
     }
     /* Exempt IPv6 Neighbor Discovery (RS/RA/NS/NA) so L2 address resolution keeps working. */
     if (
-        m.proto == MICROS_VFS_IPPROTO_ICMPV6
+        m.proto == VFS_IPPROTO_ICMPV6
         && (m.icmp_type == NET_ICMPV6_ROUTER_SOL
             || m.icmp_type == NET_ICMPV6_ROUTER_ADV
             || m.icmp_type == NET_ICMPV6_NEIGHBOR_SOL
@@ -825,10 +825,10 @@ static bool fw_valid_action(uint8_t a)
 static bool fw_valid_proto(uint8_t p)
 {
     return p == 0U
-        || p == MICROS_VFS_IPPROTO_ICMP
-        || p == MICROS_VFS_IPPROTO_TCP
-        || p == MICROS_VFS_IPPROTO_UDP
-        || p == MICROS_VFS_IPPROTO_ICMPV6;
+        || p == VFS_IPPROTO_ICMP
+        || p == VFS_IPPROTO_TCP
+        || p == VFS_IPPROTO_UDP
+        || p == VFS_IPPROTO_ICMPV6;
 }
 
 enum micros_vfs_result net_cfg_fw_dispatch(
@@ -840,7 +840,7 @@ enum micros_vfs_result net_cfg_fw_dispatch(
     uint8_t ns = req->caller_net_ns;
 
     if (ns >= NET_NS_MAX || !state->netns[ns].in_use) {
-        return MICROS_VFS_RESULT_PERM;
+        return VFS_RESULT_PERM;
     }
     struct net_fw_state *fw = &state->fw[ns];
 
@@ -852,19 +852,19 @@ enum micros_vfs_result net_cfg_fw_dispatch(
             | NET_FW_SET_SKIP_LO;
 
         if (req->flags == 0U || (req->flags & ~allowed) != 0U) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if ((req->flags & NET_FW_SET_ENABLED) != 0U && req->u8_a > 1U) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if ((req->flags & NET_FW_SET_IN_POLICY) != 0U && !fw_valid_action(req->u8_b)) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if ((req->flags & NET_FW_SET_OUT_POLICY) != 0U && !fw_valid_action(req->u8_c)) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if ((req->flags & NET_FW_SET_SKIP_LO) != 0U && req->u8_d > 1U) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if ((req->flags & NET_FW_SET_ENABLED) != 0U) {
             fw->enabled = req->u8_a != 0U;
@@ -878,7 +878,7 @@ enum micros_vfs_result net_cfg_fw_dispatch(
         if ((req->flags & NET_FW_SET_SKIP_LO) != 0U) {
             fw->skip_lo = req->u8_d != 0U;
         }
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     case NET_CFG_FW_RULE_ADD: {
         uint8_t dir = req->u8_a;
@@ -895,28 +895,28 @@ enum micros_vfs_result net_cfg_fw_dispatch(
         uint16_t dp_max = req->u16_d;
 
         if (fw->rule_count >= NET_FW_RULE_CAPACITY) {
-            return MICROS_VFS_RESULT_NO_SPACE;
+            return VFS_RESULT_NO_SPACE;
         }
         if (dir != NET_FW_DIR_IN && dir != NET_FW_DIR_OUT) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if (!fw_valid_action(action)) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if (
             family != NET_FW_AF_ANY
             && family != NET_FW_AF_IPV4
             && family != NET_FW_AF_IPV6
         ) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if (!fw_valid_proto(proto)) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if (req->ifname[0] != '\0') {
             iface = net_resolve_iface_name(state, ns, req->ifname, NET_IFACE_ANY);
             if (iface == NET_IFACE_ANY) {
-                return MICROS_VFS_RESULT_NOT_FOUND;
+                return VFS_RESULT_NOT_FOUND;
             }
         } else {
             bool iface_ok = (iface == NET_IFACE_ANY || iface == NET_IFACE_LO);
@@ -935,52 +935,52 @@ enum micros_vfs_result net_cfg_fw_dispatch(
                 iface_ok = state->bridges[bs].in_use && state->bridges[bs].net_ns == ns;
             }
             if (!iface_ok) {
-                return MICROS_VFS_RESULT_MALFORMED;
+                return VFS_RESULT_MALFORMED;
             }
         }
         if ((req->flags & ~(uint32_t)(NET_FW_RULE_NOSTATE | NET_FW_RULE_TCP_SYN)) != 0U) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         /* Address prefix checks */
         if (src_pfx != 0U || dst_pfx != 0U) {
             if (family == NET_FW_AF_ANY) {
-                return MICROS_VFS_RESULT_MALFORMED;
+                return VFS_RESULT_MALFORMED;
             }
             uint8_t max_pfx = family == NET_FW_AF_IPV6 ? 128U : 32U;
 
             if (src_pfx > max_pfx || dst_pfx > max_pfx) {
-                return MICROS_VFS_RESULT_MALFORMED;
+                return VFS_RESULT_MALFORMED;
             }
         }
         if ((sp_min != 0U || sp_max != 0U) && (sp_min == 0U || sp_min > sp_max)) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if ((dp_min != 0U || dp_max != 0U) && (dp_min == 0U || dp_min > dp_max)) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         if (
             (sp_min != 0U || dp_min != 0U)
             && proto != 0U
-            && proto != MICROS_VFS_IPPROTO_TCP
-            && proto != MICROS_VFS_IPPROTO_UDP
+            && proto != VFS_IPPROTO_TCP
+            && proto != VFS_IPPROTO_UDP
         ) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
-        if ((rflags & NET_FW_RULE_TCP_SYN) != 0U && proto != 0U && proto != MICROS_VFS_IPPROTO_TCP) {
-            return MICROS_VFS_RESULT_MALFORMED;
+        if ((rflags & NET_FW_RULE_TCP_SYN) != 0U && proto != 0U && proto != VFS_IPPROTO_TCP) {
+            return VFS_RESULT_MALFORMED;
         }
-        if (proto == MICROS_VFS_IPPROTO_ICMP && family == NET_FW_AF_IPV6) {
-            return MICROS_VFS_RESULT_MALFORMED;
+        if (proto == VFS_IPPROTO_ICMP && family == NET_FW_AF_IPV6) {
+            return VFS_RESULT_MALFORMED;
         }
-        if (proto == MICROS_VFS_IPPROTO_ICMPV6 && family == NET_FW_AF_IPV4) {
-            return MICROS_VFS_RESULT_MALFORMED;
+        if (proto == VFS_IPPROTO_ICMPV6 && family == NET_FW_AF_IPV4) {
+            return VFS_RESULT_MALFORMED;
         }
 
         size_t insert_idx = fw->rule_count;
 
         if (req->id_or_pos != 0U) {
             if (req->id_or_pos > (uint32_t)fw->rule_count + 1U) {
-                return MICROS_VFS_RESULT_RANGE;
+                return VFS_RESULT_RANGE;
             }
             insert_idx = (size_t)(req->id_or_pos - 1U);
             for (size_t k = fw->rule_count; k > insert_idx; --k) {
@@ -1019,11 +1019,11 @@ enum micros_vfs_result net_cfg_fw_dispatch(
         if (val_out != NULL) {
             *val_out = r.id;
         }
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     case NET_CFG_FW_RULE_DEL: {
         if (req->id_or_pos == 0U) {
-            return MICROS_VFS_RESULT_MALFORMED;
+            return VFS_RESULT_MALFORMED;
         }
         for (uint16_t i = 0; i < fw->rule_count; ++i) {
             if (fw->rules[i].id == req->id_or_pos) {
@@ -1032,15 +1032,15 @@ enum micros_vfs_result net_cfg_fw_dispatch(
                 }
                 --fw->rule_count;
                 net_zero(&fw->rules[fw->rule_count], sizeof(fw->rules[0]));
-                return MICROS_VFS_RESULT_OK;
+                return VFS_RESULT_OK;
             }
         }
-        return MICROS_VFS_RESULT_NOT_FOUND;
+        return VFS_RESULT_NOT_FOUND;
     }
     case NET_CFG_FW_FLUSH:
         fw->rule_count = 0U;
         net_zero(fw->rules, sizeof(fw->rules));
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     case NET_CFG_FW_ZERO:
         fw->default_in_packets = 0U;
         fw->default_in_bytes = 0U;
@@ -1051,12 +1051,12 @@ enum micros_vfs_result net_cfg_fw_dispatch(
             fw->rules[i].packets = 0U;
             fw->rules[i].bytes = 0U;
         }
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     case NET_CFG_CT_FLUSH:
         net_zero(fw->conntrack, sizeof(fw->conntrack));
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     default:
-        return MICROS_VFS_RESULT_BAD_TYPE;
+        return VFS_RESULT_BAD_TYPE;
     }
 }
 

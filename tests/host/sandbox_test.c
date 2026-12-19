@@ -222,10 +222,10 @@ static bool dispatch_path(
     const char *path,
     uint32_t open_flags,
     uint32_t mode,
-    struct micros_vfs_result_action *act
+    struct vfs_result_action *act
 )
 {
-    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, type);
+    struct vfs_request req = vfs_core_test_request(&h->vfs, type);
     micros_grant_t g = MICROS_GRANT_NONE;
     size_t plen = strlen(path) + 1U;
 
@@ -235,7 +235,7 @@ static bool dispatch_path(
     req.path_length = (uint32_t)plen;
     req.open_flags = open_flags;
     req.mode = mode;
-    CHECK(micros_vfs_handle_request(&h->vfs.state, &req, &h->io, act) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_handle_request(&h->vfs.state, &req, &h->io, act) == VFS_CORE_OK);
     CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
     return true;
 }
@@ -246,10 +246,10 @@ static bool dispatch_unveil(
     const char *path,
     uint32_t perms,
     uint32_t flags,
-    struct micros_vfs_result_action *act
+    struct vfs_result_action *act
 )
 {
-    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_UNVEIL);
+    struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_UNVEIL);
     micros_grant_t g = MICROS_GRANT_NONE;
 
     req.source = ep;
@@ -261,7 +261,7 @@ static bool dispatch_unveil(
         req.grant = g;
         req.path_length = (uint32_t)plen;
     }
-    CHECK(micros_vfs_handle_request(&h->vfs.state, &req, &h->io, act) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_handle_request(&h->vfs.state, &req, &h->io, act) == VFS_CORE_OK);
     if (g != MICROS_GRANT_NONE) {
         CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
     }
@@ -276,38 +276,38 @@ static bool sync_vfs_sandbox(
     uint32_t exec_promises
 )
 {
-    struct micros_vfs_control_request creq = {
-        .version = MICROS_VFS_PROTOCOL_VERSION,
-        .command = MICROS_VFS_CONTROL_SYNC_SANDBOX,
+    struct vfs_control_request creq = {
+        .version = VFS_PROTOCOL_VERSION,
+        .command = VFS_CONTROL_SYNC_SANDBOX,
         .source = h->vfs.state.pm_endpoint,
         .reply_token = 50U,
-        .lifecycle_token = MICROS_VFS_SYNC_SANDBOX_SET | ((uint64_t)target << 32),
+        .lifecycle_token = VFS_SYNC_SANDBOX_SET | ((uint64_t)target << 32),
         .semantic_pid = (uint64_t)flags | ((uint64_t)promises << 32),
         .image_token = (uint64_t)exec_promises,
     };
-    struct micros_vfs_control_result_action cact = {0};
+    struct vfs_control_result_action cact = {0};
 
-    CHECK(micros_vfs_handle_control(&h->vfs.state, &creq, &h->io, &cact) == MICROS_VFS_CORE_OK);
-    CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+    CHECK(vfs_handle_control(&h->vfs.state, &creq, &h->io, &cact) == VFS_CORE_OK);
+    CHECK(cact.result == VFS_CONTROL_RESULT_OK);
     return true;
 }
 
 static bool close_fd(struct vfs_sb_harness *h, micros_endpoint_t ep, uint32_t fd)
 {
-    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_CLOSE);
-    struct micros_vfs_result_action act = {0};
+    struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_CLOSE);
+    struct vfs_result_action act = {0};
 
     req.source = ep;
     req.descriptor = fd;
-    CHECK(micros_vfs_handle_request(&h->vfs.state, &req, &h->io, &act) == MICROS_VFS_CORE_OK);
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_handle_request(&h->vfs.state, &req, &h->io, &act) == VFS_CORE_OK);
+    CHECK(act.result == VFS_RESULT_OK);
     return true;
 }
 
 static bool test_vfs_unveil_and_pledge(void)
 {
     static struct vfs_sb_harness h;
-    struct micros_vfs_result_action act;
+    struct vfs_result_action act;
     micros_endpoint_t ep;
     size_t pslot = 0U;
 
@@ -316,19 +316,19 @@ static bool test_vfs_unveil_and_pledge(void)
     CHECK(vfs_find_process(&h.vfs.state, ep, &pslot));
 
     /* Create /tmp, /tmp/ro, /etc, /etc/secret, /tmp/ro/data, and symlink /tmp/esc -> /etc/secret */
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_MKDIR, "/tmp", 0U, 0755U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_MKDIR, "/tmp/ro", 0U, 0755U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_MKDIR, "/etc", 0U, 0755U, &act)
-          && (act.result == MICROS_VFS_RESULT_OK || act.result == MICROS_VFS_RESULT_EXISTS));
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/etc/secret",
-                        MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_MKDIR, "/tmp", 0U, 0755U, &act)
+          && act.result == VFS_RESULT_OK);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_MKDIR, "/tmp/ro", 0U, 0755U, &act)
+          && act.result == VFS_RESULT_OK);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_MKDIR, "/etc", 0U, 0755U, &act)
+          && (act.result == VFS_RESULT_OK || act.result == VFS_RESULT_EXISTS));
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/etc/secret",
+                        VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
+          && act.result == VFS_RESULT_OK);
     CHECK(close_fd(&h, ep, act.descriptor));
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/tmp/ro/data",
-                        MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/tmp/ro/data",
+                        VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
+          && act.result == VFS_RESULT_OK);
     CHECK(close_fd(&h, ep, act.descriptor));
 
     /* Symlink /tmp/esc -> /etc/secret */
@@ -339,7 +339,7 @@ static bool test_vfs_unveil_and_pledge(void)
         size_t tlen = strlen(t) + 1U;
         size_t llen = strlen(l) + 1U;
         micros_grant_t g = MICROS_GRANT_NONE;
-        struct micros_vfs_request req = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SYMLINK);
+        struct vfs_request req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SYMLINK);
 
         memcpy(pair, t, tlen);
         memcpy(pair + tlen, l, llen);
@@ -348,95 +348,95 @@ static bool test_vfs_unveil_and_pledge(void)
         req.grant = g;
         req.path_length = (uint32_t)tlen;
         req.count = (uint32_t)llen;
-        CHECK(micros_vfs_handle_request(&h.vfs.state, &req, &h.io, &act) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_handle_request(&h.vfs.state, &req, &h.io, &act) == VFS_CORE_OK);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
-        CHECK(act.result == MICROS_VFS_RESULT_OK);
+        CHECK(act.result == VFS_RESULT_OK);
     }
 
     /* Unveil /tmp (rwc), /tmp/ro (r), /dev/null (rw), /proc/self (r), then lock! */
     CHECK(dispatch_unveil(&h, ep, "/tmp", MICROS_UNVEIL_READ | MICROS_UNVEIL_WRITE | MICROS_UNVEIL_CREATE, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+          && act.result == VFS_RESULT_OK);
     CHECK(dispatch_unveil(&h, ep, "/tmp/ro", MICROS_UNVEIL_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+          && act.result == VFS_RESULT_OK);
     CHECK(dispatch_unveil(&h, ep, "/dev/null", MICROS_UNVEIL_READ | MICROS_UNVEIL_WRITE, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+          && act.result == VFS_RESULT_OK);
     CHECK(dispatch_unveil(&h, ep, "/proc/self", MICROS_UNVEIL_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+          && act.result == VFS_RESULT_OK);
 
     /* Monotonicity: trying to widen /tmp/ro from 'r' to 'rw' MUST fail with EPERM */
     CHECK(dispatch_unveil(&h, ep, "/tmp/ro", MICROS_UNVEIL_READ | MICROS_UNVEIL_WRITE, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_PERM);
+          && act.result == VFS_RESULT_PERM);
 
     /* Lock unveil table */
     CHECK(dispatch_unveil(&h, ep, NULL, 0U, MICROS_UNVEIL_FLAG_LOCK, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+          && act.result == VFS_RESULT_OK);
     /* Further unveil calls fail with EPERM */
     CHECK(dispatch_unveil(&h, ep, "/etc", MICROS_UNVEIL_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_PERM);
+          && act.result == VFS_RESULT_PERM);
 
     /* Allowed: create & open inside /tmp */
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/tmp/ok.txt",
-                        MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/tmp/ok.txt",
+                        VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
+          && act.result == VFS_RESULT_OK);
     CHECK(close_fd(&h, ep, act.descriptor));
 
     /* Allowed: read /tmp/ro/data; DENIED (EACCES): write /tmp/ro/data, O_EXEC, and rmdir(/tmp/ro)! */
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/tmp/ro/data", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/tmp/ro/data", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_OK);
     CHECK(close_fd(&h, ep, act.descriptor));
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/tmp/ro/data", MICROS_VFS_OPEN_WRITE, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_ACCESS);
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/tmp/ro/data", MICROS_VFS_OPEN_EXEC, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_ACCESS);
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_RMDIR, "/tmp/ro", 0U, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_ACCESS);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/tmp/ro/data", VFS_OPEN_WRITE, 0U, &act)
+          && act.result == VFS_RESULT_ACCESS);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/tmp/ro/data", VFS_OPEN_EXEC, 0U, &act)
+          && act.result == VFS_RESULT_ACCESS);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_RMDIR, "/tmp/ro", 0U, 0U, &act)
+          && act.result == VFS_RESULT_ACCESS);
 
     /* DENIED (ENOENT): /etc/secret, /tmp/../etc/secret, and symlink /tmp/esc -> /etc/secret! */
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/etc/secret", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_NOT_FOUND);
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/tmp/../etc/secret", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_NOT_FOUND);
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/tmp/esc", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/etc/secret", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_NOT_FOUND);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/tmp/../etc/secret", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_NOT_FOUND);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/tmp/esc", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_NOT_FOUND);
 
     /* Virtual path unveil: /dev/null allowed, /dev/urandom and /proc/self/.. escapes DENIED (ENOENT)! */
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/dev/null", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/dev/null", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_OK);
     CHECK(close_fd(&h, ep, act.descriptor));
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/dev/urandom", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_NOT_FOUND);
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/proc/self/../../dev/urandom", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_NOT_FOUND);
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/proc/self/../version", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/dev/urandom", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_NOT_FOUND);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/proc/self/../../dev/urandom", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_NOT_FOUND);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/proc/self/../version", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_NOT_FOUND);
     {
         /* statvfs on non-unveiled /proc/version must also fail with NOT_FOUND! */
         uint8_t svbuf[128] = {0};
         micros_grant_t sg = MICROS_GRANT_NONE;
-        struct micros_vfs_request svreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_STATVFS);
+        struct vfs_request svreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_STATVFS);
         const char *vp = "/proc/version";
         size_t vlen = strlen(vp) + 1U;
 
         memcpy(svbuf, vp, vlen);
-        CHECK(add_grant(&h, ep, svbuf, sizeof(struct micros_vfs_statvfs),
+        CHECK(add_grant(&h, ep, svbuf, sizeof(struct vfs_statvfs),
                         MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, &sg));
         svreq.source = ep;
         svreq.grant = sg;
         svreq.path_length = (uint32_t)vlen;
-        svreq.count = sizeof(struct micros_vfs_statvfs);
-        CHECK(micros_vfs_handle_request(&h.vfs.state, &svreq, &h.io, &act) == MICROS_VFS_CORE_OK);
+        svreq.count = sizeof(struct vfs_statvfs);
+        CHECK(vfs_handle_request(&h.vfs.state, &svreq, &h.io, &act) == VFS_CORE_OK);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, sg));
-        CHECK(act.result == MICROS_VFS_RESULT_NOT_FOUND);
+        CHECK(act.result == VFS_RESULT_NOT_FOUND);
     }
 
     /* /proc/self/status is unveiled and reports Sandbox + unveil=4/locked! */
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/proc/self/status", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/proc/self/status", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_OK);
     {
         uint32_t fd = act.descriptor;
         char sbuf[512];
         micros_grant_t rg = MICROS_GRANT_NONE;
-        struct micros_vfs_request rreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_READ);
+        struct vfs_request rreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_READ);
 
         memset(sbuf, 0, sizeof(sbuf));
         CHECK(add_grant(&h, ep, sbuf, sizeof(sbuf) - 1U, MICROS_GRANT_PERMISSION_WRITE, &rg));
@@ -444,8 +444,8 @@ static bool test_vfs_unveil_and_pledge(void)
         rreq.descriptor = fd;
         rreq.grant = rg;
         rreq.count = (uint32_t)(sizeof(sbuf) - 1U);
-        CHECK(micros_vfs_handle_request(&h.vfs.state, &rreq, &h.io, &act) == MICROS_VFS_CORE_OK);
-        CHECK(act.result == MICROS_VFS_RESULT_OK && act.transferred_count > 0U);
+        CHECK(vfs_handle_request(&h.vfs.state, &rreq, &h.io, &act) == VFS_CORE_OK);
+        CHECK(act.result == VFS_RESULT_OK && act.transferred_count > 0U);
         {
             uint8_t *gb = vfs_test_fixture_application_bytes(&h.vfs.fixture, rg);
             CHECK(gb != NULL && act.transferred_count < sizeof(sbuf));
@@ -460,20 +460,20 @@ static bool test_vfs_unveil_and_pledge(void)
         CHECK(close_fd(&h, ep, fd));
     }
 
-    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
 
     /* Test VFS pledge(stdio | tmppath | error) -> /tmp ok, /etc/nonexistent -> PERM (no oracle!), /tmp/nonexistent -> ENOENT! */
     CHECK(sync_vfs_sandbox(
         &h, ep, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE,
         MICROS_PLEDGE_STDIO | MICROS_PLEDGE_TMPPATH | MICROS_PLEDGE_ERROR, 0U
     ));
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/tmp/ok.txt", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/tmp/ok.txt", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_OK);
     CHECK(close_fd(&h, ep, act.descriptor));
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/etc/nonexistent", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_PERM);
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/tmp/nonexistent", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/etc/nonexistent", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_PERM);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/tmp/nonexistent", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_NOT_FOUND);
 
     /* Test VFS pledge(stdio | vminfo | error): read-only /proc/meminfo allowed for sysinfo(2),
      * while other /proc paths, writable /proc/meminfo, and regular FS paths are denied! */
@@ -481,28 +481,28 @@ static bool test_vfs_unveil_and_pledge(void)
         &h, ep, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE,
         MICROS_PLEDGE_STDIO | MICROS_PLEDGE_VMINFO | MICROS_PLEDGE_ERROR, 0U
     ));
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/proc/meminfo", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/proc/meminfo", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_OK);
     CHECK(close_fd(&h, ep, act.descriptor));
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/proc/meminfo",
-                        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_PERM);
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/proc/self/status", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_PERM);
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/tmp/ok.txt", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_PERM);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/proc/meminfo",
+                        VFS_OPEN_READ | VFS_OPEN_WRITE, 0U, &act)
+          && act.result == VFS_RESULT_PERM);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/proc/self/status", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_PERM);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/tmp/ok.txt", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_PERM);
 
     /* Canonical /proc write check: //proc/sys/kernel/randomize_va_space and /dev/../proc/net/ctl require ADMIN! */
     CHECK(sync_vfs_sandbox(
         &h, ep, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE,
         MICROS_PLEDGE_STDIO | MICROS_PLEDGE_RPATH | MICROS_PLEDGE_WPATH | MICROS_PLEDGE_ERROR, 0U
     ));
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "//proc/sys/kernel/randomize_va_space",
-                        MICROS_VFS_OPEN_WRITE, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_PERM);
-    CHECK(dispatch_path(&h, ep, MICROS_VFS_MESSAGE_OPEN, "/dev/../proc/net/ctl",
-                        MICROS_VFS_OPEN_WRITE, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_PERM);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "//proc/sys/kernel/randomize_va_space",
+                        VFS_OPEN_WRITE, 0U, &act)
+          && act.result == VFS_RESULT_PERM);
+    CHECK(dispatch_path(&h, ep, VFS_MESSAGE_OPEN, "/dev/../proc/net/ctl",
+                        VFS_OPEN_WRITE, 0U, &act)
+          && act.result == VFS_RESULT_PERM);
     CHECK(sync_vfs_sandbox(
         &h, ep, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE,
         MICROS_PLEDGE_STDIO | MICROS_PLEDGE_TMPPATH | MICROS_PLEDGE_ERROR, 0U
@@ -510,45 +510,45 @@ static bool test_vfs_unveil_and_pledge(void)
 
     /* Socket(AF_INET) fails with ACCESS in error mode */
     {
-        struct micros_vfs_request sreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SOCKET);
+        struct vfs_request sreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
         sreq.source = ep;
-        sreq.command = MICROS_VFS_SOCKET_CREATE;
-        sreq.descriptor = MICROS_VFS_AF_INET;
-        sreq.argument = MICROS_VFS_SOCK_STREAM;
-        CHECK(micros_vfs_handle_request(&h.vfs.state, &sreq, &h.io, &act) == MICROS_VFS_CORE_OK);
-        CHECK(act.result == MICROS_VFS_RESULT_PERM);
-        CHECK((h.pm_events & MICROS_VFS_PM_EVENT_SANDBOX) == 0U);
+        sreq.command = VFS_SOCKET_CREATE;
+        sreq.descriptor = VFS_AF_INET;
+        sreq.argument = VFS_SOCK_STREAM;
+        CHECK(vfs_handle_request(&h.vfs.state, &sreq, &h.io, &act) == VFS_CORE_OK);
+        CHECK(act.result == VFS_RESULT_PERM);
+        CHECK((h.pm_events & VFS_PM_EVENT_SANDBOX) == 0U);
     }
 
     /* Strict pledge without ERROR -> SANDBOX + MICROS_VFS_PM_EVENT_SANDBOX + POP_KILL returns ep! */
     CHECK(sync_vfs_sandbox(&h, ep, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE, MICROS_PLEDGE_STDIO, 0U));
     {
-        struct micros_vfs_request sreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_SOCKET);
+        struct vfs_request sreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
         sreq.source = ep;
-        sreq.command = MICROS_VFS_SOCKET_CREATE;
-        sreq.descriptor = MICROS_VFS_AF_INET;
-        sreq.argument = MICROS_VFS_SOCK_STREAM;
-        CHECK(micros_vfs_handle_request(&h.vfs.state, &sreq, &h.io, &act) == MICROS_VFS_CORE_OK);
-        CHECK(act.result == MICROS_VFS_RESULT_SANDBOX);
-        CHECK((h.pm_events & MICROS_VFS_PM_EVENT_SANDBOX) != 0U);
+        sreq.command = VFS_SOCKET_CREATE;
+        sreq.descriptor = VFS_AF_INET;
+        sreq.argument = VFS_SOCK_STREAM;
+        CHECK(vfs_handle_request(&h.vfs.state, &sreq, &h.io, &act) == VFS_CORE_OK);
+        CHECK(act.result == VFS_RESULT_SANDBOX);
+        CHECK((h.pm_events & VFS_PM_EVENT_SANDBOX) != 0U);
 
-        struct micros_vfs_control_request pop_req = {
-            .version = MICROS_VFS_PROTOCOL_VERSION,
-            .command = MICROS_VFS_CONTROL_SYNC_SANDBOX,
+        struct vfs_control_request pop_req = {
+            .version = VFS_PROTOCOL_VERSION,
+            .command = VFS_CONTROL_SYNC_SANDBOX,
             .source = h.vfs.state.pm_endpoint,
             .reply_token = 55U,
-            .lifecycle_token = MICROS_VFS_SYNC_SANDBOX_POP_KILL,
+            .lifecycle_token = VFS_SYNC_SANDBOX_POP_KILL,
         };
-        struct micros_vfs_control_result_action cact = {0};
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &pop_req, &h.io, &cact) == MICROS_VFS_CORE_OK);
-        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK && cact.descriptor_token == (uint64_t)ep);
+        struct vfs_control_result_action cact = {0};
+        CHECK(vfs_handle_control(&h.vfs.state, &pop_req, &h.io, &cact) == VFS_CORE_OK);
+        CHECK(cact.result == VFS_CONTROL_RESULT_OK && cact.descriptor_token == (uint64_t)ep);
 
         /* Second pop is empty */
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &pop_req, &h.io, &cact) == MICROS_VFS_CORE_OK);
-        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK && cact.descriptor_token == 0U);
+        CHECK(vfs_handle_control(&h.vfs.state, &pop_req, &h.io, &cact) == VFS_CORE_OK);
+        CHECK(cact.result == VFS_CONTROL_RESULT_OK && cact.descriptor_token == 0U);
     }
 
-    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
 
     /* Symlink-to-file unveil resolution (Finding 11) + pre-opened /proc write ADMIN check (Finding 1c) */
     {
@@ -556,26 +556,26 @@ static bool test_vfs_unveil_and_pledge(void)
         CHECK(init_vfs_sb(&h2));
         micros_endpoint_t ep2 = h2.vfs.application_endpoint;
 
-        CHECK(dispatch_path(&h2, ep2, MICROS_VFS_MESSAGE_MKDIR, "/tmp", 0U, 0755U, &act)
-              && (act.result == MICROS_VFS_RESULT_OK || act.result == MICROS_VFS_RESULT_EXISTS));
-        CHECK(dispatch_path(&h2, ep2, MICROS_VFS_MESSAGE_MKDIR, "/etc", 0U, 0755U, &act)
-              && (act.result == MICROS_VFS_RESULT_OK || act.result == MICROS_VFS_RESULT_EXISTS));
-        CHECK(dispatch_path(&h2, ep2, MICROS_VFS_MESSAGE_OPEN, "/etc/secret",
-                            MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
-              && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(dispatch_path(&h2, ep2, VFS_MESSAGE_MKDIR, "/tmp", 0U, 0755U, &act)
+              && (act.result == VFS_RESULT_OK || act.result == VFS_RESULT_EXISTS));
+        CHECK(dispatch_path(&h2, ep2, VFS_MESSAGE_MKDIR, "/etc", 0U, 0755U, &act)
+              && (act.result == VFS_RESULT_OK || act.result == VFS_RESULT_EXISTS));
+        CHECK(dispatch_path(&h2, ep2, VFS_MESSAGE_OPEN, "/etc/secret",
+                            VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
+              && act.result == VFS_RESULT_OK);
         CHECK(close_fd(&h2, ep2, act.descriptor));
 
         /* Pre-open /proc/sys/kernel/randomize_va_space before pledge, then write under pledge(stdio error) -> PERM */
-        CHECK(dispatch_path(&h2, ep2, MICROS_VFS_MESSAGE_OPEN, "/proc/sys/kernel/randomize_va_space",
-                            MICROS_VFS_OPEN_WRITE, 0U, &act)
-              && act.result == MICROS_VFS_RESULT_OK);
+        CHECK(dispatch_path(&h2, ep2, VFS_MESSAGE_OPEN, "/proc/sys/kernel/randomize_va_space",
+                            VFS_OPEN_WRITE, 0U, &act)
+              && act.result == VFS_RESULT_OK);
         uint32_t aslr_fd = act.descriptor;
         CHECK(sync_vfs_sandbox(
             &h2, ep2, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE,
             MICROS_PLEDGE_STDIO | MICROS_PLEDGE_TMPPATH | MICROS_PLEDGE_ERROR, 0U
         ));
-        CHECK(dispatch_path(&h2, ep2, MICROS_VFS_MESSAGE_UNLINK, "/dev/null", 0U, 0U, &act)
-              && act.result == MICROS_VFS_RESULT_PERM);
+        CHECK(dispatch_path(&h2, ep2, VFS_MESSAGE_UNLINK, "/dev/null", 0U, 0U, &act)
+              && act.result == VFS_RESULT_PERM);
         CHECK(sync_vfs_sandbox(
             &h2, ep2, MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE,
             MICROS_PLEDGE_STDIO | MICROS_PLEDGE_ERROR, 0U
@@ -583,16 +583,16 @@ static bool test_vfs_unveil_and_pledge(void)
         {
             uint8_t zero_b[2] = {'0', '\n'};
             micros_grant_t wg = MICROS_GRANT_NONE;
-            struct micros_vfs_request wreq = vfs_core_test_request(&h2.vfs, MICROS_VFS_MESSAGE_WRITE);
+            struct vfs_request wreq = vfs_core_test_request(&h2.vfs, VFS_MESSAGE_WRITE);
 
             CHECK(add_grant(&h2, ep2, zero_b, sizeof(zero_b), MICROS_GRANT_PERMISSION_READ, &wg));
             wreq.source = ep2;
             wreq.descriptor = aslr_fd;
             wreq.grant = wg;
             wreq.count = sizeof(zero_b);
-            CHECK(micros_vfs_handle_request(&h2.vfs.state, &wreq, &h2.io, &act) == MICROS_VFS_CORE_OK);
+            CHECK(vfs_handle_request(&h2.vfs.state, &wreq, &h2.io, &act) == VFS_CORE_OK);
             CHECK(vfs_test_fixture_revoke_application_grant(&h2.vfs.fixture, wg));
-            CHECK(act.result == MICROS_VFS_RESULT_PERM);
+            CHECK(act.result == VFS_RESULT_PERM);
         }
         CHECK(close_fd(&h2, ep2, aslr_fd));
 
@@ -605,7 +605,7 @@ static bool test_vfs_unveil_and_pledge(void)
             size_t tlen = strlen(t) + 1U;
             size_t llen = strlen(l) + 1U;
             micros_grant_t g = MICROS_GRANT_NONE;
-            struct micros_vfs_request req = vfs_core_test_request(&h2.vfs, MICROS_VFS_MESSAGE_SYMLINK);
+            struct vfs_request req = vfs_core_test_request(&h2.vfs, VFS_MESSAGE_SYMLINK);
 
             memcpy(pair, t, tlen);
             memcpy(pair + tlen, l, llen);
@@ -614,18 +614,18 @@ static bool test_vfs_unveil_and_pledge(void)
             req.grant = g;
             req.path_length = (uint32_t)tlen;
             req.count = (uint32_t)llen;
-            CHECK(micros_vfs_handle_request(&h2.vfs.state, &req, &h2.io, &act) == MICROS_VFS_CORE_OK);
+            CHECK(vfs_handle_request(&h2.vfs.state, &req, &h2.io, &act) == VFS_CORE_OK);
             CHECK(vfs_test_fixture_revoke_application_grant(&h2.vfs.fixture, g));
-            CHECK(act.result == MICROS_VFS_RESULT_OK);
+            CHECK(act.result == VFS_RESULT_OK);
         }
         CHECK(dispatch_unveil(&h2, ep2, "/tmp/ln_sec", MICROS_UNVEIL_READ, 0U, &act)
-              && act.result == MICROS_VFS_RESULT_OK);
+              && act.result == VFS_RESULT_OK);
         CHECK(dispatch_unveil(&h2, ep2, NULL, 0U, MICROS_UNVEIL_FLAG_LOCK, &act)
-              && act.result == MICROS_VFS_RESULT_OK);
-        CHECK(dispatch_path(&h2, ep2, MICROS_VFS_MESSAGE_OPEN, "/tmp/ln_sec", MICROS_VFS_OPEN_READ, 0U, &act)
-              && act.result == MICROS_VFS_RESULT_OK);
+              && act.result == VFS_RESULT_OK);
+        CHECK(dispatch_path(&h2, ep2, VFS_MESSAGE_OPEN, "/tmp/ln_sec", VFS_OPEN_READ, 0U, &act)
+              && act.result == VFS_RESULT_OK);
         CHECK(close_fd(&h2, ep2, act.descriptor));
-        CHECK(micros_vfs_state_validate(&h2.vfs.state) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_state_validate(&h2.vfs.state) == VFS_CORE_OK);
     }
     return true;
 }

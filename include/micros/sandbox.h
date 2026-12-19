@@ -71,8 +71,8 @@
     (PM_SANDBOX_PLEDGE_SET_CUR | PM_SANDBOX_PLEDGE_SET_EXEC)
 
 /* Sub-operations for MICROS_VFS_CONTROL_SYNC_SANDBOX */
-#define MICROS_VFS_SYNC_SANDBOX_SET      UINT64_C(0)
-#define MICROS_VFS_SYNC_SANDBOX_POP_KILL UINT64_C(1)
+#define VFS_SYNC_SANDBOX_SET      UINT64_C(0)
+#define VFS_SYNC_SANDBOX_POP_KILL UINT64_C(1)
 
 static inline bool micros_sandbox_tok_eq(const char *s, size_t len, const char *lit)
 {

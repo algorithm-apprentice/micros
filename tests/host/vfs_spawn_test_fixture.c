@@ -27,18 +27,18 @@ void vfs_spawn_test_context_initialize(struct vfs_spawn_test_context *context) {
 }
 
 bool vfs_spawn_test_initialize_fixture(struct vfs_spawn_test_context *context) {
-    enum micros_vfs_trusted_result result;
+    enum vfs_trusted_result result;
 
     vfs_test_fixture_initialize(&context->fixture, context->vfs_endpoint, context->vm_endpoint,
                                 context->pm_endpoint, context->ramfs_endpoint,
                                 context->tty_endpoint);
-    return (micros_vfs_state_initialize(
+    return (vfs_state_initialize(
                 &context->state, context->vfs_endpoint, context->vm_endpoint, context->pm_endpoint,
-                context->ramfs_endpoint, context->tty_endpoint) == MICROS_VFS_CORE_OK &&
-            micros_vfs_mount(&context->state, &context->fixture.io) == MICROS_VFS_CORE_OK &&
-            micros_vfs_attach_console(&context->state, context->parent_endpoint, 0, &result) ==
-                MICROS_VFS_CORE_OK &&
-            result == MICROS_VFS_TRUSTED_OK);
+                context->ramfs_endpoint, context->tty_endpoint) == VFS_CORE_OK &&
+            micros_vfs_mount(&context->state, &context->fixture.io) == VFS_CORE_OK &&
+            vfs_attach_console(&context->state, context->parent_endpoint, 0, &result) ==
+                VFS_CORE_OK &&
+            result == VFS_TRUSTED_OK);
 }
 
 bool vfs_spawn_test_bytes_are_zero(const void *storage, size_t size) {
@@ -147,12 +147,12 @@ size_t vfs_spawn_test_build_oversized_stack_request(struct vfs_spawn_test_contex
     return cursor;
 }
 
-struct micros_vfs_control_request
+struct vfs_control_request
 vfs_spawn_test_prepare_request(struct vfs_spawn_test_context *context, size_t request_size,
                                uint64_t spawn_token) {
-    struct micros_vfs_control_request request = {
-        .version = MICROS_VFS_PROTOCOL_VERSION,
-        .command = MICROS_VFS_CONTROL_PREPARE_IMAGE,
+    struct vfs_control_request request = {
+        .version = VFS_PROTOCOL_VERSION,
+        .command = VFS_CONTROL_PREPARE_IMAGE,
         .source = context->pm_endpoint,
         .reply_token = UINT64_C(0x71),
         .lifecycle_token = spawn_token,
@@ -167,12 +167,12 @@ vfs_spawn_test_prepare_request(struct vfs_spawn_test_context *context, size_t re
     return request;
 }
 
-struct micros_vfs_control_request
+struct vfs_control_request
 vfs_spawn_test_release_request(const struct vfs_spawn_test_context *context, uint64_t spawn_token,
                                uint64_t image_token) {
-    return (struct micros_vfs_control_request){
-        .version = MICROS_VFS_PROTOCOL_VERSION,
-        .command = MICROS_VFS_CONTROL_RELEASE_IMAGE,
+    return (struct vfs_control_request){
+        .version = VFS_PROTOCOL_VERSION,
+        .command = VFS_CONTROL_RELEASE_IMAGE,
         .source = context->pm_endpoint,
         .reply_token = UINT64_C(0x72),
         .lifecycle_token = spawn_token,
@@ -180,12 +180,12 @@ vfs_spawn_test_release_request(const struct vfs_spawn_test_context *context, uin
     };
 }
 
-struct micros_vfs_control_request
+struct vfs_control_request
 vfs_spawn_test_prepare_descriptors_request(const struct vfs_spawn_test_context *context,
                                            uint64_t spawn_token, uint64_t image_token) {
-    return (struct micros_vfs_control_request){
-        .version = MICROS_VFS_PROTOCOL_VERSION,
-        .command = MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS,
+    return (struct vfs_control_request){
+        .version = VFS_PROTOCOL_VERSION,
+        .command = VFS_CONTROL_PREPARE_DESCRIPTORS,
         .source = context->pm_endpoint,
         .reply_token = UINT64_C(0x73),
         .lifecycle_token = spawn_token,
@@ -194,13 +194,13 @@ vfs_spawn_test_prepare_descriptors_request(const struct vfs_spawn_test_context *
     };
 }
 
-struct micros_vfs_control_request
+struct vfs_control_request
 vfs_spawn_test_abort_descriptors_request(const struct vfs_spawn_test_context *context,
                                          uint64_t spawn_token, uint64_t image_token,
                                          uint64_t descriptor_token) {
-    return (struct micros_vfs_control_request){
-        .version = MICROS_VFS_PROTOCOL_VERSION,
-        .command = MICROS_VFS_CONTROL_ABORT_DESCRIPTORS,
+    return (struct vfs_control_request){
+        .version = VFS_PROTOCOL_VERSION,
+        .command = VFS_CONTROL_ABORT_DESCRIPTORS,
         .source = context->pm_endpoint,
         .reply_token = UINT64_C(0x74),
         .lifecycle_token = spawn_token,
@@ -209,13 +209,13 @@ vfs_spawn_test_abort_descriptors_request(const struct vfs_spawn_test_context *co
     };
 }
 
-struct micros_vfs_control_request
+struct vfs_control_request
 vfs_spawn_test_hidden_request(const struct vfs_spawn_test_context *context,
-                              enum micros_vfs_control_command command, uint64_t spawn_token,
+                              enum vfs_control_command command, uint64_t spawn_token,
                               uint64_t image_token, uint64_t descriptor_token,
                               micros_endpoint_t child_endpoint) {
-    return (struct micros_vfs_control_request){
-        .version = MICROS_VFS_PROTOCOL_VERSION,
+    return (struct vfs_control_request){
+        .version = VFS_PROTOCOL_VERSION,
         .command = command,
         .source = context->pm_endpoint,
         .reply_token = UINT64_C(0x75),
@@ -238,8 +238,8 @@ size_t vfs_spawn_test_active_process_count(const struct vfs_spawn_test_context *
     size_t count = 0;
     size_t index;
 
-    for (index = 0; index < MICROS_VFS_PROCESS_CAPACITY; ++index) {
-        if (context->state.processes[index].state == MICROS_VFS_PROCESS_ACTIVE) {
+    for (index = 0; index < VFS_PROCESS_CAPACITY; ++index) {
+        if (context->state.processes[index].state == VFS_PROCESS_ACTIVE) {
             ++count;
         }
     }
@@ -251,9 +251,9 @@ size_t vfs_spawn_test_active_console_open_file_count(const struct vfs_spawn_test
     size_t count = 0;
     size_t index;
 
-    for (index = 0; index < MICROS_VFS_OPEN_FILE_CAPACITY; ++index) {
-        if (context->state.open_files[index].state == MICROS_VFS_OPEN_FILE_ACTIVE &&
-            context->state.open_files[index].kind == MICROS_VFS_OBJECT_CONSOLE &&
+    for (index = 0; index < VFS_OPEN_FILE_CAPACITY; ++index) {
+        if (context->state.open_files[index].state == VFS_OPEN_FILE_ACTIVE &&
+            context->state.open_files[index].kind == VFS_OBJECT_CONSOLE &&
             context->state.open_files[index].access == access) {
             ++count;
         }

@@ -54,7 +54,7 @@ static int terminal_operation(
             client, (uint32_t)fd, command, argument, size,
             input != NULL ? MICROS_GRANT_PERMISSION_READ : MICROS_GRANT_PERMISSION_WRITE, &result
         );
-        if (error != MICROS_APPLICATION_CLIENT_OK || result.result != MICROS_VFS_RESULT_TRY_DRAIN) {
+        if (error != MICROS_APPLICATION_CLIENT_OK || result.result != VFS_RESULT_TRY_DRAIN) {
             break;
         }
         const struct timespec pause = {.tv_nsec = 5000000L};
@@ -67,9 +67,9 @@ static int terminal_operation(
         }
         retrying = true;
     }
-    if (error == MICROS_APPLICATION_CLIENT_OK && result.result == MICROS_VFS_RESULT_OK) {
+    if (error == MICROS_APPLICATION_CLIENT_OK && result.result == VFS_RESULT_OK) {
         if (output != NULL) {
-            bool string = command == MICROS_VFS_TTY_IOCTL_TTYNAME || command == MICROS_VFS_TTY_IOCTL_PTSNAME;
+            bool string = command == VFS_TTY_IOCTL_TTYNAME || command == VFS_TTY_IOCTL_PTSNAME;
 
             if (result.count == 0 || result.count > size || result.position != 0
                 || (string ? client->page[result.count - 1] != 0 : result.count != size)) {
@@ -84,8 +84,8 @@ static int terminal_operation(
     if (client != NULL) {
         micros_posix_release_client(slot);
     }
-    return error == MICROS_APPLICATION_CLIENT_OK && result.result == MICROS_VFS_RESULT_OK
-        ? 0 : micros_posix_fail_vfs(error, error == MICROS_APPLICATION_CLIENT_OK ? result.result : MICROS_VFS_RESULT_IO);
+    return error == MICROS_APPLICATION_CLIENT_OK && result.result == VFS_RESULT_OK
+        ? 0 : micros_posix_fail_vfs(error, error == MICROS_APPLICATION_CLIENT_OK ? result.result : VFS_RESULT_IO);
 }
 
 int tcgetattr(int fd, struct termios *attributes)
@@ -93,7 +93,7 @@ int tcgetattr(int fd, struct termios *attributes)
     if (attributes == NULL) {
         return micros_posix_set_errno(EFAULT);
     }
-    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TCGETS, 0, NULL, attributes, sizeof(*attributes), NULL);
+    return terminal_operation(fd, VFS_TTY_IOCTL_TCGETS, 0, NULL, attributes, sizeof(*attributes), NULL);
 }
 
 int tcsetattr(int fd, int action, const struct termios *attributes)
@@ -104,13 +104,13 @@ int tcsetattr(int fd, int action, const struct termios *attributes)
     if (attributes == NULL) {
         return micros_posix_set_errno(EFAULT);
     }
-    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TCSETS + (uint32_t)action, 0,
+    return terminal_operation(fd, VFS_TTY_IOCTL_TCSETS + (uint32_t)action, 0,
                               attributes, NULL, sizeof(*attributes), NULL);
 }
 
 int tcdrain(int fd)
 {
-    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TCDRAIN, 0, NULL, NULL, 0, NULL);
+    return terminal_operation(fd, VFS_TTY_IOCTL_TCDRAIN, 0, NULL, NULL, 0, NULL);
 }
 
 int tcflush(int fd, int queue)
@@ -118,7 +118,7 @@ int tcflush(int fd, int queue)
     if (queue < TCIFLUSH || queue > TCIOFLUSH) {
         return micros_posix_set_errno(EINVAL);
     }
-    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TCFLSH, (uint32_t)queue, NULL, NULL, 0, NULL);
+    return terminal_operation(fd, VFS_TTY_IOCTL_TCFLSH, (uint32_t)queue, NULL, NULL, 0, NULL);
 }
 
 int tcflow(int fd, int action)
@@ -126,12 +126,12 @@ int tcflow(int fd, int action)
     if (action < TCOOFF || action > TCION) {
         return micros_posix_set_errno(EINVAL);
     }
-    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TCFLOW, (uint32_t)action, NULL, NULL, 0, NULL);
+    return terminal_operation(fd, VFS_TTY_IOCTL_TCFLOW, (uint32_t)action, NULL, NULL, 0, NULL);
 }
 
 int tcsendbreak(int fd, int duration)
 {
-    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TCSBRK, duration != 0 ? 1U : 0U, NULL, NULL, 0, NULL);
+    return terminal_operation(fd, VFS_TTY_IOCTL_TCSBRK, duration != 0 ? 1U : 0U, NULL, NULL, 0, NULL);
 }
 
 int tcgetwinsize(int fd, struct winsize *winsize)
@@ -139,7 +139,7 @@ int tcgetwinsize(int fd, struct winsize *winsize)
     if (winsize == NULL) {
         return micros_posix_set_errno(EFAULT);
     }
-    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TIOCGWINSZ, 0, NULL, winsize, sizeof(*winsize), NULL);
+    return terminal_operation(fd, VFS_TTY_IOCTL_TIOCGWINSZ, 0, NULL, winsize, sizeof(*winsize), NULL);
 }
 
 int tcsetwinsize(int fd, const struct winsize *winsize)
@@ -147,14 +147,14 @@ int tcsetwinsize(int fd, const struct winsize *winsize)
     if (winsize == NULL) {
         return micros_posix_set_errno(EFAULT);
     }
-    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TIOCSWINSZ, 0, winsize, NULL, sizeof(*winsize), NULL);
+    return terminal_operation(fd, VFS_TTY_IOCTL_TIOCSWINSZ, 0, winsize, NULL, sizeof(*winsize), NULL);
 }
 
 pid_t tcgetsid(int fd)
 {
     uint64_t sid;
 
-    if (terminal_operation(fd, MICROS_VFS_TTY_IOCTL_TCGETSID, 0, NULL, NULL, 0, &sid) != 0) {
+    if (terminal_operation(fd, VFS_TTY_IOCTL_TCGETSID, 0, NULL, NULL, 0, &sid) != 0) {
         return (pid_t)-1;
     }
     return (pid_t)sid;
@@ -210,8 +210,8 @@ static int terminal_name(int fd, uint32_t command, char *name, size_t size)
     if (size == 0) {
         return ERANGE;
     }
-    if (size > MICROS_VFS_TRANSFER_MAX) {
-        size = MICROS_VFS_TRANSFER_MAX;
+    if (size > VFS_TRANSFER_MAX) {
+        size = VFS_TRANSFER_MAX;
     }
     rc = terminal_operation(fd, command, 0, NULL, name, size, NULL);
     int error = rc == 0 ? 0 : errno;
@@ -222,7 +222,7 @@ static int terminal_name(int fd, uint32_t command, char *name, size_t size)
 
 int ttyname_r(int fd, char *name, size_t size)
 {
-    return terminal_name(fd, MICROS_VFS_TTY_IOCTL_TTYNAME, name, size);
+    return terminal_name(fd, VFS_TTY_IOCTL_TTYNAME, name, size);
 }
 
 char *ttyname(int fd)
@@ -248,17 +248,17 @@ int posix_openpt(int flags)
 
 int grantpt(int fd)
 {
-    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_GRANTPT, 0, NULL, NULL, 0, NULL);
+    return terminal_operation(fd, VFS_TTY_IOCTL_GRANTPT, 0, NULL, NULL, 0, NULL);
 }
 
 int unlockpt(int fd)
 {
-    return terminal_operation(fd, MICROS_VFS_TTY_IOCTL_UNLOCKPT, 0, NULL, NULL, 0, NULL);
+    return terminal_operation(fd, VFS_TTY_IOCTL_UNLOCKPT, 0, NULL, NULL, 0, NULL);
 }
 
 int ptsname_r(int fd, char *name, size_t size)
 {
-    return terminal_name(fd, MICROS_VFS_TTY_IOCTL_PTSNAME, name, size);
+    return terminal_name(fd, VFS_TTY_IOCTL_PTSNAME, name, size);
 }
 
 char *ptsname(int fd)

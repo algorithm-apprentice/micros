@@ -37,16 +37,16 @@ static enum pm_coordinator_error interrupt_vfs_waiter(
     if (
         pm_coordinator_vfs_exchange(
             coordinator, backend, backend_context,
-            MICROS_VFS_CONTROL_INTERRUPT_PROCESS, arguments, &result
+            VFS_CONTROL_INTERRUPT_PROCESS, arguments, &result
         ) != PM_COORDINATOR_OK
     ) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
-    if (result.result == MICROS_VFS_CONTROL_RESULT_STATE) {
+    if (result.result == VFS_CONTROL_RESULT_STATE) {
         *busy = true;
         return PM_COORDINATOR_OK;
     }
-    if (result.result != MICROS_VFS_CONTROL_RESULT_OK) {
+    if (result.result != VFS_CONTROL_RESULT_OK) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
     return PM_COORDINATOR_OK;
@@ -316,7 +316,7 @@ static enum pm_coordinator_error deliver_signal_action(
                 bool vfs_busy = false;
                 enum pm_coordinator_error err = interrupt_vfs_waiter(
                     coordinator, backend, backend_context, target->endpoint,
-                    MICROS_VFS_INTERRUPT_ALL, &vfs_busy
+                    VFS_INTERRUPT_ALL, &vfs_busy
                 );
                 if (err != PM_COORDINATOR_OK) {
                     return err;
@@ -364,7 +364,7 @@ static enum pm_coordinator_error deliver_signal_action(
                 bool vfs_busy = false;
                 enum pm_coordinator_error err = interrupt_vfs_waiter(
                     coordinator, backend, backend_context, target->endpoint,
-                    MICROS_VFS_INTERRUPT_CONSOLE_ONLY, &vfs_busy
+                    VFS_INTERRUPT_CONSOLE_ONLY, &vfs_busy
                 );
                 if (err != PM_COORDINATOR_OK) {
                     return err;
@@ -397,7 +397,7 @@ static enum pm_coordinator_error deliver_signal_action(
         if (!target_is_pm_caller) {
             err = interrupt_vfs_waiter(
                 coordinator, backend, backend_context, target->endpoint,
-                MICROS_VFS_INTERRUPT_ALL, &vfs_busy
+                VFS_INTERRUPT_ALL, &vfs_busy
             );
             if (err != PM_COORDINATOR_OK) {
                 return err;

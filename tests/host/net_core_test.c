@@ -138,7 +138,7 @@ static struct net_addr make_v4(uint8_t a, uint8_t b, uint8_t c, uint8_t d, uint1
     struct net_addr addr;
 
     memset(&addr, 0, sizeof(addr));
-    addr.family = MICROS_VFS_AF_INET;
+    addr.family = VFS_AF_INET;
     addr.port = port;
     addr.ip[0] = a;
     addr.ip[1] = b;
@@ -152,7 +152,7 @@ static struct net_addr make_v6(const uint8_t ip[16], uint16_t port)
     struct net_addr addr;
 
     memset(&addr, 0, sizeof(addr));
-    addr.family = MICROS_VFS_AF_INET6;
+    addr.family = VFS_AF_INET6;
     addr.port = port;
     memcpy(addr.ip, ip, 16U);
     return addr;
@@ -172,14 +172,14 @@ static int test_arp_and_raw_icmpv4(struct virtual_lan *lan)
 
     /* Non-root SOCK_RAW must fail with EPERM */
     CHECK(net_socket_create(
-              &lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_RAW, MICROS_VFS_IPPROTO_ICMP,
+              &lan->nodes[0], VFS_AF_INET, VFS_SOCK_RAW, VFS_IPPROTO_ICMP,
               false, &unpriv_h
-          ) == MICROS_VFS_RESULT_PERM);
+          ) == VFS_RESULT_PERM);
 
     CHECK(net_socket_create(
-              &lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_RAW, MICROS_VFS_IPPROTO_ICMP,
+              &lan->nodes[0], VFS_AF_INET, VFS_SOCK_RAW, VFS_IPPROTO_ICMP,
               true, &raw_h
-          ) == MICROS_VFS_RESULT_OK);
+          ) == VFS_RESULT_OK);
 
     memset(echo, 0, sizeof(echo));
     echo[0] = NET_ICMP_ECHO_REQUEST;
@@ -193,18 +193,18 @@ static int test_arp_and_raw_icmpv4(struct virtual_lan *lan)
     /* First packet triggers ARP Request -> ARP Reply -> queued ICMP flush -> ICMP Echo Reply! */
     CHECK(net_socket_send(
               &lan->nodes[0], &lan->ios[0], raw_h, echo, sizeof(echo), 0U, &dst, &sent
-          ) == MICROS_VFS_RESULT_OK && sent == sizeof(echo));
+          ) == VFS_RESULT_OK && sent == sizeof(echo));
     lan_drain(lan);
 
     CHECK(net_socket_recv(
               &lan->nodes[0], &lan->ios[0], raw_h, rbuf, sizeof(rbuf), 0U, &got, &src, &oflags
-          ) == MICROS_VFS_RESULT_OK);
+          ) == VFS_RESULT_OK);
     CHECK(got == 20U + sizeof(echo)); /* IPv4 header + ICMP Echo Reply */
-    CHECK(src.family == MICROS_VFS_AF_INET && src.ip[0] == 10 && src.ip[3] == 2);
+    CHECK(src.family == VFS_AF_INET && src.ip[0] == 10 && src.ip[3] == 2);
     CHECK(rbuf[20] == NET_ICMP_ECHO_REPLY);
     CHECK(memcmp(&rbuf[28], "PINGv4!!", 8) == 0);
 
-    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], raw_h) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], raw_h) == VFS_RESULT_OK);
     return 0;
 }
 
@@ -221,9 +221,9 @@ static int test_ndp_and_raw_icmpv6(struct virtual_lan *lan)
     uint32_t oflags = 0U;
 
     CHECK(net_socket_create(
-              &lan->nodes[0], MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_RAW, MICROS_VFS_IPPROTO_ICMPV6,
+              &lan->nodes[0], VFS_AF_INET6, VFS_SOCK_RAW, VFS_IPPROTO_ICMPV6,
               true, &raw6
-          ) == MICROS_VFS_RESULT_OK);
+          ) == VFS_RESULT_OK);
 
     memset(echo, 0, sizeof(echo));
     echo[0] = NET_ICMPV6_ECHO_REQUEST;
@@ -235,7 +235,7 @@ static int test_ndp_and_raw_icmpv6(struct virtual_lan *lan)
 
     CHECK(net_socket_send(
               &lan->nodes[0], &lan->ios[0], raw6, echo, sizeof(echo), 0U, &dst, &sent
-          ) == MICROS_VFS_RESULT_OK && sent == sizeof(echo));
+          ) == VFS_RESULT_OK && sent == sizeof(echo));
     lan_drain(lan);
 
     /* First raw ICMPv6 packet received is the NDP Neighbor Advertisement (type 136, 32 B)
@@ -246,18 +246,18 @@ static int test_ndp_and_raw_icmpv6(struct virtual_lan *lan)
     for (int tries = 0; tries < 4 && !saw_echo_reply; ++tries) {
         CHECK(net_socket_recv(
                   &lan->nodes[0], &lan->ios[0], raw6, rbuf, sizeof(rbuf), 0U, &got, &src, &oflags
-              ) == MICROS_VFS_RESULT_OK);
+              ) == VFS_RESULT_OK);
         if (got >= 24U && rbuf[0] == NET_ICMPV6_NEIGHBOR_ADV) {
             saw_na = true;
         } else if (got == sizeof(echo) && rbuf[0] == NET_ICMPV6_ECHO_REPLY) {
-            CHECK(src.family == MICROS_VFS_AF_INET6 && memcmp(src.ip, peer_v6, 16) == 0);
+            CHECK(src.family == VFS_AF_INET6 && memcmp(src.ip, peer_v6, 16) == 0);
             CHECK(memcmp(&rbuf[8], "PINGv6!!", 8) == 0);
             saw_echo_reply = true;
         }
     }
     CHECK(saw_na && saw_echo_reply);
 
-    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], raw6) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], raw6) == VFS_RESULT_OK);
     return 0;
 }
 
@@ -275,39 +275,39 @@ static int test_udp_v4_v6_and_dualstack(struct virtual_lan *lan)
 
     /* Dual-stack AF_INET6 UDP socket (IPV6_V6ONLY == 0) receives IPv4 datagram as ::ffff:10.0.2.15 */
     memset(&any6, 0, sizeof(any6));
-    any6.family = MICROS_VFS_AF_INET6;
+    any6.family = VFS_AF_INET6;
     any6.port = 7007;
 
     CHECK(net_socket_create(
-              &lan->nodes[1], MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0, false, &s_srv
-          ) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_bind(&lan->nodes[1], s_srv, &any6) == MICROS_VFS_RESULT_OK);
+              &lan->nodes[1], VFS_AF_INET6, VFS_SOCK_DGRAM, 0, false, &s_srv
+          ) == VFS_RESULT_OK);
+    CHECK(net_socket_bind(&lan->nodes[1], s_srv, &any6) == VFS_RESULT_OK);
 
     CHECK(net_socket_create(
-              &lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0, false, &s_cli
-          ) == MICROS_VFS_RESULT_OK);
+              &lan->nodes[0], VFS_AF_INET, VFS_SOCK_DGRAM, 0, false, &s_cli
+          ) == VFS_RESULT_OK);
     CHECK(net_socket_send(
               &lan->nodes[0], &lan->ios[0], s_cli, (const uint8_t *)"hello-dual", 10, 0, &dst4, &sent
-          ) == MICROS_VFS_RESULT_OK && sent == 10);
+          ) == VFS_RESULT_OK && sent == 10);
     lan_drain(lan);
 
     CHECK(net_socket_recv(
               &lan->nodes[1], &lan->ios[1], s_srv, buf, sizeof(buf), 0, &got, &from, &oflags
-          ) == MICROS_VFS_RESULT_OK && got == 10 && memcmp(buf, "hello-dual", 10) == 0);
-    CHECK(from.family == MICROS_VFS_AF_INET6 && net_ipv6_is_v4mapped(from.ip));
+          ) == VFS_RESULT_OK && got == 10 && memcmp(buf, "hello-dual", 10) == 0);
+    CHECK(from.family == VFS_AF_INET6 && net_ipv6_is_v4mapped(from.ip));
     CHECK(net_extract_v4mapped(from.ip) == net_ipv4_make(10, 0, 2, 15));
 
     /* Reply from IPv6 dual-stack socket back to ::ffff:10.0.2.15 arrives on IPv4 client! */
     CHECK(net_socket_send(
               &lan->nodes[1], &lan->ios[1], s_srv, (const uint8_t *)"pong-dual!", 10, 0, &from, &sent
-          ) == MICROS_VFS_RESULT_OK && sent == 10);
+          ) == VFS_RESULT_OK && sent == 10);
     lan_drain(lan);
     CHECK(net_socket_recv(
               &lan->nodes[0], &lan->ios[0], s_cli, buf, sizeof(buf), 0, &got, &from, &oflags
-          ) == MICROS_VFS_RESULT_OK && got == 10 && memcmp(buf, "pong-dual!", 10) == 0);
+          ) == VFS_RESULT_OK && got == 10 && memcmp(buf, "pong-dual!", 10) == 0);
 
-    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], s_cli) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], s_srv) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], s_cli) == VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], s_srv) == VFS_RESULT_OK);
     return 0;
 }
 
@@ -328,14 +328,14 @@ static int test_tcp_v4_v6_streaming_and_retrans(struct virtual_lan *lan)
     }
 
     CHECK(net_socket_create(
-              &lan->nodes[1], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0, false, &ls
-          ) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_bind(&lan->nodes[1], ls, &srv_addr) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_listen(&lan->nodes[1], ls, 4U) == MICROS_VFS_RESULT_OK);
+              &lan->nodes[1], VFS_AF_INET, VFS_SOCK_STREAM, 0, false, &ls
+          ) == VFS_RESULT_OK);
+    CHECK(net_socket_bind(&lan->nodes[1], ls, &srv_addr) == VFS_RESULT_OK);
+    CHECK(net_socket_listen(&lan->nodes[1], ls, 4U) == VFS_RESULT_OK);
 
     CHECK(net_socket_create(
-              &lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0, false, &cli
-          ) == MICROS_VFS_RESULT_OK);
+              &lan->nodes[0], VFS_AF_INET, VFS_SOCK_STREAM, 0, false, &cli
+          ) == VFS_RESULT_OK);
 
     /* Drop initial SYN to prove SYN retransmission works! */
     lan->drop_ethertype = NET_ETHERTYPE_IPV4;
@@ -343,7 +343,7 @@ static int test_tcp_v4_v6_streaming_and_retrans(struct virtual_lan *lan)
     lan->drop_next_ethertype_count = 1U;
 
     CHECK(net_socket_connect(&lan->nodes[0], &lan->ios[0], cli, &srv_addr, true)
-        == MICROS_VFS_RESULT_IN_PROGRESS);
+        == VFS_RESULT_IN_PROGRESS);
     lan_drain(lan);
     CHECK((net_socket_poll_mask(&lan->nodes[0], cli) & NET_POLL_OUT) == 0U);
 
@@ -354,8 +354,8 @@ static int test_tcp_v4_v6_streaming_and_retrans(struct virtual_lan *lan)
 
     CHECK((net_socket_poll_mask(&lan->nodes[0], cli) & NET_POLL_OUT) != 0U);
     CHECK((net_socket_poll_mask(&lan->nodes[1], ls) & NET_POLL_IN) != 0U);
-    CHECK(net_socket_accept(&lan->nodes[1], ls, &acc, &peer_out) == MICROS_VFS_RESULT_OK);
-    CHECK(peer_out.family == MICROS_VFS_AF_INET && peer_out.ip[3] == 15);
+    CHECK(net_socket_accept(&lan->nodes[1], ls, &acc, &peer_out) == VFS_RESULT_OK);
+    CHECK(peer_out.family == VFS_AF_INET && peer_out.ip[3] == 15);
 
     /* Drop one data segment & duplicate another during 6000-byte stream (> 4 KiB window)! */
     lan->drop_ethertype = NET_ETHERTYPE_IPV4;
@@ -377,7 +377,7 @@ static int test_tcp_v4_v6_streaming_and_retrans(struct virtual_lan *lan)
                 &n
             );
 
-            if (sr == MICROS_VFS_RESULT_OK) {
+            if (sr == VFS_RESULT_OK) {
                 sent_total += n;
             }
         }
@@ -397,7 +397,7 @@ static int test_tcp_v4_v6_streaming_and_retrans(struct virtual_lan *lan)
                 &of
             );
 
-            if (rr == MICROS_VFS_RESULT_OK && got > 0U) {
+            if (rr == VFS_RESULT_OK && got > 0U) {
                 recv_total += got;
             }
         }
@@ -412,8 +412,8 @@ static int test_tcp_v4_v6_streaming_and_retrans(struct virtual_lan *lan)
     CHECK(memcmp(send_pat, recv_pat, sizeof(send_pat)) == 0);
 
     /* Graceful FIN half-close + EOF check */
-    CHECK(net_socket_shutdown(&lan->nodes[0], &lan->ios[0], cli, MICROS_VFS_SHUT_WR)
-        == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_shutdown(&lan->nodes[0], &lan->ios[0], cli, VFS_SHUT_WR)
+        == VFS_RESULT_OK);
     lan_drain(lan);
     {
         uint8_t dummy[8];
@@ -422,12 +422,12 @@ static int test_tcp_v4_v6_streaming_and_retrans(struct virtual_lan *lan)
 
         CHECK(net_socket_recv(
                   &lan->nodes[1], &lan->ios[1], acc, dummy, sizeof(dummy), 0U, &got, NULL, &of
-              ) == MICROS_VFS_RESULT_OK && got == 0U);
+              ) == VFS_RESULT_OK && got == 0U);
     }
 
-    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], cli) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], acc) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], ls) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], cli) == VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], acc) == VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], ls) == VFS_RESULT_OK);
     lan_drain(lan);
     lan->clock_ms += NET_TCP_TIMEWAIT_MS + 100U;
     net_tick(&lan->nodes[0], &lan->ios[0]);
@@ -441,17 +441,17 @@ static int test_tcp_v4_v6_streaming_and_retrans(struct virtual_lan *lan)
         uint32_t olen = 0U;
 
         CHECK(net_socket_create(
-                  &lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0, false, &c_ref
-              ) == MICROS_VFS_RESULT_OK);
+                  &lan->nodes[0], VFS_AF_INET, VFS_SOCK_STREAM, 0, false, &c_ref
+              ) == VFS_RESULT_OK);
         CHECK(net_socket_connect(&lan->nodes[0], &lan->ios[0], c_ref, &closed_dst, true)
-            == MICROS_VFS_RESULT_IN_PROGRESS);
+            == VFS_RESULT_IN_PROGRESS);
         lan_drain(lan);
         CHECK((net_socket_poll_mask(&lan->nodes[0], c_ref) & NET_POLL_ERR) != 0U);
         CHECK(net_socket_getsockopt(
-                  &lan->nodes[0], c_ref, MICROS_VFS_SOL_SOCKET, MICROS_VFS_SO_ERROR, opt, &olen
-              ) == MICROS_VFS_RESULT_OK
-            && (int32_t)opt[0] == MICROS_VFS_RESULT_CONN_REFUSED);
-        CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], c_ref) == MICROS_VFS_RESULT_OK);
+                  &lan->nodes[0], c_ref, VFS_SOL_SOCKET, VFS_SO_ERROR, opt, &olen
+              ) == VFS_RESULT_OK
+            && (int32_t)opt[0] == VFS_RESULT_CONN_REFUSED);
+        CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], c_ref) == VFS_RESULT_OK);
     }
 
     /* TCPv6 end-to-end handshake + data + loopback ::1 */
@@ -466,51 +466,51 @@ static int test_tcp_v4_v6_streaming_and_retrans(struct virtual_lan *lan)
         uint32_t of = 0U;
 
         CHECK(net_socket_create(
-                  &lan->nodes[1], MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_STREAM, 0, false, &l6
-              ) == MICROS_VFS_RESULT_OK);
-        CHECK(net_socket_bind(&lan->nodes[1], l6, &a6) == MICROS_VFS_RESULT_OK);
-        CHECK(net_socket_listen(&lan->nodes[1], l6, 4U) == MICROS_VFS_RESULT_OK);
+                  &lan->nodes[1], VFS_AF_INET6, VFS_SOCK_STREAM, 0, false, &l6
+              ) == VFS_RESULT_OK);
+        CHECK(net_socket_bind(&lan->nodes[1], l6, &a6) == VFS_RESULT_OK);
+        CHECK(net_socket_listen(&lan->nodes[1], l6, 4U) == VFS_RESULT_OK);
 
         CHECK(net_socket_create(
-                  &lan->nodes[0], MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_STREAM, 0, false, &c6
-              ) == MICROS_VFS_RESULT_OK);
+                  &lan->nodes[0], VFS_AF_INET6, VFS_SOCK_STREAM, 0, false, &c6
+              ) == VFS_RESULT_OK);
         CHECK(net_socket_connect(&lan->nodes[0], &lan->ios[0], c6, &a6, true)
-            == MICROS_VFS_RESULT_IN_PROGRESS);
+            == VFS_RESULT_IN_PROGRESS);
         lan_drain(lan);
-        CHECK(net_socket_accept(&lan->nodes[1], l6, &ac6, &peer_out) == MICROS_VFS_RESULT_OK);
+        CHECK(net_socket_accept(&lan->nodes[1], l6, &ac6, &peer_out) == VFS_RESULT_OK);
         CHECK(net_socket_send(
                   &lan->nodes[0], &lan->ios[0], c6, (const uint8_t *)"TCPv6-OK", 8, 0, NULL, &sn
-              ) == MICROS_VFS_RESULT_OK && sn == 8);
+              ) == VFS_RESULT_OK && sn == 8);
         lan_drain(lan);
         CHECK(net_socket_recv(
                   &lan->nodes[1], &lan->ios[1], ac6, msg, sizeof(msg), 0, &rn, NULL, &of
-              ) == MICROS_VFS_RESULT_OK && rn == 8 && memcmp(msg, "TCPv6-OK", 8) == 0);
-        CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], c6) == MICROS_VFS_RESULT_OK);
-        CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], ac6) == MICROS_VFS_RESULT_OK);
-        CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], l6) == MICROS_VFS_RESULT_OK);
+              ) == VFS_RESULT_OK && rn == 8 && memcmp(msg, "TCPv6-OK", 8) == 0);
+        CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], c6) == VFS_RESULT_OK);
+        CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], ac6) == VFS_RESULT_OK);
+        CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], l6) == VFS_RESULT_OK);
         lan_drain(lan);
 
         /* Synchronous ::1 IPv6 loopback TCP 3-way handshake! */
         CHECK(net_socket_create(
-                  &lan->nodes[0], MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_STREAM, 0, false, &l6
-              ) == MICROS_VFS_RESULT_OK);
-        CHECK(net_socket_bind(&lan->nodes[0], l6, &alo) == MICROS_VFS_RESULT_OK);
-        CHECK(net_socket_listen(&lan->nodes[0], l6, 4U) == MICROS_VFS_RESULT_OK);
+                  &lan->nodes[0], VFS_AF_INET6, VFS_SOCK_STREAM, 0, false, &l6
+              ) == VFS_RESULT_OK);
+        CHECK(net_socket_bind(&lan->nodes[0], l6, &alo) == VFS_RESULT_OK);
+        CHECK(net_socket_listen(&lan->nodes[0], l6, 4U) == VFS_RESULT_OK);
         CHECK(net_socket_create(
-                  &lan->nodes[0], MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_STREAM, 0, false, &c6
-              ) == MICROS_VFS_RESULT_OK);
+                  &lan->nodes[0], VFS_AF_INET6, VFS_SOCK_STREAM, 0, false, &c6
+              ) == VFS_RESULT_OK);
         CHECK(net_socket_connect(&lan->nodes[0], &lan->ios[0], c6, &alo, false)
-            == MICROS_VFS_RESULT_OK);
-        CHECK(net_socket_accept(&lan->nodes[0], l6, &ac6, &peer_out) == MICROS_VFS_RESULT_OK);
+            == VFS_RESULT_OK);
+        CHECK(net_socket_accept(&lan->nodes[0], l6, &ac6, &peer_out) == VFS_RESULT_OK);
         CHECK(net_socket_send(
                   &lan->nodes[0], &lan->ios[0], c6, (const uint8_t *)"LO6!", 4, 0, NULL, &sn
-              ) == MICROS_VFS_RESULT_OK && sn == 4);
+              ) == VFS_RESULT_OK && sn == 4);
         CHECK(net_socket_recv(
                   &lan->nodes[0], &lan->ios[0], ac6, msg, sizeof(msg), 0, &rn, NULL, &of
-              ) == MICROS_VFS_RESULT_OK && rn == 4 && memcmp(msg, "LO6!", 4) == 0);
-        CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], c6) == MICROS_VFS_RESULT_OK);
-        CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], ac6) == MICROS_VFS_RESULT_OK);
-        CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], l6) == MICROS_VFS_RESULT_OK);
+              ) == VFS_RESULT_OK && rn == 4 && memcmp(msg, "LO6!", 4) == 0);
+        CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], c6) == VFS_RESULT_OK);
+        CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], ac6) == VFS_RESULT_OK);
+        CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], l6) == VFS_RESULT_OK);
     }
     return 0;
 }
@@ -555,13 +555,13 @@ static int test_dhcpv4_handshake(struct virtual_lan *lan)
         net_wr16(&udp[6], 0U);
         memcpy(&udp[8], reply, sizeof(reply));
         net_wr16(&udp[6], net_ipv4_l4_checksum(
-            net_ipv4_make(10, 0, 2, 2), UINT32_C(0xffffffff), MICROS_VFS_IPPROTO_UDP, udp, sizeof(udp)
+            net_ipv4_make(10, 0, 2, 2), UINT32_C(0xffffffff), VFS_IPPROTO_UDP, udp, sizeof(udp)
         ));
         memset(ip, 0, 20);
         ip[0] = 0x45;
         net_wr16(&ip[2], sizeof(ip));
         ip[8] = 64;
-        ip[9] = MICROS_VFS_IPPROTO_UDP;
+        ip[9] = VFS_IPPROTO_UDP;
         net_ipv4_to_bytes(net_ipv4_make(10, 0, 2, 2), &ip[12]);
         net_ipv4_to_bytes(UINT32_C(0xffffffff), &ip[16]);
         net_wr16(&ip[10], net_ipv4_checksum(ip, 20));
@@ -588,40 +588,40 @@ static int test_review_regressions(struct virtual_lan *lan)
     uint32_t s4 = 0U, s6 = 0U;
     uint32_t one = 1U;
     struct net_addr a4 = make_v4(0, 0, 0, 0, 9123U);
-    struct net_addr a6 = { .family = MICROS_VFS_AF_INET6, .port = 9123U };
+    struct net_addr a6 = { .family = VFS_AF_INET6, .port = 9123U };
 
-    CHECK(net_socket_create(&lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0U, true, &s4)
-          == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_bind(&lan->nodes[0], s4, &a4) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_create(&lan->nodes[0], MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0U, true, &s6)
-          == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_create(&lan->nodes[0], VFS_AF_INET, VFS_SOCK_DGRAM, 0U, true, &s4)
+          == VFS_RESULT_OK);
+    CHECK(net_socket_bind(&lan->nodes[0], s4, &a4) == VFS_RESULT_OK);
+    CHECK(net_socket_create(&lan->nodes[0], VFS_AF_INET6, VFS_SOCK_DGRAM, 0U, true, &s6)
+          == VFS_RESULT_OK);
     /* Dual-stack (v6only=0) conflicts with s4 on port 9123 */
-    CHECK(net_socket_bind(&lan->nodes[0], s6, &a6) == MICROS_VFS_RESULT_ADDR_IN_USE);
+    CHECK(net_socket_bind(&lan->nodes[0], s6, &a6) == VFS_RESULT_ADDR_IN_USE);
     /* With IPV6_V6ONLY=1, bind succeeds */
-    CHECK(net_socket_setsockopt(&lan->nodes[0], s6, MICROS_VFS_IPPROTO_IPV6,
-                                       MICROS_VFS_IPV6_V6ONLY, &one, 4U) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_bind(&lan->nodes[0], s6, &a6) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], s4) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], s6) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_setsockopt(&lan->nodes[0], s6, VFS_IPPROTO_IPV6,
+                                       VFS_IPV6_V6ONLY, &one, 4U) == VFS_RESULT_OK);
+    CHECK(net_socket_bind(&lan->nodes[0], s6, &a6) == VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], s4) == VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], s6) == VFS_RESULT_OK);
 
     /* 2. Orphaned FIN_WAIT_2 TCP socket is reclaimed after deadline (no slot leak) */
     uint32_t srv = 0U, cli = 0U, acc = 0U;
     struct net_addr ls = make_v4(10, 0, 2, 2, 9200U);
     struct net_addr peer;
 
-    CHECK(net_socket_create(&lan->nodes[1], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &srv)
-          == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_bind(&lan->nodes[1], srv, &ls) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_listen(&lan->nodes[1], srv, 4U) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_create(&lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &cli)
-          == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_create(&lan->nodes[1], VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &srv)
+          == VFS_RESULT_OK);
+    CHECK(net_socket_bind(&lan->nodes[1], srv, &ls) == VFS_RESULT_OK);
+    CHECK(net_socket_listen(&lan->nodes[1], srv, 4U) == VFS_RESULT_OK);
+    CHECK(net_socket_create(&lan->nodes[0], VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &cli)
+          == VFS_RESULT_OK);
     CHECK(net_socket_connect(&lan->nodes[0], &lan->ios[0], cli, &ls, true)
-          == MICROS_VFS_RESULT_IN_PROGRESS);
+          == VFS_RESULT_IN_PROGRESS);
     lan_drain(lan);
-    CHECK(net_socket_accept(&lan->nodes[1], srv, &acc, &peer) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_accept(&lan->nodes[1], srv, &acc, &peer) == VFS_RESULT_OK);
 
     /* Close client (enters FIN_WAIT_1 -> peer ACKs -> FIN_WAIT_2 while peer never closes) */
-    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], cli) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], cli) == VFS_RESULT_OK);
     lan_drain(lan);
     /* Verify client entered orphaned FIN_WAIT_2 with an armed timeout */
     uint64_t next_ms = net_next_timeout_ms(&lan->nodes[0], lan->clock_ms);
@@ -632,8 +632,8 @@ static int test_review_regressions(struct virtual_lan *lan)
     for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
         CHECK(!lan->nodes[0].sockets[i].in_use);
     }
-    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], acc) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], srv) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], acc) == VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], srv) == VFS_RESULT_OK);
     lan_drain(lan);
 
     /* 3. Accepted child TCP socket inherits SO_REUSEADDR so a restarted daemon can
@@ -642,30 +642,30 @@ static int test_review_regressions(struct virtual_lan *lan)
     struct net_addr ls_any = make_v4(0, 0, 0, 0, 9201U);
     struct net_addr ls_dst = make_v4(10, 0, 2, 2, 9201U);
 
-    CHECK(net_socket_create(&lan->nodes[1], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &srv2)
-          == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_setsockopt(&lan->nodes[1], srv2, MICROS_VFS_SOL_SOCKET,
-                                       MICROS_VFS_SO_REUSEADDR, &one, 4U) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_bind(&lan->nodes[1], srv2, &ls_any) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_listen(&lan->nodes[1], srv2, 4U) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_create(&lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &cli2)
-          == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_create(&lan->nodes[1], VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &srv2)
+          == VFS_RESULT_OK);
+    CHECK(net_socket_setsockopt(&lan->nodes[1], srv2, VFS_SOL_SOCKET,
+                                       VFS_SO_REUSEADDR, &one, 4U) == VFS_RESULT_OK);
+    CHECK(net_socket_bind(&lan->nodes[1], srv2, &ls_any) == VFS_RESULT_OK);
+    CHECK(net_socket_listen(&lan->nodes[1], srv2, 4U) == VFS_RESULT_OK);
+    CHECK(net_socket_create(&lan->nodes[0], VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &cli2)
+          == VFS_RESULT_OK);
     CHECK(net_socket_connect(&lan->nodes[0], &lan->ios[0], cli2, &ls_dst, true)
-          == MICROS_VFS_RESULT_IN_PROGRESS);
+          == VFS_RESULT_IN_PROGRESS);
     lan_drain(lan);
-    CHECK(net_socket_accept(&lan->nodes[1], srv2, &acc2, &peer) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_accept(&lan->nodes[1], srv2, &acc2, &peer) == VFS_RESULT_OK);
     /* Close listener and server-side accepted socket (child enters FIN_WAIT_2 while client stays open). */
-    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], srv2) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], acc2) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], srv2) == VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], acc2) == VFS_RESULT_OK);
     lan_drain(lan);
     /* Reincarnated listener with SO_REUSEADDR must rebind port 9201 immediately. */
-    CHECK(net_socket_create(&lan->nodes[1], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &srv3)
-          == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_setsockopt(&lan->nodes[1], srv3, MICROS_VFS_SOL_SOCKET,
-                                       MICROS_VFS_SO_REUSEADDR, &one, 4U) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_bind(&lan->nodes[1], srv3, &ls_any) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], srv3) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], cli2) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_create(&lan->nodes[1], VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &srv3)
+          == VFS_RESULT_OK);
+    CHECK(net_socket_setsockopt(&lan->nodes[1], srv3, VFS_SOL_SOCKET,
+                                       VFS_SO_REUSEADDR, &one, 4U) == VFS_RESULT_OK);
+    CHECK(net_socket_bind(&lan->nodes[1], srv3, &ls_any) == VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[1], &lan->ios[1], srv3) == VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], cli2) == VFS_RESULT_OK);
     lan_drain(lan);
 
     /* 4. Live MICROS_NET_MESSAGE_INFO snapshot captures interface config, byte/packet counters, and sockets */
@@ -674,13 +674,13 @@ static int test_review_regressions(struct virtual_lan *lan)
     struct net_addr udp_a = make_v4(127, 0, 0, 1, 5353U);
     struct net_info_snapshot snap;
 
-    CHECK(net_socket_create(&lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &ls_h)
-          == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_bind(&lan->nodes[0], ls_h, &ls_a) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_listen(&lan->nodes[0], ls_h, 4U) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_create(&lan->nodes[0], MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0U, true, &udp_h)
-          == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_bind(&lan->nodes[0], udp_h, &udp_a) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_create(&lan->nodes[0], VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &ls_h)
+          == VFS_RESULT_OK);
+    CHECK(net_socket_bind(&lan->nodes[0], ls_h, &ls_a) == VFS_RESULT_OK);
+    CHECK(net_socket_listen(&lan->nodes[0], ls_h, 4U) == VFS_RESULT_OK);
+    CHECK(net_socket_create(&lan->nodes[0], VFS_AF_INET, VFS_SOCK_DGRAM, 0U, true, &udp_h)
+          == VFS_RESULT_OK);
+    CHECK(net_socket_bind(&lan->nodes[0], udp_h, &udp_a) == VFS_RESULT_OK);
 
     net_fill_info_snapshot(&lan->nodes[0], &snap);
     CHECK(snap.version == NET_PROTOCOL_VERSION);
@@ -689,12 +689,12 @@ static int test_review_regressions(struct virtual_lan *lan)
     CHECK(snap.rx_packets > 0U && snap.rx_bytes > 0U && snap.tx_packets > 0U && snap.tx_bytes > 0U);
     bool saw_tcp_listen = false, saw_udp_bound = false;
     for (uint8_t i = 0; i < snap.socket_count; ++i) {
-        if (snap.sockets[i].sock_type == MICROS_VFS_SOCK_STREAM
+        if (snap.sockets[i].sock_type == VFS_SOCK_STREAM
             && snap.sockets[i].tcp_state == MICROS_TCP_LISTEN
             && snap.sockets[i].local_port == 8080U) {
             saw_tcp_listen = true;
         }
-        if (snap.sockets[i].sock_type == MICROS_VFS_SOCK_DGRAM
+        if (snap.sockets[i].sock_type == VFS_SOCK_DGRAM
             && snap.sockets[i].local_port == 5353U) {
             saw_udp_bound = true;
         }
@@ -707,8 +707,8 @@ static int test_review_regressions(struct virtual_lan *lan)
     net_tick(&lan->nodes[0], &lan->ios[0]);
     net_fill_info_snapshot(&lan->nodes[0], &snap);
     CHECK(snap.arp_count == 0U);
-    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], ls_h) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], udp_h) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], ls_h) == VFS_RESULT_OK);
+    CHECK(net_socket_close(&lan->nodes[0], &lan->ios[0], udp_h) == VFS_RESULT_OK);
     return 0;
 }
 
@@ -735,12 +735,12 @@ static int test_dynamic_routing_iface_and_arp(struct virtual_lan *lan)
     req.ipv4_b = net_ipv4_make(255, 255, 255, 0);
     req.ipv4_c = net_ipv4_make(10, 0, 2, 10);
     req.id_or_pos = 20U; /* metric */
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
     /* Duplicate rejected */
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_EXISTS);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_EXISTS);
     /* Non-contiguous netmask rejected */
     req.ipv4_b = net_ipv4_make(255, 0, 255, 0);
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_MALFORMED);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_MALFORMED);
 
     /* Add more-specific /32 host route pointing to a different gateway */
     memset(&req, 0, sizeof(req));
@@ -751,7 +751,7 @@ static int test_dynamic_routing_iface_and_arp(struct virtual_lan *lan)
     req.ipv4_b = net_ipv4_make(255, 255, 255, 255);
     req.ipv4_c = net_ipv4_make(10, 0, 2, 20);
     req.id_or_pos = 50U;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
 
     uint32_t nh = 0U;
     uint8_t rif = 0U;
@@ -768,13 +768,13 @@ static int test_dynamic_routing_iface_and_arp(struct virtual_lan *lan)
     req.cmd = NET_CFG_ROUTE_DEL;
     req.ipv4_a = net_ipv4_make(127, 0, 0, 0);
     req.ipv4_b = net_ipv4_make(255, 0, 0, 0);
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_PERM);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_PERM);
 
     /* Delete /32 host route -> LPM falls back to /24 */
     req.ipv4_a = net_ipv4_make(192, 168, 50, 42);
     req.ipv4_b = net_ipv4_make(255, 255, 255, 255);
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_NOT_FOUND);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_NOT_FOUND);
     CHECK(net_route_lookup_v4(n0, 0U, net_ipv4_make(192, 168, 50, 42), &nh, &rif));
     CHECK(nh == net_ipv4_make(10, 0, 2, 10));
 
@@ -785,39 +785,39 @@ static int test_dynamic_routing_iface_and_arp(struct virtual_lan *lan)
     req.u8_a = NET_IFACE_LO;
     req.flags = NET_IFACE_SET_LINK_UP;
     req.u8_b = 0U;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_PERM);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_PERM);
 
     /* Invalid MTU rejected */
     req.u8_a = NET_IFACE_ETH0;
     req.flags = NET_IFACE_SET_MTU;
     req.mtu = 200U;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_MALFORMED);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_MALFORMED);
     req.mtu = 1600U;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_MALFORMED);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_MALFORMED);
     /* Valid MTU 1200 accepted and enforced on outbound eth0 frames */
     req.mtu = 1200U;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
     net_fill_info_snapshot(n0, &isnap);
     CHECK(isnap.mtu == 1200U);
     uint8_t big_udp[1200];
     memset(big_udp, 0x41, sizeof(big_udp));
-    CHECK(!net_ipv4_tx(n0, io0, 0U, 0U, net_ipv4_make(10, 0, 2, 2), MICROS_VFS_IPPROTO_UDP, 64U, big_udp, 1185U));
-    CHECK(net_ipv4_tx(n0, io0, 0U, 0U, net_ipv4_make(10, 0, 2, 2), MICROS_VFS_IPPROTO_UDP, 64U, big_udp, 100U));
+    CHECK(!net_ipv4_tx(n0, io0, 0U, 0U, net_ipv4_make(10, 0, 2, 2), VFS_IPPROTO_UDP, 64U, big_udp, 1185U));
+    CHECK(net_ipv4_tx(n0, io0, 0U, 0U, net_ipv4_make(10, 0, 2, 2), VFS_IPPROTO_UDP, 64U, big_udp, 100U));
     lan_drain(lan);
 
     /* Bringing eth0 DOWN blocks eth0 routes & RX/TX while keeping loopback working */
     req.flags = NET_IFACE_SET_LINK_UP;
     req.u8_b = 0U;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
     CHECK(!net_route_lookup_v4(n0, 0U, net_ipv4_make(10, 0, 2, 2), &nh, &rif));
     CHECK(net_route_lookup_v4(n0, 0U, net_ipv4_make(127, 0, 0, 1), &nh, &rif) && rif == NET_IFACE_LO);
-    CHECK(!net_ipv4_tx(n0, io0, 0U, 0U, net_ipv4_make(10, 0, 2, 2), MICROS_VFS_IPPROTO_UDP, 64U, big_udp, 32U));
-    CHECK(net_ipv4_tx(n0, io0, 0U, 0U, net_ipv4_make(127, 0, 0, 1), MICROS_VFS_IPPROTO_UDP, 64U, big_udp, 32U));
+    CHECK(!net_ipv4_tx(n0, io0, 0U, 0U, net_ipv4_make(10, 0, 2, 2), VFS_IPPROTO_UDP, 64U, big_udp, 32U));
+    CHECK(net_ipv4_tx(n0, io0, 0U, 0U, net_ipv4_make(127, 0, 0, 1), VFS_IPPROTO_UDP, 64U, big_udp, 32U));
     /* Bring eth0 back UP and restore MTU 1500 */
     req.flags = NET_IFACE_SET_LINK_UP | NET_IFACE_SET_MTU;
     req.u8_b = 1U;
     req.mtu = 1500U;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
 
     /* 4. Static permanent ARP entries survive TTL expiry and resist network ARP overwrite */
     memset(&req, 0, sizeof(req));
@@ -826,11 +826,11 @@ static int test_dynamic_routing_iface_and_arp(struct virtual_lan *lan)
     req.ipv4_a = net_ipv4_make(10, 0, 2, 99);
     req.ip_a[0] = 0x52U; req.ip_a[1] = 0x54U; req.ip_a[2] = 0x00U;
     req.ip_a[3] = 0xdeU; req.ip_a[4] = 0xadU; req.ip_a[5] = 0xbeU;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
 
     /* Reject multicast MAC */
     req.ip_a[0] = 0x01U;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_MALFORMED);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_MALFORMED);
 
     /* Attempt spoofed dynamic ARP update on static entry -> must NOT overwrite */
     uint8_t spoof_mac[6] = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55};
@@ -854,11 +854,11 @@ static int test_dynamic_routing_iface_and_arp(struct virtual_lan *lan)
     req.version = NET_PROTOCOL_VERSION;
     req.cmd = NET_CFG_ARP_FLUSH;
     req.flags = 0U;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
     net_fill_info_snapshot(n0, &isnap);
     CHECK(isnap.arp_count == 1U);
     req.flags = NET_ARP_FLUSH_ALL;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
     net_fill_info_snapshot(n0, &isnap);
     CHECK(isnap.arp_count == 0U);
     return 0;
@@ -883,17 +883,17 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
     struct net_addr a1_v4 = make_v4(0, 0, 0, 0, 9090U);
     struct net_addr a0_v6 = make_v6(v6_any, 8081U);
 
-    CHECK(net_socket_create(n0, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &s0_v4) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_bind(n0, s0_v4, &a0_v4) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_listen(n0, s0_v4, 4U) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_create(n0, VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &s0_v4) == VFS_RESULT_OK);
+    CHECK(net_socket_bind(n0, s0_v4, &a0_v4) == VFS_RESULT_OK);
+    CHECK(net_socket_listen(n0, s0_v4, 4U) == VFS_RESULT_OK);
 
-    CHECK(net_socket_create(n1, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &s1_v4) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_bind(n1, s1_v4, &a1_v4) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_listen(n1, s1_v4, 4U) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_create(n1, VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &s1_v4) == VFS_RESULT_OK);
+    CHECK(net_socket_bind(n1, s1_v4, &a1_v4) == VFS_RESULT_OK);
+    CHECK(net_socket_listen(n1, s1_v4, 4U) == VFS_RESULT_OK);
 
-    CHECK(net_socket_create(n0, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_STREAM, 0U, true, &s0_v6) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_bind(n0, s0_v6, &a0_v6) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_listen(n0, s0_v6, 4U) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_create(n0, VFS_AF_INET6, VFS_SOCK_STREAM, 0U, true, &s0_v6) == VFS_RESULT_OK);
+    CHECK(net_socket_bind(n0, s0_v6, &a0_v6) == VFS_RESULT_OK);
+    CHECK(net_socket_listen(n0, s0_v6, 4U) == VFS_RESULT_OK);
 
     /* 2. Enable firewall on n0 with INPUT policy REJECT, OUTPUT policy ALLOW, skip_lo=1 */
     memset(&req, 0, sizeof(req));
@@ -903,20 +903,20 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
     req.u8_a = 1U;
     req.u8_b = NET_FW_ACT_REJECT;
     req.u8_c = NET_FW_ACT_ALLOW;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
 
     /* 3. Unsolicited inbound TCP from n1 -> n0:8080 must be REJECTED immediately with TCP RST! */
     uint32_t c1 = 0U;
     struct net_addr dst_n0_8080 = make_v4(10, 0, 2, 15, 8080U);
-    CHECK(net_socket_create(n1, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &c1) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_connect(n1, io1, c1, &dst_n0_8080, true) == MICROS_VFS_RESULT_IN_PROGRESS);
+    CHECK(net_socket_create(n1, VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &c1) == VFS_RESULT_OK);
+    CHECK(net_socket_connect(n1, io1, c1, &dst_n0_8080, true) == VFS_RESULT_IN_PROGRESS);
     lan_drain(lan);
     uint32_t so_err[8] = {0};
     uint32_t opt_len = 0U;
-    CHECK(net_socket_getsockopt(n1, c1, MICROS_VFS_SOL_SOCKET, MICROS_VFS_SO_ERROR, so_err, &opt_len)
-          == MICROS_VFS_RESULT_OK);
-    CHECK(so_err[0] == (uint32_t)MICROS_VFS_RESULT_CONN_REFUSED);
-    CHECK(net_socket_close(n1, io1, c1) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_getsockopt(n1, c1, VFS_SOL_SOCKET, VFS_SO_ERROR, so_err, &opt_len)
+          == VFS_RESULT_OK);
+    CHECK(so_err[0] == (uint32_t)VFS_RESULT_CONN_REFUSED);
+    CHECK(net_socket_close(n1, io1, c1) == VFS_RESULT_OK);
 
     net_fill_fw_snapshot(n0, lan->clock_ms, &fws);
     CHECK(fws.enabled == 1U && fws.in_policy == NET_FW_ACT_REJECT);
@@ -925,22 +925,22 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
     /* 4. Outbound TCP from n0 -> n1:9090 creates conntrack state -> return SYN-ACK & data PASS even under INPUT REJECT! */
     uint32_t c0 = 0U, acc1 = 0U;
     struct net_addr dst_n1_9090 = make_v4(10, 0, 2, 2, 9090U);
-    CHECK(net_socket_create(n0, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &c0) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_connect(n0, io0, c0, &dst_n1_9090, true) == MICROS_VFS_RESULT_IN_PROGRESS);
+    CHECK(net_socket_create(n0, VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &c0) == VFS_RESULT_OK);
+    CHECK(net_socket_connect(n0, io0, c0, &dst_n1_9090, true) == VFS_RESULT_IN_PROGRESS);
     lan_drain(lan);
-    CHECK(net_socket_accept(n1, s1_v4, &acc1, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_accept(n1, s1_v4, &acc1, NULL) == VFS_RESULT_OK);
     size_t sent = 0U, got = 0U;
     uint8_t rbuf[32] = {0};
-    CHECK(net_socket_send(n0, io0, c0, (const uint8_t *)"STATEFUL", 8U, 0U, NULL, &sent) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_send(n0, io0, c0, (const uint8_t *)"STATEFUL", 8U, 0U, NULL, &sent) == VFS_RESULT_OK);
     lan_drain(lan);
-    CHECK(net_socket_recv(n1, io1, acc1, rbuf, sizeof(rbuf), 0U, &got, NULL, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_recv(n1, io1, acc1, rbuf, sizeof(rbuf), 0U, &got, NULL, NULL) == VFS_RESULT_OK);
     CHECK(got == 8U && memcmp(rbuf, "STATEFUL", 8U) == 0);
     /* Conntrack table must show ESTABLISHED flow */
     net_fill_conntrack_snapshot(n0, lan->clock_ms, &cts);
     CHECK(cts.count >= 1U && cts.entries[0].ct_state == NET_CT_ESTABLISHED);
     CHECK(cts.entries[0].packets >= 3U);
-    CHECK(net_socket_close(n0, io0, c0) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(n1, io1, acc1) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_close(n0, io0, c0) == VFS_RESULT_OK);
+    CHECK(net_socket_close(n1, io1, acc1) == VFS_RESULT_OK);
     lan_drain(lan);
 
     /* 5. Add ALLOW rule for INPUT IPv4 TCP from 10.0.2.0/24 dport 8080:8080 -> inbound now succeeds! */
@@ -951,23 +951,23 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
     req.u8_a = NET_FW_DIR_IN;
     req.u8_b = NET_FW_ACT_ALLOW;
     req.u8_c = NET_FW_AF_IPV4;
-    req.u8_d = MICROS_VFS_IPPROTO_TCP;
+    req.u8_d = VFS_IPPROTO_TCP;
     req.u8_e = NET_IFACE_ETH0;
     req.u8_f = 24U;
     req.ip_a[0] = 10U; req.ip_a[1] = 0U; req.ip_a[2] = 2U; req.ip_a[3] = 0U;
     req.u16_c = 8080U;
     req.u16_d = 8080U;
     req.flags = NET_FW_RULE_TCP_SYN;
-    CHECK(micros_net_config(n0, io0, &req, &rid1) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, &rid1) == VFS_RESULT_OK);
     CHECK(rid1 == 1U);
 
     uint32_t c2 = 0U, acc0 = 0U;
-    CHECK(net_socket_create(n1, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &c2) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_connect(n1, io1, c2, &dst_n0_8080, true) == MICROS_VFS_RESULT_IN_PROGRESS);
+    CHECK(net_socket_create(n1, VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &c2) == VFS_RESULT_OK);
+    CHECK(net_socket_connect(n1, io1, c2, &dst_n0_8080, true) == VFS_RESULT_IN_PROGRESS);
     lan_drain(lan);
-    CHECK(net_socket_accept(n0, s0_v4, &acc0, NULL) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(n1, io1, c2) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(n0, io0, acc0) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_accept(n0, s0_v4, &acc0, NULL) == VFS_RESULT_OK);
+    CHECK(net_socket_close(n1, io1, c2) == VFS_RESULT_OK);
+    CHECK(net_socket_close(n0, io0, acc0) == VFS_RESULT_OK);
     lan_drain(lan);
 
     net_fill_fw_snapshot(n0, lan->clock_ms, &fws);
@@ -978,40 +978,40 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
     req.id_or_pos = 1U;
     req.u8_b = NET_FW_ACT_DROP;
     req.flags = 0U;
-    CHECK(micros_net_config(n0, io0, &req, &rid2) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, &rid2) == VFS_RESULT_OK);
     CHECK(rid2 == 2U);
 
     /* Flush conntrack so new SYN hits position-1 DROP rule */
     memset(&req, 0, sizeof(req));
     req.version = NET_PROTOCOL_VERSION;
     req.cmd = NET_CFG_CT_FLUSH;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
 
     uint32_t c3 = 0U;
-    CHECK(net_socket_create(n1, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &c3) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_connect(n1, io1, c3, &dst_n0_8080, true) == MICROS_VFS_RESULT_IN_PROGRESS);
+    CHECK(net_socket_create(n1, VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &c3) == VFS_RESULT_OK);
+    CHECK(net_socket_connect(n1, io1, c3, &dst_n0_8080, true) == VFS_RESULT_IN_PROGRESS);
     lan_drain(lan);
-    CHECK(net_socket_accept(n0, s0_v4, &acc0, NULL) == MICROS_VFS_RESULT_AGAIN);
-    CHECK(net_socket_close(n1, io1, c3) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_accept(n0, s0_v4, &acc0, NULL) == VFS_RESULT_AGAIN);
+    CHECK(net_socket_close(n1, io1, c3) == VFS_RESULT_OK);
 
     /* Delete rule id 2 -> ALLOW rule id 1 takes effect again */
     memset(&req, 0, sizeof(req));
     req.version = NET_PROTOCOL_VERSION;
     req.cmd = NET_CFG_FW_RULE_DEL;
     req.id_or_pos = rid2;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_NOT_FOUND);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_NOT_FOUND);
 
     /* 7. IPv6 inbound to n0:8081 blocked by INPUT REJECT (NDP still works!), allowed after IPv6 CIDR rule */
     uint32_t c6 = 0U, acc6 = 0U;
     struct net_addr dst_n0_v6 = make_v6(v6_n0, 8081U);
-    CHECK(net_socket_create(n1, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_STREAM, 0U, true, &c6) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_connect(n1, io1, c6, &dst_n0_v6, true) == MICROS_VFS_RESULT_IN_PROGRESS);
+    CHECK(net_socket_create(n1, VFS_AF_INET6, VFS_SOCK_STREAM, 0U, true, &c6) == VFS_RESULT_OK);
+    CHECK(net_socket_connect(n1, io1, c6, &dst_n0_v6, true) == VFS_RESULT_IN_PROGRESS);
     lan_drain(lan);
-    CHECK(net_socket_getsockopt(n1, c6, MICROS_VFS_SOL_SOCKET, MICROS_VFS_SO_ERROR, so_err, &opt_len)
-          == MICROS_VFS_RESULT_OK);
-    CHECK(so_err[0] == (uint32_t)MICROS_VFS_RESULT_CONN_REFUSED);
-    CHECK(net_socket_close(n1, io1, c6) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_getsockopt(n1, c6, VFS_SOL_SOCKET, VFS_SO_ERROR, so_err, &opt_len)
+          == VFS_RESULT_OK);
+    CHECK(so_err[0] == (uint32_t)VFS_RESULT_CONN_REFUSED);
+    CHECK(net_socket_close(n1, io1, c6) == VFS_RESULT_OK);
 
     memset(&req, 0, sizeof(req));
     req.version = NET_PROTOCOL_VERSION;
@@ -1019,20 +1019,20 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
     req.u8_a = NET_FW_DIR_IN;
     req.u8_b = NET_FW_ACT_ALLOW;
     req.u8_c = NET_FW_AF_IPV6;
-    req.u8_d = MICROS_VFS_IPPROTO_TCP;
+    req.u8_d = VFS_IPPROTO_TCP;
     req.u8_e = NET_IFACE_ETH0;
     req.u8_f = 64U;
     req.ip_a[0] = 0xfdU;
     req.u16_c = 8081U;
     req.u16_d = 8081U;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
 
-    CHECK(net_socket_create(n1, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_STREAM, 0U, true, &c6) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_connect(n1, io1, c6, &dst_n0_v6, true) == MICROS_VFS_RESULT_IN_PROGRESS);
+    CHECK(net_socket_create(n1, VFS_AF_INET6, VFS_SOCK_STREAM, 0U, true, &c6) == VFS_RESULT_OK);
+    CHECK(net_socket_connect(n1, io1, c6, &dst_n0_v6, true) == VFS_RESULT_IN_PROGRESS);
     lan_drain(lan);
-    CHECK(net_socket_accept(n0, s0_v6, &acc6, NULL) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(n1, io1, c6) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(n0, io0, acc6) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_accept(n0, s0_v6, &acc6, NULL) == VFS_RESULT_OK);
+    CHECK(net_socket_close(n1, io1, c6) == VFS_RESULT_OK);
+    CHECK(net_socket_close(n0, io0, acc6) == VFS_RESULT_OK);
     lan_drain(lan);
 
     /* 8. skip_lo=0 enforces INPUT rules even on loopback without OUTPUT conntrack bypassing INPUT! */
@@ -1041,24 +1041,24 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
     req.cmd = NET_CFG_FW_SET_STATE;
     req.flags = NET_FW_SET_SKIP_LO;
     req.u8_d = 0U;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
 
     uint32_t clo = 0U;
     struct net_addr dst_lo_8080 = make_v4(127, 0, 0, 1, 8080U);
-    CHECK(net_socket_create(n0, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &clo) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_create(n0, VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &clo) == VFS_RESULT_OK);
     /* Rule 1 only matched iface=eth0, so loopback SYN hits INPUT REJECT and gets ECONNREFUSED! */
-    CHECK(net_socket_connect(n0, io0, clo, &dst_lo_8080, false) == MICROS_VFS_RESULT_CONN_REFUSED);
-    CHECK(net_socket_close(n0, io0, clo) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_connect(n0, io0, clo, &dst_lo_8080, false) == VFS_RESULT_CONN_REFUSED);
+    CHECK(net_socket_close(n0, io0, clo) == VFS_RESULT_OK);
 
     /* Zero counters & flush rules */
     memset(&req, 0, sizeof(req));
     req.version = NET_PROTOCOL_VERSION;
     req.cmd = NET_CFG_FW_ZERO;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
     net_fill_fw_snapshot(n0, lan->clock_ms, &fws);
     CHECK(fws.default_in_packets == 0U && fws.reject_sent == 0U && fws.rules[0].packets == 0U);
     req.cmd = NET_CFG_FW_FLUSH;
-    CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+    CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
     net_fill_fw_snapshot(n0, lan->clock_ms, &fws);
     CHECK(fws.rule_count == 0U);
 
@@ -1078,7 +1078,7 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
         req.u8_a = NET_IFACE_ETH0;
         req.flags = NET_IFACE_SET_NETMASK;
         req.ipv4_b = net_ipv4_make(255, 255, 255, 255);
-        CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+        CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
 
         /* Add host route to 10.0.2.2 so n0 can send REJECT RST back on /32 */
         memset(&req, 0, sizeof(req));
@@ -1087,16 +1087,16 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
         req.u8_a = NET_IFACE_ETH0;
         req.ipv4_a = net_ipv4_make(10, 0, 2, 2);
         req.ipv4_b = net_ipv4_make(255, 255, 255, 255);
-        CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+        CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
 
         uint32_t c32 = 0U;
-        CHECK(net_socket_create(n1, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, true, &c32) == MICROS_VFS_RESULT_OK);
-        CHECK(net_socket_connect(n1, io1, c32, &dst_n0_8080, true) == MICROS_VFS_RESULT_IN_PROGRESS);
+        CHECK(net_socket_create(n1, VFS_AF_INET, VFS_SOCK_STREAM, 0U, true, &c32) == VFS_RESULT_OK);
+        CHECK(net_socket_connect(n1, io1, c32, &dst_n0_8080, true) == VFS_RESULT_IN_PROGRESS);
         lan_drain(lan);
-        CHECK(net_socket_getsockopt(n1, c32, MICROS_VFS_SOL_SOCKET, MICROS_VFS_SO_ERROR, so_err, &opt_len)
-              == MICROS_VFS_RESULT_OK);
-        CHECK(so_err[0] == (uint32_t)MICROS_VFS_RESULT_CONN_REFUSED);
-        CHECK(net_socket_close(n1, io1, c32) == MICROS_VFS_RESULT_OK);
+        CHECK(net_socket_getsockopt(n1, c32, VFS_SOL_SOCKET, VFS_SO_ERROR, so_err, &opt_len)
+              == VFS_RESULT_OK);
+        CHECK(so_err[0] == (uint32_t)VFS_RESULT_CONN_REFUSED);
+        CHECK(net_socket_close(n1, io1, c32) == VFS_RESULT_OK);
         net_fill_fw_snapshot(n0, lan->clock_ms, &fws);
         CHECK(fws.reject_sent >= 1U);
 
@@ -1107,7 +1107,7 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
         req.u8_a = NET_IFACE_ETH0;
         req.flags = NET_IFACE_SET_NETMASK;
         req.ipv4_b = net_ipv4_make(255, 255, 255, 0);
-        CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+        CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
 
         /* (b) SYN|FIN and SYN|RST rejected by TCP_SYN rule */
         memset(&req, 0, sizeof(req));
@@ -1116,16 +1116,16 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
         req.u8_a = NET_FW_DIR_IN;
         req.u8_b = NET_FW_ACT_ALLOW;
         req.u8_c = NET_FW_AF_IPV4;
-        req.u8_d = MICROS_VFS_IPPROTO_TCP;
+        req.u8_d = VFS_IPPROTO_TCP;
         req.u8_e = NET_IFACE_ETH0;
         req.u16_c = 8080U;
         req.u16_d = 8080U;
         req.flags = NET_FW_RULE_TCP_SYN;
-        CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+        CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
 
         uint8_t bad_syn[40];
         memset(bad_syn, 0, sizeof(bad_syn));
-        bad_syn[0] = 0x45U; bad_syn[3] = 40U; bad_syn[8] = 64U; bad_syn[9] = MICROS_VFS_IPPROTO_TCP;
+        bad_syn[0] = 0x45U; bad_syn[3] = 40U; bad_syn[8] = 64U; bad_syn[9] = VFS_IPPROTO_TCP;
         bad_syn[12] = 10U; bad_syn[13] = 0U; bad_syn[14] = 2U; bad_syn[15] = 2U;
         bad_syn[16] = 10U; bad_syn[17] = 0U; bad_syn[18] = 2U; bad_syn[19] = 15U;
         net_wr16(&bad_syn[20], 40000U);
@@ -1150,10 +1150,10 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
         memset(&req, 0, sizeof(req));
         req.version = NET_PROTOCOL_VERSION;
         req.cmd = NET_CFG_CT_FLUSH;
-        CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+        CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
         uint8_t lo_syn[40];
         memset(lo_syn, 0, sizeof(lo_syn));
-        lo_syn[0] = 0x45U; lo_syn[3] = 40U; lo_syn[8] = 64U; lo_syn[9] = MICROS_VFS_IPPROTO_TCP;
+        lo_syn[0] = 0x45U; lo_syn[3] = 40U; lo_syn[8] = 64U; lo_syn[9] = VFS_IPPROTO_TCP;
         lo_syn[12] = 10U; lo_syn[13] = 0U; lo_syn[14] = 2U; lo_syn[15] = 15U;
         lo_syn[16] = 10U; lo_syn[17] = 0U; lo_syn[18] = 2U; lo_syn[19] = 15U;
         net_wr16(&lo_syn[20], 41111U);
@@ -1176,13 +1176,13 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
         req.ipv4_a = net_ipv4_make(127, 0, 0, 0);
         req.ipv4_b = net_ipv4_make(255, 0, 0, 0);
         req.ipv4_c = net_ipv4_make(10, 0, 2, 2);
-        CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_MALFORMED);
+        CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_MALFORMED);
 
         req.ipv4_a = 0U;
         req.ipv4_b = 0U;
         req.ipv4_c = net_ipv4_make(10, 0, 2, 9);
         req.id_or_pos = 10U;
-        CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+        CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
         net_set_ipv4(n0, net_ipv4_make(10, 0, 2, 15), net_ipv4_make(255, 255, 255, 0),
                             net_ipv4_make(10, 0, 2, 2), net_ipv4_make(10, 0, 2, 3));
         CHECK(n0->cfg.gateway_v4_be == net_ipv4_make(10, 0, 2, 9));
@@ -1194,15 +1194,15 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
         req.u8_a = NET_IFACE_ETH0;
         req.flags = NET_IFACE_SET_MTU;
         req.mtu = 600U;
-        CHECK(micros_net_config(n0, io0, &req, NULL) == MICROS_VFS_RESULT_OK);
+        CHECK(micros_net_config(n0, io0, &req, NULL) == VFS_RESULT_OK);
         uint32_t uh = 0U;
-        CHECK(net_socket_create(n0, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_DGRAM, 0U, true, &uh) == MICROS_VFS_RESULT_OK);
+        CHECK(net_socket_create(n0, VFS_AF_INET, VFS_SOCK_DGRAM, 0U, true, &uh) == VFS_RESULT_OK);
         uint8_t ud[600];
         memset(ud, 0x55, sizeof(ud));
         struct net_addr udst = make_v4(10, 0, 2, 2, 5555U);
         size_t usent = 0U;
-        CHECK(net_socket_send(n0, io0, uh, ud, sizeof(ud), 0U, &udst, &usent) == MICROS_VFS_RESULT_MSG_SIZE);
-        CHECK(net_socket_close(n0, io0, uh) == MICROS_VFS_RESULT_OK);
+        CHECK(net_socket_send(n0, io0, uh, ud, sizeof(ud), 0U, &udst, &usent) == VFS_RESULT_MSG_SIZE);
+        CHECK(net_socket_close(n0, io0, uh) == VFS_RESULT_OK);
 
         /* (g) Rule ID wraparound skips 0 */
         n0->fw[0].next_rule_id = UINT32_MAX;
@@ -1212,12 +1212,12 @@ static int test_stateful_firewall_v4_v6(struct virtual_lan *lan)
         req.cmd = NET_CFG_FW_RULE_ADD;
         req.u8_a = NET_FW_DIR_OUT;
         req.u8_b = NET_FW_ACT_ALLOW;
-        CHECK(micros_net_config(n0, io0, &req, &wid) == MICROS_VFS_RESULT_OK && wid == 1U);
+        CHECK(micros_net_config(n0, io0, &req, &wid) == VFS_RESULT_OK && wid == 1U);
     }
 
-    CHECK(net_socket_close(n0, io0, s0_v4) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(n1, io1, s1_v4) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_close(n0, io0, s0_v6) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_close(n0, io0, s0_v4) == VFS_RESULT_OK);
+    CHECK(net_socket_close(n1, io1, s1_v4) == VFS_RESULT_OK);
+    CHECK(net_socket_close(n0, io0, s0_v6) == VFS_RESULT_OK);
     return 0;
 }
 

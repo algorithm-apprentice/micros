@@ -87,10 +87,10 @@ static enum pm_coordinator_error pm_tmr_sync_vfs_clock(
         return PM_COORDINATOR_OK;
     }
     if (pm_coordinator_vfs_exchange(
-            coordinator, backend, backend_context, MICROS_VFS_CONTROL_SYNC_CLOCK,
+            coordinator, backend, backend_context, VFS_CONTROL_SYNC_CLOCK,
             sync_args, &sync_res
         ) != PM_COORDINATOR_OK
-        || sync_res.result != MICROS_VFS_CONTROL_RESULT_OK) {
+        || sync_res.result != VFS_CONTROL_RESULT_OK) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
     return PM_COORDINATOR_OK;

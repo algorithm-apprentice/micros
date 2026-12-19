@@ -5,7 +5,7 @@
 
 #include "lib/runtime/memory.h"
 
-static void sv_fill_statvfs(const struct micros_vfs_statvfs *wire, struct statvfs *buf)
+static void sv_fill_statvfs(const struct vfs_statvfs *wire, struct statvfs *buf)
 {
     (void)micros_runtime_memset(buf, 0, sizeof(*buf));
     buf->f_bsize = (unsigned long)wire->bsize;
@@ -18,10 +18,10 @@ static void sv_fill_statvfs(const struct micros_vfs_statvfs *wire, struct statvf
     buf->f_favail = (fsfilcnt_t)wire->favail;
     buf->f_fsid = (unsigned long)wire->fsid;
     buf->f_flag = 0;
-    if ((wire->flag & MICROS_VFS_STATVFS_RDONLY) != 0) {
+    if ((wire->flag & VFS_STATVFS_RDONLY) != 0) {
         buf->f_flag |= ST_RDONLY;
     }
-    if ((wire->flag & MICROS_VFS_STATVFS_NOSUID) != 0) {
+    if ((wire->flag & VFS_STATVFS_NOSUID) != 0) {
         buf->f_flag |= ST_NOSUID;
     }
     buf->f_namemax = (unsigned long)wire->namemax;
@@ -29,7 +29,7 @@ static void sv_fill_statvfs(const struct micros_vfs_statvfs *wire, struct statvf
 
 int statvfs(const char *restrict path, struct statvfs *restrict buf)
 {
-    struct micros_vfs_statvfs wire = {0};
+    struct vfs_statvfs wire = {0};
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
     struct micros_application_client *client;
@@ -47,7 +47,7 @@ int statvfs(const char *restrict path, struct statvfs *restrict buf)
     }
     err = micros_application_statvfs(client, path, &wire, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     sv_fill_statvfs(&wire, buf);
@@ -56,7 +56,7 @@ int statvfs(const char *restrict path, struct statvfs *restrict buf)
 
 int fstatvfs(int fildes, struct statvfs *buf)
 {
-    struct micros_vfs_statvfs wire = {0};
+    struct vfs_statvfs wire = {0};
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
     struct micros_application_client *client;
@@ -74,7 +74,7 @@ int fstatvfs(int fildes, struct statvfs *buf)
     }
     err = micros_application_fstatvfs(client, (uint32_t)fildes, &wire, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     sv_fill_statvfs(&wire, buf);

@@ -33,9 +33,9 @@ static enum pm_coordinator_error rollback_fork_staging(
         if (
             pm_coordinator_vfs_exchange(
                 coordinator, backend, backend_context,
-                MICROS_VFS_CONTROL_EXIT_PROCESS, arguments, &result
+                VFS_CONTROL_EXIT_PROCESS, arguments, &result
             ) != PM_COORDINATOR_OK
-            || result.result != MICROS_VFS_CONTROL_RESULT_OK
+            || result.result != VFS_CONTROL_RESULT_OK
         ) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
@@ -128,14 +128,14 @@ static enum pm_coordinator_step classify_fork_vfs_result(
     int32_t vfs_result, enum micros_pm_result *rejection
 )
 {
-    if (vfs_result == MICROS_VFS_CONTROL_RESULT_OK) {
+    if (vfs_result == VFS_CONTROL_RESULT_OK) {
         return PM_COORDINATOR_ADVANCED;
     }
-    if (vfs_result == MICROS_VFS_CONTROL_RESULT_NO_SPACE) {
+    if (vfs_result == VFS_CONTROL_RESULT_NO_SPACE) {
         *rejection = PM_RESULT_NO_SPACE;
         return PM_COORDINATOR_REJECTED;
     }
-    if (vfs_result == MICROS_VFS_CONTROL_RESULT_STATE) {
+    if (vfs_result == VFS_CONTROL_RESULT_STATE) {
         *rejection = PM_RESULT_STATE;
         return PM_COORDINATOR_REJECTED;
     }
@@ -322,7 +322,7 @@ enum pm_coordinator_error pm_coordinator_fork_request(
         if (
             pm_coordinator_vfs_exchange(
                 coordinator, backend, backend_context,
-                MICROS_VFS_CONTROL_FORK_PROCESS, args, &vfs_result
+                VFS_CONTROL_FORK_PROCESS, args, &vfs_result
             ) != PM_COORDINATOR_OK
         ) {
             return PM_COORDINATOR_ERROR_INVARIANT;

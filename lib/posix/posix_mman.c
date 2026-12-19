@@ -24,7 +24,7 @@ struct mmn_shared_map {
 };
 
 static struct mmn_shared_map mmn_maps[MMN_TRACK_CAPACITY];
-static uint8_t mmn_pin_refs[MICROS_VFS_MAP_PIN_CAPACITY];
+static uint8_t mmn_pin_refs[VFS_MAP_PIN_CAPACITY];
 static bool mmn_mcl_future;
 
 static void mmn_atfork_child(void)
@@ -121,7 +121,7 @@ static void mmn_release_pin(uint32_t pin_id)
 {
     struct micros_application_vfs_result res = {0};
 
-    if (pin_id >= MICROS_VFS_MAP_PIN_CAPACITY || mmn_pin_refs[pin_id] == 0) {
+    if (pin_id >= VFS_MAP_PIN_CAPACITY || mmn_pin_refs[pin_id] == 0) {
         return;
     }
     --mmn_pin_refs[pin_id];
@@ -149,9 +149,9 @@ static int mmn_flush_entry_range(
     if ((e->prot & PROT_READ) == 0) {
         if (do_fsync) {
             err = micros_application_map_pwrite(
-                NULL, e->pin_id, MICROS_VFS_MAP_IO_FSYNC, 0, NULL, 0, &wres
+                NULL, e->pin_id, VFS_MAP_IO_FSYNC, 0, NULL, 0, &wres
             );
-            if (err != MICROS_APPLICATION_CLIENT_OK || wres.result != MICROS_VFS_RESULT_OK) {
+            if (err != MICROS_APPLICATION_CLIENT_OK || wres.result != VFS_RESULT_OK) {
                 return micros_posix_fail_vfs(err, wres.result);
             }
         }
@@ -166,13 +166,13 @@ static int mmn_flush_entry_range(
     for (uintptr_t va = ov_start; va < ov_end; va += 4096U) {
         int64_t foff = e->file_offset + (int64_t)(va - e->base);
         bool last = (va + 4096U >= ov_end);
-        uint32_t pflags = MICROS_VFS_MAP_IO_CLAMP_EOF
-            | ((last && do_fsync) ? MICROS_VFS_MAP_IO_FSYNC : 0U);
+        uint32_t pflags = VFS_MAP_IO_CLAMP_EOF
+            | ((last && do_fsync) ? VFS_MAP_IO_FSYNC : 0U);
 
         err = micros_application_map_pwrite(
             client, e->pin_id, pflags, foff, (const uint8_t *)va, 4096U, &wres
         );
-        if (err != MICROS_APPLICATION_CLIENT_OK || wres.result != MICROS_VFS_RESULT_OK) {
+        if (err != MICROS_APPLICATION_CLIENT_OK || wres.result != VFS_RESULT_OK) {
             micros_posix_release_client(slot);
             return micros_posix_fail_vfs(err, wres.result);
         }
@@ -313,9 +313,9 @@ static int mmn_invalidate_range(uintptr_t start, uintptr_t end)
             int64_t foff = e->file_offset + (int64_t)(va - e->base);
 
             err = micros_application_map_populate(
-                e->pin_id, MICROS_VFS_MAP_IO_POPULATE_OVERWRITE, foff, (uint64_t)va, &pres
+                e->pin_id, VFS_MAP_IO_POPULATE_OVERWRITE, foff, (uint64_t)va, &pres
             );
-            if (err != MICROS_APPLICATION_CLIENT_OK || pres.result != MICROS_VFS_RESULT_OK) {
+            if (err != MICROS_APPLICATION_CLIENT_OK || pres.result != VFS_RESULT_OK) {
                 return micros_posix_fail_vfs(err, pres.result);
             }
         }
@@ -416,13 +416,13 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
         return MAP_FAILED;
     }
     struct micros_application_vfs_result auth_res = {0};
-    uint32_t auth_flags = (is_shared ? MICROS_VFS_MAP_IO_AUTH_SHARED : 0U)
-        | ((prot & PROT_WRITE) != 0 ? MICROS_VFS_MAP_IO_AUTH_WRITE : 0U)
-        | ((prot & PROT_EXEC) != 0 ? MICROS_VFS_MAP_IO_AUTH_EXEC : 0U);
+    uint32_t auth_flags = (is_shared ? VFS_MAP_IO_AUTH_SHARED : 0U)
+        | ((prot & PROT_WRITE) != 0 ? VFS_MAP_IO_AUTH_WRITE : 0U)
+        | ((prot & PROT_EXEC) != 0 ? VFS_MAP_IO_AUTH_EXEC : 0U);
 
     err = micros_application_map_auth_pin((uint32_t)fd, auth_flags, &auth_res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || auth_res.result != MICROS_VFS_RESULT_OK) {
-        if (err == MICROS_APPLICATION_CLIENT_OK && auth_res.result == MICROS_VFS_RESULT_NO_SPACE) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || auth_res.result != VFS_RESULT_OK) {
+        if (err == MICROS_APPLICATION_CLIENT_OK && auth_res.result == VFS_RESULT_NO_SPACE) {
             errno = ENOMEM;
         } else {
             (void)micros_posix_fail_vfs(err, auth_res.result);
@@ -476,8 +476,8 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
                 err = micros_application_map_populate(
                     pin_id, 0, (int64_t)page_foff, (uint64_t)(mapped_base + off_in_map), &pres
                 );
-                if (err != MICROS_APPLICATION_CLIENT_OK || pres.result != MICROS_VFS_RESULT_OK) {
-                    if (err == MICROS_APPLICATION_CLIENT_OK && pres.result == MICROS_VFS_RESULT_NO_SPACE) {
+                if (err != MICROS_APPLICATION_CLIENT_OK || pres.result != VFS_RESULT_OK) {
+                    if (err == MICROS_APPLICATION_CLIENT_OK && pres.result == VFS_RESULT_NO_SPACE) {
                         pop_errno = ENOMEM;
                     } else {
                         (void)micros_posix_fail_vfs(err, pres.result);
@@ -502,7 +502,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
                 }
                 (void)micros_runtime_memset(client->page, 0, sizeof(client->page));
                 err = micros_application_map_pread(client, pin_id, 0, (int64_t)page_foff, 4096U, &rres);
-                if (err != MICROS_APPLICATION_CLIENT_OK || rres.result != MICROS_VFS_RESULT_OK) {
+                if (err != MICROS_APPLICATION_CLIENT_OK || rres.result != VFS_RESULT_OK) {
                     (void)micros_posix_fail_vfs(err, rres.result);
                     pop_errno = errno;
                     pop_ok = false;
@@ -562,7 +562,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
                 .file_offset = offset,
                 .pin_id = pin_id,
                 .prot = prot,
-                .writable = (access & MICROS_VFS_ACCESS_WRITE) != 0,
+                .writable = (access & VFS_ACCESS_WRITE) != 0,
                 .in_use = true,
             };
             ++mmn_pin_refs[pin_id];

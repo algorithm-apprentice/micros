@@ -43,7 +43,7 @@ size_t vfs_virt_append_octal(char *dst, size_t cap, size_t pos, uint32_t val);
 size_t vfs_virt_append_hex32(char *dst, size_t cap, size_t pos, uint32_t val);
 size_t vfs_virt_append_hex64(char *dst, size_t cap, size_t pos, uint64_t val);
 size_t vfs_virt_append_hex_addr(char *dst, size_t cap, size_t pos, uint64_t val);
-const struct micros_vfs_process_record *vfs_virt_lookup_live_proc_by_endpoint(
+const struct vfs_process_record *vfs_virt_lookup_live_proc_by_endpoint(
     const struct micros_vfs_state *state,
     micros_endpoint_t ep,
     size_t *slot_out
@@ -69,20 +69,20 @@ size_t vfs_proc_net_format(
     char *buf,
     size_t cap
 );
-enum micros_vfs_core_error vfs_proc_net_handle_ctl_write(
+enum vfs_core_error vfs_proc_net_handle_ctl_write(
     struct micros_vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_request *request,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 );
 
 /* procfs system, perf, platform, sysctl, and per-PID handlers owned by vfs_proc_sys.c. */
 bool vfs_proc_sys_perf_try_acquire_slot(
     const struct micros_vfs_state *state,
-    struct micros_vfs_open_file *slot_ptr
+    struct vfs_open_file *slot_ptr
 );
-void vfs_proc_sys_perf_release_slot(const struct micros_vfs_open_file *slot_ptr);
+void vfs_proc_sys_perf_release_slot(const struct vfs_open_file *slot_ptr);
 size_t vfs_proc_sys_format_file(
     const struct micros_vfs_state *state,
     size_t caller_slot,
@@ -93,73 +93,73 @@ size_t vfs_proc_sys_format_file(
     char *buf,
     size_t cap
 );
-enum micros_vfs_core_error vfs_proc_sys_handle_perf_samples_read(
+enum vfs_core_error vfs_proc_sys_handle_perf_samples_read(
     const struct micros_vfs_state *state,
     size_t process_slot,
-    struct micros_vfs_open_file *open_file,
-    const struct micros_vfs_request *request,
+    struct vfs_open_file *open_file,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 );
-enum micros_vfs_core_error vfs_proc_sys_handle_perf_ctl_write(
+enum vfs_core_error vfs_proc_sys_handle_perf_ctl_write(
     struct micros_vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_request *request,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 );
-enum micros_vfs_core_error vfs_proc_sys_handle_aslr_write(
+enum vfs_core_error vfs_proc_sys_handle_aslr_write(
     struct micros_vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_request *request,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 );
-enum micros_vfs_core_error vfs_proc_sys_handle_vm_reclaim_write(
+enum vfs_core_error vfs_proc_sys_handle_vm_reclaim_write(
     struct micros_vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_request *request,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 );
-enum micros_vfs_core_error vfs_proc_sys_handle_rng_driver_read(
+enum vfs_core_error vfs_proc_sys_handle_rng_driver_read(
     const struct micros_vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_request *request,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 );
-enum micros_vfs_core_error vfs_proc_sys_handle_rng_driver_write(
+enum vfs_core_error vfs_proc_sys_handle_rng_driver_write(
     struct micros_vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_request *request,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 );
 
-enum micros_vfs_core_error vfs_proc_sys_handle_service_ctl_write(
+enum vfs_core_error vfs_proc_sys_handle_service_ctl_write(
     const struct micros_vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_request *request,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 );
 
 /* /dev/{null,zero,full,urandom,random} CSPRNG and chardev I/O owned by vfs_dev_csprng.c. */
-enum micros_vfs_core_error vfs_dev_handle_chardev_write(
+enum vfs_core_error vfs_dev_handle_chardev_write(
     struct micros_vfs_state *state,
-    const struct micros_vfs_open_file *open_file,
-    const struct micros_vfs_request *request,
+    const struct vfs_open_file *open_file,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 );
-enum micros_vfs_core_error vfs_dev_handle_chardev_read(
+enum vfs_core_error vfs_dev_handle_chardev_read(
     struct micros_vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_open_file *open_file,
-    const struct micros_vfs_request *request,
+    const struct vfs_open_file *open_file,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 );
 
 #endif

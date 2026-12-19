@@ -290,12 +290,12 @@ enum micros_application_client_error micros_application_lstat(
     ++fake.lstat_calls;
     memset(result, 0, sizeof(*result));
     if (strcmp(path, "/etc/rc") == 0 && fake.rc_present) {
-        result->result = MICROS_VFS_RESULT_OK;
+        result->result = VFS_RESULT_OK;
         result->mode = fake.rc_mode;
         result->uid = fake.rc_uid;
         return MICROS_APPLICATION_CLIENT_OK;
     }
-    result->result = MICROS_VFS_RESULT_NOT_FOUND;
+    result->result = VFS_RESULT_NOT_FOUND;
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
@@ -316,7 +316,7 @@ enum micros_application_client_error micros_application_open(
             fake.scenario == FAKE_CAT
             && (
                 strcmp(path, "/a") != 0
-                || flags != MICROS_VFS_OPEN_READ
+                || flags != VFS_OPEN_READ
             )
         )
         || (
@@ -325,8 +325,8 @@ enum micros_application_client_error micros_application_open(
                 strcmp(path, "/bin") != 0
                 || flags
                     != (
-                        MICROS_VFS_OPEN_READ
-                        | MICROS_VFS_OPEN_DIRECTORY
+                        VFS_OPEN_READ
+                        | VFS_OPEN_DIRECTORY
                     )
             )
         )
@@ -338,7 +338,7 @@ enum micros_application_client_error micros_application_open(
         fake.getdents_calls = 0;
     }
     memset(result, 0, sizeof(*result));
-    result->result = MICROS_VFS_RESULT_OK;
+    result->result = VFS_RESULT_OK;
     result->descriptor = 3;
     result->mode = fake.scenario == FAKE_LS
         ? RAMFS_MODE_DIRECTORY | UINT32_C(0555)
@@ -356,7 +356,7 @@ enum micros_application_client_error micros_application_close(
     }
     ++fake.close_calls;
     memset(result, 0, sizeof(*result));
-    result->result = MICROS_VFS_RESULT_OK;
+    result->result = VFS_RESULT_OK;
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
@@ -396,7 +396,7 @@ enum micros_application_client_error micros_application_read(
     memcpy(client->page, bytes, length);
     ++fake.read_calls;
     memset(result, 0, sizeof(*result));
-    result->result = MICROS_VFS_RESULT_OK;
+    result->result = VFS_RESULT_OK;
     result->count = length;
     return MICROS_APPLICATION_CLIENT_OK;
 }
@@ -420,17 +420,17 @@ enum micros_application_client_error micros_application_write_all(
     }
     fake.last_write_descriptor = descriptor;
     if (descriptor == 1 && fake.fail_stdout_write) {
-        *result = MICROS_VFS_RESULT_DESCRIPTOR;
+        *result = VFS_RESULT_DESCRIPTOR;
         return MICROS_APPLICATION_CLIENT_OK;
     }
     memcpy(&fake.output[fake.output_size], bytes, count);
     fake.output_size += count;
-    *result = MICROS_VFS_RESULT_OK;
+    *result = VFS_RESULT_OK;
     return MICROS_APPLICATION_CLIENT_OK;
 }
 
 static void fill_directory_record(
-    struct micros_vfs_directory_record *record,
+    struct vfs_directory_record *record,
     const char *name,
     uint32_t mode
 )
@@ -438,7 +438,7 @@ static void fill_directory_record(
     size_t length = strlen(name);
 
     memset(record, 0, sizeof(*record));
-    record->size = MICROS_VFS_DIRECTORY_RECORD_SIZE;
+    record->size = VFS_DIRECTORY_RECORD_SIZE;
     record->mode = mode;
     record->name_length = (uint32_t)length;
     memcpy(record->name, name, length);
@@ -460,18 +460,18 @@ enum micros_application_client_error micros_application_getdents(
         || descriptor != 3
         || count
             != sizeof(client->page)
-                / MICROS_VFS_DIRECTORY_RECORD_SIZE
-                * MICROS_VFS_DIRECTORY_RECORD_SIZE
+                / VFS_DIRECTORY_RECORD_SIZE
+                * VFS_DIRECTORY_RECORD_SIZE
         || count < sizeof(names) / sizeof(names[0])
-                * MICROS_VFS_DIRECTORY_RECORD_SIZE
+                * VFS_DIRECTORY_RECORD_SIZE
         || result == NULL
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     memset(result, 0, sizeof(*result));
-    result->result = MICROS_VFS_RESULT_OK;
+    result->result = VFS_RESULT_OK;
     if (fake.directory_size != 0) {
-        size_t capacity = count / MICROS_VFS_DIRECTORY_RECORD_SIZE;
+        size_t capacity = count / VFS_DIRECTORY_RECORD_SIZE;
         size_t start = fake.getdents_calls++ * capacity;
 
         for (index = 0; index < capacity && start + index < fake.directory_size; ++index) {
@@ -479,11 +479,11 @@ enum micros_application_client_error micros_application_getdents(
 
             (void)snprintf(name, sizeof(name), "%04u", (unsigned)(fake.directory_size - start - index - 1));
             fill_directory_record(
-                (struct micros_vfs_directory_record *)(client->page + index * MICROS_VFS_DIRECTORY_RECORD_SIZE),
+                (struct vfs_directory_record *)(client->page + index * VFS_DIRECTORY_RECORD_SIZE),
                 name, RAMFS_MODE_REGULAR
             );
         }
-        result->count = index * MICROS_VFS_DIRECTORY_RECORD_SIZE;
+        result->count = index * VFS_DIRECTORY_RECORD_SIZE;
         return MICROS_APPLICATION_CLIENT_OK;
     }
     if (fake.getdents_calls++ != 0) {
@@ -491,16 +491,16 @@ enum micros_application_client_error micros_application_getdents(
     }
     for (index = 0; index < sizeof(names) / sizeof(names[0]); ++index) {
         fill_directory_record(
-            (struct micros_vfs_directory_record *)
+            (struct vfs_directory_record *)
                 &client->page[
-                    index * MICROS_VFS_DIRECTORY_RECORD_SIZE
+                    index * VFS_DIRECTORY_RECORD_SIZE
                 ],
             names[index],
-            index == 1 ? MICROS_VFS_MODE_SYMLINK : RAMFS_MODE_REGULAR | UINT32_C(0555)
+            index == 1 ? VFS_MODE_SYMLINK : RAMFS_MODE_REGULAR | UINT32_C(0555)
         );
     }
     result->count = sizeof(names) / sizeof(names[0])
-        * MICROS_VFS_DIRECTORY_RECORD_SIZE;
+        * VFS_DIRECTORY_RECORD_SIZE;
     return MICROS_APPLICATION_CLIENT_OK;
 }
 

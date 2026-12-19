@@ -333,15 +333,15 @@ fail:
 
 /* ---------- 4. VFS Integration Test: Loopback + MCRYPT1 + Secondary MFS v2 Mount ---------- */
 
-static struct micros_vfs_result_action g_act;
+static struct vfs_result_action g_act;
 
 static bool vfs_step_ok(
     struct vfs_core_test_context *ctx,
-    const struct micros_vfs_request *req
+    const struct vfs_request *req
 )
 {
-    CHECK(micros_vfs_handle_request(&ctx->state, req, &ctx->fixture.io, &g_act) == MICROS_VFS_CORE_OK);
-    CHECK(micros_vfs_state_validate(&ctx->state) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_handle_request(&ctx->state, req, &ctx->fixture.io, &g_act) == VFS_CORE_OK);
+    CHECK(vfs_state_validate(&ctx->state) == VFS_CORE_OK);
     return true;
 }
 
@@ -352,7 +352,7 @@ static bool vfs_call_blkctl(
     enum micros_vfs_result expect
 )
 {
-    struct micros_vfs_request req = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_BLKCTL);
+    struct vfs_request req = vfs_core_test_request(ctx, VFS_MESSAGE_BLKCTL);
 
     req.source = ep;
     req.grant = vfs_test_fixture_add_application_grant(
@@ -363,7 +363,7 @@ static bool vfs_call_blkctl(
     req.path_length = sizeof(*wire);
     CHECK(vfs_step_ok(ctx, &req));
     CHECK(g_act.result == expect);
-    if (expect == MICROS_VFS_RESULT_OK) {
+    if (expect == VFS_RESULT_OK) {
         memcpy(wire, vfs_test_fixture_application_bytes(&ctx->fixture, req.grant), sizeof(*wire));
     }
     CHECK(vfs_test_fixture_revoke_application_grant(&ctx->fixture, req.grant));
@@ -380,7 +380,7 @@ static bool vfs_call_mount(
     enum micros_vfs_result expect
 )
 {
-    struct micros_vfs_mount_wire wire;
+    struct vfs_mount_wire wire;
 
     memset(&wire, 0, sizeof(wire));
     wire.flags = flags;
@@ -396,7 +396,7 @@ static bool vfs_call_mount(
         wire.fstype_len = (uint32_t)strlen(fstype);
         memcpy(wire.fstype, fstype, wire.fstype_len + 1U);
     }
-    struct micros_vfs_request req = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_MOUNT);
+    struct vfs_request req = vfs_core_test_request(ctx, VFS_MESSAGE_MOUNT);
 
     req.source = ep;
     req.grant = vfs_test_fixture_add_application_grant(
@@ -420,12 +420,12 @@ static bool vfs_fd_write_at(
     enum micros_vfs_result expect
 )
 {
-    struct micros_vfs_request req = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_MAP_IO);
+    struct vfs_request req = vfs_core_test_request(ctx, VFS_MESSAGE_MAP_IO);
 
     req.source = ep;
     req.descriptor = fd;
-    req.command = MICROS_VFS_MAP_IO_PWRITE;
-    req.argument = MICROS_VFS_MAP_IO_USER_FD;
+    req.command = VFS_MAP_IO_PWRITE;
+    req.argument = VFS_MAP_IO_USER_FD;
     req.seek_offset = (int64_t)pos;
     req.count = len;
     req.grant = vfs_test_fixture_add_application_grant(
@@ -448,12 +448,12 @@ static bool vfs_fd_read_at(
     enum micros_vfs_result expect
 )
 {
-    struct micros_vfs_request req = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_MAP_IO);
+    struct vfs_request req = vfs_core_test_request(ctx, VFS_MESSAGE_MAP_IO);
 
     req.source = ep;
     req.descriptor = fd;
-    req.command = MICROS_VFS_MAP_IO_PREAD;
-    req.argument = MICROS_VFS_MAP_IO_USER_FD;
+    req.command = VFS_MAP_IO_PREAD;
+    req.argument = VFS_MAP_IO_USER_FD;
     req.seek_offset = (int64_t)pos;
     req.count = len;
     req.grant = vfs_test_fixture_add_application_grant(
@@ -462,7 +462,7 @@ static bool vfs_fd_read_at(
     req.grant_offset = 0U;
     CHECK(vfs_step_ok(ctx, &req));
     CHECK(g_act.result == expect);
-    if (expect == MICROS_VFS_RESULT_OK) {
+    if (expect == VFS_RESULT_OK) {
         memcpy(data, vfs_test_fixture_application_bytes(&ctx->fixture, req.grant), len);
     }
     CHECK(vfs_test_fixture_revoke_application_grant(&ctx->fixture, req.grant));
@@ -487,12 +487,12 @@ static bool format_mfs_v2_on_fd(
     /* 1. Zero imap, zmap, inode table, root dir block, and journal blocks. */
     memset(&blk, 0, sizeof(blk));
     for (uint32_t b = 1U; b <= MFS_FIRST_DATA_BLOCK; ++b) {
-        CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)b * 4096U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)b * 4096U, blk.bytes, 4096U, VFS_RESULT_OK));
     }
     /* 2. imap: bits 0 (reserved) and 1 (root inode) allocated. */
     memset(&blk, 0, sizeof(blk));
     blk.bytes[0] = 0x03U;
-    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MFS_IMAP_BLOCK * 4096U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MFS_IMAP_BLOCK * 4096U, blk.bytes, 4096U, VFS_RESULT_OK));
 
     /* 3. zmap: metadata 0..34 + root dir block 35 + journal blocks marked allocated. */
     memset(&blk, 0, sizeof(blk));
@@ -503,7 +503,7 @@ static bool format_mfs_v2_on_fd(
     for (uint32_t b = data_end; b < total_blocks; ++b) {
         blk.bytes[b / 8U] |= (uint8_t)(1U << (b % 8U));
     }
-    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MFS_ZMAP_BLOCK * 4096U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MFS_ZMAP_BLOCK * 4096U, blk.bytes, 4096U, VFS_RESULT_OK));
 
     /* 4. Root inode (inode 1 -> slot 1 of block 3; slot 0 is reserved canonical-free). */
     memset(&blk, 0, sizeof(blk));
@@ -514,7 +514,7 @@ static bool format_mfs_v2_on_fd(
     blk.inodes[1].nlink = 2U;
     blk.inodes[1].size = MFS_BLOCK_SIZE;
     blk.inodes[1].direct[0] = MFS_FIRST_DATA_BLOCK;
-    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MFS_INODE_TABLE_BLOCK * 4096U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MFS_INODE_TABLE_BLOCK * 4096U, blk.bytes, 4096U, VFS_RESULT_OK));
 
     /* 5. Root directory block (block 35): "." and "..". */
     memset(&blk, 0, sizeof(blk));
@@ -527,7 +527,7 @@ static bool format_mfs_v2_on_fd(
     blk.dirents[1].file_type = MICROS_MFS_DTYPE_DIR;
     blk.dirents[1].name[0] = '.';
     blk.dirents[1].name[1] = '.';
-    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MFS_FIRST_DATA_BLOCK * 4096U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_write_at(ctx, ep, fd, (uint64_t)MFS_FIRST_DATA_BLOCK * 4096U, blk.bytes, 4096U, VFS_RESULT_OK));
 
     /* 6. Superblock at block 0 with valid FNV-1a checksum and commit_seq = 1. */
     memset(&blk, 0, sizeof(blk));
@@ -544,7 +544,7 @@ static bool format_mfs_v2_on_fd(
     blk.sb.mount_generation = 1U;
     blk.sb.commit_seq = 1U;
     blk.sb.checksum = fnv1a64(&blk.sb, offsetof(struct mfs_superblock, checksum));
-    CHECK(vfs_fd_write_at(ctx, ep, fd, 0U, blk.bytes, 4096U, MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_write_at(ctx, ep, fd, 0U, blk.bytes, 4096U, VFS_RESULT_OK));
     return true;
 }
 
@@ -556,26 +556,26 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
     micros_endpoint_t ep = ctx.application_endpoint;
 
     /* Create mountpoint /mnt and two 256 KiB (64-block) backing files: /disk.img & /vault.img. */
-    struct micros_vfs_request req = vfs_core_test_path_request(
-        &ctx, MICROS_VFS_MESSAGE_MKDIR, "/mnt", 0U, 0755U
+    struct vfs_request req = vfs_core_test_path_request(
+        &ctx, VFS_MESSAGE_MKDIR, "/mnt", 0U, 0755U
     );
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
 
     const char *imgs[2] = {"/disk.img", "/vault.img"};
     for (int k = 0; k < 2; ++k) {
         req = vfs_core_test_path_request(
-            &ctx, MICROS_VFS_MESSAGE_OPEN, imgs[k],
-            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0600U
+            &ctx, VFS_MESSAGE_OPEN, imgs[k],
+            VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0600U
         );
-        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
         uint32_t fd = g_act.descriptor;
-        req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_FTRUNCATE);
+        req = vfs_core_test_request(&ctx, VFS_MESSAGE_FTRUNCATE);
         req.descriptor = fd;
         req.seek_offset = 64 * 4096;
-        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-        req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+        req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
         req.descriptor = fd;
-        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     }
 
     /* Non-root caller MUST be rejected with MICROS_VFS_RESULT_PERM on LOOP_ATTACH! */
@@ -586,7 +586,7 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_ATTACH, .index = 0U};
         strcpy(w.path, "/disk.img");
         w.path_len = 9U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_PERM));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_PERM));
     }
     ctx.state.processes[pslot].euid = 0U;
 
@@ -595,7 +595,7 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_ATTACH, .index = MICROS_BLKCTL_LOOP_AUTO};
         strcpy(w.path, "/disk.img");
         w.path_len = 9U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
         CHECK(w.index == 0U && w.size_bytes == 64U * 4096U);
     }
     /* Duplicate attach of same backing file MUST fail with BUSY. */
@@ -603,92 +603,92 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_ATTACH, .index = MICROS_BLKCTL_LOOP_AUTO};
         strcpy(w.path, "/disk.img");
         w.path_len = 9U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_BUSY));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_BUSY));
     }
     /* Unlink and truncate on pinned backing file MUST fail with BUSY. */
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_UNLINK, "/disk.img", 0U, 0U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_BUSY);
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_TRUNCATE, "/disk.img", 0U, 0U);
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_UNLINK, "/disk.img", 0U, 0U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_BUSY);
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_TRUNCATE, "/disk.img", 0U, 0U);
     req.seek_offset = 0;
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_BUSY);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_BUSY);
 
     /* Stat /dev/loop0 -> S_IFBLK | 0600, size == 262144, and protocol reply validator accepts S_IFBLK! */
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_STAT, "/dev/loop0", 0U, 0U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-    CHECK(g_act.mode == (MICROS_VFS_MODE_BLOCK | UINT32_C(0600)));
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_STAT, "/dev/loop0", 0U, 0U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+    CHECK(g_act.mode == (VFS_MODE_BLOCK | UINT32_C(0600)));
     CHECK(g_act.transferred_count == 64U * 4096U);
-    CHECK(micros_vfs_success_fields_are_valid(
-        MICROS_VFS_MESSAGE_STAT, 0U, g_act.mode, g_act.transferred_count, g_act.position
+    CHECK(vfs_success_fields_are_valid(
+        VFS_MESSAGE_STAT, 0U, g_act.mode, g_act.transferred_count, g_act.position
     ));
-    CHECK(micros_vfs_success_fields_are_valid(
-        MICROS_VFS_MESSAGE_FSTAT, 0U, g_act.mode, g_act.transferred_count, g_act.position
+    CHECK(vfs_success_fields_are_valid(
+        VFS_MESSAGE_FSTAT, 0U, g_act.mode, g_act.transferred_count, g_act.position
     ));
 
     /* Open /dev/loop0, verify detach fails with BUSY while open, format MFS v2 on /dev/loop0, close! */
     req = vfs_core_test_path_request(
-        &ctx, MICROS_VFS_MESSAGE_OPEN, "/dev/loop0",
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE, 0U
+        &ctx, VFS_MESSAGE_OPEN, "/dev/loop0",
+        VFS_OPEN_READ | VFS_OPEN_WRITE, 0U
     );
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     uint32_t loop_fd = g_act.descriptor;
     {
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_DETACH, .index = 0U};
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_BUSY));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_BUSY));
     }
     CHECK(format_mfs_v2_on_fd(&ctx, ep, loop_fd, 64U));
-    req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_FSYNC);
+    req = vfs_core_test_request(&ctx, VFS_MESSAGE_FSYNC);
     req.descriptor = loop_fd;
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-    req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+    req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
     req.descriptor = loop_fd;
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
 
     /* Mount -t mfs /dev/loop0 /mnt, create file + subdir, write & read back, unmount, check CLEAN! */
-    CHECK(vfs_call_mount(&ctx, ep, "/dev/loop0", "/mnt", "mfs", 0U, MICROS_VFS_RESULT_OK));
+    CHECK(vfs_call_mount(&ctx, ep, "/dev/loop0", "/mnt", "mfs", 0U, VFS_RESULT_OK));
     /* Detaching mounted /dev/loop0 MUST fail with BUSY. */
     {
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_DETACH, .index = 0U};
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_BUSY));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_BUSY));
     }
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_MKDIR, "/mnt/sub", 0U, 0755U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_MKDIR, "/mnt/sub", 0U, 0755U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     req = vfs_core_test_path_request(
-        &ctx, MICROS_VFS_MESSAGE_OPEN, "/mnt/sub/hello.txt",
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U
+        &ctx, VFS_MESSAGE_OPEN, "/mnt/sub/hello.txt",
+        VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U
     );
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     uint32_t mfd = g_act.descriptor;
     const char msg[] = "STAGE_N13_LOOP_MFS_OK";
-    CHECK(vfs_fd_write_at(&ctx, ep, mfd, 0U, msg, (uint32_t)sizeof(msg), MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_write_at(&ctx, ep, mfd, 0U, msg, (uint32_t)sizeof(msg), VFS_RESULT_OK));
     char rbuf[64] = {0};
-    CHECK(vfs_fd_read_at(&ctx, ep, mfd, 0U, rbuf, (uint32_t)sizeof(msg), MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_read_at(&ctx, ep, mfd, 0U, rbuf, (uint32_t)sizeof(msg), VFS_RESULT_OK));
     CHECK(memcmp(rbuf, msg, sizeof(msg)) == 0);
-    req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+    req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
     req.descriptor = mfd;
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
 
     /* Unmount /mnt and verify MFS superblock was cleanly marked MICROS_MFS_STATE_CLEAN. */
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_UMOUNT, "/mnt", 0U, 0U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_UMOUNT, "/mnt", 0U, 0U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
 
     /* Remount /mnt read-only, verify file persists and write fails with READ_ONLY, then unmount! */
-    CHECK(vfs_call_mount(&ctx, ep, "/dev/loop0", "/mnt", "mfs", MICROS_VFS_MOUNT_RDONLY, MICROS_VFS_RESULT_OK));
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_OPEN, "/mnt/sub/hello.txt", MICROS_VFS_OPEN_READ, 0U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_call_mount(&ctx, ep, "/dev/loop0", "/mnt", "mfs", VFS_MOUNT_RDONLY, VFS_RESULT_OK));
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_OPEN, "/mnt/sub/hello.txt", VFS_OPEN_READ, 0U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     mfd = g_act.descriptor;
     memset(rbuf, 0, sizeof(rbuf));
-    CHECK(vfs_fd_read_at(&ctx, ep, mfd, 0U, rbuf, (uint32_t)sizeof(msg), MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_read_at(&ctx, ep, mfd, 0U, rbuf, (uint32_t)sizeof(msg), VFS_RESULT_OK));
     CHECK(memcmp(rbuf, msg, sizeof(msg)) == 0);
-    req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+    req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
     req.descriptor = mfd;
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     req = vfs_core_test_path_request(
-        &ctx, MICROS_VFS_MESSAGE_OPEN, "/mnt/ro_fail",
-        MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U
+        &ctx, VFS_MESSAGE_OPEN, "/mnt/ro_fail",
+        VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U
     );
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_READ_ONLY);
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_UMOUNT, "/mnt", 0U, 0U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_READ_ONLY);
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_UMOUNT, "/mnt", 0U, 0U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
 
     /* Format /vault.img with MCRYPT1 header, open as /dev/mapper/vault, write+read, test 1-bit tamper EIO! */
     uint8_t hdr_blk[BLK_CRYPT_BLOCK_SIZE];
@@ -701,15 +701,15 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
     ) == BLK_CRYPT_OK);
 
     req = vfs_core_test_path_request(
-        &ctx, MICROS_VFS_MESSAGE_OPEN, "/vault.img",
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE, 0U
+        &ctx, VFS_MESSAGE_OPEN, "/vault.img",
+        VFS_OPEN_READ | VFS_OPEN_WRITE, 0U
     );
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     uint32_t vfd = g_act.descriptor;
-    CHECK(vfs_fd_write_at(&ctx, ep, vfd, 0U, hdr_blk, 4096U, MICROS_VFS_RESULT_OK));
-    req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+    CHECK(vfs_fd_write_at(&ctx, ep, vfd, 0U, hdr_blk, 4096U, VFS_RESULT_OK));
+    req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
     req.descriptor = vfd;
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
 
     /* Wrong passphrase fails with ACCESS; correct passphrase opens /dev/mapper/vault. */
     {
@@ -717,14 +717,14 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
         strcpy(w.path, "/vault.img"); w.path_len = 10U;
         strcpy(w.name, "vault"); w.name_len = 5U;
         memcpy(w.passphrase, "bad-password", 12U); w.pass_len = 12U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_ACCESS));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_ACCESS));
     }
     {
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_CRYPT_OPEN};
         strcpy(w.path, "/vault.img"); w.path_len = 10U;
         strcpy(w.name, "vault"); w.name_len = 5U;
         memcpy(w.passphrase, "vault-secret", 12U); w.pass_len = 12U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
         CHECK(w.data_blocks == 62U && w.size_bytes == 62U * 4096U);
     }
 
@@ -738,55 +738,55 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
 
     /* Write plaintext at arbitrary offset inside /dev/mapper/vault, read back, verify ciphertext on /vault.img! */
     req = vfs_core_test_path_request(
-        &ctx, MICROS_VFS_MESSAGE_OPEN, "/dev/mapper/vault",
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE, 0U
+        &ctx, VFS_MESSAGE_OPEN, "/dev/mapper/vault",
+        VFS_OPEN_READ | VFS_OPEN_WRITE, 0U
     );
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     uint32_t cfd = g_act.descriptor;
     const char secret_txt[] = "TOP_SECRET_AUTHENTICATED_PAYLOAD_42";
-    CHECK(vfs_fd_write_at(&ctx, ep, cfd, 100U, secret_txt, (uint32_t)sizeof(secret_txt), MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_write_at(&ctx, ep, cfd, 100U, secret_txt, (uint32_t)sizeof(secret_txt), VFS_RESULT_OK));
     char dec_txt[64] = {0};
-    CHECK(vfs_fd_read_at(&ctx, ep, cfd, 100U, dec_txt, (uint32_t)sizeof(secret_txt), MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_read_at(&ctx, ep, cfd, 100U, dec_txt, (uint32_t)sizeof(secret_txt), VFS_RESULT_OK));
     CHECK(memcmp(dec_txt, secret_txt, sizeof(secret_txt)) == 0);
 
     /* Flip 1 ciphertext bit directly in /vault.img block 2 (first encrypted data block)! */
     req = vfs_core_test_path_request(
-        &ctx, MICROS_VFS_MESSAGE_OPEN, "/vault.img",
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE, 0U
+        &ctx, VFS_MESSAGE_OPEN, "/vault.img",
+        VFS_OPEN_READ | VFS_OPEN_WRITE, 0U
     );
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     vfd = g_act.descriptor;
     uint8_t raw_byte = 0U;
-    CHECK(vfs_fd_read_at(&ctx, ep, vfd, 2U * 4096U + 100U, &raw_byte, 1U, MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_read_at(&ctx, ep, vfd, 2U * 4096U + 100U, &raw_byte, 1U, VFS_RESULT_OK));
     CHECK(raw_byte != (uint8_t)secret_txt[0]); /* Ciphertext differs from plaintext! */
     raw_byte ^= 0x01U;
-    CHECK(vfs_fd_write_at(&ctx, ep, vfd, 2U * 4096U + 100U, &raw_byte, 1U, MICROS_VFS_RESULT_OK));
-    req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+    CHECK(vfs_fd_write_at(&ctx, ep, vfd, 2U * 4096U + 100U, &raw_byte, 1U, VFS_RESULT_OK));
+    req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
     req.descriptor = vfd;
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
 
     /* Reading tampered block through /dev/mapper/vault MUST fail closed with MICROS_VFS_RESULT_IO! */
-    CHECK(vfs_fd_read_at(&ctx, ep, cfd, 100U, dec_txt, (uint32_t)sizeof(secret_txt), MICROS_VFS_RESULT_IO));
+    CHECK(vfs_fd_read_at(&ctx, ep, cfd, 100U, dec_txt, (uint32_t)sizeof(secret_txt), VFS_RESULT_IO));
     {
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_CRYPT_STATUS};
         strcpy(w.name, "vault"); w.name_len = 5U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
         CHECK(w.auth_failures == 1U);
     }
 
     /* Close FD, close crypt mapping (verify zeroization!), detach loop0 (verify zeroization!). */
-    req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+    req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
     req.descriptor = cfd;
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     {
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_CRYPT_CLOSE};
         strcpy(w.name, "vault"); w.name_len = 5U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
     CHECK(vfs_bytes_are_zero(&ctx.state.crypts[0], sizeof(ctx.state.crypts[0])));
     {
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_DETACH, .index = 0U};
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
     CHECK(vfs_bytes_are_zero(&ctx.state.loops[0], sizeof(ctx.state.loops[0])));
     return true;
@@ -806,7 +806,7 @@ static bool vfs_call_rename(
 
     memcpy(buf, oldp, olen);
     memcpy(buf + olen, newp, nlen);
-    struct micros_vfs_request req = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_RENAME);
+    struct vfs_request req = vfs_core_test_request(ctx, VFS_MESSAGE_RENAME);
 
     req.source = ep;
     req.grant = vfs_test_fixture_add_application_grant(
@@ -825,7 +825,7 @@ static bool vfs_call_statvfs(
     struct vfs_core_test_context *ctx,
     micros_endpoint_t ep,
     const char *path,
-    struct micros_vfs_statvfs *out
+    struct vfs_statvfs *out
 )
 {
     uint8_t buf[256];
@@ -833,7 +833,7 @@ static bool vfs_call_statvfs(
 
     memset(buf, 0, sizeof(buf));
     memcpy(buf, path, plen);
-    struct micros_vfs_request req = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_STATVFS);
+    struct vfs_request req = vfs_core_test_request(ctx, VFS_MESSAGE_STATVFS);
 
     req.source = ep;
     req.grant = vfs_test_fixture_add_application_grant(
@@ -844,7 +844,7 @@ static bool vfs_call_statvfs(
     req.path_length = plen;
     req.count = sizeof(*out);
     CHECK(vfs_step_ok(ctx, &req));
-    CHECK(g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(g_act.result == VFS_RESULT_OK);
     memcpy(out, vfs_test_fixture_application_bytes(&ctx->fixture, req.grant), sizeof(*out));
     CHECK(vfs_test_fixture_revoke_application_grant(&ctx->fixture, req.grant));
     return true;
@@ -875,35 +875,35 @@ static bool test_review_regressions(void)
     CHECK(vfs_core_test_initialize_full(&ctx));
     micros_endpoint_t ep = ctx.application_endpoint;
 
-    struct micros_vfs_request req = vfs_core_test_path_request(
-        &ctx, MICROS_VFS_MESSAGE_MKDIR, "/mnt", 0U, 0755U
+    struct vfs_request req = vfs_core_test_path_request(
+        &ctx, VFS_MESSAGE_MKDIR, "/mnt", 0U, 0755U
     );
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_MKDIR, "/jail", 0U, 0755U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_MKDIR, "/jail", 0U, 0755U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
 
     /* Create 64-block image /reg.img and 64-block crypt image /cr.img. */
     const char *imgs[2] = {"/reg.img", "/cr.img"};
     for (int k = 0; k < 2; ++k) {
         req = vfs_core_test_path_request(
-            &ctx, MICROS_VFS_MESSAGE_OPEN, imgs[k],
-            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0600U
+            &ctx, VFS_MESSAGE_OPEN, imgs[k],
+            VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0600U
         );
-        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
         uint32_t fd = g_act.descriptor;
-        req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_FTRUNCATE);
+        req = vfs_core_test_request(&ctx, VFS_MESSAGE_FTRUNCATE);
         req.descriptor = fd;
         req.seek_offset = 64 * 4096;
-        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
         if (k == 1) {
             CHECK(blk_crypt_format_header(
                 64U, 8U, uuid, mk, salt, nonce, (const uint8_t *)"pw", 2U, bad_hdr
             ) == BLK_CRYPT_OK);
-            CHECK(vfs_fd_write_at(&ctx, ep, fd, 0U, bad_hdr, 4096U, MICROS_VFS_RESULT_OK));
+            CHECK(vfs_fd_write_at(&ctx, ep, fd, 0U, bad_hdr, 4096U, VFS_RESULT_OK));
         }
-        req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+        req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
         req.descriptor = fd;
-        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     }
 
     /* 2. Finding #8a: LOOP_ATTACH with read-only grant fails with GRANT and rolls back cleanly! */
@@ -911,14 +911,14 @@ static bool test_review_regressions(void)
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_ATTACH, .index = 0U};
         strcpy(w.path, "/reg.img");
         w.path_len = 8U;
-        req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_BLKCTL);
+        req = vfs_core_test_request(&ctx, VFS_MESSAGE_BLKCTL);
         req.source = ep;
         req.grant = vfs_test_fixture_add_application_grant(
             &ctx.fixture, ep, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&w, sizeof(w)
         );
         req.grant_offset = 0U;
         req.path_length = sizeof(w);
-        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_GRANT);
+        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_GRANT);
         CHECK(vfs_test_fixture_revoke_application_grant(&ctx.fixture, req.grant));
         CHECK(vfs_bytes_are_zero(&ctx.state.loops[0], sizeof(ctx.state.loops[0])));
     }
@@ -927,7 +927,7 @@ static bool test_review_regressions(void)
     {
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_ATTACH, .index = 0U};
         strcpy(w.path, "/reg.img"); w.path_len = 8U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
     /* Finding #7d: pinned backing node is tracked for SWAPON mutual exclusion! */
     CHECK(vfs_blk_node_is_pinned(&ctx.state, ctx.state.loops[0].backing_node));
@@ -939,134 +939,134 @@ static bool test_review_regressions(void)
             .op = MICROS_BLKCTL_LOOP_ATTACH, .index = 1U, .flags = MICROS_BLKCTL_FLAG_RDONLY
         };
         strcpy(w.path, "/cr.img"); w.path_len = 7U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
     {
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_CRYPT_OPEN};
         strcpy(w.path, "/dev/loop1"); w.path_len = 10U;
         strcpy(w.name, "robox"); w.name_len = 5U;
         memcpy(w.passphrase, "pw", 2U); w.pass_len = 2U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_READ_ONLY));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_READ_ONLY));
         w.flags = MICROS_BLKCTL_FLAG_RDONLY;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
-    CHECK(vfs_call_mount(&ctx, ep, "/dev/loop1", "/mnt", "mfs", MICROS_VFS_MOUNT_RDONLY, MICROS_VFS_RESULT_BUSY));
+    CHECK(vfs_call_mount(&ctx, ep, "/dev/loop1", "/mnt", "mfs", VFS_MOUNT_RDONLY, VFS_RESULT_BUSY));
     {
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_CRYPT_CLOSE};
         strcpy(w.name, "robox"); w.name_len = 5U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
     {
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_DETACH, .index = 1U};
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
 
     /* Format loop0 and mount on /mnt. */
     req = vfs_core_test_path_request(
-        &ctx, MICROS_VFS_MESSAGE_OPEN, "/dev/loop0",
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE, 0U
+        &ctx, VFS_MESSAGE_OPEN, "/dev/loop0",
+        VFS_OPEN_READ | VFS_OPEN_WRITE, 0U
     );
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     uint32_t lfd = g_act.descriptor;
     CHECK(format_mfs_v2_on_fd(&ctx, ep, lfd, 64U));
-    req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+    req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
     req.descriptor = lfd;
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-    CHECK(vfs_call_mount(&ctx, ep, "/dev/loop0", "/mnt", "mfs", 0U, MICROS_VFS_RESULT_OK));
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+    CHECK(vfs_call_mount(&ctx, ep, "/dev/loop0", "/mnt", "mfs", 0U, VFS_RESULT_OK));
 
     /* Finding #1 & #3: STATVFS reports 1023 total files; unlink-while-open reclaims on close()! */
-    struct micros_vfs_statvfs sv0 = {0}, sv1 = {0}, sv2 = {0};
+    struct vfs_statvfs sv0 = {0}, sv1 = {0}, sv2 = {0};
     CHECK(vfs_call_statvfs(&ctx, ep, "/mnt", &sv0));
     CHECK(sv0.files == MFS_INODE_CAPACITY - 1U);
 
     req = vfs_core_test_path_request(
-        &ctx, MICROS_VFS_MESSAGE_OPEN, "/mnt/ghost",
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U
+        &ctx, VFS_MESSAGE_OPEN, "/mnt/ghost",
+        VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U
     );
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     uint32_t gfd = g_act.descriptor;
     const char gdata[] = "STILL_ALIVE_UNTIL_CLOSE";
-    CHECK(vfs_fd_write_at(&ctx, ep, gfd, 0U, gdata, (uint32_t)sizeof(gdata), MICROS_VFS_RESULT_OK));
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_UNLINK, "/mnt/ghost", 0U, 0U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_fd_write_at(&ctx, ep, gfd, 0U, gdata, (uint32_t)sizeof(gdata), VFS_RESULT_OK));
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_UNLINK, "/mnt/ghost", 0U, 0U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     CHECK(vfs_call_statvfs(&ctx, ep, "/mnt", &sv1));
     CHECK(sv1.ffree == sv0.ffree - 1U && sv1.bfree == sv0.bfree - 1U);
     char gbuf[32] = {0};
-    CHECK(vfs_fd_read_at(&ctx, ep, gfd, 0U, gbuf, (uint32_t)sizeof(gdata), MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_read_at(&ctx, ep, gfd, 0U, gbuf, (uint32_t)sizeof(gdata), VFS_RESULT_OK));
     CHECK(memcmp(gbuf, gdata, sizeof(gdata)) == 0);
-    req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+    req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
     req.descriptor = gfd;
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     CHECK(vfs_call_statvfs(&ctx, ep, "/mnt", &sv2));
     CHECK(sv2.ffree == sv0.ffree && sv2.bfree == sv0.bfree);
 
     /* Finding #4: RENAME open-target overwrite (no UAF!), same-parent dir overwrite, cycle reject! */
     req = vfs_core_test_path_request(
-        &ctx, MICROS_VFS_MESSAGE_OPEN, "/mnt/old",
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U
+        &ctx, VFS_MESSAGE_OPEN, "/mnt/old",
+        VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U
     );
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     uint32_t ofd = g_act.descriptor;
-    CHECK(vfs_fd_write_at(&ctx, ep, ofd, 0U, "OLD_BYTES", 9U, MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_write_at(&ctx, ep, ofd, 0U, "OLD_BYTES", 9U, VFS_RESULT_OK));
     req = vfs_core_test_path_request(
-        &ctx, MICROS_VFS_MESSAGE_OPEN, "/mnt/new",
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U
+        &ctx, VFS_MESSAGE_OPEN, "/mnt/new",
+        VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U
     );
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     uint32_t nfd = g_act.descriptor;
-    CHECK(vfs_fd_write_at(&ctx, ep, nfd, 0U, "NEW_BYTES", 9U, MICROS_VFS_RESULT_OK));
-    req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+    CHECK(vfs_fd_write_at(&ctx, ep, nfd, 0U, "NEW_BYTES", 9U, VFS_RESULT_OK));
+    req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
     req.descriptor = nfd;
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-    CHECK(vfs_call_rename(&ctx, ep, "/mnt/new", "/mnt/old", MICROS_VFS_RESULT_OK));
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+    CHECK(vfs_call_rename(&ctx, ep, "/mnt/new", "/mnt/old", VFS_RESULT_OK));
     /* Open FD to overwritten /mnt/old MUST still read "OLD_BYTES", and reclaim on close! */
     memset(gbuf, 0, sizeof(gbuf));
-    CHECK(vfs_fd_read_at(&ctx, ep, ofd, 0U, gbuf, 9U, MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_read_at(&ctx, ep, ofd, 0U, gbuf, 9U, VFS_RESULT_OK));
     CHECK(memcmp(gbuf, "OLD_BYTES", 9U) == 0);
-    req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+    req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
     req.descriptor = ofd;
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_UNLINK, "/mnt/old", 0U, 0U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_UNLINK, "/mnt/old", 0U, 0U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     CHECK(vfs_call_statvfs(&ctx, ep, "/mnt", &sv2));
     CHECK(sv2.ffree == sv0.ffree && sv2.bfree == sv0.bfree);
 
     /* Directory cycle check & same-parent empty-dir overwrite! */
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_MKDIR, "/mnt/a", 0U, 0755U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_MKDIR, "/mnt/a/sub", 0U, 0755U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-    CHECK(vfs_call_rename(&ctx, ep, "/mnt/a", "/mnt/a/sub/loop", MICROS_VFS_RESULT_MALFORMED));
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_RMDIR, "/mnt/a/sub", 0U, 0U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_MKDIR, "/mnt/b", 0U, 0755U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-    CHECK(vfs_call_rename(&ctx, ep, "/mnt/a", "/mnt/b", MICROS_VFS_RESULT_OK));
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_RMDIR, "/mnt/b", 0U, 0U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_MKDIR, "/mnt/a", 0U, 0755U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_MKDIR, "/mnt/a/sub", 0U, 0755U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+    CHECK(vfs_call_rename(&ctx, ep, "/mnt/a", "/mnt/a/sub/loop", VFS_RESULT_MALFORMED));
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_RMDIR, "/mnt/a/sub", 0U, 0U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_MKDIR, "/mnt/b", 0U, 0755U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+    CHECK(vfs_call_rename(&ctx, ep, "/mnt/a", "/mnt/b", VFS_RESULT_OK));
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_RMDIR, "/mnt/b", 0U, 0U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
 
     /* Finding #6a: 58-byte filename on MFS_BLK returns RANGE cleanly (no VFS invariant crash!). */
     req = vfs_core_test_path_request(
-        &ctx, MICROS_VFS_MESSAGE_OPEN,
+        &ctx, VFS_MESSAGE_OPEN,
         "/mnt/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U
+        VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U
     );
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_RANGE);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_RANGE);
 
     /* Pass 2 regression: cross-block ENOSPC write leaves vnode->size == on-disk in.size == 0
      * and leaks zero blocks (both direct and indirect rollbacks!). */
     {
-        struct micros_vfs_statvfs sv_before = {0}, sv_after = {0};
+        struct vfs_statvfs sv_before = {0}, sv_after = {0};
         uint8_t page[4096];
 
         memset(page, 0x5a, sizeof(page));
         CHECK(vfs_call_statvfs(&ctx, ep, "/mnt", &sv_before));
         CHECK(sv_before.bfree >= 2U);
         req = vfs_core_test_path_request(
-            &ctx, MICROS_VFS_MESSAGE_OPEN, "/mnt/filler",
-            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U
+            &ctx, VFS_MESSAGE_OPEN, "/mnt/filler",
+            VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U
         );
-        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
         uint32_t ffd = g_act.descriptor;
         /* Consume all but 1 free block (leaving bfree == 1). */
         uint64_t fill_blks = sv_before.bfree - 1U;
@@ -1075,37 +1075,37 @@ static bool test_review_regressions(void)
             fill_blks -= 1U;
         }
         for (uint64_t b = 0U; b < fill_blks; ++b) {
-            CHECK(vfs_fd_write_at(&ctx, ep, ffd, b * 4096U, page, 4096U, MICROS_VFS_RESULT_OK));
+            CHECK(vfs_fd_write_at(&ctx, ep, ffd, b * 4096U, page, 4096U, VFS_RESULT_OK));
         }
         CHECK(vfs_call_statvfs(&ctx, ep, "/mnt", &sv_after));
         CHECK(sv_after.bfree == 1U);
 
         /* Open empty file /mnt/straddle and write 4096 bytes at offset 2048 (needs 2 blocks -> ENOSPC!). */
         req = vfs_core_test_path_request(
-            &ctx, MICROS_VFS_MESSAGE_OPEN, "/mnt/straddle",
-            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U
+            &ctx, VFS_MESSAGE_OPEN, "/mnt/straddle",
+            VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U
         );
-        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
         uint32_t sfd = g_act.descriptor;
-        CHECK(vfs_fd_write_at(&ctx, ep, sfd, 2048U, page, 4096U, MICROS_VFS_RESULT_NO_SPACE));
+        CHECK(vfs_fd_write_at(&ctx, ep, sfd, 2048U, page, 4096U, VFS_RESULT_NO_SPACE));
         /* Also attempt indirect allocation on /mnt/straddle at offset 8*4096 (needs 2 blocks -> ENOSPC!). */
-        CHECK(vfs_fd_write_at(&ctx, ep, sfd, 8U * 4096U, page, 4096U, MICROS_VFS_RESULT_NO_SPACE));
+        CHECK(vfs_fd_write_at(&ctx, ep, sfd, 8U * 4096U, page, 4096U, VFS_RESULT_NO_SPACE));
         /* Subsequent read must succeed with 0 bytes (NOT crash VFS with size mismatch!), and bfree == 1! */
-        CHECK(vfs_fd_read_at(&ctx, ep, sfd, 0U, page, 16U, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_fd_read_at(&ctx, ep, sfd, 0U, page, 16U, VFS_RESULT_OK));
         CHECK(g_act.transferred_count == 0U);
         CHECK(vfs_call_statvfs(&ctx, ep, "/mnt", &sv_after));
         CHECK(sv_after.bfree == 1U);
 
-        req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+        req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
         req.descriptor = sfd;
-        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-        req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+        req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
         req.descriptor = ffd;
-        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-        req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_UNLINK, "/mnt/straddle", 0U, 0U);
-        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-        req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_UNLINK, "/mnt/filler", 0U, 0U);
-        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+        req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_UNLINK, "/mnt/straddle", 0U, 0U);
+        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+        req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_UNLINK, "/mnt/filler", 0U, 0U);
+        CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
         CHECK(vfs_call_statvfs(&ctx, ep, "/mnt", &sv_after));
         CHECK(sv_after.bfree == sv_before.bfree && sv_after.ffree == sv_before.ffree);
     }
@@ -1113,29 +1113,29 @@ static bool test_review_regressions(void)
     /* Finding #8b: remount,ro + umount MUST leave on-disk superblock CLEAN! */
     CHECK(vfs_call_mount(
         &ctx, ep, "", "/mnt", "mfs",
-        MICROS_VFS_MOUNT_REMOUNT | MICROS_VFS_MOUNT_RDONLY, MICROS_VFS_RESULT_OK
+        VFS_MOUNT_REMOUNT | VFS_MOUNT_RDONLY, VFS_RESULT_OK
     ));
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_UMOUNT, "/mnt", 0U, 0U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_OPEN, "/dev/loop0", MICROS_VFS_OPEN_READ, 0U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_UMOUNT, "/mnt", 0U, 0U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_OPEN, "/dev/loop0", VFS_OPEN_READ, 0U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     lfd = g_act.descriptor;
     union { uint8_t bytes[4096]; struct mfs_superblock sb; } sb_chk;
-    CHECK(vfs_fd_read_at(&ctx, ep, lfd, 0U, sb_chk.bytes, 4096U, MICROS_VFS_RESULT_OK));
+    CHECK(vfs_fd_read_at(&ctx, ep, lfd, 0U, sb_chk.bytes, 4096U, VFS_RESULT_OK));
     CHECK(sb_chk.sb.mount_state == MICROS_MFS_STATE_CLEAN);
-    req = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_CLOSE);
+    req = vfs_core_test_request(&ctx, VFS_MESSAGE_CLOSE);
     req.descriptor = lfd;
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
 
     /* Finding #7a: Chrooted caller MUST be rejected on LOOP_FIND and LOOP_STATUS with PERM! */
-    req = vfs_core_test_path_request(&ctx, MICROS_VFS_MESSAGE_CHROOT, "/jail", 0U, 0U);
-    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == MICROS_VFS_RESULT_OK);
+    req = vfs_core_test_path_request(&ctx, VFS_MESSAGE_CHROOT, "/jail", 0U, 0U);
+    CHECK(vfs_step_ok(&ctx, &req) && g_act.result == VFS_RESULT_OK);
     {
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_FIND};
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_PERM));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_PERM));
         w.op = MICROS_BLKCTL_LOOP_STATUS;
         w.index = 0U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_PERM));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_PERM));
     }
 
     /* Restore root and detach loop0 cleanly. */
@@ -1144,35 +1144,35 @@ static bool test_review_regressions(void)
     uint16_t old_rt = ctx.state.processes[pslot].root_vnode;
     ++ctx.state.vnodes[0].local_reference_count;
     ctx.state.processes[pslot].root_vnode = 1U;
-    CHECK(vfs_release_vnode_reference(&ctx.state, (size_t)(old_rt - 1U), &ctx.fixture.io) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_release_vnode_reference(&ctx.state, (size_t)(old_rt - 1U), &ctx.fixture.io) == VFS_CORE_OK);
     {
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_DETACH, .index = 0U};
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
 
     /* Finding #7b: real MICROS_VFS_MESSAGE_UNVEIL("/cr.img", READ) rejects RW LOOP_ATTACH with ACCESS,
      * allows RO LOOP_ATTACH, and rejects CRYPT_OPEN on unveiled-away /dev/loop1! */
     {
-        struct micros_vfs_request uv = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_UNVEIL);
+        struct vfs_request uv = vfs_core_test_request(&ctx, VFS_MESSAGE_UNVEIL);
         uv.source = ep;
         uv.mode = MICROS_UNVEIL_READ;
         uv.grant = vfs_test_fixture_add_application_grant(
             &ctx.fixture, ep, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"/cr.img", 8U
         );
         uv.path_length = 8U;
-        CHECK(vfs_step_ok(&ctx, &uv) && g_act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_step_ok(&ctx, &uv) && g_act.result == VFS_RESULT_OK);
         CHECK(vfs_test_fixture_revoke_application_grant(&ctx.fixture, uv.grant));
 
-        struct micros_vfs_request lock = vfs_core_test_request(&ctx, MICROS_VFS_MESSAGE_UNVEIL);
+        struct vfs_request lock = vfs_core_test_request(&ctx, VFS_MESSAGE_UNVEIL);
         lock.source = ep;
-        CHECK(vfs_step_ok(&ctx, &lock) && g_act.result == MICROS_VFS_RESULT_OK);
+        CHECK(vfs_step_ok(&ctx, &lock) && g_act.result == VFS_RESULT_OK);
 
         struct micros_blkctl_wire w = {.op = MICROS_BLKCTL_LOOP_ATTACH, .index = 1U};
         strcpy(w.path, "/cr.img"); w.path_len = 7U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_ACCESS));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_ACCESS));
 
         w.flags = MICROS_BLKCTL_FLAG_RDONLY;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
 
         /* /dev/loop1 was NOT unveiled, so CRYPT_OPEN on /dev/loop1 must fail with NOT_FOUND! */
         memset(&w, 0, sizeof(w));
@@ -1181,12 +1181,12 @@ static bool test_review_regressions(void)
         strcpy(w.path, "/dev/loop1"); w.path_len = 10U;
         strcpy(w.name, "uvdeny"); w.name_len = 6U;
         memcpy(w.passphrase, "pw", 2U); w.pass_len = 2U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_NOT_FOUND));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_NOT_FOUND));
 
         memset(&w, 0, sizeof(w));
         w.op = MICROS_BLKCTL_LOOP_DETACH;
         w.index = 1U;
-        CHECK(vfs_call_blkctl(&ctx, ep, &w, MICROS_VFS_RESULT_OK));
+        CHECK(vfs_call_blkctl(&ctx, ep, &w, VFS_RESULT_OK));
     }
     return true;
 }

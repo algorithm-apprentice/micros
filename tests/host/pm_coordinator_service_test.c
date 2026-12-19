@@ -390,26 +390,26 @@ static micros_runtime_result_t mock_call(
 
         memset(&rep, 0, sizeof(rep));
         rep.source = SVC_TEST_VFS_EP;
-        rep.type = MICROS_VFS_MESSAGE_PM_CONTROL_RESULT;
-        wr_u32(&rep.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+        rep.type = VFS_MESSAGE_PM_CONTROL_RESULT;
+        wr_u32(&rep.payload[0], VFS_PROTOCOL_VERSION);
         wr_u32(&rep.payload[4], cmd);
-        if (cmd == MICROS_VFS_CONTROL_PREPARE_IMAGE) {
+        if (cmd == VFS_CONTROL_PREPARE_IMAGE) {
             if (env->fail_next_vfs_prepare) {
                 env->fail_next_vfs_prepare = false;
-                wr_u32(&rep.payload[8], (uint32_t)(int32_t)MICROS_VFS_CONTROL_RESULT_NOT_FOUND);
+                wr_u32(&rep.payload[8], (uint32_t)(int32_t)VFS_CONTROL_RESULT_NOT_FOUND);
             } else {
                 uint64_t req_info = rd_u64(&msg->payload[32]);
                 uint32_t req_sz = (uint32_t)(req_info >> 32);
 
-                wr_u32(&rep.payload[8], (uint32_t)(int32_t)MICROS_VFS_CONTROL_RESULT_OK);
+                wr_u32(&rep.payload[8], (uint32_t)(int32_t)VFS_CONTROL_RESULT_OK);
                 wr_u64(&rep.payload[16], ++env->next_tx);
                 wr_u64(&rep.payload[24], (UINT64_C(4096) << 32) | 501U);
                 wr_u64(&rep.payload[32], ((uint64_t)req_sz << 32) | 502U);
             }
-        } else if (cmd == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS) {
-            wr_u32(&rep.payload[8], (uint32_t)(int32_t)MICROS_VFS_CONTROL_RESULT_OK);
+        } else if (cmd == VFS_CONTROL_PREPARE_DESCRIPTORS) {
+            wr_u32(&rep.payload[8], (uint32_t)(int32_t)VFS_CONTROL_RESULT_OK);
             wr_u64(&rep.payload[16], ++env->next_tx);
-        } else if (cmd == MICROS_VFS_CONTROL_SYNC_JOB_STATE) {
+        } else if (cmd == VFS_CONTROL_SYNC_JOB_STATE) {
             uint64_t arg1 = rd_u64(&msg->payload[16]);
 
             ++env->vfs_sync_count;
@@ -417,9 +417,9 @@ static micros_runtime_result_t mock_call(
             env->last_sync_flags = (uint32_t)(arg1 >> 32);
             env->last_sync_pgid = rd_u64(&msg->payload[24]);
             env->last_sync_sid = rd_u64(&msg->payload[32]);
-            wr_u32(&rep.payload[8], (uint32_t)(int32_t)MICROS_VFS_CONTROL_RESULT_OK);
+            wr_u32(&rep.payload[8], (uint32_t)(int32_t)VFS_CONTROL_RESULT_OK);
         } else {
-            wr_u32(&rep.payload[8], (uint32_t)(int32_t)MICROS_VFS_CONTROL_RESULT_OK);
+            wr_u32(&rep.payload[8], (uint32_t)(int32_t)VFS_CONTROL_RESULT_OK);
         }
         *msg = rep;
         return MICROS_SYSCALL_ABI_OK;

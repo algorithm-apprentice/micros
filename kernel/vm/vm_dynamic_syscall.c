@@ -82,7 +82,7 @@ static bool target_thread_allows_vm_mutation(
         }
         const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
         const struct micros_bootstrap_binding *vfs = bootstrap != NULL
-            ? micros_bootstrap_control_find_binding(bootstrap, MICROS_VFS_SERVICE_ID)
+            ? micros_bootstrap_control_find_binding(bootstrap, VFS_SERVICE_ID)
             : NULL;
         if (vfs != NULL && thread->ipc_reply_callee == vfs->endpoint) {
             return true;

@@ -11,7 +11,7 @@ struct vfs_test_backend_grant *vfs_test_fixture_lookup_backend_grant(
     size_t length
 );
 
-enum micros_vfs_client_result vfs_test_fixture_client_validate(
+enum vfs_client_result vfs_test_fixture_client_validate(
     void *context,
     micros_endpoint_t endpoint,
     micros_grant_t grant,
@@ -20,9 +20,9 @@ enum micros_vfs_client_result vfs_test_fixture_client_validate(
     uint32_t permission
 );
 
-enum micros_vfs_client_result vfs_test_fixture_client_copy(
+enum vfs_client_result vfs_test_fixture_client_copy(
     void *context,
-    enum micros_vfs_client_direction direction,
+    enum vfs_client_direction direction,
     micros_endpoint_t endpoint,
     micros_grant_t grant,
     uint64_t offset,
@@ -30,7 +30,7 @@ enum micros_vfs_client_result vfs_test_fixture_client_copy(
     size_t length
 );
 
-enum micros_vfs_backend_grant_result
+enum vfs_backend_grant_result
 vfs_test_fixture_backend_grant_create(
     void *context,
     micros_endpoint_t endpoint,
@@ -40,21 +40,21 @@ vfs_test_fixture_backend_grant_create(
     micros_grant_t *grant
 );
 
-enum micros_vfs_backend_status vfs_test_fixture_backend_grant_revoke(
+enum vfs_backend_status vfs_test_fixture_backend_grant_revoke(
     void *context,
     micros_grant_t grant
 );
 
-enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
+enum vfs_backend_status vfs_test_fixture_ramfs_call(
     void *context,
-    const struct micros_vfs_ramfs_request *request,
-    struct micros_vfs_ramfs_response *response
+    const struct vfs_ramfs_request *request,
+    struct vfs_ramfs_response *response
 );
 
-enum micros_vfs_backend_status vfs_test_fixture_tty_call(
+enum vfs_backend_status vfs_test_fixture_tty_call(
     void *context,
-    const struct micros_vfs_tty_request *request,
-    struct micros_vfs_tty_response *response
+    const struct vfs_tty_request *request,
+    struct vfs_tty_response *response
 );
 
 void vfs_test_fixture_seed_ramfs(

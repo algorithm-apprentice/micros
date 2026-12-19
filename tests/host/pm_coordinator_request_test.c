@@ -408,26 +408,26 @@ static micros_runtime_result_t exec_mock_call(
     memset(&reply, 0, sizeof(reply));
     reply.source = peer;
     if (peer == env->coordinator.bindings.vfs) {
-        reply.type = MICROS_VFS_MESSAGE_PM_CONTROL_RESULT;
-        exec_mock_write_u64(&reply.payload[0], MICROS_VFS_PROTOCOL_VERSION | (uint64_t)command << 32);
-        if (command == MICROS_VFS_CONTROL_PREPARE_IMAGE) {
+        reply.type = VFS_MESSAGE_PM_CONTROL_RESULT;
+        exec_mock_write_u64(&reply.payload[0], VFS_PROTOCOL_VERSION | (uint64_t)command << 32);
+        if (command == VFS_CONTROL_PREPARE_IMAGE) {
             ++env->vfs_prepare_calls;
             exec_mock_write_u64(&reply.payload[8], (uint32_t)env->vfs_prepare_result);
-            if (env->vfs_prepare_result == MICROS_VFS_CONTROL_RESULT_OK) {
+            if (env->vfs_prepare_result == VFS_CONTROL_RESULT_OK) {
                 exec_mock_write_u64(&reply.payload[16], UINT64_C(0x6101));
                 exec_mock_write_u64(&reply.payload[24], (UINT64_C(4096) << 32) | 11);
                 exec_mock_write_u64(&reply.payload[32], ((uint64_t)env->request_size << 32) | 12);
             }
-        } else if (command == MICROS_VFS_CONTROL_RELEASE_IMAGE) {
+        } else if (command == VFS_CONTROL_RELEASE_IMAGE) {
             ++env->vfs_release_calls;
-            exec_mock_write_u64(&reply.payload[8], (uint32_t)MICROS_VFS_CONTROL_RESULT_OK);
-        } else if (command == MICROS_VFS_CONTROL_EXEC_COMMIT) {
+            exec_mock_write_u64(&reply.payload[8], (uint32_t)VFS_CONTROL_RESULT_OK);
+        } else if (command == VFS_CONTROL_EXEC_COMMIT) {
             ++env->vfs_exec_commit_calls;
             if (exec_mock_read_u64(&msg->payload[24]) != UINT32_C(0x00001007)
                 || exec_mock_read_u64(&msg->payload[32]) != 1) {
                 env->violation = true;
             }
-            exec_mock_write_u64(&reply.payload[8], (uint32_t)MICROS_VFS_CONTROL_RESULT_OK);
+            exec_mock_write_u64(&reply.payload[8], (uint32_t)VFS_CONTROL_RESULT_OK);
         } else {
             env->violation = true;
         }
@@ -553,7 +553,7 @@ bool test_coordinator_exec_rollback_and_commit(void)
 
     /* 1. VFS NOT_FOUND rolls back kernel reservation and replies NOT_FOUND. */
     COORDINATOR_EXPECT(init_exec_mock_env(&env, "/bin/missing"));
-    env.vfs_prepare_result = MICROS_VFS_CONTROL_RESULT_NOT_FOUND;
+    env.vfs_prepare_result = VFS_CONTROL_RESULT_NOT_FOUND;
     memset(&req, 0, sizeof(req));
     req.source = UINT32_C(0x00001007);
     req.type = PM_MESSAGE_EXEC;
@@ -576,7 +576,7 @@ bool test_coordinator_exec_rollback_and_commit(void)
 
     /* 2. VM EXECUTABLE rolls back VFS image + kernel reservation and replies EXECUTABLE. */
     COORDINATOR_EXPECT(init_exec_mock_env(&env, "/bin/badelf"));
-    env.vfs_prepare_result = MICROS_VFS_CONTROL_RESULT_OK;
+    env.vfs_prepare_result = VFS_CONTROL_RESULT_OK;
     env.vm_load_result = VM_CONTROL_RESULT_EXECUTABLE;
     exec_mock_write_u64(&req.payload[8], ((uint64_t)env.request_size << 32) | 99);
     COORDINATOR_EXPECT(
@@ -595,7 +595,7 @@ bool test_coordinator_exec_rollback_and_commit(void)
 
     /* 3. Full 8-phase commit updates load_token, mapping_generation, command, returns EXEC_COMMITTED! */
     COORDINATOR_EXPECT(init_exec_mock_env(&env, "/bin/echo"));
-    env.vfs_prepare_result = MICROS_VFS_CONTROL_RESULT_OK;
+    env.vfs_prepare_result = VFS_CONTROL_RESULT_OK;
     env.vm_load_result = VM_CONTROL_RESULT_OK;
     exec_mock_write_u64(&req.payload[8], ((uint64_t)env.request_size << 32) | 99);
     COORDINATOR_EXPECT(
@@ -625,7 +625,7 @@ struct fork_mock_env {
     struct micros_pm_coordinator coordinator;
     enum vm_control_result vm_fork_static_result;
     enum vm_control_result vm_fork_dynamic_result;
-    enum micros_vfs_control_result vfs_fork_result;
+    enum vfs_control_result vfs_fork_result;
     micros_runtime_result_t prepare_fork_result;
     uint32_t reserve_calls;
     uint32_t abort_reserved_calls;
@@ -749,14 +749,14 @@ static micros_runtime_result_t fork_mock_call(
             env->violation = true;
         }
     } else if (peer == env->coordinator.bindings.vfs) {
-        msg->type = MICROS_VFS_MESSAGE_PM_CONTROL_RESULT;
-        exec_mock_write_u64(&msg->payload[0], MICROS_VFS_PROTOCOL_VERSION | (uint64_t)cmd << 32);
-        if (cmd == MICROS_VFS_CONTROL_FORK_PROCESS) {
+        msg->type = VFS_MESSAGE_PM_CONTROL_RESULT;
+        exec_mock_write_u64(&msg->payload[0], VFS_PROTOCOL_VERSION | (uint64_t)cmd << 32);
+        if (cmd == VFS_CONTROL_FORK_PROCESS) {
             ++env->vfs_fork_calls;
             exec_mock_write_u64(&msg->payload[8], (uint32_t)env->vfs_fork_result);
-        } else if (cmd == MICROS_VFS_CONTROL_EXIT_PROCESS) {
+        } else if (cmd == VFS_CONTROL_EXIT_PROCESS) {
             ++env->vfs_exit_calls;
-            exec_mock_write_u64(&msg->payload[8], (uint32_t)MICROS_VFS_CONTROL_RESULT_OK);
+            exec_mock_write_u64(&msg->payload[8], (uint32_t)VFS_CONTROL_RESULT_OK);
         } else {
             env->violation = true;
         }
@@ -785,7 +785,7 @@ static bool init_fork_mock_env(struct fork_mock_env *env)
     sealed_event.payload[0] = (uint8_t)MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED;
     env->vm_fork_static_result = VM_CONTROL_RESULT_OK;
     env->vm_fork_dynamic_result = VM_CONTROL_RESULT_OK;
-    env->vfs_fork_result = MICROS_VFS_CONTROL_RESULT_OK;
+    env->vfs_fork_result = VFS_CONTROL_RESULT_OK;
     env->prepare_fork_result = MICROS_SYSCALL_ABI_OK;
     COORDINATOR_EXPECT(
         pm_table_initialize(&env->table) == PM_MODEL_OK
@@ -858,7 +858,7 @@ bool test_coordinator_fork_rollback_and_commit(void)
 
     /* 3. VFS FORK_PROCESS NO_SPACE rolls back prepared + VM load + reservation cleanly. */
     COORDINATOR_EXPECT(init_fork_mock_env(&env));
-    env.vfs_fork_result = MICROS_VFS_CONTROL_RESULT_NO_SPACE;
+    env.vfs_fork_result = VFS_CONTROL_RESULT_NO_SPACE;
     COORDINATOR_EXPECT(
         pm_coordinator_fork_request(&env.coordinator, &backend, &env, &req, &resp)
             == PM_COORDINATOR_OK

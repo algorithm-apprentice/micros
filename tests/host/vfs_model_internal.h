@@ -44,12 +44,12 @@ enum model_operation {
 
 struct reference_state {
     uint64_t next_tty_request_id;
-    enum micros_vfs_page_owner client_page_owner;
-    enum micros_vfs_page_owner backend_page_owner;
-    struct micros_vfs_pending_operation pending;
-    struct micros_vfs_process_record processes[MICROS_VFS_PROCESS_CAPACITY];
-    struct micros_vfs_open_file open_files[MICROS_VFS_OPEN_FILE_CAPACITY];
-    struct micros_vfs_vnode vnodes[MICROS_VFS_VNODE_CAPACITY];
+    enum vfs_page_owner client_page_owner;
+    enum vfs_page_owner backend_page_owner;
+    struct vfs_pending_operation pending;
+    struct vfs_process_record processes[VFS_PROCESS_CAPACITY];
+    struct vfs_open_file open_files[VFS_OPEN_FILE_CAPACITY];
+    struct vfs_vnode vnodes[VFS_VNODE_CAPACITY];
 };
 
 struct model_coverage {
@@ -93,7 +93,7 @@ struct vfs_model {
     bool tmp_exists;
     bool note_exists;
     uint64_t note_size;
-    uint8_t pending_write_bytes[MICROS_VFS_TRANSFER_MAX];
+    uint8_t pending_write_bytes[VFS_TRANSFER_MAX];
     size_t pending_write_length;
     size_t transition_checks;
     struct micros_vfs_state pressure_state;
@@ -121,12 +121,12 @@ bool model_failure(const struct vfs_model *model, const char *expression, int li
 
 uint64_t model_random(struct vfs_model *model);
 void record_operation(struct vfs_model *model, enum model_operation operation, uint32_t detail);
-struct micros_vfs_request model_request(uint32_t type, micros_endpoint_t source,
+struct vfs_request model_request(uint32_t type, micros_endpoint_t source,
                                         uint64_t reply_token);
-struct micros_vfs_request model_path_request(struct vfs_model *model, uint32_t type,
+struct vfs_request model_path_request(struct vfs_model *model, uint32_t type,
                                              micros_endpoint_t endpoint, uint64_t reply_token,
                                              const char *path, uint32_t open_flags, uint32_t mode);
-bool revoke_request_grant(struct vfs_model *model, const struct micros_vfs_request *request);
+bool revoke_request_grant(struct vfs_model *model, const struct vfs_request *request);
 bool vfs_model_initialize(struct vfs_model *model);
 
 uint64_t reference_node_handle(size_t slot);
@@ -145,7 +145,7 @@ bool reference_open(struct vfs_model *model, micros_endpoint_t endpoint, uint64_
 bool reference_share(struct reference_state *reference, micros_endpoint_t source,
                      uint32_t source_descriptor, micros_endpoint_t destination,
                      uint32_t destination_descriptor);
-struct micros_vfs_open_file *reference_open_file(struct reference_state *reference,
+struct vfs_open_file *reference_open_file(struct reference_state *reference,
                                                  micros_endpoint_t endpoint, uint32_t descriptor);
 bool reference_chdir(struct vfs_model *model, micros_endpoint_t endpoint, uint64_t node,
                      uint32_t mode);

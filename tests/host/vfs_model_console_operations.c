@@ -3,9 +3,9 @@
 #include <string.h>
 
 bool model_console_read_submit(struct vfs_model *selected) {
-    struct micros_vfs_request request =
-        model_request(MICROS_VFS_MESSAGE_READ, VFS_MODEL_SECOND_ENDPOINT, selected->step + 1);
-    struct micros_vfs_result_action action;
+    struct vfs_request request =
+        model_request(VFS_MESSAGE_READ, VFS_MODEL_SECOND_ENDPOINT, selected->step + 1);
+    struct vfs_result_action action;
     size_t process_slot;
     uint16_t open_file;
     uint64_t request_id = selected->reference.next_tty_request_id;
@@ -18,13 +18,13 @@ bool model_console_read_submit(struct vfs_model *selected) {
     MODEL_EXPECT(
         selected,
         selected->retained_application_grant != MICROS_GRANT_NONE &&
-            micros_vfs_handle_request(&selected->production, &request, &selected->fixture.io,
-                                      &action) == MICROS_VFS_CORE_OK &&
+            vfs_handle_request(&selected->production, &request, &selected->fixture.io,
+                                      &action) == VFS_CORE_OK &&
             !action.active &&
             reference_find_process(&selected->reference, VFS_MODEL_SECOND_ENDPOINT, &process_slot));
     open_file = selected->reference.processes[process_slot].descriptors[0];
-    selected->reference.pending = (struct micros_vfs_pending_operation){
-        .state = MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION,
+    selected->reference.pending = (struct vfs_pending_operation){
+        .state = VFS_PENDING_TTY_READ_WAIT_COMPLETION,
         .process_slot = (uint16_t)process_slot,
         .descriptor = 0,
         .open_file = (uint16_t)(open_file - 1),
@@ -35,7 +35,7 @@ bool model_console_read_submit(struct vfs_model *selected) {
         .count = 8,
         .request_id = request_id,
     };
-    selected->reference.backend_page_owner = MICROS_VFS_PAGE_TTY_READ;
+    selected->reference.backend_page_owner = VFS_PAGE_TTY_READ;
     reference_advance_request_id(&selected->reference, request_id);
     ++selected->coverage.tty_submit;
     return compare_transition(selected);
@@ -51,15 +51,15 @@ static bool revoke_retained_grant(struct vfs_model *selected) {
 
 bool model_console_read_finish(struct vfs_model *selected, uint32_t variant) {
     static const uint8_t input[] = "x\n";
-    struct micros_vfs_result_action action;
-    enum micros_vfs_trusted_result result;
+    struct vfs_result_action action;
+    enum vfs_trusted_result result;
 
     if (variant == 0) {
         MODEL_EXPECT(selected,
                      vfs_test_fixture_complete_read(&selected->fixture, input, sizeof(input) - 1) &&
-                         micros_vfs_handle_tty_notification(
+                         vfs_handle_tty_notification(
                              &selected->production, TTY_EVENT_COMPLETION,
-                             &selected->fixture.io, &action) == MICROS_VFS_CORE_OK &&
+                             &selected->fixture.io, &action) == VFS_CORE_OK &&
                          action.active && action.transferred_count == sizeof(input) - 1 &&
                          revoke_retained_grant(selected));
         reference_clear_pending(&selected->reference);
@@ -69,9 +69,9 @@ bool model_console_read_finish(struct vfs_model *selected, uint32_t variant) {
     }
     if (variant == 1) {
         MODEL_EXPECT(selected,
-                     micros_vfs_detach(&selected->production, VFS_MODEL_SECOND_ENDPOINT,
-                                       &selected->fixture.io, &result) == MICROS_VFS_CORE_OK &&
-                         result == MICROS_VFS_TRUSTED_OK && revoke_retained_grant(selected));
+                     vfs_detach(&selected->production, VFS_MODEL_SECOND_ENDPOINT,
+                                       &selected->fixture.io, &result) == VFS_CORE_OK &&
+                         result == VFS_TRUSTED_OK && revoke_retained_grant(selected));
         reference_clear_pending(&selected->reference);
         MODEL_EXPECT(selected, reference_detach(selected, VFS_MODEL_SECOND_ENDPOINT));
         ++selected->coverage.tty_cancel;
@@ -80,11 +80,11 @@ bool model_console_read_finish(struct vfs_model *selected, uint32_t variant) {
     }
     MODEL_EXPECT(selected,
                  vfs_test_fixture_complete_read(&selected->fixture, input, sizeof(input) - 1) &&
-                     micros_vfs_detach(&selected->production, VFS_MODEL_SECOND_ENDPOINT,
-                                       &selected->fixture.io, &result) == MICROS_VFS_CORE_OK &&
-                     result == MICROS_VFS_TRUSTED_PENDING && revoke_retained_grant(selected));
+                     vfs_detach(&selected->production, VFS_MODEL_SECOND_ENDPOINT,
+                                       &selected->fixture.io, &result) == VFS_CORE_OK &&
+                     result == VFS_TRUSTED_PENDING && revoke_retained_grant(selected));
     reference_clear_pending(&selected->reference);
-    selected->reference.pending.state = MICROS_VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT;
+    selected->reference.pending.state = VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT;
     MODEL_EXPECT(selected, reference_detach(selected, VFS_MODEL_SECOND_ENDPOINT));
     ++selected->coverage.tty_cancel;
     ++selected->coverage.tty_collect;
@@ -93,26 +93,26 @@ bool model_console_read_finish(struct vfs_model *selected, uint32_t variant) {
 }
 
 bool model_clear_debt_or_bad_version(struct vfs_model *selected) {
-    struct micros_vfs_result_action action;
+    struct vfs_result_action action;
 
-    if (selected->reference.pending.state == MICROS_VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT) {
-        MODEL_EXPECT(selected, micros_vfs_handle_tty_notification(
+    if (selected->reference.pending.state == VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT) {
+        MODEL_EXPECT(selected, vfs_handle_tty_notification(
                                    &selected->production, TTY_EVENT_COMPLETION,
-                                   &selected->fixture.io, &action) == MICROS_VFS_CORE_OK &&
+                                   &selected->fixture.io, &action) == VFS_CORE_OK &&
                                    !action.active);
         reference_clear_pending(&selected->reference);
         ++selected->coverage.tty_completion;
         return compare_transition(selected);
     }
     {
-        struct micros_vfs_request request =
-            model_request(MICROS_VFS_MESSAGE_CLOSE, VFS_MODEL_FIRST_ENDPOINT, selected->step + 1);
+        struct vfs_request request =
+            model_request(VFS_MESSAGE_CLOSE, VFS_MODEL_FIRST_ENDPOINT, selected->step + 1);
 
         request.version = 2;
-        MODEL_EXPECT(selected, micros_vfs_handle_request(&selected->production, &request,
+        MODEL_EXPECT(selected, vfs_handle_request(&selected->production, &request,
                                                          &selected->fixture.io,
-                                                         &action) == MICROS_VFS_CORE_OK &&
-                                   action.result == MICROS_VFS_RESULT_BAD_VERSION);
+                                                         &action) == VFS_CORE_OK &&
+                                   action.result == VFS_RESULT_BAD_VERSION);
         ++selected->coverage.malformed;
     }
     return compare_transition(selected);
@@ -120,9 +120,9 @@ bool model_clear_debt_or_bad_version(struct vfs_model *selected) {
 
 bool model_console_write_submit(struct vfs_model *selected, bool defer_completion) {
     static const uint8_t output[] = "model";
-    struct micros_vfs_request request =
-        model_request(MICROS_VFS_MESSAGE_WRITE, VFS_MODEL_FIRST_ENDPOINT, selected->step + 1);
-    struct micros_vfs_result_action action;
+    struct vfs_request request =
+        model_request(VFS_MESSAGE_WRITE, VFS_MODEL_FIRST_ENDPOINT, selected->step + 1);
+    struct vfs_result_action action;
     micros_grant_t grant;
     size_t process_slot;
     uint16_t open_file;
@@ -138,14 +138,14 @@ bool model_console_write_submit(struct vfs_model *selected, bool defer_completio
     MODEL_EXPECT(
         selected,
         grant != MICROS_GRANT_NONE &&
-            micros_vfs_handle_request(&selected->production, &request, &selected->fixture.io,
-                                      &action) == MICROS_VFS_CORE_OK &&
+            vfs_handle_request(&selected->production, &request, &selected->fixture.io,
+                                      &action) == VFS_CORE_OK &&
             !action.active &&
             vfs_test_fixture_revoke_application_grant(&selected->fixture, grant) &&
             reference_find_process(&selected->reference, VFS_MODEL_FIRST_ENDPOINT, &process_slot));
     open_file = selected->reference.processes[process_slot].descriptors[1];
-    selected->reference.pending = (struct micros_vfs_pending_operation){
-        .state = MICROS_VFS_PENDING_TTY_WRITE_WAIT_COMPLETION,
+    selected->reference.pending = (struct vfs_pending_operation){
+        .state = VFS_PENDING_TTY_WRITE_WAIT_COMPLETION,
         .process_slot = (uint16_t)process_slot,
         .descriptor = 1,
         .open_file = (uint16_t)(open_file - 1),
@@ -156,7 +156,7 @@ bool model_console_write_submit(struct vfs_model *selected, bool defer_completio
         .count = sizeof(output) - 1,
         .request_id = request_id,
     };
-    selected->reference.backend_page_owner = MICROS_VFS_PAGE_TTY_WRITE;
+    selected->reference.backend_page_owner = VFS_PAGE_TTY_WRITE;
     memcpy(selected->pending_write_bytes, output, sizeof(output) - 1);
     selected->pending_write_length = sizeof(output) - 1;
     reference_advance_request_id(&selected->reference, request_id);
@@ -165,12 +165,12 @@ bool model_console_write_submit(struct vfs_model *selected, bool defer_completio
 }
 
 bool model_console_write_completion(struct vfs_model *selected) {
-    struct micros_vfs_result_action action;
+    struct vfs_result_action action;
 
-    MODEL_EXPECT(selected, micros_vfs_handle_tty_notification(
+    MODEL_EXPECT(selected, vfs_handle_tty_notification(
                                &selected->production, TTY_EVENT_COMPLETION,
-                               &selected->fixture.io, &action) == MICROS_VFS_CORE_OK &&
-                               action.active && action.result == MICROS_VFS_RESULT_OK &&
+                               &selected->fixture.io, &action) == VFS_CORE_OK &&
+                               action.active && action.result == VFS_RESULT_OK &&
                                action.transferred_count == selected->reference.pending.count);
     reference_clear_pending(&selected->reference);
     memset(selected->pending_write_bytes, 0, sizeof(selected->pending_write_bytes));
@@ -189,15 +189,15 @@ bool model_console_write_refill(struct vfs_model *selected) {
 }
 
 bool model_test_drain_begin(struct vfs_model *selected) {
-    struct micros_vfs_result_action action;
+    struct vfs_result_action action;
     uint64_t request_id = selected->reference.next_tty_request_id;
 
-    MODEL_EXPECT(selected, micros_vfs_begin_test_drain(
+    MODEL_EXPECT(selected, vfs_begin_test_drain(
                                &selected->production, VFS_MODEL_FIRST_ENDPOINT, selected->step + 1,
-                               &selected->fixture.io, &action) == MICROS_VFS_CORE_OK &&
+                               &selected->fixture.io, &action) == VFS_CORE_OK &&
                                !action.active);
-    selected->reference.pending = (struct micros_vfs_pending_operation){
-        .state = MICROS_VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE,
+    selected->reference.pending = (struct vfs_pending_operation){
+        .state = VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE,
         .reply_token = selected->step + 1,
         .application_grant = MICROS_GRANT_NONE,
         .tty_grant = MICROS_GRANT_NONE,
@@ -207,17 +207,17 @@ bool model_test_drain_begin(struct vfs_model *selected) {
 }
 
 bool model_test_drain_finish(struct vfs_model *selected) {
-    struct micros_vfs_result_action action;
+    struct vfs_result_action action;
     uint64_t request_id = selected->reference.pending.request_id;
     uint64_t events = vfs_test_fixture_drain_output(&selected->fixture);
 
     MODEL_EXPECT(selected, events == TTY_EVENT_WRITABLE &&
-                               micros_vfs_handle_tty_notification(&selected->production, events,
+                               vfs_handle_tty_notification(&selected->production, events,
                                                                   &selected->fixture.io,
-                                                                  &action) == MICROS_VFS_CORE_OK &&
+                                                                  &action) == VFS_CORE_OK &&
                                action.active &&
-                               action.request_type == MICROS_VFS_TEST_MESSAGE_DRAIN &&
-                               action.result == MICROS_VFS_RESULT_OK);
+                               action.request_type == VFS_TEST_MESSAGE_DRAIN &&
+                               action.result == VFS_RESULT_OK);
     reference_clear_pending(&selected->reference);
     reference_advance_request_id(&selected->reference, request_id);
     return compare_transition(selected);

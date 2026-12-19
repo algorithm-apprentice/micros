@@ -1,16 +1,16 @@
 #include "kernel/tests/shell/shell_test_internal.h"
 
-static const struct micros_vfs_process_record *init_shell_vfs_process(
+static const struct vfs_process_record *init_shell_vfs_process(
     const struct micros_vfs_state *state,
     micros_endpoint_t endpoint
 )
 {
     size_t index;
 
-    for (index = 0; index < MICROS_VFS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < VFS_PROCESS_CAPACITY; ++index) {
         if (
             state->processes[index].state
-                == MICROS_VFS_PROCESS_ACTIVE
+                == VFS_PROCESS_ACTIVE
             && state->processes[index].endpoint == endpoint
         ) {
             return &state->processes[index];
@@ -72,7 +72,7 @@ static bool init_shell_only_init_vfs(
     micros_endpoint_t endpoint
 )
 {
-    const struct micros_vfs_process_record *init =
+    const struct vfs_process_record *init =
         init_shell_vfs_process(state, endpoint);
     size_t processes = 0;
     uint64_t references = 0;
@@ -81,28 +81,28 @@ static bool init_shell_only_init_vfs(
 
     if (
         init == NULL
-        || state->spawn.phase != MICROS_VFS_SPAWN_IDLE
-        || state->pending.state != MICROS_VFS_PENDING_NONE
-        || state->client_page_owner != MICROS_VFS_PAGE_FREE
-        || state->backend_page_owner != MICROS_VFS_PAGE_FREE
+        || state->spawn.phase != VFS_SPAWN_IDLE
+        || state->pending.state != VFS_PENDING_NONE
+        || state->client_page_owner != VFS_PAGE_FREE
+        || state->backend_page_owner != VFS_PAGE_FREE
     ) {
         return false;
     }
-    for (index = 0; index < MICROS_VFS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < VFS_PROCESS_CAPACITY; ++index) {
         processes += state->processes[index].state
-            == MICROS_VFS_PROCESS_ACTIVE;
+            == VFS_PROCESS_ACTIVE;
     }
-    for (index = 0; index < MICROS_VFS_DESCRIPTOR_CAPACITY; ++index) {
+    for (index = 0; index < VFS_DESCRIPTOR_CAPACITY; ++index) {
         uint16_t open_file = init->descriptors[index];
 
         if (index < 3) {
             if (
                 open_file == 0
-                || open_file > MICROS_VFS_OPEN_FILE_CAPACITY
+                || open_file > VFS_OPEN_FILE_CAPACITY
                 || state->open_files[open_file - 1].state
-                    != MICROS_VFS_OPEN_FILE_ACTIVE
+                    != VFS_OPEN_FILE_ACTIVE
                 || state->open_files[open_file - 1].kind
-                    != MICROS_VFS_OBJECT_CONSOLE
+                    != VFS_OBJECT_CONSOLE
             ) {
                 return false;
             }
@@ -110,17 +110,17 @@ static bool init_shell_only_init_vfs(
             return false;
         }
     }
-    for (index = 0; index < MICROS_VFS_OPEN_FILE_CAPACITY; ++index) {
+    for (index = 0; index < VFS_OPEN_FILE_CAPACITY; ++index) {
         if (
             state->open_files[index].state
-                == MICROS_VFS_OPEN_FILE_ACTIVE
+                == VFS_OPEN_FILE_ACTIVE
         ) {
             references += state->open_files[index].reference_count;
         }
     }
-    for (index = 0; index < MICROS_VFS_VNODE_CAPACITY; ++index) {
+    for (index = 0; index < VFS_VNODE_CAPACITY; ++index) {
         if (
-            state->vnodes[index].state == MICROS_VFS_VNODE_ACTIVE
+            state->vnodes[index].state == VFS_VNODE_ACTIVE
         ) {
             if (!state->vnodes[index].mount_root) {
                 return false;

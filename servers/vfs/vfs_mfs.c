@@ -16,7 +16,7 @@ static void mfs_copy(void *dst, const void *src, size_t len)
 }
 
 static void set_reply_result(
-    struct micros_vfs_ramfs_response *reply,
+    struct vfs_ramfs_response *reply,
     enum ramfs_result result
 )
 {
@@ -117,7 +117,7 @@ static bool mfs_exchange(const struct micros_vfs_mfs *mount, struct micros_ipc_m
         && (reply->result == MFS_RESULT_OK || zero_bytes(message->payload + 12, 36));
 }
 
-static bool map_result(enum mfs_result result, struct micros_vfs_ramfs_response *reply)
+static bool map_result(enum mfs_result result, struct vfs_ramfs_response *reply)
 {
     mfs_zero(reply, sizeof(*reply));
     switch (result) {
@@ -137,18 +137,18 @@ static bool map_result(enum mfs_result result, struct micros_vfs_ramfs_response 
     case MFS_RESULT_CORRUPT:
     case MFS_RESULT_STATE:
         reply->result = RAMFS_RESULT_STATE;
-        reply->failure = MICROS_VFS_RESULT_IO;
+        reply->failure = VFS_RESULT_IO;
         break;
     case MFS_RESULT_BUSY:
         reply->result = RAMFS_RESULT_STATE;
-        reply->failure = MICROS_VFS_RESULT_BUSY;
+        reply->failure = VFS_RESULT_BUSY;
         break;
     default: return false;
     }
     return true;
 }
 
-static bool decode_node(const struct mfs_reply *wire, struct micros_vfs_ramfs_response *reply)
+static bool decode_node(const struct mfs_reply *wire, struct vfs_ramfs_response *reply)
 {
     uint32_t type = wire->mode & MICROS_MFS_MODE_TYPE_MASK;
 
@@ -194,28 +194,28 @@ static bool put_node(const struct micros_vfs_mfs *mount, uint64_t node, uint32_t
 
 static bool lookup_component(const struct micros_vfs_mfs *mount, uint64_t directory,
                              const uint8_t *component, size_t length,
-                             struct micros_vfs_ramfs_response *reply)
+                             struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_LOOKUP, directory);
     struct mfs_reply wire;
     micros_grant_t grant = MICROS_GRANT_NONE;
-    enum micros_vfs_backend_grant_result grant_result = mount->io->backend_grant_create(
+    enum vfs_backend_grant_result grant_result = mount->io->backend_grant_create(
         mount->io->context, mount->endpoint, (uint8_t *)component, length,
         MICROS_GRANT_PERMISSION_READ, &grant
     );
     bool ok;
 
-    if (grant_result == MICROS_VFS_BACKEND_GRANT_CAPACITY) {
+    if (grant_result == VFS_BACKEND_GRANT_CAPACITY) {
         set_reply_result(reply, RAMFS_RESULT_NO_SPACE);
         return true;
     }
-    if (grant_result != MICROS_VFS_BACKEND_GRANT_OK || grant == MICROS_GRANT_NONE) {
+    if (grant_result != VFS_BACKEND_GRANT_OK || grant == MICROS_GRANT_NONE) {
         return false;
     }
     store32(message.payload + 16, grant);
     store32(message.payload + 20, (uint32_t)length);
     ok = mfs_exchange(mount, &message, &wire);
-    if (mount->io->backend_grant_revoke(mount->io->context, grant) != MICROS_VFS_BACKEND_OK || !ok
+    if (mount->io->backend_grant_revoke(mount->io->context, grant) != VFS_BACKEND_OK || !ok
         || !map_result(wire.result, reply)) {
         return false;
     }
@@ -226,7 +226,7 @@ static bool lookup_component(const struct micros_vfs_mfs *mount, uint64_t direct
 static bool mfs_start_within_root(const struct micros_vfs_mfs *mount,
                                   uint64_t root_node,
                                   uint64_t start_node,
-                                  struct micros_vfs_ramfs_response *reply,
+                                  struct vfs_ramfs_response *reply,
                                   bool *within_out)
 {
     static const uint8_t dotdot[2] = {'.', '.'};
@@ -240,7 +240,7 @@ static bool mfs_start_within_root(const struct micros_vfs_mfs *mount,
         return true;
     }
     for (size_t depth = 0; depth < MFS_INODE_CAPACITY; ++depth) {
-        struct micros_vfs_ramfs_response par;
+        struct vfs_ramfs_response par;
 
         mfs_zero(&par, sizeof(par));
         if (!lookup_component(mount, cur, dotdot, 2, &par)) {
@@ -290,8 +290,8 @@ static bool mfs_start_within_root(const struct micros_vfs_mfs *mount,
 }
 
 static bool mfs_lookup_path(const struct micros_vfs_mfs *mount,
-                            const struct micros_vfs_ramfs_request *request,
-                            struct micros_vfs_ramfs_response *reply)
+                            const struct vfs_ramfs_request *request,
+                            struct vfs_ramfs_response *reply)
 {
     uint8_t dot = '.';
     const uint8_t *path = request->path;
@@ -301,7 +301,7 @@ static bool mfs_lookup_path(const struct micros_vfs_mfs *mount,
     size_t position = 0;
     size_t end;
 
-    if (path == NULL || request->length < 2 || request->length > MICROS_VFS_PATH_MAX
+    if (path == NULL || request->length < 2 || request->length > VFS_PATH_MAX
         || path[request->length - 1] != 0 || !node_is_valid(request->root) || !node_is_valid(current)
         || (path[0] == '/' && current != request->root)) {
         return false;
@@ -366,12 +366,12 @@ static bool mfs_lookup_path(const struct micros_vfs_mfs *mount,
 }
 
 static bool create_node(const struct micros_vfs_mfs *mount,
-                        const struct micros_vfs_ramfs_request *request,
-                        struct micros_vfs_ramfs_response *reply)
+                        const struct vfs_ramfs_request *request,
+                        struct vfs_ramfs_response *reply)
 {
-    bool directory = request->operation == MICROS_VFS_RAMFS_MKDIR;
-    bool fifo = request->operation == MICROS_VFS_RAMFS_MKFIFO;
-    bool sock = request->operation == MICROS_VFS_RAMFS_MKSOCK;
+    bool directory = request->operation == VFS_RAMFS_MKDIR;
+    bool fifo = request->operation == VFS_RAMFS_MKFIFO;
+    bool sock = request->operation == VFS_RAMFS_MKSOCK;
     uint32_t mfs_type = directory ? MFS_MESSAGE_MKDIR
         : (fifo ? MFS_MESSAGE_MKFIFO
             : (sock ? MFS_MESSAGE_MKSOCK : MFS_MESSAGE_CREATE));
@@ -379,7 +379,7 @@ static bool create_node(const struct micros_vfs_mfs *mount,
     struct mfs_reply wire;
 
     if (!node_is_valid(request->node) || request->length < 2
-        || request->length > MICROS_VFS_NAME_MAX + 1 || request->grant_offset != 0
+        || request->length > VFS_NAME_MAX + 1 || request->grant_offset != 0
         || request->grant == MICROS_GRANT_NONE) {
         return false;
     }
@@ -412,17 +412,17 @@ static bool create_node(const struct micros_vfs_mfs *mount,
 }
 
 static bool unlink_or_rmdir(const struct micros_vfs_mfs *mount,
-                            const struct micros_vfs_ramfs_request *request,
-                            struct micros_vfs_ramfs_response *reply)
+                            const struct vfs_ramfs_request *request,
+                            struct vfs_ramfs_response *reply)
 {
-    bool is_rmdir = request->operation == MICROS_VFS_RAMFS_RMDIR;
+    bool is_rmdir = request->operation == VFS_RAMFS_RMDIR;
     struct micros_ipc_message message = make_request(
         is_rmdir ? MFS_MESSAGE_RMDIR : MFS_MESSAGE_UNLINK, request->node
     );
     struct mfs_reply wire;
 
     if (!node_is_valid(request->node) || request->length < 2
-        || request->length > MICROS_VFS_NAME_MAX + 1 || request->grant_offset != 0
+        || request->length > VFS_NAME_MAX + 1 || request->grant_offset != 0
         || request->grant == MICROS_GRANT_NONE) {
         return false;
     }
@@ -439,14 +439,14 @@ static bool unlink_or_rmdir(const struct micros_vfs_mfs *mount,
 }
 
 static bool link_node(const struct micros_vfs_mfs *mount,
-                      const struct micros_vfs_ramfs_request *request,
-                      struct micros_vfs_ramfs_response *reply)
+                      const struct vfs_ramfs_request *request,
+                      struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_LINK, request->node);
     struct mfs_reply wire;
 
     if (!node_is_valid(request->node) || !node_is_valid(request->start) || request->length < 2
-        || request->length > MICROS_VFS_NAME_MAX + 1 || request->grant_offset != 0
+        || request->length > VFS_NAME_MAX + 1 || request->grant_offset != 0
         || request->grant == MICROS_GRANT_NONE) {
         return false;
     }
@@ -465,21 +465,21 @@ static bool link_node(const struct micros_vfs_mfs *mount,
 }
 
 static bool rename_node(const struct micros_vfs_mfs *mount,
-                        const struct micros_vfs_ramfs_request *request,
-                        struct micros_vfs_ramfs_response *reply)
+                        const struct vfs_ramfs_request *request,
+                        struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_RENAME, request->start);
     struct mfs_reply wire;
     micros_grant_t old_grant = MICROS_GRANT_NONE;
     micros_grant_t new_grant = MICROS_GRANT_NONE;
-    enum micros_vfs_backend_grant_result gr1;
-    enum micros_vfs_backend_grant_result gr2;
+    enum vfs_backend_grant_result gr1;
+    enum vfs_backend_grant_result gr2;
     bool ok;
 
     if (!node_is_valid(request->start) || !node_is_valid(request->root)
         || request->path == NULL || request->length < 2
-        || request->length > MICROS_VFS_NAME_MAX + 1 || request->count < 2
-        || request->count > MICROS_VFS_NAME_MAX + 1) {
+        || request->length > VFS_NAME_MAX + 1 || request->count < 2
+        || request->count > VFS_NAME_MAX + 1) {
         return false;
     }
     if (request->length > MICROS_MFS_NAME_MAX + 1 || request->count > MICROS_MFS_NAME_MAX + 1) {
@@ -490,25 +490,25 @@ static bool rename_node(const struct micros_vfs_mfs *mount,
         mount->io->context, mount->endpoint, (uint8_t *)request->path, request->length - 1,
         MICROS_GRANT_PERMISSION_READ, &old_grant
     );
-    if (gr1 == MICROS_VFS_BACKEND_GRANT_CAPACITY) {
+    if (gr1 == VFS_BACKEND_GRANT_CAPACITY) {
         set_reply_result(reply, RAMFS_RESULT_NO_SPACE);
         return true;
     }
-    if (gr1 != MICROS_VFS_BACKEND_GRANT_OK || old_grant == MICROS_GRANT_NONE) {
+    if (gr1 != VFS_BACKEND_GRANT_OK || old_grant == MICROS_GRANT_NONE) {
         return false;
     }
     gr2 = mount->io->backend_grant_create(
         mount->io->context, mount->endpoint, (uint8_t *)(request->path + request->length),
         request->count - 1, MICROS_GRANT_PERMISSION_READ, &new_grant
     );
-    if (gr2 == MICROS_VFS_BACKEND_GRANT_CAPACITY) {
-        if (mount->io->backend_grant_revoke(mount->io->context, old_grant) != MICROS_VFS_BACKEND_OK) {
+    if (gr2 == VFS_BACKEND_GRANT_CAPACITY) {
+        if (mount->io->backend_grant_revoke(mount->io->context, old_grant) != VFS_BACKEND_OK) {
             return false;
         }
         set_reply_result(reply, RAMFS_RESULT_NO_SPACE);
         return true;
     }
-    if (gr2 != MICROS_VFS_BACKEND_GRANT_OK || new_grant == MICROS_GRANT_NONE) {
+    if (gr2 != VFS_BACKEND_GRANT_OK || new_grant == MICROS_GRANT_NONE) {
         (void)mount->io->backend_grant_revoke(mount->io->context, old_grant);
         return false;
     }
@@ -519,8 +519,8 @@ static bool rename_node(const struct micros_vfs_mfs *mount,
     store32(message.payload + 32, new_grant);
     store32(message.payload + 36, request->count - 1);
     ok = mfs_exchange(mount, &message, &wire);
-    if (mount->io->backend_grant_revoke(mount->io->context, new_grant) != MICROS_VFS_BACKEND_OK
-        || mount->io->backend_grant_revoke(mount->io->context, old_grant) != MICROS_VFS_BACKEND_OK
+    if (mount->io->backend_grant_revoke(mount->io->context, new_grant) != VFS_BACKEND_OK
+        || mount->io->backend_grant_revoke(mount->io->context, old_grant) != VFS_BACKEND_OK
         || !ok || !map_result(wire.result, reply)) {
         return false;
     }
@@ -528,8 +528,8 @@ static bool rename_node(const struct micros_vfs_mfs *mount,
 }
 
 static bool truncate_node(const struct micros_vfs_mfs *mount,
-                          const struct micros_vfs_ramfs_request *request,
-                          struct micros_vfs_ramfs_response *reply)
+                          const struct vfs_ramfs_request *request,
+                          struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_TRUNCATE, request->node);
     struct mfs_reply wire;
@@ -552,8 +552,8 @@ static bool truncate_node(const struct micros_vfs_mfs *mount,
 }
 
 static bool fsync_node(const struct micros_vfs_mfs *mount,
-                       const struct micros_vfs_ramfs_request *request,
-                       struct micros_vfs_ramfs_response *reply)
+                       const struct vfs_ramfs_request *request,
+                       struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_FSYNC, request->node);
     struct mfs_reply wire;
@@ -569,7 +569,7 @@ static bool fsync_node(const struct micros_vfs_mfs *mount,
 }
 
 static bool unmount_volume(const struct micros_vfs_mfs *mount,
-                           struct micros_vfs_ramfs_response *reply)
+                           struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_UNMOUNT, 0);
     struct mfs_reply wire;
@@ -582,10 +582,10 @@ static bool unmount_volume(const struct micros_vfs_mfs *mount,
 }
 
 static bool transfer(const struct micros_vfs_mfs *mount,
-                     const struct micros_vfs_ramfs_request *request,
-                     struct micros_vfs_ramfs_response *reply)
+                     const struct vfs_ramfs_request *request,
+                     struct vfs_ramfs_response *reply)
 {
-    bool write = request->operation == MICROS_VFS_RAMFS_WRITE;
+    bool write = request->operation == VFS_RAMFS_WRITE;
     struct micros_ipc_message message = make_request(write ? MFS_MESSAGE_WRITE
                                                             : MFS_MESSAGE_READ, request->node);
     struct mfs_reply wire;
@@ -603,7 +603,7 @@ static bool transfer(const struct micros_vfs_mfs *mount,
     }
     if (wire.result != MFS_RESULT_OK) {
         if (!write && wire.result == MFS_RESULT_NO_SPACE) {
-            reply->failure = MICROS_VFS_RESULT_NO_SPACE;
+            reply->failure = VFS_RESULT_NO_SPACE;
         }
         return true;
     }
@@ -619,8 +619,8 @@ static bool transfer(const struct micros_vfs_mfs *mount,
 }
 
 static bool getdents(const struct micros_vfs_mfs *mount,
-                     const struct micros_vfs_ramfs_request *request,
-                     struct micros_vfs_ramfs_response *reply)
+                     const struct vfs_ramfs_request *request,
+                     struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_GETDENTS, request->node);
     struct mfs_reply wire;
@@ -649,7 +649,7 @@ static bool getdents(const struct micros_vfs_mfs *mount,
             return true;
         }
         if (wire.result == MFS_RESULT_NO_SPACE) {
-            reply->failure = MICROS_VFS_RESULT_NO_SPACE;
+            reply->failure = VFS_RESULT_NO_SPACE;
         }
         return true;
     }
@@ -665,7 +665,7 @@ static bool getdents(const struct micros_vfs_mfs *mount,
     return true;
 }
 
-static bool mount_volume(const struct micros_vfs_mfs *mount, struct micros_vfs_ramfs_response *reply)
+static bool mount_volume(const struct micros_vfs_mfs *mount, struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_MOUNT, 0);
     struct mfs_reply wire;
@@ -690,7 +690,7 @@ static bool mount_volume(const struct micros_vfs_mfs *mount, struct micros_vfs_r
     }
     node = (uint64_t)wire.generation << 32;
     if (mount->io->backend_grant_create(mount->io->context, mount->endpoint, (uint8_t *)&root,
-            sizeof(root), MICROS_GRANT_PERMISSION_WRITE, &grant) != MICROS_VFS_BACKEND_GRANT_OK
+            sizeof(root), MICROS_GRANT_PERMISSION_WRITE, &grant) != VFS_BACKEND_GRANT_OK
         || grant == MICROS_GRANT_NONE) {
         return false;
     }
@@ -702,7 +702,7 @@ static bool mount_volume(const struct micros_vfs_mfs *mount, struct micros_vfs_r
     store32(message.payload + 16, grant);
     store32(message.payload + 20, sizeof(root));
     ok = mfs_exchange(mount, &message, &wire);
-    if (mount->io->backend_grant_revoke(mount->io->context, grant) != MICROS_VFS_BACKEND_OK
+    if (mount->io->backend_grant_revoke(mount->io->context, grant) != VFS_BACKEND_OK
         || !ok || wire.result != MFS_RESULT_OK || !zero_bytes(message.payload + 12, 36)
         || root.ino != MFS_ROOT_INODE || root.generation != (uint32_t)(node >> 32)
         || (root.mode & MICROS_MFS_MODE_TYPE_MASK) != MFS_MODE_DIRECTORY
@@ -719,8 +719,8 @@ static bool mount_volume(const struct micros_vfs_mfs *mount, struct micros_vfs_r
 }
 
 static bool setattr_node(const struct micros_vfs_mfs *mount,
-                         const struct micros_vfs_ramfs_request *request,
-                         struct micros_vfs_ramfs_response *reply)
+                         const struct vfs_ramfs_request *request,
+                         struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_SETATTR, request->node);
     struct mfs_reply wire;
@@ -754,7 +754,7 @@ static bool setattr_node(const struct micros_vfs_mfs *mount,
     if (!zero_bytes(message.payload + 12, 36)) {
         return false;
     }
-    *reply = (struct micros_vfs_ramfs_response){
+    *reply = (struct vfs_ramfs_response){
         .result = RAMFS_RESULT_OK,
         .node = request->node,
     };
@@ -762,14 +762,14 @@ static bool setattr_node(const struct micros_vfs_mfs *mount,
 }
 
 static bool stat_meta_node(const struct micros_vfs_mfs *mount,
-                           const struct micros_vfs_ramfs_request *request,
-                           struct micros_vfs_ramfs_response *reply)
+                           const struct vfs_ramfs_request *request,
+                           struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_STAT, request->node);
     struct mfs_reply wire;
     struct micros_mfs_stat info;
     micros_grant_t grant = MICROS_GRANT_NONE;
-    enum micros_vfs_backend_grant_result grant_result;
+    enum vfs_backend_grant_result grant_result;
     uint32_t type;
     bool ok;
 
@@ -782,17 +782,17 @@ static bool stat_meta_node(const struct micros_vfs_mfs *mount,
         mount->io->context, mount->endpoint, (uint8_t *)&info, sizeof(info),
         MICROS_GRANT_PERMISSION_WRITE, &grant
     );
-    if (grant_result == MICROS_VFS_BACKEND_GRANT_CAPACITY) {
+    if (grant_result == VFS_BACKEND_GRANT_CAPACITY) {
         set_reply_result(reply, RAMFS_RESULT_NO_SPACE);
         return true;
     }
-    if (grant_result != MICROS_VFS_BACKEND_GRANT_OK || grant == MICROS_GRANT_NONE) {
+    if (grant_result != VFS_BACKEND_GRANT_OK || grant == MICROS_GRANT_NONE) {
         return false;
     }
     store32(message.payload + 16, grant);
     store32(message.payload + 20, sizeof(info));
     ok = mfs_exchange(mount, &message, &wire);
-    if (mount->io->backend_grant_revoke(mount->io->context, grant) != MICROS_VFS_BACKEND_OK
+    if (mount->io->backend_grant_revoke(mount->io->context, grant) != VFS_BACKEND_OK
         || !ok || !map_result(wire.result, reply)) {
         return false;
     }
@@ -820,19 +820,19 @@ static bool stat_meta_node(const struct micros_vfs_mfs *mount,
 }
 
 static bool symlink_node(const struct micros_vfs_mfs *mount,
-                         const struct micros_vfs_ramfs_request *request,
-                         struct micros_vfs_ramfs_response *reply)
+                         const struct vfs_ramfs_request *request,
+                         struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_SYMLINK, request->node);
     struct mfs_reply wire;
     micros_grant_t name_grant = MICROS_GRANT_NONE;
     micros_grant_t target_grant = MICROS_GRANT_NONE;
-    enum micros_vfs_backend_grant_result gr1;
-    enum micros_vfs_backend_grant_result gr2;
+    enum vfs_backend_grant_result gr1;
+    enum vfs_backend_grant_result gr2;
     bool ok;
 
     if (!node_is_valid(request->node) || request->path == NULL || request->length < 2
-        || request->length > MICROS_VFS_NAME_MAX + 1 || request->count == 0
+        || request->length > VFS_NAME_MAX + 1 || request->count == 0
         || request->count > MICROS_MFS_SYMLINK_MAX) {
         return false;
     }
@@ -844,25 +844,25 @@ static bool symlink_node(const struct micros_vfs_mfs *mount,
         mount->io->context, mount->endpoint, (uint8_t *)request->path, request->length - 1,
         MICROS_GRANT_PERMISSION_READ, &name_grant
     );
-    if (gr1 == MICROS_VFS_BACKEND_GRANT_CAPACITY) {
+    if (gr1 == VFS_BACKEND_GRANT_CAPACITY) {
         set_reply_result(reply, RAMFS_RESULT_NO_SPACE);
         return true;
     }
-    if (gr1 != MICROS_VFS_BACKEND_GRANT_OK || name_grant == MICROS_GRANT_NONE) {
+    if (gr1 != VFS_BACKEND_GRANT_OK || name_grant == MICROS_GRANT_NONE) {
         return false;
     }
     gr2 = mount->io->backend_grant_create(
         mount->io->context, mount->endpoint, (uint8_t *)(request->path + request->length),
         request->count, MICROS_GRANT_PERMISSION_READ, &target_grant
     );
-    if (gr2 == MICROS_VFS_BACKEND_GRANT_CAPACITY) {
-        if (mount->io->backend_grant_revoke(mount->io->context, name_grant) != MICROS_VFS_BACKEND_OK) {
+    if (gr2 == VFS_BACKEND_GRANT_CAPACITY) {
+        if (mount->io->backend_grant_revoke(mount->io->context, name_grant) != VFS_BACKEND_OK) {
             return false;
         }
         set_reply_result(reply, RAMFS_RESULT_NO_SPACE);
         return true;
     }
-    if (gr2 != MICROS_VFS_BACKEND_GRANT_OK || target_grant == MICROS_GRANT_NONE) {
+    if (gr2 != VFS_BACKEND_GRANT_OK || target_grant == MICROS_GRANT_NONE) {
         (void)mount->io->backend_grant_revoke(mount->io->context, name_grant);
         return false;
     }
@@ -873,8 +873,8 @@ static bool symlink_node(const struct micros_vfs_mfs *mount,
     store32(message.payload + 32, request->uid);
     store32(message.payload + 36, request->gid);
     ok = mfs_exchange(mount, &message, &wire);
-    if (mount->io->backend_grant_revoke(mount->io->context, target_grant) != MICROS_VFS_BACKEND_OK
-        || mount->io->backend_grant_revoke(mount->io->context, name_grant) != MICROS_VFS_BACKEND_OK
+    if (mount->io->backend_grant_revoke(mount->io->context, target_grant) != VFS_BACKEND_OK
+        || mount->io->backend_grant_revoke(mount->io->context, name_grant) != VFS_BACKEND_OK
         || !ok || !map_result(wire.result, reply)) {
         return false;
     }
@@ -893,8 +893,8 @@ static bool symlink_node(const struct micros_vfs_mfs *mount,
 }
 
 static bool readlink_node(const struct micros_vfs_mfs *mount,
-                          const struct micros_vfs_ramfs_request *request,
-                          struct micros_vfs_ramfs_response *reply)
+                          const struct vfs_ramfs_request *request,
+                          struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_READLINK, request->node);
     struct mfs_reply wire;
@@ -923,7 +923,7 @@ static bool readlink_node(const struct micros_vfs_mfs *mount,
 }
 
 static bool statvfs_volume(const struct micros_vfs_mfs *mount,
-                           struct micros_vfs_ramfs_response *reply)
+                           struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_STATVFS, 0);
     struct mfs_reply wire;
@@ -960,8 +960,8 @@ static bool statvfs_volume(const struct micros_vfs_mfs *mount,
 }
 
 static bool swap_map_node(const struct micros_vfs_mfs *mount,
-                          const struct micros_vfs_ramfs_request *request,
-                          struct micros_vfs_ramfs_response *reply)
+                          const struct vfs_ramfs_request *request,
+                          struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_SWAP_MAP, request->node);
     struct mfs_reply wire;
@@ -998,8 +998,8 @@ static bool swap_map_node(const struct micros_vfs_mfs *mount,
 }
 
 static bool swap_unpin_node(const struct micros_vfs_mfs *mount,
-                            const struct micros_vfs_ramfs_request *request,
-                            struct micros_vfs_ramfs_response *reply)
+                            const struct vfs_ramfs_request *request,
+                            struct vfs_ramfs_response *reply)
 {
     struct micros_ipc_message message = make_request(MFS_MESSAGE_SWAP_UNPIN, request->node);
     struct mfs_reply wire;
@@ -1013,10 +1013,10 @@ static bool swap_unpin_node(const struct micros_vfs_mfs *mount,
     return true;
 }
 
-enum micros_vfs_backend_status micros_vfs_mfs_call(
+enum vfs_backend_status vfs_mfs_call(
     const struct micros_vfs_mfs *mount,
-    const struct micros_vfs_ramfs_request *request,
-    struct micros_vfs_ramfs_response *response
+    const struct vfs_ramfs_request *request,
+    struct vfs_ramfs_response *response
 )
 {
     bool ok;
@@ -1024,48 +1024,48 @@ enum micros_vfs_backend_status micros_vfs_mfs_call(
     if (mount == NULL || mount->exchange == NULL || mount->io == NULL || request == NULL
         || response == NULL || mount->io->backend_grant_create == NULL
         || mount->io->backend_grant_revoke == NULL) {
-        return MICROS_VFS_BACKEND_INVARIANT;
+        return VFS_BACKEND_INVARIANT;
     }
     switch (request->operation) {
-    case MICROS_VFS_RAMFS_MOUNT: ok = mount_volume(mount, response); break;
-    case MICROS_VFS_RAMFS_LOOKUP: ok = mfs_lookup_path(mount, request, response); break;
-    case MICROS_VFS_RAMFS_CREATE:
-    case MICROS_VFS_RAMFS_MKDIR:
-    case MICROS_VFS_RAMFS_MKFIFO:
-    case MICROS_VFS_RAMFS_MKSOCK: ok = create_node(mount, request, response); break;
-    case MICROS_VFS_RAMFS_UNLINK:
-    case MICROS_VFS_RAMFS_RMDIR: ok = unlink_or_rmdir(mount, request, response); break;
-    case MICROS_VFS_RAMFS_RENAME: ok = rename_node(mount, request, response); break;
-    case MICROS_VFS_RAMFS_LINK: ok = link_node(mount, request, response); break;
-    case MICROS_VFS_RAMFS_TRUNCATE: ok = truncate_node(mount, request, response); break;
-    case MICROS_VFS_RAMFS_FSYNC: ok = fsync_node(mount, request, response); break;
-    case MICROS_VFS_RAMFS_SETATTR: ok = setattr_node(mount, request, response); break;
-    case MICROS_VFS_RAMFS_SYMLINK: ok = symlink_node(mount, request, response); break;
-    case MICROS_VFS_RAMFS_READLINK: ok = readlink_node(mount, request, response); break;
-    case MICROS_VFS_RAMFS_READ:
-    case MICROS_VFS_RAMFS_WRITE: ok = transfer(mount, request, response); break;
-    case MICROS_VFS_RAMFS_GETDENTS: ok = getdents(mount, request, response); break;
-    case MICROS_VFS_RAMFS_PUTNODE:
+    case VFS_RAMFS_MOUNT: ok = mount_volume(mount, response); break;
+    case VFS_RAMFS_LOOKUP: ok = mfs_lookup_path(mount, request, response); break;
+    case VFS_RAMFS_CREATE:
+    case VFS_RAMFS_MKDIR:
+    case VFS_RAMFS_MKFIFO:
+    case VFS_RAMFS_MKSOCK: ok = create_node(mount, request, response); break;
+    case VFS_RAMFS_UNLINK:
+    case VFS_RAMFS_RMDIR: ok = unlink_or_rmdir(mount, request, response); break;
+    case VFS_RAMFS_RENAME: ok = rename_node(mount, request, response); break;
+    case VFS_RAMFS_LINK: ok = link_node(mount, request, response); break;
+    case VFS_RAMFS_TRUNCATE: ok = truncate_node(mount, request, response); break;
+    case VFS_RAMFS_FSYNC: ok = fsync_node(mount, request, response); break;
+    case VFS_RAMFS_SETATTR: ok = setattr_node(mount, request, response); break;
+    case VFS_RAMFS_SYMLINK: ok = symlink_node(mount, request, response); break;
+    case VFS_RAMFS_READLINK: ok = readlink_node(mount, request, response); break;
+    case VFS_RAMFS_READ:
+    case VFS_RAMFS_WRITE: ok = transfer(mount, request, response); break;
+    case VFS_RAMFS_GETDENTS: ok = getdents(mount, request, response); break;
+    case VFS_RAMFS_PUTNODE:
         ok = put_node(mount, request->node, request->count);
         mfs_zero(response, sizeof(*response));
         break;
-    case MICROS_VFS_RAMFS_UNMOUNT:
+    case VFS_RAMFS_UNMOUNT:
         ok = unmount_volume(mount, response);
         break;
-    case MICROS_VFS_RAMFS_STATVFS:
+    case VFS_RAMFS_STATVFS:
         ok = statvfs_volume(mount, response);
         break;
-    case MICROS_VFS_RAMFS_STAT_META:
+    case VFS_RAMFS_STAT_META:
         ok = stat_meta_node(mount, request, response);
         break;
-    case MICROS_VFS_RAMFS_SWAP_MAP:
+    case VFS_RAMFS_SWAP_MAP:
         ok = swap_map_node(mount, request, response);
         break;
-    case MICROS_VFS_RAMFS_SWAP_UNPIN:
+    case VFS_RAMFS_SWAP_UNPIN:
         ok = swap_unpin_node(mount, request, response);
         break;
     default:
-        return MICROS_VFS_BACKEND_INVARIANT;
+        return VFS_BACKEND_INVARIANT;
     }
-    return ok ? MICROS_VFS_BACKEND_OK : MICROS_VFS_BACKEND_INVARIANT;
+    return ok ? VFS_BACKEND_OK : VFS_BACKEND_INVARIANT;
 }

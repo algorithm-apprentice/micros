@@ -333,7 +333,7 @@ void boot_test_services(const struct boot_context *boot)
 #endif
 
 #ifdef MICROS_BUILD_VFS_SERVICE_TEST
-    micros_vfs_service_test_launch();
+    vfs_service_test_launch();
     MICROS_PANIC(boot->hart_id, "vfs-service-test-returned");
 #endif
 #ifdef MICROS_BUILD_DS_SERVICE_TEST
