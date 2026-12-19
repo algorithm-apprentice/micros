@@ -91,11 +91,11 @@ static uint64_t read_clock(void *context)
     return UINT64_C(42);
 }
 
-static struct micros_tty_uart_bus fixture_bus(
+static struct tty_uart_bus fixture_bus(
     struct bus_fixture *fixture
 )
 {
-    return (struct micros_tty_uart_bus){
+    return (struct tty_uart_bus){
         .read = read_register,
         .write = write_register,
         .clock_read = read_clock,
@@ -104,12 +104,12 @@ static struct micros_tty_uart_bus fixture_bus(
 }
 
 static bool initialize_uart(
-    struct micros_tty_state *terminal,
+    struct tty_state *terminal,
     struct tty_uart_state *uart,
     struct bus_fixture *fixture
 )
 {
-    struct micros_tty_uart_bus bus = fixture_bus(fixture);
+    struct tty_uart_bus bus = fixture_bus(fixture);
 
     fixture->reads[fixture->read_count++] =
         (struct bus_read){2, 0x01};
@@ -155,7 +155,7 @@ static bool queue_output(
     size_t count
 )
 {
-    struct micros_tty_uart_bus bus = fixture_bus(fixture);
+    struct tty_uart_bus bus = fixture_bus(fixture);
     struct tty_uart_output_effects effects;
     uint8_t *span;
     size_t available;
@@ -175,10 +175,10 @@ static bool queue_output(
 
 static bool test_initialization_drains_stale_line_status(void)
 {
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
 
     fixture.reads[fixture.read_count++] =
         (struct bus_read){2, 0x06};
@@ -207,10 +207,10 @@ static bool test_initialization_drains_stale_line_status(void)
 
 static bool test_initialization_discards_stale_receive(void)
 {
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
 
     fixture.reads[fixture.read_count++] =
         (struct bus_read){2, 0x04};
@@ -242,10 +242,10 @@ static bool test_initialization_discards_stale_receive(void)
 
 static bool test_receive_and_echo_drain(void)
 {
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
     struct tty_uart_drain_effects effects;
     struct tty_effects foreground;
     struct tty_uart_output_effects output_effects;
@@ -315,10 +315,10 @@ static bool test_receive_and_echo_drain(void)
 
 static bool test_receive_error_byte_is_retained(void)
 {
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
     struct tty_uart_drain_effects effects;
 
     EXPECT_TRUE(initialize_uart(&terminal, &uart, &fixture));
@@ -355,10 +355,10 @@ static bool test_receive_error_byte_is_retained(void)
 
 static bool test_receive_timeout_drains_all_bytes(void)
 {
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
     struct tty_uart_drain_effects effects;
 
     EXPECT_TRUE(initialize_uart(&terminal, &uart, &fixture));
@@ -399,10 +399,10 @@ static bool test_receive_timeout_drains_all_bytes(void)
 
 static bool test_modem_status_is_acknowledged(void)
 {
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
     struct tty_uart_drain_effects effects;
 
     EXPECT_TRUE(initialize_uart(&terminal, &uart, &fixture));
@@ -431,10 +431,10 @@ static bool test_modem_status_is_acknowledged(void)
 static bool test_write_drain_reports_output_event(void)
 {
     static const uint8_t bytes[] = {'a', '\n'};
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
     struct tty_uart_drain_effects drain_effects;
 
     EXPECT_TRUE(initialize_uart(&terminal, &uart, &fixture));
@@ -470,10 +470,10 @@ static bool test_write_drain_reports_output_event(void)
 static bool test_transmit_stops_after_one_byte(void)
 {
     uint8_t bytes[TTY_UART_FIFO_CAPACITY + 1];
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
     struct tty_uart_drain_effects drain_effects;
     size_t index;
 
@@ -512,10 +512,10 @@ static bool test_transmit_stops_after_one_byte(void)
 static bool test_queued_crlf_precedes_later_echo(void)
 {
     uint8_t bytes[TTY_UART_FIFO_CAPACITY];
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
     struct tty_uart_drain_effects drain_effects;
     struct tty_uart_output_effects effects;
     size_t index;
@@ -555,10 +555,10 @@ static bool test_queued_crlf_precedes_later_echo(void)
 
 static bool test_corrupt_uart_state_has_no_mmio_effect(void)
 {
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
     struct tty_uart_output_effects effects = {17, 19, 23};
     uint8_t *span = terminal.read_staging;
     size_t count = SIZE_MAX;
@@ -627,10 +627,10 @@ static void stream_write(void *context, uint8_t offset, uint8_t value)
 
 static bool test_raw_ring_watermarks_wrap_and_overflow(void)
 {
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct receive_stream stream = {0};
-    struct micros_tty_uart_bus bus = {.read = stream_read, .write = stream_write, .context = &stream};
+    struct tty_uart_bus bus = {.read = stream_read, .write = stream_write, .context = &stream};
     struct tty_uart_drain_effects effects;
     const uint8_t *bytes;
     size_t count;
@@ -695,9 +695,9 @@ static bool test_raw_metadata_failure_preserves_state_and_outputs(void)
 {
     static struct tty_uart_state uart;
     static struct tty_uart_state snapshot;
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
     const uint8_t *bytes;
     size_t count;
     uint8_t header[16];
@@ -750,10 +750,10 @@ static bool test_raw_metadata_failure_preserves_state_and_outputs(void)
 
 static bool test_raced_observation_and_line_status_transmit(void)
 {
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
     struct tty_uart_drain_effects drained;
 
     EXPECT_TRUE(initialize_uart(&terminal, &uart, &fixture));
@@ -795,10 +795,10 @@ static bool test_raced_observation_and_line_status_transmit(void)
 
 static bool test_output_prefix_stops_at_first_lf(void)
 {
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
     struct tty_uart_output_effects effects;
     struct tty_uart_drain_effects drained;
     uint8_t *span;
@@ -845,10 +845,10 @@ static bool test_output_prefix_stops_at_first_lf(void)
 
 static bool test_output_wrap_and_partial_echo(void)
 {
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
     struct tty_uart_output_effects effects;
     uint8_t *span;
     size_t count;
@@ -891,10 +891,10 @@ static bool test_output_wrap_and_partial_echo(void)
 
 static bool test_start_sample_and_actual_input_refill_event(void)
 {
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
     struct tty_uart_output_effects effects;
     struct tty_uart_drain_effects drained;
 
@@ -937,10 +937,10 @@ static bool test_start_sample_and_actual_input_refill_event(void)
 
 static bool test_output_flow_pause_and_resume(void)
 {
-    struct micros_tty_state terminal;
+    struct tty_state terminal;
     struct tty_uart_state uart;
     struct bus_fixture fixture = {0};
-    struct micros_tty_uart_bus bus = fixture_bus(&fixture);
+    struct tty_uart_bus bus = fixture_bus(&fixture);
     struct tty_uart_output_effects effects;
     struct tty_uart_drain_effects drained;
     uint8_t *span;

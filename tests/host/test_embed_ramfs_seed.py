@@ -15,12 +15,12 @@ class EmbedRamfsSeedTests(unittest.TestCase):
             source,
         )
         self.assertIn(
-            "_Alignas(8) const uint8_t micros_ramfs_embedded_seed[]",
+            "_Alignas(8) const uint8_t ramfs_embedded_seed[]",
             source,
         )
         self.assertIn("0x00, 0x01, 0xff,", source)
         self.assertIn(
-            "const size_t micros_ramfs_embedded_seed_size = 3;",
+            "const size_t ramfs_embedded_seed_size = 3;",
             source,
         )
 

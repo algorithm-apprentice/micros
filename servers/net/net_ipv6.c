@@ -1,6 +1,6 @@
 #include "servers/net/net_internal.h"
 
-static bool ipv6_on_link(const struct micros_net_state *state, const uint8_t dst[16])
+static bool ipv6_on_link(const struct net_state *state, const uint8_t dst[16])
 {
     if (net_ipv6_is_linklocal(dst) || net_ipv6_is_multicast(dst)) {
         return true;
@@ -12,7 +12,7 @@ static bool ipv6_on_link(const struct micros_net_state *state, const uint8_t dst
 }
 
 static bool ipv6_is_our_solicited_mcast(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     const uint8_t dst[16]
 )
 {
@@ -41,7 +41,7 @@ static bool ipv6_is_our_solicited_mcast(
 }
 
 static void ipv6_handle_icmpv6(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint8_t rx_iface,
@@ -96,7 +96,7 @@ static void ipv6_handle_icmpv6(
 }
 
 void net_ipv6_rx(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint8_t rx_iface,
@@ -149,7 +149,7 @@ void net_ipv6_rx(
 }
 
 bool net_ipv6_tx(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     const uint8_t src[16],

@@ -5,8 +5,8 @@ uint8_t vfs_ns_name_buf0[VFS_NAME_MAX + 1];
 uint8_t vfs_ns_name_buf1[VFS_SYMLINK_MAX + 1];
 
 enum vfs_core_error vfs_namespace_mount(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io
+    struct vfs_state *state,
+    const struct vfs_io *io
 )
 {
     struct vfs_ramfs_request request;
@@ -50,7 +50,7 @@ enum vfs_core_error vfs_namespace_mount(
 }
 
 bool vfs_namespace_response_node_is_valid(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     const struct vfs_ramfs_response *response
 )
 {
@@ -124,10 +124,10 @@ static bool open_is_exclusive_create(uint32_t flags)
 
 
 enum vfs_core_error vfs_namespace_integrate_vnode(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_ramfs_response *response,
     size_t reserved_vnode_slot,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     size_t *vnode_slot
 )
 {
@@ -194,7 +194,7 @@ enum vfs_core_error vfs_namespace_integrate_vnode(
 }
 
 enum extract_component_status vfs_ns_extract_final_component(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t path_length,
     bool strip_trailing_separators,
     uint8_t *name,
@@ -270,7 +270,7 @@ bool vfs_ns_create_name_is_valid(
 }
 
 enum vfs_core_error vfs_ns_call_create(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     enum vfs_ramfs_operation operation,
     uint64_t parent,
     const uint8_t *name,
@@ -278,7 +278,7 @@ enum vfs_core_error vfs_ns_call_create(
     uint32_t mode,
     uint32_t uid,
     uint32_t gid,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result
 )
@@ -349,10 +349,10 @@ enum vfs_core_error vfs_ns_call_create(
 }
 
 static enum vfs_core_error create_regular_file(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct vfs_process_record *process,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result,
     uint8_t *mount_id_out
@@ -579,10 +579,10 @@ static bool open_request_is_malformed(
 }
 
 static enum vfs_core_error prepare_open_request(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct vfs_process_record *process,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint32_t access,
     size_t *descriptor,
     size_t *open_file_slot,
@@ -624,10 +624,10 @@ static enum vfs_core_error prepare_open_request(
 }
 
 static enum vfs_core_error create_missing_open_target(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct vfs_process_record *process,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result,
     bool *created,
@@ -696,10 +696,10 @@ static enum vfs_core_error create_missing_open_target(
 }
 
 static enum vfs_core_error validate_open_target(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_process_record *process,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     const struct vfs_ramfs_response *response,
     bool created,
     uint8_t target_mid,
@@ -813,10 +813,10 @@ static enum vfs_core_error validate_open_target(
 }
 
 static enum vfs_core_error publish_open_target(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     const struct vfs_ramfs_response *response,
     size_t descriptor,
     size_t open_file_slot,
@@ -894,10 +894,10 @@ static enum vfs_core_error publish_open_target(
 }
 
 enum vfs_core_error vfs_namespace_handle_open(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1082,9 +1082,9 @@ static bool mkdir_request_is_malformed(
 }
 
 enum vfs_core_error vfs_ns_prepare_mkdir_request(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *result,
     struct vfs_result_action *action
 )
@@ -1121,10 +1121,10 @@ enum vfs_core_error vfs_ns_prepare_mkdir_request(
 }
 
 enum vfs_core_error vfs_ns_require_missing_mkdir_target(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct vfs_process_record *process,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *result,
     struct vfs_result_action *action
 )
@@ -1165,10 +1165,10 @@ enum vfs_core_error vfs_ns_require_missing_mkdir_target(
 }
 
 static enum vfs_core_error lookup_mkdir_parent(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct vfs_process_record *process,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint8_t *name,
     size_t *name_length,
     struct vfs_ramfs_response *parent_response,
@@ -1274,10 +1274,10 @@ static enum vfs_core_error lookup_mkdir_parent(
 }
 
 static enum vfs_core_error create_mkdir_target(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_process_record *process,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     const uint8_t *name,
     size_t name_length,
     const struct vfs_ramfs_response *parent_response,
@@ -1357,10 +1357,10 @@ static enum vfs_core_error create_mkdir_target(
 }
 
 enum vfs_core_error vfs_namespace_handle_mkdir(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1437,10 +1437,10 @@ enum vfs_core_error vfs_namespace_handle_mkdir(
 }
 
 static enum vfs_core_error change_process_dir_vnode(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action,
     bool is_chroot
 )
@@ -1627,10 +1627,10 @@ static enum vfs_core_error change_process_dir_vnode(
 }
 
 enum vfs_core_error vfs_namespace_handle_chdir(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1638,10 +1638,10 @@ enum vfs_core_error vfs_namespace_handle_chdir(
 }
 
 enum vfs_core_error vfs_namespace_handle_chroot(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1649,9 +1649,9 @@ enum vfs_core_error vfs_namespace_handle_chroot(
 }
 
 enum vfs_core_error vfs_namespace_query_stat_meta(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t node,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *meta_out,
     enum micros_vfs_result *result
 )
@@ -1682,7 +1682,7 @@ enum vfs_core_error vfs_namespace_query_stat_meta(
 
 enum vfs_core_error vfs_namespace_write_stat_info(
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action,
     uint32_t nlink,
     uint64_t atime_ns,
@@ -1725,8 +1725,8 @@ enum vfs_core_error vfs_namespace_write_stat_info(
 }
 
 enum vfs_core_error vfs_namespace_handle_stat(
-    struct micros_vfs_state *state, size_t process_slot, const struct vfs_request *request,
-    const struct micros_vfs_io *io, struct vfs_result_action *action
+    struct vfs_state *state, size_t process_slot, const struct vfs_request *request,
+    const struct vfs_io *io, struct vfs_result_action *action
 )
 {
     struct vfs_ramfs_response response;

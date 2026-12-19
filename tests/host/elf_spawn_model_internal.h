@@ -168,10 +168,10 @@ struct elf_model_trace_entry {
 
 struct elf_spawn_model_context {
     struct pm_table pm;
-    struct micros_pm_coordinator coordinator;
+    struct pm_coordinator coordinator;
     struct vm_core_test_context *vm;
-    struct micros_vm_service vm_service;
-    struct micros_vfs_state vfs;
+    struct vm_service vm_service;
+    struct vfs_state vfs;
     struct vfs_test_fixture filesystem;
     struct elf_reference_state reference;
     struct elf_model_kernel_process kernel[PROCESS_CAPACITY];
@@ -240,7 +240,7 @@ void elf_model_report_failure(
 );
 void elf_model_cancel_at(struct elf_spawn_model_context *context, uint32_t stage);
 const struct pm_coordinator_backend *elf_model_pm_backend(void);
-const struct micros_vm_service_backend *elf_model_vm_backend(void);
+const struct vm_service_backend *elf_model_vm_backend(void);
 micros_runtime_result_t elf_model_grant_create(
     void *context, endpoint_t grantee, uintptr_t base, size_t length,
     uint32_t permissions, grant_t *grant

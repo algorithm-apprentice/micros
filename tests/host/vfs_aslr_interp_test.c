@@ -22,7 +22,7 @@
 
 struct vfs_aslr_harness {
     struct vfs_core_test_context vfs;
-    struct micros_vfs_io io;
+    struct vfs_io io;
     struct vm_maps_snapshot maps;
     uint32_t aslr_mode;
 };
@@ -369,8 +369,8 @@ static bool test_elf_interp_parser_and_rewriter(void)
     const char *envp[] = {"HOME=/root", "LD_LIBRARY_PATH=/tmp/evil", "LD_PRELOAD=/tmp/x.so", "PATH=/bin"};
     struct spawn_descriptor_action da[1] = {{.source = 3, .destination = 1, .operation = SPAWN_DESCRIPTOR_DUPLICATE}};
     size_t orig_sz = 0U;
-    struct micros_spawn_request dec = {0};
-    struct micros_spawn_request re_dec = {0};
+    struct spawn_request dec = {0};
+    struct spawn_request re_dec = {0};
     uint32_t new_sz = 0U;
     uint64_t new_sp = 0U;
 
@@ -662,7 +662,7 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
     CHECK(cact.rewritten_stack != 0U && (cact.rewritten_stack & 15U) == 0U);
     CHECK(cact.executable_size == interp_sz);
 
-    struct micros_spawn_request rewritten = {0};
+    struct spawn_request rewritten = {0};
     CHECK(spawn_request_decode(h.vfs.state.spawn_request_bytes, cact.request_size, &rewritten)
           == SPAWN_REQUEST_OK);
     CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.path.offset], "/lib/ld.so") == 0);

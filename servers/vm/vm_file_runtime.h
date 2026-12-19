@@ -5,7 +5,7 @@
 #include "servers/vm/vm_service_core.h"
 
 bool vm_file_serve(
-    struct micros_vm_service *service, struct vm_file_pending *pending,
+    struct vm_service *service, struct vm_file_pending *pending,
     const struct ipc_message *message
 );
 

@@ -641,7 +641,7 @@ static bool mock_p9_transact(
 /* ---------- Test harness ---------- */
 struct harness {
     struct vfs_core_test_context vfs;
-    struct micros_vfs_io io;
+    struct vfs_io io;
     struct platform_snapshot snap;
     struct mock_p9_server p9;
     bool hw_rng_online;

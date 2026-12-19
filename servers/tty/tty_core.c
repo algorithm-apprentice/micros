@@ -103,7 +103,7 @@ _Static_assert((int)TTY_INPUT_CAPACITY == (int)TTY_LDISC_INPUT_CAPACITY,
                "console uses the shared input capacity");
 
 bool tty_read_is_ready(
-    const struct micros_tty_state *state,
+    const struct tty_state *state,
     uint64_t requested_count,
     bool nonblocking
 )
@@ -121,10 +121,10 @@ bool tty_read_is_ready(
 
 enum tty_protocol_status tty_decode_request(
     const struct ipc_message *message,
-    struct micros_tty_request *request
+    struct tty_request *request
 )
 {
-    struct micros_tty_request decoded;
+    struct tty_request decoded;
     uint32_t version;
     uint32_t flags;
     bool has_grant;
@@ -270,7 +270,7 @@ void tty_result_set_read_timing(struct ipc_message *message, uint32_t timing, ui
 }
 
 enum tty_core_error tty_state_initialize(
-    struct micros_tty_state *state
+    struct tty_state *state
 )
 {
     if (state == NULL) {
@@ -282,10 +282,10 @@ enum tty_core_error tty_state_initialize(
     return TTY_CORE_OK;
 }
 
-static bool staged_prefix_is_valid(const struct micros_tty_state *state);
+static bool staged_prefix_is_valid(const struct tty_state *state);
 
 enum tty_core_error tty_state_validate_metadata(
-    const struct micros_tty_state *state
+    const struct tty_state *state
 )
 {
     if (state == NULL) {
@@ -306,7 +306,7 @@ enum tty_core_error tty_state_validate_metadata(
     return TTY_CORE_OK;
 }
 
-enum tty_core_error tty_state_validate(const struct micros_tty_state *state)
+enum tty_core_error tty_state_validate(const struct tty_state *state)
 {
     enum tty_core_error error = tty_state_validate_metadata(state);
 
@@ -321,7 +321,7 @@ enum tty_core_error tty_state_validate(const struct micros_tty_state *state)
 }
 
 enum tty_core_error tty_receive_byte(
-    struct micros_tty_state *state,
+    struct tty_state *state,
     uint8_t byte,
     struct tty_effects *effects
 )
@@ -349,14 +349,14 @@ enum tty_core_error tty_receive_byte(
 }
 
 enum tty_core_error tty_record_receive_error(
-    struct micros_tty_state *state
+    struct tty_state *state
 )
 {
     return tty_record_receive_status(state, 1, 0);
 }
 
 enum tty_core_error tty_record_receive_status(
-    struct micros_tty_state *state,
+    struct tty_state *state,
     uint64_t errors,
     uint64_t drops
 )
@@ -376,7 +376,7 @@ enum tty_core_error tty_record_receive_status(
 }
 
 enum tty_core_error tty_record_echo_drop(
-    struct micros_tty_state *state,
+    struct tty_state *state,
     uint64_t count
 )
 {
@@ -390,7 +390,7 @@ enum tty_core_error tty_record_echo_drop(
 }
 
 enum tty_core_error tty_read_stage(
-    struct micros_tty_state *state,
+    struct tty_state *state,
     uint64_t requested_count,
     bool nonblocking,
     uint64_t *staged_count
@@ -421,9 +421,9 @@ enum tty_core_error tty_read_stage(
     return TTY_CORE_OK;
 }
 
-static bool staged_prefix_is_valid(const struct micros_tty_state *state)
+static bool staged_prefix_is_valid(const struct tty_state *state)
 {
-    const struct micros_tty_ldisc *ld = &state->ldisc;
+    const struct tty_ldisc *ld = &state->ldisc;
     size_t bytes = state->read_staging_length;
     size_t entries = bytes + (state->read_staging_eof ? 1U : 0U);
     bool delimiter = false;
@@ -453,7 +453,7 @@ static bool staged_prefix_is_valid(const struct micros_tty_state *state)
     return completed <= remaining && (completed != 0 || remaining == 0);
 }
 
-static enum tty_core_error finish_read(struct micros_tty_state *state, bool consume)
+static enum tty_core_error finish_read(struct tty_state *state, bool consume)
 {
     enum tty_core_error error = tty_state_validate_metadata(state);
 
@@ -476,12 +476,12 @@ static enum tty_core_error finish_read(struct micros_tty_state *state, bool cons
     return TTY_CORE_OK;
 }
 
-enum tty_core_error tty_read_discard(struct micros_tty_state *state)
+enum tty_core_error tty_read_discard(struct tty_state *state)
 {
     return finish_read(state, false);
 }
 
-enum tty_core_error tty_read_commit(struct micros_tty_state *state)
+enum tty_core_error tty_read_commit(struct tty_state *state)
 {
     return finish_read(state, true);
 }

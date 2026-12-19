@@ -13,7 +13,7 @@
         } \
     } while (0)
 
-static struct micros_vm_region_store store;
+static struct vm_region_store store;
 
 struct model_region {
     bool live;

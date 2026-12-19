@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-extern const uint8_t micros_ramfs_embedded_seed[];
-extern const size_t micros_ramfs_embedded_seed_size;
+extern const uint8_t ramfs_embedded_seed[];
+extern const size_t ramfs_embedded_seed_size;
 
 #endif

@@ -19,9 +19,9 @@ static enum ramfs_result protocol_result(
 }
 
 static enum ramfs_core_error dispatch_request(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
-    const struct micros_ramfs_io *io,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
+    const struct ramfs_io *io,
     struct ramfs_result_fields *fields,
     enum ramfs_result *result
 )
@@ -135,13 +135,13 @@ static enum ramfs_core_error dispatch_request(
 }
 
 enum ramfs_core_error ramfs_handle_call(
-    struct micros_ramfs_state *state,
+    struct ramfs_state *state,
     const struct ipc_message *message,
-    const struct micros_ramfs_io *io,
+    const struct ramfs_io *io,
     struct ramfs_reply_action *action
 )
 {
-    struct micros_ramfs_request request;
+    struct ramfs_request request;
     struct ramfs_result_fields fields;
     enum ramfs_protocol_status protocol_status;
     enum ramfs_result result;
@@ -210,12 +210,12 @@ enum ramfs_core_error ramfs_handle_call(
 }
 
 _Static_assert(
-    sizeof(((struct micros_ramfs_state *)0)->data)
+    sizeof(((struct ramfs_state *)0)->data)
         == RAMFS_FILE_SIZE_MAX,
     "RAMFS mutable data arena drift"
 );
 _Static_assert(
-    sizeof(((struct micros_ramfs_state *)0)->scratch)
+    sizeof(((struct ramfs_state *)0)->scratch)
         == RAMFS_TRANSFER_MAX,
     "RAMFS scratch page drift"
 );

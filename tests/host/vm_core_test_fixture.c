@@ -355,11 +355,11 @@ size_t vm_core_test_build_elf(
     return 8192 + 1024;
 }
 
-struct micros_application_stack_values vm_core_test_stack_values(
+struct application_stack_values vm_core_test_stack_values(
     uint64_t pid
 )
 {
-    const struct micros_application_stack_values values = {
+    const struct application_stack_values values = {
         .pm_endpoint = UINT32_C(0x00001003),
         .vfs_endpoint = UINT32_C(0x00001004),
         .vm_endpoint = UINT32_C(0x00001001),
@@ -373,7 +373,7 @@ bool vm_core_test_prepare_minimal_load(
     struct vm_core_test_context *context
 )
 {
-    struct micros_application_stack_values values = vm_core_test_stack_values(7);
+    struct application_stack_values values = vm_core_test_stack_values(7);
     size_t executable_size = vm_core_test_build_elf(context, 1, 1, 1);
     size_t request_size = vm_core_test_build_request(context);
 

@@ -11,12 +11,12 @@ static void ld_zero(void *dst, size_t len)
     }
 }
 
-static size_t ld_idx(const struct micros_tty_ldisc *ld, size_t offset)
+static size_t ld_idx(const struct tty_ldisc *ld, size_t offset)
 {
     return ((size_t)ld->input_head + offset) % TTY_LDISC_INPUT_CAPACITY;
 }
 
-static bool ld_is_canon(const struct micros_tty_ldisc *ld)
+static bool ld_is_canon(const struct tty_ldisc *ld)
 {
     return (ld->termios.c_lflag & TERMIOS_ICANON) != 0;
 }
@@ -26,7 +26,7 @@ static uint32_t supported_flags(uint32_t old, uint32_t requested, uint32_t mask)
     return (old & ~mask) | (requested & mask);
 }
 
-static void ld_recompute_lines(struct micros_tty_ldisc *ld)
+static void ld_recompute_lines(struct tty_ldisc *ld)
 {
     uint16_t completed = 0;
     uint16_t current = 0;
@@ -85,7 +85,7 @@ void tty_winsize_init_default(struct micros_winsize_wire *ws)
     ws->ws_ypixel = 0U;
 }
 
-void tty_ldisc_init(struct micros_tty_ldisc *ld)
+void tty_ldisc_init(struct tty_ldisc *ld)
 {
     if (ld == NULL) {
         return;
@@ -95,7 +95,7 @@ void tty_ldisc_init(struct micros_tty_ldisc *ld)
     tty_winsize_init_default(&ld->winsize);
 }
 
-bool tty_ldisc_validate_metadata(const struct micros_tty_ldisc *ld)
+bool tty_ldisc_validate_metadata(const struct tty_ldisc *ld)
 {
     return ld != NULL
         && ld->input_head < TTY_LDISC_INPUT_CAPACITY
@@ -105,7 +105,7 @@ bool tty_ldisc_validate_metadata(const struct micros_tty_ldisc *ld)
         && (ld->completed_line_count == 0 ? ld->current_line_length == ld->input_count : ld_is_canon(ld));
 }
 
-bool tty_ldisc_validate(const struct micros_tty_ldisc *ld)
+bool tty_ldisc_validate(const struct tty_ldisc *ld)
 {
     uint16_t completed = 0;
     uint16_t current = 0;
@@ -131,7 +131,7 @@ bool tty_ldisc_validate(const struct micros_tty_ldisc *ld)
     return completed == ld->completed_line_count && current == ld->current_line_length;
 }
 
-void tty_ldisc_flush_input(struct micros_tty_ldisc *ld)
+void tty_ldisc_flush_input(struct tty_ldisc *ld)
 {
     if (ld == NULL) {
         return;
@@ -144,7 +144,7 @@ void tty_ldisc_flush_input(struct micros_tty_ldisc *ld)
 }
 
 void tty_ldisc_set_termios(
-    struct micros_tty_ldisc *ld,
+    struct tty_ldisc *ld,
     const struct termios_wire *t,
     bool flush_input
 )
@@ -205,7 +205,7 @@ void tty_ldisc_set_termios(
     }
 }
 
-static bool ld_cc_matches(const struct micros_tty_ldisc *ld, size_t idx, uint8_t byte)
+static bool ld_cc_matches(const struct tty_ldisc *ld, size_t idx, uint8_t byte)
 {
     uint8_t cc = ld->termios.c_cc[idx];
 
@@ -230,7 +230,7 @@ static bool ld_translate_byte(uint32_t iflag, uint8_t *byte)
     return true;
 }
 
-static uint8_t ld_signal(const struct micros_tty_ldisc *ld, uint8_t byte)
+static uint8_t ld_signal(const struct tty_ldisc *ld, uint8_t byte)
 {
     if ((ld->termios.c_lflag & TERMIOS_ISIG) != 0) {
         if (ld_cc_matches(ld, TERMIOS_VINTR, byte)) {
@@ -246,12 +246,12 @@ static uint8_t ld_signal(const struct micros_tty_ldisc *ld, uint8_t byte)
     return 0;
 }
 
-uint8_t tty_ldisc_signal_character(const struct micros_tty_ldisc *ld, uint8_t byte)
+uint8_t tty_ldisc_signal_character(const struct tty_ldisc *ld, uint8_t byte)
 {
     return ld_translate_byte(ld->termios.c_iflag, &byte) ? ld_signal(ld, byte) : 0;
 }
 
-bool tty_ldisc_is_immediate_control(const struct micros_tty_ldisc *ld, uint8_t byte)
+bool tty_ldisc_is_immediate_control(const struct tty_ldisc *ld, uint8_t byte)
 {
     if (!ld_translate_byte(ld->termios.c_iflag, &byte)) {
         return false;
@@ -265,7 +265,7 @@ bool tty_ldisc_is_immediate_control(const struct micros_tty_ldisc *ld, uint8_t b
 }
 
 static bool ld_push_entry(
-    struct micros_tty_ldisc *ld,
+    struct tty_ldisc *ld,
     uint8_t byte,
     uint8_t flags,
     struct tty_ldisc_effects *effects,
@@ -302,7 +302,7 @@ static bool ld_push_entry(
     return true;
 }
 
-static bool ld_erase(struct micros_tty_ldisc *ld, uint16_t count)
+static bool ld_erase(struct tty_ldisc *ld, uint16_t count)
 {
     size_t new_count = ld->input_count - count;
 
@@ -320,7 +320,7 @@ static bool ld_erase(struct micros_tty_ldisc *ld, uint16_t count)
 }
 
 static bool ld_input_byte(
-    struct micros_tty_ldisc *ld,
+    struct tty_ldisc *ld,
     uint8_t byte,
     struct tty_ldisc_effects *effects,
     bool stream
@@ -458,21 +458,21 @@ static bool ld_input_byte(
 }
 
 bool tty_ldisc_input_byte(
-    struct micros_tty_ldisc *ld, uint8_t byte, struct tty_ldisc_effects *effects
+    struct tty_ldisc *ld, uint8_t byte, struct tty_ldisc_effects *effects
 )
 {
     return ld_input_byte(ld, byte, effects, false);
 }
 
 bool tty_ldisc_stream_byte(
-    struct micros_tty_ldisc *ld, uint8_t byte, struct tty_ldisc_effects *effects
+    struct tty_ldisc *ld, uint8_t byte, struct tty_ldisc_effects *effects
 )
 {
     return ld_input_byte(ld, byte, effects, true);
 }
 
 bool tty_ldisc_read_ready(
-    const struct micros_tty_ldisc *ld,
+    const struct tty_ldisc *ld,
     size_t requested,
     bool *timed_wait_out,
     uint8_t *vmin_out,
@@ -522,7 +522,7 @@ bool tty_ldisc_read_ready(
 }
 
 bool tty_ldisc_read_stage(
-    const struct micros_tty_ldisc *ld,
+    const struct tty_ldisc *ld,
     uint8_t *out,
     size_t requested,
     size_t *staged_bytes_out,
@@ -591,7 +591,7 @@ bool tty_ldisc_read_stage(
 }
 
 void tty_ldisc_read_commit(
-    struct micros_tty_ldisc *ld,
+    struct tty_ldisc *ld,
     size_t consume_entries
 )
 {
@@ -624,7 +624,7 @@ void tty_ldisc_read_commit(
 }
 
 void tty_ldisc_output_bytes(
-    const struct micros_tty_ldisc *ld,
+    const struct tty_ldisc *ld,
     const uint8_t *in,
     size_t in_len,
     uint8_t *out,

@@ -21,7 +21,7 @@ def render_source(data: bytes):
     lines = [
         '#include "servers/ramfs/ramfs_embedded_seed.h"',
         "",
-        "_Alignas(8) const uint8_t micros_ramfs_embedded_seed[] = {",
+        "_Alignas(8) const uint8_t ramfs_embedded_seed[] = {",
     ]
     for offset in range(0, len(data), BYTES_PER_LINE):
         chunk = data[offset : offset + BYTES_PER_LINE]
@@ -32,7 +32,7 @@ def render_source(data: bytes):
         [
             "};",
             "",
-            "const size_t micros_ramfs_embedded_seed_size = "
+            "const size_t ramfs_embedded_seed_size = "
             f"{len(data)};",
             "",
         ]

@@ -85,7 +85,7 @@ struct ramfs_model {
     uint64_t trace_hash;
     size_t step;
     uint32_t trace[MODEL_STEP_COUNT];
-    struct micros_ramfs_state production;
+    struct ramfs_state production;
     struct reference_state reference;
     struct model_bus bus;
     struct model_coverage coverage;
@@ -242,7 +242,7 @@ struct ramfs_model *ramfs_model_context(void);
 
 const struct ramfs_model_seed *ramfs_model_seed_context(void);
 
-extern const struct micros_ramfs_io ramfs_model_io;
+extern const struct ramfs_io ramfs_model_io;
 
 #define MODEL_EXPECT(selected, expression) \
     do { \

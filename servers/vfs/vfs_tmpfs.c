@@ -21,7 +21,7 @@ uint8_t vfs_tmpfs_node_mount_id(uint64_t node)
 }
 
 static struct vfs_tmpfs_inode *tmpfs_resolve_inode(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t node,
     uint16_t *ino_idx_out
 )
@@ -56,7 +56,7 @@ static struct vfs_tmpfs_inode *tmpfs_resolve_inode(
     return in;
 }
 
-bool vfs_tmpfs_node_is_valid(const struct micros_vfs_state *state, uint64_t node)
+bool vfs_tmpfs_node_is_valid(const struct vfs_state *state, uint64_t node)
 {
     if (state != NULL && vfs_node_is_tmpfs(node)) {
         uint8_t mid = vfs_tmpfs_node_mount_id(node);
@@ -76,7 +76,7 @@ bool vfs_tmpfs_node_is_valid(const struct micros_vfs_state *state, uint64_t node
             }
         }
     }
-    return tmpfs_resolve_inode((struct micros_vfs_state *)state, node, NULL) != NULL;
+    return tmpfs_resolve_inode((struct vfs_state *)state, node, NULL) != NULL;
 }
 
 static uint32_t tmpfs_next_gen(struct vfs_tmpfs_instance *inst)
@@ -90,7 +90,7 @@ static uint32_t tmpfs_next_gen(struct vfs_tmpfs_instance *inst)
 }
 
 static void tmpfs_free_inode_blocks(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct vfs_tmpfs_instance *inst,
     struct vfs_tmpfs_inode *in,
     size_t start_block
@@ -113,7 +113,7 @@ static void tmpfs_free_inode_blocks(
 }
 
 static void tmpfs_maybe_reclaim_inode(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct vfs_tmpfs_inode *in
 )
 {
@@ -130,7 +130,7 @@ static void tmpfs_maybe_reclaim_inode(
 }
 
 static bool tmpfs_alloc_block(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct vfs_tmpfs_instance *inst,
     uint8_t *block_ref_out
 )
@@ -151,7 +151,7 @@ static bool tmpfs_alloc_block(
 }
 
 static bool tmpfs_alloc_inode(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint8_t fs_slot,
     uint32_t mode,
     uint32_t uid,
@@ -197,7 +197,7 @@ static bool tmpfs_bytes_eq(const uint8_t *a, size_t alen, const uint8_t *b, size
 }
 
 static struct vfs_tmpfs_dirent *tmpfs_find_dirent(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint8_t fs_slot,
     uint16_t parent_ino,
     const uint8_t *name,
@@ -218,7 +218,7 @@ static struct vfs_tmpfs_dirent *tmpfs_find_dirent(
 }
 
 static bool tmpfs_add_dirent(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint8_t fs_slot,
     uint16_t parent_ino,
     uint16_t child_ino,
@@ -247,7 +247,7 @@ static bool tmpfs_add_dirent(
 }
 
 static bool tmpfs_dir_is_empty(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     uint8_t fs_slot,
     uint16_t dir_ino
 )
@@ -263,7 +263,7 @@ static bool tmpfs_dir_is_empty(
 }
 
 static bool tmpfs_dir_is_ancestor(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     uint16_t ancestor_ino,
     uint16_t node_ino
 )
@@ -285,7 +285,7 @@ static bool tmpfs_dir_is_ancestor(
 }
 
 bool vfs_tmpfs_create_instance(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint8_t mount_id,
     uint32_t max_bytes,
     uint32_t root_mode,
@@ -332,7 +332,7 @@ bool vfs_tmpfs_create_instance(
 }
 
 bool vfs_tmpfs_resize_instance(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint8_t fs_slot,
     uint32_t max_bytes
 )
@@ -352,7 +352,7 @@ bool vfs_tmpfs_resize_instance(
     return true;
 }
 
-void vfs_tmpfs_destroy_instance(struct micros_vfs_state *state, uint8_t fs_slot)
+void vfs_tmpfs_destroy_instance(struct vfs_state *state, uint8_t fs_slot)
 {
     if (fs_slot >= VFS_TMPFS_CAPACITY || !state->tmpfs.instances[fs_slot].in_use) {
         return;
@@ -405,7 +405,7 @@ static void tmpfs_fill_node_response(
 }
 
 static enum vfs_backend_status tmpfs_handle_lookup(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )
@@ -514,7 +514,7 @@ static enum vfs_backend_status tmpfs_handle_lookup(
 }
 
 static enum vfs_backend_status tmpfs_handle_create(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )
@@ -567,7 +567,7 @@ static enum vfs_backend_status tmpfs_handle_create(
 }
 
 static enum vfs_backend_status tmpfs_handle_symlink(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )
@@ -628,7 +628,7 @@ static enum vfs_backend_status tmpfs_handle_symlink(
 }
 
 static enum vfs_backend_status tmpfs_handle_read_write(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )
@@ -744,7 +744,7 @@ static enum vfs_backend_status tmpfs_handle_read_write(
 }
 
 static enum vfs_backend_status tmpfs_handle_getdents(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )
@@ -823,7 +823,7 @@ static enum vfs_backend_status tmpfs_handle_getdents(
 }
 
 static enum vfs_backend_status tmpfs_handle_unlink_rmdir(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )
@@ -886,7 +886,7 @@ static enum vfs_backend_status tmpfs_handle_unlink_rmdir(
 }
 
 static enum vfs_backend_status tmpfs_handle_rename(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )
@@ -986,7 +986,7 @@ static enum vfs_backend_status tmpfs_handle_rename(
 }
 
 static enum vfs_backend_status tmpfs_handle_link(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )
@@ -1030,7 +1030,7 @@ static enum vfs_backend_status tmpfs_handle_link(
 }
 
 static enum vfs_backend_status tmpfs_handle_truncate(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )
@@ -1073,7 +1073,7 @@ static enum vfs_backend_status tmpfs_handle_truncate(
 }
 
 enum vfs_backend_status vfs_tmpfs_call(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )

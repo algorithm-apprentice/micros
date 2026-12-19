@@ -3,7 +3,7 @@
 static const uint8_t k_eth_broadcast[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 
 bool net_eth_send(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     const uint8_t dst_mac[6],
     uint16_t ethertype,
@@ -43,7 +43,7 @@ bool net_eth_send(
 }
 
 static bool arp_lookup(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint32_t ip_be,
     uint64_t now_ms,
     uint8_t mac_out[6]
@@ -61,7 +61,7 @@ static bool arp_lookup(
 }
 
 static void arp_send_packet(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint16_t opcode,
     const uint8_t target_mac[6],
@@ -84,7 +84,7 @@ static void arp_send_packet(
 }
 
 void net_arp_update(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint32_t ip_be,
     const uint8_t mac[6]
@@ -140,7 +140,7 @@ void net_arp_update(
 }
 
 void net_arp_rx(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     const uint8_t *pkt,
     size_t len
@@ -171,7 +171,7 @@ void net_arp_rx(
 }
 
 bool net_arp_send_or_queue(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint32_t next_hop_be,
     const uint8_t *ipv4_pkt,
@@ -219,7 +219,7 @@ bool net_arp_send_or_queue(
 }
 
 static bool ndp_lookup(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     const uint8_t ip[16],
     uint64_t now_ms,
     uint8_t mac_out[6]
@@ -237,7 +237,7 @@ static bool ndp_lookup(
 }
 
 void net_ndp_update(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     const uint8_t ip[16],
     const uint8_t mac[6]
@@ -282,7 +282,7 @@ void net_ndp_update(
 }
 
 static void ndp_send_ns(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     const uint8_t target[16]
 )
@@ -309,7 +309,7 @@ static void ndp_send_ns(
 }
 
 void net_ndp_rx(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     const uint8_t src_ip[16],
     const uint8_t dst_ip[16],
@@ -418,7 +418,7 @@ void net_ndp_rx(
 }
 
 bool net_ndp_send_or_queue(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     const uint8_t next_hop[16],
     const uint8_t *ipv6_pkt,
@@ -467,7 +467,7 @@ bool net_ndp_send_or_queue(
 }
 
 void net_l2_tick(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint64_t now_ms
 )
 {

@@ -12,7 +12,7 @@ static uint32_t file_request_u32(const uint8_t *data)
 }
 
 static bool request_vm(
-    const struct micros_vfs_state *state, const struct vm_file_request *request,
+    const struct vfs_state *state, const struct vm_file_request *request,
     enum vm_file_result *result
 )
 {
@@ -74,7 +74,7 @@ static enum micros_vfs_result validate_file_application(
 }
 
 static bool start_file_mapping(
-    struct micros_vfs_state *state, struct vfs_file_pending *pending,
+    struct vfs_state *state, struct vfs_file_pending *pending,
     const struct vfs_request *request, size_t process, uint64_t offset,
     struct vfs_service_reply_action *action
 )
@@ -124,8 +124,8 @@ static bool start_file_mapping(
 }
 
 static bool dispatch_application_file(
-    struct micros_vfs_state *state, struct vfs_file_pending *pending,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state, struct vfs_file_pending *pending,
+    const struct vfs_io *io,
     const struct ipc_message *message, struct vfs_service_reply_action *action
 )
 {
@@ -167,7 +167,7 @@ static bool dispatch_application_file(
 }
 
 static bool read_file_page(
-    struct micros_vfs_state *state, const struct micros_vfs_io *io,
+    struct vfs_state *state, const struct vfs_io *io,
     uint8_t page[VM_FILE_PAGE_SIZE], const struct vfs_vnode *node, uint64_t offset,
     enum vm_file_result *result
 )
@@ -191,7 +191,7 @@ static bool read_file_page(
     vfs_zero_bytes(page, VM_FILE_PAGE_SIZE);
     if (is_tmpfs) {
         read.direct_buf = page;
-        called = vfs_backend_call((struct micros_vfs_state *)state, io, &read, &response)
+        called = vfs_backend_call((struct vfs_state *)state, io, &read, &response)
             == VFS_BACKEND_OK;
         if (!called) {
             return false;
@@ -226,8 +226,8 @@ static bool read_file_page(
 }
 
 static bool complete_file_mapping(
-    struct micros_vfs_state *state, struct vfs_file_pending *pending,
-    const struct micros_vfs_io *io, uint8_t page[VM_FILE_PAGE_SIZE],
+    struct vfs_state *state, struct vfs_file_pending *pending,
+    const struct vfs_io *io, uint8_t page[VM_FILE_PAGE_SIZE],
     const struct ipc_message *message,
     struct vfs_service_reply_action *action
 )
@@ -286,8 +286,8 @@ static bool complete_file_mapping(
 }
 
 bool vfs_file_handle(
-    struct micros_vfs_state *state, struct vfs_file_pending *pending,
-    const struct micros_vfs_io *io, uint8_t page[VM_FILE_PAGE_SIZE],
+    struct vfs_state *state, struct vfs_file_pending *pending,
+    const struct vfs_io *io, uint8_t page[VM_FILE_PAGE_SIZE],
     const struct ipc_message *message,
     struct vfs_service_reply_action *action
 )
@@ -303,7 +303,7 @@ bool vfs_file_handle(
 }
 
 bool vfs_file_release_process(
-    struct micros_vfs_state *state, struct vfs_file_pending *pending,
+    struct vfs_state *state, struct vfs_file_pending *pending,
     endpoint_t application
 )
 {

@@ -85,7 +85,7 @@ struct vfs_model {
     uint64_t random_state;
     size_t step;
     uint32_t trace[MODEL_STEP_COUNT];
-    struct micros_vfs_state production;
+    struct vfs_state production;
     struct reference_state reference;
     struct vfs_test_fixture fixture;
     struct model_coverage coverage;
@@ -96,9 +96,9 @@ struct vfs_model {
     uint8_t pending_write_bytes[VFS_TRANSFER_MAX];
     size_t pending_write_length;
     size_t transition_checks;
-    struct micros_vfs_state pressure_state;
+    struct vfs_state pressure_state;
     struct vfs_test_fixture pressure_fixture;
-    struct micros_vfs_state fatal_state;
+    struct vfs_state fatal_state;
     struct vfs_test_fixture fatal_fixture;
 };
 

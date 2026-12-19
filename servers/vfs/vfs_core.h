@@ -337,7 +337,7 @@ enum vfs_blk_dev_kind {
     VFS_BLK_DEV_PART = 4,
 };
 
-struct micros_vfs_mount {
+struct vfs_mount {
     uint8_t kind;
     uint8_t parent_mount_id;
     uint8_t tmpfs_slot;
@@ -353,7 +353,7 @@ struct micros_vfs_mount {
     char target[64];
 };
 
-_Static_assert(sizeof(struct micros_vfs_mount) == 128, "mount entry stays bounded");
+_Static_assert(sizeof(struct vfs_mount) == 128, "mount entry stays bounded");
 
 struct vfs_container_proc {
     uint64_t ns_pid;
@@ -592,7 +592,7 @@ struct vfs_spawn_transaction {
         descriptor_actions[SPAWN_DESCRIPTOR_ACTION_CAPACITY];
 };
 
-struct micros_vfs_pipe {
+struct vfs_pipe {
     uint16_t vnode; /* 0 for anonymous pipe; one-based VFS vnode ref for named FIFO. */
     uint16_t reader_count; /* Count of active open_files with READ access on this pipe. */
     uint16_t writer_count; /* Count of active open_files with WRITE access on this pipe. */
@@ -627,7 +627,7 @@ enum vfs_pty_queue {
     VFS_PTY_QUEUE_COUNT,
 };
 
-struct micros_vfs_pty {
+struct vfs_pty {
     uint64_t session;
     uint64_t foreground;
     uint64_t hangup_session;
@@ -646,7 +646,7 @@ struct micros_vfs_pty {
     uint16_t output_head;
     uint16_t output_count;
     uint64_t tick_base;
-    struct micros_tty_ldisc line;
+    struct tty_ldisc line;
     uint32_t input_tick_delta[TTY_LDISC_INPUT_CAPACITY];
     uint8_t output[VFS_PTY_OUTPUT_CAPACITY];
 };
@@ -675,7 +675,7 @@ struct vfs_bg_job {
     uint32_t command;
     uint32_t type;
     uint16_t descriptor;
-    uint16_t pty; /* 0 for console; 1..MICROS_VFS_PTY_CAPACITY for PTY slave. */
+    uint16_t pty; /* 0 for console; 1..VFS_PTY_CAPACITY for PTY slave. */
     bool is_ttou;
     uint8_t reserved[3];
 };
@@ -683,9 +683,9 @@ struct vfs_bg_job {
 struct vfs_flock_entry {
     uint64_t start;
     uint64_t end; /* Inclusive end byte offset (INT64_MAX represents to-EOF). */
-    uint16_t vnode; /* 0 = free; 1..MICROS_VFS_VNODE_CAPACITY. */
+    uint16_t vnode; /* 0 = free; 1..VFS_VNODE_CAPACITY. */
     uint16_t owner_slot; /* 1..PROCESS_CAPACITY if !is_ofd; 1..OPEN_FILE_CAPACITY if is_ofd. */
-    uint8_t lock_type; /* MICROS_VFS_LOCK_RD or MICROS_VFS_LOCK_WR. */
+    uint8_t lock_type; /* VFS_LOCK_RD or VFS_LOCK_WR. */
     uint8_t is_ofd; /* 0 = process-associated lock; 1 = open file description lock. */
     uint8_t reserved[2];
 };
@@ -744,7 +744,7 @@ struct vfs_socket_dgram {
     uint8_t path[VFS_SOCKET_UNIX_PATH_MAX];
 };
 
-struct micros_vfs_socket {
+struct vfs_socket {
     uint8_t state;
     uint8_t domain;
     uint8_t sock_type;
@@ -915,11 +915,11 @@ struct vfs_vdisk_dev {
 
 struct vfs_part_dev {
     uint8_t in_use;
-    uint8_t parent_kind; /* MICROS_VFS_BLK_DEV_VDISK or MICROS_VFS_BLK_DEV_LOOP */
+    uint8_t parent_kind; /* VFS_BLK_DEV_VDISK or VFS_BLK_DEV_LOOP */
     uint8_t parent_slot;
     uint8_t part_number; /* 1..MICROS_BLK_PART_MAX */
     uint8_t mbr_type;
-    uint8_t scheme;      /* MICROS_BLK_PART_MBR or MICROS_BLK_PART_GPT */
+    uint8_t scheme;      /* BLK_PART_MBR or BLK_PART_GPT */
     uint8_t mounted;
     uint8_t reserved0;
     uint16_t open_refs;
@@ -1008,7 +1008,7 @@ struct vfs_9p_vol {
     struct vfs_9p_node nodes[VFS_9P_NODE_CAPACITY];
 };
 
-struct micros_vfs_state {
+struct vfs_state {
     uint64_t initialization_magic;
     enum vfs_phase phase;
     endpoint_t self_endpoint;
@@ -1078,11 +1078,11 @@ struct micros_vfs_state {
     uint16_t vnode_hash_next[VFS_VNODE_CAPACITY]; /* 0 = end; 1..VNODE_CAPACITY = slot+1 */
     union vfs_waiter
         waiters[VFS_PROCESS_CAPACITY];
-    struct micros_vfs_pipe pipes[VFS_PIPE_CAPACITY];
-    struct micros_vfs_pty ptys[VFS_PTY_CAPACITY];
+    struct vfs_pipe pipes[VFS_PIPE_CAPACITY];
+    struct vfs_pty ptys[VFS_PTY_CAPACITY];
     struct vfs_flock_entry locks[VFS_LOCK_CAPACITY];
-    struct micros_vfs_socket sockets[VFS_SOCKET_CAPACITY];
-    struct micros_vfs_mount mounts[VFS_MOUNT_CAPACITY];
+    struct vfs_socket sockets[VFS_SOCKET_CAPACITY];
+    struct vfs_mount mounts[VFS_MOUNT_CAPACITY];
     struct vfs_tmpfs_state tmpfs;
     struct vfs_loop_dev loops[VFS_LOOP_CAPACITY];
     struct vfs_crypt_dev crypts[VFS_CRYPT_CAPACITY];
@@ -1291,7 +1291,7 @@ struct vfs_control_plane_status {
     const struct rs_service_info *rs_services;
 };
 
-struct micros_vfs_io {
+struct vfs_io {
     vfs_client_validate_fn client_validate;
     vfs_client_copy_fn client_copy;
     vfs_backend_grant_create_fn backend_grant_create;
@@ -1422,7 +1422,7 @@ struct micros_vfs_io {
 };
 
 enum vfs_core_error vfs_state_initialize(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t self_endpoint,
     endpoint_t vm_endpoint,
     endpoint_t pm_endpoint,
@@ -1434,23 +1434,23 @@ enum vfs_core_error vfs_state_initialize(
 bool vfs_application_type_is_known(uint32_t type);
 
 enum vfs_core_error vfs_state_validate(
-    const struct micros_vfs_state *state
+    const struct vfs_state *state
 );
 
-enum vfs_core_error micros_vfs_mount(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io
+enum vfs_core_error vfs_mount(
+    struct vfs_state *state,
+    const struct vfs_io *io
 );
 
 enum vfs_core_error vfs_attach_console(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t endpoint,
     uint16_t root_vnode,
     enum vfs_trusted_result *result
 );
 
 enum vfs_core_error vfs_share_descriptor(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t source_endpoint,
     uint32_t source_descriptor,
     endpoint_t destination_endpoint,
@@ -1459,55 +1459,55 @@ enum vfs_core_error vfs_share_descriptor(
 );
 
 enum vfs_core_error vfs_detach(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t endpoint,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum vfs_trusted_result *result
 );
 
 enum vfs_core_error vfs_handle_request(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 );
 
 enum vfs_core_error vfs_handle_control(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_control_result_action *action
 );
 
 enum vfs_core_error vfs_handle_tty_notification(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t events,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 );
 
 enum vfs_core_error vfs_handle_net_notification(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io
+    struct vfs_state *state,
+    const struct vfs_io *io
 );
 
 enum vfs_core_error vfs_reset_net_sockets(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io
+    struct vfs_state *state,
+    const struct vfs_io *io
 );
 
 enum vfs_core_error vfs_handle_net_endpoint_rotated(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t new_endpoint,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 );
 
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
 enum vfs_core_error vfs_begin_test_drain(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t endpoint,
     uint64_t reply_token,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 );
 #endif

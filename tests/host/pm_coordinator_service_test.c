@@ -27,9 +27,9 @@ struct svc_grant_entry {
 
 struct svc_test_env {
     struct pm_table table;
-    struct micros_pm_coordinator coordinator;
-    struct micros_rs_state rs;
-    struct micros_rs_backend rs_backend;
+    struct pm_coordinator coordinator;
+    struct rs_state rs;
+    struct rs_backend rs_backend;
     uint64_t next_tx;
     uint32_t next_gen;
     grant_t next_grant;
@@ -438,8 +438,8 @@ static micros_runtime_result_t mock_call(
             ++env->vm_update_blk_calls;
             env->vm_last_blk_endpoint = (endpoint_t)rd_u64(&msg->payload[8]);
         } else if (cmd == VM_CONTROL_LOAD) {
-            struct micros_spawn_request dec;
-            struct micros_spawn_stack_layout lay;
+            struct spawn_request dec;
+            struct spawn_stack_layout lay;
             uint32_t req_sz = (uint32_t)(rd_u64(&msg->payload[32]) >> 32);
 
             if (spawn_request_decode(env->coordinator.request_bytes, req_sz, &dec)

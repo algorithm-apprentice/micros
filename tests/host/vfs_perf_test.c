@@ -24,7 +24,7 @@ struct vfs_perf_harness {
     struct perf_state perf;
     struct micros_kernel_objects objs;
     struct vm_stats_snapshot vm_stats;
-    struct micros_vfs_io io;
+    struct vfs_io io;
     uint32_t drain_calls;
 };
 

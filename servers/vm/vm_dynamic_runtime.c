@@ -12,7 +12,7 @@
 #include "servers/vm/vm_dynamic.h"
 #include "servers/vm/vm_internal.h"
 
-static struct micros_vm_region_store vm_region_store;
+static struct vm_region_store vm_region_store;
 static uint8_t vm_populate_page[VM_DYNAMIC_PAGE_SIZE];
 static uint8_t vm_swap_read_page[VM_DYNAMIC_PAGE_SIZE];
 static uint8_t vm_swap_write_page[VM_DYNAMIC_PAGE_SIZE];
@@ -24,22 +24,22 @@ static size_t application_slot(endpoint_t endpoint)
 
 static bool rt_has_free_frames(void *context, size_t count)
 {
-    struct micros_vm_service *service = context;
+    struct vm_service *service = context;
 
     return vm_core_has_free_frames(service->state, count);
 }
 
 static bool rt_alloc_frame(void *context, uint64_t *physical_address)
 {
-    struct micros_vm_service *service = context;
+    struct vm_service *service = context;
 
     return vm_core_reserve_file_frame(service->state, physical_address) == VM_CORE_OK;
 }
 
 static void rt_free_frame(void *context, uint64_t physical_address)
 {
-    struct micros_vm_service *service = context;
-    struct micros_vm_state *state = service->state;
+    struct vm_service *service = context;
+    struct vm_state *state = service->state;
     uint64_t frame = 0;
 
     if (!vm_core_physical_to_frame_index(state, physical_address, &frame)) {
@@ -68,8 +68,8 @@ static bool rt_resolve_application(
     uint16_t *process_slot
 )
 {
-    const struct micros_vm_service *service = context;
-    const struct micros_vm_state *state = service->state;
+    const struct vm_service *service = context;
+    const struct vm_state *state = service->state;
     size_t slot = application_slot(endpoint);
     const struct vm_mapping_record *record;
 
@@ -98,8 +98,8 @@ static bool rt_static_range_is_mapped(
     uint64_t end_va
 )
 {
-    const struct micros_vm_service *service = context;
-    const struct micros_vm_state *state = service->state;
+    const struct vm_service *service = context;
+    const struct vm_state *state = service->state;
     const struct vm_mapping_record *record;
     uint64_t pages;
 
@@ -145,8 +145,8 @@ static enum syscall_abi_result rt_install_table(
     uint64_t physical_address
 )
 {
-    struct micros_vm_service *service = context;
-    struct micros_vm_state *state = service->state;
+    struct vm_service *service = context;
+    struct vm_state *state = service->state;
     micros_runtime_result_t result = micros_runtime_raw_syscall(
         VM_DYNAMIC_INSTALL_TABLE, endpoint, table_key, physical_address,
         0, 0, 0, SYSCALL_ABI_VM_DYNAMIC
@@ -186,8 +186,8 @@ static enum syscall_abi_result rt_map_page(
     uint32_t flags
 )
 {
-    struct micros_vm_service *service = context;
-    struct micros_vm_state *state = service->state;
+    struct vm_service *service = context;
+    struct vm_state *state = service->state;
     micros_runtime_result_t result = micros_runtime_raw_syscall(
         VM_DYNAMIC_MAP_PAGE, endpoint, virtual_address, physical_address,
         prot, flags, 0, SYSCALL_ABI_VM_DYNAMIC
@@ -307,8 +307,8 @@ static enum syscall_abi_result rt_fork_install_table(
     uint64_t physical_address
 )
 {
-    struct micros_vm_service *service = context;
-    struct micros_vm_state *state = service->state;
+    struct vm_service *service = context;
+    struct vm_state *state = service->state;
     micros_runtime_result_t result = micros_runtime_raw_syscall(
         VM_DYNAMIC_FORK_INSTALL_TABLE, child_load_token, child_mapping_generation,
         table_key, physical_address, 0, 0, SYSCALL_ABI_VM_DYNAMIC
@@ -353,8 +353,8 @@ static enum syscall_abi_result rt_cow_split(
     uint32_t flags
 )
 {
-    struct micros_vm_service *service = context;
-    struct micros_vm_state *state = service->state;
+    struct vm_service *service = context;
+    struct vm_state *state = service->state;
     micros_runtime_result_t result = micros_runtime_raw_syscall(
         VM_DYNAMIC_COW_SPLIT, endpoint, virtual_address, old_physical_address,
         new_physical_address, new_prot, flags, SYSCALL_ABI_VM_DYNAMIC
@@ -373,7 +373,7 @@ static enum syscall_abi_result rt_cow_split(
 
 static bool rt_is_vfs_endpoint(void *context, endpoint_t endpoint)
 {
-    const struct micros_vm_service *service = context;
+    const struct vm_service *service = context;
 
     return service != NULL && endpoint == service->bindings.vfs;
 }
@@ -402,8 +402,8 @@ static enum syscall_abi_result rt_load_page(
     uint32_t flags
 )
 {
-    struct micros_vm_service *service = context;
-    struct micros_vm_state *state = service->state;
+    struct vm_service *service = context;
+    struct vm_state *state = service->state;
     micros_runtime_result_t result = micros_runtime_raw_syscall(
         VM_DYNAMIC_MAP_PAGE, endpoint, virtual_address, physical_address,
         prot, flags, (uintptr_t)vm_populate_page, SYSCALL_ABI_VM_DYNAMIC
@@ -441,7 +441,7 @@ static uint32_t rt_static_page_count(
     uint16_t process_slot
 )
 {
-    const struct micros_vm_service *service = context;
+    const struct vm_service *service = context;
     const struct vm_mapping_record *record;
 
     if (service == NULL || process_slot >= VM_MAPPING_RECORD_CAPACITY) {
@@ -481,8 +481,8 @@ static void rt_query_frame_stats(
     uint64_t *dynamic_table_out
 )
 {
-    const struct micros_vm_service *service = context;
-    const struct micros_vm_state *state = service != NULL ? service->state : NULL;
+    const struct vm_service *service = context;
+    const struct vm_state *state = service != NULL ? service->state : NULL;
     uint64_t total = 0U;
     uint64_t free_cnt = 0U;
     uint64_t dyn_wired = 0U;
@@ -558,7 +558,7 @@ static void rt_query_static_maps(
     size_t *count_out
 )
 {
-    const struct micros_vm_service *service = context;
+    const struct vm_service *service = context;
     const struct vm_mapping_record *record;
     size_t count = 0U;
 
@@ -690,7 +690,7 @@ static bool rt_slot_to_endpoint(
     endpoint_t *endpoint_out
 )
 {
-    const struct micros_vm_service *service = context;
+    const struct vm_service *service = context;
     const struct vm_mapping_record *record;
 
     if (service == NULL || endpoint_out == NULL
@@ -729,8 +729,8 @@ static enum syscall_abi_result rt_evict_page(
     uint32_t flags
 )
 {
-    struct micros_vm_service *service = context;
-    struct micros_vm_state *state = service->state;
+    struct vm_service *service = context;
+    struct vm_state *state = service->state;
     micros_runtime_result_t result = micros_runtime_raw_syscall(
         VM_DYNAMIC_EVICT_PAGE, endpoint, virtual_address, physical_address,
         flags, (uintptr_t)vm_populate_page, 0, SYSCALL_ABI_VM_DYNAMIC
@@ -754,7 +754,7 @@ static enum syscall_abi_result rt_evict_page(
 
 static bool rt_swap_write_block(void *context, uint32_t disk_block)
 {
-    const struct micros_vm_service *service = context;
+    const struct vm_service *service = context;
     grant_t grant = GRANT_NONE;
     bool ok;
 
@@ -790,7 +790,7 @@ static bool rt_swap_write_block(void *context, uint32_t disk_block)
 
 static bool rt_swap_read_block(void *context, uint32_t disk_block, bool *stale_out)
 {
-    const struct micros_vm_service *service = context;
+    const struct vm_service *service = context;
     grant_t grant = GRANT_NONE;
     micros_runtime_result_t gr_rc;
     bool ok;
@@ -892,7 +892,7 @@ void vm_dynamic_runtime_init(void)
 }
 
 bool vm_dynamic_runtime_serve_user(
-    struct micros_vm_service *service,
+    struct vm_service *service,
     const struct ipc_message *request
 )
 {
@@ -908,7 +908,7 @@ bool vm_dynamic_runtime_serve_user(
 }
 
 bool vm_dynamic_runtime_drain_faults(
-    struct micros_vm_service *service
+    struct vm_service *service
 )
 {
     if (service == NULL) {
@@ -937,7 +937,7 @@ bool vm_dynamic_runtime_drain_faults(
 }
 
 bool vm_dynamic_runtime_release_exit(
-    struct micros_vm_service *service,
+    struct vm_service *service,
     uint64_t exit_token,
     uint64_t load_token,
     uint64_t mapping_generation
@@ -955,7 +955,7 @@ bool vm_dynamic_runtime_release_exit(
 }
 
 bool vm_dynamic_runtime_release_exec(
-    struct micros_vm_service *service,
+    struct vm_service *service,
     endpoint_t caller_endpoint
 )
 {
@@ -970,7 +970,7 @@ bool vm_dynamic_runtime_release_exec(
 }
 
 enum vm_service_error vm_dynamic_runtime_fork_clone(
-    struct micros_vm_service *service,
+    struct vm_service *service,
     endpoint_t parent_endpoint,
     uint64_t child_load_token,
     uint64_t child_mapping_generation,
@@ -1000,7 +1000,7 @@ enum vm_service_error vm_dynamic_runtime_fork_clone(
 }
 
 enum vm_service_error vm_dynamic_runtime_sync_rlimit(
-    struct micros_vm_service *service,
+    struct vm_service *service,
     endpoint_t target_endpoint,
     uint64_t rlim_as_bytes,
     uint64_t rlim_data_bytes,
@@ -1043,7 +1043,7 @@ enum vm_service_error vm_dynamic_runtime_sync_rlimit(
 }
 
 enum vm_service_error vm_dynamic_runtime_sync_sandbox(
-    struct micros_vm_service *service,
+    struct vm_service *service,
     endpoint_t target_endpoint,
     uint32_t sandbox_flags,
     uint32_t sandbox_promises,
@@ -1087,7 +1087,7 @@ enum vm_service_error vm_dynamic_runtime_sync_sandbox(
 }
 
 enum vm_service_error vm_dynamic_runtime_sync_cgroup(
-    struct micros_vm_service *service,
+    struct vm_service *service,
     uint32_t sub_op,
     endpoint_t target_endpoint,
     uint64_t arg1,

@@ -125,9 +125,9 @@ enum vfs_service_error vfs_service_decode_tty_result(
 );
 
 enum vfs_service_error vfs_service_handle_message(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct ipc_message *message,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_service_reply_action *action
 );
 

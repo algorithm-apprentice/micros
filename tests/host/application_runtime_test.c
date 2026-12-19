@@ -237,7 +237,7 @@ static bool test_maximum_string_and_occupancy(void)
     struct micros_application_startup startup;
     size_t request_size;
 
-    fixture.values = (struct micros_application_stack_values){
+    fixture.values = (struct application_stack_values){
         .pm_endpoint = UINT32_C(0x00001002),
         .vfs_endpoint = UINT32_C(0x00001003),
         .vm_endpoint = UINT32_C(0x00001001),
@@ -252,10 +252,10 @@ static bool test_maximum_string_and_occupancy(void)
         context, &path, &argument, 1, NULL, 0, NULL, 0
     );
     EXPECT_TRUE(
-        micros_application_stack_build(
+        application_stack_build(
             context->request_bytes, request_size, &fixture.values,
             fixture.page, sizeof(fixture.page), &fixture.plan
-        ) == MICROS_APPLICATION_STACK_OK
+        ) == APPLICATION_STACK_OK
     );
     EXPECT_TRUE(application_test_decode_fixture(&fixture, 1, 0));
     fixture.page[MICROS_APPLICATION_STACK_PAGE_SIZE - 1] = 'x';
@@ -265,10 +265,10 @@ static bool test_maximum_string_and_occupancy(void)
     ));
     EXPECT_TRUE(spawn_abi_test_build_occupancy_request(context, false, &request_size));
     EXPECT_TRUE(
-        micros_application_stack_build(
+        application_stack_build(
             context->request_bytes, request_size, &fixture.values,
             fixture.page, sizeof(fixture.page), &fixture.plan
-        ) == MICROS_APPLICATION_STACK_OK
+        ) == APPLICATION_STACK_OK
         && fixture.plan.occupied_size == MICROS_APPLICATION_STACK_OCCUPIED_MAX
         && micros_application_startup_decode(
             fixture.page, sizeof(fixture.page), fixture.plan.stack_pointer, &startup

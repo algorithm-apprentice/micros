@@ -47,7 +47,7 @@ static bool empty_node_is_canonical(
 }
 
 static bool node_reaches_root_without_cycle(
-    const struct micros_ramfs_state *state,
+    const struct ramfs_state *state,
     size_t start_index
 )
 {
@@ -81,7 +81,7 @@ static bool node_reaches_root_without_cycle(
 }
 
 static bool node_namespace_is_canonical(
-    const struct micros_ramfs_state *state,
+    const struct ramfs_state *state,
     const struct ramfs_node *node,
     size_t index
 )
@@ -172,7 +172,7 @@ static bool node_namespace_is_canonical(
 }
 
 static bool node_blocks_are_canonical(
-    const struct micros_ramfs_state *state,
+    const struct ramfs_state *state,
     const struct ramfs_node *node,
     size_t index,
     bool *seen_blocks
@@ -242,7 +242,7 @@ static bool node_blocks_are_canonical(
 }
 
 static bool node_links_are_canonical(
-    const struct micros_ramfs_state *state
+    const struct ramfs_state *state
 )
 {
     size_t index;
@@ -295,7 +295,7 @@ static bool node_links_are_canonical(
 }
 
 static bool block_ownership_is_canonical(
-    const struct micros_ramfs_state *state,
+    const struct ramfs_state *state,
     const bool *seen_blocks,
     size_t *used_blocks
 )
@@ -335,7 +335,7 @@ static bool block_ownership_is_canonical(
 }
 
 static bool child_lists_are_canonical(
-    const struct micros_ramfs_state *state
+    const struct ramfs_state *state
 )
 {
     bool listed[RAMFS_NODE_CAPACITY] = {false};
@@ -407,7 +407,7 @@ static bool child_lists_are_canonical(
     return true;
 }
 
-bool ramfs_state_header_is_valid(const struct micros_ramfs_state *state)
+bool ramfs_state_header_is_valid(const struct ramfs_state *state)
 {
     return (
         state != NULL
@@ -428,7 +428,7 @@ bool ramfs_state_header_is_valid(const struct micros_ramfs_state *state)
 }
 
 enum ramfs_core_error ramfs_validate_state(
-    const struct micros_ramfs_state *state,
+    const struct ramfs_state *state,
     bool require_clear_scratch
 )
 {
@@ -517,14 +517,14 @@ enum ramfs_core_error ramfs_validate_state(
 }
 
 enum ramfs_core_error ramfs_state_validate(
-    const struct micros_ramfs_state *state
+    const struct ramfs_state *state
 )
 {
     return ramfs_validate_state(state, true);
 }
 
 static void initialize_from_seed_plan(
-    struct micros_ramfs_state *state,
+    struct ramfs_state *state,
     endpoint_t vfs_endpoint,
     const uint8_t *seed_image,
     const struct ramfs_seed_plan *plan
@@ -616,7 +616,7 @@ static void initialize_from_seed_plan(
 }
 
 enum ramfs_core_error ramfs_state_initialize(
-    struct micros_ramfs_state *state,
+    struct ramfs_state *state,
     endpoint_t vfs_endpoint,
     const uint8_t *seed_image,
     size_t seed_image_size

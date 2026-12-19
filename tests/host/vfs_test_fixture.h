@@ -61,7 +61,7 @@ struct vfs_test_tty_completion {
 };
 
 struct vfs_test_fixture {
-    struct micros_vfs_io io;
+    struct vfs_io io;
     endpoint_t vfs_endpoint;
     endpoint_t vm_endpoint;
     endpoint_t pm_endpoint;

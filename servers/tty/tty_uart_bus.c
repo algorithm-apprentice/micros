@@ -37,7 +37,7 @@ enum {
 
 #define SIFIVE_FIFO_FLAG UINT32_C(0x80000000)
 
-static uint8_t hw_read8(const struct micros_tty_hw_bus *hw, uintptr_t address)
+static uint8_t hw_read8(const struct tty_hw_bus *hw, uintptr_t address)
 {
     if (hw->mmio != NULL && hw->mmio->read8 != NULL) {
         return hw->mmio->read8(hw->mmio->context, address);
@@ -45,7 +45,7 @@ static uint8_t hw_read8(const struct micros_tty_hw_bus *hw, uintptr_t address)
     return *(const volatile uint8_t *)address;
 }
 
-static void hw_write8(const struct micros_tty_hw_bus *hw, uintptr_t address, uint8_t value)
+static void hw_write8(const struct tty_hw_bus *hw, uintptr_t address, uint8_t value)
 {
     if (hw->mmio != NULL && hw->mmio->write8 != NULL) {
         hw->mmio->write8(hw->mmio->context, address, value);
@@ -54,7 +54,7 @@ static void hw_write8(const struct micros_tty_hw_bus *hw, uintptr_t address, uin
     *(volatile uint8_t *)address = value;
 }
 
-static uint32_t hw_read32(const struct micros_tty_hw_bus *hw, uintptr_t address)
+static uint32_t hw_read32(const struct tty_hw_bus *hw, uintptr_t address)
 {
     if (hw->mmio != NULL && hw->mmio->read32 != NULL) {
         return hw->mmio->read32(hw->mmio->context, address);
@@ -62,7 +62,7 @@ static uint32_t hw_read32(const struct micros_tty_hw_bus *hw, uintptr_t address)
     return *(const volatile uint32_t *)address;
 }
 
-static void hw_write32(const struct micros_tty_hw_bus *hw, uintptr_t address, uint32_t value)
+static void hw_write32(const struct tty_hw_bus *hw, uintptr_t address, uint32_t value)
 {
     if (hw->mmio != NULL && hw->mmio->write32 != NULL) {
         hw->mmio->write32(hw->mmio->context, address, value);
@@ -71,7 +71,7 @@ static void hw_write32(const struct micros_tty_hw_bus *hw, uintptr_t address, ui
     *(volatile uint32_t *)address = value;
 }
 
-static uint8_t ns_read(const struct micros_tty_hw_bus *hw, uint32_t index)
+static uint8_t ns_read(const struct tty_hw_bus *hw, uint32_t index)
 {
     uintptr_t address = hw->base + ((uintptr_t)index << hw->reg_shift);
 
@@ -81,7 +81,7 @@ static uint8_t ns_read(const struct micros_tty_hw_bus *hw, uint32_t index)
     return hw_read8(hw, address);
 }
 
-static void ns_write(const struct micros_tty_hw_bus *hw, uint32_t index, uint8_t value)
+static void ns_write(const struct tty_hw_bus *hw, uint32_t index, uint8_t value)
 {
     uintptr_t address = hw->base + ((uintptr_t)index << hw->reg_shift);
 
@@ -93,7 +93,7 @@ static void ns_write(const struct micros_tty_hw_bus *hw, uint32_t index, uint8_t
 }
 
 void tty_hw_bus_init(
-    struct micros_tty_hw_bus *hw,
+    struct tty_hw_bus *hw,
     enum micros_uart_kind kind,
     uintptr_t base,
     uint32_t reg_shift,
@@ -116,7 +116,7 @@ void tty_hw_bus_init(
 
 uint8_t tty_hw_bus_read(void *context, uint8_t offset)
 {
-    struct micros_tty_hw_bus *hw = context;
+    struct tty_hw_bus *hw = context;
 
     if (hw == NULL) {
         return 0U;
@@ -201,7 +201,7 @@ uint8_t tty_hw_bus_read(void *context, uint8_t offset)
 
 void tty_hw_bus_write(void *context, uint8_t offset, uint8_t value)
 {
-    struct micros_tty_hw_bus *hw = context;
+    struct tty_hw_bus *hw = context;
 
     if (hw == NULL) {
         return;

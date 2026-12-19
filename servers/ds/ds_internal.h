@@ -72,7 +72,7 @@ void ds_encode_reply(
 );
 
 bool ds_entry_visible_to(
-    const struct micros_ds_state *state,
+    const struct ds_state *state,
     uint32_t entry_flags,
     endpoint_t entry_owner,
     endpoint_t viewer
@@ -85,15 +85,15 @@ bool ds_subscription_matches_key(
 );
 
 uint16_t ds_lookup_entry(
-    const struct micros_ds_state *state,
+    const struct ds_state *state,
     const uint8_t *key,
     uint8_t key_length,
     uint16_t *bucket_out
 );
 
 enum ds_model_error ds_subscribers_notify_change(
-    struct micros_ds_state *state,
-    const struct micros_ds_io *io,
+    struct ds_state *state,
+    const struct ds_io *io,
     const uint8_t *key,
     uint8_t key_length,
     uint32_t old_type,
@@ -108,26 +108,26 @@ enum ds_model_error ds_subscribers_notify_change(
 );
 
 uint32_t ds_subscriber_purge_endpoint(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     endpoint_t endpoint
 );
 
 enum ds_model_error ds_handle_subscribe(
-    struct micros_ds_state *state,
-    const struct micros_ds_io *io,
+    struct ds_state *state,
+    const struct ds_io *io,
     const struct ds_request *request,
     struct ds_reply_fields *reply
 );
 
 enum ds_model_error ds_handle_unsubscribe(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     const struct ds_request *request,
     struct ds_reply_fields *reply
 );
 
 enum ds_model_error ds_handle_check(
-    struct micros_ds_state *state,
-    const struct micros_ds_io *io,
+    struct ds_state *state,
+    const struct ds_io *io,
     const struct ds_request *request,
     struct ds_reply_fields *reply
 );

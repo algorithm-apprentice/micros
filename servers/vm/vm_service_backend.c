@@ -185,9 +185,9 @@ static enum vm_service_error vm_backend_sync_cgroup_noop(
     return VM_SERVICE_OK;
 }
 
-const struct micros_vm_service_backend *vm_service_runtime_backend(void)
+const struct vm_service_backend *vm_service_runtime_backend(void)
 {
-    static const struct micros_vm_service_backend backend = {
+    static const struct vm_service_backend backend = {
         .copy_from = vm_backend_copy,
         .load_begin = vm_backend_begin,
         .scratch_map = vm_backend_map,

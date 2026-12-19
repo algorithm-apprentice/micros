@@ -50,7 +50,7 @@ static uint64_t vm_validation_digest_zero_bytes(
 }
 
 static uint64_t vm_validation_digest_active_frame_states(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     size_t managed_frame_count,
     uint64_t digest
 )
@@ -67,7 +67,7 @@ static uint64_t vm_validation_digest_active_frame_states(
 }
 
 static bool vm_validation_free_tail_is_zero(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     size_t managed_frame_count
 )
 {
@@ -100,7 +100,7 @@ static bool vm_validation_free_tail_is_zero(
 }
 
 static bool vm_core_boot_header_matches_summary(
-    const struct micros_vm_state *state
+    const struct vm_state *state
 )
 {
     const struct vm_boot_header *header =
@@ -125,7 +125,7 @@ static bool vm_core_boot_header_matches_summary(
 }
 
 static bool vm_core_boot_database_is_immutable(
-    const struct micros_vm_state *state
+    const struct vm_state *state
 )
 {
     const uint8_t *bytes = (const uint8_t *)state->boot_info;
@@ -193,7 +193,7 @@ static bool vm_core_boot_database_is_immutable(
 }
 
 static bool vm_core_transaction_buffers_are_canonical(
-    const struct micros_vm_state *state
+    const struct vm_state *state
 )
 {
     if (state->transaction.fork_parent_load_token != 0) {
@@ -236,10 +236,10 @@ static bool vm_core_transaction_buffers_are_canonical(
 }
 
 static bool vm_core_transaction_plans_are_canonical(
-    const struct micros_vm_state *state
+    const struct vm_state *state
 )
 {
-    struct micros_application_stack_plan stack_plan;
+    struct application_stack_plan stack_plan;
 
     if (state->transaction.fork_parent_load_token != 0) {
         return (
@@ -270,11 +270,11 @@ static bool vm_core_transaction_plans_are_canonical(
             state->transaction.executable_size,
             &state->transaction.elf_plan
         )
-        || micros_application_stack_plan(
+        || application_stack_plan(
             state->request_bytes,
             state->transaction.request_size,
             &stack_plan
-        ) != MICROS_APPLICATION_STACK_OK
+        ) != APPLICATION_STACK_OK
     ) {
         return false;
     }
@@ -285,7 +285,7 @@ static bool vm_core_transaction_plans_are_canonical(
 }
 
 static bool vm_core_transaction_header_is_canonical(
-    const struct micros_vm_state *state
+    const struct vm_state *state
 )
 {
     const struct vm_service_load_transaction *transaction =
@@ -401,7 +401,7 @@ static bool vm_core_transaction_header_is_canonical(
 }
 
 static bool vm_core_transaction_frames_are_ordered(
-    const struct micros_vm_state *state
+    const struct vm_state *state
 )
 {
     const struct vm_service_load_transaction *transaction = &state->transaction;
@@ -447,7 +447,7 @@ static bool vm_core_transaction_frames_are_ordered(
 }
 
 static bool vm_core_transaction_common_is_canonical(
-    const struct micros_vm_state *state
+    const struct vm_state *state
 )
 {
     return vm_core_transaction_header_is_canonical(state)
@@ -456,7 +456,7 @@ static bool vm_core_transaction_common_is_canonical(
 }
 
 static bool vm_core_record_matches_transaction(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     const struct vm_mapping_record *record
 )
 {
@@ -566,7 +566,7 @@ struct vm_validation_counts {
 };
 
 static bool validate_local_frame_states(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     struct vm_validation_counts *counts
 )
 {
@@ -621,7 +621,7 @@ static bool validate_local_frame_states(
 }
 
 static bool validate_table_entry(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     const struct vm_mapping_record *record,
     size_t entry_index,
     uint64_t frame_index
@@ -653,7 +653,7 @@ static bool validate_table_entry(
 }
 
 static bool validate_data_entry(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     const struct vm_mapping_record *record,
     size_t entry_index,
     uint64_t frame_index
@@ -694,7 +694,7 @@ static bool validate_data_entry(
 }
 
 static bool validate_record_entries(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     size_t slot,
     struct vm_validation_counts *counts
 )
@@ -761,7 +761,7 @@ static bool finish_mapping_key_check(struct vm_key_view *keys)
     return vm_keys_end(keys) && unique;
 }
 
-static bool mapping_keys_are_unique(const struct micros_vm_state *state)
+static bool mapping_keys_are_unique(const struct vm_state *state)
 {
     struct vm_key_view keys;
 
@@ -810,7 +810,7 @@ invalid:
 }
 
 static bool validate_mapping_records(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     struct vm_validation_counts *counts
 )
 {
@@ -865,7 +865,7 @@ static bool validate_mapping_records(
 }
 
 static bool validate_idle_phase(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     const struct vm_validation_counts *counts,
     bool allow_staged_inputs
 )
@@ -895,7 +895,7 @@ static bool validate_idle_phase(
 }
 
 static bool validate_input_copied_phase(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     const struct vm_validation_counts *counts
 )
 {
@@ -916,7 +916,7 @@ static bool validate_input_copied_phase(
 }
 
 static bool validate_loading_phase(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     const struct vm_validation_counts *counts
 )
 {
@@ -941,7 +941,7 @@ static bool validate_loading_phase(
 }
 
 static bool validate_frozen_phase(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     const struct vm_validation_counts *counts
 )
 {
@@ -965,7 +965,7 @@ static bool validate_frozen_phase(
 }
 
 static bool validate_exit_releasing_phase(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     const struct vm_validation_counts *counts
 )
 {
@@ -987,7 +987,7 @@ static bool validate_exit_releasing_phase(
 }
 
 static bool validate_loader_phase(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     const struct vm_validation_counts *counts,
     bool allow_staged_idle_inputs
 )
@@ -1014,7 +1014,7 @@ static bool validate_loader_phase(
     }
 }
 
-static bool cached_frames_are_valid(const struct micros_vm_state *state)
+static bool cached_frames_are_valid(const struct vm_state *state)
 {
     for (size_t index = 0; index < state->free_page_cache_count; ++index) {
         if (!vm_core_initial_frame_is_free(state, state->free_page_cache[index])) {
@@ -1025,7 +1025,7 @@ static bool cached_frames_are_valid(const struct micros_vm_state *state)
 }
 
 enum vm_core_error vm_core_validate_state(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     bool allow_staged_idle_inputs
 )
 {
@@ -1080,13 +1080,13 @@ enum vm_core_error vm_core_validate_state(
 }
 
 enum vm_core_error vm_state_validate(
-    const struct micros_vm_state *state
+    const struct vm_state *state
 )
 {
     return vm_core_validate_state(state, false);
 }
 
-static bool selected_geometry_is_valid(const struct micros_vm_state *state)
+static bool selected_geometry_is_valid(const struct vm_state *state)
 {
     const struct vm_boot_header *header = &state->boot_info->header;
     uint64_t total = 0;
@@ -1122,7 +1122,7 @@ static bool selected_geometry_is_valid(const struct micros_vm_state *state)
     return total == header->managed_frame_count;
 }
 
-bool vm_core_selected_record_is_valid(const struct micros_vm_state *state, size_t slot)
+bool vm_core_selected_record_is_valid(const struct vm_state *state, size_t slot)
 {
     const struct vm_mapping_record *record;
 
@@ -1154,7 +1154,7 @@ bool vm_core_selected_record_is_valid(const struct micros_vm_state *state, size_
     );
 }
 
-static bool selected_input_frames_are_reserved(const struct micros_vm_state *state)
+static bool selected_input_frames_are_reserved(const struct vm_state *state)
 {
     const struct vm_service_load_transaction *transaction = &state->transaction;
 
@@ -1174,7 +1174,7 @@ static bool selected_input_frames_are_reserved(const struct micros_vm_state *sta
     return true;
 }
 
-static bool retained_segments_are_valid(const struct micros_vm_state *state)
+static bool retained_segments_are_valid(const struct vm_state *state)
 {
     const struct vm_elf_plan *plan = &state->transaction.elf_plan;
     uint64_t virtual_end = MICROS_APPLICATION_ENTRY;
@@ -1208,7 +1208,7 @@ static bool retained_segments_are_valid(const struct micros_vm_state *state)
     return pages == plan->page_count;
 }
 
-static bool retained_stack_is_valid(const struct micros_application_stack_plan *plan)
+static bool retained_stack_is_valid(const struct application_stack_plan *plan)
 {
     uint32_t start;
 
@@ -1230,7 +1230,7 @@ static bool retained_stack_is_valid(const struct micros_application_stack_plan *
         && plan->strings_offset < start + plan->frame_size;
 }
 
-static bool retained_image_page_is_valid(const struct micros_vm_state *state, size_t page_index)
+static bool retained_image_page_is_valid(const struct vm_state *state, size_t page_index)
 {
     const struct vm_elf_plan *plan = &state->transaction.elf_plan;
     const struct vm_image_page *page = &plan->pages[page_index];
@@ -1261,7 +1261,7 @@ static bool retained_image_page_is_valid(const struct micros_vm_state *state, si
     return false;
 }
 
-static bool selected_load_page_is_valid(const struct micros_vm_state *state, size_t index)
+static bool selected_load_page_is_valid(const struct vm_state *state, size_t index)
 {
     const struct vm_service_load_transaction *transaction = &state->transaction;
     const struct vm_mapping_record *record = &state->mapping_records[transaction->process.slot];
@@ -1288,7 +1288,7 @@ static bool selected_load_page_is_valid(const struct micros_vm_state *state, siz
         && validate_data_entry(state, record, entry_index, frame_index);
 }
 
-static bool retained_load_set_is_valid(const struct micros_vm_state *state)
+static bool retained_load_set_is_valid(const struct vm_state *state)
 {
     if (!vm_core_transaction_frames_are_ordered(state)) {
         return false;
@@ -1305,7 +1305,7 @@ static bool retained_load_set_is_valid(const struct micros_vm_state *state)
         && vm_core_record_matches_transaction(state, &state->mapping_records[state->transaction.process.slot]);
 }
 
-enum vm_core_error vm_core_validate_selected_state(const struct micros_vm_state *state)
+enum vm_core_error vm_core_validate_selected_state(const struct vm_state *state)
 {
     MICROS_VM01_WORK_HIT("vm01-service-selected", MICROS_WORK_OWNER_VM_SERVICE,
                         MICROS_WORK_KIND_INDEX_PROBE, 1);

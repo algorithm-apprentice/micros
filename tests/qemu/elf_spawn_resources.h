@@ -53,11 +53,11 @@ struct elf_spawn_kernel_resources {
 
 struct elf_spawn_service_resources {
     struct pm_table pm;
-    struct micros_pm_coordinator coordinator;
-    struct micros_vm_state vm;
+    struct pm_coordinator coordinator;
+    struct vm_state vm;
     struct micros_vm_boot_info boot_info;
-    struct micros_vfs_state vfs;
-    struct micros_ramfs_state ramfs;
+    struct vfs_state vfs;
+    struct ramfs_state ramfs;
     struct tty_service_state tty;
     struct tty_uart_state uart;
 };

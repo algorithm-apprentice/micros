@@ -116,23 +116,23 @@ bool vm_image_address_ranges_overlap(
 
 /* ---- Application stack layout planning & page construction ---- */
 
-static enum micros_application_stack_error vm_image_plan_decoded_stack(
-    const struct micros_spawn_request *request,
-    struct micros_application_stack_plan *plan
+static enum application_stack_error vm_image_plan_decoded_stack(
+    const struct spawn_request *request,
+    struct application_stack_plan *plan
 )
 {
-    struct micros_application_stack_plan candidate;
-    struct micros_spawn_stack_layout layout;
+    struct application_stack_plan candidate;
+    struct spawn_stack_layout layout;
     enum spawn_stack_layout_error layout_error;
     size_t frame_offset;
 
     vm_image_zero_bytes((uint8_t *)&candidate, sizeof(candidate));
     layout_error = spawn_stack_layout_plan(request, &layout);
     if (layout_error == SPAWN_STACK_LAYOUT_ERROR_ARGUMENT) {
-        return MICROS_APPLICATION_STACK_ERROR_ARGUMENT;
+        return APPLICATION_STACK_ERROR_ARGUMENT;
     }
     if (layout_error != SPAWN_STACK_LAYOUT_OK) {
-        return MICROS_APPLICATION_STACK_ERROR_TOO_BIG;
+        return APPLICATION_STACK_ERROR_TOO_BIG;
     }
 
     frame_offset = MICROS_APPLICATION_STACK_PAGE_SIZE - layout.occupied_size;
@@ -145,56 +145,56 @@ static enum micros_application_stack_error vm_image_plan_decoded_stack(
     candidate.auxiliary_offset = (uint32_t)frame_offset + layout.auxiliary_offset;
     candidate.strings_offset = (uint32_t)frame_offset + layout.strings_offset;
     vm_image_copy_bytes((uint8_t *)plan, (const uint8_t *)&candidate, sizeof(*plan));
-    return MICROS_APPLICATION_STACK_OK;
+    return APPLICATION_STACK_OK;
 }
 
-static enum micros_application_stack_error vm_image_decode_and_plan_stack(
+static enum application_stack_error vm_image_decode_and_plan_stack(
     const uint8_t *request_bytes,
     size_t request_size,
-    struct micros_spawn_request *request,
-    struct micros_application_stack_plan *plan
+    struct spawn_request *request,
+    struct application_stack_plan *plan
 )
 {
     enum spawn_request_error decode_error =
         spawn_request_decode(request_bytes, request_size, request);
 
     if (decode_error == SPAWN_REQUEST_ERROR_ARGUMENT) {
-        return MICROS_APPLICATION_STACK_ERROR_ARGUMENT;
+        return APPLICATION_STACK_ERROR_ARGUMENT;
     }
     if (decode_error != SPAWN_REQUEST_OK) {
-        return MICROS_APPLICATION_STACK_ERROR_MALFORMED;
+        return APPLICATION_STACK_ERROR_MALFORMED;
     }
     return vm_image_plan_decoded_stack(request, plan);
 }
 
-enum micros_application_stack_error micros_application_stack_plan(
+enum application_stack_error application_stack_plan(
     const uint8_t *request_bytes,
     size_t request_size,
-    struct micros_application_stack_plan *plan
+    struct application_stack_plan *plan
 )
 {
-    struct micros_spawn_request request;
-    struct micros_application_stack_plan candidate;
-    enum micros_application_stack_error error;
+    struct spawn_request request;
+    struct application_stack_plan candidate;
+    enum application_stack_error error;
 
     if (request_bytes == NULL || plan == NULL) {
-        return MICROS_APPLICATION_STACK_ERROR_ARGUMENT;
+        return APPLICATION_STACK_ERROR_ARGUMENT;
     }
     error = vm_image_decode_and_plan_stack(request_bytes, request_size, &request, &candidate);
-    if (error != MICROS_APPLICATION_STACK_OK) {
+    if (error != APPLICATION_STACK_OK) {
         return error;
     }
     vm_image_copy_bytes((uint8_t *)plan, (const uint8_t *)&candidate, sizeof(*plan));
-    return MICROS_APPLICATION_STACK_OK;
+    return APPLICATION_STACK_OK;
 }
 
-enum micros_application_stack_error micros_application_stack_build(
+enum application_stack_error application_stack_build(
     const uint8_t *request_bytes,
     size_t request_size,
-    const struct micros_application_stack_values *values,
+    const struct application_stack_values *values,
     uint8_t *stack_page,
     size_t stack_page_size,
-    struct micros_application_stack_plan *plan
+    struct application_stack_plan *plan
 )
 {
     static const uint64_t auxiliary_types[MICROS_APPLICATION_AUXV_COUNT] = {
@@ -205,10 +205,10 @@ enum micros_application_stack_error micros_application_stack_build(
         MICROS_AT_VM_ENDPOINT,
         MICROS_AT_NULL,
     };
-    struct micros_spawn_request request;
-    struct micros_application_stack_plan candidate;
+    struct spawn_request request;
+    struct application_stack_plan candidate;
     uint64_t auxiliary_values[MICROS_APPLICATION_AUXV_COUNT];
-    enum micros_application_stack_error error;
+    enum application_stack_error error;
     size_t string_offset;
     size_t index;
 
@@ -227,10 +227,10 @@ enum micros_application_stack_error micros_application_stack_build(
         || values->pid == 0
         || vm_image_ranges_overlap(request_bytes, request_size, stack_page, stack_page_size)
     ) {
-        return MICROS_APPLICATION_STACK_ERROR_ARGUMENT;
+        return APPLICATION_STACK_ERROR_ARGUMENT;
     }
     error = vm_image_decode_and_plan_stack(request_bytes, request_size, &request, &candidate);
-    if (error != MICROS_APPLICATION_STACK_OK) {
+    if (error != APPLICATION_STACK_OK) {
         return error;
     }
 
@@ -276,5 +276,5 @@ enum micros_application_stack_error micros_application_stack_build(
     }
 
     vm_image_copy_bytes((uint8_t *)plan, (const uint8_t *)&candidate, sizeof(*plan));
-    return MICROS_APPLICATION_STACK_OK;
+    return APPLICATION_STACK_OK;
 }

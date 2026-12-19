@@ -167,7 +167,7 @@ static enum sched_result reply_code(const struct ipc_message *reply)
 
 static bool test_validation_and_access(void)
 {
-    struct micros_sched_state state;
+    struct sched_state state;
     struct mock_kernel_backend mock;
     struct sched_backend backend = {
         .context = &mock,
@@ -232,7 +232,7 @@ static bool test_validation_and_access(void)
 
 static bool test_lifecycle_decay_balance_and_cleanup(void)
 {
-    struct micros_sched_state state;
+    struct sched_state state;
     struct mock_kernel_backend mock;
     struct sched_backend backend = {
         .context = &mock,
@@ -383,7 +383,7 @@ static int64_t mock_sched_grant_copy_to(
 
 static bool test_query_load_ipc(void)
 {
-    struct micros_sched_state state;
+    struct sched_state state;
     struct sched_backend backend = {
         .context = NULL,
         .set_policy = NULL,

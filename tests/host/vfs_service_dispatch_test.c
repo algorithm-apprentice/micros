@@ -116,7 +116,7 @@ static bool prepare_pm_control_image(struct vfs_service_test_context *context,
     grant_t grant;
     size_t request_size;
     size_t index;
-    struct micros_vfs_io checked_io;
+    struct vfs_io checked_io;
 
     EXPECT_TRUE(vfs_service_test_initialize_fixture(context));
     checked_io = context->fixture.io;
@@ -295,7 +295,7 @@ static bool service_dispatches_pm_control(struct vfs_service_test_context *conte
             reject_invalid_pm_control_messages(context));
 }
 
-static bool service_process_exists(const struct micros_vfs_state *state,
+static bool service_process_exists(const struct vfs_state *state,
                                    endpoint_t endpoint) {
     size_t index;
 
@@ -309,7 +309,7 @@ static bool service_process_exists(const struct micros_vfs_state *state,
 }
 
 static bool service_dispatches_exit_process(struct vfs_service_test_context *context) {
-    static struct micros_vfs_state snapshot;
+    static struct vfs_state snapshot;
     struct pm_control_dispatch_scenario scenario = {0};
     struct ipc_message message;
     struct vfs_service_reply_action action;

@@ -261,7 +261,7 @@ static bool fake_spawn(
     struct ipc_message *message
 )
 {
-    struct micros_spawn_request request;
+    struct spawn_request request;
 
     if (
         message->type != PM_MESSAGE_SPAWN

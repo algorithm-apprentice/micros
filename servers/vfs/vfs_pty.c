@@ -47,13 +47,13 @@ bool vfs_ctty_path_is_selected(const uint8_t *path, uint32_t length)
     return path != NULL && length == sizeof(name) && pty_path_equals(path, name, sizeof(name));
 }
 
-bool vfs_has_console(const struct micros_vfs_state *state, const struct vfs_process_record *process)
+bool vfs_has_console(const struct vfs_state *state, const struct vfs_process_record *process)
 {
     return process->has_ctty && state->ctty_sid != 0 && process->sid == state->ctty_sid;
 }
 
 bool vfs_is_background_tty(
-    const struct micros_vfs_state *state, size_t process_slot, const struct vfs_open_file *file
+    const struct vfs_state *state, size_t process_slot, const struct vfs_open_file *file
 )
 {
     const struct vfs_process_record *proc = &state->processes[process_slot];
@@ -62,7 +62,7 @@ bool vfs_is_background_tty(
         return vfs_has_console(state, proc) && proc->pgid != state->ctty_fg_pgid;
     }
     if (file->kind == VFS_OBJECT_PTY_SLAVE) {
-        const struct micros_vfs_pty *pair = &state->ptys[file->pty - 1];
+        const struct vfs_pty *pair = &state->ptys[file->pty - 1];
 
         return pair->session != 0 && pair->session == proc->sid && proc->pgid != pair->foreground;
     }
@@ -70,8 +70,8 @@ bool vfs_is_background_tty(
 }
 
 bool vfs_park_bg_job(
-    struct micros_vfs_state *state, size_t process_slot, const struct vfs_open_file *file,
-    const struct vfs_request *request, bool is_ttou, const struct micros_vfs_io *io,
+    struct vfs_state *state, size_t process_slot, const struct vfs_open_file *file,
+    const struct vfs_request *request, bool is_ttou, const struct vfs_io *io,
     enum micros_vfs_result *immediate_result
 )
 {
@@ -111,7 +111,7 @@ bool vfs_park_bg_job(
     return true;
 }
 
-bool vfs_pty_post_signal(struct micros_vfs_pty *pair, uint8_t signal_event, const struct micros_vfs_io *io)
+bool vfs_pty_post_signal(struct vfs_pty *pair, uint8_t signal_event, const struct vfs_io *io)
 {
     if (pair->session == 0 || signal_event == 0) {
         return true;
@@ -126,7 +126,7 @@ bool vfs_pty_post_signal(struct micros_vfs_pty *pair, uint8_t signal_event, cons
     return true;
 }
 
-uint16_t vfs_pty_for_session(const struct micros_vfs_state *state, uint64_t session)
+uint16_t vfs_pty_for_session(const struct vfs_state *state, uint64_t session)
 {
     if (session != 0) {
         for (uint16_t i = 0; i < VFS_PTY_CAPACITY; ++i) {
@@ -148,25 +148,25 @@ static bool pty_endpoint_is_master(const struct vfs_open_file *file)
     return file->kind == VFS_OBJECT_PTY_MASTER;
 }
 
-static bool pty_slave_is_visible(const struct micros_vfs_pty *pair)
+static bool pty_slave_is_visible(const struct vfs_pty *pair)
 {
     return pair->master_open && pair->granted;
 }
 
-bool vfs_pty_file_is_valid(const struct micros_vfs_state *state, const struct vfs_open_file *file)
+bool vfs_pty_file_is_valid(const struct vfs_state *state, const struct vfs_open_file *file)
 {
     if (!vfs_reference_is_valid(file->pty, VFS_PTY_CAPACITY)
         || file->vnode != 0 || file->position != 0
         || (file->open_flags & ~VFS_STATUS_SETTABLE_MASK) != file->access) {
         return false;
     }
-    const struct micros_vfs_pty *pair = &state->ptys[file->pty - 1];
+    const struct vfs_pty *pair = &state->ptys[file->pty - 1];
 
     return pty_endpoint_is_master(file) ? pair->master_open : pair->slave_refs != 0;
 }
 
 void vfs_pty_open(
-    struct micros_vfs_state *state, size_t process_slot, size_t descriptor, size_t file_slot,
+    struct vfs_state *state, size_t process_slot, size_t descriptor, size_t file_slot,
     const struct vfs_request *request, struct vfs_result_action *action
 )
 {
@@ -199,7 +199,7 @@ void vfs_pty_open(
     }
     if (master) {
         for (index = 1; index <= VFS_PTY_CAPACITY; ++index) {
-            const struct micros_vfs_pty *pair = &state->ptys[index - 1];
+            const struct vfs_pty *pair = &state->ptys[index - 1];
 
             if (!pair->master_open && pair->slave_refs == 0 && pair->hangup_session == 0) {
                 break;
@@ -209,12 +209,12 @@ void vfs_pty_open(
             vfs_prepare_result(request, VFS_RESULT_AGAIN, action);
             return;
         }
-        struct micros_vfs_pty *pair = &state->ptys[index - 1];
+        struct vfs_pty *pair = &state->ptys[index - 1];
 
         tty_ldisc_init(&pair->line);
         pair->master_open = true;
     } else {
-        struct micros_vfs_pty *pair = &state->ptys[index - 1];
+        struct vfs_pty *pair = &state->ptys[index - 1];
 
         uint32_t wanted = ((access & VFS_ACCESS_READ) != 0 ? VFS_R_OK : 0)
             | ((access & VFS_ACCESS_WRITE) != 0 ? VFS_W_OK : 0);
@@ -240,7 +240,7 @@ void vfs_pty_open(
 }
 
 static void pty_metadata(
-    const struct micros_vfs_pty *slave, uint16_t index, struct vfs_result_action *action
+    const struct vfs_pty *slave, uint16_t index, struct vfs_result_action *action
 )
 {
     action->mode = slave == NULL ? PTY_MASTER_MODE : PTY_SLAVE_MODE;
@@ -251,7 +251,7 @@ static void pty_metadata(
 }
 
 void vfs_pty_fstat(
-    const struct micros_vfs_state *state, const struct vfs_open_file *file,
+    const struct vfs_state *state, const struct vfs_open_file *file,
     struct vfs_result_action *action
 )
 {
@@ -263,7 +263,7 @@ void vfs_pty_fstat(
 }
 
 void vfs_pty_path_metadata(
-    const struct micros_vfs_state *state, size_t process_slot, const struct vfs_request *request,
+    const struct vfs_state *state, size_t process_slot, const struct vfs_request *request,
     struct vfs_result_action *action
 )
 {
@@ -291,7 +291,7 @@ void vfs_pty_path_metadata(
         vfs_prepare_result(request, VFS_RESULT_NOT_FOUND, action);
         return;
     }
-    const struct micros_vfs_pty *pair = master ? NULL : &state->ptys[index - 1];
+    const struct vfs_pty *pair = master ? NULL : &state->ptys[index - 1];
     vfs_prepare_result(request, VFS_RESULT_OK, action);
     pty_metadata(pair, index, action);
     if (request->type == VFS_MESSAGE_ACCESS) {
@@ -308,7 +308,7 @@ void vfs_pty_path_metadata(
 }
 
 enum vfs_core_error vfs_pty_detach_session(
-    struct micros_vfs_pty *pair, const struct micros_vfs_io *io, bool manager_closed
+    struct vfs_pty *pair, const struct vfs_io *io, bool manager_closed
 )
 {
     if (pair->session == 0) {
@@ -337,7 +337,7 @@ enum vfs_core_error vfs_pty_detach_session(
     return VFS_CORE_OK;
 }
 
-static void pty_take_input_signals(struct micros_vfs_pty *pair, struct vfs_control_result_action *action)
+static void pty_take_input_signals(struct vfs_pty *pair, struct vfs_control_result_action *action)
 {
     if (pair->input_signals != 0) {
         action->descriptor_token = pair->session != 0 ? pair->session : pair->hangup_session;
@@ -349,7 +349,7 @@ static void pty_take_input_signals(struct micros_vfs_pty *pair, struct vfs_contr
 }
 
 enum vfs_core_error vfs_pty_job(
-    struct micros_vfs_state *state, const struct vfs_control_request *request,
+    struct vfs_state *state, const struct vfs_control_request *request,
     struct vfs_control_result_action *action
 )
 {
@@ -370,7 +370,7 @@ enum vfs_core_error vfs_pty_job(
             return VFS_CORE_OK;
         }
         for (size_t i = 0; i < VFS_PTY_CAPACITY; ++i) {
-            struct micros_vfs_pty *pair = &state->ptys[i];
+            struct vfs_pty *pair = &state->ptys[i];
 
             if (pair->input_signals != 0) {
                 pty_take_input_signals(pair, action);
@@ -407,7 +407,7 @@ enum vfs_core_error vfs_pty_job(
         action->result = VFS_CONTROL_RESULT_STATE;
         return VFS_CORE_OK;
     }
-    struct micros_vfs_pty *pair = &state->ptys[file->pty - 1];
+    struct vfs_pty *pair = &state->ptys[file->pty - 1];
     const struct vfs_process_record *process = &state->processes[process_slot];
 
     if (request->semantic_pid != process->sid) {
@@ -434,13 +434,13 @@ enum vfs_core_error vfs_pty_job(
 }
 
 enum vfs_core_error vfs_pty_release(
-    struct micros_vfs_state *state, const struct vfs_open_file *file, const struct micros_vfs_io *io
+    struct vfs_state *state, const struct vfs_open_file *file, const struct vfs_io *io
 )
 {
     if (!vfs_pty_file_is_valid(state, file)) {
         return VFS_CORE_ERROR_INVARIANT;
     }
-    struct micros_vfs_pty *pair = &state->ptys[file->pty - 1];
+    struct vfs_pty *pair = &state->ptys[file->pty - 1];
 
     if (pty_endpoint_is_master(file)) {
         if (vfs_pty_detach_session(pair, io, true) != VFS_CORE_OK) {
@@ -458,7 +458,7 @@ enum vfs_core_error vfs_pty_release(
     enum vfs_core_error error = vfs_pty_wake(state, file->pty, io);
 
     if (error == VFS_CORE_OK && !pair->master_open && pair->slave_refs == 0) {
-        size_t control_size = offsetof(struct micros_vfs_pty, master_open);
+        size_t control_size = offsetof(struct vfs_pty, master_open);
 
         vfs_zero_bytes((uint8_t *)pair + control_size, sizeof(*pair) - control_size);
     }
@@ -466,7 +466,7 @@ enum vfs_core_error vfs_pty_release(
 }
 
 static enum vfs_core_error pty_ioctl_copy(
-    const struct vfs_request *request, const struct micros_vfs_io *io,
+    const struct vfs_request *request, const struct vfs_io *io,
     enum vfs_client_direction direction, void *data, size_t size, struct vfs_result_action *action
 )
 {
@@ -479,7 +479,7 @@ static enum vfs_core_error pty_ioctl_copy(
 
 static enum vfs_core_error pty_name(
     const struct vfs_open_file *file, const struct vfs_request *request,
-    const struct micros_vfs_io *io, struct vfs_result_action *action
+    const struct vfs_io *io, struct vfs_result_action *action
 )
 {
     char subsidiary[] = "/dev/pts/0";
@@ -506,7 +506,7 @@ static enum vfs_core_error pty_name(
     return error;
 }
 
-static bool pty_output_drained(const struct micros_vfs_pty *pair, bool master)
+static bool pty_output_drained(const struct vfs_pty *pair, bool master)
 {
     /* Manager bytes in the line discipline have reached the slave. Only
      * a retained write has manager output still waiting to be transmitted. */
@@ -514,7 +514,7 @@ static bool pty_output_drained(const struct micros_vfs_pty *pair, bool master)
         : pair->output_count == 0 && pair->first_waiter[VFS_PTY_SLAVE_WRITE] == 0;
 }
 
-static void pty_flush_queues(struct micros_vfs_pty *pair, bool master, uint64_t selector)
+static void pty_flush_queues(struct vfs_pty *pair, bool master, uint64_t selector)
 {
     bool flush_input = selector != TERMIOS_TCOFLUSH;
     bool flush_output = selector != TERMIOS_TCIFLUSH;
@@ -533,7 +533,7 @@ static void pty_flush_queues(struct micros_vfs_pty *pair, bool master, uint64_t 
 }
 
 static enum vfs_core_error pty_set_attributes(
-    struct micros_vfs_pty *pair, bool master, const struct vfs_request *request, const struct micros_vfs_io *io,
+    struct vfs_pty *pair, bool master, const struct vfs_request *request, const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -567,7 +567,7 @@ static enum vfs_core_error pty_set_attributes(
 }
 
 static enum micros_vfs_result pty_scalar_ioctl(
-    struct micros_vfs_pty *pair, const struct vfs_process_record *process,
+    struct vfs_pty *pair, const struct vfs_process_record *process,
     const struct vfs_open_file *file, const struct vfs_request *request
 )
 {
@@ -613,11 +613,11 @@ static enum micros_vfs_result pty_scalar_ioctl(
 }
 
 enum vfs_core_error vfs_pty_ioctl(
-    struct micros_vfs_state *state, size_t process_slot, const struct vfs_open_file *file,
-    const struct vfs_request *request, const struct micros_vfs_io *io, struct vfs_result_action *action
+    struct vfs_state *state, size_t process_slot, const struct vfs_open_file *file,
+    const struct vfs_request *request, const struct vfs_io *io, struct vfs_result_action *action
 )
 {
-    struct micros_vfs_pty *pair = &state->ptys[file->pty - 1];
+    struct vfs_pty *pair = &state->ptys[file->pty - 1];
     enum vfs_core_error error = VFS_CORE_OK;
     size_t returned = 0;
     bool wake = false;

@@ -380,7 +380,7 @@ static const struct vm_dynamic_backend fake_backend = {
     .release_shared_frame = fake_release_shared_frame,
 };
 
-static struct micros_vm_region_store store;
+static struct vm_region_store store;
 
 static bool test_protocol_codec(void)
 {
@@ -1993,7 +1993,7 @@ static void test_query_static_maps(
 
 static bool test_vm_aslr_and_query_maps(void)
 {
-    static struct micros_vm_region_store store;
+    static struct vm_region_store store;
     struct fake_vm_env env;
     struct vm_dynamic_backend be = fake_backend;
     struct ipc_message req;
@@ -2137,7 +2137,7 @@ static bool test_vm_aslr_and_query_maps(void)
 
 static bool test_high_va_multi_l1_cow_fork_and_teardown(void)
 {
-    static struct micros_vm_region_store store;
+    static struct vm_region_store store;
     struct fake_vm_env env;
     struct ipc_message req;
     struct ipc_message reply;

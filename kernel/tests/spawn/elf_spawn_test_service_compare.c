@@ -69,7 +69,7 @@ static bool same_or_rotated_ep(endpoint_t a, endpoint_t b)
 }
 
 static bool same_coordinator(
-    const struct micros_pm_coordinator *a, const struct micros_pm_coordinator *b
+    const struct pm_coordinator *a, const struct pm_coordinator *b
 )
 {
     return (
@@ -94,15 +94,15 @@ static bool same_coordinator(
 }
 
 static bool same_vfs(
-    const struct micros_vfs_state *a, const struct micros_vfs_state *b
+    const struct vfs_state *a, const struct vfs_state *b
 )
 {
-    size_t ramfs_ep_off = offsetof(struct micros_vfs_state, ramfs_endpoint);
+    size_t ramfs_ep_off = offsetof(struct vfs_state, ramfs_endpoint);
     size_t after_net_off =
-        offsetof(struct micros_vfs_state, net_endpoint) + sizeof(a->net_endpoint);
-    size_t tty_req_off = offsetof(struct micros_vfs_state, next_tty_request_id);
-    size_t metadata = offsetof(struct micros_vfs_state, client_page_owner);
-    size_t pages = offsetof(struct micros_vfs_state, client_page);
+        offsetof(struct vfs_state, net_endpoint) + sizeof(a->net_endpoint);
+    size_t tty_req_off = offsetof(struct vfs_state, next_tty_request_id);
+    size_t metadata = offsetof(struct vfs_state, client_page_owner);
+    size_t pages = offsetof(struct vfs_state, client_page);
 
     return (
         elf_spawn_resource_bytes_equal(a, b, ramfs_ep_off)
@@ -129,7 +129,7 @@ static bool same_vfs(
 }
 
 static bool tty_input_is_empty_and_zero(
-    const struct micros_tty_state *state
+    const struct tty_state *state
 )
 {
     return state->ldisc.input_head < TTY_INPUT_CAPACITY
@@ -143,8 +143,8 @@ static bool tty_input_is_empty_and_zero(
 }
 
 static bool same_terminal(
-    const struct micros_tty_state *a,
-    const struct micros_tty_state *b,
+    const struct tty_state *a,
+    const struct tty_state *b,
     bool normalize_empty_heads
 )
 {
@@ -230,7 +230,7 @@ static bool same_uart(
 
 static bool vm_allocator_hints_are_valid(const struct elf_spawn_service_resources *snapshot)
 {
-    const struct micros_vm_state *state = &snapshot->vm;
+    const struct vm_state *state = &snapshot->vm;
     uint64_t managed = state->boot_summary.managed_frame_count;
 
     if (managed == 0 || managed > VM_MAX_MANAGED_FRAMES
@@ -263,17 +263,17 @@ static bool same_vm(
     const struct elf_spawn_service_resources *b
 )
 {
-    size_t suffix = offsetof(struct micros_vm_state, executable_header);
+    size_t suffix = offsetof(struct vm_state, executable_header);
 
     return vm_allocator_hints_are_valid(a) && vm_allocator_hints_are_valid(b)
         && elf_spawn_resource_bytes_equal(&a->vm, &b->vm,
-            offsetof(struct micros_vm_state, allocation_origin))
+            offsetof(struct vm_state, allocation_origin))
         && elf_spawn_resource_bytes_equal(
             (const uint8_t *)&a->vm + suffix, (const uint8_t *)&b->vm + suffix, sizeof(a->vm) - suffix);
 }
 
 static bool same_ramfs(
-    const struct micros_ramfs_state *a, const struct micros_ramfs_state *b
+    const struct ramfs_state *a, const struct ramfs_state *b
 )
 {
     size_t index;

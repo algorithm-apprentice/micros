@@ -19,7 +19,7 @@ static uint32_t sock_loopback_nbo(void)
     return sock_be32_io(UINT32_C(0x7f000001));
 }
 
-static void ring_push(struct micros_vfs_socket *dst, const uint8_t *src, size_t len)
+static void ring_push(struct vfs_socket *dst, const uint8_t *src, size_t len)
 {
     size_t tail = ((size_t)dst->rx_head + (size_t)dst->rx_count) % VFS_SOCKET_BUF_SIZE;
     size_t first = VFS_SOCKET_BUF_SIZE - tail;
@@ -34,7 +34,7 @@ static void ring_push(struct micros_vfs_socket *dst, const uint8_t *src, size_t 
     dst->rx_count = (uint16_t)((size_t)dst->rx_count + len);
 }
 
-static void ring_peek(const struct micros_vfs_socket *src, uint8_t *dst, size_t len)
+static void ring_peek(const struct vfs_socket *src, uint8_t *dst, size_t len)
 {
     size_t head = src->rx_head;
     size_t first = VFS_SOCKET_BUF_SIZE - head;
@@ -48,7 +48,7 @@ static void ring_peek(const struct micros_vfs_socket *src, uint8_t *dst, size_t 
     }
 }
 
-static void ring_drop(struct micros_vfs_socket *sock, size_t len)
+static void ring_drop(struct vfs_socket *sock, size_t len)
 {
     if (len >= sock->rx_count) {
         sock->rx_head = 0;
@@ -61,7 +61,7 @@ static void ring_drop(struct micros_vfs_socket *sock, size_t len)
 
 /* Prevent reference cycles when passing AF_UNIX socket fds via SCM_RIGHTS. */
 static bool rights_would_cycle(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     uint16_t target_sock_ref,
     uint16_t open_file_ref
 )
@@ -82,7 +82,7 @@ static bool rights_would_cycle(
     visited[of->socket - 1] = 1;
     queue[qt++] = of->socket;
     while (qh < qt) {
-        const struct micros_vfs_socket *cur = &state->sockets[queue[qh++] - 1];
+        const struct vfs_socket *cur = &state->sockets[queue[qh++] - 1];
 
         for (uint16_t k = 0; k < cur->rights_count; ++k) {
             uint16_t idx = (uint16_t)((cur->rights_head + k) % VFS_SOCKET_RIGHTS_MAX);
@@ -117,7 +117,7 @@ static bool rights_would_cycle(
 }
 
 static bool find_inet_dgram_target(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     uint32_t dst_ipv4_nbo,
     uint16_t dst_port_nbo,
     uint16_t *socket_ref
@@ -126,7 +126,7 @@ static bool find_inet_dgram_target(
     uint16_t wildcard = 0;
 
     for (size_t i = 0; i < VFS_SOCKET_CAPACITY; ++i) {
-        const struct micros_vfs_socket *s = &state->sockets[i];
+        const struct vfs_socket *s = &state->sockets[i];
 
         if (s->state != VFS_SOCK_FREE && s->domain == VFS_AF_INET
             && s->sock_type == VFS_SOCK_DGRAM && s->local_port == dst_port_nbo) {
@@ -146,7 +146,7 @@ static bool find_inet_dgram_target(
     return false;
 }
 
-static bool alloc_ephemeral_udp_port(struct micros_vfs_state *state, uint16_t *port_nbo_out)
+static bool alloc_ephemeral_udp_port(struct vfs_state *state, uint16_t *port_nbo_out)
 {
     uint32_t start = state->next_ephemeral_port;
 
@@ -169,7 +169,7 @@ static bool alloc_ephemeral_udp_port(struct micros_vfs_state *state, uint16_t *p
     return false;
 }
 
-static size_t stream_tracked_bytes(const struct micros_vfs_socket *sock)
+static size_t stream_tracked_bytes(const struct vfs_socket *sock)
 {
     size_t sum = 0;
 
@@ -201,7 +201,7 @@ struct socket_recv_plan {
 };
 
 static void plan_rights_delivery(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     uint8_t rights_count,
     uint8_t max_fds,
@@ -237,11 +237,11 @@ static void plan_rights_delivery(
 }
 
 static enum vfs_core_error commit_recv_plan(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     const struct socket_recv_plan *plan,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
     struct vfs_process_record *proc = &state->processes[process_slot];
@@ -312,9 +312,9 @@ static enum vfs_core_error commit_recv_plan(
 }
 
 static enum vfs_core_error perform_stream_send(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     const uint8_t *payload,
     uint32_t payload_len,
     const int32_t *send_fds,
@@ -352,7 +352,7 @@ static enum vfs_core_error perform_stream_send(
         *res_out = sock->peer_reset ? VFS_RESULT_CONN_RESET : VFS_RESULT_BROKEN_PIPE;
         return VFS_CORE_OK;
     }
-    struct micros_vfs_socket *peer = &state->sockets[sock->peer - 1];
+    struct vfs_socket *peer = &state->sockets[sock->peer - 1];
 
     if (peer->shut_rd) {
         *res_out = VFS_RESULT_BROKEN_PIPE;
@@ -427,11 +427,11 @@ static enum vfs_core_error perform_stream_send(
 
 /* Resolve DGRAM destination BEFORE claiming client_page so AF_UNIX path lookup works cleanly. */
 static enum vfs_core_error resolve_dgram_destination(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     const struct vfs_socket_addr_wire *dest_addr,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint16_t *dst_ref_out,
     bool *drop_quietly_out,
     enum micros_vfs_result *res_out
@@ -540,9 +540,9 @@ static enum vfs_core_error resolve_dgram_destination(
 }
 
 static enum vfs_core_error deliver_dgram_payload(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_socket *sock,
+    const struct vfs_socket *sock,
     uint16_t dst_ref,
     const uint8_t *payload,
     uint32_t payload_len,
@@ -554,7 +554,7 @@ static enum vfs_core_error deliver_dgram_payload(
 )
 {
     struct vfs_process_record *proc = &state->processes[process_slot];
-    struct micros_vfs_socket *dst = &state->sockets[dst_ref - 1];
+    struct vfs_socket *dst = &state->sockets[dst_ref - 1];
     uint16_t frefs[VFS_SOCKET_SCM_RIGHTS_MAX] = {0};
 
     *res_out = VFS_RESULT_OK;
@@ -632,9 +632,9 @@ static enum vfs_core_error deliver_dgram_payload(
 }
 
 static enum vfs_core_error plan_recv_now(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     uint32_t max_payload,
     uint32_t msg_flags,
     uint8_t max_fds,
@@ -792,11 +792,11 @@ static enum vfs_core_error plan_recv_now(
 }
 
 enum vfs_core_error vfs_socket_handle_send(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -838,7 +838,7 @@ enum vfs_core_error vfs_socket_handle_send(
         return VFS_CORE_OK;
     }
     uint16_t sock_ref = open_file->socket;
-    struct micros_vfs_socket *sock = &state->sockets[sock_ref - 1];
+    struct vfs_socket *sock = &state->sockets[sock_ref - 1];
     bool nonblock = (open_file->open_flags & VFS_OPEN_NONBLOCK) != 0
         || (msg_flags & VFS_MSG_DONTWAIT) != 0;
     enum micros_vfs_result res = VFS_RESULT_OK;
@@ -968,11 +968,11 @@ enum vfs_core_error vfs_socket_handle_send(
 }
 
 enum vfs_core_error vfs_socket_handle_recv(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1001,7 +1001,7 @@ enum vfs_core_error vfs_socket_handle_recv(
         return VFS_CORE_OK;
     }
     uint16_t sock_ref = open_file->socket;
-    struct micros_vfs_socket *sock = &state->sockets[sock_ref - 1];
+    struct vfs_socket *sock = &state->sockets[sock_ref - 1];
     uint32_t max_payload = request->count - VFS_SOCKET_WIRE_HEADER_SIZE;
     bool nonblock = (open_file->open_flags & VFS_OPEN_NONBLOCK) != 0
         || (msg_flags & VFS_MSG_DONTWAIT) != 0;
@@ -1085,16 +1085,16 @@ enum vfs_core_error vfs_socket_handle_recv(
 }
 
 enum vfs_core_error vfs_socket_handle_rw(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
     uint16_t sock_ref = open_file->socket;
-    struct micros_vfs_socket *sock = &state->sockets[sock_ref - 1];
+    struct vfs_socket *sock = &state->sockets[sock_ref - 1];
     bool is_read = request->type == VFS_MESSAGE_READ;
     bool nonblock = (open_file->open_flags & VFS_OPEN_NONBLOCK) != 0
         || (is_read && (request->flags & VFS_READ_FLAG_NONBLOCK) != 0);
@@ -1194,7 +1194,7 @@ enum vfs_core_error vfs_socket_handle_rw(
         return VFS_CORE_OK;
     }
 
-    /* MICROS_VFS_MESSAGE_WRITE on socket */
+    /* VFS_MESSAGE_WRITE on socket */
     enum micros_vfs_result res = VFS_RESULT_OK;
     uint32_t sent = 0;
     bool would_block = false;
@@ -1312,7 +1312,7 @@ enum vfs_core_error vfs_socket_handle_rw(
     return VFS_CORE_OK;
 }
 
-static bool socket_rx_waiter_ready(const struct micros_vfs_socket *sock, uint8_t op)
+static bool socket_rx_waiter_ready(const struct vfs_socket *sock, uint8_t op)
 {
     if (op == VFS_SOCK_WAIT_ACCEPT) {
         return sock->accept_count > 0 || sock->state != VFS_SOCK_LISTENING;
@@ -1326,28 +1326,28 @@ static bool socket_rx_waiter_ready(const struct micros_vfs_socket *sock, uint8_t
 }
 
 static bool socket_tx_waiter_ready(
-    const struct micros_vfs_state *state,
-    const struct micros_vfs_socket *sock
+    const struct vfs_state *state,
+    const struct vfs_socket *sock
 )
 {
     if (sock->shut_wr || sock->peer == 0 || sock->state == VFS_SOCK_CLOSED_PEER) {
         return true;
     }
-    const struct micros_vfs_socket *peer = &state->sockets[sock->peer - 1];
+    const struct vfs_socket *peer = &state->sockets[sock->peer - 1];
 
     return peer->shut_rd || peer->rx_count < VFS_SOCKET_BUF_SIZE;
 }
 
 enum vfs_core_error vfs_socket_wake(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint16_t socket_ref,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
     if (!vfs_reference_is_valid(socket_ref, VFS_SOCKET_CAPACITY)) {
         return VFS_CORE_OK;
     }
-    struct micros_vfs_socket *sock = &state->sockets[socket_ref - 1];
+    struct vfs_socket *sock = &state->sockets[socket_ref - 1];
 
     if (sock->state == VFS_SOCK_FREE || sock->net_handle != 0U || sock->net_reset != 0U) {
         return VFS_CORE_OK;

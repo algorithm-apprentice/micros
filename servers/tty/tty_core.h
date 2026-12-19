@@ -31,7 +31,7 @@ enum tty_protocol_status {
     TTY_PROTOCOL_INVARIANT,
 };
 
-struct micros_tty_request {
+struct tty_request {
     uint32_t type;
     uint32_t flags;
     endpoint_t source;
@@ -51,9 +51,9 @@ struct tty_effects {
     bool output_flow_changed;
 };
 
-struct micros_tty_state {
+struct tty_state {
     uint64_t initialization_magic;
-    struct micros_tty_ldisc ldisc;
+    struct tty_ldisc ldisc;
     uint8_t read_staging[TTY_TRANSFER_MAX];
     uint16_t read_staging_length;
     bool read_staging_eof;
@@ -63,12 +63,12 @@ struct micros_tty_state {
     uint64_t echo_drop_count;
 };
 
-_Static_assert(sizeof(struct micros_tty_state) <= 6784, "bounded terminal state");
+_Static_assert(sizeof(struct tty_state) <= 6784, "bounded terminal state");
 _Static_assert(sizeof(struct tty_effects) <= 8, "bounded echo description");
 
 enum tty_protocol_status tty_decode_request(
     const struct ipc_message *message,
-    struct micros_tty_request *request
+    struct tty_request *request
 );
 
 enum tty_core_error tty_build_result(
@@ -82,57 +82,57 @@ enum tty_core_error tty_build_result(
 void tty_result_set_read_timing(struct ipc_message *message, uint32_t timing, uint64_t deadline);
 
 enum tty_core_error tty_state_initialize(
-    struct micros_tty_state *state
+    struct tty_state *state
 );
 
 enum tty_core_error tty_state_validate(
-    const struct micros_tty_state *state
+    const struct tty_state *state
 );
 
 enum tty_core_error tty_state_validate_metadata(
-    const struct micros_tty_state *state
+    const struct tty_state *state
 );
 
 bool tty_read_is_ready(
-    const struct micros_tty_state *state,
+    const struct tty_state *state,
     uint64_t requested_count,
     bool nonblocking
 );
 
 enum tty_core_error tty_receive_byte(
-    struct micros_tty_state *state,
+    struct tty_state *state,
     uint8_t byte,
     struct tty_effects *effects
 );
 
 enum tty_core_error tty_record_receive_error(
-    struct micros_tty_state *state
+    struct tty_state *state
 );
 
 enum tty_core_error tty_record_receive_status(
-    struct micros_tty_state *state,
+    struct tty_state *state,
     uint64_t errors,
     uint64_t drops
 );
 
 enum tty_core_error tty_record_echo_drop(
-    struct micros_tty_state *state,
+    struct tty_state *state,
     uint64_t count
 );
 
 enum tty_core_error tty_read_stage(
-    struct micros_tty_state *state,
+    struct tty_state *state,
     uint64_t requested_count,
     bool nonblocking,
     uint64_t *staged_count
 );
 
 enum tty_core_error tty_read_discard(
-    struct micros_tty_state *state
+    struct tty_state *state
 );
 
 enum tty_core_error tty_read_commit(
-    struct micros_tty_state *state
+    struct tty_state *state
 );
 
 #endif

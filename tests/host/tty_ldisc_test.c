@@ -17,7 +17,7 @@
 
 static bool test_canonical_editing_eof_and_signals(void)
 {
-    struct micros_tty_ldisc ld;
+    struct tty_ldisc ld;
     struct tty_ldisc_effects fx;
     uint8_t buf[64];
     size_t bytes = 0;
@@ -83,7 +83,7 @@ static bool test_canonical_editing_eof_and_signals(void)
 
 static bool test_noncanonical_vmin_vtime_and_output(void)
 {
-    struct micros_tty_ldisc ld;
+    struct tty_ldisc ld;
     struct termios_wire raw;
     struct tty_ldisc_effects fx;
     uint8_t buf[32];
@@ -161,7 +161,7 @@ static bool test_noncanonical_vmin_vtime_and_output(void)
 
 static bool test_canonical_carriage_return(void)
 {
-    struct micros_tty_ldisc ld;
+    struct tty_ldisc ld;
     struct tty_ldisc_effects effects;
     uint8_t buffer[4];
     size_t bytes, entries;
@@ -185,7 +185,7 @@ static bool test_canonical_carriage_return(void)
 
 static bool test_randomized_ldisc_model(void)
 {
-    struct micros_tty_ldisc ld;
+    struct tty_ldisc ld;
     struct tty_ldisc_effects fx;
     uint8_t buf[64];
     uint64_t seed = UINT64_C(0x5454594c44495343);
@@ -233,7 +233,7 @@ static bool test_randomized_ldisc_model(void)
 
 static bool test_software_flow_control_and_tostop(void)
 {
-    struct micros_tty_ldisc ld;
+    struct tty_ldisc ld;
     struct tty_ldisc_effects fx;
     uint8_t buf[8];
     size_t bytes = 0, entries = 0;

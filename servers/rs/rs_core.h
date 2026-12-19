@@ -11,7 +11,7 @@
 #include "micros/kernel_objects.h"
 #include "micros/rs.h"
 
-struct micros_rs_service {
+struct rs_service {
     bool in_use;
     bool in_active_list;
     bool has_checkpoint;
@@ -46,7 +46,7 @@ struct rs_dependency {
     char label[RS_LABEL_BUFFER_SIZE];
 };
 
-struct micros_rs_state {
+struct rs_state {
     bool initialized;
     bool shutting_down;
     uint8_t reserved0[2];
@@ -59,12 +59,12 @@ struct micros_rs_state {
     uint16_t active_services[RS_SERVICE_CAPACITY];
     int16_t hash_table[RS_HASH_CAPACITY];
     int16_t endpoint_index[PROCESS_CAPACITY];
-    struct micros_rs_service services[RS_SERVICE_CAPACITY];
+    struct rs_service services[RS_SERVICE_CAPACITY];
     struct rs_dependency dependencies[RS_DEPENDENCY_CAPACITY];
     struct rs_service_info list_scratch[RS_SERVICE_CAPACITY];
 };
 
-struct micros_rs_backend {
+struct rs_backend {
     void *context;
     bool (*copy_label_from_caller)(
         void *context,
@@ -132,14 +132,14 @@ struct micros_rs_backend {
 };
 
 bool rs_state_initialize(
-    struct micros_rs_state *state,
+    struct rs_state *state,
     endpoint_t self_endpoint,
     endpoint_t admin_endpoint
 );
 
 void rs_handle_request(
-    struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    struct rs_state *state,
+    const struct rs_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
 );

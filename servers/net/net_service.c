@@ -25,7 +25,7 @@
 volatile struct micros_bootstrap_service_config micros_bootstrap_service_config;
 
 static volatile uint64_t net_service_data = NET_SERVICE_DATA_MAGIC;
-static struct micros_net_state net_state;
+static struct net_state net_state;
 static _Alignas(struct net_info_snapshot) uint8_t net_xfer_buf[VFS_TRANSFER_MAX];
 _Static_assert(
     sizeof(net_xfer_buf) >= sizeof(struct net_info_snapshot)
@@ -893,7 +893,7 @@ void micros_service_main(void)
                 __builtin_trap();
             } else {
                 uint32_t v0 = 0U;
-                enum micros_vfs_result cr = micros_net_config(&net_state, &k_net_hw_io, creq, &v0);
+                enum micros_vfs_result cr = net_config(&net_state, &k_net_hw_io, creq, &v0);
 
                 net_wg_zero(creq, sizeof(*creq));
                 build_result(&reply, cr, v0, 0U);

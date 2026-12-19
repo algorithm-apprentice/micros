@@ -10,28 +10,28 @@
 void vm_dynamic_runtime_init(void);
 
 bool vm_dynamic_runtime_serve_user(
-    struct micros_vm_service *service,
+    struct vm_service *service,
     const struct ipc_message *request
 );
 
 bool vm_dynamic_runtime_drain_faults(
-    struct micros_vm_service *service
+    struct vm_service *service
 );
 
 bool vm_dynamic_runtime_release_exit(
-    struct micros_vm_service *service,
+    struct vm_service *service,
     uint64_t exit_token,
     uint64_t load_token,
     uint64_t mapping_generation
 );
 
 bool vm_dynamic_runtime_release_exec(
-    struct micros_vm_service *service,
+    struct vm_service *service,
     endpoint_t caller_endpoint
 );
 
 enum vm_service_error vm_dynamic_runtime_fork_clone(
-    struct micros_vm_service *service,
+    struct vm_service *service,
     endpoint_t parent_endpoint,
     uint64_t child_load_token,
     uint64_t child_mapping_generation,
@@ -39,7 +39,7 @@ enum vm_service_error vm_dynamic_runtime_fork_clone(
 );
 
 enum vm_service_error vm_dynamic_runtime_sync_rlimit(
-    struct micros_vm_service *service,
+    struct vm_service *service,
     endpoint_t target_endpoint,
     uint64_t rlim_as_bytes,
     uint64_t rlim_data_bytes,
@@ -47,7 +47,7 @@ enum vm_service_error vm_dynamic_runtime_sync_rlimit(
 );
 
 enum vm_service_error vm_dynamic_runtime_sync_sandbox(
-    struct micros_vm_service *service,
+    struct vm_service *service,
     endpoint_t target_endpoint,
     uint32_t sandbox_flags,
     uint32_t sandbox_promises,
@@ -55,7 +55,7 @@ enum vm_service_error vm_dynamic_runtime_sync_sandbox(
 );
 
 enum vm_service_error vm_dynamic_runtime_sync_cgroup(
-    struct micros_vm_service *service,
+    struct vm_service *service,
     uint32_t sub_op,
     endpoint_t target_endpoint,
     uint64_t arg1,

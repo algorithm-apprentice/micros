@@ -26,7 +26,7 @@ bool test_capacity_and_invariants(
     struct vm_core_test_context *context
 )
 {
-    struct micros_application_stack_values values = vm_core_test_stack_values(7);
+    struct application_stack_values values = vm_core_test_stack_values(7);
     struct vm_load_page_action action;
     struct vm_load_page_action sentinel;
     size_t executable_size;
@@ -277,7 +277,7 @@ bool test_staged_inputs_and_immutable_database(
     struct vm_core_test_context *context
 )
 {
-    struct micros_application_stack_values values = vm_core_test_stack_values(7);
+    struct application_stack_values values = vm_core_test_stack_values(7);
     size_t executable_size;
     size_t request_size;
 

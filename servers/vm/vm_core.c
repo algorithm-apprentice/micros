@@ -152,7 +152,7 @@ bool vm_core_user_permissions_are_canonical(uint32_t permissions)
     );
 }
 
-bool vm_core_record_header_is_valid(const struct micros_vm_state *state, size_t slot)
+bool vm_core_record_header_is_valid(const struct vm_state *state, size_t slot)
 {
     const struct vm_mapping_record *record;
 
@@ -174,7 +174,7 @@ bool vm_core_record_header_is_valid(const struct micros_vm_state *state, size_t 
         && ((record->phase == VM_MAPPING_RECORD_LOADING) == (record->mapping_generation == 0));
 }
 
-bool vm_core_record_headers_are_valid(const struct micros_vm_state *state)
+bool vm_core_record_headers_are_valid(const struct vm_state *state)
 {
     for (size_t slot = 0; slot < VM_MAPPING_RECORD_CAPACITY; ++slot) {
         if (!vm_core_record_header_is_valid(state, slot)) {
@@ -185,8 +185,8 @@ bool vm_core_record_headers_are_valid(const struct micros_vm_state *state)
 }
 
 bool vm_core_stack_plan_equal(
-    const struct micros_application_stack_plan *left,
-    const struct micros_application_stack_plan *right
+    const struct application_stack_plan *left,
+    const struct application_stack_plan *right
 )
 {
     return (
@@ -202,7 +202,7 @@ bool vm_core_stack_plan_equal(
 }
 
 bool vm_core_initial_frame_is_free(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     uint64_t frame_index
 )
 {
@@ -216,7 +216,7 @@ bool vm_core_initial_frame_is_free(
         || (local >= VM_LOCAL_FRAME_TRANSFERABLE && local <= VM_LOCAL_FRAME_PROCESS_PAGE_TABLE);
 }
 
-bool vm_core_frame_availability_is_valid(const struct micros_vm_state *state, uint64_t frame_index)
+bool vm_core_frame_availability_is_valid(const struct vm_state *state, uint64_t frame_index)
 {
     uint8_t local;
     bool available;
@@ -234,7 +234,7 @@ bool vm_core_frame_availability_is_valid(const struct micros_vm_state *state, ui
     return available == (local == VM_LOCAL_FRAME_FREE);
 }
 
-bool vm_core_allocator_metadata_is_valid(const struct micros_vm_state *state)
+bool vm_core_allocator_metadata_is_valid(const struct vm_state *state)
 {
     return state->boot_summary.managed_frame_count != 0
         && state->boot_summary.managed_frame_count <= VM_MAX_MANAGED_FRAMES
@@ -243,7 +243,7 @@ bool vm_core_allocator_metadata_is_valid(const struct micros_vm_state *state)
 }
 
 static void vm_core_mark_frame_available(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t frame_index
 )
 {
@@ -286,7 +286,7 @@ static uint64_t vm_core_page_digest_u64(uint64_t digest, uint64_t value)
 }
 
 uint64_t vm_core_load_page_digest(
-    const struct micros_vm_state *state
+    const struct vm_state *state
 )
 {
     const struct vm_service_load_transaction *transaction =
@@ -323,7 +323,7 @@ uint64_t vm_core_load_page_digest(
 }
 
 enum vm_core_error vm_state_initialize(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     struct micros_vm_boot_info *boot_info,
     uint32_t expected_service_id,
     uint32_t expected_self_endpoint,
@@ -408,7 +408,7 @@ enum vm_core_error vm_state_initialize(
 /* ---- Active-record exit release ---- */
 
 enum vm_core_error vm_exit_release_begin(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t load_token,
     uint64_t mapping_generation,
     uint64_t semantic_pid,
@@ -464,7 +464,7 @@ enum vm_core_error vm_exit_release_begin(
 }
 
 enum vm_core_error vm_exit_release_complete(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     const struct vm_exit_action *action
 )
 {

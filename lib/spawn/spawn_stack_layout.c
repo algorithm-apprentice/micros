@@ -31,8 +31,8 @@ static bool spawn_request_align_size_16(
 
 enum spawn_stack_layout_error
 spawn_stack_layout_plan(
-    const struct micros_spawn_request *request,
-    struct micros_spawn_stack_layout *layout
+    const struct spawn_request *request,
+    struct spawn_stack_layout *layout
 )
 {
     enum {
@@ -41,7 +41,7 @@ spawn_stack_layout_plan(
                 * 2
                 * sizeof(uint64_t),
     };
-    struct micros_spawn_stack_layout candidate = {0};
+    struct spawn_stack_layout candidate = {0};
     size_t relative_offset = sizeof(uint64_t);
     size_t strings_size = 0;
     size_t occupied_size;

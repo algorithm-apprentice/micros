@@ -74,7 +74,7 @@ static enum pm_coordinator_error pm_tmr_read_clock(
 }
 
 static enum pm_coordinator_error pm_tmr_sync_vfs_clock(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     int64_t vfs_offset_ns
@@ -97,7 +97,7 @@ static enum pm_coordinator_error pm_tmr_sync_vfs_clock(
 }
 
 enum pm_coordinator_error pm_coordinator_sync_clock(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 )
@@ -221,7 +221,7 @@ static uint64_t pm_tmr_sat_add(uint64_t a, uint64_t b)
 }
 
 static enum pm_coordinator_error pm_tmr_sweep_cpu_itimers(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 )
@@ -336,7 +336,7 @@ static enum pm_coordinator_error pm_tmr_sweep_cpu_itimers(
 }
 
 static enum pm_coordinator_error pm_tmr_arm_earliest(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t mono_ns,
@@ -428,7 +428,7 @@ static enum pm_coordinator_error pm_tmr_arm_earliest(
 }
 
 static enum pm_coordinator_error pm_tmr_sweep_and_rearm(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     bool force_arm
@@ -644,7 +644,7 @@ static enum pm_coordinator_error pm_tmr_sweep_and_rearm(
 }
 
 enum pm_coordinator_error pm_timer_arm_kernel(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 )
@@ -667,7 +667,7 @@ enum pm_coordinator_error pm_timer_arm_kernel(
 }
 
 enum pm_coordinator_error pm_timer_rearm_kernel(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 )
@@ -696,7 +696,7 @@ enum pm_coordinator_error pm_timer_rearm_kernel(
 }
 
 enum pm_coordinator_error pm_timer_interrupt_sleep(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target
@@ -745,7 +745,7 @@ enum pm_coordinator_error pm_timer_interrupt_sleep(
 }
 
 enum pm_coordinator_error pm_coordinator_timer_tick(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 )
@@ -839,7 +839,7 @@ static const struct pm_process_record *pm_tmr_find_running_pid(
 }
 
 static enum pm_coordinator_error pm_tmr_handle_clock(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_request *request,
@@ -1021,7 +1021,7 @@ static enum pm_coordinator_error pm_tmr_handle_clock(
 }
 
 static enum pm_coordinator_error pm_tmr_handle_nanosleep(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_request *request,
@@ -1117,7 +1117,7 @@ static enum pm_coordinator_error pm_tmr_handle_nanosleep(
 }
 
 static enum pm_coordinator_error pm_tmr_handle_itimer(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_request *request,
@@ -1243,7 +1243,7 @@ static enum pm_coordinator_error pm_tmr_handle_itimer(
 }
 
 static enum pm_coordinator_error pm_tmr_handle_posix_timer(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_request *request,
@@ -1422,7 +1422,7 @@ static enum pm_coordinator_error pm_tmr_handle_posix_timer(
 }
 
 enum pm_coordinator_error pm_coordinator_timer_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,

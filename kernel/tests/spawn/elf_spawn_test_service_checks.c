@@ -1,7 +1,7 @@
 #include "kernel/tests/spawn/elf_spawn_test_internal.h"
 
 static const struct vfs_process_record *elf_spawn_vfs_process(
-    const struct micros_vfs_state *state, endpoint_t endpoint
+    const struct vfs_state *state, endpoint_t endpoint
 )
 {
     size_t index;
@@ -42,7 +42,7 @@ static bool elf_spawn_only_init_pm(
 }
 
 static bool elf_spawn_only_init_vfs(
-    const struct micros_vfs_state *state, endpoint_t endpoint
+    const struct vfs_state *state, endpoint_t endpoint
 )
 {
     const struct vfs_process_record *init = elf_spawn_vfs_process(state, endpoint);
@@ -89,7 +89,7 @@ static bool elf_spawn_only_init_vfs(
     return processes == 1 && references == 3 && vnodes == 1;
 }
 
-static bool elf_spawn_only_init_vm(const struct micros_vm_state *state)
+static bool elf_spawn_only_init_vm(const struct vm_state *state)
 {
     size_t mappings = 0;
     size_t index;

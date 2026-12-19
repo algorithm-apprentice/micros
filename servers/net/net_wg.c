@@ -283,7 +283,7 @@ static uint32_t wg_alloc_index(struct net_wg_state *wg)
 }
 
 static bool wg_send_outer_udp(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t dst_family,
     const uint8_t dst_ip[16],
@@ -334,7 +334,7 @@ static bool wg_send_outer_udp(
 }
 
 static __attribute__((noinline)) bool wg_send_initiation(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     struct net_wg_peer *peer,
     uint64_t now_ms
@@ -410,7 +410,7 @@ static __attribute__((noinline)) bool wg_send_initiation(
 }
 
 static __attribute__((noinline)) bool wg_send_transport_payload(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     struct net_wg_peer *peer,
     const uint8_t *inner_pkt,
@@ -481,7 +481,7 @@ static __attribute__((noinline)) bool wg_send_transport_payload(
 }
 
 static __attribute__((noinline)) void wg_handle_initiation(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t src_family,
     const uint8_t src_ip[16],
@@ -633,7 +633,7 @@ cleanup:
 }
 
 static __attribute__((noinline)) void wg_handle_response(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t src_family,
     const uint8_t src_ip[16],
@@ -752,7 +752,7 @@ cleanup:
 }
 
 static __attribute__((noinline)) void wg_handle_transport(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t src_family,
     const uint8_t src_ip[16],
@@ -907,7 +907,7 @@ static __attribute__((noinline)) void wg_handle_transport(
     }
 }
 
-void net_wg_init(struct micros_net_state *state)
+void net_wg_init(struct net_state *state)
 {
     if (state == NULL) {
         return;
@@ -918,7 +918,7 @@ void net_wg_init(struct micros_net_state *state)
     net_wg_rng_mix(&state->wg.rng, state->cfg.mac, 6U);
 }
 
-bool net_wg_is_v6_routed(const struct micros_net_state *state, const uint8_t dst[16])
+bool net_wg_is_v6_routed(const struct net_state *state, const uint8_t dst[16])
 {
     if (
         state == NULL
@@ -953,7 +953,7 @@ bool net_wg_is_v6_routed(const struct micros_net_state *state, const uint8_t dst
 }
 
 bool net_wg_tx_packet(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     const uint8_t *ip_pkt,
     size_t len,
@@ -1008,7 +1008,7 @@ bool net_wg_tx_packet(
 }
 
 bool net_wg_rx_udp(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t src_family,
     const uint8_t src_ip[16],
@@ -1054,7 +1054,7 @@ bool net_wg_rx_udp(
 }
 
 void net_wg_tick(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io
 )
 {
@@ -1118,7 +1118,7 @@ static void wg_consider_dl(uint64_t *earliest, uint64_t d)
     }
 }
 
-uint64_t net_wg_next_timeout_ms(const struct micros_net_state *state)
+uint64_t net_wg_next_timeout_ms(const struct net_state *state)
 {
     uint64_t earliest = 0U;
 
@@ -1180,7 +1180,7 @@ static void wg_recompute_all_ss(struct net_wg_state *wg)
 }
 
 enum micros_vfs_result net_cfg_wg_dispatch(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     const struct net_config_req *req,
     uint32_t *val_out
@@ -1416,7 +1416,7 @@ enum micros_vfs_result net_cfg_wg_dispatch(
 }
 
 void net_fill_wg_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     struct net_wg_snapshot *out
 )
 {

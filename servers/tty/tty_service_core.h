@@ -32,7 +32,7 @@ enum tty_service_release {
     TTY_SERVICE_RELEASE_WRITE,
 };
 
-struct micros_tty_service_request {
+struct tty_service_request {
     bool active;
     bool nonblocking;
     uint64_t request_id;
@@ -67,8 +67,8 @@ struct tty_service_state {
     endpoint_t self_endpoint;
     endpoint_t vfs_endpoint;
     bool owned;
-    struct micros_tty_state terminal;
-    struct micros_tty_service_request pending_read;
+    struct tty_state terminal;
+    struct tty_service_request pending_read;
     struct tty_service_write_request pending_write;
     struct tty_service_completion read_completion;
     struct tty_service_completion write_completion;
@@ -93,7 +93,7 @@ struct tty_service_io {
     uint64_t (*clock_read)(void *context);
     void *context;
     struct tty_uart_state *uart;
-    const struct micros_tty_uart_bus *bus;
+    const struct tty_uart_bus *bus;
 };
 
 struct tty_service_reply_action {
@@ -111,7 +111,7 @@ enum tty_service_error tty_service_initialize(
     endpoint_t vfs_endpoint
 );
 
-enum tty_service_error micros_tty_service_validate(
+enum tty_service_error tty_service_validate(
     const struct tty_service_state *state
 );
 

@@ -18,18 +18,18 @@ enum pm_service_coordinator_mode {
 
 #ifdef MICROS_PM_SERVICE_TEST
 #include "tests/qemu/pm_service_protocol.h"
-_Noreturn void micros_pm_service_report(uint64_t magic, uint64_t transaction);
+_Noreturn void pm_service_report(uint64_t magic, uint64_t transaction);
 #endif
 #ifdef MICROS_VM_SCRATCH_PREEMPTION_TEST
 #include "tests/qemu/vm_scratch_preemption_protocol.h"
-void micros_vm_scratch_preemption_peer_hold(uint64_t magic);
-void micros_vm_scratch_preemption_peer_run(uint64_t magic);
+void vm_scratch_preemption_peer_hold(uint64_t magic);
+void vm_scratch_preemption_peer_run(uint64_t magic);
 #endif
 
 struct pm_service_context {
     struct pm_table process_table;
     volatile uint64_t pm_service_data;
-    struct micros_pm_coordinator coordinator;
+    struct pm_coordinator coordinator;
     enum pm_service_coordinator_mode coordinator_mode;
     _Alignas(4096) uint8_t
         process_snapshot_page[PM_PROCESS_LIST_BUFFER_SIZE];

@@ -102,7 +102,7 @@ static bool service_request_shape_is_valid(const struct vm_service_request *requ
 }
 
 static enum vm_control_result service_decode_request(
-    const struct micros_vm_service *service, const struct ipc_message *message,
+    const struct vm_service *service, const struct ipc_message *message,
     struct vm_service_request *request
 )
 {
@@ -151,7 +151,7 @@ static void service_build_reply(
 /* ---- Release, commit, exit, and control-sync handlers ---- */
 
 static enum vm_service_error service_release_frozen(
-    struct micros_vm_state *state, const struct micros_vm_service_backend *backend,
+    struct vm_state *state, const struct vm_service_backend *backend,
     void *context, const struct vm_service_request *request,
     enum vm_control_result *result
 )
@@ -187,7 +187,7 @@ static enum vm_service_error service_release_frozen(
 }
 
 static enum vm_service_error service_exec_commit(
-    struct micros_vm_state *state, const struct micros_vm_service_backend *backend,
+    struct vm_state *state, const struct vm_service_backend *backend,
     void *context, const struct vm_service_request *request,
     enum vm_control_result *result, uint64_t outputs[4]
 )
@@ -250,7 +250,7 @@ static enum vm_service_error service_exec_commit(
 }
 
 static enum vm_service_error service_fork_dynamic(
-    struct micros_vm_state *state, const struct micros_vm_service_backend *backend,
+    struct vm_state *state, const struct vm_service_backend *backend,
     void *context, const struct vm_service_request *request,
     enum vm_control_result *result
 )
@@ -289,7 +289,7 @@ static enum vm_service_error service_fork_dynamic(
 }
 
 static enum vm_service_error service_release(
-    struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
+    struct vm_service *service, const struct vm_service_backend *backend,
     void *backend_context, const struct vm_service_request *request,
     enum vm_control_result *result, uint64_t outputs[4]
 )
@@ -418,7 +418,7 @@ static bool service_bindings_are_valid(const struct vm_service_bindings *binding
 }
 
 enum vm_service_error vm_service_initialize(
-    struct micros_vm_service *service, struct micros_vm_state *state,
+    struct vm_service *service, struct vm_state *state,
     const struct vm_service_bindings *bindings
 )
 {
@@ -443,7 +443,7 @@ enum vm_service_error vm_service_initialize(
     return VM_SERVICE_OK;
 }
 
-static bool service_instance_is_valid(const struct micros_vm_service *service)
+static bool service_instance_is_valid(const struct vm_service *service)
 {
     return service->initialization_magic == VM_SERVICE_INITIALIZATION_MAGIC
         && service->state != NULL && service_bindings_are_valid(&service->bindings)
@@ -452,7 +452,7 @@ static bool service_instance_is_valid(const struct micros_vm_service *service)
 }
 
 static bool service_backend_is_complete(
-    const struct micros_vm_service_backend *backend, uint32_t command
+    const struct vm_service_backend *backend, uint32_t command
 )
 {
     switch (command) {
@@ -487,7 +487,7 @@ static bool service_backend_is_complete(
 }
 
 enum vm_service_error vm_service_handle_message(
-    struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
+    struct vm_service *service, const struct vm_service_backend *backend,
     void *backend_context, const struct ipc_message *request,
     struct ipc_message *reply
 )

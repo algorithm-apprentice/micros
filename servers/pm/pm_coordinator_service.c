@@ -51,7 +51,7 @@ static bool svc_labels_equal(const char *a, size_t alen, const char *b, size_t b
 }
 
 static struct pm_supervised_service *svc_find_by_label(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const char *label,
     size_t len
 )
@@ -67,7 +67,7 @@ static struct pm_supervised_service *svc_find_by_label(
 }
 
 static struct pm_supervised_service *svc_find_free_slot(
-    struct micros_pm_coordinator *coordinator
+    struct pm_coordinator *coordinator
 )
 {
     for (size_t i = 0U; i < PM_SUPERVISED_CAPACITY; ++i) {
@@ -152,7 +152,7 @@ static enum pm_coordinator_error svc_reply(
 }
 
 static bool svc_call_rs_with_label(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_supervised_service *svc,
@@ -207,7 +207,7 @@ static bool svc_call_rs_with_label(
 }
 
 static bool svc_rs_up(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_supervised_service *svc,
@@ -258,7 +258,7 @@ static bool svc_rs_up(
 }
 
 static bool svc_rs_crash_report(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_supervised_service *svc,
@@ -280,7 +280,7 @@ static bool svc_rs_crash_report(
 }
 
 static bool svc_rs_down(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_supervised_service *svc,
@@ -351,7 +351,7 @@ static bool svc_parse_cmdline(
 }
 
 static enum pm_coordinator_error svc_spawn_incarnation(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_supervised_service *svc,
@@ -370,7 +370,7 @@ static enum pm_coordinator_error svc_spawn_incarnation(
     const char *path = NULL;
     const char *argv[PM_SERVICE_MAX_ARGC];
     size_t spawn_size = 0U;
-    struct micros_spawn_stack_layout layout;
+    struct spawn_stack_layout layout;
     struct pm_command_name command;
     struct pm_coordinator_spawn spawn;
     struct pm_process_handle reaper;
@@ -567,7 +567,7 @@ static void svc_restore_failed_meta(
 }
 
 static enum pm_coordinator_error svc_handle_up(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle caller,
@@ -776,7 +776,7 @@ static enum pm_coordinator_error svc_handle_up(
 }
 
 static enum pm_coordinator_error svc_handle_label_op(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_request *request,
@@ -866,7 +866,7 @@ static enum pm_coordinator_error svc_handle_label_op(
         );
     }
 
-    /* MICROS_PM_SERVICE_OP_RESTART */
+    /* PM_SERVICE_OP_RESTART */
     if (
         coordinator->bindings.rs == 0U
         || coordinator->shutdown_phase != PM_SHUTDOWN_PHASE_IDLE
@@ -934,7 +934,7 @@ static enum pm_coordinator_error svc_handle_label_op(
 }
 
 enum pm_coordinator_error pm_coordinator_service_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,
@@ -981,7 +981,7 @@ enum pm_coordinator_error pm_coordinator_service_request(
 }
 
 static enum pm_coordinator_error svc_register_one_core(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const char *label,
@@ -1030,7 +1030,7 @@ static enum pm_coordinator_error svc_register_one_core(
 }
 
 enum pm_coordinator_error pm_coordinator_register_core_services(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 )
@@ -1076,7 +1076,7 @@ enum pm_coordinator_error pm_coordinator_register_core_services(
 }
 
 bool pm_service_on_core_fault(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     endpoint_t faulted_endpoint
 )
 {
@@ -1106,7 +1106,7 @@ bool pm_service_on_core_fault(
 }
 
 void pm_service_on_process_exit(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     struct pm_process_handle exited_process,
     endpoint_t exited_endpoint
 )
@@ -1182,7 +1182,7 @@ void pm_service_on_process_exit(
 __attribute__((noinline))
 #endif
 enum pm_coordinator_error pm_service_drain_pending_restarts(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 )
@@ -1340,7 +1340,7 @@ enum pm_coordinator_error pm_service_drain_pending_restarts(
             slot->last_restart_count = rs_reply.payload[14];
             slot->last_instance_id = svc_read_u32_le(&rs_reply.payload[20]);
             if (slot->last_rs_state != RS_STATE_RESTARTING) {
-                /* Crash-loop circuit breaker tripped (MICROS_RS_STATE_FAILED). */
+                /* Crash-loop circuit breaker tripped (RS_STATE_FAILED). */
                 slot->active = false;
                 continue;
             }
@@ -1410,7 +1410,7 @@ enum pm_coordinator_error pm_service_drain_pending_restarts(
 }
 
 void pm_service_on_shutdown(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 )

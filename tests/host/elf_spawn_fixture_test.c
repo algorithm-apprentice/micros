@@ -31,8 +31,8 @@ static bool string_matches(
 static bool check_request(enum elf_spawn_request_kind kind)
 {
     uint8_t bytes[ELF_SPAWN_REQUEST_BUFFER_SIZE];
-    struct micros_spawn_request request;
-    struct micros_spawn_stack_layout layout;
+    struct spawn_request request;
+    struct spawn_stack_layout layout;
     bool init = kind == ELF_SPAWN_REQUEST_INIT;
     bool missing = kind == ELF_SPAWN_REQUEST_MISSING_DESCRIPTOR;
     size_t size = 0;

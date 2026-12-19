@@ -115,10 +115,10 @@ static _Noreturn void pm_service_run_scratch_preemption_test(
     ) {
         __builtin_trap();
     }
-    micros_vm_scratch_preemption_peer_hold(
+    vm_scratch_preemption_peer_hold(
         VM_SCRATCH_PREEMPTION_PEER_HOLD_MAGIC
     );
-    micros_vm_scratch_preemption_peer_run(
+    vm_scratch_preemption_peer_run(
         VM_SCRATCH_PREEMPTION_PEER_RUN_MAGIC
     );
     if (

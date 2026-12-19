@@ -1,7 +1,7 @@
 #include "servers/ds/ds_internal.h"
 
 enum ds_model_error ds_initialize(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     endpoint_t self_endpoint,
     endpoint_t controller_endpoint
 )
@@ -47,7 +47,7 @@ enum ds_model_error ds_initialize(
 }
 
 uint16_t ds_lookup_entry(
-    const struct micros_ds_state *state,
+    const struct ds_state *state,
     const uint8_t *key,
     uint8_t key_length,
     uint16_t *bucket_out
@@ -74,7 +74,7 @@ uint16_t ds_lookup_entry(
 }
 
 static void owner_list_insert(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     uint16_t entry_index,
     endpoint_t owner
 )
@@ -92,7 +92,7 @@ static void owner_list_insert(
 }
 
 static void owner_list_unlink(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     uint16_t entry_index
 )
 {
@@ -112,7 +112,7 @@ static void owner_list_unlink(
 }
 
 static void hash_bucket_unlink(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     uint16_t entry_index
 )
 {
@@ -132,7 +132,7 @@ static void hash_bucket_unlink(
 }
 
 static void release_entry(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     uint16_t entry_index
 )
 {
@@ -151,8 +151,8 @@ static void release_entry(
 }
 
 static enum ds_model_error copy_key_from_caller(
-    struct micros_ds_state *state,
-    const struct micros_ds_io *io,
+    struct ds_state *state,
+    const struct ds_io *io,
     const struct ds_request *request,
     enum ds_result *rejection
 )
@@ -184,8 +184,8 @@ static enum ds_model_error copy_key_from_caller(
 }
 
 static enum ds_model_error handle_publish(
-    struct micros_ds_state *state,
-    const struct micros_ds_io *io,
+    struct ds_state *state,
+    const struct ds_io *io,
     const struct ds_request *request,
     struct ds_reply_fields *reply
 )
@@ -345,8 +345,8 @@ static enum ds_model_error handle_publish(
 }
 
 static enum ds_model_error handle_retrieve(
-    struct micros_ds_state *state,
-    const struct micros_ds_io *io,
+    struct ds_state *state,
+    const struct ds_io *io,
     const struct ds_request *request,
     struct ds_reply_fields *reply
 )
@@ -428,8 +428,8 @@ static enum ds_model_error handle_retrieve(
 }
 
 static enum ds_model_error handle_unpublish(
-    struct micros_ds_state *state,
-    const struct micros_ds_io *io,
+    struct ds_state *state,
+    const struct ds_io *io,
     const struct ds_request *request,
     struct ds_reply_fields *reply
 )
@@ -510,8 +510,8 @@ static enum ds_model_error handle_unpublish(
 }
 
 static enum ds_model_error handle_purge_owner(
-    struct micros_ds_state *state,
-    const struct micros_ds_io *io,
+    struct ds_state *state,
+    const struct ds_io *io,
     const struct ds_request *request,
     struct ds_reply_fields *reply
 )
@@ -592,8 +592,8 @@ static enum ds_model_error handle_purge_owner(
 }
 
 enum ds_model_error ds_handle_message(
-    struct micros_ds_state *state,
-    const struct micros_ds_io *io,
+    struct ds_state *state,
+    const struct ds_io *io,
     const struct ipc_message *request,
     struct ipc_message *reply
 )

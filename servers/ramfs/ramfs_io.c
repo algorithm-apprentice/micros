@@ -1,7 +1,7 @@
 #include "servers/ramfs/ramfs_internal.h"
 
 static void stage_read(
-    const struct micros_ramfs_state *state,
+    const struct ramfs_state *state,
     const struct ramfs_node *node,
     uint64_t offset,
     size_t count,
@@ -30,10 +30,10 @@ static void stage_read(
 }
 
 static enum ramfs_core_error publish_read(
-    struct micros_ramfs_state *state,
+    struct ramfs_state *state,
     const struct ramfs_node *node,
-    const struct micros_ramfs_request *request,
-    const struct micros_ramfs_io *io,
+    const struct ramfs_request *request,
+    const struct ramfs_io *io,
     struct ramfs_result_fields *fields,
     enum ramfs_result *result,
     uint32_t transferred
@@ -75,9 +75,9 @@ static enum ramfs_core_error publish_read(
 }
 
 enum ramfs_core_error ramfs_handle_read(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
-    const struct micros_ramfs_io *io,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
+    const struct ramfs_io *io,
     struct ramfs_result_fields *fields,
     enum ramfs_result *result
 )
@@ -127,8 +127,8 @@ enum ramfs_core_error ramfs_handle_read(
 }
 
 static enum ramfs_core_error commit_write(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
     struct ramfs_result_fields *fields,
     enum ramfs_result *result,
     uint16_t slot,
@@ -195,9 +195,9 @@ static enum ramfs_core_error commit_write(
 }
 
 enum ramfs_core_error ramfs_handle_write(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
-    const struct micros_ramfs_io *io,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
+    const struct ramfs_io *io,
     struct ramfs_result_fields *fields,
     enum ramfs_result *result
 )
@@ -296,8 +296,8 @@ enum ramfs_core_error ramfs_handle_write(
 }
 
 enum ramfs_core_error ramfs_handle_truncate(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
     struct ramfs_result_fields *fields,
     enum ramfs_result *result
 )

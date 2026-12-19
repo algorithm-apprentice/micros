@@ -1,7 +1,7 @@
 #include "servers/vfs/vfs_virtual_internal.h"
 
 static char vfs_virtual_text_buf[VFS_VIRTUAL_TEXT_CAP];
-static const struct micros_vfs_state *vfs_virtual_cached_state;
+static const struct vfs_state *vfs_virtual_cached_state;
 static const struct vfs_open_file *vfs_virtual_cached_owner;
 static size_t vfs_virtual_cached_len;
 static uint8_t vfs_virtual_cached_subkind;
@@ -20,7 +20,7 @@ static void vfs_virtual_cache_invalidate(void)
 }
 
 static bool vfs_virtual_cache_matches(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     const struct vfs_open_file *file,
     uint16_t sp,
     endpoint_t ep
@@ -34,7 +34,7 @@ static bool vfs_virtual_cache_matches(
 }
 
 void vfs_virtual_release(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_open_file *slot_ptr,
     const struct vfs_open_file *closing
 )
@@ -248,7 +248,7 @@ static bool parse_u64_strict(const uint8_t *buf, size_t len, uint64_t *out)
 }
 
 const struct vfs_process_record *vfs_virt_lookup_live_proc_by_endpoint(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     endpoint_t ep,
     size_t *slot_out
 )
@@ -273,7 +273,7 @@ const struct vfs_process_record *vfs_virt_lookup_live_proc_by_endpoint(
 }
 
 uint64_t vfs_virt_visible_pid_for_caller(
-    const struct micros_vfs_state *state, size_t caller_slot, size_t target_slot
+    const struct vfs_state *state, size_t caller_slot, size_t target_slot
 )
 {
     if (state == NULL || target_slot >= VFS_PROCESS_CAPACITY
@@ -296,7 +296,7 @@ uint64_t vfs_virt_visible_pid_for_caller(
 }
 
 bool vfs_virt_find_process_by_pid(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t caller_slot,
     uint64_t pid,
     endpoint_t *ep_out
@@ -371,7 +371,7 @@ static uint16_t match_proc_net_file(const uint8_t *comp, size_t clen)
 }
 
 static bool resolve_anchor(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
     const uint8_t *path,
@@ -462,7 +462,7 @@ static bool resolve_anchor(
 }
 
 static void parse_virtual_path(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
     const uint8_t *path,
@@ -1133,7 +1133,7 @@ static void parse_virtual_path(
 }
 
 bool vfs_virtual_canonicalize_path(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
     const uint8_t *path,
@@ -1365,7 +1365,7 @@ bool vfs_virtual_canonicalize_path(
 }
 
 bool vfs_virtual_path_is_selected(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
     const uint8_t *path,
@@ -1379,7 +1379,7 @@ bool vfs_virtual_path_is_selected(
 }
 
 bool vfs_virtual_path_is_dir(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
     const uint8_t *path,
@@ -1495,7 +1495,7 @@ bool vfs_virtual_file_is_valid(const struct vfs_open_file *file)
     return false;
 }
 
-uint64_t vfs_virt_query_monotonic_ticks(const struct micros_vfs_io *io)
+uint64_t vfs_virt_query_monotonic_ticks(const struct vfs_io *io)
 {
     struct vfs_tty_request req;
     struct vfs_tty_response resp;
@@ -1648,7 +1648,7 @@ static uint64_t virtual_inode(
 
 
 static bool virt_maps_caller_authorized(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     const struct vfs_process_record *target
 )
@@ -1670,7 +1670,7 @@ static bool virt_maps_caller_authorized(
 }
 
 void vfs_virtual_open(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     size_t descriptor,
     size_t open_file_slot,
@@ -1956,10 +1956,10 @@ void vfs_virtual_open(
 }
 
 void vfs_virtual_path_metadata(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -2119,10 +2119,10 @@ void vfs_virtual_path_metadata(
 }
 
 void vfs_virtual_fstat(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     const struct vfs_open_file *file,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -2165,10 +2165,10 @@ void vfs_virtual_fstat(
 }
 
 enum vfs_core_error vfs_virtual_readlink(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -2222,11 +2222,11 @@ enum vfs_core_error vfs_virtual_readlink(
 }
 
 enum micros_vfs_result vfs_virtual_seek(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     struct vfs_open_file *file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -2306,7 +2306,7 @@ enum micros_vfs_result vfs_virtual_seek(
 
 
 static bool get_virtual_dirent(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t caller_slot,
     const struct vfs_open_file *file,
     size_t index,
@@ -2672,11 +2672,11 @@ static bool get_virtual_dirent(
 }
 
 static enum vfs_core_error handle_virtual_getdents(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -2772,11 +2772,11 @@ static enum vfs_core_error handle_virtual_getdents(
 }
 
 static enum vfs_core_error handle_virtual_file_read(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -2853,11 +2853,11 @@ static enum vfs_core_error handle_virtual_file_read(
 
 
 enum vfs_core_error vfs_virtual_transfer(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {

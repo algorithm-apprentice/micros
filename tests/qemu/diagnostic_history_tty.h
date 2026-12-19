@@ -1,7 +1,7 @@
 #ifndef MICROS_TESTS_QEMU_DIAGNOSTIC_HISTORY_TTY_H
 #define MICROS_TESTS_QEMU_DIAGNOSTIC_HISTORY_TTY_H
 
-struct micros_tty_diagnostic;
+struct tty_diagnostic;
 
 enum diagnostic_test_transfer_result {
     DIAGNOSTIC_TEST_TRANSFER_FAILED = 0,
@@ -10,7 +10,7 @@ enum diagnostic_test_transfer_result {
 };
 
 enum diagnostic_test_transfer_result diagnostic_test_tty_transfer(
-    struct micros_tty_diagnostic *diagnostic
+    struct tty_diagnostic *diagnostic
 );
 
 #endif

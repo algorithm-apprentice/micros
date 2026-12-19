@@ -37,7 +37,7 @@ enum tty_service_error tty_service_complete_write_prevalidated(
 
 enum tty_service_error tty_service_handle_submit_read(
     struct tty_service_state *state,
-    const struct micros_tty_request *request,
+    const struct tty_request *request,
     const struct tty_service_io *io,
     struct tty_service_reply_action *action
 );
@@ -50,7 +50,7 @@ enum tty_service_error tty_service_start_read_timeout(
 
 enum tty_service_error tty_service_handle_submit_write(
     struct tty_service_state *state,
-    const struct micros_tty_request *request,
+    const struct tty_request *request,
     const struct tty_service_io *io,
     struct tty_service_reply_action *action
 );
@@ -66,7 +66,7 @@ enum tty_service_error tty_service_prepare_reply(
 
 enum tty_service_error tty_service_validate_submit(
     const struct tty_service_state *state,
-    const struct micros_tty_request *request,
+    const struct tty_request *request,
     struct tty_service_reply_action *action
 );
 

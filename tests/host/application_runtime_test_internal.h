@@ -6,8 +6,8 @@
 
 struct application_runtime_fixture {
     uint8_t page[MICROS_APPLICATION_STACK_PAGE_SIZE];
-    struct micros_application_stack_plan plan;
-    struct micros_application_stack_values values;
+    struct application_stack_plan plan;
+    struct application_stack_values values;
 };
 
 bool application_test_prepare_stack(

@@ -23,8 +23,8 @@
 
 struct vfs_net_harness {
     struct vfs_core_test_context vfs;
-    struct micros_net_state net;
-    struct micros_vfs_io io;
+    struct net_state net;
+    struct vfs_io io;
     uint64_t clock_ms;
     uint32_t net_calls;
     uint32_t net_close_calls;
@@ -451,7 +451,7 @@ static enum micros_vfs_result harness_net_config(
         ++h->net_fault_injected;
         return VFS_RESULT_OK;
     }
-    return micros_net_config(&h->net, &nio, req, val_out);
+    return net_config(&h->net, &nio, req, val_out);
 }
 
 static bool init_harness(struct vfs_net_harness *h)
@@ -1260,7 +1260,7 @@ static bool test_proc_net_ctl_and_telemetry(void)
     }
 
     /* Consistency closure regressions:
-     * (1) Open /proc/net/netns and /proc/net/nat fds pass micros_vfs_state_validate()
+     * (1) Open /proc/net/netns and /proc/net/nat fds pass vfs_state_validate()
      * (2) /proc/net/{wg,fw,conntrack} in netns 1 emit exact canonical schemas
      * (3) "route add ... any" in netns 1 resolves to container's non-eth0 veth */
     {

@@ -107,7 +107,7 @@ static bool spawn_request_decode_string_reference(
 static bool spawn_request_decode_header(
     const uint8_t *bytes,
     size_t byte_count,
-    struct micros_spawn_request *decoded
+    struct spawn_request *decoded
 )
 {
     if (
@@ -150,7 +150,7 @@ static bool spawn_request_decode_header(
 static bool spawn_request_decode_strings(
     const uint8_t *bytes,
     size_t byte_count,
-    struct micros_spawn_request *decoded
+    struct spawn_request *decoded
 )
 {
     size_t cursor = SPAWN_REQUEST_HEADER_SIZE;
@@ -233,7 +233,7 @@ static bool spawn_request_decode_strings(
 
 static bool spawn_request_decode_descriptors(
     const uint8_t *bytes,
-    struct micros_spawn_request *decoded
+    struct spawn_request *decoded
 )
 {
     bool destinations[SPAWN_DESCRIPTOR_CAPACITY] = {false};
@@ -277,12 +277,12 @@ static bool spawn_request_decode_descriptors(
 enum spawn_request_error spawn_request_decode(
     const uint8_t *bytes,
     size_t byte_count,
-    struct micros_spawn_request *request
+    struct spawn_request *request
 )
 {
     MICROS_VM01_WORK_HIT("vm01-request-decode", MICROS_WORK_OWNER_LIB_SPAWN,
                         MICROS_WORK_KIND_INDEX_PROBE, 1);
-    struct micros_spawn_request decoded = {0};
+    struct spawn_request decoded = {0};
 
     if (bytes == NULL || request == NULL) {
         return SPAWN_REQUEST_ERROR_ARGUMENT;

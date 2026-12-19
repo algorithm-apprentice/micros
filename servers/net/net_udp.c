@@ -85,7 +85,7 @@ static bool udp_socket_matches_v6(
 }
 
 void net_udp_rx_v4(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint32_t src_be,
@@ -115,7 +115,7 @@ void net_udp_rx_v4(
     size_t payload_len = (size_t)ulen - 8U;
 
     /* Intercept DHCPv4 responses (sport 67 -> dport 68) on host netns 0. */
-    if (ns == 0U && dst_port == 68U && src_port == 67U && state->dhcp.phase != MICROS_DHCP_IDLE) {
+    if (ns == 0U && dst_port == 68U && src_port == 67U && state->dhcp.phase != DHCP_IDLE) {
         net_dhcp_rx(state, io, payload, payload_len);
     }
 
@@ -178,7 +178,7 @@ void net_udp_rx_v4(
 }
 
 void net_udp_rx_v6(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     const uint8_t src[16],
@@ -257,7 +257,7 @@ void net_udp_rx_v6(
 }
 
 enum micros_vfs_result net_udp_send(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     struct net_socket *s,
     const uint8_t *data,
@@ -397,7 +397,7 @@ enum micros_vfs_result net_udp_send(
 }
 
 void net_raw_rx_v4(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint8_t ns,
     uint32_t src_be,
     uint8_t proto,
@@ -449,7 +449,7 @@ void net_raw_rx_v4(
 }
 
 void net_raw_rx_v6(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint8_t ns,
     const uint8_t src[16],
     const uint8_t dst[16],
@@ -493,7 +493,7 @@ void net_raw_rx_v6(
 }
 
 enum micros_vfs_result net_raw_send(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     struct net_socket *s,
     const uint8_t *data,

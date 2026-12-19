@@ -5,7 +5,7 @@ static micros_runtime_result_t vm_server_exit_release_wrapper(
     void *context, uint64_t exit_token, uint64_t load_token, uint64_t mapping_generation
 )
 {
-    struct micros_vm_service *service = context;
+    struct vm_service *service = context;
 
     if (!vm_dynamic_runtime_release_exit(service, exit_token, load_token, mapping_generation)) {
         return SYSCALL_ABI_STATE;
@@ -20,7 +20,7 @@ static micros_runtime_result_t vm_server_exec_swap_wrapper(
     uint64_t staging_mapping_generation, struct vm_exec_swap_result *result
 )
 {
-    struct micros_vm_service *service = context;
+    struct vm_service *service = context;
 
     if (!vm_dynamic_runtime_release_exec(service, caller_endpoint)) {
         return SYSCALL_ABI_STATE;
@@ -36,7 +36,7 @@ static enum vm_service_error vm_server_fork_dynamic_wrapper(
     enum vm_control_result *result
 )
 {
-    struct micros_vm_service *service = context;
+    struct vm_service *service = context;
 
     return vm_dynamic_runtime_fork_clone(
         service, parent_endpoint, child_load_token, child_mapping_generation, result
@@ -60,7 +60,7 @@ static enum vm_service_error vm_server_sync_rlimit_wrapper(
     enum vm_control_result *result
 )
 {
-    struct micros_vm_service *service = context;
+    struct vm_service *service = context;
 
     return vm_dynamic_runtime_sync_rlimit(
         service, target_endpoint, rlim_as_bytes, rlim_data_bytes, result
@@ -73,7 +73,7 @@ static enum vm_service_error vm_server_sync_sandbox_wrapper(
     enum vm_control_result *result
 )
 {
-    struct micros_vm_service *service = context;
+    struct vm_service *service = context;
 
     return vm_dynamic_runtime_sync_sandbox(
         service, target_endpoint, sandbox_flags, sandbox_promises, result
@@ -87,7 +87,7 @@ static enum vm_service_error vm_server_sync_cgroup_wrapper(
     uint64_t outputs[4]
 )
 {
-    struct micros_vm_service *service = context;
+    struct vm_service *service = context;
 
     return vm_dynamic_runtime_sync_cgroup(
         service, sub_op, target_endpoint, arg1, arg2, result, outputs
@@ -146,7 +146,7 @@ bool vm_server_serve_control(
     }
 #endif
 
-    struct micros_vm_service_backend backend = *vm_service_runtime_backend();
+    struct vm_service_backend backend = *vm_service_runtime_backend();
     backend.abort_load = vm_server_abort_load_wrapper;
     backend.exit_release = vm_server_exit_release_wrapper;
     backend.exec_swap = vm_server_exec_swap_wrapper;

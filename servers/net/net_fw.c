@@ -394,7 +394,7 @@ static bool fw_rule_matches(
 }
 
 static void fw_send_reject(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     const struct fw_pkt_meta *m,
@@ -534,7 +534,7 @@ static void fw_send_reject(
 }
 
 static bool fw_eval_common(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint8_t dir,
@@ -597,7 +597,7 @@ static bool fw_eval_common(
     return false;
 }
 
-void net_fw_reset_ns(struct micros_net_state *state, uint8_t ns)
+void net_fw_reset_ns(struct net_state *state, uint8_t ns)
 {
     if (state == NULL || ns >= NET_NS_MAX) {
         return;
@@ -613,7 +613,7 @@ void net_fw_reset_ns(struct micros_net_state *state, uint8_t ns)
     fw->next_ct_id = 0U;
 }
 
-void net_fw_remove_iface(struct micros_net_state *state, uint8_t ns, uint8_t iface)
+void net_fw_remove_iface(struct net_state *state, uint8_t ns, uint8_t iface)
 {
     if (state == NULL || ns >= NET_NS_MAX || iface == NET_IFACE_ANY) {
         return;
@@ -642,7 +642,7 @@ void net_fw_remove_iface(struct micros_net_state *state, uint8_t ns, uint8_t ifa
     }
 }
 
-void net_fw_init(struct micros_net_state *state)
+void net_fw_init(struct net_state *state)
 {
     if (state == NULL) {
         return;
@@ -653,7 +653,7 @@ void net_fw_init(struct micros_net_state *state)
     state->fw_sending_reject = false;
 }
 
-void net_fw_tick(struct micros_net_state *state, uint64_t now_ms)
+void net_fw_tick(struct net_state *state, uint64_t now_ms)
 {
     if (state == NULL) {
         return;
@@ -673,7 +673,7 @@ void net_fw_tick(struct micros_net_state *state, uint64_t now_ms)
 }
 
 static bool fw_ipv4_is_directed_bcast(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint32_t ip_be
 )
 {
@@ -697,7 +697,7 @@ static bool fw_ipv4_is_directed_bcast(
 }
 
 bool net_fw_check_v4(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint8_t dir,
@@ -755,8 +755,8 @@ bool net_fw_check_v4(
         && m.proto == VFS_IPPROTO_UDP
         && m.sport == 67U
         && m.dport == 68U
-        && (state->dhcp.phase == MICROS_DHCP_SELECTING
-            || state->dhcp.phase == MICROS_DHCP_REQUESTING)
+        && (state->dhcp.phase == DHCP_SELECTING
+            || state->dhcp.phase == DHCP_REQUESTING)
     ) {
         return true;
     }
@@ -764,7 +764,7 @@ bool net_fw_check_v4(
 }
 
 bool net_fw_check_v6(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint8_t dir,
@@ -832,7 +832,7 @@ static bool fw_valid_proto(uint8_t p)
 }
 
 enum micros_vfs_result net_cfg_fw_dispatch(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_config_req *req,
     uint32_t *val_out
 )
@@ -1061,7 +1061,7 @@ enum micros_vfs_result net_cfg_fw_dispatch(
 }
 
 void net_fill_fw_snapshot_ns(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     uint64_t now_ms,
     struct net_fw_snapshot *out
@@ -1123,7 +1123,7 @@ void net_fill_fw_snapshot_ns(
 }
 
 void net_fill_fw_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint64_t now_ms,
     struct net_fw_snapshot *out
 )
@@ -1132,7 +1132,7 @@ void net_fill_fw_snapshot(
 }
 
 void net_fill_conntrack_snapshot_ns(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     uint64_t now_ms,
     struct net_conntrack_snapshot *out
@@ -1174,7 +1174,7 @@ void net_fill_conntrack_snapshot_ns(
 }
 
 void net_fill_conntrack_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint64_t now_ms,
     struct net_conntrack_snapshot *out
 )

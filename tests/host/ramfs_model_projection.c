@@ -5,7 +5,7 @@
 
 static bool compare_header_and_scratch(
     struct ramfs_model *selected,
-    const struct micros_ramfs_state *production,
+    const struct ramfs_state *production,
     const struct reference_state *reference
 )
 {
@@ -42,7 +42,7 @@ static bool compare_header_and_scratch(
 
 static bool compare_nodes(
     struct ramfs_model *selected,
-    const struct micros_ramfs_state *production,
+    const struct ramfs_state *production,
     const struct reference_state *reference
 )
 {
@@ -110,7 +110,7 @@ static bool compare_nodes(
 
 static bool compare_blocks(
     struct ramfs_model *selected,
-    const struct micros_ramfs_state *production,
+    const struct ramfs_state *production,
     const struct reference_state *reference
 )
 {
@@ -141,7 +141,7 @@ static bool compare_blocks(
 
 bool ramfs_model_compare_state(struct ramfs_model *selected)
 {
-    const struct micros_ramfs_state *production =
+    const struct ramfs_state *production =
         &selected->production;
     const struct reference_state *reference =
         &selected->reference;

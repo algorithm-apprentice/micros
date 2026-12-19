@@ -512,7 +512,7 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     g_mock_ls.locks[LOCK_DOMAIN_RQ_BASE + 2U].acquisitions = 88U;
     g_mock_ls.locks[LOCK_DOMAIN_RQ_BASE + 2U].rank = LOCK_RANK_RQ;
 
-    static struct micros_sched_state sched_st;
+    static struct sched_state sched_st;
     endpoint_t sched_ep = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 4U);
     endpoint_t ctl_ep = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 1U);
     CHECK(sched_state_initialize(&sched_st, sched_ep, ctl_ep));
@@ -660,7 +660,7 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
 
     /* 4d. PM MICROS_PM_MESSAGE_AFFINITY: GET, SET, privilege & PID-ns isolation */
     static struct pm_table table;
-    static struct micros_pm_coordinator coord;
+    static struct pm_coordinator coord;
     struct pm_coordinator_bindings bindings = {
         .self = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 1U),
         .vm = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 2U),

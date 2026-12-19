@@ -24,7 +24,7 @@ static bool job_reply_failure_is_expected(micros_runtime_result_t status)
 }
 
 static enum pm_coordinator_error sync_job_state_to_vfs(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     endpoint_t target_endpoint,
@@ -155,7 +155,7 @@ static bool pgrp_has_stopped_member(
 }
 
 enum pm_coordinator_error pm_job_post_signal_to_pgrp(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t pgid,
@@ -316,7 +316,7 @@ enum pm_coordinator_error pm_job_post_signal_to_pgrp(
 }
 
 static enum pm_coordinator_error check_orphan_and_notify(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t pgid,
@@ -363,7 +363,7 @@ static enum pm_coordinator_error check_orphan_and_notify(
 }
 
 static enum pm_coordinator_error notify_child_pgrps(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t sid,
@@ -410,7 +410,7 @@ static enum pm_coordinator_error notify_child_pgrps(
 }
 
 static enum pm_coordinator_error wake_parent_wait_if_no_matching_child(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle parent_handle
@@ -455,7 +455,7 @@ static enum pm_coordinator_error wake_parent_wait_if_no_matching_child(
 }
 
 enum pm_coordinator_error pm_job_on_process_exit(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t exiting_pid,
@@ -514,7 +514,7 @@ enum pm_coordinator_error pm_job_on_process_exit(
 }
 
 static enum pm_coordinator_error handle_setpgid(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_request *request,
@@ -652,7 +652,7 @@ static enum pm_coordinator_error handle_setpgid(
 }
 
 static enum pm_coordinator_error handle_getpgid_or_getsid(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_request *request,
     struct pm_process_handle caller,
     struct pm_coordinator_response *response
@@ -682,7 +682,7 @@ static enum pm_coordinator_error handle_getpgid_or_getsid(
 }
 
 static enum pm_coordinator_error handle_setsid(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_request *request,
@@ -770,7 +770,7 @@ static enum pm_coordinator_error handle_setsid(
 }
 
 static enum pm_coordinator_error post_pty_input_signals(
-    struct micros_pm_coordinator *coordinator, const struct pm_coordinator_backend *backend, void *context,
+    struct pm_coordinator *coordinator, const struct pm_coordinator_backend *backend, void *context,
     const struct pm_coordinator_control_result *event
 )
 {
@@ -793,7 +793,7 @@ static enum pm_coordinator_error post_pty_input_signals(
 }
 
 static enum pm_coordinator_error handle_tiocsctty(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_request *request,
@@ -832,7 +832,7 @@ static enum pm_coordinator_error handle_tiocsctty(
 }
 
 static enum pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_request *request,
@@ -1000,7 +1000,7 @@ static enum pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
 }
 
 enum pm_coordinator_error pm_coordinator_job_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,
@@ -1063,7 +1063,7 @@ enum pm_coordinator_error pm_coordinator_job_request(
 }
 
 static enum pm_coordinator_error drain_pty_events(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 )
@@ -1109,7 +1109,7 @@ static enum pm_coordinator_error drain_pty_events(
 }
 
 static enum pm_coordinator_error drain_bg_ttin_waiters(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 )
@@ -1200,7 +1200,7 @@ static enum pm_coordinator_error drain_bg_ttin_waiters(
 }
 
 enum pm_coordinator_error pm_coordinator_vfs_notification(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t events

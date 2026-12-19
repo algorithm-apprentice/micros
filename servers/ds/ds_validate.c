@@ -1,7 +1,7 @@
 #include "servers/ds/ds_internal.h"
 
 static bool validate_entry_fields(
-    const struct micros_ds_state *state,
+    const struct ds_state *state,
     const struct ds_entry *entry
 )
 {
@@ -48,7 +48,7 @@ static bool validate_entry_fields(
 }
 
 static bool validate_entries_and_indexes(
-    const struct micros_ds_state *state
+    const struct ds_state *state
 )
 {
     bool seen_free[DS_ENTRY_CAPACITY];
@@ -173,7 +173,7 @@ static bool validate_entries_and_indexes(
     return owner_count == active_count;
 }
 
-static bool validate_subscribers(const struct micros_ds_state *state)
+static bool validate_subscribers(const struct ds_state *state)
 {
     bool seen[DS_SUBSCRIBER_CAPACITY];
     uint16_t active_slots = 0;
@@ -276,8 +276,8 @@ static bool validate_subscribers(const struct micros_ds_state *state)
     return active_slots == state->active_subscriber_count;
 }
 
-enum ds_model_error micros_ds_validate(
-    const struct micros_ds_state *state
+enum ds_model_error ds_validate(
+    const struct ds_state *state
 )
 {
     if (state == NULL) {

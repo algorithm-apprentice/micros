@@ -1,7 +1,7 @@
 #include "servers/vfs/vfs_internal.h"
 
 static bool pending_cleanup_debt_exists(
-    const struct micros_vfs_state *state
+    const struct vfs_state *state
 )
 {
     return (
@@ -15,7 +15,7 @@ static bool pending_cleanup_debt_exists(
 }
 
 static bool spawn_names_process(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     endpoint_t endpoint
 )
 {
@@ -34,9 +34,9 @@ static bool spawn_names_process(
 }
 
 static enum vfs_core_error release_process_descriptors(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
     const struct vfs_process_record *process = &state->processes[process_slot];
@@ -57,9 +57,9 @@ static enum vfs_core_error release_process_descriptors(
 
 static enum vfs_core_error
 release_process_directories(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_process_record *process,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
     if (
@@ -80,10 +80,10 @@ release_process_directories(
 }
 
 static enum vfs_core_error release_process_owned_state(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     endpoint_t endpoint,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     bool *debt
 )
 {
@@ -135,7 +135,7 @@ static enum vfs_core_error release_process_owned_state(
 }
 
 enum vfs_core_error vfs_process_attach_console(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t endpoint,
     uint16_t root_vnode,
     enum vfs_trusted_result *result
@@ -214,7 +214,7 @@ enum vfs_core_error vfs_process_attach_console(
 }
 
 enum vfs_core_error vfs_process_share_descriptor(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t source_endpoint,
     uint32_t source_descriptor,
     endpoint_t destination_endpoint,
@@ -280,9 +280,9 @@ enum vfs_core_error vfs_process_share_descriptor(
 }
 
 enum vfs_core_error vfs_process_detach(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t endpoint,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum vfs_trusted_result *result
 )
 {
@@ -324,7 +324,7 @@ enum vfs_core_error vfs_process_detach(
 }
 
 static bool exit_request_is_canonical(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     const struct vfs_control_request *request
 )
 {
@@ -353,7 +353,7 @@ static bool exit_request_is_canonical(
 }
 
 static bool vfs_state_names_process(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     endpoint_t endpoint
 )
 {
@@ -368,9 +368,9 @@ static bool vfs_state_names_process(
 }
 
 enum vfs_core_error vfs_process_exit(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_control_result_action *action
 )
 {
@@ -463,7 +463,7 @@ enum vfs_core_error vfs_process_exit(
 }
 
 static bool interrupt_request_is_canonical(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     const struct vfs_control_request *request
 )
 {
@@ -492,9 +492,9 @@ static bool interrupt_request_is_canonical(
 }
 
 enum vfs_core_error vfs_process_interrupt(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_control_result_action *action
 )
 {
@@ -645,7 +645,7 @@ enum vfs_core_error vfs_process_interrupt(
 }
 
 enum vfs_core_error vfs_process_check_tty(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
     struct vfs_control_result_action *action
 )
@@ -672,7 +672,7 @@ enum vfs_core_error vfs_process_check_tty(
     }
     vfs_prepare_control_result(request, VFS_CONTROL_RESULT_OK, action);
     if (open_file->kind == VFS_OBJECT_PTY_SLAVE) {
-        const struct micros_vfs_pty *pair = &state->ptys[open_file->pty - 1];
+        const struct vfs_pty *pair = &state->ptys[open_file->pty - 1];
 
         if (pair->session != 0 && pair->session == state->processes[process_slot].sid) {
             action->descriptor_token = pair->session;
@@ -688,7 +688,7 @@ enum vfs_core_error vfs_process_check_tty(
 }
 
 enum vfs_core_error vfs_process_sync_job_state(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
     struct vfs_control_result_action *action
 )
@@ -728,9 +728,9 @@ enum vfs_core_error vfs_process_sync_job_state(
 }
 
 enum vfs_core_error vfs_process_pop_bg_ttin(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_control_result_action *action
 )
 {
@@ -752,7 +752,7 @@ enum vfs_core_error vfs_process_pop_bg_ttin(
 
                 found = proc->endpoint;
                 if (job->pty != 0) {
-                    const struct micros_vfs_pty *pair = &state->ptys[job->pty - 1];
+                    const struct vfs_pty *pair = &state->ptys[job->pty - 1];
 
                     flags |= VFS_BG_JOB_PTY;
                     if (pair->session == 0 || pair->session != proc->sid || proc->pgid == pair->foreground) {

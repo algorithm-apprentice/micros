@@ -376,7 +376,7 @@ bool tty_model_input_irq(
 )
 {
     struct model_reference *reference = &model->reference;
-    const struct micros_tty_uart_bus bus = {
+    const struct tty_uart_bus bus = {
         .read = tty_model_bus_read,
         .write = tty_model_bus_write,
         .context = model,
@@ -500,7 +500,7 @@ bool tty_model_input_irq(
 
 bool tty_model_transmit_irq(struct tty_model *model)
 {
-    const struct micros_tty_uart_bus bus = {
+    const struct tty_uart_bus bus = {
         .read = tty_model_bus_read,
         .write = tty_model_bus_write,
         .context = model,

@@ -32,7 +32,7 @@ __attribute__((section(".data")))
 volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config = {0};
 
-static struct micros_vfs_state vfs_state;
+static struct vfs_state vfs_state;
 /* Close initialized data before the page-aligned VFS state BSS. */
 static volatile uint64_t
     vfs_service_data[VFS_SERVICE_DATA_WORDS] = {
@@ -51,14 +51,14 @@ struct vfs_grant_rebind_entry {
 struct vfs_service_runtime {
     struct vfs_service_endpoints endpoints;
     endpoint_t sched_endpoint;
-    const struct micros_vfs_io *io;
+    const struct vfs_io *io;
     bool recovering_mfs;
     bool recovering_tty;
     bool in_mfs_call;
     bool mfs_exchange_stale;
     struct vfs_grant_rebind_entry grant_cache[4];
 #ifdef MICROS_VFS_MFS_ROOT
-    struct micros_vfs_mfs mfs;
+    struct vfs_mfs mfs;
     struct vfs_file_pending file;
 #endif
 };
@@ -2555,7 +2555,7 @@ static enum micros_vfs_result service_ctl(void *context, uint32_t target)
 void micros_service_main(void)
 {
     static struct vfs_service_runtime runtime;
-    static const struct micros_vfs_io io = {
+    static const struct vfs_io io = {
         .client_validate = client_validate,
         .client_copy = client_copy,
         .backend_grant_create = backend_grant_create,
@@ -2673,7 +2673,7 @@ void micros_service_main(void)
 #endif
     vfs_periph_probe_early();
     if (
-        micros_vfs_mount(&vfs_state, &io)
+        vfs_mount(&vfs_state, &io)
             != VFS_CORE_OK
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST)
         || vfs_attach_console(

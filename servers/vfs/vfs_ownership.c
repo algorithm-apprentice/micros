@@ -1,7 +1,7 @@
 #include "servers/vfs/vfs_internal.h"
 
 size_t vfs_descriptor_user_count(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t open_file_slot
 )
 {
@@ -53,7 +53,7 @@ size_t vfs_descriptor_user_count(
         }
     }
     for (size_t s = 0; s < VFS_SOCKET_CAPACITY; ++s) {
-        const struct micros_vfs_socket *sock = &state->sockets[s];
+        const struct vfs_socket *sock = &state->sockets[s];
 
         if (sock->state == VFS_SOCK_FREE) {
             continue;
@@ -70,7 +70,7 @@ size_t vfs_descriptor_user_count(
 }
 
 size_t vfs_vnode_user_count(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t vnode_slot
 )
 {
@@ -151,7 +151,7 @@ size_t vfs_vnode_user_count(
         }
     }
     for (uint8_t mid = 1U; mid < VFS_MOUNT_CAPACITY; ++mid) {
-        const struct micros_vfs_mount *m = &state->mounts[mid];
+        const struct vfs_mount *m = &state->mounts[mid];
 
         if (m->kind == VFS_MOUNT_KIND_FREE) {
             continue;
@@ -178,7 +178,7 @@ size_t vfs_vnode_user_count(
 }
 
 bool vfs_find_process(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     endpoint_t endpoint,
     size_t *process_slot
 )
@@ -200,7 +200,7 @@ bool vfs_find_process(
 }
 
 bool vfs_find_free_open_files(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t required,
     size_t *slots
 )
@@ -226,8 +226,8 @@ bool vfs_find_free_open_files(
 }
 
 enum vfs_core_error vfs_putnode(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     uint64_t node,
     uint32_t count
 )
@@ -263,9 +263,9 @@ enum vfs_core_error vfs_putnode(
 }
 
 enum vfs_core_error vfs_release_vnode_reference(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t vnode_slot,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
     struct vfs_vnode *vnode;
@@ -314,9 +314,9 @@ enum vfs_core_error vfs_release_vnode_reference(
 }
 
 enum vfs_core_error vfs_release_open_file_reference(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t open_file_slot,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
     struct vfs_open_file *open_file;
@@ -364,7 +364,7 @@ enum vfs_core_error vfs_release_open_file_reference(
 }
 
 bool vfs_find_free_descriptor(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     size_t min_descriptor,
     size_t *descriptor
@@ -391,8 +391,8 @@ bool vfs_find_free_descriptor(
 }
 
 enum vfs_core_error vfs_close_descriptor(
-    struct micros_vfs_state *state, size_t process_slot, uint32_t descriptor,
-    const struct micros_vfs_io *io
+    struct vfs_state *state, size_t process_slot, uint32_t descriptor,
+    const struct vfs_io *io
 )
 {
     struct vfs_process_record *process = &state->processes[process_slot];
@@ -410,7 +410,7 @@ enum vfs_core_error vfs_close_descriptor(
 }
 
 bool vfs_find_free_vnode(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t *vnode_slot
 )
 {
@@ -433,7 +433,7 @@ bool vfs_find_free_vnode(
 }
 
 size_t vfs_free_vnode_count(
-    const struct micros_vfs_state *state
+    const struct vfs_state *state
 )
 {
     size_t count = 0;
@@ -461,7 +461,7 @@ size_t vfs_vnode_hash_bucket(uint64_t node)
     return (size_t)(mixed & (uint64_t)(VFS_VNODE_HASH_BUCKETS - 1U));
 }
 
-void vfs_vnode_hash_insert(struct micros_vfs_state *state, size_t vnode_slot)
+void vfs_vnode_hash_insert(struct vfs_state *state, size_t vnode_slot)
 {
     size_t bucket = vfs_vnode_hash_bucket(state->vnodes[vnode_slot].node);
 
@@ -469,7 +469,7 @@ void vfs_vnode_hash_insert(struct micros_vfs_state *state, size_t vnode_slot)
     state->vnode_hash_head[bucket] = (uint16_t)(vnode_slot + 1U);
 }
 
-void vfs_vnode_hash_remove(struct micros_vfs_state *state, size_t vnode_slot)
+void vfs_vnode_hash_remove(struct vfs_state *state, size_t vnode_slot)
 {
     size_t bucket = vfs_vnode_hash_bucket(state->vnodes[vnode_slot].node);
     uint16_t target = (uint16_t)(vnode_slot + 1U);
@@ -489,7 +489,7 @@ void vfs_vnode_hash_remove(struct micros_vfs_state *state, size_t vnode_slot)
 }
 
 bool vfs_find_vnode_by_node(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     uint64_t node,
     size_t *vnode_slot
 )
@@ -518,7 +518,7 @@ bool vfs_find_vnode_by_node(
 }
 
 enum micros_vfs_result vfs_resolve_descriptor(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     uint32_t descriptor,
     size_t *open_file_slot,
@@ -543,8 +543,8 @@ enum micros_vfs_result vfs_resolve_descriptor(
 /* ---- Direct-grant and bounce-page transfer primitives (consolidated from vfs_transfer.c) ---- */
 
 enum vfs_core_error vfs_create_backend_grant(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     endpoint_t endpoint,
     uint8_t *local,
     size_t length,
@@ -597,7 +597,7 @@ enum vfs_core_error vfs_create_backend_grant(
 }
 
 enum vfs_core_error vfs_revoke_backend_grant(
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     grant_t grant
 )
 {
@@ -616,9 +616,9 @@ enum vfs_core_error vfs_revoke_backend_grant(
 }
 
 enum vfs_core_error vfs_copy_application_path(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *result
 )
 {
@@ -724,7 +724,7 @@ enum vfs_core_error vfs_copy_application_path(
 
 enum vfs_core_error vfs_validate_application_range(
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint32_t permission,
     enum micros_vfs_result *result
 )

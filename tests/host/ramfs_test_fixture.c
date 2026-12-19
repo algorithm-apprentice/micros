@@ -382,7 +382,7 @@ bool ramfs_test_create_node(
     return ramfs_test_call_expect(fixture, &message, RAMFS_RESULT_OK, action);
 }
 
-const struct micros_ramfs_io ramfs_test_io = {
+const struct ramfs_io ramfs_test_io = {
     .copy = test_copy,
     .context = &test_fixture.bus,
 };

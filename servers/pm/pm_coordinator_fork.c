@@ -13,7 +13,7 @@ static bool fork_backend_is_complete(const struct pm_coordinator_backend *backen
 }
 
 static enum pm_coordinator_error rollback_fork_staging(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t fork_token,
@@ -75,7 +75,7 @@ static enum pm_coordinator_error rollback_fork_staging(
 }
 
 static enum pm_coordinator_error finish_fork_rejection(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t reply_token,
@@ -143,7 +143,7 @@ static enum pm_coordinator_step classify_fork_vfs_result(
 }
 
 enum pm_coordinator_error pm_coordinator_fork_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,

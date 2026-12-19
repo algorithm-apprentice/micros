@@ -11,8 +11,8 @@
 #include "tests/host/vfs_test_fixture.h"
 
 struct vfs_spawn_test_context {
-    struct micros_vfs_state state;
-    struct micros_vfs_state snapshot;
+    struct vfs_state state;
+    struct vfs_state snapshot;
     struct vfs_test_fixture fixture;
     endpoint_t vfs_endpoint;
     endpoint_t vm_endpoint;

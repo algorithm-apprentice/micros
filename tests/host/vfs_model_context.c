@@ -78,7 +78,7 @@ bool vfs_model_initialize(struct vfs_model *selected) {
                                     VFS_MODEL_VM_ENDPOINT, VFS_MODEL_PM_ENDPOINT,
                                     VFS_MODEL_RAMFS_ENDPOINT,
                                     VFS_MODEL_TTY_ENDPOINT) != VFS_CORE_OK ||
-        micros_vfs_mount(&selected->production, &selected->fixture.io) != VFS_CORE_OK ||
+        vfs_mount(&selected->production, &selected->fixture.io) != VFS_CORE_OK ||
         vfs_attach_console(&selected->production, VFS_MODEL_FIRST_ENDPOINT, 0, &result) !=
             VFS_CORE_OK ||
         result != VFS_TRUSTED_OK) {

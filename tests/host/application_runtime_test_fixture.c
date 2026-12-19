@@ -37,7 +37,7 @@ bool application_test_prepare_stack(
     for (index = 0; index < environment_count; ++index) {
         environment[index] = spawn_abi_test_literal_string(environment_text[index]);
     }
-    fixture->values = (struct micros_application_stack_values){
+    fixture->values = (struct application_stack_values){
         .pm_endpoint = UINT32_C(0x00001002),
         .vfs_endpoint = UINT32_C(0x00001003),
         .vm_endpoint = UINT32_C(0x00001001),
@@ -48,10 +48,10 @@ bool application_test_prepare_stack(
         environment, environment_count, NULL, 0
     );
     EXPECT_TRUE(
-        micros_application_stack_build(
+        application_stack_build(
             context->request_bytes, request_size, &fixture->values,
             fixture->page, sizeof(fixture->page), &fixture->plan
-        ) == MICROS_APPLICATION_STACK_OK
+        ) == APPLICATION_STACK_OK
     );
     return true;
 }

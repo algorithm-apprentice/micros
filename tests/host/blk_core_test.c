@@ -151,7 +151,7 @@ static int32_t rep_res(const struct ipc_message *rep)
 
 static bool test_info_rw_cache_eviction_and_tail_block(void)
 {
-    static struct micros_blk_state st;
+    static struct blk_state st;
     static struct mock_blk_env env;
     struct blk_backend backend = make_backend(&env);
     struct blk_device_info info = {

@@ -5,7 +5,7 @@ static uint64_t tcp_now(const struct net_io *io)
     return (io != NULL && io->now_ms != NULL) ? io->now_ms(io->context) : 0U;
 }
 
-static uint32_t tcp_next_isn(struct micros_net_state *state, uint64_t now_ms)
+static uint32_t tcp_next_isn(struct net_state *state, uint64_t now_ms)
 {
     state->tcp_isn_seq += UINT32_C(64000) + (uint32_t)(now_ms * 250U);
     return state->tcp_isn_seq;
@@ -23,7 +23,7 @@ static bool tcp_is_v6_wire(const struct net_socket *s)
 }
 
 static size_t tcp_mss_for(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     const struct net_socket *s
 )
 {
@@ -67,7 +67,7 @@ static uint16_t tcp_rcv_wnd(const struct net_socket *s)
 }
 
 static void tcp_send_raw_v4(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint32_t src_be,
@@ -114,7 +114,7 @@ static void tcp_send_raw_v4(
 }
 
 static void tcp_send_raw_v6(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     const uint8_t src[16],
@@ -161,7 +161,7 @@ static void tcp_send_raw_v6(
 }
 
 static void tcp_send_segment(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     const struct net_socket *s,
     uint32_t seq,
@@ -229,7 +229,7 @@ static void tcp_arm_retrans(struct net_socket *s, uint64_t now_ms)
 }
 
 static void tcp_enter_time_wait(
-    struct micros_net_state *state,
+    struct net_state *state,
     struct net_socket *s,
     uint64_t now_ms
 )
@@ -241,7 +241,7 @@ static void tcp_enter_time_wait(
 }
 
 static void tcp_flush_tx(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     struct net_socket *s
 )
@@ -387,7 +387,7 @@ static bool tcp_addr_matches_v6(
 }
 
 static void tcp_handle_listener_syn(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint16_t listen_slot,
     bool is_v6_pkt,
@@ -479,7 +479,7 @@ static void tcp_handle_listener_syn(
 }
 
 static void tcp_process_segment(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint16_t slot,
     uint32_t seq,
@@ -745,7 +745,7 @@ static void tcp_process_segment(
 }
 
 void net_tcp_rx_v4(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint32_t src_be,
@@ -825,7 +825,7 @@ void net_tcp_rx_v4(
 }
 
 void net_tcp_rx_v6(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     const uint8_t src[16],
@@ -895,7 +895,7 @@ void net_tcp_rx_v6(
 }
 
 enum micros_vfs_result net_tcp_connect(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     struct net_socket *s,
     const struct net_addr *dest,
@@ -1021,7 +1021,7 @@ enum micros_vfs_result net_tcp_connect(
 }
 
 enum micros_vfs_result net_tcp_send(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     struct net_socket *s,
     const uint8_t *data,
@@ -1059,7 +1059,7 @@ enum micros_vfs_result net_tcp_send(
 }
 
 void net_tcp_shutdown_wr(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     struct net_socket *s
 )
@@ -1080,7 +1080,7 @@ void net_tcp_shutdown_wr(
 }
 
 void net_tcp_close(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint16_t slot
 )
@@ -1130,7 +1130,7 @@ void net_tcp_close(
 }
 
 void net_tcp_on_recv_consumed(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     struct net_socket *s
 )
@@ -1145,7 +1145,7 @@ void net_tcp_on_recv_consumed(
 }
 
 void net_tcp_tick(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io
 )
 {

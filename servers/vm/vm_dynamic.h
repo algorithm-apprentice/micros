@@ -200,7 +200,7 @@ struct vm_dynamic_backend {
 };
 
 void vm_dynamic_handle_user_message(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     const struct ipc_message *request,
@@ -208,14 +208,14 @@ void vm_dynamic_handle_user_message(
 );
 
 bool vm_dynamic_handle_page_fault(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     const struct vm_page_fault_info *fault
 );
 
 bool vm_dynamic_release_process_exit(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     uint16_t process_slot,
@@ -225,7 +225,7 @@ bool vm_dynamic_release_process_exit(
 );
 
 bool vm_dynamic_release_process_exec(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     uint16_t process_slot,
@@ -233,7 +233,7 @@ bool vm_dynamic_release_process_exec(
 );
 
 bool vm_dynamic_clone_fork(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     uint16_t parent_slot,
@@ -245,33 +245,33 @@ bool vm_dynamic_clone_fork(
 );
 
 bool vm_dynamic_set_rlimit(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint16_t process_slot,
     uint64_t rlim_as_bytes,
     uint64_t rlim_data_bytes
 );
 
 bool vm_dynamic_set_sandbox(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint16_t process_slot,
     uint32_t sandbox_flags,
     uint32_t sandbox_promises
 );
 
 bool vm_dynamic_cgroup_set_limit(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint8_t cgroup_id,
     uint32_t memory_max_pages
 );
 
 bool vm_dynamic_cgroup_attach(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint16_t process_slot,
     uint8_t new_cgroup_id
 );
 
 bool vm_dynamic_cgroup_query(
-    const struct micros_vm_region_store *store,
+    const struct vm_region_store *store,
     uint8_t cgroup_id,
     uint32_t *pages_used_out,
     uint32_t *pages_max_out,
@@ -279,7 +279,7 @@ bool vm_dynamic_cgroup_query(
 );
 
 bool vm_dynamic_cgroup_reset(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint8_t cgroup_id
 );
 

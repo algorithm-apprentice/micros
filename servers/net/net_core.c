@@ -148,7 +148,7 @@ bool net_ipv4_is_loopback(uint32_t ip_be)
     return (ip_be & 0xffU) == 127U;
 }
 
-bool net_ipv4_is_local(const struct micros_net_state *state, uint8_t ns, uint32_t ip_be)
+bool net_ipv4_is_local(const struct net_state *state, uint8_t ns, uint32_t ip_be)
 {
     if (net_ipv4_is_loopback(ip_be)) {
         return true;
@@ -179,7 +179,7 @@ bool net_ipv4_is_local(const struct micros_net_state *state, uint8_t ns, uint32_
     return false;
 }
 
-uint32_t net_ipv4_select_src(const struct micros_net_state *state, uint8_t ns, uint32_t dst_be)
+uint32_t net_ipv4_select_src(const struct net_state *state, uint8_t ns, uint32_t dst_be)
 {
     if (net_ipv4_is_loopback(dst_be)) {
         return net_ipv4_make(127U, 0U, 0U, 1U);
@@ -230,7 +230,7 @@ uint32_t net_ipv4_select_src(const struct micros_net_state *state, uint8_t ns, u
     return 0U;
 }
 
-bool net_ipv6_is_local(const struct micros_net_state *state, uint8_t ns, const uint8_t ip[16])
+bool net_ipv6_is_local(const struct net_state *state, uint8_t ns, const uint8_t ip[16])
 {
     if (net_ipv6_is_loopback(ip)) {
         return true;
@@ -297,7 +297,7 @@ void net_make_eui64_linklocal(const uint8_t mac[6], uint8_t out[16])
 }
 
 void net_ipv6_select_src(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t ns,
     const uint8_t dst[16],
     uint8_t src_out[16]
@@ -364,7 +364,7 @@ void net_ipv6_select_src(
 }
 
 void net_vqueue_drain(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io
 )
 {
@@ -414,7 +414,7 @@ void net_vqueue_drain(
 }
 
 void net_vqueue_deliver(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t dst_ns,
     uint8_t rx_iface,
@@ -460,7 +460,7 @@ uint32_t net_make_handle(uint32_t generation, uint16_t slot)
 }
 
 struct net_socket *net_lookup_socket(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint32_t handle,
     uint16_t *slot_out
 )
@@ -485,7 +485,7 @@ struct net_socket *net_lookup_socket(
 }
 
 const struct net_socket *net_lookup_socket_const(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint32_t handle
 )
 {
@@ -505,7 +505,7 @@ const struct net_socket *net_lookup_socket_const(
     return &state->sockets[slot];
 }
 
-int16_t net_alloc_socket_slot(struct micros_net_state *state)
+int16_t net_alloc_socket_slot(struct net_state *state)
 {
     for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
         if (!state->sockets[i].in_use) {
@@ -528,7 +528,7 @@ int16_t net_alloc_socket_slot(struct micros_net_state *state)
     return -1;
 }
 
-void net_release_socket_slot(struct micros_net_state *state, uint16_t slot)
+void net_release_socket_slot(struct net_state *state, uint16_t slot)
 {
     if (slot < NET_SOCKET_CAPACITY) {
         net_zero(&state->sockets[slot], sizeof(state->sockets[slot]));
@@ -536,7 +536,7 @@ void net_release_socket_slot(struct micros_net_state *state, uint16_t slot)
 }
 
 bool net_port_in_use(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t ns,
     int16_t ignore_slot,
     uint16_t domain,
@@ -600,7 +600,7 @@ bool net_port_in_use(
 }
 
 uint16_t net_alloc_ephemeral_port(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint8_t ns,
     uint16_t domain,
     uint16_t sock_type,
@@ -720,7 +720,7 @@ bool net_dgram_push(
 }
 
 void net_init(
-    struct micros_net_state *state,
+    struct net_state *state,
     const uint8_t mac[6]
 )
 {
@@ -768,7 +768,7 @@ void net_init(
 }
 
 void net_set_ipv4(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint32_t ip_be,
     uint32_t netmask_be,
     uint32_t gateway_be,
@@ -786,7 +786,7 @@ void net_set_ipv4(
 }
 
 void net_set_ipv6(
-    struct micros_net_state *state,
+    struct net_state *state,
     const uint8_t global_addr[16],
     uint8_t prefix_len,
     const uint8_t gateway[16]
@@ -806,7 +806,7 @@ void net_set_ipv6(
 }
 
 void net_rx_frame(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     const uint8_t *frame,
     size_t len
@@ -839,7 +839,7 @@ void net_rx_frame(
 }
 
 void net_tick(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io
 )
 {
@@ -857,7 +857,7 @@ void net_tick(
 }
 
 uint64_t net_next_timeout_ms(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint64_t now_ms
 )
 {
@@ -898,7 +898,7 @@ uint64_t net_next_timeout_ms(
     return earliest <= now_ms ? 1U : (earliest - now_ms);
 }
 
-bool net_consume_readiness_dirty(struct micros_net_state *state)
+bool net_consume_readiness_dirty(struct net_state *state)
 {
     if (state == NULL || !state->readiness_dirty) {
         return false;
@@ -908,7 +908,7 @@ bool net_consume_readiness_dirty(struct micros_net_state *state)
 }
 
 enum micros_vfs_result net_socket_create_ns(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint8_t net_ns,
     uint16_t domain,
     uint16_t sock_type,
@@ -984,7 +984,7 @@ enum micros_vfs_result net_socket_create_ns(
 }
 
 enum micros_vfs_result net_socket_create(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint16_t domain,
     uint16_t sock_type,
     uint8_t protocol,
@@ -996,7 +996,7 @@ enum micros_vfs_result net_socket_create(
 }
 
 enum micros_vfs_result net_socket_close(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint32_t handle
 )
@@ -1016,7 +1016,7 @@ enum micros_vfs_result net_socket_close(
 }
 
 enum micros_vfs_result net_socket_bind(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint32_t handle,
     const struct net_addr *addr
 )
@@ -1074,7 +1074,7 @@ enum micros_vfs_result net_socket_bind(
 }
 
 enum micros_vfs_result net_socket_listen(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint32_t handle,
     uint32_t backlog
 )
@@ -1114,7 +1114,7 @@ enum micros_vfs_result net_socket_listen(
 }
 
 enum micros_vfs_result net_socket_accept(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint32_t handle,
     uint32_t *new_handle_out,
     struct net_addr *peer_out
@@ -1153,7 +1153,7 @@ enum micros_vfs_result net_socket_accept(
 }
 
 enum micros_vfs_result net_socket_connect(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
     const struct net_addr *addr,
@@ -1186,7 +1186,7 @@ enum micros_vfs_result net_socket_connect(
 }
 
 enum micros_vfs_result net_socket_send(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
     const uint8_t *data,
@@ -1224,7 +1224,7 @@ enum micros_vfs_result net_socket_send(
 }
 
 enum micros_vfs_result net_socket_recv(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
     uint8_t *data_out,
@@ -1315,7 +1315,7 @@ enum micros_vfs_result net_socket_recv(
 }
 
 enum micros_vfs_result net_socket_shutdown(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
     uint32_t how
@@ -1347,7 +1347,7 @@ enum micros_vfs_result net_socket_shutdown(
 }
 
 enum micros_vfs_result net_socket_getsockname(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint32_t handle,
     struct net_addr *out
 )
@@ -1366,7 +1366,7 @@ enum micros_vfs_result net_socket_getsockname(
 }
 
 enum micros_vfs_result net_socket_getpeername(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint32_t handle,
     struct net_addr *out
 )
@@ -1387,7 +1387,7 @@ enum micros_vfs_result net_socket_getpeername(
 }
 
 enum micros_vfs_result net_socket_getsockopt(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint32_t handle,
     uint32_t level,
     uint32_t optname,
@@ -1465,7 +1465,7 @@ enum micros_vfs_result net_socket_getsockopt(
 }
 
 enum micros_vfs_result net_socket_setsockopt(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint32_t handle,
     uint32_t level,
     uint32_t optname,
@@ -1541,7 +1541,7 @@ enum micros_vfs_result net_socket_setsockopt(
 }
 
 uint16_t net_socket_poll_mask(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint32_t handle
 )
 {
@@ -1596,7 +1596,7 @@ uint16_t net_socket_poll_mask(
 }
 
 void net_fill_poll_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     struct net_poll_snapshot *out
 )
 {
@@ -1620,7 +1620,7 @@ void net_fill_poll_snapshot(
 }
 
 void net_fill_info_snapshot_ns(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     struct net_info_snapshot *out
 )
@@ -1635,7 +1635,7 @@ void net_fill_info_snapshot_ns(
     }
     if (caller_ns == 0U) {
         out->flags = (state->cfg.link_up ? NET_SNAP_FLAG_LINK_UP : 0U)
-            | (state->dhcp.phase == MICROS_DHCP_BOUND ? NET_SNAP_FLAG_DHCP_BOUND : 0U);
+            | (state->dhcp.phase == DHCP_BOUND ? NET_SNAP_FLAG_DHCP_BOUND : 0U);
         out->mtu = state->cfg.mtu != 0U ? state->cfg.mtu : NET_MTU_DEFAULT;
         out->ipv4_be = state->cfg.ipv4_be;
         out->netmask_be = state->cfg.netmask_be;
@@ -1705,15 +1705,15 @@ void net_fill_info_snapshot_ns(
 }
 
 void net_fill_info_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     struct net_info_snapshot *out
 )
 {
     net_fill_info_snapshot_ns(state, 0U, out);
 }
 
-enum micros_vfs_result micros_net_config(
-    struct micros_net_state *state,
+enum micros_vfs_result net_config(
+    struct net_state *state,
     const struct net_io *io,
     const struct net_config_req *req,
     uint32_t *val_out

@@ -24,7 +24,7 @@ static bool shutdown_has_other_running(
 }
 
 static enum pm_coordinator_error shutdown_quiesce_and_reset(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 )
@@ -61,7 +61,7 @@ static enum pm_coordinator_error shutdown_quiesce_and_reset(
 }
 
 static enum pm_coordinator_error shutdown_force_kill_and_finish(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 )
@@ -104,7 +104,7 @@ static enum pm_coordinator_error shutdown_force_kill_and_finish(
 }
 
 enum pm_coordinator_error pm_shutdown_on_process_exit(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 )
@@ -119,7 +119,7 @@ enum pm_coordinator_error pm_shutdown_on_process_exit(
 }
 
 enum pm_coordinator_error pm_shutdown_on_timer_tick(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t mono_ns
@@ -135,7 +135,7 @@ enum pm_coordinator_error pm_shutdown_on_timer_tick(
 }
 
 enum pm_coordinator_error pm_coordinator_shutdown_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,

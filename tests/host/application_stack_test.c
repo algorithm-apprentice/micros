@@ -2,9 +2,9 @@
 
 bool test_application_stack_boundaries(struct spawn_abi_test_context *context)
 {
-    struct micros_application_stack_plan plan;
-    struct micros_application_stack_plan sentinel;
-    struct micros_application_stack_values values = {
+    struct application_stack_plan plan;
+    struct application_stack_plan sentinel;
+    struct application_stack_values values = {
         .pm_endpoint = UINT32_C(0x00001004),
         .vfs_endpoint = UINT32_C(0x00001006),
         .vm_endpoint = UINT32_C(0x00001001),
@@ -16,11 +16,11 @@ bool test_application_stack_boundaries(struct spawn_abi_test_context *context)
 
     EXPECT_TRUE(spawn_abi_test_build_occupancy_request(context, false, &request_size));
     EXPECT_TRUE(
-        micros_application_stack_plan(
+        application_stack_plan(
             context->request_bytes,
             request_size,
             &plan
-        ) == MICROS_APPLICATION_STACK_OK
+        ) == APPLICATION_STACK_OK
         && plan.frame_size == MICROS_APPLICATION_STACK_OCCUPIED_MAX
         && plan.occupied_size == MICROS_APPLICATION_STACK_OCCUPIED_MAX
         && plan.stack_pointer
@@ -30,14 +30,14 @@ bool test_application_stack_boundaries(struct spawn_abi_test_context *context)
     );
     memset(stack_page, 0xa5, sizeof(stack_page));
     EXPECT_TRUE(
-        micros_application_stack_build(
+        application_stack_build(
             context->request_bytes,
             request_size,
             &values,
             stack_page,
             sizeof(stack_page),
             &plan
-        ) == MICROS_APPLICATION_STACK_OK
+        ) == APPLICATION_STACK_OK
         && spawn_abi_test_bytes_are_zero(
             stack_page,
             MICROS_APPLICATION_STACK_RESERVE_MIN
@@ -48,24 +48,24 @@ bool test_application_stack_boundaries(struct spawn_abi_test_context *context)
     memset(&sentinel, 0xa5, sizeof(sentinel));
     plan = sentinel;
     EXPECT_TRUE(
-        micros_application_stack_plan(
+        application_stack_plan(
             context->request_bytes,
             request_size,
             &plan
-        ) == MICROS_APPLICATION_STACK_ERROR_TOO_BIG
+        ) == APPLICATION_STACK_ERROR_TOO_BIG
         && memcmp(&plan, &sentinel, sizeof(plan)) == 0
     );
     memset(stack_page, 0xa5, sizeof(stack_page));
     memcpy(page_sentinel, stack_page, sizeof(stack_page));
     EXPECT_TRUE(
-        micros_application_stack_build(
+        application_stack_build(
             context->request_bytes,
             request_size,
             &values,
             stack_page,
             sizeof(stack_page),
             &plan
-        ) == MICROS_APPLICATION_STACK_ERROR_TOO_BIG
+        ) == APPLICATION_STACK_ERROR_TOO_BIG
         && memcmp(stack_page, page_sentinel, sizeof(stack_page)) == 0
         && memcmp(&plan, &sentinel, sizeof(plan)) == 0
     );
@@ -75,14 +75,14 @@ bool test_application_stack_boundaries(struct spawn_abi_test_context *context)
     memcpy(page_sentinel, stack_page, sizeof(stack_page));
     values.pid = 0;
     EXPECT_TRUE(
-        micros_application_stack_build(
+        application_stack_build(
             context->request_bytes,
             request_size,
             &values,
             stack_page,
             sizeof(stack_page),
             &plan
-        ) == MICROS_APPLICATION_STACK_ERROR_ARGUMENT
+        ) == APPLICATION_STACK_ERROR_ARGUMENT
         && memcmp(stack_page, page_sentinel, sizeof(stack_page)) == 0
     );
     return true;
@@ -92,8 +92,8 @@ struct application_stack_case {
     struct test_string path;
     struct test_string arguments[2];
     struct test_string environment[1];
-    struct micros_application_stack_values values;
-    struct micros_application_stack_plan plan;
+    struct application_stack_values values;
+    struct application_stack_plan plan;
     uint8_t stack_page[MICROS_APPLICATION_STACK_PAGE_SIZE];
     size_t request_size;
     uint64_t argv0;
@@ -105,14 +105,14 @@ static bool check_stack_plan_pointers_and_strings(struct spawn_abi_test_context 
 {
     memset(scenario->stack_page, 0xa5, sizeof(scenario->stack_page));
     EXPECT_TRUE(
-        micros_application_stack_build(
+        application_stack_build(
             context->request_bytes,
             scenario->request_size,
             &scenario->values,
             scenario->stack_page,
             sizeof(scenario->stack_page),
             &scenario->plan
-        ) == MICROS_APPLICATION_STACK_OK
+        ) == APPLICATION_STACK_OK
         && scenario->plan.stack_pointer % 16 == 0
         && scenario->plan.stack_pointer >= MICROS_APPLICATION_STACK_BASE
         && scenario->plan.occupied_size
@@ -229,14 +229,14 @@ static bool check_stack_path_is_excluded(struct spawn_abi_test_context *context,
     );
     memset(scenario->stack_page, 0xa5, sizeof(scenario->stack_page));
     EXPECT_TRUE(
-        micros_application_stack_build(
+        application_stack_build(
             context->request_bytes,
             scenario->request_size,
             &scenario->values,
             scenario->stack_page,
             sizeof(scenario->stack_page),
             &scenario->plan
-        ) == MICROS_APPLICATION_STACK_OK
+        ) == APPLICATION_STACK_OK
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.argc_offset]) == 1
         && spawn_abi_test_read_u64_le(&scenario->stack_page[scenario->plan.environment_offset]) == 0
         && strcmp(

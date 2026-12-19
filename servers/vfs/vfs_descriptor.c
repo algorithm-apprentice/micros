@@ -1,7 +1,7 @@
 #include "servers/vfs/vfs_internal.h"
 
 enum vfs_core_error vfs_descriptor_handle_pipe(
-    struct micros_vfs_state *state, size_t process_slot, const struct vfs_request *request,
+    struct vfs_state *state, size_t process_slot, const struct vfs_request *request,
     struct vfs_result_action *action
 )
 {
@@ -66,8 +66,8 @@ enum vfs_core_error vfs_descriptor_handle_pipe(
 }
 
 static enum micros_vfs_result duplicate(
-    struct micros_vfs_state *state, size_t process_slot, size_t source_slot,
-    const struct vfs_request *request, const struct micros_vfs_io *io,
+    struct vfs_state *state, size_t process_slot, size_t source_slot,
+    const struct vfs_request *request, const struct vfs_io *io,
     struct vfs_result_action *action, enum vfs_core_error *error
 )
 {
@@ -243,9 +243,9 @@ static enum micros_vfs_result fcntl_descriptor(
 }
 
 static enum micros_vfs_result seek_file(
-    const struct micros_vfs_state *state, size_t process_slot,
+    const struct vfs_state *state, size_t process_slot,
     struct vfs_open_file *file,
-    const struct vfs_request *request, const struct micros_vfs_io *io,
+    const struct vfs_request *request, const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -304,9 +304,9 @@ static enum micros_vfs_result seek_file(
 }
 
 static enum micros_vfs_result stat_file(
-    struct micros_vfs_state *state, size_t process_slot,
+    struct vfs_state *state, size_t process_slot,
     const struct vfs_open_file *file,
-    const struct vfs_request *request, const struct micros_vfs_io *io,
+    const struct vfs_request *request, const struct vfs_io *io,
     struct vfs_result_action *action, enum vfs_core_error *error
 )
 {
@@ -333,7 +333,7 @@ static enum micros_vfs_result stat_file(
         vfs_pty_fstat(state, file, action);
         break;
     case VFS_OBJECT_PIPE: {
-        const struct micros_vfs_pipe *pipe = &state->pipes[file->pipe - 1];
+        const struct vfs_pipe *pipe = &state->pipes[file->pipe - 1];
 
         if (pipe->vnode != 0) {
             const struct vfs_vnode *node = &state->vnodes[pipe->vnode - 1];
@@ -350,7 +350,7 @@ static enum micros_vfs_result stat_file(
         break;
     }
     case VFS_OBJECT_SOCKET: {
-        const struct micros_vfs_socket *sock = &state->sockets[file->socket - 1];
+        const struct vfs_socket *sock = &state->sockets[file->socket - 1];
 
         action->mode = VFS_MODE_SOCK | 0777;
         action->position = sock->bound_node != 0
@@ -416,8 +416,8 @@ static enum micros_vfs_result stat_file(
 }
 
 static enum micros_vfs_result fchdir_file(
-    struct micros_vfs_state *state, size_t process_slot, const struct vfs_open_file *file,
-    const struct micros_vfs_io *io, enum vfs_core_error *error
+    struct vfs_state *state, size_t process_slot, const struct vfs_open_file *file,
+    const struct vfs_io *io, enum vfs_core_error *error
 )
 {
     struct vfs_process_record *process = &state->processes[process_slot];
@@ -455,8 +455,8 @@ static enum micros_vfs_result fchdir_file(
 }
 
 static enum micros_vfs_result ftruncate_file(
-    struct micros_vfs_state *state, size_t process_slot, const struct vfs_open_file *file,
-    const struct vfs_request *request, const struct micros_vfs_io *io,
+    struct vfs_state *state, size_t process_slot, const struct vfs_open_file *file,
+    const struct vfs_request *request, const struct vfs_io *io,
     enum vfs_core_error *error
 )
 {
@@ -508,8 +508,8 @@ static enum micros_vfs_result ftruncate_file(
 }
 
 static enum micros_vfs_result fsync_file(
-    const struct micros_vfs_state *state, const struct vfs_open_file *file,
-    const struct micros_vfs_io *io, enum vfs_core_error *error
+    const struct vfs_state *state, const struct vfs_open_file *file,
+    const struct vfs_io *io, enum vfs_core_error *error
 )
 {
     struct vfs_ramfs_request req;
@@ -535,7 +535,7 @@ static enum micros_vfs_result fsync_file(
                 : file->virt_subkind == VFS_VIRT_SUB_VDISK ? VFS_BLK_DEV_VDISK
                 : file->virt_subkind == VFS_VIRT_SUB_PART ? VFS_BLK_DEV_PART
                 : VFS_BLK_DEV_LOOP;
-            return vfs_blk_sync_dev_ex((struct micros_vfs_state *)state, io, dk, (uint8_t)file->special);
+            return vfs_blk_sync_dev_ex((struct vfs_state *)state, io, dk, (uint8_t)file->special);
         }
         return VFS_RESULT_NOT_SEEKABLE;
     case VFS_OBJECT_RAMFS:
@@ -553,23 +553,23 @@ static enum micros_vfs_result fsync_file(
                     &state->mfs_vols[state->mounts[mid].tmpfs_slot];
 
                 return vfs_blk_sync_dev_ex(
-                    (struct micros_vfs_state *)state, io,
+                    (struct vfs_state *)state, io,
                     (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
                 );
             }
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_9P) {
                 return vfs_9p_fsync(
-                    (struct micros_vfs_state *)state, io, state->vnodes[file->vnode - 1].node
+                    (struct vfs_state *)state, io, state->vnodes[file->vnode - 1].node
                 );
             }
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_VFAT) {
                 return vfs_vfat_fsync(
-                    (struct micros_vfs_state *)state, io, state->vnodes[file->vnode - 1].node
+                    (struct vfs_state *)state, io, state->vnodes[file->vnode - 1].node
                 );
             }
             if (state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2) {
                 return vfs_ext2_fsync(
-                    (struct micros_vfs_state *)state, io, state->vnodes[file->vnode - 1].node
+                    (struct vfs_state *)state, io, state->vnodes[file->vnode - 1].node
                 );
             }
         }
@@ -607,8 +607,8 @@ static enum micros_vfs_result fsync_file(
 }
 
 static enum micros_vfs_result fstatvfs_file(
-    struct micros_vfs_state *state, const struct vfs_open_file *file,
-    const struct vfs_request *request, const struct micros_vfs_io *io,
+    struct vfs_state *state, const struct vfs_open_file *file,
+    const struct vfs_request *request, const struct vfs_io *io,
     struct vfs_result_action *action, enum vfs_core_error *error
 )
 {
@@ -679,8 +679,8 @@ static enum micros_vfs_result fstatvfs_file(
 }
 
 enum vfs_core_error vfs_descriptor_handle_request(
-    struct micros_vfs_state *state, size_t process_slot, const struct vfs_request *request,
-    const struct micros_vfs_io *io, struct vfs_result_action *action
+    struct vfs_state *state, size_t process_slot, const struct vfs_request *request,
+    const struct vfs_io *io, struct vfs_result_action *action
 )
 {
     struct vfs_open_file *file;

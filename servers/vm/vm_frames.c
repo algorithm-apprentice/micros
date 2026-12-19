@@ -8,7 +8,7 @@ _Static_assert(VM_MAPPING_RECORD_CAPACITY < FRAME_SIZE,
                "membership slots and their multiple-owner marker fit a page key");
 
 bool vm_core_physical_to_frame_index(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     uint64_t physical_address,
     uint64_t *frame_index
 )
@@ -18,7 +18,7 @@ bool vm_core_physical_to_frame_index(
 }
 
 bool vm_core_frame_index_to_physical(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     uint64_t frame_index,
     uint64_t *physical_address
 )
@@ -108,7 +108,7 @@ static void reduce_membership_keys(struct vm_core_membership_view *view)
 }
 
 enum vm_core_error vm_core_membership_begin(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     struct vm_core_membership_view *view
 )
 {
@@ -188,13 +188,13 @@ bool vm_core_membership_end(struct vm_core_membership_view *view)
     return true;
 }
 
-static void make_frame_available(struct micros_vm_state *state, uint64_t frame_index)
+static void make_frame_available(struct vm_state *state, uint64_t frame_index)
 {
     state->free_bitmap[frame_index / 64] |= UINT64_C(1) << (frame_index % 64);
     state->boot_info->frame_states[frame_index] = VM_LOCAL_FRAME_FREE;
 }
 
-void vm_core_release_frame_prevalidated(struct micros_vm_state *state, uint64_t frame_index)
+void vm_core_release_frame_prevalidated(struct vm_state *state, uint64_t frame_index)
 {
     make_frame_available(state, frame_index);
     if (state->free_page_cache_count < VM_FREE_PAGE_CACHE_CAPACITY) {
@@ -203,7 +203,7 @@ void vm_core_release_frame_prevalidated(struct micros_vm_state *state, uint64_t 
 }
 
 static enum vm_core_error reserve_frame(
-    struct micros_vm_state *state, uint64_t frame_index, uint64_t *physical
+    struct vm_state *state, uint64_t frame_index, uint64_t *physical
 )
 {
     uint64_t address;
@@ -221,7 +221,7 @@ static enum vm_core_error reserve_frame(
     return VM_CORE_OK;
 }
 
-static enum vm_core_error reserve_cached_frame(struct micros_vm_state *state, uint64_t *physical)
+static enum vm_core_error reserve_cached_frame(struct vm_state *state, uint64_t *physical)
 {
     while (state->free_page_cache_count != 0) {
         uint32_t frame_index;
@@ -242,7 +242,7 @@ static enum vm_core_error reserve_cached_frame(struct micros_vm_state *state, ui
 }
 
 static enum vm_core_error reserve_scanned_frame(
-    struct micros_vm_state *state, uint32_t origin, uint64_t *physical
+    struct vm_state *state, uint32_t origin, uint64_t *physical
 )
 {
     size_t word_index = origin / 64;
@@ -270,7 +270,7 @@ static enum vm_core_error reserve_scanned_frame(
     }
 }
 
-static enum vm_core_error reserve_next_frame(struct micros_vm_state *state, uint64_t *physical)
+static enum vm_core_error reserve_next_frame(struct vm_state *state, uint64_t *physical)
 {
     enum vm_core_error error = reserve_cached_frame(state, physical);
     uint32_t highest = (uint32_t)state->boot_summary.managed_frame_count - 1;
@@ -286,7 +286,7 @@ static enum vm_core_error reserve_next_frame(struct micros_vm_state *state, uint
     return error;
 }
 
-enum vm_core_error vm_core_reserve_file_frame(struct micros_vm_state *state, uint64_t *physical)
+enum vm_core_error vm_core_reserve_file_frame(struct vm_state *state, uint64_t *physical)
 {
     if (!vm_core_allocator_metadata_is_valid(state)) {
         return VM_CORE_ERROR_INVARIANT;
@@ -294,7 +294,7 @@ enum vm_core_error vm_core_reserve_file_frame(struct micros_vm_state *state, uin
     return reserve_next_frame(state, physical);
 }
 
-bool vm_core_has_free_frames(const struct micros_vm_state *state, size_t required)
+bool vm_core_has_free_frames(const struct vm_state *state, size_t required)
 {
     size_t available = 0;
     size_t word_count;
@@ -356,7 +356,7 @@ done:
 }
 
 enum vm_core_error vm_core_reserve_frames(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     size_t data_count,
     uint64_t table_frames[VM_PAGE_TABLE_FRAME_COUNT],
     uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX]
@@ -402,7 +402,7 @@ enum vm_core_error vm_core_reserve_frames(
     return error;
 }
 
-bool vm_core_transaction_frames_match(const struct micros_vm_state *state)
+bool vm_core_transaction_frames_match(const struct vm_state *state)
 {
     const struct vm_service_load_transaction *transaction = &state->transaction;
 

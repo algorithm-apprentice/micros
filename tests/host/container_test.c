@@ -145,7 +145,7 @@ static enum syscall_abi_result vm_mock_exit_rmtbl(
 
 static bool test_vm_cgroup_memory_and_oom(void)
 {
-    static struct micros_vm_region_store store;
+    static struct vm_region_store store;
     const struct vm_dynamic_backend be = {
         .resolve_application = vm_mock_resolve,
         .alloc_frame = vm_mock_alloc,
@@ -264,7 +264,7 @@ static bool test_vm_cgroup_memory_and_oom(void)
 
 struct vfs_ct_harness {
     struct vfs_core_test_context vfs;
-    struct micros_vfs_io io;
+    struct vfs_io io;
 };
 
 static bool ct_init_vfs(struct vfs_ct_harness *h)
@@ -796,7 +796,7 @@ static micros_runtime_result_t pm_mock_vfs_container_ok_call(
 static bool test_pm_namespaces_and_cgroups(void)
 {
     static struct pm_table table;
-    static struct micros_pm_coordinator coord;
+    static struct pm_coordinator coord;
     struct pm_coordinator_bindings bindings = {
         .self = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 1U),
         .vm = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 2U),

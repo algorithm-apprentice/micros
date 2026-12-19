@@ -4,16 +4,16 @@
 
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
 static enum vfs_core_error submit_test_drain(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t reply_token,
     uint64_t request_id,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 );
 #endif
 
 static void advance_tty_request_id(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t request_id
 )
 {
@@ -25,7 +25,7 @@ static void advance_tty_request_id(
 }
 
 enum vfs_core_error vfs_console_call(
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     const struct vfs_tty_request *request,
     struct vfs_tty_response *response
 )
@@ -60,7 +60,7 @@ bool vfs_console_path_is_selected(const uint8_t *path, uint32_t length)
 }
 
 bool vfs_process_is_chrooted(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot
 )
 {
@@ -78,7 +78,7 @@ bool vfs_process_is_chrooted(
 }
 
 bool vfs_console_path_selected_for(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     const uint8_t *path,
     uint32_t length
@@ -89,7 +89,7 @@ bool vfs_console_path_selected_for(
 }
 
 bool vfs_pty_path_selected_for(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     const uint8_t *path,
     uint32_t length
@@ -100,7 +100,7 @@ bool vfs_pty_path_selected_for(
 }
 
 bool vfs_ctty_path_selected_for(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     const uint8_t *path,
     uint32_t length
@@ -111,7 +111,7 @@ bool vfs_ctty_path_selected_for(
 }
 
 void vfs_console_open(
-    struct micros_vfs_state *state, size_t process_slot, size_t descriptor, size_t open_file_slot,
+    struct vfs_state *state, size_t process_slot, size_t descriptor, size_t open_file_slot,
     const struct vfs_request *request, struct vfs_result_action *action
 )
 {
@@ -152,11 +152,11 @@ void vfs_console_open(
 }
 
 enum vfs_core_error vfs_console_handle_read(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     size_t open_file_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *immediate_result,
     struct vfs_result_action *action
 )
@@ -272,9 +272,9 @@ enum vfs_core_error vfs_console_handle_read(
 }
 
 static enum vfs_core_error prepare_console_write_transfer(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_tty_request *tty_request,
     grant_t *grant,
     enum micros_vfs_result *result
@@ -331,7 +331,7 @@ static enum vfs_core_error prepare_console_write_transfer(
 }
 
 static enum vfs_core_error submit_console_write(
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     const struct vfs_tty_request *tty_request,
     struct vfs_tty_response *response
 )
@@ -348,7 +348,7 @@ static enum vfs_core_error submit_console_write(
 }
 
 static enum vfs_core_error publish_console_write(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     size_t open_file_slot,
     const struct vfs_request *request,
@@ -382,11 +382,11 @@ static enum vfs_core_error publish_console_write(
 }
 
 enum vfs_core_error vfs_console_handle_write(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     size_t open_file_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     bool allow_bg,
     enum micros_vfs_result *immediate_result
 )
@@ -447,13 +447,13 @@ enum vfs_core_error vfs_console_handle_write(
     );
 }
 
-static void clear_pending(struct micros_vfs_state *state)
+static void clear_pending(struct vfs_state *state)
 {
     vfs_zero_bytes(&state->pending, sizeof(state->pending));
 }
 
 static void set_pending_debt(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     enum vfs_pending_state debt
 )
 {
@@ -477,8 +477,8 @@ static void prepare_pending_action(
 }
 
 static enum vfs_core_error collect_tty_completion(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -569,9 +569,9 @@ static enum vfs_core_error collect_tty_completion(
 }
 
 enum vfs_core_error vfs_console_cancel_or_collect(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t endpoint,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     bool *debt,
     struct vfs_tty_response *completion
 )
@@ -685,9 +685,9 @@ enum vfs_core_error vfs_console_cancel_or_collect(
 }
 
 enum vfs_core_error vfs_console_cleanup_pending_operation(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t endpoint,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     bool *debt
 )
 {
@@ -714,9 +714,9 @@ static uint64_t expected_tty_event(
 }
 
 enum vfs_core_error vfs_console_handle_notification(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t events,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -820,10 +820,10 @@ static void prepare_test_drain_action(
 }
 
 static enum vfs_core_error submit_test_drain(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t reply_token,
     uint64_t request_id,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -869,9 +869,9 @@ static enum vfs_core_error submit_test_drain(
 }
 
 enum vfs_core_error vfs_console_begin_test_drain(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t reply_token,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -909,7 +909,7 @@ enum vfs_core_error vfs_console_begin_test_drain(
 /* ---- Terminal control dispatch (consolidated from vfs_tty_ioctl.c) ---- */
 
 enum vfs_core_error vfs_copy_tty_control_buffer(
-    const struct vfs_request *request, const struct micros_vfs_io *io,
+    const struct vfs_request *request, const struct vfs_io *io,
     enum vfs_client_direction direction, void *buffer, size_t size, struct vfs_result_action *action
 )
 {
@@ -957,7 +957,7 @@ static enum micros_vfs_result tty_control_result(enum micros_tty_result result)
 }
 
 static enum vfs_core_error exchange_control(
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     const struct vfs_tty_request *request, struct vfs_tty_response *response,
     struct vfs_result_action *action
 )
@@ -971,8 +971,8 @@ static enum vfs_core_error exchange_control(
 }
 
 static enum vfs_core_error control_attributes(
-    struct micros_vfs_state *state, const struct vfs_request *request,
-    const struct micros_vfs_io *io, struct vfs_tty_request *tty_request,
+    struct vfs_state *state, const struct vfs_request *request,
+    const struct vfs_io *io, struct vfs_tty_request *tty_request,
     struct vfs_result_action *action
 )
 {
@@ -1041,9 +1041,9 @@ static enum vfs_core_error control_attributes(
 }
 
 static enum vfs_core_error control_window(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io, struct vfs_tty_request *tty_request,
+    const struct vfs_io *io, struct vfs_tty_request *tty_request,
     struct vfs_result_action *action
 )
 {
@@ -1083,8 +1083,8 @@ static enum vfs_core_error control_window(
 }
 
 enum vfs_core_error vfs_tty_handle_ioctl(
-    struct micros_vfs_state *state, size_t process_slot, const struct vfs_request *request,
-    const struct micros_vfs_io *io, bool allow_bg, struct vfs_result_action *action
+    struct vfs_state *state, size_t process_slot, const struct vfs_request *request,
+    const struct vfs_io *io, bool allow_bg, struct vfs_result_action *action
 )
 {
     static const uint8_t name[] = "/dev/console";

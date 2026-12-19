@@ -320,9 +320,9 @@ static void mock_notify(void *ctx, endpoint_t sub, uint64_t mask)
     env->last_notified_mask = mask;
 }
 
-static struct micros_rs_backend make_backend(struct mock_rs_env *env)
+static struct rs_backend make_backend(struct mock_rs_env *env)
 {
-    struct micros_rs_backend backend = {
+    struct rs_backend backend = {
         .context = env,
         .copy_label_from_caller = mock_copy_label,
         .ds_publish_endpoint = mock_ds_pub_ep,
@@ -374,9 +374,9 @@ static struct ipc_message make_up(
 
 static bool test_preserve_and_discard_lifecycle(void)
 {
-    struct micros_rs_state st;
+    struct rs_state st;
     struct mock_rs_env env;
-    const struct micros_rs_backend backend = {
+    const struct rs_backend backend = {
         .context = &env,
         .copy_label_from_caller = mock_copy_label,
         .ds_publish_endpoint = mock_ds_pub_ep,
@@ -572,9 +572,9 @@ static bool test_preserve_and_discard_lifecycle(void)
 
 static bool test_preserve_failed_purges_state_and_reup_clean(void)
 {
-    struct micros_rs_state st;
+    struct rs_state st;
     struct mock_rs_env env;
-    struct micros_rs_backend backend;
+    struct rs_backend backend;
     struct ipc_message req;
     struct ipc_message rep;
     endpoint_t rs_ep = make_ep(7, 1);
@@ -649,9 +649,9 @@ static bool test_preserve_failed_purges_state_and_reup_clean(void)
 
 static bool test_ready_rollback_and_preserve_restart_no_redundant_republish(void)
 {
-    struct micros_rs_state st;
+    struct rs_state st;
     struct mock_rs_env env;
-    struct micros_rs_backend backend;
+    struct rs_backend backend;
     struct ipc_message req;
     struct ipc_message rep;
     endpoint_t rs_ep = make_ep(7, 1);
@@ -735,9 +735,9 @@ static bool test_ready_rollback_and_preserve_restart_no_redundant_republish(void
 
 static bool test_dead_dependency_subscriber_purged_and_densely_packed(void)
 {
-    struct micros_rs_state st;
+    struct rs_state st;
     struct mock_rs_env env;
-    struct micros_rs_backend backend;
+    struct rs_backend backend;
     struct ipc_message req;
     struct ipc_message rep;
     endpoint_t rs_ep = make_ep(7, 1);
@@ -811,9 +811,9 @@ static bool test_dead_dependency_subscriber_purged_and_densely_packed(void)
 
 static bool test_rs_shutdown_reverse_dependency_and_auth(void)
 {
-    struct micros_rs_state st;
+    struct rs_state st;
     struct mock_rs_env env;
-    struct micros_rs_backend backend;
+    struct rs_backend backend;
     struct ipc_message req;
     struct ipc_message rep;
     endpoint_t rs_ep = make_ep(7, 1);
@@ -914,9 +914,9 @@ static bool mock_rs_copy_to_caller(
 
 static bool test_rs_list_services(void)
 {
-    struct micros_rs_state st;
+    struct rs_state st;
     struct mock_rs_env env;
-    struct micros_rs_backend backend;
+    struct rs_backend backend;
     struct ipc_message req;
     struct ipc_message rep;
     endpoint_t rs_ep = make_ep(7, 1);
@@ -964,9 +964,9 @@ static bool test_rs_list_services(void)
 
 static bool test_rs_admin_ready_supervision_lifecycle(void)
 {
-    struct micros_rs_state st;
+    struct rs_state st;
     struct mock_rs_env env;
-    struct micros_rs_backend backend;
+    struct rs_backend backend;
     struct ipc_message req;
     struct ipc_message rep;
     endpoint_t rs_ep = make_ep(11, 1);
@@ -1070,9 +1070,9 @@ static bool test_rs_admin_ready_supervision_lifecycle(void)
 
 static bool test_rs_dynamic_hw_driver_policy(void)
 {
-    struct micros_rs_state st;
+    struct rs_state st;
     struct mock_rs_env env;
-    struct micros_rs_backend backend;
+    struct rs_backend backend;
     struct ipc_message req;
     struct ipc_message rep;
     struct rs_hw_policy hw;

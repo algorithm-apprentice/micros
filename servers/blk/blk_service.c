@@ -27,7 +27,7 @@
 volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
-static struct micros_blk_state blk_state;
+static struct blk_state blk_state;
 static volatile uint64_t blk_service_data = BLK_SERVICE_DATA_MAGIC;
 static uint8_t blk_ds_key_buffer[DS_KEY_BUFFER_SIZE];
 static uint8_t blk_virtio_dma_raw[sizeof(struct virtio_blk_dma) + VIRTIO_DMA_PAGE_SIZE];

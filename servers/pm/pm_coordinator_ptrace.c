@@ -101,7 +101,7 @@ static bool ptrace_creds_allow(
 }
 
 static enum pm_coordinator_error ptrace_stop_internal(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target_handle,
@@ -198,7 +198,7 @@ static enum pm_coordinator_error ptrace_stop_internal(
 }
 
 enum pm_coordinator_error pm_ptrace_stop_and_notify(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target_handle,
@@ -214,7 +214,7 @@ enum pm_coordinator_error pm_ptrace_stop_and_notify(
 }
 
 enum pm_coordinator_error pm_ptrace_stop_syscall(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target_handle,
@@ -280,7 +280,7 @@ static enum pm_coordinator_error ptrace_wake_orphaned_tracer_wait(
 }
 
 enum pm_coordinator_error pm_ptrace_on_tracer_exit(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle exiting_tracer
@@ -407,7 +407,7 @@ enum pm_coordinator_error pm_ptrace_on_tracer_exit(
 }
 
 enum pm_coordinator_error pm_ptrace_on_tracee_exit(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle exiting_tracee,
@@ -421,7 +421,7 @@ enum pm_coordinator_error pm_ptrace_on_tracee_exit(
 }
 
 static enum pm_coordinator_error ptrace_resume_tracee(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target_handle,
@@ -490,7 +490,7 @@ static enum pm_coordinator_error ptrace_resume_tracee(
 }
 
 enum pm_coordinator_error pm_coordinator_ptrace_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,

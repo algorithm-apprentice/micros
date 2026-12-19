@@ -32,7 +32,7 @@ static bool model_descriptor_pressure(struct vfs_model *selected) {
     return true;
 }
 
-static bool pressure_open(struct micros_vfs_state *state, struct vfs_test_fixture *fixture,
+static bool pressure_open(struct vfs_state *state, struct vfs_test_fixture *fixture,
                           endpoint_t endpoint, const char *path, uint32_t flags,
                           enum micros_vfs_result expected) {
     struct vfs_request request = {
@@ -125,7 +125,7 @@ static bool initialize_vnode_pressure(struct vfs_model *selected) {
                                              VFS_MODEL_TTY_ENDPOINT) == VFS_CORE_OK);
     selected->pressure_state.mfs_root = true;
     MODEL_EXPECT(selected,
-                 micros_vfs_mount(&selected->pressure_state, &selected->pressure_fixture.io) ==
+                 vfs_mount(&selected->pressure_state, &selected->pressure_fixture.io) ==
                      VFS_CORE_OK);
     return true;
 }
@@ -221,7 +221,7 @@ static bool run_process_pressure(struct vfs_model *selected) {
                                              VFS_MODEL_VM_ENDPOINT, VFS_MODEL_PM_ENDPOINT,
                                              VFS_MODEL_RAMFS_ENDPOINT,
                                              VFS_MODEL_TTY_ENDPOINT) == VFS_CORE_OK &&
-                     micros_vfs_mount(&selected->pressure_state, &selected->pressure_fixture.io) ==
+                     vfs_mount(&selected->pressure_state, &selected->pressure_fixture.io) ==
                          VFS_CORE_OK);
     for (index = 0; index < VFS_PROCESS_CAPACITY; ++index) {
         endpoint_t endpoint =
@@ -270,7 +270,7 @@ static bool run_fatal_backend_case(struct vfs_model *selected) {
                                              VFS_MODEL_VM_ENDPOINT, VFS_MODEL_PM_ENDPOINT,
                                              VFS_MODEL_RAMFS_ENDPOINT,
                                              VFS_MODEL_TTY_ENDPOINT) == VFS_CORE_OK &&
-                     micros_vfs_mount(&selected->fatal_state, &selected->fatal_fixture.io) ==
+                     vfs_mount(&selected->fatal_state, &selected->fatal_fixture.io) ==
                          VFS_CORE_OK &&
                      vfs_attach_console(&selected->fatal_state, VFS_MODEL_FIRST_ENDPOINT, 0,
                                                &result) == VFS_CORE_OK &&

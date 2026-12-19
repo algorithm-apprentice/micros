@@ -21,7 +21,7 @@ static size_t sb_strnlen(const char *s, size_t max)
     return n;
 }
 
-void vfs_sandbox_init_process(struct micros_vfs_state *state, size_t process_slot)
+void vfs_sandbox_init_process(struct vfs_state *state, size_t process_slot)
 {
     if (state == NULL || process_slot >= VFS_PROCESS_CAPACITY) {
         return;
@@ -29,7 +29,7 @@ void vfs_sandbox_init_process(struct micros_vfs_state *state, size_t process_slo
     vfs_sandbox_clear_process(state, process_slot);
 }
 
-static void clear_process_unveil_entries(struct micros_vfs_state *state, size_t process_slot)
+static void clear_process_unveil_entries(struct vfs_state *state, size_t process_slot)
 {
     for (size_t i = 0; i < VFS_UNVEIL_ENTRY_CAPACITY; ++i) {
         if (state->unveil_pool[i].in_use != 0U && state->unveil_pool[i].owner_slot == (uint16_t)process_slot) {
@@ -42,7 +42,7 @@ static void clear_process_unveil_entries(struct micros_vfs_state *state, size_t 
     state->sandbox[process_slot].unveil_count = 0U;
 }
 
-void vfs_sandbox_clear_process(struct micros_vfs_state *state, size_t process_slot)
+void vfs_sandbox_clear_process(struct vfs_state *state, size_t process_slot)
 {
     if (state == NULL || process_slot >= VFS_PROCESS_CAPACITY) {
         return;
@@ -51,7 +51,7 @@ void vfs_sandbox_clear_process(struct micros_vfs_state *state, size_t process_sl
     vfs_zero_bytes(&state->sandbox[process_slot], sizeof(state->sandbox[process_slot]));
 }
 
-bool vfs_sandbox_can_fork(const struct micros_vfs_state *state, size_t parent_slot)
+bool vfs_sandbox_can_fork(const struct vfs_state *state, size_t parent_slot)
 {
     uint16_t need;
 
@@ -63,7 +63,7 @@ bool vfs_sandbox_can_fork(const struct micros_vfs_state *state, size_t parent_sl
 }
 
 static bool clone_unveil_entries(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t dst_slot,
     size_t src_slot
 )
@@ -100,7 +100,7 @@ static bool clone_unveil_entries(
 }
 
 void vfs_sandbox_fork_process(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t child_slot,
     size_t parent_slot
 )
@@ -117,7 +117,7 @@ void vfs_sandbox_fork_process(
     (void)clone_unveil_entries(state, child_slot, parent_slot);
 }
 
-void vfs_sandbox_on_exec(struct micros_vfs_state *state, size_t process_slot)
+void vfs_sandbox_on_exec(struct vfs_state *state, size_t process_slot)
 {
     struct vfs_sandbox_state *sb;
 
@@ -138,7 +138,7 @@ void vfs_sandbox_on_exec(struct micros_vfs_state *state, size_t process_slot)
 }
 
 bool vfs_sandbox_copy_for_spawn(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t child_slot,
     size_t parent_slot
 )
@@ -174,7 +174,7 @@ bool vfs_sandbox_copy_for_spawn(
     return true;
 }
 
-bool vfs_sandbox_blocks_setid(const struct micros_vfs_state *state, size_t process_slot)
+bool vfs_sandbox_blocks_setid(const struct vfs_state *state, size_t process_slot)
 {
     uint32_t f;
 
@@ -188,7 +188,7 @@ bool vfs_sandbox_blocks_setid(const struct micros_vfs_state *state, size_t proce
                  | MICROS_SANDBOX_FLAG_UNVEIL_PERSIST_EXEC)) != 0U;
 }
 
-bool vfs_sandbox_unveil_is_active(const struct micros_vfs_state *state, size_t process_slot)
+bool vfs_sandbox_unveil_is_active(const struct vfs_state *state, size_t process_slot)
 {
     if (state == NULL || process_slot >= VFS_PROCESS_CAPACITY) {
         return false;
@@ -196,7 +196,7 @@ bool vfs_sandbox_unveil_is_active(const struct micros_vfs_state *state, size_t p
     return (state->sandbox[process_slot].flags & MICROS_SANDBOX_FLAG_UNVEIL_ACTIVE) != 0U;
 }
 
-bool vfs_sandbox_validate_state(const struct micros_vfs_state *state)
+bool vfs_sandbox_validate_state(const struct vfs_state *state)
 {
     uint16_t counted_per_proc[VFS_PROCESS_CAPACITY];
     uint16_t total = 0U;
@@ -253,9 +253,9 @@ bool vfs_sandbox_validate_state(const struct micros_vfs_state *state)
 }
 
 enum micros_vfs_result vfs_sandbox_trigger_pledge_violation(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
     struct vfs_sandbox_state *sb = &state->sandbox[process_slot];
@@ -272,7 +272,7 @@ enum micros_vfs_result vfs_sandbox_trigger_pledge_violation(
 }
 
 static bool socket_domain_for_fd(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     uint32_t fd,
     uint8_t *domain_out
@@ -298,10 +298,10 @@ static bool socket_domain_for_fd(
 }
 
 bool vfs_sandbox_check_request(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -502,12 +502,12 @@ static bool path_has_prefix(const char *path, size_t plen, const char *pref, siz
 }
 
 bool vfs_sandbox_check_sendto(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     uint8_t domain,
     uint8_t sock_type,
     uint16_t dest_family,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *result_out
 )
 {
@@ -533,13 +533,13 @@ bool vfs_sandbox_check_sendto(
 }
 
 bool vfs_sandbox_check_virtual_path(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
     const uint8_t *path,
     uint32_t path_length,
     uint8_t required_perms,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *result_out
 )
 {
@@ -626,7 +626,7 @@ bool vfs_sandbox_check_virtual_path(
 }
 
 bool vfs_sandbox_lookup_dir_entry(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     uint8_t mount_id,
     uint64_t node,
@@ -651,7 +651,7 @@ bool vfs_sandbox_lookup_dir_entry(
 }
 
 bool vfs_sandbox_lookup_parent_name_entry(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     uint8_t parent_mount_id,
     uint64_t parent_node,
@@ -683,7 +683,7 @@ bool vfs_sandbox_lookup_parent_name_entry(
 }
 
 static enum micros_vfs_result upsert_unveil_entry(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     uint8_t kind,
     uint8_t mount_id,
@@ -807,10 +807,10 @@ static bool split_parent_and_leaf_in_place(
 }
 
 enum vfs_core_error vfs_sandbox_handle_unveil(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -993,7 +993,7 @@ out:
 }
 
 enum vfs_core_error vfs_sandbox_handle_sync(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
     struct vfs_control_result_action *action
 )

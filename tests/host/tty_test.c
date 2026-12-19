@@ -108,8 +108,8 @@ static bool test_protocol_contract(void)
         UINT64_C(9),
         UINT64_C(17)
     );
-    struct micros_tty_request request;
-    struct micros_tty_request sentinel;
+    struct tty_request request;
+    struct tty_request sentinel;
 
     EXPECT_TRUE(
         TTY_PROTOCOL_VERSION == 1
@@ -275,7 +275,7 @@ static bool test_result_contract(void)
 }
 
 static bool receive_expected_echo(
-    struct micros_tty_state *state,
+    struct tty_state *state,
     uint8_t byte,
     const char *expected,
     size_t expected_count
@@ -293,7 +293,7 @@ static bool receive_expected_echo(
 
 static bool test_canonical_input_and_staged_read(void)
 {
-    struct micros_tty_state state;
+    struct tty_state state;
     uint64_t staged = UINT64_MAX;
 
     EXPECT_TRUE(
@@ -365,7 +365,7 @@ static bool test_canonical_input_and_staged_read(void)
 
 static bool test_read_discard_preserves_input(void)
 {
-    struct micros_tty_state state;
+    struct tty_state state;
     struct tty_effects effects;
     uint64_t staged = 0;
 
@@ -394,7 +394,7 @@ static bool test_read_discard_preserves_input(void)
 
 static bool test_full_canonical_input_bounds(void)
 {
-    struct micros_tty_state state;
+    struct tty_state state;
     struct tty_effects effects;
     uint64_t staged = 0;
     size_t index;
@@ -443,7 +443,7 @@ static bool test_full_canonical_input_bounds(void)
 
 static bool test_echo_loss_preserves_accepted_input(void)
 {
-    struct micros_tty_state state;
+    struct tty_state state;
     struct tty_effects effects;
 
     EXPECT_TRUE(
@@ -461,8 +461,8 @@ static bool test_echo_loss_preserves_accepted_input(void)
 
 static bool test_failure_preservation_and_invariants(void)
 {
-    struct micros_tty_state state;
-    struct micros_tty_state snapshot;
+    struct tty_state state;
+    struct tty_state snapshot;
     struct tty_effects effects;
     struct tty_effects effects_sentinel;
     uint64_t staged = UINT64_MAX;
@@ -506,8 +506,8 @@ static bool test_failure_preservation_and_invariants(void)
 
 static bool test_selected_read_prefix(void)
 {
-    struct micros_tty_state state;
-    struct micros_tty_state snapshot;
+    struct tty_state state;
+    struct tty_state snapshot;
     struct tty_effects effects;
     uint64_t staged = UINT64_MAX;
     size_t index;
@@ -546,9 +546,9 @@ static bool test_selected_read_prefix(void)
 
 static bool test_staged_prefix_preflight(void)
 {
-    struct micros_tty_state valid;
-    struct micros_tty_state state;
-    struct micros_tty_state snapshot;
+    struct tty_state valid;
+    struct tty_state state;
+    struct tty_state snapshot;
     struct tty_effects effects;
     uint64_t staged = 0;
     size_t fault;
@@ -603,8 +603,8 @@ static bool test_staged_prefix_preflight(void)
 
 static bool test_erase_consumed_tail_preflight(void)
 {
-    struct micros_tty_state state;
-    struct micros_tty_state snapshot;
+    struct tty_state state;
+    struct tty_state snapshot;
     struct tty_effects effects;
     struct tty_effects unchanged = {.echo_count = 3, .echo = {1, 2, 3}};
     size_t fault;
@@ -632,8 +632,8 @@ static bool test_erase_consumed_tail_preflight(void)
 
 static bool test_receive_status_saturates_independently(void)
 {
-    struct micros_tty_state state;
-    struct micros_tty_state snapshot;
+    struct tty_state state;
+    struct tty_state snapshot;
 
     EXPECT_TRUE(tty_state_initialize(&state) == TTY_CORE_OK);
     state.receive_error_count = UINT64_MAX - 2;

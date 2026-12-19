@@ -222,7 +222,7 @@ static bool tty_model_test_replayable_mixed_transition_model(void)
 {
     const uint64_t seed = UINT64_C(0x4d4943524f535454);
     struct tty_model model;
-    const struct micros_tty_uart_bus bus = {
+    const struct tty_uart_bus bus = {
         .read = tty_model_bus_read,
         .write = tty_model_bus_write,
         .context = &model,

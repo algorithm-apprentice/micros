@@ -30,13 +30,13 @@ volatile struct micros_bootstrap_service_config
 
 static struct tty_service_state tty_service;
 static struct tty_uart_state tty_uart;
-static struct micros_tty_hw_bus tty_hw_bus;
+static struct tty_hw_bus tty_hw_bus;
 static struct platform_console_config tty_console_config;
 #ifdef MICROS_TEST_TTY_OUTPUT_DRAIN
 static struct tty_test_drain_state tty_test_drain;
 #endif
 /* Initialized data keeps page alignment inside the closed data/BSS layout. */
-static struct micros_tty_diagnostic tty_diagnostic = {
+static struct tty_diagnostic tty_diagnostic = {
     .snapshot = {DIAGNOSTIC_VERSION},
 };
 static volatile uint64_t tty_service_data =
@@ -297,7 +297,7 @@ static bool notify_vfs(uint64_t events)
 }
 
 static bool handle_irq(
-    const struct micros_tty_uart_bus *bus,
+    const struct tty_uart_bus *bus,
     const struct tty_service_io *io
 )
 {
@@ -427,14 +427,14 @@ static bool handle_call(
 
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
 struct tty_service_deferred_write {
-    const struct micros_tty_uart_bus *source;
+    const struct tty_uart_bus *source;
     bool active;
     bool invalid;
     uint8_t offset;
     uint8_t value;
 };
 
-void micros_tty_service_test_enable_and_wait(
+void tty_service_test_enable_and_wait(
     uintptr_t base,
     uint8_t offset,
     uint8_t value
@@ -481,13 +481,13 @@ static void defer_uart_write(
 }
 
 static bool prepare_ready_interrupt_race(
-    const struct micros_tty_uart_bus *bus
+    const struct tty_uart_bus *bus
 )
 {
     struct tty_service_deferred_write write = {
         .source = bus,
     };
-    struct micros_tty_uart_bus deferred_bus = {
+    struct tty_uart_bus deferred_bus = {
         .read = read_deferred_uart,
         .write = defer_uart_write,
         .context = &write,
@@ -519,12 +519,12 @@ static bool prepare_ready_interrupt_race(
     if (
         !write.active
         || write.invalid
-        || micros_tty_service_validate(&tty_service)
+        || tty_service_validate(&tty_service)
             != TTY_SERVICE_OK
     ) {
         return false;
     }
-    micros_tty_service_test_enable_and_wait(
+    tty_service_test_enable_and_wait(
         tty_hw_bus.base,
         write.offset,
         write.value
@@ -534,7 +534,7 @@ static bool prepare_ready_interrupt_race(
             &tty_uart,
             &tty_service.terminal
         ) == TTY_UART_OK
-        && micros_tty_service_validate(&tty_service)
+        && tty_service_validate(&tty_service)
             == TTY_SERVICE_OK
     );
 }
@@ -543,7 +543,7 @@ static bool prepare_ready_interrupt_race(
 void micros_service_main(void)
 {
     endpoint_t vfs_endpoint;
-    struct micros_tty_uart_bus bus = {
+    struct tty_uart_bus bus = {
         .read = tty_hw_bus_read,
         .write = tty_hw_bus_write,
         .clock_read = tty_control_clock_read,

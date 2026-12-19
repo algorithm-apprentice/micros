@@ -35,7 +35,7 @@ bool vfs_spawn_test_initialize_fixture(struct vfs_spawn_test_context *context) {
     return (vfs_state_initialize(
                 &context->state, context->vfs_endpoint, context->vm_endpoint, context->pm_endpoint,
                 context->ramfs_endpoint, context->tty_endpoint) == VFS_CORE_OK &&
-            micros_vfs_mount(&context->state, &context->fixture.io) == VFS_CORE_OK &&
+            vfs_mount(&context->state, &context->fixture.io) == VFS_CORE_OK &&
             vfs_attach_console(&context->state, context->parent_endpoint, 0, &result) ==
                 VFS_CORE_OK &&
             result == VFS_TRUSTED_OK);

@@ -156,7 +156,7 @@ static enum ds_result reply_result(const struct ipc_message *reply)
 }
 
 static bool call_publish(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     struct fake_io *fio,
     endpoint_t caller,
     const char *key,
@@ -169,7 +169,7 @@ static bool call_publish(
     struct ipc_message *reply
 )
 {
-    struct micros_ds_io io = {fio, fake_copy, fake_notify};
+    struct ds_io io = {fio, fake_copy, fake_notify};
     struct ipc_message req;
     grant_t kg = set_grant(
         fio,
@@ -205,11 +205,11 @@ static bool call_publish(
     write_u64(&req.payload[32], scalar_value);
     return ds_handle_message(state, &io, &req, reply)
         == DS_MODEL_OK
-        && micros_ds_validate(state) == DS_MODEL_OK;
+        && ds_validate(state) == DS_MODEL_OK;
 }
 
 static bool call_retrieve(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     struct fake_io *fio,
     endpoint_t caller,
     const char *key,
@@ -217,7 +217,7 @@ static bool call_retrieve(
     struct ipc_message *reply
 )
 {
-    struct micros_ds_io io = {fio, fake_copy, fake_notify};
+    struct ds_io io = {fio, fake_copy, fake_notify};
     struct ipc_message req;
     grant_t kg = set_grant(
         fio,
@@ -249,11 +249,11 @@ static bool call_retrieve(
     write_u32(&req.payload[20], (uint32_t)value_capacity);
     return ds_handle_message(state, &io, &req, reply)
         == DS_MODEL_OK
-        && micros_ds_validate(state) == DS_MODEL_OK;
+        && ds_validate(state) == DS_MODEL_OK;
 }
 
 static bool call_unpublish(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     struct fake_io *fio,
     endpoint_t caller,
     const char *key,
@@ -261,7 +261,7 @@ static bool call_unpublish(
     struct ipc_message *reply
 )
 {
-    struct micros_ds_io io = {fio, fake_copy, fake_notify};
+    struct ds_io io = {fio, fake_copy, fake_notify};
     struct ipc_message req;
     grant_t kg = set_grant(
         fio,
@@ -281,11 +281,11 @@ static bool call_unpublish(
     write_u32(&req.payload[12], (uint32_t)strlen(key));
     return ds_handle_message(state, &io, &req, reply)
         == DS_MODEL_OK
-        && micros_ds_validate(state) == DS_MODEL_OK;
+        && ds_validate(state) == DS_MODEL_OK;
 }
 
 static bool call_subscribe(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     struct fake_io *fio,
     endpoint_t caller,
     const char *pattern,
@@ -293,7 +293,7 @@ static bool call_subscribe(
     struct ipc_message *reply
 )
 {
-    struct micros_ds_io io = {fio, fake_copy, fake_notify};
+    struct ds_io io = {fio, fake_copy, fake_notify};
     struct ipc_message req;
     grant_t pg = set_grant(
         fio,
@@ -313,18 +313,18 @@ static bool call_subscribe(
     write_u32(&req.payload[12], (uint32_t)strlen(pattern));
     return ds_handle_message(state, &io, &req, reply)
         == DS_MODEL_OK
-        && micros_ds_validate(state) == DS_MODEL_OK;
+        && ds_validate(state) == DS_MODEL_OK;
 }
 
 static bool call_unsubscribe(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     struct fake_io *fio,
     endpoint_t caller,
     uint32_t sub_id,
     struct ipc_message *reply
 )
 {
-    struct micros_ds_io io = {fio, fake_copy, fake_notify};
+    struct ds_io io = {fio, fake_copy, fake_notify};
     struct ipc_message req;
 
     memset(&req, 0, sizeof(req));
@@ -334,18 +334,18 @@ static bool call_unsubscribe(
     write_u32(&req.payload[8], sub_id);
     return ds_handle_message(state, &io, &req, reply)
         == DS_MODEL_OK
-        && micros_ds_validate(state) == DS_MODEL_OK;
+        && ds_validate(state) == DS_MODEL_OK;
 }
 
 static bool call_check(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     struct fake_io *fio,
     endpoint_t caller,
     size_t key_capacity,
     struct ipc_message *reply
 )
 {
-    struct micros_ds_io io = {fio, fake_copy, fake_notify};
+    struct ds_io io = {fio, fake_copy, fake_notify};
     struct ipc_message req;
     grant_t kg = set_grant(
         fio,
@@ -364,18 +364,18 @@ static bool call_check(
     write_u32(&req.payload[12], (uint32_t)key_capacity);
     return ds_handle_message(state, &io, &req, reply)
         == DS_MODEL_OK
-        && micros_ds_validate(state) == DS_MODEL_OK;
+        && ds_validate(state) == DS_MODEL_OK;
 }
 
 static bool call_purge(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     struct fake_io *fio,
     endpoint_t caller,
     endpoint_t target_owner,
     struct ipc_message *reply
 )
 {
-    struct micros_ds_io io = {fio, fake_copy, fake_notify};
+    struct ds_io io = {fio, fake_copy, fake_notify};
     struct ipc_message req;
 
     memset(&req, 0, sizeof(req));
@@ -385,10 +385,10 @@ static bool call_purge(
     write_u32(&req.payload[8], target_owner);
     return ds_handle_message(state, &io, &req, reply)
         == DS_MODEL_OK
-        && micros_ds_validate(state) == DS_MODEL_OK;
+        && ds_validate(state) == DS_MODEL_OK;
 }
 
-static struct micros_ds_state test_state;
+static struct ds_state test_state;
 static struct fake_io test_io;
 
 static bool test_types_ownership_and_replace(void)
@@ -409,7 +409,7 @@ static bool test_types_ownership_and_replace(void)
     );
     EXPECT_TRUE(
         ds_initialize(&test_state, ds_ep, ctrl) == DS_MODEL_OK
-        && micros_ds_validate(&test_state) == DS_MODEL_OK
+        && ds_validate(&test_state) == DS_MODEL_OK
     );
 
     /* Publish ENDPOINT, U32, U64, MEM */
@@ -774,7 +774,7 @@ static bool test_protocol_errors_and_capacity(void)
     endpoint_t ds_ep = make_endpoint(6, 1);
     endpoint_t ctrl = make_endpoint(2, 1);
     endpoint_t peer = make_endpoint(7, 1);
-    struct micros_ds_io io = {&test_io, fake_copy, fake_notify};
+    struct ds_io io = {&test_io, fake_copy, fake_notify};
     struct ipc_message req;
     struct ipc_message reply;
     size_t i;

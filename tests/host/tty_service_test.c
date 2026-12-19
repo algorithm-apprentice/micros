@@ -69,7 +69,7 @@ static void uart_write(void *context, uint8_t offset, uint8_t value)
     }
 }
 
-static const struct micros_tty_uart_bus bus = {
+static const struct tty_uart_bus bus = {
     .read = uart_read, .write = uart_write,
 };
 
@@ -224,12 +224,12 @@ static bool initialize_service(
             vfs_endpoint
         ) == TTY_SERVICE_OK
         && tty_uart_initialize(&uart, &bus, &state->terminal) == TTY_UART_OK
-        && micros_tty_service_validate(state)
+        && tty_service_validate(state)
             == TTY_SERVICE_OK
         && !uart_failed
         && tty_service_commit_ownership(state)
             == TTY_SERVICE_OK
-        && micros_tty_service_validate(state)
+        && tty_service_validate(state)
             == TTY_SERVICE_OK
     );
 }
@@ -900,7 +900,7 @@ static bool fill_output(size_t count)
     return true;
 }
 
-static bool pop_output(const struct micros_tty_state *terminal, size_t count)
+static bool pop_output(const struct tty_state *terminal, size_t count)
 {
     struct tty_uart_drain_effects effects;
 
@@ -951,7 +951,7 @@ static bool test_pending_write_cancel_and_reuse(void)
         && read_result(&action.message) == TTY_RESULT_OK
         && state.pending_write.active && state.pending_write.request_id == 1
         && state.pending_write.consumed == 0 && fixture.transfer_count == 1
-        && micros_tty_service_validate(&state) == TTY_SERVICE_OK
+        && tty_service_validate(&state) == TTY_SERVICE_OK
     );
     return true;
 }
@@ -989,7 +989,7 @@ static bool test_pending_write_refill_or_rejection(void)
             && state.write_completion.transferred_count == (reject ? 0 : 3)
             && uart.output_count == (reject ? 40957 : 40960)
             && uart.output[40959] == 'A'
-            && micros_tty_service_validate(&state) == TTY_SERVICE_OK
+            && tty_service_validate(&state) == TTY_SERVICE_OK
         );
         if (!reject) {
             EXPECT_TRUE(memcmp(uart.output, "\r\nB", 3) == 0 && fixture.transfer_count == 3);
@@ -1022,7 +1022,7 @@ static bool test_initial_copy_rejection_before_and_after_prefix(void)
             && !state.pending_write.active && state.write_completion.active == (prefix != 0)
             && action.notification_after_reply == (prefix ? TTY_EVENT_COMPLETION : 0)
             && uart.output_count == (prefix ? 40959 : 0)
-            && micros_tty_service_validate(&state) == TTY_SERVICE_OK
+            && tty_service_validate(&state) == TTY_SERVICE_OK
         );
         if (prefix) {
             EXPECT_TRUE(state.write_completion.result == TTY_RESULT_GRANT
@@ -1291,7 +1291,7 @@ static bool test_flow_and_winsize_changed(void)
         .result = TTY_SERVICE_COPY_OK, .grant_length = 64, .ticks = UINT64_C(0x123456789abcdef),
     };
     struct tty_uart_state local_uart;
-    struct micros_tty_uart_bus local_bus = bus;
+    struct tty_uart_bus local_bus = bus;
     const struct tty_service_io io = {
         .copy = copy_operation, .clock_read = fixture_clock_read, .context = &fixture,
         .uart = &local_uart, .bus = &local_bus,
@@ -1485,13 +1485,13 @@ static bool test_sifive_and_dw_apb_uart_bus_adapters(void)
         .write32 = mock_sifive_write32,
         .context = &sf,
     };
-    struct micros_tty_hw_bus hw;
-    struct micros_tty_uart_bus hw_bus = {
+    struct tty_hw_bus hw;
+    struct tty_uart_bus hw_bus = {
         .read = tty_hw_bus_read,
         .write = tty_hw_bus_write,
         .context = &hw,
     };
-    struct micros_tty_state term;
+    struct tty_state term;
     struct tty_uart_state ustate;
     struct tty_uart_drain_effects drain;
     struct tty_uart_output_effects out_eff;

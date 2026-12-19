@@ -106,7 +106,7 @@ bool vfs_core_test_initialize_full(
             ramfs_endpoint,
             tty_endpoint
         ) != VFS_CORE_OK
-        || micros_vfs_mount(
+        || vfs_mount(
             &context->state,
             &context->fixture.io
         ) != VFS_CORE_OK
@@ -200,7 +200,7 @@ bool vfs_core_test_control_action_is_exact(
 }
 
 bool vfs_core_test_state_names_endpoint(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     endpoint_t endpoint
 )
 {
