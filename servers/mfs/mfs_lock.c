@@ -39,32 +39,34 @@ static bool precedes(const struct micros_mfs_lock *a, const struct micros_mfs_lo
     return a->start < b->start;
 }
 
-static bool append_lock(struct micros_mfs_state *state, size_t *count, struct micros_mfs_lock lock)
+static bool append_lock(
+    struct micros_mfs_state *state, size_t *count, const struct micros_mfs_lock *lock
+)
 {
     if (*count != 0) {
         struct micros_mfs_lock *previous = &state->lock_plan[*count - 1];
 
-        if (previous->ino == lock.ino && previous->owner_id == lock.owner_id
-            && previous->type == lock.type && previous->end == lock.start) {
-            previous->end = lock.end;
-            previous->unbounded = lock.unbounded;
+        if (previous->ino == lock->ino && previous->owner_id == lock->owner_id
+            && previous->type == lock->type && previous->end == lock->start) {
+            previous->end = lock->end;
+            previous->unbounded = lock->unbounded;
             return true;
         }
     }
     if (*count == MICROS_MFS_LOCK_CAPACITY) {
         return false;
     }
-    state->lock_plan[(*count)++] = lock;
+    micros_runtime_memcpy(&state->lock_plan[(*count)++], lock, sizeof(*lock));
     return true;
 }
 
 static bool append_with_replacement(
-    struct micros_mfs_state *state, size_t *count, struct micros_mfs_lock next,
+    struct micros_mfs_state *state, size_t *count, const struct micros_mfs_lock *next,
     const struct micros_mfs_lock *wanted, bool *pending
 )
 {
-    if (*pending && !precedes(&next, wanted)) {
-        if (!append_lock(state, count, *wanted)) {
+    if (*pending && !precedes(next, wanted)) {
+        if (!append_lock(state, count, wanted)) {
             return false;
         }
         *pending = false;
@@ -78,31 +80,33 @@ static bool replace_lock(struct micros_mfs_state *state, const struct micros_mfs
     size_t count = 0;
 
     for (size_t i = 0; i < state->lock_count; ++i) {
-        struct micros_mfs_lock old = state->locks[i];
+        struct micros_mfs_lock old;
 
+        micros_runtime_memcpy(&old, &state->locks[i], sizeof(old));
         if (old.ino != wanted->ino || old.owner_id != wanted->owner_id || !overlaps(&old, wanted)) {
-            if (!append_with_replacement(state, &count, old, wanted, &pending)) {
+            if (!append_with_replacement(state, &count, &old, wanted, &pending)) {
                 return false;
             }
             continue;
         }
         if (old.start < wanted->start) {
-            struct micros_mfs_lock left = old;
+            struct micros_mfs_lock left;
 
+            micros_runtime_memcpy(&left, &old, sizeof(left));
             left.end = wanted->start;
             left.unbounded = false;
-            if (!append_lock(state, &count, left)) {
+            if (!append_lock(state, &count, &left)) {
                 return false;
             }
         }
         if (!wanted->unbounded && (old.unbounded || old.end > wanted->end)) {
             old.start = wanted->end;
-            if (!append_with_replacement(state, &count, old, wanted, &pending)) {
+            if (!append_with_replacement(state, &count, &old, wanted, &pending)) {
                 return false;
             }
         }
     }
-    if (pending && !append_lock(state, &count, *wanted)) {
+    if (pending && !append_lock(state, &count, wanted)) {
         return false;
     }
     micros_runtime_memcpy(state->locks, state->lock_plan, count * sizeof(state->locks[0]));
@@ -164,7 +168,12 @@ void mfs_purge_locks(struct micros_mfs_state *state, uint32_t ino)
 
     for (size_t i = 0; i < state->lock_count; ++i) {
         if (state->locks[i].ino != ino) {
-            state->locks[kept++] = state->locks[i];
+            if (kept != i) {
+                micros_runtime_memcpy(
+                    &state->locks[kept], &state->locks[i], sizeof(state->locks[kept])
+                );
+            }
+            ++kept;
         }
     }
     state->lock_count = kept;

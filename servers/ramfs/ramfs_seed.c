@@ -465,6 +465,6 @@ enum micros_ramfs_seed_error micros_ramfs_seed_validate(
     if (error != MICROS_RAMFS_SEED_OK) {
         return error;
     }
-    *plan = candidate;
+    micros_runtime_memcpy(plan, &candidate, sizeof(*plan));
     return MICROS_RAMFS_SEED_OK;
 }

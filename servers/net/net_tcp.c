@@ -987,7 +987,7 @@ enum micros_vfs_result net_tcp_connect(
         }
     }
 
-    s->peer = resolved_peer;
+    net_copy(&s->peer, &resolved_peer, sizeof(s->peer));
     s->iss = tcp_next_isn(state, now_ms);
     s->snd_una = s->iss;
     s->snd_nxt = s->iss + 1U;

@@ -1067,7 +1067,7 @@ enum micros_vfs_result micros_net_socket_bind(
             return MICROS_VFS_RESULT_ADDR_IN_USE;
         }
     }
-    s->local = *addr;
+    net_copy(&s->local, addr, sizeof(s->local));
     s->local.port = port;
     s->bound = true;
     return MICROS_VFS_RESULT_OK;
@@ -1144,7 +1144,7 @@ enum micros_vfs_result micros_net_socket_accept(
                 *new_handle_out = ch;
             }
             if (peer_out != NULL) {
-                *peer_out = child->peer;
+                net_copy(peer_out, &child->peer, sizeof(*peer_out));
             }
             return MICROS_VFS_RESULT_OK;
         }
@@ -1180,7 +1180,7 @@ enum micros_vfs_result micros_net_socket_connect(
     if (addr->family != s->domain) {
         return MICROS_VFS_RESULT_AF_NO_SUPPORT;
     }
-    s->peer = *addr;
+    net_copy(&s->peer, addr, sizeof(s->peer));
     s->connected = true;
     return MICROS_VFS_RESULT_OK;
 }
@@ -1259,7 +1259,7 @@ enum micros_vfs_result micros_net_socket_recv(
 
             *got_out = got;
             if (src_out != NULL) {
-                *src_out = s->peer;
+                net_copy(src_out, &s->peer, sizeof(*src_out));
             }
             if (!peek && prev_wnd < MICROS_NET_TCP_MSS_V4 && got > 0U) {
                 net_tcp_on_recv_consumed(state, io, s);
@@ -1360,7 +1360,7 @@ enum micros_vfs_result micros_net_socket_getsockname(
     if (out == NULL) {
         return MICROS_VFS_RESULT_MALFORMED;
     }
-    *out = s->local;
+    net_copy(out, &s->local, sizeof(*out));
     out->family = s->domain;
     return MICROS_VFS_RESULT_OK;
 }
@@ -1382,7 +1382,7 @@ enum micros_vfs_result micros_net_socket_getpeername(
     if (!s->connected) {
         return MICROS_VFS_RESULT_NOT_CONN;
     }
-    *out = s->peer;
+    net_copy(out, &s->peer, sizeof(*out));
     return MICROS_VFS_RESULT_OK;
 }
 

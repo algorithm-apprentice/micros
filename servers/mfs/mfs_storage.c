@@ -216,7 +216,9 @@ static bool install_edits(struct mfs_request *request)
         const struct micros_mfs_edit *edit = &state->edits[i];
 
         if (edit->target < MICROS_MFS_FIRST_DATA_BLOCK) {
-            state->metadata[edit->target - 1] = edit->image;
+            micros_runtime_memcpy(
+                &state->metadata[edit->target - 1], &edit->image, sizeof(edit->image)
+            );
             if (edit->target >= MICROS_MFS_INODE_TABLE_BLOCK) {
                 state->pending_atime &= ~(UINT32_C(1) << (edit->target - MICROS_MFS_INODE_TABLE_BLOCK));
             }
@@ -239,11 +241,14 @@ enum micros_mfs_result mfs_commit(struct mfs_request *request)
     struct micros_mfs_state *state = request->state;
     const struct micros_mfs_backend *backend = request->backend;
     uint32_t journal_block = mfs_data_end(state);
-    struct journal_header header = {.magic = MFS_JOURNAL_MAGIC, .count = (uint32_t)state->edit_count};
+    struct journal_header header;
 
     if (state->edit_count == 0) {
         return MICROS_MFS_RESULT_OK;
     }
+    micros_runtime_memset(&header, 0, sizeof(header));
+    header.magic = MFS_JOURNAL_MAGIC;
+    header.count = (uint32_t)state->edit_count;
     for (size_t i = 0; i < state->edit_count; ++i) {
         const struct micros_mfs_edit *edit = &state->edits[i];
 

@@ -573,7 +573,8 @@ enum micros_mfs_result mfs_reclaim_inode(struct mfs_request *request, uint32_t i
     }
     inode = mfs_edit_inode(request, ino);
     generation = inode->generation;
-    *inode = (struct micros_mfs_disk_inode){.generation = generation};
+    micros_runtime_memset(inode, 0, sizeof(*inode));
+    inode->generation = generation;
     mfs_bitmap_clear(map->bytes, ino);
     if (ino < request->state->inode_alloc_hint) {
         request->state->inode_alloc_hint = ino;

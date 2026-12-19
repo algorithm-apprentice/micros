@@ -61,7 +61,7 @@ For a persistent root disk, see [booting the MFS root](docs/development/building
 | Question | Source |
 | --- | --- |
 | What works, what remains, and what is next? | [Roadmap](docs/roadmap.md) and [POSIX.1-2024 capability matrix](docs/conformance/posix-2024-capability-matrix.md) |
-| Which component owns a mechanism? | [System overview](docs/architecture/system-overview.md) |
+| Which component owns a mechanism? | [System overview](docs/architecture/system-overview.md) and [System invariants](docs/architecture/system-invariants.md) |
 | What must merge before the next task? | [Development DAG](docs/architecture/development-dag.md) and [correction register](docs/research/minix-complete-baseline-findings-and-correction-dag.md) |
 | How do I build and run checks? | [Build guide](docs/development/building.md) |
 | Which evidence is required? | [Testing strategy](docs/testing-strategy.md) |
