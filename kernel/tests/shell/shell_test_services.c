@@ -144,18 +144,18 @@ bool init_shell_test_file_child_report(struct micros_hart *hart, struct micros_t
 
 static bool init_shell_mfs_refs_idle(void)
 {
-    uint32_t references[MICROS_MFS_INODE_CAPACITY];
+    uint32_t references[MFS_INODE_CAPACITY];
 
     if (!init_shell_read_object(
         MICROS_INIT_SHELL_OBJECT_MFS_STATE,
-        offsetof(struct micros_mfs_state, open_refs),
+        offsetof(struct mfs_state, open_refs),
         references,
         sizeof(references)
     )) {
         return false;
     }
-    for (size_t inode = 0; inode < MICROS_MFS_INODE_CAPACITY; ++inode) {
-        if (references[inode] != (inode == MICROS_MFS_ROOT_INODE ? 1U : 0U)) {
+    for (size_t inode = 0; inode < MFS_INODE_CAPACITY; ++inode) {
+        if (references[inode] != (inode == MFS_ROOT_INODE ? 1U : 0U)) {
             return false;
         }
     }

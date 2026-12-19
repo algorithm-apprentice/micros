@@ -333,7 +333,7 @@ int catclose(nl_catd catd)
 
 /* ---- <net/if.h> ---- */
 
-static size_t net_load_ifaces(char names[MICROS_NET_DEV_IFACE_CAP][MICROS_NET_DEV_NAME_CAP])
+static size_t net_load_ifaces(char names[NET_DEV_IFACE_CAP][NET_DEV_NAME_CAP])
 {
     int saved_errno = errno;
     int fd = open("/proc/net/dev", O_RDONLY | O_CLOEXEC);
@@ -362,7 +362,7 @@ static size_t net_load_ifaces(char names[MICROS_NET_DEV_IFACE_CAP][MICROS_NET_DE
             }
             buf[total] = '\0';
             count = micros_parse_proc_net_dev_ifaces_core(
-                buf, total, names, MICROS_NET_DEV_IFACE_CAP
+                buf, total, names, NET_DEV_IFACE_CAP
             );
             free(buf);
         }
@@ -382,7 +382,7 @@ unsigned int if_nametoindex(const char *ifname)
     if (ifname == NULL || ifname[0] == '\0') {
         return 0U;
     }
-    char names[MICROS_NET_DEV_IFACE_CAP][MICROS_NET_DEV_NAME_CAP];
+    char names[NET_DEV_IFACE_CAP][NET_DEV_NAME_CAP];
     size_t count = net_load_ifaces(names);
 
     for (size_t i = 0U; i < count; ++i) {
@@ -399,7 +399,7 @@ char *if_indextoname(unsigned int ifindex, char *ifname)
         errno = EINVAL;
         return NULL;
     }
-    char names[MICROS_NET_DEV_IFACE_CAP][MICROS_NET_DEV_NAME_CAP];
+    char names[NET_DEV_IFACE_CAP][NET_DEV_NAME_CAP];
     size_t count = net_load_ifaces(names);
 
     if (ifindex >= 1U && (size_t)ifindex <= count) {
@@ -418,7 +418,7 @@ char *if_indextoname(unsigned int ifindex, char *ifname)
 
 struct if_nameindex *if_nameindex(void)
 {
-    char names[MICROS_NET_DEV_IFACE_CAP][MICROS_NET_DEV_NAME_CAP];
+    char names[NET_DEV_IFACE_CAP][NET_DEV_NAME_CAP];
     size_t count = net_load_ifaces(names);
     struct if_nameindex *list = (struct if_nameindex *)calloc(count + 1U, sizeof(*list));
 

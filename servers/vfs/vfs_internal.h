@@ -731,7 +731,7 @@ enum micros_vfs_core_error vfs_namespace_lookup_socket_node(
 bool vfs_net_ctl_parse(
     const char *buf,
     size_t len,
-    struct micros_net_config_req *out
+    struct net_config_req *out
 );
 
 bool vfs_perf_ctl_parse(
@@ -1471,7 +1471,7 @@ enum micros_vfs_result vfs_blk_read_block_ex(
     enum micros_vfs_blk_dev_kind kind,
     uint8_t slot,
     uint64_t block_index,
-    uint8_t out_block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    uint8_t out_block[BLK_CRYPT_BLOCK_SIZE]
 );
 enum micros_vfs_result vfs_blk_write_block_ex(
     struct micros_vfs_state *state,
@@ -1479,7 +1479,7 @@ enum micros_vfs_result vfs_blk_write_block_ex(
     enum micros_vfs_blk_dev_kind kind,
     uint8_t slot,
     uint64_t block_index,
-    const uint8_t in_block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    const uint8_t in_block[BLK_CRYPT_BLOCK_SIZE]
 );
 enum micros_vfs_result vfs_blk_sync_dev_ex(
     struct micros_vfs_state *state,
@@ -1493,7 +1493,7 @@ enum micros_vfs_result vfs_blk_read_block(
     bool is_crypt,
     uint8_t slot,
     uint64_t block_index,
-    uint8_t out_block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    uint8_t out_block[BLK_CRYPT_BLOCK_SIZE]
 );
 enum micros_vfs_result vfs_blk_write_block(
     struct micros_vfs_state *state,
@@ -1501,7 +1501,7 @@ enum micros_vfs_result vfs_blk_write_block(
     bool is_crypt,
     uint8_t slot,
     uint64_t block_index,
-    const uint8_t in_block[MICROS_BLK_CRYPT_BLOCK_SIZE]
+    const uint8_t in_block[BLK_CRYPT_BLOCK_SIZE]
 );
 enum micros_vfs_result vfs_blk_sync_dev(
     struct micros_vfs_state *state,

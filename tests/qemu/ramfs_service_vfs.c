@@ -16,28 +16,28 @@ void micros_service_main(void)
         || !vfs_validate_configuration(fixture)
     ) {
         vfs_report_and_stop(
-            MICROS_RAMFS_TEST_FAILURE_CONFIGURATION
+            RAMFS_TEST_FAILURE_CONFIGURATION
         );
     }
     micros_ramfs_service_test_report(
-        MICROS_RAMFS_TEST_REPORT_PRE_READY
+        RAMFS_TEST_REPORT_PRE_READY
     );
     if (!vfs_run_filesystem_scenario(fixture)) {
         vfs_report_and_stop(
-            MICROS_RAMFS_TEST_FAILURE_FILESYSTEM
+            RAMFS_TEST_FAILURE_FILESYSTEM
         );
     }
     if (!vfs_send_ready()) {
         vfs_report_and_stop(
-            MICROS_RAMFS_TEST_FAILURE_READY
+            RAMFS_TEST_FAILURE_READY
         );
     }
     if (!vfs_write_pass_marker(fixture)) {
         vfs_report_and_stop(
-            MICROS_RAMFS_TEST_FAILURE_TTY
+            RAMFS_TEST_FAILURE_TTY
         );
     }
     vfs_report_and_stop(
-        MICROS_RAMFS_TEST_REPORT_MAGIC
+        RAMFS_TEST_REPORT_MAGIC
     );
 }

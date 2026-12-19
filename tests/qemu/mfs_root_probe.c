@@ -18,9 +18,9 @@ static const struct {
     const char *name;
     uint32_t mode;
 } directory_entries[] = {
-    {".", MICROS_RAMFS_MODE_DIRECTORY},
-    {"..", MICROS_RAMFS_MODE_DIRECTORY},
-    {"data", MICROS_RAMFS_MODE_REGULAR},
+    {".", RAMFS_MODE_DIRECTORY},
+    {"..", RAMFS_MODE_DIRECTORY},
+    {"data", RAMFS_MODE_REGULAR},
 };
 
 static bool directory_request(uint32_t type, uint32_t mode, const char *path)
@@ -103,7 +103,7 @@ static bool create_data(void)
             MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE | MICROS_VFS_OPEN_EXCLUSIVE,
             0640, &reply
         ) != MICROS_APPLICATION_CLIENT_OK
-        || reply.result != MICROS_VFS_RESULT_OK || reply.mode != (MICROS_RAMFS_MODE_REGULAR | 0640)) {
+        || reply.result != MICROS_VFS_RESULT_OK || reply.mode != (RAMFS_MODE_REGULAR | 0640)) {
         return false;
     }
     fd = reply.descriptor;
@@ -128,13 +128,13 @@ static bool read_data(void)
 
     if (micros_application_open(&client, "/../persist//data", MICROS_VFS_OPEN_READ, 0, &reply)
             != MICROS_APPLICATION_CLIENT_OK
-        || reply.result != MICROS_VFS_RESULT_OK || reply.mode != (MICROS_RAMFS_MODE_REGULAR | 0640)) {
+        || reply.result != MICROS_VFS_RESULT_OK || reply.mode != (RAMFS_MODE_REGULAR | 0640)) {
         return false;
     }
     fd = reply.descriptor;
     return micros_application_stat(&client, "/persist/data", &path) == MICROS_APPLICATION_CLIENT_OK
         && path.result == MICROS_VFS_RESULT_OK && path.count == sizeof(expected) - 1
-        && path.mode == (MICROS_RAMFS_MODE_REGULAR | 0640)
+        && path.mode == (RAMFS_MODE_REGULAR | 0640)
         && micros_application_fstat(fd, &reply) == MICROS_APPLICATION_CLIENT_OK
         && reply.result == MICROS_VFS_RESULT_OK && reply.mode == path.mode
         && reply.count == path.count && reply.position == path.position
@@ -358,7 +358,7 @@ static bool read_directory(void)
 
     if (micros_application_open(&client, "/persist/", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0, &reply)
             != MICROS_APPLICATION_CLIENT_OK
-        || reply.result != MICROS_VFS_RESULT_OK || reply.mode != (MICROS_RAMFS_MODE_DIRECTORY | 0755)) {
+        || reply.result != MICROS_VFS_RESULT_OK || reply.mode != (RAMFS_MODE_DIRECTORY | 0755)) {
         return false;
     }
     fd = reply.descriptor;
@@ -372,13 +372,13 @@ static bool read_directory(void)
             || micros_application_fstatvfs(&client, fd, &sv_fd, &reply)
                 != MICROS_APPLICATION_CLIENT_OK
             || reply.result != MICROS_VFS_RESULT_OK
-            || sv_path.bsize != MICROS_MFS_BLOCK_SIZE
-            || sv_path.frsize != MICROS_MFS_BLOCK_SIZE
+            || sv_path.bsize != MFS_BLOCK_SIZE
+            || sv_path.frsize != MFS_BLOCK_SIZE
             || sv_path.blocks == 0
             || sv_path.bfree >= sv_path.blocks
-            || sv_path.files != MICROS_MFS_INODE_CAPACITY - 1U
+            || sv_path.files != MFS_INODE_CAPACITY - 1U
             || sv_path.ffree >= sv_path.files
-            || sv_path.fsid != MICROS_MFS_FSID
+            || sv_path.fsid != MFS_FSID
             || sv_path.namemax != MICROS_MFS_NAME_MAX
             || sv_fd.blocks != sv_path.blocks
             || sv_fd.bfree != sv_path.bfree
@@ -627,7 +627,7 @@ static bool check_mfs_mutations_and_fifo(bool write)
             || si_htgt.ino != si_final.ino || si_htgt.nlink != 2U
             || micros_application_statat_info(&client, true, d_fd, "hlink_sym", true, &si_hsym, &reply)
                 != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK
-            || (si_hsym.mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_VFS_MODE_SYMLINK
+            || (si_hsym.mode & RAMFS_MODE_TYPE_MASK) != MICROS_VFS_MODE_SYMLINK
             || si_hsym.nlink != 2U
             || micros_application_unlinkat(&client, true, d_fd, "hlink_sym", false, &reply)
                 != MICROS_APPLICATION_CLIENT_OK || reply.result != MICROS_VFS_RESULT_OK

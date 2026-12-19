@@ -518,7 +518,7 @@ bool vfs_mount_state_is_valid(const struct micros_vfs_state *state)
         || state->mounts[0].ns_mask != UINT8_C(0xff)
         || (state->mnt_ns_used_mask & UINT8_C(0x01)) == 0U
         || (state->net_ns_used_mask & UINT8_C(0x01)) == 0U
-        || (state->net_ns_used_mask & (uint8_t)~((UINT8_C(1) << MICROS_NET_NS_CAPACITY) - 1U)) != 0U
+        || (state->net_ns_used_mask & (uint8_t)~((UINT8_C(1) << NET_NS_CAPACITY) - 1U)) != 0U
         || (state->mounts[0].flags & ~MICROS_VFS_MOUNT_SECURITY_MASK) != 0U
     ) {
         return false;
@@ -531,7 +531,7 @@ bool vfs_mount_state_is_valid(const struct micros_vfs_state *state)
 
         if (cp->mnt_ns >= MICROS_MNT_NS_CAPACITY
             || (state->mnt_ns_used_mask & (uint8_t)(UINT8_C(1) << cp->mnt_ns)) == 0U
-            || cp->net_ns >= MICROS_NET_NS_CAPACITY
+            || cp->net_ns >= NET_NS_CAPACITY
             || (state->net_ns_used_mask & (uint8_t)(UINT8_C(1) << cp->net_ns)) == 0U
             || cp->pid_ns >= MICROS_PID_NS_CAPACITY
             || cp->uts_ns >= MICROS_UTS_NS_CAPACITY
@@ -543,7 +543,7 @@ bool vfs_mount_state_is_valid(const struct micros_vfs_state *state)
         if (state->sockets[s].state != MICROS_VFS_SOCK_FREE && state->sockets[s].net_handle != 0U) {
             uint8_t sns = state->sockets[s].net_ns;
 
-            if (sns >= MICROS_NET_NS_CAPACITY
+            if (sns >= NET_NS_CAPACITY
                 || (state->net_ns_used_mask & (uint8_t)(UINT8_C(1) << sns)) == 0U) {
                 return false;
             }
@@ -1263,7 +1263,7 @@ enum micros_vfs_core_error vfs_mount_handle_mount(
         mount_copy_str(m->target, sizeof(m->target), canon_target);
 
         struct micros_vfs_ramfs_response rt_resp = {
-            .result = MICROS_RAMFS_RESULT_OK,
+            .result = RAMFS_RESULT_OK,
             .node = root_node,
             .mode = actual_mode,
             .file_size = 0U,
@@ -1384,7 +1384,7 @@ enum micros_vfs_core_error vfs_mount_handle_mount(
         mount_copy_str(m->target, sizeof(m->target), canon_target);
 
         struct micros_vfs_ramfs_response rt_resp = {
-            .result = MICROS_RAMFS_RESULT_OK,
+            .result = RAMFS_RESULT_OK,
             .node = root_node,
             .mode = root_mode,
             .file_size = 0U,
@@ -1485,7 +1485,7 @@ enum micros_vfs_core_error vfs_mount_handle_mount(
         mount_copy_str(m->target, sizeof(m->target), canon_target);
 
         struct micros_vfs_ramfs_response rt_resp = {
-            .result = MICROS_RAMFS_RESULT_OK,
+            .result = RAMFS_RESULT_OK,
             .node = root_node,
             .mode = root_mode,
             .file_size = 0U,
@@ -1871,7 +1871,7 @@ enum micros_vfs_core_error vfs_mount_handle_swapon(
     }
     if (
         target_mid != 0U
-        || (target_resp.mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR
+        || (target_resp.mode & RAMFS_MODE_TYPE_MASK) != RAMFS_MODE_REGULAR
         || target_resp.file_size < 2U * MICROS_VM_DYNAMIC_PAGE_SIZE
     ) {
         if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
@@ -1918,7 +1918,7 @@ enum micros_vfs_core_error vfs_mount_handle_swapon(
         (void)vfs_putnode(state, io, target_resp.node, 1U);
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (read_resp.result != MICROS_RAMFS_RESULT_OK
+    if (read_resp.result != RAMFS_RESULT_OK
         || read_resp.count != MICROS_VM_DYNAMIC_PAGE_SIZE
         || !swap_validate_header(state->backend_page, target_resp.file_size, &swap_pages)) {
         if (vfs_putnode(state, io, target_resp.node, 1U) != MICROS_VFS_CORE_OK) {
@@ -1974,7 +1974,7 @@ enum micros_vfs_core_error vfs_mount_handle_swapon(
             (void)vfs_putnode(state, io, target_resp.node, 1U);
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        if (map_resp.result != MICROS_RAMFS_RESULT_OK) {
+        if (map_resp.result != RAMFS_RESULT_OK) {
             fail_result = map_resp.failure == MICROS_VFS_RESULT_BUSY
                 ? MICROS_VFS_RESULT_BUSY
                 : (map_resp.failure == MICROS_VFS_RESULT_IO
@@ -2266,7 +2266,7 @@ void vfs_container_copy_process(
     state->container[child_slot].ns_pid = child_semantic_pid;
 }
 
-static struct micros_net_config_req vfs_mount_netns_req;
+static struct net_config_req vfs_mount_netns_req;
 
 static bool vfs_netns_notify_net(
     const struct micros_vfs_state *state,
@@ -2279,7 +2279,7 @@ static bool vfs_netns_notify_net(
         return true;
     }
     vfs_zero_bytes(&vfs_mount_netns_req, sizeof(vfs_mount_netns_req));
-    vfs_mount_netns_req.version = MICROS_NET_PROTOCOL_VERSION;
+    vfs_mount_netns_req.version = NET_PROTOCOL_VERSION;
     vfs_mount_netns_req.cmd = cmd;
     vfs_mount_netns_req.u8_a = ns;
     vfs_mount_netns_req.caller_net_ns = 0U;
@@ -2292,7 +2292,7 @@ void vfs_container_release_net_ns_if_unused(
     const struct micros_vfs_io *io
 )
 {
-    if (state == NULL || ns == 0U || ns >= MICROS_NET_NS_CAPACITY) {
+    if (state == NULL || ns == 0U || ns >= NET_NS_CAPACITY) {
         return;
     }
     uint8_t bit = (uint8_t)(UINT8_C(1) << ns);
@@ -2314,7 +2314,7 @@ void vfs_container_release_net_ns_if_unused(
         }
     }
     state->net_ns_used_mask &= (uint8_t)~bit;
-    (void)vfs_netns_notify_net(state, io, MICROS_NET_CFG_NETNS_DESTROY, ns);
+    (void)vfs_netns_notify_net(state, io, NET_CFG_NETNS_DESTROY, ns);
 }
 
 enum micros_vfs_core_error vfs_container_release_process(
@@ -2385,18 +2385,18 @@ enum micros_vfs_core_error vfs_container_handle_sync(
         uint8_t new_net = old_net;
 
         if (also_net) {
-            new_net = MICROS_NET_NS_CAPACITY;
-            for (uint8_t cand = 1U; cand < MICROS_NET_NS_CAPACITY; ++cand) {
+            new_net = NET_NS_CAPACITY;
+            for (uint8_t cand = 1U; cand < NET_NS_CAPACITY; ++cand) {
                 if ((state->net_ns_used_mask & (uint8_t)(UINT8_C(1) << cand)) == 0U) {
                     new_net = cand;
                     break;
                 }
             }
-            if (new_net >= MICROS_NET_NS_CAPACITY) {
+            if (new_net >= NET_NS_CAPACITY) {
                 vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action);
                 return MICROS_VFS_CORE_OK;
             }
-            if (!vfs_netns_notify_net(state, io, MICROS_NET_CFG_NETNS_CREATE, new_net)) {
+            if (!vfs_netns_notify_net(state, io, NET_CFG_NETNS_CREATE, new_net)) {
                 vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
                 return MICROS_VFS_CORE_OK;
             }
@@ -2438,19 +2438,19 @@ enum micros_vfs_core_error vfs_container_handle_sync(
             return MICROS_VFS_CORE_OK;
         }
         uint8_t old_net = state->container[pslot].net_ns;
-        uint8_t new_net = MICROS_NET_NS_CAPACITY;
+        uint8_t new_net = NET_NS_CAPACITY;
 
-        for (uint8_t cand = 1U; cand < MICROS_NET_NS_CAPACITY; ++cand) {
+        for (uint8_t cand = 1U; cand < NET_NS_CAPACITY; ++cand) {
             if ((state->net_ns_used_mask & (uint8_t)(UINT8_C(1) << cand)) == 0U) {
                 new_net = cand;
                 break;
             }
         }
-        if (new_net >= MICROS_NET_NS_CAPACITY) {
+        if (new_net >= NET_NS_CAPACITY) {
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_NO_SPACE, action);
             return MICROS_VFS_CORE_OK;
         }
-        if (!vfs_netns_notify_net(state, io, MICROS_NET_CFG_NETNS_CREATE, new_net)) {
+        if (!vfs_netns_notify_net(state, io, NET_CFG_NETNS_CREATE, new_net)) {
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_STATE, action);
             return MICROS_VFS_CORE_OK;
         }
@@ -2473,7 +2473,7 @@ enum micros_vfs_core_error vfs_container_handle_sync(
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_ACCESS, action);
             return MICROS_VFS_CORE_OK;
         }
-        if (target_ns >= MICROS_NET_NS_CAPACITY
+        if (target_ns >= NET_NS_CAPACITY
             || (state->net_ns_used_mask & (uint8_t)(UINT8_C(1) << target_ns)) == 0U) {
             vfs_prepare_control_result(request, MICROS_VFS_CONTROL_RESULT_NOT_FOUND, action);
             return MICROS_VFS_CORE_OK;

@@ -48,7 +48,7 @@ static bool seed_bytes_are_zero(const uint8_t *bytes, size_t size)
     return true;
 }
 
-static void zero_plan(struct micros_ramfs_seed_plan *plan)
+static void zero_plan(struct ramfs_seed_plan *plan)
 {
     micros_runtime_memset(plan, 0, sizeof(*plan));
 }
@@ -59,23 +59,23 @@ static const uint8_t *entry_at(
 )
 {
     return &image[
-        MICROS_RAMFS_SEED_HEADER_SIZE
-        + index * MICROS_RAMFS_SEED_ENTRY_SIZE
+        RAMFS_SEED_HEADER_SIZE
+        + index * RAMFS_SEED_ENTRY_SIZE
     ];
 }
 
 static bool seed_mode_is_canonical(uint32_t mode)
 {
-    uint32_t type = mode & MICROS_RAMFS_MODE_TYPE_MASK;
+    uint32_t type = mode & RAMFS_MODE_TYPE_MASK;
 
     return (
-        (type == MICROS_RAMFS_MODE_DIRECTORY
-            || type == MICROS_RAMFS_MODE_REGULAR)
+        (type == RAMFS_MODE_DIRECTORY
+            || type == RAMFS_MODE_REGULAR)
         && (
             mode
             & ~(
-                MICROS_RAMFS_MODE_TYPE_MASK
-                | MICROS_RAMFS_MODE_PERMISSIONS
+                RAMFS_MODE_TYPE_MASK
+                | RAMFS_MODE_PERMISSIONS
             )
         ) == 0
     );
@@ -84,8 +84,8 @@ static bool seed_mode_is_canonical(uint32_t mode)
 static bool entry_is_directory(const uint8_t *entry)
 {
     return (
-        seed_read_u32_le(&entry[4]) & MICROS_RAMFS_MODE_TYPE_MASK
-    ) == MICROS_RAMFS_MODE_DIRECTORY;
+        seed_read_u32_le(&entry[4]) & RAMFS_MODE_TYPE_MASK
+    ) == RAMFS_MODE_DIRECTORY;
 }
 
 static bool seed_names_equal(
@@ -108,12 +108,12 @@ static bool seed_names_equal(
     return true;
 }
 
-uint64_t micros_ramfs_seed_digest(
+uint64_t ramfs_seed_digest(
     const uint8_t *image,
     size_t image_size
 )
 {
-    uint64_t digest = MICROS_RAMFS_SEED_FNV_OFFSET;
+    uint64_t digest = RAMFS_SEED_FNV_OFFSET;
     size_t index;
 
     if (image == NULL) {
@@ -123,18 +123,18 @@ uint64_t micros_ramfs_seed_digest(
         uint8_t byte = image[index];
 
         if (
-            index >= MICROS_RAMFS_SEED_DIGEST_OFFSET
-            && index < MICROS_RAMFS_SEED_DIGEST_OFFSET + 8
+            index >= RAMFS_SEED_DIGEST_OFFSET
+            && index < RAMFS_SEED_DIGEST_OFFSET + 8
         ) {
             byte = 0;
         }
         digest ^= byte;
-        digest *= MICROS_RAMFS_SEED_FNV_PRIME;
+        digest *= RAMFS_SEED_FNV_PRIME;
     }
     return digest;
 }
 
-static enum micros_ramfs_seed_error validate_header(
+static enum ramfs_seed_error validate_header(
     const uint8_t *image,
     size_t image_size,
     uint16_t *entry_count,
@@ -145,62 +145,62 @@ static enum micros_ramfs_seed_error validate_header(
     uint32_t expected_size;
 
     if (
-        image_size < MICROS_RAMFS_SEED_DATA_OFFSET
+        image_size < RAMFS_SEED_DATA_OFFSET
         || image_size > MICROS_RAMFS_SEED_IMAGE_MAX
     ) {
-        return MICROS_RAMFS_SEED_ERROR_SIZE;
+        return RAMFS_SEED_ERROR_SIZE;
     }
-    if (seed_read_u32_le(&image[0]) != MICROS_RAMFS_SEED_MAGIC) {
-        return MICROS_RAMFS_SEED_ERROR_MAGIC;
+    if (seed_read_u32_le(&image[0]) != RAMFS_SEED_MAGIC) {
+        return RAMFS_SEED_ERROR_MAGIC;
     }
-    if (seed_read_u16_le(&image[4]) != MICROS_RAMFS_SEED_VERSION) {
-        return MICROS_RAMFS_SEED_ERROR_VERSION;
+    if (seed_read_u16_le(&image[4]) != RAMFS_SEED_VERSION) {
+        return RAMFS_SEED_ERROR_VERSION;
     }
     if (
-        seed_read_u16_le(&image[6]) != MICROS_RAMFS_SEED_HEADER_SIZE
-        || seed_read_u16_le(&image[8]) != MICROS_RAMFS_SEED_ENTRY_SIZE
+        seed_read_u16_le(&image[6]) != RAMFS_SEED_HEADER_SIZE
+        || seed_read_u16_le(&image[8]) != RAMFS_SEED_ENTRY_SIZE
         || seed_read_u16_le(&image[10])
-            != MICROS_RAMFS_SEED_ENTRY_CAPACITY
+            != RAMFS_SEED_ENTRY_CAPACITY
     ) {
-        return MICROS_RAMFS_SEED_ERROR_LAYOUT;
+        return RAMFS_SEED_ERROR_LAYOUT;
     }
 
     *entry_count = seed_read_u16_le(&image[12]);
     if (
         *entry_count == 0
-        || *entry_count > MICROS_RAMFS_SEED_ENTRY_CAPACITY
+        || *entry_count > RAMFS_SEED_ENTRY_CAPACITY
     ) {
-        return MICROS_RAMFS_SEED_ERROR_CAPACITY;
+        return RAMFS_SEED_ERROR_CAPACITY;
     }
     if (
         seed_read_u16_le(&image[14]) != 0
         || !seed_bytes_are_zero(&image[32], 32)
     ) {
-        return MICROS_RAMFS_SEED_ERROR_RESERVED;
+        return RAMFS_SEED_ERROR_RESERVED;
     }
 
     *data_size = seed_read_u32_le(&image[16]);
     *declared_image_size = seed_read_u32_le(&image[20]);
-    if (*data_size > MICROS_RAMFS_FILE_SIZE_MAX) {
-        return MICROS_RAMFS_SEED_ERROR_CAPACITY;
+    if (*data_size > RAMFS_FILE_SIZE_MAX) {
+        return RAMFS_SEED_ERROR_CAPACITY;
     }
-    expected_size = MICROS_RAMFS_SEED_DATA_OFFSET + *data_size;
+    expected_size = RAMFS_SEED_DATA_OFFSET + *data_size;
     if (
         *declared_image_size != expected_size
         || image_size != expected_size
     ) {
-        return MICROS_RAMFS_SEED_ERROR_SIZE;
+        return RAMFS_SEED_ERROR_SIZE;
     }
     if (
-        seed_read_u64_le(&image[MICROS_RAMFS_SEED_DIGEST_OFFSET])
-        != micros_ramfs_seed_digest(image, image_size)
+        seed_read_u64_le(&image[RAMFS_SEED_DIGEST_OFFSET])
+        != ramfs_seed_digest(image, image_size)
     ) {
-        return MICROS_RAMFS_SEED_ERROR_DIGEST;
+        return RAMFS_SEED_ERROR_DIGEST;
     }
-    return MICROS_RAMFS_SEED_OK;
+    return RAMFS_SEED_OK;
 }
 
-static enum micros_ramfs_seed_error validate_name(
+static enum ramfs_seed_error validate_name(
     const uint8_t *entry,
     bool root
 )
@@ -213,16 +213,16 @@ static enum micros_ramfs_seed_error validate_name(
             length != 0
             || !seed_bytes_are_zero(&entry[16], 64)
         ) {
-            return MICROS_RAMFS_SEED_ERROR_NAME;
+            return RAMFS_SEED_ERROR_NAME;
         }
-        return MICROS_RAMFS_SEED_OK;
+        return RAMFS_SEED_OK;
     }
-    if (length == 0 || length > MICROS_RAMFS_NAME_MAX) {
-        return MICROS_RAMFS_SEED_ERROR_NAME;
+    if (length == 0 || length > RAMFS_NAME_MAX) {
+        return RAMFS_SEED_ERROR_NAME;
     }
     for (index = 0; index < length; ++index) {
         if (entry[16 + index] == 0 || entry[16 + index] == '/') {
-            return MICROS_RAMFS_SEED_ERROR_NAME;
+            return RAMFS_SEED_ERROR_NAME;
         }
     }
     if (
@@ -233,7 +233,7 @@ static enum micros_ramfs_seed_error validate_name(
             && entry[17] == '.'
         )
     ) {
-        return MICROS_RAMFS_SEED_ERROR_NAME;
+        return RAMFS_SEED_ERROR_NAME;
     }
     if (
         !seed_bytes_are_zero(
@@ -241,9 +241,9 @@ static enum micros_ramfs_seed_error validate_name(
             64 - length
         )
     ) {
-        return MICROS_RAMFS_SEED_ERROR_NAME;
+        return RAMFS_SEED_ERROR_NAME;
     }
-    return MICROS_RAMFS_SEED_OK;
+    return RAMFS_SEED_OK;
 }
 
 static int seed_compare_entry_indices(
@@ -284,7 +284,7 @@ static bool has_any_duplicate_sibling_name(
     uint16_t entry_count
 )
 {
-    uint16_t order[MICROS_RAMFS_SEED_ENTRY_CAPACITY];
+    uint16_t order[RAMFS_SEED_ENTRY_CAPACITY];
     size_t count;
     size_t index;
 
@@ -320,11 +320,11 @@ static bool has_any_duplicate_sibling_name(
     return false;
 }
 
-static enum micros_ramfs_seed_error validate_active_entries(
+static enum ramfs_seed_error validate_active_entries(
     const uint8_t *image,
     uint16_t entry_count,
     uint32_t data_size,
-    struct micros_ramfs_seed_plan *candidate
+    struct ramfs_seed_plan *candidate
 )
 {
     uint32_t consumed_data = 0;
@@ -335,65 +335,65 @@ static enum micros_ramfs_seed_error validate_active_entries(
         const uint8_t *entry = entry_at(image, index);
         uint16_t parent = seed_read_u16_le(&entry[0]);
         uint32_t mode = seed_read_u32_le(&entry[4]);
-        uint32_t type = mode & MICROS_RAMFS_MODE_TYPE_MASK;
-        enum micros_ramfs_seed_error error;
+        uint32_t type = mode & RAMFS_MODE_TYPE_MASK;
+        enum ramfs_seed_error error;
 
         if (!seed_bytes_are_zero(&entry[80], 48)) {
-            return MICROS_RAMFS_SEED_ERROR_RESERVED;
+            return RAMFS_SEED_ERROR_RESERVED;
         }
         if (!seed_mode_is_canonical(mode)) {
-            return MICROS_RAMFS_SEED_ERROR_MODE;
+            return RAMFS_SEED_ERROR_MODE;
         }
         error = validate_name(entry, index == 0);
-        if (error != MICROS_RAMFS_SEED_OK) {
+        if (error != RAMFS_SEED_OK) {
             return error;
         }
 
         if (index == 0) {
             if (parent != 0) {
-                return MICROS_RAMFS_SEED_ERROR_PARENT;
+                return RAMFS_SEED_ERROR_PARENT;
             }
-            if (type != MICROS_RAMFS_MODE_DIRECTORY) {
-                return MICROS_RAMFS_SEED_ERROR_MODE;
+            if (type != RAMFS_MODE_DIRECTORY) {
+                return RAMFS_SEED_ERROR_MODE;
             }
         } else if (
             parent >= index
             || !entry_is_directory(entry_at(image, parent))
         ) {
-            return MICROS_RAMFS_SEED_ERROR_PARENT;
+            return RAMFS_SEED_ERROR_PARENT;
         }
     }
     if (has_any_duplicate_sibling_name(image, entry_count)) {
-        return MICROS_RAMFS_SEED_ERROR_NAME;
+        return RAMFS_SEED_ERROR_NAME;
     }
     for (index = 0; index < entry_count; ++index) {
         const uint8_t *entry = entry_at(image, index);
         uint32_t mode = seed_read_u32_le(&entry[4]);
         uint32_t entry_data_offset = seed_read_u32_le(&entry[8]);
         uint32_t entry_data_size = seed_read_u32_le(&entry[12]);
-        uint32_t type = mode & MICROS_RAMFS_MODE_TYPE_MASK;
+        uint32_t type = mode & RAMFS_MODE_TYPE_MASK;
         uint32_t blocks;
 
-        if (type == MICROS_RAMFS_MODE_DIRECTORY) {
+        if (type == RAMFS_MODE_DIRECTORY) {
             if (entry_data_offset != 0 || entry_data_size != 0) {
-                return MICROS_RAMFS_SEED_ERROR_DATA;
+                return RAMFS_SEED_ERROR_DATA;
             }
             continue;
         }
         if (
             entry_data_offset != consumed_data
-            || entry_data_size > MICROS_RAMFS_FILE_SIZE_MAX
+            || entry_data_size > RAMFS_FILE_SIZE_MAX
             || entry_data_size > data_size - consumed_data
         ) {
-            return MICROS_RAMFS_SEED_ERROR_DATA;
+            return RAMFS_SEED_ERROR_DATA;
         }
         blocks = (
-            entry_data_size + MICROS_RAMFS_BLOCK_SIZE - 1
-        ) / MICROS_RAMFS_BLOCK_SIZE;
+            entry_data_size + RAMFS_BLOCK_SIZE - 1
+        ) / RAMFS_BLOCK_SIZE;
         if (
-            blocks > MICROS_RAMFS_BLOCK_CAPACITY - allocated_blocks
+            blocks > RAMFS_BLOCK_CAPACITY - allocated_blocks
         ) {
-            return MICROS_RAMFS_SEED_ERROR_CAPACITY;
+            return RAMFS_SEED_ERROR_CAPACITY;
         }
         candidate->first_block[index] = allocated_blocks;
         candidate->block_count[index] = (uint16_t)blocks;
@@ -401,20 +401,20 @@ static enum micros_ramfs_seed_error validate_active_entries(
         consumed_data += entry_data_size;
     }
     if (consumed_data != data_size) {
-        return MICROS_RAMFS_SEED_ERROR_DATA;
+        return RAMFS_SEED_ERROR_DATA;
     }
     candidate->allocated_block_count = allocated_blocks;
-    return MICROS_RAMFS_SEED_OK;
+    return RAMFS_SEED_OK;
 }
 
-enum micros_ramfs_seed_error micros_ramfs_seed_validate(
+enum ramfs_seed_error ramfs_seed_validate(
     const uint8_t *image,
     size_t image_size,
-    struct micros_ramfs_seed_plan *plan
+    struct ramfs_seed_plan *plan
 )
 {
-    struct micros_ramfs_seed_plan candidate;
-    enum micros_ramfs_seed_error error;
+    struct ramfs_seed_plan candidate;
+    enum ramfs_seed_error error;
     uint16_t entry_count;
     uint32_t data_size;
     uint32_t declared_image_size;
@@ -422,7 +422,7 @@ enum micros_ramfs_seed_error micros_ramfs_seed_validate(
     size_t inactive_size;
 
     if (image == NULL || plan == NULL) {
-        return MICROS_RAMFS_SEED_ERROR_ARGUMENT;
+        return RAMFS_SEED_ERROR_ARGUMENT;
     }
     error = validate_header(
         image,
@@ -431,17 +431,17 @@ enum micros_ramfs_seed_error micros_ramfs_seed_validate(
         &data_size,
         &declared_image_size
     );
-    if (error != MICROS_RAMFS_SEED_OK) {
+    if (error != RAMFS_SEED_OK) {
         return error;
     }
 
     inactive_offset = (
-        MICROS_RAMFS_SEED_HEADER_SIZE
-        + (size_t)entry_count * MICROS_RAMFS_SEED_ENTRY_SIZE
+        RAMFS_SEED_HEADER_SIZE
+        + (size_t)entry_count * RAMFS_SEED_ENTRY_SIZE
     );
     inactive_size = (
-        (MICROS_RAMFS_SEED_ENTRY_CAPACITY - (size_t)entry_count)
-        * MICROS_RAMFS_SEED_ENTRY_SIZE
+        (RAMFS_SEED_ENTRY_CAPACITY - (size_t)entry_count)
+        * RAMFS_SEED_ENTRY_SIZE
     );
     if (
         !seed_bytes_are_zero(
@@ -449,7 +449,7 @@ enum micros_ramfs_seed_error micros_ramfs_seed_validate(
             inactive_size
         )
     ) {
-        return MICROS_RAMFS_SEED_ERROR_RESERVED;
+        return RAMFS_SEED_ERROR_RESERVED;
     }
 
     zero_plan(&candidate);
@@ -462,9 +462,9 @@ enum micros_ramfs_seed_error micros_ramfs_seed_validate(
         data_size,
         &candidate
     );
-    if (error != MICROS_RAMFS_SEED_OK) {
+    if (error != RAMFS_SEED_OK) {
         return error;
     }
     micros_runtime_memcpy(plan, &candidate, sizeof(*plan));
-    return MICROS_RAMFS_SEED_OK;
+    return RAMFS_SEED_OK;
 }

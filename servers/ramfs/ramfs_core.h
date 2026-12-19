@@ -10,39 +10,39 @@
 #include "micros/ipc.h"
 #include "micros/ramfs.h"
 
-#define MICROS_RAMFS_BLOCK_NONE UINT16_MAX
-#define MICROS_RAMFS_NODE_NONE UINT16_MAX
+#define RAMFS_BLOCK_NONE UINT16_MAX
+#define RAMFS_NODE_NONE UINT16_MAX
 
-enum micros_ramfs_phase {
-    MICROS_RAMFS_PHASE_UNINITIALIZED = 0,
-    MICROS_RAMFS_PHASE_READY_UNMOUNTED,
-    MICROS_RAMFS_PHASE_MOUNTED,
+enum ramfs_phase {
+    RAMFS_PHASE_UNINITIALIZED = 0,
+    RAMFS_PHASE_READY_UNMOUNTED,
+    RAMFS_PHASE_MOUNTED,
 };
 
-enum micros_ramfs_core_error {
-    MICROS_RAMFS_CORE_OK = 0,
-    MICROS_RAMFS_CORE_ERROR_ARGUMENT,
-    MICROS_RAMFS_CORE_ERROR_SEED,
-    MICROS_RAMFS_CORE_ERROR_INVARIANT,
+enum ramfs_core_error {
+    RAMFS_CORE_OK = 0,
+    RAMFS_CORE_ERROR_ARGUMENT,
+    RAMFS_CORE_ERROR_SEED,
+    RAMFS_CORE_ERROR_INVARIANT,
 };
 
-enum micros_ramfs_protocol_status {
-    MICROS_RAMFS_PROTOCOL_OK = 0,
-    MICROS_RAMFS_PROTOCOL_BAD_TYPE,
-    MICROS_RAMFS_PROTOCOL_BAD_VERSION,
-    MICROS_RAMFS_PROTOCOL_MALFORMED,
-    MICROS_RAMFS_PROTOCOL_INVARIANT,
+enum ramfs_protocol_status {
+    RAMFS_PROTOCOL_OK = 0,
+    RAMFS_PROTOCOL_BAD_TYPE,
+    RAMFS_PROTOCOL_BAD_VERSION,
+    RAMFS_PROTOCOL_MALFORMED,
+    RAMFS_PROTOCOL_INVARIANT,
 };
 
-enum micros_ramfs_copy_direction {
-    MICROS_RAMFS_COPY_FROM_VFS = 0,
-    MICROS_RAMFS_COPY_TO_VFS,
+enum ramfs_copy_direction {
+    RAMFS_COPY_FROM_VFS = 0,
+    RAMFS_COPY_TO_VFS,
 };
 
-enum micros_ramfs_copy_result {
-    MICROS_RAMFS_COPY_OK = 0,
-    MICROS_RAMFS_COPY_REJECTED,
-    MICROS_RAMFS_COPY_INVARIANT,
+enum ramfs_copy_result {
+    RAMFS_COPY_OK = 0,
+    RAMFS_COPY_REJECTED,
+    RAMFS_COPY_INVARIANT,
 };
 
 struct micros_ramfs_request {
@@ -67,7 +67,7 @@ struct micros_ramfs_request {
     uint32_t count;
 };
 
-struct micros_ramfs_node {
+struct ramfs_node {
     bool live;
     uint8_t reserved0[3];
     uint32_t generation;
@@ -85,29 +85,29 @@ struct micros_ramfs_node {
     uint64_t ctime_ns;
     uint32_t uid;
     uint32_t gid;
-    uint8_t name[MICROS_RAMFS_NAME_MAX];
-    uint16_t blocks[MICROS_RAMFS_BLOCK_CAPACITY];
+    uint8_t name[RAMFS_NAME_MAX];
+    uint16_t blocks[RAMFS_BLOCK_CAPACITY];
 };
 
 struct micros_ramfs_state {
     uint64_t initialization_magic;
     micros_endpoint_t vfs_endpoint;
-    enum micros_ramfs_phase phase;
+    enum ramfs_phase phase;
     uint16_t node_count;
     uint16_t allocated_block_count;
     uint16_t node_search;
     uint16_t block_search;
-    struct micros_ramfs_node nodes[MICROS_RAMFS_NODE_CAPACITY];
-    uint16_t block_owner[MICROS_RAMFS_BLOCK_CAPACITY];
-    uint16_t block_logical[MICROS_RAMFS_BLOCK_CAPACITY];
-    uint8_t data[MICROS_RAMFS_BLOCK_CAPACITY][MICROS_RAMFS_BLOCK_SIZE];
-    uint8_t scratch[MICROS_RAMFS_TRANSFER_MAX];
+    struct ramfs_node nodes[RAMFS_NODE_CAPACITY];
+    uint16_t block_owner[RAMFS_BLOCK_CAPACITY];
+    uint16_t block_logical[RAMFS_BLOCK_CAPACITY];
+    uint8_t data[RAMFS_BLOCK_CAPACITY][RAMFS_BLOCK_SIZE];
+    uint8_t scratch[RAMFS_TRANSFER_MAX];
 };
 
-typedef enum micros_ramfs_copy_result
-(*micros_ramfs_copy_fn)(
+typedef enum ramfs_copy_result
+(*ramfs_copy_fn)(
     void *context,
-    enum micros_ramfs_copy_direction direction,
+    enum ramfs_copy_direction direction,
     micros_endpoint_t vfs_endpoint,
     micros_grant_t grant,
     uint64_t grant_offset,
@@ -116,26 +116,26 @@ typedef enum micros_ramfs_copy_result
 );
 
 struct micros_ramfs_io {
-    micros_ramfs_copy_fn copy;
+    ramfs_copy_fn copy;
     void *context;
 };
 
-struct micros_ramfs_reply_action {
+struct ramfs_reply_action {
     bool active;
     uint64_t reply_token;
     struct micros_ipc_message message;
 };
 
-uint64_t micros_ramfs_handle(uint16_t slot, uint32_t generation);
+uint64_t ramfs_handle(uint16_t slot, uint32_t generation);
 
-enum micros_ramfs_protocol_status micros_ramfs_decode_request(
+enum ramfs_protocol_status ramfs_decode_request(
     const struct micros_ipc_message *message,
     struct micros_ramfs_request *request
 );
 
-enum micros_ramfs_core_error micros_ramfs_build_result(
+enum ramfs_core_error ramfs_build_result(
     uint32_t request_type,
-    enum micros_ramfs_result result,
+    enum ramfs_result result,
     uint64_t node,
     uint64_t file_size,
     uint64_t position,
@@ -144,22 +144,22 @@ enum micros_ramfs_core_error micros_ramfs_build_result(
     struct micros_ipc_message *message
 );
 
-enum micros_ramfs_core_error micros_ramfs_state_initialize(
+enum ramfs_core_error ramfs_state_initialize(
     struct micros_ramfs_state *state,
     micros_endpoint_t vfs_endpoint,
     const uint8_t *seed_image,
     size_t seed_image_size
 );
 
-enum micros_ramfs_core_error micros_ramfs_state_validate(
+enum ramfs_core_error ramfs_state_validate(
     const struct micros_ramfs_state *state
 );
 
-enum micros_ramfs_core_error micros_ramfs_handle_call(
+enum ramfs_core_error ramfs_handle_call(
     struct micros_ramfs_state *state,
     const struct micros_ipc_message *message,
     const struct micros_ramfs_io *io,
-    struct micros_ramfs_reply_action *action
+    struct ramfs_reply_action *action
 );
 
 #endif

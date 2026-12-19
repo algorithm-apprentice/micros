@@ -33,7 +33,7 @@ static const char k_wg_construction[37] = "Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s
 static const char k_wg_identifier[34] = "WireGuard v1 zx2c4 Jason@zx2c4.com";
 static const char k_wg_label_mac1[8] = "mac1----";
 
-static uint64_t wg_now_ms(const struct micros_net_io *io)
+static uint64_t wg_now_ms(const struct net_io *io)
 {
     return (io != NULL && io->now_ms != NULL) ? io->now_ms(io->context) : 0U;
 }
@@ -89,7 +89,7 @@ static void wg_compute_mac1(
     net_wg_zero(mac_key, sizeof(mac_key));
 }
 
-static void wg_make_tai64n(struct micros_net_wg_state *wg, uint64_t now_ms, uint8_t out[12])
+static void wg_make_tai64n(struct net_wg_state *wg, uint64_t now_ms, uint8_t out[12])
 {
     uint64_t sec = UINT64_C(0x4000000000000000) + UINT64_C(1767225600) + (now_ms / 1000U);
     uint64_t nsec64 = (now_ms % 1000U) * UINT64_C(1000000) + (uint64_t)(++wg->tai_bump);
@@ -150,12 +150,12 @@ static void wg_mask_prefix(uint8_t *ip, uint8_t pfx, size_t max_bytes)
     }
 }
 
-static struct micros_net_wg_peer *wg_find_peer_by_pub(
-    struct micros_net_wg_state *wg,
+static struct net_wg_peer *wg_find_peer_by_pub(
+    struct net_wg_state *wg,
     const uint8_t pub[32]
 )
 {
-    for (size_t i = 0U; i < MICROS_NET_WG_PEER_CAPACITY; ++i) {
+    for (size_t i = 0U; i < NET_WG_PEER_CAPACITY; ++i) {
         if (wg->peers[i].in_use && net_wg_ct_eq(wg->peers[i].public_key, pub, 32U)) {
             return &wg->peers[i];
         }
@@ -163,24 +163,24 @@ static struct micros_net_wg_peer *wg_find_peer_by_pub(
     return NULL;
 }
 
-static struct micros_net_wg_peer *wg_find_peer_for_ip(
-    struct micros_net_wg_state *wg,
+static struct net_wg_peer *wg_find_peer_for_ip(
+    struct net_wg_state *wg,
     uint8_t family,
     const uint8_t *ip
 )
 {
-    struct micros_net_wg_peer *best = NULL;
+    struct net_wg_peer *best = NULL;
     int best_pfx = -1;
     size_t addr_len = (family == 6U) ? 16U : 4U;
 
-    for (size_t i = 0U; i < MICROS_NET_WG_PEER_CAPACITY; ++i) {
-        struct micros_net_wg_peer *p = &wg->peers[i];
+    for (size_t i = 0U; i < NET_WG_PEER_CAPACITY; ++i) {
+        struct net_wg_peer *p = &wg->peers[i];
 
         if (!p->in_use) {
             continue;
         }
         for (size_t j = 0U; j < p->allowed_count; ++j) {
-            const struct micros_net_wg_allowed_ip *a = &p->allowed[j];
+            const struct net_wg_allowed_ip *a = &p->allowed[j];
 
             if (a->family != family) {
                 continue;
@@ -196,7 +196,7 @@ static struct micros_net_wg_peer *wg_find_peer_for_ip(
 }
 
 /* RFC 6479 2048-bit sliding anti-replay window with 64-bit redundant word (33 x 64 = 2112 bits) */
-static bool wg_replay_can_accept(const struct micros_net_wg_session *s, uint64_t counter)
+static bool wg_replay_can_accept(const struct net_wg_session *s, uint64_t counter)
 {
     if (counter >= WG_REJECT_AFTER_MESSAGES) {
         return false;
@@ -215,7 +215,7 @@ static bool wg_replay_can_accept(const struct micros_net_wg_session *s, uint64_t
     return (s->replay_bitmap[word] & bit) == 0U;
 }
 
-static void wg_replay_update(struct micros_net_wg_session *s, uint64_t counter)
+static void wg_replay_update(struct net_wg_session *s, uint64_t counter)
 {
     if (counter > s->recv_max) {
         uint64_t diff = counter - s->recv_max;
@@ -245,7 +245,7 @@ static void wg_replay_update(struct micros_net_wg_session *s, uint64_t counter)
     s->replay_bitmap[word] |= bit;
 }
 
-static uint32_t wg_alloc_index(struct micros_net_wg_state *wg)
+static uint32_t wg_alloc_index(struct net_wg_state *wg)
 {
     uint8_t raw[4];
 
@@ -261,8 +261,8 @@ static uint32_t wg_alloc_index(struct micros_net_wg_state *wg)
         }
         bool clash = false;
 
-        for (size_t i = 0U; i < MICROS_NET_WG_PEER_CAPACITY; ++i) {
-            const struct micros_net_wg_peer *p = &wg->peers[i];
+        for (size_t i = 0U; i < NET_WG_PEER_CAPACITY; ++i) {
+            const struct net_wg_peer *p = &wg->peers[i];
 
             if (!p->in_use) {
                 continue;
@@ -284,7 +284,7 @@ static uint32_t wg_alloc_index(struct micros_net_wg_state *wg)
 
 static bool wg_send_outer_udp(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t dst_family,
     const uint8_t dst_ip[16],
     uint16_t dst_port,
@@ -292,7 +292,7 @@ static bool wg_send_outer_udp(
     size_t payload_len
 )
 {
-    if (dst_port == 0U || state->wg.listen_port == 0U || payload_len + 8U > MICROS_NET_MTU_DEFAULT - 40U) {
+    if (dst_port == 0U || state->wg.listen_port == 0U || payload_len + 8U > NET_MTU_DEFAULT - 40U) {
         return false;
     }
     if (state->wg.encapsulating) {
@@ -335,12 +335,12 @@ static bool wg_send_outer_udp(
 
 static __attribute__((noinline)) bool wg_send_initiation(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_wg_peer *peer,
+    const struct net_io *io,
+    struct net_wg_peer *peer,
     uint64_t now_ms
 )
 {
-    struct micros_net_wg_state *wg = &state->wg;
+    struct net_wg_state *wg = &state->wg;
 
     if (!wg->has_privkey || !peer->has_ss || peer->endpoint_family == 0U || peer->endpoint_port == 0U) {
         return false;
@@ -411,14 +411,14 @@ static __attribute__((noinline)) bool wg_send_initiation(
 
 static __attribute__((noinline)) bool wg_send_transport_payload(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_wg_peer *peer,
+    const struct net_io *io,
+    struct net_wg_peer *peer,
     const uint8_t *inner_pkt,
     size_t inner_len,
     uint64_t now_ms
 )
 {
-    struct micros_net_wg_state *wg = &state->wg;
+    struct net_wg_state *wg = &state->wg;
 
     if (!peer->cur.valid || peer->endpoint_family == 0U || peer->endpoint_port == 0U) {
         return false;
@@ -428,11 +428,11 @@ static __attribute__((noinline)) bool wg_send_transport_payload(
             && now_ms - peer->cur.created_ms >= WG_REJECT_AFTER_TIME_MS)) {
         return false;
     }
-    uint32_t mtu = wg->mtu != 0U ? wg->mtu : MICROS_NET_WG_MTU_DEFAULT;
+    uint32_t mtu = wg->mtu != 0U ? wg->mtu : NET_WG_MTU_DEFAULT;
     size_t padded_len = 0U;
 
     if (inner_len > 0U) {
-        if (inner_len > mtu || inner_len > MICROS_NET_WG_MTU_MAX) {
+        if (inner_len > mtu || inner_len > NET_WG_MTU_MAX) {
             return false;
         }
         padded_len = (inner_len + 15U) & ~(size_t)15U;
@@ -482,7 +482,7 @@ static __attribute__((noinline)) bool wg_send_transport_payload(
 
 static __attribute__((noinline)) void wg_handle_initiation(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t src_family,
     const uint8_t src_ip[16],
     uint16_t src_port,
@@ -490,7 +490,7 @@ static __attribute__((noinline)) void wg_handle_initiation(
     uint64_t now_ms
 )
 {
-    struct micros_net_wg_state *wg = &state->wg;
+    struct net_wg_state *wg = &state->wg;
 
     if (!wg->has_privkey) {
         ++wg->stats_rx_drops;
@@ -529,7 +529,7 @@ static __attribute__((noinline)) void wg_handle_initiation(
     }
     net_wg_blake2s_2(h, h, 32U, &msg[40], 48U);
 
-    struct micros_net_wg_peer *peer = wg_find_peer_by_pub(wg, init_pub);
+    struct net_wg_peer *peer = wg_find_peer_by_pub(wg, init_pub);
 
     if (peer == NULL || !peer->has_ss) {
         ++wg->stats_rx_drops;
@@ -634,7 +634,7 @@ cleanup:
 
 static __attribute__((noinline)) void wg_handle_response(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t src_family,
     const uint8_t src_ip[16],
     uint16_t src_port,
@@ -642,7 +642,7 @@ static __attribute__((noinline)) void wg_handle_response(
     uint64_t now_ms
 )
 {
-    struct micros_net_wg_state *wg = &state->wg;
+    struct net_wg_state *wg = &state->wg;
 
     if (!wg->has_privkey) {
         ++wg->stats_rx_drops;
@@ -658,9 +658,9 @@ static __attribute__((noinline)) void wg_handle_response(
 
     uint32_t sender_idx = net_rd32_le(&msg[4]);
     uint32_t receiver_idx = net_rd32_le(&msg[8]);
-    struct micros_net_wg_peer *peer = NULL;
+    struct net_wg_peer *peer = NULL;
 
-    for (size_t i = 0U; i < MICROS_NET_WG_PEER_CAPACITY; ++i) {
+    for (size_t i = 0U; i < NET_WG_PEER_CAPACITY; ++i) {
         if (wg->peers[i].in_use && wg->peers[i].hs.in_progress
             && wg->peers[i].hs.local_index == receiver_idx) {
             peer = &wg->peers[i];
@@ -753,7 +753,7 @@ cleanup:
 
 static __attribute__((noinline)) void wg_handle_transport(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t src_family,
     const uint8_t src_ip[16],
     uint16_t src_port,
@@ -762,19 +762,19 @@ static __attribute__((noinline)) void wg_handle_transport(
     uint64_t now_ms
 )
 {
-    struct micros_net_wg_state *wg = &state->wg;
+    struct net_wg_state *wg = &state->wg;
 
-    if (len < WG_TRANSPORT_OVERHEAD || len - WG_TRANSPORT_OVERHEAD > MICROS_NET_MTU_DEFAULT) {
+    if (len < WG_TRANSPORT_OVERHEAD || len - WG_TRANSPORT_OVERHEAD > NET_MTU_DEFAULT) {
         ++wg->stats_rx_drops;
         return;
     }
     uint32_t receiver_idx = net_rd32_le(&msg[4]);
     uint64_t counter = wg_rd64_le(&msg[8]);
-    struct micros_net_wg_peer *peer = NULL;
-    struct micros_net_wg_session *sess = NULL;
+    struct net_wg_peer *peer = NULL;
+    struct net_wg_session *sess = NULL;
 
-    for (size_t i = 0U; i < MICROS_NET_WG_PEER_CAPACITY; ++i) {
-        struct micros_net_wg_peer *p = &wg->peers[i];
+    for (size_t i = 0U; i < NET_WG_PEER_CAPACITY; ++i) {
+        struct net_wg_peer *p = &wg->peers[i];
 
         if (!p->in_use) {
             continue;
@@ -874,7 +874,7 @@ static __attribute__((noinline)) void wg_handle_transport(
         bool prev_deliv = wg->delivering;
 
         wg->delivering = true;
-        net_ipv4_rx(state, io, 0U, MICROS_NET_IFACE_WG0, wg->rx_buf, ip_len);
+        net_ipv4_rx(state, io, 0U, NET_IFACE_WG0, wg->rx_buf, ip_len);
         wg->delivering = prev_deliv;
     } else if (ver == 6U) {
         if (pt_len < 40U) {
@@ -900,7 +900,7 @@ static __attribute__((noinline)) void wg_handle_transport(
         bool prev_deliv = wg->delivering;
 
         wg->delivering = true;
-        net_ipv6_rx(state, io, 0U, MICROS_NET_IFACE_WG0, wg->rx_buf, ip6_len);
+        net_ipv6_rx(state, io, 0U, NET_IFACE_WG0, wg->rx_buf, ip6_len);
         wg->delivering = prev_deliv;
     } else {
         ++wg->stats_rx_drops;
@@ -913,7 +913,7 @@ void net_wg_init(struct micros_net_state *state)
         return;
     }
     net_wg_zero(&state->wg, sizeof(state->wg));
-    state->wg.mtu = MICROS_NET_WG_MTU_DEFAULT;
+    state->wg.mtu = NET_WG_MTU_DEFAULT;
     state->wg.listen_port = 51820U;
     net_wg_rng_mix(&state->wg.rng, state->cfg.mac, 6U);
 }
@@ -936,8 +936,8 @@ bool net_wg_is_v6_routed(const struct micros_net_state *state, const uint8_t dst
     ) {
         return true;
     }
-    for (size_t i = 0U; i < MICROS_NET_WG_PEER_CAPACITY; ++i) {
-        const struct micros_net_wg_peer *p = &state->wg.peers[i];
+    for (size_t i = 0U; i < NET_WG_PEER_CAPACITY; ++i) {
+        const struct net_wg_peer *p = &state->wg.peers[i];
 
         if (!p->in_use) {
             continue;
@@ -954,7 +954,7 @@ bool net_wg_is_v6_routed(const struct micros_net_state *state, const uint8_t dst
 
 bool net_wg_tx_packet(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t *ip_pkt,
     size_t len,
     bool is_v6
@@ -964,13 +964,13 @@ bool net_wg_tx_packet(
         || state->wg.encapsulating) {
         return false;
     }
-    uint32_t mtu = state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
+    uint32_t mtu = state->wg.mtu != 0U ? state->wg.mtu : NET_WG_MTU_DEFAULT;
 
-    if (len > mtu || len > MICROS_NET_WG_MTU_MAX || len < (is_v6 ? 40U : 20U)) {
+    if (len > mtu || len > NET_WG_MTU_MAX || len < (is_v6 ? 40U : 20U)) {
         return false;
     }
     const uint8_t *dst_ip = is_v6 ? &ip_pkt[24] : &ip_pkt[16];
-    struct micros_net_wg_peer *peer = wg_find_peer_for_ip(&state->wg, is_v6 ? 6U : 4U, dst_ip);
+    struct net_wg_peer *peer = wg_find_peer_for_ip(&state->wg, is_v6 ? 6U : 4U, dst_ip);
 
     if (peer == NULL || peer->endpoint_family == 0U || peer->endpoint_port == 0U) {
         return false;
@@ -1009,7 +1009,7 @@ bool net_wg_tx_packet(
 
 bool net_wg_rx_udp(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t src_family,
     const uint8_t src_ip[16],
     uint16_t src_port,
@@ -1055,7 +1055,7 @@ bool net_wg_rx_udp(
 
 void net_wg_tick(
     struct micros_net_state *state,
-    const struct micros_net_io *io
+    const struct net_io *io
 )
 {
     if (state == NULL || !state->wg.link_up || !state->wg.has_privkey) {
@@ -1063,8 +1063,8 @@ void net_wg_tick(
     }
     uint64_t now_ms = wg_now_ms(io);
 
-    for (size_t i = 0U; i < MICROS_NET_WG_PEER_CAPACITY; ++i) {
-        struct micros_net_wg_peer *p = &state->wg.peers[i];
+    for (size_t i = 0U; i < NET_WG_PEER_CAPACITY; ++i) {
+        struct net_wg_peer *p = &state->wg.peers[i];
 
         if (!p->in_use) {
             continue;
@@ -1125,8 +1125,8 @@ uint64_t net_wg_next_timeout_ms(const struct micros_net_state *state)
     if (state == NULL || !state->wg.link_up || !state->wg.has_privkey) {
         return 0U;
     }
-    for (size_t i = 0U; i < MICROS_NET_WG_PEER_CAPACITY; ++i) {
-        const struct micros_net_wg_peer *p = &state->wg.peers[i];
+    for (size_t i = 0U; i < NET_WG_PEER_CAPACITY; ++i) {
+        const struct net_wg_peer *p = &state->wg.peers[i];
 
         if (!p->in_use) {
             continue;
@@ -1156,10 +1156,10 @@ uint64_t net_wg_next_timeout_ms(const struct micros_net_state *state)
     return earliest;
 }
 
-static void wg_recompute_all_ss(struct micros_net_wg_state *wg)
+static void wg_recompute_all_ss(struct net_wg_state *wg)
 {
-    for (size_t i = 0U; i < MICROS_NET_WG_PEER_CAPACITY; ++i) {
-        struct micros_net_wg_peer *p = &wg->peers[i];
+    for (size_t i = 0U; i < NET_WG_PEER_CAPACITY; ++i) {
+        struct net_wg_peer *p = &wg->peers[i];
 
         if (!p->in_use) {
             continue;
@@ -1181,37 +1181,37 @@ static void wg_recompute_all_ss(struct micros_net_wg_state *wg)
 
 enum micros_vfs_result net_cfg_wg_dispatch(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    const struct micros_net_config_req *req,
+    const struct net_io *io,
+    const struct net_config_req *req,
     uint32_t *val_out
 )
 {
-    struct micros_net_wg_state *wg = &state->wg;
+    struct net_wg_state *wg = &state->wg;
 
     (void)val_out;
     switch (req->cmd) {
-    case MICROS_NET_CFG_WG_SET_IFACE: {
-        uint32_t allowed = MICROS_NET_WG_IFACE_SET_PRIVKEY
-            | MICROS_NET_WG_IFACE_SET_PORT
-            | MICROS_NET_WG_IFACE_SET_ENTROPY
-            | MICROS_NET_WG_IFACE_SET_IPV6;
+    case NET_CFG_WG_SET_IFACE: {
+        uint32_t allowed = NET_WG_IFACE_SET_PRIVKEY
+            | NET_WG_IFACE_SET_PORT
+            | NET_WG_IFACE_SET_ENTROPY
+            | NET_WG_IFACE_SET_IPV6;
 
         if (req->flags == 0U || (req->flags & ~allowed) != 0U) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if ((req->flags & MICROS_NET_WG_IFACE_SET_ENTROPY) != 0U
-            && (req->flags & MICROS_NET_WG_IFACE_SET_IPV6) != 0U) {
+        if ((req->flags & NET_WG_IFACE_SET_ENTROPY) != 0U
+            && (req->flags & NET_WG_IFACE_SET_IPV6) != 0U) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if ((req->flags & MICROS_NET_WG_IFACE_SET_PORT) != 0U && req->u16_a == 0U) {
+        if ((req->flags & NET_WG_IFACE_SET_PORT) != 0U && req->u16_a == 0U) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if ((req->flags & MICROS_NET_WG_IFACE_SET_IPV6) != 0U) {
+        if ((req->flags & NET_WG_IFACE_SET_IPV6) != 0U) {
             if (req->u8_a > 128U || (req->u8_a == 0U && !net_ipv6_is_zero(req->ip_a))) {
                 return MICROS_VFS_RESULT_MALFORMED;
             }
         }
-        if ((req->flags & MICROS_NET_WG_IFACE_SET_ENTROPY) != 0U) {
+        if ((req->flags & NET_WG_IFACE_SET_ENTROPY) != 0U) {
             uint8_t ent[32];
 
             net_copy(ent, req->ip_a, 16U);
@@ -1219,7 +1219,7 @@ enum micros_vfs_result net_cfg_wg_dispatch(
             net_wg_rng_mix(&wg->rng, ent, 32U);
             net_wg_zero(ent, sizeof(ent));
         }
-        if ((req->flags & MICROS_NET_WG_IFACE_SET_PRIVKEY) != 0U) {
+        if ((req->flags & NET_WG_IFACE_SET_PRIVKEY) != 0U) {
             uint8_t pub[32];
             uint8_t ts[8];
 
@@ -1234,21 +1234,21 @@ enum micros_vfs_result net_cfg_wg_dispatch(
             net_wg_rng_mix(&wg->rng, ts, sizeof(ts));
             wg_recompute_all_ss(wg);
         }
-        if ((req->flags & MICROS_NET_WG_IFACE_SET_PORT) != 0U) {
+        if ((req->flags & NET_WG_IFACE_SET_PORT) != 0U) {
             wg->listen_port = req->u16_a;
         }
-        if ((req->flags & MICROS_NET_WG_IFACE_SET_IPV6) != 0U) {
+        if ((req->flags & NET_WG_IFACE_SET_IPV6) != 0U) {
             net_copy(wg->ipv6, req->ip_a, 16U);
             wg->ipv6_prefix_len = req->u8_a;
         }
         return MICROS_VFS_RESULT_OK;
     }
 
-    case MICROS_NET_CFG_WG_SET_PEER: {
-        uint32_t allowed = MICROS_NET_WG_PEER_SET_ENDPOINT
-            | MICROS_NET_WG_PEER_SET_KEEPALIVE
-            | MICROS_NET_WG_PEER_REPLACE_ALLOWED
-            | MICROS_NET_WG_PEER_INITIATE;
+    case NET_CFG_WG_SET_PEER: {
+        uint32_t allowed = NET_WG_PEER_SET_ENDPOINT
+            | NET_WG_PEER_SET_KEEPALIVE
+            | NET_WG_PEER_REPLACE_ALLOWED
+            | NET_WG_PEER_INITIATE;
 
         if ((req->flags & ~allowed) != 0U) {
             return MICROS_VFS_RESULT_MALFORMED;
@@ -1264,15 +1264,15 @@ enum micros_vfs_result net_cfg_wg_dispatch(
         if (wg->has_privkey && net_wg_ct_eq(wg->public_key, req->key_a, 32U)) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if ((req->flags & MICROS_NET_WG_PEER_SET_ENDPOINT) != 0U) {
+        if ((req->flags & NET_WG_PEER_SET_ENDPOINT) != 0U) {
             if ((req->u8_a != 4U && req->u8_a != 6U) || req->u16_a == 0U) {
                 return MICROS_VFS_RESULT_MALFORMED;
             }
         }
-        struct micros_net_wg_peer *peer = wg_find_peer_by_pub(wg, req->key_a);
+        struct net_wg_peer *peer = wg_find_peer_by_pub(wg, req->key_a);
 
         if (peer == NULL) {
-            for (size_t i = 0U; i < MICROS_NET_WG_PEER_CAPACITY; ++i) {
+            for (size_t i = 0U; i < NET_WG_PEER_CAPACITY; ++i) {
                 if (!wg->peers[i].in_use) {
                     peer = &wg->peers[i];
                     net_wg_zero(peer, sizeof(*peer));
@@ -1288,26 +1288,26 @@ enum micros_vfs_result net_cfg_wg_dispatch(
         if (wg->has_privkey) {
             peer->has_ss = net_wg_x25519(peer->precomputed_ss, wg->private_key, peer->public_key);
         }
-        if ((req->flags & MICROS_NET_WG_PEER_SET_ENDPOINT) != 0U) {
+        if ((req->flags & NET_WG_PEER_SET_ENDPOINT) != 0U) {
             peer->endpoint_family = req->u8_a;
             net_copy(peer->endpoint_ip, req->ip_a, 16U);
             peer->endpoint_port = req->u16_a;
         }
-        if ((req->flags & MICROS_NET_WG_PEER_SET_KEEPALIVE) != 0U) {
+        if ((req->flags & NET_WG_PEER_SET_KEEPALIVE) != 0U) {
             peer->keepalive_sec = req->u16_b;
         }
-        if ((req->flags & MICROS_NET_WG_PEER_REPLACE_ALLOWED) != 0U) {
+        if ((req->flags & NET_WG_PEER_REPLACE_ALLOWED) != 0U) {
             peer->allowed_count = 0U;
             net_zero(peer->allowed, sizeof(peer->allowed));
         }
-        if ((req->flags & MICROS_NET_WG_PEER_INITIATE) != 0U && wg->link_up) {
+        if ((req->flags & NET_WG_PEER_INITIATE) != 0U && wg->link_up) {
             (void)wg_send_initiation(state, io, peer, wg_now_ms(io));
         }
         return MICROS_VFS_RESULT_OK;
     }
 
-    case MICROS_NET_CFG_WG_SET_PEER_PSK: {
-        struct micros_net_wg_peer *peer = wg_find_peer_by_pub(wg, req->key_a);
+    case NET_CFG_WG_SET_PEER_PSK: {
+        struct net_wg_peer *peer = wg_find_peer_by_pub(wg, req->key_a);
 
         if (peer == NULL) {
             return MICROS_VFS_RESULT_NOT_FOUND;
@@ -1323,8 +1323,8 @@ enum micros_vfs_result net_cfg_wg_dispatch(
         return MICROS_VFS_RESULT_OK;
     }
 
-    case MICROS_NET_CFG_WG_ADD_ALLOWED_IP: {
-        struct micros_net_wg_peer *peer = wg_find_peer_by_pub(wg, req->key_a);
+    case NET_CFG_WG_ADD_ALLOWED_IP: {
+        struct net_wg_peer *peer = wg_find_peer_by_pub(wg, req->key_a);
 
         if (peer == NULL) {
             return MICROS_VFS_RESULT_NOT_FOUND;
@@ -1349,12 +1349,12 @@ enum micros_vfs_result net_cfg_wg_dispatch(
                 return MICROS_VFS_RESULT_OK;
             }
         }
-        if (peer->allowed_count >= MICROS_NET_WG_ALLOWED_IPS_MAX) {
+        if (peer->allowed_count >= NET_WG_ALLOWED_IPS_MAX) {
             return MICROS_VFS_RESULT_NO_SPACE;
         }
         /* WireGuard Cryptokey Routing uniqueness: steal matching CIDR from any other peer. */
-        for (size_t k = 0U; k < MICROS_NET_WG_PEER_CAPACITY; ++k) {
-            struct micros_net_wg_peer *other = &wg->peers[k];
+        for (size_t k = 0U; k < NET_WG_PEER_CAPACITY; ++k) {
+            struct net_wg_peer *other = &wg->peers[k];
 
             if (!other->in_use || other == peer) {
                 continue;
@@ -1372,7 +1372,7 @@ enum micros_vfs_result net_cfg_wg_dispatch(
                 }
             }
         }
-        struct micros_net_wg_allowed_ip *dst = &peer->allowed[peer->allowed_count++];
+        struct net_wg_allowed_ip *dst = &peer->allowed[peer->allowed_count++];
 
         dst->family = fam;
         dst->prefix_len = pfx;
@@ -1380,8 +1380,8 @@ enum micros_vfs_result net_cfg_wg_dispatch(
         return MICROS_VFS_RESULT_OK;
     }
 
-    case MICROS_NET_CFG_WG_DEL_PEER: {
-        struct micros_net_wg_peer *peer = wg_find_peer_by_pub(wg, req->key_a);
+    case NET_CFG_WG_DEL_PEER: {
+        struct net_wg_peer *peer = wg_find_peer_by_pub(wg, req->key_a);
 
         if (peer == NULL) {
             return MICROS_VFS_RESULT_NOT_FOUND;
@@ -1390,7 +1390,7 @@ enum micros_vfs_result net_cfg_wg_dispatch(
         return MICROS_VFS_RESULT_OK;
     }
 
-    case MICROS_NET_CFG_WG_FLUSH: {
+    case NET_CFG_WG_FLUSH: {
         /* Preserve CSPRNG entropy pool (ratcheted forward) and TAI64N monotonicity across flush. */
         struct net_wg_rng saved_rng;
         uint32_t saved_tai = wg->tai_bump;
@@ -1398,7 +1398,7 @@ enum micros_vfs_result net_cfg_wg_dispatch(
 
         net_copy(&saved_rng, &wg->rng, sizeof(saved_rng));
         net_wg_zero(wg, sizeof(*wg));
-        wg->mtu = MICROS_NET_WG_MTU_DEFAULT;
+        wg->mtu = NET_WG_MTU_DEFAULT;
         wg->listen_port = 51820U;
         net_copy(&wg->rng, &saved_rng, sizeof(wg->rng));
         wg->tai_bump = saved_tai;
@@ -1415,23 +1415,23 @@ enum micros_vfs_result net_cfg_wg_dispatch(
     }
 }
 
-void micros_net_fill_wg_snapshot(
+void net_fill_wg_snapshot(
     const struct micros_net_state *state,
-    struct micros_net_wg_snapshot *out
+    struct net_wg_snapshot *out
 )
 {
     if (out == NULL) {
         return;
     }
     net_zero(out, sizeof(*out));
-    out->version = MICROS_NET_PROTOCOL_VERSION;
+    out->version = NET_PROTOCOL_VERSION;
     if (state == NULL || !state->initialized) {
         return;
     }
-    const struct micros_net_wg_state *wg = &state->wg;
+    const struct net_wg_state *wg = &state->wg;
 
-    out->flags = (wg->link_up ? MICROS_NET_WG_SNAP_LINK_UP : 0U)
-        | (wg->has_privkey ? MICROS_NET_WG_SNAP_HAS_PRIVKEY : 0U);
+    out->flags = (wg->link_up ? NET_WG_SNAP_LINK_UP : 0U)
+        | (wg->has_privkey ? NET_WG_SNAP_HAS_PRIVKEY : 0U);
     out->mtu = wg->mtu;
     out->ipv4_be = wg->ipv4_be;
     out->netmask_be = wg->netmask_be;
@@ -1450,13 +1450,13 @@ void micros_net_fill_wg_snapshot(
 
     uint8_t n = 0U;
 
-    for (size_t i = 0U; i < MICROS_NET_WG_PEER_CAPACITY; ++i) {
-        const struct micros_net_wg_peer *p = &wg->peers[i];
+    for (size_t i = 0U; i < NET_WG_PEER_CAPACITY; ++i) {
+        const struct net_wg_peer *p = &wg->peers[i];
 
         if (!p->in_use) {
             continue;
         }
-        struct micros_net_wg_peer_info *dst = &out->peers[n++];
+        struct net_wg_peer_info *dst = &out->peers[n++];
 
         net_copy(dst->public_key, p->public_key, 32U);
         net_copy(dst->endpoint_ip, p->endpoint_ip, 16U);
@@ -1471,7 +1471,7 @@ void micros_net_fill_wg_snapshot(
         dst->tx_bytes = p->tx_bytes;
         dst->rx_packets = p->rx_packets;
         dst->tx_packets = p->tx_packets;
-        for (size_t j = 0U; j < p->allowed_count && j < MICROS_NET_WG_ALLOWED_IPS_MAX; ++j) {
+        for (size_t j = 0U; j < p->allowed_count && j < NET_WG_ALLOWED_IPS_MAX; ++j) {
             dst->allowed[j].family = p->allowed[j].family;
             dst->allowed[j].prefix_len = p->allowed[j].prefix_len;
             net_copy(dst->allowed[j].ip, p->allowed[j].ip, 16U);

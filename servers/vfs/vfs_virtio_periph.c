@@ -10,8 +10,8 @@
 #include "micros/syscall_abi.h"
 
 struct vfs_p9_dma_arena {
-    struct micros_virtio_9p_queue_pool queues;
-    struct micros_virtio_9p_bounce bounce;
+    struct virtio_9p_queue_pool queues;
+    struct virtio_9p_bounce bounce;
 };
 
 _Static_assert(
@@ -20,31 +20,31 @@ _Static_assert(
 );
 
 struct vfs_periph_dma_storage {
-    struct micros_virtio_rng_dma rng;
+    struct virtio_rng_dma rng;
     struct vfs_p9_dma_arena p9;
-    struct micros_virtio_blk_dma blks[MICROS_PLATFORM_MAX_BLK_DEVICES];
+    struct virtio_blk_dma blks[MICROS_PLATFORM_MAX_BLK_DEVICES];
 };
 
 static uint8_t vfs_periph_dma_raw[
-    sizeof(struct vfs_periph_dma_storage) + MICROS_VIRTIO_DMA_PAGE_SIZE
+    sizeof(struct vfs_periph_dma_storage) + VIRTIO_DMA_PAGE_SIZE
 ];
 
 static struct vfs_periph_dma_storage *vp_dma_storage(void)
 {
-    return (struct vfs_periph_dma_storage *)micros_virtio_align_page(vfs_periph_dma_raw);
+    return (struct vfs_periph_dma_storage *)virtio_align_page(vfs_periph_dma_raw);
 }
 
-static struct micros_virtio_dma_region vfs_p9_dma_region;
-static struct micros_virtio_mmio_ops vfs_p9_mmio_ops;
+static struct virtio_dma_region vfs_p9_dma_region;
+static struct virtio_mmio_ops vfs_p9_mmio_ops;
 static bool vfs_p9_dma_pinned;
 
-static struct micros_virtio_dma_region vfs_blk_dma_regions[MICROS_PLATFORM_MAX_BLK_DEVICES];
-static struct micros_virtio_mmio_ops vfs_blk_mmio_ops[MICROS_PLATFORM_MAX_BLK_DEVICES];
-static struct micros_virtio_blk_device vfs_blk_devs[MICROS_PLATFORM_MAX_BLK_DEVICES];
+static struct virtio_dma_region vfs_blk_dma_regions[MICROS_PLATFORM_MAX_BLK_DEVICES];
+static struct virtio_mmio_ops vfs_blk_mmio_ops[MICROS_PLATFORM_MAX_BLK_DEVICES];
+static struct virtio_blk_device vfs_blk_devs[MICROS_PLATFORM_MAX_BLK_DEVICES];
 static uint64_t vfs_blk_phys_bases[MICROS_PLATFORM_MAX_BLK_DEVICES];
 static uint32_t vfs_blk_count;
 
-static struct micros_virtio_9p_device vfs_p9_devs[MICROS_PLATFORM_MAX_P9_DEVICES];
+static struct virtio_9p_device vfs_p9_devs[MICROS_PLATFORM_MAX_P9_DEVICES];
 static uint32_t vfs_p9_count;
 
 enum {
@@ -112,7 +112,7 @@ static bool vp_ensure_p9_dma_pinned(void)
     }
     vp_clear(&vfs_p9_dma_region, sizeof(vfs_p9_dma_region));
     vfs_p9_dma_region.va_base = (uintptr_t)arena;
-    vfs_p9_dma_region.page_count = sizeof(*arena) / MICROS_VIRTIO_DMA_PAGE_SIZE;
+    vfs_p9_dma_region.page_count = sizeof(*arena) / VIRTIO_DMA_PAGE_SIZE;
     if (
         micros_runtime_device_dma_pin(
             vfs_p9_dma_region.va_base,
@@ -123,7 +123,7 @@ static bool vp_ensure_p9_dma_pinned(void)
         vp_clear(&vfs_p9_dma_region, sizeof(vfs_p9_dma_region));
         return false;
     }
-    vfs_p9_mmio_ops = micros_virtio_user_make_ops(&vfs_p9_dma_region);
+    vfs_p9_mmio_ops = virtio_user_make_ops(&vfs_p9_dma_region);
     vfs_p9_dma_pinned = true;
     return true;
 }
@@ -187,24 +187,24 @@ static void vp_ensure_probed(void)
             ss->flags |= MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
             continue;
         }
-        magic = micros_virtio_user_mmio_read32(NULL, (uintptr_t)va, MICROS_VIRTIO_MMIO_REG_MAGIC_VALUE);
-        version = micros_virtio_user_mmio_read32(NULL, (uintptr_t)va, MICROS_VIRTIO_MMIO_REG_VERSION);
-        dev_id = micros_virtio_user_mmio_read32(NULL, (uintptr_t)va, MICROS_VIRTIO_MMIO_REG_DEVICE_ID);
-        vendor_id = micros_virtio_user_mmio_read32(NULL, (uintptr_t)va, MICROS_VIRTIO_MMIO_REG_VENDOR_ID);
+        magic = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_MAGIC_VALUE);
+        version = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_VERSION);
+        dev_id = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_DEVICE_ID);
+        vendor_id = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_VENDOR_ID);
         (void)micros_runtime_device_mmio_unmap(va);
 
-        if (magic != MICROS_VIRTIO_MMIO_MAGIC) {
+        if (magic != VIRTIO_MMIO_MAGIC) {
             continue;
         }
         ss->flags |= MICROS_PLATFORM_VIRTIO_SLOT_FLAG_MAGIC_OK;
         ss->version = version;
         ss->device_id = dev_id;
         ss->vendor_id = vendor_id;
-        if (version != MICROS_VIRTIO_MMIO_VERSION_MODERN) {
+        if (version != VIRTIO_MMIO_VERSION_MODERN) {
             continue;
         }
 
-        if (dev_id == MICROS_VIRTIO_DEVICE_ID_RNG && !vfs_rng_present) {
+        if (dev_id == VIRTIO_DEVICE_ID_RNG && !vfs_rng_present) {
             /* Record metadata and leave MMIO unmapped so dynamic RS drivers
              * (/sbin/virtio-rngd) can claim exclusive ownership at any time. */
             vfs_rng_present = true;
@@ -212,7 +212,7 @@ static void vp_ensure_probed(void)
             vfs_rng_mmio_base = entry->physical_base;
             vfs_rng_irq_source = entry->irq_source;
         } else if (
-            dev_id == MICROS_VIRTIO_DEVICE_ID_9P
+            dev_id == VIRTIO_DEVICE_ID_9P
             && vfs_p9_count < MICROS_PLATFORM_MAX_P9_DEVICES
         ) {
             uint32_t idx = vfs_p9_count;
@@ -220,14 +220,14 @@ static void vp_ensure_probed(void)
             if (!vp_ensure_p9_dma_pinned()) {
                 continue;
             }
-            req.quiesce_offset = MICROS_VIRTIO_MMIO_REG_STATUS;
+            req.quiesce_offset = VIRTIO_MMIO_REG_STATUS;
             req.quiesce_value = 0U;
             va = 0U;
             if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
                 continue;
             }
             if (
-                micros_virtio_9p_init_mapped(
+                virtio_9p_init_mapped(
                     &vfs_p9_devs[idx],
                     &vp_dma_storage()->p9.queues.queues[idx],
                     &vfs_p9_mmio_ops,
@@ -246,13 +246,13 @@ static void vp_ensure_probed(void)
                 (void)micros_runtime_device_mmio_unmap(va);
             }
         } else if (
-            dev_id == MICROS_VIRTIO_DEVICE_ID_BLOCK
+            dev_id == VIRTIO_DEVICE_ID_BLOCK
             && vfs_blk_count < MICROS_PLATFORM_MAX_BLK_DEVICES
         ) {
             uint32_t idx = vfs_blk_count;
-            struct micros_virtio_blk_dma *bdma = &vp_dma_storage()->blks[idx];
+            struct virtio_blk_dma *bdma = &vp_dma_storage()->blks[idx];
 
-            req.quiesce_offset = MICROS_VIRTIO_MMIO_REG_STATUS;
+            req.quiesce_offset = VIRTIO_MMIO_REG_STATUS;
             req.quiesce_value = 0U;
             va = 0U;
             if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
@@ -261,7 +261,7 @@ static void vp_ensure_probed(void)
             vp_clear(&vfs_blk_dma_regions[idx], sizeof(vfs_blk_dma_regions[idx]));
             vfs_blk_dma_regions[idx].va_base = (uintptr_t)bdma;
             vfs_blk_dma_regions[idx].page_count =
-                sizeof(*bdma) / MICROS_VIRTIO_DMA_PAGE_SIZE;
+                sizeof(*bdma) / VIRTIO_DMA_PAGE_SIZE;
             if (
                 micros_runtime_device_dma_pin(
                     vfs_blk_dma_regions[idx].va_base,
@@ -272,9 +272,9 @@ static void vp_ensure_probed(void)
                 (void)micros_runtime_device_mmio_unmap(va);
                 continue;
             }
-            vfs_blk_mmio_ops[idx] = micros_virtio_user_make_ops(&vfs_blk_dma_regions[idx]);
+            vfs_blk_mmio_ops[idx] = virtio_user_make_ops(&vfs_blk_dma_regions[idx]);
             if (
-                micros_virtio_blk_init_mapped(
+                virtio_blk_init_mapped(
                     &vfs_blk_devs[idx],
                     bdma,
                     &vfs_blk_mmio_ops[idx],
@@ -415,9 +415,9 @@ void vfs_periph_rng_driver_detach(micros_endpoint_t driver_ep)
 bool vfs_periph_read_hw_entropy(uint8_t *buf, size_t len)
 {
     struct micros_device_mmio_map_request req;
-    struct micros_virtio_dma_region dma_reg;
-    struct micros_virtio_mmio_ops ops;
-    struct micros_virtio_rng_device dev;
+    struct virtio_dma_region dma_reg;
+    struct virtio_mmio_ops ops;
+    struct virtio_rng_device dev;
     uint64_t va = 0U;
     bool ok = false;
 
@@ -445,15 +445,15 @@ bool vfs_periph_read_hw_entropy(uint8_t *buf, size_t len)
     req.version = MICROS_DEVICE_CONTROL_VERSION;
     req.physical_base = vfs_rng_mmio_base;
     req.length = 4096U;
-    req.quiesce_offset = MICROS_VIRTIO_MMIO_REG_STATUS;
+    req.quiesce_offset = VIRTIO_MMIO_REG_STATUS;
     req.quiesce_value = 0U;
     if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
         return false;
     }
-    struct micros_virtio_rng_dma *rng_dma = &vp_dma_storage()->rng;
+    struct virtio_rng_dma *rng_dma = &vp_dma_storage()->rng;
     vp_clear(&dma_reg, sizeof(dma_reg));
     dma_reg.va_base = (uintptr_t)rng_dma;
-    dma_reg.page_count = sizeof(*rng_dma) / MICROS_VIRTIO_DMA_PAGE_SIZE;
+    dma_reg.page_count = sizeof(*rng_dma) / VIRTIO_DMA_PAGE_SIZE;
     if (
         micros_runtime_device_dma_pin(dma_reg.va_base, dma_reg.page_count, dma_reg.pas)
             != MICROS_SYSCALL_ABI_OK
@@ -461,14 +461,14 @@ bool vfs_periph_read_hw_entropy(uint8_t *buf, size_t len)
         (void)micros_runtime_device_mmio_unmap(va);
         return false;
     }
-    ops = micros_virtio_user_make_ops(&dma_reg);
+    ops = virtio_user_make_ops(&dma_reg);
     if (
-        micros_virtio_rng_init_mapped(
+        virtio_rng_init_mapped(
             &dev, rng_dma, &ops, (uintptr_t)va, vfs_rng_slot_index, vfs_rng_irq_source
         )
     ) {
-        ok = micros_virtio_rng_read_bytes(&dev, &ops, buf, len);
-        micros_virtio_rng_quiesce(&dev, &ops);
+        ok = virtio_rng_read_bytes(&dev, &ops, buf, len);
+        virtio_rng_quiesce(&dev, &ops);
     }
     /* Strict teardown order: quiesce/unmap MMIO before unpinning DMA. */
     (void)micros_runtime_device_mmio_unmap(va);
@@ -527,10 +527,10 @@ bool vfs_periph_p9_transact(
     ) {
         return false;
     }
-    struct micros_virtio_9p_bounce *bounce = &vp_dma_storage()->p9.bounce;
+    struct virtio_9p_bounce *bounce = &vp_dma_storage()->p9.bounce;
     vp_copy(bounce->tx, tx, tx_len);
     if (
-        !micros_virtio_9p_transact(
+        !virtio_9p_transact(
             &vfs_p9_devs[device_index],
             bounce,
             &vfs_p9_mmio_ops,
@@ -551,7 +551,7 @@ bool vfs_periph_blk_info(
     struct micros_platform_blk_info *out
 )
 {
-    const struct micros_virtio_blk_device *dev;
+    const struct virtio_blk_device *dev;
     uint32_t flags = 0U;
 
     if (out == NULL) {
@@ -563,10 +563,10 @@ bool vfs_periph_blk_info(
         return false;
     }
     dev = &vfs_blk_devs[device_index];
-    if ((dev->info.flags & MICROS_BLK_INFO_FLAG_READ_ONLY) != 0U) {
+    if ((dev->info.flags & BLK_INFO_FLAG_READ_ONLY) != 0U) {
         flags |= MICROS_PLATFORM_BLK_FLAG_READ_ONLY;
     }
-    if ((dev->info.flags & MICROS_BLK_INFO_FLAG_FLUSH) != 0U) {
+    if ((dev->info.flags & BLK_INFO_FLAG_FLUSH) != 0U) {
         flags |= MICROS_PLATFORM_BLK_FLAG_FLUSH;
     }
     if (vfs_primary_blk_present) {
@@ -597,8 +597,8 @@ bool vfs_periph_blk_transfer(
     if (
         buf == NULL
         || sector_count == 0U
-        || sector_count > MICROS_BLK_MAX_TRANSFER_SECTORS
-        || (direction != MICROS_BLK_TRANSFER_READ && direction != MICROS_BLK_TRANSFER_WRITE)
+        || sector_count > BLK_MAX_TRANSFER_SECTORS
+        || (direction != BLK_TRANSFER_READ && direction != BLK_TRANSFER_WRITE)
     ) {
         return false;
     }
@@ -606,23 +606,23 @@ bool vfs_periph_blk_transfer(
     if (device_index >= vfs_blk_count || !vfs_blk_devs[device_index].initialized) {
         return false;
     }
-    struct micros_virtio_blk_dma *bdma = &vp_dma_storage()->blks[device_index];
-    byte_len = (size_t)sector_count * MICROS_BLK_SECTOR_SIZE;
-    if (direction == MICROS_BLK_TRANSFER_WRITE) {
+    struct virtio_blk_dma *bdma = &vp_dma_storage()->blks[device_index];
+    byte_len = (size_t)sector_count * BLK_SECTOR_SIZE;
+    if (direction == BLK_TRANSFER_WRITE) {
         vp_copy(bdma->bounce, buf, byte_len);
     }
     if (
-        !micros_virtio_blk_transfer(
+        !virtio_blk_transfer(
             &vfs_blk_devs[device_index],
             &vfs_blk_mmio_ops[device_index],
-            (enum micros_blk_transfer_direction)direction,
+            (enum blk_transfer_direction)direction,
             lba,
             sector_count
         )
     ) {
         return false;
     }
-    if (direction == MICROS_BLK_TRANSFER_READ) {
+    if (direction == BLK_TRANSFER_READ) {
         vp_copy(buf, bdma->bounce, byte_len);
     }
     return true;
@@ -634,7 +634,7 @@ bool vfs_periph_blk_flush(uint32_t device_index)
     if (device_index >= vfs_blk_count || !vfs_blk_devs[device_index].initialized) {
         return false;
     }
-    return micros_virtio_blk_flush(
+    return virtio_blk_flush(
         &vfs_blk_devs[device_index],
         &vfs_blk_mmio_ops[device_index]
     );

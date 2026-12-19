@@ -177,12 +177,12 @@ static void put_u64_le(uint8_t *dst, uint64_t v)
 
 static uint8_t virt_mode_to_dtype(uint32_t mode)
 {
-    switch (mode & MICROS_RAMFS_MODE_TYPE_MASK) {
+    switch (mode & RAMFS_MODE_TYPE_MASK) {
     case MICROS_VFS_MODE_FIFO: return 1;
     case MICROS_VFS_MODE_CHAR: return 2;
-    case MICROS_RAMFS_MODE_DIRECTORY: return 4;
+    case RAMFS_MODE_DIRECTORY: return 4;
     case MICROS_VFS_MODE_BLOCK: return 6;
-    case MICROS_RAMFS_MODE_REGULAR: return 8;
+    case RAMFS_MODE_REGULAR: return 8;
     case MICROS_VFS_MODE_SYMLINK: return 10;
     case MICROS_VFS_MODE_SOCK: return 12;
     default: return 0;
@@ -539,7 +539,7 @@ static void parse_virtual_path(
             if (clen == 7U && comp[0] == 'l' && comp[1] == 'o' && comp[2] == 'o' && comp[3] == 'p'
                 && comp[4] >= '0' && comp[4] < (uint8_t)('0' + MICROS_VFS_LOOP_CAPACITY)
                 && comp[5] == 'p'
-                && comp[6] >= '1' && comp[6] <= (uint8_t)('0' + MICROS_BLK_PART_MAX)) {
+                && comp[6] >= '1' && comp[6] <= (uint8_t)('0' + BLK_PART_MAX)) {
                 uint8_t lslot = (uint8_t)(comp[4] - '0');
                 uint8_t pnum = (uint8_t)(comp[6] - '0');
 
@@ -592,7 +592,7 @@ static void parse_virtual_path(
                     break;
                 }
                 if (vslot < MICROS_VFS_VDISK_CAPACITY && clen == 4U
-                    && comp[3] >= '1' && comp[3] <= (uint8_t)('0' + MICROS_BLK_PART_MAX)) {
+                    && comp[3] >= '1' && comp[3] <= (uint8_t)('0' + BLK_PART_MAX)) {
                     uint8_t pnum = (uint8_t)(comp[3] - '0');
 
                     for (uint16_t pi = 0U; pi < MICROS_VFS_PART_CAPACITY; ++pi) {
@@ -1507,7 +1507,7 @@ static uint32_t virtual_mode(uint8_t kind, uint8_t subkind, uint16_t special)
         return MICROS_VFS_MODE_BLOCK | UINT32_C(0600);
     }
     if (subkind == MICROS_VFS_VIRT_SUB_PID_DIR) {
-        return MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555);
+        return RAMFS_MODE_DIRECTORY | UINT32_C(0555);
     }
     if (
         subkind == MICROS_VFS_VIRT_SUB_PID_STATUS
@@ -1515,14 +1515,14 @@ static uint32_t virtual_mode(uint8_t kind, uint8_t subkind, uint16_t special)
         || subkind == MICROS_VFS_VIRT_SUB_PID_NS
         || subkind == MICROS_VFS_VIRT_SUB_PID_CGROUP
     ) {
-        return MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444);
+        return RAMFS_MODE_REGULAR | UINT32_C(0444);
     }
     if (subkind == MICROS_VFS_VIRT_SUB_PID_MAPS) {
-        return MICROS_RAMFS_MODE_REGULAR | UINT32_C(0400);
+        return RAMFS_MODE_REGULAR | UINT32_C(0400);
     }
     if (special == MICROS_VFS_VIRT_DEV_DIR || special == MICROS_VFS_VIRT_DEV_PTS_DIR
         || special == MICROS_VFS_VIRT_DEV_MAPPER_DIR) {
-        return MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+        return RAMFS_MODE_DIRECTORY | UINT32_C(0755);
     }
     if (special == MICROS_VFS_VIRT_PROC_SELF) {
         return MICROS_VFS_MODE_SYMLINK | UINT32_C(0777);
@@ -1535,24 +1535,24 @@ static uint32_t virtual_mode(uint8_t kind, uint8_t subkind, uint16_t special)
         || special == MICROS_VFS_VIRT_PROC_SYS_KERNEL_DIR
         || special == MICROS_VFS_VIRT_PROC_SYS_VM_DIR
     ) {
-        return MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555);
+        return RAMFS_MODE_DIRECTORY | UINT32_C(0555);
     }
     if (special == MICROS_VFS_VIRT_PROC_NET_CTL
         || special == MICROS_VFS_VIRT_PROC_PERF_CTL
         || special == MICROS_VFS_VIRT_PROC_SERVICE_CTL) {
-        return MICROS_RAMFS_MODE_REGULAR | UINT32_C(0200);
+        return RAMFS_MODE_REGULAR | UINT32_C(0200);
     }
     if (special == MICROS_VFS_VIRT_PROC_PERF_SAMPLES) {
-        return MICROS_RAMFS_MODE_REGULAR | UINT32_C(0400);
+        return RAMFS_MODE_REGULAR | UINT32_C(0400);
     }
     if (special == MICROS_VFS_VIRT_PROC_RNG_DRIVER) {
-        return MICROS_RAMFS_MODE_REGULAR | UINT32_C(0600);
+        return RAMFS_MODE_REGULAR | UINT32_C(0600);
     }
     if (special == MICROS_VFS_VIRT_PROC_SYS_ASLR
         || special == MICROS_VFS_VIRT_PROC_SYS_VM_RECLAIM) {
-        return MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644);
+        return RAMFS_MODE_REGULAR | UINT32_C(0644);
     }
-    return MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444);
+    return RAMFS_MODE_REGULAR | UINT32_C(0444);
 }
 
 static uint64_t virtual_inode(
@@ -2279,8 +2279,8 @@ static bool get_virtual_dirent(
         uint32_t mode;
         uint64_t ino;
     } dev_entries[] = {
-        {".", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755), (UINT64_C(1) << 32) | UINT64_C(0x7f000001)},
-        {"..", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755), 0}, /* filled with root_ino */
+        {".", RAMFS_MODE_DIRECTORY | UINT32_C(0755), (UINT64_C(1) << 32) | UINT64_C(0x7f000001)},
+        {"..", RAMFS_MODE_DIRECTORY | UINT32_C(0755), 0}, /* filled with root_ino */
         {"console", MICROS_VFS_MODE_CHAR | UINT32_C(0600), UINT64_C(1)},
         {"tty", MICROS_VFS_MODE_CHAR | UINT32_C(0666), UINT64_C(2)},
         {"null", MICROS_VFS_MODE_CHAR | UINT32_C(0666), UINT64_C(0x00001001)},
@@ -2289,94 +2289,94 @@ static bool get_virtual_dirent(
         {"urandom", MICROS_VFS_MODE_CHAR | UINT32_C(0666), UINT64_C(0x00001004)},
         {"random", MICROS_VFS_MODE_CHAR | UINT32_C(0666), UINT64_C(0x00001005)},
         {"ptmx", MICROS_VFS_MODE_CHAR | UINT32_C(0666), 0}, /* filled with ptmx_ino */
-        {"pts", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755), (UINT64_C(1) << 32) | UINT64_C(0x7f000002)},
-        {"mapper", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755), (UINT64_C(1) << 32) | UINT64_C(0x7f000003)},
+        {"pts", RAMFS_MODE_DIRECTORY | UINT32_C(0755), (UINT64_C(1) << 32) | UINT64_C(0x7f000002)},
+        {"mapper", RAMFS_MODE_DIRECTORY | UINT32_C(0755), (UINT64_C(1) << 32) | UINT64_C(0x7f000003)},
     };
     static const struct {
         const char *name;
         uint32_t mode;
         uint64_t ino;
     } proc_static[] = {
-        {".", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000010)},
-        {"..", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755), 0}, /* filled with root_ino */
-        {"version", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000011)},
-        {"mounts", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000012)},
-        {"uptime", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000013)},
-        {"cpuinfo", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000014)},
-        {"meminfo", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000015)},
+        {".", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000010)},
+        {"..", RAMFS_MODE_DIRECTORY | UINT32_C(0755), 0}, /* filled with root_ino */
+        {"version", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000011)},
+        {"mounts", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000012)},
+        {"uptime", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000013)},
+        {"cpuinfo", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000014)},
+        {"meminfo", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000015)},
         {"self", MICROS_VFS_MODE_SYMLINK | UINT32_C(0777), (UINT64_C(1) << 32) | UINT64_C(0x7f000016)},
-        {"services", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000017)},
-        {"net", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000018)},
-        {"stat", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000021)},
-        {"vmstat", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000022)},
-        {"swaps", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00002b)},
-        {"cgroups", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00002f)},
-        {"lockstat", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000030)},
-        {"blk", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000031)},
-        {"platform", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000036)},
-        {"perf", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000023)},
-        {"sys", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000027)},
+        {"services", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000017)},
+        {"net", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000018)},
+        {"stat", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000021)},
+        {"vmstat", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000022)},
+        {"swaps", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00002b)},
+        {"cgroups", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00002f)},
+        {"lockstat", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000030)},
+        {"blk", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000031)},
+        {"platform", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000036)},
+        {"perf", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000023)},
+        {"sys", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000027)},
     };
     static const struct {
         const char *name;
         uint32_t mode;
         uint64_t ino;
     } proc_sys_static[] = {
-        {".", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000027)},
-        {"..", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000010)},
-        {"kernel", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000028)},
-        {"vm", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f00002c)},
+        {".", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000027)},
+        {"..", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000010)},
+        {"kernel", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000028)},
+        {"vm", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f00002c)},
     };
     static const struct {
         const char *name;
         uint32_t mode;
         uint64_t ino;
     } proc_sys_kernel_static[] = {
-        {".", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000028)},
-        {"..", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000027)},
-        {"randomize_va_space", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644), (UINT64_C(1) << 32) | UINT64_C(0x7f000029)},
-        {"hostname", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00002e)},
+        {".", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000028)},
+        {"..", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000027)},
+        {"randomize_va_space", RAMFS_MODE_REGULAR | UINT32_C(0644), (UINT64_C(1) << 32) | UINT64_C(0x7f000029)},
+        {"hostname", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00002e)},
     };
     static const struct {
         const char *name;
         uint32_t mode;
         uint64_t ino;
     } proc_sys_vm_static[] = {
-        {".", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f00002c)},
-        {"..", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000027)},
-        {"reclaim_limit", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644), (UINT64_C(1) << 32) | UINT64_C(0x7f00002d)},
+        {".", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f00002c)},
+        {"..", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000027)},
+        {"reclaim_limit", RAMFS_MODE_REGULAR | UINT32_C(0644), (UINT64_C(1) << 32) | UINT64_C(0x7f00002d)},
     };
     static const struct {
         const char *name;
         uint32_t mode;
         uint64_t ino;
     } proc_perf_static[] = {
-        {".", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000023)},
-        {"..", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000010)},
-        {"ctl", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0200), (UINT64_C(1) << 32) | UINT64_C(0x7f000026)},
-        {"samples", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0400), (UINT64_C(1) << 32) | UINT64_C(0x7f000025)},
-        {"stat", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000024)},
+        {".", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000023)},
+        {"..", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000010)},
+        {"ctl", RAMFS_MODE_REGULAR | UINT32_C(0200), (UINT64_C(1) << 32) | UINT64_C(0x7f000026)},
+        {"samples", RAMFS_MODE_REGULAR | UINT32_C(0400), (UINT64_C(1) << 32) | UINT64_C(0x7f000025)},
+        {"stat", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000024)},
     };
     static const struct {
         const char *name;
         uint32_t mode;
         uint64_t ino;
     } proc_net_static[] = {
-        {".", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000018)},
-        {"..", MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000010)},
-        {"arp", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001c)},
-        {"bridge", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000034)},
-        {"conntrack", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001f)},
-        {"ctl", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0200), (UINT64_C(1) << 32) | UINT64_C(0x7f000020)},
-        {"dev", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000019)},
-        {"fw", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001e)},
-        {"ipv6_route", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000035)},
-        {"nat", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000033)},
-        {"netns", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000032)},
-        {"route", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001d)},
-        {"tcp", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001a)},
-        {"udp", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001b)},
-        {"wg", MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00002a)},
+        {".", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000018)},
+        {"..", RAMFS_MODE_DIRECTORY | UINT32_C(0555), (UINT64_C(1) << 32) | UINT64_C(0x7f000010)},
+        {"arp", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001c)},
+        {"bridge", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000034)},
+        {"conntrack", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001f)},
+        {"ctl", RAMFS_MODE_REGULAR | UINT32_C(0200), (UINT64_C(1) << 32) | UINT64_C(0x7f000020)},
+        {"dev", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000019)},
+        {"fw", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001e)},
+        {"ipv6_route", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000035)},
+        {"nat", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000033)},
+        {"netns", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f000032)},
+        {"route", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001d)},
+        {"tcp", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001a)},
+        {"udp", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00001b)},
+        {"wg", RAMFS_MODE_REGULAR | UINT32_C(0444), (UINT64_C(1) << 32) | UINT64_C(0x7f00002a)},
     };
 
     if (file->virt_subkind == MICROS_VFS_VIRT_SUB_PID_DIR) {
@@ -2387,13 +2387,13 @@ static bool get_virtual_dirent(
             *ino_out = virtual_inode(
                 MICROS_VFS_OBJECT_VIRTUAL, MICROS_VFS_VIRT_SUB_PID_DIR, 0, file->proc_endpoint
             );
-            *mode_out = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555);
+            *mode_out = RAMFS_MODE_DIRECTORY | UINT32_C(0555);
             *name_len_out = vfs_virt_append_str(name_out, 24, 0, ".");
             return true;
         }
         if (index == 1) {
             *ino_out = (UINT64_C(1) << 32) | UINT64_C(0x7f000010);
-            *mode_out = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555);
+            *mode_out = RAMFS_MODE_DIRECTORY | UINT32_C(0555);
             *name_len_out = vfs_virt_append_str(name_out, 24, 0, "..");
             return true;
         }
@@ -2401,7 +2401,7 @@ static bool get_virtual_dirent(
             *ino_out = virtual_inode(
                 MICROS_VFS_OBJECT_VIRTUAL, MICROS_VFS_VIRT_SUB_PID_STATUS, 0, file->proc_endpoint
             );
-            *mode_out = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444);
+            *mode_out = RAMFS_MODE_REGULAR | UINT32_C(0444);
             *name_len_out = vfs_virt_append_str(name_out, 24, 0, "status");
             return true;
         }
@@ -2409,7 +2409,7 @@ static bool get_virtual_dirent(
             *ino_out = virtual_inode(
                 MICROS_VFS_OBJECT_VIRTUAL, MICROS_VFS_VIRT_SUB_PID_LIMITS, 0, file->proc_endpoint
             );
-            *mode_out = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444);
+            *mode_out = RAMFS_MODE_REGULAR | UINT32_C(0444);
             *name_len_out = vfs_virt_append_str(name_out, 24, 0, "limits");
             return true;
         }
@@ -2417,7 +2417,7 @@ static bool get_virtual_dirent(
             *ino_out = virtual_inode(
                 MICROS_VFS_OBJECT_VIRTUAL, MICROS_VFS_VIRT_SUB_PID_MAPS, 0, file->proc_endpoint
             );
-            *mode_out = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0400);
+            *mode_out = RAMFS_MODE_REGULAR | UINT32_C(0400);
             *name_len_out = vfs_virt_append_str(name_out, 24, 0, "maps");
             return true;
         }
@@ -2425,7 +2425,7 @@ static bool get_virtual_dirent(
             *ino_out = virtual_inode(
                 MICROS_VFS_OBJECT_VIRTUAL, MICROS_VFS_VIRT_SUB_PID_NS, 0, file->proc_endpoint
             );
-            *mode_out = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444);
+            *mode_out = RAMFS_MODE_REGULAR | UINT32_C(0444);
             *name_len_out = vfs_virt_append_str(name_out, 24, 0, "ns");
             return true;
         }
@@ -2433,7 +2433,7 @@ static bool get_virtual_dirent(
             *ino_out = virtual_inode(
                 MICROS_VFS_OBJECT_VIRTUAL, MICROS_VFS_VIRT_SUB_PID_CGROUP, 0, file->proc_endpoint
             );
-            *mode_out = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0444);
+            *mode_out = RAMFS_MODE_REGULAR | UINT32_C(0444);
             *name_len_out = vfs_virt_append_str(name_out, 24, 0, "cgroup");
             return true;
         }
@@ -2496,13 +2496,13 @@ static bool get_virtual_dirent(
     if (file->special == MICROS_VFS_VIRT_DEV_MAPPER_DIR) {
         if (index == 0) {
             *ino_out = (UINT64_C(1) << 32) | UINT64_C(0x7f000003);
-            *mode_out = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+            *mode_out = RAMFS_MODE_DIRECTORY | UINT32_C(0755);
             *name_len_out = vfs_virt_append_str(name_out, MICROS_VFS_BLK_NAME_MAX, 0, ".");
             return true;
         }
         if (index == 1) {
             *ino_out = (UINT64_C(1) << 32) | UINT64_C(0x7f000001);
-            *mode_out = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+            *mode_out = RAMFS_MODE_DIRECTORY | UINT32_C(0755);
             *name_len_out = vfs_virt_append_str(name_out, MICROS_VFS_BLK_NAME_MAX, 0, "..");
             return true;
         }
@@ -2526,13 +2526,13 @@ static bool get_virtual_dirent(
     if (file->special == MICROS_VFS_VIRT_DEV_PTS_DIR) {
         if (index == 0) {
             *ino_out = (UINT64_C(1) << 32) | UINT64_C(0x7f000002);
-            *mode_out = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+            *mode_out = RAMFS_MODE_DIRECTORY | UINT32_C(0755);
             *name_len_out = vfs_virt_append_str(name_out, 24, 0, ".");
             return true;
         }
         if (index == 1) {
             *ino_out = (UINT64_C(1) << 32) | UINT64_C(0x7f000001);
-            *mode_out = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+            *mode_out = RAMFS_MODE_DIRECTORY | UINT32_C(0755);
             *name_len_out = vfs_virt_append_str(name_out, 24, 0, "..");
             return true;
         }
@@ -2616,7 +2616,7 @@ static bool get_virtual_dirent(
                         MICROS_VFS_OBJECT_VIRTUAL, MICROS_VFS_VIRT_SUB_PID_DIR,
                         0, state->processes[s].endpoint
                     );
-                    *mode_out = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0555);
+                    *mode_out = RAMFS_MODE_DIRECTORY | UINT32_C(0555);
                     *name_len_out = vfs_virt_append_u64(name_out, 24, 0, vis_pid);
                     return true;
                 }

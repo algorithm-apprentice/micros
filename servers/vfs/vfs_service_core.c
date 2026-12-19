@@ -119,11 +119,11 @@ static bool vfs_control_result_is_defined(
     );
 }
 
-static bool ramfs_result_is_defined(enum micros_ramfs_result result)
+static bool ramfs_result_is_defined(enum ramfs_result result)
 {
     return (
-        result >= MICROS_RAMFS_RESULT_SYMLINK
-        && result <= MICROS_RAMFS_RESULT_OK
+        result >= RAMFS_RESULT_SYMLINK
+        && result <= RAMFS_RESULT_OK
     );
 }
 
@@ -155,43 +155,43 @@ static uint32_t ramfs_message_type(
 {
     switch (operation) {
     case MICROS_VFS_RAMFS_MOUNT:
-        return MICROS_RAMFS_MESSAGE_MOUNT;
+        return RAMFS_MESSAGE_MOUNT;
     case MICROS_VFS_RAMFS_LOOKUP:
-        return MICROS_RAMFS_MESSAGE_LOOKUP;
+        return RAMFS_MESSAGE_LOOKUP;
     case MICROS_VFS_RAMFS_CREATE:
-        return MICROS_RAMFS_MESSAGE_CREATE;
+        return RAMFS_MESSAGE_CREATE;
     case MICROS_VFS_RAMFS_MKDIR:
-        return MICROS_RAMFS_MESSAGE_MKDIR;
+        return RAMFS_MESSAGE_MKDIR;
     case MICROS_VFS_RAMFS_READ:
-        return MICROS_RAMFS_MESSAGE_READ;
+        return RAMFS_MESSAGE_READ;
     case MICROS_VFS_RAMFS_WRITE:
-        return MICROS_RAMFS_MESSAGE_WRITE;
+        return RAMFS_MESSAGE_WRITE;
     case MICROS_VFS_RAMFS_GETDENTS:
-        return MICROS_RAMFS_MESSAGE_GETDENTS;
+        return RAMFS_MESSAGE_GETDENTS;
     case MICROS_VFS_RAMFS_PUTNODE:
-        return MICROS_RAMFS_MESSAGE_PUTNODE;
+        return RAMFS_MESSAGE_PUTNODE;
     case MICROS_VFS_RAMFS_UNLINK:
-        return MICROS_RAMFS_MESSAGE_UNLINK;
+        return RAMFS_MESSAGE_UNLINK;
     case MICROS_VFS_RAMFS_RMDIR:
-        return MICROS_RAMFS_MESSAGE_RMDIR;
+        return RAMFS_MESSAGE_RMDIR;
     case MICROS_VFS_RAMFS_RENAME:
-        return MICROS_RAMFS_MESSAGE_RENAME;
+        return RAMFS_MESSAGE_RENAME;
     case MICROS_VFS_RAMFS_TRUNCATE:
-        return MICROS_RAMFS_MESSAGE_TRUNCATE;
+        return RAMFS_MESSAGE_TRUNCATE;
     case MICROS_VFS_RAMFS_MKFIFO:
-        return MICROS_RAMFS_MESSAGE_MKFIFO;
+        return RAMFS_MESSAGE_MKFIFO;
     case MICROS_VFS_RAMFS_MKSOCK:
-        return MICROS_RAMFS_MESSAGE_MKSOCK;
+        return RAMFS_MESSAGE_MKSOCK;
     case MICROS_VFS_RAMFS_SETATTR:
-        return MICROS_RAMFS_MESSAGE_SETATTR;
+        return RAMFS_MESSAGE_SETATTR;
     case MICROS_VFS_RAMFS_SYMLINK:
-        return MICROS_RAMFS_MESSAGE_SYMLINK;
+        return RAMFS_MESSAGE_SYMLINK;
     case MICROS_VFS_RAMFS_READLINK:
-        return MICROS_RAMFS_MESSAGE_READLINK;
+        return RAMFS_MESSAGE_READLINK;
     case MICROS_VFS_RAMFS_STATVFS:
-        return MICROS_RAMFS_MESSAGE_STATVFS;
+        return RAMFS_MESSAGE_STATVFS;
     case MICROS_VFS_RAMFS_STAT_META:
-        return MICROS_RAMFS_MESSAGE_STAT;
+        return RAMFS_MESSAGE_STAT;
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
     case MICROS_VFS_RAMFS_UNMOUNT:
@@ -247,12 +247,12 @@ static bool ramfs_mode_is_canonical(
 )
 {
     return (
-        (mode & MICROS_RAMFS_MODE_TYPE_MASK) == type
+        (mode & RAMFS_MODE_TYPE_MASK) == type
         && (
             mode
             & ~(
-                MICROS_RAMFS_MODE_TYPE_MASK
-                | MICROS_RAMFS_MODE_PERMISSIONS
+                RAMFS_MODE_TYPE_MASK
+                | RAMFS_MODE_PERMISSIONS
             )
         ) == 0
     );
@@ -291,7 +291,7 @@ static bool ramfs_request_is_exact(
             && request->grant != 0
             && request->grant != MICROS_GRANT_NONE
             && request->length >= 2
-            && request->length <= MICROS_RAMFS_PATH_MAX
+            && request->length <= RAMFS_PATH_MAX
             && request->count == 0
         );
     case MICROS_VFS_RAMFS_CREATE:
@@ -307,17 +307,17 @@ static bool ramfs_request_is_exact(
             && ramfs_mode_is_canonical(
                 request->mode,
                 request->operation == MICROS_VFS_RAMFS_CREATE
-                    ? MICROS_RAMFS_MODE_REGULAR
+                    ? RAMFS_MODE_REGULAR
                     : (request->operation == MICROS_VFS_RAMFS_MKDIR
-                        ? MICROS_RAMFS_MODE_DIRECTORY
+                        ? RAMFS_MODE_DIRECTORY
                         : (request->operation == MICROS_VFS_RAMFS_MKFIFO
-                            ? MICROS_RAMFS_MODE_FIFO
-                            : MICROS_RAMFS_MODE_SOCKET))
+                            ? RAMFS_MODE_FIFO
+                            : RAMFS_MODE_SOCKET))
             )
             && request->grant != 0
             && request->grant != MICROS_GRANT_NONE
             && request->length >= 2
-            && request->length <= MICROS_RAMFS_NAME_MAX + 1
+            && request->length <= RAMFS_NAME_MAX + 1
             && request->count == 0
         );
     case MICROS_VFS_RAMFS_UNLINK:
@@ -332,7 +332,7 @@ static bool ramfs_request_is_exact(
             && request->grant != 0
             && request->grant != MICROS_GRANT_NONE
             && request->length >= 2
-            && request->length <= MICROS_RAMFS_NAME_MAX + 1
+            && request->length <= RAMFS_NAME_MAX + 1
             && request->count == 0
         );
     case MICROS_VFS_RAMFS_RENAME:
@@ -346,16 +346,16 @@ static bool ramfs_request_is_exact(
             && request->grant != 0
             && request->grant != MICROS_GRANT_NONE
             && request->length >= 2
-            && request->length <= MICROS_RAMFS_NAME_MAX + 1
+            && request->length <= RAMFS_NAME_MAX + 1
             && request->count >= 2
-            && request->count <= MICROS_RAMFS_NAME_MAX + 1
+            && request->count <= RAMFS_NAME_MAX + 1
         );
     case MICROS_VFS_RAMFS_TRUNCATE:
         return (
             request->node != 0
             && request->start == 0
             && request->root == 0
-            && request->file_offset <= MICROS_RAMFS_FILE_SIZE_MAX
+            && request->file_offset <= RAMFS_FILE_SIZE_MAX
             && request->cursor == 0
             && request->grant_offset == 0
             && request->mode == 0
@@ -374,18 +374,18 @@ static bool ramfs_request_is_exact(
             && request->grant == 0
             && request->length == 0
             && request->count == 0
-            && (request->attr_mask & ~MICROS_RAMFS_SETATTR_ALL_MASK) == 0
-            && ((request->attr_mask & MICROS_RAMFS_SETATTR_MODE) != 0
-                ? (request->mode & ~MICROS_RAMFS_MODE_PERMISSIONS) == 0
+            && (request->attr_mask & ~RAMFS_SETATTR_ALL_MASK) == 0
+            && ((request->attr_mask & RAMFS_SETATTR_MODE) != 0
+                ? (request->mode & ~RAMFS_MODE_PERMISSIONS) == 0
                 : request->mode == 0)
-            && ((request->attr_mask & MICROS_RAMFS_SETATTR_UID) != 0 || request->uid == 0)
-            && ((request->attr_mask & MICROS_RAMFS_SETATTR_GID) != 0 || request->gid == 0)
-            && ((request->attr_mask & MICROS_RAMFS_SETATTR_ATIME) != 0 || request->atime_ns == 0)
-            && ((request->attr_mask & MICROS_RAMFS_SETATTR_MTIME) != 0 || request->mtime_ns == 0)
-            && ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0 || request->ctime_ns == 0)
-            && ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) == 0
+            && ((request->attr_mask & RAMFS_SETATTR_UID) != 0 || request->uid == 0)
+            && ((request->attr_mask & RAMFS_SETATTR_GID) != 0 || request->gid == 0)
+            && ((request->attr_mask & RAMFS_SETATTR_ATIME) != 0 || request->atime_ns == 0)
+            && ((request->attr_mask & RAMFS_SETATTR_MTIME) != 0 || request->mtime_ns == 0)
+            && ((request->attr_mask & RAMFS_SETATTR_CTIME) != 0 || request->ctime_ns == 0)
+            && ((request->attr_mask & RAMFS_SETATTR_CTIME) == 0
                 || (request->attr_mask
-                    & (MICROS_RAMFS_SETATTR_MODE | MICROS_RAMFS_SETATTR_UID | MICROS_RAMFS_SETATTR_GID)) == 0)
+                    & (RAMFS_SETATTR_MODE | RAMFS_SETATTR_UID | RAMFS_SETATTR_GID)) == 0)
         );
     case MICROS_VFS_RAMFS_STAT_META:
         return (
@@ -417,9 +417,9 @@ static bool ramfs_request_is_exact(
             && request->grant != 0
             && request->grant != MICROS_GRANT_NONE
             && request->length >= 2
-            && request->length <= MICROS_RAMFS_NAME_MAX + 1
+            && request->length <= RAMFS_NAME_MAX + 1
             && request->count >= 1
-            && request->count <= MICROS_RAMFS_SYMLINK_MAX
+            && request->count <= RAMFS_SYMLINK_MAX
         );
     case MICROS_VFS_RAMFS_READLINK:
         return (
@@ -433,7 +433,7 @@ static bool ramfs_request_is_exact(
             && request->grant != MICROS_GRANT_NONE
             && request->length == 0
             && request->count >= 1
-            && request->count <= MICROS_RAMFS_TRANSFER_MAX
+            && request->count <= RAMFS_TRANSFER_MAX
         );
     case MICROS_VFS_RAMFS_LINK:
     case MICROS_VFS_RAMFS_FSYNC:
@@ -453,7 +453,7 @@ static bool ramfs_request_is_exact(
             && request->grant != MICROS_GRANT_NONE
             && request->length == 0
             && request->count >= 1
-            && request->count <= MICROS_RAMFS_TRANSFER_MAX
+            && request->count <= RAMFS_TRANSFER_MAX
         );
     case MICROS_VFS_RAMFS_GETDENTS:
         return (
@@ -461,16 +461,16 @@ static bool ramfs_request_is_exact(
             && request->start == 0
             && request->root == 0
             && request->file_offset == 0
-            && request->cursor <= MICROS_RAMFS_DIRECTORY_CURSOR_END
+            && request->cursor <= RAMFS_DIRECTORY_CURSOR_END
             && request->mode == 0
             && request->grant != 0
             && request->grant != MICROS_GRANT_NONE
             && request->length == 0
             && request->count
-                >= MICROS_RAMFS_DIRECTORY_RECORD_SIZE
-            && request->count <= MICROS_RAMFS_TRANSFER_MAX
+                >= RAMFS_DIRECTORY_RECORD_SIZE
+            && request->count <= RAMFS_TRANSFER_MAX
             && request->count
-                % MICROS_RAMFS_DIRECTORY_RECORD_SIZE == 0
+                % RAMFS_DIRECTORY_RECORD_SIZE == 0
         );
     case MICROS_VFS_RAMFS_PUTNODE:
         return (
@@ -497,7 +497,7 @@ static bool ramfs_response_fields_are_exact(
     if (
         request == NULL
         || response == NULL
-        || response->result != MICROS_RAMFS_RESULT_OK
+        || response->result != RAMFS_RESULT_OK
     ) {
         return false;
     }
@@ -509,7 +509,7 @@ static bool ramfs_response_fields_are_exact(
             && response->count == 0
             && ramfs_mode_is_canonical(
                 response->mode,
-                MICROS_RAMFS_MODE_DIRECTORY
+                RAMFS_MODE_DIRECTORY
             )
         );
     case MICROS_VFS_RAMFS_LOOKUP:
@@ -520,33 +520,33 @@ static bool ramfs_response_fields_are_exact(
             && (
                 ramfs_mode_is_canonical(
                     response->mode,
-                    MICROS_RAMFS_MODE_REGULAR
+                    RAMFS_MODE_REGULAR
                 )
                 || ramfs_mode_is_canonical(
                     response->mode,
-                    MICROS_RAMFS_MODE_DIRECTORY
+                    RAMFS_MODE_DIRECTORY
                 )
                 || ramfs_mode_is_canonical(
                     response->mode,
-                    MICROS_RAMFS_MODE_FIFO
+                    RAMFS_MODE_FIFO
                 )
                 || ramfs_mode_is_canonical(
                     response->mode,
-                    MICROS_RAMFS_MODE_SOCKET
+                    RAMFS_MODE_SOCKET
                 )
                 || ramfs_mode_is_canonical(
                     response->mode,
-                    MICROS_RAMFS_MODE_SYMLINK
+                    RAMFS_MODE_SYMLINK
                 )
             )
         );
     case MICROS_VFS_RAMFS_STAT_META:
         return (
-            ramfs_mode_is_canonical(response->mode, MICROS_RAMFS_MODE_REGULAR)
-            || ramfs_mode_is_canonical(response->mode, MICROS_RAMFS_MODE_DIRECTORY)
-            || ramfs_mode_is_canonical(response->mode, MICROS_RAMFS_MODE_FIFO)
-            || ramfs_mode_is_canonical(response->mode, MICROS_RAMFS_MODE_SOCKET)
-            || ramfs_mode_is_canonical(response->mode, MICROS_RAMFS_MODE_SYMLINK)
+            ramfs_mode_is_canonical(response->mode, RAMFS_MODE_REGULAR)
+            || ramfs_mode_is_canonical(response->mode, RAMFS_MODE_DIRECTORY)
+            || ramfs_mode_is_canonical(response->mode, RAMFS_MODE_FIFO)
+            || ramfs_mode_is_canonical(response->mode, RAMFS_MODE_SOCKET)
+            || ramfs_mode_is_canonical(response->mode, RAMFS_MODE_SYMLINK)
         );
     case MICROS_VFS_RAMFS_CREATE:
         return (
@@ -555,7 +555,7 @@ static bool ramfs_response_fields_are_exact(
             && response->count == 0
             && ramfs_mode_is_canonical(
                 response->mode,
-                MICROS_RAMFS_MODE_REGULAR
+                RAMFS_MODE_REGULAR
             )
         );
     case MICROS_VFS_RAMFS_MKDIR:
@@ -579,7 +579,7 @@ static bool ramfs_response_fields_are_exact(
             && response->file_size == 0
             && response->position == 0
             && response->count >= 1
-            && response->count <= MICROS_RAMFS_SYMLINK_MAX
+            && response->count <= RAMFS_SYMLINK_MAX
             && response->count <= request->count
             && response->mode == 0
         );
@@ -601,16 +601,16 @@ static bool ramfs_response_fields_are_exact(
     case MICROS_VFS_RAMFS_WRITE:
         return (
             response->node == 0
-            && response->count <= MICROS_RAMFS_TRANSFER_MAX
+            && response->count <= RAMFS_TRANSFER_MAX
             && response->mode == 0
         );
     case MICROS_VFS_RAMFS_GETDENTS:
         return (
             response->node == 0
             && response->file_size == 0
-            && response->count <= MICROS_RAMFS_TRANSFER_MAX
+            && response->count <= RAMFS_TRANSFER_MAX
             && response->count
-                % MICROS_RAMFS_DIRECTORY_RECORD_SIZE == 0
+                % RAMFS_DIRECTORY_RECORD_SIZE == 0
             && response->mode == 0
         );
     case MICROS_VFS_RAMFS_STATVFS: {
@@ -775,7 +775,7 @@ bool micros_vfs_service_validate_configuration(
     return validate_configuration_shape(
         config,
         MICROS_VFS_SERVICE_ID,
-        MICROS_RAMFS_SERVICE_ID,
+        RAMFS_SERVICE_ID,
         endpoints
     );
 }
@@ -801,14 +801,14 @@ bool micros_vfs_service_validate_net_configuration(
     if (
         !validate_configuration_shape(
             config,
-            MICROS_NET_SERVICE_ID,
-            MICROS_RAMFS_SERVICE_ID,
+            NET_SERVICE_ID,
+            RAMFS_SERVICE_ID,
             endpoints
         )
     ) {
         return false;
     }
-    endpoints->net = config->services[MICROS_NET_SERVICE_ID - 1U].endpoint;
+    endpoints->net = config->services[NET_SERVICE_ID - 1U].endpoint;
     return endpoints->net != 0U;
 }
 
@@ -848,7 +848,7 @@ bool micros_vfs_service_validate_test_configuration(
         || !validate_configuration_shape(
             config,
             MICROS_VFS_SERVICE_ID + 1,
-            MICROS_RAMFS_SERVICE_ID,
+            RAMFS_SERVICE_ID,
             endpoints
         )
     ) {
@@ -1771,7 +1771,7 @@ enum micros_vfs_service_error micros_vfs_service_build_ramfs_call(
     built.type = type;
     write_u32_le(
         &built.payload[0],
-        MICROS_RAMFS_PROTOCOL_VERSION
+        RAMFS_PROTOCOL_VERSION
     );
     switch (request->operation) {
     case MICROS_VFS_RAMFS_MOUNT:
@@ -1806,7 +1806,7 @@ enum micros_vfs_service_error micros_vfs_service_build_ramfs_call(
         write_u64_le(&built.payload[8], request->node);
         write_u32_le(&built.payload[16], request->attr_mask);
         write_u32_le(&built.payload[20], request->mode);
-        if ((request->attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0) {
+        if ((request->attr_mask & RAMFS_SETATTR_CTIME) != 0) {
             write_u64_le(&built.payload[24], request->ctime_ns);
         } else {
             write_u32_le(&built.payload[24], request->uid);
@@ -1894,7 +1894,7 @@ enum micros_vfs_service_error micros_vfs_service_decode_ramfs_result(
 )
 {
     struct micros_vfs_ramfs_response decoded;
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
 
     if (
         request == NULL
@@ -1904,15 +1904,15 @@ enum micros_vfs_service_error micros_vfs_service_decode_ramfs_result(
     ) {
         return MICROS_VFS_SERVICE_ERROR_ARGUMENT;
     }
-    result = (enum micros_ramfs_result)(int32_t)read_u32_le(
+    result = (enum ramfs_result)(int32_t)read_u32_le(
         &message->payload[8]
     );
     if (
         message->source != ramfs_endpoint
-        || message->type != MICROS_RAMFS_MESSAGE_RESULT
+        || message->type != RAMFS_MESSAGE_RESULT
         || message->reply_token != 0
         || read_u32_le(&message->payload[0])
-            != MICROS_RAMFS_PROTOCOL_VERSION
+            != RAMFS_PROTOCOL_VERSION
         || read_u32_le(&message->payload[4])
             != ramfs_message_type(request->operation)
         || !ramfs_result_is_defined(result)
@@ -1928,7 +1928,7 @@ enum micros_vfs_service_error micros_vfs_service_decode_ramfs_result(
     decoded.count = read_u32_le(&message->payload[40]);
     decoded.mode = read_u32_le(&message->payload[44]);
     if (
-        result != MICROS_RAMFS_RESULT_OK
+        result != RAMFS_RESULT_OK
         && (
             decoded.node != 0
             || decoded.file_size != 0
@@ -1940,7 +1940,7 @@ enum micros_vfs_service_error micros_vfs_service_decode_ramfs_result(
         return MICROS_VFS_SERVICE_ERROR_INVARIANT;
     }
     if (
-        result == MICROS_RAMFS_RESULT_OK
+        result == RAMFS_RESULT_OK
         && !ramfs_response_fields_are_exact(
             request,
             &decoded

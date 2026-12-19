@@ -250,7 +250,7 @@ enum micros_vfs_core_error vfs_putnode(
             &request,
             &response
         ) != MICROS_VFS_BACKEND_OK
-        || response.result != MICROS_RAMFS_RESULT_OK
+        || response.result != RAMFS_RESULT_OK
         || response.node != 0
         || response.file_size != 0
         || response.position != 0

@@ -112,11 +112,11 @@ static bool sh_blk_transfer(
         return false;
     }
     uint8_t *img = idx == 0U ? g_sh->disk0 : g_sh->disk1;
-    if (dir == MICROS_BLK_TRANSFER_READ) {
+    if (dir == BLK_TRANSFER_READ) {
         memcpy(buf, img + lba * 512U, (size_t)cnt * 512U);
         return true;
     }
-    if (dir == MICROS_BLK_TRANSFER_WRITE) {
+    if (dir == BLK_TRANSFER_WRITE) {
         memcpy(img + lba * 512U, buf, (size_t)cnt * 512U);
         return true;
     }
@@ -150,7 +150,7 @@ static void build_gpt_disk(uint8_t *raw)
     put64(ents + 128U + 32U, PART2_START);
     put64(ents + 128U + 40U, PART2_START + PART2_SECS - 1U);
 
-    uint32_t ecrc = micros_blk_crc32(ents, 128U * 128U);
+    uint32_t ecrc = blk_crc32(ents, 128U * 128U);
     uint8_t *hdr = raw + 512U;
     memcpy(hdr, "EFI PART", 8U);
     put32(hdr + 8U, UINT32_C(0x00010000));
@@ -163,7 +163,7 @@ static void build_gpt_disk(uint8_t *raw)
     put32(hdr + 80U, 128U);
     put32(hdr + 84U, 128U);
     put32(hdr + 88U, ecrc);
-    put32(hdr + 16U, micros_blk_crc32(hdr, 92U));
+    put32(hdr + 16U, blk_crc32(hdr, 92U));
 }
 
 static void build_mbr_disk(uint8_t *raw)

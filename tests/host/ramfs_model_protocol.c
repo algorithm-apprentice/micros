@@ -33,7 +33,7 @@ static struct micros_ipc_message request(uint32_t type)
     message.reply_token = 1;
     ramfs_model_write_u32_le(
         &message.payload[0],
-        MICROS_RAMFS_PROTOCOL_VERSION
+        RAMFS_PROTOCOL_VERSION
     );
     return message;
 }
@@ -45,7 +45,7 @@ static struct micros_ipc_message lookup_request(
 )
 {
     struct micros_ipc_message message =
-        request(MICROS_RAMFS_MESSAGE_LOOKUP);
+        request(RAMFS_MESSAGE_LOOKUP);
 
     ramfs_model_write_u64_le(&message.payload[8], start);
     ramfs_model_write_u64_le(&message.payload[16], root);
@@ -93,7 +93,7 @@ static struct micros_ipc_message getdents_request(
 )
 {
     struct micros_ipc_message message =
-        request(MICROS_RAMFS_MESSAGE_GETDENTS);
+        request(RAMFS_MESSAGE_GETDENTS);
 
     ramfs_model_write_u64_le(&message.payload[8], node);
     ramfs_model_write_u64_le(&message.payload[16], cursor);
@@ -108,7 +108,7 @@ static struct micros_ipc_message putnode_request(
 )
 {
     struct micros_ipc_message message =
-        request(MICROS_RAMFS_MESSAGE_PUTNODE);
+        request(RAMFS_MESSAGE_PUTNODE);
 
     ramfs_model_write_u64_le(&message.payload[8], node);
     ramfs_model_write_u32_le(&message.payload[16], count);
@@ -120,38 +120,38 @@ static bool execute_call(
     enum model_operation operation,
     uint32_t detail,
     const struct micros_ipc_message *message,
-    enum micros_ramfs_result expected_result,
+    enum ramfs_result expected_result,
     const struct model_fields *expected_fields
 )
 {
-    struct micros_ramfs_reply_action action;
-    enum micros_ramfs_result actual_result;
+    struct ramfs_reply_action action;
+    enum ramfs_result actual_result;
 
     ramfs_model_record_operation(selected, operation, detail);
     MODEL_EXPECT(
         selected,
-        micros_ramfs_handle_call(
+        ramfs_handle_call(
             &selected->production,
             message,
             &ramfs_model_io,
             &action
-        ) == MICROS_RAMFS_CORE_OK
+        ) == RAMFS_CORE_OK
     );
-    actual_result = (enum micros_ramfs_result)(int32_t)read_u32_le(
+    actual_result = (enum ramfs_result)(int32_t)read_u32_le(
         &action.message.payload[8]
     );
     MODEL_EXPECT(selected, action.active);
     MODEL_EXPECT(selected, action.reply_token == message->reply_token);
     MODEL_EXPECT(
         selected,
-        action.message.type == MICROS_RAMFS_MESSAGE_RESULT
+        action.message.type == RAMFS_MESSAGE_RESULT
     );
     MODEL_EXPECT(
         selected,
         read_u32_le(&action.message.payload[4]) == message->type
     );
     MODEL_EXPECT(selected, actual_result == expected_result);
-    if (expected_result == MICROS_RAMFS_RESULT_OK) {
+    if (expected_result == RAMFS_RESULT_OK) {
         MODEL_EXPECT(
             selected,
             read_u64_le(&action.message.payload[16])
@@ -196,7 +196,7 @@ static bool execute_call(
         ) == 0
     );
     MODEL_EXPECT(selected, ramfs_model_compare_state(selected));
-    if (expected_result == MICROS_RAMFS_RESULT_NO_SPACE) {
+    if (expected_result == RAMFS_RESULT_NO_SPACE) {
         ++selected->coverage.no_space;
     }
     return true;
@@ -212,9 +212,9 @@ static void prepare_bus(struct ramfs_model *selected, uint8_t fill)
 bool ramfs_model_execute_mount(struct ramfs_model *selected)
 {
     struct micros_ipc_message message =
-        request(MICROS_RAMFS_MESSAGE_MOUNT);
+        request(RAMFS_MESSAGE_MOUNT);
     struct model_fields fields = {0};
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
 
     prepare_bus(selected, 0xa5);
     result = ramfs_model_reference_mount(&selected->reference, &fields);
@@ -241,7 +241,7 @@ bool ramfs_model_execute_lookup(
 {
     struct micros_ipc_message message;
     struct model_fields fields = {0};
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
 
     prepare_bus(selected, 0);
     memcpy(selected->bus.storage, path, length);
@@ -249,7 +249,7 @@ bool ramfs_model_execute_lookup(
     selected->bus.reject = reject;
     message = lookup_request(start, root, (uint32_t)length);
     if (reject) {
-        result = MICROS_RAMFS_RESULT_GRANT;
+        result = RAMFS_RESULT_GRANT;
         ++selected->coverage.grant_failure;
     } else {
         result = ramfs_model_reference_lookup(
@@ -291,11 +291,11 @@ bool ramfs_model_execute_create(
 {
     struct micros_ipc_message message;
     struct model_fields fields = {0};
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
     uint32_t mode = (
-        type == MICROS_RAMFS_MESSAGE_MKDIR
-            ? MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755)
-            : MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644)
+        type == RAMFS_MESSAGE_MKDIR
+            ? RAMFS_MODE_DIRECTORY | UINT32_C(0755)
+            : RAMFS_MODE_REGULAR | UINT32_C(0644)
     );
     size_t length = strlen(name) + 1;
 
@@ -317,14 +317,14 @@ bool ramfs_model_execute_create(
         length,
         &fields
     );
-    if (type == MICROS_RAMFS_MESSAGE_MKDIR) {
+    if (type == RAMFS_MESSAGE_MKDIR) {
         ++selected->coverage.mkdir;
     } else {
         ++selected->coverage.create;
     }
     return execute_call(
         selected,
-        type == MICROS_RAMFS_MESSAGE_MKDIR
+        type == RAMFS_MESSAGE_MKDIR
             ? MODEL_OPERATION_MKDIR
             : MODEL_OPERATION_CREATE,
         (uint32_t)selected->reference.node_count,
@@ -344,13 +344,13 @@ bool ramfs_model_execute_write(
 {
     struct micros_ipc_message message;
     struct model_fields fields = {0};
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
 
     prepare_bus(selected, 0);
     memcpy(selected->bus.storage, bytes, count);
     memcpy(selected->bus.expected, bytes, count);
     message = transfer_request(
-        MICROS_RAMFS_MESSAGE_WRITE,
+        RAMFS_MESSAGE_WRITE,
         handle,
         offset,
         count
@@ -367,7 +367,7 @@ bool ramfs_model_execute_write(
     return execute_call(
         selected,
         MODEL_OPERATION_WRITE,
-        (uint32_t)(offset / MICROS_RAMFS_BLOCK_SIZE),
+        (uint32_t)(offset / RAMFS_BLOCK_SIZE),
         &message,
         result,
         &fields
@@ -383,11 +383,11 @@ bool ramfs_model_execute_read(
 {
     struct micros_ipc_message message;
     struct model_fields fields = {0};
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
 
     prepare_bus(selected, 0xa5);
     message = transfer_request(
-        MICROS_RAMFS_MESSAGE_READ,
+        RAMFS_MESSAGE_READ,
         handle,
         offset,
         count
@@ -419,11 +419,11 @@ bool ramfs_model_execute_getdents(
 {
     struct micros_ipc_message message;
     struct model_fields fields = {0};
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
 
     if (
         selected->directory_cursor
-            == MICROS_RAMFS_DIRECTORY_CURSOR_END
+            == RAMFS_DIRECTORY_CURSOR_END
     ) {
         selected->directory_cursor = 0;
     }
@@ -441,7 +441,7 @@ bool ramfs_model_execute_getdents(
         selected->bus.expected,
         &fields
     );
-    if (result == MICROS_RAMFS_RESULT_OK) {
+    if (result == RAMFS_RESULT_OK) {
         selected->directory_cursor = fields.position;
     }
     ++selected->coverage.getdents;
@@ -464,7 +464,7 @@ bool ramfs_model_execute_putnode(
     struct micros_ipc_message message =
         putnode_request(handle, count);
     struct model_fields fields = {0};
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
 
     prepare_bus(selected, 0xa5);
     result = ramfs_model_reference_putnode(
@@ -486,7 +486,7 @@ bool ramfs_model_execute_putnode(
 bool ramfs_model_execute_stale(struct ramfs_model *selected)
 {
     struct micros_ipc_message message =
-        putnode_request(micros_ramfs_handle(2, 2), 1);
+        putnode_request(ramfs_handle(2, 2), 1);
     struct model_fields fields = {0};
 
     prepare_bus(selected, 0xa5);
@@ -496,7 +496,7 @@ bool ramfs_model_execute_stale(struct ramfs_model *selected)
         MODEL_OPERATION_STALE,
         2,
         &message,
-        MICROS_RAMFS_RESULT_NODE,
+        RAMFS_RESULT_NODE,
         &fields
     );
 }
@@ -504,7 +504,7 @@ bool ramfs_model_execute_stale(struct ramfs_model *selected)
 bool ramfs_model_execute_malformed(struct ramfs_model *selected)
 {
     struct micros_ipc_message message =
-        request(MICROS_RAMFS_MESSAGE_READ);
+        request(RAMFS_MESSAGE_READ);
     struct model_fields fields = {0};
 
     ramfs_model_write_u32_le(&message.payload[4], 1);
@@ -515,7 +515,7 @@ bool ramfs_model_execute_malformed(struct ramfs_model *selected)
         MODEL_OPERATION_MALFORMED,
         1,
         &message,
-        MICROS_RAMFS_RESULT_MALFORMED,
+        RAMFS_RESULT_MALFORMED,
         &fields
     );
 }

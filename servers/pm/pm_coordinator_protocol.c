@@ -359,7 +359,7 @@ static bool vfs_success_output_is_valid(
 
         return (result->output[0] >> 16) == 0U
             && lo < MICROS_MNT_NS_CAPACITY
-            && hi < MICROS_NET_NS_CAPACITY
+            && hi < NET_NS_CAPACITY
             && outputs_are_zero(result->output, 1);
     }
     if (command == MICROS_VFS_CONTROL_POP_BG_TTIN) {

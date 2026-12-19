@@ -35,12 +35,12 @@ static void route_refresh_cfg_gateway(struct micros_net_state *state)
     uint16_t best_metric = UINT16_MAX;
     bool found = false;
 
-    for (size_t i = 0; i < MICROS_NET_ROUTE_CAPACITY; ++i) {
-        const struct micros_net_route_entry *r = &state->ns_routes[0][i];
+    for (size_t i = 0; i < NET_ROUTE_CAPACITY; ++i) {
+        const struct net_route_entry *r = &state->ns_routes[0][i];
 
         if (
             r->in_use
-            && r->iface == MICROS_NET_IFACE_ETH0
+            && r->iface == NET_IFACE_ETH0
             && r->dest_be == 0U
             && r->mask_be == 0U
             && r->gateway_be != 0U
@@ -68,12 +68,12 @@ static bool route_insert_slot(
     uint8_t flags
 )
 {
-    if (ns >= MICROS_NET_NS_MAX) {
+    if (ns >= NET_NS_MAX) {
         return false;
     }
-    for (size_t i = 0; i < MICROS_NET_ROUTE_CAPACITY; ++i) {
+    for (size_t i = 0; i < NET_ROUTE_CAPACITY; ++i) {
         if (!state->ns_routes[ns][i].in_use) {
-            state->ns_routes[ns][i] = (struct micros_net_route_entry){
+            state->ns_routes[ns][i] = (struct net_route_entry){
                 .in_use = true,
                 .is_system = is_system,
                 .iface = iface,
@@ -150,12 +150,12 @@ static bool route6_insert_slot(
     uint8_t flags
 )
 {
-    if (ns >= MICROS_NET_NS_MAX) {
+    if (ns >= NET_NS_MAX) {
         return false;
     }
-    for (size_t i = 0U; i < MICROS_NET_ROUTE6_CAPACITY; ++i) {
+    for (size_t i = 0U; i < NET_ROUTE6_CAPACITY; ++i) {
         if (!state->ns_routes_v6[ns][i].in_use) {
-            struct micros_net_route6_entry *r = &state->ns_routes_v6[ns][i];
+            struct net_route6_entry *r = &state->ns_routes_v6[ns][i];
 
             net_zero(r, sizeof(*r));
             r->in_use = true;
@@ -177,19 +177,19 @@ static bool route6_insert_slot(
 
 static void net_route6_sync_system_ns(struct micros_net_state *state, uint8_t ns)
 {
-    if (state == NULL || ns >= MICROS_NET_NS_MAX || !state->netns[ns].in_use) {
+    if (state == NULL || ns >= NET_NS_MAX || !state->netns[ns].in_use) {
         return;
     }
     bool has_lo = false;
     bool has_user_default = false;
 
-    for (size_t i = 0U; i < MICROS_NET_ROUTE6_CAPACITY; ++i) {
-        struct micros_net_route6_entry *r = &state->ns_routes_v6[ns][i];
+    for (size_t i = 0U; i < NET_ROUTE6_CAPACITY; ++i) {
+        struct net_route6_entry *r = &state->ns_routes_v6[ns][i];
 
         if (!r->in_use) {
             continue;
         }
-        if (r->iface == MICROS_NET_IFACE_LO && r->is_system) {
+        if (r->iface == NET_IFACE_LO && r->is_system) {
             has_lo = true;
             continue;
         }
@@ -205,26 +205,26 @@ static void net_route6_sync_system_ns(struct micros_net_state *state, uint8_t ns
         static const uint8_t lo6[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
 
         (void)route6_insert_slot(
-            state, ns, true, MICROS_NET_IFACE_LO, lo6, 128U, NULL, 0U,
-            MICROS_NET_RTF_UP | MICROS_NET_RTF_HOST | MICROS_NET_RTF_SYSTEM
+            state, ns, true, NET_IFACE_LO, lo6, 128U, NULL, 0U,
+            NET_RTF_UP | NET_RTF_HOST | NET_RTF_SYSTEM
         );
     }
     if (ns == 0U) {
         if (!net_ipv6_is_zero(state->cfg.ipv6_global) && state->cfg.ipv6_prefix_len > 0U) {
-            uint8_t fl = MICROS_NET_RTF_UP | MICROS_NET_RTF_SYSTEM
-                | (state->cfg.ipv6_prefix_len == 128U ? MICROS_NET_RTF_HOST : 0U);
+            uint8_t fl = NET_RTF_UP | NET_RTF_SYSTEM
+                | (state->cfg.ipv6_prefix_len == 128U ? NET_RTF_HOST : 0U);
 
             (void)route6_insert_slot(
-                state, 0U, true, MICROS_NET_IFACE_ETH0,
+                state, 0U, true, NET_IFACE_ETH0,
                 state->cfg.ipv6_global, state->cfg.ipv6_prefix_len, NULL, 0U, fl
             );
         }
         if (!net_ipv6_is_zero(state->wg.ipv6) && state->wg.ipv6_prefix_len > 0U) {
-            uint8_t fl = MICROS_NET_RTF_UP | MICROS_NET_RTF_SYSTEM
-                | (state->wg.ipv6_prefix_len == 128U ? MICROS_NET_RTF_HOST : 0U);
+            uint8_t fl = NET_RTF_UP | NET_RTF_SYSTEM
+                | (state->wg.ipv6_prefix_len == 128U ? NET_RTF_HOST : 0U);
 
             (void)route6_insert_slot(
-                state, 0U, true, MICROS_NET_IFACE_WG0,
+                state, 0U, true, NET_IFACE_WG0,
                 state->wg.ipv6, state->wg.ipv6_prefix_len, NULL, 0U, fl
             );
         }
@@ -232,39 +232,39 @@ static void net_route6_sync_system_ns(struct micros_net_state *state, uint8_t ns
             static const uint8_t zero6[16] = {0};
 
             (void)route6_insert_slot(
-                state, 0U, true, MICROS_NET_IFACE_ETH0, zero6, 0U, state->cfg.gateway_v6, 100U,
-                MICROS_NET_RTF_UP | MICROS_NET_RTF_GATEWAY | MICROS_NET_RTF_SYSTEM
+                state, 0U, true, NET_IFACE_ETH0, zero6, 0U, state->cfg.gateway_v6, 100U,
+                NET_RTF_UP | NET_RTF_GATEWAY | NET_RTF_SYSTEM
             );
         }
     }
-    for (uint8_t v = 0U; v < MICROS_NET_VETH_EP_CAPACITY; ++v) {
-        const struct micros_net_veth_ep *ep = &state->veth[v];
+    for (uint8_t v = 0U; v < NET_VETH_EP_CAPACITY; ++v) {
+        const struct net_veth_ep *ep = &state->veth[v];
 
         if (!ep->in_use || ep->net_ns != ns
-            || ep->master_bridge < MICROS_NET_BRIDGE_CAPACITY
+            || ep->master_bridge < NET_BRIDGE_CAPACITY
             || net_ipv6_is_zero(ep->ipv6) || ep->ipv6_prefix_len == 0U) {
             continue;
         }
-        uint8_t fl = MICROS_NET_RTF_UP | MICROS_NET_RTF_SYSTEM
-            | (ep->ipv6_prefix_len == 128U ? MICROS_NET_RTF_HOST : 0U);
+        uint8_t fl = NET_RTF_UP | NET_RTF_SYSTEM
+            | (ep->ipv6_prefix_len == 128U ? NET_RTF_HOST : 0U);
 
         (void)route6_insert_slot(
-            state, ns, true, (uint8_t)(MICROS_NET_IFACE_VETH_BASE + v),
+            state, ns, true, (uint8_t)(NET_IFACE_VETH_BASE + v),
             ep->ipv6, ep->ipv6_prefix_len, NULL, 0U, fl
         );
     }
-    for (uint8_t b = 0U; b < MICROS_NET_BRIDGE_CAPACITY; ++b) {
-        const struct micros_net_bridge *br = &state->bridges[b];
+    for (uint8_t b = 0U; b < NET_BRIDGE_CAPACITY; ++b) {
+        const struct net_bridge *br = &state->bridges[b];
 
         if (!br->in_use || br->net_ns != ns
             || net_ipv6_is_zero(br->ipv6) || br->ipv6_prefix_len == 0U) {
             continue;
         }
-        uint8_t fl = MICROS_NET_RTF_UP | MICROS_NET_RTF_SYSTEM
-            | (br->ipv6_prefix_len == 128U ? MICROS_NET_RTF_HOST : 0U);
+        uint8_t fl = NET_RTF_UP | NET_RTF_SYSTEM
+            | (br->ipv6_prefix_len == 128U ? NET_RTF_HOST : 0U);
 
         (void)route6_insert_slot(
-            state, ns, true, (uint8_t)(MICROS_NET_IFACE_BRIDGE_BASE + b),
+            state, ns, true, (uint8_t)(NET_IFACE_BRIDGE_BASE + b),
             br->ipv6, br->ipv6_prefix_len, NULL, 0U, fl
         );
     }
@@ -272,7 +272,7 @@ static void net_route6_sync_system_ns(struct micros_net_state *state, uint8_t ns
 
 void net_route_clear_ns(struct micros_net_state *state, uint8_t ns)
 {
-    if (state == NULL || ns >= MICROS_NET_NS_MAX) {
+    if (state == NULL || ns >= NET_NS_MAX) {
         return;
     }
     net_zero(state->ns_routes[ns], sizeof(state->ns_routes[ns]));
@@ -281,15 +281,15 @@ void net_route_clear_ns(struct micros_net_state *state, uint8_t ns)
 
 void net_route_remove_iface(struct micros_net_state *state, uint8_t ns, uint8_t iface)
 {
-    if (state == NULL || ns >= MICROS_NET_NS_MAX) {
+    if (state == NULL || ns >= NET_NS_MAX) {
         return;
     }
-    for (size_t i = 0; i < MICROS_NET_ROUTE_CAPACITY; ++i) {
+    for (size_t i = 0; i < NET_ROUTE_CAPACITY; ++i) {
         if (state->ns_routes[ns][i].in_use && state->ns_routes[ns][i].iface == iface) {
             state->ns_routes[ns][i].in_use = false;
         }
     }
-    for (size_t i = 0U; i < MICROS_NET_ROUTE6_CAPACITY; ++i) {
+    for (size_t i = 0U; i < NET_ROUTE6_CAPACITY; ++i) {
         if (state->ns_routes_v6[ns][i].in_use && state->ns_routes_v6[ns][i].iface == iface) {
             state->ns_routes_v6[ns][i].in_use = false;
         }
@@ -298,30 +298,30 @@ void net_route_remove_iface(struct micros_net_state *state, uint8_t ns, uint8_t 
 
 void net_route_sync_system_ns(struct micros_net_state *state, uint8_t ns)
 {
-    if (state == NULL || ns >= MICROS_NET_NS_MAX || !state->netns[ns].in_use) {
+    if (state == NULL || ns >= NET_NS_MAX || !state->netns[ns].in_use) {
         return;
     }
     bool has_user_default = false;
     bool has_lo = false;
 
-    for (size_t i = 0; i < MICROS_NET_ROUTE_CAPACITY; ++i) {
-        struct micros_net_route_entry *r = &state->ns_routes[ns][i];
+    for (size_t i = 0; i < NET_ROUTE_CAPACITY; ++i) {
+        struct net_route_entry *r = &state->ns_routes[ns][i];
 
         if (!r->in_use) {
             continue;
         }
-        if (r->iface == MICROS_NET_IFACE_LO && r->is_system) {
+        if (r->iface == NET_IFACE_LO && r->is_system) {
             has_lo = true;
             continue;
         }
-        if (r->is_system && (r->iface == MICROS_NET_IFACE_ETH0
-                             || r->iface == MICROS_NET_IFACE_WG0
-                             || MICROS_NET_IFACE_IS_VETH(r->iface)
-                             || MICROS_NET_IFACE_IS_BRIDGE(r->iface))) {
+        if (r->is_system && (r->iface == NET_IFACE_ETH0
+                             || r->iface == NET_IFACE_WG0
+                             || NET_IFACE_IS_VETH(r->iface)
+                             || NET_IFACE_IS_BRIDGE(r->iface))) {
             r->in_use = false;
             continue;
         }
-        if (ns == 0U && !r->is_system && r->iface == MICROS_NET_IFACE_ETH0
+        if (ns == 0U && !r->is_system && r->iface == NET_IFACE_ETH0
             && r->dest_be == 0U && r->mask_be == 0U) {
             has_user_default = true;
         }
@@ -332,13 +332,13 @@ void net_route_sync_system_ns(struct micros_net_state *state, uint8_t ns)
             state,
             ns,
             true,
-            MICROS_NET_IFACE_LO,
+            NET_IFACE_LO,
             net_ipv4_make(127U, 0U, 0U, 0U),
             net_ipv4_make(255U, 0U, 0U, 0U),
             8U,
             0U,
             0U,
-            MICROS_NET_RTF_UP | MICROS_NET_RTF_SYSTEM
+            NET_RTF_UP | NET_RTF_SYSTEM
         );
     }
 
@@ -348,11 +348,11 @@ void net_route_sync_system_ns(struct micros_net_state *state, uint8_t ns)
 
             if (route_mask_to_prefix(state->cfg.netmask_be, &pfx)) {
                 uint32_t net_be = state->cfg.ipv4_be & state->cfg.netmask_be;
-                uint8_t fl = MICROS_NET_RTF_UP | MICROS_NET_RTF_SYSTEM
-                    | (pfx == 32U ? MICROS_NET_RTF_HOST : 0U);
+                uint8_t fl = NET_RTF_UP | NET_RTF_SYSTEM
+                    | (pfx == 32U ? NET_RTF_HOST : 0U);
 
                 (void)route_insert_slot(
-                    state, 0U, true, MICROS_NET_IFACE_ETH0,
+                    state, 0U, true, NET_IFACE_ETH0,
                     net_be, state->cfg.netmask_be, pfx, 0U, 0U, fl
                 );
             }
@@ -362,29 +362,29 @@ void net_route_sync_system_ns(struct micros_net_state *state, uint8_t ns)
 
             if (route_mask_to_prefix(state->wg.netmask_be, &pfx)) {
                 uint32_t net_be = state->wg.ipv4_be & state->wg.netmask_be;
-                uint8_t fl = MICROS_NET_RTF_UP | MICROS_NET_RTF_SYSTEM
-                    | (pfx == 32U ? MICROS_NET_RTF_HOST : 0U);
+                uint8_t fl = NET_RTF_UP | NET_RTF_SYSTEM
+                    | (pfx == 32U ? NET_RTF_HOST : 0U);
 
                 (void)route_insert_slot(
-                    state, 0U, true, MICROS_NET_IFACE_WG0,
+                    state, 0U, true, NET_IFACE_WG0,
                     net_be, state->wg.netmask_be, pfx, 0U, 0U, fl
                 );
             }
         }
         if (state->cfg.gateway_v4_be != 0U && !has_user_default) {
             (void)route_insert_slot(
-                state, 0U, true, MICROS_NET_IFACE_ETH0,
+                state, 0U, true, NET_IFACE_ETH0,
                 0U, 0U, 0U, state->cfg.gateway_v4_be, 100U,
-                MICROS_NET_RTF_UP | MICROS_NET_RTF_GATEWAY | MICROS_NET_RTF_SYSTEM
+                NET_RTF_UP | NET_RTF_GATEWAY | NET_RTF_SYSTEM
             );
         }
     }
 
-    for (uint8_t v = 0U; v < MICROS_NET_VETH_EP_CAPACITY; ++v) {
-        const struct micros_net_veth_ep *ep = &state->veth[v];
+    for (uint8_t v = 0U; v < NET_VETH_EP_CAPACITY; ++v) {
+        const struct net_veth_ep *ep = &state->veth[v];
 
         if (!ep->in_use || ep->net_ns != ns
-            || ep->master_bridge < MICROS_NET_BRIDGE_CAPACITY
+            || ep->master_bridge < NET_BRIDGE_CAPACITY
             || ep->ipv4_be == 0U || ep->netmask_be == 0U) {
             continue;
         }
@@ -392,17 +392,17 @@ void net_route_sync_system_ns(struct micros_net_state *state, uint8_t ns)
 
         if (route_mask_to_prefix(ep->netmask_be, &pfx)) {
             uint32_t net_be = ep->ipv4_be & ep->netmask_be;
-            uint8_t fl = MICROS_NET_RTF_UP | MICROS_NET_RTF_SYSTEM
-                | (pfx == 32U ? MICROS_NET_RTF_HOST : 0U);
+            uint8_t fl = NET_RTF_UP | NET_RTF_SYSTEM
+                | (pfx == 32U ? NET_RTF_HOST : 0U);
 
             (void)route_insert_slot(
-                state, ns, true, (uint8_t)(MICROS_NET_IFACE_VETH_BASE + v),
+                state, ns, true, (uint8_t)(NET_IFACE_VETH_BASE + v),
                 net_be, ep->netmask_be, pfx, 0U, 0U, fl
             );
         }
     }
-    for (uint8_t b = 0U; b < MICROS_NET_BRIDGE_CAPACITY; ++b) {
-        const struct micros_net_bridge *br = &state->bridges[b];
+    for (uint8_t b = 0U; b < NET_BRIDGE_CAPACITY; ++b) {
+        const struct net_bridge *br = &state->bridges[b];
 
         if (!br->in_use || br->net_ns != ns || br->ipv4_be == 0U || br->netmask_be == 0U) {
             continue;
@@ -411,11 +411,11 @@ void net_route_sync_system_ns(struct micros_net_state *state, uint8_t ns)
 
         if (route_mask_to_prefix(br->netmask_be, &pfx)) {
             uint32_t net_be = br->ipv4_be & br->netmask_be;
-            uint8_t fl = MICROS_NET_RTF_UP | MICROS_NET_RTF_SYSTEM
-                | (pfx == 32U ? MICROS_NET_RTF_HOST : 0U);
+            uint8_t fl = NET_RTF_UP | NET_RTF_SYSTEM
+                | (pfx == 32U ? NET_RTF_HOST : 0U);
 
             (void)route_insert_slot(
-                state, ns, true, (uint8_t)(MICROS_NET_IFACE_BRIDGE_BASE + b),
+                state, ns, true, (uint8_t)(NET_IFACE_BRIDGE_BASE + b),
                 net_be, br->netmask_be, pfx, 0U, 0U, fl
             );
         }
@@ -443,25 +443,25 @@ void net_route_init(struct micros_net_state *state)
 
 static bool route_iface_is_up(const struct micros_net_state *state, uint8_t ns, uint8_t iface)
 {
-    if (iface == MICROS_NET_IFACE_LO) {
+    if (iface == NET_IFACE_LO) {
         return true;
     }
-    if (iface == MICROS_NET_IFACE_ETH0) {
+    if (iface == NET_IFACE_ETH0) {
         return ns == 0U && state->cfg.link_up;
     }
-    if (iface == MICROS_NET_IFACE_WG0) {
+    if (iface == NET_IFACE_WG0) {
         return ns == 0U && state->wg.link_up && !state->wg.encapsulating;
     }
-    if (MICROS_NET_IFACE_IS_VETH(iface)) {
-        uint8_t slot = MICROS_NET_IFACE_VETH_SLOT(iface);
+    if (NET_IFACE_IS_VETH(iface)) {
+        uint8_t slot = NET_IFACE_VETH_SLOT(iface);
 
         return state->veth[slot].in_use
             && state->veth[slot].net_ns == ns
             && state->veth[slot].link_up
-            && state->veth[slot].master_bridge >= MICROS_NET_BRIDGE_CAPACITY;
+            && state->veth[slot].master_bridge >= NET_BRIDGE_CAPACITY;
     }
-    if (MICROS_NET_IFACE_IS_BRIDGE(iface)) {
-        uint8_t slot = MICROS_NET_IFACE_BRIDGE_SLOT(iface);
+    if (NET_IFACE_IS_BRIDGE(iface)) {
+        uint8_t slot = NET_IFACE_BRIDGE_SLOT(iface);
 
         return state->bridges[slot].in_use
             && state->bridges[slot].net_ns == ns
@@ -476,18 +476,18 @@ uint8_t net_route_peek_iface_v4(
     uint32_t dst_be
 )
 {
-    if (state == NULL || ns >= MICROS_NET_NS_MAX) {
-        return MICROS_NET_IFACE_ANY;
+    if (state == NULL || ns >= NET_NS_MAX) {
+        return NET_IFACE_ANY;
     }
     if (dst_be == UINT32_C(0xffffffff)) {
-        return (ns == 0U && state->cfg.link_up) ? MICROS_NET_IFACE_ETH0 : MICROS_NET_IFACE_ANY;
+        return (ns == 0U && state->cfg.link_up) ? NET_IFACE_ETH0 : NET_IFACE_ANY;
     }
-    const struct micros_net_route_entry *best = NULL;
+    const struct net_route_entry *best = NULL;
 
-    for (size_t i = 0; i < MICROS_NET_ROUTE_CAPACITY; ++i) {
-        const struct micros_net_route_entry *r = &state->ns_routes[ns][i];
+    for (size_t i = 0; i < NET_ROUTE_CAPACITY; ++i) {
+        const struct net_route_entry *r = &state->ns_routes[ns][i];
 
-        if (!r->in_use || (r->flags & MICROS_NET_RTF_UP) == 0U) {
+        if (!r->in_use || (r->flags & NET_RTF_UP) == 0U) {
             continue;
         }
         if (!route_iface_is_up(state, ns, r->iface)) {
@@ -504,7 +504,7 @@ uint8_t net_route_peek_iface_v4(
             best = r;
         }
     }
-    return best != NULL ? best->iface : MICROS_NET_IFACE_ANY;
+    return best != NULL ? best->iface : NET_IFACE_ANY;
 }
 
 bool net_route_lookup_v4(
@@ -515,7 +515,7 @@ bool net_route_lookup_v4(
     uint8_t *iface_out
 )
 {
-    if (state == NULL || next_hop_out == NULL || iface_out == NULL || ns >= MICROS_NET_NS_MAX) {
+    if (state == NULL || next_hop_out == NULL || iface_out == NULL || ns >= NET_NS_MAX) {
         return false;
     }
     if (dst_be == UINT32_C(0xffffffff)) {
@@ -523,16 +523,16 @@ bool net_route_lookup_v4(
             return false;
         }
         *next_hop_out = UINT32_C(0xffffffff);
-        *iface_out = MICROS_NET_IFACE_ETH0;
+        *iface_out = NET_IFACE_ETH0;
         return true;
     }
 
-    struct micros_net_route_entry *best = NULL;
+    struct net_route_entry *best = NULL;
 
-    for (size_t i = 0; i < MICROS_NET_ROUTE_CAPACITY; ++i) {
-        struct micros_net_route_entry *r = &state->ns_routes[ns][i];
+    for (size_t i = 0; i < NET_ROUTE_CAPACITY; ++i) {
+        struct net_route_entry *r = &state->ns_routes[ns][i];
 
-        if (!r->in_use || (r->flags & MICROS_NET_RTF_UP) == 0U) {
+        if (!r->in_use || (r->flags & NET_RTF_UP) == 0U) {
             continue;
         }
         if (!route_iface_is_up(state, ns, r->iface)) {
@@ -564,55 +564,55 @@ static uint8_t route6_find_linklocal_iface(
     const uint8_t dst[16]
 )
 {
-    for (uint8_t v = 0U; v < MICROS_NET_VETH_EP_CAPACITY; ++v) {
-        const struct micros_net_veth_ep *ep = &state->veth[v];
+    for (uint8_t v = 0U; v < NET_VETH_EP_CAPACITY; ++v) {
+        const struct net_veth_ep *ep = &state->veth[v];
 
         if (!ep->in_use || ep->net_ns != ns || !ep->link_up) {
             continue;
         }
         uint8_t ps = ep->peer_slot;
 
-        if (ps >= MICROS_NET_VETH_EP_CAPACITY || !state->veth[ps].in_use) {
+        if (ps >= NET_VETH_EP_CAPACITY || !state->veth[ps].in_use) {
             continue;
         }
-        if (ep->master_bridge < MICROS_NET_BRIDGE_CAPACITY) {
+        if (ep->master_bridge < NET_BRIDGE_CAPACITY) {
             if (net_eq(dst, state->veth[ps].ipv6_ll, 16U)) {
                 if (state->bridges[ep->master_bridge].in_use
                     && state->bridges[ep->master_bridge].link_up) {
-                    return (uint8_t)(MICROS_NET_IFACE_BRIDGE_BASE + ep->master_bridge);
+                    return (uint8_t)(NET_IFACE_BRIDGE_BASE + ep->master_bridge);
                 }
             }
             continue;
         }
         if (net_eq(dst, state->veth[ps].ipv6_ll, 16U)) {
-            return (uint8_t)(MICROS_NET_IFACE_VETH_BASE + v);
+            return (uint8_t)(NET_IFACE_VETH_BASE + v);
         }
         uint8_t pbr = state->veth[ps].master_bridge;
 
-        if (pbr < MICROS_NET_BRIDGE_CAPACITY
+        if (pbr < NET_BRIDGE_CAPACITY
             && state->bridges[pbr].in_use
             && state->bridges[pbr].link_up) {
             if (net_eq(dst, state->bridges[pbr].ipv6_ll, 16U)) {
-                return (uint8_t)(MICROS_NET_IFACE_VETH_BASE + v);
+                return (uint8_t)(NET_IFACE_VETH_BASE + v);
             }
-            for (uint8_t q = 0U; q < MICROS_NET_VETH_EP_CAPACITY; ++q) {
+            for (uint8_t q = 0U; q < NET_VETH_EP_CAPACITY; ++q) {
                 if (q == ps || !state->veth[q].in_use || !state->veth[q].link_up
                     || state->veth[q].master_bridge != pbr) {
                     continue;
                 }
                 uint8_t qp = state->veth[q].peer_slot;
 
-                if (qp < MICROS_NET_VETH_EP_CAPACITY && state->veth[qp].in_use
+                if (qp < NET_VETH_EP_CAPACITY && state->veth[qp].in_use
                     && net_eq(dst, state->veth[qp].ipv6_ll, 16U)) {
-                    return (uint8_t)(MICROS_NET_IFACE_VETH_BASE + v);
+                    return (uint8_t)(NET_IFACE_VETH_BASE + v);
                 }
             }
         }
     }
     if (ns == 0U && state->cfg.link_up) {
-        return MICROS_NET_IFACE_ETH0;
+        return NET_IFACE_ETH0;
     }
-    return MICROS_NET_IFACE_ANY;
+    return NET_IFACE_ANY;
 }
 
 uint32_t net_iface_mtu(
@@ -622,28 +622,28 @@ uint32_t net_iface_mtu(
 )
 {
     if (state == NULL) {
-        return MICROS_NET_MTU_DEFAULT;
+        return NET_MTU_DEFAULT;
     }
-    if (iface == MICROS_NET_IFACE_WG0) {
-        return state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT;
+    if (iface == NET_IFACE_WG0) {
+        return state->wg.mtu != 0U ? state->wg.mtu : NET_WG_MTU_DEFAULT;
     }
-    if (MICROS_NET_IFACE_IS_VETH(iface)) {
-        uint8_t vs = MICROS_NET_IFACE_VETH_SLOT(iface);
+    if (NET_IFACE_IS_VETH(iface)) {
+        uint8_t vs = NET_IFACE_VETH_SLOT(iface);
 
-        return state->veth[vs].mtu != 0U ? state->veth[vs].mtu : MICROS_NET_MTU_DEFAULT;
+        return state->veth[vs].mtu != 0U ? state->veth[vs].mtu : NET_MTU_DEFAULT;
     }
-    if (MICROS_NET_IFACE_IS_BRIDGE(iface)) {
-        uint8_t bs = MICROS_NET_IFACE_BRIDGE_SLOT(iface);
+    if (NET_IFACE_IS_BRIDGE(iface)) {
+        uint8_t bs = NET_IFACE_BRIDGE_SLOT(iface);
 
-        return state->bridges[bs].mtu != 0U ? state->bridges[bs].mtu : MICROS_NET_MTU_DEFAULT;
+        return state->bridges[bs].mtu != 0U ? state->bridges[bs].mtu : NET_MTU_DEFAULT;
     }
-    if (iface == MICROS_NET_IFACE_LO) {
-        return MICROS_NET_MTU_DEFAULT;
+    if (iface == NET_IFACE_LO) {
+        return NET_MTU_DEFAULT;
     }
     if (ns == 0U && state->cfg.mtu != 0U) {
         return state->cfg.mtu;
     }
-    return MICROS_NET_MTU_DEFAULT;
+    return NET_MTU_DEFAULT;
 }
 
 uint8_t net_route6_peek_iface(
@@ -652,27 +652,27 @@ uint8_t net_route6_peek_iface(
     const uint8_t dst[16]
 )
 {
-    if (state == NULL || dst == NULL || ns >= MICROS_NET_NS_MAX) {
-        return MICROS_NET_IFACE_ANY;
+    if (state == NULL || dst == NULL || ns >= NET_NS_MAX) {
+        return NET_IFACE_ANY;
     }
     if (net_ipv6_is_loopback(dst)) {
-        return MICROS_NET_IFACE_LO;
+        return NET_IFACE_LO;
     }
     if (net_ipv6_is_multicast(dst)) {
-        return (ns == 0U && state->cfg.link_up) ? MICROS_NET_IFACE_ETH0 : MICROS_NET_IFACE_ANY;
+        return (ns == 0U && state->cfg.link_up) ? NET_IFACE_ETH0 : NET_IFACE_ANY;
     }
     if (net_ipv6_is_linklocal(dst)) {
         return route6_find_linklocal_iface(state, ns, dst);
     }
     if (ns == 0U && net_wg_is_v6_routed(state, dst)) {
-        return MICROS_NET_IFACE_WG0;
+        return NET_IFACE_WG0;
     }
-    const struct micros_net_route6_entry *best = NULL;
+    const struct net_route6_entry *best = NULL;
 
-    for (size_t i = 0U; i < MICROS_NET_ROUTE6_CAPACITY; ++i) {
-        const struct micros_net_route6_entry *r = &state->ns_routes_v6[ns][i];
+    for (size_t i = 0U; i < NET_ROUTE6_CAPACITY; ++i) {
+        const struct net_route6_entry *r = &state->ns_routes_v6[ns][i];
 
-        if (!r->in_use || (r->flags & MICROS_NET_RTF_UP) == 0U) {
+        if (!r->in_use || (r->flags & NET_RTF_UP) == 0U) {
             continue;
         }
         if (!route_iface_is_up(state, ns, r->iface)) {
@@ -696,10 +696,10 @@ uint8_t net_route6_peek_iface(
         uint8_t vslot = 0U;
 
         if (net_veth_find_v6_egress(state, ns, dst, &vslot)) {
-            return (uint8_t)(MICROS_NET_IFACE_VETH_BASE + vslot);
+            return (uint8_t)(NET_IFACE_VETH_BASE + vslot);
         }
     }
-    return MICROS_NET_IFACE_ANY;
+    return NET_IFACE_ANY;
 }
 
 bool net_route6_lookup(
@@ -711,11 +711,11 @@ bool net_route6_lookup(
 )
 {
     if (state == NULL || dst == NULL || next_hop_out == NULL || iface_out == NULL
-        || ns >= MICROS_NET_NS_MAX) {
+        || ns >= NET_NS_MAX) {
         return false;
     }
     if (net_ipv6_is_loopback(dst)) {
-        *iface_out = MICROS_NET_IFACE_LO;
+        *iface_out = NET_IFACE_LO;
         net_copy(next_hop_out, dst, 16U);
         return true;
     }
@@ -723,14 +723,14 @@ bool net_route6_lookup(
         if (ns != 0U || !state->cfg.link_up) {
             return false;
         }
-        *iface_out = MICROS_NET_IFACE_ETH0;
+        *iface_out = NET_IFACE_ETH0;
         net_copy(next_hop_out, dst, 16U);
         return true;
     }
     if (net_ipv6_is_linklocal(dst)) {
         uint8_t ll_if = route6_find_linklocal_iface(state, ns, dst);
 
-        if (ll_if == MICROS_NET_IFACE_ANY) {
+        if (ll_if == NET_IFACE_ANY) {
             return false;
         }
         *iface_out = ll_if;
@@ -738,16 +738,16 @@ bool net_route6_lookup(
         return true;
     }
     if (ns == 0U && net_wg_is_v6_routed(state, dst)) {
-        *iface_out = MICROS_NET_IFACE_WG0;
+        *iface_out = NET_IFACE_WG0;
         net_copy(next_hop_out, dst, 16U);
         return true;
     }
-    struct micros_net_route6_entry *best = NULL;
+    struct net_route6_entry *best = NULL;
 
-    for (size_t i = 0U; i < MICROS_NET_ROUTE6_CAPACITY; ++i) {
-        struct micros_net_route6_entry *r = &state->ns_routes_v6[ns][i];
+    for (size_t i = 0U; i < NET_ROUTE6_CAPACITY; ++i) {
+        struct net_route6_entry *r = &state->ns_routes_v6[ns][i];
 
-        if (!r->in_use || (r->flags & MICROS_NET_RTF_UP) == 0U) {
+        if (!r->in_use || (r->flags & NET_RTF_UP) == 0U) {
             continue;
         }
         if (!route_iface_is_up(state, ns, r->iface)) {
@@ -778,7 +778,7 @@ bool net_route6_lookup(
         uint8_t vslot = 0U;
 
         if (net_veth_find_v6_egress(state, ns, dst, &vslot)) {
-            *iface_out = (uint8_t)(MICROS_NET_IFACE_VETH_BASE + vslot);
+            *iface_out = (uint8_t)(NET_IFACE_VETH_BASE + vslot);
             net_copy(next_hop_out, dst, 16U);
             return true;
         }
@@ -788,27 +788,27 @@ bool net_route6_lookup(
 
 enum micros_vfs_result net_cfg_iface_set(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req
+    const struct net_config_req *req
 )
 {
-    uint32_t allowed = MICROS_NET_IFACE_SET_LINK_UP
-        | MICROS_NET_IFACE_SET_IPV4
-        | MICROS_NET_IFACE_SET_NETMASK
-        | MICROS_NET_IFACE_SET_MTU
-        | MICROS_NET_IFACE_SET_DNS;
+    uint32_t allowed = NET_IFACE_SET_LINK_UP
+        | NET_IFACE_SET_IPV4
+        | NET_IFACE_SET_NETMASK
+        | NET_IFACE_SET_MTU
+        | NET_IFACE_SET_DNS;
     uint8_t ns = req->caller_net_ns;
     uint8_t iface = net_resolve_iface_name(state, ns, req->ifname, req->u8_a);
 
-    if (iface == MICROS_NET_IFACE_LO) {
+    if (iface == NET_IFACE_LO) {
         return MICROS_VFS_RESULT_PERM;
     }
-    if (MICROS_NET_IFACE_IS_VETH(iface)) {
-        uint8_t slot = MICROS_NET_IFACE_VETH_SLOT(iface);
-        struct micros_net_veth_ep *ep = &state->veth[slot];
-        uint32_t v_allowed = MICROS_NET_IFACE_SET_LINK_UP
-            | MICROS_NET_IFACE_SET_IPV4
-            | MICROS_NET_IFACE_SET_NETMASK
-            | MICROS_NET_IFACE_SET_MTU;
+    if (NET_IFACE_IS_VETH(iface)) {
+        uint8_t slot = NET_IFACE_VETH_SLOT(iface);
+        struct net_veth_ep *ep = &state->veth[slot];
+        uint32_t v_allowed = NET_IFACE_SET_LINK_UP
+            | NET_IFACE_SET_IPV4
+            | NET_IFACE_SET_NETMASK
+            | NET_IFACE_SET_MTU;
 
         if (!ep->in_use || ep->net_ns != ns) {
             return MICROS_VFS_RESULT_NOT_FOUND;
@@ -816,51 +816,51 @@ enum micros_vfs_result net_cfg_iface_set(
         if (req->flags == 0U || (req->flags & ~v_allowed) != 0U) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_LINK_UP) != 0U && req->u8_b > 1U) {
+        if ((req->flags & NET_IFACE_SET_LINK_UP) != 0U && req->u8_b > 1U) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_MTU) != 0U
-            && (req->mtu < MICROS_NET_MTU_MIN || req->mtu > MICROS_NET_MTU_MAX)) {
+        if ((req->flags & NET_IFACE_SET_MTU) != 0U
+            && (req->mtu < NET_MTU_MIN || req->mtu > NET_MTU_MAX)) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_IPV4) != 0U
+        if ((req->flags & NET_IFACE_SET_IPV4) != 0U
             && (req->ipv4_a == UINT32_C(0xffffffff) || net_ipv4_is_loopback(req->ipv4_a))) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
         uint8_t pfx = ep->ipv4_prefix_len;
 
-        if ((req->flags & MICROS_NET_IFACE_SET_NETMASK) != 0U) {
+        if ((req->flags & NET_IFACE_SET_NETMASK) != 0U) {
             if (req->ipv4_b == 0U || !route_mask_to_prefix(req->ipv4_b, &pfx)) {
                 return MICROS_VFS_RESULT_MALFORMED;
             }
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_LINK_UP) != 0U) {
+        if ((req->flags & NET_IFACE_SET_LINK_UP) != 0U) {
             ep->link_up = req->u8_b != 0U;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_MTU) != 0U) {
+        if ((req->flags & NET_IFACE_SET_MTU) != 0U) {
             ep->mtu = req->mtu;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_IPV4) != 0U) {
+        if ((req->flags & NET_IFACE_SET_IPV4) != 0U) {
             ep->ipv4_be = req->ipv4_a;
             if (ep->netmask_be == 0U && req->ipv4_a != 0U) {
                 ep->netmask_be = net_ipv4_make(255U, 255U, 255U, 0U);
                 ep->ipv4_prefix_len = 24U;
             }
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_NETMASK) != 0U) {
+        if ((req->flags & NET_IFACE_SET_NETMASK) != 0U) {
             ep->netmask_be = req->ipv4_b;
             ep->ipv4_prefix_len = pfx;
         }
         net_route_sync_system_ns(state, ns);
         return MICROS_VFS_RESULT_OK;
     }
-    if (MICROS_NET_IFACE_IS_BRIDGE(iface)) {
-        uint8_t bslot = MICROS_NET_IFACE_BRIDGE_SLOT(iface);
-        struct micros_net_bridge *br = &state->bridges[bslot];
-        uint32_t b_allowed = MICROS_NET_IFACE_SET_LINK_UP
-            | MICROS_NET_IFACE_SET_IPV4
-            | MICROS_NET_IFACE_SET_NETMASK
-            | MICROS_NET_IFACE_SET_MTU;
+    if (NET_IFACE_IS_BRIDGE(iface)) {
+        uint8_t bslot = NET_IFACE_BRIDGE_SLOT(iface);
+        struct net_bridge *br = &state->bridges[bslot];
+        uint32_t b_allowed = NET_IFACE_SET_LINK_UP
+            | NET_IFACE_SET_IPV4
+            | NET_IFACE_SET_NETMASK
+            | NET_IFACE_SET_MTU;
 
         if (!br->in_use || br->net_ns != ns) {
             return MICROS_VFS_RESULT_NOT_FOUND;
@@ -868,38 +868,38 @@ enum micros_vfs_result net_cfg_iface_set(
         if (req->flags == 0U || (req->flags & ~b_allowed) != 0U) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_LINK_UP) != 0U && req->u8_b > 1U) {
+        if ((req->flags & NET_IFACE_SET_LINK_UP) != 0U && req->u8_b > 1U) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_MTU) != 0U
-            && (req->mtu < MICROS_NET_MTU_MIN || req->mtu > MICROS_NET_MTU_MAX)) {
+        if ((req->flags & NET_IFACE_SET_MTU) != 0U
+            && (req->mtu < NET_MTU_MIN || req->mtu > NET_MTU_MAX)) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_IPV4) != 0U
+        if ((req->flags & NET_IFACE_SET_IPV4) != 0U
             && (req->ipv4_a == UINT32_C(0xffffffff) || net_ipv4_is_loopback(req->ipv4_a))) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
         uint8_t pfx = br->ipv4_prefix_len;
 
-        if ((req->flags & MICROS_NET_IFACE_SET_NETMASK) != 0U) {
+        if ((req->flags & NET_IFACE_SET_NETMASK) != 0U) {
             if (req->ipv4_b == 0U || !route_mask_to_prefix(req->ipv4_b, &pfx)) {
                 return MICROS_VFS_RESULT_MALFORMED;
             }
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_LINK_UP) != 0U) {
+        if ((req->flags & NET_IFACE_SET_LINK_UP) != 0U) {
             br->link_up = req->u8_b != 0U;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_MTU) != 0U) {
+        if ((req->flags & NET_IFACE_SET_MTU) != 0U) {
             br->mtu = req->mtu;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_IPV4) != 0U) {
+        if ((req->flags & NET_IFACE_SET_IPV4) != 0U) {
             br->ipv4_be = req->ipv4_a;
             if (br->netmask_be == 0U && req->ipv4_a != 0U) {
                 br->netmask_be = net_ipv4_make(255U, 255U, 255U, 0U);
                 br->ipv4_prefix_len = 24U;
             }
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_NETMASK) != 0U) {
+        if ((req->flags & NET_IFACE_SET_NETMASK) != 0U) {
             br->netmask_be = req->ipv4_b;
             br->ipv4_prefix_len = pfx;
         }
@@ -907,31 +907,31 @@ enum micros_vfs_result net_cfg_iface_set(
         return MICROS_VFS_RESULT_OK;
     }
     if (ns != 0U) {
-        return iface == MICROS_NET_IFACE_ANY ? MICROS_VFS_RESULT_NOT_FOUND : MICROS_VFS_RESULT_PERM;
+        return iface == NET_IFACE_ANY ? MICROS_VFS_RESULT_NOT_FOUND : MICROS_VFS_RESULT_PERM;
     }
-    if (iface == MICROS_NET_IFACE_WG0) {
-        uint32_t wg_allowed = MICROS_NET_IFACE_SET_LINK_UP
-            | MICROS_NET_IFACE_SET_IPV4
-            | MICROS_NET_IFACE_SET_NETMASK
-            | MICROS_NET_IFACE_SET_MTU;
+    if (iface == NET_IFACE_WG0) {
+        uint32_t wg_allowed = NET_IFACE_SET_LINK_UP
+            | NET_IFACE_SET_IPV4
+            | NET_IFACE_SET_NETMASK
+            | NET_IFACE_SET_MTU;
 
         if (req->flags == 0U || (req->flags & ~wg_allowed) != 0U) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_LINK_UP) != 0U && req->u8_b > 1U) {
+        if ((req->flags & NET_IFACE_SET_LINK_UP) != 0U && req->u8_b > 1U) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_MTU) != 0U) {
-            if (req->mtu < MICROS_NET_MTU_MIN || req->mtu > MICROS_NET_WG_MTU_MAX) {
+        if ((req->flags & NET_IFACE_SET_MTU) != 0U) {
+            if (req->mtu < NET_MTU_MIN || req->mtu > NET_WG_MTU_MAX) {
                 return MICROS_VFS_RESULT_MALFORMED;
             }
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_IPV4) != 0U) {
+        if ((req->flags & NET_IFACE_SET_IPV4) != 0U) {
             if (req->ipv4_a == UINT32_C(0xffffffff) || net_ipv4_is_loopback(req->ipv4_a)) {
                 return MICROS_VFS_RESULT_MALFORMED;
             }
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_NETMASK) != 0U) {
+        if ((req->flags & NET_IFACE_SET_NETMASK) != 0U) {
             uint8_t pfx = 0U;
 
             if (req->ipv4_b == 0U || !route_mask_to_prefix(req->ipv4_b, &pfx)) {
@@ -940,27 +940,27 @@ enum micros_vfs_result net_cfg_iface_set(
         }
         bool wg_ip_changed = false;
 
-        if ((req->flags & MICROS_NET_IFACE_SET_LINK_UP) != 0U) {
+        if ((req->flags & NET_IFACE_SET_LINK_UP) != 0U) {
             bool up = req->u8_b != 0U;
 
             if (state->wg.link_up && !up) {
-                for (size_t i = 0U; i < MICROS_NET_WG_PEER_CAPACITY; ++i) {
+                for (size_t i = 0U; i < NET_WG_PEER_CAPACITY; ++i) {
                     state->wg.peers[i].staged_len = 0U;
                 }
             }
             state->wg.link_up = up;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_MTU) != 0U) {
+        if ((req->flags & NET_IFACE_SET_MTU) != 0U) {
             state->wg.mtu = req->mtu;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_IPV4) != 0U) {
+        if ((req->flags & NET_IFACE_SET_IPV4) != 0U) {
             state->wg.ipv4_be = req->ipv4_a;
             if (state->wg.netmask_be == 0U && req->ipv4_a != 0U) {
                 state->wg.netmask_be = net_ipv4_make(255U, 255U, 255U, 0U);
             }
             wg_ip_changed = true;
         }
-        if ((req->flags & MICROS_NET_IFACE_SET_NETMASK) != 0U) {
+        if ((req->flags & NET_IFACE_SET_NETMASK) != 0U) {
             state->wg.netmask_be = req->ipv4_b;
             wg_ip_changed = true;
         }
@@ -969,33 +969,33 @@ enum micros_vfs_result net_cfg_iface_set(
         }
         return MICROS_VFS_RESULT_OK;
     }
-    if (iface != MICROS_NET_IFACE_ETH0) {
+    if (iface != NET_IFACE_ETH0) {
         return MICROS_VFS_RESULT_NOT_FOUND;
     }
     if (req->flags == 0U || (req->flags & ~allowed) != 0U) {
         return MICROS_VFS_RESULT_MALFORMED;
     }
-    if ((req->flags & MICROS_NET_IFACE_SET_LINK_UP) != 0U && req->u8_b > 1U) {
+    if ((req->flags & NET_IFACE_SET_LINK_UP) != 0U && req->u8_b > 1U) {
         return MICROS_VFS_RESULT_MALFORMED;
     }
-    if ((req->flags & MICROS_NET_IFACE_SET_MTU) != 0U) {
-        if (req->mtu < MICROS_NET_MTU_MIN || req->mtu > MICROS_NET_MTU_MAX) {
+    if ((req->flags & NET_IFACE_SET_MTU) != 0U) {
+        if (req->mtu < NET_MTU_MIN || req->mtu > NET_MTU_MAX) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
     }
-    if ((req->flags & MICROS_NET_IFACE_SET_IPV4) != 0U) {
+    if ((req->flags & NET_IFACE_SET_IPV4) != 0U) {
         if (req->ipv4_a == UINT32_C(0xffffffff) || net_ipv4_is_loopback(req->ipv4_a)) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
     }
-    if ((req->flags & MICROS_NET_IFACE_SET_NETMASK) != 0U) {
+    if ((req->flags & NET_IFACE_SET_NETMASK) != 0U) {
         uint8_t pfx = 0U;
 
         if (req->ipv4_b == 0U || !route_mask_to_prefix(req->ipv4_b, &pfx)) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
     }
-    if ((req->flags & MICROS_NET_IFACE_SET_DNS) != 0U) {
+    if ((req->flags & NET_IFACE_SET_DNS) != 0U) {
         if (req->ipv4_c == UINT32_C(0xffffffff)) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
@@ -1003,28 +1003,28 @@ enum micros_vfs_result net_cfg_iface_set(
 
     bool ip_changed = false;
 
-    if ((req->flags & MICROS_NET_IFACE_SET_LINK_UP) != 0U) {
+    if ((req->flags & NET_IFACE_SET_LINK_UP) != 0U) {
         bool up = req->u8_b != 0U;
 
         if (state->cfg.link_up && !up) {
-            for (size_t i = 0; i < MICROS_NET_PENDING_TX_CAPACITY; ++i) {
+            for (size_t i = 0; i < NET_PENDING_TX_CAPACITY; ++i) {
                 state->pending_tx[i].in_use = false;
             }
         }
         state->cfg.link_up = up;
     }
-    if ((req->flags & MICROS_NET_IFACE_SET_MTU) != 0U) {
+    if ((req->flags & NET_IFACE_SET_MTU) != 0U) {
         state->cfg.mtu = req->mtu;
     }
-    if ((req->flags & MICROS_NET_IFACE_SET_IPV4) != 0U) {
+    if ((req->flags & NET_IFACE_SET_IPV4) != 0U) {
         state->cfg.ipv4_be = req->ipv4_a;
         ip_changed = true;
     }
-    if ((req->flags & MICROS_NET_IFACE_SET_NETMASK) != 0U) {
+    if ((req->flags & NET_IFACE_SET_NETMASK) != 0U) {
         state->cfg.netmask_be = req->ipv4_b;
         ip_changed = true;
     }
-    if ((req->flags & MICROS_NET_IFACE_SET_DNS) != 0U) {
+    if ((req->flags & NET_IFACE_SET_DNS) != 0U) {
         state->cfg.dns_v4_be = req->ipv4_c;
     }
     if (ip_changed) {
@@ -1038,46 +1038,46 @@ enum micros_vfs_result net_cfg_iface_set(
 
 enum micros_vfs_result net_cfg_route_add(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req
+    const struct net_config_req *req
 )
 {
     uint8_t ns = req->caller_net_ns;
     uint8_t pfx = 0U;
-    uint8_t iface = MICROS_NET_IFACE_ANY;
+    uint8_t iface = NET_IFACE_ANY;
 
     if (req->ifname[0] != '\0') {
-        iface = net_resolve_iface_name(state, ns, req->ifname, MICROS_NET_IFACE_ANY);
-    } else if (req->u8_a != MICROS_NET_IFACE_ANY) {
+        iface = net_resolve_iface_name(state, ns, req->ifname, NET_IFACE_ANY);
+    } else if (req->u8_a != NET_IFACE_ANY) {
         iface = net_resolve_iface_name(state, ns, NULL, req->u8_a);
     } else if (ns == 0U) {
-        iface = MICROS_NET_IFACE_ETH0;
+        iface = NET_IFACE_ETH0;
     } else {
-        for (uint8_t v = 0U; v < MICROS_NET_VETH_EP_CAPACITY; ++v) {
+        for (uint8_t v = 0U; v < NET_VETH_EP_CAPACITY; ++v) {
             if (state->veth[v].in_use && state->veth[v].net_ns == ns) {
-                iface = (uint8_t)(MICROS_NET_IFACE_VETH_BASE + v);
+                iface = (uint8_t)(NET_IFACE_VETH_BASE + v);
                 break;
             }
         }
     }
 
     if (
-        iface != MICROS_NET_IFACE_ETH0
-        && iface != MICROS_NET_IFACE_LO
-        && iface != MICROS_NET_IFACE_WG0
-        && !MICROS_NET_IFACE_IS_VETH(iface)
-        && !MICROS_NET_IFACE_IS_BRIDGE(iface)
+        iface != NET_IFACE_ETH0
+        && iface != NET_IFACE_LO
+        && iface != NET_IFACE_WG0
+        && !NET_IFACE_IS_VETH(iface)
+        && !NET_IFACE_IS_BRIDGE(iface)
     ) {
         return MICROS_VFS_RESULT_NOT_FOUND;
     }
-    if (MICROS_NET_IFACE_IS_VETH(iface)) {
-        uint8_t vs = MICROS_NET_IFACE_VETH_SLOT(iface);
+    if (NET_IFACE_IS_VETH(iface)) {
+        uint8_t vs = NET_IFACE_VETH_SLOT(iface);
 
         if (!state->veth[vs].in_use || state->veth[vs].net_ns != ns) {
             return MICROS_VFS_RESULT_NOT_FOUND;
         }
     }
-    if (MICROS_NET_IFACE_IS_BRIDGE(iface)) {
-        uint8_t bs = MICROS_NET_IFACE_BRIDGE_SLOT(iface);
+    if (NET_IFACE_IS_BRIDGE(iface)) {
+        uint8_t bs = NET_IFACE_BRIDGE_SLOT(iface);
 
         if (!state->bridges[bs].in_use || state->bridges[bs].net_ns != ns) {
             return MICROS_VFS_RESULT_NOT_FOUND;
@@ -1092,13 +1092,13 @@ enum micros_vfs_result net_cfg_route_add(
     uint32_t dest_be = req->ipv4_a & req->ipv4_b;
     uint32_t gw_be = req->ipv4_c;
 
-    if ((iface == MICROS_NET_IFACE_LO || iface == MICROS_NET_IFACE_WG0) && gw_be != 0U) {
+    if ((iface == NET_IFACE_LO || iface == NET_IFACE_WG0) && gw_be != 0U) {
         return MICROS_VFS_RESULT_MALFORMED;
     }
-    if (iface != MICROS_NET_IFACE_LO && net_ipv4_is_loopback(dest_be)) {
+    if (iface != NET_IFACE_LO && net_ipv4_is_loopback(dest_be)) {
         return MICROS_VFS_RESULT_MALFORMED;
     }
-    if (dest_be == 0U && req->ipv4_b == 0U && gw_be == 0U && iface == MICROS_NET_IFACE_ETH0) {
+    if (dest_be == 0U && req->ipv4_b == 0U && gw_be == 0U && iface == NET_IFACE_ETH0) {
         /* Default route on eth0 requires a gateway. */
         return MICROS_VFS_RESULT_MALFORMED;
     }
@@ -1109,8 +1109,8 @@ enum micros_vfs_result net_cfg_route_add(
     uint16_t metric = (uint16_t)req->id_or_pos;
 
     /* Reject duplicate route with same (dest, mask, gateway, iface). */
-    for (size_t i = 0; i < MICROS_NET_ROUTE_CAPACITY; ++i) {
-        const struct micros_net_route_entry *r = &state->ns_routes[ns][i];
+    for (size_t i = 0; i < NET_ROUTE_CAPACITY; ++i) {
+        const struct net_route_entry *r = &state->ns_routes[ns][i];
 
         if (
             r->in_use
@@ -1123,9 +1123,9 @@ enum micros_vfs_result net_cfg_route_add(
         }
     }
 
-    uint8_t fl = MICROS_NET_RTF_UP
-        | (gw_be != 0U ? MICROS_NET_RTF_GATEWAY : 0U)
-        | (pfx == 32U ? MICROS_NET_RTF_HOST : 0U);
+    uint8_t fl = NET_RTF_UP
+        | (gw_be != 0U ? NET_RTF_GATEWAY : 0U)
+        | (pfx == 32U ? NET_RTF_HOST : 0U);
 
     if (!route_insert_slot(state, ns, false, iface, dest_be, req->ipv4_b, pfx, gw_be, metric, fl)) {
         return MICROS_VFS_RESULT_NO_SPACE;
@@ -1138,7 +1138,7 @@ enum micros_vfs_result net_cfg_route_add(
 
 enum micros_vfs_result net_cfg_route_del(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req
+    const struct net_config_req *req
 )
 {
     uint8_t ns = req->caller_net_ns;
@@ -1148,14 +1148,14 @@ enum micros_vfs_result net_cfg_route_del(
         return MICROS_VFS_RESULT_MALFORMED;
     }
     uint32_t dest_be = req->ipv4_a & req->ipv4_b;
-    bool match_gw = (req->flags & MICROS_NET_ROUTE_DEL_MATCH_GW) != 0U;
+    bool match_gw = (req->flags & NET_ROUTE_DEL_MATCH_GW) != 0U;
 
     /* Prefer deleting non-system route first, then matching system route. */
     for (int pass = 0; pass < 2; ++pass) {
         bool want_system = (pass == 1);
 
-        for (size_t i = 0; i < MICROS_NET_ROUTE_CAPACITY; ++i) {
-            struct micros_net_route_entry *r = &state->ns_routes[ns][i];
+        for (size_t i = 0; i < NET_ROUTE_CAPACITY; ++i) {
+            struct net_route_entry *r = &state->ns_routes[ns][i];
 
             if (!r->in_use || r->is_system != want_system) {
                 continue;
@@ -1166,7 +1166,7 @@ enum micros_vfs_result net_cfg_route_del(
             if (match_gw && r->gateway_be != req->ipv4_c) {
                 continue;
             }
-            if (r->iface == MICROS_NET_IFACE_LO && r->is_system) {
+            if (r->iface == NET_IFACE_LO && r->is_system) {
                 return MICROS_VFS_RESULT_PERM;
             }
             r->in_use = false;
@@ -1181,37 +1181,37 @@ enum micros_vfs_result net_cfg_route_del(
 
 enum micros_vfs_result net_cfg_route6_add(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req
+    const struct net_config_req *req
 )
 {
     uint8_t ns = req->caller_net_ns;
     uint8_t pfx = req->u8_b;
-    uint8_t iface = MICROS_NET_IFACE_ANY;
+    uint8_t iface = NET_IFACE_ANY;
 
     if (pfx > 128U || req->id_or_pos > UINT16_MAX) {
         return MICROS_VFS_RESULT_MALFORMED;
     }
     if (req->ifname[0] != '\0') {
-        iface = net_resolve_iface_name(state, ns, req->ifname, MICROS_NET_IFACE_ANY);
-    } else if (req->u8_a != MICROS_NET_IFACE_ANY) {
+        iface = net_resolve_iface_name(state, ns, req->ifname, NET_IFACE_ANY);
+    } else if (req->u8_a != NET_IFACE_ANY) {
         iface = net_resolve_iface_name(state, ns, NULL, req->u8_a);
     } else if (ns == 0U) {
-        iface = MICROS_NET_IFACE_ETH0;
+        iface = NET_IFACE_ETH0;
     } else {
-        for (uint8_t v = 0U; v < MICROS_NET_VETH_EP_CAPACITY; ++v) {
+        for (uint8_t v = 0U; v < NET_VETH_EP_CAPACITY; ++v) {
             if (state->veth[v].in_use && state->veth[v].net_ns == ns
-                && state->veth[v].master_bridge >= MICROS_NET_BRIDGE_CAPACITY) {
-                iface = (uint8_t)(MICROS_NET_IFACE_VETH_BASE + v);
+                && state->veth[v].master_bridge >= NET_BRIDGE_CAPACITY) {
+                iface = (uint8_t)(NET_IFACE_VETH_BASE + v);
                 break;
             }
         }
     }
     if (
-        iface != MICROS_NET_IFACE_ETH0
-        && iface != MICROS_NET_IFACE_LO
-        && iface != MICROS_NET_IFACE_WG0
-        && !MICROS_NET_IFACE_IS_VETH(iface)
-        && !MICROS_NET_IFACE_IS_BRIDGE(iface)
+        iface != NET_IFACE_ETH0
+        && iface != NET_IFACE_LO
+        && iface != NET_IFACE_WG0
+        && !NET_IFACE_IS_VETH(iface)
+        && !NET_IFACE_IS_BRIDGE(iface)
     ) {
         return MICROS_VFS_RESULT_NOT_FOUND;
     }
@@ -1223,20 +1223,20 @@ enum micros_vfs_result net_cfg_route6_add(
     if (!net_ipv6_is_zero(gw) && (net_ipv6_is_loopback(gw) || net_ipv6_is_multicast(gw))) {
         return MICROS_VFS_RESULT_MALFORMED;
     }
-    if (iface != MICROS_NET_IFACE_LO && net_ipv6_is_loopback(dest) && pfx == 128U) {
+    if (iface != NET_IFACE_LO && net_ipv6_is_loopback(dest) && pfx == 128U) {
         return MICROS_VFS_RESULT_MALFORMED;
     }
-    for (size_t i = 0U; i < MICROS_NET_ROUTE6_CAPACITY; ++i) {
-        const struct micros_net_route6_entry *r = &state->ns_routes_v6[ns][i];
+    for (size_t i = 0U; i < NET_ROUTE6_CAPACITY; ++i) {
+        const struct net_route6_entry *r = &state->ns_routes_v6[ns][i];
 
         if (r->in_use && r->prefix_len == pfx && r->iface == iface
             && net_eq(r->dest, dest, 16U) && net_eq(r->gateway, gw, 16U)) {
             return MICROS_VFS_RESULT_EXISTS;
         }
     }
-    uint8_t fl = MICROS_NET_RTF_UP
-        | (!net_ipv6_is_zero(gw) ? MICROS_NET_RTF_GATEWAY : 0U)
-        | (pfx == 128U ? MICROS_NET_RTF_HOST : 0U);
+    uint8_t fl = NET_RTF_UP
+        | (!net_ipv6_is_zero(gw) ? NET_RTF_GATEWAY : 0U)
+        | (pfx == 128U ? NET_RTF_HOST : 0U);
 
     if (!route6_insert_slot(state, ns, false, iface, dest, pfx, gw, (uint16_t)req->id_or_pos, fl)) {
         return MICROS_VFS_RESULT_NO_SPACE;
@@ -1246,7 +1246,7 @@ enum micros_vfs_result net_cfg_route6_add(
 
 enum micros_vfs_result net_cfg_route6_del(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req
+    const struct net_config_req *req
 )
 {
     uint8_t ns = req->caller_net_ns;
@@ -1256,15 +1256,15 @@ enum micros_vfs_result net_cfg_route6_del(
         return MICROS_VFS_RESULT_MALFORMED;
     }
     uint8_t dest[16];
-    bool match_gw = (req->flags & MICROS_NET_ROUTE_DEL_MATCH_GW) != 0U;
+    bool match_gw = (req->flags & NET_ROUTE_DEL_MATCH_GW) != 0U;
 
     net_copy(dest, req->ip_a, 16U);
     route6_mask_prefix(dest, pfx);
     for (int pass = 0; pass < 2; ++pass) {
         bool want_system = (pass == 1);
 
-        for (size_t i = 0U; i < MICROS_NET_ROUTE6_CAPACITY; ++i) {
-            struct micros_net_route6_entry *r = &state->ns_routes_v6[ns][i];
+        for (size_t i = 0U; i < NET_ROUTE6_CAPACITY; ++i) {
+            struct net_route6_entry *r = &state->ns_routes_v6[ns][i];
 
             if (!r->in_use || r->is_system != want_system || r->prefix_len != pfx) {
                 continue;
@@ -1275,7 +1275,7 @@ enum micros_vfs_result net_cfg_route6_del(
             if (match_gw && !net_eq(r->gateway, req->ip_b, 16U)) {
                 continue;
             }
-            if (r->iface == MICROS_NET_IFACE_LO && r->is_system) {
+            if (r->iface == NET_IFACE_LO && r->is_system) {
                 return MICROS_VFS_RESULT_PERM;
             }
             r->in_use = false;
@@ -1287,8 +1287,8 @@ enum micros_vfs_result net_cfg_route6_del(
 
 enum micros_vfs_result net_cfg_arp_set(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    const struct micros_net_config_req *req
+    const struct net_io *io,
+    const struct net_config_req *req
 )
 {
     uint32_t ip_be = req->ipv4_a;
@@ -1311,27 +1311,27 @@ enum micros_vfs_result net_cfg_arp_set(
         return MICROS_VFS_RESULT_MALFORMED;
     }
 
-    size_t slot = MICROS_NET_ARP_CAPACITY;
-    size_t evict = MICROS_NET_ARP_CAPACITY;
+    size_t slot = NET_ARP_CAPACITY;
+    size_t evict = NET_ARP_CAPACITY;
 
-    for (size_t i = 0; i < MICROS_NET_ARP_CAPACITY; ++i) {
+    for (size_t i = 0; i < NET_ARP_CAPACITY; ++i) {
         if (state->arp[i].valid && state->arp[i].ipv4_be == ip_be) {
             slot = i;
             break;
         }
-        if (!state->arp[i].valid && slot == MICROS_NET_ARP_CAPACITY) {
+        if (!state->arp[i].valid && slot == NET_ARP_CAPACITY) {
             slot = i;
         } else if (state->arp[i].valid && !state->arp[i].permanent) {
             if (
-                evict == MICROS_NET_ARP_CAPACITY
+                evict == NET_ARP_CAPACITY
                 || state->arp[i].expire_ms < state->arp[evict].expire_ms
             ) {
                 evict = i;
             }
         }
     }
-    if (slot == MICROS_NET_ARP_CAPACITY) {
-        if (evict == MICROS_NET_ARP_CAPACITY) {
+    if (slot == NET_ARP_CAPACITY) {
+        if (evict == NET_ARP_CAPACITY) {
             return MICROS_VFS_RESULT_NO_SPACE;
         }
         slot = evict;
@@ -1343,8 +1343,8 @@ enum micros_vfs_result net_cfg_arp_set(
     state->arp[slot].expire_ms = UINT64_MAX;
 
     /* Flush any pending IPv4 frames waiting for this next-hop MAC. */
-    for (size_t i = 0; i < MICROS_NET_PENDING_TX_CAPACITY; ++i) {
-        struct micros_net_pending_tx *p = &state->pending_tx[i];
+    for (size_t i = 0; i < NET_PENDING_TX_CAPACITY; ++i) {
+        struct net_pending_tx *p = &state->pending_tx[i];
 
         if (p->in_use && !p->is_ipv6 && p->next_hop_v4_be == ip_be) {
             p->in_use = false;
@@ -1358,7 +1358,7 @@ enum micros_vfs_result net_cfg_arp_set(
 
 enum micros_vfs_result net_cfg_arp_del(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req
+    const struct net_config_req *req
 )
 {
     uint32_t ip_be = req->ipv4_a;
@@ -1366,7 +1366,7 @@ enum micros_vfs_result net_cfg_arp_del(
     if (ip_be == 0U) {
         return MICROS_VFS_RESULT_MALFORMED;
     }
-    for (size_t i = 0; i < MICROS_NET_ARP_CAPACITY; ++i) {
+    for (size_t i = 0; i < NET_ARP_CAPACITY; ++i) {
         if (state->arp[i].valid && state->arp[i].ipv4_be == ip_be) {
             state->arp[i].valid = false;
             state->arp[i].permanent = false;
@@ -1378,15 +1378,15 @@ enum micros_vfs_result net_cfg_arp_del(
 
 enum micros_vfs_result net_cfg_arp_flush(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req
+    const struct net_config_req *req
 )
 {
-    bool flush_all = (req->flags & MICROS_NET_ARP_FLUSH_ALL) != 0U;
+    bool flush_all = (req->flags & NET_ARP_FLUSH_ALL) != 0U;
 
-    if ((req->flags & ~MICROS_NET_ARP_FLUSH_ALL) != 0U) {
+    if ((req->flags & ~NET_ARP_FLUSH_ALL) != 0U) {
         return MICROS_VFS_RESULT_MALFORMED;
     }
-    for (size_t i = 0; i < MICROS_NET_ARP_CAPACITY; ++i) {
+    for (size_t i = 0; i < NET_ARP_CAPACITY; ++i) {
         if (state->arp[i].valid && (flush_all || !state->arp[i].permanent)) {
             state->arp[i].valid = false;
             state->arp[i].permanent = false;
@@ -1395,57 +1395,57 @@ enum micros_vfs_result net_cfg_arp_flush(
     return MICROS_VFS_RESULT_OK;
 }
 
-void micros_net_fill_route_snapshot_ns(
+void net_fill_route_snapshot_ns(
     const struct micros_net_state *state,
     uint8_t caller_ns,
-    struct micros_net_route_snapshot *out
+    struct net_route_snapshot *out
 )
 {
     if (state == NULL || out == NULL) {
         return;
     }
     net_zero(out, sizeof(*out));
-    out->version = MICROS_NET_PROTOCOL_VERSION;
-    if (caller_ns >= MICROS_NET_NS_MAX || !state->netns[caller_ns].in_use) {
+    out->version = NET_PROTOCOL_VERSION;
+    if (caller_ns >= NET_NS_MAX || !state->netns[caller_ns].in_use) {
         return;
     }
-    uint16_t eth_mtu = (uint16_t)(state->cfg.mtu != 0U ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT);
-    uint16_t wg_mtu = (uint16_t)(state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT);
+    uint16_t eth_mtu = (uint16_t)(state->cfg.mtu != 0U ? state->cfg.mtu : NET_MTU_DEFAULT);
+    uint16_t wg_mtu = (uint16_t)(state->wg.mtu != 0U ? state->wg.mtu : NET_WG_MTU_DEFAULT);
 
     /* Emit active routes in table slot order (LPM lookup evaluates full table). */
-    for (size_t i = 0; i < MICROS_NET_ROUTE_CAPACITY && out->count < MICROS_NET_ROUTE_CAPACITY; ++i) {
-        const struct micros_net_route_entry *r = &state->ns_routes[caller_ns][i];
+    for (size_t i = 0; i < NET_ROUTE_CAPACITY && out->count < NET_ROUTE_CAPACITY; ++i) {
+        const struct net_route_entry *r = &state->ns_routes[caller_ns][i];
 
         if (!r->in_use) {
             continue;
         }
-        struct micros_net_route_info *dst = &out->routes[out->count++];
+        struct net_route_info *dst = &out->routes[out->count++];
 
         dst->dest_be = r->dest_be;
         dst->mask_be = r->mask_be;
         dst->gateway_be = r->gateway_be;
         dst->use_count = r->use_count;
         dst->metric = r->metric;
-        if (r->iface == MICROS_NET_IFACE_LO) {
+        if (r->iface == NET_IFACE_LO) {
             dst->mtu = UINT16_C(65535);
-        } else if (r->iface == MICROS_NET_IFACE_WG0) {
+        } else if (r->iface == NET_IFACE_WG0) {
             dst->mtu = wg_mtu;
-        } else if (MICROS_NET_IFACE_IS_VETH(r->iface)) {
-            uint8_t vs = MICROS_NET_IFACE_VETH_SLOT(r->iface);
+        } else if (NET_IFACE_IS_VETH(r->iface)) {
+            uint8_t vs = NET_IFACE_VETH_SLOT(r->iface);
             uint32_t vm = state->veth[vs].mtu;
 
-            dst->mtu = (uint16_t)(vm != 0U ? vm : MICROS_NET_MTU_DEFAULT);
-        } else if (MICROS_NET_IFACE_IS_BRIDGE(r->iface)) {
-            uint8_t bs = MICROS_NET_IFACE_BRIDGE_SLOT(r->iface);
+            dst->mtu = (uint16_t)(vm != 0U ? vm : NET_MTU_DEFAULT);
+        } else if (NET_IFACE_IS_BRIDGE(r->iface)) {
+            uint8_t bs = NET_IFACE_BRIDGE_SLOT(r->iface);
             uint32_t bm = state->bridges[bs].mtu;
 
-            dst->mtu = (uint16_t)(bm != 0U ? bm : MICROS_NET_MTU_DEFAULT);
+            dst->mtu = (uint16_t)(bm != 0U ? bm : NET_MTU_DEFAULT);
         } else {
             dst->mtu = eth_mtu;
         }
         dst->flags = r->flags;
         if (!route_iface_is_up(state, caller_ns, r->iface)) {
-            dst->flags &= (uint8_t)~MICROS_NET_RTF_UP;
+            dst->flags &= (uint8_t)~NET_RTF_UP;
         }
         dst->iface = r->iface;
         dst->prefix_len = r->prefix_len;
@@ -1453,63 +1453,63 @@ void micros_net_fill_route_snapshot_ns(
     }
 }
 
-void micros_net_fill_route_snapshot(
+void net_fill_route_snapshot(
     const struct micros_net_state *state,
-    struct micros_net_route_snapshot *out
+    struct net_route_snapshot *out
 )
 {
-    micros_net_fill_route_snapshot_ns(state, 0U, out);
+    net_fill_route_snapshot_ns(state, 0U, out);
 }
 
-void micros_net_fill_route6_snapshot_ns(
+void net_fill_route6_snapshot_ns(
     const struct micros_net_state *state,
     uint8_t caller_ns,
-    struct micros_net_route6_snapshot *out
+    struct net_route6_snapshot *out
 )
 {
     if (state == NULL || out == NULL) {
         return;
     }
     net_zero(out, sizeof(*out));
-    out->version = MICROS_NET_PROTOCOL_VERSION;
-    if (caller_ns >= MICROS_NET_NS_MAX || !state->netns[caller_ns].in_use) {
+    out->version = NET_PROTOCOL_VERSION;
+    if (caller_ns >= NET_NS_MAX || !state->netns[caller_ns].in_use) {
         return;
     }
-    uint16_t eth_mtu = (uint16_t)(state->cfg.mtu != 0U ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT);
-    uint16_t wg_mtu = (uint16_t)(state->wg.mtu != 0U ? state->wg.mtu : MICROS_NET_WG_MTU_DEFAULT);
+    uint16_t eth_mtu = (uint16_t)(state->cfg.mtu != 0U ? state->cfg.mtu : NET_MTU_DEFAULT);
+    uint16_t wg_mtu = (uint16_t)(state->wg.mtu != 0U ? state->wg.mtu : NET_WG_MTU_DEFAULT);
 
-    for (size_t i = 0U; i < MICROS_NET_ROUTE6_CAPACITY && out->count < MICROS_NET_ROUTE6_CAPACITY; ++i) {
-        const struct micros_net_route6_entry *r = &state->ns_routes_v6[caller_ns][i];
+    for (size_t i = 0U; i < NET_ROUTE6_CAPACITY && out->count < NET_ROUTE6_CAPACITY; ++i) {
+        const struct net_route6_entry *r = &state->ns_routes_v6[caller_ns][i];
 
         if (!r->in_use) {
             continue;
         }
-        struct micros_net_route6_info *dst = &out->routes[out->count++];
+        struct net_route6_info *dst = &out->routes[out->count++];
 
         net_copy(dst->dest, r->dest, 16U);
         net_copy(dst->gateway, r->gateway, 16U);
         dst->use_count = r->use_count;
         dst->metric = r->metric;
-        if (r->iface == MICROS_NET_IFACE_LO) {
+        if (r->iface == NET_IFACE_LO) {
             dst->mtu = UINT16_C(65535);
-        } else if (r->iface == MICROS_NET_IFACE_WG0) {
+        } else if (r->iface == NET_IFACE_WG0) {
             dst->mtu = wg_mtu;
-        } else if (MICROS_NET_IFACE_IS_VETH(r->iface)) {
-            uint8_t vs = MICROS_NET_IFACE_VETH_SLOT(r->iface);
+        } else if (NET_IFACE_IS_VETH(r->iface)) {
+            uint8_t vs = NET_IFACE_VETH_SLOT(r->iface);
             uint32_t vm = state->veth[vs].mtu;
 
-            dst->mtu = (uint16_t)(vm != 0U ? vm : MICROS_NET_MTU_DEFAULT);
-        } else if (MICROS_NET_IFACE_IS_BRIDGE(r->iface)) {
-            uint8_t bs = MICROS_NET_IFACE_BRIDGE_SLOT(r->iface);
+            dst->mtu = (uint16_t)(vm != 0U ? vm : NET_MTU_DEFAULT);
+        } else if (NET_IFACE_IS_BRIDGE(r->iface)) {
+            uint8_t bs = NET_IFACE_BRIDGE_SLOT(r->iface);
             uint32_t bm = state->bridges[bs].mtu;
 
-            dst->mtu = (uint16_t)(bm != 0U ? bm : MICROS_NET_MTU_DEFAULT);
+            dst->mtu = (uint16_t)(bm != 0U ? bm : NET_MTU_DEFAULT);
         } else {
             dst->mtu = eth_mtu;
         }
         dst->flags = r->flags;
         if (!route_iface_is_up(state, caller_ns, r->iface)) {
-            dst->flags &= (uint8_t)~MICROS_NET_RTF_UP;
+            dst->flags &= (uint8_t)~NET_RTF_UP;
         }
         dst->iface = r->iface;
         dst->prefix_len = r->prefix_len;

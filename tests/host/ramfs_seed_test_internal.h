@@ -51,7 +51,7 @@ size_t ramfs_seed_test_build_nondirectory_parent_seed(
 bool ramfs_seed_test_expect_rejection(
     const uint8_t *image,
     size_t image_size,
-    enum micros_ramfs_seed_error expected_error
+    enum ramfs_seed_error expected_error
 );
 
 bool ramfs_seed_test_production_seed_validates(

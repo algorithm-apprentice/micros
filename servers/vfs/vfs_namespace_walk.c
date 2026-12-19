@@ -13,33 +13,33 @@ static bool map_lookup_result(
         return true;
     }
     switch (response->result) {
-    case MICROS_RAMFS_RESULT_MALFORMED:
+    case RAMFS_RESULT_MALFORMED:
         *result = MICROS_VFS_RESULT_MALFORMED;
         return true;
-    case MICROS_RAMFS_RESULT_NOT_FOUND:
+    case RAMFS_RESULT_NOT_FOUND:
         *result = MICROS_VFS_RESULT_NOT_FOUND;
         return true;
-    case MICROS_RAMFS_RESULT_NOT_DIRECTORY:
+    case RAMFS_RESULT_NOT_DIRECTORY:
         *result = MICROS_VFS_RESULT_NOT_DIRECTORY;
         return true;
-    case MICROS_RAMFS_RESULT_NO_SPACE:
+    case RAMFS_RESULT_NO_SPACE:
         *result = MICROS_VFS_RESULT_NO_SPACE;
         return true;
-    case MICROS_RAMFS_RESULT_RANGE:
+    case RAMFS_RESULT_RANGE:
         *result = MICROS_VFS_RESULT_RANGE;
         return true;
-    case MICROS_RAMFS_RESULT_SYMLINK:
-    case MICROS_RAMFS_RESULT_BAD_TYPE:
-    case MICROS_RAMFS_RESULT_BAD_VERSION:
-    case MICROS_RAMFS_RESULT_CALLER:
-    case MICROS_RAMFS_RESULT_STATE:
-    case MICROS_RAMFS_RESULT_NODE:
-    case MICROS_RAMFS_RESULT_GRANT:
-    case MICROS_RAMFS_RESULT_NOT_EMPTY:
-    case MICROS_RAMFS_RESULT_REFERENCE:
-    case MICROS_RAMFS_RESULT_EXISTS:
-    case MICROS_RAMFS_RESULT_IS_DIRECTORY:
-    case MICROS_RAMFS_RESULT_OK:
+    case RAMFS_RESULT_SYMLINK:
+    case RAMFS_RESULT_BAD_TYPE:
+    case RAMFS_RESULT_BAD_VERSION:
+    case RAMFS_RESULT_CALLER:
+    case RAMFS_RESULT_STATE:
+    case RAMFS_RESULT_NODE:
+    case RAMFS_RESULT_GRANT:
+    case RAMFS_RESULT_NOT_EMPTY:
+    case RAMFS_RESULT_REFERENCE:
+    case RAMFS_RESULT_EXISTS:
+    case RAMFS_RESULT_IS_DIRECTORY:
+    case RAMFS_RESULT_OK:
         return false;
     }
     return false;
@@ -114,7 +114,7 @@ enum micros_vfs_core_error vfs_ns_readlink_backend(
     if (use_backend_page && !vfs_node_is_tmpfs(node)) {
         state->backend_page_owner = MICROS_VFS_PAGE_FREE;
     }
-    if (response.result == MICROS_RAMFS_RESULT_OK) {
+    if (response.result == RAMFS_RESULT_OK) {
         if (response.count == 0 || response.count > capacity || response.count > MICROS_VFS_SYMLINK_MAX) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
@@ -126,11 +126,11 @@ enum micros_vfs_core_error vfs_ns_readlink_backend(
         *result = response.failure;
         return MICROS_VFS_CORE_OK;
     }
-    if (response.result == MICROS_RAMFS_RESULT_MALFORMED) {
+    if (response.result == RAMFS_RESULT_MALFORMED) {
         *result = MICROS_VFS_RESULT_MALFORMED;
         return MICROS_VFS_CORE_OK;
     }
-    if (response.result == MICROS_RAMFS_RESULT_NO_SPACE) {
+    if (response.result == RAMFS_RESULT_NO_SPACE) {
         *result = MICROS_VFS_RESULT_NO_SPACE;
         return MICROS_VFS_CORE_OK;
     }
@@ -248,7 +248,7 @@ enum micros_vfs_core_error vfs_ns_ramfs_lookup_raw(
     if (use_backend_page) {
         state->backend_page_owner = MICROS_VFS_PAGE_FREE;
     }
-    if (response->result == MICROS_RAMFS_RESULT_SYMLINK) {
+    if (response->result == RAMFS_RESULT_SYMLINK) {
         if (hit_symlink != NULL) {
             *hit_symlink = true;
             *result = MICROS_VFS_RESULT_OK;
@@ -256,7 +256,7 @@ enum micros_vfs_core_error vfs_ns_ramfs_lookup_raw(
         }
         return MICROS_VFS_CORE_ERROR_INVARIANT;
     }
-    if (response->result == MICROS_RAMFS_RESULT_OK) {
+    if (response->result == RAMFS_RESULT_OK) {
         if (
             !vfs_namespace_response_node_is_valid(state, response)
             || response->count != 0

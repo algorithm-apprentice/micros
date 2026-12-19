@@ -19,8 +19,8 @@ static bool vfs_directory_record_matches(
         vfs_read_u64_le(&fixture->vfs_ramfs_buffer[0]) == 0
         || (
             vfs_read_u32_le(&fixture->vfs_ramfs_buffer[8])
-            & MICROS_RAMFS_MODE_TYPE_MASK
-        ) != MICROS_RAMFS_MODE_DIRECTORY
+            & RAMFS_MODE_TYPE_MASK
+        ) != RAMFS_MODE_DIRECTORY
         || vfs_read_u32_le(&fixture->vfs_ramfs_buffer[12]) != name_length
         || !vfs_bytes_equal(
             &fixture->vfs_ramfs_buffer[16],
@@ -32,7 +32,7 @@ static bool vfs_directory_record_matches(
     }
     return vfs_bytes_are_zero(
         &fixture->vfs_ramfs_buffer[16 + name_length],
-        MICROS_RAMFS_DIRECTORY_RECORD_SIZE - 16 - name_length
+        RAMFS_DIRECTORY_RECORD_SIZE - 16 - name_length
     );
 }
 
@@ -55,10 +55,10 @@ static bool vfs_enumerate_root(
     for (index = 0; index < sizeof(lengths) / sizeof(lengths[0]); ++index) {
         if (
             !vfs_getdent(fixture, root, cursor, &result)
-            || result.result != MICROS_RAMFS_RESULT_OK
+            || result.result != RAMFS_RESULT_OK
             || result.node != 0
             || result.file_size != 0
-            || result.count != MICROS_RAMFS_DIRECTORY_RECORD_SIZE
+            || result.count != RAMFS_DIRECTORY_RECORD_SIZE
             || result.mode != 0
             || !vfs_directory_record_matches(fixture, names[index], lengths[index])
         ) {
@@ -66,14 +66,14 @@ static bool vfs_enumerate_root(
         }
         cursor = result.position;
     }
-    return cursor == MICROS_RAMFS_DIRECTORY_CURSOR_END;
+    return cursor == RAMFS_DIRECTORY_CURSOR_END;
 }
 
 static const uint8_t motd_path[] = "/etc/motd";
-static const uint8_t motd[] = MICROS_RAMFS_TEST_MOTD;
+static const uint8_t motd[] = RAMFS_TEST_MOTD;
 static const uint8_t tmp_name[] = "tmp";
 static const uint8_t note_name[] = "note";
-static const uint8_t note_data[] = MICROS_RAMFS_TEST_NOTE_DATA;
+static const uint8_t note_data[] = RAMFS_TEST_NOTE_DATA;
 static const uint8_t sparse_read[] = {
     0,
     0,
@@ -100,10 +100,10 @@ static bool filesystem_mount_seed(
             sizeof(motd_path),
             &work->result
         )
-        || work->result.result != MICROS_RAMFS_RESULT_OK
+        || work->result.result != RAMFS_RESULT_OK
         || work->result.file_size != sizeof(motd) - 1
         || work->result.mode
-            != (MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644))
+            != (RAMFS_MODE_REGULAR | UINT32_C(0644))
     ) {
         return false;
     }
@@ -124,25 +124,25 @@ static bool filesystem_seed_rights_eof(
     if (
         !vfs_transfer(
             fixture,
-            MICROS_RAMFS_MESSAGE_READ,
+            RAMFS_MESSAGE_READ,
             work->motd_node,
             0,
             sizeof(motd) - 1,
             MICROS_GRANT_PERMISSION_READ,
             &work->result
         )
-        || work->result.result != MICROS_RAMFS_RESULT_GRANT
+        || work->result.result != RAMFS_RESULT_GRANT
         || !vfs_result_has_no_fields(&work->result)
         || !vfs_transfer(
             fixture,
-            MICROS_RAMFS_MESSAGE_READ,
+            RAMFS_MESSAGE_READ,
             work->motd_node,
             0,
             sizeof(motd),
             MICROS_GRANT_PERMISSION_WRITE,
             &work->result
         )
-        || work->result.result != MICROS_RAMFS_RESULT_OK
+        || work->result.result != RAMFS_RESULT_OK
         || work->result.file_size != sizeof(motd) - 1
         || work->result.position != sizeof(motd) - 1
         || work->result.count != sizeof(motd) - 1
@@ -153,14 +153,14 @@ static bool filesystem_seed_rights_eof(
         )
         || !vfs_transfer(
             fixture,
-            MICROS_RAMFS_MESSAGE_READ,
+            RAMFS_MESSAGE_READ,
             work->motd_node,
             sizeof(motd) - 1,
             1,
             MICROS_GRANT_PERMISSION_WRITE,
             &work->result
         )
-        || work->result.result != MICROS_RAMFS_RESULT_OK
+        || work->result.result != RAMFS_RESULT_OK
         || work->result.file_size != sizeof(motd) - 1
         || work->result.position != sizeof(motd) - 1
         || work->result.count != 0
@@ -179,25 +179,25 @@ static bool filesystem_stale_and_directory(
     if (
         !vfs_transfer_without_grant(
             fixture,
-            MICROS_RAMFS_MESSAGE_READ,
+            RAMFS_MESSAGE_READ,
             work->stale_node,
             0,
             1,
             &work->result
         )
-        || work->result.result != MICROS_RAMFS_RESULT_NODE
+        || work->result.result != RAMFS_RESULT_NODE
         || !vfs_result_has_no_fields(&work->result)
-        || !vfs_putnode(fixture, work->motd_node, 1, MICROS_RAMFS_RESULT_OK)
+        || !vfs_putnode(fixture, work->motd_node, 1, RAMFS_RESULT_OK)
         || !vfs_create_node(
             fixture,
-            MICROS_RAMFS_MESSAGE_MKDIR,
+            RAMFS_MESSAGE_MKDIR,
             work->root,
-            MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755),
+            RAMFS_MODE_DIRECTORY | UINT32_C(0755),
             tmp_name,
             sizeof(tmp_name),
             &work->result
         )
-        || work->result.result != MICROS_RAMFS_RESULT_OK
+        || work->result.result != RAMFS_RESULT_OK
         || !vfs_result_has_no_fields(&work->result)
         || !vfs_lookup(
             fixture,
@@ -207,10 +207,10 @@ static bool filesystem_stale_and_directory(
             sizeof(tmp_name),
             &work->result
         )
-        || work->result.result != MICROS_RAMFS_RESULT_OK
+        || work->result.result != RAMFS_RESULT_OK
         || work->result.file_size != 0
         || work->result.mode
-            != (MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755))
+            != (RAMFS_MODE_DIRECTORY | UINT32_C(0755))
     ) {
         return false;
     }
@@ -226,25 +226,25 @@ static bool filesystem_file_reference(
     if (
         !vfs_create_node(
             fixture,
-            MICROS_RAMFS_MESSAGE_CREATE,
+            RAMFS_MESSAGE_CREATE,
             work->tmp_node,
-            MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644),
+            RAMFS_MODE_REGULAR | UINT32_C(0644),
             note_name,
             sizeof(note_name),
             &work->result
         )
-        || work->result.result != MICROS_RAMFS_RESULT_OK
+        || work->result.result != RAMFS_RESULT_OK
         || work->result.file_size != 0
         || work->result.position != 0
         || work->result.count != 0
         || work->result.mode
-            != (MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644))
+            != (RAMFS_MODE_REGULAR | UINT32_C(0644))
     ) {
         return false;
     }
     work->note_node = work->result.node;
     if (
-        !vfs_putnode(fixture, work->note_node, 2, MICROS_RAMFS_RESULT_REFERENCE)
+        !vfs_putnode(fixture, work->note_node, 2, RAMFS_RESULT_REFERENCE)
     ) {
         return false;
     }
@@ -265,34 +265,34 @@ static bool filesystem_sparse_directory_release(
     if (
         !vfs_transfer(
             fixture,
-            MICROS_RAMFS_MESSAGE_WRITE,
+            RAMFS_MESSAGE_WRITE,
             work->note_node,
-            MICROS_RAMFS_TEST_SPARSE_OFFSET,
+            RAMFS_TEST_SPARSE_OFFSET,
             sizeof(note_data) - 1,
             MICROS_GRANT_PERMISSION_READ,
             &work->result
         )
-        || work->result.result != MICROS_RAMFS_RESULT_OK
+        || work->result.result != RAMFS_RESULT_OK
         || work->result.file_size
-            != MICROS_RAMFS_TEST_SPARSE_OFFSET
+            != RAMFS_TEST_SPARSE_OFFSET
                 + sizeof(note_data) - 1
         || work->result.position != work->result.file_size
         || work->result.count != sizeof(note_data) - 1
         || !vfs_transfer(
             fixture,
-            MICROS_RAMFS_MESSAGE_READ,
+            RAMFS_MESSAGE_READ,
             work->note_node,
-            MICROS_RAMFS_BLOCK_SIZE,
+            RAMFS_BLOCK_SIZE,
             sizeof(sparse_read),
             MICROS_GRANT_PERMISSION_WRITE,
             &work->result
         )
-        || work->result.result != MICROS_RAMFS_RESULT_OK
+        || work->result.result != RAMFS_RESULT_OK
         || work->result.file_size
-            != MICROS_RAMFS_TEST_SPARSE_OFFSET
+            != RAMFS_TEST_SPARSE_OFFSET
                 + sizeof(note_data) - 1
         || work->result.position
-            != MICROS_RAMFS_BLOCK_SIZE + sizeof(sparse_read)
+            != RAMFS_BLOCK_SIZE + sizeof(sparse_read)
         || work->result.count != sizeof(sparse_read)
         || !vfs_bytes_equal(
             fixture->vfs_ramfs_buffer,
@@ -300,8 +300,8 @@ static bool filesystem_sparse_directory_release(
             sizeof(sparse_read)
         )
         || !vfs_enumerate_root(fixture, work->root)
-        || !vfs_putnode(fixture, work->tmp_node, 1, MICROS_RAMFS_RESULT_OK)
-        || !vfs_putnode(fixture, work->note_node, 1, MICROS_RAMFS_RESULT_OK)
+        || !vfs_putnode(fixture, work->tmp_node, 1, RAMFS_RESULT_OK)
+        || !vfs_putnode(fixture, work->note_node, 1, RAMFS_RESULT_OK)
     ) {
         return false;
     }

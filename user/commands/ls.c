@@ -18,7 +18,7 @@ struct ls_name {
 
 enum { LS_NAME_CAPACITY = MICROS_BOUNDED_SORT_COUNT_MAX };
 
-_Static_assert(LS_NAME_CAPACITY >= MICROS_RAMFS_NODE_CAPACITY - 1, "ls RAMFS directory capacity");
+_Static_assert(LS_NAME_CAPACITY >= RAMFS_NODE_CAPACITY - 1, "ls RAMFS directory capacity");
 
 static struct micros_application_client ls_client;
 static struct ls_name ls_names[LS_NAME_CAPACITY];
@@ -52,17 +52,17 @@ static bool ls_write_error(void)
 
 static bool ls_mode_is_canonical(uint32_t mode)
 {
-    uint32_t type = mode & MICROS_RAMFS_MODE_TYPE_MASK;
+    uint32_t type = mode & RAMFS_MODE_TYPE_MASK;
 
     return (
-        type == MICROS_RAMFS_MODE_REGULAR
-        || type == MICROS_RAMFS_MODE_DIRECTORY
+        type == RAMFS_MODE_REGULAR
+        || type == RAMFS_MODE_DIRECTORY
         || type == MICROS_VFS_MODE_SYMLINK
     ) && (
         mode
         & ~(
-            MICROS_RAMFS_MODE_TYPE_MASK
-            | MICROS_RAMFS_MODE_PERMISSIONS
+            RAMFS_MODE_TYPE_MASK
+            | RAMFS_MODE_PERMISSIONS
         )
     ) == 0;
 }
@@ -278,7 +278,7 @@ static int ls_collect(
             return (*more || ls_sort_and_check_unique(*name_count)) ? 0 : 1;
         }
         if (result.count > request_bytes || result.count % MICROS_VFS_DIRECTORY_RECORD_SIZE != 0
-            || result.count / MICROS_VFS_DIRECTORY_RECORD_SIZE > MICROS_MFS_DIRECTORY_SLOTS_MAX - records) {
+            || result.count / MICROS_VFS_DIRECTORY_RECORD_SIZE > MFS_DIRECTORY_SLOTS_MAX - records) {
             return 1;
         }
         records += result.count / MICROS_VFS_DIRECTORY_RECORD_SIZE;
@@ -397,7 +397,7 @@ int micros_ls_run(int argc, char *argv[], char *envp[])
         if (result != 0) {
             break;
         }
-        if (count > MICROS_MFS_DIRECTORY_SLOTS_MAX - 2 - emitted) {
+        if (count > MFS_DIRECTORY_SLOTS_MAX - 2 - emitted) {
             result = 1;
             break;
         }
@@ -408,7 +408,7 @@ int micros_ls_run(int argc, char *argv[], char *envp[])
         /* A full batch was printed; reopen and collect only greater names. */
         emitted += count;
         after = ls_names[ls_order[count - 1]];
-    } while (emitted < MICROS_MFS_DIRECTORY_SLOTS_MAX - 2);
+    } while (emitted < MFS_DIRECTORY_SLOTS_MAX - 2);
     if (result == 0 && more) {
         result = 1;
     }

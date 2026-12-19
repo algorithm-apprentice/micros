@@ -53,7 +53,7 @@ static bool prepare_descriptor_image(struct vfs_spawn_test_context *context,
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     vfs_spawn_test_fill_executable(context, 64);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(&context->fixture, "child",
-                                                         MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+                                                         RAMFS_MODE_REGULAR | UINT32_C(0755),
                                                          context->executable_bytes, 64));
     request_size = vfs_spawn_test_build_request(context, "/child");
     vfs_spawn_test_set_descriptor_actions(context, actions, sizeof(actions) / sizeof(actions[0]));
@@ -189,7 +189,7 @@ prepare_capacity_image_and_fill_public_processes(struct vfs_spawn_test_context *
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     vfs_spawn_test_fill_executable(context, 64);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(&context->fixture, "child",
-                                                         MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+                                                         RAMFS_MODE_REGULAR | UINT32_C(0755),
                                                          context->executable_bytes, 64));
     request_size = vfs_spawn_test_build_request(context, "/child");
     request = vfs_spawn_test_prepare_request(context, request_size, UINT64_C(0x114));
@@ -290,7 +290,7 @@ descriptor_capacity_failure_is_atomic_and_releasable(struct vfs_spawn_test_conte
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     vfs_spawn_test_fill_executable(context, 64);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(&context->fixture, "child",
-                                                         MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+                                                         RAMFS_MODE_REGULAR | UINT32_C(0755),
                                                          context->executable_bytes, 64));
     request_size = vfs_spawn_test_build_request(context, "/child");
     vfs_spawn_test_set_descriptor_actions(
@@ -356,7 +356,7 @@ bool vfs_spawn_descriptor_token_exhaustion_run(struct vfs_spawn_test_context *co
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     vfs_spawn_test_fill_executable(context, 64);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(&context->fixture, "child",
-                                                         MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+                                                         RAMFS_MODE_REGULAR | UINT32_C(0755),
                                                          context->executable_bytes, 64));
     request_size = vfs_spawn_test_build_request(context, "/child");
     request = vfs_spawn_test_prepare_request(context, request_size, UINT64_C(0x115));
@@ -409,7 +409,7 @@ bool vfs_spawn_descriptor_state_corruption_run(struct vfs_spawn_test_context *co
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     vfs_spawn_test_fill_executable(context, 64);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(&context->fixture, "child",
-                                                         MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+                                                         RAMFS_MODE_REGULAR | UINT32_C(0755),
                                                          context->executable_bytes, 64));
     request_size = vfs_spawn_test_build_request(context, "/child");
     vfs_spawn_test_set_descriptor_actions(context, actions, sizeof(actions) / sizeof(actions[0]));
@@ -467,7 +467,7 @@ bool vfs_spawn_descriptor_failures_run(struct vfs_spawn_test_context *context) {
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     vfs_spawn_test_fill_executable(context, 64);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(&context->fixture, "child",
-                                                         MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+                                                         RAMFS_MODE_REGULAR | UINT32_C(0755),
                                                          context->executable_bytes, 64));
     request_size = vfs_spawn_test_build_request(context, "/child");
     vfs_spawn_test_set_descriptor_actions(context, missing, sizeof(missing) / sizeof(missing[0]));
@@ -508,7 +508,7 @@ bool vfs_spawn_descriptor_trusted_init_run(struct vfs_spawn_test_context *contex
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     vfs_spawn_test_fill_executable(context, 64);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(&context->fixture, "child",
-                                                         MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+                                                         RAMFS_MODE_REGULAR | UINT32_C(0755),
                                                          context->executable_bytes, 64));
     request_size = vfs_spawn_test_build_request(context, "/child");
     request = vfs_spawn_test_prepare_request(context, request_size, UINT64_C(0x113));
@@ -563,7 +563,7 @@ bool vfs_spawn_descriptor_parent_detach_run(struct vfs_spawn_test_context *conte
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     vfs_spawn_test_fill_executable(context, 64);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(&context->fixture, "child",
-                                                         MICROS_RAMFS_MODE_REGULAR | UINT32_C(0755),
+                                                         RAMFS_MODE_REGULAR | UINT32_C(0755),
                                                          context->executable_bytes, 64));
     request_size = vfs_spawn_test_build_request(context, "/child");
     request = vfs_spawn_test_prepare_request(context, request_size, UINT64_C(0x102));

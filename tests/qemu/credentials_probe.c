@@ -142,7 +142,7 @@ static bool check_umask_chmod_chown_access(void)
         || micros_application_close(vr.descriptor, &vr) != MICROS_APPLICATION_CLIENT_OK
         || micros_application_stat(&client, "/cmask", &vr) != MICROS_APPLICATION_CLIENT_OK
         || vr.result != MICROS_VFS_RESULT_OK
-        || vr.mode != (MICROS_RAMFS_MODE_REGULAR | 0600U)
+        || vr.mode != (RAMFS_MODE_REGULAR | 0600U)
         || vr.uid != 0 || vr.gid != 0
         || micros_application_umask(0022, &vr) != MICROS_APPLICATION_CLIENT_OK
         || vr.result != MICROS_VFS_RESULT_OK
@@ -191,7 +191,7 @@ static bool check_umask_chmod_chown_access(void)
         || vr.result != MICROS_VFS_RESULT_OK
         || micros_application_fstat(fd, &vr) != MICROS_APPLICATION_CLIENT_OK
         || vr.result != MICROS_VFS_RESULT_OK
-        || vr.mode != (MICROS_RAMFS_MODE_REGULAR | 0755U)
+        || vr.mode != (RAMFS_MODE_REGULAR | 0755U)
         || vr.uid != 1000 || vr.gid != 2000
         || micros_application_fchmod(fd, 0640, &vr) != MICROS_APPLICATION_CLIENT_OK
         || vr.result != MICROS_VFS_RESULT_OK
@@ -252,14 +252,14 @@ static bool check_umask_chmod_chown_access(void)
             || micros_application_stat(&client, "/csgid/item", &vr) != MICROS_APPLICATION_CLIENT_OK
             || vr.result != MICROS_VFS_RESULT_OK
             || vr.uid != 1000 || vr.gid != 3000
-            || vr.mode != (MICROS_RAMFS_MODE_REGULAR | 0644U)
+            || vr.mode != (RAMFS_MODE_REGULAR | 0644U)
             || micros_application_mkdir(&client, "/csgid/sub", 0775, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
             || vr.result != MICROS_VFS_RESULT_OK
             || micros_application_stat(&client, "/csgid/sub", &vr) != MICROS_APPLICATION_CLIENT_OK
             || vr.result != MICROS_VFS_RESULT_OK
             || vr.uid != 1000 || vr.gid != 3000
-            || vr.mode != (MICROS_RAMFS_MODE_DIRECTORY | 02755U)
+            || vr.mode != (RAMFS_MODE_DIRECTORY | 02755U)
             || micros_application_open(
                 &client, "/csticky/mine",
                 MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE,

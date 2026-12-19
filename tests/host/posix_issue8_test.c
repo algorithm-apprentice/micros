@@ -407,9 +407,9 @@ static bool test_net_dev_iface_parser(void)
         "iface state mtu mac ipv4 netmask gw dns ipv6_global ipv6_ll rx_pkts rx_bytes rx_drops tx_pkts tx_bytes\n"
         "lo UP 65536 00:00:00:00:00:00 127.0.0.1 255.0.0.0 0.0.0.0 0.0.0.0 ::1/128 - 0 0 0 0 0\n"
         "veth_c UP 1500 02:00:00:00:00:02 10.201.1.2 255.255.255.0 0.0.0.0 0.0.0.0 - - 0 0 0 0 0\n";
-    char names[MICROS_NET_DEV_IFACE_CAP][MICROS_NET_DEV_NAME_CAP];
+    char names[NET_DEV_IFACE_CAP][NET_DEV_NAME_CAP];
     size_t n = micros_parse_proc_net_dev_ifaces_core(
-        host_dev, strlen(host_dev), names, MICROS_NET_DEV_IFACE_CAP
+        host_dev, strlen(host_dev), names, NET_DEV_IFACE_CAP
     );
 
     CHECK(n == 4U);
@@ -419,7 +419,7 @@ static bool test_net_dev_iface_parser(void)
     CHECK(strcmp(names[3], "veth0") == 0);
 
     n = micros_parse_proc_net_dev_ifaces_core(
-        ns_dev, strlen(ns_dev), names, MICROS_NET_DEV_IFACE_CAP
+        ns_dev, strlen(ns_dev), names, NET_DEV_IFACE_CAP
     );
     CHECK(n == 2U);
     CHECK(strcmp(names[0], "lo") == 0 && strcmp(names[1], "veth_c") == 0);

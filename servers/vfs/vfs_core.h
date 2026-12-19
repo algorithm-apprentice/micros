@@ -876,8 +876,8 @@ struct micros_vfs_crypt_dev {
     uint64_t reads;
     uint64_t writes;
     uint64_t auth_failures;
-    uint8_t uuid[MICROS_BLK_CRYPT_UUID_BYTES];
-    uint8_t master_key[MICROS_BLK_CRYPT_KEY_BYTES];
+    uint8_t uuid[BLK_CRYPT_UUID_BYTES];
+    uint8_t master_key[BLK_CRYPT_KEY_BYTES];
     char name[MICROS_VFS_BLK_NAME_MAX];
     char backing_path[MICROS_VFS_BLK_PATH_MAX];
 };
@@ -1198,7 +1198,7 @@ struct micros_vfs_ramfs_request {
 };
 
 struct micros_vfs_ramfs_response {
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
     uint64_t node;
     uint64_t file_size;
     uint64_t position;
@@ -1318,46 +1318,46 @@ struct micros_vfs_io {
         void *context, struct micros_vfs_control_plane_status *out
     );
     bool (*query_net_info)(
-        void *context, struct micros_net_info_snapshot *out
+        void *context, struct net_info_snapshot *out
     );
     bool (*query_net_routes)(
-        void *context, struct micros_net_route_snapshot *out
+        void *context, struct net_route_snapshot *out
     );
     bool (*query_net_fw)(
-        void *context, struct micros_net_fw_snapshot *out
+        void *context, struct net_fw_snapshot *out
     );
     bool (*query_net_conntrack)(
-        void *context, struct micros_net_conntrack_snapshot *out
+        void *context, struct net_conntrack_snapshot *out
     );
     bool (*query_net_wg)(
-        void *context, struct micros_net_wg_snapshot *out
+        void *context, struct net_wg_snapshot *out
     );
     bool (*query_net_info_ns)(
-        void *context, uint8_t caller_ns, struct micros_net_info_snapshot *out
+        void *context, uint8_t caller_ns, struct net_info_snapshot *out
     );
     bool (*query_net_routes_ns)(
-        void *context, uint8_t caller_ns, struct micros_net_route_snapshot *out
+        void *context, uint8_t caller_ns, struct net_route_snapshot *out
     );
     bool (*query_net_routes6_ns)(
-        void *context, uint8_t caller_ns, struct micros_net_route6_snapshot *out
+        void *context, uint8_t caller_ns, struct net_route6_snapshot *out
     );
     bool (*query_net_fw_ns)(
-        void *context, uint8_t caller_ns, struct micros_net_fw_snapshot *out
+        void *context, uint8_t caller_ns, struct net_fw_snapshot *out
     );
     bool (*query_net_conntrack_ns)(
-        void *context, uint8_t caller_ns, struct micros_net_conntrack_snapshot *out
+        void *context, uint8_t caller_ns, struct net_conntrack_snapshot *out
     );
     bool (*query_net_netns)(
-        void *context, uint8_t caller_ns, struct micros_net_netns_snapshot *out
+        void *context, uint8_t caller_ns, struct net_netns_snapshot *out
     );
     bool (*query_net_nat)(
-        void *context, uint8_t caller_ns, struct micros_net_nat_snapshot *out
+        void *context, uint8_t caller_ns, struct net_nat_snapshot *out
     );
     bool (*query_net_bridge)(
-        void *context, uint8_t caller_ns, struct micros_net_bridge_snapshot *out
+        void *context, uint8_t caller_ns, struct net_bridge_snapshot *out
     );
     enum micros_vfs_result (*net_config)(
-        void *context, const struct micros_net_config_req *req, uint32_t *val_out
+        void *context, const struct net_config_req *req, uint32_t *val_out
     );
     bool (*query_perf_snapshot)(
         void *context, struct micros_perf_snapshot *out

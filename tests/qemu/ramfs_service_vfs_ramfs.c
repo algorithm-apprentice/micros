@@ -22,16 +22,16 @@ static bool vfs_ramfs_result_matches(
         message == NULL
         || result == NULL
         || message->source != fixture->vfs_ramfs_endpoint
-        || message->type != MICROS_RAMFS_MESSAGE_RESULT
+        || message->type != RAMFS_MESSAGE_RESULT
         || message->reply_token != 0
         || vfs_read_u32_le(&message->payload[0])
-            != MICROS_RAMFS_PROTOCOL_VERSION
+            != RAMFS_PROTOCOL_VERSION
         || vfs_read_u32_le(&message->payload[4]) != request_type
         || vfs_read_u32_le(&message->payload[12]) != 0
     ) {
         return false;
     }
-    result->result = (enum micros_ramfs_result)(
+    result->result = (enum ramfs_result)(
         (int32_t)vfs_read_u32_le(&message->payload[8])
     );
     result->node = vfs_read_u64_le(&message->payload[16]);
@@ -40,7 +40,7 @@ static bool vfs_ramfs_result_matches(
     result->count = vfs_read_u32_le(&message->payload[40]);
     result->mode = vfs_read_u32_le(&message->payload[44]);
     if (
-        result->result != MICROS_RAMFS_RESULT_OK
+        result->result != RAMFS_RESULT_OK
         && (
             result->node != 0
             || result->file_size != 0
@@ -123,24 +123,24 @@ bool vfs_mount(
 
     vfs_initialize_ramfs_request(
         &message,
-        MICROS_RAMFS_MESSAGE_MOUNT,
-        MICROS_RAMFS_PROTOCOL_VERSION
+        RAMFS_MESSAGE_MOUNT,
+        RAMFS_PROTOCOL_VERSION
     );
     if (
         root == NULL
         || !vfs_call_ramfs(
             fixture,
             &message,
-            MICROS_RAMFS_MESSAGE_MOUNT,
+            RAMFS_MESSAGE_MOUNT,
             &result
         )
-        || result.result != MICROS_RAMFS_RESULT_OK
+        || result.result != RAMFS_RESULT_OK
         || result.node == 0
         || result.file_size != 0
         || result.position != 0
         || result.count != 0
         || result.mode
-            != (MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755))
+            != (RAMFS_MODE_DIRECTORY | UINT32_C(0755))
     ) {
         return false;
     }
@@ -170,8 +170,8 @@ bool vfs_lookup(
     vfs_copy_bytes(fixture->vfs_ramfs_buffer, path, length);
     vfs_initialize_ramfs_request(
         &message,
-        MICROS_RAMFS_MESSAGE_LOOKUP,
-        MICROS_RAMFS_PROTOCOL_VERSION
+        RAMFS_MESSAGE_LOOKUP,
+        RAMFS_PROTOCOL_VERSION
     );
     vfs_write_u64_le(&message.payload[8], start);
     vfs_write_u64_le(&message.payload[16], root);
@@ -179,7 +179,7 @@ bool vfs_lookup(
     return vfs_call_ramfs_with_grant(
         fixture,
         &message,
-        MICROS_RAMFS_MESSAGE_LOOKUP,
+        RAMFS_MESSAGE_LOOKUP,
         24,
         MICROS_GRANT_PERMISSION_READ,
         result
@@ -210,7 +210,7 @@ bool vfs_create_node(
     vfs_initialize_ramfs_request(
         &message,
         type,
-        MICROS_RAMFS_PROTOCOL_VERSION
+        RAMFS_PROTOCOL_VERSION
     );
     vfs_write_u64_le(&message.payload[8], parent);
     vfs_write_u32_le(&message.payload[16], mode);
@@ -241,7 +241,7 @@ bool vfs_transfer(
     vfs_initialize_ramfs_request(
         &message,
         type,
-        MICROS_RAMFS_PROTOCOL_VERSION
+        RAMFS_PROTOCOL_VERSION
     );
     vfs_write_u64_le(&message.payload[8], node);
     vfs_write_u64_le(&message.payload[16], file_offset);
@@ -270,7 +270,7 @@ bool vfs_transfer_without_grant(
     vfs_initialize_ramfs_request(
         &message,
         type,
-        MICROS_RAMFS_PROTOCOL_VERSION
+        RAMFS_PROTOCOL_VERSION
     );
     vfs_write_u64_le(&message.payload[8], node);
     vfs_write_u64_le(&message.payload[16], file_offset);
@@ -295,19 +295,19 @@ bool vfs_getdent(
     );
     vfs_initialize_ramfs_request(
         &message,
-        MICROS_RAMFS_MESSAGE_GETDENTS,
-        MICROS_RAMFS_PROTOCOL_VERSION
+        RAMFS_MESSAGE_GETDENTS,
+        RAMFS_PROTOCOL_VERSION
     );
     vfs_write_u64_le(&message.payload[8], node);
     vfs_write_u64_le(&message.payload[16], cursor);
     vfs_write_u32_le(
         &message.payload[28],
-        MICROS_RAMFS_DIRECTORY_RECORD_SIZE
+        RAMFS_DIRECTORY_RECORD_SIZE
     );
     return vfs_call_ramfs_with_grant(
         fixture,
         &message,
-        MICROS_RAMFS_MESSAGE_GETDENTS,
+        RAMFS_MESSAGE_GETDENTS,
         24,
         MICROS_GRANT_PERMISSION_WRITE,
         result
@@ -318,7 +318,7 @@ bool vfs_putnode(
     struct vfs_service_fixture *fixture,
     uint64_t node,
     uint32_t count,
-    enum micros_ramfs_result expected
+    enum ramfs_result expected
 )
 {
     struct micros_ipc_message message;
@@ -326,8 +326,8 @@ bool vfs_putnode(
 
     vfs_initialize_ramfs_request(
         &message,
-        MICROS_RAMFS_MESSAGE_PUTNODE,
-        MICROS_RAMFS_PROTOCOL_VERSION
+        RAMFS_MESSAGE_PUTNODE,
+        RAMFS_PROTOCOL_VERSION
     );
     vfs_write_u64_le(&message.payload[8], node);
     vfs_write_u32_le(&message.payload[16], count);
@@ -335,7 +335,7 @@ bool vfs_putnode(
         vfs_call_ramfs(
             fixture,
             &message,
-            MICROS_RAMFS_MESSAGE_PUTNODE,
+            RAMFS_MESSAGE_PUTNODE,
             &result
         )
         && result.result == expected
@@ -353,8 +353,8 @@ bool vfs_malformed_version_is_exact(
 
     vfs_initialize_ramfs_request(
         &message,
-        MICROS_RAMFS_MESSAGE_PUTNODE,
-        MICROS_RAMFS_PROTOCOL_VERSION + 1
+        RAMFS_MESSAGE_PUTNODE,
+        RAMFS_PROTOCOL_VERSION + 1
     );
     vfs_write_u64_le(&message.payload[8], root);
     vfs_write_u32_le(&message.payload[16], 1);
@@ -362,10 +362,10 @@ bool vfs_malformed_version_is_exact(
         vfs_call_ramfs(
             fixture,
             &message,
-            MICROS_RAMFS_MESSAGE_PUTNODE,
+            RAMFS_MESSAGE_PUTNODE,
             &result
         )
-        && result.result == MICROS_RAMFS_RESULT_BAD_VERSION
+        && result.result == RAMFS_RESULT_BAD_VERSION
         && vfs_result_has_no_fields(&result)
     );
 }

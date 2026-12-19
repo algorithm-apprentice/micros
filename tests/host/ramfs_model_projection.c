@@ -11,13 +11,13 @@ static bool compare_header_and_scratch(
 {
     MODEL_EXPECT(
         selected,
-        micros_ramfs_state_validate(production)
-            == MICROS_RAMFS_CORE_OK
+        ramfs_state_validate(production)
+            == RAMFS_CORE_OK
     );
     MODEL_EXPECT(
         selected,
         (
-            production->phase == MICROS_RAMFS_PHASE_MOUNTED
+            production->phase == RAMFS_PHASE_MOUNTED
         ) == reference->mounted
     );
     MODEL_EXPECT(
@@ -33,8 +33,8 @@ static bool compare_header_and_scratch(
         selected,
         memcmp(
             production->scratch,
-            (uint8_t[MICROS_RAMFS_TRANSFER_MAX]){0},
-            MICROS_RAMFS_TRANSFER_MAX
+            (uint8_t[RAMFS_TRANSFER_MAX]){0},
+            RAMFS_TRANSFER_MAX
         ) == 0
     );
     return true;
@@ -48,8 +48,8 @@ static bool compare_nodes(
 {
     size_t index;
 
-    for (index = 0; index < MICROS_RAMFS_NODE_CAPACITY; ++index) {
-        const struct micros_ramfs_node *actual =
+    for (index = 0; index < RAMFS_NODE_CAPACITY; ++index) {
+        const struct ramfs_node *actual =
             &production->nodes[index];
         const struct reference_node *expected =
             &reference->nodes[index];
@@ -90,12 +90,12 @@ static bool compare_nodes(
             memcmp(
                 actual->name,
                 expected->name,
-                MICROS_RAMFS_NAME_MAX
+                RAMFS_NAME_MAX
             ) == 0
         );
         for (
             logical = 0;
-            logical < MICROS_RAMFS_BLOCK_CAPACITY;
+            logical < RAMFS_BLOCK_CAPACITY;
             ++logical
         ) {
             MODEL_EXPECT(
@@ -116,7 +116,7 @@ static bool compare_blocks(
 {
     size_t index;
 
-    for (index = 0; index < MICROS_RAMFS_BLOCK_CAPACITY; ++index) {
+    for (index = 0; index < RAMFS_BLOCK_CAPACITY; ++index) {
         MODEL_EXPECT(
             selected,
             production->block_owner[index]
@@ -132,7 +132,7 @@ static bool compare_blocks(
             memcmp(
                 production->data[index],
                 reference->data[index],
-                MICROS_RAMFS_BLOCK_SIZE
+                RAMFS_BLOCK_SIZE
             ) == 0
         );
     }

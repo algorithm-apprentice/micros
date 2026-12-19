@@ -13,12 +13,12 @@
 extern const struct micros_bootstrap_runtime_config micros_mfs_test_config;
 extern const uint64_t micros_mfs_service_test_report_address;
 
-_Noreturn void micros_mfs_service_test_launch(void)
+_Noreturn void mfs_service_test_launch(void)
 {
     micros_bootstrap_runtime_launch(&micros_mfs_test_config);
 }
 
-void micros_mfs_service_test_handle_trap(struct micros_hart *hart, struct micros_trap_frame *frame)
+void mfs_service_test_handle_trap(struct micros_hart *hart, struct micros_trap_frame *frame)
 {
     const struct micros_bootstrap_control_state *bootstrap;
     const struct micros_bootstrap_binding *client;
@@ -43,7 +43,7 @@ void micros_mfs_service_test_handle_trap(struct micros_hart *hart, struct micros
         || current.generation != client->thread.generation) {
         return;
     }
-    if (frame->a1 != 0 || (frame->a0 != MICROS_MFS_TEST_DIRTY && frame->a0 != MICROS_MFS_TEST_CLEAN)) {
+    if (frame->a1 != 0 || (frame->a0 != MFS_TEST_DIRTY && frame->a0 != MFS_TEST_CLEAN)) {
         uart_write("MICROS_MFS_TEST_FAILURE step=");
         uart_write_hex64(frame->a1);
         uart_write("\n");
@@ -55,14 +55,14 @@ void micros_mfs_service_test_handle_trap(struct micros_hart *hart, struct micros
     if (grants == NULL || grants->active_count != 0 || endpoints == NULL || vm == NULL
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
         || micros_privilege_profile_resolve(endpoints, MICROS_PRIVILEGE_PROFILE_MFS, &profile) != MICROS_ENDPOINT_OK
-        || profile->kernel_operations != 0 || objects->live_process_count != MICROS_MFS_TEST_SERVICE_COUNT
+        || profile->kernel_operations != 0 || objects->live_process_count != MFS_TEST_SERVICE_COUNT
         || micros_bootstrap_runtime_validate() != MICROS_BOOTSTRAP_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK) {
         MICROS_TRAP_PANIC(hart->hardware_id, "mfs-service-test-invariants", frame);
     }
-    if (frame->a0 == MICROS_MFS_TEST_DIRTY) {
-        uart_write(MICROS_MFS_TEST_CUT_MARKER "\n");
+    if (frame->a0 == MFS_TEST_DIRTY) {
+        uart_write(MFS_TEST_CUT_MARKER "\n");
         uart_flush();
         /* The host ends this VM after the exact serial boundary. */
         for (;;) {

@@ -90,7 +90,7 @@ static bool init_run_boot_rc(
     }
     /* Execute /etc/rc only if it is a root-owned, non-group/world-writable regular file. */
     if (
-        (rc_stat.mode & MICROS_RAMFS_MODE_TYPE_MASK) != MICROS_RAMFS_MODE_REGULAR
+        (rc_stat.mode & RAMFS_MODE_TYPE_MASK) != RAMFS_MODE_REGULAR
         || rc_stat.uid != 0U
         || (rc_stat.mode & UINT32_C(0022)) != 0U
     ) {

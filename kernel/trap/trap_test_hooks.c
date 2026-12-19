@@ -165,12 +165,12 @@ bool trap_test_hooks_ramfs_fault(
         && !user_external
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
-        enum micros_ramfs_service_test_trap_result result =
-            micros_ramfs_service_test_handle_trap(hart, frame);
+        enum ramfs_service_test_trap_result result =
+            ramfs_service_test_handle_trap(hart, frame);
 
         if (
             result
-                == MICROS_RAMFS_SERVICE_TEST_TRAP_USER_RETURN
+                == RAMFS_SERVICE_TEST_TRAP_USER_RETURN
         ) {
             if (
                 micros_scheduler_select_user_return(hart, frame)
@@ -314,7 +314,7 @@ bool trap_test_hooks_user_faults(
         !user_timer
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
-        micros_blk_service_test_handle_trap(hart, frame);
+        blk_service_test_handle_trap(hart, frame);
     }
 #endif
 #ifdef MICROS_BUILD_IRQ_ROUTING_TEST
@@ -354,7 +354,7 @@ bool trap_test_hooks_user_faults(
 #endif
 #ifdef MICROS_BUILD_MFS_SERVICE_TEST
     if (!user_timer && cause_code != MICROS_EXCEPTION_USER_ECALL) {
-        micros_mfs_service_test_handle_trap(hart, frame);
+        mfs_service_test_handle_trap(hart, frame);
     }
 #endif
 #ifdef MICROS_BUILD_USER_RUNTIME_TEST

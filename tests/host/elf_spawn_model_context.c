@@ -84,12 +84,12 @@ static bool initialize_services(struct elf_spawn_model_context *context)
             == MICROS_VFS_CORE_OK
         && micros_vfs_mount(&context->vfs, &context->filesystem.io) == MICROS_VFS_CORE_OK
         && vfs_test_fixture_add_root_file_with_mode(&context->filesystem, "app",
-             MICROS_RAMFS_MODE_REGULAR | 0755, context->vm->executable, context->executable_size)
+             RAMFS_MODE_REGULAR | 0755, context->vm->executable, context->executable_size)
     );
     context->root_node = context->vfs.vnodes[0].node;
     context->executable_node =
         (size_t)(vfs_test_fixture_find_path(&context->filesystem, "/app") & UINT64_C(0xffff));
-    ELF_MODEL_EXPECT(context, context->executable_node < MICROS_RAMFS_NODE_CAPACITY);
+    ELF_MODEL_EXPECT(context, context->executable_node < RAMFS_NODE_CAPACITY);
     context->idle_vfs_spawn = context->vfs.spawn;
     context->idle_vfs_pending = context->vfs.pending;
     context->root_vnode = context->vfs.vnodes[0];

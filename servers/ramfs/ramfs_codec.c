@@ -75,22 +75,22 @@ void ramfs_write_u64_le(uint8_t *bytes, uint64_t value)
 static bool request_type_is_known(uint32_t type)
 {
     return (
-        (type >= MICROS_RAMFS_MESSAGE_MOUNT
-            && type <= MICROS_RAMFS_MESSAGE_PUTNODE)
-        || (type >= MICROS_RAMFS_MESSAGE_UNLINK
-            && type <= MICROS_RAMFS_MESSAGE_STAT)
+        (type >= RAMFS_MESSAGE_MOUNT
+            && type <= RAMFS_MESSAGE_PUTNODE)
+        || (type >= RAMFS_MESSAGE_UNLINK
+            && type <= RAMFS_MESSAGE_STAT)
     );
 }
 
-static bool result_is_defined(enum micros_ramfs_result result)
+static bool result_is_defined(enum ramfs_result result)
 {
     return (
-        result >= MICROS_RAMFS_RESULT_SYMLINK
-        && result <= MICROS_RAMFS_RESULT_OK
+        result >= RAMFS_RESULT_SYMLINK
+        && result <= RAMFS_RESULT_OK
     );
 }
 
-enum micros_ramfs_protocol_status micros_ramfs_decode_request(
+enum ramfs_protocol_status ramfs_decode_request(
     const struct micros_ipc_message *message,
     struct micros_ramfs_request *request
 )
@@ -100,21 +100,21 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
     uint32_t flags;
 
     if (message == NULL || request == NULL) {
-        return MICROS_RAMFS_PROTOCOL_INVARIANT;
+        return RAMFS_PROTOCOL_INVARIANT;
     }
     if (!request_type_is_known(message->type)) {
-        return MICROS_RAMFS_PROTOCOL_BAD_TYPE;
+        return RAMFS_PROTOCOL_BAD_TYPE;
     }
     version = ramfs_read_u32_le(&message->payload[0]);
-    if (version != MICROS_RAMFS_PROTOCOL_VERSION) {
-        return MICROS_RAMFS_PROTOCOL_BAD_VERSION;
+    if (version != RAMFS_PROTOCOL_VERSION) {
+        return RAMFS_PROTOCOL_BAD_VERSION;
     }
     flags = ramfs_read_u32_le(&message->payload[4]);
     if (flags != 0 || message->reply_token == 0) {
         return (
             message->reply_token == 0
-                ? MICROS_RAMFS_PROTOCOL_INVARIANT
-                : MICROS_RAMFS_PROTOCOL_MALFORMED
+                ? RAMFS_PROTOCOL_INVARIANT
+                : RAMFS_PROTOCOL_MALFORMED
         );
     }
 
@@ -124,15 +124,15 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
     decoded.reply_token = message->reply_token;
 
     switch (message->type) {
-    case MICROS_RAMFS_MESSAGE_MOUNT:
-    case MICROS_RAMFS_MESSAGE_STATVFS:
+    case RAMFS_MESSAGE_MOUNT:
+    case RAMFS_MESSAGE_STATVFS:
         if (!ramfs_bytes_are_zero(&message->payload[8], 40)) {
-            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+            return RAMFS_PROTOCOL_MALFORMED;
         }
         break;
-    case MICROS_RAMFS_MESSAGE_LOOKUP:
+    case RAMFS_MESSAGE_LOOKUP:
         if (!ramfs_bytes_are_zero(&message->payload[40], 8)) {
-            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+            return RAMFS_PROTOCOL_MALFORMED;
         }
         decoded.start = read_u64_le(&message->payload[8]);
         decoded.root = read_u64_le(&message->payload[16]);
@@ -140,12 +140,12 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
         decoded.length = ramfs_read_u32_le(&message->payload[28]);
         decoded.grant_offset = read_u64_le(&message->payload[32]);
         break;
-    case MICROS_RAMFS_MESSAGE_CREATE:
-    case MICROS_RAMFS_MESSAGE_MKDIR:
-    case MICROS_RAMFS_MESSAGE_MKFIFO:
-    case MICROS_RAMFS_MESSAGE_MKSOCK:
+    case RAMFS_MESSAGE_CREATE:
+    case RAMFS_MESSAGE_MKDIR:
+    case RAMFS_MESSAGE_MKFIFO:
+    case RAMFS_MESSAGE_MKSOCK:
         if (!ramfs_bytes_are_zero(&message->payload[44], 4)) {
-            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+            return RAMFS_PROTOCOL_MALFORMED;
         }
         decoded.node = read_u64_le(&message->payload[8]);
         decoded.mode = ramfs_read_u32_le(&message->payload[16]);
@@ -155,14 +155,14 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
         decoded.uid = ramfs_read_u32_le(&message->payload[36]);
         decoded.gid = ramfs_read_u32_le(&message->payload[40]);
         break;
-    case MICROS_RAMFS_MESSAGE_SETATTR:
+    case RAMFS_MESSAGE_SETATTR:
         decoded.node = read_u64_le(&message->payload[8]);
         decoded.attr_mask = ramfs_read_u32_le(&message->payload[16]);
         decoded.mode = ramfs_read_u32_le(&message->payload[20]);
-        if ((decoded.attr_mask & MICROS_RAMFS_SETATTR_CTIME) != 0) {
+        if ((decoded.attr_mask & RAMFS_SETATTR_CTIME) != 0) {
             if ((decoded.attr_mask
-                 & (MICROS_RAMFS_SETATTR_MODE | MICROS_RAMFS_SETATTR_UID | MICROS_RAMFS_SETATTR_GID)) != 0) {
-                return MICROS_RAMFS_PROTOCOL_MALFORMED;
+                 & (RAMFS_SETATTR_MODE | RAMFS_SETATTR_UID | RAMFS_SETATTR_GID)) != 0) {
+                return RAMFS_PROTOCOL_MALFORMED;
             }
             decoded.ctime_ns = read_u64_le(&message->payload[24]);
         } else {
@@ -172,25 +172,25 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
         decoded.atime_ns = read_u64_le(&message->payload[32]);
         decoded.mtime_ns = read_u64_le(&message->payload[40]);
         break;
-    case MICROS_RAMFS_MESSAGE_STAT:
+    case RAMFS_MESSAGE_STAT:
         if (!ramfs_bytes_are_zero(&message->payload[16], 32)) {
-            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+            return RAMFS_PROTOCOL_MALFORMED;
         }
         decoded.node = read_u64_le(&message->payload[8]);
         break;
-    case MICROS_RAMFS_MESSAGE_UNLINK:
-    case MICROS_RAMFS_MESSAGE_RMDIR:
+    case RAMFS_MESSAGE_UNLINK:
+    case RAMFS_MESSAGE_RMDIR:
         if (!ramfs_bytes_are_zero(&message->payload[32], 16)) {
-            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+            return RAMFS_PROTOCOL_MALFORMED;
         }
         decoded.node = read_u64_le(&message->payload[8]);
         decoded.grant = ramfs_read_u32_le(&message->payload[16]);
         decoded.length = ramfs_read_u32_le(&message->payload[20]);
         decoded.grant_offset = read_u64_le(&message->payload[24]);
         break;
-    case MICROS_RAMFS_MESSAGE_RENAME:
+    case RAMFS_MESSAGE_RENAME:
         if (!ramfs_bytes_are_zero(&message->payload[44], 4)) {
-            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+            return RAMFS_PROTOCOL_MALFORMED;
         }
         decoded.start = read_u64_le(&message->payload[8]);
         decoded.root = read_u64_le(&message->payload[16]);
@@ -199,16 +199,16 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
         decoded.grant_offset = read_u64_le(&message->payload[32]);
         decoded.count = ramfs_read_u32_le(&message->payload[40]);
         break;
-    case MICROS_RAMFS_MESSAGE_TRUNCATE:
+    case RAMFS_MESSAGE_TRUNCATE:
         if (!ramfs_bytes_are_zero(&message->payload[24], 24)) {
-            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+            return RAMFS_PROTOCOL_MALFORMED;
         }
         decoded.node = read_u64_le(&message->payload[8]);
         decoded.file_offset = read_u64_le(&message->payload[16]);
         break;
-    case MICROS_RAMFS_MESSAGE_SYMLINK:
+    case RAMFS_MESSAGE_SYMLINK:
         if (!ramfs_bytes_are_zero(&message->payload[44], 4)) {
-            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+            return RAMFS_PROTOCOL_MALFORMED;
         }
         decoded.node = read_u64_le(&message->payload[8]);
         decoded.count = ramfs_read_u32_le(&message->payload[16]);
@@ -218,11 +218,11 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
         decoded.uid = ramfs_read_u32_le(&message->payload[36]);
         decoded.gid = ramfs_read_u32_le(&message->payload[40]);
         break;
-    case MICROS_RAMFS_MESSAGE_READ:
-    case MICROS_RAMFS_MESSAGE_WRITE:
-    case MICROS_RAMFS_MESSAGE_READLINK:
+    case RAMFS_MESSAGE_READ:
+    case RAMFS_MESSAGE_WRITE:
+    case RAMFS_MESSAGE_READLINK:
         if (!ramfs_bytes_are_zero(&message->payload[40], 8)) {
-            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+            return RAMFS_PROTOCOL_MALFORMED;
         }
         decoded.node = read_u64_le(&message->payload[8]);
         decoded.file_offset = read_u64_le(&message->payload[16]);
@@ -230,9 +230,9 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
         decoded.count = ramfs_read_u32_le(&message->payload[28]);
         decoded.grant_offset = read_u64_le(&message->payload[32]);
         break;
-    case MICROS_RAMFS_MESSAGE_GETDENTS:
+    case RAMFS_MESSAGE_GETDENTS:
         if (!ramfs_bytes_are_zero(&message->payload[40], 8)) {
-            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+            return RAMFS_PROTOCOL_MALFORMED;
         }
         decoded.node = read_u64_le(&message->payload[8]);
         decoded.cursor = read_u64_le(&message->payload[16]);
@@ -240,23 +240,23 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
         decoded.count = ramfs_read_u32_le(&message->payload[28]);
         decoded.grant_offset = read_u64_le(&message->payload[32]);
         break;
-    case MICROS_RAMFS_MESSAGE_PUTNODE:
+    case RAMFS_MESSAGE_PUTNODE:
         if (!ramfs_bytes_are_zero(&message->payload[20], 28)) {
-            return MICROS_RAMFS_PROTOCOL_MALFORMED;
+            return RAMFS_PROTOCOL_MALFORMED;
         }
         decoded.node = read_u64_le(&message->payload[8]);
         decoded.count = ramfs_read_u32_le(&message->payload[16]);
         break;
     default:
-        return MICROS_RAMFS_PROTOCOL_INVARIANT;
+        return RAMFS_PROTOCOL_INVARIANT;
     }
     ramfs_copy_bytes(request, &decoded, sizeof(*request));
-    return MICROS_RAMFS_PROTOCOL_OK;
+    return RAMFS_PROTOCOL_OK;
 }
 
-enum micros_ramfs_core_error micros_ramfs_build_result(
+enum ramfs_core_error ramfs_build_result(
     uint32_t request_type,
-    enum micros_ramfs_result result,
+    enum ramfs_result result,
     uint64_t node,
     uint64_t file_size,
     uint64_t position,
@@ -271,7 +271,7 @@ enum micros_ramfs_core_error micros_ramfs_build_result(
         message == NULL
         || !result_is_defined(result)
         || (
-            result != MICROS_RAMFS_RESULT_OK
+            result != RAMFS_RESULT_OK
             && (
                 node != 0
                 || file_size != 0
@@ -281,13 +281,13 @@ enum micros_ramfs_core_error micros_ramfs_build_result(
             )
         )
     ) {
-        return MICROS_RAMFS_CORE_ERROR_ARGUMENT;
+        return RAMFS_CORE_ERROR_ARGUMENT;
     }
     ramfs_zero_bytes(&built, sizeof(built));
-    built.type = MICROS_RAMFS_MESSAGE_RESULT;
+    built.type = RAMFS_MESSAGE_RESULT;
     ramfs_write_u32_le(
         &built.payload[0],
-        MICROS_RAMFS_PROTOCOL_VERSION
+        RAMFS_PROTOCOL_VERSION
     );
     ramfs_write_u32_le(&built.payload[4], request_type);
     ramfs_write_u32_le(&built.payload[8], (uint32_t)(int32_t)result);
@@ -297,27 +297,27 @@ enum micros_ramfs_core_error micros_ramfs_build_result(
     ramfs_write_u32_le(&built.payload[40], count);
     ramfs_write_u32_le(&built.payload[44], mode);
     ramfs_copy_bytes(message, &built, sizeof(*message));
-    return MICROS_RAMFS_CORE_OK;
+    return RAMFS_CORE_OK;
 }
 
-enum micros_ramfs_core_error ramfs_prepare_reply(
+enum ramfs_core_error ramfs_prepare_reply(
     const struct micros_ipc_message *request,
-    enum micros_ramfs_result result,
+    enum ramfs_result result,
     const struct ramfs_result_fields *fields,
-    struct micros_ramfs_reply_action *action
+    struct ramfs_reply_action *action
 )
 {
-    struct micros_ramfs_reply_action candidate;
+    struct ramfs_reply_action candidate;
     struct ramfs_result_fields empty;
 
-    if (result != MICROS_RAMFS_RESULT_OK) {
+    if (result != RAMFS_RESULT_OK) {
         ramfs_zero_bytes(&empty, sizeof(empty));
         fields = &empty;
     }
     ramfs_zero_bytes(&candidate, sizeof(candidate));
     if (
         request->reply_token == 0
-        || micros_ramfs_build_result(
+        || ramfs_build_result(
             request->type,
             result,
             fields->node,
@@ -326,12 +326,12 @@ enum micros_ramfs_core_error ramfs_prepare_reply(
             fields->count,
             fields->mode,
             &candidate.message
-        ) != MICROS_RAMFS_CORE_OK
+        ) != RAMFS_CORE_OK
     ) {
-        return MICROS_RAMFS_CORE_ERROR_INVARIANT;
+        return RAMFS_CORE_ERROR_INVARIANT;
     }
     candidate.active = true;
     candidate.reply_token = request->reply_token;
     ramfs_copy_bytes(action, &candidate, sizeof(*action));
-    return MICROS_RAMFS_CORE_OK;
+    return RAMFS_CORE_OK;
 }

@@ -91,13 +91,13 @@ void ramfs_model_record_operation(
     selected->trace[selected->step] = encoded;
     for (byte = 0; byte < 4; ++byte) {
         selected->trace_hash ^= (uint8_t)(encoded >> (byte * 8));
-        selected->trace_hash *= MICROS_RAMFS_SEED_FNV_PRIME;
+        selected->trace_hash *= RAMFS_SEED_FNV_PRIME;
     }
 }
 
-static enum micros_ramfs_copy_result model_copy(
+static enum ramfs_copy_result model_copy(
     void *context,
-    enum micros_ramfs_copy_direction direction,
+    enum ramfs_copy_direction direction,
     micros_endpoint_t endpoint,
     micros_grant_t grant,
     uint64_t grant_offset,
@@ -111,7 +111,7 @@ static enum micros_ramfs_copy_result model_copy(
         endpoint != UINT32_C(0x00001005)
         || local == NULL
     ) {
-        return MICROS_RAMFS_COPY_INVARIANT;
+        return RAMFS_COPY_INVARIANT;
     }
     if (
         selected->bus.reject
@@ -119,14 +119,14 @@ static enum micros_ramfs_copy_result model_copy(
         || grant_offset > MODEL_GRANT_CAPACITY
         || length > MODEL_GRANT_CAPACITY - (size_t)grant_offset
     ) {
-        return MICROS_RAMFS_COPY_REJECTED;
+        return RAMFS_COPY_REJECTED;
     }
-    if (direction == MICROS_RAMFS_COPY_FROM_VFS) {
+    if (direction == RAMFS_COPY_FROM_VFS) {
         memcpy(local, &selected->bus.storage[grant_offset], length);
     } else {
         memcpy(&selected->bus.storage[grant_offset], local, length);
     }
-    return MICROS_RAMFS_COPY_OK;
+    return RAMFS_COPY_OK;
 }
 
 const struct micros_ramfs_io ramfs_model_io = {

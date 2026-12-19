@@ -144,12 +144,12 @@ void net_ipv6_select_src(
 
 /* Socket lookup & ring helpers */
 uint32_t net_make_handle(uint32_t generation, uint16_t slot);
-struct micros_net_socket *net_lookup_socket(
+struct net_socket *net_lookup_socket(
     struct micros_net_state *state,
     uint32_t handle,
     uint16_t *slot_out
 );
-const struct micros_net_socket *net_lookup_socket_const(
+const struct net_socket *net_lookup_socket_const(
     const struct micros_net_state *state,
     uint32_t handle
 );
@@ -170,7 +170,7 @@ bool net_port_in_use(
     uint16_t sock_type,
     uint8_t protocol,
     uint16_t port,
-    const struct micros_net_addr *bind_addr,
+    const struct net_addr *bind_addr,
     bool reuseaddr,
     bool v6only
 );
@@ -201,16 +201,16 @@ void net_ring_peek_at(
 );
 void net_ring_drop(uint16_t *head, uint16_t *len, size_t cap, size_t count);
 bool net_dgram_push(
-    struct micros_net_socket *s,
+    struct net_socket *s,
     const uint8_t *data,
     size_t len,
-    const struct micros_net_addr *src
+    const struct net_addr *src
 );
 
 /* L2 / ARP / NDP */
 bool net_eth_send(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t dst_mac[6],
     uint16_t ethertype,
     const uint8_t *payload,
@@ -218,26 +218,26 @@ bool net_eth_send(
 );
 void net_arp_rx(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t *pkt,
     size_t len
 );
 void net_arp_update(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint32_t ip_be,
     const uint8_t mac[6]
 );
 bool net_arp_send_or_queue(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint32_t next_hop_be,
     const uint8_t *ipv4_pkt,
     size_t len
 );
 void net_ndp_rx(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t src_ip[16],
     const uint8_t dst_ip[16],
     const uint8_t *icmp,
@@ -245,13 +245,13 @@ void net_ndp_rx(
 );
 void net_ndp_update(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t ip[16],
     const uint8_t mac[6]
 );
 bool net_ndp_send_or_queue(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t next_hop[16],
     const uint8_t *ipv6_pkt,
     size_t len
@@ -264,11 +264,11 @@ void net_l2_tick(
 /* Virtual delivery queue (loopback & cross-netns veth) */
 void net_vqueue_drain(
     struct micros_net_state *state,
-    const struct micros_net_io *io
+    const struct net_io *io
 );
 void net_vqueue_deliver(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t dst_ns,
     uint8_t rx_iface,
     bool is_v6,
@@ -279,7 +279,7 @@ void net_vqueue_deliver(
 /* IPv4 & IPv6 */
 void net_ipv4_rx(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     uint8_t rx_iface,
     const uint8_t *pkt,
@@ -287,7 +287,7 @@ void net_ipv4_rx(
 );
 bool net_ipv4_tx(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     uint32_t src_be,
     uint32_t dst_be,
@@ -298,7 +298,7 @@ bool net_ipv4_tx(
 );
 bool net_ipv4_tx_raw_packet(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     const uint8_t *raw_ip_pkt,
     size_t len
@@ -306,7 +306,7 @@ bool net_ipv4_tx_raw_packet(
 
 void net_ipv6_rx(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     uint8_t rx_iface,
     const uint8_t *pkt,
@@ -314,7 +314,7 @@ void net_ipv6_rx(
 );
 bool net_ipv6_tx(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     const uint8_t src[16],
     const uint8_t dst[16],
@@ -327,7 +327,7 @@ bool net_ipv6_tx(
 /* L4: UDP, Raw, TCP, DHCP */
 void net_udp_rx_v4(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     uint32_t src_be,
     uint32_t dst_be,
@@ -336,7 +336,7 @@ void net_udp_rx_v4(
 );
 void net_udp_rx_v6(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     const uint8_t src[16],
     const uint8_t dst[16],
@@ -345,11 +345,11 @@ void net_udp_rx_v6(
 );
 enum micros_vfs_result net_udp_send(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_socket *s,
+    const struct net_io *io,
+    struct net_socket *s,
     const uint8_t *data,
     size_t len,
-    const struct micros_net_addr *dest_or_null,
+    const struct net_addr *dest_or_null,
     size_t *sent_out
 );
 
@@ -372,17 +372,17 @@ void net_raw_rx_v6(
 );
 enum micros_vfs_result net_raw_send(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_socket *s,
+    const struct net_io *io,
+    struct net_socket *s,
     const uint8_t *data,
     size_t len,
-    const struct micros_net_addr *dest_or_null,
+    const struct net_addr *dest_or_null,
     size_t *sent_out
 );
 
 void net_tcp_rx_v4(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     uint32_t src_be,
     uint32_t dst_be,
@@ -391,7 +391,7 @@ void net_tcp_rx_v4(
 );
 void net_tcp_rx_v6(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     const uint8_t src[16],
     const uint8_t dst[16],
@@ -400,48 +400,48 @@ void net_tcp_rx_v6(
 );
 enum micros_vfs_result net_tcp_connect(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_socket *s,
-    const struct micros_net_addr *dest,
+    const struct net_io *io,
+    struct net_socket *s,
+    const struct net_addr *dest,
     bool nonblock
 );
 enum micros_vfs_result net_tcp_send(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_socket *s,
+    const struct net_io *io,
+    struct net_socket *s,
     const uint8_t *data,
     size_t len,
     size_t *sent_out
 );
 void net_tcp_shutdown_wr(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_socket *s
+    const struct net_io *io,
+    struct net_socket *s
 );
 void net_tcp_close(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint16_t slot
 );
 void net_tcp_on_recv_consumed(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    struct micros_net_socket *s
+    const struct net_io *io,
+    struct net_socket *s
 );
 void net_tcp_tick(
     struct micros_net_state *state,
-    const struct micros_net_io *io
+    const struct net_io *io
 );
 
 void net_dhcp_rx(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t *payload,
     size_t len
 );
 void net_dhcp_tick(
     struct micros_net_state *state,
-    const struct micros_net_io *io
+    const struct net_io *io
 );
 
 /* Dynamic L3 Routing, Interface & ARP control (net_route.c) */
@@ -481,36 +481,36 @@ bool net_route6_lookup(
 );
 enum micros_vfs_result net_cfg_iface_set(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req
+    const struct net_config_req *req
 );
 enum micros_vfs_result net_cfg_route_add(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req
+    const struct net_config_req *req
 );
 enum micros_vfs_result net_cfg_route_del(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req
+    const struct net_config_req *req
 );
 enum micros_vfs_result net_cfg_route6_add(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req
+    const struct net_config_req *req
 );
 enum micros_vfs_result net_cfg_route6_del(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req
+    const struct net_config_req *req
 );
 enum micros_vfs_result net_cfg_arp_set(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    const struct micros_net_config_req *req
+    const struct net_io *io,
+    const struct net_config_req *req
 );
 enum micros_vfs_result net_cfg_arp_del(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req
+    const struct net_config_req *req
 );
 enum micros_vfs_result net_cfg_arp_flush(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req
+    const struct net_config_req *req
 );
 
 /* Stateful packet filter & connection tracking (net_fw.c) */
@@ -520,7 +520,7 @@ void net_fw_remove_iface(struct micros_net_state *state, uint8_t ns, uint8_t ifa
 void net_fw_tick(struct micros_net_state *state, uint64_t now_ms);
 bool net_fw_check_v4(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     uint8_t dir,
     uint8_t iface,
@@ -529,7 +529,7 @@ bool net_fw_check_v4(
 );
 bool net_fw_check_v6(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     uint8_t dir,
     uint8_t iface,
@@ -538,7 +538,7 @@ bool net_fw_check_v6(
 );
 enum micros_vfs_result net_cfg_fw_dispatch(
     struct micros_net_state *state,
-    const struct micros_net_config_req *req,
+    const struct net_config_req *req,
     uint32_t *val_out
 );
 
@@ -547,14 +547,14 @@ void net_wg_init(struct micros_net_state *state);
 bool net_wg_is_v6_routed(const struct micros_net_state *state, const uint8_t dst[16]);
 bool net_wg_tx_packet(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t *ip_pkt,
     size_t len,
     bool is_v6
 );
 bool net_wg_rx_udp(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t src_family,
     const uint8_t src_ip[16],
     uint16_t src_port,
@@ -563,13 +563,13 @@ bool net_wg_rx_udp(
 );
 void net_wg_tick(
     struct micros_net_state *state,
-    const struct micros_net_io *io
+    const struct net_io *io
 );
 uint64_t net_wg_next_timeout_ms(const struct micros_net_state *state);
 enum micros_vfs_result net_cfg_wg_dispatch(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    const struct micros_net_config_req *req,
+    const struct net_io *io,
+    const struct net_config_req *req,
     uint32_t *val_out
 );
 
@@ -596,7 +596,7 @@ bool net_bridge_find_by_name(
 );
 bool net_veth_tx_packet(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ep_slot,
     const uint8_t *ip_pkt,
     size_t len,
@@ -604,7 +604,7 @@ bool net_veth_tx_packet(
 );
 bool net_bridge_tx_packet(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t br_slot,
     const uint8_t *ip_pkt,
     size_t len,
@@ -623,14 +623,14 @@ bool net_nat_port_in_use(
 );
 bool net_nat_prerouting_v4(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t rx_iface,
     const uint8_t *pkt,
     size_t len
 );
 bool net_nat_forward_v4(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     uint8_t rx_iface,
     const uint8_t *pkt,
@@ -638,7 +638,7 @@ bool net_nat_forward_v4(
 );
 bool net_ipv6_forward(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t ns,
     uint8_t rx_iface,
     const uint8_t *pkt,
@@ -646,8 +646,8 @@ bool net_ipv6_forward(
 );
 enum micros_vfs_result net_cfg_ns_nat_dispatch(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    const struct micros_net_config_req *req,
+    const struct net_io *io,
+    const struct net_config_req *req,
     uint32_t *val_out
 );
 

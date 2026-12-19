@@ -57,8 +57,8 @@ bool ramfs_seed_test_load_seed(
 void ramfs_seed_test_refresh_digest(uint8_t *image, size_t size)
 {
     write_u64_le(
-        &image[MICROS_RAMFS_SEED_DIGEST_OFFSET],
-        micros_ramfs_seed_digest(image, size)
+        &image[RAMFS_SEED_DIGEST_OFFSET],
+        ramfs_seed_digest(image, size)
     );
 }
 
@@ -70,11 +70,11 @@ static void initialize_header(
 )
 {
     memset(image, 0, MICROS_RAMFS_SEED_IMAGE_MAX);
-    ramfs_seed_test_write_u32_le(&image[0], MICROS_RAMFS_SEED_MAGIC);
-    ramfs_seed_test_write_u16_le(&image[4], MICROS_RAMFS_SEED_VERSION);
-    ramfs_seed_test_write_u16_le(&image[6], MICROS_RAMFS_SEED_HEADER_SIZE);
-    ramfs_seed_test_write_u16_le(&image[8], MICROS_RAMFS_SEED_ENTRY_SIZE);
-    ramfs_seed_test_write_u16_le(&image[10], MICROS_RAMFS_SEED_ENTRY_CAPACITY);
+    ramfs_seed_test_write_u32_le(&image[0], RAMFS_SEED_MAGIC);
+    ramfs_seed_test_write_u16_le(&image[4], RAMFS_SEED_VERSION);
+    ramfs_seed_test_write_u16_le(&image[6], RAMFS_SEED_HEADER_SIZE);
+    ramfs_seed_test_write_u16_le(&image[8], RAMFS_SEED_ENTRY_SIZE);
+    ramfs_seed_test_write_u16_le(&image[10], RAMFS_SEED_ENTRY_CAPACITY);
     ramfs_seed_test_write_u16_le(&image[12], entry_count);
     ramfs_seed_test_write_u32_le(&image[16], data_size);
     ramfs_seed_test_write_u32_le(&image[20], image_size);
@@ -91,8 +91,8 @@ static void initialize_entry(
 )
 {
     uint8_t *entry = &image[
-        MICROS_RAMFS_SEED_HEADER_SIZE
-        + index * MICROS_RAMFS_SEED_ENTRY_SIZE
+        RAMFS_SEED_HEADER_SIZE
+        + index * RAMFS_SEED_ENTRY_SIZE
     ];
     size_t name_length = strlen(name);
 
@@ -109,7 +109,7 @@ size_t ramfs_seed_test_build_maximum_data_seed(uint8_t *image)
     initialize_header(
         image,
         2,
-        MICROS_RAMFS_FILE_SIZE_MAX,
+        RAMFS_FILE_SIZE_MAX,
         MICROS_RAMFS_SEED_IMAGE_MAX
     );
     initialize_entry(
@@ -117,7 +117,7 @@ size_t ramfs_seed_test_build_maximum_data_seed(uint8_t *image)
         0,
         0,
         "",
-        MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755),
+        RAMFS_MODE_DIRECTORY | UINT32_C(0755),
         0,
         0
     );
@@ -126,9 +126,9 @@ size_t ramfs_seed_test_build_maximum_data_seed(uint8_t *image)
         1,
         0,
         "f",
-        MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644),
+        RAMFS_MODE_REGULAR | UINT32_C(0644),
         0,
-        MICROS_RAMFS_FILE_SIZE_MAX
+        RAMFS_FILE_SIZE_MAX
     );
     ramfs_seed_test_refresh_digest(image, MICROS_RAMFS_SEED_IMAGE_MAX);
     return MICROS_RAMFS_SEED_IMAGE_MAX;
@@ -140,20 +140,20 @@ size_t ramfs_seed_test_build_maximum_entry_seed(uint8_t *image)
 
     initialize_header(
         image,
-        MICROS_RAMFS_SEED_ENTRY_CAPACITY,
+        RAMFS_SEED_ENTRY_CAPACITY,
         0,
-        MICROS_RAMFS_SEED_DATA_OFFSET
+        RAMFS_SEED_DATA_OFFSET
     );
     initialize_entry(
         image,
         0,
         0,
         "",
-        MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755),
+        RAMFS_MODE_DIRECTORY | UINT32_C(0755),
         0,
         0
     );
-    for (index = 1; index < MICROS_RAMFS_SEED_ENTRY_CAPACITY; ++index) {
+    for (index = 1; index < RAMFS_SEED_ENTRY_CAPACITY; ++index) {
         char name[4];
 
         name[0] = 'd';
@@ -165,13 +165,13 @@ size_t ramfs_seed_test_build_maximum_entry_seed(uint8_t *image)
             index,
             0,
             name,
-            MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755),
+            RAMFS_MODE_DIRECTORY | UINT32_C(0755),
             0,
             0
         );
     }
-    ramfs_seed_test_refresh_digest(image, MICROS_RAMFS_SEED_DATA_OFFSET);
-    return MICROS_RAMFS_SEED_DATA_OFFSET;
+    ramfs_seed_test_refresh_digest(image, RAMFS_SEED_DATA_OFFSET);
+    return RAMFS_SEED_DATA_OFFSET;
 }
 
 size_t ramfs_seed_test_build_block_exhaustion_seed(uint8_t *image)
@@ -182,20 +182,20 @@ size_t ramfs_seed_test_build_block_exhaustion_seed(uint8_t *image)
 
     initialize_header(
         image,
-        MICROS_RAMFS_SEED_ENTRY_CAPACITY,
+        RAMFS_SEED_ENTRY_CAPACITY,
         data_size,
-        MICROS_RAMFS_SEED_DATA_OFFSET + data_size
+        RAMFS_SEED_DATA_OFFSET + data_size
     );
     initialize_entry(
         image,
         0,
         0,
         "",
-        MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755),
+        RAMFS_MODE_DIRECTORY | UINT32_C(0755),
         0,
         0
     );
-    for (index = 1; index < MICROS_RAMFS_SEED_ENTRY_CAPACITY; ++index) {
+    for (index = 1; index < RAMFS_SEED_ENTRY_CAPACITY; ++index) {
         char name[4];
         uint32_t size = index == 1 ? 8193 : 1;
 
@@ -208,7 +208,7 @@ size_t ramfs_seed_test_build_block_exhaustion_seed(uint8_t *image)
             index,
             0,
             name,
-            MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644),
+            RAMFS_MODE_REGULAR | UINT32_C(0644),
             data_offset,
             size
         );
@@ -216,9 +216,9 @@ size_t ramfs_seed_test_build_block_exhaustion_seed(uint8_t *image)
     }
     ramfs_seed_test_refresh_digest(
         image,
-        MICROS_RAMFS_SEED_DATA_OFFSET + data_size
+        RAMFS_SEED_DATA_OFFSET + data_size
     );
-    return MICROS_RAMFS_SEED_DATA_OFFSET + data_size;
+    return RAMFS_SEED_DATA_OFFSET + data_size;
 }
 
 size_t ramfs_seed_test_build_nondirectory_parent_seed(
@@ -227,8 +227,8 @@ size_t ramfs_seed_test_build_nondirectory_parent_seed(
 )
 {
     const size_t child = (
-        MICROS_RAMFS_SEED_HEADER_SIZE
-        + 3 * MICROS_RAMFS_SEED_ENTRY_SIZE
+        RAMFS_SEED_HEADER_SIZE
+        + 3 * RAMFS_SEED_ENTRY_SIZE
     );
 
     memcpy(image, fixture->seed_image, fixture->seed_image_size);
@@ -237,7 +237,7 @@ size_t ramfs_seed_test_build_nondirectory_parent_seed(
     ramfs_seed_test_write_u16_le(&image[child + 2], 5);
     ramfs_seed_test_write_u32_le(
         &image[child + 4],
-        MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644)
+        RAMFS_MODE_REGULAR | UINT32_C(0644)
     );
     ramfs_seed_test_write_u32_le(&image[child + 8], 13);
     memcpy(&image[child + 16], "child", 5);
@@ -248,16 +248,16 @@ size_t ramfs_seed_test_build_nondirectory_parent_seed(
 bool ramfs_seed_test_expect_rejection(
     const uint8_t *image,
     size_t image_size,
-    enum micros_ramfs_seed_error expected_error
+    enum ramfs_seed_error expected_error
 )
 {
-    struct micros_ramfs_seed_plan expected_plan;
-    struct micros_ramfs_seed_plan plan;
-    enum micros_ramfs_seed_error actual_error;
+    struct ramfs_seed_plan expected_plan;
+    struct ramfs_seed_plan plan;
+    enum ramfs_seed_error actual_error;
 
     memset(&expected_plan, 0x5a, sizeof(expected_plan));
     plan = expected_plan;
-    actual_error = micros_ramfs_seed_validate(
+    actual_error = ramfs_seed_validate(
         image,
         image_size,
         &plan

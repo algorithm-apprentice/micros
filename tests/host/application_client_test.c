@@ -1552,7 +1552,7 @@ static bool test_pm_clients(void)
                     == MICROS_APPLICATION_CLIENT_OK
                 && result.result == MICROS_PM_RESULT_OK
                 && micros_application_container_setns(
-                    MICROS_CLONE_NEWNET, MICROS_NET_NS_CAPACITY, &result
+                    MICROS_CLONE_NEWNET, NET_NS_CAPACITY, &result
                 ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
             );
             struct micros_application_container_info cinfo = {0};

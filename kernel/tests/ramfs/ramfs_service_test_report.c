@@ -22,11 +22,11 @@
 #include "micros/tty.h"
 #include "tests/qemu/ramfs_service_protocol.h"
 
-#define MICROS_RAMFS_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
-#define MICROS_RAMFS_TEST_UART_LSR UINT8_C(5)
-#define MICROS_RAMFS_TEST_UART_LSR_THRE UINT8_C(0x20)
-#define MICROS_RAMFS_TEST_UART_LSR_TEMT UINT8_C(0x40)
-#define MICROS_RAMFS_TEST_UART_DRAIN_LIMIT UINT64_C(1000000)
+#define RAMFS_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
+#define RAMFS_TEST_UART_LSR UINT8_C(5)
+#define RAMFS_TEST_UART_LSR_THRE UINT8_C(0x20)
+#define RAMFS_TEST_UART_LSR_TEMT UINT8_C(0x40)
+#define RAMFS_TEST_UART_DRAIN_LIMIT UINT64_C(1000000)
 
 static _Noreturn void ramfs_test_failure(
     struct micros_hart *hart,
@@ -50,21 +50,21 @@ static bool ramfs_test_uart_is_physically_drained(void)
 
     for (
         attempt = 0;
-        attempt < MICROS_RAMFS_TEST_UART_DRAIN_LIMIT;
+        attempt < RAMFS_TEST_UART_DRAIN_LIMIT;
         ++attempt
     ) {
         __asm__ volatile("fence iorw, iorw" ::: "memory");
         if (
             (
-                uart[MICROS_RAMFS_TEST_UART_LSR]
+                uart[RAMFS_TEST_UART_LSR]
                 & (
-                    MICROS_RAMFS_TEST_UART_LSR_THRE
-                    | MICROS_RAMFS_TEST_UART_LSR_TEMT
+                    RAMFS_TEST_UART_LSR_THRE
+                    | RAMFS_TEST_UART_LSR_TEMT
                 )
             )
             == (
-                MICROS_RAMFS_TEST_UART_LSR_THRE
-                | MICROS_RAMFS_TEST_UART_LSR_TEMT
+                RAMFS_TEST_UART_LSR_THRE
+                | RAMFS_TEST_UART_LSR_TEMT
             )
         ) {
             return true;
@@ -73,7 +73,7 @@ static bool ramfs_test_uart_is_physically_drained(void)
     return false;
 }
 
-static enum micros_ramfs_service_test_trap_result
+static enum ramfs_service_test_trap_result
 observe_pre_ready_report(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
@@ -110,7 +110,7 @@ observe_pre_ready_report(
                 );
             }
             frame->sepc += 4;
-            return MICROS_RAMFS_SERVICE_TEST_TRAP_USER_RETURN;
+            return RAMFS_SERVICE_TEST_TRAP_USER_RETURN;
         }
     }
     ramfs_test_failure(
@@ -171,8 +171,8 @@ static void validate_reported_runtime(
     }
 }
 
-enum micros_ramfs_service_test_trap_result
-micros_ramfs_service_test_handle_trap(
+enum ramfs_service_test_trap_result
+ramfs_service_test_handle_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -196,13 +196,13 @@ micros_ramfs_service_test_handle_trap(
     if (
         hart == NULL
         || frame == NULL
-        || frame->scause != MICROS_RAMFS_TEST_EXCEPTION_BREAKPOINT
+        || frame->scause != RAMFS_TEST_EXCEPTION_BREAKPOINT
         || frame->sepc != micros_ramfs_service_test_report_address
     ) {
-        return MICROS_RAMFS_SERVICE_TEST_TRAP_MISMATCH;
+        return RAMFS_SERVICE_TEST_TRAP_MISMATCH;
     }
     if (bootstrap == NULL || objects == NULL) {
-        return MICROS_RAMFS_SERVICE_TEST_TRAP_MISMATCH;
+        return RAMFS_SERVICE_TEST_TRAP_MISMATCH;
     }
     vfs = micros_bootstrap_control_find_binding(
         bootstrap,
@@ -218,33 +218,33 @@ micros_ramfs_service_test_handle_trap(
         || current.slot != vfs->thread.slot
         || current.generation != vfs->thread.generation
     ) {
-        return MICROS_RAMFS_SERVICE_TEST_TRAP_MISMATCH;
+        return RAMFS_SERVICE_TEST_TRAP_MISMATCH;
     }
     switch (frame->a0) {
-    case MICROS_RAMFS_TEST_REPORT_PRE_READY:
+    case RAMFS_TEST_REPORT_PRE_READY:
         return observe_pre_ready_report(
             hart,
             frame,
             bootstrap,
             grants
         );
-    case MICROS_RAMFS_TEST_FAILURE_CONFIGURATION:
+    case RAMFS_TEST_FAILURE_CONFIGURATION:
         ramfs_test_failure(
             hart,
             frame,
             "ramfs-service-test-configuration"
         );
-    case MICROS_RAMFS_TEST_FAILURE_FILESYSTEM:
+    case RAMFS_TEST_FAILURE_FILESYSTEM:
         ramfs_test_failure(
             hart,
             frame,
             "ramfs-service-test-filesystem"
         );
-    case MICROS_RAMFS_TEST_FAILURE_READY:
+    case RAMFS_TEST_FAILURE_READY:
         ramfs_test_failure(hart, frame, "ramfs-service-test-ready");
-    case MICROS_RAMFS_TEST_FAILURE_TTY:
+    case RAMFS_TEST_FAILURE_TTY:
         ramfs_test_failure(hart, frame, "ramfs-service-test-tty");
-    case MICROS_RAMFS_TEST_REPORT_MAGIC:
+    case RAMFS_TEST_REPORT_MAGIC:
         break;
     default:
         ramfs_test_failure(hart, frame, "ramfs-service-test-report");

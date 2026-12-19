@@ -278,7 +278,7 @@ static bool compare_vfs_ownership(const struct elf_spawn_model_context *context)
             return false;
         }
     }
-    for (slot = 0; slot < MICROS_RAMFS_NODE_CAPACITY; ++slot) {
+    for (slot = 0; slot < RAMFS_NODE_CAPACITY; ++slot) {
         if (context->filesystem.nodes[slot].backend_references != (uint32_t)(slot == 0)) {
             return false;
         }

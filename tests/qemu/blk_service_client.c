@@ -18,7 +18,7 @@ volatile struct micros_bootstrap_service_config
 
 static struct ds_test_client blk_ds_client;
 static micros_endpoint_t blk_endpoint;
-static uint8_t io_buf[MICROS_BLK_MAX_TRANSFER_BYTES];
+static uint8_t io_buf[BLK_MAX_TRANSFER_BYTES];
 static volatile uint64_t blk_client_data = UINT64_C(0x424c4b434c490001);
 
 static bool wait_bootstrap_sealed(void)
@@ -71,13 +71,13 @@ static bool blk_call_info(
     struct micros_ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_BLK_MESSAGE_INFO;
-    ds_test_write_u32(&msg.payload[0], MICROS_BLK_PROTOCOL_VERSION);
+    msg.type = BLK_MESSAGE_INFO;
+    ds_test_write_u32(&msg.payload[0], BLK_PROTOCOL_VERSION);
     if (
         micros_runtime_call(blk_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
         || msg.source != blk_endpoint
-        || msg.type != MICROS_BLK_MESSAGE_RESULT
-        || (int32_t)ds_test_read_u32(&msg.payload[8]) != MICROS_BLK_RESULT_OK
+        || msg.type != BLK_MESSAGE_RESULT
+        || (int32_t)ds_test_read_u32(&msg.payload[8]) != BLK_RESULT_OK
     ) {
         return false;
     }
@@ -100,13 +100,13 @@ static bool blk_call_stats(
     struct micros_ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_BLK_MESSAGE_STATS;
-    ds_test_write_u32(&msg.payload[0], MICROS_BLK_PROTOCOL_VERSION);
+    msg.type = BLK_MESSAGE_STATS;
+    ds_test_write_u32(&msg.payload[0], BLK_PROTOCOL_VERSION);
     if (
         micros_runtime_call(blk_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
         || msg.source != blk_endpoint
-        || msg.type != MICROS_BLK_MESSAGE_RESULT
-        || (int32_t)ds_test_read_u32(&msg.payload[8]) != MICROS_BLK_RESULT_OK
+        || msg.type != BLK_MESSAGE_RESULT
+        || (int32_t)ds_test_read_u32(&msg.payload[8]) != BLK_RESULT_OK
     ) {
         return false;
     }
@@ -123,13 +123,13 @@ static bool blk_call_flush(uint32_t *flushed_out)
     struct micros_ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_BLK_MESSAGE_FLUSH;
-    ds_test_write_u32(&msg.payload[0], MICROS_BLK_PROTOCOL_VERSION);
+    msg.type = BLK_MESSAGE_FLUSH;
+    ds_test_write_u32(&msg.payload[0], BLK_PROTOCOL_VERSION);
     if (
         micros_runtime_call(blk_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
         || msg.source != blk_endpoint
-        || msg.type != MICROS_BLK_MESSAGE_RESULT
-        || (int32_t)ds_test_read_u32(&msg.payload[8]) != MICROS_BLK_RESULT_OK
+        || msg.type != BLK_MESSAGE_RESULT
+        || (int32_t)ds_test_read_u32(&msg.payload[8]) != BLK_RESULT_OK
     ) {
         return false;
     }
@@ -156,7 +156,7 @@ static bool blk_call_rw(
         micros_runtime_grant_create(
             blk_endpoint,
             (uintptr_t)io_buf,
-            (size_t)sector_count * MICROS_BLK_SECTOR_SIZE,
+            (size_t)sector_count * BLK_SECTOR_SIZE,
             grant_perm,
             &g
         ) != MICROS_SYSCALL_ABI_OK
@@ -165,14 +165,14 @@ static bool blk_call_rw(
     }
     ds_test_clear(&msg, sizeof(msg));
     msg.type = msg_type;
-    ds_test_write_u32(&msg.payload[0], MICROS_BLK_PROTOCOL_VERSION);
+    ds_test_write_u32(&msg.payload[0], BLK_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[4], flags);
     ds_test_write_u64(&msg.payload[8], lba);
     ds_test_write_u32(&msg.payload[16], sector_count);
     ds_test_write_u32(&msg.payload[20], g);
     ok = micros_runtime_call(blk_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && msg.source == blk_endpoint
-        && msg.type == MICROS_BLK_MESSAGE_RESULT
+        && msg.type == BLK_MESSAGE_RESULT
         && (int32_t)ds_test_read_u32(&msg.payload[8]) == expected_res;
     if (micros_runtime_grant_revoke(g) != MICROS_SYSCALL_ABI_OK) {
         ok = false;
@@ -189,113 +189,113 @@ static void run_boot1(void)
     size_t i;
 
     /* 1. Write capacity+4 full 4 KiB blocks -> triggers 4 real dirty LRU evictions */
-    for (blk = 1; blk <= MICROS_BLK_TEST_EVICT_BLOCKS; ++blk) {
+    for (blk = 1; blk <= BLK_TEST_EVICT_BLOCKS; ++blk) {
         uint64_t base_lba = (uint64_t)blk * 8u;
         uint32_t s;
 
         for (s = 0; s < 8; ++s) {
-            for (i = 0; i < MICROS_BLK_SECTOR_SIZE; ++i) {
-                io_buf[(size_t)s * MICROS_BLK_SECTOR_SIZE + i] =
+            for (i = 0; i < BLK_SECTOR_SIZE; ++i) {
+                io_buf[(size_t)s * BLK_SECTOR_SIZE + i] =
                     pattern_byte_evict(base_lba + s, i);
             }
         }
         if (
             !blk_call_rw(
-                MICROS_BLK_MESSAGE_WRITE,
+                BLK_MESSAGE_WRITE,
                 0,
                 base_lba,
                 8,
                 MICROS_GRANT_PERMISSION_READ,
-                MICROS_BLK_RESULT_OK
+                BLK_RESULT_OK
             )
         ) {
-            micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT1, 1);
+            micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT1, 1);
             __builtin_trap();
         }
     }
     if (
         !blk_call_stats(&dirty, &r, &w, &h, &m)
-        || dirty != MICROS_BLK_CACHE_BLOCK_CAPACITY
+        || dirty != BLK_CACHE_BLOCK_CAPACITY
         || w < 4u
     ) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT1, 9);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT1, 9);
         __builtin_trap();
     }
 
     /* 2. Unaligned multi-block write at LBA 14..17 (spans block 1 -> block 2) with FUA */
     for (uint32_t s = 0; s < 4; ++s) {
-        for (i = 0; i < MICROS_BLK_SECTOR_SIZE; ++i) {
-            io_buf[(size_t)s * MICROS_BLK_SECTOR_SIZE + i] =
+        for (i = 0; i < BLK_SECTOR_SIZE; ++i) {
+            io_buf[(size_t)s * BLK_SECTOR_SIZE + i] =
                 pattern_byte_fua(14u + s, i);
         }
     }
     if (
         !blk_call_rw(
-            MICROS_BLK_MESSAGE_WRITE,
-            MICROS_BLK_WRITE_FLAG_FUA,
+            BLK_MESSAGE_WRITE,
+            BLK_WRITE_FLAG_FUA,
             14,
             4,
             MICROS_GRANT_PERMISSION_READ,
-            MICROS_BLK_RESULT_OK
+            BLK_RESULT_OK
         )
     ) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT1, 2);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT1, 2);
         __builtin_trap();
     }
     if (!blk_call_stats(&dirty, &r, &w, &h, &m) || dirty != 0) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT1, 3);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT1, 3);
         __builtin_trap();
     }
 
     /* 3. Write dirty tail sector, verify dirty==1, then explicit FLUSH */
-    for (i = 0; i < MICROS_BLK_SECTOR_SIZE; ++i) {
+    for (i = 0; i < BLK_SECTOR_SIZE; ++i) {
         io_buf[i] = pattern_byte_tail(i);
     }
     if (
         !blk_call_rw(
-            MICROS_BLK_MESSAGE_WRITE,
+            BLK_MESSAGE_WRITE,
             0,
-            MICROS_BLK_TEST_TAIL_LBA,
+            BLK_TEST_TAIL_LBA,
             1,
             MICROS_GRANT_PERMISSION_READ,
-            MICROS_BLK_RESULT_OK
+            BLK_RESULT_OK
         )
     ) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT1, 4);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT1, 4);
         __builtin_trap();
     }
     if (!blk_call_stats(&dirty, &r, &w, &h, &m) || dirty != 1) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT1, 5);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT1, 5);
         __builtin_trap();
     }
     if (!blk_call_flush(&flushed) || flushed != 1) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT1, 6);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT1, 6);
         __builtin_trap();
     }
     if (!blk_call_stats(&dirty, &r, &w, &h, &m) || dirty != 0) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT1, 7);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT1, 7);
         __builtin_trap();
     }
 
     /* 4. Commit Boot 1 superblock marker at LBA 0 with FUA */
-    ds_test_clear(io_buf, MICROS_BLK_SECTOR_SIZE);
-    ds_test_write_u64(&io_buf[0], MICROS_BLK_TEST_SUPERBLOCK_MAGIC);
+    ds_test_clear(io_buf, BLK_SECTOR_SIZE);
+    ds_test_write_u64(&io_buf[0], BLK_TEST_SUPERBLOCK_MAGIC);
     ds_test_write_u64(&io_buf[8], 1);
     if (
         !blk_call_rw(
-            MICROS_BLK_MESSAGE_WRITE,
-            MICROS_BLK_WRITE_FLAG_FUA,
+            BLK_MESSAGE_WRITE,
+            BLK_WRITE_FLAG_FUA,
             0,
             1,
             MICROS_GRANT_PERMISSION_READ,
-            MICROS_BLK_RESULT_OK
+            BLK_RESULT_OK
         )
     ) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT1, 8);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT1, 8);
         __builtin_trap();
     }
 
-    micros_blk_service_test_report(MICROS_BLK_TEST_REPORT_BOOT1_MAGIC, 0);
+    micros_blk_service_test_report(BLK_TEST_REPORT_BOOT1_MAGIC, 0);
     __builtin_trap();
 }
 
@@ -307,34 +307,34 @@ static void run_boot2(void)
     size_t i;
 
     /* 1. Verify all evicted+cached blocks, including FUA overwrite at LBA 14..17 */
-    for (blk = 1; blk <= MICROS_BLK_TEST_EVICT_BLOCKS; ++blk) {
+    for (blk = 1; blk <= BLK_TEST_EVICT_BLOCKS; ++blk) {
         uint64_t base_lba = (uint64_t)blk * 8u;
         uint32_t s;
 
-        ds_test_clear(io_buf, MICROS_BLK_BLOCK_SIZE);
+        ds_test_clear(io_buf, BLK_BLOCK_SIZE);
         if (
             !blk_call_rw(
-                MICROS_BLK_MESSAGE_READ,
+                BLK_MESSAGE_READ,
                 0,
                 base_lba,
                 8,
                 MICROS_GRANT_PERMISSION_WRITE,
-                MICROS_BLK_RESULT_OK
+                BLK_RESULT_OK
             )
         ) {
-            micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT2, 1);
+            micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT2, 1);
             __builtin_trap();
         }
         for (s = 0; s < 8; ++s) {
             uint64_t lba = base_lba + s;
 
-            for (i = 0; i < MICROS_BLK_SECTOR_SIZE; ++i) {
+            for (i = 0; i < BLK_SECTOR_SIZE; ++i) {
                 uint8_t exp = (lba >= 14 && lba <= 17)
                     ? pattern_byte_fua(lba, i)
                     : pattern_byte_evict(lba, i);
 
-                if (io_buf[(size_t)s * MICROS_BLK_SECTOR_SIZE + i] != exp) {
-                    micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT2, 2);
+                if (io_buf[(size_t)s * BLK_SECTOR_SIZE + i] != exp) {
+                    micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT2, 2);
                     __builtin_trap();
                 }
             }
@@ -342,89 +342,89 @@ static void run_boot2(void)
     }
 
     /* 2. Verify flushed tail sector */
-    ds_test_clear(io_buf, MICROS_BLK_SECTOR_SIZE);
+    ds_test_clear(io_buf, BLK_SECTOR_SIZE);
     if (
         !blk_call_rw(
-            MICROS_BLK_MESSAGE_READ,
+            BLK_MESSAGE_READ,
             0,
-            MICROS_BLK_TEST_TAIL_LBA,
+            BLK_TEST_TAIL_LBA,
             1,
             MICROS_GRANT_PERMISSION_WRITE,
-            MICROS_BLK_RESULT_OK
+            BLK_RESULT_OK
         )
     ) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT2, 3);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT2, 3);
         __builtin_trap();
     }
-    for (i = 0; i < MICROS_BLK_SECTOR_SIZE; ++i) {
+    for (i = 0; i < BLK_SECTOR_SIZE; ++i) {
         if (io_buf[i] != pattern_byte_tail(i)) {
-            micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT2, 4);
+            micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT2, 4);
             __builtin_trap();
         }
     }
 
     /* 3. Verify cache hit on immediate re-read of tail sector */
     if (!blk_call_stats(&dirty, &r, &w, &h_before, &m)) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT2, 5);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT2, 5);
         __builtin_trap();
     }
     if (
         !blk_call_rw(
-            MICROS_BLK_MESSAGE_READ,
+            BLK_MESSAGE_READ,
             0,
-            MICROS_BLK_TEST_TAIL_LBA,
+            BLK_TEST_TAIL_LBA,
             1,
             MICROS_GRANT_PERMISSION_WRITE,
-            MICROS_BLK_RESULT_OK
+            BLK_RESULT_OK
         )
     ) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT2, 6);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT2, 6);
         __builtin_trap();
     }
     if (!blk_call_stats(&dirty, &r, &w, &h_after, &m) || h_after <= h_before) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT2, 7);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT2, 7);
         __builtin_trap();
     }
 
     /* 4. Negative contracts: out-of-range LBA + wrong grant direction */
     if (
         !blk_call_rw(
-            MICROS_BLK_MESSAGE_READ,
+            BLK_MESSAGE_READ,
             0,
-            MICROS_BLK_TEST_DISK_SECTORS,
+            BLK_TEST_DISK_SECTORS,
             1,
             MICROS_GRANT_PERMISSION_WRITE,
-            MICROS_BLK_RESULT_RANGE
+            BLK_RESULT_RANGE
         )
         || !blk_call_rw(
-            MICROS_BLK_MESSAGE_READ,
+            BLK_MESSAGE_READ,
             0,
             0,
             1,
             MICROS_GRANT_PERMISSION_READ,
-            MICROS_BLK_RESULT_GRANT
+            BLK_RESULT_GRANT
         )
         || !blk_call_rw(
-            MICROS_BLK_MESSAGE_WRITE,
+            BLK_MESSAGE_WRITE,
             0,
             0,
             1,
             MICROS_GRANT_PERMISSION_WRITE,
-            MICROS_BLK_RESULT_GRANT
+            BLK_RESULT_GRANT
         )
     ) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_BOOT2, 8);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_BOOT2, 8);
         __builtin_trap();
     }
 
-    micros_blk_service_test_report(MICROS_BLK_TEST_REPORT_BOOT2_MAGIC, 0);
+    micros_blk_service_test_report(BLK_TEST_REPORT_BOOT2_MAGIC, 0);
     __builtin_trap();
 }
 
 void micros_service_main(void)
 {
     struct ds_test_reply ds_rep;
-    struct micros_blk_device_info dummy_info;
+    struct blk_device_info dummy_info;
     uint32_t info_flags = 0;
     uint64_t cap = 0, sec_sz = 0, blk_sz = 0, cache_blks = 0;
 
@@ -435,18 +435,18 @@ void micros_service_main(void)
         || micros_bootstrap_service_config.service_count
             != MICROS_BLK_TEST_SERVICE_COUNT
     ) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_CONFIG, 1);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_CONFIG, 1);
         __builtin_trap();
     }
     blk_ds_client.ds_endpoint = micros_bootstrap_service_config
         .services[MICROS_BLK_TEST_DS_SERVICE_ID - 1].endpoint;
 
     if (!ds_test_send_ready(MICROS_BLK_TEST_CLIENT_SERVICE_ID)) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_READY, 1);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_READY, 1);
         __builtin_trap();
     }
     if (!wait_bootstrap_sealed()) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_SEAL, 1);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_SEAL, 1);
         __builtin_trap();
     }
 
@@ -454,13 +454,13 @@ void micros_service_main(void)
     ds_test_clear(&dummy_info, sizeof(dummy_info));
     if (
         micros_runtime_raw_syscall(
-            MICROS_BLK_CONTROL_IDENTIFY,
+            BLK_CONTROL_IDENTIFY,
             (uintptr_t)&dummy_info,
             0, 0, 0, 0, 0,
             MICROS_SYSCALL_ABI_BLK_CONTROL
         ) != MICROS_SYSCALL_ABI_ARGUMENT
         || micros_runtime_raw_syscall(
-            MICROS_BLK_CONTROL_FLUSH,
+            BLK_CONTROL_FLUSH,
             0, 0, 0, 0, 0, 0,
             MICROS_SYSCALL_ABI_BLK_CONTROL
         ) != MICROS_SYSCALL_ABI_ARGUMENT
@@ -472,7 +472,7 @@ void micros_service_main(void)
             MICROS_SYSCALL_ABI_DEVICE_CONTROL
         ) != MICROS_SYSCALL_ABI_UNAUTHORIZED
     ) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_AUTH, 1);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_AUTH, 1);
         __builtin_trap();
     }
 
@@ -484,7 +484,7 @@ void micros_service_main(void)
             != micros_bootstrap_service_config
                 .services[MICROS_BLK_TEST_BLK_SERVICE_ID - 1].endpoint
     ) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_DISCOVERY, 1);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_DISCOVERY, 1);
         __builtin_trap();
     }
     blk_endpoint = (micros_endpoint_t)ds_rep.scalar_value;
@@ -492,37 +492,37 @@ void micros_service_main(void)
     /* Check BLK INFO matches real QEMU VirtIO-blk drive */
     if (
         !blk_call_info(&info_flags, &cap, &sec_sz, &blk_sz, &cache_blks)
-        || (info_flags & MICROS_BLK_INFO_FLAG_READ_ONLY) != 0
-        || (info_flags & MICROS_BLK_INFO_FLAG_FLUSH) == 0
-        || cap != MICROS_BLK_TEST_DISK_SECTORS
-        || sec_sz != MICROS_BLK_SECTOR_SIZE
-        || blk_sz != MICROS_BLK_BLOCK_SIZE
-        || cache_blks != MICROS_BLK_CACHE_BLOCK_CAPACITY
+        || (info_flags & BLK_INFO_FLAG_READ_ONLY) != 0
+        || (info_flags & BLK_INFO_FLAG_FLUSH) == 0
+        || cap != BLK_TEST_DISK_SECTORS
+        || sec_sz != BLK_SECTOR_SIZE
+        || blk_sz != BLK_BLOCK_SIZE
+        || cache_blks != BLK_CACHE_BLOCK_CAPACITY
     ) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_INFO, 1);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_INFO, 1);
         __builtin_trap();
     }
 
     /* Read LBA 0 to determine Boot 1 (zeroed) vs Boot 2 (persisted superblock) */
-    ds_test_clear(io_buf, MICROS_BLK_SECTOR_SIZE);
+    ds_test_clear(io_buf, BLK_SECTOR_SIZE);
     if (
         !blk_call_rw(
-            MICROS_BLK_MESSAGE_READ,
+            BLK_MESSAGE_READ,
             0,
             0,
             1,
             MICROS_GRANT_PERMISSION_WRITE,
-            MICROS_BLK_RESULT_OK
+            BLK_RESULT_OK
         )
     ) {
-        micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_INFO, 2);
+        micros_blk_service_test_report(BLK_TEST_FAILURE_INFO, 2);
         __builtin_trap();
     }
-    if (ds_test_read_u64(&io_buf[0]) == MICROS_BLK_TEST_SUPERBLOCK_MAGIC) {
+    if (ds_test_read_u64(&io_buf[0]) == BLK_TEST_SUPERBLOCK_MAGIC) {
         run_boot2();
     } else if (ds_test_read_u64(&io_buf[0]) == 0) {
         run_boot1();
     }
-    micros_blk_service_test_report(MICROS_BLK_TEST_FAILURE_INFO, 3);
+    micros_blk_service_test_report(BLK_TEST_FAILURE_INFO, 3);
     __builtin_trap();
 }

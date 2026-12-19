@@ -18,9 +18,9 @@
 #include "micros/scheduler_core.h"
 #include "tests/qemu/blk_service_protocol.h"
 
-#define MICROS_BLK_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
+#define BLK_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
 
-void micros_blk_service_test_handle_trap(
+void blk_service_test_handle_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -44,7 +44,7 @@ void micros_blk_service_test_handle_trap(
     if (
         hart == NULL
         || frame == NULL
-        || frame->scause != MICROS_BLK_TEST_EXCEPTION_BREAKPOINT
+        || frame->scause != BLK_TEST_EXCEPTION_BREAKPOINT
         || frame->sepc != micros_blk_service_test_report_address
         || bootstrap == NULL
         || objects == NULL
@@ -67,10 +67,10 @@ void micros_blk_service_test_handle_trap(
     ) {
         return;
     }
-    is_boot1 = (frame->a0 == MICROS_BLK_TEST_REPORT_BOOT1_MAGIC && frame->a1 == 0);
+    is_boot1 = (frame->a0 == BLK_TEST_REPORT_BOOT1_MAGIC && frame->a1 == 0);
     if (
         !is_boot1
-        && !(frame->a0 == MICROS_BLK_TEST_REPORT_BOOT2_MAGIC && frame->a1 == 0)
+        && !(frame->a0 == BLK_TEST_REPORT_BOOT2_MAGIC && frame->a1 == 0)
     ) {
         uart_write("MICROS_BLK_TEST_FAIL code=");
         uart_write_hex64(frame->a0);

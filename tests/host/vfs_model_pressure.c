@@ -76,9 +76,9 @@ static enum micros_vfs_backend_status pressure_mfs_ramfs_call(
     memset(response, 0, sizeof(*response));
     switch (request->operation) {
     case MICROS_VFS_RAMFS_MOUNT:
-        response->result = MICROS_RAMFS_RESULT_OK;
+        response->result = RAMFS_RESULT_OK;
         response->node = (UINT64_C(1) << 32) | UINT64_C(0);
-        response->mode = MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+        response->mode = RAMFS_MODE_DIRECTORY | UINT32_C(0755);
         return MICROS_VFS_BACKEND_OK;
     case MICROS_VFS_RAMFS_LOOKUP: {
         const char *p = (const char *)request->path;
@@ -88,27 +88,27 @@ static enum micros_vfs_backend_status pressure_mfs_ramfs_call(
 
             for (size_t i = 2U; i < request->length && p[i] != '\0'; ++i) {
                 if (p[i] < '0' || p[i] > '9') {
-                    response->result = MICROS_RAMFS_RESULT_NOT_FOUND;
+                    response->result = RAMFS_RESULT_NOT_FOUND;
                     return MICROS_VFS_BACKEND_OK;
                 }
                 num = num * 10U + (unsigned)(p[i] - '0');
             }
             if (num <= VNODE_PRESSURE_FILES) {
-                response->result = MICROS_RAMFS_RESULT_OK;
+                response->result = RAMFS_RESULT_OK;
                 response->node = (UINT64_C(1) << 32) | (uint64_t)(num + 1U);
-                response->mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644);
+                response->mode = RAMFS_MODE_REGULAR | UINT32_C(0644);
                 response->file_size = 1;
                 return MICROS_VFS_BACKEND_OK;
             }
         }
-        response->result = MICROS_RAMFS_RESULT_NOT_FOUND;
+        response->result = RAMFS_RESULT_NOT_FOUND;
         return MICROS_VFS_BACKEND_OK;
     }
     case MICROS_VFS_RAMFS_PUTNODE:
-        response->result = MICROS_RAMFS_RESULT_OK;
+        response->result = RAMFS_RESULT_OK;
         return MICROS_VFS_BACKEND_OK;
     default:
-        response->result = MICROS_RAMFS_RESULT_BAD_TYPE;
+        response->result = RAMFS_RESULT_BAD_TYPE;
         return MICROS_VFS_BACKEND_OK;
     }
 }
@@ -288,7 +288,7 @@ static bool run_fatal_backend_case(struct vfs_model *selected) {
         (const uint8_t *)"/etc/motd", 10);
     selected->fatal_fixture.inject_ramfs_result = true;
     selected->fatal_fixture.injected_ramfs_operation = MICROS_VFS_RAMFS_LOOKUP;
-    selected->fatal_fixture.injected_ramfs_result = MICROS_RAMFS_RESULT_GRANT;
+    selected->fatal_fixture.injected_ramfs_result = RAMFS_RESULT_GRANT;
     MODEL_EXPECT(selected, micros_vfs_handle_request(&selected->fatal_state, &request,
                                                      &selected->fatal_fixture.io,
                                                      &action) == MICROS_VFS_CORE_ERROR_INVARIANT);

@@ -58,8 +58,8 @@ static void put64(uint8_t *p, uint64_t v)
 static bool test_crc32_known_vector(void)
 {
     const uint8_t msg[9] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
-    uint32_t c = micros_blk_crc32(msg, sizeof(msg));
-    uint32_t s = micros_blk_crc32_update(micros_blk_crc32_update(0U, msg, 4U), msg + 4U, 5U);
+    uint32_t c = blk_crc32(msg, sizeof(msg));
+    uint32_t s = blk_crc32_update(blk_crc32_update(0U, msg, 4U), msg + 4U, 5U);
 
     CHECK(c == UINT32_C(0xcbf43926));
     CHECK(s == UINT32_C(0xcbf43926));
@@ -70,17 +70,17 @@ static bool test_mbr_and_superfloppy(void)
 {
     static uint8_t raw[1024 * 512];
     struct mem_disk d = {.data = raw, .sectors = 1024U};
-    struct micros_blk_part_table tbl;
+    struct blk_part_table tbl;
 
     /* Zeroed disk -> NONE */
     memset(raw, 0, sizeof(raw));
-    CHECK(micros_blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
-    CHECK(tbl.scheme == MICROS_BLK_PART_NONE && tbl.count == 0U);
+    CHECK(blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
+    CHECK(tbl.scheme == BLK_PART_NONE && tbl.count == 0U);
 
     /* Superfloppy FAT32 (ends in 0x55AA) -> MUST be NONE, not MBR! */
     CHECK(micros_fat32_format(d.sectors, 1U, "RAWFAT", 0x12345678U, mem_write_sector, &d, NULL));
-    CHECK(micros_blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
-    CHECK(tbl.scheme == MICROS_BLK_PART_NONE && tbl.count == 0U);
+    CHECK(blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
+    CHECK(tbl.scheme == BLK_PART_NONE && tbl.count == 0U);
 
     /* Valid 2-partition MBR */
     memset(raw, 0, sizeof(raw));
@@ -95,8 +95,8 @@ static bool test_mbr_and_superfloppy(void)
     raw[510U] = 0x55U;
     raw[511U] = 0xaaU;
 
-    CHECK(micros_blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
-    CHECK(tbl.scheme == MICROS_BLK_PART_MBR && tbl.count == 2U);
+    CHECK(blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
+    CHECK(tbl.scheme == BLK_PART_MBR && tbl.count == 2U);
     CHECK(tbl.entries[0].part_number == 1U && tbl.entries[0].start_lba == 64U
           && tbl.entries[0].sector_count == 400U && tbl.entries[0].active == 1U);
     CHECK(tbl.entries[1].part_number == 2U && tbl.entries[1].start_lba == 464U
@@ -104,13 +104,13 @@ static bool test_mbr_and_superfloppy(void)
 
     /* Overlapping MBR entries -> fail closed */
     put32(raw + 446U + 16U + 8U, 400U);
-    CHECK(!micros_blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
-    CHECK(tbl.scheme == MICROS_BLK_PART_NONE && tbl.count == 0U);
+    CHECK(!blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
+    CHECK(tbl.scheme == BLK_PART_NONE && tbl.count == 0U);
 
     /* Out-of-bounds MBR entry -> fail closed */
     put32(raw + 446U + 16U + 8U, 800U);
     put32(raw + 446U + 16U + 12U, 300U);
-    CHECK(!micros_blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
+    CHECK(!blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
     return true;
 }
 
@@ -135,7 +135,7 @@ static void build_valid_gpt(uint8_t *raw, uint64_t total_sectors)
     put64(ents + 128U + 32U, 512U);
     put64(ents + 128U + 40U, 989U);
 
-    uint32_t entries_crc = micros_blk_crc32(ents, 128U * 128U);
+    uint32_t entries_crc = blk_crc32(ents, 128U * 128U);
 
     /* GPT header at LBA 1 */
     uint8_t *hdr = raw + 512U;
@@ -150,7 +150,7 @@ static void build_valid_gpt(uint8_t *raw, uint64_t total_sectors)
     put32(hdr + 80U, 128U);
     put32(hdr + 84U, 128U);
     put32(hdr + 88U, entries_crc);
-    uint32_t hcrc = micros_blk_crc32(hdr, 92U);
+    uint32_t hcrc = blk_crc32(hdr, 92U);
     put32(hdr + 16U, hcrc);
 }
 
@@ -158,11 +158,11 @@ static bool test_gpt_crc_and_bounds(void)
 {
     static uint8_t raw[1024 * 512];
     struct mem_disk d = {.data = raw, .sectors = 1024U};
-    struct micros_blk_part_table tbl;
+    struct blk_part_table tbl;
 
     build_valid_gpt(raw, d.sectors);
-    CHECK(micros_blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
-    CHECK(tbl.scheme == MICROS_BLK_PART_GPT && tbl.count == 2U);
+    CHECK(blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
+    CHECK(tbl.scheme == BLK_PART_GPT && tbl.count == 2U);
     CHECK(tbl.entries[0].part_number == 1U && tbl.entries[0].start_lba == 64U
           && tbl.entries[0].sector_count == 448U);
     CHECK(tbl.entries[1].part_number == 2U && tbl.entries[1].start_lba == 512U
@@ -170,23 +170,23 @@ static bool test_gpt_crc_and_bounds(void)
 
     /* Corrupt 1 bit in GPT header -> fail closed */
     raw[512U + 40U] ^= 1U;
-    CHECK(!micros_blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
-    CHECK(tbl.scheme == MICROS_BLK_PART_NONE && tbl.count == 0U);
+    CHECK(!blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
+    CHECK(tbl.scheme == BLK_PART_NONE && tbl.count == 0U);
 
     /* Corrupt 1 bit in partition entries array -> entries CRC mismatch -> fail closed */
     build_valid_gpt(raw, d.sectors);
     raw[2U * 512U + 60U] ^= 0x80U;
-    CHECK(!micros_blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
-    CHECK(tbl.scheme == MICROS_BLK_PART_NONE && tbl.count == 0U);
+    CHECK(!blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
+    CHECK(tbl.scheme == BLK_PART_NONE && tbl.count == 0U);
 
     /* Overlapping GPT partitions (with recomputed valid CRCs!) -> fail closed */
     build_valid_gpt(raw, d.sectors);
     put64(raw + 2U * 512U + 128U + 32U, 400U); /* overlaps entry 0 (64..511) */
-    uint32_t ecrc = micros_blk_crc32(raw + 2U * 512U, 128U * 128U);
+    uint32_t ecrc = blk_crc32(raw + 2U * 512U, 128U * 128U);
     put32(raw + 512U + 88U, ecrc);
     put32(raw + 512U + 16U, 0U);
-    put32(raw + 512U + 16U, micros_blk_crc32(raw + 512U, 92U));
-    CHECK(!micros_blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
+    put32(raw + 512U + 16U, blk_crc32(raw + 512U, 92U));
+    CHECK(!blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
 
     /* GPT entry #5 (index 4 >= MICROS_BLK_PART_MAX) overlapping exposed entry 0 -> fail closed */
     build_valid_gpt(raw, d.sectors);
@@ -194,11 +194,11 @@ static bool test_gpt_crc_and_bounds(void)
     e4[0] = 0xafU; e4[1] = 0x3dU;
     put64(e4 + 32U, 100U);
     put64(e4 + 40U, 200U);
-    ecrc = micros_blk_crc32(raw + 2U * 512U, 128U * 128U);
+    ecrc = blk_crc32(raw + 2U * 512U, 128U * 128U);
     put32(raw + 512U + 88U, ecrc);
     put32(raw + 512U + 16U, 0U);
-    put32(raw + 512U + 16U, micros_blk_crc32(raw + 512U, 92U));
-    CHECK(!micros_blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
+    put32(raw + 512U + 16U, blk_crc32(raw + 512U, 92U));
+    CHECK(!blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
     return true;
 }
 

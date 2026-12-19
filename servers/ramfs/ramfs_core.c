@@ -1,38 +1,38 @@
 #include "servers/ramfs/ramfs_internal.h"
 
-static enum micros_ramfs_result protocol_result(
-    enum micros_ramfs_protocol_status status
+static enum ramfs_result protocol_result(
+    enum ramfs_protocol_status status
 )
 {
     switch (status) {
-    case MICROS_RAMFS_PROTOCOL_BAD_TYPE:
-        return MICROS_RAMFS_RESULT_BAD_TYPE;
-    case MICROS_RAMFS_PROTOCOL_BAD_VERSION:
-        return MICROS_RAMFS_RESULT_BAD_VERSION;
-    case MICROS_RAMFS_PROTOCOL_MALFORMED:
-        return MICROS_RAMFS_RESULT_MALFORMED;
-    case MICROS_RAMFS_PROTOCOL_OK:
-    case MICROS_RAMFS_PROTOCOL_INVARIANT:
+    case RAMFS_PROTOCOL_BAD_TYPE:
+        return RAMFS_RESULT_BAD_TYPE;
+    case RAMFS_PROTOCOL_BAD_VERSION:
+        return RAMFS_RESULT_BAD_VERSION;
+    case RAMFS_PROTOCOL_MALFORMED:
+        return RAMFS_RESULT_MALFORMED;
+    case RAMFS_PROTOCOL_OK:
+    case RAMFS_PROTOCOL_INVARIANT:
     default:
-        return MICROS_RAMFS_RESULT_STATE;
+        return RAMFS_RESULT_STATE;
     }
 }
 
-static enum micros_ramfs_core_error dispatch_request(
+static enum ramfs_core_error dispatch_request(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 )
 {
-    enum micros_ramfs_core_error error = MICROS_RAMFS_CORE_OK;
+    enum ramfs_core_error error = RAMFS_CORE_OK;
 
     switch (request->type) {
-    case MICROS_RAMFS_MESSAGE_MOUNT:
+    case RAMFS_MESSAGE_MOUNT:
         *result = ramfs_handle_mount(state, fields);
         break;
-    case MICROS_RAMFS_MESSAGE_LOOKUP:
+    case RAMFS_MESSAGE_LOOKUP:
         error = ramfs_handle_lookup(
             state,
             request,
@@ -41,10 +41,10 @@ static enum micros_ramfs_core_error dispatch_request(
             result
         );
         break;
-    case MICROS_RAMFS_MESSAGE_CREATE:
-    case MICROS_RAMFS_MESSAGE_MKDIR:
-    case MICROS_RAMFS_MESSAGE_MKFIFO:
-    case MICROS_RAMFS_MESSAGE_MKSOCK:
+    case RAMFS_MESSAGE_CREATE:
+    case RAMFS_MESSAGE_MKDIR:
+    case RAMFS_MESSAGE_MKFIFO:
+    case RAMFS_MESSAGE_MKSOCK:
         error = ramfs_handle_create_or_mkdir(
             state,
             request,
@@ -53,8 +53,8 @@ static enum micros_ramfs_core_error dispatch_request(
             result
         );
         break;
-    case MICROS_RAMFS_MESSAGE_UNLINK:
-    case MICROS_RAMFS_MESSAGE_RMDIR:
+    case RAMFS_MESSAGE_UNLINK:
+    case RAMFS_MESSAGE_RMDIR:
         error = ramfs_handle_unlink_or_rmdir(
             state,
             request,
@@ -62,7 +62,7 @@ static enum micros_ramfs_core_error dispatch_request(
             result
         );
         break;
-    case MICROS_RAMFS_MESSAGE_RENAME:
+    case RAMFS_MESSAGE_RENAME:
         error = ramfs_handle_rename(
             state,
             request,
@@ -70,7 +70,7 @@ static enum micros_ramfs_core_error dispatch_request(
             result
         );
         break;
-    case MICROS_RAMFS_MESSAGE_TRUNCATE:
+    case RAMFS_MESSAGE_TRUNCATE:
         error = ramfs_handle_truncate(
             state,
             request,
@@ -78,7 +78,7 @@ static enum micros_ramfs_core_error dispatch_request(
             result
         );
         break;
-    case MICROS_RAMFS_MESSAGE_SETATTR:
+    case RAMFS_MESSAGE_SETATTR:
         error = ramfs_handle_setattr(
             state,
             request,
@@ -86,13 +86,13 @@ static enum micros_ramfs_core_error dispatch_request(
             result
         );
         break;
-    case MICROS_RAMFS_MESSAGE_SYMLINK:
+    case RAMFS_MESSAGE_SYMLINK:
         error = ramfs_handle_symlink(state, request, io, result);
         break;
-    case MICROS_RAMFS_MESSAGE_READLINK:
+    case RAMFS_MESSAGE_READLINK:
         error = ramfs_handle_readlink(state, request, io, fields, result);
         break;
-    case MICROS_RAMFS_MESSAGE_READ:
+    case RAMFS_MESSAGE_READ:
         error = ramfs_handle_read(
             state,
             request,
@@ -101,7 +101,7 @@ static enum micros_ramfs_core_error dispatch_request(
             result
         );
         break;
-    case MICROS_RAMFS_MESSAGE_WRITE:
+    case RAMFS_MESSAGE_WRITE:
         error = ramfs_handle_write(
             state,
             request,
@@ -110,7 +110,7 @@ static enum micros_ramfs_core_error dispatch_request(
             result
         );
         break;
-    case MICROS_RAMFS_MESSAGE_GETDENTS:
+    case RAMFS_MESSAGE_GETDENTS:
         error = ramfs_handle_getdents(
             state,
             request,
@@ -119,46 +119,46 @@ static enum micros_ramfs_core_error dispatch_request(
             result
         );
         break;
-    case MICROS_RAMFS_MESSAGE_PUTNODE:
+    case RAMFS_MESSAGE_PUTNODE:
         *result = ramfs_handle_putnode(state, request);
         break;
-    case MICROS_RAMFS_MESSAGE_STATVFS:
+    case RAMFS_MESSAGE_STATVFS:
         *result = ramfs_handle_statvfs(state, fields);
         break;
-    case MICROS_RAMFS_MESSAGE_STAT:
+    case RAMFS_MESSAGE_STAT:
         *result = ramfs_handle_stat(state, request, fields);
         break;
     default:
-        return MICROS_RAMFS_CORE_ERROR_INVARIANT;
+        return RAMFS_CORE_ERROR_INVARIANT;
     }
     return error;
 }
 
-enum micros_ramfs_core_error micros_ramfs_handle_call(
+enum ramfs_core_error ramfs_handle_call(
     struct micros_ramfs_state *state,
     const struct micros_ipc_message *message,
     const struct micros_ramfs_io *io,
-    struct micros_ramfs_reply_action *action
+    struct ramfs_reply_action *action
 )
 {
     struct micros_ramfs_request request;
     struct ramfs_result_fields fields;
-    enum micros_ramfs_protocol_status protocol_status;
-    enum micros_ramfs_result result;
-    enum micros_ramfs_core_error error;
+    enum ramfs_protocol_status protocol_status;
+    enum ramfs_result result;
+    enum ramfs_core_error error;
 
     if (state == NULL || message == NULL || action == NULL) {
-        return MICROS_RAMFS_CORE_ERROR_ARGUMENT;
+        return RAMFS_CORE_ERROR_ARGUMENT;
     }
     if (!ramfs_state_header_is_valid(state)) {
-        return MICROS_RAMFS_CORE_ERROR_INVARIANT;
+        return RAMFS_CORE_ERROR_INVARIANT;
     }
-    protocol_status = micros_ramfs_decode_request(message, &request);
-    if (protocol_status == MICROS_RAMFS_PROTOCOL_INVARIANT) {
-        return MICROS_RAMFS_CORE_ERROR_INVARIANT;
+    protocol_status = ramfs_decode_request(message, &request);
+    if (protocol_status == RAMFS_PROTOCOL_INVARIANT) {
+        return RAMFS_CORE_ERROR_INVARIANT;
     }
     ramfs_zero_bytes(&fields, sizeof(fields));
-    if (protocol_status != MICROS_RAMFS_PROTOCOL_OK) {
+    if (protocol_status != RAMFS_PROTOCOL_OK) {
         return ramfs_prepare_reply(
             message,
             protocol_result(protocol_status),
@@ -169,30 +169,30 @@ enum micros_ramfs_core_error micros_ramfs_handle_call(
     if (request.source != state->vfs_endpoint) {
         return ramfs_prepare_reply(
             message,
-            MICROS_RAMFS_RESULT_CALLER,
+            RAMFS_RESULT_CALLER,
             &fields,
             action
         );
     }
     if (
         (
-            request.type == MICROS_RAMFS_MESSAGE_MOUNT
-            && state->phase != MICROS_RAMFS_PHASE_READY_UNMOUNTED
+            request.type == RAMFS_MESSAGE_MOUNT
+            && state->phase != RAMFS_PHASE_READY_UNMOUNTED
         )
         || (
-            request.type != MICROS_RAMFS_MESSAGE_MOUNT
-            && state->phase != MICROS_RAMFS_PHASE_MOUNTED
+            request.type != RAMFS_MESSAGE_MOUNT
+            && state->phase != RAMFS_PHASE_MOUNTED
         )
     ) {
         return ramfs_prepare_reply(
             message,
-            MICROS_RAMFS_RESULT_STATE,
+            RAMFS_RESULT_STATE,
             &fields,
             action
         );
     }
 
-    result = MICROS_RAMFS_RESULT_OK;
+    result = RAMFS_RESULT_OK;
     error = dispatch_request(
         state,
         &request,
@@ -200,22 +200,22 @@ enum micros_ramfs_core_error micros_ramfs_handle_call(
         &fields,
         &result
     );
-    if (error != MICROS_RAMFS_CORE_OK) {
+    if (error != RAMFS_CORE_OK) {
         return error;
     }
     if (!ramfs_state_header_is_valid(state)) {
-        return MICROS_RAMFS_CORE_ERROR_INVARIANT;
+        return RAMFS_CORE_ERROR_INVARIANT;
     }
     return ramfs_prepare_reply(message, result, &fields, action);
 }
 
 _Static_assert(
     sizeof(((struct micros_ramfs_state *)0)->data)
-        == MICROS_RAMFS_FILE_SIZE_MAX,
+        == RAMFS_FILE_SIZE_MAX,
     "RAMFS mutable data arena drift"
 );
 _Static_assert(
     sizeof(((struct micros_ramfs_state *)0)->scratch)
-        == MICROS_RAMFS_TRANSFER_MAX,
+        == RAMFS_TRANSFER_MAX,
     "RAMFS scratch page drift"
 );

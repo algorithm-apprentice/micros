@@ -18,7 +18,7 @@
         } \
     } while (false)
 
-#define TEST_EVICT_BLOCKS (MICROS_BLK_CACHE_BLOCK_CAPACITY + 4U)
+#define TEST_EVICT_BLOCKS (BLK_CACHE_BLOCK_CAPACITY + 4U)
 #define TEST_TAIL_LBA (TEST_EVICT_BLOCKS * 8U)
 #define TEST_SECTORS (TEST_TAIL_LBA + 5U) /* intentionally non-multiple of 8 (full blocks + 5 tail sectors) */
 
@@ -50,8 +50,8 @@ static void write_u64(uint8_t *b, uint64_t v)
 }
 
 struct mock_blk_env {
-    uint8_t disk[TEST_SECTORS * MICROS_BLK_SECTOR_SIZE];
-    uint8_t caller_buf[MICROS_BLK_MAX_TRANSFER_BYTES];
+    uint8_t disk[TEST_SECTORS * BLK_SECTOR_SIZE];
+    uint8_t caller_buf[BLK_MAX_TRANSFER_BYTES];
     bool fail_grant_from;
     bool fail_grant_to;
     bool fail_hw_read;
@@ -108,7 +108,7 @@ static bool mock_hw_read(void *ctx, uint64_t lba, uint32_t cnt, uint8_t *dst)
     if (env->fail_hw_read || lba + cnt > TEST_SECTORS) {
         return false;
     }
-    memcpy(dst, &env->disk[lba * MICROS_BLK_SECTOR_SIZE], (size_t)cnt * MICROS_BLK_SECTOR_SIZE);
+    memcpy(dst, &env->disk[lba * BLK_SECTOR_SIZE], (size_t)cnt * BLK_SECTOR_SIZE);
     return true;
 }
 
@@ -120,7 +120,7 @@ static bool mock_hw_write(void *ctx, uint64_t lba, uint32_t cnt, const uint8_t *
     if (env->fail_hw_write || lba + cnt > TEST_SECTORS) {
         return false;
     }
-    memcpy(&env->disk[lba * MICROS_BLK_SECTOR_SIZE], src, (size_t)cnt * MICROS_BLK_SECTOR_SIZE);
+    memcpy(&env->disk[lba * BLK_SECTOR_SIZE], src, (size_t)cnt * BLK_SECTOR_SIZE);
     return true;
 }
 
@@ -132,9 +132,9 @@ static bool mock_hw_flush(void *ctx)
     return !env->fail_hw_flush;
 }
 
-static struct micros_blk_backend make_backend(struct mock_blk_env *env)
+static struct blk_backend make_backend(struct mock_blk_env *env)
 {
-    return (struct micros_blk_backend){
+    return (struct blk_backend){
         .context = env,
         .copy_from_caller = mock_copy_from,
         .copy_to_caller = mock_copy_to,
@@ -153,13 +153,13 @@ static bool test_info_rw_cache_eviction_and_tail_block(void)
 {
     static struct micros_blk_state st;
     static struct mock_blk_env env;
-    struct micros_blk_backend backend = make_backend(&env);
-    struct micros_blk_device_info info = {
-        .version = MICROS_BLK_DEVICE_INFO_VERSION,
-        .flags = MICROS_BLK_INFO_FLAG_FLUSH,
+    struct blk_backend backend = make_backend(&env);
+    struct blk_device_info info = {
+        .version = BLK_DEVICE_INFO_VERSION,
+        .flags = BLK_INFO_FLAG_FLUSH,
         .capacity_sectors = TEST_SECTORS,
-        .sector_size = MICROS_BLK_SECTOR_SIZE,
-        .max_transfer_sectors = MICROS_BLK_MAX_TRANSFER_SECTORS,
+        .sector_size = BLK_SECTOR_SIZE,
+        .max_transfer_sectors = BLK_MAX_TRANSFER_SECTORS,
         .reserved = 0,
     };
     struct micros_ipc_message req;
@@ -168,46 +168,46 @@ static bool test_info_rw_cache_eviction_and_tail_block(void)
     size_t i;
 
     memset(&env, 0, sizeof(env));
-    EXPECT_TRUE(micros_blk_state_initialize(&st, &info));
+    EXPECT_TRUE(blk_state_initialize(&st, &info));
 
     /* INFO */
     memset(&req, 0, sizeof(req));
     req.source = 0x1005;
-    req.type = MICROS_BLK_MESSAGE_INFO;
-    write_u32(&req.payload[0], MICROS_BLK_PROTOCOL_VERSION);
-    micros_blk_handle_request(&st, &backend, &req, &rep);
-    EXPECT_TRUE(rep_res(&rep) == MICROS_BLK_RESULT_OK);
+    req.type = BLK_MESSAGE_INFO;
+    write_u32(&req.payload[0], BLK_PROTOCOL_VERSION);
+    blk_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(rep_res(&rep) == BLK_RESULT_OK);
     EXPECT_TRUE(read_u64(&rep.payload[16]) == TEST_SECTORS);
-    EXPECT_TRUE(read_u64(&rep.payload[24]) == MICROS_BLK_SECTOR_SIZE);
-    EXPECT_TRUE(read_u64(&rep.payload[32]) == MICROS_BLK_BLOCK_SIZE);
-    EXPECT_TRUE(read_u64(&rep.payload[40]) == MICROS_BLK_CACHE_BLOCK_CAPACITY);
+    EXPECT_TRUE(read_u64(&rep.payload[24]) == BLK_SECTOR_SIZE);
+    EXPECT_TRUE(read_u64(&rep.payload[32]) == BLK_BLOCK_SIZE);
+    EXPECT_TRUE(read_u64(&rep.payload[40]) == BLK_CACHE_BLOCK_CAPACITY);
 
     /* Write capacity+4 full 4 KiB blocks to exercise dirty LRU eviction */
     for (blk = 0; blk < TEST_EVICT_BLOCKS; ++blk) {
-        for (i = 0; i < MICROS_BLK_BLOCK_SIZE; ++i) {
+        for (i = 0; i < BLK_BLOCK_SIZE; ++i) {
             env.caller_buf[i] = (uint8_t)((blk * 19u + i) & 0xffu);
         }
         memset(&req, 0, sizeof(req));
         req.source = 0x1005;
-        req.type = MICROS_BLK_MESSAGE_WRITE;
-        write_u32(&req.payload[0], MICROS_BLK_PROTOCOL_VERSION);
+        req.type = BLK_MESSAGE_WRITE;
+        write_u32(&req.payload[0], BLK_PROTOCOL_VERSION);
         write_u64(&req.payload[8], (uint64_t)blk * 8u);
         write_u32(&req.payload[16], 8);
         write_u32(&req.payload[20], 1);
-        micros_blk_handle_request(&st, &backend, &req, &rep);
-        EXPECT_TRUE(rep_res(&rep) == MICROS_BLK_RESULT_OK);
+        blk_handle_request(&st, &backend, &req, &rep);
+        EXPECT_TRUE(rep_res(&rep) == BLK_RESULT_OK);
     }
     /* Full-block writes skip hw_read; 4 dirty blocks evicted to disk */
     EXPECT_TRUE(env.hw_reads == 0);
     EXPECT_TRUE(env.hw_writes == 4);
-    EXPECT_TRUE(st.used_count == MICROS_BLK_CACHE_BLOCK_CAPACITY);
-    EXPECT_TRUE(st.dirty_count == MICROS_BLK_CACHE_BLOCK_CAPACITY);
+    EXPECT_TRUE(st.used_count == BLK_CACHE_BLOCK_CAPACITY);
+    EXPECT_TRUE(st.dirty_count == BLK_CACHE_BLOCK_CAPACITY);
 
     /* Regression check (ADR-0263 review): Fibonacci hash spreads across all 128 buckets */
     {
         size_t hi_occupied = 0;
 
-        for (i = 64; i < MICROS_BLK_CACHE_HASH_CAPACITY; ++i) {
+        for (i = 64; i < BLK_CACHE_HASH_CAPACITY; ++i) {
             if (st.hash_table[i] >= 0) {
                 ++hi_occupied;
             }
@@ -216,43 +216,43 @@ static bool test_info_rw_cache_eviction_and_tail_block(void)
     }
 
     /* Unaligned write spanning blocks 0 and 1 (LBA 6, count 4) + FUA */
-    for (i = 0; i < 4 * MICROS_BLK_SECTOR_SIZE; ++i) {
+    for (i = 0; i < 4 * BLK_SECTOR_SIZE; ++i) {
         env.caller_buf[i] = (uint8_t)(0xa5u ^ (i & 0xffu));
     }
     memset(&req, 0, sizeof(req));
     req.source = 0x1005;
-    req.type = MICROS_BLK_MESSAGE_WRITE;
-    write_u32(&req.payload[0], MICROS_BLK_PROTOCOL_VERSION);
-    write_u32(&req.payload[4], MICROS_BLK_WRITE_FLAG_FUA);
+    req.type = BLK_MESSAGE_WRITE;
+    write_u32(&req.payload[0], BLK_PROTOCOL_VERSION);
+    write_u32(&req.payload[4], BLK_WRITE_FLAG_FUA);
     write_u64(&req.payload[8], 6);
     write_u32(&req.payload[16], 4);
     write_u32(&req.payload[20], 1);
-    micros_blk_handle_request(&st, &backend, &req, &rep);
-    EXPECT_TRUE(rep_res(&rep) == MICROS_BLK_RESULT_OK);
+    blk_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(rep_res(&rep) == BLK_RESULT_OK);
     EXPECT_TRUE(st.dirty_count == 0);
     EXPECT_TRUE(env.hw_flushes == 1);
 
     /* Tail partial block write (TEST_TAIL_LBA..TEST_TAIL_LBA+4 = 5 sectors) */
-    for (i = 0; i < 5 * MICROS_BLK_SECTOR_SIZE; ++i) {
+    for (i = 0; i < 5 * BLK_SECTOR_SIZE; ++i) {
         env.caller_buf[i] = (uint8_t)(0x5au ^ (i & 0xffu));
     }
     memset(&req, 0, sizeof(req));
     req.source = 0x1005;
-    req.type = MICROS_BLK_MESSAGE_WRITE;
-    write_u32(&req.payload[0], MICROS_BLK_PROTOCOL_VERSION);
+    req.type = BLK_MESSAGE_WRITE;
+    write_u32(&req.payload[0], BLK_PROTOCOL_VERSION);
     write_u64(&req.payload[8], TEST_TAIL_LBA);
     write_u32(&req.payload[16], 5);
     write_u32(&req.payload[20], 1);
-    micros_blk_handle_request(&st, &backend, &req, &rep);
-    EXPECT_TRUE(rep_res(&rep) == MICROS_BLK_RESULT_OK);
+    blk_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(rep_res(&rep) == BLK_RESULT_OK);
 
     /* FLUSH flushes tail block to disk */
     memset(&req, 0, sizeof(req));
     req.source = 0x1005;
-    req.type = MICROS_BLK_MESSAGE_FLUSH;
-    write_u32(&req.payload[0], MICROS_BLK_PROTOCOL_VERSION);
-    micros_blk_handle_request(&st, &backend, &req, &rep);
-    EXPECT_TRUE(rep_res(&rep) == MICROS_BLK_RESULT_OK);
+    req.type = BLK_MESSAGE_FLUSH;
+    write_u32(&req.payload[0], BLK_PROTOCOL_VERSION);
+    blk_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(rep_res(&rep) == BLK_RESULT_OK);
     EXPECT_TRUE(read_u32(&rep.payload[12]) == 1);
     EXPECT_TRUE(st.dirty_count == 0);
 
@@ -260,14 +260,14 @@ static bool test_info_rw_cache_eviction_and_tail_block(void)
     memset(env.caller_buf, 0, sizeof(env.caller_buf));
     memset(&req, 0, sizeof(req));
     req.source = 0x1005;
-    req.type = MICROS_BLK_MESSAGE_READ;
-    write_u32(&req.payload[0], MICROS_BLK_PROTOCOL_VERSION);
+    req.type = BLK_MESSAGE_READ;
+    write_u32(&req.payload[0], BLK_PROTOCOL_VERSION);
     write_u64(&req.payload[8], 6);
     write_u32(&req.payload[16], 4);
     write_u32(&req.payload[20], 2);
-    micros_blk_handle_request(&st, &backend, &req, &rep);
-    EXPECT_TRUE(rep_res(&rep) == MICROS_BLK_RESULT_OK);
-    for (i = 0; i < 4 * MICROS_BLK_SECTOR_SIZE; ++i) {
+    blk_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(rep_res(&rep) == BLK_RESULT_OK);
+    for (i = 0; i < 4 * BLK_SECTOR_SIZE; ++i) {
         EXPECT_TRUE(env.caller_buf[i] == (uint8_t)(0xa5u ^ (i & 0xffu)));
     }
 
@@ -275,36 +275,36 @@ static bool test_info_rw_cache_eviction_and_tail_block(void)
     memset(env.caller_buf, 0, sizeof(env.caller_buf));
     write_u64(&req.payload[8], TEST_TAIL_LBA);
     write_u32(&req.payload[16], 5);
-    micros_blk_handle_request(&st, &backend, &req, &rep);
-    EXPECT_TRUE(rep_res(&rep) == MICROS_BLK_RESULT_OK);
-    for (i = 0; i < 5 * MICROS_BLK_SECTOR_SIZE; ++i) {
+    blk_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(rep_res(&rep) == BLK_RESULT_OK);
+    for (i = 0; i < 5 * BLK_SECTOR_SIZE; ++i) {
         EXPECT_TRUE(env.caller_buf[i] == (uint8_t)(0x5au ^ (i & 0xffu)));
     }
 
     /* Out-of-range, overflow, grant failure, and read-only checks */
     write_u64(&req.payload[8], TEST_TAIL_LBA + 1U);
     write_u32(&req.payload[16], 5);
-    micros_blk_handle_request(&st, &backend, &req, &rep);
-    EXPECT_TRUE(rep_res(&rep) == MICROS_BLK_RESULT_RANGE);
+    blk_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(rep_res(&rep) == BLK_RESULT_RANGE);
 
     write_u64(&req.payload[8], UINT64_MAX);
     write_u32(&req.payload[16], 1);
-    micros_blk_handle_request(&st, &backend, &req, &rep);
-    EXPECT_TRUE(rep_res(&rep) == MICROS_BLK_RESULT_RANGE);
+    blk_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(rep_res(&rep) == BLK_RESULT_RANGE);
 
     env.fail_grant_from = true;
-    req.type = MICROS_BLK_MESSAGE_WRITE;
+    req.type = BLK_MESSAGE_WRITE;
     write_u64(&req.payload[8], 0);
     write_u32(&req.payload[16], 1);
-    micros_blk_handle_request(&st, &backend, &req, &rep);
-    EXPECT_TRUE(rep_res(&rep) == MICROS_BLK_RESULT_GRANT);
+    blk_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(rep_res(&rep) == BLK_RESULT_GRANT);
     env.fail_grant_from = false;
 
     /* Read-only device rejects WRITE */
-    info.flags |= MICROS_BLK_INFO_FLAG_READ_ONLY;
-    EXPECT_TRUE(micros_blk_state_initialize(&st, &info));
-    micros_blk_handle_request(&st, &backend, &req, &rep);
-    EXPECT_TRUE(rep_res(&rep) == MICROS_BLK_RESULT_READ_ONLY);
+    info.flags |= BLK_INFO_FLAG_READ_ONLY;
+    EXPECT_TRUE(blk_state_initialize(&st, &info));
+    blk_handle_request(&st, &backend, &req, &rep);
+    EXPECT_TRUE(rep_res(&rep) == BLK_RESULT_READ_ONLY);
     return true;
 }
 

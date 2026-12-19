@@ -1380,7 +1380,7 @@ fail:
 size_t micros_parse_proc_net_dev_ifaces_core(
     const char *text,
     size_t len,
-    char names_out[][MICROS_NET_DEV_NAME_CAP],
+    char names_out[][NET_DEV_NAME_CAP],
     size_t max_names
 )
 {
@@ -1423,7 +1423,7 @@ size_t micros_parse_proc_net_dev_ifaces_core(
                 continue;
             }
         }
-        if (tlen == 0U || tlen >= MICROS_NET_DEV_NAME_CAP) {
+        if (tlen == 0U || tlen >= NET_DEV_NAME_CAP) {
             continue;
         }
         memcpy(names_out[count], text + line_start, tlen);

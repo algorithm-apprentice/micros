@@ -13,16 +13,16 @@ enum {
 };
 
 union vfs_virtual_snap_scratch {
-    struct micros_net_info_snapshot info;
-    struct micros_net_route_snapshot routes;
-    struct micros_net_route6_snapshot routes6;
-    struct micros_net_fw_snapshot fw;
-    struct micros_net_conntrack_snapshot ct;
-    struct micros_net_wg_snapshot wg;
-    struct micros_net_netns_snapshot netns;
-    struct micros_net_nat_snapshot nat;
-    struct micros_net_bridge_snapshot bridge;
-    struct micros_net_config_req cfg;
+    struct net_info_snapshot info;
+    struct net_route_snapshot routes;
+    struct net_route6_snapshot routes6;
+    struct net_fw_snapshot fw;
+    struct net_conntrack_snapshot ct;
+    struct net_wg_snapshot wg;
+    struct net_netns_snapshot netns;
+    struct net_nat_snapshot nat;
+    struct net_bridge_snapshot bridge;
+    struct net_config_req cfg;
     struct micros_perf_snapshot perf;
     struct micros_perf_sample_batch perf_batch;
     struct micros_perf_control_req perf_ctl;

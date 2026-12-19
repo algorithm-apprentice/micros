@@ -201,7 +201,7 @@ static bool sock_unix_stream_and_scm_rights(struct vfs_core_test_context *ctx)
         req.source = p1;
         req.descriptor = s0;
         CHECK(dispatch(ctx, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-              && (act.mode & MICROS_RAMFS_MODE_TYPE_MASK) == MICROS_VFS_MODE_SOCK);
+              && (act.mode & RAMFS_MODE_TYPE_MASK) == MICROS_VFS_MODE_SOCK);
         req = vfs_core_test_request(ctx, MICROS_VFS_MESSAGE_LSEEK);
         req.source = p1;
         req.descriptor = s0;
@@ -324,7 +324,7 @@ static bool sock_unix_stream_and_scm_rights(struct vfs_core_test_context *ctx)
     {
         struct micros_vfs_request sreq = vfs_core_test_path_request(ctx, MICROS_VFS_MESSAGE_STAT, "/u.sock0", 0, 0);
         CHECK(dispatch(ctx, &sreq, &act) && act.result == MICROS_VFS_RESULT_OK
-              && (act.mode & MICROS_RAMFS_MODE_TYPE_MASK) == MICROS_VFS_MODE_SOCK);
+              && (act.mode & RAMFS_MODE_TYPE_MASK) == MICROS_VFS_MODE_SOCK);
         CHECK(vfs_test_fixture_revoke_application_grant(&ctx->fixture, sreq.grant));
         sreq = vfs_core_test_path_request(ctx, MICROS_VFS_MESSAGE_OPEN, "/u.sock0", MICROS_VFS_OPEN_READ, 0);
         CHECK(dispatch(ctx, &sreq, &act) && act.result == MICROS_VFS_RESULT_NO_DEVICE);

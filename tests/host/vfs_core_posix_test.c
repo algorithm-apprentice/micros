@@ -79,7 +79,7 @@ static bool shared_offset_and_flags(struct vfs_core_test_context *context)
     request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_FSTAT);
     request.descriptor = duplicate;
     CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
-          && action.mode == (MICROS_RAMFS_MODE_REGULAR | 0644)
+          && action.mode == (RAMFS_MODE_REGULAR | 0644)
           && action.transferred_count == sizeof("micros test fixture\n") - 1);
     size = action.transferred_count;
     node = action.position;
@@ -136,7 +136,7 @@ static bool shared_offset_and_flags(struct vfs_core_test_context *context)
     CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK
           && action.position == INT64_MAX);
     request.command = MICROS_VFS_SEEK_SET;
-    request.seek_offset = MICROS_RAMFS_FILE_SIZE_MAX - 1;
+    request.seek_offset = RAMFS_FILE_SIZE_MAX - 1;
     CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_OK);
     request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_WRITE);
     static const uint8_t excess[] = {'x', 'y'};
@@ -149,7 +149,7 @@ static bool shared_offset_and_flags(struct vfs_core_test_context *context)
     context->fixture.force_backend_grant_capacity = false;
     context->fixture.inject_ramfs_result = true;
     context->fixture.injected_ramfs_operation = MICROS_VFS_RAMFS_WRITE;
-    context->fixture.injected_ramfs_result = MICROS_RAMFS_RESULT_RANGE;
+    context->fixture.injected_ramfs_result = RAMFS_RESULT_RANGE;
     CHECK(dispatch(context, &request, &action) && action.result == MICROS_VFS_RESULT_RANGE);
 
     request = vfs_core_test_request(context, MICROS_VFS_MESSAGE_LSEEK);
@@ -1262,10 +1262,10 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
               && act.transferred_count == sizeof(struct micros_vfs_statvfs));
         memcpy(&sv, vfs_test_fixture_application_bytes(&context->fixture, req.grant), sizeof(sv));
         CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
-        CHECK(sv.bsize == MICROS_RAMFS_BLOCK_SIZE && sv.frsize == MICROS_RAMFS_BLOCK_SIZE
-              && sv.blocks == MICROS_RAMFS_BLOCK_CAPACITY && sv.bfree <= sv.blocks
-              && sv.files == MICROS_RAMFS_NODE_CAPACITY && sv.ffree <= sv.files
-              && sv.fsid == MICROS_RAMFS_SERVICE_ID && sv.namemax == MICROS_RAMFS_NAME_MAX);
+        CHECK(sv.bsize == RAMFS_BLOCK_SIZE && sv.frsize == RAMFS_BLOCK_SIZE
+              && sv.blocks == RAMFS_BLOCK_CAPACITY && sv.bfree <= sv.blocks
+              && sv.files == RAMFS_NODE_CAPACITY && sv.ffree <= sv.files
+              && sv.fsid == RAMFS_SERVICE_ID && sv.namemax == RAMFS_NAME_MAX);
 
         memset(sv_buf, 0, sizeof(sv_buf));
         memcpy(sv_buf, "/missing_sv", 12);
@@ -1426,7 +1426,7 @@ static bool credentials_and_permissions_test(struct vfs_core_test_context *conte
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_FSTAT, fd, MICROS_VFS_RESULT_OK));
     req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 603, "/masked");
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0600U)
+          && act.mode == (RAMFS_MODE_REGULAR | 0600U)
           && act.uid == 0 && act.gid == 0);
 
     /* Reset umask to 0022. */
@@ -1444,7 +1444,7 @@ static bool credentials_and_permissions_test(struct vfs_core_test_context *conte
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 606, "/masked");
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 04755U));
+          && act.mode == (RAMFS_MODE_REGULAR | 04755U));
 
     req = path_request(context, p1, MICROS_VFS_MESSAGE_CHOWN, 607, "/masked");
     req.command = 1000;
@@ -1452,7 +1452,7 @@ static bool credentials_and_permissions_test(struct vfs_core_test_context *conte
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 608, "/masked");
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0755U)
+          && act.mode == (RAMFS_MODE_REGULAR | 0755U)
           && act.uid == 1000 && act.gid == 2000);
     memset(&req, 0, sizeof(req));
     req.version = MICROS_VFS_PROTOCOL_VERSION;
@@ -1462,7 +1462,7 @@ static bool credentials_and_permissions_test(struct vfs_core_test_context *conte
     req.descriptor = fd;
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
           && act.uid == 1000 && act.gid == 2000
-          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0755U));
+          && act.mode == (RAMFS_MODE_REGULAR | 0755U));
 
     /* FCHMOD to 0640 and FCHOWN group to 3000 while root. */
     memset(&req, 0, sizeof(req));
@@ -1596,7 +1596,7 @@ static bool credentials_and_permissions_test(struct vfs_core_test_context *conte
     req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 628, "/sgid/child");
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
           && act.uid == 1000 && act.gid == 3000
-          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0644U));
+          && act.mode == (RAMFS_MODE_REGULAR | 0644U));
 
     req = path_request(context, p1, MICROS_VFS_MESSAGE_MKDIR, 629, "/sgid/sub");
     req.mode = 0775;
@@ -1604,7 +1604,7 @@ static bool credentials_and_permissions_test(struct vfs_core_test_context *conte
     req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 630, "/sgid/sub");
     CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
           && act.uid == 1000 && act.gid == 3000
-          && act.mode == (MICROS_RAMFS_MODE_DIRECTORY | 02755U));
+          && act.mode == (RAMFS_MODE_DIRECTORY | 02755U));
 
     req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 631, "/sticky/u1000");
     req.open_flags = MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE;
@@ -2917,7 +2917,7 @@ static bool symlinks_test(struct vfs_core_test_context *context)
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_DIRECTORY);
     req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 959, "/sym");
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0644) && act.transferred_count == 5);
+          && act.mode == (RAMFS_MODE_REGULAR | 0644) && act.transferred_count == 5);
 
     /* open follows symlink; O_NOFOLLOW returns LOOP; O_CREAT|O_EXCL returns EXISTS. */
     req = path_request(context, p1, MICROS_VFS_MESSAGE_OPEN, 960, "/sym");
@@ -2960,7 +2960,7 @@ static bool symlinks_test(struct vfs_core_test_context *context)
     CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, act.descriptor, MICROS_VFS_RESULT_OK));
     req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 970, "/sub/created.txt");
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0600));
+          && act.mode == (RAMFS_MODE_REGULAR | 0600));
 
     /* 3. Directory symlink: mkdir through symlink, chdir through symlink, rename/unlink symlink itself. */
     req = two_path_request(context, p1, MICROS_VFS_MESSAGE_SYMLINK, 971, "/sub", "/dlink");
@@ -2970,7 +2970,7 @@ static bool symlinks_test(struct vfs_core_test_context *context)
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 973, "/sub/nested");
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && act.mode == (MICROS_RAMFS_MODE_DIRECTORY | 0755));
+          && act.mode == (RAMFS_MODE_DIRECTORY | 0755));
     req = path_request(context, p1, MICROS_VFS_MESSAGE_CHDIR, 974, "/dlink");
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 975, "created.txt");
@@ -2983,7 +2983,7 @@ static bool symlinks_test(struct vfs_core_test_context *context)
     req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 9770, "/dlink/");
     req.flags = MICROS_VFS_STAT_NOFOLLOW;
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && act.mode == (MICROS_RAMFS_MODE_DIRECTORY | 0755));
+          && act.mode == (RAMFS_MODE_DIRECTORY | 0755));
     req = two_path_request(context, p1, MICROS_VFS_MESSAGE_RENAME, 9771, "/dlink/", "/dlink_bad");
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_NOT_DIRECTORY);
     req = two_path_request(context, p1, MICROS_VFS_MESSAGE_RENAME, 978, "/dlink", "/dlink2");
@@ -3002,7 +3002,7 @@ static bool symlinks_test(struct vfs_core_test_context *context)
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 983, "/real");
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0600) && act.transferred_count == 2);
+          && act.mode == (RAMFS_MODE_REGULAR | 0600) && act.transferred_count == 2);
     req = two_path_request(context, p1, MICROS_VFS_MESSAGE_SYMLINK, 984, "/dev/console", "/conlink");
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     req = readlink_request(context, p1, 985, "/conlink", 32);
@@ -3090,7 +3090,7 @@ static bool symlinks_test(struct vfs_core_test_context *context)
         memcpy(long_path + 4000, "sym", 4);
         req = path_request(context, p1, MICROS_VFS_MESSAGE_STAT, 9962, long_path);
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-              && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0600));
+              && act.mode == (RAMFS_MODE_REGULAR | 0600));
     }
     CHECK(sync_cred_ids(context, p1, 0, 0, 0, 0));
 
@@ -5382,7 +5382,7 @@ static bool mock_query_net_info_full_v6;
 
 static bool mock_query_net_info(
     void *context,
-    struct micros_net_info_snapshot *out
+    struct net_info_snapshot *out
 )
 {
     (void)context;
@@ -5390,8 +5390,8 @@ static bool mock_query_net_info(
         return false;
     }
     memset(out, 0, sizeof(*out));
-    out->version = MICROS_NET_PROTOCOL_VERSION;
-    out->flags = MICROS_NET_SNAP_FLAG_LINK_UP | MICROS_NET_SNAP_FLAG_DHCP_BOUND;
+    out->version = NET_PROTOCOL_VERSION;
+    out->flags = NET_SNAP_FLAG_LINK_UP | NET_SNAP_FLAG_DHCP_BOUND;
     out->mtu = 1500U;
     out->ipv4_be = UINT32_C(0x1002000a);     /* 10.0.2.16 */
     out->netmask_be = UINT32_C(0x00ffffff);  /* 255.255.255.0 */
@@ -5407,9 +5407,9 @@ static bool mock_query_net_info(
     out->lo_rx_packets = 4U; out->lo_rx_bytes = 400U;
     out->lo_tx_packets = 4U; out->lo_tx_bytes = 400U;
     if (mock_query_net_info_full_v6) {
-        out->socket_count = MICROS_NET_SOCKET_CAPACITY;
-        for (uint8_t i = 0U; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
-            struct micros_net_socket_info *si = &out->sockets[i];
+        out->socket_count = NET_SOCKET_CAPACITY;
+        for (uint8_t i = 0U; i < NET_SOCKET_CAPACITY; ++i) {
+            struct net_socket_info *si = &out->sockets[i];
 
             si->domain = MICROS_VFS_AF_INET6;
             si->sock_type = MICROS_VFS_SOCK_STREAM;
@@ -5421,20 +5421,20 @@ static bool mock_query_net_info(
             memset(si->peer_ip, 0xcd, 16U);
             si->rx_queue = 65535U;
             si->tx_queue = 65535U;
-            si->flags = MICROS_NET_SOCK_INFO_BOUND | MICROS_NET_SOCK_INFO_CONNECTED;
+            si->flags = NET_SOCK_INFO_BOUND | NET_SOCK_INFO_CONNECTED;
         }
         return true;
     }
     out->socket_count = 3U;
-    out->sockets[0] = (struct micros_net_socket_info){
+    out->sockets[0] = (struct net_socket_info){
         .domain = MICROS_VFS_AF_INET,
         .sock_type = MICROS_VFS_SOCK_STREAM,
         .protocol = MICROS_VFS_IPPROTO_TCP,
         .tcp_state = MICROS_TCP_LISTEN,
         .local_port = 8080U,
-        .flags = MICROS_NET_SOCK_INFO_BOUND | MICROS_NET_SOCK_INFO_LISTENING,
+        .flags = NET_SOCK_INFO_BOUND | NET_SOCK_INFO_LISTENING,
     };
-    out->sockets[1] = (struct micros_net_socket_info){
+    out->sockets[1] = (struct net_socket_info){
         .domain = MICROS_VFS_AF_INET6,
         .sock_type = MICROS_VFS_SOCK_STREAM,
         .protocol = MICROS_VFS_IPPROTO_TCP,
@@ -5444,21 +5444,21 @@ static bool mock_query_net_info(
         .local_ip = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
         .peer_ip = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
         .rx_queue = 12U,
-        .flags = MICROS_NET_SOCK_INFO_BOUND | MICROS_NET_SOCK_INFO_CONNECTED,
+        .flags = NET_SOCK_INFO_BOUND | NET_SOCK_INFO_CONNECTED,
     };
-    out->sockets[2] = (struct micros_net_socket_info){
+    out->sockets[2] = (struct net_socket_info){
         .domain = MICROS_VFS_AF_INET,
         .sock_type = MICROS_VFS_SOCK_DGRAM,
         .protocol = MICROS_VFS_IPPROTO_UDP,
         .local_port = 5353U,
         .local_ip = {127, 0, 0, 1},
-        .flags = MICROS_NET_SOCK_INFO_BOUND,
+        .flags = NET_SOCK_INFO_BOUND,
     };
     out->arp_count = 1U;
-    out->arp[0] = (struct micros_net_arp_info){
+    out->arp[0] = (struct net_arp_info){
         .ipv4_be = UINT32_C(0x0202000a), /* 10.0.2.2 */
         .mac = {0x52, 0x54, 0x00, 0xaa, 0xbb, 0x01},
-        .flags = MICROS_NET_ARP_FLAG_COMPLETE,
+        .flags = NET_ARP_FLAG_COMPLETE,
     };
     return true;
 }
@@ -5794,7 +5794,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
 
     req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/proc/services", 0, 0);
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0444U) && act.transferred_count > 0);
+          && act.mode == (RAMFS_MODE_REGULAR | 0444U) && act.transferred_count > 0);
     req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/services", MICROS_VFS_OPEN_WRITE, 0);
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_READ_ONLY);
     req = vfs_core_test_path_request(
@@ -5808,7 +5808,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     /* /proc/net directory + /proc/net/{dev,tcp,udp} telemetry and read-only enforcement */
     req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/proc/net", 0, 0);
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && act.mode == (MICROS_RAMFS_MODE_DIRECTORY | 0555U));
+          && act.mode == (RAMFS_MODE_DIRECTORY | 0555U));
     req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_OPEN, "/proc/net/dev", MICROS_VFS_OPEN_READ, 0);
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
     fd = act.descriptor;
@@ -5879,7 +5879,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
         for (size_t k = 0U; k < big_len; ++k) {
             if (big_text[k] == '\n') ++lines;
         }
-        CHECK(lines == 1U + MICROS_NET_SOCKET_CAPACITY);
+        CHECK(lines == 1U + NET_SOCKET_CAPACITY);
         CHECK(strstr(big_text, ":40023 [cdcd:cdcd:cdcd:cdcd:cdcd:cdcd:cdcd:cdcd]:50023 ESTABLISHED 65535 65535\n") != NULL);
         CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, fd, MICROS_VFS_RESULT_OK));
         mock_query_net_info_full_v6 = false;
@@ -5929,7 +5929,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
         req.flags = MICROS_VFS_PATH_AT_DIRFD;
         req.dirfd = pnet_fd;
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-              && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0444U));
+              && act.mode == (RAMFS_MODE_REGULAR | 0444U));
 
         CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, pnet_fd, MICROS_VFS_RESULT_OK));
     }
@@ -5953,13 +5953,13 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
 
     req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/proc/version", 0, 0);
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0444U)
+          && act.mode == (RAMFS_MODE_REGULAR | 0444U)
           && micros_vfs_success_fields_are_valid(
               MICROS_VFS_MESSAGE_STAT, act.descriptor, act.mode, act.transferred_count, act.position));
 
     req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/proc", 0, 0);
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-          && act.mode == (MICROS_RAMFS_MODE_DIRECTORY | 0555U)
+          && act.mode == (RAMFS_MODE_DIRECTORY | 0555U)
           && micros_vfs_success_fields_are_valid(
               MICROS_VFS_MESSAGE_STAT, act.descriptor, act.mode, act.transferred_count, act.position));
 
@@ -6115,7 +6115,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
         req.flags = MICROS_VFS_PATH_AT_DIRFD;
         req.dirfd = proc_fd;
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-              && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0444U));
+              && act.mode == (RAMFS_MODE_REGULAR | 0444U));
 
         req = readlink_request(context, p1, 7208, "self", 32);
         req.flags = MICROS_VFS_PATH_AT_DIRFD;
@@ -6148,7 +6148,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
         req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_STAT, "/proc/self/.", 0, 0);
         req.flags = MICROS_VFS_STAT_NOFOLLOW;
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-              && act.mode == (MICROS_RAMFS_MODE_DIRECTORY | 0555U));
+              && act.mode == (RAMFS_MODE_DIRECTORY | 0555U));
         req = readlink_request(context, p1, 7209, "/proc/self/.", 32);
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_MALFORMED);
         req = vfs_core_test_path_request(
@@ -6393,7 +6393,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
         req.flags = MICROS_VFS_PATH_AT_DIRFD;
         req.dirfd = sub_fd;
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK
-              && act.mode == (MICROS_RAMFS_MODE_REGULAR | 0644U));
+              && act.mode == (RAMFS_MODE_REGULAR | 0644U));
         ffd = act.descriptor;
         CHECK(fd_call(context, p1, MICROS_VFS_MESSAGE_CLOSE, ffd, MICROS_VFS_RESULT_OK));
 
@@ -6898,7 +6898,7 @@ static bool rlimit_enforcement_and_proc_limits_test(struct vfs_core_test_context
         req.seek_offset = 11;
         CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_FILE_TOO_LARGE);
         /* Exceeding backend file size limit when RLIMIT_FSIZE is lower still yields FILE_TOO_LARGE! */
-        req.seek_offset = (int64_t)MICROS_RAMFS_FILE_SIZE_MAX + 128;
+        req.seek_offset = (int64_t)RAMFS_FILE_SIZE_MAX + 128;
         CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_FILE_TOO_LARGE);
         req.seek_offset = 10;
         CHECK(dispatch(context, &req, &act) && act.result == MICROS_VFS_RESULT_OK);
@@ -6917,7 +6917,7 @@ static bool rlimit_enforcement_and_proc_limits_test(struct vfs_core_test_context
         req.seek_offset = 11;
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_FILE_TOO_LARGE);
         req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_TRUNCATE, "/rlim.txt", 0, 0);
-        req.seek_offset = (int64_t)MICROS_RAMFS_FILE_SIZE_MAX + 128;
+        req.seek_offset = (int64_t)RAMFS_FILE_SIZE_MAX + 128;
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == MICROS_VFS_RESULT_FILE_TOO_LARGE);
         req = vfs_core_test_path_request(context, MICROS_VFS_MESSAGE_TRUNCATE, "/rlim.txt", 0, 0);
         req.seek_offset = 5;

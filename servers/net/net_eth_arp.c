@@ -4,7 +4,7 @@ static const uint8_t k_eth_broadcast[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 
 bool net_eth_send(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t dst_mac[6],
     uint16_t ethertype,
     const uint8_t *payload,
@@ -12,7 +12,7 @@ bool net_eth_send(
 )
 {
     uint32_t mtu = (state != NULL && state->cfg.mtu != 0U)
-        ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+        ? state->cfg.mtu : NET_MTU_DEFAULT;
 
     if (
         state == NULL
@@ -28,7 +28,7 @@ bool net_eth_send(
     net_copy(&state->tx_frame_buf[6], state->cfg.mac, 6U);
     net_wr16(&state->tx_frame_buf[12], ethertype);
     net_copy(&state->tx_frame_buf[14], payload, payload_len);
-    size_t frame_len = MICROS_NET_ETH_HEADER_SIZE + payload_len;
+    size_t frame_len = NET_ETH_HEADER_SIZE + payload_len;
 
     if (frame_len < 60U) {
         net_zero(&state->tx_frame_buf[frame_len], 60U - frame_len);
@@ -49,8 +49,8 @@ static bool arp_lookup(
     uint8_t mac_out[6]
 )
 {
-    for (size_t i = 0; i < MICROS_NET_ARP_CAPACITY; ++i) {
-        const struct micros_net_arp_entry *e = &state->arp[i];
+    for (size_t i = 0; i < NET_ARP_CAPACITY; ++i) {
+        const struct net_arp_entry *e = &state->arp[i];
 
         if (e->valid && e->ipv4_be == ip_be && (e->permanent || now_ms < e->expire_ms)) {
             net_copy(mac_out, e->mac, 6U);
@@ -62,7 +62,7 @@ static bool arp_lookup(
 
 static void arp_send_packet(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint16_t opcode,
     const uint8_t target_mac[6],
     uint32_t target_ip_be,
@@ -85,18 +85,18 @@ static void arp_send_packet(
 
 void net_arp_update(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint32_t ip_be,
     const uint8_t mac[6]
 )
 {
     uint64_t now_ms = (io != NULL && io->now_ms != NULL) ? io->now_ms(io->context) : 0U;
-    size_t slot = MICROS_NET_ARP_CAPACITY;
+    size_t slot = NET_ARP_CAPACITY;
 
     if (ip_be == 0U || (mac[0] & 1U) != 0U) {
         return;
     }
-    for (size_t i = 0; i < MICROS_NET_ARP_CAPACITY; ++i) {
+    for (size_t i = 0; i < NET_ARP_CAPACITY; ++i) {
         if (state->arp[i].valid && state->arp[i].ipv4_be == ip_be) {
             if (state->arp[i].permanent) {
                 /* Static administrator ARP entry cannot be overwritten by network ARP frames. */
@@ -105,20 +105,20 @@ void net_arp_update(
             slot = i;
             break;
         }
-        if (!state->arp[i].valid && slot == MICROS_NET_ARP_CAPACITY) {
+        if (!state->arp[i].valid && slot == NET_ARP_CAPACITY) {
             slot = i;
         }
     }
-    if (slot == MICROS_NET_ARP_CAPACITY) {
-        for (size_t i = 0; i < MICROS_NET_ARP_CAPACITY; ++i) {
+    if (slot == NET_ARP_CAPACITY) {
+        for (size_t i = 0; i < NET_ARP_CAPACITY; ++i) {
             if (state->arp[i].permanent) {
                 continue;
             }
-            if (slot == MICROS_NET_ARP_CAPACITY || state->arp[i].expire_ms < state->arp[slot].expire_ms) {
+            if (slot == NET_ARP_CAPACITY || state->arp[i].expire_ms < state->arp[slot].expire_ms) {
                 slot = i;
             }
         }
-        if (slot == MICROS_NET_ARP_CAPACITY) {
+        if (slot == NET_ARP_CAPACITY) {
             return;
         }
     }
@@ -126,11 +126,11 @@ void net_arp_update(
     state->arp[slot].permanent = false;
     state->arp[slot].ipv4_be = ip_be;
     net_copy(state->arp[slot].mac, mac, 6U);
-    state->arp[slot].expire_ms = now_ms + MICROS_NET_ARP_TTL_MS;
+    state->arp[slot].expire_ms = now_ms + NET_ARP_TTL_MS;
 
     /* Flush any pending IPv4 packets awaiting this next-hop MAC. */
-    for (size_t i = 0; i < MICROS_NET_PENDING_TX_CAPACITY; ++i) {
-        struct micros_net_pending_tx *p = &state->pending_tx[i];
+    for (size_t i = 0; i < NET_PENDING_TX_CAPACITY; ++i) {
+        struct net_pending_tx *p = &state->pending_tx[i];
 
         if (p->in_use && !p->is_ipv6 && p->next_hop_v4_be == ip_be) {
             p->in_use = false;
@@ -141,7 +141,7 @@ void net_arp_update(
 
 void net_arp_rx(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t *pkt,
     size_t len
 )
@@ -172,7 +172,7 @@ void net_arp_rx(
 
 bool net_arp_send_or_queue(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint32_t next_hop_be,
     const uint8_t *ipv4_pkt,
     size_t len
@@ -181,7 +181,7 @@ bool net_arp_send_or_queue(
     uint64_t now_ms = (io != NULL && io->now_ms != NULL) ? io->now_ms(io->context) : 0U;
     uint8_t dst_mac[6];
 
-    if (len > MICROS_NET_MTU_DEFAULT) {
+    if (len > NET_MTU_DEFAULT) {
         return false;
     }
     if (next_hop_be == UINT32_C(0xffffffff)) {
@@ -191,15 +191,15 @@ bool net_arp_send_or_queue(
         return net_eth_send(state, io, dst_mac, NET_ETHERTYPE_IPV4, ipv4_pkt, len);
     }
     /* Queue packet and emit ARP request. */
-    size_t slot = MICROS_NET_PENDING_TX_CAPACITY;
+    size_t slot = NET_PENDING_TX_CAPACITY;
 
-    for (size_t i = 0; i < MICROS_NET_PENDING_TX_CAPACITY; ++i) {
+    for (size_t i = 0; i < NET_PENDING_TX_CAPACITY; ++i) {
         if (!state->pending_tx[i].in_use) {
             slot = i;
             break;
         }
     }
-    if (slot == MICROS_NET_PENDING_TX_CAPACITY) {
+    if (slot == NET_PENDING_TX_CAPACITY) {
         slot = 0U;
     }
     state->pending_tx[slot].in_use = true;
@@ -207,7 +207,7 @@ bool net_arp_send_or_queue(
     state->pending_tx[slot].next_hop_v4_be = next_hop_be;
     state->pending_tx[slot].ethertype = NET_ETHERTYPE_IPV4;
     state->pending_tx[slot].payload_len = (uint16_t)len;
-    state->pending_tx[slot].expire_ms = now_ms + MICROS_NET_PENDING_TTL_MS;
+    state->pending_tx[slot].expire_ms = now_ms + NET_PENDING_TTL_MS;
     net_copy(state->pending_tx[slot].payload, ipv4_pkt, len);
 
     {
@@ -225,8 +225,8 @@ static bool ndp_lookup(
     uint8_t mac_out[6]
 )
 {
-    for (size_t i = 0; i < MICROS_NET_NDP_CAPACITY; ++i) {
-        const struct micros_net_ndp_entry *e = &state->ndp[i];
+    for (size_t i = 0; i < NET_NDP_CAPACITY; ++i) {
+        const struct net_ndp_entry *e = &state->ndp[i];
 
         if (e->valid && net_eq(e->ipv6, ip, 16U) && now_ms < e->expire_ms) {
             net_copy(mac_out, e->mac, 6U);
@@ -238,29 +238,29 @@ static bool ndp_lookup(
 
 void net_ndp_update(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t ip[16],
     const uint8_t mac[6]
 )
 {
     uint64_t now_ms = (io != NULL && io->now_ms != NULL) ? io->now_ms(io->context) : 0U;
-    size_t slot = MICROS_NET_NDP_CAPACITY;
+    size_t slot = NET_NDP_CAPACITY;
 
     if (net_ipv6_is_zero(ip) || (mac[0] & 1U) != 0U) {
         return;
     }
-    for (size_t i = 0; i < MICROS_NET_NDP_CAPACITY; ++i) {
+    for (size_t i = 0; i < NET_NDP_CAPACITY; ++i) {
         if (state->ndp[i].valid && net_eq(state->ndp[i].ipv6, ip, 16U)) {
             slot = i;
             break;
         }
-        if (!state->ndp[i].valid && slot == MICROS_NET_NDP_CAPACITY) {
+        if (!state->ndp[i].valid && slot == NET_NDP_CAPACITY) {
             slot = i;
         }
     }
-    if (slot == MICROS_NET_NDP_CAPACITY) {
+    if (slot == NET_NDP_CAPACITY) {
         slot = 0U;
-        for (size_t i = 1; i < MICROS_NET_NDP_CAPACITY; ++i) {
+        for (size_t i = 1; i < NET_NDP_CAPACITY; ++i) {
             if (state->ndp[i].expire_ms < state->ndp[slot].expire_ms) {
                 slot = i;
             }
@@ -269,10 +269,10 @@ void net_ndp_update(
     state->ndp[slot].valid = true;
     net_copy(state->ndp[slot].ipv6, ip, 16U);
     net_copy(state->ndp[slot].mac, mac, 6U);
-    state->ndp[slot].expire_ms = now_ms + MICROS_NET_ARP_TTL_MS;
+    state->ndp[slot].expire_ms = now_ms + NET_ARP_TTL_MS;
 
-    for (size_t i = 0; i < MICROS_NET_PENDING_TX_CAPACITY; ++i) {
-        struct micros_net_pending_tx *p = &state->pending_tx[i];
+    for (size_t i = 0; i < NET_PENDING_TX_CAPACITY; ++i) {
+        struct net_pending_tx *p = &state->pending_tx[i];
 
         if (p->in_use && p->is_ipv6 && net_eq(p->next_hop_v6, ip, 16U)) {
             p->in_use = false;
@@ -283,7 +283,7 @@ void net_ndp_update(
 
 static void ndp_send_ns(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t target[16]
 )
 {
@@ -310,7 +310,7 @@ static void ndp_send_ns(
 
 void net_ndp_rx(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t src_ip[16],
     const uint8_t dst_ip[16],
     const uint8_t *icmp,
@@ -419,7 +419,7 @@ void net_ndp_rx(
 
 bool net_ndp_send_or_queue(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t next_hop[16],
     const uint8_t *ipv6_pkt,
     size_t len
@@ -428,7 +428,7 @@ bool net_ndp_send_or_queue(
     uint64_t now_ms = (io != NULL && io->now_ms != NULL) ? io->now_ms(io->context) : 0U;
     uint8_t dst_mac[6];
 
-    if (len > MICROS_NET_MTU_DEFAULT) {
+    if (len > NET_MTU_DEFAULT) {
         return false;
     }
     if (net_ipv6_is_multicast(next_hop)) {
@@ -443,15 +443,15 @@ bool net_ndp_send_or_queue(
     if (ndp_lookup(state, next_hop, now_ms, dst_mac)) {
         return net_eth_send(state, io, dst_mac, NET_ETHERTYPE_IPV6, ipv6_pkt, len);
     }
-    size_t slot = MICROS_NET_PENDING_TX_CAPACITY;
+    size_t slot = NET_PENDING_TX_CAPACITY;
 
-    for (size_t i = 0; i < MICROS_NET_PENDING_TX_CAPACITY; ++i) {
+    for (size_t i = 0; i < NET_PENDING_TX_CAPACITY; ++i) {
         if (!state->pending_tx[i].in_use) {
             slot = i;
             break;
         }
     }
-    if (slot == MICROS_NET_PENDING_TX_CAPACITY) {
+    if (slot == NET_PENDING_TX_CAPACITY) {
         slot = 0U;
     }
     state->pending_tx[slot].in_use = true;
@@ -459,7 +459,7 @@ bool net_ndp_send_or_queue(
     net_copy(state->pending_tx[slot].next_hop_v6, next_hop, 16U);
     state->pending_tx[slot].ethertype = NET_ETHERTYPE_IPV6;
     state->pending_tx[slot].payload_len = (uint16_t)len;
-    state->pending_tx[slot].expire_ms = now_ms + MICROS_NET_PENDING_TTL_MS;
+    state->pending_tx[slot].expire_ms = now_ms + NET_PENDING_TTL_MS;
     net_copy(state->pending_tx[slot].payload, ipv6_pkt, len);
 
     ndp_send_ns(state, io, next_hop);
@@ -471,12 +471,12 @@ void net_l2_tick(
     uint64_t now_ms
 )
 {
-    for (size_t i = 0; i < MICROS_NET_ARP_CAPACITY; ++i) {
+    for (size_t i = 0; i < NET_ARP_CAPACITY; ++i) {
         if (state->arp[i].valid && !state->arp[i].permanent && now_ms >= state->arp[i].expire_ms) {
             state->arp[i].valid = false;
         }
     }
-    for (size_t i = 0; i < MICROS_NET_PENDING_TX_CAPACITY; ++i) {
+    for (size_t i = 0; i < NET_PENDING_TX_CAPACITY; ++i) {
         if (state->pending_tx[i].in_use && now_ms >= state->pending_tx[i].expire_ms) {
             state->pending_tx[i].in_use = false;
         }

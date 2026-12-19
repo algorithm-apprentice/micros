@@ -26,19 +26,19 @@ static enum micros_vfs_backend_status test_ramfs_call(
     memset(response, 0, sizeof(*response));
     if (request->operation == MICROS_VFS_RAMFS_MOUNT) {
         ++selected->mount_calls;
-        response->result = MICROS_RAMFS_RESULT_OK;
+        response->result = RAMFS_RESULT_OK;
         response->node = selected->mount_node == 0
             ? UINT64_C(0x0000000100000000)
             : selected->mount_node;
         response->mode =
-            MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+            RAMFS_MODE_DIRECTORY | UINT32_C(0755);
         return MICROS_VFS_BACKEND_OK;
     }
     if (request->operation == MICROS_VFS_RAMFS_PUTNODE) {
         ++selected->putnode_calls;
         selected->last_putnode = request->node;
         selected->last_putnode_count = request->count;
-        response->result = MICROS_RAMFS_RESULT_OK;
+        response->result = RAMFS_RESULT_OK;
         return MICROS_VFS_BACKEND_OK;
     }
     return MICROS_VFS_BACKEND_INVARIANT;

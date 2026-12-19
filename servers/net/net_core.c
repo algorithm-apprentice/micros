@@ -159,17 +159,17 @@ bool net_ipv4_is_local(const struct micros_net_state *state, uint8_t ns, uint32_
             return true;
         }
     }
-    for (uint8_t i = 0U; i < MICROS_NET_VETH_EP_CAPACITY; ++i) {
-        const struct micros_net_veth_ep *ep = &state->veth[i];
+    for (uint8_t i = 0U; i < NET_VETH_EP_CAPACITY; ++i) {
+        const struct net_veth_ep *ep = &state->veth[i];
 
         if (ep->in_use && ep->net_ns == ns && ep->link_up
-            && ep->master_bridge >= MICROS_NET_BRIDGE_CAPACITY
+            && ep->master_bridge >= NET_BRIDGE_CAPACITY
             && ep->ipv4_be != 0U && ep->ipv4_be == ip_be) {
             return true;
         }
     }
-    for (uint8_t b = 0U; b < MICROS_NET_BRIDGE_CAPACITY; ++b) {
-        const struct micros_net_bridge *br = &state->bridges[b];
+    for (uint8_t b = 0U; b < NET_BRIDGE_CAPACITY; ++b) {
+        const struct net_bridge *br = &state->bridges[b];
 
         if (br->in_use && br->net_ns == ns && br->link_up
             && br->ipv4_be != 0U && br->ipv4_be == ip_be) {
@@ -186,15 +186,15 @@ uint32_t net_ipv4_select_src(const struct micros_net_state *state, uint8_t ns, u
     }
     uint8_t iface = net_route_peek_iface_v4(state, ns, dst_be);
 
-    if (MICROS_NET_IFACE_IS_VETH(iface)) {
-        uint8_t slot = MICROS_NET_IFACE_VETH_SLOT(iface);
+    if (NET_IFACE_IS_VETH(iface)) {
+        uint8_t slot = NET_IFACE_VETH_SLOT(iface);
 
         if (state->veth[slot].in_use && state->veth[slot].ipv4_be != 0U) {
             return state->veth[slot].ipv4_be;
         }
     }
-    if (MICROS_NET_IFACE_IS_BRIDGE(iface)) {
-        uint8_t slot = MICROS_NET_IFACE_BRIDGE_SLOT(iface);
+    if (NET_IFACE_IS_BRIDGE(iface)) {
+        uint8_t slot = NET_IFACE_BRIDGE_SLOT(iface);
 
         if (state->bridges[slot].in_use && state->bridges[slot].ipv4_be != 0U) {
             return state->bridges[slot].ipv4_be;
@@ -205,23 +205,23 @@ uint32_t net_ipv4_select_src(const struct micros_net_state *state, uint8_t ns, u
             !state->wg.encapsulating
             && state->wg.link_up
             && state->wg.ipv4_be != 0U
-            && iface == MICROS_NET_IFACE_WG0
+            && iface == NET_IFACE_WG0
         ) {
             return state->wg.ipv4_be;
         }
         return state->cfg.ipv4_be;
     }
-    for (uint8_t i = 0U; i < MICROS_NET_VETH_EP_CAPACITY; ++i) {
-        const struct micros_net_veth_ep *ep = &state->veth[i];
+    for (uint8_t i = 0U; i < NET_VETH_EP_CAPACITY; ++i) {
+        const struct net_veth_ep *ep = &state->veth[i];
 
         if (ep->in_use && ep->net_ns == ns && ep->link_up
-            && ep->master_bridge >= MICROS_NET_BRIDGE_CAPACITY
+            && ep->master_bridge >= NET_BRIDGE_CAPACITY
             && ep->ipv4_be != 0U) {
             return ep->ipv4_be;
         }
     }
-    for (uint8_t b = 0U; b < MICROS_NET_BRIDGE_CAPACITY; ++b) {
-        const struct micros_net_bridge *br = &state->bridges[b];
+    for (uint8_t b = 0U; b < NET_BRIDGE_CAPACITY; ++b) {
+        const struct net_bridge *br = &state->bridges[b];
 
         if (br->in_use && br->net_ns == ns && br->link_up && br->ipv4_be != 0U) {
             return br->ipv4_be;
@@ -242,11 +242,11 @@ bool net_ipv6_is_local(const struct micros_net_state *state, uint8_t ns, const u
             return true;
         }
     }
-    for (uint8_t i = 0U; i < MICROS_NET_VETH_EP_CAPACITY; ++i) {
-        const struct micros_net_veth_ep *ep = &state->veth[i];
+    for (uint8_t i = 0U; i < NET_VETH_EP_CAPACITY; ++i) {
+        const struct net_veth_ep *ep = &state->veth[i];
 
         if (!ep->in_use || ep->net_ns != ns || !ep->link_up
-            || ep->master_bridge < MICROS_NET_BRIDGE_CAPACITY) {
+            || ep->master_bridge < NET_BRIDGE_CAPACITY) {
             continue;
         }
         if ((!net_ipv6_is_zero(ep->ipv6) && net_eq(ip, ep->ipv6, 16U))
@@ -254,8 +254,8 @@ bool net_ipv6_is_local(const struct micros_net_state *state, uint8_t ns, const u
             return true;
         }
     }
-    for (uint8_t b = 0U; b < MICROS_NET_BRIDGE_CAPACITY; ++b) {
-        const struct micros_net_bridge *br = &state->bridges[b];
+    for (uint8_t b = 0U; b < NET_BRIDGE_CAPACITY; ++b) {
+        const struct net_bridge *br = &state->bridges[b];
 
         if (!br->in_use || br->net_ns != ns || !br->link_up) {
             continue;
@@ -310,8 +310,8 @@ void net_ipv6_select_src(
     }
     uint8_t iface = net_route6_peek_iface(state, ns, dst);
 
-    if (MICROS_NET_IFACE_IS_VETH(iface)) {
-        const struct micros_net_veth_ep *ep = &state->veth[MICROS_NET_IFACE_VETH_SLOT(iface)];
+    if (NET_IFACE_IS_VETH(iface)) {
+        const struct net_veth_ep *ep = &state->veth[NET_IFACE_VETH_SLOT(iface)];
 
         if (net_ipv6_is_linklocal(dst) || net_ipv6_is_zero(ep->ipv6)) {
             net_copy(src_out, ep->ipv6_ll, 16U);
@@ -320,8 +320,8 @@ void net_ipv6_select_src(
         }
         return;
     }
-    if (MICROS_NET_IFACE_IS_BRIDGE(iface)) {
-        const struct micros_net_bridge *br = &state->bridges[MICROS_NET_IFACE_BRIDGE_SLOT(iface)];
+    if (NET_IFACE_IS_BRIDGE(iface)) {
+        const struct net_bridge *br = &state->bridges[NET_IFACE_BRIDGE_SLOT(iface)];
 
         if (net_ipv6_is_linklocal(dst) || net_ipv6_is_zero(br->ipv6)) {
             net_copy(src_out, br->ipv6_ll, 16U);
@@ -331,7 +331,7 @@ void net_ipv6_select_src(
         return;
     }
     if (ns == 0U) {
-        if (iface == MICROS_NET_IFACE_WG0 && !net_ipv6_is_zero(state->wg.ipv6)) {
+        if (iface == NET_IFACE_WG0 && !net_ipv6_is_zero(state->wg.ipv6)) {
             net_copy(src_out, state->wg.ipv6, 16U);
             return;
         }
@@ -342,18 +342,18 @@ void net_ipv6_select_src(
         net_copy(src_out, state->cfg.ipv6_global, 16U);
         return;
     }
-    for (uint8_t i = 0U; i < MICROS_NET_VETH_EP_CAPACITY; ++i) {
-        const struct micros_net_veth_ep *ep = &state->veth[i];
+    for (uint8_t i = 0U; i < NET_VETH_EP_CAPACITY; ++i) {
+        const struct net_veth_ep *ep = &state->veth[i];
 
         if (ep->in_use && ep->net_ns == ns && ep->link_up
-            && ep->master_bridge >= MICROS_NET_BRIDGE_CAPACITY
+            && ep->master_bridge >= NET_BRIDGE_CAPACITY
             && !net_ipv6_is_zero(ep->ipv6)) {
             net_copy(src_out, ep->ipv6, 16U);
             return;
         }
     }
-    for (uint8_t b = 0U; b < MICROS_NET_BRIDGE_CAPACITY; ++b) {
-        const struct micros_net_bridge *br = &state->bridges[b];
+    for (uint8_t b = 0U; b < NET_BRIDGE_CAPACITY; ++b) {
+        const struct net_bridge *br = &state->bridges[b];
 
         if (br->in_use && br->net_ns == ns && br->link_up && !net_ipv6_is_zero(br->ipv6)) {
             net_copy(src_out, br->ipv6, 16U);
@@ -365,7 +365,7 @@ void net_ipv6_select_src(
 
 void net_vqueue_drain(
     struct micros_net_state *state,
-    const struct micros_net_io *io
+    const struct net_io *io
 )
 {
     if (state == NULL || state->loop_draining || state->loop_count == 0U) {
@@ -384,10 +384,10 @@ void net_vqueue_drain(
         uint8_t cif = state->loop_rx_iface[cur];
 
         net_copy(state->loop_rx_cur, state->loop_queue[cur], clen);
-        state->loop_head = (uint8_t)((state->loop_head + 1U) % MICROS_NET_LOOP_QUEUE_CAPACITY);
+        state->loop_head = (uint8_t)((state->loop_head + 1U) % NET_LOOP_QUEUE_CAPACITY);
         --state->loop_count;
         --budget;
-        if (cif == MICROS_NET_IFACE_LO) {
+        if (cif == NET_IFACE_LO) {
             ++state->netns[cns].lo_rx_packets;
             state->netns[cns].lo_rx_bytes += (uint64_t)clen;
             if (cns == 0U) {
@@ -395,7 +395,7 @@ void net_vqueue_drain(
                 state->stats_lo_rx_bytes += (uint64_t)clen;
             }
         }
-        if (cns >= MICROS_NET_NS_MAX || !state->netns[cns].in_use) {
+        if (cns >= NET_NS_MAX || !state->netns[cns].in_use) {
             continue;
         }
         if (cv6) {
@@ -415,7 +415,7 @@ void net_vqueue_drain(
 
 void net_vqueue_deliver(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint8_t dst_ns,
     uint8_t rx_iface,
     bool is_v6,
@@ -423,15 +423,15 @@ void net_vqueue_deliver(
     size_t len
 )
 {
-    if (len == 0U || len > MICROS_NET_MTU_DEFAULT || dst_ns >= MICROS_NET_NS_MAX) {
+    if (len == 0U || len > NET_MTU_DEFAULT || dst_ns >= NET_NS_MAX) {
         return;
     }
-    if (state->loop_count >= MICROS_NET_LOOP_QUEUE_CAPACITY) {
+    if (state->loop_count >= NET_LOOP_QUEUE_CAPACITY) {
         ++state->stats_rx_drops;
         return;
     }
     uint8_t idx = (uint8_t)((state->loop_head + state->loop_count)
-        % MICROS_NET_LOOP_QUEUE_CAPACITY);
+        % NET_LOOP_QUEUE_CAPACITY);
 
     net_copy(state->loop_queue[idx], pkt, len);
     state->loop_len[idx] = (uint16_t)len;
@@ -439,7 +439,7 @@ void net_vqueue_deliver(
     state->loop_dst_ns[idx] = dst_ns;
     state->loop_rx_iface[idx] = rx_iface;
     ++state->loop_count;
-    if (rx_iface == MICROS_NET_IFACE_LO) {
+    if (rx_iface == NET_IFACE_LO) {
         ++state->netns[dst_ns].lo_tx_packets;
         state->netns[dst_ns].lo_tx_bytes += (uint64_t)len;
         if (dst_ns == 0U) {
@@ -459,7 +459,7 @@ uint32_t net_make_handle(uint32_t generation, uint16_t slot)
     return (generation << 8) | (uint32_t)(slot & 0xffU);
 }
 
-struct micros_net_socket *net_lookup_socket(
+struct net_socket *net_lookup_socket(
     struct micros_net_state *state,
     uint32_t handle,
     uint16_t *slot_out
@@ -471,7 +471,7 @@ struct micros_net_socket *net_lookup_socket(
     if (
         state == NULL
         || gen == 0U
-        || slot >= MICROS_NET_SOCKET_CAPACITY
+        || slot >= NET_SOCKET_CAPACITY
         || !state->sockets[slot].in_use
         || state->sockets[slot].owner_closed
         || state->sockets[slot].generation != gen
@@ -484,7 +484,7 @@ struct micros_net_socket *net_lookup_socket(
     return &state->sockets[slot];
 }
 
-const struct micros_net_socket *net_lookup_socket_const(
+const struct net_socket *net_lookup_socket_const(
     const struct micros_net_state *state,
     uint32_t handle
 )
@@ -495,7 +495,7 @@ const struct micros_net_socket *net_lookup_socket_const(
     if (
         state == NULL
         || gen == 0U
-        || slot >= MICROS_NET_SOCKET_CAPACITY
+        || slot >= NET_SOCKET_CAPACITY
         || !state->sockets[slot].in_use
         || state->sockets[slot].owner_closed
         || state->sockets[slot].generation != gen
@@ -507,7 +507,7 @@ const struct micros_net_socket *net_lookup_socket_const(
 
 int16_t net_alloc_socket_slot(struct micros_net_state *state)
 {
-    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
+    for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
         if (!state->sockets[i].in_use) {
             uint32_t gen = ++state->next_generation;
 
@@ -520,8 +520,8 @@ int16_t net_alloc_socket_slot(struct micros_net_state *state)
             state->sockets[i].generation = gen;
             state->sockets[i].parent_slot = -1;
             state->sockets[i].ttl = 64U;
-            state->sockets[i].sndbuf = MICROS_NET_TCP_BUF_SIZE;
-            state->sockets[i].rcvbuf = MICROS_NET_TCP_BUF_SIZE;
+            state->sockets[i].sndbuf = NET_TCP_BUF_SIZE;
+            state->sockets[i].rcvbuf = NET_TCP_BUF_SIZE;
             return (int16_t)i;
         }
     }
@@ -530,7 +530,7 @@ int16_t net_alloc_socket_slot(struct micros_net_state *state)
 
 void net_release_socket_slot(struct micros_net_state *state, uint16_t slot)
 {
-    if (slot < MICROS_NET_SOCKET_CAPACITY) {
+    if (slot < NET_SOCKET_CAPACITY) {
         net_zero(&state->sockets[slot], sizeof(state->sockets[slot]));
     }
 }
@@ -543,13 +543,13 @@ bool net_port_in_use(
     uint16_t sock_type,
     uint8_t protocol,
     uint16_t port,
-    const struct micros_net_addr *bind_addr,
+    const struct net_addr *bind_addr,
     bool reuseaddr,
     bool v6only
 )
 {
-    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
-        const struct micros_net_socket *s = &state->sockets[i];
+    for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
+        const struct net_socket *s = &state->sockets[i];
 
         if ((int16_t)i == ignore_slot || !s->in_use || s->net_ns != ns
             || !s->bound || s->local.port != port) {
@@ -607,16 +607,16 @@ uint16_t net_alloc_ephemeral_port(
     uint8_t protocol
 )
 {
-    uint32_t span = MICROS_NET_EPHEMERAL_MAX - MICROS_NET_EPHEMERAL_MIN + 1U;
+    uint32_t span = NET_EPHEMERAL_MAX - NET_EPHEMERAL_MIN + 1U;
 
     for (uint32_t i = 0; i < span; ++i) {
         uint16_t port = state->next_ephemeral_port;
 
-        if (port < MICROS_NET_EPHEMERAL_MIN) {
-            port = MICROS_NET_EPHEMERAL_MIN;
+        if (port < NET_EPHEMERAL_MIN) {
+            port = NET_EPHEMERAL_MIN;
         }
-        state->next_ephemeral_port = (port == MICROS_NET_EPHEMERAL_MAX)
-            ? MICROS_NET_EPHEMERAL_MIN
+        state->next_ephemeral_port = (port == NET_EPHEMERAL_MAX)
+            ? NET_EPHEMERAL_MIN
             : (uint16_t)(port + 1U);
         if (ns == 0U && net_nat_port_in_use(state, protocol, port)) {
             continue;
@@ -693,22 +693,22 @@ void net_ring_drop(uint16_t *head, uint16_t *len, size_t cap, size_t count)
 }
 
 bool net_dgram_push(
-    struct micros_net_socket *s,
+    struct net_socket *s,
     const uint8_t *data,
     size_t len,
-    const struct micros_net_addr *src
+    const struct net_addr *src
 )
 {
     if (
-        s->dg_count >= MICROS_NET_DGRAM_QUEUE_MAX
-        || len > MICROS_NET_TCP_BUF_SIZE - s->rx_len
+        s->dg_count >= NET_DGRAM_QUEUE_MAX
+        || len > NET_TCP_BUF_SIZE - s->rx_len
     ) {
         return false;
     }
-    uint8_t idx = (uint8_t)((s->dg_head + s->dg_count) % MICROS_NET_DGRAM_QUEUE_MAX);
+    uint8_t idx = (uint8_t)((s->dg_head + s->dg_count) % NET_DGRAM_QUEUE_MAX);
 
     if (len > 0U) {
-        (void)net_ring_write(s->rx_buf, &s->rx_head, &s->rx_len, MICROS_NET_TCP_BUF_SIZE, data, len);
+        (void)net_ring_write(s->rx_buf, &s->rx_head, &s->rx_len, NET_TCP_BUF_SIZE, data, len);
     }
     s->dg_meta[idx].len = (uint16_t)len;
     s->dg_meta[idx].src_family = src->family;
@@ -719,7 +719,7 @@ bool net_dgram_push(
     return true;
 }
 
-void micros_net_init(
+void net_init(
     struct micros_net_state *state,
     const uint8_t mac[6]
 )
@@ -736,7 +736,7 @@ void micros_net_init(
     }
     net_zero(state, sizeof(*state));
     state->initialized = true;
-    state->next_ephemeral_port = MICROS_NET_EPHEMERAL_MIN;
+    state->next_ephemeral_port = NET_EPHEMERAL_MIN;
     state->ipv4_id_seq = 1U;
     state->tcp_isn_seq = UINT32_C(0x10203040);
     state->next_generation = 0U;
@@ -751,7 +751,7 @@ void micros_net_init(
         state->cfg.mac[5] = 0x56U;
     }
     /* Standard QEMU user-net / test subnet defaults */
-    state->cfg.mtu = MICROS_NET_MTU_DEFAULT;
+    state->cfg.mtu = NET_MTU_DEFAULT;
     state->cfg.ipv4_be = net_ipv4_make(10U, 0U, 2U, 15U);
     state->cfg.netmask_be = net_ipv4_make(255U, 255U, 255U, 0U);
     state->cfg.gateway_v4_be = net_ipv4_make(10U, 0U, 2U, 2U);
@@ -767,7 +767,7 @@ void micros_net_init(
     net_wg_init(state);
 }
 
-void micros_net_set_ipv4(
+void net_set_ipv4(
     struct micros_net_state *state,
     uint32_t ip_be,
     uint32_t netmask_be,
@@ -785,7 +785,7 @@ void micros_net_set_ipv4(
     net_route_sync_system(state);
 }
 
-void micros_net_set_ipv6(
+void net_set_ipv6(
     struct micros_net_state *state,
     const uint8_t global_addr[16],
     uint8_t prefix_len,
@@ -805,14 +805,14 @@ void micros_net_set_ipv6(
     net_route_sync_system(state);
 }
 
-void micros_net_rx_frame(
+void net_rx_frame(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     const uint8_t *frame,
     size_t len
 )
 {
-    if (state == NULL || !state->initialized || frame == NULL || len < MICROS_NET_ETH_HEADER_SIZE) {
+    if (state == NULL || !state->initialized || frame == NULL || len < NET_ETH_HEADER_SIZE) {
         return;
     }
     if (!state->cfg.link_up) {
@@ -826,21 +826,21 @@ void micros_net_rx_frame(
         return;
     }
     uint16_t ethertype = net_rd16(&frame[12]);
-    const uint8_t *payload = frame + MICROS_NET_ETH_HEADER_SIZE;
-    size_t payload_len = len - MICROS_NET_ETH_HEADER_SIZE;
+    const uint8_t *payload = frame + NET_ETH_HEADER_SIZE;
+    size_t payload_len = len - NET_ETH_HEADER_SIZE;
 
     if (ethertype == NET_ETHERTYPE_ARP) {
         net_arp_rx(state, io, payload, payload_len);
     } else if (ethertype == NET_ETHERTYPE_IPV4) {
-        net_ipv4_rx(state, io, 0U, MICROS_NET_IFACE_ETH0, payload, payload_len);
+        net_ipv4_rx(state, io, 0U, NET_IFACE_ETH0, payload, payload_len);
     } else if (ethertype == NET_ETHERTYPE_IPV6) {
-        net_ipv6_rx(state, io, 0U, MICROS_NET_IFACE_ETH0, payload, payload_len);
+        net_ipv6_rx(state, io, 0U, NET_IFACE_ETH0, payload, payload_len);
     }
 }
 
-void micros_net_tick(
+void net_tick(
     struct micros_net_state *state,
-    const struct micros_net_io *io
+    const struct net_io *io
 )
 {
     uint64_t now_ms = (io != NULL && io->now_ms != NULL) ? io->now_ms(io->context) : 0U;
@@ -856,7 +856,7 @@ void micros_net_tick(
     net_tcp_tick(state, io);
 }
 
-uint64_t micros_net_next_timeout_ms(
+uint64_t net_next_timeout_ms(
     const struct micros_net_state *state,
     uint64_t now_ms
 )
@@ -874,8 +874,8 @@ uint64_t micros_net_next_timeout_ms(
     if (wg_dl != 0U && (earliest == 0U || wg_dl < earliest)) {
         earliest = wg_dl;
     }
-    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
-        const struct micros_net_socket *s = &state->sockets[i];
+    for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
+        const struct net_socket *s = &state->sockets[i];
 
         if (!s->in_use) {
             continue;
@@ -898,7 +898,7 @@ uint64_t micros_net_next_timeout_ms(
     return earliest <= now_ms ? 1U : (earliest - now_ms);
 }
 
-bool micros_net_consume_readiness_dirty(struct micros_net_state *state)
+bool net_consume_readiness_dirty(struct micros_net_state *state)
 {
     if (state == NULL || !state->readiness_dirty) {
         return false;
@@ -907,7 +907,7 @@ bool micros_net_consume_readiness_dirty(struct micros_net_state *state)
     return true;
 }
 
-enum micros_vfs_result micros_net_socket_create_ns(
+enum micros_vfs_result net_socket_create_ns(
     struct micros_net_state *state,
     uint8_t net_ns,
     uint16_t domain,
@@ -922,7 +922,7 @@ enum micros_vfs_result micros_net_socket_create_ns(
     if (state == NULL || !state->initialized || handle_out == NULL) {
         return MICROS_VFS_RESULT_STATE;
     }
-    if (net_ns >= MICROS_NET_NS_MAX || !state->netns[net_ns].in_use) {
+    if (net_ns >= NET_NS_MAX || !state->netns[net_ns].in_use) {
         return MICROS_VFS_RESULT_STATE;
     }
     if (domain != MICROS_VFS_AF_INET && domain != MICROS_VFS_AF_INET6) {
@@ -970,7 +970,7 @@ enum micros_vfs_result micros_net_socket_create_ns(
     if (slot < 0) {
         return MICROS_VFS_RESULT_NO_BUFS;
     }
-    struct micros_net_socket *s = &state->sockets[slot];
+    struct net_socket *s = &state->sockets[slot];
 
     s->domain = domain;
     s->sock_type = sock_type;
@@ -983,7 +983,7 @@ enum micros_vfs_result micros_net_socket_create_ns(
     return MICROS_VFS_RESULT_OK;
 }
 
-enum micros_vfs_result micros_net_socket_create(
+enum micros_vfs_result net_socket_create(
     struct micros_net_state *state,
     uint16_t domain,
     uint16_t sock_type,
@@ -992,17 +992,17 @@ enum micros_vfs_result micros_net_socket_create(
     uint32_t *handle_out
 )
 {
-    return micros_net_socket_create_ns(state, 0U, domain, sock_type, protocol, is_root, handle_out);
+    return net_socket_create_ns(state, 0U, domain, sock_type, protocol, is_root, handle_out);
 }
 
-enum micros_vfs_result micros_net_socket_close(
+enum micros_vfs_result net_socket_close(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint32_t handle
 )
 {
     uint16_t slot = 0U;
-    struct micros_net_socket *s = net_lookup_socket(state, handle, &slot);
+    struct net_socket *s = net_lookup_socket(state, handle, &slot);
 
     if (s == NULL) {
         return MICROS_VFS_RESULT_NOT_SOCK;
@@ -1015,14 +1015,14 @@ enum micros_vfs_result micros_net_socket_close(
     return MICROS_VFS_RESULT_OK;
 }
 
-enum micros_vfs_result micros_net_socket_bind(
+enum micros_vfs_result net_socket_bind(
     struct micros_net_state *state,
     uint32_t handle,
-    const struct micros_net_addr *addr
+    const struct net_addr *addr
 )
 {
     uint16_t slot = 0U;
-    struct micros_net_socket *s = net_lookup_socket(state, handle, &slot);
+    struct net_socket *s = net_lookup_socket(state, handle, &slot);
 
     if (s == NULL) {
         return MICROS_VFS_RESULT_NOT_SOCK;
@@ -1073,14 +1073,14 @@ enum micros_vfs_result micros_net_socket_bind(
     return MICROS_VFS_RESULT_OK;
 }
 
-enum micros_vfs_result micros_net_socket_listen(
+enum micros_vfs_result net_socket_listen(
     struct micros_net_state *state,
     uint32_t handle,
     uint32_t backlog
 )
 {
     uint16_t slot = 0U;
-    struct micros_net_socket *s = net_lookup_socket(state, handle, &slot);
+    struct net_socket *s = net_lookup_socket(state, handle, &slot);
 
     if (s == NULL) {
         return MICROS_VFS_RESULT_NOT_SOCK;
@@ -1104,8 +1104,8 @@ enum micros_vfs_result micros_net_socket_listen(
     if (backlog == 0U) {
         backlog = 1U;
     }
-    if (backlog > MICROS_NET_ACCEPT_BACKLOG_MAX) {
-        backlog = MICROS_NET_ACCEPT_BACKLOG_MAX;
+    if (backlog > NET_ACCEPT_BACKLOG_MAX) {
+        backlog = NET_ACCEPT_BACKLOG_MAX;
     }
     s->backlog = (uint8_t)backlog;
     s->listening = true;
@@ -1113,14 +1113,14 @@ enum micros_vfs_result micros_net_socket_listen(
     return MICROS_VFS_RESULT_OK;
 }
 
-enum micros_vfs_result micros_net_socket_accept(
+enum micros_vfs_result net_socket_accept(
     struct micros_net_state *state,
     uint32_t handle,
     uint32_t *new_handle_out,
-    struct micros_net_addr *peer_out
+    struct net_addr *peer_out
 )
 {
-    struct micros_net_socket *ls = net_lookup_socket(state, handle, NULL);
+    struct net_socket *ls = net_lookup_socket(state, handle, NULL);
 
     if (ls == NULL) {
         return MICROS_VFS_RESULT_NOT_SOCK;
@@ -1134,9 +1134,9 @@ enum micros_vfs_result micros_net_socket_accept(
     while (ls->accept_count > 0U) {
         uint32_t ch = ls->accept_queue[ls->accept_head];
 
-        ls->accept_head = (uint8_t)((ls->accept_head + 1U) % MICROS_NET_ACCEPT_BACKLOG_MAX);
+        ls->accept_head = (uint8_t)((ls->accept_head + 1U) % NET_ACCEPT_BACKLOG_MAX);
         --ls->accept_count;
-        struct micros_net_socket *child = net_lookup_socket(state, ch, NULL);
+        struct net_socket *child = net_lookup_socket(state, ch, NULL);
 
         if (child != NULL) {
             child->parent_slot = -1;
@@ -1152,15 +1152,15 @@ enum micros_vfs_result micros_net_socket_accept(
     return MICROS_VFS_RESULT_AGAIN;
 }
 
-enum micros_vfs_result micros_net_socket_connect(
+enum micros_vfs_result net_socket_connect(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint32_t handle,
-    const struct micros_net_addr *addr,
+    const struct net_addr *addr,
     bool nonblock
 )
 {
-    struct micros_net_socket *s = net_lookup_socket(state, handle, NULL);
+    struct net_socket *s = net_lookup_socket(state, handle, NULL);
 
     if (s == NULL) {
         return MICROS_VFS_RESULT_NOT_SOCK;
@@ -1185,18 +1185,18 @@ enum micros_vfs_result micros_net_socket_connect(
     return MICROS_VFS_RESULT_OK;
 }
 
-enum micros_vfs_result micros_net_socket_send(
+enum micros_vfs_result net_socket_send(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint32_t handle,
     const uint8_t *data,
     size_t len,
     uint32_t flags,
-    const struct micros_net_addr *dest_or_null,
+    const struct net_addr *dest_or_null,
     size_t *sent_out
 )
 {
-    struct micros_net_socket *s = net_lookup_socket(state, handle, NULL);
+    struct net_socket *s = net_lookup_socket(state, handle, NULL);
 
     (void)flags;
     if (sent_out != NULL) {
@@ -1223,19 +1223,19 @@ enum micros_vfs_result micros_net_socket_send(
     return MICROS_VFS_RESULT_NOT_SUPPORTED;
 }
 
-enum micros_vfs_result micros_net_socket_recv(
+enum micros_vfs_result net_socket_recv(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint32_t handle,
     uint8_t *data_out,
     size_t cap,
     uint32_t flags,
     size_t *got_out,
-    struct micros_net_addr *src_out,
+    struct net_addr *src_out,
     uint32_t *out_flags
 )
 {
-    struct micros_net_socket *s = net_lookup_socket(state, handle, NULL);
+    struct net_socket *s = net_lookup_socket(state, handle, NULL);
     bool peek = (flags & MICROS_VFS_MSG_PEEK) != 0U;
 
     if (got_out != NULL) {
@@ -1252,16 +1252,16 @@ enum micros_vfs_result micros_net_socket_recv(
     }
     if (s->sock_type == MICROS_VFS_SOCK_STREAM) {
         if (s->rx_len > 0U) {
-            uint16_t prev_wnd = (uint16_t)(MICROS_NET_TCP_BUF_SIZE - s->rx_len);
+            uint16_t prev_wnd = (uint16_t)(NET_TCP_BUF_SIZE - s->rx_len);
             size_t got = net_ring_read(
-                s->rx_buf, &s->rx_head, &s->rx_len, MICROS_NET_TCP_BUF_SIZE, data_out, cap, peek
+                s->rx_buf, &s->rx_head, &s->rx_len, NET_TCP_BUF_SIZE, data_out, cap, peek
             );
 
             *got_out = got;
             if (src_out != NULL) {
                 net_copy(src_out, &s->peer, sizeof(*src_out));
             }
-            if (!peek && prev_wnd < MICROS_NET_TCP_MSS_V4 && got > 0U) {
+            if (!peek && prev_wnd < NET_TCP_MSS_V4 && got > 0U) {
                 net_tcp_on_recv_consumed(state, io, s);
             }
             return MICROS_VFS_RESULT_OK;
@@ -1290,18 +1290,18 @@ enum micros_vfs_result micros_net_socket_recv(
     if (s->dg_count == 0U) {
         return MICROS_VFS_RESULT_AGAIN;
     }
-    struct micros_net_dgram_meta meta = s->dg_meta[s->dg_head];
+    struct net_dgram_meta meta = s->dg_meta[s->dg_head];
     size_t copy_len = meta.len < cap ? meta.len : cap;
 
     if (copy_len > 0U) {
-        net_ring_peek_at(s->rx_buf, s->rx_head, MICROS_NET_TCP_BUF_SIZE, 0U, data_out, copy_len);
+        net_ring_peek_at(s->rx_buf, s->rx_head, NET_TCP_BUF_SIZE, 0U, data_out, copy_len);
     }
     if (meta.len > cap && out_flags != NULL) {
         *out_flags |= MICROS_VFS_MSG_TRUNC;
     }
     if (!peek) {
-        net_ring_drop(&s->rx_head, &s->rx_len, MICROS_NET_TCP_BUF_SIZE, meta.len);
-        s->dg_head = (uint8_t)((s->dg_head + 1U) % MICROS_NET_DGRAM_QUEUE_MAX);
+        net_ring_drop(&s->rx_head, &s->rx_len, NET_TCP_BUF_SIZE, meta.len);
+        s->dg_head = (uint8_t)((s->dg_head + 1U) % NET_DGRAM_QUEUE_MAX);
         --s->dg_count;
     }
     if (src_out != NULL) {
@@ -1314,14 +1314,14 @@ enum micros_vfs_result micros_net_socket_recv(
     return MICROS_VFS_RESULT_OK;
 }
 
-enum micros_vfs_result micros_net_socket_shutdown(
+enum micros_vfs_result net_socket_shutdown(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
+    const struct net_io *io,
     uint32_t handle,
     uint32_t how
 )
 {
-    struct micros_net_socket *s = net_lookup_socket(state, handle, NULL);
+    struct net_socket *s = net_lookup_socket(state, handle, NULL);
 
     if (s == NULL) {
         return MICROS_VFS_RESULT_NOT_SOCK;
@@ -1346,13 +1346,13 @@ enum micros_vfs_result micros_net_socket_shutdown(
     return MICROS_VFS_RESULT_OK;
 }
 
-enum micros_vfs_result micros_net_socket_getsockname(
+enum micros_vfs_result net_socket_getsockname(
     const struct micros_net_state *state,
     uint32_t handle,
-    struct micros_net_addr *out
+    struct net_addr *out
 )
 {
-    const struct micros_net_socket *s = net_lookup_socket_const(state, handle);
+    const struct net_socket *s = net_lookup_socket_const(state, handle);
 
     if (s == NULL) {
         return MICROS_VFS_RESULT_NOT_SOCK;
@@ -1365,13 +1365,13 @@ enum micros_vfs_result micros_net_socket_getsockname(
     return MICROS_VFS_RESULT_OK;
 }
 
-enum micros_vfs_result micros_net_socket_getpeername(
+enum micros_vfs_result net_socket_getpeername(
     const struct micros_net_state *state,
     uint32_t handle,
-    struct micros_net_addr *out
+    struct net_addr *out
 )
 {
-    const struct micros_net_socket *s = net_lookup_socket_const(state, handle);
+    const struct net_socket *s = net_lookup_socket_const(state, handle);
 
     if (s == NULL) {
         return MICROS_VFS_RESULT_NOT_SOCK;
@@ -1386,7 +1386,7 @@ enum micros_vfs_result micros_net_socket_getpeername(
     return MICROS_VFS_RESULT_OK;
 }
 
-enum micros_vfs_result micros_net_socket_getsockopt(
+enum micros_vfs_result net_socket_getsockopt(
     struct micros_net_state *state,
     uint32_t handle,
     uint32_t level,
@@ -1395,7 +1395,7 @@ enum micros_vfs_result micros_net_socket_getsockopt(
     uint32_t *opt_len_out
 )
 {
-    struct micros_net_socket *s = net_lookup_socket(state, handle, NULL);
+    struct net_socket *s = net_lookup_socket(state, handle, NULL);
 
     if (s == NULL) {
         return MICROS_VFS_RESULT_NOT_SOCK;
@@ -1464,7 +1464,7 @@ enum micros_vfs_result micros_net_socket_getsockopt(
     return MICROS_VFS_RESULT_NO_PROTO_OPT;
 }
 
-enum micros_vfs_result micros_net_socket_setsockopt(
+enum micros_vfs_result net_socket_setsockopt(
     struct micros_net_state *state,
     uint32_t handle,
     uint32_t level,
@@ -1473,7 +1473,7 @@ enum micros_vfs_result micros_net_socket_setsockopt(
     uint32_t opt_len
 )
 {
-    struct micros_net_socket *s = net_lookup_socket(state, handle, NULL);
+    struct net_socket *s = net_lookup_socket(state, handle, NULL);
 
     if (s == NULL) {
         return MICROS_VFS_RESULT_NOT_SOCK;
@@ -1540,21 +1540,21 @@ enum micros_vfs_result micros_net_socket_setsockopt(
     return MICROS_VFS_RESULT_NO_PROTO_OPT;
 }
 
-uint16_t micros_net_socket_poll_mask(
+uint16_t net_socket_poll_mask(
     const struct micros_net_state *state,
     uint32_t handle
 )
 {
-    const struct micros_net_socket *s = net_lookup_socket_const(state, handle);
+    const struct net_socket *s = net_lookup_socket_const(state, handle);
     uint16_t mask = 0U;
 
     if (s == NULL) {
-        return MICROS_NET_POLL_ERR;
+        return NET_POLL_ERR;
     }
     if (s->sock_type == MICROS_VFS_SOCK_STREAM) {
         if (s->tcp_state == MICROS_TCP_LISTEN) {
             if (s->accept_count > 0U) {
-                mask |= MICROS_NET_POLL_IN;
+                mask |= NET_POLL_IN;
             }
             return mask;
         }
@@ -1562,51 +1562,51 @@ uint16_t micros_net_socket_poll_mask(
             return 0U;
         }
         if (s->so_error != 0 || s->peer_reset) {
-            mask |= MICROS_NET_POLL_ERR | MICROS_NET_POLL_HUP | MICROS_NET_POLL_IN | MICROS_NET_POLL_OUT;
+            mask |= NET_POLL_ERR | NET_POLL_HUP | NET_POLL_IN | NET_POLL_OUT;
             return mask;
         }
         if (s->rx_len > 0U || s->rx_eof || s->shut_rd) {
-            mask |= MICROS_NET_POLL_IN;
+            mask |= NET_POLL_IN;
         }
         if (s->rx_eof) {
-            mask |= MICROS_NET_POLL_RDHUP;
+            mask |= NET_POLL_RDHUP;
         }
         if (
             !s->shut_wr
             && !s->fin_queued
             && (s->tcp_state == MICROS_TCP_ESTABLISHED || s->tcp_state == MICROS_TCP_CLOSE_WAIT)
-            && s->tx_len < MICROS_NET_TCP_BUF_SIZE
+            && s->tx_len < NET_TCP_BUF_SIZE
         ) {
-            mask |= MICROS_NET_POLL_OUT;
+            mask |= NET_POLL_OUT;
         }
         if (s->tcp_state == MICROS_TCP_CLOSED || s->tcp_state == MICROS_TCP_TIME_WAIT) {
-            mask |= MICROS_NET_POLL_HUP | MICROS_NET_POLL_IN;
+            mask |= NET_POLL_HUP | NET_POLL_IN;
         }
         return mask;
     }
 
     /* DGRAM / RAW */
     if (s->dg_count > 0U || s->shut_rd) {
-        mask |= MICROS_NET_POLL_IN;
+        mask |= NET_POLL_IN;
     }
     if (!s->shut_wr) {
-        mask |= MICROS_NET_POLL_OUT;
+        mask |= NET_POLL_OUT;
     }
     return mask;
 }
 
-void micros_net_fill_poll_snapshot(
+void net_fill_poll_snapshot(
     const struct micros_net_state *state,
-    struct micros_net_poll_snapshot *out
+    struct net_poll_snapshot *out
 )
 {
     if (state == NULL || out == NULL) {
         return;
     }
     net_zero(out, sizeof(*out));
-    out->version = MICROS_NET_PROTOCOL_VERSION;
-    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
-        const struct micros_net_socket *s = &state->sockets[i];
+    out->version = NET_PROTOCOL_VERSION;
+    for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
+        const struct net_socket *s = &state->sockets[i];
 
         if (!s->in_use || s->owner_closed || s->parent_slot >= 0) {
             continue;
@@ -1614,29 +1614,29 @@ void micros_net_fill_poll_snapshot(
         uint32_t h = net_make_handle(s->generation, i);
 
         out->handles[out->count] = h;
-        out->events[out->count] = micros_net_socket_poll_mask(state, h);
+        out->events[out->count] = net_socket_poll_mask(state, h);
         ++out->count;
     }
 }
 
-void micros_net_fill_info_snapshot_ns(
+void net_fill_info_snapshot_ns(
     const struct micros_net_state *state,
     uint8_t caller_ns,
-    struct micros_net_info_snapshot *out
+    struct net_info_snapshot *out
 )
 {
     if (state == NULL || out == NULL) {
         return;
     }
     net_zero(out, sizeof(*out));
-    out->version = MICROS_NET_PROTOCOL_VERSION;
-    if (caller_ns >= MICROS_NET_NS_MAX || !state->netns[caller_ns].in_use) {
+    out->version = NET_PROTOCOL_VERSION;
+    if (caller_ns >= NET_NS_MAX || !state->netns[caller_ns].in_use) {
         return;
     }
     if (caller_ns == 0U) {
-        out->flags = (state->cfg.link_up ? MICROS_NET_SNAP_FLAG_LINK_UP : 0U)
-            | (state->dhcp.phase == MICROS_DHCP_BOUND ? MICROS_NET_SNAP_FLAG_DHCP_BOUND : 0U);
-        out->mtu = state->cfg.mtu != 0U ? state->cfg.mtu : MICROS_NET_MTU_DEFAULT;
+        out->flags = (state->cfg.link_up ? NET_SNAP_FLAG_LINK_UP : 0U)
+            | (state->dhcp.phase == MICROS_DHCP_BOUND ? NET_SNAP_FLAG_DHCP_BOUND : 0U);
+        out->mtu = state->cfg.mtu != 0U ? state->cfg.mtu : NET_MTU_DEFAULT;
         out->ipv4_be = state->cfg.ipv4_be;
         out->netmask_be = state->cfg.netmask_be;
         out->gateway_v4_be = state->cfg.gateway_v4_be;
@@ -1657,8 +1657,8 @@ void micros_net_fill_info_snapshot_ns(
     out->lo_tx_packets = state->netns[caller_ns].lo_tx_packets;
     out->lo_tx_bytes = state->netns[caller_ns].lo_tx_bytes;
 
-    for (uint16_t i = 0; i < MICROS_NET_SOCKET_CAPACITY; ++i) {
-        const struct micros_net_socket *s = &state->sockets[i];
+    for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
+        const struct net_socket *s = &state->sockets[i];
 
         if (!s->in_use || s->net_ns != caller_ns) {
             continue;
@@ -1667,7 +1667,7 @@ void micros_net_fill_info_snapshot_ns(
         if (s->parent_slot >= 0 || (s->owner_closed && s->tcp_state == MICROS_TCP_CLOSED)) {
             continue;
         }
-        struct micros_net_socket_info *dst = &out->sockets[out->socket_count++];
+        struct net_socket_info *dst = &out->sockets[out->socket_count++];
 
         dst->domain = (uint8_t)s->domain;
         dst->sock_type = (uint8_t)s->sock_type;
@@ -1679,43 +1679,43 @@ void micros_net_fill_info_snapshot_ns(
         net_copy(dst->peer_ip, s->peer.ip, 16U);
         dst->rx_queue = s->rx_len;
         dst->tx_queue = s->tx_len;
-        dst->flags = (s->bound ? MICROS_NET_SOCK_INFO_BOUND : 0U)
-            | (s->listening ? MICROS_NET_SOCK_INFO_LISTENING : 0U)
-            | (s->connected ? MICROS_NET_SOCK_INFO_CONNECTED : 0U)
-            | (s->owner_closed ? MICROS_NET_SOCK_INFO_ORPHAN : 0U);
+        dst->flags = (s->bound ? NET_SOCK_INFO_BOUND : 0U)
+            | (s->listening ? NET_SOCK_INFO_LISTENING : 0U)
+            | (s->connected ? NET_SOCK_INFO_CONNECTED : 0U)
+            | (s->owner_closed ? NET_SOCK_INFO_ORPHAN : 0U);
     }
 
     if (caller_ns == 0U) {
-        for (uint16_t i = 0; i < MICROS_NET_ARP_CAPACITY && out->arp_count < MICROS_NET_ARP_SNAP_CAPACITY; ++i) {
-            const struct micros_net_arp_entry *e = &state->arp[i];
+        for (uint16_t i = 0; i < NET_ARP_CAPACITY && out->arp_count < NET_ARP_SNAP_CAPACITY; ++i) {
+            const struct net_arp_entry *e = &state->arp[i];
 
             if (!e->valid || e->ipv4_be == 0U) {
                 continue;
             }
-            struct micros_net_arp_info *dst = &out->arp[out->arp_count++];
+            struct net_arp_info *dst = &out->arp[out->arp_count++];
 
             dst->ipv4_be = e->ipv4_be;
             net_copy(dst->mac, e->mac, 6U);
             dst->flags = (uint16_t)(
-                MICROS_NET_ARP_FLAG_COMPLETE | (e->permanent ? MICROS_NET_ARP_FLAG_PERM : 0U)
+                NET_ARP_FLAG_COMPLETE | (e->permanent ? NET_ARP_FLAG_PERM : 0U)
             );
             dst->reserved = 0U;
         }
     }
 }
 
-void micros_net_fill_info_snapshot(
+void net_fill_info_snapshot(
     const struct micros_net_state *state,
-    struct micros_net_info_snapshot *out
+    struct net_info_snapshot *out
 )
 {
-    micros_net_fill_info_snapshot_ns(state, 0U, out);
+    net_fill_info_snapshot_ns(state, 0U, out);
 }
 
 enum micros_vfs_result micros_net_config(
     struct micros_net_state *state,
-    const struct micros_net_io *io,
-    const struct micros_net_config_req *req,
+    const struct net_io *io,
+    const struct net_config_req *req,
     uint32_t *val_out
 )
 {
@@ -1725,67 +1725,67 @@ enum micros_vfs_result micros_net_config(
     if (state == NULL || !state->initialized || req == NULL) {
         return MICROS_VFS_RESULT_STATE;
     }
-    if (req->version != MICROS_NET_PROTOCOL_VERSION) {
+    if (req->version != NET_PROTOCOL_VERSION) {
         return MICROS_VFS_RESULT_BAD_VERSION;
     }
-    if (req->caller_net_ns >= MICROS_NET_NS_MAX || !state->netns[req->caller_net_ns].in_use) {
+    if (req->caller_net_ns >= NET_NS_MAX || !state->netns[req->caller_net_ns].in_use) {
         return MICROS_VFS_RESULT_PERM;
     }
     switch (req->cmd) {
-    case MICROS_NET_CFG_IFACE_SET:
+    case NET_CFG_IFACE_SET:
         return net_cfg_iface_set(state, req);
-    case MICROS_NET_CFG_ROUTE_ADD:
+    case NET_CFG_ROUTE_ADD:
         return net_cfg_route_add(state, req);
-    case MICROS_NET_CFG_ROUTE_DEL:
+    case NET_CFG_ROUTE_DEL:
         return net_cfg_route_del(state, req);
-    case MICROS_NET_CFG_ROUTE6_ADD:
+    case NET_CFG_ROUTE6_ADD:
         return net_cfg_route6_add(state, req);
-    case MICROS_NET_CFG_ROUTE6_DEL:
+    case NET_CFG_ROUTE6_DEL:
         return net_cfg_route6_del(state, req);
-    case MICROS_NET_CFG_ARP_SET:
+    case NET_CFG_ARP_SET:
         if (req->caller_net_ns != 0U) {
             return MICROS_VFS_RESULT_PERM;
         }
         return net_cfg_arp_set(state, io, req);
-    case MICROS_NET_CFG_ARP_DEL:
+    case NET_CFG_ARP_DEL:
         if (req->caller_net_ns != 0U) {
             return MICROS_VFS_RESULT_PERM;
         }
         return net_cfg_arp_del(state, req);
-    case MICROS_NET_CFG_ARP_FLUSH:
+    case NET_CFG_ARP_FLUSH:
         if (req->caller_net_ns != 0U) {
             return MICROS_VFS_RESULT_PERM;
         }
         return net_cfg_arp_flush(state, req);
-    case MICROS_NET_CFG_FW_SET_STATE:
-    case MICROS_NET_CFG_FW_RULE_ADD:
-    case MICROS_NET_CFG_FW_RULE_DEL:
-    case MICROS_NET_CFG_FW_FLUSH:
-    case MICROS_NET_CFG_FW_ZERO:
-    case MICROS_NET_CFG_CT_FLUSH:
+    case NET_CFG_FW_SET_STATE:
+    case NET_CFG_FW_RULE_ADD:
+    case NET_CFG_FW_RULE_DEL:
+    case NET_CFG_FW_FLUSH:
+    case NET_CFG_FW_ZERO:
+    case NET_CFG_CT_FLUSH:
         return net_cfg_fw_dispatch(state, req, val_out);
-    case MICROS_NET_CFG_WG_SET_IFACE:
-    case MICROS_NET_CFG_WG_SET_PEER:
-    case MICROS_NET_CFG_WG_SET_PEER_PSK:
-    case MICROS_NET_CFG_WG_ADD_ALLOWED_IP:
-    case MICROS_NET_CFG_WG_DEL_PEER:
-    case MICROS_NET_CFG_WG_FLUSH:
+    case NET_CFG_WG_SET_IFACE:
+    case NET_CFG_WG_SET_PEER:
+    case NET_CFG_WG_SET_PEER_PSK:
+    case NET_CFG_WG_ADD_ALLOWED_IP:
+    case NET_CFG_WG_DEL_PEER:
+    case NET_CFG_WG_FLUSH:
         if (req->caller_net_ns != 0U) {
             return MICROS_VFS_RESULT_PERM;
         }
         return net_cfg_wg_dispatch(state, io, req, val_out);
-    case MICROS_NET_CFG_NETNS_CREATE:
-    case MICROS_NET_CFG_NETNS_DESTROY:
-    case MICROS_NET_CFG_VETH_ADD:
-    case MICROS_NET_CFG_VETH_DEL:
-    case MICROS_NET_CFG_VETH_SET:
-    case MICROS_NET_CFG_BRIDGE_ADD:
-    case MICROS_NET_CFG_BRIDGE_DEL:
-    case MICROS_NET_CFG_BRIDGE_SET:
-    case MICROS_NET_CFG_NAT_SET:
-    case MICROS_NET_CFG_NAT_DNAT_ADD:
-    case MICROS_NET_CFG_NAT_DNAT_DEL:
-    case MICROS_NET_CFG_NAT_FLUSH:
+    case NET_CFG_NETNS_CREATE:
+    case NET_CFG_NETNS_DESTROY:
+    case NET_CFG_VETH_ADD:
+    case NET_CFG_VETH_DEL:
+    case NET_CFG_VETH_SET:
+    case NET_CFG_BRIDGE_ADD:
+    case NET_CFG_BRIDGE_DEL:
+    case NET_CFG_BRIDGE_SET:
+    case NET_CFG_NAT_SET:
+    case NET_CFG_NAT_DNAT_ADD:
+    case NET_CFG_NAT_DNAT_DEL:
+    case NET_CFG_NAT_FLUSH:
         return net_cfg_ns_nat_dispatch(state, io, req, val_out);
     default:
         return MICROS_VFS_RESULT_BAD_TYPE;

@@ -56,7 +56,7 @@ static bool application_protocol_is_exact(struct vfs_service_test_context *conte
         .request_type = MICROS_VFS_MESSAGE_OPEN,
         .result = MICROS_VFS_RESULT_OK,
         .descriptor = 3,
-        .mode = MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644),
+        .mode = RAMFS_MODE_REGULAR | UINT32_C(0644),
     };
     struct micros_ipc_message reply;
 
@@ -97,7 +97,7 @@ static bool application_protocol_is_exact(struct vfs_service_test_context *conte
                 vfs_service_test_read_u32_le(&reply.payload[12]) == 0 &&
                 vfs_service_test_read_u32_le(&reply.payload[16]) == 3 &&
                 vfs_service_test_read_u32_le(&reply.payload[20]) ==
-                    (MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644)) &&
+                    (RAMFS_MODE_REGULAR | UINT32_C(0644)) &&
                 vfs_service_test_read_u64_le(&reply.payload[24]) == 0 &&
                 vfs_service_test_read_u64_le(&reply.payload[32]) == 0 &&
                 vfs_service_test_read_u64_le(&reply.payload[40]) == 0);

@@ -19,7 +19,7 @@
  * Dynamic RS-supervised pure user-space VirtIO-RNG hardware driver (/sbin/virtio-rngd).
  * Runs as an ordinary APPLICATION process consuming zero bootstrap manifest slots (ADR-0265).
  */
-static uint8_t rng_dma_raw[sizeof(struct micros_virtio_rng_dma) + MICROS_VIRTIO_DMA_PAGE_SIZE];
+static uint8_t rng_dma_raw[sizeof(struct virtio_rng_dma) + VIRTIO_DMA_PAGE_SIZE];
 
 static void sleep_ms(long ms)
 {
@@ -83,10 +83,10 @@ int main(int argc, char **argv)
     const char *pidfile = NULL;
     struct micros_device_policy_spec policy;
     struct micros_device_mmio_map_request map_req;
-    struct micros_virtio_dma_region dma_reg;
-    struct micros_virtio_mmio_ops ops;
-    struct micros_virtio_rng_dma *dma;
-    struct micros_virtio_rng_device dev;
+    struct virtio_dma_region dma_reg;
+    struct virtio_mmio_ops ops;
+    struct virtio_rng_dma *dma;
+    struct virtio_rng_device dev;
     uint64_t mapped_va = 0U;
     bool got_policy = false;
     bool pidfile_written = false;
@@ -139,11 +139,11 @@ int main(int argc, char **argv)
         }
     }
 
-    dma = (struct micros_virtio_rng_dma *)micros_virtio_align_page(rng_dma_raw);
+    dma = (struct virtio_rng_dma *)virtio_align_page(rng_dma_raw);
     memset(dma, 0, sizeof(*dma));
     memset(&dma_reg, 0, sizeof(dma_reg));
     dma_reg.va_base = (uintptr_t)dma;
-    dma_reg.page_count = sizeof(*dma) / MICROS_VIRTIO_DMA_PAGE_SIZE;
+    dma_reg.page_count = sizeof(*dma) / VIRTIO_DMA_PAGE_SIZE;
     if (
         micros_runtime_device_dma_pin(dma_reg.va_base, dma_reg.page_count, dma_reg.pas)
             != MICROS_SYSCALL_ABI_OK
@@ -152,9 +152,9 @@ int main(int argc, char **argv)
         return 12;
     }
 
-    ops = micros_virtio_user_make_ops(&dma_reg);
+    ops = virtio_user_make_ops(&dma_reg);
     if (
-        !micros_virtio_rng_init_mapped(
+        !virtio_rng_init_mapped(
             &dev,
             dma,
             &ops,
@@ -171,7 +171,7 @@ int main(int argc, char **argv)
     /* Wait briefly for RS DS publication of "service.rng" before initial read succeeds. */
     drv_fd = open("/proc/rng_driver", O_RDWR);
     if (drv_fd < 0) {
-        micros_virtio_rng_quiesce(&dev, &ops);
+        virtio_rng_quiesce(&dev, &ops);
         (void)micros_runtime_device_mmio_unmap(mapped_va);
         (void)micros_runtime_device_dma_unpin(dma_reg.va_base, dma_reg.page_count);
         return 14;
@@ -189,7 +189,7 @@ int main(int argc, char **argv)
         }
         if (!authed) {
             (void)close(drv_fd);
-            micros_virtio_rng_quiesce(&dev, &ops);
+            virtio_rng_quiesce(&dev, &ops);
             (void)micros_runtime_device_mmio_unmap(mapped_va);
             (void)micros_runtime_device_dma_unpin(dma_reg.va_base, dma_reg.page_count);
             return 14;
@@ -217,7 +217,7 @@ int main(int argc, char **argv)
             if (need > sizeof(buf)) {
                 need = sizeof(buf);
             }
-            if (!micros_virtio_rng_read_bytes(&dev, &ops, buf, need)) {
+            if (!virtio_rng_read_bytes(&dev, &ops, buf, need)) {
                 wipe_volatile(buf, sizeof(buf));
                 return 15;
             }
@@ -246,7 +246,7 @@ int main(int argc, char **argv)
             while (need > 0U) {
                 uint32_t chunk = need > sizeof(buf) ? (uint32_t)sizeof(buf) : need;
 
-                if (!micros_virtio_rng_read_bytes(&dev, &ops, buf, chunk)) {
+                if (!virtio_rng_read_bytes(&dev, &ops, buf, chunk)) {
                     wipe_volatile(buf, sizeof(buf));
                     return 16;
                 }

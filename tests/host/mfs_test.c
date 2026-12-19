@@ -47,7 +47,7 @@ static bool read_block(void *context, uint32_t block, uint8_t *bytes)
     if (block >= MFS_TEST_BLOCKS || disk->cut || block == disk->read_error_block) {
         return false;
     }
-    memcpy(bytes, disk->live[block], MICROS_MFS_BLOCK_SIZE);
+    memcpy(bytes, disk->live[block], MFS_BLOCK_SIZE);
     return true;
 }
 
@@ -70,7 +70,7 @@ static bool write_block(void *context, uint32_t block, const uint8_t *bytes, boo
     if (block >= MFS_TEST_BLOCKS || !disk_step(disk)) {
         return false;
     }
-    memcpy(disk->live[block], bytes, MICROS_MFS_BLOCK_SIZE);
+    memcpy(disk->live[block], bytes, MFS_BLOCK_SIZE);
     if (fua) {
         if (block == disk->failed_fua_block) {
             if (disk->fua_writes_to_skip == 0) {
@@ -81,7 +81,7 @@ static bool write_block(void *context, uint32_t block, const uint8_t *bytes, boo
         }
         memcpy(disk->stable, disk->live, sizeof(disk->stable));
     } else if (disk->write_through) {
-        memcpy(disk->stable[block], bytes, MICROS_MFS_BLOCK_SIZE);
+        memcpy(disk->stable[block], bytes, MFS_BLOCK_SIZE);
     }
     return true;
 }
@@ -97,12 +97,12 @@ static bool flush(void *context)
     return true;
 }
 
-struct micros_mfs_backend mfs_test_backend(struct mfs_test_disk *disk)
+struct mfs_backend mfs_test_backend(struct mfs_test_disk *disk)
 {
     disk->writes_until_cut = SIZE_MAX;
     disk->read_error_block = SIZE_MAX;
     disk->failed_fua_block = SIZE_MAX;
-    return (struct micros_mfs_backend){disk, copy_from, copy_to, read_block, write_block, flush};
+    return (struct mfs_backend){disk, copy_from, copy_to, read_block, write_block, flush};
 }
 
 void mfs_test_reboot(struct mfs_test_disk *disk)
@@ -142,24 +142,24 @@ struct micros_ipc_message mfs_test_request(uint32_t type, struct mfs_test_node n
 {
     struct micros_ipc_message request = {.source = MFS_TEST_CLIENT, .type = type};
 
-    mfs_test_put32(request.payload, MICROS_MFS_PROTOCOL_VERSION);
+    mfs_test_put32(request.payload, MFS_PROTOCOL_VERSION);
     mfs_test_put32(&request.payload[8], node.ino);
     mfs_test_put32(&request.payload[12], node.generation);
     return request;
 }
 
-enum micros_mfs_result mfs_test_call(
-    struct micros_mfs_state *state, const struct micros_mfs_backend *backend,
+enum mfs_result mfs_test_call(
+    struct mfs_state *state, const struct mfs_backend *backend,
     const struct micros_ipc_message *request, struct micros_ipc_message *reply
 )
 {
-    micros_mfs_handle_request(state, backend, request, reply);
-    if (reply->type != MICROS_MFS_MESSAGE_RESULT
-        || mfs_test_get32(reply->payload) != MICROS_MFS_PROTOCOL_VERSION
+    mfs_handle_request(state, backend, request, reply);
+    if (reply->type != MFS_MESSAGE_RESULT
+        || mfs_test_get32(reply->payload) != MFS_PROTOCOL_VERSION
         || mfs_test_get32(&reply->payload[4]) != request->type) {
         abort();
     }
-    return (enum micros_mfs_result)(int32_t)mfs_test_get32(&reply->payload[8]);
+    return (enum mfs_result)(int32_t)mfs_test_get32(&reply->payload[8]);
 }
 
 struct mfs_test_node mfs_test_reply_node(const struct micros_ipc_message *reply)

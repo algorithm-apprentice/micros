@@ -31,15 +31,15 @@ bool ramfs_endpoint_is_valid(micros_endpoint_t endpoint);
 
 bool ramfs_mode_is_canonical(uint32_t mode);
 
-bool ramfs_node_is_directory(const struct micros_ramfs_node *node);
+bool ramfs_node_is_directory(const struct ramfs_node *node);
 
-bool ramfs_node_is_regular(const struct micros_ramfs_node *node);
+bool ramfs_node_is_regular(const struct ramfs_node *node);
 
-bool ramfs_node_is_fifo(const struct micros_ramfs_node *node);
+bool ramfs_node_is_fifo(const struct ramfs_node *node);
 
-bool ramfs_node_is_symlink(const struct micros_ramfs_node *node);
+bool ramfs_node_is_symlink(const struct ramfs_node *node);
 
-bool ramfs_node_is_socket(const struct micros_ramfs_node *node);
+bool ramfs_node_is_socket(const struct ramfs_node *node);
 
 void ramfs_reclaim_node(struct micros_ramfs_state *state, uint16_t slot);
 
@@ -61,47 +61,47 @@ bool ramfs_decode_handle(
     uint32_t *generation
 );
 
-void ramfs_initialize_empty_node(struct micros_ramfs_node *node);
+void ramfs_initialize_empty_node(struct ramfs_node *node);
 
 uint64_t ramfs_node_handle(
     uint16_t slot,
-    const struct micros_ramfs_node *node
+    const struct ramfs_node *node
 );
 
-enum micros_ramfs_result ramfs_resolve_referenced_node(
+enum ramfs_result ramfs_resolve_referenced_node(
     const struct micros_ramfs_state *state,
     uint64_t handle,
     uint16_t *slot,
-    const struct micros_ramfs_node **node
+    const struct ramfs_node **node
 );
 
 bool ramfs_names_equal(
-    const struct micros_ramfs_node *left,
-    const struct micros_ramfs_node *right
+    const struct ramfs_node *left,
+    const struct ramfs_node *right
 );
 
 bool ramfs_name_equals_bytes(
-    const struct micros_ramfs_node *node,
+    const struct ramfs_node *node,
     const uint8_t *name,
     size_t name_length
 );
 
-enum micros_ramfs_core_error ramfs_validate_state(
+enum ramfs_core_error ramfs_validate_state(
     const struct micros_ramfs_state *state,
     bool require_clear_scratch
 );
 
-enum micros_ramfs_core_error ramfs_prepare_reply(
+enum ramfs_core_error ramfs_prepare_reply(
     const struct micros_ipc_message *request,
-    enum micros_ramfs_result result,
+    enum ramfs_result result,
     const struct ramfs_result_fields *fields,
-    struct micros_ramfs_reply_action *action
+    struct ramfs_reply_action *action
 );
 
-enum micros_ramfs_copy_result ramfs_copy_grant(
+enum ramfs_copy_result ramfs_copy_grant(
     const struct micros_ramfs_state *state,
     const struct micros_ramfs_io *io,
-    enum micros_ramfs_copy_direction direction,
+    enum ramfs_copy_direction direction,
     micros_grant_t grant,
     uint64_t grant_offset,
     uint8_t *local,
@@ -118,108 +118,108 @@ bool ramfs_find_free_block(
     uint16_t *block
 );
 
-enum micros_ramfs_result ramfs_handle_mount(
+enum ramfs_result ramfs_handle_mount(
     struct micros_ramfs_state *state,
     struct ramfs_result_fields *fields
 );
 
-enum micros_ramfs_result ramfs_handle_statvfs(
+enum ramfs_result ramfs_handle_statvfs(
     const struct micros_ramfs_state *state,
     struct ramfs_result_fields *fields
 );
 
-enum micros_ramfs_result ramfs_handle_stat(
+enum ramfs_result ramfs_handle_stat(
     const struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     struct ramfs_result_fields *fields
 );
 
-enum micros_ramfs_core_error ramfs_handle_lookup(
+enum ramfs_core_error ramfs_handle_lookup(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 );
 
-enum micros_ramfs_core_error ramfs_handle_create_or_mkdir(
+enum ramfs_core_error ramfs_handle_create_or_mkdir(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 );
 
-enum micros_ramfs_core_error ramfs_handle_read(
+enum ramfs_core_error ramfs_handle_read(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 );
 
-enum micros_ramfs_core_error ramfs_handle_write(
+enum ramfs_core_error ramfs_handle_write(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 );
 
-enum micros_ramfs_core_error ramfs_handle_getdents(
+enum ramfs_core_error ramfs_handle_getdents(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 );
 
-enum micros_ramfs_result ramfs_handle_putnode(
+enum ramfs_result ramfs_handle_putnode(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request
 );
 
-enum micros_ramfs_core_error ramfs_handle_unlink_or_rmdir(
+enum ramfs_core_error ramfs_handle_unlink_or_rmdir(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 );
 
-enum micros_ramfs_core_error ramfs_handle_rename(
+enum ramfs_core_error ramfs_handle_rename(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 );
 
-enum micros_ramfs_core_error ramfs_handle_setattr(
+enum ramfs_core_error ramfs_handle_setattr(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 );
 
-enum micros_ramfs_core_error ramfs_handle_symlink(
+enum ramfs_core_error ramfs_handle_symlink(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 );
 
-enum micros_ramfs_core_error ramfs_handle_readlink(
+enum ramfs_core_error ramfs_handle_readlink(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     const struct micros_ramfs_io *io,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 );
 
-enum micros_ramfs_core_error ramfs_handle_truncate(
+enum ramfs_core_error ramfs_handle_truncate(
     struct micros_ramfs_state *state,
     const struct micros_ramfs_request *request,
     struct ramfs_result_fields *fields,
-    enum micros_ramfs_result *result
+    enum ramfs_result *result
 );
 
 #endif

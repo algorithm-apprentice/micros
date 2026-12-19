@@ -8,8 +8,8 @@ static void initialize_reference_node(struct reference_node *node)
     size_t logical;
 
     memset(node, 0, sizeof(*node));
-    for (logical = 0; logical < MICROS_RAMFS_BLOCK_CAPACITY; ++logical) {
-        node->blocks[logical] = MICROS_RAMFS_BLOCK_NONE;
+    for (logical = 0; logical < RAMFS_BLOCK_CAPACITY; ++logical) {
+        node->blocks[logical] = RAMFS_BLOCK_NONE;
     }
 }
 
@@ -18,12 +18,12 @@ void ramfs_model_initialize_reference(struct reference_state *reference)
     size_t index;
 
     memset(reference, 0, sizeof(*reference));
-    for (index = 0; index < MICROS_RAMFS_NODE_CAPACITY; ++index) {
+    for (index = 0; index < RAMFS_NODE_CAPACITY; ++index) {
         initialize_reference_node(&reference->nodes[index]);
     }
-    for (index = 0; index < MICROS_RAMFS_BLOCK_CAPACITY; ++index) {
-        reference->block_owner[index] = MICROS_RAMFS_NODE_NONE;
-        reference->block_logical[index] = MICROS_RAMFS_BLOCK_NONE;
+    for (index = 0; index < RAMFS_BLOCK_CAPACITY; ++index) {
+        reference->block_owner[index] = RAMFS_NODE_NONE;
+        reference->block_logical[index] = RAMFS_BLOCK_NONE;
     }
     reference->node_count = 3;
     reference->allocated_block_count = 1;
@@ -31,14 +31,14 @@ void ramfs_model_initialize_reference(struct reference_state *reference)
     reference->nodes[0].live = true;
     reference->nodes[0].generation = 1;
     reference->nodes[0].mode =
-        MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+        RAMFS_MODE_DIRECTORY | UINT32_C(0755);
     reference->nodes[0].link_count = 3;
     reference->nodes[0].parent = 0;
 
     reference->nodes[1].live = true;
     reference->nodes[1].generation = 1;
     reference->nodes[1].mode =
-        MICROS_RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+        RAMFS_MODE_DIRECTORY | UINT32_C(0755);
     reference->nodes[1].link_count = 2;
     reference->nodes[1].parent = 0;
     reference->nodes[1].name_length = 3;
@@ -47,7 +47,7 @@ void ramfs_model_initialize_reference(struct reference_state *reference)
     reference->nodes[2].live = true;
     reference->nodes[2].generation = 1;
     reference->nodes[2].mode =
-        MICROS_RAMFS_MODE_REGULAR | UINT32_C(0644);
+        RAMFS_MODE_REGULAR | UINT32_C(0644);
     reference->nodes[2].link_count = 1;
     reference->nodes[2].parent = 1;
     reference->nodes[2].name_length = 4;
@@ -70,7 +70,7 @@ uint64_t ramfs_model_reference_handle(
     );
 }
 
-static enum micros_ramfs_result reference_resolve(
+static enum ramfs_result reference_resolve(
     const struct reference_state *reference,
     uint64_t handle,
     bool require_reference,
@@ -85,20 +85,20 @@ static enum micros_ramfs_result reference_resolve(
         handle == 0
         || reserved != 0
         || generation == 0
-        || decoded_slot >= MICROS_RAMFS_NODE_CAPACITY
+        || decoded_slot >= RAMFS_NODE_CAPACITY
         || !reference->nodes[decoded_slot].live
         || reference->nodes[decoded_slot].generation != generation
     ) {
-        return MICROS_RAMFS_RESULT_NODE;
+        return RAMFS_RESULT_NODE;
     }
     if (
         require_reference
         && reference->nodes[decoded_slot].reference_count == 0
     ) {
-        return MICROS_RAMFS_RESULT_REFERENCE;
+        return RAMFS_RESULT_REFERENCE;
     }
     *slot = decoded_slot;
-    return MICROS_RAMFS_RESULT_OK;
+    return RAMFS_RESULT_OK;
 }
 
 static bool reference_is_directory(
@@ -106,8 +106,8 @@ static bool reference_is_directory(
 )
 {
     return (
-        node->mode & MICROS_RAMFS_MODE_TYPE_MASK
-    ) == MICROS_RAMFS_MODE_DIRECTORY;
+        node->mode & RAMFS_MODE_TYPE_MASK
+    ) == RAMFS_MODE_DIRECTORY;
 }
 
 static bool reference_name_equal(
@@ -132,7 +132,7 @@ static bool reference_find_child(
 {
     uint16_t index;
 
-    for (index = 1; index < MICROS_RAMFS_NODE_CAPACITY; ++index) {
+    for (index = 1; index < RAMFS_NODE_CAPACITY; ++index) {
         if (
             reference->nodes[index].live
             && reference->nodes[index].parent == parent
@@ -157,7 +157,7 @@ static bool reference_is_ancestor(
 {
     size_t depth;
 
-    for (depth = 0; depth < MICROS_RAMFS_NODE_CAPACITY; ++depth) {
+    for (depth = 0; depth < RAMFS_NODE_CAPACITY; ++depth) {
         if (node == ancestor) {
             return true;
         }
@@ -169,22 +169,22 @@ static bool reference_is_ancestor(
     return false;
 }
 
-enum micros_ramfs_result ramfs_model_reference_mount(
+enum ramfs_result ramfs_model_reference_mount(
     struct reference_state *reference,
     struct model_fields *fields
 )
 {
     if (reference->mounted) {
-        return MICROS_RAMFS_RESULT_STATE;
+        return RAMFS_RESULT_STATE;
     }
     reference->mounted = true;
     reference->nodes[0].reference_count = 1;
     fields->node = ramfs_model_reference_handle(reference, 0);
     fields->mode = reference->nodes[0].mode;
-    return MICROS_RAMFS_RESULT_OK;
+    return RAMFS_RESULT_OK;
 }
 
-static enum micros_ramfs_result reference_walk_lookup(
+static enum ramfs_result reference_walk_lookup(
     struct reference_state *reference,
     uint16_t start,
     uint16_t root,
@@ -212,7 +212,7 @@ static enum micros_ramfs_result reference_walk_lookup(
         && path_size == 0
         && !reference_is_directory(&reference->nodes[current])
     ) {
-        return MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+        return RAMFS_RESULT_NOT_DIRECTORY;
     }
     while (position < path_size) {
         size_t component_start;
@@ -232,10 +232,10 @@ static enum micros_ramfs_result reference_walk_lookup(
         }
         component_length = position - component_start;
         if (!reference_is_directory(&reference->nodes[current])) {
-            return MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+            return RAMFS_RESULT_NOT_DIRECTORY;
         }
-        if (component_length > MICROS_RAMFS_NAME_MAX) {
-            return MICROS_RAMFS_RESULT_RANGE;
+        if (component_length > RAMFS_NAME_MAX) {
+            return RAMFS_RESULT_RANGE;
         }
         if (
             component_length == 1
@@ -258,7 +258,7 @@ static enum micros_ramfs_result reference_walk_lookup(
                 &child
             )
         ) {
-            return MICROS_RAMFS_RESULT_NOT_FOUND;
+            return RAMFS_RESULT_NOT_FOUND;
         } else {
             current = child;
         }
@@ -268,19 +268,19 @@ static enum micros_ramfs_result reference_walk_lookup(
         trailing
         && !reference_is_directory(&reference->nodes[current])
     ) {
-        return MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+        return RAMFS_RESULT_NOT_DIRECTORY;
     }
     if (reference->nodes[current].reference_count == UINT32_MAX) {
-        return MICROS_RAMFS_RESULT_NO_SPACE;
+        return RAMFS_RESULT_NO_SPACE;
     }
     ++reference->nodes[current].reference_count;
     fields->node = ramfs_model_reference_handle(reference, current);
     fields->file_size = reference->nodes[current].size;
     fields->mode = reference->nodes[current].mode;
-    return MICROS_RAMFS_RESULT_OK;
+    return RAMFS_RESULT_OK;
 }
 
-enum micros_ramfs_result ramfs_model_reference_lookup(
+enum ramfs_result ramfs_model_reference_lookup(
     struct reference_state *reference,
     uint64_t start_handle,
     uint64_t root_handle,
@@ -293,7 +293,7 @@ enum micros_ramfs_result ramfs_model_reference_lookup(
     uint16_t root;
     size_t path_size;
     size_t position;
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
 
     result = reference_resolve(
         reference,
@@ -301,7 +301,7 @@ enum micros_ramfs_result ramfs_model_reference_lookup(
         true,
         &start
     );
-    if (result != MICROS_RAMFS_RESULT_OK) {
+    if (result != RAMFS_RESULT_OK) {
         return result;
     }
     result = reference_resolve(
@@ -310,26 +310,26 @@ enum micros_ramfs_result ramfs_model_reference_lookup(
         true,
         &root
     );
-    if (result != MICROS_RAMFS_RESULT_OK) {
+    if (result != RAMFS_RESULT_OK) {
         return result;
     }
     if (!reference_is_directory(&reference->nodes[root])) {
-        return MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+        return RAMFS_RESULT_NOT_DIRECTORY;
     }
     if (!reference_is_ancestor(reference, root, start)) {
-        return MICROS_RAMFS_RESULT_RANGE;
+        return RAMFS_RESULT_RANGE;
     }
     if (
         length == 0
-        || length > MICROS_RAMFS_PATH_MAX
+        || length > RAMFS_PATH_MAX
         || path[length - 1] != 0
     ) {
-        return MICROS_RAMFS_RESULT_RANGE;
+        return RAMFS_RESULT_RANGE;
     }
     path_size = length - 1;
     for (position = 0; position < path_size; ++position) {
         if (path[position] == 0) {
-            return MICROS_RAMFS_RESULT_MALFORMED;
+            return RAMFS_RESULT_MALFORMED;
         }
     }
     return reference_walk_lookup(reference, start, root, path, path_size, fields);
@@ -342,7 +342,7 @@ static bool reference_find_free_node(
 {
     uint16_t index;
 
-    for (index = 0; index < MICROS_RAMFS_NODE_CAPACITY; ++index) {
+    for (index = 0; index < RAMFS_NODE_CAPACITY; ++index) {
         if (!reference->nodes[index].live) {
             *slot = index;
             return true;
@@ -351,7 +351,7 @@ static bool reference_find_free_node(
     return false;
 }
 
-enum micros_ramfs_result ramfs_model_reference_create(
+enum ramfs_result ramfs_model_reference_create(
     struct reference_state *reference,
     uint32_t type,
     uint64_t parent_handle,
@@ -364,8 +364,8 @@ enum micros_ramfs_result ramfs_model_reference_create(
     uint16_t parent;
     uint16_t slot;
     uint16_t existing;
-    bool mkdir_request = type == MICROS_RAMFS_MESSAGE_MKDIR;
-    enum micros_ramfs_result result;
+    bool mkdir_request = type == RAMFS_MESSAGE_MKDIR;
+    enum ramfs_result result;
 
     result = reference_resolve(
         reference,
@@ -373,38 +373,38 @@ enum micros_ramfs_result ramfs_model_reference_create(
         true,
         &parent
     );
-    if (result != MICROS_RAMFS_RESULT_OK) {
+    if (result != RAMFS_RESULT_OK) {
         return result;
     }
     if (!reference_is_directory(&reference->nodes[parent])) {
-        return MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+        return RAMFS_RESULT_NOT_DIRECTORY;
     }
     if (
         (
             mode
             & ~(
-                MICROS_RAMFS_MODE_TYPE_MASK
-                | MICROS_RAMFS_MODE_PERMISSIONS
+                RAMFS_MODE_TYPE_MASK
+                | RAMFS_MODE_PERMISSIONS
             )
         ) != 0
         || (
             mkdir_request
                 ? (
-                    mode & MICROS_RAMFS_MODE_TYPE_MASK
-                ) != MICROS_RAMFS_MODE_DIRECTORY
+                    mode & RAMFS_MODE_TYPE_MASK
+                ) != RAMFS_MODE_DIRECTORY
                 : (
-                    mode & MICROS_RAMFS_MODE_TYPE_MASK
-                ) != MICROS_RAMFS_MODE_REGULAR
+                    mode & RAMFS_MODE_TYPE_MASK
+                ) != RAMFS_MODE_REGULAR
         )
     ) {
-        return MICROS_RAMFS_RESULT_MALFORMED;
+        return RAMFS_RESULT_MALFORMED;
     }
     if (
         length < 2
-        || length > MICROS_RAMFS_NAME_MAX + 1
+        || length > RAMFS_NAME_MAX + 1
         || name[length - 1] != 0
     ) {
-        return MICROS_RAMFS_RESULT_RANGE;
+        return RAMFS_RESULT_RANGE;
     }
     if (
         (length == 2 && name[0] == '.')
@@ -417,10 +417,10 @@ enum micros_ramfs_result ramfs_model_reference_create(
             &existing
         )
     ) {
-        return MICROS_RAMFS_RESULT_EXISTS;
+        return RAMFS_RESULT_EXISTS;
     }
     if (!reference_find_free_node(reference, &slot)) {
-        return MICROS_RAMFS_RESULT_NO_SPACE;
+        return RAMFS_RESULT_NO_SPACE;
     }
     initialize_reference_node(&reference->nodes[slot]);
     reference->nodes[slot].live = true;
@@ -438,7 +438,7 @@ enum micros_ramfs_result ramfs_model_reference_create(
         fields->node = ramfs_model_reference_handle(reference, slot);
         fields->mode = mode;
     }
-    return MICROS_RAMFS_RESULT_OK;
+    return RAMFS_RESULT_OK;
 }
 
 static bool reference_find_free_block(
@@ -448,8 +448,8 @@ static bool reference_find_free_block(
 {
     uint16_t index;
 
-    for (index = 0; index < MICROS_RAMFS_BLOCK_CAPACITY; ++index) {
-        if (reference->block_owner[index] == MICROS_RAMFS_NODE_NONE) {
+    for (index = 0; index < RAMFS_BLOCK_CAPACITY; ++index) {
+        if (reference->block_owner[index] == RAMFS_NODE_NONE) {
             *block = index;
             return true;
         }
@@ -457,7 +457,7 @@ static bool reference_find_free_block(
     return false;
 }
 
-enum micros_ramfs_result ramfs_model_reference_write(
+enum ramfs_result ramfs_model_reference_write(
     struct reference_state *reference,
     uint64_t handle,
     uint64_t offset,
@@ -472,56 +472,56 @@ enum micros_ramfs_result ramfs_model_reference_write(
     size_t last;
     size_t logical;
     size_t missing = 0;
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
 
     result = reference_resolve(reference, handle, true, &slot);
-    if (result != MICROS_RAMFS_RESULT_OK) {
+    if (result != RAMFS_RESULT_OK) {
         return result;
     }
     if (reference_is_directory(&reference->nodes[slot])) {
-        return MICROS_RAMFS_RESULT_IS_DIRECTORY;
+        return RAMFS_RESULT_IS_DIRECTORY;
     }
     if (
         count == 0
-        || count > MICROS_RAMFS_TRANSFER_MAX
-        || offset > MICROS_RAMFS_FILE_SIZE_MAX
+        || count > RAMFS_TRANSFER_MAX
+        || offset > RAMFS_FILE_SIZE_MAX
         || UINT64_MAX - offset < count
-        || offset + count > MICROS_RAMFS_FILE_SIZE_MAX
+        || offset + count > RAMFS_FILE_SIZE_MAX
     ) {
-        return MICROS_RAMFS_RESULT_RANGE;
+        return RAMFS_RESULT_RANGE;
     }
     end = offset + count;
-    first = (size_t)(offset / MICROS_RAMFS_BLOCK_SIZE);
-    last = (size_t)((end - 1) / MICROS_RAMFS_BLOCK_SIZE);
+    first = (size_t)(offset / RAMFS_BLOCK_SIZE);
+    last = (size_t)((end - 1) / RAMFS_BLOCK_SIZE);
     for (logical = first; logical <= last; ++logical) {
         if (
             reference->nodes[slot].blocks[logical]
-                == MICROS_RAMFS_BLOCK_NONE
+                == RAMFS_BLOCK_NONE
         ) {
             ++missing;
         }
     }
     if (
         missing
-        > MICROS_RAMFS_BLOCK_CAPACITY
+        > RAMFS_BLOCK_CAPACITY
             - reference->allocated_block_count
     ) {
-        return MICROS_RAMFS_RESULT_NO_SPACE;
+        return RAMFS_RESULT_NO_SPACE;
     }
     for (logical = first; logical <= last; ++logical) {
         if (
             reference->nodes[slot].blocks[logical]
-                == MICROS_RAMFS_BLOCK_NONE
+                == RAMFS_BLOCK_NONE
         ) {
             uint16_t block;
 
             if (!reference_find_free_block(reference, &block)) {
-                return MICROS_RAMFS_RESULT_NO_SPACE;
+                return RAMFS_RESULT_NO_SPACE;
             }
             memset(
                 reference->data[block],
                 0,
-                MICROS_RAMFS_BLOCK_SIZE
+                RAMFS_BLOCK_SIZE
             );
             reference->nodes[slot].blocks[logical] = block;
             reference->block_owner[block] = slot;
@@ -532,10 +532,10 @@ enum micros_ramfs_result ramfs_model_reference_write(
     for (logical = 0; logical < count; ++logical) {
         uint64_t position = offset + logical;
         size_t logical_block = (size_t)(
-            position / MICROS_RAMFS_BLOCK_SIZE
+            position / RAMFS_BLOCK_SIZE
         );
         size_t block_offset = (size_t)(
-            position % MICROS_RAMFS_BLOCK_SIZE
+            position % RAMFS_BLOCK_SIZE
         );
         uint16_t block =
             reference->nodes[slot].blocks[logical_block];
@@ -548,10 +548,10 @@ enum micros_ramfs_result ramfs_model_reference_write(
     fields->file_size = reference->nodes[slot].size;
     fields->position = end;
     fields->count = count;
-    return MICROS_RAMFS_RESULT_OK;
+    return RAMFS_RESULT_OK;
 }
 
-enum micros_ramfs_result ramfs_model_reference_read(
+enum ramfs_result ramfs_model_reference_read(
     const struct reference_state *reference,
     uint64_t handle,
     uint64_t offset,
@@ -564,7 +564,7 @@ enum micros_ramfs_result ramfs_model_reference_read(
     uint64_t available;
     uint32_t transferred;
     size_t index;
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
 
     result = reference_resolve(
         reference,
@@ -572,18 +572,18 @@ enum micros_ramfs_result ramfs_model_reference_read(
         true,
         &slot
     );
-    if (result != MICROS_RAMFS_RESULT_OK) {
+    if (result != RAMFS_RESULT_OK) {
         return result;
     }
     if (reference_is_directory(&reference->nodes[slot])) {
-        return MICROS_RAMFS_RESULT_IS_DIRECTORY;
+        return RAMFS_RESULT_IS_DIRECTORY;
     }
     if (
         count == 0
-        || count > MICROS_RAMFS_TRANSFER_MAX
-        || offset > MICROS_RAMFS_FILE_SIZE_MAX
+        || count > RAMFS_TRANSFER_MAX
+        || offset > RAMFS_FILE_SIZE_MAX
     ) {
-        return MICROS_RAMFS_RESULT_RANGE;
+        return RAMFS_RESULT_RANGE;
     }
     available = (
         offset < reference->nodes[slot].size
@@ -594,15 +594,15 @@ enum micros_ramfs_result ramfs_model_reference_read(
     for (index = 0; index < transferred; ++index) {
         uint64_t position = offset + index;
         size_t logical = (size_t)(
-            position / MICROS_RAMFS_BLOCK_SIZE
+            position / RAMFS_BLOCK_SIZE
         );
         size_t block_offset = (size_t)(
-            position % MICROS_RAMFS_BLOCK_SIZE
+            position % RAMFS_BLOCK_SIZE
         );
         uint16_t block = reference->nodes[slot].blocks[logical];
 
         output[index] = (
-            block == MICROS_RAMFS_BLOCK_NONE
+            block == RAMFS_BLOCK_NONE
                 ? 0
                 : reference->data[block][block_offset]
         );
@@ -610,7 +610,7 @@ enum micros_ramfs_result ramfs_model_reference_read(
     fields->file_size = reference->nodes[slot].size;
     fields->position = offset + transferred;
     fields->count = transferred;
-    return MICROS_RAMFS_RESULT_OK;
+    return RAMFS_RESULT_OK;
 }
 
 static void reference_write_record(
@@ -621,7 +621,7 @@ static void reference_write_record(
     uint32_t length
 )
 {
-    memset(record, 0, MICROS_RAMFS_DIRECTORY_RECORD_SIZE);
+    memset(record, 0, RAMFS_DIRECTORY_RECORD_SIZE);
     ramfs_model_write_u64_le(&record[0], handle);
     ramfs_model_write_u32_le(&record[8], mode);
     ramfs_model_write_u32_le(&record[12], length);
@@ -657,7 +657,7 @@ static bool reference_record_for_cursor(
         *length = 2;
         return true;
     }
-    if (cursor < MICROS_RAMFS_DIRECTORY_CURSOR_END) {
+    if (cursor < RAMFS_DIRECTORY_CURSOR_END) {
         uint16_t slot = (uint16_t)(cursor - 2);
 
         if (
@@ -675,7 +675,7 @@ static bool reference_record_for_cursor(
     return false;
 }
 
-enum micros_ramfs_result ramfs_model_reference_getdents(
+enum ramfs_result ramfs_model_reference_getdents(
     const struct reference_state *reference,
     uint64_t handle,
     uint64_t cursor,
@@ -686,7 +686,7 @@ enum micros_ramfs_result ramfs_model_reference_getdents(
 {
     uint16_t directory;
     uint32_t count = 0;
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
 
     result = reference_resolve(
         reference,
@@ -694,21 +694,21 @@ enum micros_ramfs_result ramfs_model_reference_getdents(
         true,
         &directory
     );
-    if (result != MICROS_RAMFS_RESULT_OK) {
+    if (result != RAMFS_RESULT_OK) {
         return result;
     }
     if (!reference_is_directory(&reference->nodes[directory])) {
-        return MICROS_RAMFS_RESULT_NOT_DIRECTORY;
+        return RAMFS_RESULT_NOT_DIRECTORY;
     }
     if (
-        cursor > MICROS_RAMFS_DIRECTORY_CURSOR_END
-        || capacity < MICROS_RAMFS_DIRECTORY_RECORD_SIZE
-        || capacity > MICROS_RAMFS_TRANSFER_MAX
-        || capacity % MICROS_RAMFS_DIRECTORY_RECORD_SIZE != 0
+        cursor > RAMFS_DIRECTORY_CURSOR_END
+        || capacity < RAMFS_DIRECTORY_RECORD_SIZE
+        || capacity > RAMFS_TRANSFER_MAX
+        || capacity % RAMFS_DIRECTORY_RECORD_SIZE != 0
     ) {
-        return MICROS_RAMFS_RESULT_RANGE;
+        return RAMFS_RESULT_RANGE;
     }
-    while (cursor < MICROS_RAMFS_DIRECTORY_CURSOR_END) {
+    while (cursor < RAMFS_DIRECTORY_CURSOR_END) {
         uint64_t record_handle;
         uint32_t mode;
         const uint8_t *name;
@@ -729,7 +729,7 @@ enum micros_ramfs_result ramfs_model_reference_getdents(
             continue;
         }
         if (
-            count + MICROS_RAMFS_DIRECTORY_RECORD_SIZE
+            count + RAMFS_DIRECTORY_RECORD_SIZE
             > capacity
         ) {
             break;
@@ -741,29 +741,29 @@ enum micros_ramfs_result ramfs_model_reference_getdents(
             name,
             length
         );
-        count += MICROS_RAMFS_DIRECTORY_RECORD_SIZE;
+        count += RAMFS_DIRECTORY_RECORD_SIZE;
         ++cursor;
     }
     fields->position = cursor;
     fields->count = count;
-    return MICROS_RAMFS_RESULT_OK;
+    return RAMFS_RESULT_OK;
 }
 
-enum micros_ramfs_result ramfs_model_reference_putnode(
+enum ramfs_result ramfs_model_reference_putnode(
     struct reference_state *reference,
     uint64_t handle,
     uint32_t count
 )
 {
     uint16_t slot;
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
 
     result = reference_resolve(reference, handle, false, &slot);
-    if (result != MICROS_RAMFS_RESULT_OK) {
+    if (result != RAMFS_RESULT_OK) {
         return result;
     }
     if (count == 0) {
-        return MICROS_RAMFS_RESULT_RANGE;
+        return RAMFS_RESULT_RANGE;
     }
     if (
         count > reference->nodes[slot].reference_count
@@ -772,8 +772,8 @@ enum micros_ramfs_result ramfs_model_reference_putnode(
             && reference->nodes[slot].reference_count - count < 1
         )
     ) {
-        return MICROS_RAMFS_RESULT_REFERENCE;
+        return RAMFS_RESULT_REFERENCE;
     }
     reference->nodes[slot].reference_count -= count;
-    return MICROS_RAMFS_RESULT_OK;
+    return RAMFS_RESULT_OK;
 }

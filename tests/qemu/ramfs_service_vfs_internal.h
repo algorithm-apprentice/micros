@@ -13,7 +13,7 @@
 #include "tests/qemu/ramfs_service_protocol.h"
 
 struct vfs_ramfs_result {
-    enum micros_ramfs_result result;
+    enum ramfs_result result;
     uint64_t node;
     uint64_t file_size;
     uint64_t position;
@@ -28,7 +28,7 @@ struct vfs_tty_result {
 };
 
 struct vfs_service_fixture {
-    uint8_t vfs_ramfs_buffer[MICROS_RAMFS_TRANSFER_MAX];
+    uint8_t vfs_ramfs_buffer[RAMFS_TRANSFER_MAX];
     uint8_t vfs_tty_buffer[256];
     micros_endpoint_t vfs_ramfs_endpoint;
     micros_endpoint_t vfs_tty_endpoint;
@@ -124,7 +124,7 @@ bool vfs_putnode(
     struct vfs_service_fixture *fixture,
     uint64_t node,
     uint32_t count,
-    enum micros_ramfs_result expected
+    enum ramfs_result expected
 );
 
 bool vfs_malformed_version_is_exact(

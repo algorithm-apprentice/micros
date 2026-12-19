@@ -84,10 +84,10 @@ static uint8_t mock_read8(void *context, uintptr_t base, uint32_t offset)
     struct mock_virtio_bus *bus = context;
     struct mock_virtio_slot *s = find_slot(bus, base);
 
-    if (s == NULL || offset < MICROS_VIRTIO_MMIO_REG_CONFIG) {
+    if (s == NULL || offset < VIRTIO_MMIO_REG_CONFIG) {
         return 0U;
     }
-    uint32_t off = offset - MICROS_VIRTIO_MMIO_REG_CONFIG;
+    uint32_t off = offset - VIRTIO_MMIO_REG_CONFIG;
     uint32_t limit = s->config_len != 0U ? s->config_len : (uint32_t)sizeof(s->config);
 
     if (off >= limit || off >= sizeof(s->config)) {
@@ -105,33 +105,33 @@ static uint32_t mock_read32(void *context, uintptr_t base, uint32_t offset)
         return 0U;
     }
     switch (offset) {
-    case MICROS_VIRTIO_MMIO_REG_MAGIC_VALUE:
+    case VIRTIO_MMIO_REG_MAGIC_VALUE:
         return s->magic;
-    case MICROS_VIRTIO_MMIO_REG_VERSION:
+    case VIRTIO_MMIO_REG_VERSION:
         return s->version;
-    case MICROS_VIRTIO_MMIO_REG_DEVICE_ID:
+    case VIRTIO_MMIO_REG_DEVICE_ID:
         return s->device_id;
-    case MICROS_VIRTIO_MMIO_REG_VENDOR_ID:
+    case VIRTIO_MMIO_REG_VENDOR_ID:
         return s->vendor_id;
-    case MICROS_VIRTIO_MMIO_REG_DEVICE_FEATURES:
+    case VIRTIO_MMIO_REG_DEVICE_FEATURES:
         return s->device_features_sel == 0U ? s->features_lo : s->features_hi;
-    case MICROS_VIRTIO_MMIO_REG_QUEUE_NUM_MAX:
+    case VIRTIO_MMIO_REG_QUEUE_NUM_MAX:
         return s->queue_num_max;
-    case MICROS_VIRTIO_MMIO_REG_QUEUE_READY:
+    case VIRTIO_MMIO_REG_QUEUE_READY:
         return s->queue_ready;
-    case MICROS_VIRTIO_MMIO_REG_INTERRUPT_STATUS:
+    case VIRTIO_MMIO_REG_INTERRUPT_STATUS:
         return s->interrupt_status;
-    case MICROS_VIRTIO_MMIO_REG_STATUS:
+    case VIRTIO_MMIO_REG_STATUS:
         return s->status;
-    case MICROS_VIRTIO_MMIO_REG_CONFIG_GENERATION:
+    case VIRTIO_MMIO_REG_CONFIG_GENERATION:
         if (s->tear_config_once != 0U) {
             --s->tear_config_once;
             return s->config_gen + 1U;
         }
         return s->config_gen;
     default:
-        if (offset >= MICROS_VIRTIO_MMIO_REG_CONFIG) {
-            uint32_t off = offset - MICROS_VIRTIO_MMIO_REG_CONFIG;
+        if (offset >= VIRTIO_MMIO_REG_CONFIG) {
+            uint32_t off = offset - VIRTIO_MMIO_REG_CONFIG;
             uint32_t limit = s->config_len != 0U ? s->config_len : (uint32_t)sizeof(s->config);
 
             /* Match QEMU virtio-mmio.c: over-reading past config_len returns 0! */
@@ -150,10 +150,10 @@ static uint32_t mock_read32(void *context, uintptr_t base, uint32_t offset)
 static void mock_handle_rng_notify(struct mock_virtio_slot *s)
 {
     struct micros_virtq_desc *descs = (struct micros_virtq_desc *)(uintptr_t)s->desc_pa;
-    struct micros_virtio_rng_avail *avail =
-        (struct micros_virtio_rng_avail *)(uintptr_t)s->avail_pa;
-    struct micros_virtio_rng_used *used =
-        (struct micros_virtio_rng_used *)(uintptr_t)s->used_pa;
+    struct virtio_rng_avail *avail =
+        (struct virtio_rng_avail *)(uintptr_t)s->avail_pa;
+    struct virtio_rng_used *used =
+        (struct virtio_rng_used *)(uintptr_t)s->used_pa;
     uint16_t head;
     uint32_t want;
     uint32_t give;
@@ -162,7 +162,7 @@ static void mock_handle_rng_notify(struct mock_virtio_slot *s)
     if (s->timeout_notify) {
         return;
     }
-    head = avail->ring[(uint16_t)(avail->idx - 1U) % MICROS_VIRTIO_RNG_QUEUE_SIZE];
+    head = avail->ring[(uint16_t)(avail->idx - 1U) % VIRTIO_RNG_QUEUE_SIZE];
     want = descs[head].len;
     buf = (uint8_t *)(uintptr_t)descs[head].addr;
 
@@ -186,7 +186,7 @@ static void mock_handle_rng_notify(struct mock_virtio_slot *s)
         s->rng_seed = (uint8_t)(s->rng_seed + 0x29U);
     }
 
-    uint16_t slot = used->idx % MICROS_VIRTIO_RNG_QUEUE_SIZE;
+    uint16_t slot = used->idx % VIRTIO_RNG_QUEUE_SIZE;
     used->ring[slot].id = s->bad_used_id ? 1U : (uint32_t)head;
     used->ring[slot].len = give;
     used->idx = (uint16_t)(used->idx + 1U);
@@ -196,10 +196,10 @@ static void mock_handle_rng_notify(struct mock_virtio_slot *s)
 static void mock_handle_9p_notify(struct mock_virtio_slot *s)
 {
     struct micros_virtq_desc *descs = (struct micros_virtq_desc *)(uintptr_t)s->desc_pa;
-    struct micros_virtio_9p_avail *avail =
-        (struct micros_virtio_9p_avail *)(uintptr_t)s->avail_pa;
-    struct micros_virtio_9p_used *used =
-        (struct micros_virtio_9p_used *)(uintptr_t)s->used_pa;
+    struct virtio_9p_avail *avail =
+        (struct virtio_9p_avail *)(uintptr_t)s->avail_pa;
+    struct virtio_9p_used *used =
+        (struct virtio_9p_used *)(uintptr_t)s->used_pa;
     uint16_t head;
     uint16_t cur;
     uint32_t tx_total = 0U;
@@ -211,9 +211,9 @@ static void mock_handle_9p_notify(struct mock_virtio_slot *s)
     if (s->timeout_notify) {
         return;
     }
-    head = avail->ring[(uint16_t)(avail->idx - 1U) % MICROS_VIRTIO_9P_QUEUE_SIZE];
+    head = avail->ring[(uint16_t)(avail->idx - 1U) % VIRTIO_9P_QUEUE_SIZE];
     cur = head;
-    for (uint32_t step = 0U; step < MICROS_VIRTIO_9P_QUEUE_SIZE; ++step) {
+    for (uint32_t step = 0U; step < VIRTIO_9P_QUEUE_SIZE; ++step) {
         struct micros_virtq_desc *d = &descs[cur];
 
         if ((d->flags & MICROS_VIRTQ_DESC_F_WRITE) == 0U) {
@@ -243,7 +243,7 @@ static void mock_handle_9p_notify(struct mock_virtio_slot *s)
         give = rx_total_cap + 1U;
     } else if (give <= rx_total_cap) {
         cur = head;
-        for (uint32_t step = 0U; step < MICROS_VIRTIO_9P_QUEUE_SIZE && rx_written < give; ++step) {
+        for (uint32_t step = 0U; step < VIRTIO_9P_QUEUE_SIZE && rx_written < give; ++step) {
             struct micros_virtq_desc *d = &descs[cur];
 
             if ((d->flags & MICROS_VIRTQ_DESC_F_WRITE) != 0U) {
@@ -261,7 +261,7 @@ static void mock_handle_9p_notify(struct mock_virtio_slot *s)
         }
     }
 
-    uint16_t slot = used->idx % MICROS_VIRTIO_9P_QUEUE_SIZE;
+    uint16_t slot = used->idx % VIRTIO_9P_QUEUE_SIZE;
     used->ring[slot].id = s->bad_used_id ? 3U : (uint32_t)head;
     used->ring[slot].len = give;
     used->idx = (uint16_t)(used->idx + 1U);
@@ -274,45 +274,45 @@ static void mock_handle_blk_notify(struct mock_virtio_slot *s)
     struct micros_virtq_avail *avail = (struct micros_virtq_avail *)(uintptr_t)s->avail_pa;
     struct micros_virtq_used *used = (struct micros_virtq_used *)(uintptr_t)s->used_pa;
     uint16_t head;
-    const struct micros_virtio_blk_req_header *hdr;
+    const struct virtio_blk_req_header *hdr;
     uint8_t *status_ptr;
-    uint8_t status_val = MICROS_VIRTIO_BLK_S_OK;
+    uint8_t status_val = VIRTIO_BLK_S_OK;
 
     if (s->timeout_notify) {
         return;
     }
-    head = avail->ring[(uint16_t)(avail->idx - 1U) % MICROS_VIRTIO_BLK_QUEUE_SIZE];
-    hdr = (const struct micros_virtio_blk_req_header *)(uintptr_t)descs[head].addr;
-    if (hdr->type == MICROS_VIRTIO_BLK_T_FLUSH) {
+    head = avail->ring[(uint16_t)(avail->idx - 1U) % VIRTIO_BLK_QUEUE_SIZE];
+    hdr = (const struct virtio_blk_req_header *)(uintptr_t)descs[head].addr;
+    if (hdr->type == VIRTIO_BLK_T_FLUSH) {
         uint16_t st_idx = descs[head].next;
 
         status_ptr = (uint8_t *)(uintptr_t)descs[st_idx].addr;
         ++s->blk_flushes;
-        *status_ptr = MICROS_VIRTIO_BLK_S_OK;
+        *status_ptr = VIRTIO_BLK_S_OK;
     } else {
         uint16_t data_idx = descs[head].next;
         uint16_t st_idx = descs[data_idx].next;
         uint8_t *data = (uint8_t *)(uintptr_t)descs[data_idx].addr;
         uint32_t len = descs[data_idx].len;
-        uint64_t byte_off = hdr->sector * MICROS_BLK_SECTOR_SIZE;
+        uint64_t byte_off = hdr->sector * BLK_SECTOR_SIZE;
 
         status_ptr = (uint8_t *)(uintptr_t)descs[st_idx].addr;
-        if (s->blk_backing == NULL || byte_off + len > s->blk_sectors * MICROS_BLK_SECTOR_SIZE) {
-            status_val = MICROS_VIRTIO_BLK_S_IOERR;
-        } else if (hdr->type == MICROS_VIRTIO_BLK_T_IN) {
+        if (s->blk_backing == NULL || byte_off + len > s->blk_sectors * BLK_SECTOR_SIZE) {
+            status_val = VIRTIO_BLK_S_IOERR;
+        } else if (hdr->type == VIRTIO_BLK_T_IN) {
             memcpy(data, s->blk_backing + byte_off, len);
-        } else if (hdr->type == MICROS_VIRTIO_BLK_T_OUT) {
-            if ((s->features_lo & MICROS_VIRTIO_BLK_F_RO) != 0U) {
-                status_val = MICROS_VIRTIO_BLK_S_IOERR;
+        } else if (hdr->type == VIRTIO_BLK_T_OUT) {
+            if ((s->features_lo & VIRTIO_BLK_F_RO) != 0U) {
+                status_val = VIRTIO_BLK_S_IOERR;
             } else {
                 memcpy(s->blk_backing + byte_off, data, len);
             }
         } else {
-            status_val = MICROS_VIRTIO_BLK_S_UNSUPP;
+            status_val = VIRTIO_BLK_S_UNSUPP;
         }
         *status_ptr = status_val;
     }
-    uint16_t slot = used->idx % MICROS_VIRTIO_BLK_QUEUE_SIZE;
+    uint16_t slot = used->idx % VIRTIO_BLK_QUEUE_SIZE;
     used->ring[slot].id = (uint32_t)head;
     used->ring[slot].len = 1U;
     used->idx = (uint16_t)(used->idx + 1U);
@@ -328,67 +328,67 @@ static void mock_write32(void *context, uintptr_t base, uint32_t offset, uint32_
         return;
     }
     switch (offset) {
-    case MICROS_VIRTIO_MMIO_REG_DEVICE_FEATURES_SEL:
+    case VIRTIO_MMIO_REG_DEVICE_FEATURES_SEL:
         s->device_features_sel = value;
         break;
-    case MICROS_VIRTIO_MMIO_REG_DRIVER_FEATURES_SEL:
+    case VIRTIO_MMIO_REG_DRIVER_FEATURES_SEL:
         s->driver_features_sel = value;
         break;
-    case MICROS_VIRTIO_MMIO_REG_DRIVER_FEATURES:
+    case VIRTIO_MMIO_REG_DRIVER_FEATURES:
         if (s->driver_features_sel == 0U) {
             s->driver_features_lo = value;
         } else {
             s->driver_features_hi = value;
         }
         break;
-    case MICROS_VIRTIO_MMIO_REG_QUEUE_SEL:
+    case VIRTIO_MMIO_REG_QUEUE_SEL:
         s->queue_sel = value;
         break;
-    case MICROS_VIRTIO_MMIO_REG_QUEUE_NUM:
+    case VIRTIO_MMIO_REG_QUEUE_NUM:
         s->queue_num = value;
         break;
-    case MICROS_VIRTIO_MMIO_REG_QUEUE_READY:
+    case VIRTIO_MMIO_REG_QUEUE_READY:
         s->queue_ready = value;
         break;
-    case MICROS_VIRTIO_MMIO_REG_QUEUE_DESC_LOW:
+    case VIRTIO_MMIO_REG_QUEUE_DESC_LOW:
         s->desc_pa = (s->desc_pa & UINT64_C(0xffffffff00000000)) | (uint64_t)value;
         break;
-    case MICROS_VIRTIO_MMIO_REG_QUEUE_DESC_HIGH:
+    case VIRTIO_MMIO_REG_QUEUE_DESC_HIGH:
         s->desc_pa = (s->desc_pa & UINT64_C(0x00000000ffffffff)) | ((uint64_t)value << 32);
         break;
-    case MICROS_VIRTIO_MMIO_REG_QUEUE_DRIVER_LOW:
+    case VIRTIO_MMIO_REG_QUEUE_DRIVER_LOW:
         s->avail_pa = (s->avail_pa & UINT64_C(0xffffffff00000000)) | (uint64_t)value;
         break;
-    case MICROS_VIRTIO_MMIO_REG_QUEUE_DRIVER_HIGH:
+    case VIRTIO_MMIO_REG_QUEUE_DRIVER_HIGH:
         s->avail_pa = (s->avail_pa & UINT64_C(0x00000000ffffffff)) | ((uint64_t)value << 32);
         break;
-    case MICROS_VIRTIO_MMIO_REG_QUEUE_DEVICE_LOW:
+    case VIRTIO_MMIO_REG_QUEUE_DEVICE_LOW:
         s->used_pa = (s->used_pa & UINT64_C(0xffffffff00000000)) | (uint64_t)value;
         break;
-    case MICROS_VIRTIO_MMIO_REG_QUEUE_DEVICE_HIGH:
+    case VIRTIO_MMIO_REG_QUEUE_DEVICE_HIGH:
         s->used_pa = (s->used_pa & UINT64_C(0x00000000ffffffff)) | ((uint64_t)value << 32);
         break;
-    case MICROS_VIRTIO_MMIO_REG_INTERRUPT_ACK:
+    case VIRTIO_MMIO_REG_INTERRUPT_ACK:
         s->interrupt_status &= ~value;
         ++s->isr_acks;
         break;
-    case MICROS_VIRTIO_MMIO_REG_STATUS:
+    case VIRTIO_MMIO_REG_STATUS:
         if (value == 0U) {
             s->status = 0U;
             s->queue_ready = 0U;
             ++s->resets;
-        } else if (s->reject_features_ok && (value & MICROS_VIRTIO_STATUS_FEATURES_OK) != 0U) {
-            s->status = value & ~MICROS_VIRTIO_STATUS_FEATURES_OK;
+        } else if (s->reject_features_ok && (value & VIRTIO_STATUS_FEATURES_OK) != 0U) {
+            s->status = value & ~VIRTIO_STATUS_FEATURES_OK;
         } else {
             s->status = value;
         }
         break;
-    case MICROS_VIRTIO_MMIO_REG_QUEUE_NOTIFY:
-        if (s->device_id == MICROS_VIRTIO_DEVICE_ID_RNG) {
+    case VIRTIO_MMIO_REG_QUEUE_NOTIFY:
+        if (s->device_id == VIRTIO_DEVICE_ID_RNG) {
             mock_handle_rng_notify(s);
-        } else if (s->device_id == MICROS_VIRTIO_DEVICE_ID_9P) {
+        } else if (s->device_id == VIRTIO_DEVICE_ID_9P) {
             mock_handle_9p_notify(s);
-        } else if (s->device_id == MICROS_VIRTIO_DEVICE_ID_BLOCK) {
+        } else if (s->device_id == VIRTIO_DEVICE_ID_BLOCK) {
             mock_handle_blk_notify(s);
         }
         break;
@@ -422,7 +422,7 @@ static void set_9p_tag(struct mock_virtio_slot *s, const char *tag)
 static bool test_virtio_rng_short_reads_and_fail_closed(void)
 {
     struct mock_virtio_bus bus;
-    struct micros_virtio_mmio_ops ops = {
+    struct virtio_mmio_ops ops = {
         .context = &bus,
         .read8 = mock_read8,
         .read32 = mock_read32,
@@ -434,23 +434,23 @@ static bool test_virtio_rng_short_reads_and_fail_closed(void)
         {.base = 0x10001000U, .size = 0x1000U, .irq_source = 1U},
         {.base = 0x10002000U, .size = 0x1000U, .irq_source = 2U},
     };
-    struct micros_virtio_rng_device dev;
-    struct micros_virtio_rng_dma dma;
+    struct virtio_rng_device dev;
+    struct virtio_rng_dma dma;
     uint8_t out[32];
 
     memset(&bus, 0, sizeof(bus));
     bus.count = 2;
     /* Slot 0: legacy RNG (version 1) -> must be skipped */
     bus.slots[0].base = 0x10001000U;
-    bus.slots[0].magic = MICROS_VIRTIO_MMIO_MAGIC;
+    bus.slots[0].magic = VIRTIO_MMIO_MAGIC;
     bus.slots[0].version = 1U;
-    bus.slots[0].device_id = MICROS_VIRTIO_DEVICE_ID_RNG;
+    bus.slots[0].device_id = VIRTIO_DEVICE_ID_RNG;
     /* Slot 1: modern RNG */
     bus.slots[1].base = 0x10002000U;
-    bus.slots[1].magic = MICROS_VIRTIO_MMIO_MAGIC;
-    bus.slots[1].version = MICROS_VIRTIO_MMIO_VERSION_MODERN;
-    bus.slots[1].device_id = MICROS_VIRTIO_DEVICE_ID_RNG;
-    bus.slots[1].features_hi = MICROS_VIRTIO_F_VERSION_1_HI;
+    bus.slots[1].magic = VIRTIO_MMIO_MAGIC;
+    bus.slots[1].version = VIRTIO_MMIO_VERSION_MODERN;
+    bus.slots[1].device_id = VIRTIO_DEVICE_ID_RNG;
+    bus.slots[1].features_hi = VIRTIO_F_VERSION_1_HI;
     bus.slots[1].queue_num_max = 16U;
     bus.slots[1].rng_seed = 0x42U;
     bus.slots[1].rng_chunk_sizes[0] = 5U;
@@ -458,20 +458,20 @@ static bool test_virtio_rng_short_reads_and_fail_closed(void)
     bus.slots[1].rng_chunk_sizes[2] = 4U;
     bus.slots[1].rng_chunk_sizes[3] = 16U;
 
-    if (!micros_virtio_rng_probe_slots(&dev, &dma, &ops, fdt_slots, 2)) {
+    if (!virtio_rng_probe_slots(&dev, &dma, &ops, fdt_slots, 2)) {
         return false;
     }
     if (!dev.initialized || dev.slot_index != 1U || dev.irq_source != 2U) {
         return false;
     }
     /* Reject invalid lengths */
-    if (micros_virtio_rng_read_bytes(&dev, &ops, out, 0U)
-        || micros_virtio_rng_read_bytes(&dev, &ops, out, MICROS_PLATFORM_ENTROPY_MAX_BYTES + 1U)) {
+    if (virtio_rng_read_bytes(&dev, &ops, out, 0U)
+        || virtio_rng_read_bytes(&dev, &ops, out, MICROS_PLATFORM_ENTROPY_MAX_BYTES + 1U)) {
         return false;
     }
     /* Multi-chunk short read: 5 + 7 + 4 = 16 bytes across 3 virtqueue completions */
     memset(out, 0, sizeof(out));
-    if (!micros_virtio_rng_read_bytes(&dev, &ops, out, 16U)) {
+    if (!virtio_rng_read_bytes(&dev, &ops, out, 16U)) {
         return false;
     }
     if (dev.bytes_generated != 16U || bus.slots[1].isr_acks != 3U) {
@@ -495,14 +495,14 @@ static bool test_virtio_rng_short_reads_and_fail_closed(void)
     }
     /* Bad used_len > want must fail closed and reset device */
     bus.slots[1].oversize_used_len = true;
-    if (micros_virtio_rng_read_bytes(&dev, &ops, out, 8U)) {
+    if (virtio_rng_read_bytes(&dev, &ops, out, 8U)) {
         return false;
     }
     if (dev.initialized || bus.slots[1].status != 0U) {
         return false;
     }
     /* Subsequent read after fail-closed must fail */
-    if (micros_virtio_rng_read_bytes(&dev, &ops, out, 8U)) {
+    if (virtio_rng_read_bytes(&dev, &ops, out, 8U)) {
         return false;
     }
     return true;
@@ -511,7 +511,7 @@ static bool test_virtio_rng_short_reads_and_fail_closed(void)
 static bool test_virtio_9p_tag_and_transact(void)
 {
     struct mock_virtio_bus bus;
-    struct micros_virtio_mmio_ops ops = {
+    struct virtio_mmio_ops ops = {
         .context = &bus,
         .read8 = mock_read8,
         .read32 = mock_read32,
@@ -522,25 +522,25 @@ static bool test_virtio_9p_tag_and_transact(void)
     struct micros_fdt_virtio_slot slot = {
         .base = 0x10007000U, .size = 0x1000U, .irq_source = 7U,
     };
-    struct micros_virtio_9p_device dev;
-    struct micros_virtio_9p_queue_dma qdma;
-    struct micros_virtio_9p_bounce bounce;
+    struct virtio_9p_device dev;
+    struct virtio_9p_queue_dma qdma;
+    struct virtio_9p_bounce bounce;
     uint32_t rx_len = 0U;
 
     memset(&bus, 0, sizeof(bus));
     bus.count = 1;
     bus.slots[0].base = 0x10007000U;
-    bus.slots[0].magic = MICROS_VIRTIO_MMIO_MAGIC;
-    bus.slots[0].version = MICROS_VIRTIO_MMIO_VERSION_MODERN;
-    bus.slots[0].device_id = MICROS_VIRTIO_DEVICE_ID_9P;
-    bus.slots[0].features_lo = MICROS_VIRTIO_9P_F_MOUNT_TAG;
-    bus.slots[0].features_hi = MICROS_VIRTIO_F_VERSION_1_HI;
+    bus.slots[0].magic = VIRTIO_MMIO_MAGIC;
+    bus.slots[0].version = VIRTIO_MMIO_VERSION_MODERN;
+    bus.slots[0].device_id = VIRTIO_DEVICE_ID_9P;
+    bus.slots[0].features_lo = VIRTIO_9P_F_MOUNT_TAG;
+    bus.slots[0].features_hi = VIRTIO_F_VERSION_1_HI;
     bus.slots[0].queue_num_max = 16U;
     bus.slots[0].config_gen = 5U;
     bus.slots[0].tear_config_once = 1U;
     set_9p_tag(&bus.slots[0], "hostshare");
 
-    if (!micros_virtio_9p_init_slot(&dev, &qdma, &ops, 0U, 6U, &slot)) {
+    if (!virtio_9p_init_slot(&dev, &qdma, &ops, 0U, 6U, &slot)) {
         return false;
     }
     if (!dev.initialized || dev.info.tag_len != 9U || strcmp(dev.info.tag, "hostshare") != 0
@@ -556,7 +556,7 @@ static bool test_virtio_9p_tag_and_transact(void)
     }
     bus.slots[0].p9_reply_len = 19U;
 
-    if (!micros_virtio_9p_transact(&dev, &bounce, &ops, 19U, 256U, &rx_len)) {
+    if (!virtio_9p_transact(&dev, &bounce, &ops, 19U, 256U, &rx_len)) {
         return false;
     }
     if (rx_len != 19U || bus.slots[0].p9_last_tx_len != 19U
@@ -574,7 +574,7 @@ static bool test_virtio_9p_tag_and_transact(void)
     memset(bounce.rx, 0, sizeof(bounce.rx));
     bus.slots[0].p9_reply_len = MICROS_P9_MAX_MESSAGE_SIZE;
     rx_len = 0U;
-    if (!micros_virtio_9p_transact(
+    if (!virtio_9p_transact(
             &dev, &bounce, &ops, MICROS_P9_MAX_MESSAGE_SIZE, MICROS_P9_MAX_MESSAGE_SIZE, &rx_len
         )) {
         return false;
@@ -597,21 +597,21 @@ static bool test_virtio_9p_tag_and_transact(void)
 
     /* Reject bad tags (slash or empty) */
     set_9p_tag(&bus.slots[0], "bad/tag");
-    if (micros_virtio_9p_init_slot(&dev, &qdma, &ops, 0U, 6U, &slot)) {
+    if (virtio_9p_init_slot(&dev, &qdma, &ops, 0U, 6U, &slot)) {
         return false;
     }
     set_9p_tag(&bus.slots[0], "");
-    if (micros_virtio_9p_init_slot(&dev, &qdma, &ops, 0U, 6U, &slot)) {
+    if (virtio_9p_init_slot(&dev, &qdma, &ops, 0U, 6U, &slot)) {
         return false;
     }
 
     /* Short reply (< 7 bytes) must fail closed */
     set_9p_tag(&bus.slots[0], "share2");
-    if (!micros_virtio_9p_init_slot(&dev, &qdma, &ops, 0U, 6U, &slot)) {
+    if (!virtio_9p_init_slot(&dev, &qdma, &ops, 0U, 6U, &slot)) {
         return false;
     }
     bus.slots[0].zero_used_len = true;
-    if (micros_virtio_9p_transact(&dev, &bounce, &ops, 19U, 256U, &rx_len)) {
+    if (virtio_9p_transact(&dev, &bounce, &ops, 19U, 256U, &rx_len)) {
         return false;
     }
     if (dev.initialized || bus.slots[0].status != 0U) {
@@ -755,15 +755,15 @@ static void set_blk_capacity(struct mock_virtio_slot *s, uint64_t sectors, uint8
 static bool test_userspace_multidisk_blk(void)
 {
     static struct mock_virtio_bus bus;
-    static _Alignas(4096) struct micros_virtio_blk_dma primary_dma;
-    static _Alignas(4096) struct micros_virtio_blk_dma sec_dmas[2];
+    static _Alignas(4096) struct virtio_blk_dma primary_dma;
+    static _Alignas(4096) struct virtio_blk_dma sec_dmas[2];
     static uint8_t disk0_img[16 * 512];
     static uint8_t disk1_img[32 * 512];
     static uint8_t disk2_img[24 * 512];
-    struct micros_virtio_blk_device primary_dev;
-    struct micros_virtio_blk_device sec_devs[2];
+    struct virtio_blk_device primary_dev;
+    struct virtio_blk_device sec_devs[2];
     struct micros_fdt_virtio_slot slots[8];
-    struct micros_virtio_mmio_ops ops = {
+    struct virtio_mmio_ops ops = {
         .context = &bus,
         .read8 = mock_read8,
         .read32 = mock_read32,
@@ -785,25 +785,25 @@ static bool test_userspace_multidisk_blk(void)
         slots[i].size = UINT64_C(0x1000);
         slots[i].irq_source = (uint32_t)i + 1U;
         bus.slots[i].base = (uintptr_t)slots[i].base;
-        bus.slots[i].magic = MICROS_VIRTIO_MMIO_MAGIC;
-        bus.slots[i].version = MICROS_VIRTIO_MMIO_VERSION_MODERN;
+        bus.slots[i].magic = VIRTIO_MMIO_MAGIC;
+        bus.slots[i].version = VIRTIO_MMIO_VERSION_MODERN;
         bus.slots[i].queue_num_max = 16U;
-        bus.slots[i].features_hi = MICROS_VIRTIO_F_VERSION_1_HI;
+        bus.slots[i].features_hi = VIRTIO_F_VERSION_1_HI;
     }
-    bus.slots[4].device_id = MICROS_VIRTIO_DEVICE_ID_RNG;
-    bus.slots[5].device_id = MICROS_VIRTIO_DEVICE_ID_BLOCK;
-    bus.slots[5].features_lo = MICROS_VIRTIO_BLK_F_RO;
+    bus.slots[4].device_id = VIRTIO_DEVICE_ID_RNG;
+    bus.slots[5].device_id = VIRTIO_DEVICE_ID_BLOCK;
+    bus.slots[5].features_lo = VIRTIO_BLK_F_RO;
     set_blk_capacity(&bus.slots[5], 24U, disk2_img);
-    bus.slots[6].device_id = MICROS_VIRTIO_DEVICE_ID_BLOCK;
-    bus.slots[6].features_lo = MICROS_VIRTIO_BLK_F_FLUSH;
+    bus.slots[6].device_id = VIRTIO_DEVICE_ID_BLOCK;
+    bus.slots[6].features_lo = VIRTIO_BLK_F_FLUSH;
     set_blk_capacity(&bus.slots[6], 32U, disk1_img);
-    bus.slots[7].device_id = MICROS_VIRTIO_DEVICE_ID_BLOCK;
-    bus.slots[7].features_lo = MICROS_VIRTIO_BLK_F_FLUSH;
+    bus.slots[7].device_id = VIRTIO_DEVICE_ID_BLOCK;
+    bus.slots[7].features_lo = VIRTIO_BLK_F_FLUSH;
     set_blk_capacity(&bus.slots[7], 16U, disk0_img);
 
     /* Primary BLK service probes descending -> MUST bind slot 7 (hd0, 16 sectors)! */
-    micros_virtio_blk_reset(&primary_dev);
-    if (!micros_virtio_blk_probe_and_init_slots(&primary_dev, &primary_dma, &ops, slots, 8U)) {
+    virtio_blk_reset(&primary_dev);
+    if (!virtio_blk_probe_and_init_slots(&primary_dev, &primary_dma, &ops, slots, 8U)) {
         return false;
     }
     if (primary_dev.slot_index != 7U || primary_dev.info.capacity_sectors != 16U) {
@@ -812,34 +812,34 @@ static bool test_userspace_multidisk_blk(void)
 
     /* Secondary user-space VFS disks bind slots 6 & 5 without touching primary slot 7 */
     uint32_t hd0_resets_before = bus.slots[7].resets;
-    if (!micros_virtio_blk_init_mapped(&sec_devs[0], &sec_dmas[0], &ops, (uintptr_t)slots[6].base, 6U, 7U)
-        || !micros_virtio_blk_init_mapped(&sec_devs[1], &sec_dmas[1], &ops, (uintptr_t)slots[5].base, 5U, 6U)
+    if (!virtio_blk_init_mapped(&sec_devs[0], &sec_dmas[0], &ops, (uintptr_t)slots[6].base, 6U, 7U)
+        || !virtio_blk_init_mapped(&sec_devs[1], &sec_dmas[1], &ops, (uintptr_t)slots[5].base, 5U, 6U)
         || bus.slots[7].resets != hd0_resets_before) {
         return false;
     }
     if (
         sec_devs[0].info.capacity_sectors != 32U
-        || (sec_devs[0].info.flags & MICROS_BLK_INFO_FLAG_FLUSH) == 0U
-        || (sec_devs[0].info.flags & MICROS_BLK_INFO_FLAG_READ_ONLY) != 0U
+        || (sec_devs[0].info.flags & BLK_INFO_FLAG_FLUSH) == 0U
+        || (sec_devs[0].info.flags & BLK_INFO_FLAG_READ_ONLY) != 0U
         || sec_devs[1].info.capacity_sectors != 24U
-        || (sec_devs[1].info.flags & MICROS_BLK_INFO_FLAG_READ_ONLY) == 0U
+        || (sec_devs[1].info.flags & BLK_INFO_FLAG_READ_ONLY) == 0U
     ) {
         return false;
     }
 
     /* RO write rejected, OOB rejected, valid RW + Flush on secondary disk 0 isolated from hd0 */
-    if (micros_virtio_blk_transfer(&sec_devs[1], &ops, MICROS_BLK_TRANSFER_WRITE, 0U, 1U)
-        || micros_virtio_blk_transfer(&sec_devs[0], &ops, MICROS_BLK_TRANSFER_READ, 32U, 1U)) {
+    if (virtio_blk_transfer(&sec_devs[1], &ops, BLK_TRANSFER_WRITE, 0U, 1U)
+        || virtio_blk_transfer(&sec_devs[0], &ops, BLK_TRANSFER_READ, 32U, 1U)) {
         return false;
     }
     memset(sec_dmas[0].bounce, 0x5A, 1024U);
-    if (!micros_virtio_blk_transfer(&sec_devs[0], &ops, MICROS_BLK_TRANSFER_WRITE, 2U, 2U)
-        || !micros_virtio_blk_flush(&sec_devs[0], &ops)
+    if (!virtio_blk_transfer(&sec_devs[0], &ops, BLK_TRANSFER_WRITE, 2U, 2U)
+        || !virtio_blk_flush(&sec_devs[0], &ops)
         || bus.slots[6].blk_flushes != 1U) {
         return false;
     }
     memset(sec_dmas[0].bounce, 0, 1024U);
-    if (!micros_virtio_blk_transfer(&sec_devs[0], &ops, MICROS_BLK_TRANSFER_READ, 2U, 2U)) {
+    if (!virtio_blk_transfer(&sec_devs[0], &ops, BLK_TRANSFER_READ, 2U, 2U)) {
         return false;
     }
     if (sec_dmas[0].bounce[0] != 0x5AU || sec_dmas[0].bounce[1023] != 0x5AU

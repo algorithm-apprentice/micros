@@ -145,7 +145,7 @@ int setns(int ns_id, int nstype)
     } else if (nstype == CLONE_NEWPID) {
         ns_cap = (int)MICROS_PID_NS_CAPACITY;
     } else if (nstype == CLONE_NEWNET) {
-        ns_cap = (int)MICROS_NET_NS_CAPACITY;
+        ns_cap = (int)NET_NS_CAPACITY;
     } else {
         return micros_posix_set_errno(EINVAL);
     }

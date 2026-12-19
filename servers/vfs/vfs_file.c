@@ -211,7 +211,7 @@ static bool read_file_page(
             return false;
         }
     }
-    if (response.result != MICROS_RAMFS_RESULT_OK) {
+    if (response.result != RAMFS_RESULT_OK) {
         *result = response.failure == MICROS_VFS_RESULT_NO_SPACE ? MICROS_VM_FILE_NO_SPACE : MICROS_VM_FILE_IO;
         return response.failure != MICROS_VFS_RESULT_OK;
     }

@@ -95,7 +95,7 @@ static enum micros_vfs_core_error vnet_exchange(
     uint32_t *v1_out
 )
 {
-    int max_attempts = (cmd == MICROS_NET_SOCK_CREATE) ? 2 : 1;
+    int max_attempts = (cmd == NET_SOCK_CREATE) ? 2 : 1;
 
     *res_out = MICROS_VFS_RESULT_IO;
     if (v0_out != NULL) {
@@ -131,7 +131,7 @@ static enum micros_vfs_core_error vnet_exchange(
                 if (rerr != MICROS_VFS_CORE_OK) {
                     return rerr;
                 }
-                if (cmd == MICROS_NET_SOCK_CREATE && rotated && attempt + 1 < max_attempts) {
+                if (cmd == NET_SOCK_CREATE && rotated && attempt + 1 < max_attempts) {
                     continue;
                 }
                 *res_out = MICROS_VFS_RESULT_CONN_RESET;
@@ -144,8 +144,8 @@ static enum micros_vfs_core_error vnet_exchange(
         }
 
         vfs_zero_bytes(&msg, sizeof(msg));
-        msg.type = MICROS_NET_MESSAGE_SOCKET;
-        vnet_wr32_le(&msg.payload[0], MICROS_NET_PROTOCOL_VERSION);
+        msg.type = NET_MESSAGE_SOCKET;
+        vnet_wr32_le(&msg.payload[0], NET_PROTOCOL_VERSION);
         vnet_wr32_le(&msg.payload[4], cmd);
         vnet_wr32_le(&msg.payload[8], handle);
         vnet_wr32_le(&msg.payload[12], arg0);
@@ -172,14 +172,14 @@ static enum micros_vfs_core_error vnet_exchange(
             if (rerr != MICROS_VFS_CORE_OK) {
                 return rerr;
             }
-            if (cmd == MICROS_NET_SOCK_CREATE && rotated && attempt + 1 < max_attempts) {
+            if (cmd == NET_SOCK_CREATE && rotated && attempt + 1 < max_attempts) {
                 continue;
             }
             *res_out = MICROS_VFS_RESULT_CONN_RESET;
             return MICROS_VFS_CORE_OK;
         }
-        if (msg.type != MICROS_NET_MESSAGE_RESULT
-            || vnet_rd32_le(&msg.payload[0]) != MICROS_NET_PROTOCOL_VERSION) {
+        if (msg.type != NET_MESSAGE_RESULT
+            || vnet_rd32_le(&msg.payload[0]) != NET_PROTOCOL_VERSION) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         *res_out = (enum micros_vfs_result)(int32_t)vnet_rd32_le(&msg.payload[4]);
@@ -207,8 +207,8 @@ static void vnet_close_handle(
         return;
     }
     vfs_zero_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_NET_MESSAGE_CLOSE;
-    vnet_wr32_le(&msg.payload[0], MICROS_NET_PROTOCOL_VERSION);
+    msg.type = NET_MESSAGE_CLOSE;
+    vnet_wr32_le(&msg.payload[0], NET_PROTOCOL_VERSION);
     vnet_wr32_le(&msg.payload[4], handle);
     (void)io->net_call(io->context, &msg);
 }
@@ -285,7 +285,7 @@ enum micros_vfs_core_error vfs_net_handle_create(
         | (proc->euid == 0U ? 0x8000U : 0U);
     uint8_t caller_net_ns = state->container[process_slot].net_ns;
     enum micros_vfs_core_error err = vnet_exchange(
-        state, io, MICROS_NET_SOCK_CREATE, domain, arg0, caller_net_ns, 0U, 0U, &res, &new_h, &v1
+        state, io, NET_SOCK_CREATE, domain, arg0, caller_net_ns, 0U, 0U, &res, &new_h, &v1
     );
 
     if (err != MICROS_VFS_CORE_OK) {
@@ -385,7 +385,7 @@ static enum micros_vfs_core_error vnet_try_accept(
     enum micros_vfs_core_error err = vnet_exchange(
         state,
         io,
-        MICROS_NET_SOCK_ACCEPT,
+        NET_SOCK_ACCEPT,
         sock->net_handle,
         0U,
         0U,
@@ -465,7 +465,7 @@ static enum micros_vfs_core_error vnet_try_send_buf(
     enum micros_vfs_core_error err = vnet_exchange(
         state,
         io,
-        MICROS_NET_SOCK_SEND,
+        NET_SOCK_SEND,
         sock->net_handle,
         msg_flags,
         payload_len,
@@ -496,7 +496,7 @@ static enum micros_vfs_core_error vnet_try_recv_buf(
     enum micros_vfs_core_error err = vnet_exchange(
         state,
         io,
-        MICROS_NET_SOCK_RECV,
+        NET_SOCK_RECV,
         sock->net_handle,
         msg_flags,
         cap,
@@ -585,7 +585,7 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         err = vnet_exchange(
-            state, io, MICROS_NET_SOCK_BIND, sock->net_handle, 0U, 0U,
+            state, io, NET_SOCK_BIND, sock->net_handle, 0U, 0U,
             MICROS_GRANT_PERMISSION_READ, sizeof(struct micros_vfs_socket_wire), &res, &v0, &v1
         );
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
@@ -603,7 +603,7 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             return MICROS_VFS_CORE_OK;
         }
         err = vnet_exchange(
-            state, io, MICROS_NET_SOCK_LISTEN, sock->net_handle, request->argument, 0U,
+            state, io, NET_SOCK_LISTEN, sock->net_handle, request->argument, 0U,
             0U, 0U, &res, &v0, &v1
         );
         if (err != MICROS_VFS_CORE_OK) return err;
@@ -688,7 +688,7 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
         err = vnet_exchange(
-            state, io, MICROS_NET_SOCK_CONNECT, sock->net_handle, nonblock ? 1U : 0U, 0U,
+            state, io, NET_SOCK_CONNECT, sock->net_handle, nonblock ? 1U : 0U, 0U,
             MICROS_GRANT_PERMISSION_READ, sizeof(struct micros_vfs_socket_wire), &res, &v0, &v1
         );
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
@@ -890,7 +890,7 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             return MICROS_VFS_CORE_OK;
         }
         err = vnet_exchange(
-            state, io, MICROS_NET_SOCK_SHUTDOWN, sock->net_handle, request->argument, 0U,
+            state, io, NET_SOCK_SHUTDOWN, sock->net_handle, request->argument, 0U,
             0U, 0U, &res, &v0, &v1
         );
         if (err != MICROS_VFS_CORE_OK) return err;
@@ -903,7 +903,7 @@ enum micros_vfs_core_error vfs_net_handle_socket(
     case MICROS_VFS_SOCKET_GETSOCKNAME:
     case MICROS_VFS_SOCKET_GETPEERNAME: {
         uint32_t cmd = request->command == MICROS_VFS_SOCKET_GETSOCKNAME
-            ? MICROS_NET_SOCK_GETSOCKNAME : MICROS_NET_SOCK_GETPEERNAME;
+            ? NET_SOCK_GETSOCKNAME : NET_SOCK_GETPEERNAME;
 
         if (request->argument != 0 || request->grant == 0
             || request->count != sizeof(struct micros_vfs_socket_wire)) {
@@ -982,7 +982,7 @@ enum micros_vfs_core_error vfs_net_handle_socket(
         }
         state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
         err = vnet_exchange(
-            state, io, MICROS_NET_SOCK_GETSOCKOPT, sock->net_handle, level, opt,
+            state, io, NET_SOCK_GETSOCKOPT, sock->net_handle, level, opt,
             MICROS_GRANT_PERMISSION_WRITE, sizeof(struct micros_vfs_socket_wire), &res, &v0, &v1
         );
         if (err != MICROS_VFS_CORE_OK) {
@@ -1069,7 +1069,7 @@ enum micros_vfs_core_error vfs_net_handle_socket(
             wire->data_len = 4U;
         }
         err = vnet_exchange(
-            state, io, MICROS_NET_SOCK_SETSOCKOPT, sock->net_handle, level, opt,
+            state, io, NET_SOCK_SETSOCKOPT, sock->net_handle, level, opt,
             MICROS_GRANT_PERMISSION_READ, sizeof(struct micros_vfs_socket_wire), &res, &v0, &v1
         );
         state->client_page_owner = MICROS_VFS_PAGE_FREE;
@@ -1260,16 +1260,16 @@ void vfs_net_poll_masks(
 {
     uint16_t m = sock->net_poll_mask;
 
-    if (want_in && (m & (MICROS_NET_POLL_IN | MICROS_NET_POLL_HUP | MICROS_NET_POLL_ERR)) != 0U) {
+    if (want_in && (m & (NET_POLL_IN | NET_POLL_HUP | NET_POLL_ERR)) != 0U) {
         *got_in = true;
     }
-    if (want_out && (m & (MICROS_NET_POLL_OUT | MICROS_NET_POLL_ERR)) != 0U) {
+    if (want_out && (m & (NET_POLL_OUT | NET_POLL_ERR)) != 0U) {
         *got_out = true;
     }
-    if ((m & MICROS_NET_POLL_HUP) != 0U) {
+    if ((m & NET_POLL_HUP) != 0U) {
         *got_hup = true;
     }
-    if ((m & MICROS_NET_POLL_ERR) != 0U) {
+    if ((m & NET_POLL_ERR) != 0U) {
         *got_err = true;
     }
 }
@@ -1293,7 +1293,7 @@ void vfs_net_refresh_poll_masks(
             io,
             state->net_endpoint,
             state->client_page,
-            sizeof(struct micros_net_poll_snapshot),
+            sizeof(struct net_poll_snapshot),
             MICROS_GRANT_PERMISSION_WRITE,
             &grant,
             &gres
@@ -1307,8 +1307,8 @@ void vfs_net_refresh_poll_masks(
         return;
     }
     vfs_zero_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_NET_MESSAGE_POLL_MASKS;
-    vnet_wr32_le(&msg.payload[0], MICROS_NET_PROTOCOL_VERSION);
+    msg.type = NET_MESSAGE_POLL_MASKS;
+    vnet_wr32_le(&msg.payload[0], NET_PROTOCOL_VERSION);
     vnet_wr32_le(&msg.payload[4], grant);
     bool ok = io->net_call(io->context, &msg);
 
@@ -1318,11 +1318,11 @@ void vfs_net_refresh_poll_masks(
         (void)vnet_try_rotate(state, io, NULL);
         return;
     }
-    if (msg.type == MICROS_NET_MESSAGE_RESULT
+    if (msg.type == NET_MESSAGE_RESULT
         && (enum micros_vfs_result)(int32_t)vnet_rd32_le(&msg.payload[4]) == MICROS_VFS_RESULT_OK) {
-        const struct micros_net_poll_snapshot *snap =
-            (const struct micros_net_poll_snapshot *)state->client_page;
-        uint32_t n = snap->count < MICROS_NET_POLL_CAPACITY ? snap->count : MICROS_NET_POLL_CAPACITY;
+        const struct net_poll_snapshot *snap =
+            (const struct net_poll_snapshot *)state->client_page;
+        uint32_t n = snap->count < NET_POLL_CAPACITY ? snap->count : NET_POLL_CAPACITY;
 
         for (size_t s = 0; s < MICROS_VFS_SOCKET_CAPACITY; ++s) {
             if (state->sockets[s].state == MICROS_VFS_SOCK_FREE || state->sockets[s].net_handle == 0U) {
@@ -1364,20 +1364,20 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
         reply.request_type = w.req_type;
 
         if (w.op == MICROS_VFS_SOCK_WAIT_CONNECT) {
-            if ((sock->net_poll_mask & (MICROS_NET_POLL_OUT | MICROS_NET_POLL_ERR | MICROS_NET_POLL_HUP))
+            if ((sock->net_poll_mask & (NET_POLL_OUT | NET_POLL_ERR | NET_POLL_HUP))
                 == 0U) {
                 break;
             }
             vfs_socket_unlink_waiter(state, pslot);
             enum micros_vfs_result conn_res = MICROS_VFS_RESULT_OK;
 
-            if ((sock->net_poll_mask & (MICROS_NET_POLL_ERR | MICROS_NET_POLL_HUP)) != 0U) {
+            if ((sock->net_poll_mask & (NET_POLL_ERR | NET_POLL_HUP)) != 0U) {
                 uint32_t v0 = 0U, v1 = 0U;
                 enum micros_vfs_result gopt_res = MICROS_VFS_RESULT_OK;
 
                 state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
                 (void)vnet_exchange(
-                    state, io, MICROS_NET_SOCK_GETSOCKOPT, sock->net_handle,
+                    state, io, NET_SOCK_GETSOCKOPT, sock->net_handle,
                     MICROS_VFS_SOL_SOCKET, MICROS_VFS_SO_ERROR,
                     MICROS_GRANT_PERMISSION_WRITE, sizeof(struct micros_vfs_socket_wire),
                     &gopt_res, &v0, &v1
@@ -1403,7 +1403,7 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
             continue;
         }
         /* MICROS_VFS_SOCK_WAIT_SEND */
-        if ((sock->net_poll_mask & (MICROS_NET_POLL_OUT | MICROS_NET_POLL_ERR | MICROS_NET_POLL_HUP)) == 0U) {
+        if ((sock->net_poll_mask & (NET_POLL_OUT | NET_POLL_ERR | NET_POLL_HUP)) == 0U) {
             break;
         }
         state->client_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
@@ -1468,7 +1468,7 @@ static enum micros_vfs_core_error vnet_wake_socket_waiters(
         struct micros_vfs_socket_waiter w = state->waiters[pslot].socket;
         struct micros_vfs_result_action reply;
 
-        if ((sock->net_poll_mask & (MICROS_NET_POLL_IN | MICROS_NET_POLL_ERR | MICROS_NET_POLL_HUP)) == 0U) {
+        if ((sock->net_poll_mask & (NET_POLL_IN | NET_POLL_ERR | NET_POLL_HUP)) == 0U) {
             break;
         }
         vfs_zero_bytes(&reply, sizeof(reply));
@@ -1642,14 +1642,14 @@ enum micros_vfs_core_error micros_vfs_reset_net_sockets(
         if (sock->state == MICROS_VFS_SOCK_FREE || sock->net_handle == 0U) {
             continue;
         }
-        if (sock->net_ns > 0U && sock->net_ns < MICROS_NET_NS_CAPACITY) {
+        if (sock->net_ns > 0U && sock->net_ns < NET_NS_CAPACITY) {
             released_ns_mask |= (uint8_t)(UINT8_C(1) << sock->net_ns);
         }
         sock->net_handle = 0U;
         sock->net_reset = 1U;
         sock->state = MICROS_VFS_SOCK_CLOSED_PEER;
         sock->so_error = MICROS_VFS_RESULT_CONN_RESET;
-        sock->net_poll_mask = MICROS_NET_POLL_ERR | MICROS_NET_POLL_HUP | MICROS_NET_POLL_IN;
+        sock->net_poll_mask = NET_POLL_ERR | NET_POLL_HUP | NET_POLL_IN;
         sock->net_ns = 0U;
         while (sock->tx_waiter_first != 0U) {
             enum micros_vfs_core_error werr = vnet_fail_waiter_reset(
@@ -1670,7 +1670,7 @@ enum micros_vfs_core_error micros_vfs_reset_net_sockets(
             }
         }
     }
-    for (uint8_t ns = 1U; ns < MICROS_NET_NS_CAPACITY; ++ns) {
+    for (uint8_t ns = 1U; ns < NET_NS_CAPACITY; ++ns) {
         uint8_t bit = (uint8_t)(UINT8_C(1) << ns);
 
         if ((released_ns_mask & bit) == 0U || (state->net_ns_used_mask & bit) == 0U) {

@@ -13,17 +13,17 @@ static bool run_model(uint64_t seed)
     memset(selected, 0, sizeof(*selected));
     selected->seed = seed;
     selected->random_state = seed;
-    selected->trace_hash = MICROS_RAMFS_SEED_FNV_OFFSET;
-    selected->capacity_file_slot = MICROS_RAMFS_NODE_NONE;
+    selected->trace_hash = RAMFS_SEED_FNV_OFFSET;
+    selected->capacity_file_slot = RAMFS_NODE_NONE;
     ramfs_model_initialize_reference(&selected->reference);
     MODEL_EXPECT(
         selected,
-        micros_ramfs_state_initialize(
+        ramfs_state_initialize(
             &selected->production,
             UINT32_C(0x00001005),
             seed_info->seed_image,
             seed_info->seed_image_size
-        ) == MICROS_RAMFS_CORE_OK
+        ) == RAMFS_CORE_OK
     );
     MODEL_EXPECT(selected, ramfs_model_compare_state(selected));
 
@@ -46,7 +46,7 @@ static bool run_model(uint64_t seed)
                         &selected->reference,
                         selected->capacity_file_slot
                     ),
-                    logical * MICROS_RAMFS_BLOCK_SIZE,
+                    logical * RAMFS_BLOCK_SIZE,
                     &byte,
                     1
                 )

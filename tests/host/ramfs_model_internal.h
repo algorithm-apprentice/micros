@@ -35,18 +35,18 @@ struct reference_node {
     uint16_t parent;
     uint16_t name_length;
     uint64_t size;
-    uint8_t name[MICROS_RAMFS_NAME_MAX];
-    uint16_t blocks[MICROS_RAMFS_BLOCK_CAPACITY];
+    uint8_t name[RAMFS_NAME_MAX];
+    uint16_t blocks[RAMFS_BLOCK_CAPACITY];
 };
 
 struct reference_state {
     bool mounted;
     uint16_t node_count;
     uint16_t allocated_block_count;
-    struct reference_node nodes[MICROS_RAMFS_NODE_CAPACITY];
-    uint16_t block_owner[MICROS_RAMFS_BLOCK_CAPACITY];
-    uint16_t block_logical[MICROS_RAMFS_BLOCK_CAPACITY];
-    uint8_t data[MICROS_RAMFS_BLOCK_CAPACITY][MICROS_RAMFS_BLOCK_SIZE];
+    struct reference_node nodes[RAMFS_NODE_CAPACITY];
+    uint16_t block_owner[RAMFS_BLOCK_CAPACITY];
+    uint16_t block_logical[RAMFS_BLOCK_CAPACITY];
+    uint8_t data[RAMFS_BLOCK_CAPACITY][RAMFS_BLOCK_SIZE];
 };
 
 struct model_fields {
@@ -125,12 +125,12 @@ uint64_t ramfs_model_reference_handle(
     uint16_t slot
 );
 
-enum micros_ramfs_result ramfs_model_reference_mount(
+enum ramfs_result ramfs_model_reference_mount(
     struct reference_state *reference,
     struct model_fields *fields
 );
 
-enum micros_ramfs_result ramfs_model_reference_lookup(
+enum ramfs_result ramfs_model_reference_lookup(
     struct reference_state *reference,
     uint64_t start_handle,
     uint64_t root_handle,
@@ -139,7 +139,7 @@ enum micros_ramfs_result ramfs_model_reference_lookup(
     struct model_fields *fields
 );
 
-enum micros_ramfs_result ramfs_model_reference_create(
+enum ramfs_result ramfs_model_reference_create(
     struct reference_state *reference,
     uint32_t type,
     uint64_t parent_handle,
@@ -149,7 +149,7 @@ enum micros_ramfs_result ramfs_model_reference_create(
     struct model_fields *fields
 );
 
-enum micros_ramfs_result ramfs_model_reference_write(
+enum ramfs_result ramfs_model_reference_write(
     struct reference_state *reference,
     uint64_t handle,
     uint64_t offset,
@@ -158,7 +158,7 @@ enum micros_ramfs_result ramfs_model_reference_write(
     struct model_fields *fields
 );
 
-enum micros_ramfs_result ramfs_model_reference_read(
+enum ramfs_result ramfs_model_reference_read(
     const struct reference_state *reference,
     uint64_t handle,
     uint64_t offset,
@@ -167,7 +167,7 @@ enum micros_ramfs_result ramfs_model_reference_read(
     struct model_fields *fields
 );
 
-enum micros_ramfs_result ramfs_model_reference_getdents(
+enum ramfs_result ramfs_model_reference_getdents(
     const struct reference_state *reference,
     uint64_t handle,
     uint64_t cursor,
@@ -176,7 +176,7 @@ enum micros_ramfs_result ramfs_model_reference_getdents(
     struct model_fields *fields
 );
 
-enum micros_ramfs_result ramfs_model_reference_putnode(
+enum ramfs_result ramfs_model_reference_putnode(
     struct reference_state *reference,
     uint64_t handle,
     uint32_t count
