@@ -10,8 +10,11 @@ MINIX structures and algorithms as the engineering reference. Both the v0.1
 single-hart shell baseline (`test-qemu-shell`: `init`, `sh`, `echo`, `cat`,
 `ls`, `ps`) and the complete v1.0 IEEE Std 1003.1-2024 + XSI 4-hart 11-service
 full-OS + multi-board FDT/storage/packaging system (Milestones 0-15) are
-delivered and retained as regression baselines; active v2.0 work follows
-Milestones 16-21 in [the roadmap](docs/roadmap.md).
+delivered and retained as regression baselines; active v2.0 work focuses on
+`kernel/`, `servers/`, and user-space drivers while freezing self-authored
+`user/posix_*` expansion and transitioning userland to **NetBSD** + upstream
+Clang/LLD per [ADR-0267](docs/adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md)
+and [the roadmap](docs/roadmap.md).
 
 ## First-principles and evidence discipline
 

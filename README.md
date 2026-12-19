@@ -79,10 +79,15 @@ tracks their closure; [ADR-0081](docs/adr/0081-complete-posix-compatible-system-
 defines final compatibility.
 
 Permanent non-goals are MINIX source/binary/syscall-number compatibility,
-copying MINIX or NetBSD source, and claiming production hardening or formal
-verification without separate evidence. Physical RISC-V hardware remains
-optional future platform work beyond QEMU `virt`, not a prerequisite for POSIX
-source compatibility.
+copying MINIX, Linux, or BSD source into `kernel/` or `servers/`, and claiming
+production hardening or formal verification without separate evidence. Under
+[ADR-0267](docs/adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md),
+active v2.0 engineering focuses on the microkernel, core user-space services,
+and hardware drivers (`kernel/` + `servers/`), freezing self-authored
+`user/posix_*` expansion and reusing permissively licensed **NetBSD** userland
+with upstream Clang/LLD in strictly segregated userland recipes. Physical RISC-V
+hardware remains optional future platform work beyond QEMU `virt`, not a
+prerequisite for POSIX source compatibility.
 
 Development is documentation-first, test-first and independently reviewed,
 one dependency-ready outcome at a time. Accepted decisions and their history
