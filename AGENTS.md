@@ -63,13 +63,14 @@ current task is a review.
 Before planning or editing:
 
 1. Read [README.md](README.md).
-2. Read [the system overview](docs/architecture/system-overview.md).
-3. Read [the development DAG](docs/architecture/development-dag.md).
-4. Read [the roadmap](docs/roadmap.md).
-5. Read [the ADR index](docs/adr/README.md) and ADRs relevant to the touched
+2. Read [the system invariants](docs/architecture/system-invariants.md).
+3. Read [the system overview](docs/architecture/system-overview.md).
+4. Read [the development DAG](docs/architecture/development-dag.md).
+5. Read [the roadmap](docs/roadmap.md).
+6. Read [the ADR index](docs/adr/README.md) and ADRs relevant to the touched
    subsystem (including [ADR-0147](docs/adr/0147-pragmatic-delivery-and-v0-1-unblocking.md)).
-6. Read [the testing strategy](docs/testing-strategy.md).
-7. Read [the AI-native workflow](docs/development/ai-native-workflow.md).
+7. Read [the testing strategy](docs/testing-strategy.md).
+8. Read [the AI-native workflow](docs/development/ai-native-workflow.md).
 
 Do not infer architecture from MINIX when an Accepted `micros` ADR defines a
 different choice.
@@ -144,6 +145,11 @@ coherent outcome is delivered in **one pull request by default**.
   handles; never re-validate trusted internal structs, pass redundant `NULL`
   checks on static singletons, or run whole-table invariant scanners on
   ordinary runtime paths.
+- Enforce all [system invariants](docs/architecture/system-invariants.md),
+  including zero implicit freestanding RV64 memory libcalls in `arch/`,
+  `kernel/`, `servers/`, and `lib/virtio/` (`tools/check_no_libcalls.py`), and
+  use concise subsystem prefixes (never `micros_`/`MICROS_`) for new or
+  refactored internal symbols outside the public cross-boundary ABI.
 
 ## Repository behavior
 

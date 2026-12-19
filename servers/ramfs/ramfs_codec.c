@@ -9,7 +9,9 @@ void ramfs_zero_bytes(void *storage, size_t size)
 
 void ramfs_copy_bytes(void *destination, const void *source, size_t size)
 {
-    micros_runtime_memcpy(destination, source, size);
+    if (destination != source) {
+        micros_runtime_memcpy(destination, source, size);
+    }
 }
 
 bool ramfs_bytes_are_zero(const uint8_t *bytes, size_t size)
@@ -248,7 +250,7 @@ enum micros_ramfs_protocol_status micros_ramfs_decode_request(
     default:
         return MICROS_RAMFS_PROTOCOL_INVARIANT;
     }
-    *request = decoded;
+    ramfs_copy_bytes(request, &decoded, sizeof(*request));
     return MICROS_RAMFS_PROTOCOL_OK;
 }
 
@@ -294,7 +296,7 @@ enum micros_ramfs_core_error micros_ramfs_build_result(
     ramfs_write_u64_le(&built.payload[32], position);
     ramfs_write_u32_le(&built.payload[40], count);
     ramfs_write_u32_le(&built.payload[44], mode);
-    *message = built;
+    ramfs_copy_bytes(message, &built, sizeof(*message));
     return MICROS_RAMFS_CORE_OK;
 }
 
@@ -306,9 +308,10 @@ enum micros_ramfs_core_error ramfs_prepare_reply(
 )
 {
     struct micros_ramfs_reply_action candidate;
-    struct ramfs_result_fields empty = {0};
+    struct ramfs_result_fields empty;
 
     if (result != MICROS_RAMFS_RESULT_OK) {
+        ramfs_zero_bytes(&empty, sizeof(empty));
         fields = &empty;
     }
     ramfs_zero_bytes(&candidate, sizeof(candidate));
@@ -329,6 +332,6 @@ enum micros_ramfs_core_error ramfs_prepare_reply(
     }
     candidate.active = true;
     candidate.reply_token = request->reply_token;
-    *action = candidate;
+    ramfs_copy_bytes(action, &candidate, sizeof(*action));
     return MICROS_RAMFS_CORE_OK;
 }

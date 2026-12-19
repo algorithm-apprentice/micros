@@ -87,9 +87,14 @@ void micros_mfs_handle_request(
     struct micros_ipc_message *response
 )
 {
-    struct mfs_request call = {.state = state, .backend = backend, .message = request};
+    struct mfs_request call;
     enum micros_mfs_result result;
     uint32_t type;
+
+    micros_runtime_memset(&call, 0, sizeof(call));
+    call.state = state;
+    call.backend = backend;
+    call.message = request;
 
     if (response == NULL || request == NULL) {
         return;
@@ -123,7 +128,8 @@ void micros_mfs_handle_request(
         }
         state->edit_count = 0;
     }
-    *response = (struct micros_ipc_message){.type = MICROS_MFS_MESSAGE_RESULT};
+    micros_runtime_memset(response, 0, sizeof(*response));
+    response->type = MICROS_MFS_MESSAGE_RESULT;
     mfs_write_u32_le(response->payload, MICROS_MFS_PROTOCOL_VERSION);
     mfs_write_u32_le(&response->payload[4], type);
     mfs_write_u32_le(&response->payload[8], (uint32_t)(int32_t)result);

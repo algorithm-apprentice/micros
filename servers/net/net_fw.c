@@ -626,7 +626,7 @@ void net_fw_remove_iface(struct micros_net_state *state, uint8_t ns, uint8_t ifa
             continue;
         }
         if (write_idx != i) {
-            fw->rules[write_idx] = fw->rules[i];
+            net_copy(&fw->rules[write_idx], &fw->rules[i], sizeof(fw->rules[0]));
         }
         ++write_idx;
     }
@@ -984,7 +984,7 @@ enum micros_vfs_result net_cfg_fw_dispatch(
             }
             insert_idx = (size_t)(req->id_or_pos - 1U);
             for (size_t k = fw->rule_count; k > insert_idx; --k) {
-                fw->rules[k] = fw->rules[k - 1U];
+                net_copy(&fw->rules[k], &fw->rules[k - 1U], sizeof(fw->rules[0]));
             }
         }
         struct micros_net_fw_rule r;
@@ -1014,7 +1014,7 @@ enum micros_vfs_result net_cfg_fw_dispatch(
             net_copy(r.dst_ip, req->ip_b, 16U);
             fw_mask_ip(r.dst_ip, dst_pfx, family);
         }
-        fw->rules[insert_idx] = r;
+        net_copy(&fw->rules[insert_idx], &r, sizeof(fw->rules[0]));
         ++fw->rule_count;
         if (val_out != NULL) {
             *val_out = r.id;
@@ -1028,7 +1028,7 @@ enum micros_vfs_result net_cfg_fw_dispatch(
         for (uint16_t i = 0; i < fw->rule_count; ++i) {
             if (fw->rules[i].id == req->id_or_pos) {
                 for (uint16_t k = i; k + 1U < fw->rule_count; ++k) {
-                    fw->rules[k] = fw->rules[k + 1U];
+                    net_copy(&fw->rules[k], &fw->rules[k + 1U], sizeof(fw->rules[0]));
                 }
                 --fw->rule_count;
                 net_zero(&fw->rules[fw->rule_count], sizeof(fw->rules[0]));

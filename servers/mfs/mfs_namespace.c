@@ -158,7 +158,9 @@ static enum micros_mfs_result search_directory(
     const uint32_t blocks = (uint32_t)(mfs_inode(request, dir)->size / MICROS_MFS_BLOCK_SIZE);
     uint32_t position = 0;
 
-    *search = (struct directory_search){.found = UINT32_MAX, .free = UINT32_MAX};
+    micros_runtime_memset(search, 0, sizeof(*search));
+    search->found = UINT32_MAX;
+    search->free = UINT32_MAX;
     for (uint32_t i = 0; i < blocks; ++i) {
         const union micros_mfs_block *block;
         enum micros_mfs_result result = read_directory_block(request, dir, i, &block);
@@ -177,7 +179,7 @@ static enum micros_mfs_result search_directory(
                     search->free = position;
                 }
             } else if (name == NULL ? position >= 2 : names_match(entry, name)) {
-                search->entry = *entry;
+                micros_runtime_memcpy(&search->entry, entry, sizeof(*entry));
                 search->found = position;
                 return MICROS_MFS_RESULT_OK;
             }
@@ -213,19 +215,27 @@ static enum micros_mfs_result edit_dirent(
     if (block == NULL || inode == NULL) {
         return MICROS_MFS_RESULT_IO;
     }
-    block->dirents[position % MICROS_MFS_DIRENTS_PER_BLOCK] = *entry;
+    micros_runtime_memcpy(
+        &block->dirents[position % MICROS_MFS_DIRENTS_PER_BLOCK], entry, sizeof(*entry)
+    );
     if (end > inode->size) {
         inode->size = end;
     }
     return MICROS_MFS_RESULT_OK;
 }
 
-static struct micros_mfs_dirent make_entry(uint32_t ino, uint16_t type, const struct component *name)
+static void make_entry(
+    struct micros_mfs_dirent *entry,
+    uint32_t ino,
+    uint16_t type,
+    const struct component *name
+)
 {
-    struct micros_mfs_dirent entry = {.inode = ino, .file_type = type, .name_len = name->length};
-
-    micros_runtime_memcpy(entry.name, name->bytes, name->length);
-    return entry;
+    micros_runtime_memset(entry, 0, sizeof(*entry));
+    entry->inode = ino;
+    entry->file_type = type;
+    entry->name_len = name->length;
+    micros_runtime_memcpy(entry->name, name->bytes, name->length);
 }
 
 static void reply_with_node(struct mfs_request *request, uint32_t ino)
@@ -271,11 +281,22 @@ enum micros_mfs_result mfs_lookup(struct mfs_request *request)
 
 enum micros_mfs_result mfs_initialize_directory(struct mfs_request *request, uint32_t ino, uint32_t parent)
 {
-    const struct micros_mfs_dirent dot = {.inode = ino, .file_type = MICROS_MFS_DTYPE_DIR,
-                                         .name = ".", .name_len = 1};
-    const struct micros_mfs_dirent dotdot = {.inode = parent, .file_type = MICROS_MFS_DTYPE_DIR,
-                                            .name = "..", .name_len = 2};
-    enum micros_mfs_result result = edit_dirent(request, ino, 0, &dot);
+    struct micros_mfs_dirent dot;
+    struct micros_mfs_dirent dotdot;
+    enum micros_mfs_result result;
+
+    micros_runtime_memset(&dot, 0, sizeof(dot));
+    dot.inode = ino;
+    dot.file_type = MICROS_MFS_DTYPE_DIR;
+    dot.name_len = 1;
+    dot.name[0] = '.';
+    micros_runtime_memset(&dotdot, 0, sizeof(dotdot));
+    dotdot.inode = parent;
+    dotdot.file_type = MICROS_MFS_DTYPE_DIR;
+    dotdot.name_len = 2;
+    dotdot.name[0] = '.';
+    dotdot.name[1] = '.';
+    result = edit_dirent(request, ino, 0, &dot);
 
     return result == MICROS_MFS_RESULT_OK ? edit_dirent(request, ino, 1, &dotdot) : result;
 }
@@ -352,12 +373,19 @@ enum micros_mfs_result mfs_create(struct mfs_request *request)
     if (inode == NULL) {
         return MICROS_MFS_RESULT_IO;
     }
-    *inode = (struct micros_mfs_disk_inode){
-        .mode = mode | permissions, .generation = inode->generation + 1,
-        .uid = mfs_read_u32_le(payload + (symlink ? 32 : 24)),
-        .gid = mfs_read_u32_le(payload + (symlink ? 36 : 28)), .nlink = directory ? 2 : 1,
-        .atime = timestamp, .mtime = timestamp, .ctime = timestamp,
-    };
+    {
+        uint32_t next_gen = inode->generation + 1;
+
+        micros_runtime_memset(inode, 0, sizeof(*inode));
+        inode->mode = mode | permissions;
+        inode->generation = next_gen;
+        inode->uid = mfs_read_u32_le(payload + (symlink ? 32 : 24));
+        inode->gid = mfs_read_u32_le(payload + (symlink ? 36 : 28));
+        inode->nlink = directory ? 2 : 1;
+        inode->atime = timestamp;
+        inode->mtime = timestamp;
+        inode->ctime = timestamp;
+    }
     if (directory) {
         result = mfs_initialize_directory(request, ino, dir);
     } else if (symlink) {
@@ -366,7 +394,7 @@ enum micros_mfs_result mfs_create(struct mfs_request *request)
     if (result != MICROS_MFS_RESULT_OK) {
         return result;
     }
-    entry = make_entry(ino, mfs_dirent_type(mode), &name);
+    make_entry(&entry, ino, mfs_dirent_type(mode), &name);
     result = edit_dirent(request, dir, search.free, &entry);
     if (result != MICROS_MFS_RESULT_OK) {
         return result;
@@ -418,7 +446,7 @@ enum micros_mfs_result mfs_link(struct mfs_request *request)
     if (result != MICROS_MFS_RESULT_NOT_FOUND) {
         return result == MICROS_MFS_RESULT_OK ? MICROS_MFS_RESULT_EXISTS : result;
     }
-    entry = make_entry(ino, type, &name);
+    make_entry(&entry, ino, type, &name);
     result = edit_dirent(request, dir, search.free, &entry);
     if (result != MICROS_MFS_RESULT_OK) {
         return result;
@@ -508,7 +536,12 @@ enum micros_mfs_result mfs_unlink(struct mfs_request *request)
             return result;
         }
     }
-    result = edit_dirent(request, dir, search.found, &(const struct micros_mfs_dirent){0});
+    {
+        struct micros_mfs_dirent empty_entry;
+
+        micros_runtime_memset(&empty_entry, 0, sizeof(empty_entry));
+        result = edit_dirent(request, dir, search.found, &empty_entry);
+    }
     if (result != MICROS_MFS_RESULT_OK) {
         return result;
     }
@@ -550,12 +583,13 @@ static enum micros_mfs_result move_link(
     bool replacing = destination->found != UINT32_MAX;
     uint64_t timestamp = mfs_read_u64_le(request->message->payload + 40);
     uint32_t position = destination->found;
-    struct micros_mfs_dirent entry = make_entry(ino, source->entry.file_type, new_name);
+    struct micros_mfs_dirent entry;
     enum micros_mfs_result result;
     struct micros_mfs_disk_inode *old_parent;
     struct micros_mfs_disk_inode *new_parent;
     struct micros_mfs_disk_inode *target;
 
+    make_entry(&entry, ino, source->entry.file_type, new_name);
     if (!replacing) {
         position = old_dir == new_dir ? source->found : destination->free;
     }
@@ -564,7 +598,10 @@ static enum micros_mfs_result move_link(
         return result;
     }
     if (old_dir != new_dir || position != source->found) {
-        result = edit_dirent(request, old_dir, source->found, &(const struct micros_mfs_dirent){0});
+        struct micros_mfs_dirent empty_entry;
+
+        micros_runtime_memset(&empty_entry, 0, sizeof(empty_entry));
+        result = edit_dirent(request, old_dir, source->found, &empty_entry);
         if (result != MICROS_MFS_RESULT_OK) {
             return result;
         }
@@ -576,8 +613,14 @@ static enum micros_mfs_result move_link(
         }
     }
     if (directory && old_dir != new_dir) {
-        const struct micros_mfs_dirent dotdot = {.inode = new_dir, .file_type = MICROS_MFS_DTYPE_DIR,
-                                                .name_len = 2, .name = ".."};
+        struct micros_mfs_dirent dotdot;
+
+        micros_runtime_memset(&dotdot, 0, sizeof(dotdot));
+        dotdot.inode = new_dir;
+        dotdot.file_type = MICROS_MFS_DTYPE_DIR;
+        dotdot.name_len = 2;
+        dotdot.name[0] = '.';
+        dotdot.name[1] = '.';
         result = edit_dirent(request, ino, 1, &dotdot);
         if (result != MICROS_MFS_RESULT_OK) {
             return result;
@@ -708,13 +751,14 @@ enum micros_mfs_result mfs_getdents(struct mfs_request *request)
             }
             if (block->dirents[slot].inode != 0) {
                 if (ext) {
-                    struct micros_mfs_dirent_ext rec = {
-                        .inode = block->dirents[slot].inode,
-                        .generation = mfs_inode(request, block->dirents[slot].inode)->generation,
-                        .name_len = block->dirents[slot].name_len,
-                        .file_type = block->dirents[slot].file_type,
-                        .reserved = 0,
-                    };
+                    struct micros_mfs_dirent_ext rec;
+
+                    micros_runtime_memset(&rec, 0, sizeof(rec));
+                    rec.inode = block->dirents[slot].inode;
+                    rec.generation = mfs_inode(request, block->dirents[slot].inode)->generation;
+                    rec.name_len = block->dirents[slot].name_len;
+                    rec.file_type = block->dirents[slot].file_type;
+                    rec.reserved = 0;
 
                     micros_runtime_memcpy(rec.name, block->dirents[slot].name, MICROS_MFS_NAME_MAX);
                     micros_runtime_memcpy(request->state->bounce + written, &rec, rec_size);

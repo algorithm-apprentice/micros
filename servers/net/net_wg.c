@@ -711,7 +711,7 @@ static __attribute__((noinline)) void wg_handle_response(
     net_wg_kdf2(t_send, t_recv, ck, NULL, 0U);
     net_wg_zero(&peer->prev, sizeof(peer->prev));
     if (peer->cur.valid) {
-        peer->prev = peer->cur;
+        net_copy(&peer->prev, &peer->cur, sizeof(peer->prev));
     }
     net_wg_zero(&peer->cur, sizeof(peer->cur));
     peer->cur.valid = true;
@@ -825,9 +825,9 @@ static __attribute__((noinline)) void wg_handle_transport(
     if (sess == &peer->next) {
         net_wg_zero(&peer->prev, sizeof(peer->prev));
         if (peer->cur.valid) {
-            peer->prev = peer->cur;
+            net_copy(&peer->prev, &peer->cur, sizeof(peer->prev));
         }
-        peer->cur = peer->next;
+        net_copy(&peer->cur, &peer->next, sizeof(peer->cur));
         net_wg_zero(&peer->next, sizeof(peer->next));
         sess = &peer->cur;
         peer->latest_handshake_ms = now_ms;
@@ -1363,7 +1363,7 @@ enum micros_vfs_result net_cfg_wg_dispatch(
                 if (other->allowed[j].family == fam && other->allowed[j].prefix_len == pfx
                     && net_eq(other->allowed[j].ip, masked, 16U)) {
                     for (size_t m = j + 1U; m < other->allowed_count; ++m) {
-                        other->allowed[m - 1U] = other->allowed[m];
+                        net_copy(&other->allowed[m - 1U], &other->allowed[m], sizeof(other->allowed[0]));
                     }
                     --other->allowed_count;
                     net_zero(&other->allowed[other->allowed_count], sizeof(other->allowed[0]));
@@ -1392,14 +1392,15 @@ enum micros_vfs_result net_cfg_wg_dispatch(
 
     case MICROS_NET_CFG_WG_FLUSH: {
         /* Preserve CSPRNG entropy pool (ratcheted forward) and TAI64N monotonicity across flush. */
-        struct net_wg_rng saved_rng = wg->rng;
+        struct net_wg_rng saved_rng;
         uint32_t saved_tai = wg->tai_bump;
         uint8_t ts[8];
 
+        net_copy(&saved_rng, &wg->rng, sizeof(saved_rng));
         net_wg_zero(wg, sizeof(*wg));
         wg->mtu = MICROS_NET_WG_MTU_DEFAULT;
         wg->listen_port = 51820U;
-        wg->rng = saved_rng;
+        net_copy(&wg->rng, &saved_rng, sizeof(wg->rng));
         wg->tai_bump = saved_tai;
         net_wg_zero(&saved_rng, sizeof(saved_rng));
         wg_wr64_le(ts, wg_now_ms(io));

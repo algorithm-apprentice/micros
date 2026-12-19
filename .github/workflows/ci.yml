@@ -164,6 +164,7 @@ jobs:
           "${MICROS_PYTHON}" -E -S -B tools/python_host_runtime.py --metadata
           cmake --workflow --preset test-qemu-smoke
           cmake --workflow --preset test-qemu-shell
+          "${MICROS_PYTHON}" -E -S -B tools/check_no_libcalls.py --objdump /usr/lib/llvm-18/bin/llvm-objdump --build-dir build/riscv64-shell-test --min-objects 150
           cmake --workflow --preset test-qemu-shell-sifive-u
           cmake --workflow --preset test-qemu-posix-conformance
           cmake --workflow --preset test-qemu-net
@@ -222,3 +223,6 @@ jobs:
           export CMAKE_BUILD_PARALLEL_LEVEL="$(nproc)"
           "${MICROS_PYTHON}" -E -S -B tools/python_host_runtime.py --metadata
           cmake --workflow --preset "test-qemu-os-full-${{ matrix.suite }}"
+          if [ "${{ matrix.suite }}" = "core" ]; then
+            "${MICROS_PYTHON}" -E -S -B tools/check_no_libcalls.py --objdump /usr/lib/llvm-18/bin/llvm-objdump --build-dir build/riscv64-os-full-test --min-objects 300
+          fi

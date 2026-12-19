@@ -92,10 +92,13 @@ enum micros_mfs_result mfs_mkfs(struct mfs_request *request)
     for (uint32_t block = mfs_data_end(state); block < state->sb.total_blocks; ++block) {
         mfs_bitmap_set(zmap->bytes, block);
     }
-    *root = (struct micros_mfs_disk_inode){
-        .mode = MICROS_MFS_MODE_DIRECTORY | 0755, .generation = 1, .nlink = 2,
-        .atime = timestamp, .mtime = timestamp, .ctime = timestamp,
-    };
+    micros_runtime_memset(root, 0, sizeof(*root));
+    root->mode = MICROS_MFS_MODE_DIRECTORY | 0755;
+    root->generation = 1;
+    root->nlink = 2;
+    root->atime = timestamp;
+    root->mtime = timestamp;
+    root->ctime = timestamp;
     result = mfs_initialize_directory(request, MICROS_MFS_ROOT_INODE, MICROS_MFS_ROOT_INODE);
     if (result != MICROS_MFS_RESULT_OK) {
         return result;

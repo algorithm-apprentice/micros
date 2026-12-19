@@ -359,7 +359,7 @@ static bool blk_fetch_block(
                 int16_t next = state->cache[last].lru_next;
 
                 blk_hash_remove(state, moved_blk);
-                state->cache[slot] = state->cache[last];
+                blk_copy_bytes(&state->cache[slot], &state->cache[last], sizeof(state->cache[slot]));
                 if (prev != BLK_INDEX_NONE) {
                     state->cache[prev].lru_next = slot;
                 } else if (state->lru_head == (int16_t)last) {

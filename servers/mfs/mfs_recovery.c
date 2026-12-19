@@ -272,8 +272,11 @@ static enum micros_mfs_result reconcile(
     struct micros_mfs_state *state = request->state;
     const uint8_t *old_imap = state->metadata[MICROS_MFS_IMAP_BLOCK - 1].bytes;
     const uint8_t *old_zmap = state->metadata[MICROS_MFS_ZMAP_BLOCK - 1].bytes;
-    uint8_t new_imap[MICROS_MFS_INODE_CAPACITY / 8] = {1};
+    uint8_t new_imap[MICROS_MFS_INODE_CAPACITY / 8];
     union micros_mfs_block *edit;
+
+    micros_runtime_memset(new_imap, 0, sizeof(new_imap));
+    new_imap[0] = 1U;
 
     for (uint32_t ino = 0; ino < MICROS_MFS_INODE_CAPACITY; ++ino) {
         const struct micros_mfs_disk_inode *inode = mfs_inode(request, ino);
@@ -324,7 +327,10 @@ static enum micros_mfs_result reconcile(
             if (orphan == NULL) {
                 return MICROS_MFS_RESULT_IO;
             }
-            *orphan = (struct micros_mfs_disk_inode){.generation = orphan->generation};
+            uint32_t gen = orphan->generation;
+
+            micros_runtime_memset(orphan, 0, sizeof(*orphan));
+            orphan->generation = gen;
             request->reply.value[0] += ino != 0;
         }
     }
