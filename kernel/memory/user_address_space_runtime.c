@@ -27,11 +27,7 @@ _Static_assert(sizeof(release_selection.bitmap) * 8 == MICROS_FRAME_ALLOCATOR_MA
                "release bitmap must cover every managed frame");
 
 static void clear_scratch_bitmap(uint64_t *bitmap, size_t word_count) {
-    size_t index;
-
-    for (index = 0; index < word_count; ++index) {
-        bitmap[index] = 0;
-    }
+    micros_user_address_space_clear_bitmap(bitmap, word_count);
 }
 
 #ifdef MICROS_BUILD_USER_ADDRESS_SPACE_TEST
@@ -355,6 +351,231 @@ _Noreturn void micros_user_address_space_panic_invariant(const char *reason) {
     uintptr_t hart_id = hart == NULL ? 0 : hart->hardware_id;
 
     MICROS_PANIC(hart_id, reason);
+}
+
+/* ---- Page table & managed-range primitives ---- */
+
+_Static_assert(sizeof(struct micros_user_address_space_page_table) == MICROS_SV39_PAGE_SIZE,
+               "user page tables must occupy one base page");
+
+bool micros_user_address_space_bytes_equal(
+    const void *left,
+    const void *right,
+    size_t size
+)
+{
+    const uint8_t *a = left;
+    const uint8_t *b = right;
+    size_t i = 0U;
+
+#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline) \
+    && __has_builtin(__builtin_assume_aligned)
+    if ((((uintptr_t)a | (uintptr_t)b) & 7U) == 0U) {
+        while (size - i >= 8U) {
+            uint64_t wa;
+            uint64_t wb;
+
+            __builtin_memcpy_inline(
+                &wa, (const uint64_t *)__builtin_assume_aligned(a + i, 8U), 8U
+            );
+            __builtin_memcpy_inline(
+                &wb, (const uint64_t *)__builtin_assume_aligned(b + i, 8U), 8U
+            );
+            if (wa != wb) {
+                return false;
+            }
+            i += 8U;
+        }
+    }
+#endif
+    for (; i < size; ++i) {
+        if (a[i] != b[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void micros_user_address_space_clear_page(uint64_t physical_address)
+{
+    uint64_t *words = (uint64_t *)micros_phys_to_virt(physical_address);
+
+    for (size_t index = 0U; index < MICROS_SV39_PAGE_SIZE / sizeof(uint64_t); ++index) {
+        words[index] = 0U;
+    }
+}
+
+bool micros_user_address_space_user_page_is_valid(uint64_t virtual_address)
+{
+    return (virtual_address >= MICROS_USER_VIRTUAL_BASE
+            && virtual_address < MICROS_USER_VIRTUAL_END
+            && (virtual_address & (MICROS_SV39_PAGE_SIZE - 1U)) == 0U
+            && micros_sv39_virtual_address_is_canonical(virtual_address));
+}
+
+bool micros_user_address_space_user_byte_address_is_valid(uint64_t virtual_address)
+{
+    return (virtual_address >= MICROS_USER_VIRTUAL_BASE
+            && virtual_address < MICROS_USER_VIRTUAL_END
+            && micros_sv39_virtual_address_is_canonical(virtual_address));
+}
+
+bool micros_user_address_space_permissions_are_valid(uint32_t permissions)
+{
+    const uint32_t allowed =
+        MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE | MICROS_SV39_PERMISSION_EXECUTE;
+
+    return (permissions != 0U && (permissions & ~allowed) == 0U
+            && ((permissions & MICROS_SV39_PERMISSION_WRITE) == 0U
+                || (permissions & MICROS_SV39_PERMISSION_READ) != 0U)
+            && ((permissions & (MICROS_SV39_PERMISSION_WRITE | MICROS_SV39_PERMISSION_EXECUTE))
+                != (MICROS_SV39_PERMISSION_WRITE | MICROS_SV39_PERMISSION_EXECUTE)));
+}
+
+bool micros_user_address_space_frame_index(
+    const struct micros_frame_ownership *ledger,
+    uint64_t physical_address,
+    uint64_t *frame_index
+)
+{
+    size_t first = 0U;
+    size_t end;
+
+    if (ledger == NULL || frame_index == NULL
+        || (physical_address & (MICROS_SV39_PAGE_SIZE - 1U)) != 0U) {
+        return false;
+    }
+    end = ledger->managed_range_count;
+    if (end == 1U) {
+        const struct micros_frame_range_snapshot *range = &ledger->managed_ranges[0];
+
+        if (physical_address >= range->base) {
+            uint64_t offset = (physical_address - range->base) / MICROS_SV39_PAGE_SIZE;
+
+            if (offset < range->frame_count) {
+                *frame_index = range->bitmap_offset + offset;
+                return *frame_index < ledger->managed_frame_count;
+            }
+        }
+        return false;
+    }
+    while (first < end) {
+        size_t middle = first + (end - first) / 2U;
+        const struct micros_frame_range_snapshot *range = &ledger->managed_ranges[middle];
+
+        if (physical_address < range->base) {
+            end = middle;
+        } else {
+            uint64_t offset = (physical_address - range->base) / MICROS_SV39_PAGE_SIZE;
+
+            if (offset >= range->frame_count) {
+                first = middle + 1U;
+            } else {
+                *frame_index = range->bitmap_offset + offset;
+                return *frame_index < ledger->managed_frame_count;
+            }
+        }
+    }
+    return false;
+}
+
+bool micros_user_address_space_physical_address(
+    const struct micros_frame_ownership *ledger,
+    uint64_t frame_index,
+    uint64_t *physical_address
+)
+{
+    size_t first = 0U;
+    size_t end;
+
+    if (ledger == NULL || physical_address == NULL || frame_index >= ledger->managed_frame_count) {
+        return false;
+    }
+    end = ledger->managed_range_count;
+    if (end == 1U) {
+        const struct micros_frame_range_snapshot *range = &ledger->managed_ranges[0];
+
+        if (frame_index >= range->bitmap_offset) {
+            uint64_t offset = frame_index - range->bitmap_offset;
+
+            if (offset < range->frame_count) {
+                *physical_address = range->base + offset * MICROS_SV39_PAGE_SIZE;
+                return true;
+            }
+        }
+        return false;
+    }
+    while (first < end) {
+        size_t middle = first + (end - first) / 2U;
+        const struct micros_frame_range_snapshot *range = &ledger->managed_ranges[middle];
+
+        if (frame_index < range->bitmap_offset) {
+            end = middle;
+        } else {
+            uint64_t offset = frame_index - range->bitmap_offset;
+
+            if (offset >= range->frame_count) {
+                first = middle + 1U;
+            } else {
+                *physical_address = range->base + offset * MICROS_SV39_PAGE_SIZE;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+enum micros_user_address_space_error
+micros_user_address_space_decode_pte(uint64_t pte, struct micros_sv39_decoded_pte *decoded)
+{
+    if (micros_sv39_decode_pte(pte, decoded) != MICROS_SV39_OK) {
+        return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
+    }
+    return MICROS_USER_ADDRESS_SPACE_OK;
+}
+
+enum micros_user_address_space_error micros_user_address_space_read_page_indices(
+    uint64_t virtual_address, struct micros_user_address_space_page_indices *indices
+)
+{
+    if (indices == NULL
+        || micros_sv39_vpn_index(virtual_address, 2, &indices->root) != MICROS_SV39_OK
+        || indices->root >= MICROS_SV39_USER_ROOT_SLOT_COUNT
+        || micros_sv39_vpn_index(virtual_address, 1, &indices->middle) != MICROS_SV39_OK
+        || micros_sv39_vpn_index(virtual_address, 0, &indices->leaf) != MICROS_SV39_OK) {
+        return MICROS_USER_ADDRESS_SPACE_ERROR_RANGE;
+    }
+    return MICROS_USER_ADDRESS_SPACE_OK;
+}
+
+void micros_user_address_space_clear_bitmap(uint64_t *bitmap, size_t word_count)
+{
+    for (size_t index = 0U; index < word_count; ++index) {
+        bitmap[index] = 0U;
+    }
+}
+
+bool micros_user_address_space_bitmap_contains(
+    const uint64_t *bitmap, size_t word_count, uint64_t frame_index
+)
+{
+    size_t word_index = (size_t)(frame_index / 64U);
+
+    return (bitmap != NULL && word_index < word_count
+            && (bitmap[word_index] & (UINT64_C(1) << (frame_index % 64U))) != 0U);
+}
+
+bool micros_user_address_space_bitmap_add(
+    uint64_t *bitmap, size_t word_count, uint64_t frame_index
+)
+{
+    size_t word_index = (size_t)(frame_index / 64U);
+
+    if (bitmap == NULL || word_index >= word_count) {
+        return false;
+    }
+    bitmap[word_index] |= UINT64_C(1) << (frame_index % 64U);
+    return true;
 }
 
 enum micros_user_address_space_error micros_user_address_space_require_idle(

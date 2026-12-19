@@ -144,7 +144,7 @@ enum micros_frame_ownership_error micros_frame_ownership_release(
     if (error != MICROS_FRAME_OWNERSHIP_OK) {
         return error;
     }
-    error = micros_frame_ownership_selected_record(ownership, frame_index, &stored_owner);
+    error = micros_frame_ownership_selected_record_prevalidated(ownership, frame_index, &stored_owner);
     if (error != MICROS_FRAME_OWNERSHIP_OK) {
         return error;
     }
@@ -223,7 +223,7 @@ collect_process_release_summary(
                 continue;
             }
             frame_index = (uint64_t)word_index * 64 + bit_index;
-            error = micros_frame_ownership_selected_record(ownership, frame_index, &owner);
+            error = micros_frame_ownership_selected_record_prevalidated(ownership, frame_index, &owner);
             if (error != MICROS_FRAME_OWNERSHIP_OK) {
                 return error;
             }

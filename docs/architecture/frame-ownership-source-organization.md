@@ -125,16 +125,16 @@ implementation does not change:
 
 ## Production source map
 
+Under [ADR-0266](../adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)
+(Phase S3c), the frame-ownership modules are consolidated by lifecycle phase:
+
 | Path | Owned responsibility |
 | --- | --- |
-| `kernel/frame_ownership.c` | Owner construction, process/owner predicates, pristine allocator binding, immutable geometry and frame-index primitives, initialized-state checks, low-level allocator-bit primitives, and ledger initialization |
-| `kernel/frame_ownership_validation.c` | Complete allocator-ledger validation, read-only lookup and process counting, handed-off phase preflight, distinct-frame validation, and exact VM process-set resolution |
-| `kernel/frame_ownership_bootstrap.c` | Bootstrap allocation, exact release, and atomic selected process-frame release |
-| `kernel/frame_ownership_handoff.c` | Per-frame plan staging, complete wired-process-user staging, resulting-owner calculation, and irreversible handoff preflight/commit |
-| `kernel/frame_ownership_vm_claim.c` | Post-handoff free-frame claim preflight and prevalidated commit |
-| `kernel/frame_ownership_vm_freeze.c` | Exact data/table capacity checks and prevalidated transferable-to-process freeze commit |
-| `kernel/frame_ownership_vm_release.c` | Transferable rollback release and exact process-owned data/table release |
-| `kernel/frame_ownership_internal.h` | Sole private production contract shared by the frame-ownership modules |
+| `kernel/memory/frame_ownership.c` | Owner construction, process/owner predicates, pristine allocator binding, immutable geometry and single-range fast-path frame-index primitives, 64-bit word byte helpers, initialized-state checks, low-level allocator-bit primitives, and ledger initialization |
+| `kernel/memory/frame_ownership_validation.c` | Complete allocator-ledger validation, read-only lookup and prevalidated fast lookup/record helpers, process counting, handed-off phase preflight, distinct-frame validation, and exact VM process-set resolution |
+| `kernel/memory/frame_ownership_bootstrap.c` | Bootstrap allocation, exact release, and atomic selected process-frame release |
+| `kernel/memory/frame_ownership_handoff.c` | Per-frame plan staging, complete wired-process-user staging, irreversible handoff preflight/commit, post-handoff VM free-frame claim, freeze/fork-clone, transferable rollback release, process release, and exec rebind transitions |
+| `kernel/memory/frame_ownership_internal.h` | Sole private production contract shared by the frame-ownership modules |
 
 `frame_ownership.c` is the low-level ledger leaf. It owns canonical encoding,
 allocator geometry, address/index translation, and primitive bit changes but
@@ -190,10 +190,7 @@ changes.
 | `frame_ownership.c` | `micros_frame_owner_make_kernel`, `micros_frame_owner_make_process`, `micros_frame_ownership_initialize` |
 | `frame_ownership_validation.c` | `micros_frame_ownership_lookup`, `micros_frame_ownership_count_process`, `micros_frame_ownership_validate` |
 | `frame_ownership_bootstrap.c` | `micros_frame_ownership_allocate`, `micros_frame_ownership_release`, `micros_frame_ownership_release_process_set` |
-| `frame_ownership_handoff.c` | `micros_frame_ownership_prepare_handoff`, `micros_frame_ownership_prepare_wired_process_user_set`, `micros_frame_ownership_complete_handoff` |
-| `frame_ownership_vm_claim.c` | `micros_frame_ownership_vm_claim_preflight`, `micros_frame_ownership_vm_claim_commit_prevalidated` |
-| `frame_ownership_vm_freeze.c` | `micros_frame_ownership_vm_freeze_preflight`, `micros_frame_ownership_vm_freeze_commit_prevalidated` |
-| `frame_ownership_vm_release.c` | `micros_frame_ownership_vm_release_transferable_preflight`, `micros_frame_ownership_vm_release_transferable_commit_prevalidated`, `micros_frame_ownership_vm_release_process_preflight`, `micros_frame_ownership_vm_release_process_commit_prevalidated` |
+| `frame_ownership_handoff.c` | `micros_frame_ownership_prepare_handoff`, `micros_frame_ownership_prepare_wired_process_user_set`, `micros_frame_ownership_complete_handoff`, `micros_frame_ownership_vm_claim_preflight`, `micros_frame_ownership_vm_claim_commit_prevalidated`, `micros_frame_ownership_vm_freeze_preflight`, `micros_frame_ownership_vm_freeze_commit_prevalidated`, `micros_frame_ownership_vm_fork_clone_preflight`, `micros_frame_ownership_vm_fork_clone_commit_prevalidated`, `micros_frame_ownership_vm_release_transferable_preflight`, `micros_frame_ownership_vm_release_transferable_commit_prevalidated`, `micros_frame_ownership_vm_release_process_preflight`, `micros_frame_ownership_vm_release_process_commit_prevalidated`, `micros_frame_ownership_vm_rebind_process_preflight`, `micros_frame_ownership_vm_rebind_process_commit_prevalidated` |
 
 The QEMU test symbol
 `micros_frame_ownership_runtime_run_self_test` remains owned by
@@ -236,15 +233,6 @@ frame_ownership_bootstrap -> frame_ownership_validation
 
 frame_ownership_handoff -> frame_ownership
 frame_ownership_handoff -> frame_ownership_validation
-
-frame_ownership_vm_claim -> frame_ownership
-frame_ownership_vm_claim -> frame_ownership_validation
-
-frame_ownership_vm_freeze -> frame_ownership
-frame_ownership_vm_freeze -> frame_ownership_validation
-
-frame_ownership_vm_release -> frame_ownership
-frame_ownership_vm_release -> frame_ownership_validation
 ```
 
 No mutation owner calls another mutation owner. Validation never calls an

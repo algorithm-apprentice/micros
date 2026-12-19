@@ -104,6 +104,20 @@ micros_frame_ownership_selected_record(
     struct micros_frame_owner *owner
 );
 
+enum micros_frame_ownership_error
+micros_frame_ownership_selected_record_prevalidated(
+    const struct micros_frame_ownership *ownership,
+    uint64_t frame_index,
+    struct micros_frame_owner *owner
+);
+
+enum micros_frame_ownership_error
+micros_frame_ownership_lookup_owner_prevalidated(
+    const struct micros_frame_ownership *ownership,
+    uint64_t physical_address,
+    struct micros_frame_owner *owner
+);
+
 bool micros_frame_ownership_index_can_insert(
     const struct micros_frame_ownership *ownership,
     uint16_t slot,

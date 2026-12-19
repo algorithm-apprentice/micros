@@ -479,24 +479,19 @@ set(
 set(
     MICROS_USER_ADDRESS_SPACE_CORE_SOURCES
     kernel/memory/user_address_space_core.c
-    kernel/memory/user_address_space_vm_plan.c
 )
 
 set(
     MICROS_USER_ADDRESS_SPACE_SOURCES
     kernel/memory/user_address_space.c
     kernel/memory/user_address_space_runtime.c
-    kernel/memory/user_address_space_table.c
     kernel/memory/user_address_space_validation.c
     kernel/memory/user_address_space_mapping.c
     kernel/memory/user_address_space_mutation.c
-    kernel/memory/user_address_space_handoff.c
     kernel/memory/user_address_space_tty.c
-    kernel/memory/user_address_space_device.c
     kernel/memory/user_address_space_vm_scratch.c
     kernel/memory/user_address_space_vm_freeze.c
     kernel/memory/user_address_space_vm_teardown.c
-    kernel/memory/user_address_space_activation.c
 )
 
 set(
@@ -537,9 +532,6 @@ set(
     kernel/memory/frame_ownership_validation.c
     kernel/memory/frame_ownership_bootstrap.c
     kernel/memory/frame_ownership_handoff.c
-    kernel/memory/frame_ownership_vm_claim.c
-    kernel/memory/frame_ownership_vm_freeze.c
-    kernel/memory/frame_ownership_vm_release.c
 )
 
 set(

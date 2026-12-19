@@ -1032,15 +1032,14 @@ enum micros_frame_ownership_error micros_frame_ownership_runtime_file_page_prefl
         || !micros_frame_process_handle_is_valid(process) || index == NULL) {
         return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
-    result = micros_frame_ownership_vm_transition_preflight(ownership);
-    if (result != MICROS_FRAME_OWNERSHIP_OK) {
-        return result;
+    if (ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
     }
     result = micros_frame_ownership_physical_address_to_index(ownership, physical, &frame);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
-    result = micros_frame_ownership_selected_record(ownership, frame, &owner);
+    result = micros_frame_ownership_selected_record_prevalidated(ownership, frame, &owner);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
@@ -1112,15 +1111,14 @@ enum micros_frame_ownership_error micros_frame_ownership_runtime_dynamic_table_p
         || !micros_frame_process_handle_is_valid(process) || index == NULL) {
         return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
-    result = micros_frame_ownership_vm_transition_preflight(ownership);
-    if (result != MICROS_FRAME_OWNERSHIP_OK) {
-        return result;
+    if (ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
     }
     result = micros_frame_ownership_physical_address_to_index(ownership, physical, &frame);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
-    result = micros_frame_ownership_selected_record(ownership, frame, &owner);
+    result = micros_frame_ownership_selected_record_prevalidated(ownership, frame, &owner);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
@@ -1186,15 +1184,14 @@ enum micros_frame_ownership_error micros_frame_ownership_runtime_dynamic_page_pr
         || index == NULL) {
         return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
-    result = micros_frame_ownership_vm_transition_preflight(ownership);
-    if (result != MICROS_FRAME_OWNERSHIP_OK) {
-        return result;
+    if (ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
     }
     result = micros_frame_ownership_physical_address_to_index(ownership, physical, &frame);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
-    result = micros_frame_ownership_selected_record(ownership, frame, &owner);
+    result = micros_frame_ownership_selected_record_prevalidated(ownership, frame, &owner);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
@@ -1278,15 +1275,14 @@ enum micros_frame_ownership_error micros_frame_ownership_runtime_shared_share_pr
     ) {
         return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
-    result = micros_frame_ownership_vm_transition_preflight(ownership);
-    if (result != MICROS_FRAME_OWNERSHIP_OK) {
-        return result;
+    if (ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
     }
     result = micros_frame_ownership_physical_address_to_index(ownership, physical, &frame);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
-    result = micros_frame_ownership_selected_record(ownership, frame, &owner);
+    result = micros_frame_ownership_selected_record_prevalidated(ownership, frame, &owner);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
@@ -1357,15 +1353,14 @@ enum micros_frame_ownership_error micros_frame_ownership_runtime_shared_release_
     if (!ownership_runtime_ready || !ownership_mutation_is_allowed() || index == NULL) {
         return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
-    result = micros_frame_ownership_vm_transition_preflight(ownership);
-    if (result != MICROS_FRAME_OWNERSHIP_OK) {
-        return result;
+    if (ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
     }
     result = micros_frame_ownership_physical_address_to_index(ownership, physical, &frame);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
-    result = micros_frame_ownership_selected_record(ownership, frame, &owner);
+    result = micros_frame_ownership_selected_record_prevalidated(ownership, frame, &owner);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
@@ -1427,15 +1422,14 @@ enum micros_frame_ownership_error micros_frame_ownership_runtime_shared_split_pr
     ) {
         return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
-    result = micros_frame_ownership_vm_transition_preflight(ownership);
-    if (result != MICROS_FRAME_OWNERSHIP_OK) {
-        return result;
+    if (ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
     }
     result = micros_frame_ownership_physical_address_to_index(ownership, old_physical, &o_frame);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
-    result = micros_frame_ownership_selected_record(ownership, o_frame, &old_owner);
+    result = micros_frame_ownership_selected_record_prevalidated(ownership, o_frame, &old_owner);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
@@ -1469,7 +1463,7 @@ enum micros_frame_ownership_error micros_frame_ownership_runtime_shared_split_pr
     if (n_frame == o_frame) {
         return MICROS_FRAME_OWNERSHIP_ERROR_TRANSITION;
     }
-    result = micros_frame_ownership_selected_record(ownership, n_frame, &new_owner);
+    result = micros_frame_ownership_selected_record_prevalidated(ownership, n_frame, &new_owner);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
@@ -1528,15 +1522,14 @@ enum micros_frame_ownership_error micros_frame_ownership_runtime_shared_rw_creat
     if (!ownership_runtime_ready || !ownership_mutation_is_allowed() || index == NULL) {
         return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
-    result = micros_frame_ownership_vm_transition_preflight(ownership);
-    if (result != MICROS_FRAME_OWNERSHIP_OK) {
-        return result;
+    if (ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
     }
     result = micros_frame_ownership_physical_address_to_index(ownership, physical, &frame);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
-    result = micros_frame_ownership_selected_record(ownership, frame, &owner);
+    result = micros_frame_ownership_selected_record_prevalidated(ownership, frame, &owner);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
@@ -1579,15 +1572,14 @@ enum micros_frame_ownership_error micros_frame_ownership_runtime_shared_rw_attac
     if (!ownership_runtime_ready || !ownership_mutation_is_allowed() || index == NULL) {
         return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
-    result = micros_frame_ownership_vm_transition_preflight(ownership);
-    if (result != MICROS_FRAME_OWNERSHIP_OK) {
-        return result;
+    if (ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
     }
     result = micros_frame_ownership_physical_address_to_index(ownership, physical, &frame);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }
-    result = micros_frame_ownership_selected_record(ownership, frame, &owner);
+    result = micros_frame_ownership_selected_record_prevalidated(ownership, frame, &owner);
     if (result != MICROS_FRAME_OWNERSHIP_OK) {
         return result;
     }

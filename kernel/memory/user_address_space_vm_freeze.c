@@ -1,4 +1,5 @@
 #include "kernel/memory/user_address_space_internal.h"
+#include "lib/runtime/memory.h"
 
 #include "arch/riscv64/mmu.h"
 #include "kernel/vm/vm_handoff_runtime.h"
@@ -8,41 +9,17 @@
 
 static void clear_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(storage, 0, size);
 }
 
 static void copy_bytes(void *destination, const void *source, size_t size)
 {
-    uint8_t *output = destination;
-    const uint8_t *input = source;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        output[index] = input[index];
-    }
+    (void)micros_runtime_memcpy(destination, source, size);
 }
 
-static bool bytes_equal(
-    const void *left,
-    const void *right,
-    size_t size
-)
+static bool bytes_equal(const void *left, const void *right, size_t size)
 {
-    const uint8_t *left_bytes = left;
-    const uint8_t *right_bytes = right;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        if (left_bytes[index] != right_bytes[index]) {
-            return false;
-        }
-    }
-    return true;
+    return micros_user_address_space_bytes_equal(left, right, size);
 }
 
 static struct micros_user_address_space_page_table *table_at(

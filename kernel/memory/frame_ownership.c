@@ -9,10 +9,29 @@
 void micros_frame_ownership_clear_bytes(void *storage, size_t size)
 {
     unsigned char *bytes = storage;
-    size_t index;
+    size_t i = 0U;
 
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
+#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline) \
+    && __has_builtin(__builtin_assume_aligned)
+    if (((uintptr_t)bytes & 7U) == 0U) {
+        const uint64_t zero = 0U;
+
+        while (size - i >= 8U) {
+            __builtin_memcpy_inline(
+                (uint64_t *)__builtin_assume_aligned(bytes + i, 8U),
+                &zero,
+                8U
+            );
+            i += 8U;
+        }
+    }
+#endif
+    {
+        volatile unsigned char *tail = bytes;
+
+        for (; i < size; ++i) {
+            tail[i] = 0U;
+        }
     }
 }
 
@@ -20,20 +39,55 @@ void micros_frame_ownership_copy_bytes(void *destination, const void *source, si
 {
     unsigned char *output = destination;
     const unsigned char *input = source;
-    size_t index;
+    size_t i = 0U;
 
-    for (index = 0; index < size; ++index) {
-        output[index] = input[index];
+#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline) \
+    && __has_builtin(__builtin_assume_aligned)
+    if ((((uintptr_t)output | (uintptr_t)input) & 7U) == 0U) {
+        while (size - i >= 8U) {
+            __builtin_memcpy_inline(
+                (uint64_t *)__builtin_assume_aligned(output + i, 8U),
+                (const uint64_t *)__builtin_assume_aligned(input + i, 8U),
+                8U
+            );
+            i += 8U;
+        }
+    }
+#endif
+    {
+        volatile unsigned char *tail_out = output;
+
+        for (; i < size; ++i) {
+            tail_out[i] = input[i];
+        }
     }
 }
 
 static bool bytes_are_zero(const void *storage, size_t size)
 {
     const unsigned char *bytes = storage;
-    size_t index;
+    size_t i = 0U;
 
-    for (index = 0; index < size; ++index) {
-        if (bytes[index] != 0) {
+#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline) \
+    && __has_builtin(__builtin_assume_aligned)
+    if (((uintptr_t)bytes & 7U) == 0U) {
+        while (size - i >= 8U) {
+            uint64_t word;
+
+            __builtin_memcpy_inline(
+                &word,
+                (const uint64_t *)__builtin_assume_aligned(bytes + i, 8U),
+                8U
+            );
+            if (word != 0U) {
+                return false;
+            }
+            i += 8U;
+        }
+    }
+#endif
+    for (; i < size; ++i) {
+        if (bytes[i] != 0U) {
             return false;
         }
     }
@@ -326,15 +380,28 @@ enum micros_frame_ownership_error micros_frame_ownership_physical_address_to_ind
     uint64_t *frame_index
 )
 {
-    size_t first = 0;
+    size_t first = 0U;
     size_t end;
 
-    if (physical_address % MICROS_FRAME_SIZE != 0) {
+    if ((physical_address & (MICROS_FRAME_SIZE - 1U)) != 0U) {
         return MICROS_FRAME_OWNERSHIP_ERROR_UNALIGNED;
     }
     end = ownership->managed_range_count;
+    if (end == 1U) {
+        const struct micros_frame_range_snapshot *range = &ownership->managed_ranges[0];
+
+        if (physical_address >= range->base) {
+            uint64_t offset = (physical_address - range->base) / MICROS_FRAME_SIZE;
+
+            if (offset < range->frame_count) {
+                *frame_index = range->bitmap_offset + offset;
+                return MICROS_FRAME_OWNERSHIP_OK;
+            }
+        }
+        return MICROS_FRAME_OWNERSHIP_ERROR_UNMANAGED;
+    }
     while (first < end) {
-        size_t middle = first + (end - first) / 2;
+        size_t middle = first + (end - first) / 2U;
         const struct micros_frame_range_snapshot *range =
             &ownership->managed_ranges[middle];
 
@@ -344,7 +411,7 @@ enum micros_frame_ownership_error micros_frame_ownership_physical_address_to_ind
             uint64_t offset = (physical_address - range->base) / MICROS_FRAME_SIZE;
 
             if (offset >= range->frame_count) {
-                first = middle + 1;
+                first = middle + 1U;
             } else {
                 *frame_index = range->bitmap_offset + offset;
                 return MICROS_FRAME_OWNERSHIP_OK;
