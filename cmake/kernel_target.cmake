@@ -11,7 +11,6 @@ add_executable(
     arch/riscv64/uart.c
     arch/riscv64/user_entry.S
     ${MICROS_KERNEL_ADDRESS_SPACE_SOURCES}
-    kernel/boot/bootstrap_control.c
     kernel/boot/bootstrap_control_core.c
     ${MICROS_BOOTSTRAP_IMAGE_SOURCES}
     ${MICROS_BOOTSTRAP_MANIFEST_SOURCES}
@@ -762,7 +761,7 @@ if(MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST OR MICROS_BUILD_TTY_SERVICE_TEST)
         kernel/ipc/ipc_runtime.c
         kernel/boot/bootstrap_control_core.c
         kernel/boot/bootstrap_transitions.c
-        kernel/boot/bootstrap_runtime_validation.c
+        kernel/boot/bootstrap_runtime.c
         kernel/memory/bootstrap_memory.c
         kernel/memory/frame_ownership_validation.c
         kernel/memory/user_address_space_validation.c

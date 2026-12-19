@@ -908,11 +908,8 @@ set(
 set(
     MICROS_BOOTSTRAP_RUNTIME_SOURCES
     kernel/boot/bootstrap_runtime.c
-    kernel/boot/bootstrap_runtime_state.c
     kernel/boot/bootstrap_preparation.c
     kernel/boot/bootstrap_preparation_image.c
-    kernel/boot/bootstrap_preparation_rollback.c
-    kernel/boot/bootstrap_runtime_validation.c
     kernel/boot/bootstrap_reincarnate.c
     kernel/boot/bootstrap_diagnostics.c
 )
@@ -920,11 +917,7 @@ set(
 set(
     MICROS_BOOTSTRAP_SYSCALL_SOURCES
     kernel/boot/bootstrap_syscall.c
-    kernel/boot/bootstrap_syscall_common.c
     kernel/boot/bootstrap_syscall_release.c
-    kernel/boot/bootstrap_syscall_ready.c
-    kernel/boot/bootstrap_syscall_complete.c
-    kernel/boot/bootstrap_syscall_failure.c
 )
 
 set(

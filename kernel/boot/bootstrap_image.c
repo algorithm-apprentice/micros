@@ -351,7 +351,7 @@ enum micros_bootstrap_error micros_bootstrap_image_catalog_validate(
         }
     }
     for (index = 0; index < image_count; ++index) {
-        infos[index] = candidate[index];
+        (void)micros_runtime_memcpy(&infos[index], &candidate[index], sizeof(infos[index]));
     }
     return MICROS_BOOTSTRAP_OK;
 }

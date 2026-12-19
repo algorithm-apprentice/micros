@@ -18,10 +18,28 @@ void bootstrap_manifest_clear_bytes(void *storage, size_t size)
 bool bootstrap_manifest_bytes_are_zero(const void *storage, size_t size)
 {
     const unsigned char *bytes = storage;
-    size_t index;
+    size_t i = 0U;
 
-    for (index = 0; index < size; ++index) {
-        if (bytes[index] != 0) {
+#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline) \
+    && __has_builtin(__builtin_assume_aligned)
+    if (((uintptr_t)bytes & 7U) == 0U) {
+        while (size - i >= 8U) {
+            uint64_t word;
+
+            __builtin_memcpy_inline(
+                &word,
+                (const uint64_t *)__builtin_assume_aligned(bytes + i, 8U),
+                8U
+            );
+            if (word != 0U) {
+                return false;
+            }
+            i += 8U;
+        }
+    }
+#endif
+    for (; i < size; ++i) {
+        if (bytes[i] != 0U) {
             return false;
         }
     }
