@@ -167,12 +167,12 @@ void bootstrap_runtime_check_deadline_locked(uint64_t now)
     uint32_t service_id;
     const struct bootstrap_binding *binding;
     const struct bootstrap_runtime_entry *entry;
-    const struct micros_tty_handoff_runtime_state *tty;
+    const struct tty_handoff_runtime_state *tty;
 
     if (runtime->bootstrap_state.phase != BOOTSTRAP_PHASE_RUNNING) {
         return;
     }
-    tty = micros_tty_handoff_runtime_state();
+    tty = tty_handoff_runtime_state();
     if (
         tty != NULL
         && tty_handoff_runtime_deadline_expired(now)

@@ -228,7 +228,7 @@ bool grant_syscall_test_prepare_process(
         UINT64_C(0x1000) + actor * UINT64_C(0x1000)
     );
     context.sepc =
-        grant_syscall_test_user_address_of(micros_grant_syscall_payload_spin);
+        grant_syscall_test_user_address_of(grant_syscall_payload_spin);
     context.sp = TEST_STACK_ADDRESS + SV39_PAGE_SIZE;
     context.sstatus = 0;
     return user_execution_prepare(fixture->threads[actor], &context)

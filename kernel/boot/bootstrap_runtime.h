@@ -11,7 +11,7 @@
 struct micros_grant_registry;
 struct vm_handoff_state;
 
-struct micros_bootstrap_scheduler_policy {
+struct bootstrap_scheduler_policy {
     uint32_t service_id;
     uint8_t priority;
     bool preemptible;
@@ -19,32 +19,32 @@ struct micros_bootstrap_scheduler_policy {
     uint64_t quantum_counter_ticks;
 };
 
-struct micros_bootstrap_runtime_config {
+struct bootstrap_runtime_config {
     const struct micros_bootstrap_manifest *manifest;
     const struct micros_bootstrap_expected_service *expected_services;
     size_t expected_service_count;
-    const struct micros_bootstrap_image *images;
+    const struct bootstrap_image *images;
     size_t image_count;
     const struct micros_privilege_profile *profiles;
     size_t profile_count;
-    const struct micros_bootstrap_scheduler_policy *policies;
+    const struct bootstrap_scheduler_policy *policies;
     size_t policy_count;
     uint64_t scheduler_preemption_interval;
 };
 
 enum bootstrap_error bootstrap_runtime_prepare(
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 );
 
 enum bootstrap_error
 bootstrap_runtime_publish_controller(void);
 
 _Noreturn void bootstrap_runtime_launch(
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 );
 
 const struct bootstrap_control_state *
-micros_bootstrap_runtime_state(void);
+bootstrap_runtime_state(void);
 
 struct bootstrap_control_state *
 bootstrap_runtime_authoritative_state(void);

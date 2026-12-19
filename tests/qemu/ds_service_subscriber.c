@@ -37,17 +37,17 @@ void micros_service_main(void)
     if (
         subscriber_data_magic != UINT64_C(0x4453535542000001)
         || micros_bootstrap_service_config.service_id
-            != MICROS_DS_TEST_SUBSCRIBER_SERVICE_ID
+            != DS_TEST_SUBSCRIBER_SERVICE_ID
         || micros_bootstrap_service_config.service_count
-            != MICROS_DS_TEST_SERVICE_COUNT
-        || !ds_test_send_ready(MICROS_DS_TEST_SUBSCRIBER_SERVICE_ID)
+            != DS_TEST_SERVICE_COUNT
+        || !ds_test_send_ready(DS_TEST_SUBSCRIBER_SERVICE_ID)
     ) {
         __builtin_trap();
     }
     sub_client.ds_endpoint = micros_bootstrap_service_config
-        .services[MICROS_DS_TEST_DS_SERVICE_ID - 1].endpoint;
+        .services[DS_TEST_DS_SERVICE_ID - 1].endpoint;
     controller_endpoint = micros_bootstrap_service_config
-        .services[MICROS_DS_TEST_CONTROLLER_SERVICE_ID - 1].endpoint;
+        .services[DS_TEST_CONTROLLER_SERVICE_ID - 1].endpoint;
 
     /* Phase 1: controller publishes service.boot -> subscribe with INITIAL|NOTIFY */
     if (

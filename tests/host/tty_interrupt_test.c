@@ -29,7 +29,7 @@ static const endpoint_t tty_endpoint = UINT32_C(0x00007003);
 static struct bootstrap_control_state bootstrap;
 static struct micros_endpoint_registry registry;
 static struct micros_kernel_objects objects;
-static struct micros_tty_handoff_runtime_state tty_state;
+static struct tty_handoff_runtime_state tty_state;
 static uint32_t claim_source;
 static unsigned int claim_count;
 static bool notification_should_fail;
@@ -54,7 +54,7 @@ static void reset_fixture(uint32_t source)
     bootstrap = (struct bootstrap_control_state){
         .phase = BOOTSTRAP_PHASE_RUNNING,
     };
-    tty_state = (struct micros_tty_handoff_runtime_state){
+    tty_state = (struct tty_handoff_runtime_state){
         .service_id = TTY_SERVICE_ID,
         .endpoint = tty_endpoint,
         .image_id = 104,
@@ -204,7 +204,7 @@ int main(void)
 }
 
 const struct bootstrap_control_state *
-micros_bootstrap_runtime_state(void)
+bootstrap_runtime_state(void)
 {
     return &bootstrap;
 }
@@ -243,13 +243,13 @@ ipc_runtime_authoritative_registry(void)
     return &registry;
 }
 
-struct micros_tty_handoff_runtime_state *
+struct tty_handoff_runtime_state *
 tty_handoff_runtime_authoritative_state(void)
 {
     return &tty_state;
 }
 
-enum tty_handoff_error micros_tty_handoff_runtime_validate(
+enum tty_handoff_error tty_handoff_runtime_validate(
     const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
@@ -351,7 +351,7 @@ void ipc_commit_kernel_notification_prevalidated(
     operation_stage = 5;
 }
 
-bool plic_validate(enum micros_plic_phase expected_phase)
+bool plic_validate(enum plic_phase expected_phase)
 {
     return expected_phase == PLIC_ENABLED;
 }
@@ -402,7 +402,7 @@ user_address_space_inspect_bootstrap_tty_uart(
 
 #include "kernel/smp/smp_runtime.h"
 
-uint64_t micros_smp_online_slot_mask(void)
+uint64_t smp_online_slot_mask(void)
 {
     return UINT64_C(1);
 }

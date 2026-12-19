@@ -4,9 +4,9 @@
 
 #include "micros/work_observation.h"
 
-_Static_assert(sizeof(struct micros_diagnostic_history) == 12012, "diagnostic history layout");
+_Static_assert(sizeof(struct diagnostic_history) == 12012, "diagnostic history layout");
 
-bool diagnostic_history_valid(const struct micros_diagnostic_history *history)
+bool diagnostic_history_valid(const struct diagnostic_history *history)
 {
     return (
         history != NULL
@@ -23,7 +23,7 @@ bool diagnostic_history_valid(const struct micros_diagnostic_history *history)
     );
 }
 
-bool diagnostic_append(struct micros_diagnostic_history *history, uint8_t byte)
+bool diagnostic_append(struct diagnostic_history *history, uint8_t byte)
 {
     uint32_t index;
 
@@ -56,7 +56,7 @@ bool diagnostic_append(struct micros_diagnostic_history *history, uint8_t byte)
 }
 
 bool diagnostic_span(
-    const struct micros_diagnostic_history *history,
+    const struct diagnostic_history *history,
     uint32_t previous,
     struct diagnostic_span *span
 )

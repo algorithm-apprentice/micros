@@ -18,7 +18,7 @@ enum vm_scratch_authority_status {
 enum vm_handoff_error vm_handoff_runtime_prepare(
     const struct bootstrap_binding *binding,
     const struct bootstrap_manifest_entry *entry,
-    const struct micros_bootstrap_image *image,
+    const struct bootstrap_image *image,
     const struct vm_snapshot_result *snapshot
 );
 

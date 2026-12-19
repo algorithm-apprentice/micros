@@ -12,7 +12,7 @@ _Noreturn void bootstrap_syscall_fail_active_bootstrap(
     endpoint_t endpoint
 );
 
-enum micros_syscall_return bootstrap_syscall_return_result(
+enum syscall_return bootstrap_syscall_return_result(
     struct micros_trap_frame *frame,
     enum syscall_abi_result result
 );
@@ -34,19 +34,19 @@ bool bootstrap_syscall_role_gate_ready(
     bool release
 );
 
-enum micros_syscall_return bootstrap_syscall_handle_console_begin(
+enum syscall_return bootstrap_syscall_handle_console_begin(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct bootstrap_control_state *state,
     struct micros_endpoint_registry *registry
 );
 
-enum micros_syscall_return bootstrap_syscall_handle_release(
+enum syscall_return bootstrap_syscall_handle_release(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct bootstrap_control_state *state,
     struct micros_endpoint_registry *registry

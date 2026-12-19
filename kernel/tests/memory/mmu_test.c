@@ -15,8 +15,8 @@
 static enum micros_mmu_test_trap_result mapping_test_handle_trap(struct micros_trap_frame *frame);
 static bool mapping_test_run(void);
 
-#define MICROS_SCAUSE_INTERRUPT (UINT64_C(1) << 63)
-#define MICROS_SCAUSE_CODE_MASK (MICROS_SCAUSE_INTERRUPT - 1)
+#define SCAUSE_INTERRUPT (UINT64_C(1) << 63)
+#define SCAUSE_CODE_MASK (SCAUSE_INTERRUPT - 1)
 
 enum {
     MMU_TEST_EXCEPTION_INSTRUCTION_PAGE_FAULT = 12,
@@ -31,14 +31,14 @@ enum mmu_test_state {
     MMU_TEST_EXECUTE_HANDLED,
 };
 
-void micros_mmu_store_test_trigger(void);
-void micros_mmu_execute_test_trigger(void);
+void mmu_store_test_trigger(void);
+void mmu_execute_test_trigger(void);
 
-extern const unsigned char micros_mmu_text_probe[];
-extern const unsigned char micros_mmu_store_fault[];
-extern const unsigned char micros_mmu_store_resume[];
-extern const unsigned char micros_mmu_writable_probe[];
-extern const unsigned char micros_mmu_execute_resume[];
+extern const unsigned char mmu_text_probe[];
+extern const unsigned char mmu_store_fault[];
+extern const unsigned char mmu_store_resume[];
+extern const unsigned char mmu_writable_probe[];
+extern const unsigned char mmu_execute_resume[];
 
 static volatile enum mmu_test_state test_state;
 static volatile uint32_t test_trap_count;
@@ -49,9 +49,9 @@ static bool frame_has_common_expected_state(
 {
     return (
         frame != NULL
-        && (frame->scause & MICROS_SCAUSE_INTERRUPT) == 0
+        && (frame->scause & SCAUSE_INTERRUPT) == 0
         && (frame->sstatus & RISCV_SSTATUS_SPP) != 0
-        && (frame->sstatus & MICROS_RISCV_SSTATUS_SIE) == 0
+        && (frame->sstatus & RISCV_SSTATUS_SIE) == 0
         && frame->hart_context != 0
     );
 }
@@ -77,32 +77,32 @@ kernel_address_space_handle_test_trap(
     if (!frame_has_common_expected_state(frame)) {
         return MICROS_MMU_TEST_TRAP_MISMATCH;
     }
-    cause = frame->scause & MICROS_SCAUSE_CODE_MASK;
+    cause = frame->scause & SCAUSE_CODE_MASK;
 
     if (test_state == MMU_TEST_STORE_ARMED) {
         if (
             cause != MMU_TEST_EXCEPTION_STORE_PAGE_FAULT
-            || frame->sepc != (uintptr_t)micros_mmu_store_fault
-            || frame->stval != (uintptr_t)micros_mmu_text_probe
+            || frame->sepc != (uintptr_t)mmu_store_fault
+            || frame->stval != (uintptr_t)mmu_text_probe
         ) {
             return MICROS_MMU_TEST_TRAP_MISMATCH;
         }
         ++test_trap_count;
         test_state = MMU_TEST_STORE_HANDLED;
-        frame->sepc = (uintptr_t)micros_mmu_store_resume;
+        frame->sepc = (uintptr_t)mmu_store_resume;
         return MICROS_MMU_TEST_TRAP_HANDLED;
     }
 
     if (
         cause != MMU_TEST_EXCEPTION_INSTRUCTION_PAGE_FAULT
-        || frame->sepc != (uintptr_t)micros_mmu_writable_probe
-        || frame->stval != (uintptr_t)micros_mmu_writable_probe
+        || frame->sepc != (uintptr_t)mmu_writable_probe
+        || frame->stval != (uintptr_t)mmu_writable_probe
     ) {
         return MICROS_MMU_TEST_TRAP_MISMATCH;
     }
     ++test_trap_count;
     test_state = MMU_TEST_EXECUTE_HANDLED;
-    frame->sepc = (uintptr_t)micros_mmu_execute_resume;
+    frame->sepc = (uintptr_t)mmu_execute_resume;
     return MICROS_MMU_TEST_TRAP_HANDLED;
 }
 
@@ -110,7 +110,7 @@ bool kernel_address_space_run_self_test(void)
 {
     test_trap_count = 0;
     test_state = MMU_TEST_STORE_ARMED;
-    micros_mmu_store_test_trigger();
+    mmu_store_test_trigger();
     if (
         test_state != MMU_TEST_STORE_HANDLED
         || test_trap_count != 1
@@ -120,7 +120,7 @@ bool kernel_address_space_run_self_test(void)
     }
 
     test_state = MMU_TEST_EXECUTE_ARMED;
-    micros_mmu_execute_test_trigger();
+    mmu_execute_test_trigger();
     if (
         test_state != MMU_TEST_EXECUTE_HANDLED
         || test_trap_count != 2
@@ -160,9 +160,9 @@ extern const unsigned char __kernel_rodata_start[];
 extern const unsigned char __kernel_rodata_end[];
 extern const unsigned char __kernel_writable_start[];
 extern const unsigned char __kernel_writable_end[];
-extern const unsigned char micros_mmu_large_load_fault[];
-extern const unsigned char micros_mmu_large_load_resume[];
-uint64_t micros_mmu_large_load_test_trigger(uint64_t virtual_address);
+extern const unsigned char mmu_large_load_fault[];
+extern const unsigned char mmu_large_load_resume[];
+uint64_t mmu_large_load_test_trigger(uint64_t virtual_address);
 
 static const uint64_t mapping_test_sentinel = UINT64_C(0x4d454d30324c4546);
 static volatile enum mapping_test_phase mapping_phase;
@@ -177,13 +177,13 @@ static enum micros_mmu_test_trap_result mapping_test_handle_trap(struct micros_t
     }
     if (test_state != MMU_TEST_IDLE || !frame_has_common_expected_state(frame)
         || frame->scause != 13
-        || frame->sepc != (uintptr_t)micros_mmu_large_load_fault
+        || frame->sepc != (uintptr_t)mmu_large_load_fault
         || frame->stval != mapping_expected_address) {
         return MICROS_MMU_TEST_TRAP_MISMATCH;
     }
     ++mapping_fault_count;
     mapping_phase = MAPPING_TEST_LOAD_HANDLED;
-    frame->sepc = (uintptr_t)micros_mmu_large_load_resume;
+    frame->sepc = (uintptr_t)mmu_large_load_resume;
     return MICROS_MMU_TEST_TRAP_HANDLED;
 }
 
@@ -581,7 +581,7 @@ static bool mapping_resources_equal(const struct mapping_test_resources *origina
 static void mapping_activate(uint64_t root)
 {
     if (riscv_irq_is_enabled()
-        || micros_riscv_activate_sv39(root) != (RISCV_SATP_MODE_SV39 | (root >> 12))) {
+        || riscv_activate_sv39(root) != (RISCV_SATP_MODE_SV39 | (root >> 12))) {
         MICROS_PANIC(0, "mmu-large-root-activation");
     }
 }
@@ -595,7 +595,7 @@ static bool mapping_load_probe(uint64_t temporary_root, uint64_t kernel_root, ui
     mapping_expected_address = address;
     mapping_phase = fault ? MAPPING_TEST_LOAD_ARMED : MAPPING_TEST_IDLE;
     mapping_activate(temporary_root);
-    value = micros_mmu_large_load_test_trigger(address);
+    value = mmu_large_load_test_trigger(address);
     mapping_activate(kernel_root);
     valid = fault
         ? mapping_phase == MAPPING_TEST_LOAD_HANDLED && mapping_fault_count == before + 1

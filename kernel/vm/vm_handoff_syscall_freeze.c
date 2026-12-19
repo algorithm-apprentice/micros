@@ -14,7 +14,7 @@
 static enum vm_fixed_object_error prepare_freeze_fixed_objects(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct vm_handoff_state *state,
     const struct vm_load_freeze_request *request,
     struct vm_freeze_command_plans *plans
@@ -61,7 +61,7 @@ static enum vm_fixed_object_error prepare_freeze_fixed_objects(
 static enum reservation_check_result prepare_freeze_resources(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct vm_handoff_state *state,
     const struct pm_control_state *pm,
     struct vm_freeze_command_plans *plans
@@ -108,10 +108,10 @@ static enum reservation_check_result prepare_freeze_resources(
     return RESERVATION_CHECK_OK;
 }
 
-enum micros_syscall_return vm_handoff_syscall_handle_load_freeze(
+enum syscall_return vm_handoff_syscall_handle_load_freeze(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     struct vm_handoff_state *state,
     const struct pm_control_state *pm,
     const struct vm_load_freeze_request *request
@@ -180,7 +180,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_freeze(
 
 /* ---- Exec swap syscall adapter ---- */
 
-enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
+enum syscall_return vm_handoff_syscall_handle_exec_swap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     struct vm_handoff_state *state,
@@ -327,7 +327,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
 static enum vm_fixed_object_error prepare_fork_clone_fixed_objects(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct vm_handoff_state *state,
     const struct vm_fork_clone_request *request,
     struct vm_fork_clone_command_plans *plans
@@ -421,7 +421,7 @@ static bool resolve_fork_parent(
 static enum reservation_check_result prepare_fork_clone_resources(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct vm_handoff_state *state,
     const struct pm_control_state *pm,
     struct vm_fork_clone_command_plans *plans
@@ -467,10 +467,10 @@ static enum reservation_check_result prepare_fork_clone_resources(
     return RESERVATION_CHECK_OK;
 }
 
-enum micros_syscall_return vm_handoff_syscall_handle_fork_clone(
+enum syscall_return vm_handoff_syscall_handle_fork_clone(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     struct vm_handoff_state *state,
     const struct micros_endpoint_registry *registry,
     const struct pm_control_state *pm,

@@ -136,27 +136,27 @@ static bool test_sampler_filtering_ring_and_atomic_drain(void)
     memset(&req, 0, sizeof(req));
     req.version = 99U;
     req.op = PERF_CTL_START;
-    CHECK(!micros_perf_control(&st, &req));
+    CHECK(!perf_control(&st, &req));
 
     memset(&req, 0, sizeof(req));
     req.version = PERF_VERSION;
     req.op = PERF_CTL_START;
     req.period_ticks = PERF_PERIOD_MAX + 1U;
-    CHECK(!micros_perf_control(&st, &req));
+    CHECK(!perf_control(&st, &req));
 
     req.period_ticks = 1U;
     req.flags = 0x80U;
-    CHECK(!micros_perf_control(&st, &req));
+    CHECK(!perf_control(&st, &req));
 
     req.flags = PERF_SAMPLE_USER;
     req.target_endpoint = make_ep(PROCESS_CAPACITY, 1U); /* out-of-range slot */
-    CHECK(!micros_perf_control(&st, &req));
+    CHECK(!perf_control(&st, &req));
 
     /* Valid filtered start: period=2, USER only, target=ep1 */
     req.period_ticks = 2U;
     req.flags = PERF_SAMPLE_USER;
     req.target_endpoint = ep1;
-    CHECK(micros_perf_control(&st, &req));
+    CHECK(perf_control(&st, &req));
 
     /* Tick 1 (div=1 < 2 -> skipped), Tick 2 (div=2 -> accepted!), Tick 3 (skipped), Tick 4 (ep2 -> filtered),
      * Tick 5 (skipped), Tick 6 (KERNEL -> filtered), Tick 7 (skipped), Tick 8 (ep1 USER -> accepted!) */
@@ -186,13 +186,13 @@ static bool test_sampler_filtering_ring_and_atomic_drain(void)
     memset(&req, 0, sizeof(req));
     req.version = PERF_VERSION;
     req.op = PERF_CTL_RESET;
-    CHECK(micros_perf_control(&st, &req));
+    CHECK(perf_control(&st, &req));
 
     req.op = PERF_CTL_START;
     req.period_ticks = 1U;
     req.flags = PERF_SAMPLE_ALL_MASK;
     req.target_endpoint = ENDPOINT_ANY;
-    CHECK(micros_perf_control(&st, &req));
+    CHECK(perf_control(&st, &req));
 
     for (uint32_t i = 0U; i < 600U; ++i) {
         perf_record_timer_tick(
@@ -229,9 +229,9 @@ static bool test_sampler_filtering_ring_and_atomic_drain(void)
     req.version = PERF_VERSION;
     req.op = PERF_CTL_STOP;
     req.period_ticks = 1U;
-    CHECK(!micros_perf_control(&st, &req));
+    CHECK(!perf_control(&st, &req));
     req.period_ticks = 0U;
-    CHECK(micros_perf_control(&st, &req));
+    CHECK(perf_control(&st, &req));
     CHECK(st.sampler_enabled == 0U);
     return true;
 }
@@ -239,7 +239,7 @@ static bool test_sampler_filtering_ring_and_atomic_drain(void)
 static bool test_sched_control_decode_and_ipc(void)
 {
     struct syscall_arguments args;
-    struct micros_sched_control_request creq;
+    struct sched_control_request creq;
 
     /* Decode PERF_QUERY */
     memset(&args, 0, sizeof(args));
@@ -325,7 +325,7 @@ static int64_t mock_perf_control(
         .target_endpoint = target,
     };
 
-    return micros_perf_control(&e->perf, &req)
+    return perf_control(&e->perf, &req)
         ? SYSCALL_ABI_OK : SYSCALL_ABI_ARGUMENT;
 }
 
@@ -439,7 +439,7 @@ static bool test_randomized_smp_model(void)
     };
 
     perf_initialize(&st, UINT64_C(100));
-    CHECK(micros_perf_control(&st, &req));
+    CHECK(perf_control(&st, &req));
 
     for (uint32_t step = 0U; step < 2000U; ++step) {
         uint64_t r = xorshift64(&rng);
@@ -502,7 +502,7 @@ static bool test_randomized_smp_model(void)
                 .op = PERF_CTL_RESET,
             };
 
-            CHECK(micros_perf_control(&st, &rst));
+            CHECK(perf_control(&st, &rst));
             ref_head = 0U;
             ref_cnt = 0U;
             ref_total = 0U;

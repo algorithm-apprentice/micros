@@ -11,7 +11,7 @@ static bool pm_service_vm_load(
     struct ipc_message message;
     endpoint_t vm_endpoint =
         micros_bootstrap_service_config.services[
-            MICROS_PM_TEST_VM_SERVICE_ID - 1
+            PM_TEST_VM_SERVICE_ID - 1
         ].endpoint;
 
     if (
@@ -58,7 +58,7 @@ static bool pm_service_vm_commit(
     struct ipc_message message;
     endpoint_t vm_endpoint =
         micros_bootstrap_service_config.services[
-            MICROS_PM_TEST_VM_SERVICE_ID - 1
+            PM_TEST_VM_SERVICE_ID - 1
         ].endpoint;
 
     pm_service_clear_bytes(&message, sizeof(message));
@@ -103,7 +103,7 @@ static bool pm_service_vm_exit_release(
     struct ipc_message message;
     endpoint_t vm_endpoint =
         micros_bootstrap_service_config.services[
-            MICROS_PM_TEST_VM_SERVICE_ID - 1
+            PM_TEST_VM_SERVICE_ID - 1
         ].endpoint;
 
     pm_service_clear_bytes(&message, sizeof(message));

@@ -7,24 +7,24 @@
 #include "kernel/diagnostic/diagnostic_history_core.h"
 #include "tests/work/work_counts.h"
 
-_Static_assert(sizeof(struct micros_diagnostic_history) == 12012, "exact history storage");
+_Static_assert(sizeof(struct diagnostic_history) == 12012, "exact history storage");
 _Static_assert(
-    sizeof(((struct micros_diagnostic_history *)0)->ring) == 10000,
+    sizeof(((struct diagnostic_history *)0)->ring) == 10000,
     "exact circular history"
 );
 _Static_assert(
-    sizeof(((struct micros_diagnostic_history *)0)->tail) == 2000,
+    sizeof(((struct diagnostic_history *)0)->tail) == 2000,
     "exact rolling tail"
 );
 _Static_assert(
-    _Generic(((struct micros_diagnostic_history *)0)->next, uint32_t: 1, default: 0)
-    && _Generic(((struct micros_diagnostic_history *)0)->size, uint32_t: 1, default: 0)
-    && _Generic(((struct micros_diagnostic_history *)0)->tail_position, uint32_t: 1, default: 0),
+    _Generic(((struct diagnostic_history *)0)->next, uint32_t: 1, default: 0)
+    && _Generic(((struct diagnostic_history *)0)->size, uint32_t: 1, default: 0)
+    && _Generic(((struct diagnostic_history *)0)->tail_position, uint32_t: 1, default: 0),
     "three unsigned 32-bit history scalars"
 );
 
 static bool matches_stream(
-    const struct micros_diagnostic_history *history,
+    const struct diagnostic_history *history,
     const uint8_t *stream,
     uint32_t count
 )
@@ -57,7 +57,7 @@ static bool matches_stream(
 
 static bool complete_sequence_and_work(void)
 {
-    struct micros_diagnostic_history history = {0};
+    struct diagnostic_history history = {0};
     struct micros_test_work_snapshot snapshot;
     uint8_t stream[10003];
     uint32_t count;
@@ -95,8 +95,8 @@ static bool complete_sequence_and_work(void)
 
 static bool zero_and_invalid_metadata_preserve_state(void)
 {
-    struct micros_diagnostic_history history = {0};
-    struct micros_diagnostic_history before;
+    struct diagnostic_history history = {0};
+    struct diagnostic_history before;
     struct micros_test_work_snapshot snapshot;
     unsigned mutation;
     unsigned owner;
@@ -133,7 +133,7 @@ static bool zero_and_invalid_metadata_preserve_state(void)
 
 static bool sampled_spans_and_complete_laps(void)
 {
-    struct micros_diagnostic_history history = {0};
+    struct diagnostic_history history = {0};
     struct diagnostic_span span;
     struct diagnostic_span before;
     uint32_t index;

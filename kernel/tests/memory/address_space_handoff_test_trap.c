@@ -25,7 +25,7 @@
 #include "micros/user_address_space.h"
 #include "micros/user_execution.h"
 
-_Noreturn void micros_address_space_handoff_test_enter_production(
+_Noreturn void address_space_handoff_test_enter_production(
     uint64_t thread_slot,
     uint64_t thread_generation
 )
@@ -38,24 +38,24 @@ _Noreturn void micros_address_space_handoff_test_enter_production(
     );
 }
 
-enum micros_address_space_handoff_test_trap_result
-micros_address_space_handoff_test_handle_trap(
+enum address_space_handoff_test_trap_result
+address_space_handoff_test_handle_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
 {
-    struct micros_address_space_handoff_test_context *fixture =
-        micros_address_space_handoff_test_context();
+    struct address_space_handoff_test_context *fixture =
+        address_space_handoff_test_context();
 
     struct micros_kernel_objects *objects =
         kernel_object_runtime_test_registry();
     size_t actor = handoff_test_current_actor(fixture, hart);
     struct micros_user_context expected;
     const uint64_t control_mask =
-        MICROS_RISCV_SSTATUS_SIE
+        RISCV_SSTATUS_SIE
         | RISCV_SSTATUS_SPIE
         | RISCV_SSTATUS_SPP
-        | MICROS_RISCV_SSTATUS_SUM
+        | RISCV_SSTATUS_SUM
         | (UINT64_C(1) << 6)
         | (UINT64_C(3) << 9)
         | (UINT64_C(3) << 13)
@@ -63,7 +63,7 @@ micros_address_space_handoff_test_handle_trap(
         | (UINT64_C(1) << 19);
 
     if (fixture->test_state == HANDOFF_TEST_IDLE) {
-        return MICROS_ADDRESS_SPACE_HANDOFF_TEST_TRAP_INACTIVE;
+        return ADDRESS_SPACE_HANDOFF_TEST_TRAP_INACTIVE;
     }
     if (
         fixture->test_state != HANDOFF_TEST_USER_RUNNING
@@ -75,14 +75,14 @@ micros_address_space_handoff_test_handle_trap(
         || actor >= HANDOFF_PROCESS_COUNT
         || frame->sepc
             != handoff_test_user_address_of(fixture,
-                micros_address_space_handoff_payload_ecall
+                address_space_handoff_payload_ecall
             )
         || frame->a0 != TEST_SYSCALL_CONTROL_MAGIC
         || frame->a7 != UINT64_MAX
         || fixture->syscall_control_action
             == HANDOFF_SYSCALL_CONTROL_NONE
     ) {
-        return MICROS_ADDRESS_SPACE_HANDOFF_TEST_TRAP_MISMATCH;
+        return ADDRESS_SPACE_HANDOFF_TEST_TRAP_MISMATCH;
     }
     if (
         fixture->syscall_control_action
@@ -124,10 +124,10 @@ micros_address_space_handoff_test_handle_trap(
                 true
             )
         ) {
-            return MICROS_ADDRESS_SPACE_HANDOFF_TEST_TRAP_MISMATCH;
+            return ADDRESS_SPACE_HANDOFF_TEST_TRAP_MISMATCH;
         }
         fixture->syscall_control_action = HANDOFF_SYSCALL_CONTROL_NONE;
-        return MICROS_ADDRESS_SPACE_HANDOFF_TEST_TRAP_USER_RETURN;
+        return ADDRESS_SPACE_HANDOFF_TEST_TRAP_USER_RETURN;
     }
     if (
         fixture->syscall_control_action
@@ -137,14 +137,14 @@ micros_address_space_handoff_test_handle_trap(
             frame
         ) != SCHEDULER_OK
     ) {
-        return MICROS_ADDRESS_SPACE_HANDOFF_TEST_TRAP_MISMATCH;
+        return ADDRESS_SPACE_HANDOFF_TEST_TRAP_MISMATCH;
     }
-    frame->sp = micros_address_space_handoff_test_saved_state[1];
+    frame->sp = address_space_handoff_test_saved_state[1];
     frame->sepc =
-        (uintptr_t)micros_address_space_handoff_test_supervisor_resume;
+        (uintptr_t)address_space_handoff_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
     frame->sstatus |= RISCV_SSTATUS_SPP;
     fixture->syscall_control_action = HANDOFF_SYSCALL_CONTROL_NONE;
     fixture->test_state = HANDOFF_TEST_SUPERVISOR;
-    return MICROS_ADDRESS_SPACE_HANDOFF_TEST_TRAP_SUPERVISOR_RETURN;
+    return ADDRESS_SPACE_HANDOFF_TEST_TRAP_SUPERVISOR_RETURN;
 }

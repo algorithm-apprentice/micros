@@ -7,7 +7,7 @@ bool micros_vm01_work_active(void)
 
 bool micros_vm01_service_begin(uint32_t command)
 {
-    struct micros_vm01_work_capture *capture = &vm_server_context_get()->work;
+    struct vm01_work_capture *capture = &vm_server_context_get()->work;
 
     if (command < VM_CONTROL_LOAD || command > VM_CONTROL_EXIT_RELEASE
         || capture->active || capture->complete || capture->invalid) {
@@ -34,7 +34,7 @@ bool micros_vm01_service_begin(uint32_t command)
 
 bool micros_vm01_service_finish(uint32_t command)
 {
-    struct micros_vm01_work_capture *capture = &vm_server_context_get()->work;
+    struct vm01_work_capture *capture = &vm_server_context_get()->work;
 
     capture->active = false;
     if (command == VM_CONTROL_EXIT_RELEASE) {

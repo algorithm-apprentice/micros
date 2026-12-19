@@ -550,7 +550,7 @@ static bool test_fault_killed_exit_path(
         .a2 = PM_FAULT_EXIT_INFO_SIZE,
         .a7 = SYSCALL_ABI_PM_CONTROL,
     };
-    struct micros_pm_control_request decoded;
+    struct pm_control_request decoded;
     uint32_t child_endpoint;
 
     EXPECT_TRUE(pm_control_decode(&args, &decoded) == SYSCALL_ABI_OK

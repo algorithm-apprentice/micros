@@ -26,8 +26,8 @@ static bool decode_failure_preserves_request(
     struct syscall_arguments arguments
 )
 {
-    struct micros_pm_control_request request;
-    struct micros_pm_control_request sentinel;
+    struct pm_control_request request;
+    struct pm_control_request sentinel;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     request = sentinel;
@@ -76,7 +76,7 @@ static bool test_contract_constants(void)
 
 static bool test_reservation_decodes(void)
 {
-    struct micros_pm_control_request request;
+    struct pm_control_request request;
     struct syscall_arguments arguments = {
         .a0 = PM_CONTROL_RESERVE,
         .a1 = MICROS_USER_VIRTUAL_BASE + 8,
@@ -108,7 +108,7 @@ static bool test_reservation_decodes(void)
 
 static bool test_execution_decodes(void)
 {
-    struct micros_pm_control_request request;
+    struct pm_control_request request;
     struct syscall_arguments arguments = {
         .a0 = PM_CONTROL_PREPARE_EXECUTION,
         .a1 = UINT64_C(0x10),
@@ -166,7 +166,7 @@ static bool test_execution_decodes(void)
 
 static bool test_exit_decodes(void)
 {
-    struct micros_pm_control_request request;
+    struct pm_control_request request;
     struct syscall_arguments arguments = {
         .a0 = PM_CONTROL_EXIT_BEGIN,
         .a1 = UINT32_C(0x00123004),
@@ -539,7 +539,7 @@ static bool test_reserve_decode_rejections(void)
 
 static bool test_abort_decode_rejections(void)
 {
-    struct micros_pm_control_request request;
+    struct pm_control_request request;
     struct syscall_arguments arguments = {
         .a0 = PM_CONTROL_ABORT_RESERVED,
         .a1 = 1,
@@ -590,7 +590,7 @@ static bool test_abort_decode_rejections(void)
 
 static bool test_trace_decodes(void)
 {
-    struct micros_pm_control_request request;
+    struct pm_control_request request;
     struct syscall_arguments args = {
         .a0 = PM_CONTROL_RUSAGE_READ,
         .a1 = 0x101U,

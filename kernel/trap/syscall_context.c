@@ -22,7 +22,7 @@ void syscall_resolve_context(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct syscall_arguments *arguments,
-    struct micros_syscall_context *context
+    struct syscall_context *context
 )
 {
     const struct micros_thread *thread;
@@ -52,7 +52,7 @@ void syscall_resolve_context(
         ) != KERNEL_OBJECT_OK
     ) {
         const struct bootstrap_control_state *state =
-            micros_bootstrap_runtime_state();
+            bootstrap_runtime_state();
 
         if (
             (

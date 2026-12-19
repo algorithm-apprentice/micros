@@ -153,7 +153,7 @@ static int test_decode_all_commands(void)
 
 static int test_futex_fifo_shared_and_timeouts(void)
 {
-    struct micros_futex_table table;
+    struct futex_table table;
     struct micros_process_handle p1 = {1U, 1U};
     struct micros_process_handle p2 = {2U, 1U};
     struct micros_thread_handle t1 = {10U, 1U};

@@ -16,7 +16,7 @@ bool vm_handoff_syscall_test_load_begin_dispatches(
         .hardware_id = 0,
     };
     struct micros_trap_frame frame = {0};
-    struct micros_syscall_context context = {
+    struct syscall_context context = {
         .objects = &fixture->objects,
         .current = fixture->vm_thread,
         .process = fixture->vm_process,
@@ -118,7 +118,7 @@ bool vm_handoff_syscall_test_phase_and_authority(
     struct micros_hart hart = {
         .hardware_id = 0,
     };
-    struct micros_syscall_context foreign_context = {
+    struct syscall_context foreign_context = {
         .objects = &fixture->objects,
         .current = fixture->foreign_thread,
         .process = fixture->foreign_process,

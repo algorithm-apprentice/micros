@@ -20,7 +20,7 @@ void micros_service_main(void)
         || vm_state_initialize(
             &context->vm_state,
             &micros_vm_boot_info,
-            MICROS_VM_HANDOFF_TEST_VM_SERVICE_ID,
+            VM_HANDOFF_TEST_VM_SERVICE_ID,
             micros_bootstrap_service_config.self_endpoint,
             micros_bootstrap_service_config.service_count
         ) != VM_CORE_OK

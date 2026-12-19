@@ -48,11 +48,11 @@ bool user_runtime_test_allocate_image_pages(
 
     for (
         segment_index = 0;
-        segment_index < micros_user_runtime_test_image.segment_count;
+        segment_index < user_runtime_test_image.segment_count;
         ++segment_index
     ) {
         const struct user_runtime_image_segment *segment =
-            &micros_user_runtime_test_image.segments[segment_index];
+            &user_runtime_test_image.segments[segment_index];
         uint32_t permissions =
             user_runtime_test_segment_permissions(segment->flags);
         uint64_t offset;
@@ -123,11 +123,11 @@ bool user_runtime_test_copy_image_segments(
 
     for (
         segment_index = 0;
-        segment_index < micros_user_runtime_test_image.segment_count;
+        segment_index < user_runtime_test_image.segment_count;
         ++segment_index
     ) {
         const struct user_runtime_image_segment *segment =
-            &micros_user_runtime_test_image.segments[segment_index];
+            &user_runtime_test_image.segments[segment_index];
         uint64_t copied = 0;
 
         while (copied < segment->file_size) {
@@ -176,7 +176,7 @@ bool user_runtime_test_verify_loaded_pages(
         const struct mapped_page *page =
             &runtime->images[actor].pages[page_index];
         const struct user_runtime_image_segment *segment =
-            &micros_user_runtime_test_image.segments[
+            &user_runtime_test_image.segments[
                 page->segment_index
             ];
         const unsigned char *bytes =
@@ -249,7 +249,7 @@ bool user_runtime_test_patch_configuration(
     size_t actor
 )
 {
-    struct micros_user_runtime_test_config config = {
+    struct user_runtime_test_config config = {
         .version = USER_RUNTIME_TEST_VERSION,
         .role = actor + 1,
         .client_endpoint = runtime->endpoints[USER_RUNTIME_CLIENT],
@@ -262,7 +262,7 @@ bool user_runtime_test_patch_configuration(
         !user_runtime_test_translate_range(
             runtime,
             actor,
-            micros_user_runtime_test_image.config_address,
+            user_runtime_test_image.config_address,
             sizeof(config),
             SV39_PERMISSION_WRITE,
             &physical
@@ -342,7 +342,7 @@ bool user_runtime_test_writable_pages_match_snapshot(
 bool user_runtime_test_read_configuration(
     const struct user_runtime_test_context *runtime,
     size_t actor,
-    struct micros_user_runtime_test_config *config
+    struct user_runtime_test_config *config
 )
 {
     uint64_t physical;
@@ -352,7 +352,7 @@ bool user_runtime_test_read_configuration(
         || !user_runtime_test_translate_range(
             runtime,
             actor,
-            micros_user_runtime_test_image.config_address,
+            user_runtime_test_image.config_address,
             sizeof(*config),
             SV39_PERMISSION_READ,
             &physical

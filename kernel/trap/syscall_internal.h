@@ -16,7 +16,7 @@ void syscall_resolve_context(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct syscall_arguments *arguments,
-    struct micros_syscall_context *context
+    struct syscall_context *context
 );
 
 #endif

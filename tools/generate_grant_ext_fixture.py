@@ -14,7 +14,7 @@ from tools import generate_bootstrap_fixture
 
 
 REQUIRED_SYMBOLS = (
-    "micros_grant_ext_test_config",
+    "grant_ext_test_config",
     "micros_grant_ext_test_close_trusted",
     "micros_grant_ext_test_report",
 )
@@ -33,7 +33,7 @@ def render_fixture(elf_bytes: bytes) -> str:
         "",
     ]
     out.extend(generate_bootstrap_fixture._render_segment_bytes(desc))
-    out.append("const struct micros_bootstrap_image micros_grant_ext_probe_image =")
+    out.append("const struct bootstrap_image grant_ext_probe_image =")
     img_lines = generate_bootstrap_fixture._render_image(desc, 1)
     if img_lines[-1].endswith(","):
         img_lines[-1] = img_lines[-1][:-1] + ";"
@@ -41,11 +41,11 @@ def render_fixture(elf_bytes: bytes) -> str:
     out.extend(
         (
             "",
-            "const uint64_t micros_grant_ext_config_address =",
-            f"    UINT64_C(0x{symbols['micros_grant_ext_test_config'].value:016x});",
-            "const uint64_t micros_grant_ext_close_address =",
+            "const uint64_t grant_ext_config_address =",
+            f"    UINT64_C(0x{symbols['grant_ext_test_config'].value:016x});",
+            "const uint64_t grant_ext_close_address =",
             f"    UINT64_C(0x{symbols['micros_grant_ext_test_close_trusted'].value:016x});",
-            "const uint64_t micros_grant_ext_report_address =",
+            "const uint64_t grant_ext_report_address =",
             f"    UINT64_C(0x{symbols['micros_grant_ext_test_report'].value:016x});",
             "",
         )

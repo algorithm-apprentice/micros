@@ -90,12 +90,12 @@ struct ipc_negative_buffer_snapshot {
     struct ipc_message outbound;
 };
 
-extern const unsigned char micros_ipc_syscall_test_payload_start[];
-extern const unsigned char micros_ipc_syscall_test_payload_ecall[];
-extern const unsigned char micros_ipc_syscall_test_payload_after_ecall[];
-extern const unsigned char micros_ipc_syscall_test_payload_spin[];
-extern const unsigned char micros_ipc_syscall_test_payload_end[];
-extern const unsigned char micros_ipc_syscall_test_supervisor_resume[];
+extern const unsigned char ipc_syscall_test_payload_start[];
+extern const unsigned char ipc_syscall_test_payload_ecall[];
+extern const unsigned char ipc_syscall_test_payload_after_ecall[];
+extern const unsigned char ipc_syscall_test_payload_spin[];
+extern const unsigned char ipc_syscall_test_payload_end[];
+extern const unsigned char ipc_syscall_test_supervisor_resume[];
 
 struct ipc_syscall_test_context {
     struct micros_process_handle processes[IPC_SYSCALL_PROCESS_COUNT];
@@ -133,9 +133,9 @@ struct ipc_syscall_setup_state {
     size_t index;
 };
 
-extern uintptr_t micros_ipc_syscall_test_saved_sp;
-extern uintptr_t micros_ipc_syscall_test_saved_gp;
-extern uintptr_t micros_ipc_syscall_test_saved_tp;
+extern uintptr_t ipc_syscall_test_saved_sp;
+extern uintptr_t ipc_syscall_test_saved_gp;
+extern uintptr_t ipc_syscall_test_saved_tp;
 extern const size_t ipc_syscall_test_scenario_threads[21];
 extern const enum ipc_syscall_command ipc_syscall_test_scenario_commands[21];
 struct ipc_syscall_test_context *ipc_syscall_test_context_get(void);

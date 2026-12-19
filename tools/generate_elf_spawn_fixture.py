@@ -103,8 +103,8 @@ def _render_images(descriptors):
     for role, _, _, _, _, _ in SERVICES:
         output.extend(generate_bootstrap_fixture._render_segment_bytes(descriptors[role]))
     output.extend((
-        "const struct micros_bootstrap_image",
-        "    micros_elf_spawn_test_images[MICROS_ELF_SPAWN_SERVICE_COUNT] = {",
+        "const struct bootstrap_image",
+        "    elf_spawn_test_images[ELF_SPAWN_SERVICE_COUNT] = {",
     ))
     for role, service_id, _, _, _, _ in SERVICES:
         output.extend(generate_bootstrap_fixture._render_image(
@@ -143,14 +143,14 @@ def _render_manifest_entry(service, limit):
 
 def _render_manifest(limits):
     output = [
-        "const struct micros_bootstrap_manifest micros_elf_spawn_test_manifest = {",
+        "const struct micros_bootstrap_manifest elf_spawn_test_manifest = {",
         "    .header = {",
         "        .magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC,",
         "        .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,",
         "        .header_size = MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE,",
         "        .entry_size = MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
         "        .entry_capacity = MICROS_BOOTSTRAP_SERVICE_CAPACITY,",
-        "        .entry_count = MICROS_ELF_SPAWN_SERVICE_COUNT,",
+        "        .entry_count = ELF_SPAWN_SERVICE_COUNT,",
         f"        .total_user_page_limit = {sum(limits.values())},",
         "        .manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE,",
         "    },",
@@ -163,14 +163,14 @@ def _render_manifest(limits):
 
 def _render_objects(descriptors):
     output = [
-        "const struct micros_elf_spawn_service_object",
-        "    micros_elf_spawn_test_objects[MICROS_ELF_SPAWN_OBJECT_COUNT] = {",
+        "const struct elf_spawn_service_object",
+        "    elf_spawn_test_objects[ELF_SPAWN_OBJECT_COUNT] = {",
     ]
     ids = {role: service_id for role, service_id, _, _, _, _ in SERVICES}
     for role, name, index in OBJECTS:
         symbol = _writable_object(descriptors[role], role, name)
         output.extend((
-            f"    [MICROS_ELF_SPAWN_OBJECT_{index}] = {{",
+            f"    [ELF_SPAWN_OBJECT_{index}] = {{",
             f"        .service_id = {ids[role]},",
             f"        .address = UINT64_C(0x{symbol.value:016x}),",
             f"        .size = UINT64_C(0x{symbol.size:016x}),",
@@ -193,7 +193,7 @@ def render_fixture(images):
     output.extend(_render_images(descriptors))
     output.extend(_render_manifest(limits))
     output.extend(_render_objects(descriptors))
-    output.append("const uint64_t micros_elf_spawn_report_addresses[2] = {")
+    output.append("const uint64_t elf_spawn_report_addresses[2] = {")
     output.extend(f"    UINT64_C(0x{address:016x})," for address in reports)
     return "\n".join((*output, "};", ""))
 

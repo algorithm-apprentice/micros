@@ -82,10 +82,10 @@ struct user_address_space_test_context {
     uint64_t reused_frame;
 };
 
-void micros_user_address_space_sum_fault_trigger(
+void user_address_space_sum_fault_trigger(
     uint64_t virtual_address
 );
-uint64_t micros_user_address_space_sum_load(uint64_t virtual_address);
+uint64_t user_address_space_sum_load(uint64_t virtual_address);
 
 struct user_address_space_test_context *
 user_address_space_test_context(void);

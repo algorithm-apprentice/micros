@@ -113,7 +113,7 @@ static void copy_to_spans(
     }
 }
 
-static enum micros_syscall_return return_result(
+static enum syscall_return return_result(
     struct micros_trap_frame *frame,
     enum syscall_abi_result result
 )
@@ -127,7 +127,7 @@ static enum syscall_abi_result device_control_dispatch_locked(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     const struct micros_frame_ownership *ownership,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments,
     const struct micros_privilege_profile *profile,
     endpoint_t caller_ep
@@ -434,10 +434,10 @@ static enum syscall_abi_result device_control_dispatch_locked(
     }
 }
 
-enum micros_syscall_return device_control_handle_captured_user_ecall(
+enum syscall_return device_control_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {

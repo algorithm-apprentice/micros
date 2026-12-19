@@ -40,10 +40,10 @@ enum {
     IPC_ECALL_PROCESS_COUNT,
 };
 
-extern const unsigned char micros_ipc_ecall_test_payload_start[];
-extern const unsigned char micros_ipc_ecall_test_payload_done[];
-extern const unsigned char micros_ipc_ecall_test_payload_end[];
-extern const unsigned char micros_ipc_ecall_test_supervisor_resume[];
+extern const unsigned char ipc_ecall_test_payload_start[];
+extern const unsigned char ipc_ecall_test_payload_done[];
+extern const unsigned char ipc_ecall_test_payload_end[];
+extern const unsigned char ipc_ecall_test_supervisor_resume[];
 
 struct ipc_ecall_test_context {
     struct micros_process_handle processes[IPC_ECALL_PROCESS_COUNT];
@@ -71,9 +71,9 @@ struct ipc_ecall_setup_state {
     size_t index;
 };
 
-extern uintptr_t micros_ipc_ecall_test_saved_sp;
-extern uintptr_t micros_ipc_ecall_test_saved_gp;
-extern uintptr_t micros_ipc_ecall_test_saved_tp;
+extern uintptr_t ipc_ecall_test_saved_sp;
+extern uintptr_t ipc_ecall_test_saved_gp;
+extern uintptr_t ipc_ecall_test_saved_tp;
 extern const struct micros_privilege_profile ipc_ecall_test_profiles[2];
 extern const uint8_t ipc_ecall_test_profile_ids[IPC_ECALL_PROCESS_COUNT];
 struct ipc_ecall_test_context *ipc_ecall_test_context_get(void);

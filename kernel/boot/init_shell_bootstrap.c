@@ -349,7 +349,7 @@ static const struct micros_bootstrap_expected_service
 #endif
     };
 
-static const struct micros_bootstrap_scheduler_policy policies[] = {
+static const struct bootstrap_scheduler_policy policies[] = {
     {1, 4, true, 0, UINT64_C(1000000)},
     {2, 8, true, 0, UINT64_C(1000000)},
     {3, 8, true, 0, UINT64_C(1000000)},
@@ -369,12 +369,12 @@ static const struct micros_bootstrap_scheduler_policy policies[] = {
 #endif
 };
 
-const struct micros_bootstrap_runtime_config
-    micros_init_shell_boot_config = {
-        .manifest = &micros_init_shell_boot_manifest,
+const struct bootstrap_runtime_config
+    init_shell_boot_config = {
+        .manifest = &init_shell_boot_manifest,
         .expected_services = expected_services,
         .expected_service_count = sizeof(expected_services) / sizeof(expected_services[0]),
-        .images = micros_init_shell_boot_images,
+        .images = init_shell_boot_images,
         .image_count = MICROS_INIT_SHELL_SERVICE_COUNT,
         .profiles = profiles,
         .profile_count = sizeof(profiles) / sizeof(profiles[0]),

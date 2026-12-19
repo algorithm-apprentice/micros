@@ -341,7 +341,7 @@ bool elf_spawn_same_service_resources(
 }
 
 #ifdef MICROS_BUILD_SHELL_TEST
-bool micros_shell_same_service_resources(
+bool shell_same_service_resources(
     const struct elf_spawn_service_resources *baseline,
     const struct elf_spawn_service_resources *current
 )

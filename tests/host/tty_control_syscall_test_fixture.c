@@ -47,7 +47,7 @@ void tty_control_syscall_test_reset_fixture(
     memset(&fixture->bootstrap, 0, sizeof(fixture->bootstrap));
     memset(&fixture->registry, 0, sizeof(fixture->registry));
     memset(&fixture->objects, 0, sizeof(fixture->objects));
-    fixture->tty_state = (struct micros_tty_handoff_runtime_state){
+    fixture->tty_state = (struct tty_handoff_runtime_state){
         .service_id = TTY_SERVICE_ID,
         .endpoint = UINT32_C(0x00007003),
         .image_id = 104,
@@ -85,7 +85,7 @@ void tty_control_syscall_test_reset_fixture(
     ) {
         abort();
     }
-    fixture->syscall_context = (struct micros_syscall_context){
+    fixture->syscall_context = (struct syscall_context){
         .objects = &fixture->objects,
         .process = fixture->tty_state.process,
         .current = fixture->tty_state.thread,
@@ -115,7 +115,7 @@ void tty_control_syscall_test_reset_fixture(
     fixture->panic_armed = false;
 }
 
-enum micros_syscall_return tty_control_syscall_test_invoke(
+enum syscall_return tty_control_syscall_test_invoke(
     struct tty_control_syscall_test_fixture *fixture,
     struct syscall_arguments *arguments,
     struct micros_trap_frame *frame

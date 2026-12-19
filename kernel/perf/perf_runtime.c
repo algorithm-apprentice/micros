@@ -23,7 +23,7 @@ void perf_runtime_record_syscall(
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
     perf_record_syscall(
-        micros_perf_runtime_state(),
+        perf_runtime_state(),
         perf_hart_slot(hart),
         syscall_op
     );
@@ -36,7 +36,7 @@ void perf_runtime_record_ext_irq(
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
     perf_record_ext_irq(
-        micros_perf_runtime_state(),
+        perf_runtime_state(),
         perf_hart_slot(hart)
     );
     smp_domain_lock_release(LOCK_DOMAIN_PERF);
@@ -48,7 +48,7 @@ void perf_runtime_record_soft_irq(
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
     perf_record_soft_irq(
-        micros_perf_runtime_state(),
+        perf_runtime_state(),
         perf_hart_slot(hart)
     );
     smp_domain_lock_release(LOCK_DOMAIN_PERF);
@@ -60,7 +60,7 @@ void perf_runtime_record_context_switch(
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
     perf_record_context_switch(
-        micros_perf_runtime_state(),
+        perf_runtime_state(),
         perf_hart_slot(hart)
     );
     smp_domain_lock_release(LOCK_DOMAIN_PERF);
@@ -73,7 +73,7 @@ void perf_runtime_record_thread_enter(
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
     perf_record_thread_enter(
-        micros_perf_runtime_state(),
+        perf_runtime_state(),
         perf_hart_slot(hart),
         next_thread
     );
@@ -86,7 +86,7 @@ void perf_runtime_record_idle_enter(
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
     perf_record_idle_enter(
-        micros_perf_runtime_state(),
+        perf_runtime_state(),
         perf_hart_slot(hart)
     );
     smp_domain_lock_release(LOCK_DOMAIN_PERF);
@@ -98,7 +98,7 @@ void perf_runtime_record_page_fault(
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
     perf_record_page_fault(
-        micros_perf_runtime_state(),
+        perf_runtime_state(),
         perf_hart_slot(hart)
     );
     smp_domain_lock_release(LOCK_DOMAIN_PERF);
@@ -110,7 +110,7 @@ void perf_runtime_record_tlb_shootdown(
 {
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
     perf_record_tlb_shootdown(
-        micros_perf_runtime_state(),
+        perf_runtime_state(),
         perf_hart_slot(hart)
     );
     smp_domain_lock_release(LOCK_DOMAIN_PERF);
@@ -158,7 +158,7 @@ void perf_runtime_record_timer_tick(
 
     smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
     perf_record_timer_tick(
-        micros_perf_runtime_state(),
+        perf_runtime_state(),
         hslot,
         hid,
         riscv_read_time(),

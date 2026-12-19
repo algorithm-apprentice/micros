@@ -35,11 +35,11 @@ bool vm_dynamic_enqueue_pm_fault(
     uint32_t cause_code
 );
 
-enum micros_syscall_return vm_dynamic_syscall_handle(
+enum syscall_return vm_dynamic_syscall_handle(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct syscall_arguments *args,
-    const struct micros_syscall_context *context
+    const struct syscall_context *context
 );
 
 #endif

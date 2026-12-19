@@ -63,7 +63,7 @@ struct image_validation {
 };
 
 static enum bootstrap_error validate_image_shape(
-    const struct micros_bootstrap_image *image,
+    const struct bootstrap_image *image,
     bool has_vm_boot_info
 )
 {
@@ -72,7 +72,7 @@ static enum bootstrap_error validate_image_shape(
         || image->image_id == 0
         || image->entry != USER_IMAGE_BASE
         || image->segment_count
-            != MICROS_BOOTSTRAP_IMAGE_SEGMENT_COUNT
+            != BOOTSTRAP_IMAGE_SEGMENT_COUNT
         || image->config_address % 8 != 0
         || image->config_size
             != sizeof(struct micros_bootstrap_service_config)
@@ -114,7 +114,7 @@ static enum bootstrap_error validate_segment_shape(
 )
 {
     static const uint32_t expected_flags[
-        MICROS_BOOTSTRAP_IMAGE_SEGMENT_COUNT
+        BOOTSTRAP_IMAGE_SEGMENT_COUNT
     ] = {
         BOOTSTRAP_IMAGE_READ
             | BOOTSTRAP_IMAGE_EXECUTE,
@@ -142,7 +142,7 @@ static enum bootstrap_error validate_segment_shape(
 }
 
 static bool validate_segment_objects(
-    const struct micros_bootstrap_image *image,
+    const struct bootstrap_image *image,
     const struct bootstrap_image_segment *segment,
     uint64_t segment_end,
     bool has_vm_boot_info,
@@ -210,7 +210,7 @@ static bool validate_segment_objects(
 }
 
 static enum bootstrap_error validate_image_segments(
-    const struct micros_bootstrap_image *image,
+    const struct bootstrap_image *image,
     bool has_vm_boot_info,
     struct image_validation *validation
 )
@@ -219,7 +219,7 @@ static enum bootstrap_error validate_image_segments(
 
     for (
         index = 0;
-        index < MICROS_BOOTSTRAP_IMAGE_SEGMENT_COUNT;
+        index < BOOTSTRAP_IMAGE_SEGMENT_COUNT;
         ++index
     ) {
         const struct bootstrap_image_segment *segment =
@@ -261,7 +261,7 @@ static enum bootstrap_error validate_image_segments(
 }
 
 static enum bootstrap_error validate_image(
-    const struct micros_bootstrap_image *image,
+    const struct bootstrap_image *image,
     struct bootstrap_image_info *info
 )
 {
@@ -307,7 +307,7 @@ static enum bootstrap_error validate_image(
 }
 
 enum bootstrap_error bootstrap_image_catalog_validate(
-    const struct micros_bootstrap_image *images,
+    const struct bootstrap_image *images,
     size_t image_count,
     struct bootstrap_image_info *infos,
     size_t info_capacity
@@ -326,7 +326,7 @@ enum bootstrap_error bootstrap_image_catalog_validate(
         || info_capacity < image_count
         || !pointer_is_aligned(
             images,
-            _Alignof(struct micros_bootstrap_image)
+            _Alignof(struct bootstrap_image)
         )
         || !pointer_is_aligned(
             infos,

@@ -8,8 +8,8 @@
 #include "micros/scheduler.h"
 #include "micros/sv39.h"
 
-#define MICROS_SCAUSE_INTERRUPT (UINT64_C(1) << 63)
-#define MICROS_SCAUSE_CODE_MASK (MICROS_SCAUSE_INTERRUPT - 1)
+#define SCAUSE_INTERRUPT (UINT64_C(1) << 63)
+#define SCAUSE_CODE_MASK (SCAUSE_INTERRUPT - 1)
 
 static bool frame_has_user_origin(
     const struct micros_trap_frame *frame,
@@ -19,11 +19,11 @@ static bool frame_has_user_origin(
 {
     return (
         frame != NULL
-        && (frame->scause & MICROS_SCAUSE_INTERRUPT) == 0
-        && (frame->scause & MICROS_SCAUSE_CODE_MASK) == cause
+        && (frame->scause & SCAUSE_INTERRUPT) == 0
+        && (frame->scause & SCAUSE_CODE_MASK) == cause
         && frame->sepc == sepc
         && (frame->sstatus & RISCV_SSTATUS_SPP) == 0
-        && (frame->sstatus & MICROS_RISCV_SSTATUS_SUM) == 0
+        && (frame->sstatus & RISCV_SSTATUS_SUM) == 0
         && frame->hart_context != 0
     );
 }
@@ -185,21 +185,21 @@ static bool expected_pre_capture_context(
     switch (context->test_state) {
     case USER_EXECUTION_TEST_KERNEL_FAULT:
         *expected_sepc = user_execution_test_user_address_of(
-            micros_user_execution_payload_kernel_fault
+            user_execution_payload_kernel_fault
         );
         *expected_a0 = context->prepared_context.a0;
         *expected_a7 = context->prepared_context.a7;
         return true;
     case USER_EXECUTION_TEST_FIRST_ECALL:
         *expected_sepc = user_execution_test_user_address_of(
-            micros_user_execution_payload_first_ecall
+            user_execution_payload_first_ecall
         );
         *expected_a0 = context->prepared_context.a0;
         *expected_a7 = 1;
         return true;
     case USER_EXECUTION_TEST_SECOND_ECALL:
         *expected_sepc = user_execution_test_user_address_of(
-            micros_user_execution_payload_second_ecall
+            user_execution_payload_second_ecall
         );
         *expected_a0 = UINT64_C(0x0000000000000abd);
         *expected_a7 = 2;
@@ -294,7 +294,7 @@ static bool invalid_entry_returns_are_rejected(
     );
     invalid_return.sepc =
         user_execution_test_user_address_of(
-            micros_user_execution_payload_resume
+            user_execution_payload_resume
         ) + 1;
     if (
         user_execution_validate_return(
@@ -380,14 +380,14 @@ static bool invalid_status_returns_are_rejected(
         uint64_t clear_mask;
         uint64_t set_mask;
     } invalid_statuses[] = {
-        {0, MICROS_RISCV_SSTATUS_SIE},
+        {0, RISCV_SSTATUS_SIE},
         {RISCV_SSTATUS_SPIE, 0},
         {0, RISCV_SSTATUS_SPP},
         {0, USER_EXECUTION_TEST_SSTATUS_UBE},
         {0, UINT64_C(1) << 9},
         {0, UINT64_C(1) << 13},
         {0, UINT64_C(1) << 15},
-        {0, MICROS_RISCV_SSTATUS_SUM},
+        {0, RISCV_SSTATUS_SUM},
         {0, USER_EXECUTION_TEST_SSTATUS_MXR},
         {
             USER_EXECUTION_TEST_SSTATUS_UXL_MASK,
@@ -446,7 +446,7 @@ handle_kernel_fault(
             frame,
             USER_EXECUTION_TEST_EXCEPTION_LOAD_PAGE_FAULT,
             user_execution_test_user_address_of(
-                micros_user_execution_payload_kernel_fault
+                user_execution_payload_kernel_fault
             )
         )
         || frame->stval != KERNEL_VIRTUAL_BASE
@@ -454,7 +454,7 @@ handle_kernel_fault(
         return USER_EXECUTION_TEST_TRAP_MISMATCH;
     }
     frame->sepc = user_execution_test_user_address_of(
-        micros_user_execution_payload_after_fault
+        user_execution_payload_after_fault
     );
     context->test_state = USER_EXECUTION_TEST_FIRST_ECALL;
     return USER_EXECUTION_TEST_TRAP_USER_RETURN;
@@ -471,7 +471,7 @@ static enum user_execution_test_trap_result handle_first_ecall(
             frame,
             USER_EXECUTION_TEST_EXCEPTION_USER_ECALL,
             user_execution_test_user_address_of(
-                micros_user_execution_payload_first_ecall
+                user_execution_payload_first_ecall
             )
         )
         || frame->a7 != 1
@@ -483,7 +483,7 @@ static enum user_execution_test_trap_result handle_first_ecall(
     }
     frame->a0 = UINT64_C(0x0000000000000abc);
     frame->sepc = user_execution_test_user_address_of(
-        micros_user_execution_payload_resume
+        user_execution_payload_resume
     );
     context->test_state = USER_EXECUTION_TEST_SECOND_ECALL;
     return USER_EXECUTION_TEST_TRAP_USER_RETURN;
@@ -498,10 +498,10 @@ static enum user_execution_test_trap_result handle_second_ecall(
     struct micros_kernel_objects *objects =
         kernel_object_runtime_test_registry();
     uint64_t control_mask =
-        MICROS_RISCV_SSTATUS_SIE
+        RISCV_SSTATUS_SIE
         | RISCV_SSTATUS_SPIE
         | RISCV_SSTATUS_SPP
-        | MICROS_RISCV_SSTATUS_SUM
+        | RISCV_SSTATUS_SUM
         | USER_EXECUTION_TEST_SSTATUS_UBE
         | USER_EXECUTION_TEST_SSTATUS_VS
         | USER_EXECUTION_TEST_SSTATUS_FS
@@ -514,7 +514,7 @@ static enum user_execution_test_trap_result handle_second_ecall(
             frame,
             USER_EXECUTION_TEST_EXCEPTION_USER_ECALL,
             user_execution_test_user_address_of(
-                micros_user_execution_payload_second_ecall
+                user_execution_payload_second_ecall
             )
         )
         || frame->a7 != 2
@@ -527,9 +527,9 @@ static enum user_execution_test_trap_result handle_second_ecall(
     ) {
         return USER_EXECUTION_TEST_TRAP_MISMATCH;
     }
-    frame->sp = micros_user_execution_test_saved_state[1];
+    frame->sp = user_execution_test_saved_state[1];
     frame->sepc =
-        (uintptr_t)micros_user_execution_test_supervisor_resume;
+        (uintptr_t)user_execution_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
     frame->sstatus |= RISCV_SSTATUS_SPP;
     context->test_state = USER_EXECUTION_TEST_SUPERVISOR;

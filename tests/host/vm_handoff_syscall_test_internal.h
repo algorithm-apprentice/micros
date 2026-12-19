@@ -62,7 +62,7 @@ struct vm_handoff_syscall_test_context {
     struct bootstrap_control_state bootstrap;
     struct vm_handoff_state vm_state;
     struct pm_control_state pm_state;
-    struct micros_tty_handoff_runtime_state tty_state;
+    struct tty_handoff_runtime_state tty_state;
     struct micros_frame_allocator allocator;
     struct micros_frame_ownership ownership;
     jmp_buf panic_target;

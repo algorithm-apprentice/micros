@@ -6,10 +6,10 @@
 #include "micros/kernel_objects.h"
 
 enum micros_obj02_return_mode {
-    MICROS_OBJ02_RETURN_START,
-    MICROS_OBJ02_RETURN_USER,
-    MICROS_OBJ02_RETURN_CAPTURED,
-    MICROS_OBJ02_RETURN_IDLE,
+    OBJ02_RETURN_START,
+    OBJ02_RETURN_USER,
+    OBJ02_RETURN_CAPTURED,
+    OBJ02_RETURN_IDLE,
 };
 
 void micros_obj02_return_begin(
@@ -19,21 +19,21 @@ void micros_obj02_return_begin(
 void micros_obj02_return_validation(void);
 void micros_obj02_return_end(struct micros_thread_handle selected);
 void micros_obj02_return_cancel(void);
-bool micros_obj02_return_report(void);
+bool obj02_return_report(void);
 
-#define MICROS_OBJ02_RETURN_BEGIN(mode, outgoing) \
+#define OBJ02_RETURN_BEGIN(mode, outgoing) \
     micros_obj02_return_begin((mode), (outgoing))
-#define MICROS_OBJ02_RETURN_END(selected) micros_obj02_return_end((selected))
-#define MICROS_OBJ02_RETURN_CANCEL() micros_obj02_return_cancel()
-#define MICROS_OBJ02_VALIDATE_CONTEXT(thread, context) \
+#define OBJ02_RETURN_END(selected) micros_obj02_return_end((selected))
+#define OBJ02_RETURN_CANCEL() micros_obj02_return_cancel()
+#define OBJ02_VALIDATE_CONTEXT(thread, context) \
     (micros_obj02_return_validation(), user_execution_validate_context((thread), (context)))
 
 #else
 
-#define MICROS_OBJ02_RETURN_BEGIN(mode, outgoing) ((void)0)
-#define MICROS_OBJ02_RETURN_END(selected) ((void)0)
-#define MICROS_OBJ02_RETURN_CANCEL() ((void)0)
-#define MICROS_OBJ02_VALIDATE_CONTEXT(thread, context) \
+#define OBJ02_RETURN_BEGIN(mode, outgoing) ((void)0)
+#define OBJ02_RETURN_END(selected) ((void)0)
+#define OBJ02_RETURN_CANCEL() ((void)0)
+#define OBJ02_VALIDATE_CONTEXT(thread, context) \
     user_execution_validate_context((thread), (context))
 
 #endif

@@ -23,7 +23,7 @@
 
 static const struct micros_bootstrap_expected_service expected_services[] = {
     {
-        .service_id = MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID,
+        .service_id = BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID,
         .image_id = 101,
         .process_slot = 0,
         .profile_id = 1,
@@ -32,7 +32,7 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
         .role_flags = MICROS_BOOTSTRAP_ROLE_CONTROLLER,
     },
     {
-        .service_id = MICROS_BOOTSTRAP_TEST_FIRST_SERVICE_ID,
+        .service_id = BOOTSTRAP_TEST_FIRST_SERVICE_ID,
         .image_id = 102,
         .process_slot = 1,
         .profile_id = 2,
@@ -42,7 +42,7 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
         .call_targets = UINT32_C(1) << 1,
     },
     {
-        .service_id = MICROS_BOOTSTRAP_TEST_LAST_SERVICE_ID,
+        .service_id = BOOTSTRAP_TEST_LAST_SERVICE_ID,
         .image_id = 103,
         .process_slot = 2,
         .profile_id = 3,
@@ -81,36 +81,36 @@ static const struct micros_privilege_profile profiles[] = {
     },
 };
 
-static const struct micros_bootstrap_scheduler_policy policies[] = {
+static const struct bootstrap_scheduler_policy policies[] = {
     {
-        .service_id = MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID,
+        .service_id = BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID,
         .priority = 4,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_BOOTSTRAP_TEST_FIRST_SERVICE_ID,
+        .service_id = BOOTSTRAP_TEST_FIRST_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_BOOTSTRAP_TEST_LAST_SERVICE_ID,
+        .service_id = BOOTSTRAP_TEST_LAST_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
 };
 
-static const struct micros_bootstrap_runtime_config runtime_config = {
-    .manifest = &micros_bootstrap_test_manifest,
+static const struct bootstrap_runtime_config runtime_config = {
+    .manifest = &bootstrap_test_manifest,
     .expected_services = expected_services,
     .expected_service_count =
         sizeof(expected_services) / sizeof(expected_services[0]),
-    .images = micros_bootstrap_test_images,
+    .images = bootstrap_test_images,
     .image_count =
-        sizeof(micros_bootstrap_test_images)
-            / sizeof(micros_bootstrap_test_images[0]),
+        sizeof(bootstrap_test_images)
+            / sizeof(bootstrap_test_images[0]),
     .profiles = profiles,
     .profile_count = sizeof(profiles) / sizeof(profiles[0]),
     .policies = policies,
@@ -122,8 +122,8 @@ static const struct micros_bootstrap_runtime_config runtime_config = {
 #ifdef MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST
 static struct micros_bootstrap_manifest cycle_manifest;
 static struct micros_bootstrap_expected_service
-        cycle_expected_services[MICROS_BOOTSTRAP_TEST_SERVICE_COUNT];
-static struct micros_bootstrap_runtime_config cycle_runtime_config;
+        cycle_expected_services[BOOTSTRAP_TEST_SERVICE_COUNT];
+static struct bootstrap_runtime_config cycle_runtime_config;
 
 static void copy_bytes(void *destination, const void *source, size_t size)
 {
@@ -194,17 +194,17 @@ static bool copy_user_bytes(
     return true;
 }
 
-static const struct micros_bootstrap_image *image_for_service(
+static const struct bootstrap_image *image_for_service(
     uint32_t service_id
 )
 {
     if (
-        service_id < MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
-        || service_id > MICROS_BOOTSTRAP_TEST_LAST_SERVICE_ID
+        service_id < BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
+        || service_id > BOOTSTRAP_TEST_LAST_SERVICE_ID
     ) {
         return NULL;
     }
-    return &micros_bootstrap_test_images[service_id - 1];
+    return &bootstrap_test_images[service_id - 1];
 }
 
 static bool configuration_is_exact(
@@ -212,12 +212,12 @@ static bool configuration_is_exact(
     const struct bootstrap_binding *binding
 )
 {
-    const struct micros_bootstrap_image *image =
+    const struct bootstrap_image *image =
         image_for_service(binding->service_id);
     const struct bootstrap_binding *launcher =
         bootstrap_control_find_binding(
             state,
-            MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
+            BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
         );
     struct micros_bootstrap_service_config config;
     size_t index;
@@ -242,7 +242,7 @@ static bool configuration_is_exact(
         || config.manifest_view_address
             != (
                 binding->service_id
-                    == MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
+                    == BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
                 ? BOOTSTRAP_MANIFEST_VIEW
                 : 0
             )
@@ -293,7 +293,7 @@ _Noreturn void bootstrap_test_launch(void)
 #ifdef MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST
     copy_bytes(
         &cycle_manifest,
-        &micros_bootstrap_test_manifest,
+        &bootstrap_test_manifest,
         sizeof(cycle_manifest)
     );
     copy_bytes(
@@ -323,7 +323,7 @@ _Noreturn void bootstrap_test_handle_trap(
 )
 {
     const struct bootstrap_control_state *state =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     const struct micros_endpoint_registry *registry =
         ipc_runtime_registry();
     const struct bootstrap_binding *launcher;
@@ -343,7 +343,7 @@ _Noreturn void bootstrap_test_handle_trap(
         ) != 0
         || frame->scause != MICROS_TEST_EXCEPTION_BREAKPOINT
         || frame->sepc
-            != micros_bootstrap_test_probe_report_address
+            != bootstrap_test_probe_report_address
         || frame->a0
             != (
                 uint64_t
@@ -364,11 +364,11 @@ _Noreturn void bootstrap_test_handle_trap(
     }
     launcher = bootstrap_control_find_binding(
         state,
-        MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
+        BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
     );
     last = bootstrap_control_find_binding(
         state,
-        MICROS_BOOTSTRAP_TEST_LAST_SERVICE_ID
+        BOOTSTRAP_TEST_LAST_SERVICE_ID
     );
     if (
         launcher == NULL
@@ -417,7 +417,7 @@ _Noreturn void bootstrap_test_handle_trap(
         "endpoints=staged readiness=acknowledged authority=revoked\n"
     );
     uart_flush();
-    MICROS_TEST_STACK_REPORT(); if (!MICROS_BOOT02_REPORT()) {
+    MICROS_TEST_STACK_REPORT(); if (!BOOT02_REPORT()) {
         test_failure(hart, frame, "bootstrap-command-work");
     }
     (void)sbi_system_reset(

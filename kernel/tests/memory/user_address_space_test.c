@@ -8,11 +8,11 @@
 #include "arch/riscv64/trap_context.h"
 #include "kernel/tests/memory/user_address_space_test_internal.h"
 
-#define MICROS_SCAUSE_INTERRUPT (UINT64_C(1) << 63)
-#define MICROS_SCAUSE_CODE_MASK (MICROS_SCAUSE_INTERRUPT - 1)
+#define SCAUSE_INTERRUPT (UINT64_C(1) << 63)
+#define SCAUSE_CODE_MASK (SCAUSE_INTERRUPT - 1)
 
-extern const unsigned char micros_user_address_space_sum_fault[];
-extern const unsigned char micros_user_address_space_sum_resume[];
+extern const unsigned char user_address_space_sum_fault[];
+extern const unsigned char user_address_space_sum_resume[];
 
 enum user_address_space_test_trap_result
 user_address_space_handle_test_trap(
@@ -27,21 +27,21 @@ user_address_space_handle_test_trap(
         != USER_ADDRESS_SPACE_TEST_SUM_FAULT_ARMED) {
         return USER_ADDRESS_SPACE_TEST_TRAP_INACTIVE;
     }
-    if (frame == NULL || (frame->scause & MICROS_SCAUSE_INTERRUPT) != 0
+    if (frame == NULL || (frame->scause & SCAUSE_INTERRUPT) != 0
         || (frame->sstatus & RISCV_SSTATUS_SPP) == 0
-        || (frame->sstatus & MICROS_RISCV_SSTATUS_SUM) != 0
+        || (frame->sstatus & RISCV_SSTATUS_SUM) != 0
         || frame->hart_context == 0) {
         return USER_ADDRESS_SPACE_TEST_TRAP_MISMATCH;
     }
-    cause = frame->scause & MICROS_SCAUSE_CODE_MASK;
+    cause = frame->scause & SCAUSE_CODE_MASK;
     if (cause != USER_ADDRESS_SPACE_TEST_LOAD_PAGE_FAULT
-        || frame->sepc != (uintptr_t)micros_user_address_space_sum_fault
+        || frame->sepc != (uintptr_t)user_address_space_sum_fault
         || frame->stval != context->sum_fault_virtual_address) {
         return USER_ADDRESS_SPACE_TEST_TRAP_MISMATCH;
     }
     context->sum_fault_state
         = USER_ADDRESS_SPACE_TEST_SUM_FAULT_HANDLED;
-    frame->sepc = (uintptr_t)micros_user_address_space_sum_resume;
+    frame->sepc = (uintptr_t)user_address_space_sum_resume;
     return USER_ADDRESS_SPACE_TEST_TRAP_HANDLED;
 }
 

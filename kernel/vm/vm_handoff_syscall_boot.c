@@ -35,7 +35,7 @@ runtime_entry(
 static enum tty_map_phase_result tty_map_phase(
     const struct bootstrap_control_state *bootstrap,
     const struct vm_handoff_state *vm,
-    const struct micros_tty_handoff_runtime_state *tty,
+    const struct tty_handoff_runtime_state *tty,
     const struct micros_frame_ownership *ownership
 )
 {
@@ -166,12 +166,12 @@ static bool launcher_console_event_state_is_clear(
 static _Noreturn void fail_console_map(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_tty_handoff_runtime_state *tty,
+    const struct tty_handoff_runtime_state *tty,
     uint64_t detail
 )
 {
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
 
     if (
         tty != NULL
@@ -188,13 +188,13 @@ static _Noreturn void fail_console_map(
     vm_handoff_syscall_panic(hart, frame, "console-map-gate");
 }
 
-enum micros_syscall_return vm_handoff_syscall_handle_ready(
+enum syscall_return vm_handoff_syscall_handle_ready(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     struct vm_handoff_state *state,
     struct bootstrap_control_state *bootstrap,
     const struct micros_frame_ownership *ownership,
-    const struct micros_vm_handoff_request *request
+    const struct vm_handoff_request *request
 )
 {
     if (!vm_handoff_syscall_vm_phase_is_ready(bootstrap, state, ownership)) {
@@ -240,11 +240,11 @@ static const struct bootstrap_binding *
 require_tty_mapping_runtime(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     struct vm_handoff_state *vm,
     struct bootstrap_control_state *bootstrap,
     struct micros_endpoint_registry *registry,
-    struct micros_tty_handoff_runtime_state *tty
+    struct tty_handoff_runtime_state *tty
 )
 {
     const struct bootstrap_binding *launcher;
@@ -257,7 +257,7 @@ require_tty_mapping_runtime(
             registry,
             context->objects
         ) != VM_HANDOFF_OK
-        || micros_tty_handoff_runtime_validate(
+        || tty_handoff_runtime_validate(
             bootstrap,
             registry,
             context->objects
@@ -292,10 +292,10 @@ require_tty_mapping_runtime(
 static void require_clear_console_events(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct vm_handoff_state *vm,
     const struct micros_endpoint_registry *registry,
-    const struct micros_tty_handoff_runtime_state *tty,
+    const struct tty_handoff_runtime_state *tty,
     const struct bootstrap_binding *launcher
 )
 {
@@ -318,9 +318,9 @@ static void require_clear_console_events(
 static void prepare_tty_mapping_plans(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     struct micros_endpoint_registry *registry,
-    const struct micros_tty_handoff_runtime_state *tty,
+    const struct tty_handoff_runtime_state *tty,
     const struct bootstrap_binding *launcher,
     const struct vm_tty_mapping_request *request,
     struct user_address_space_tty_uart_plan *mapping_plan,
@@ -368,10 +368,10 @@ static void prepare_tty_mapping_plans(
     }
 }
 
-enum micros_syscall_return vm_handoff_syscall_handle_tty_mapping(
+enum syscall_return vm_handoff_syscall_handle_tty_mapping(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     struct vm_handoff_state *vm,
     struct bootstrap_control_state *bootstrap,
     struct micros_endpoint_registry *registry,
@@ -379,14 +379,14 @@ enum micros_syscall_return vm_handoff_syscall_handle_tty_mapping(
     const struct vm_tty_mapping_request *request
 )
 {
-    struct micros_tty_handoff_runtime_state *tty =
+    struct tty_handoff_runtime_state *tty =
         tty_handoff_runtime_authoritative_state();
     const struct bootstrap_binding *launcher;
     struct user_address_space_tty_uart_plan mapping_plan;
     struct tty_handoff mapped_handoff;
     struct ipc_kernel_notification_plan notification;
     enum tty_map_phase_result phase;
-    uint64_t rq_mask = micros_smp_online_slot_mask();
+    uint64_t rq_mask = smp_online_slot_mask();
 
     vm_handoff_syscall_clear_bytes(
         &mapping_plan,

@@ -4,8 +4,8 @@
 uint64_t diagnostic_control_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_tty_control_request *request,
-    const struct micros_tty_handoff_runtime_state *state
+    const struct tty_control_request *request,
+    const struct tty_handoff_runtime_state *state
 )
 {
     (void)hart;
@@ -174,7 +174,7 @@ void plic_commit_tty_enable_prevalidated(
     fixture->operation_stage = 5;
 }
 
-bool micros_plic_complete(uint32_t source)
+bool plic_complete(uint32_t source)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 

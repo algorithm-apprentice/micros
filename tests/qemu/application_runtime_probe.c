@@ -30,10 +30,10 @@ int micros_application_main(int argc, char *argv[], char *envp[])
 {
     const endpoint_t pm_endpoint =
         (UINT32_C(1) << ENDPOINT_SLOT_BITS)
-        | (MICROS_PM_TEST_PM_SERVICE_ID - 1);
+        | (PM_TEST_PM_SERVICE_ID - 1);
     const endpoint_t metadata_peer =
         (UINT32_C(1) << ENDPOINT_SLOT_BITS)
-        | (MICROS_PM_TEST_PROBE_SERVICE_ID - 1);
+        | (PM_TEST_PROBE_SERVICE_ID - 1);
     uint64_t gp;
     uint64_t tp;
 

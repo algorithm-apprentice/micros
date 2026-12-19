@@ -130,7 +130,7 @@ uint8_t micros_terminal_test_lsr(uint8_t value, bool drain)
     return value;
 }
 
-void micros_terminal_test_thr(void)
+void terminal_test_thr(void)
 {
     if (micros_terminal_test_observation.phase != MICROS_TERMINAL_ARMED) {
         return;
@@ -141,7 +141,7 @@ void micros_terminal_test_thr(void)
     ++micros_terminal_test_observation.thr_writes;
 }
 
-void micros_terminal_test_seizure(void)
+void terminal_test_seizure(void)
 {
     if (micros_terminal_test_observation.phase != MICROS_TERMINAL_ARMED) {
         return;
@@ -152,7 +152,7 @@ void micros_terminal_test_seizure(void)
     ++micros_terminal_test_observation.seizure_entries;
 }
 
-void micros_terminal_test_report(const struct panic_machine_context *context)
+void terminal_test_report(const struct panic_machine_context *context)
 {
     if (micros_terminal_test_observation.phase != MICROS_TERMINAL_ARMED) {
         return;
@@ -166,7 +166,7 @@ void micros_terminal_test_report(const struct panic_machine_context *context)
     ++micros_terminal_test_observation.report_bodies;
 }
 
-void micros_terminal_test_after_seize(uintptr_t hart_id)
+void terminal_test_after_seize(uintptr_t hart_id)
 {
     uint32_t scenario = micros_terminal_test_observation.scenario;
 
@@ -182,7 +182,7 @@ void micros_terminal_test_after_seize(uintptr_t hart_id)
     }
 }
 
-void micros_terminal_test_reset(uint32_t type, uint32_t reason)
+void terminal_test_reset(uint32_t type, uint32_t reason)
 {
     if (micros_terminal_test_observation.phase != MICROS_TERMINAL_ARMED) {
         micros_terminal_test_error();
@@ -209,7 +209,7 @@ static void arm_scenario(uint32_t scenario)
         riscv_mmio_fence();
     }
     if (scenario == 10 || scenario == 11) {
-        micros_terminal_test_corrupt_console();
+        terminal_test_corrupt_console();
     }
     faults_armed = scenario == 2 || scenario == 3 || scenario == 5 || scenario == 6 || scenario == 11;
     micros_terminal_test_observation.version = 1;
@@ -223,7 +223,7 @@ static void arm_scenario(uint32_t scenario)
     micros_terminal_test_armed();
 }
 
-_Noreturn void micros_terminal_test_run(uintptr_t hart_id)
+_Noreturn void terminal_test_run(uintptr_t hart_id)
 {
     uint32_t scenario = micros_terminal_test_scenario;
     uint64_t invalid_fdt_pa = 0;

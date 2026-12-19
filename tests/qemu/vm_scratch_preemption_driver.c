@@ -84,16 +84,16 @@ static bool validate_configuration(void)
         || micros_bootstrap_service_config.manifest_version
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
-            != MICROS_VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID
+            != VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID
         || micros_bootstrap_service_config.service_count
-            != MICROS_VM_SCRATCH_PREEMPTION_SERVICE_COUNT
+            != VM_SCRATCH_PREEMPTION_SERVICE_COUNT
         || micros_bootstrap_service_config.self_endpoint
             != micros_bootstrap_service_config.services[
-                MICROS_VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID - 1
+                VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID - 1
             ].endpoint
         || micros_bootstrap_service_config.launcher_endpoint
             != micros_bootstrap_service_config.services[
-                MICROS_VM_SCRATCH_PREEMPTION_LAUNCHER_SERVICE_ID - 1
+                VM_SCRATCH_PREEMPTION_LAUNCHER_SERVICE_ID - 1
             ].endpoint
         || micros_bootstrap_service_config.manifest_view_address != 0
     ) {
@@ -101,7 +101,7 @@ static bool validate_configuration(void)
     }
     for (
         index = 0;
-        index < MICROS_VM_SCRATCH_PREEMPTION_SERVICE_COUNT;
+        index < VM_SCRATCH_PREEMPTION_SERVICE_COUNT;
         ++index
     ) {
         if (
@@ -134,7 +134,7 @@ static bool send_ready(void)
     );
     write_u32_le(
         &message.payload[4],
-        MICROS_VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID
+        VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID
     );
     write_u32_le(
         &message.payload[8],
@@ -160,7 +160,7 @@ static bool send_ready(void)
         && read_u32_le(&message.payload[0])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
         && read_u32_le(&message.payload[4])
-            == MICROS_VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID
+            == VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID
         && read_u32_le(&message.payload[8])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
         && read_u32_le(&message.payload[12]) == 0
@@ -178,7 +178,7 @@ static bool reserve_process(uint64_t *transaction)
     struct ipc_message message;
     endpoint_t pm_endpoint =
         micros_bootstrap_service_config.services[
-            MICROS_VM_SCRATCH_PREEMPTION_PM_SERVICE_ID - 1
+            VM_SCRATCH_PREEMPTION_PM_SERVICE_ID - 1
         ].endpoint;
 
     clear_bytes(&message, sizeof(message));
@@ -212,7 +212,7 @@ static _Noreturn void start_vm(uint64_t transaction)
     struct ipc_message message;
     endpoint_t vm_endpoint =
         micros_bootstrap_service_config.services[
-            MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID - 1
+            VM_SCRATCH_PREEMPTION_VM_SERVICE_ID - 1
         ].endpoint;
 
     clear_bytes(&message, sizeof(message));

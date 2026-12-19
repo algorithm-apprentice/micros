@@ -75,7 +75,7 @@ _Noreturn void scheduler_test_enter_without_timer(
         NULL
     );
     (void)saved_status;
-    micros_riscv_enter_user(
+    riscv_enter_user(
         &runtime->selected_context[scheduler_runtime_hart_slot(hart)]
     );
 }

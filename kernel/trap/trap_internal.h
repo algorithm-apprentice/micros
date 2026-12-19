@@ -5,22 +5,22 @@
 #include "kernel/trap/trap_route_core.h"
 #include "micros/trap.h"
 
-#define MICROS_SCAUSE_INTERRUPT (UINT64_C(1) << 63)
-#define MICROS_SCAUSE_CODE_MASK (MICROS_SCAUSE_INTERRUPT - 1)
+#define SCAUSE_INTERRUPT (UINT64_C(1) << 63)
+#define SCAUSE_CODE_MASK (SCAUSE_INTERRUPT - 1)
 
 enum {
-    MICROS_EXCEPTION_INSTRUCTION_MISALIGNED = 0,
-    MICROS_EXCEPTION_INSTRUCTION_ACCESS_FAULT = 1,
-    MICROS_EXCEPTION_ILLEGAL_INSTRUCTION = 2,
-    MICROS_EXCEPTION_BREAKPOINT = 3,
-    MICROS_EXCEPTION_LOAD_ADDRESS_MISALIGNED = 4,
-    MICROS_EXCEPTION_LOAD_ACCESS_FAULT = 5,
-    MICROS_EXCEPTION_STORE_ADDRESS_MISALIGNED = 6,
-    MICROS_EXCEPTION_STORE_ACCESS_FAULT = 7,
-    MICROS_EXCEPTION_USER_ECALL = 8,
-    MICROS_EXCEPTION_INSTRUCTION_PAGE_FAULT = 12,
-    MICROS_EXCEPTION_LOAD_PAGE_FAULT = 13,
-    MICROS_EXCEPTION_STORE_PAGE_FAULT = 15,
+    EXCEPTION_INSTRUCTION_MISALIGNED = 0,
+    EXCEPTION_INSTRUCTION_ACCESS_FAULT = 1,
+    EXCEPTION_ILLEGAL_INSTRUCTION = 2,
+    EXCEPTION_BREAKPOINT = 3,
+    EXCEPTION_LOAD_ADDRESS_MISALIGNED = 4,
+    EXCEPTION_LOAD_ACCESS_FAULT = 5,
+    EXCEPTION_STORE_ADDRESS_MISALIGNED = 6,
+    EXCEPTION_STORE_ACCESS_FAULT = 7,
+    EXCEPTION_USER_ECALL = 8,
+    EXCEPTION_INSTRUCTION_PAGE_FAULT = 12,
+    EXCEPTION_LOAD_PAGE_FAULT = 13,
+    EXCEPTION_STORE_PAGE_FAULT = 15,
 };
 
 uintptr_t trap_read_sscratch(void);
@@ -132,12 +132,12 @@ void trap_test_hooks_before_ecall(
 void trap_test_hooks_after_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_syscall_return syscall_return
+    enum syscall_return syscall_return
 );
 void trap_test_hooks_after_syscall_return(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_syscall_return syscall_return
+    enum syscall_return syscall_return
 );
 void trap_test_hooks_after_user_return(
     struct micros_hart *hart,

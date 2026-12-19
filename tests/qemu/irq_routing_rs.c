@@ -59,7 +59,7 @@ static bool send_ready(void)
     clear_bytes(&msg, sizeof(msg));
     msg.type = BOOTSTRAP_MESSAGE_READY;
     write_u32_le(&msg.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
-    write_u32_le(&msg.payload[4], MICROS_IRQ_TEST_RS_SERVICE_ID);
+    write_u32_le(&msg.payload[4], IRQ_TEST_RS_SERVICE_ID);
     write_u32_le(&msg.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(&msg.payload[16], micros_bootstrap_service_config.self_endpoint);
     return micros_runtime_call(micros_bootstrap_service_config.launcher_endpoint, &msg)
@@ -75,7 +75,7 @@ void micros_service_main(void)
         __builtin_trap();
     }
     peer_ep = micros_bootstrap_service_config.services[
-        MICROS_IRQ_TEST_PEER_SERVICE_ID - 1
+        IRQ_TEST_PEER_SERVICE_ID - 1
     ].endpoint;
 
     for (;;) {

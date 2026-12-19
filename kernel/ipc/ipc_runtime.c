@@ -193,7 +193,7 @@ void ipc_filter_runtime_check_alarms(uint64_t now_counter)
     if (registry == NULL || objects == NULL) {
         return;
     }
-    rq_mask = micros_smp_online_slot_mask();
+    rq_mask = smp_online_slot_mask();
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     smp_rq_lock_mask(rq_mask);
     (void)ipc_filter_check_alarms(

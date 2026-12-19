@@ -73,7 +73,7 @@ static _Noreturn void pm_service_run_scratch_preemption_test(
     struct ipc_message blocked;
     endpoint_t driver_endpoint =
         micros_bootstrap_service_config.services[
-            MICROS_VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID - 1
+            VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID - 1
         ].endpoint;
 
     pm_service_clear_bytes(&reservation, sizeof(reservation));

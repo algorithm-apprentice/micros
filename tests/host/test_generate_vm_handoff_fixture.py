@@ -84,10 +84,10 @@ class VmHandoffFixtureGeneratorTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            "087e3115cc38a9e0a51a19400eb4a5d774fe8957fa1389063b7c2f57a838952f",
+            "02e8a877748f4b5ea7499f84e6bf848cd31ac2b78a8678926776523d2acfdda8",
             hashlib.sha256(output.encode("utf-8")).hexdigest(),
         )
-        self.assertIn("micros_vm_handoff_test_images", output)
+        self.assertIn("vm_handoff_test_images", output)
         self.assertIn("MICROS_BOOTSTRAP_ROLE_VM", output)
         self.assertIn(
             ".vm_boot_info_address = UINT64_C(0x0000000040003000)",

@@ -72,9 +72,9 @@ static enum scheduler_test_trap_action resume_supervisor(
     ) {
         return SCHEDULER_TEST_MISMATCH;
     }
-    frame->sp = micros_scheduler_test_saved_state[1];
+    frame->sp = scheduler_test_saved_state[1];
     frame->sepc =
-        (uintptr_t)micros_scheduler_test_supervisor_resume;
+        (uintptr_t)scheduler_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
     frame->sstatus |= RISCV_SSTATUS_SPP;
     fixture->supervisor_returned = true;
@@ -181,10 +181,10 @@ static enum scheduler_test_trap_action handle_user_ecall(
 )
 {
     uint64_t control_mask =
-        MICROS_RISCV_SSTATUS_SIE
+        RISCV_SSTATUS_SIE
         | RISCV_SSTATUS_SPIE
         | RISCV_SSTATUS_SPP
-        | MICROS_RISCV_SSTATUS_SUM
+        | RISCV_SSTATUS_SUM
         | TEST_SSTATUS_UBE
         | TEST_SSTATUS_VS
         | TEST_SSTATUS_FS
@@ -196,7 +196,7 @@ static enum scheduler_test_trap_action handle_user_ecall(
         (frame->scause & TEST_SCAUSE_INTERRUPT) != 0
         || cause_code != TEST_EXCEPTION_USER_ECALL
         || frame->sepc
-            != scheduler_test_user_address_of(micros_scheduler_payload_ecall)
+            != scheduler_test_user_address_of(scheduler_payload_ecall)
     ) {
         return SCHEDULER_TEST_MISMATCH;
     }
@@ -282,7 +282,7 @@ static enum scheduler_test_trap_action handle_user_timer(
         }
         fixture->idle_requested = true;
         fixture->selector_entries_before_spurious = fixture->selector_entry_count;
-        micros_scheduler_test_idle_bypass_once = 1;
+        scheduler_test_idle_bypass_once = 1;
     }
     return SCHEDULER_TEST_CONTINUE;
 }

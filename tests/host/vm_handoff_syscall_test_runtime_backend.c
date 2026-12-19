@@ -6,7 +6,7 @@
 #include <stdlib.h>
 
 const struct bootstrap_control_state *
-micros_bootstrap_runtime_state(void)
+bootstrap_runtime_state(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
@@ -416,7 +416,7 @@ void smp_domain_lock_release(uint32_t domain)
     (void)domain;
 }
 
-uint64_t micros_smp_online_slot_mask(void)
+uint64_t smp_online_slot_mask(void)
 {
     return 1U;
 }

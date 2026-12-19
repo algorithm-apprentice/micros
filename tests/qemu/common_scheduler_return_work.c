@@ -40,8 +40,8 @@ void micros_obj02_return_begin(
 {
     if (
         observer.active || observer.reported || observer.label == UINT64_MAX
-        || mode > MICROS_OBJ02_RETURN_IDLE || riscv_irq_is_enabled()
-        || (mode == MICROS_OBJ02_RETURN_USER
+        || mode > OBJ02_RETURN_IDLE || riscv_irq_is_enabled()
+        || (mode == OBJ02_RETURN_USER
             ? outgoing.generation == 0 || outgoing.slot >= THREAD_CAPACITY
             : !exact_null(outgoing))
     ) {
@@ -124,11 +124,11 @@ void micros_obj02_return_end(struct micros_thread_handle selected)
         return;
     }
     observer.modes_seen |= 1U << observer.mode;
-    if (selected.generation == 0 || observer.mode == MICROS_OBJ02_RETURN_START
-        || observer.mode == MICROS_OBJ02_RETURN_IDLE) {
+    if (selected.generation == 0 || observer.mode == OBJ02_RETURN_START
+        || observer.mode == OBJ02_RETURN_IDLE) {
         return;
     }
-    if (observer.mode == MICROS_OBJ02_RETURN_CAPTURED) {
+    if (observer.mode == OBJ02_RETURN_CAPTURED) {
         index = 2;
     } else {
         index = observer.outgoing.slot == selected.slot
@@ -189,7 +189,7 @@ static void report_capture(size_t index, const struct return_capture *capture)
     }
 }
 
-bool micros_obj02_return_report(void)
+bool obj02_return_report(void)
 {
     bool valid = !observer.invalid && !observer.active && !observer.reported
         && observer.modes_seen == 15;

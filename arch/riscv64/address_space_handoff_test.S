@@ -1,25 +1,25 @@
 .section .text.address_space_handoff_payload, "ax", @progbits
 .balign 4
-.globl micros_address_space_handoff_payload_start
-micros_address_space_handoff_payload_start:
-.globl micros_address_space_handoff_payload_ecall
-micros_address_space_handoff_payload_ecall:
+.globl address_space_handoff_payload_start
+address_space_handoff_payload_start:
+.globl address_space_handoff_payload_ecall
+address_space_handoff_payload_ecall:
     ecall
-.globl micros_address_space_handoff_payload_after_ecall
-micros_address_space_handoff_payload_after_ecall:
-.globl micros_address_space_handoff_payload_spin
-micros_address_space_handoff_payload_spin:
+.globl address_space_handoff_payload_after_ecall
+address_space_handoff_payload_after_ecall:
+.globl address_space_handoff_payload_spin
+address_space_handoff_payload_spin:
 1:
     j 1b
-.globl micros_address_space_handoff_payload_end
-micros_address_space_handoff_payload_end:
+.globl address_space_handoff_payload_end
+address_space_handoff_payload_end:
 
 .section .text, "ax", @progbits
 .balign 4
-.globl micros_address_space_handoff_test_enter
-.type micros_address_space_handoff_test_enter, @function
-micros_address_space_handoff_test_enter:
-    la t0, micros_address_space_handoff_test_saved_state
+.globl address_space_handoff_test_enter
+.type address_space_handoff_test_enter, @function
+address_space_handoff_test_enter:
+    la t0, address_space_handoff_test_saved_state
     sd ra, 0(t0)
     sd sp, 8(t0)
     sd gp, 16(t0)
@@ -38,16 +38,16 @@ micros_address_space_handoff_test_enter:
     sd s11, 120(t0)
     csrr t1, sstatus
     sd t1, 128(t0)
-    call micros_address_space_handoff_test_enter_production
+    call address_space_handoff_test_enter_production
 1:
     wfi
     j 1b
-.size micros_address_space_handoff_test_enter, . - micros_address_space_handoff_test_enter
+.size address_space_handoff_test_enter, . - address_space_handoff_test_enter
 
-.globl micros_address_space_handoff_test_supervisor_resume
-.type micros_address_space_handoff_test_supervisor_resume, @function
-micros_address_space_handoff_test_supervisor_resume:
-    la t0, micros_address_space_handoff_test_saved_state
+.globl address_space_handoff_test_supervisor_resume
+.type address_space_handoff_test_supervisor_resume, @function
+address_space_handoff_test_supervisor_resume:
+    la t0, address_space_handoff_test_saved_state
     ld ra, 0(t0)
     ld gp, 16(t0)
     ld tp, 24(t0)
@@ -67,7 +67,7 @@ micros_address_space_handoff_test_supervisor_resume:
     csrw sstatus, t1
     ld sp, 8(t0)
 
-    la t0, micros_address_space_handoff_test_restored_state
+    la t0, address_space_handoff_test_restored_state
     sd ra, 0(t0)
     sd sp, 8(t0)
     sd gp, 16(t0)
@@ -87,14 +87,14 @@ micros_address_space_handoff_test_supervisor_resume:
     csrr t1, sstatus
     sd t1, 128(t0)
     ret
-.size micros_address_space_handoff_test_supervisor_resume, . - micros_address_space_handoff_test_supervisor_resume
+.size address_space_handoff_test_supervisor_resume, . - address_space_handoff_test_supervisor_resume
 
 .section .bss.address_space_handoff_test, "aw", @nobits
 .balign 16
-.globl micros_address_space_handoff_test_saved_state
-micros_address_space_handoff_test_saved_state:
+.globl address_space_handoff_test_saved_state
+address_space_handoff_test_saved_state:
     .skip 136
 
-.globl micros_address_space_handoff_test_restored_state
-micros_address_space_handoff_test_restored_state:
+.globl address_space_handoff_test_restored_state
+address_space_handoff_test_restored_state:
     .skip 136

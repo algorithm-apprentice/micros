@@ -122,16 +122,16 @@ static bool validate_configuration(void)
         || micros_bootstrap_service_config.manifest_version
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
-            != MICROS_TTY_HANDOFF_TEST_VFS_SERVICE_ID
+            != TTY_HANDOFF_TEST_VFS_SERVICE_ID
         || micros_bootstrap_service_config.service_count
-            != MICROS_TTY_HANDOFF_TEST_SERVICE_COUNT
+            != TTY_HANDOFF_TEST_SERVICE_COUNT
         || micros_bootstrap_service_config.self_endpoint
             != micros_bootstrap_service_config.services[
-                MICROS_TTY_HANDOFF_TEST_VFS_SERVICE_ID - 1
+                TTY_HANDOFF_TEST_VFS_SERVICE_ID - 1
             ].endpoint
         || micros_bootstrap_service_config.launcher_endpoint
             != micros_bootstrap_service_config.services[
-                MICROS_TTY_HANDOFF_TEST_LAUNCHER_SERVICE_ID - 1
+                TTY_HANDOFF_TEST_LAUNCHER_SERVICE_ID - 1
             ].endpoint
         || micros_bootstrap_service_config.manifest_view_address != 0
     ) {
@@ -139,7 +139,7 @@ static bool validate_configuration(void)
     }
     for (
         index = 0;
-        index < MICROS_TTY_HANDOFF_TEST_SERVICE_COUNT;
+        index < TTY_HANDOFF_TEST_SERVICE_COUNT;
         ++index
     ) {
         if (
@@ -178,7 +178,7 @@ static bool send_ready(void)
     );
     write_u32_le(
         &message.payload[4],
-        MICROS_TTY_HANDOFF_TEST_VFS_SERVICE_ID
+        TTY_HANDOFF_TEST_VFS_SERVICE_ID
     );
     write_u32_le(
         &message.payload[8],
@@ -204,7 +204,7 @@ static bool send_ready(void)
         && read_u32_le(&message.payload[0])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
         && read_u32_le(&message.payload[4])
-            == MICROS_TTY_HANDOFF_TEST_VFS_SERVICE_ID
+            == TTY_HANDOFF_TEST_VFS_SERVICE_ID
         && read_u32_le(&message.payload[8])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
         && read_u32_le(&message.payload[12]) == 0
@@ -261,7 +261,7 @@ static bool call_tty(
     struct ipc_message message;
     endpoint_t tty_endpoint =
         micros_bootstrap_service_config.services[
-            MICROS_TTY_HANDOFF_TEST_TTY_SERVICE_ID - 1
+            TTY_HANDOFF_TEST_TTY_SERVICE_ID - 1
         ].endpoint;
 
     clear_bytes(&message, sizeof(message));
@@ -297,7 +297,7 @@ static bool receive_tty_events(uint64_t *events)
     struct ipc_message message;
     endpoint_t tty_endpoint =
         micros_bootstrap_service_config.services[
-            MICROS_TTY_HANDOFF_TEST_TTY_SERVICE_ID - 1
+            TTY_HANDOFF_TEST_TTY_SERVICE_ID - 1
         ].endpoint;
     uint64_t observed;
 
@@ -449,7 +449,7 @@ void micros_service_main(void)
         __builtin_trap();
     }
     tty_endpoint = micros_bootstrap_service_config.services[
-        MICROS_TTY_HANDOFF_TEST_TTY_SERVICE_ID - 1
+        TTY_HANDOFF_TEST_TTY_SERVICE_ID - 1
     ].endpoint;
     if (
         micros_runtime_grant_create(

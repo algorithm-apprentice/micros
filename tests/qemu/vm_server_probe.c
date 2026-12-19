@@ -12,7 +12,7 @@ bool vm_server_serve_probe(struct vm_server_context *context)
     grant_t grant;
     uint32_t length;
     int probe_index = vm_server_find_service(
-        MICROS_VM_HANDOFF_TEST_PROBE_SERVICE_ID
+        VM_HANDOFF_TEST_PROBE_SERVICE_ID
     );
     size_t index;
 

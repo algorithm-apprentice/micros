@@ -1,8 +1,8 @@
 .section .text, "ax", @progbits
 .balign 4
-.globl micros_riscv_activate_sv39
-.type micros_riscv_activate_sv39, @function
-micros_riscv_activate_sv39:
+.globl riscv_activate_sv39
+.type riscv_activate_sv39, @function
+riscv_activate_sv39:
     sfence.vma x0, x0
     srli a0, a0, 12
     li t0, 8
@@ -12,22 +12,22 @@ micros_riscv_activate_sv39:
     sfence.vma x0, x0
     csrr a0, satp
     ret
-.size micros_riscv_activate_sv39, . - micros_riscv_activate_sv39
+.size riscv_activate_sv39, . - riscv_activate_sv39
 
 .balign 4
-.globl micros_riscv_local_sfence_vma
-.type micros_riscv_local_sfence_vma, @function
-micros_riscv_local_sfence_vma:
+.globl riscv_local_sfence_vma
+.type riscv_local_sfence_vma, @function
+riscv_local_sfence_vma:
     fence rw, rw
     sfence.vma x0, x0
     ret
-.size micros_riscv_local_sfence_vma, . - micros_riscv_local_sfence_vma
+.size riscv_local_sfence_vma, . - riscv_local_sfence_vma
 
 .balign 4
-.globl micros_riscv_local_sfence_vma_address
-.type micros_riscv_local_sfence_vma_address, @function
-micros_riscv_local_sfence_vma_address:
+.globl riscv_local_sfence_vma_address
+.type riscv_local_sfence_vma_address, @function
+riscv_local_sfence_vma_address:
     fence rw, rw
     sfence.vma a0, x0
     ret
-.size micros_riscv_local_sfence_vma_address, . - micros_riscv_local_sfence_vma_address
+.size riscv_local_sfence_vma_address, . - riscv_local_sfence_vma_address

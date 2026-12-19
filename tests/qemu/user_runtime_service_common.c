@@ -1,7 +1,7 @@
 #include "tests/qemu/user_runtime_service_internal.h"
 
-volatile struct micros_user_runtime_test_config
-    micros_user_runtime_test_config = {
+volatile struct user_runtime_test_config
+    user_runtime_test_config = {
         .version = USER_RUNTIME_TEST_VERSION,
     };
 const volatile uint64_t micros_user_runtime_test_rodata =

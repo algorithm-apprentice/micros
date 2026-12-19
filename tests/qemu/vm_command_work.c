@@ -7,8 +7,8 @@
 #include "tests/qemu/vm_server_internal.h"
 
 static struct {
-    struct micros_vm01_work_capture kernel;
-    struct micros_vm01_work_capture service;
+    struct vm01_work_capture kernel;
+    struct vm01_work_capture service;
     struct micros_thread_handle thread;
     bool reported;
 } observer;
@@ -21,15 +21,15 @@ bool micros_vm01_work_active(void)
     return observer.kernel.active == 1;
 }
 
-enum micros_syscall_return micros_vm01_dispatch(
+enum syscall_return micros_vm01_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
-    struct micros_vm01_work_capture *capture = &observer.kernel;
-    enum micros_syscall_return result;
+    struct vm01_work_capture *capture = &observer.kernel;
+    enum syscall_return result;
     uint64_t command = arguments->a0;
 
     if (command < VM_LOAD_BEGIN || command > VM_EXIT_RELEASE) {
@@ -67,7 +67,7 @@ enum micros_syscall_return micros_vm01_dispatch(
 
 bool micros_vm01_work_finish(void)
 {
-    struct micros_vm01_work_capture *capture = &observer.kernel;
+    struct vm01_work_capture *capture = &observer.kernel;
 
     if (!capture->started || capture->active || capture->complete || capture->invalid
         || observer.reported || riscv_irq_is_enabled()
@@ -94,7 +94,7 @@ static void field(const char *name, uint64_t value)
     uart_write_hex64(value);
 }
 
-static void report_capture(const struct micros_vm01_work_capture *capture)
+static void report_capture(const struct vm01_work_capture *capture)
 {
     static const char *const dimensions[] = {
         "comparison", "record", "index", "link", "bitmap", "pte", "queue",

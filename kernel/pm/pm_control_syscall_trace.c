@@ -25,7 +25,7 @@ struct trace_user_span {
 };
 
 static enum syscall_abi_result translate_user_spans(
-    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct pm_control_syscall_runtime *runtime,
     struct micros_process_handle process,
     uint64_t user_va,
     size_t total_len,
@@ -216,9 +216,9 @@ static void copy_spans_to_spans(
     }
 }
 
-static enum micros_syscall_return handle_rusage_read(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_rusage_read(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct trace_user_span pm_spans[2];
@@ -258,9 +258,9 @@ static enum micros_syscall_return handle_rusage_read(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return handle_trace_regs(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_trace_regs(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     bool write = request->trace_write != 0;
@@ -317,9 +317,9 @@ static enum micros_syscall_return handle_trace_regs(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return handle_trace_mem(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_trace_mem(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     uint32_t mode = request->trace_write;
@@ -404,16 +404,16 @@ done:
     return pm_control_syscall_return_result(runtime, result);
 }
 
-static enum micros_syscall_return handle_trace_resume(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_trace_resume(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_trace_resume_plan plan;
     enum pm_control_error err;
 
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
         enum pm_control_error commit_err;
 
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
@@ -449,9 +449,9 @@ static enum micros_syscall_return handle_trace_resume(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return handle_shutdown(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_shutdown(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     enum pm_control_error err;
@@ -494,9 +494,9 @@ static enum micros_syscall_return handle_shutdown(
 
 static struct kernel_system_snapshot pm_system_snapshot_scratch;
 
-static enum micros_syscall_return handle_query_load(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_query_load(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct micros_load_info info;
@@ -547,9 +547,9 @@ static enum micros_syscall_return handle_query_load(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return handle_system_snapshot(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_system_snapshot(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct micros_load_info load_info;
@@ -611,9 +611,9 @@ static enum micros_syscall_return handle_system_snapshot(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return handle_set_priority(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_set_priority(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct smp_quiesce_set qset;
@@ -635,7 +635,7 @@ static enum micros_syscall_return handle_set_priority(
         return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
@@ -666,9 +666,9 @@ static enum micros_syscall_return handle_set_priority(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return handle_trace_syscall(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_trace_syscall(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct smp_quiesce_set qset;
@@ -711,9 +711,9 @@ static enum micros_syscall_return handle_trace_syscall(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return handle_set_affinity(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_set_affinity(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     const struct endpoint_record *ep_rec = NULL;
@@ -761,9 +761,9 @@ static enum micros_syscall_return handle_set_affinity(
     return SYSCALL_RETURN_NORMAL;
 }
 
-static enum micros_syscall_return handle_get_affinity(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_get_affinity(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     const struct endpoint_record *ep_rec = NULL;
@@ -793,14 +793,14 @@ static enum micros_syscall_return handle_get_affinity(
     } else {
         raw_mask = proc->default_cpu_affinity;
     }
-    eff_mask = smp_affinity_effective_mask(raw_mask, micros_smp_online_slot_mask());
+    eff_mask = smp_affinity_effective_mask(raw_mask, smp_online_slot_mask());
     runtime->frame->a0 = eff_mask;
     return SYSCALL_RETURN_NORMAL;
 }
 
-enum micros_syscall_return pm_control_syscall_handle_trace(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+enum syscall_return pm_control_syscall_handle_trace(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     switch (request->command) {

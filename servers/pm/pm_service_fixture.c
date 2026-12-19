@@ -192,7 +192,7 @@ bool pm_service_validate_configuration(void)
 #ifdef MICROS_PM_SERVICE_TEST
     if (
         micros_bootstrap_service_config.service_count
-            != MICROS_PM_TEST_SERVICE_COUNT
+            != PM_TEST_SERVICE_COUNT
     ) {
         return false;
     }
@@ -200,7 +200,7 @@ bool pm_service_validate_configuration(void)
 #ifdef MICROS_VM_SCRATCH_PREEMPTION_TEST
     if (
         micros_bootstrap_service_config.service_count
-            != MICROS_VM_SCRATCH_PREEMPTION_SERVICE_COUNT
+            != VM_SCRATCH_PREEMPTION_SERVICE_COUNT
     ) {
         return false;
     }

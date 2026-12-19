@@ -50,7 +50,7 @@ static volatile uint8_t *uart_registers(void)
 
 struct uart_console_test_work {
     volatile uint8_t *registers;
-    const struct micros_tty_handoff_runtime_state *state;
+    const struct tty_handoff_runtime_state *state;
     struct tty_handoff candidate;
     struct plic_tty_enable_plan plic_plan;
     bool timer_was_enabled;
@@ -148,7 +148,7 @@ static void uart_console_test_publish_irq_route(
     plic_commit_tty_prepare_prevalidated(&work->plic_plan);
     plic_commit_tty_enable_prevalidated(&work->plic_plan);
     riscv_external_interrupt_enable();
-    work->state = micros_tty_handoff_runtime_state();
+    work->state = tty_handoff_runtime_state();
     if (
         work->state == NULL
         || work->state->handoff.console_phase != TTY_CONSOLE_OWNED
@@ -194,7 +194,7 @@ static void uart_console_test_claim_and_retain(
     tty_handoff_runtime_commit_claim_prevalidated(
         &work->candidate
     );
-    work->state = micros_tty_handoff_runtime_state();
+    work->state = tty_handoff_runtime_state();
     if (
         work->state == NULL
         || work->state->handoff.route_phase
@@ -227,14 +227,14 @@ static void uart_console_test_complete_and_seize(
             MICROS_TTY_UART_IRQ_SOURCE,
             &work->candidate
         ) != TTY_HANDOFF_OK
-        || !micros_plic_complete(MICROS_TTY_UART_IRQ_SOURCE)
+        || !plic_complete(MICROS_TTY_UART_IRQ_SOURCE)
     ) {
         MICROS_PANIC(hart_id, "uart-console-complete");
     }
     tty_handoff_runtime_commit_complete_prevalidated(
         &work->candidate
     );
-    work->state = micros_tty_handoff_runtime_state();
+    work->state = tty_handoff_runtime_state();
     if (
         work->state == NULL
         || work->state->handoff.route_phase != TTY_ROUTE_IDLE
@@ -243,7 +243,7 @@ static void uart_console_test_complete_and_seize(
         MICROS_PANIC(hart_id, "uart-console-complete-state");
     }
     panic_seize();
-    work->state = micros_tty_handoff_runtime_state();
+    work->state = tty_handoff_runtime_state();
     if (
         work->state == NULL
         || work->state->handoff.console_phase != TTY_CONSOLE_PANIC

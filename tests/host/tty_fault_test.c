@@ -10,7 +10,7 @@
 #include "micros/panic.h"
 
 static struct bootstrap_control_state bootstrap;
-static struct micros_tty_handoff_runtime_state tty_state;
+static struct tty_handoff_runtime_state tty_state;
 static char output[512];
 static size_t output_length;
 static unsigned int seizure_count;
@@ -53,7 +53,7 @@ int main(void)
         "source=0x000000000000000a\n";
 
     bootstrap.phase = BOOTSTRAP_PHASE_RUNNING;
-    tty_state = (struct micros_tty_handoff_runtime_state){
+    tty_state = (struct tty_handoff_runtime_state){
         .service_id = TTY_SERVICE_ID,
         .endpoint = UINT32_C(0x00007003),
         .process = {
@@ -90,13 +90,13 @@ int main(void)
 }
 
 const struct bootstrap_control_state *
-micros_bootstrap_runtime_state(void)
+bootstrap_runtime_state(void)
 {
     return &bootstrap;
 }
 
-const struct micros_tty_handoff_runtime_state *
-micros_tty_handoff_runtime_state(void)
+const struct tty_handoff_runtime_state *
+tty_handoff_runtime_state(void)
 {
     return &tty_state;
 }

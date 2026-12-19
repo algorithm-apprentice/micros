@@ -141,7 +141,7 @@ static bool pm_test_write_child_page(
         (uint8_t *)(uintptr_t)scratch,
         pm_endpoint,
         micros_bootstrap_service_config.services[
-            MICROS_PM_TEST_PROBE_SERVICE_ID - 1
+            PM_TEST_PROBE_SERVICE_ID - 1
         ].endpoint,
         micros_bootstrap_service_config.self_endpoint
     );
@@ -444,7 +444,7 @@ bool pm_test_serve_request(
 {
     struct ipc_message reply;
     int pm_index =
-        vm_server_find_service(MICROS_PM_TEST_PM_SERVICE_ID);
+        vm_server_find_service(PM_TEST_PM_SERVICE_ID);
     bool handled;
 
     vm_server_clear_bytes(&reply, sizeof(reply));

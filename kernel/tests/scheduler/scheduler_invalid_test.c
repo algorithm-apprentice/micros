@@ -23,8 +23,8 @@ _Noreturn void scheduler_invalid_runtime_run_self_test(void)
     saved_status = riscv_irq_save();
     objects = kernel_object_runtime_test_registry();
     payload_size =
-        (uintptr_t)micros_scheduler_payload_end
-        - (uintptr_t)micros_scheduler_payload_start;
+        (uintptr_t)scheduler_payload_end
+        - (uintptr_t)scheduler_payload_start;
     if (!scheduler_invalid_test_preflight_payload(objects, payload_size)) {
         goto failure;
     }
@@ -47,7 +47,7 @@ _Noreturn void scheduler_invalid_runtime_run_self_test(void)
 #endif
 
     (void)saved_status;
-    micros_scheduler_test_enter();
+    scheduler_test_enter();
 
 failure:
     riscv_irq_restore(saved_status);
@@ -62,7 +62,7 @@ failure:
     }
 }
 
-void micros_scheduler_test_start_production(void)
+void scheduler_test_start_production(void)
 {
     enum micros_scheduler_error error = scheduler_start();
 

@@ -279,7 +279,7 @@ enum vm_elf_error vm_elf_plan_header(
     struct vm_elf_plan *plan
 )
 {
-    MICROS_VM01_WORK_HIT("vm01-elf-plan", MICROS_WORK_OWNER_VM_SERVICE,
+    VM01_WORK_HIT("vm01-elf-plan", MICROS_WORK_OWNER_VM_SERVICE,
                         MICROS_WORK_KIND_RANGE_VISIT, 1);
     struct vm_elf_segment segments[MICROS_APPLICATION_ELF_SEGMENT_COUNT];
     enum vm_elf_error error;

@@ -19,7 +19,7 @@
     } while (0)
 
 struct lock_stress_ctx {
-    struct micros_ticket_lock lock;
+    struct ticket_lock lock;
     uint64_t counter;
     uint64_t per_thread_iters;
 };
@@ -29,9 +29,9 @@ static void *lock_stress_worker(void *arg)
     struct lock_stress_ctx *ctx = (struct lock_stress_ctx *)arg;
 
     for (uint64_t i = 0; i < ctx->per_thread_iters; ++i) {
-        micros_ticket_lock_acquire(&ctx->lock);
+        ticket_lock_acquire(&ctx->lock);
         ctx->counter += 1ULL;
-        micros_ticket_lock_release(&ctx->lock);
+        ticket_lock_release(&ctx->lock);
     }
     return NULL;
 }
@@ -41,16 +41,16 @@ static int test_ticket_lock_stress(void)
     struct lock_stress_ctx ctx;
     pthread_t tids[4];
 
-    micros_ticket_lock_init(&ctx.lock);
+    ticket_lock_init(&ctx.lock);
     ctx.counter = 0;
     ctx.per_thread_iters = 50000ULL;
 
-    CHECK(!micros_ticket_lock_is_locked(&ctx.lock));
-    CHECK(micros_ticket_lock_try_acquire(&ctx.lock));
-    CHECK(micros_ticket_lock_is_locked(&ctx.lock));
-    CHECK(!micros_ticket_lock_try_acquire(&ctx.lock));
-    micros_ticket_lock_release(&ctx.lock);
-    CHECK(!micros_ticket_lock_is_locked(&ctx.lock));
+    CHECK(!ticket_lock_is_locked(&ctx.lock));
+    CHECK(ticket_lock_try_acquire(&ctx.lock));
+    CHECK(ticket_lock_is_locked(&ctx.lock));
+    CHECK(!ticket_lock_try_acquire(&ctx.lock));
+    ticket_lock_release(&ctx.lock);
+    CHECK(!ticket_lock_is_locked(&ctx.lock));
 
     for (size_t i = 0; i < 4U; ++i) {
         CHECK(pthread_create(&tids[i], NULL, lock_stress_worker, &ctx) == 0);
@@ -59,7 +59,7 @@ static int test_ticket_lock_stress(void)
         CHECK(pthread_join(tids[i], NULL) == 0);
     }
     CHECK(ctx.counter == 200000ULL);
-    CHECK(!micros_ticket_lock_is_locked(&ctx.lock));
+    CHECK(!ticket_lock_is_locked(&ctx.lock));
     return 0;
 }
 

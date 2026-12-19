@@ -33,18 +33,18 @@ static bool probe_validate_configuration(void) {
 
     if (micros_bootstrap_service_config.version != MICROS_BOOTSTRAP_MANIFEST_VERSION ||
         micros_bootstrap_service_config.manifest_version != MICROS_BOOTSTRAP_MANIFEST_VERSION ||
-        micros_bootstrap_service_config.service_id != MICROS_VFS_TEST_APPLICATION_SERVICE_ID ||
-        micros_bootstrap_service_config.service_count != MICROS_VFS_TEST_SERVICE_COUNT ||
+        micros_bootstrap_service_config.service_id != VFS_TEST_APPLICATION_SERVICE_ID ||
+        micros_bootstrap_service_config.service_count != VFS_TEST_SERVICE_COUNT ||
         micros_bootstrap_service_config.self_endpoint !=
-            micros_bootstrap_service_config.services[MICROS_VFS_TEST_APPLICATION_SERVICE_ID - 1]
+            micros_bootstrap_service_config.services[VFS_TEST_APPLICATION_SERVICE_ID - 1]
                 .endpoint ||
         micros_bootstrap_service_config.launcher_endpoint !=
-            micros_bootstrap_service_config.services[MICROS_VFS_TEST_LAUNCHER_SERVICE_ID - 1]
+            micros_bootstrap_service_config.services[VFS_TEST_LAUNCHER_SERVICE_ID - 1]
                 .endpoint ||
         micros_bootstrap_service_config.manifest_view_address != 0) {
         return false;
     }
-    for (index = 0; index < MICROS_VFS_TEST_SERVICE_COUNT; ++index) {
+    for (index = 0; index < VFS_TEST_SERVICE_COUNT; ++index) {
         if (micros_bootstrap_service_config.services[index].service_id != index + 1 ||
             !probe_endpoint_is_canonical(micros_bootstrap_service_config.services[index].endpoint,
                                          index)) {
@@ -73,7 +73,7 @@ static bool probe_send_ready(endpoint_t launcher_endpoint) {
     probe_clear_bytes(&message, sizeof(message));
     message.type = BOOTSTRAP_MESSAGE_READY;
     probe_write_u32_le(&message.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
-    probe_write_u32_le(&message.payload[4], MICROS_VFS_TEST_APPLICATION_SERVICE_ID);
+    probe_write_u32_le(&message.payload[4], VFS_TEST_APPLICATION_SERVICE_ID);
     probe_write_u32_le(&message.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     probe_write_u32_le(&message.payload[16], micros_bootstrap_service_config.self_endpoint);
     if (micros_runtime_call(launcher_endpoint, &message) != SYSCALL_ABI_OK) {
@@ -82,7 +82,7 @@ static bool probe_send_ready(endpoint_t launcher_endpoint) {
     return (message.source == launcher_endpoint &&
             message.type == BOOTSTRAP_MESSAGE_READY_ACK && message.reply_token == 0 &&
             probe_read_u32_le(&message.payload[0]) == MICROS_BOOTSTRAP_MANIFEST_VERSION &&
-            probe_read_u32_le(&message.payload[4]) == MICROS_VFS_TEST_APPLICATION_SERVICE_ID &&
+            probe_read_u32_le(&message.payload[4]) == VFS_TEST_APPLICATION_SERVICE_ID &&
             probe_read_u32_le(&message.payload[8]) == MICROS_BOOTSTRAP_MANIFEST_VERSION &&
             probe_read_u32_le(&message.payload[12]) == 0 &&
             probe_read_u32_le(&message.payload[16]) ==
@@ -105,7 +105,7 @@ void micros_service_main(void) {
     }
     launcher_endpoint = micros_bootstrap_service_config.launcher_endpoint;
     vfs_endpoint =
-        micros_bootstrap_service_config.services[MICROS_VFS_TEST_VFS_SERVICE_ID - 1].endpoint;
+        micros_bootstrap_service_config.services[VFS_TEST_VFS_SERVICE_ID - 1].endpoint;
     if (!probe_send_ready(launcher_endpoint)) {
         probe_report_failure(VFS_TEST_FAILURE_READY);
     }

@@ -60,7 +60,7 @@ _Noreturn void vm_handoff_syscall_panic(
     );
 }
 
-enum micros_syscall_return vm_handoff_syscall_return_result(
+enum syscall_return vm_handoff_syscall_return_result(
     struct micros_trap_frame *frame,
     enum syscall_abi_result result
 )
@@ -95,7 +95,7 @@ _Noreturn void vm_handoff_syscall_fail(
 )
 {
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
 
     if (
         state != NULL
@@ -116,7 +116,7 @@ bool vm_handoff_syscall_vm_is_authorized(
     const struct vm_handoff_state *state,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const struct micros_syscall_context *context
+    const struct syscall_context *context
 )
 {
     const struct micros_process *process;

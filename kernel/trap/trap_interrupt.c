@@ -86,7 +86,7 @@ bool trap_handle_supervisor_interrupt(
     enum trap_interrupt_route interrupt_route
 )
 {
-    if ((frame->scause & MICROS_SCAUSE_INTERRUPT) != 0) {
+    if ((frame->scause & SCAUSE_INTERRUPT) != 0) {
         if (
             interrupt_route
                 == TRAP_INTERRUPT_SUPERVISOR_SOFTWARE

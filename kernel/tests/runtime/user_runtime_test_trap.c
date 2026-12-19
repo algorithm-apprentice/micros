@@ -52,7 +52,7 @@ bool user_runtime_test_before_ecall(
 )
 {
     struct user_runtime_test_context *runtime = user_runtime_test_state();
-    struct micros_user_runtime_test_config config;
+    struct user_runtime_test_config config;
     size_t actor = user_runtime_test_current_actor(runtime, hart);
 
     runtime->final_client_send = false;
@@ -79,7 +79,7 @@ bool user_runtime_test_before_ecall(
 bool user_runtime_test_after_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_syscall_return syscall_return
+    enum syscall_return syscall_return
 )
 {
     struct user_runtime_test_context *runtime = user_runtime_test_state();
@@ -114,10 +114,10 @@ user_runtime_test_handle_trap(
     struct micros_kernel_objects *objects =
         kernel_object_runtime_test_registry();
     const uint64_t control_mask =
-        MICROS_RISCV_SSTATUS_SIE
+        RISCV_SSTATUS_SIE
         | RISCV_SSTATUS_SPIE
         | RISCV_SSTATUS_SPP
-        | MICROS_RISCV_SSTATUS_SUM
+        | RISCV_SSTATUS_SUM
         | TEST_SSTATUS_UBE
         | TEST_SSTATUS_VS
         | TEST_SSTATUS_FS
@@ -141,20 +141,20 @@ user_runtime_test_handle_trap(
         && actor == USER_RUNTIME_SERVER
         && !runtime->rodata_fault_seen
         && frame->sepc
-            == micros_user_runtime_test_image.rodata_fault_address
+            == user_runtime_test_image.rodata_fault_address
         && frame->stval
-            == micros_user_runtime_test_image.rodata_address
+            == user_runtime_test_image.rodata_address
         && user_runtime_test_writable_pages_match_snapshot(runtime, actor)
     ) {
         frame->sepc =
-            micros_user_runtime_test_image.rodata_resume_address;
+            user_runtime_test_image.rodata_resume_address;
         runtime->rodata_fault_seen = true;
         return USER_RUNTIME_TEST_TRAP_USER_RETURN;
     }
     if (
         cause != USER_RUNTIME_EXCEPTION_BREAKPOINT
         || frame->sepc
-            != micros_user_runtime_test_image.service_returned_address
+            != user_runtime_test_image.service_returned_address
     ) {
         return USER_RUNTIME_TEST_TRAP_MISMATCH;
     }
@@ -168,9 +168,9 @@ user_runtime_test_handle_trap(
     ) {
         return USER_RUNTIME_TEST_TRAP_MISMATCH;
     }
-    frame->sp = micros_user_runtime_test_saved_sp;
+    frame->sp = user_runtime_test_saved_sp;
     frame->sepc =
-        (uintptr_t)micros_user_runtime_test_supervisor_resume;
+        (uintptr_t)user_runtime_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
     frame->sstatus |= RISCV_SSTATUS_SPP;
     return USER_RUNTIME_TEST_TRAP_SUPERVISOR_RETURN;

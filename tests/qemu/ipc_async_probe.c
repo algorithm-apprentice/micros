@@ -9,7 +9,7 @@ extern void micros_ipc_async_test_close_ephemeral(uint64_t magic);
 extern void micros_ipc_async_test_report(uint64_t code, uint64_t detail);
 
 volatile struct micros_bootstrap_service_config micros_bootstrap_service_config;
-volatile struct micros_ipc_async_test_config micros_ipc_async_test_config = {
+volatile struct ipc_async_test_config ipc_async_test_config = {
     .role = 0xffffffffU,
 };
 
@@ -40,7 +40,7 @@ static void fail(uint64_t step, uint64_t detail)
 
 static void run_receiver(void)
 {
-    endpoint_t sender_ep = micros_ipc_async_test_config.sender_endpoint;
+    endpoint_t sender_ep = ipc_async_test_config.sender_endpoint;
     struct ipc_message msg;
     struct ipc_async_entry bad_batch[1];
     ipc_async_id_t foreign_id = 0;
@@ -125,7 +125,7 @@ static void run_receiver(void)
         clear_bytes(&next_msg, sizeof(next_msg));
         if (micros_runtime_reply_receive(rtok, &rep, ENDPOINT_ANY, &next_msg)
                 != SYSCALL_ABI_OK
-            || next_msg.source != micros_ipc_async_test_config.ephemeral_endpoint
+            || next_msg.source != ipc_async_test_config.ephemeral_endpoint
             || next_msg.type != 0x350U
             || next_msg.payload[0] != 0x50U) {
             fail(109, next_msg.type);
@@ -161,9 +161,9 @@ static void set_entry(
 
 static void run_sender(void)
 {
-    endpoint_t recv_ep = micros_ipc_async_test_config.receiver_endpoint;
-    endpoint_t forb_ep = micros_ipc_async_test_config.forbidden_endpoint;
-    endpoint_t eph_ep = micros_ipc_async_test_config.ephemeral_endpoint;
+    endpoint_t recv_ep = ipc_async_test_config.receiver_endpoint;
+    endpoint_t forb_ep = ipc_async_test_config.forbidden_endpoint;
+    endpoint_t eph_ep = ipc_async_test_config.ephemeral_endpoint;
     struct ipc_message msg;
     struct ipc_async_entry *batch = sender_batch;
     struct ipc_async_status st;
@@ -365,8 +365,8 @@ static void run_sender(void)
 
 static void run_ephemeral(void)
 {
-    endpoint_t sender_ep = micros_ipc_async_test_config.sender_endpoint;
-    endpoint_t recv_ep = micros_ipc_async_test_config.receiver_endpoint;
+    endpoint_t sender_ep = ipc_async_test_config.sender_endpoint;
+    endpoint_t recv_ep = ipc_async_test_config.receiver_endpoint;
     struct ipc_async_entry e;
     struct ipc_message msg;
 
@@ -395,7 +395,7 @@ static void run_ephemeral(void)
 void micros_service_main(void)
 {
     (void)micros_bootstrap_service_config.version;
-    switch (micros_ipc_async_test_config.role) {
+    switch (ipc_async_test_config.role) {
     case IPC_ASYNC_ACTOR_SENDER:
         run_sender();
         break;

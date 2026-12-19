@@ -17,9 +17,9 @@
 #include "micros/ipc_core.h"
 #include "micros/pm.h"
 
-static enum micros_syscall_return handle_exit_begin(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_exit_begin(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_exit_begin_plan begin;
@@ -171,7 +171,7 @@ static enum micros_syscall_return handle_exit_begin(
         }
     }
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
         bool close_ok;
 
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
@@ -242,9 +242,9 @@ static enum micros_syscall_return handle_exit_begin(
     );
 }
 
-static enum micros_syscall_return handle_exit_detach(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_exit_detach(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_exit_detach_plan detach;
@@ -253,7 +253,7 @@ static enum micros_syscall_return handle_exit_detach(
     enum pm_control_error control_error;
 
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
         bool detach_ok;
 
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
@@ -328,9 +328,9 @@ static enum micros_syscall_return handle_exit_detach(
     );
 }
 
-static enum micros_syscall_return handle_release_exited_process(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_release_exited_process(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_release_exited_plan release;
@@ -380,9 +380,9 @@ static enum micros_syscall_return handle_release_exited_process(
     );
 }
 
-static enum micros_syscall_return handle_fault_dequeue(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_fault_dequeue(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_output_plan output;
@@ -432,9 +432,9 @@ static enum micros_syscall_return handle_fault_dequeue(
     );
 }
 
-static enum micros_syscall_return handle_service_reincarnate(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_service_reincarnate(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_output_plan output;
@@ -494,9 +494,9 @@ static enum micros_syscall_return handle_service_reincarnate(
     );
 }
 
-enum micros_syscall_return pm_control_syscall_handle_exit(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+enum syscall_return pm_control_syscall_handle_exit(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     if (request->command == PM_CONTROL_EXIT_BEGIN) {

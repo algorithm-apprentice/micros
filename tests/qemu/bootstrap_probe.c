@@ -95,12 +95,12 @@ static bool validate_configuration(void)
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || (
             micros_bootstrap_service_config.service_id
-                != MICROS_BOOTSTRAP_TEST_FIRST_SERVICE_ID
+                != BOOTSTRAP_TEST_FIRST_SERVICE_ID
             && micros_bootstrap_service_config.service_id
-                != MICROS_BOOTSTRAP_TEST_LAST_SERVICE_ID
+                != BOOTSTRAP_TEST_LAST_SERVICE_ID
         )
         || micros_bootstrap_service_config.service_count
-            != MICROS_BOOTSTRAP_TEST_SERVICE_COUNT
+            != BOOTSTRAP_TEST_SERVICE_COUNT
         || micros_bootstrap_service_config.manifest_view_address != 0
     ) {
         return false;
@@ -109,7 +109,7 @@ static bool validate_configuration(void)
         micros_bootstrap_service_config.service_id
     );
     launcher_index = find_service(
-        MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
+        BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
     );
     if (
         self_index < 0
@@ -184,7 +184,7 @@ static bool unreleased_endpoint_is_hidden(void)
     struct ipc_message message;
     struct ipc_message snapshot;
     int target_index = find_service(
-        MICROS_BOOTSTRAP_TEST_LAST_SERVICE_ID
+        BOOTSTRAP_TEST_LAST_SERVICE_ID
     );
 
     if (target_index < 0) {
@@ -218,7 +218,7 @@ void micros_service_main(void)
         || !validate_configuration()
         || (
             micros_bootstrap_service_config.service_id
-                == MICROS_BOOTSTRAP_TEST_FIRST_SERVICE_ID
+                == BOOTSTRAP_TEST_FIRST_SERVICE_ID
             && !unreleased_endpoint_is_hidden()
         )
     ) {
@@ -227,7 +227,7 @@ void micros_service_main(void)
 #ifdef MICROS_BOOTSTRAP_PROBE_OMIT_READY
     if (
         micros_bootstrap_service_config.service_id
-        == MICROS_BOOTSTRAP_TEST_FIRST_SERVICE_ID
+        == BOOTSTRAP_TEST_FIRST_SERVICE_ID
     ) {
         micros_bootstrap_probe_wait();
     }
@@ -262,7 +262,7 @@ void micros_service_main(void)
     }
     if (
         micros_bootstrap_service_config.service_id
-        == MICROS_BOOTSTRAP_TEST_FIRST_SERVICE_ID
+        == BOOTSTRAP_TEST_FIRST_SERVICE_ID
     ) {
         clear_bytes(&message, sizeof(message));
         (void)micros_runtime_receive(ENDPOINT_ANY, &message);

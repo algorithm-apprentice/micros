@@ -94,13 +94,13 @@ class VfsServiceFixtureGeneratorTest(unittest.TestCase):
             generate_vfs_service_fixture.VFS_RESIDENT_PAGE_LIMIT,
             512,
         )
-        self.assertIn("micros_vfs_service_test_images", output)
+        self.assertIn("vfs_service_test_images", output)
         self.assertIn(
-            ".entry_count = MICROS_VFS_TEST_SERVICE_COUNT",
+            ".entry_count = VFS_TEST_SERVICE_COUNT",
             output,
         )
         self.assertIn(
-            ".service_id = MICROS_VFS_TEST_VFS_SERVICE_ID",
+            ".service_id = VFS_TEST_VFS_SERVICE_ID",
             output,
         )
         self.assertIn(".image_id = 106", output)
@@ -109,15 +109,15 @@ class VfsServiceFixtureGeneratorTest(unittest.TestCase):
             output,
         )
         self.assertIn(
-            ".service_id = MICROS_VFS_TEST_APPLICATION_SERVICE_ID",
+            ".service_id = VFS_TEST_APPLICATION_SERVICE_ID",
             output,
         )
         self.assertIn(
-            ".image_id = MICROS_VFS_TEST_APPLICATION_IMAGE_ID",
+            ".image_id = VFS_TEST_APPLICATION_IMAGE_ID",
             output,
         )
         self.assertIn(
-            ".profile_id = MICROS_VFS_TEST_APPLICATION_PROFILE_ID",
+            ".profile_id = VFS_TEST_APPLICATION_PROFILE_ID",
             output,
         )
         self.assertIn(

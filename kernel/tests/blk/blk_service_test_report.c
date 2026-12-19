@@ -26,7 +26,7 @@ void blk_service_test_handle_trap(
 )
 {
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();
     const struct micros_endpoint_registry *registry =
@@ -45,7 +45,7 @@ void blk_service_test_handle_trap(
         hart == NULL
         || frame == NULL
         || frame->scause != BLK_TEST_EXCEPTION_BREAKPOINT
-        || frame->sepc != micros_blk_service_test_report_address
+        || frame->sepc != blk_service_test_report_address
         || bootstrap == NULL
         || objects == NULL
     ) {
@@ -53,7 +53,7 @@ void blk_service_test_handle_trap(
     }
     client = bootstrap_control_find_binding(
         bootstrap,
-        MICROS_BLK_TEST_CLIENT_SERVICE_ID
+        BLK_TEST_CLIENT_SERVICE_ID
     );
     if (
         client == NULL
@@ -95,7 +95,7 @@ void blk_service_test_handle_trap(
             &blk_profile
         ) != ENDPOINT_OK
         || blk_profile->kernel_operations != KERNEL_OPERATION_DEVICE_CONTROL
-        || objects->live_process_count != MICROS_BLK_TEST_SERVICE_COUNT
+        || objects->live_process_count != BLK_TEST_SERVICE_COUNT
         || grants->active_count != 0
         || bootstrap_runtime_validate() != BOOTSTRAP_OK
         || vm_handoff_runtime_validate(bootstrap, registry, objects)

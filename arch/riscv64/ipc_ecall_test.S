@@ -1,7 +1,7 @@
 .section .text.ipc_ecall_payload, "ax", @progbits
 .balign 4
-.globl micros_ipc_ecall_test_payload_start
-micros_ipc_ecall_test_payload_start:
+.globl ipc_ecall_test_payload_start
+ipc_ecall_test_payload_start:
     ecall
     bnez a0, 1f
     li t0, 5
@@ -54,25 +54,25 @@ micros_ipc_ecall_test_payload_start:
     sd t0, 0(s0)
 4:
     li a7, -1
-.globl micros_ipc_ecall_test_payload_done
-micros_ipc_ecall_test_payload_done:
+.globl ipc_ecall_test_payload_done
+ipc_ecall_test_payload_done:
     ecall
 5:
     wfi
     j 5b
-.globl micros_ipc_ecall_test_payload_end
-micros_ipc_ecall_test_payload_end:
+.globl ipc_ecall_test_payload_end
+ipc_ecall_test_payload_end:
 
 .section .text, "ax", @progbits
 .balign 4
-.globl micros_ipc_ecall_test_supervisor_resume
-.type micros_ipc_ecall_test_supervisor_resume, @function
-micros_ipc_ecall_test_supervisor_resume:
-    la t0, micros_ipc_ecall_test_saved_gp
+.globl ipc_ecall_test_supervisor_resume
+.type ipc_ecall_test_supervisor_resume, @function
+ipc_ecall_test_supervisor_resume:
+    la t0, ipc_ecall_test_saved_gp
     ld gp, 0(t0)
-    la t0, micros_ipc_ecall_test_saved_tp
+    la t0, ipc_ecall_test_saved_tp
     ld tp, 0(t0)
-    la t0, micros_ipc_ecall_test_saved_sp
+    la t0, ipc_ecall_test_saved_sp
     ld sp, 0(t0)
-    tail micros_ipc_ecall_core_test_finish
-.size micros_ipc_ecall_test_supervisor_resume, . - micros_ipc_ecall_test_supervisor_resume
+    tail ipc_ecall_core_test_finish
+.size ipc_ecall_test_supervisor_resume, . - ipc_ecall_test_supervisor_resume

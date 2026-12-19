@@ -242,19 +242,19 @@ void micros_service_main(void)
     if (
         worker_data_magic != UINT64_C(0x534348574f524b01)
         || micros_bootstrap_service_config.service_id
-            != MICROS_SCHED_TEST_WORKER_SERVICE_ID
+            != SCHED_TEST_WORKER_SERVICE_ID
         || micros_bootstrap_service_config.service_count
-            != MICROS_SCHED_TEST_SERVICE_COUNT
-        || !ds_test_send_ready(MICROS_SCHED_TEST_WORKER_SERVICE_ID)
+            != SCHED_TEST_SERVICE_COUNT
+        || !ds_test_send_ready(SCHED_TEST_WORKER_SERVICE_ID)
     ) {
         __builtin_trap();
     }
     controller_endpoint = micros_bootstrap_service_config
-        .services[MICROS_SCHED_TEST_CONTROLLER_SERVICE_ID - 1].endpoint;
+        .services[SCHED_TEST_CONTROLLER_SERVICE_ID - 1].endpoint;
     tty_endpoint = micros_bootstrap_service_config
-        .services[MICROS_SCHED_TEST_TTY_SERVICE_ID - 1].endpoint;
+        .services[SCHED_TEST_TTY_SERVICE_ID - 1].endpoint;
     sched_endpoint = micros_bootstrap_service_config
-        .services[MICROS_SCHED_TEST_SCHED_SERVICE_ID - 1].endpoint;
+        .services[SCHED_TEST_SCHED_SERVICE_ID - 1].endpoint;
 
     /* Step 1: Verify unauthorized kernel SCHED_CONTROL and SCHED START */
     if (!wait_cmd(SCHED_TEST_MSG_CMD_AUTH, &token)) {

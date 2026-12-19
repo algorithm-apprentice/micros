@@ -53,7 +53,7 @@ bool scheduler_test_run_supervisor_external_test(struct scheduler_test_context *
         return false;
     }
     saved_status = riscv_irq_save();
-    riscv_irq_restore(MICROS_RISCV_SSTATUS_SIE);
+    riscv_irq_restore(RISCV_SSTATUS_SIE);
     for (
         attempt = 0;
         attempt < TEST_EXTERNAL_ATTEMPTS
@@ -125,7 +125,7 @@ bool scheduler_test_handle_external_interrupt(
     riscv_mmio_fence();
     riscv_external_interrupt_disable();
     if (
-        !micros_plic_complete(MICROS_TTY_UART_IRQ_SOURCE)
+        !plic_complete(MICROS_TTY_UART_IRQ_SOURCE)
         || !plic_disable_tty()
     ) {
         return false;
@@ -143,7 +143,7 @@ bool scheduler_test_handle_external_interrupt(
             return false;
         }
         objects->threads[fixture->threads[0].slot].user_context.sepc =
-            scheduler_test_user_address_of(micros_scheduler_payload_ecall);
+            scheduler_test_user_address_of(scheduler_payload_ecall);
         objects->threads[fixture->threads[0].slot].user_context.s1 = 0;
         if (
             !scheduler_test_expect_no_message_completion(
@@ -185,7 +185,7 @@ bool scheduler_test_handle_idle_timer(struct micros_hart *hart)
         || hart == NULL
         || !fixture->idle_requested
         || fixture->idle_woke_thread
-        || micros_scheduler_test_idle_bypass_observed != 1
+        || scheduler_test_idle_bypass_observed != 1
         || fixture->selector_entry_count != fixture->selector_entries_before_spurious
         || !hart->reschedule_pending
         || hart->accounting_owner
@@ -195,7 +195,7 @@ bool scheduler_test_handle_idle_timer(struct micros_hart *hart)
     }
     fixture->spurious_idle_bypassed = true;
     objects->threads[fixture->threads[0].slot].user_context.sepc =
-        scheduler_test_user_address_of(micros_scheduler_payload_ecall);
+        scheduler_test_user_address_of(scheduler_payload_ecall);
     objects->threads[fixture->threads[0].slot].user_context.s1 = 0;
     if (
         !scheduler_test_expect_no_message_completion(

@@ -26,7 +26,7 @@
 #include "micros/user_execution.h"
 
 static void handoff_test_arm_syscall_raw(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t actor,
     struct micros_user_context *context,
     enum handoff_syscall_command command,
@@ -59,12 +59,12 @@ static void handoff_test_arm_syscall_raw(
     context->a6 = 0;
     context->a7 = operation;
     context->sepc = handoff_test_user_address_of(fixture,
-        micros_address_space_handoff_payload_ecall
+        address_space_handoff_payload_ecall
     );
 }
 
 static bool arm_create_commands(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t actor,
     struct micros_user_context *context,
     enum handoff_syscall_command command
@@ -96,7 +96,7 @@ static bool arm_create_commands(
 }
 
 static bool arm_copy_from_commands(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t actor,
     struct micros_user_context *context,
     enum handoff_syscall_command command
@@ -171,7 +171,7 @@ static bool arm_copy_from_commands(
 }
 
 static bool arm_copy_to_commands(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t actor,
     struct micros_user_context *context,
     enum handoff_syscall_command command
@@ -246,7 +246,7 @@ static bool arm_copy_to_commands(
 }
 
 static bool arm_validation_commands(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t actor,
     struct micros_user_context *context,
     enum handoff_syscall_command command
@@ -296,7 +296,7 @@ static bool arm_validation_commands(
 }
 
 static bool arm_failure_commands(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t actor,
     struct micros_user_context *context,
     enum handoff_syscall_command command
@@ -377,7 +377,7 @@ static bool arm_failure_commands(
 }
 
 static bool arm_revoke_commands(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t actor,
     struct micros_user_context *context,
     enum handoff_syscall_command command
@@ -409,7 +409,7 @@ static bool arm_revoke_commands(
 }
 
 static bool arm_stale_commands(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t actor,
     struct micros_user_context *context,
     enum handoff_syscall_command command
@@ -445,7 +445,7 @@ static bool arm_stale_commands(
 }
 
 static bool handoff_test_arm_syscall(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t actor,
     struct micros_user_context *context,
     enum handoff_syscall_command command
@@ -483,19 +483,19 @@ static bool handoff_test_arm_syscall(
 }
 
 static void handoff_test_arm_control(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     struct micros_user_context *context
 )
 {
     context->a0 = TEST_SYSCALL_CONTROL_MAGIC;
     context->a7 = UINT64_MAX;
     context->sepc = handoff_test_user_address_of(fixture,
-        micros_address_space_handoff_payload_ecall
+        address_space_handoff_payload_ecall
     );
 }
 
 static bool handoff_test_schedule_syscall(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t current,
     size_t next,
     enum handoff_syscall_command command,
@@ -528,7 +528,7 @@ static bool handoff_test_schedule_syscall(
 }
 
 static bool handoff_test_finish_syscalls(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     struct micros_trap_frame *frame
 )
 {
@@ -550,7 +550,7 @@ struct handoff_syscall_transition {
 };
 
 static bool handoff_test_transition_syscall(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t actor,
     enum handoff_syscall_command command,
     struct micros_trap_frame *frame
@@ -635,7 +635,7 @@ static bool handoff_test_transition_syscall(
 }
 
 static bool handoff_test_validate_syscall_effect(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     enum handoff_syscall_command command,
     const struct micros_trap_frame *frame
 )
@@ -700,13 +700,13 @@ static bool handoff_test_validate_syscall_effect(
     }
 }
 
-bool micros_address_space_handoff_test_before_ecall(
+bool address_space_handoff_test_before_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
 {
-    struct micros_address_space_handoff_test_context *fixture =
-        micros_address_space_handoff_test_context();
+    struct address_space_handoff_test_context *fixture =
+        address_space_handoff_test_context();
 
     const struct micros_frame_ownership *ledger =
         frame_ownership_runtime_ledger();
@@ -738,7 +738,7 @@ bool micros_address_space_handoff_test_before_ecall(
         || script->awaiting
         || frame->sepc
             != handoff_test_user_address_of(fixture,
-                micros_address_space_handoff_payload_ecall
+                address_space_handoff_payload_ecall
             )
     ) {
         return handoff_test_syscall_mismatch(fixture,
@@ -774,14 +774,14 @@ bool micros_address_space_handoff_test_before_ecall(
     return true;
 }
 
-bool micros_address_space_handoff_test_after_dispatch(
+bool address_space_handoff_test_after_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_syscall_return syscall_return
+    enum syscall_return syscall_return
 )
 {
-    struct micros_address_space_handoff_test_context *fixture =
-        micros_address_space_handoff_test_context();
+    struct address_space_handoff_test_context *fixture =
+        address_space_handoff_test_context();
 
     size_t actor = handoff_test_current_actor(fixture, hart);
 
@@ -793,13 +793,13 @@ bool micros_address_space_handoff_test_after_dispatch(
     );
 }
 
-bool micros_address_space_handoff_test_after_return(
+bool address_space_handoff_test_after_return(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
 {
-    struct micros_address_space_handoff_test_context *fixture =
-        micros_address_space_handoff_test_context();
+    struct address_space_handoff_test_context *fixture =
+        address_space_handoff_test_context();
 
     const struct micros_frame_ownership *ledger =
         frame_ownership_runtime_ledger();
@@ -853,7 +853,7 @@ bool micros_address_space_handoff_test_after_return(
         expected.a0 = script->expected_result;
     }
     expected.sepc = handoff_test_user_address_of(fixture,
-        micros_address_space_handoff_payload_after_ecall
+        address_space_handoff_payload_after_ecall
     );
     if (!handoff_test_bytes_equal(fixture, frame, &expected, sizeof(expected))) {
         return handoff_test_syscall_mismatch(fixture,
@@ -902,7 +902,7 @@ bool micros_address_space_handoff_test_after_return(
 }
 
 bool handoff_test_run_real_syscalls(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = 10;
@@ -918,15 +918,15 @@ bool handoff_test_run_real_syscalls(
         return false;
     }
     fixture->test_state = HANDOFF_TEST_USER_RUNNING;
-    micros_address_space_handoff_test_enter(
+    address_space_handoff_test_enter(
         fixture->threads[HANDOFF_GRANTOR].slot,
         fixture->threads[HANDOFF_GRANTOR].generation
     );
     if (
         fixture->test_state != HANDOFF_TEST_SUPERVISOR
         || !handoff_test_bytes_equal(fixture,
-            micros_address_space_handoff_test_saved_state,
-            micros_address_space_handoff_test_restored_state,
+            address_space_handoff_test_saved_state,
+            address_space_handoff_test_restored_state,
             sizeof(uint64_t) * 17
         )
         || user_address_space_validate(
@@ -994,7 +994,7 @@ bool handoff_test_run_real_syscalls(
         fixture->processes[HANDOFF_GRANTEE].slot
     ].state = ENDPOINT_STATE_RESERVED;
     if (
-        micros_tty_handoff_runtime_validate(
+        tty_handoff_runtime_validate(
             &fixture->tty_bootstrap,
             fixture->endpoint_registry,
             fixture->objects

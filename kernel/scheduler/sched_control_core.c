@@ -154,7 +154,7 @@ static bool event_endpoint_is_live_managed(
 }
 
 static void remove_queued_event_for_endpoint(
-    struct micros_sched_control_state *state,
+    struct sched_control_state *state,
     endpoint_t endpoint
 )
 {
@@ -192,7 +192,7 @@ static void remove_queued_event_for_endpoint(
 }
 
 static void compact_stale_events(
-    struct micros_sched_control_state *state,
+    struct sched_control_state *state,
     const struct micros_kernel_objects *objects
 )
 {
@@ -231,7 +231,7 @@ static void compact_stale_events(
 
 enum syscall_abi_result sched_control_decode(
     const struct syscall_arguments *arguments,
-    struct micros_sched_control_request *request
+    struct sched_control_request *request
 )
 {
     if (arguments == NULL || request == NULL) {
@@ -398,7 +398,7 @@ enum syscall_abi_result sched_control_decode(
     }
 }
 
-void sched_control_reset(struct micros_sched_control_state *state)
+void sched_control_reset(struct sched_control_state *state)
 {
     if (state != NULL) {
         sched_clear_bytes(state, sizeof(*state));
@@ -406,7 +406,7 @@ void sched_control_reset(struct micros_sched_control_state *state)
 }
 
 enum syscall_abi_result sched_control_attach(
-    struct micros_sched_control_state *state,
+    struct sched_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     struct micros_process_handle caller_process,
@@ -470,7 +470,7 @@ enum syscall_abi_result sched_control_attach(
 }
 
 enum syscall_abi_result sched_control_detach(
-    struct micros_sched_control_state *state,
+    struct sched_control_state *state,
     struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     struct micros_process_handle caller_process,
@@ -525,7 +525,7 @@ enum syscall_abi_result sched_control_detach(
             ) {
                 /*
                  * Convert current_thread from NO_QUANTUM to PREEMPTED so
-                 * micros_hart_plan_user_return repairs and re-enqueues it
+                 * hart_plan_user_return repairs and re-enqueues it
                  * atomically while preserving scheduler invariants.
                  */
                 thread->runtime_flags = THREAD_RTS_PREEMPTED;
@@ -543,7 +543,7 @@ enum syscall_abi_result sched_control_detach(
 }
 
 bool sched_control_can_quiesce_target(
-    const struct micros_sched_control_state *state,
+    const struct sched_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     struct micros_process_handle caller_process,
@@ -595,7 +595,7 @@ bool sched_control_can_quiesce_target(
 }
 
 enum syscall_abi_result sched_control_set_policy(
-    struct micros_sched_control_state *state,
+    struct sched_control_state *state,
     struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     struct micros_process_handle caller_process,
@@ -722,7 +722,7 @@ enum syscall_abi_result sched_control_set_policy(
 }
 
 bool sched_control_thread_needs_quantum(
-    const struct micros_sched_control_state *state,
+    const struct sched_control_state *state,
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle thread_handle
 )
@@ -751,7 +751,7 @@ bool sched_control_thread_needs_quantum(
 }
 
 bool sched_control_prepare_thread_quantum(
-    struct micros_sched_control_state *state,
+    struct sched_control_state *state,
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle thread_handle
 )
@@ -773,7 +773,7 @@ bool sched_control_prepare_thread_quantum(
 }
 
 enum syscall_abi_result sched_control_on_thread_quantum(
-    struct micros_sched_control_state *state,
+    struct sched_control_state *state,
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread_handle,
     bool *should_notify
@@ -849,7 +849,7 @@ enum syscall_abi_result sched_control_on_thread_quantum(
 }
 
 void sched_control_on_timer_tick(
-    struct micros_sched_control_state *state,
+    struct sched_control_state *state,
     bool *should_balance
 )
 {
@@ -868,7 +868,7 @@ void sched_control_on_timer_tick(
 }
 
 enum syscall_abi_result sched_control_peek_event(
-    const struct micros_sched_control_state *state,
+    const struct sched_control_state *state,
     const struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     struct micros_process_handle caller_process,
@@ -896,7 +896,7 @@ enum syscall_abi_result sched_control_peek_event(
 }
 
 enum syscall_abi_result sched_control_pop_event(
-    struct micros_sched_control_state *state,
+    struct sched_control_state *state,
     struct micros_kernel_objects *objects,
     const struct micros_endpoint_registry *registry,
     struct micros_process_handle caller_process
@@ -950,7 +950,7 @@ enum syscall_abi_result sched_control_pop_event(
 }
 
 void sched_control_cancel_thread_event(
-    struct micros_sched_control_state *state,
+    struct sched_control_state *state,
     struct micros_kernel_objects *objects,
     endpoint_t target_endpoint
 )

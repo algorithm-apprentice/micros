@@ -3,7 +3,7 @@
 #include "micros/platform_info.h"
 #include "micros/pm.h"
 
-static struct perf_state perf_runtime_state;
+static struct perf_state g_perf_state;
 
 static void perf_zero_bytes(void *storage, size_t size)
 {
@@ -245,7 +245,7 @@ void perf_record_timer_tick(
     ++state->total_samples;
 }
 
-bool micros_perf_control(
+bool perf_control(
     struct perf_state *state,
     const struct perf_control_req *req
 )
@@ -441,7 +441,7 @@ bool perf_drain_commit(
     return true;
 }
 
-struct perf_state *micros_perf_runtime_state(void)
+struct perf_state *perf_runtime_state(void)
 {
-    return &perf_runtime_state;
+    return &g_perf_state;
 }

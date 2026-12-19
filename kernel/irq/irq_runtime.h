@@ -11,7 +11,7 @@ struct micros_trap_frame;
 
 void irq_runtime_initialize(void);
 
-struct micros_irq_router *irq_runtime_router(void);
+struct irq_router *irq_runtime_router(void);
 
 const struct irq_ops *irq_runtime_ops(void);
 

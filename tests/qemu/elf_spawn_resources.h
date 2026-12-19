@@ -28,7 +28,7 @@ enum {
         (MICROS_INIT_SHELL_SERVICE_COUNT + 1) * VM_LOAD_PAGE_TABLE_FRAME_COUNT
             + ELF_SPAWN_EXTRA_SERVICE_TABLES,
 #else
-        (MICROS_ELF_SPAWN_SERVICE_COUNT + 1) * VM_LOAD_PAGE_TABLE_FRAME_COUNT
+        (ELF_SPAWN_SERVICE_COUNT + 1) * VM_LOAD_PAGE_TABLE_FRAME_COUNT
             + ELF_SPAWN_EXTRA_SERVICE_TABLES,
 #endif
 };
@@ -62,7 +62,7 @@ struct elf_spawn_service_resources {
     struct tty_uart_state uart;
 };
 
-struct micros_elf_spawn_resources {
+struct elf_spawn_resources {
     struct elf_spawn_kernel_resources kernel;
     struct elf_spawn_service_resources services;
 };
@@ -80,7 +80,7 @@ bool elf_spawn_same_service_resources(
     const struct elf_spawn_service_resources *current
 );
 #ifdef MICROS_BUILD_SHELL_TEST
-bool micros_shell_same_service_resources(
+bool shell_same_service_resources(
     const struct elf_spawn_service_resources *baseline,
     const struct elf_spawn_service_resources *current
 );

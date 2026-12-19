@@ -92,14 +92,14 @@ static void copy_to_spans(
     }
 }
 
-enum micros_syscall_return irq_handle_captured_user_ecall(
+enum syscall_return irq_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
-    struct micros_irq_router *router = irq_runtime_router();
+    struct irq_router *router = irq_runtime_router();
     const struct irq_ops *ops = irq_runtime_ops();
     const struct micros_endpoint_registry *registry = ipc_runtime_registry();
     const struct micros_kernel_objects *objects = kernel_object_runtime_registry();

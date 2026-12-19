@@ -26,7 +26,7 @@
 #include "micros/user_execution.h"
 
 bool handoff_test_verify_pre_handoff_access(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     size_t payload_index;
@@ -106,7 +106,7 @@ bool handoff_test_verify_pre_handoff_access(
     return true;
 }
 static bool handoff_without_execution_is_rejected(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     return (
@@ -138,7 +138,7 @@ static bool handoff_without_execution_is_rejected(
 }
 
 static bool orphan_process_frame_is_rejected(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     if (
@@ -177,7 +177,7 @@ static bool orphan_process_frame_is_rejected(
 }
 
 static bool wired_snapshot_tracks_authority(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     return (
@@ -201,7 +201,7 @@ static bool wired_snapshot_tracks_authority(
 }
 
 static bool completion_without_execution_is_rejected(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     return (
@@ -231,7 +231,7 @@ static bool completion_without_execution_is_rejected(
 }
 
 static bool transferable_leaf_is_rejected_before_commit(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     return (
@@ -271,7 +271,7 @@ static bool transferable_leaf_is_rejected_before_commit(
 }
 
 bool handoff_test_prepare_and_commit_handoff(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = 5;

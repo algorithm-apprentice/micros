@@ -5,12 +5,12 @@
 #include "tests/qemu/bootstrap_protocol.h"
 
 extern const struct micros_bootstrap_manifest
-    micros_bootstrap_test_manifest;
-extern const struct micros_bootstrap_image
-    micros_bootstrap_test_images[
-        MICROS_BOOTSTRAP_TEST_SERVICE_COUNT
+    bootstrap_test_manifest;
+extern const struct bootstrap_image
+    bootstrap_test_images[
+        BOOTSTRAP_TEST_SERVICE_COUNT
     ];
 extern const uint64_t
-    micros_bootstrap_test_probe_report_address;
+    bootstrap_test_probe_report_address;
 
 #endif

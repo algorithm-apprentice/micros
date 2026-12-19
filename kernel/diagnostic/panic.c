@@ -58,14 +58,14 @@ static _Noreturn void panic_report_claimed(
 )
 {
 #ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
-    micros_terminal_test_report(context);
+    terminal_test_report(context);
 #endif
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
     panic_trace_test_report(context);
 #endif
     panic_seize();
 #ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
-    micros_terminal_test_after_seize(hart_id);
+    terminal_test_after_seize(hart_id);
 #endif
 
     uart_write("MICROS_PANIC reason=");

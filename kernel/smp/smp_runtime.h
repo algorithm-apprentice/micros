@@ -11,7 +11,7 @@
 #include "micros/fdt.h"
 #include "micros/kernel_objects.h"
 
-extern uint64_t micros_smp_kernel_root_pa;
+extern uint64_t smp_kernel_root_pa;
 
 void smp_initialize(
     const struct fdt_memory_map *memory_map,
@@ -22,13 +22,13 @@ void smp_initialize(
 void smp_release_secondary_harts(void);
 bool smp_is_active(void);
 size_t smp_online_hart_count(void);
-uint64_t micros_smp_online_slot_mask(void);
-uint64_t micros_smp_online_hart_id_mask(void);
+uint64_t smp_online_slot_mask(void);
+uint64_t smp_online_hart_id_mask(void);
 
 void smp_kernel_lock_acquire(void);
 void smp_kernel_lock_release(void);
-void micros_smp_kernel_lock_release_if_held(void);
-struct micros_ticket_lock *smp_kernel_lock_prepare_exit(void);
+void smp_kernel_lock_release_if_held(void);
+struct ticket_lock *smp_kernel_lock_prepare_exit(void);
 bool smp_kernel_lock_is_held_by_current(void);
 
 void smp_domain_lock_acquire(uint32_t domain);
@@ -169,7 +169,7 @@ bool smp_try_steal_for_hart(
 
 void smp_sync_local_external_interrupt_enable(void);
 
-_Noreturn void micros_smp_secondary_main(
+_Noreturn void smp_secondary_main(
     uintptr_t hart_id,
     struct micros_hart *hart
 );

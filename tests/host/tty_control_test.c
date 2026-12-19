@@ -13,8 +13,8 @@ static bool decode_failure_preserves_request(
     struct syscall_arguments arguments
 )
 {
-    struct micros_tty_control_request request;
-    struct micros_tty_control_request sentinel;
+    struct tty_control_request request;
+    struct tty_control_request sentinel;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     request = sentinel;
@@ -28,7 +28,7 @@ static bool decode_failure_preserves_request(
 static bool test_contract_and_decode(void)
 {
     const endpoint_t endpoint = UINT32_C(0x00007003);
-    struct micros_tty_control_request request;
+    struct tty_control_request request;
     struct syscall_arguments arguments = {
         .a0 = TTY_CONTROL_COMMIT,
         .a1 = TTY_CONTROL_VERSION,
@@ -144,7 +144,7 @@ static bool test_commit_width_rejection(void)
 
 static bool test_complete_shape_rejection(void)
 {
-    struct micros_tty_control_request request;
+    struct tty_control_request request;
     struct syscall_arguments arguments = {
         .a0 = TTY_CONTROL_IRQ_COMPLETE,
         .a1 = TTY_CONTROL_VERSION,
@@ -185,7 +185,7 @@ static bool test_syscall_authority(void)
     struct bootstrap_control_state bootstrap = {0};
     struct micros_endpoint_registry registry = {0};
     struct micros_kernel_objects objects = {0};
-    struct micros_tty_handoff_runtime_state state = {
+    struct tty_handoff_runtime_state state = {
         .service_id = TTY_SERVICE_ID,
         .endpoint = endpoint_value,
         .image_id = 104,
@@ -194,7 +194,7 @@ static bool test_syscall_authority(void)
         .thread = thread_handle,
         .root_physical_address = UINT64_C(0x80200000),
     };
-    struct micros_syscall_context context = {
+    struct syscall_context context = {
         .objects = &objects,
         .current = thread_handle,
         .process = process,
@@ -269,8 +269,8 @@ static bool test_no_console_authority(void)
     struct bootstrap_control_state bootstrap = {0};
     struct micros_endpoint_registry registry = {0};
     struct micros_kernel_objects objects = {0};
-    struct micros_tty_handoff_runtime_state state = {0};
-    struct micros_syscall_context context = {
+    struct tty_handoff_runtime_state state = {0};
+    struct syscall_context context = {
         .objects = &objects,
         .current = thread_handle,
         .process = process,

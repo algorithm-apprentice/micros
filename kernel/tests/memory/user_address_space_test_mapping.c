@@ -585,12 +585,12 @@ static bool activation_and_sum_are_isolated(
         = USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS;
     context->sum_fault_state
         = USER_ADDRESS_SPACE_TEST_SUM_FAULT_ARMED;
-    micros_user_address_space_sum_fault_trigger(
+    user_address_space_sum_fault_trigger(
         USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
     );
     if (context->sum_fault_state
             != USER_ADDRESS_SPACE_TEST_SUM_FAULT_HANDLED
-        || micros_user_address_space_sum_load(
+        || user_address_space_sum_load(
                USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
            ) != UINT64_C(0x1111111111111111)
         || !active_mutations_are_rejected(context)) {
@@ -601,14 +601,14 @@ static bool activation_and_sum_are_isolated(
             == USER_ADDRESS_SPACE_OK
         && user_address_space_test_read_satp()
             == satp_for_root(context->process_two_root)
-        && micros_user_address_space_sum_load(
+        && user_address_space_sum_load(
                USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
            ) == UINT64_C(0x2222222222222222)
         && user_address_space_activate(context->process_one)
             == USER_ADDRESS_SPACE_OK
         && user_address_space_test_read_satp()
             == satp_for_root(context->process_one_root)
-        && micros_user_address_space_sum_load(
+        && user_address_space_sum_load(
                USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
            ) == UINT64_C(0x1111111111111111)
         && user_address_space_activate_kernel()

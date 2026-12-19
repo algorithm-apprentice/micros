@@ -15,16 +15,16 @@
 #endif
 
 static bool init_shell_read_object(
-    enum micros_init_shell_service_object_index index,
+    enum init_shell_service_object_index index,
     size_t offset,
     void *destination,
     size_t size
 )
 {
-    const struct micros_init_shell_service_object *object =
-        &micros_init_shell_test_objects[index];
+    const struct init_shell_service_object *object =
+        &init_shell_test_objects[index];
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     const struct bootstrap_binding *binding =
         bootstrap_control_find_binding(
             bootstrap,
@@ -50,14 +50,14 @@ static bool init_shell_read_vm_boot_info(
 )
 {
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     const struct bootstrap_binding *binding =
         bootstrap_control_find_binding(bootstrap, 2);
 
     return binding != NULL
         && init_shell_test_read_process(
             binding->process,
-            micros_init_shell_boot_images[1].vm_boot_info_address,
+            init_shell_boot_images[1].vm_boot_info_address,
             info,
             sizeof(*info),
             SV39_PERMISSION_READ
@@ -96,16 +96,16 @@ static bool test_file_child_parent(
     uint16_t child_ref;
 
     if (slot >= PROCESS_CAPACITY
-        || !init_shell_read_object(MICROS_INIT_SHELL_OBJECT_PM_CONTEXT,
+        || !init_shell_read_object(INIT_SHELL_OBJECT_PM_CONTEXT,
             table + offsetof(struct pm_table, endpoint_owners) + slot * sizeof(child_ref),
             &child_ref, sizeof(child_ref))
         || child_ref == 0 || child_ref > PM_PROCESS_CAPACITY
-        || !init_shell_read_object(MICROS_INIT_SHELL_OBJECT_PM_CONTEXT,
+        || !init_shell_read_object(INIT_SHELL_OBJECT_PM_CONTEXT,
             table + offsetof(struct pm_table, records) + (child_ref - 1) * sizeof(child_record),
             &child_record, sizeof(child_record))
         || child_record.state != PM_PROCESS_RUNNING || child_record.endpoint != child
         || child_record.pid != pid || child_record.parent.slot >= PM_PROCESS_CAPACITY
-        || !init_shell_read_object(MICROS_INIT_SHELL_OBJECT_PM_CONTEXT,
+        || !init_shell_read_object(INIT_SHELL_OBJECT_PM_CONTEXT,
             table + offsetof(struct pm_table, records) + child_record.parent.slot * sizeof(parent_record),
             &parent_record, sizeof(parent_record))
         || parent_record.state != PM_PROCESS_RUNNING
@@ -147,7 +147,7 @@ static bool init_shell_mfs_refs_idle(void)
     uint32_t references[MFS_INODE_CAPACITY];
 
     if (!init_shell_read_object(
-        MICROS_INIT_SHELL_OBJECT_MFS_STATE,
+        INIT_SHELL_OBJECT_MFS_STATE,
         offsetof(struct mfs_state, open_refs),
         references,
         sizeof(references)
@@ -169,26 +169,26 @@ bool init_shell_test_capture_services(
 {
     return snapshot != NULL
         && init_shell_read_object(
-            MICROS_INIT_SHELL_OBJECT_PM_CONTEXT,
+            INIT_SHELL_OBJECT_PM_CONTEXT,
             offsetof(struct pm_service_context, process_table),
             &snapshot->pm,
             sizeof(snapshot->pm)
         )
         && init_shell_read_object(
-            MICROS_INIT_SHELL_OBJECT_PM_CONTEXT,
+            INIT_SHELL_OBJECT_PM_CONTEXT,
             offsetof(struct pm_service_context, coordinator),
             &snapshot->coordinator,
             sizeof(snapshot->coordinator)
         )
         && init_shell_read_object(
-            MICROS_INIT_SHELL_OBJECT_VM_CONTEXT,
+            INIT_SHELL_OBJECT_VM_CONTEXT,
             offsetof(struct vm_server_context, vm_state),
             &snapshot->vm,
             sizeof(snapshot->vm)
         )
         && init_shell_read_vm_boot_info(&snapshot->boot_info)
         && init_shell_read_object(
-            MICROS_INIT_SHELL_OBJECT_VFS_STATE,
+            INIT_SHELL_OBJECT_VFS_STATE,
             0,
             &snapshot->vfs,
             sizeof(snapshot->vfs)
@@ -198,20 +198,20 @@ bool init_shell_test_capture_services(
         && init_shell_mfs_refs_idle()
 #else
         && init_shell_read_object(
-             MICROS_INIT_SHELL_OBJECT_RAMFS_STATE,
+             INIT_SHELL_OBJECT_RAMFS_STATE,
             0,
             &snapshot->ramfs,
             sizeof(snapshot->ramfs)
          )
 #endif
         && init_shell_read_object(
-            MICROS_INIT_SHELL_OBJECT_TTY_STATE,
+            INIT_SHELL_OBJECT_TTY_STATE,
             0,
             &snapshot->tty,
             sizeof(snapshot->tty)
         )
         && init_shell_read_object(
-            MICROS_INIT_SHELL_OBJECT_TTY_UART,
+            INIT_SHELL_OBJECT_TTY_UART,
             0,
             &snapshot->uart,
             sizeof(snapshot->uart)

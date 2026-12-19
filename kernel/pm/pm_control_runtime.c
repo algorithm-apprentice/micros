@@ -166,7 +166,7 @@ enum pm_control_error pm_control_runtime_validate(
     const struct micros_kernel_objects *objects
 )
 {
-    MICROS_VM01_WORK_HIT("vm01-pm-runtime", MICROS_WORK_OWNER_KERNEL_PM,
+    VM01_WORK_HIT("vm01-pm-runtime", MICROS_WORK_OWNER_KERNEL_PM,
                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     const struct bootstrap_binding *binding;
     const struct bootstrap_manifest_entry *entry;
@@ -268,7 +268,7 @@ enum pm_control_error pm_control_runtime_validate_vm_command(
     const struct micros_kernel_objects *objects
 )
 {
-    MICROS_VM01_WORK_HIT("vm01-pm-selected", MICROS_WORK_OWNER_KERNEL_PM,
+    VM01_WORK_HIT("vm01-pm-selected", MICROS_WORK_OWNER_KERNEL_PM,
                         MICROS_WORK_KIND_INDEX_PROBE, 1);
     const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
     const struct vm_handoff_state *vm = vm_handoff_runtime_state();
@@ -418,7 +418,7 @@ enum syscall_abi_result pm_control_runtime_timer_arm(
     if (now_counter >= target_counter) {
         struct ipc_kernel_notification_plan plan;
 
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
         __atomic_store_n(&pm_timer_armed, false, __ATOMIC_RELEASE);
         __atomic_store_n(&pm_timer_deadline_counter, 0U, __ATOMIC_RELAXED);
@@ -471,7 +471,7 @@ void pm_control_runtime_check_timer(uint64_t now_counter)
         return;
     }
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);

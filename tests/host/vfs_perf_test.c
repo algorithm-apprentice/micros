@@ -39,7 +39,7 @@ static bool h_query_perf(void *ctx, struct perf_snapshot *out)
 static enum micros_vfs_result h_perf_ctl(void *ctx, const struct perf_control_req *req)
 {
     (void)ctx;
-    return micros_perf_control(&g_perf_h->perf, req)
+    return perf_control(&g_perf_h->perf, req)
         ? VFS_RESULT_OK : VFS_RESULT_MALFORMED;
 }
 

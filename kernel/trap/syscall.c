@@ -41,10 +41,10 @@ static struct syscall_arguments capture_arguments(
     };
 }
 
-static enum micros_syscall_return syscall_dispatch_operation(
+static enum syscall_return syscall_dispatch_operation(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
@@ -95,14 +95,14 @@ static enum micros_syscall_return syscall_dispatch_operation(
             arguments
         );
     case SYSCALL_ABI_BOOTSTRAP_CONTROL:
-        return MICROS_BOOT02_DISPATCH(
+        return BOOT02_DISPATCH(
             hart,
             frame,
             context,
             arguments
         );
     case SYSCALL_ABI_VM_HANDOFF:
-        return MICROS_VM01_DISPATCH(
+        return VM01_DISPATCH(
             hart,
             frame,
             context,
@@ -206,12 +206,12 @@ static bool syscall_try_trace_entry(
     return true;
 }
 
-enum micros_syscall_return syscall_handle_user_ecall(
+enum syscall_return syscall_handle_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
 {
-    struct micros_syscall_context context;
+    struct syscall_context context;
     struct syscall_arguments arguments;
 
     if (hart == NULL || frame == NULL) {

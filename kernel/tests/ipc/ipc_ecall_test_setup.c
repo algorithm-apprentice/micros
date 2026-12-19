@@ -65,8 +65,8 @@ static bool prepare_ecall_client_image_and_thread(
     const uint32_t data_permissions =
         SV39_PERMISSION_READ | SV39_PERMISSION_WRITE;
     state->payload_size =
-        (uintptr_t)micros_ipc_ecall_test_payload_end
-        - (uintptr_t)micros_ipc_ecall_test_payload_start;
+        (uintptr_t)ipc_ecall_test_payload_end
+        - (uintptr_t)ipc_ecall_test_payload_start;
     if (
         state->payload_size == 0
         || state->payload_size > SV39_PAGE_SIZE
@@ -116,7 +116,7 @@ static bool prepare_ecall_payload_and_context(
     (void)state->kernel_stack_top;
     ipc_ecall_test_copy_bytes(
         micros_phys_to_virt(fixture->code_physical),
-        micros_ipc_ecall_test_payload_start,
+        ipc_ecall_test_payload_start,
         state->payload_size
     );
     ipc_ecall_test_clear_bytes(micros_phys_to_virt(fixture->data_physical), SV39_PAGE_SIZE);

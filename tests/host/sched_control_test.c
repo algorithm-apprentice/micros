@@ -30,7 +30,7 @@
 struct sched_control_fixture {
     struct micros_kernel_objects objects;
     struct micros_endpoint_registry registry;
-    struct micros_sched_control_state state;
+    struct sched_control_state state;
     struct micros_hart_handle hart;
     struct micros_process_handle launcher_proc;
     struct micros_process_handle sched_proc;
@@ -227,7 +227,7 @@ static bool setup_fixture(struct sched_control_fixture *f)
 static bool test_decode(void)
 {
     struct syscall_arguments args;
-    struct micros_sched_control_request req;
+    struct sched_control_request req;
 
     /* Valid ATTACH */
     memset(&args, 0, sizeof(args));

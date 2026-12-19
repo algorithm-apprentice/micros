@@ -88,7 +88,7 @@ void perf_record_timer_tick(
     uint32_t sample_mode
 );
 
-bool micros_perf_control(
+bool perf_control(
     struct perf_state *state,
     const struct perf_control_req *req
 );
@@ -111,6 +111,6 @@ bool perf_drain_commit(
     uint32_t count
 );
 
-struct perf_state *micros_perf_runtime_state(void);
+struct perf_state *perf_runtime_state(void);
 
 #endif

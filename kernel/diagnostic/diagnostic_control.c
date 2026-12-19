@@ -13,7 +13,7 @@
 #include "tests/qemu/diagnostic_history_kernel.h"
 #endif
 
-static struct micros_diagnostic_reader diagnostic_reader;
+static struct diagnostic_reader diagnostic_reader;
 
 static _Noreturn void panic_control(struct micros_hart *hart, struct micros_trap_frame *frame)
 {
@@ -44,8 +44,8 @@ static uint64_t control_result(
 static uint64_t register_reader(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_tty_control_request *request,
-    const struct micros_tty_handoff_runtime_state *state
+    const struct tty_control_request *request,
+    const struct tty_handoff_runtime_state *state
 )
 {
     uint32_t cursor;
@@ -82,10 +82,10 @@ static uint64_t register_reader(
 static uint64_t read_history(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_tty_control_request *request
+    const struct tty_control_request *request
 )
 {
-    const struct micros_diagnostic_history *history = diagnostic_history_state();
+    const struct diagnostic_history *history = diagnostic_history_state();
     struct diagnostic_span span;
     enum diagnostic_control_result result;
 
@@ -122,8 +122,8 @@ static uint64_t read_history(
 uint64_t diagnostic_control_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_tty_control_request *request,
-    const struct micros_tty_handoff_runtime_state *state
+    const struct tty_control_request *request,
+    const struct tty_handoff_runtime_state *state
 )
 {
     if (state->handoff.console_phase != TTY_CONSOLE_OWNED) {
@@ -140,7 +140,7 @@ uint64_t diagnostic_control_dispatch(
 
 void diagnostic_notify_pending(struct micros_hart *hart, struct micros_trap_frame *frame)
 {
-    const struct micros_tty_handoff_runtime_state *state;
+    const struct tty_handoff_runtime_state *state;
     struct micros_endpoint_registry *registry;
     struct micros_kernel_objects *objects;
     struct ipc_kernel_notification_plan plan;
@@ -157,10 +157,10 @@ void diagnostic_notify_pending(struct micros_hart *hart, struct micros_trap_fram
         smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return;
     }
-    state = micros_tty_handoff_runtime_state();
+    state = tty_handoff_runtime_state();
     registry = ipc_runtime_authoritative_registry();
     objects = kernel_object_runtime_authoritative_registry();
-    rq_mask = micros_smp_online_slot_mask();
+    rq_mask = smp_online_slot_mask();
 
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     smp_rq_lock_mask(rq_mask);

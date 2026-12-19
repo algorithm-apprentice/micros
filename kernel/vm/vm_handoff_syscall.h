@@ -3,11 +3,11 @@
 
 #include "kernel/trap/syscall.h"
 
-enum micros_syscall_return
+enum syscall_return
 vm_handoff_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments
 );
 

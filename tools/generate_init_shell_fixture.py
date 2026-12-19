@@ -142,8 +142,8 @@ def _render_images(descriptors, services):
             ),
         )
     output.extend((
-        "const struct micros_bootstrap_image",
-        "    micros_init_shell_boot_images"
+        "const struct bootstrap_image",
+        "    init_shell_boot_images"
         "[MICROS_INIT_SHELL_SERVICE_COUNT] = {",
     ))
     for role, service_id, _, _, _, _ in services:
@@ -192,7 +192,7 @@ def _render_manifest_entry(service, limit):
 def _render_manifest(limits, services):
     output = [
         "const struct micros_bootstrap_manifest "
-        "micros_init_shell_boot_manifest = {",
+        "init_shell_boot_manifest = {",
         "    .header = {",
         "        .magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC,",
         "        .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,",
@@ -217,14 +217,14 @@ def _render_objects(descriptors, services):
         else ("ramfs", "ramfs_state", "RAMFS_STATE")
     )
     output = [
-        "const struct micros_init_shell_service_object",
-        "    micros_init_shell_test_objects"
-        "[MICROS_INIT_SHELL_OBJECT_COUNT] = {",
+        "const struct init_shell_service_object",
+        "    init_shell_test_objects"
+        "[INIT_SHELL_OBJECT_COUNT] = {",
     ]
     for role, name, index in (*OBJECTS, root_object):
         symbol = _writable_object(descriptors[role], role, name)
         output.extend((
-            f"    [MICROS_INIT_SHELL_OBJECT_{index}] = {{",
+            f"    [INIT_SHELL_OBJECT_{index}] = {{",
             f"        .service_id = {ids[role]},",
             f"        .address = UINT64_C(0x{symbol.value:016x}),",
             f"        .size = UINT64_C(0x{symbol.size:016x}),",
@@ -262,14 +262,14 @@ def render_fixture(images):
         output.extend(('#include "kernel/tests/shell/shell_test_fixture.h"', ""))
         output.extend(_render_objects(descriptors, services))
         output.extend((
-            "const uint64_t micros_init_shell_report_address =",
+            "const uint64_t init_shell_report_address =",
             f"    UINT64_C(0x{report:016x});",
             "",
         ))
     if "mfs_probe" in images:
         report = _application_report(images["mfs_probe"], "mfs probe")
         output.extend((
-            "const uint64_t micros_mfs_probe_report_address =",
+            "const uint64_t mfs_probe_report_address =",
             f"    UINT64_C(0x{report:016x});",
             "",
         ))

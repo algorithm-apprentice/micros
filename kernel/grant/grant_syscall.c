@@ -50,7 +50,7 @@ static _Noreturn void panic_grant_syscall(
 static void grant_syscall_create_request(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     struct grant_syscall_execution *work
 )
 {
@@ -105,7 +105,7 @@ static void grant_syscall_create_request(
 static void grant_syscall_execute_request(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     struct grant_syscall_execution *work
 )
 {
@@ -170,11 +170,11 @@ static void grant_syscall_execute_request(
     }
 }
 
-enum micros_syscall_return
+enum syscall_return
 grant_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
@@ -351,7 +351,7 @@ bool grant_try_bkl_free_ecall(
     ) {
         return false;
     }
-    bootstrap = micros_bootstrap_runtime_state();
+    bootstrap = bootstrap_runtime_state();
     vm = vm_handoff_runtime_state();
     ledger = frame_ownership_runtime_ledger();
     objects = kernel_object_runtime_registry();

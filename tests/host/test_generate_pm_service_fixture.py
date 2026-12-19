@@ -12,7 +12,7 @@ from tools import generate_pm_service_fixture
 def pm_image():
     image = bootstrap_image()
     report = check_user_elf.ElfSymbol(
-        name="micros_pm_service_report",
+        name="pm_service_report",
         binding=check_user_elf.SYMBOL_BIND_GLOBAL,
         symbol_type=0,
         section_index=1,
@@ -32,10 +32,10 @@ class PmServiceFixtureGeneratorTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            "833044bae6389a3b49a0763db5ea0ae4ff61708427f1f1937feb5aa5c15fc2ea",
+            "d9dca0454f61251a96bae32c2900e2039f0362563919b66231ebe49eb8e71cc9",
             hashlib.sha256(output.encode("utf-8")).hexdigest(),
         )
-        self.assertIn("micros_pm_service_test_images", output)
+        self.assertIn("pm_service_test_images", output)
         self.assertIn("MICROS_BOOTSTRAP_ROLE_PM", output)
         self.assertIn('                .service_name = "pm",', output)
         self.assertIn(

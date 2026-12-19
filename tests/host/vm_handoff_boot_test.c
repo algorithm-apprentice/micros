@@ -25,7 +25,7 @@ bool vm_handoff_test_test_prepares_matches_and_commits(void)
     const struct micros_thread_handle thread = {4, 9};
     struct vm_boot_summary summary = vm_handoff_test_valid_summary();
     struct syscall_arguments arguments = vm_handoff_test_valid_arguments();
-    struct micros_vm_handoff_request request;
+    struct vm_handoff_request request;
     struct vm_handoff_state state;
 
     memset(&state, 0, sizeof(state));

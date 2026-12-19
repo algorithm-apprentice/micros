@@ -13,7 +13,7 @@ def fixture_image():
     image = check_user_elf.parse_elf(bytes(data))
     extras = (
         check_user_elf.ElfSymbol(
-            name="micros_user_runtime_test_config",
+            name="user_runtime_test_config",
             binding=check_user_elf.SYMBOL_BIND_GLOBAL,
             symbol_type=1,
             section_index=3,
@@ -55,9 +55,9 @@ class UserRuntimeFixtureGeneratorTest(unittest.TestCase):
         )
 
         encoded = output.encode("utf-8")
-        self.assertEqual(53826, len(encoded))
+        self.assertEqual(53812, len(encoded))
         self.assertEqual(
-            "37adbae64c7921b254d45074d8b8014c93750e225a0c2dfe95fcd39952c6ddf7",
+            "1d884ac399aa19046b8118d9126fe5656059566950ce8111623bbeed3bdd73f5",
             hashlib.sha256(encoded).hexdigest(),
         )
         self.assertIn("segment_0_bytes", output)
@@ -79,7 +79,7 @@ class UserRuntimeFixtureGeneratorTest(unittest.TestCase):
             symbols=tuple(
                 symbol
                 for symbol in image.symbols
-                if symbol.name != "micros_user_runtime_test_config"
+                if symbol.name != "user_runtime_test_config"
             ),
         )
 
@@ -95,7 +95,7 @@ class UserRuntimeFixtureGeneratorTest(unittest.TestCase):
                     symbol,
                     value=check_user_elf.USER_BASE + 0x1000,
                 )
-                if symbol.name == "micros_user_runtime_test_config"
+                if symbol.name == "user_runtime_test_config"
                 else symbol
                 for symbol in image.symbols
             ),
@@ -122,7 +122,7 @@ class UserRuntimeFixtureGeneratorTest(unittest.TestCase):
             ),
             (
                 {
-                    "micros_user_runtime_test_config": 0x1000,
+                    "user_runtime_test_config": 0x1000,
                     "micros_user_runtime_test_rodata": 0x2000,
                 },
                 "fixture configuration is not in the writable segment",

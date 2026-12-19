@@ -20,7 +20,7 @@ static _Noreturn void elf_spawn_report_failure(
     TRAP_PANIC(hart->hardware_id, reason, frame);
 }
 
-static bool elf_spawn_capture(struct micros_elf_spawn_resources *resources)
+static bool elf_spawn_capture(struct elf_spawn_resources *resources)
 {
     return elf_spawn_test_runtime_valid()
         && elf_spawn_test_capture_kernel(&resources->kernel)
@@ -35,7 +35,7 @@ static uint32_t elf_spawn_expected_table_count(void)
         return 0U;
     }
     for (size_t i = 0; i < elf_spawn_test_config.image_count; ++i) {
-        const struct micros_bootstrap_image *img = &elf_spawn_test_config.images[i];
+        const struct bootstrap_image *img = &elf_spawn_test_config.images[i];
         uint64_t base;
         uint64_t end;
 
@@ -49,12 +49,12 @@ static uint32_t elf_spawn_expected_table_count(void)
     return total;
 }
 
-static bool elf_spawn_runtime_idle(const struct micros_elf_spawn_resources *resources)
+static bool elf_spawn_runtime_idle(const struct elf_spawn_resources *resources)
 {
     uint32_t expected_tables = elf_spawn_expected_table_count();
 
-    return resources->kernel.objects.live_process_count == MICROS_ELF_SPAWN_SERVICE_COUNT + 1
-        && resources->kernel.objects.live_thread_count == MICROS_ELF_SPAWN_SERVICE_COUNT + 1
+    return resources->kernel.objects.live_process_count == ELF_SPAWN_SERVICE_COUNT + 1
+        && resources->kernel.objects.live_thread_count == ELF_SPAWN_SERVICE_COUNT + 1
         && expected_tables != 0U
         && expected_tables <= ELF_SPAWN_TABLE_CAPACITY
         && resources->kernel.table_count == expected_tables
@@ -111,9 +111,9 @@ static bool elf_spawn_kernel_allocation_history(
     const struct elf_spawn_test_context *context, uint32_t completed
 )
 {
-    const uint16_t first = MICROS_ELF_SPAWN_SERVICE_COUNT + 1;
+    const uint16_t first = ELF_SPAWN_SERVICE_COUNT + 1;
 
-    if (context->init_process.slot != MICROS_ELF_SPAWN_SERVICE_COUNT
+    if (context->init_process.slot != ELF_SPAWN_SERVICE_COUNT
         || completed == 0 || completed > PROCESS_CAPACITY - first
         || context->baseline.kernel.pm.last_transaction != 1
         || context->current.kernel.pm.last_transaction != (uint64_t)completed + 1) {
@@ -215,12 +215,12 @@ bool elf_spawn_test_process_report(struct micros_hart *hart, struct micros_trap_
         elf_spawn_report_failure(hart, frame, "elf-spawn-application-failure");
     }
     if (frame->a0 == ELF_SPAWN_REPORT_CHILD) {
-        valid = frame->sepc == micros_elf_spawn_report_addresses[1]
+        valid = frame->sepc == elf_spawn_report_addresses[1]
             && frame->a1 == ELF_SPAWN_CHILD_PID && elf_spawn_child(context, endpoint);
         if (valid) {
             context->phase = ELF_SPAWN_TEST_FINAL;
         }
-    } else if (frame->sepc == micros_elf_spawn_report_addresses[0]) {
+    } else if (frame->sepc == elf_spawn_report_addresses[0]) {
         if (frame->a0 == ELF_SPAWN_REPORT_BASELINE) {
             valid = frame->a1 == ELF_SPAWN_INIT_PID
                 && elf_spawn_baseline(context, process, endpoint);
@@ -236,10 +236,10 @@ bool elf_spawn_test_process_report(struct micros_hart *hart, struct micros_trap_
             if (!elf_spawn_kernel_allocation_history(context, 2)) {
                 elf_spawn_report_failure(hart, frame, "elf-spawn-kernel-slot-rotation");
             }
-            if (!MICROS_VM01_FINISH()) {
+            if (!VM01_FINISH()) {
                 elf_spawn_report_failure(hart, frame, "elf-spawn-vm-work");
             }
-            MICROS_TEST_STACK_REPORT(); if (!MICROS_VM01_REPORT()) {
+            MICROS_TEST_STACK_REPORT(); if (!VM01_REPORT()) {
                 elf_spawn_report_failure(hart, frame, "elf-spawn-vm-work-report");
             }
             (void)sbi_system_reset(SBI_RESET_TYPE_SHUTDOWN, SBI_RESET_REASON_NONE);

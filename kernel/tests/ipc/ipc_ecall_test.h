@@ -12,6 +12,6 @@ bool ipc_ecall_core_test_finish_trap(
 );
 
 _Noreturn void ipc_ecall_core_runtime_run_self_test(void);
-_Noreturn void micros_ipc_ecall_core_test_finish(void);
+_Noreturn void ipc_ecall_core_test_finish(void);
 
 #endif

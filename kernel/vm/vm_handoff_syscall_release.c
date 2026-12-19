@@ -144,10 +144,10 @@ static void commit_abort_release(
     }
 }
 
-enum micros_syscall_return vm_handoff_syscall_handle_load_abort(
+enum syscall_return vm_handoff_syscall_handle_load_abort(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     struct vm_handoff_state *state,
     const struct pm_control_state *pm,
     const struct vm_load_abort_request *request
@@ -221,7 +221,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_abort(
     );
 }
 
-enum micros_syscall_return vm_handoff_syscall_handle_exit_release(
+enum syscall_return vm_handoff_syscall_handle_exit_release(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     struct vm_handoff_state *state,

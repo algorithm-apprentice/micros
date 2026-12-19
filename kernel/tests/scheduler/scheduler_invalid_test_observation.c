@@ -104,7 +104,7 @@ bool scheduler_invalid_test_handle_user_trap(
         (frame->scause & TEST_SCAUSE_INTERRUPT) != 0
         || cause_code != TEST_EXCEPTION_USER_ECALL
         || frame->sepc
-            != scheduler_invalid_test_user_address_of(micros_scheduler_payload_ecall)
+            != scheduler_invalid_test_user_address_of(scheduler_payload_ecall)
     ) {
         return false;
     }

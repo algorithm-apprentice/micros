@@ -50,9 +50,9 @@ static const char *route_phase_name(
 void tty_owner_fault_record(void)
 {
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
-    const struct micros_tty_handoff_runtime_state *state =
-        micros_tty_handoff_runtime_state();
+        bootstrap_runtime_state();
+    const struct tty_handoff_runtime_state *state =
+        tty_handoff_runtime_state();
     struct tty_handoff snapshot;
 
     if (

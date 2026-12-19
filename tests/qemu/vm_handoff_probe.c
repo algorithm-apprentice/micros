@@ -90,9 +90,9 @@ static bool validate_configuration(void)
         || micros_bootstrap_service_config.manifest_version
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
-            != MICROS_VM_HANDOFF_TEST_PROBE_SERVICE_ID
+            != VM_HANDOFF_TEST_PROBE_SERVICE_ID
         || micros_bootstrap_service_config.service_count
-            != MICROS_VM_HANDOFF_TEST_SERVICE_COUNT
+            != VM_HANDOFF_TEST_SERVICE_COUNT
         || micros_bootstrap_service_config.manifest_view_address != 0
     ) {
         return false;
@@ -109,11 +109,11 @@ static bool validate_configuration(void)
         }
     }
     self_index = find_service(
-        MICROS_VM_HANDOFF_TEST_PROBE_SERVICE_ID
+        VM_HANDOFF_TEST_PROBE_SERVICE_ID
     );
-    vm_index = find_service(MICROS_VM_HANDOFF_TEST_VM_SERVICE_ID);
+    vm_index = find_service(VM_HANDOFF_TEST_VM_SERVICE_ID);
     launcher_index = find_service(
-        MICROS_VM_HANDOFF_TEST_LAUNCHER_SERVICE_ID
+        VM_HANDOFF_TEST_LAUNCHER_SERVICE_ID
     );
     if (
         self_index < 0
@@ -128,7 +128,7 @@ static bool validate_configuration(void)
     }
     for (
         index = 0;
-        index < MICROS_VM_HANDOFF_TEST_SERVICE_COUNT;
+        index < VM_HANDOFF_TEST_SERVICE_COUNT;
         ++index
     ) {
         if (
@@ -156,7 +156,7 @@ static bool send_ready(void)
     );
     write_u32_le(
         &message.payload[4],
-        MICROS_VM_HANDOFF_TEST_PROBE_SERVICE_ID
+        VM_HANDOFF_TEST_PROBE_SERVICE_ID
     );
     write_u32_le(
         &message.payload[8],
@@ -179,7 +179,7 @@ static bool send_ready(void)
         || read_u32_le(&message.payload[0])
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || read_u32_le(&message.payload[4])
-            != MICROS_VM_HANDOFF_TEST_PROBE_SERVICE_ID
+            != VM_HANDOFF_TEST_PROBE_SERVICE_ID
         || read_u32_le(&message.payload[8])
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || read_u32_le(&message.payload[12]) != 0
@@ -210,7 +210,7 @@ void micros_service_main(void)
     ) {
         __builtin_trap();
     }
-    vm_index = find_service(MICROS_VM_HANDOFF_TEST_VM_SERVICE_ID);
+    vm_index = find_service(VM_HANDOFF_TEST_VM_SERVICE_ID);
     if (vm_index < 0) {
         __builtin_trap();
     }

@@ -1,10 +1,10 @@
 #ifndef MICROS_ARCH_RISCV64_SCHEDULER_CONTEXT_H
 #define MICROS_ARCH_RISCV64_SCHEDULER_CONTEXT_H
 
-#define MICROS_HART_ACCOUNTING_OWNER_OFFSET 360
-#define MICROS_SCHEDULER_ACCOUNTING_KERNEL_VALUE 1
-#define MICROS_SCHEDULER_ACCOUNTING_IDLE_VALUE 3
-#define MICROS_RISCV_SSTATUS_SIE_IMMEDIATE 2
+#define HART_ACCOUNTING_OWNER_OFFSET 360
+#define SCHEDULER_ACCOUNTING_KERNEL_VALUE 1
+#define SCHEDULER_ACCOUNTING_IDLE_VALUE 3
+#define RISCV_SSTATUS_SIE_IMMEDIATE 2
 
 #ifndef __ASSEMBLER__
 
@@ -14,7 +14,7 @@
 
 _Static_assert(
     offsetof(struct micros_hart, accounting_owner)
-        == MICROS_HART_ACCOUNTING_OWNER_OFFSET,
+        == HART_ACCOUNTING_OWNER_OFFSET,
     "hart accounting-owner offset mismatch"
 );
 _Static_assert(
@@ -24,12 +24,12 @@ _Static_assert(
 );
 _Static_assert(
     SCHEDULER_ACCOUNTING_KERNEL
-        == MICROS_SCHEDULER_ACCOUNTING_KERNEL_VALUE,
+        == SCHEDULER_ACCOUNTING_KERNEL_VALUE,
     "kernel accounting-owner value mismatch"
 );
 _Static_assert(
     SCHEDULER_ACCOUNTING_IDLE
-        == MICROS_SCHEDULER_ACCOUNTING_IDLE_VALUE,
+        == SCHEDULER_ACCOUNTING_IDLE_VALUE,
     "idle accounting-owner value mismatch"
 );
 

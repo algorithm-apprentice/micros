@@ -26,6 +26,6 @@ bool ipc_syscall_test_after_timer_return(
 );
 
 _Noreturn void ipc_syscall_runtime_run_self_test(void);
-_Noreturn void micros_ipc_syscall_test_finish(void);
+_Noreturn void ipc_syscall_test_finish(void);
 
 #endif

@@ -87,7 +87,7 @@ enum micros_scheduler_error scheduler_initialize(
             platform_ns_to_ticks_ceil(UINT64_C(100000000))
         );
         perf_initialize(
-            micros_perf_runtime_state(),
+            perf_runtime_state(),
             boot_counter
         );
     }
@@ -268,7 +268,7 @@ enum micros_scheduler_error scheduler_start(void)
     if (scheduler_error != SCHEDULER_OK) {
         return scheduler_error;
     }
-    MICROS_OBJ02_RETURN_BEGIN(MICROS_OBJ02_RETURN_START, hart->current_thread);
+    OBJ02_RETURN_BEGIN(OBJ02_RETURN_START, hart->current_thread);
     error = hart_plan_user_return(
         objects,
         hart_handle,
@@ -278,7 +278,7 @@ enum micros_scheduler_error scheduler_start(void)
         error != KERNEL_OBJECT_OK
         || plan.action == SCHEDULER_RETURN_ENTER_IDLE
     ) {
-        MICROS_OBJ02_RETURN_CANCEL();
+        OBJ02_RETURN_CANCEL();
         riscv_irq_restore(saved_status);
         return error == KERNEL_OBJECT_OK
             ? SCHEDULER_ERROR_EMPTY
@@ -291,7 +291,7 @@ enum micros_scheduler_error scheduler_start(void)
         plan.selected
     );
     if (scheduler_error != SCHEDULER_OK) {
-        MICROS_OBJ02_RETURN_CANCEL();
+        OBJ02_RETURN_CANCEL();
         riscv_irq_restore(saved_status);
         return scheduler_error;
     }
@@ -309,11 +309,11 @@ enum micros_scheduler_error scheduler_start(void)
     }
     scheduler_error = scheduler_runtime_load_selected_context(runtime, hart, plan.selected);
     if (scheduler_error != SCHEDULER_OK) {
-        MICROS_OBJ02_RETURN_CANCEL();
+        OBJ02_RETURN_CANCEL();
         riscv_irq_restore(saved_status);
         return scheduler_error;
     }
-    MICROS_OBJ02_RETURN_END(plan.selected);
+    OBJ02_RETURN_END(plan.selected);
     scheduler_error = scheduler_runtime_preflight_kernel_interval(hart, &accounting);
     if (scheduler_error != SCHEDULER_OK) {
         riscv_irq_restore(saved_status);
@@ -355,7 +355,7 @@ enum micros_scheduler_error scheduler_start(void)
             &runtime->selected_context[scheduler_runtime_hart_slot(hart)]
         );
     }
-    micros_riscv_enter_user(
+    riscv_enter_user(
         &runtime->selected_context[scheduler_runtime_hart_slot(hart)]
     );
 }

@@ -49,12 +49,12 @@ static bool accumulated_evidence_is_complete(
             != SCHEDULER_ACCOUNTING_KERNEL
         || objects->harts[0].timer.active
         || (
-            micros_scheduler_test_immediate_status
-            & MICROS_RISCV_SSTATUS_SIE
+            scheduler_test_immediate_status
+            & RISCV_SSTATUS_SIE
         ) != 0
         || !scheduler_test_bytes_equal(
-            micros_scheduler_test_saved_state,
-            micros_scheduler_test_restored_state,
+            scheduler_test_saved_state,
+            scheduler_test_restored_state,
             sizeof(uint64_t) * 17
         )
     ) {
@@ -181,7 +181,7 @@ _Noreturn void scheduler_test_finish_test(struct scheduler_test_context *fixture
     if (!cleanup_balance_matches(fixture, ledger, objects)) {
         goto failure;
     }
-    if (!micros_obj02_return_report()) {
+    if (!obj02_return_report()) {
         goto failure;
     }
     report_scheduler_success();

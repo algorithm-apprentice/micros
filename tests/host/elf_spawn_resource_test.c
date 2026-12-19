@@ -15,8 +15,8 @@
     } while (0)
 
 static struct {
-    struct micros_elf_spawn_resources baseline;
-    struct micros_elf_spawn_resources current;
+    struct elf_spawn_resources baseline;
+    struct elf_spawn_resources current;
 } resource_context;
 
 static inline grant_t grant_tok(uint32_t gen, size_t slot)
@@ -26,7 +26,7 @@ static inline grant_t grant_tok(uint32_t gen, size_t slot)
 
 static void reset_resources(void)
 {
-    struct micros_elf_spawn_resources *baseline = &resource_context.baseline;
+    struct elf_spawn_resources *baseline = &resource_context.baseline;
     struct micros_kernel_objects *objects = &baseline->kernel.objects;
     struct pm_process_record *init = &baseline->services.pm.records[0];
 
@@ -395,8 +395,8 @@ bool test_elf_spawn_service_resource_oracle(void)
 
 bool test_elf_spawn_resource_counter_and_inactive_byte_policy(void)
 {
-    struct micros_elf_spawn_resources *current = &resource_context.current;
-    const struct micros_elf_spawn_resources *baseline = &resource_context.baseline;
+    struct elf_spawn_resources *current = &resource_context.current;
+    const struct elf_spawn_resources *baseline = &resource_context.baseline;
 
     reset_resources();
     current->kernel.objects.processes[9].generation++;
@@ -437,8 +437,8 @@ bool test_elf_spawn_resource_counter_and_inactive_byte_policy(void)
      * generation regression or rotation on non-reincarnatable profiles is rejected. */
     reset_resources();
     {
-        struct micros_elf_spawn_resources *base = &resource_context.baseline;
-        struct micros_elf_spawn_resources *cur = &resource_context.current;
+        struct elf_spawn_resources *base = &resource_context.baseline;
+        struct elf_spawn_resources *cur = &resource_context.current;
 
         base->kernel.objects.processes[7].slot_state = KERNEL_OBJECT_SLOT_LIVE;
         base->kernel.objects.processes[7].generation = 1;

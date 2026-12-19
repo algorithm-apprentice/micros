@@ -14,9 +14,9 @@ _Noreturn void ipc_ecall_core_runtime_run_self_test(void)
         "mv %0, sp\n"
         "mv %1, gp\n"
         "mv %2, tp"
-        : "=r"(micros_ipc_ecall_test_saved_sp),
-          "=r"(micros_ipc_ecall_test_saved_gp),
-          "=r"(micros_ipc_ecall_test_saved_tp)
+        : "=r"(ipc_ecall_test_saved_sp),
+          "=r"(ipc_ecall_test_saved_gp),
+          "=r"(ipc_ecall_test_saved_tp)
     );
     (void)saved_status;
     scheduler_test_enter_without_timer(fixture->client_thread);

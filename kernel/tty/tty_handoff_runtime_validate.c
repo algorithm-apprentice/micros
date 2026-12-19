@@ -40,7 +40,7 @@ bool tty_handoff_endpoint_matches_process(
 }
 
 bool tty_handoff_identity_is_valid(
-    const struct micros_tty_handoff_runtime_state *state
+    const struct tty_handoff_runtime_state *state
 )
 {
     return (
@@ -63,7 +63,7 @@ const struct bootstrap_binding *tty_handoff_matching_binding(
     const struct bootstrap_control_state *bootstrap
 )
 {
-    const struct micros_tty_handoff_runtime_state *state = &context->tty_handoff_state;
+    const struct tty_handoff_runtime_state *state = &context->tty_handoff_state;
     const struct bootstrap_binding *binding;
     const struct bootstrap_manifest_entry *entry;
 
@@ -104,7 +104,7 @@ static bool tty_handoff_live_binding_matches(
     const struct bootstrap_runtime_entry *transition
 )
 {
-    const struct micros_tty_handoff_runtime_state *state = &context->tty_handoff_state;
+    const struct tty_handoff_runtime_state *state = &context->tty_handoff_state;
     const struct micros_process *process;
     const struct micros_thread *thread;
     const struct endpoint_record *endpoint;
@@ -239,7 +239,7 @@ tty_handoff_runtime_device_authority(
 )
 {
     const struct tty_handoff_context *context = tty_handoff_context();
-    const struct micros_tty_handoff_runtime_state *state = &context->tty_handoff_state;
+    const struct tty_handoff_runtime_state *state = &context->tty_handoff_state;
 
     if (authority == NULL) {
         return TTY_DEVICE_AUTHORITY_INVARIANT;
@@ -259,7 +259,7 @@ tty_handoff_runtime_device_authority(
     }
     if (
         context->tty_bootstrap_state == NULL
-        || micros_tty_handoff_runtime_validate(
+        || tty_handoff_runtime_validate(
             context->tty_bootstrap_state, registry, objects
         ) != TTY_HANDOFF_OK
     ) {
@@ -314,7 +314,7 @@ tty_handoff_runtime_validate_bootstrap_binding(
     return TTY_HANDOFF_OK;
 }
 
-enum tty_handoff_error micros_tty_handoff_runtime_validate(
+enum tty_handoff_error tty_handoff_runtime_validate(
     const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects

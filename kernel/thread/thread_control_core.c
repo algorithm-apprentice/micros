@@ -223,7 +223,7 @@ enum syscall_abi_result thread_control_decode(
     return SYSCALL_ABI_OK;
 }
 
-void futex_table_init(struct micros_futex_table *table)
+void futex_table_init(struct futex_table *table)
 {
     if (table == NULL) {
         return;
@@ -272,7 +272,7 @@ bool futex_keys_equal(
 }
 
 bool futex_wait_register(
-    struct micros_futex_table *table,
+    struct futex_table *table,
     struct micros_thread_handle thread,
     struct futex_key key,
     uint64_t deadline_ticks
@@ -304,7 +304,7 @@ bool futex_wait_register(
 }
 
 bool futex_cancel_thread(
-    struct micros_futex_table *table,
+    struct futex_table *table,
     struct micros_thread_handle thread
 )
 {
@@ -329,7 +329,7 @@ bool futex_cancel_thread(
 }
 
 bool futex_thread_is_waiting(
-    const struct micros_futex_table *table,
+    const struct futex_table *table,
     struct micros_thread_handle thread
 )
 {
@@ -347,7 +347,7 @@ bool futex_thread_is_waiting(
 }
 
 bool futex_has_waiter(
-    const struct micros_futex_table *table,
+    const struct futex_table *table,
     struct futex_key key
 )
 {
@@ -365,7 +365,7 @@ bool futex_has_waiter(
 }
 
 size_t futex_wake(
-    struct micros_futex_table *table,
+    struct futex_table *table,
     struct futex_key key,
     uint32_t max_wake,
     struct micros_thread_handle *woken_out,
@@ -409,7 +409,7 @@ size_t futex_wake(
 }
 
 size_t futex_expire_timeouts(
-    struct micros_futex_table *table,
+    struct futex_table *table,
     uint64_t now_ticks,
     struct micros_thread_handle *expired_out,
     size_t expired_capacity

@@ -13,7 +13,7 @@ enum {
     GRANT_EXT_ACTOR_COUNT = 4,
 };
 
-struct micros_grant_ext_test_config {
+struct grant_ext_test_config {
     uint32_t role;
     endpoint_t self_endpoint;
     endpoint_t owner_endpoint;

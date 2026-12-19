@@ -7,7 +7,7 @@
 #include "micros/bootstrap.h"
 
 enum {
-    MICROS_BOOTSTRAP_IMAGE_SEGMENT_COUNT = 3,
+    BOOTSTRAP_IMAGE_SEGMENT_COUNT = 3,
 };
 
 #define BOOTSTRAP_IMAGE_EXECUTE UINT32_C(0x1)
@@ -22,13 +22,13 @@ struct bootstrap_image_segment {
     const unsigned char *file_bytes;
 };
 
-struct micros_bootstrap_image {
+struct bootstrap_image {
     uint32_t version;
     uint32_t image_id;
     uint64_t entry;
     size_t segment_count;
     struct bootstrap_image_segment
-        segments[MICROS_BOOTSTRAP_IMAGE_SEGMENT_COUNT];
+        segments[BOOTSTRAP_IMAGE_SEGMENT_COUNT];
     uint64_t config_address;
     uint32_t config_size;
     uint32_t page_count;
@@ -38,7 +38,7 @@ struct micros_bootstrap_image {
 };
 
 enum bootstrap_error bootstrap_image_catalog_validate(
-    const struct micros_bootstrap_image *images,
+    const struct bootstrap_image *images,
     size_t image_count,
     struct bootstrap_image_info *infos,
     size_t info_capacity

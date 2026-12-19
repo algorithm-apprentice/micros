@@ -27,10 +27,10 @@ struct tty_control_syscall_test_fixture {
     struct bootstrap_control_state bootstrap;
     struct micros_endpoint_registry registry;
     struct micros_kernel_objects objects;
-    struct micros_tty_handoff_runtime_state tty_state;
-    struct micros_syscall_context syscall_context;
+    struct tty_handoff_runtime_state tty_state;
+    struct syscall_context syscall_context;
     enum tty_control_authority_result authority_result;
-    enum micros_plic_phase plic_phase;
+    enum plic_phase plic_phase;
     bool runtime_valid;
     bool mapping_valid;
     bool uart_active;
@@ -57,7 +57,7 @@ struct syscall_arguments tty_control_syscall_test_commit_arguments(
 
 struct syscall_arguments tty_control_syscall_test_complete_arguments(void);
 
-enum micros_syscall_return tty_control_syscall_test_invoke(
+enum syscall_return tty_control_syscall_test_invoke(
     struct tty_control_syscall_test_fixture *fixture,
     struct syscall_arguments *arguments,
     struct micros_trap_frame *frame

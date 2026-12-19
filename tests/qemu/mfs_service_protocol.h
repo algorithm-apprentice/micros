@@ -6,7 +6,7 @@
 enum {
     MFS_TEST_LAUNCHER = 1,
     MFS_TEST_VM = 2,
-    MICROS_MFS_TEST_CLIENT = 3,
+    MFS_TEST_CLIENT = 3,
     MFS_TEST_DS = 4,
     MFS_TEST_BLK = 5,
     MFS_TEST_MFS = 6,

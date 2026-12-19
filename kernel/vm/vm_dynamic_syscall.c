@@ -80,7 +80,7 @@ static bool target_thread_allows_vm_mutation(
         if (thread->ipc_reply_callee == vm->endpoint) {
             return true;
         }
-        const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+        const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
         const struct bootstrap_binding *vfs = bootstrap != NULL
             ? bootstrap_control_find_binding(bootstrap, VFS_SERVICE_ID)
             : NULL;
@@ -1639,7 +1639,7 @@ bool vm_dynamic_handle_user_page_fault(
     uint64_t cause_code
 )
 {
-    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
     struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
@@ -1682,9 +1682,9 @@ bool vm_dynamic_handle_user_page_fault(
             return false;
         }
         if (
-            cause_code == MICROS_EXCEPTION_INSTRUCTION_PAGE_FAULT
-            || cause_code == MICROS_EXCEPTION_LOAD_PAGE_FAULT
-            || cause_code == MICROS_EXCEPTION_STORE_PAGE_FAULT
+            cause_code == EXCEPTION_INSTRUCTION_PAGE_FAULT
+            || cause_code == EXCEPTION_LOAD_PAGE_FAULT
+            || cause_code == EXCEPTION_STORE_PAGE_FAULT
         ) {
             perf_runtime_record_page_fault(hart);
         }
@@ -1715,9 +1715,9 @@ bool vm_dynamic_handle_user_page_fault(
         return true;
     }
     if (
-        cause_code != MICROS_EXCEPTION_INSTRUCTION_PAGE_FAULT
-        && cause_code != MICROS_EXCEPTION_LOAD_PAGE_FAULT
-        && cause_code != MICROS_EXCEPTION_STORE_PAGE_FAULT
+        cause_code != EXCEPTION_INSTRUCTION_PAGE_FAULT
+        && cause_code != EXCEPTION_LOAD_PAGE_FAULT
+        && cause_code != EXCEPTION_STORE_PAGE_FAULT
     ) {
         return false;
     }
@@ -1749,7 +1749,7 @@ bool vm_dynamic_handle_user_page_fault(
                 : THREAD_RTS_PAGEFAULT;
 
         {
-            uint64_t rq_mask = micros_smp_online_slot_mask();
+            uint64_t rq_mask = smp_online_slot_mask();
             enum kernel_object_error set_err;
 
             smp_rq_lock_mask(rq_mask);
@@ -1777,7 +1777,7 @@ bool vm_dynamic_handle_user_page_fault(
         return false;
     }
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
@@ -1840,7 +1840,7 @@ bool vm_dynamic_enqueue_vm_fault(
     uint32_t cause_code
 )
 {
-    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
     struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
@@ -1883,7 +1883,7 @@ bool vm_dynamic_enqueue_vm_fault(
                 : THREAD_RTS_PAGEFAULT;
 
         {
-            uint64_t rq_mask = micros_smp_online_slot_mask();
+            uint64_t rq_mask = smp_online_slot_mask();
             enum kernel_object_error set_err;
 
             smp_rq_lock_mask(rq_mask);
@@ -1904,7 +1904,7 @@ bool vm_dynamic_enqueue_vm_fault(
         return false;
     }
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
@@ -1960,7 +1960,7 @@ bool vm_dynamic_enqueue_pm_fault(
     uint32_t cause_code
 )
 {
-    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
     const struct pm_control_state *pm_control = pm_control_runtime_state();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
     struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
@@ -2016,7 +2016,7 @@ bool vm_dynamic_enqueue_pm_fault(
             vm->faults[slot].flags |= VM_FAULT_FLAG_KILL_PENDING;
         }
         {
-            uint64_t rq_mask = micros_smp_online_slot_mask();
+            uint64_t rq_mask = smp_online_slot_mask();
             enum kernel_object_error set_err;
 
             smp_rq_lock_mask(rq_mask);
@@ -2036,7 +2036,7 @@ bool vm_dynamic_enqueue_pm_fault(
         return false;
     }
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
@@ -2085,7 +2085,7 @@ bool vm_dynamic_handle_user_exception(
     uint64_t cause_code
 )
 {
-    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
     struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
     struct micros_thread_handle current_thread;
@@ -2093,14 +2093,14 @@ bool vm_dynamic_handle_user_exception(
     const struct micros_process *process;
 
     if (
-        cause_code != MICROS_EXCEPTION_INSTRUCTION_MISALIGNED
-        && cause_code != MICROS_EXCEPTION_INSTRUCTION_ACCESS_FAULT
-        && cause_code != MICROS_EXCEPTION_ILLEGAL_INSTRUCTION
-        && cause_code != MICROS_EXCEPTION_BREAKPOINT
-        && cause_code != MICROS_EXCEPTION_LOAD_ADDRESS_MISALIGNED
-        && cause_code != MICROS_EXCEPTION_LOAD_ACCESS_FAULT
-        && cause_code != MICROS_EXCEPTION_STORE_ADDRESS_MISALIGNED
-        && cause_code != MICROS_EXCEPTION_STORE_ACCESS_FAULT
+        cause_code != EXCEPTION_INSTRUCTION_MISALIGNED
+        && cause_code != EXCEPTION_INSTRUCTION_ACCESS_FAULT
+        && cause_code != EXCEPTION_ILLEGAL_INSTRUCTION
+        && cause_code != EXCEPTION_BREAKPOINT
+        && cause_code != EXCEPTION_LOAD_ADDRESS_MISALIGNED
+        && cause_code != EXCEPTION_LOAD_ACCESS_FAULT
+        && cause_code != EXCEPTION_STORE_ADDRESS_MISALIGNED
+        && cause_code != EXCEPTION_STORE_ACCESS_FAULT
     ) {
         return false;
     }
@@ -2386,7 +2386,7 @@ static enum syscall_abi_result handle_fault_kill_locked(
         return SYSCALL_ABI_STATE;
     }
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
@@ -2478,14 +2478,14 @@ static void vm_dynamic_refresh_maxrss(
     }
 }
 
-enum micros_syscall_return vm_dynamic_syscall_handle(
+enum syscall_return vm_dynamic_syscall_handle(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct syscall_arguments *args,
-    const struct micros_syscall_context *context
+    const struct syscall_context *context
 )
 {
-    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
     struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
     struct micros_process_handle target_process;

@@ -67,11 +67,11 @@ struct user_runtime_test_context {
     size_t returned_actor;
 };
 
-extern const unsigned char micros_user_runtime_test_supervisor_resume[];
+extern const unsigned char user_runtime_test_supervisor_resume[];
 
-extern uintptr_t micros_user_runtime_test_saved_sp;
-extern uintptr_t micros_user_runtime_test_saved_gp;
-extern uintptr_t micros_user_runtime_test_saved_tp;
+extern uintptr_t user_runtime_test_saved_sp;
+extern uintptr_t user_runtime_test_saved_gp;
+extern uintptr_t user_runtime_test_saved_tp;
 
 struct user_runtime_test_context *user_runtime_test_state(void);
 
@@ -125,7 +125,7 @@ bool user_runtime_test_writable_pages_match_snapshot(
 bool user_runtime_test_read_configuration(
     const struct user_runtime_test_context *runtime,
     size_t actor,
-    struct micros_user_runtime_test_config *config
+    struct user_runtime_test_config *config
 );
 
 bool user_runtime_test_preflight(

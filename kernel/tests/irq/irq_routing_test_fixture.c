@@ -128,7 +128,7 @@ static const struct micros_privilege_profile profiles[] = {
 
 static const struct micros_bootstrap_expected_service expected_services[] = {
     {
-        .service_id = MICROS_IRQ_TEST_LAUNCHER_SERVICE_ID,
+        .service_id = IRQ_TEST_LAUNCHER_SERVICE_ID,
         .image_id = 101,
         .process_slot = 0,
         .profile_id = MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
@@ -137,7 +137,7 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
         .role_flags = MICROS_BOOTSTRAP_ROLE_CONTROLLER,
     },
     {
-        .service_id = MICROS_IRQ_TEST_VM_SERVICE_ID,
+        .service_id = IRQ_TEST_VM_SERVICE_ID,
         .image_id = 102,
         .process_slot = 1,
         .profile_id = MICROS_PRIVILEGE_PROFILE_VM,
@@ -149,13 +149,13 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
         .role_flags = MICROS_BOOTSTRAP_ROLE_VM,
     },
     {
-        .service_id = MICROS_IRQ_TEST_PEER_SERVICE_ID,
+        .service_id = IRQ_TEST_PEER_SERVICE_ID,
         .image_id = 103,
         .process_slot = 2,
         .profile_id = MICROS_PRIVILEGE_PROFILE_PM,
         .service_name = "pm",
         .profile_name = "PM",
-        .prerequisites = UINT64_C(1) << (MICROS_IRQ_TEST_VM_SERVICE_ID - 1),
+        .prerequisites = UINT64_C(1) << (IRQ_TEST_VM_SERVICE_ID - 1),
         .call_targets =
             (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
             | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM)
@@ -165,13 +165,13 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
         .role_flags = MICROS_BOOTSTRAP_ROLE_PM,
     },
     {
-        .service_id = MICROS_IRQ_TEST_TTY_SERVICE_ID,
+        .service_id = IRQ_TEST_TTY_SERVICE_ID,
         .image_id = 104,
         .process_slot = 3,
         .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
         .service_name = "tty",
         .profile_name = "TTY",
-        .prerequisites = UINT64_C(1) << (MICROS_IRQ_TEST_PEER_SERVICE_ID - 1),
+        .prerequisites = UINT64_C(1) << (IRQ_TEST_PEER_SERVICE_ID - 1),
         .call_targets =
             UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
         .role_flags = MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER,
@@ -180,13 +180,13 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
         .device_length = MICROS_TTY_UART_MAPPED_LENGTH,
     },
     {
-        .service_id = MICROS_IRQ_TEST_CLIENT_SERVICE_ID,
+        .service_id = IRQ_TEST_CLIENT_SERVICE_ID,
         .image_id = 105,
         .process_slot = 4,
         .profile_id = MICROS_PRIVILEGE_PROFILE_VFS,
         .service_name = "vfs",
         .profile_name = "VFS",
-        .prerequisites = UINT64_C(1) << (MICROS_IRQ_TEST_TTY_SERVICE_ID - 1),
+        .prerequisites = UINT64_C(1) << (IRQ_TEST_TTY_SERVICE_ID - 1),
         .call_targets =
             (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
             | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_TTY)
@@ -195,84 +195,84 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
             | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK),
     },
     {
-        .service_id = MICROS_IRQ_TEST_RS_SERVICE_ID,
+        .service_id = IRQ_TEST_RS_SERVICE_ID,
         .image_id = 106,
         .process_slot = 5,
         .profile_id = MICROS_PRIVILEGE_PROFILE_RS,
         .service_name = "rs",
         .profile_name = "RS",
-        .prerequisites = UINT64_C(1) << (MICROS_IRQ_TEST_CLIENT_SERVICE_ID - 1),
+        .prerequisites = UINT64_C(1) << (IRQ_TEST_CLIENT_SERVICE_ID - 1),
         .call_targets =
             (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
             | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM)
             | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS),
     },
     {
-        .service_id = MICROS_IRQ_TEST_BLK_SERVICE_ID,
+        .service_id = IRQ_TEST_BLK_SERVICE_ID,
         .image_id = 107,
         .process_slot = 6,
         .profile_id = MICROS_PRIVILEGE_PROFILE_BLK,
         .service_name = "blk",
         .profile_name = "BLK",
-        .prerequisites = UINT64_C(1) << (MICROS_IRQ_TEST_RS_SERVICE_ID - 1),
+        .prerequisites = UINT64_C(1) << (IRQ_TEST_RS_SERVICE_ID - 1),
         .call_targets =
             (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
             | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS),
     },
 };
 
-static const struct micros_bootstrap_scheduler_policy policies[] = {
+static const struct bootstrap_scheduler_policy policies[] = {
     {
-        .service_id = MICROS_IRQ_TEST_LAUNCHER_SERVICE_ID,
+        .service_id = IRQ_TEST_LAUNCHER_SERVICE_ID,
         .priority = 7,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_IRQ_TEST_VM_SERVICE_ID,
+        .service_id = IRQ_TEST_VM_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_IRQ_TEST_PEER_SERVICE_ID,
+        .service_id = IRQ_TEST_PEER_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_IRQ_TEST_TTY_SERVICE_ID,
+        .service_id = IRQ_TEST_TTY_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_IRQ_TEST_CLIENT_SERVICE_ID,
+        .service_id = IRQ_TEST_CLIENT_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_IRQ_TEST_RS_SERVICE_ID,
+        .service_id = IRQ_TEST_RS_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_IRQ_TEST_BLK_SERVICE_ID,
+        .service_id = IRQ_TEST_BLK_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
 };
 
-const struct micros_bootstrap_runtime_config irq_routing_test_runtime_config = {
-    .manifest = &micros_irq_routing_test_manifest,
+const struct bootstrap_runtime_config irq_routing_test_runtime_config = {
+    .manifest = &irq_routing_test_manifest,
     .expected_services = expected_services,
     .expected_service_count =
         sizeof(expected_services) / sizeof(expected_services[0]),
-    .images = micros_irq_routing_test_images,
-    .image_count = MICROS_IRQ_TEST_SERVICE_COUNT,
+    .images = irq_routing_test_images,
+    .image_count = IRQ_TEST_SERVICE_COUNT,
     .profiles = profiles,
     .profile_count = sizeof(profiles) / sizeof(profiles[0]),
     .policies = policies,

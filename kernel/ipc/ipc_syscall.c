@@ -43,7 +43,7 @@ static _Noreturn void ipc_syscall_panic(
     TRAP_PANIC(hart == NULL ? 0U : hart->hardware_id, reason, frame);
 }
 
-static enum micros_syscall_return ipc_syscall_return_abi_error(
+static enum syscall_return ipc_syscall_return_abi_error(
     struct micros_trap_frame *frame,
     enum ipc_abi_result result
 )
@@ -235,7 +235,7 @@ static bool operation_stages_immediate_completion(uint64_t operation)
 static void begin_current_guard(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     struct scheduler_current_ipc_guard *guard
 )
 {
@@ -254,10 +254,10 @@ static void begin_current_guard(
     }
 }
 
-static enum micros_syscall_return rollback_current_error(
+static enum syscall_return rollback_current_error(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     struct scheduler_current_ipc_guard *guard,
     enum micros_ipc_error ipc_error
 )
@@ -278,7 +278,7 @@ static enum micros_syscall_return rollback_current_error(
 static void stage_immediate_completion(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     uint64_t operation
 )
 {
@@ -301,10 +301,10 @@ static void stage_immediate_completion(
     }
 }
 
-enum micros_syscall_return ipc_handle_captured_user_ecall(
+enum syscall_return ipc_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
@@ -319,14 +319,14 @@ enum micros_syscall_return ipc_handle_captured_user_ecall(
     if (registry == NULL) {
         ipc_syscall_panic(hart, frame, "ipc-runtime-not-initialized");
     }
-    MICROS_IPC01_SYSCALL_BEGIN(arguments->a7, context->current);
+    IPC01_SYSCALL_BEGIN(arguments->a7, context->current);
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     preflight_result = ipc_syscall_preflight_request(
         hart, frame, context->process, arguments, &request
     );
     smp_domain_lock_release(LOCK_DOMAIN_MM);
     if (preflight_result != IPC_ABI_OK) {
-        MICROS_IPC01_SYSCALL_END(false);
+        IPC01_SYSCALL_END(false);
         return ipc_syscall_return_abi_error(frame, preflight_result);
     }
     if (
@@ -334,11 +334,11 @@ enum micros_syscall_return ipc_handle_captured_user_ecall(
             || request.operation == IPC_ABI_REPLY_RECEIVE)
         && bootstrap_runtime_is_active_controller(context->process)
     ) {
-        MICROS_IPC01_SYSCALL_END(false);
+        IPC01_SYSCALL_END(false);
         return ipc_syscall_return_abi_error(frame, IPC_ABI_UNAUTHORIZED);
     }
     (void)micros_runtime_memset(&guard, 0, sizeof(guard));
-    rq_mask = micros_smp_online_slot_mask();
+    rq_mask = smp_online_slot_mask();
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     smp_rq_lock_mask(rq_mask);
     begin_current_guard(hart, frame, context, &guard);
@@ -346,12 +346,12 @@ enum micros_syscall_return ipc_handle_captured_user_ecall(
         registry, context->objects, context->current, &request
     );
     if (ipc_error != IPC_OK) {
-        enum micros_syscall_return result =
+        enum syscall_return result =
             rollback_current_error(hart, frame, context, &guard, ipc_error);
 
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
-        MICROS_IPC01_SYSCALL_END(false);
+        IPC01_SYSCALL_END(false);
         return result;
     }
     stage_immediate_completion(hart, frame, context, request.operation);
@@ -362,6 +362,6 @@ enum micros_syscall_return ipc_handle_captured_user_ecall(
     }
     smp_rq_unlock_mask(rq_mask);
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
-    MICROS_IPC01_SYSCALL_END(true);
+    IPC01_SYSCALL_END(true);
     return SYSCALL_RETURN_CAPTURED;
 }

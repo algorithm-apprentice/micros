@@ -31,9 +31,9 @@ _Noreturn void ipc_syscall_runtime_run_self_test(void)
         "mv %0, sp\n"
         "mv %1, gp\n"
         "mv %2, tp"
-        : "=r"(micros_ipc_syscall_test_saved_sp),
-          "=r"(micros_ipc_syscall_test_saved_gp),
-          "=r"(micros_ipc_syscall_test_saved_tp)
+        : "=r"(ipc_syscall_test_saved_sp),
+          "=r"(ipc_syscall_test_saved_gp),
+          "=r"(ipc_syscall_test_saved_tp)
     );
     (void)saved_status;
     (void)scheduler_start();

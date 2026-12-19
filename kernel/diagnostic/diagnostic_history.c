@@ -4,14 +4,14 @@
 
 #include "micros/panic.h"
 
-static struct micros_diagnostic_history diagnostic_history;
+static struct diagnostic_history diagnostic_history;
 static struct {
     uint32_t handoff_cursor;
     bool handed_off;
     bool pending;
 } diagnostic_routing;
 
-const struct micros_diagnostic_history *diagnostic_history_state(void)
+const struct diagnostic_history *diagnostic_history_state(void)
 {
     return &diagnostic_history;
 }

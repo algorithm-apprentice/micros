@@ -98,7 +98,7 @@ static bool cleanup_syscall_fixture_processes(
     return true;
 }
 
-_Noreturn void micros_ipc_syscall_test_finish(void)
+_Noreturn void ipc_syscall_test_finish(void)
 {
     struct ipc_syscall_test_context *fixture = ipc_syscall_test_context_get();
     const struct micros_frame_ownership *ledger =
@@ -142,7 +142,7 @@ _Noreturn void micros_ipc_syscall_test_finish(void)
         goto failure;
     }
     failure_stage = 5;
-    if (!micros_ipc01_work_report()) {
+    if (!ipc01_work_report()) {
         goto failure;
     }
     uart_write(

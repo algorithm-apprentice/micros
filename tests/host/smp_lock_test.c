@@ -465,7 +465,7 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
 
     /* 4a-bis. Per-key futex waiter check for BKL-free FUTEX_WAKE fast path */
     {
-        static struct micros_futex_table ftab;
+        static struct futex_table ftab;
         struct micros_process_handle proc = {.slot = 2U, .generation = 1U};
         struct micros_thread_handle th = {.slot = 3U, .generation = 1U};
         struct futex_key k1 = futex_key_private(proc, 0x40001000U);
@@ -481,7 +481,7 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     }
 
     /* 4b. SCHED_CONTROL decode + SCHED IPC handler for MICROS_SCHED_MESSAGE_LOCKSTAT */
-    struct micros_sched_control_request sreq;
+    struct sched_control_request sreq;
     memset(&args, 0, sizeof(args));
     args.a7 = SYSCALL_ABI_SCHED_CONTROL;
     args.a0 = SCHED_CONTROL_LOCKSTAT;

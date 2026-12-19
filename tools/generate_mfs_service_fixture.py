@@ -85,7 +85,7 @@ def render_fixture(images):
         )
         output.extend(bootstrap._render_segment_bytes(descriptor))
 
-    output.append("static const struct micros_bootstrap_image images[] = {")
+    output.append("static const struct bootstrap_image images[] = {")
     for image_id, descriptor in enumerate(descriptors, 101):
         output.extend(bootstrap._render_image(descriptor, image_id))
     output.extend((
@@ -99,7 +99,7 @@ def render_fixture(images):
         "        .manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE },",
         "    .entries = {", *entries, "    },", "};",
         "static const struct micros_bootstrap_expected_service expected[] = {", *expected, "};",
-        "static const struct micros_bootstrap_scheduler_policy policies[] = {", *policies, "};",
+        "static const struct bootstrap_scheduler_policy policies[] = {", *policies, "};",
         "static const struct micros_privilege_profile profiles[] = {",
     ))
     for name, ops, calls, notifies, kernel in PROFILES:
@@ -111,7 +111,7 @@ def render_fixture(images):
             f"        .notify_targets = {target_mask(notifies)}, .kernel_operations = {kernel_operations} }},",
         ))
     output.extend((
-        "};", "const struct micros_bootstrap_runtime_config micros_mfs_test_config = {",
+        "};", "const struct bootstrap_runtime_config mfs_test_config = {",
         "    .manifest = &manifest, .expected_services = expected, .images = images,",
         "    .profiles = profiles, .policies = policies,",
         "    .expected_service_count = sizeof(expected) / sizeof(expected[0]),",
@@ -119,7 +119,7 @@ def render_fixture(images):
         "    .profile_count = sizeof(profiles) / sizeof(profiles[0]),",
         "    .policy_count = sizeof(policies) / sizeof(policies[0]),",
         "    .scheduler_preemption_interval = 100000,", "};",
-        f"const uint64_t micros_mfs_service_test_report_address = UINT64_C(0x{report.value:016x});", "",
+        f"const uint64_t mfs_service_test_report_address = UINT64_C(0x{report.value:016x});", "",
     ))
     return "\n".join(output)
 

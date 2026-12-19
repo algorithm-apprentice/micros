@@ -231,7 +231,7 @@ static void report_capture(size_t index, const struct ipc01_capture *capture)
     }
 }
 
-bool micros_ipc01_work_report(void)
+bool ipc01_work_report(void)
 {
     bool complete = !observer.invalid && !observer.active && !observer.reported
         && observer.syscall_mask == 63 && observer.completion_mask == 15

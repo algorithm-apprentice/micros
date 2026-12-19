@@ -1029,7 +1029,7 @@ enum vm_core_error vm_core_validate_state(
     bool allow_staged_idle_inputs
 )
 {
-    MICROS_VM01_WORK_HIT("vm01-service-state", MICROS_WORK_OWNER_VM_SERVICE,
+    VM01_WORK_HIT("vm01-service-state", MICROS_WORK_OWNER_VM_SERVICE,
                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     struct vm_validation_counts counts;
 
@@ -1307,7 +1307,7 @@ static bool retained_load_set_is_valid(const struct vm_state *state)
 
 enum vm_core_error vm_core_validate_selected_state(const struct vm_state *state)
 {
-    MICROS_VM01_WORK_HIT("vm01-service-selected", MICROS_WORK_OWNER_VM_SERVICE,
+    VM01_WORK_HIT("vm01-service-selected", MICROS_WORK_OWNER_VM_SERVICE,
                         MICROS_WORK_KIND_INDEX_PROBE, 1);
     const struct vm_service_load_transaction *transaction;
     const struct vm_mapping_record *record;

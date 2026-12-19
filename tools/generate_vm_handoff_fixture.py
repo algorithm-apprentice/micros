@@ -57,9 +57,9 @@ def render_fixture(launcher_image, vm_image, probe_image):
     output.extend(generate_bootstrap_fixture._render_segment_bytes(probe))
     output.extend(
         (
-            "const struct micros_bootstrap_image",
-            "    micros_vm_handoff_test_images[",
-            "        MICROS_VM_HANDOFF_TEST_SERVICE_COUNT",
+            "const struct bootstrap_image",
+            "    vm_handoff_test_images[",
+            "        VM_HANDOFF_TEST_SERVICE_COUNT",
             "    ] = {",
         )
     )
@@ -71,21 +71,21 @@ def render_fixture(launcher_image, vm_image, probe_image):
             "};",
             "",
             "const struct micros_bootstrap_manifest",
-            "    micros_vm_handoff_test_manifest = {",
+            "    vm_handoff_test_manifest = {",
             "        .header = {",
             "            .magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC,",
             "            .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,",
             "            .header_size = MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE,",
             "            .entry_size = MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
             "            .entry_capacity = MICROS_BOOTSTRAP_SERVICE_CAPACITY,",
-            "            .entry_count = MICROS_VM_HANDOFF_TEST_SERVICE_COUNT,",
+            "            .entry_count = VM_HANDOFF_TEST_SERVICE_COUNT,",
             f"            .total_user_page_limit = {total_limit},",
             "            .manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE,",
             "        },",
             "        .entries = {",
             "            {",
             "                .service_id = "
-            "MICROS_VM_HANDOFF_TEST_PROBE_SERVICE_ID,",
+            "VM_HANDOFF_TEST_PROBE_SERVICE_ID,",
             "                .image_id = 103,",
             "                .process_slot = 2,",
             "                .stack_page_count = 1,",
@@ -99,7 +99,7 @@ def render_fixture(launcher_image, vm_image, probe_image):
             "            },",
             "            {",
             "                .service_id = "
-            "MICROS_VM_HANDOFF_TEST_LAUNCHER_SERVICE_ID,",
+            "VM_HANDOFF_TEST_LAUNCHER_SERVICE_ID,",
             "                .image_id = 101,",
             "                .process_slot = 0,",
             "                .stack_page_count = 1,",
@@ -111,7 +111,7 @@ def render_fixture(launcher_image, vm_image, probe_image):
             "            },",
             "            {",
             "                .service_id = "
-            "MICROS_VM_HANDOFF_TEST_VM_SERVICE_ID,",
+            "VM_HANDOFF_TEST_VM_SERVICE_ID,",
             "                .image_id = 102,",
             "                .process_slot = 1,",
             "                .stack_page_count = 1,",
@@ -127,7 +127,7 @@ def render_fixture(launcher_image, vm_image, probe_image):
             "        },",
             "    };",
             "",
-            "const uint64_t micros_vm_handoff_test_report_address =",
+            "const uint64_t vm_handoff_test_report_address =",
             "    UINT64_C("
             f"0x{probe['symbols'][REPORT_SYMBOL].value:016x}"
             ");",

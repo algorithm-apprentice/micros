@@ -95,9 +95,9 @@ static bool untouched_destination(size_t start)
 static bool registration_and_three_page_wrapped_read(void)
 {
     struct micros_process_handle process = reader_process();
-    struct micros_diagnostic_reader reader = {0};
-    struct micros_diagnostic_reader before;
-    struct micros_diagnostic_history history = {0};
+    struct diagnostic_reader reader = {0};
+    struct diagnostic_reader before;
+    struct diagnostic_history history = {0};
     uint32_t index;
 
     reset_translation();
@@ -135,8 +135,8 @@ static bool registration_and_three_page_wrapped_read(void)
 static bool registration_failure_is_atomic(void)
 {
     struct micros_process_handle process = reader_process();
-    struct micros_diagnostic_reader reader = {0};
-    struct micros_diagnostic_reader before = reader;
+    struct diagnostic_reader reader = {0};
+    struct diagnostic_reader before = reader;
     unsigned page;
     unsigned mode;
     size_t index;
@@ -181,8 +181,8 @@ static bool registration_failure_is_atomic(void)
 static bool invalid_cursor_fails_before_copy(void)
 {
     struct micros_process_handle process = reader_process();
-    struct micros_diagnostic_reader reader = {0};
-    struct micros_diagnostic_history history = {0};
+    struct diagnostic_reader reader = {0};
+    struct diagnostic_history history = {0};
 
     reset_translation();
     DIAGNOSTIC_EXPECT(diagnostic_register(&reader, process, UINT64_C(0x40010000), 10016)
@@ -201,8 +201,8 @@ static bool decoder_publishes_exact_fields(void)
         .a0 = 3, .a1 = 1, .a2 = 4, .a3 = UINT32_C(0x1003),
         .a4 = UINT64_C(0x40010000), .a5 = 10016, .a7 = 14,
     };
-    struct micros_tty_control_request request;
-    struct micros_tty_control_request before;
+    struct tty_control_request request;
+    struct tty_control_request before;
 
     DIAGNOSTIC_EXPECT(tty_control_decode(&arguments, &request) == 0);
     DIAGNOSTIC_EXPECT(

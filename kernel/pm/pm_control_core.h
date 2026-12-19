@@ -24,7 +24,7 @@ enum pm_control_exec_phase {
     PM_CONTROL_EXEC_SWAPPED,
 };
 
-struct micros_pm_control_request {
+struct pm_control_request {
     uint32_t command;
     uint32_t endpoint;
     uint64_t output_address;
@@ -215,7 +215,7 @@ enum pm_control_error {
 
 enum syscall_abi_result pm_control_decode(
     const struct syscall_arguments *arguments,
-    struct micros_pm_control_request *request
+    struct pm_control_request *request
 );
 
 enum pm_control_error pm_control_state_prepare(

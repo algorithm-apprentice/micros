@@ -78,27 +78,27 @@ struct user_execution_test_context {
     volatile enum user_execution_test_state test_state;
 };
 
-extern const unsigned char micros_user_execution_payload_start[];
-extern const unsigned char micros_user_execution_payload_kernel_fault[];
-extern const unsigned char micros_user_execution_payload_after_fault[];
-extern const unsigned char micros_user_execution_payload_first_ecall[];
-extern const unsigned char micros_user_execution_payload_resume[];
-extern const unsigned char micros_user_execution_payload_second_ecall[];
-extern const unsigned char micros_user_execution_payload_end[];
+extern const unsigned char user_execution_payload_start[];
+extern const unsigned char user_execution_payload_kernel_fault[];
+extern const unsigned char user_execution_payload_after_fault[];
+extern const unsigned char user_execution_payload_first_ecall[];
+extern const unsigned char user_execution_payload_resume[];
+extern const unsigned char user_execution_payload_second_ecall[];
+extern const unsigned char user_execution_payload_end[];
 extern const unsigned char
-    micros_user_execution_test_supervisor_resume[];
+    user_execution_test_supervisor_resume[];
 extern const unsigned char __thread_kernel_stacks_start[];
 extern const unsigned char __thread_kernel_stacks_end[];
-extern const uint64_t micros_user_execution_test_saved_state[17];
-extern const uint64_t micros_user_execution_test_restored_state[17];
-extern const uint64_t micros_user_execution_test_immediate_status;
+extern const uint64_t user_execution_test_saved_state[17];
+extern const uint64_t user_execution_test_restored_state[17];
+extern const uint64_t user_execution_test_immediate_status;
 
-void micros_user_execution_test_enter(
+void user_execution_test_enter(
     uint64_t thread_slot,
     uint64_t thread_generation
 );
 
-_Noreturn void micros_user_execution_test_enter_production(
+_Noreturn void user_execution_test_enter_production(
     uint64_t thread_slot,
     uint64_t thread_generation
 );

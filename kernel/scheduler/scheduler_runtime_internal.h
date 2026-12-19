@@ -44,12 +44,12 @@ struct scheduler_completion_commit {
 
 struct scheduler_runtime_context *scheduler_runtime_state(void);
 
-_Noreturn void micros_riscv_enter_user(
+_Noreturn void riscv_enter_user(
     const struct micros_user_context *context
 );
-_Noreturn void micros_scheduler_idle_pivot(struct micros_hart *hart);
-void micros_scheduler_idle_select(struct micros_hart *hart);
-_Noreturn void micros_scheduler_idle_accounting_panic(
+_Noreturn void scheduler_idle_pivot(struct micros_hart *hart);
+void scheduler_idle_select(struct micros_hart *hart);
+_Noreturn void scheduler_idle_accounting_panic(
     struct micros_hart *hart
 );
 

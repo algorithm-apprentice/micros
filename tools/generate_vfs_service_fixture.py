@@ -159,9 +159,9 @@ def _render_segments_and_images(descriptors):
         )
     output.extend(
         (
-            "const struct micros_bootstrap_image",
-            "    micros_vfs_service_test_images[",
-            "        MICROS_VFS_TEST_SERVICE_COUNT",
+            "const struct bootstrap_image",
+            "    vfs_service_test_images[",
+            "        VFS_TEST_SERVICE_COUNT",
             "    ] = {",
         )
     )
@@ -187,20 +187,20 @@ def _render_segments_and_images(descriptors):
 def _render_manifest_head(limits):
     return (
         "const struct micros_bootstrap_manifest",
-        "    micros_vfs_service_test_manifest = {",
+        "    vfs_service_test_manifest = {",
         "        .header = {",
         "            .magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC,",
         "            .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,",
         "            .header_size = MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE,",
         "            .entry_size = MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
         "            .entry_capacity = MICROS_BOOTSTRAP_SERVICE_CAPACITY,",
-        "            .entry_count = MICROS_VFS_TEST_SERVICE_COUNT,",
+        "            .entry_count = VFS_TEST_SERVICE_COUNT,",
         f"            .total_user_page_limit = {limits['total']},",
         "            .manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE,",
         "        },",
         "        .entries = {",
         "            {",
-        "                .service_id = MICROS_VFS_TEST_VFS_SERVICE_ID,",
+        "                .service_id = VFS_TEST_VFS_SERVICE_ID,",
         "                .image_id = 106,",
         "                .process_slot = 5,",
         "                .stack_page_count = 1,",
@@ -208,7 +208,7 @@ def _render_manifest_head(limits):
         '                .service_name = "vfs",',
         '                .profile_name = "VFS",',
         "                .prerequisites = UINT64_C(1) << "
-        "(MICROS_VFS_TEST_RAMFS_SERVICE_ID - 1),",
+        "(VFS_TEST_RAMFS_SERVICE_ID - 1),",
         "                .ready_timeout_counter_ticks = "
         "MICROS_VFS_TEST_READY_TIMEOUT,",
         "                .user_page_limit = "
@@ -216,7 +216,7 @@ def _render_manifest_head(limits):
         "            },",
         "            {",
         "                .service_id = "
-        "MICROS_VFS_TEST_LAUNCHER_SERVICE_ID,",
+        "VFS_TEST_LAUNCHER_SERVICE_ID,",
         "                .image_id = 101,",
         "                .process_slot = 0,",
         "                .stack_page_count = 1,",
@@ -229,18 +229,18 @@ def _render_manifest_head(limits):
         "            },",
         "            {",
         "                .service_id = "
-        "MICROS_VFS_TEST_APPLICATION_SERVICE_ID,",
+        "VFS_TEST_APPLICATION_SERVICE_ID,",
         "                .image_id = "
-        "MICROS_VFS_TEST_APPLICATION_IMAGE_ID,",
+        "VFS_TEST_APPLICATION_IMAGE_ID,",
         "                .process_slot = "
-        "MICROS_VFS_TEST_APPLICATION_PROCESS_SLOT,",
+        "VFS_TEST_APPLICATION_PROCESS_SLOT,",
         "                .stack_page_count = 1,",
         "                .profile_id = "
-        "MICROS_VFS_TEST_APPLICATION_PROFILE_ID,",
+        "VFS_TEST_APPLICATION_PROFILE_ID,",
         '                .service_name = "vfs-test-application",',
         '                .profile_name = "VFS_TEST_APPLICATION",',
         "                .prerequisites = UINT64_C(1) << "
-        "(MICROS_VFS_TEST_VFS_SERVICE_ID - 1),",
+        "(VFS_TEST_VFS_SERVICE_ID - 1),",
         "                .ready_timeout_counter_ticks = "
         "MICROS_VFS_TEST_READY_TIMEOUT,",
         "                .user_page_limit = "
@@ -253,7 +253,7 @@ def _render_manifest_tail(limits):
     return (
         "            {",
         "                .service_id = "
-        "MICROS_VFS_TEST_RAMFS_SERVICE_ID,",
+        "VFS_TEST_RAMFS_SERVICE_ID,",
         "                .image_id = 105,",
         "                .process_slot = 4,",
         "                .stack_page_count = 1,",
@@ -261,14 +261,14 @@ def _render_manifest_tail(limits):
         '                .service_name = "ramfs",',
         '                .profile_name = "RAMFS",',
         "                .prerequisites = UINT64_C(1) << "
-        "(MICROS_VFS_TEST_TTY_SERVICE_ID - 1),",
+        "(VFS_TEST_TTY_SERVICE_ID - 1),",
         "                .ready_timeout_counter_ticks = "
         "MICROS_VFS_TEST_READY_TIMEOUT,",
         "                .user_page_limit = "
         "MICROS_RAMFS_RESIDENT_PAGE_LIMIT,",
         "            },",
         "            {",
-        "                .service_id = MICROS_VFS_TEST_TTY_SERVICE_ID,",
+        "                .service_id = VFS_TEST_TTY_SERVICE_ID,",
         "                .image_id = 104,",
         "                .process_slot = 3,",
         "                .stack_page_count = 1,",
@@ -276,7 +276,7 @@ def _render_manifest_tail(limits):
         '                .service_name = "tty",',
         '                .profile_name = "TTY",',
         "                .prerequisites = UINT64_C(1) << "
-        "(MICROS_VFS_TEST_PM_SERVICE_ID - 1),",
+        "(VFS_TEST_PM_SERVICE_ID - 1),",
         "                .ready_timeout_counter_ticks = "
         "MICROS_VFS_TEST_READY_TIMEOUT,",
         f"                .user_page_limit = {limits['tty']},",
@@ -286,7 +286,7 @@ def _render_manifest_tail(limits):
         "                .device_length = MICROS_TTY_UART_MAPPED_LENGTH,",
         "            },",
         "            {",
-        "                .service_id = MICROS_VFS_TEST_PM_SERVICE_ID,",
+        "                .service_id = VFS_TEST_PM_SERVICE_ID,",
         "                .image_id = 103,",
         "                .process_slot = 2,",
         "                .stack_page_count = 1,",
@@ -294,14 +294,14 @@ def _render_manifest_tail(limits):
         '                .service_name = "pm",',
         '                .profile_name = "PM",',
         "                .prerequisites = UINT64_C(1) << "
-        "(MICROS_VFS_TEST_VM_SERVICE_ID - 1),",
+        "(VFS_TEST_VM_SERVICE_ID - 1),",
         "                .ready_timeout_counter_ticks = "
         "MICROS_VFS_TEST_READY_TIMEOUT,",
         f"                .user_page_limit = {limits['pm']},",
         "                .role_flags = MICROS_BOOTSTRAP_ROLE_PM,",
         "            },",
         "            {",
-        "                .service_id = MICROS_VFS_TEST_VM_SERVICE_ID,",
+        "                .service_id = VFS_TEST_VM_SERVICE_ID,",
         "                .image_id = 102,",
         "                .process_slot = 1,",
         "                .stack_page_count = 1,",
@@ -322,7 +322,7 @@ def _render_manifest_tail(limits):
 
 def _render_report_address(application):
     return (
-        "const uint64_t micros_vfs_service_test_report_address =",
+        "const uint64_t vfs_service_test_report_address =",
         "    UINT64_C("
         f"0x{application['symbols'][REPORT_SYMBOL].value:016x}"
         ");",

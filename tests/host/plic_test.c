@@ -26,7 +26,7 @@ struct plic_fixture {
     uint32_t enable;
     uint32_t threshold;
     uint32_t claim_complete;
-    struct micros_plic_controller controller;
+    struct plic_controller controller;
 };
 
 static struct plic_registers fixture_registers(
@@ -219,8 +219,8 @@ static bool test_register_validation(void)
 {
     struct plic_fixture fixture;
     struct plic_registers registers;
-    struct micros_plic_controller sentinel;
-    struct micros_plic_controller controller;
+    struct plic_controller sentinel;
+    struct plic_controller controller;
 
     memset(&fixture, 0, sizeof(fixture));
     registers = fixture_registers(&fixture);
@@ -244,7 +244,7 @@ static bool test_multi_source_routing(void)
         uint32_t enable;
         uint32_t threshold;
         uint32_t claim_complete;
-        struct micros_plic_controller controller;
+        struct plic_controller controller;
     } bank;
     struct plic_registers regs;
     uint32_t claimed = 0;
@@ -334,7 +334,7 @@ static bool test_multi_word_and_custom_tty_source(void)
         uint32_t enable[PLIC_ENABLE_WORDS];
         uint32_t threshold;
         uint32_t claim_complete;
-        struct micros_plic_controller controller;
+        struct plic_controller controller;
     } bank;
     struct plic_registers regs;
     uint32_t claimed = 0;
@@ -466,7 +466,7 @@ static bool test_multi_context_affinity_and_in_service_migration(void)
         uint32_t enable[4][1];
         uint32_t threshold[4];
         uint32_t claim_complete[4];
-        struct micros_plic_controller controller;
+        struct plic_controller controller;
     } bank;
     struct plic_context_registers ctxs[4];
     struct plic_registers regs;

@@ -78,9 +78,9 @@ static enum syscall_abi_result read_target_signal_frame(
     return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_return handle_signal_stage(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_signal_stage(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     const struct pm_signal_delivery delivery = {
@@ -113,7 +113,7 @@ static enum micros_syscall_return handle_signal_stage(
         return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
@@ -160,9 +160,9 @@ static enum micros_syscall_return handle_signal_stage(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return handle_signal_stop(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_signal_stop(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_signal_stop_plan plan;
@@ -183,7 +183,7 @@ static enum micros_syscall_return handle_signal_stop(
         return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
@@ -219,9 +219,9 @@ static enum micros_syscall_return handle_signal_stop(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return handle_signal_return(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_signal_return(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     const struct endpoint_record *endpoint;
@@ -253,7 +253,7 @@ static enum micros_syscall_return handle_signal_return(
         return pm_control_syscall_return_result(runtime, read_result);
     }
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
@@ -305,9 +305,9 @@ static enum micros_syscall_return handle_signal_return(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return handle_kill_begin(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_kill_begin(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_exit_begin_plan begin;
@@ -455,7 +455,7 @@ static enum micros_syscall_return handle_kill_begin(
         }
     }
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
         bool close_ok;
 
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
@@ -549,9 +549,9 @@ static enum micros_syscall_return handle_kill_begin(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return handle_clock_read(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_clock_read(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_output_plan output;
@@ -578,9 +578,9 @@ static enum micros_syscall_return handle_clock_read(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return handle_timer_arm(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_timer_arm(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     enum syscall_abi_result result = pm_control_runtime_timer_arm(
@@ -590,9 +590,9 @@ static enum micros_syscall_return handle_timer_arm(
     return pm_control_syscall_return_result(runtime, result);
 }
 
-enum micros_syscall_return pm_control_syscall_handle_signal(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+enum syscall_return pm_control_syscall_handle_signal(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     switch (request->command) {

@@ -77,7 +77,7 @@ static bool send_ready(void)
     clear_bytes(&msg, sizeof(msg));
     msg.type = BOOTSTRAP_MESSAGE_READY;
     write_u32_le(&msg.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
-    write_u32_le(&msg.payload[4], MICROS_IRQ_TEST_CLIENT_SERVICE_ID);
+    write_u32_le(&msg.payload[4], IRQ_TEST_CLIENT_SERVICE_ID);
     write_u32_le(&msg.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(&msg.payload[16], micros_bootstrap_service_config.self_endpoint);
     return micros_runtime_call(micros_bootstrap_service_config.launcher_endpoint, &msg)
@@ -338,10 +338,10 @@ void micros_service_main(void)
     if (!wait_bootstrap_sealed()) {
         fail(2, 0);
     }
-    peer_ep = micros_bootstrap_service_config.services[MICROS_IRQ_TEST_PEER_SERVICE_ID - 1].endpoint;
-    tty_ep = micros_bootstrap_service_config.services[MICROS_IRQ_TEST_TTY_SERVICE_ID - 1].endpoint;
-    rs_ep = micros_bootstrap_service_config.services[MICROS_IRQ_TEST_RS_SERVICE_ID - 1].endpoint;
-    blk_ep = micros_bootstrap_service_config.services[MICROS_IRQ_TEST_BLK_SERVICE_ID - 1].endpoint;
+    peer_ep = micros_bootstrap_service_config.services[IRQ_TEST_PEER_SERVICE_ID - 1].endpoint;
+    tty_ep = micros_bootstrap_service_config.services[IRQ_TEST_TTY_SERVICE_ID - 1].endpoint;
+    rs_ep = micros_bootstrap_service_config.services[IRQ_TEST_RS_SERVICE_ID - 1].endpoint;
+    blk_ep = micros_bootstrap_service_config.services[IRQ_TEST_BLK_SERVICE_ID - 1].endpoint;
 
     /* Phase 1: BLK identifies VirtIO-blk, discovers PLIC source s, runs negative checks,
      * registers shared hook. */

@@ -29,7 +29,7 @@
 #include "micros/user_address_space.h"
 #include "micros/user_execution.h"
 
-static struct micros_futex_table futex_table;
+static struct futex_table futex_table;
 static bool futex_table_initialized;
 static struct micros_thread_handle sibling_term_winner[PROCESS_CAPACITY];
 static uint32_t futex_interrupt_pending_gen[THREAD_CAPACITY];
@@ -582,12 +582,12 @@ bool thread_control_terminate_other_threads(
 
 static bool caller_is_active_application(
     const struct micros_kernel_objects *objects,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct micros_process **process_out,
     const struct micros_thread **thread_out
 )
 {
-    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
     const struct vm_handoff_state *vm = vm_handoff_runtime_state();
     const struct pm_control_state *pm = pm_control_runtime_state();
     const struct micros_process *process;
@@ -629,7 +629,7 @@ static bool caller_is_active_application(
 
 static enum syscall_abi_result handle_thread_create(
     struct micros_hart *hart,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct thread_control_request *req
 )
 {
@@ -833,10 +833,10 @@ static void futex_wake_by_key(
     }
 }
 
-static enum micros_syscall_return handle_thread_exit(
+static enum syscall_return handle_thread_exit(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct thread_control_request *req
 )
 {
@@ -961,10 +961,10 @@ static enum micros_syscall_return handle_thread_exit(
     return SYSCALL_RETURN_CAPTURED;
 }
 
-static enum micros_syscall_return handle_futex_wait(
+static enum syscall_return handle_futex_wait(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct thread_control_request *req
 )
 {
@@ -1069,7 +1069,7 @@ static enum micros_syscall_return handle_futex_wait(
 
 static enum syscall_abi_result handle_futex_wake(
     struct micros_hart *hart,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct thread_control_request *req
 )
 {
@@ -1128,7 +1128,7 @@ static enum syscall_abi_result handle_futex_wake(
 
 static enum syscall_abi_result handle_terminate_siblings(
     struct micros_hart *hart,
-    const struct micros_syscall_context *context
+    const struct syscall_context *context
 )
 {
     const struct micros_process *process;
@@ -1248,10 +1248,10 @@ static enum syscall_abi_result handle_terminate_siblings(
     return SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_return thread_control_handle_captured_user_ecall(
+enum syscall_return thread_control_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
@@ -1422,7 +1422,7 @@ enum micros_syscall_return thread_control_handle_captured_user_ecall(
             return SYSCALL_RETURN_NORMAL;
         }
         eff_mask = smp_affinity_effective_mask(
-            caller_thread->cpu_affinity_mask, micros_smp_online_slot_mask()
+            caller_thread->cpu_affinity_mask, smp_online_slot_mask()
         );
         frame->a0 = eff_mask;
         return SYSCALL_RETURN_NORMAL;
@@ -1448,7 +1448,7 @@ enum micros_syscall_return thread_control_handle_captured_user_ecall(
         if (process->live_thread_count == 1U) {
             uint64_t stored = 0U;
             (void)smp_affinity_canonicalize(
-                req.affinity_mask, micros_smp_online_slot_mask(), &stored, NULL
+                req.affinity_mask, smp_online_slot_mask(), &stored, NULL
             );
             context->objects->processes[context->process.slot].default_cpu_affinity = stored;
         }
@@ -1566,7 +1566,7 @@ bool thread_control_try_bkl_free_ecall(
             return false;
         }
         eff_mask = smp_affinity_effective_mask(
-            thread->cpu_affinity_mask, micros_smp_online_slot_mask()
+            thread->cpu_affinity_mask, smp_online_slot_mask()
         );
         smp_rq_unlock(hart_slot);
         perf_runtime_record_syscall(hart, SYSCALL_ABI_THREAD_CONTROL);
@@ -1578,7 +1578,7 @@ bool thread_control_try_bkl_free_ecall(
 
     /* Fast path for uncontended private FUTEX_WAKE (e.g. pthread_mutex_unlock):
      * validates uaddr under MM lock and checks futex table under FUTEX lock,
-     * completely bypassing MICROS_LOCK_DOMAIN_KERNEL. */
+     * completely bypassing LOCK_DOMAIN_KERNEL. */
     if (
         frame->a0 == THREAD_CONTROL_FUTEX_WAKE
         && frame->a1 != 0U

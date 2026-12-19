@@ -169,7 +169,7 @@ static void reset_vm_pm_tty_state(
         .active_transaction = 1,
         .reserved_process = fixture->child_process,
     };
-    fixture->tty_state = (struct micros_tty_handoff_runtime_state){
+    fixture->tty_state = (struct tty_handoff_runtime_state){
         .service_id = TTY_SERVICE_ID,
         .endpoint = fixture->tty_endpoint,
         .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
@@ -315,7 +315,7 @@ bool vm_handoff_syscall_test_invoke_vm_command(
     struct micros_hart hart = {
         .hardware_id = 0,
     };
-    struct micros_syscall_context context = {
+    struct syscall_context context = {
         .objects = &fixture->objects,
         .current = fixture->vm_thread,
         .process = fixture->vm_process,
@@ -553,7 +553,7 @@ bool vm_handoff_syscall_test_invoke_mapping(
     struct micros_hart hart = {
         .hardware_id = 0,
     };
-    struct micros_syscall_context context = {
+    struct syscall_context context = {
         .objects = &fixture->objects,
         .current = thread,
         .process = process,

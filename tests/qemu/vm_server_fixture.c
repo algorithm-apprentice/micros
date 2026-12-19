@@ -101,9 +101,9 @@ bool vm_server_validate_configuration(void)
         || micros_bootstrap_service_config.manifest_version
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
-            != MICROS_VM_HANDOFF_TEST_VM_SERVICE_ID
+            != VM_HANDOFF_TEST_VM_SERVICE_ID
         || micros_bootstrap_service_config.service_count
-            != MICROS_VM_HANDOFF_TEST_SERVICE_COUNT
+            != VM_HANDOFF_TEST_SERVICE_COUNT
         || micros_bootstrap_service_config.manifest_view_address != 0
         || micros_bootstrap_service_config.reserved[0] != 0U
         || micros_bootstrap_service_config.reserved[3] != 0U
@@ -115,12 +115,12 @@ bool vm_server_validate_configuration(void)
     ) {
         return false;
     }
-    self_index = vm_server_find_service(MICROS_VM_HANDOFF_TEST_VM_SERVICE_ID);
+    self_index = vm_server_find_service(VM_HANDOFF_TEST_VM_SERVICE_ID);
     launcher_index = vm_server_find_service(
-        MICROS_VM_HANDOFF_TEST_LAUNCHER_SERVICE_ID
+        VM_HANDOFF_TEST_LAUNCHER_SERVICE_ID
     );
     probe_index = vm_server_find_service(
-        MICROS_VM_HANDOFF_TEST_PROBE_SERVICE_ID
+        VM_HANDOFF_TEST_PROBE_SERVICE_ID
     );
     if (
         self_index < 0
@@ -135,7 +135,7 @@ bool vm_server_validate_configuration(void)
     }
     for (
         index = 0;
-        index < MICROS_VM_HANDOFF_TEST_SERVICE_COUNT;
+        index < VM_HANDOFF_TEST_SERVICE_COUNT;
         ++index
     ) {
         if (

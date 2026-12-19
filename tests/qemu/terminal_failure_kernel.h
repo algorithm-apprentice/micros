@@ -43,24 +43,24 @@ extern volatile uint32_t micros_terminal_test_scenario;
 extern volatile struct micros_terminal_observation micros_terminal_test_observation;
 extern struct micros_test_work_snapshot micros_terminal_test_work_snapshot;
 
-_Noreturn void micros_terminal_test_run(uintptr_t hart_id);
+_Noreturn void terminal_test_run(uintptr_t hart_id);
 void micros_terminal_test_armed(void);
 _Noreturn void micros_terminal_test_overrun(void);
 _Noreturn void micros_terminal_test_unexpected_return(void);
 _Noreturn void micros_terminal_test_error(void);
 uint8_t micros_terminal_test_lsr(uint8_t value, bool drain);
-void micros_terminal_test_thr(void);
-void micros_terminal_test_seizure(void);
-void micros_terminal_test_report(const struct panic_machine_context *context);
-void micros_terminal_test_after_seize(uintptr_t hart_id);
-void micros_terminal_test_reset(uint32_t type, uint32_t reason);
-void micros_terminal_test_corrupt_console(void);
+void terminal_test_thr(void);
+void terminal_test_seizure(void);
+void terminal_test_report(const struct panic_machine_context *context);
+void terminal_test_after_seize(uintptr_t hart_id);
+void terminal_test_reset(uint32_t type, uint32_t reason);
+void terminal_test_corrupt_console(void);
 
-#define MICROS_TERMINAL_TEST_LSR(value, drain) micros_terminal_test_lsr((value), (drain))
+#define TERMINAL_TEST_LSR(value, drain) micros_terminal_test_lsr((value), (drain))
 
 #else
 
-#define MICROS_TERMINAL_TEST_LSR(value, drain) (value)
+#define TERMINAL_TEST_LSR(value, drain) (value)
 
 #endif
 #endif

@@ -8,12 +8,12 @@ micros_panic_trace_test_armed:
     ret
 .size micros_panic_trace_test_armed, . - micros_panic_trace_test_armed
 
-.globl micros_panic_trace_test_started
-.type micros_panic_trace_test_started, @function
-micros_panic_trace_test_started:
+.globl panic_trace_test_started
+.type panic_trace_test_started, @function
+panic_trace_test_started:
     nop
     ret
-.size micros_panic_trace_test_started, . - micros_panic_trace_test_started
+.size panic_trace_test_started, . - panic_trace_test_started
 
 .globl micros_panic_trace_test_fake_pc
 .type micros_panic_trace_test_fake_pc, @function

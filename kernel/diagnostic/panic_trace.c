@@ -14,13 +14,13 @@ extern unsigned char __trap_stack_bottom[];
 extern unsigned char __trap_stack_top[];
 extern unsigned char __trap_emergency_stack_bottom[];
 extern unsigned char __trap_emergency_stack_top[];
-extern unsigned char micros_thread_kernel_stacks[];
-extern unsigned char micros_thread_kernel_stacks_end[];
+extern unsigned char thread_kernel_stacks[];
+extern unsigned char thread_kernel_stacks_end[];
 extern unsigned char __kernel_text_start[];
 extern unsigned char __kernel_text_end[];
 #ifdef MICROS_BUILD_NESTED_TRAP_TEST
-extern unsigned char micros_nested_trap_test_emergency_stack_bottom[];
-extern unsigned char micros_nested_trap_test_emergency_stack_top[];
+extern unsigned char nested_trap_test_emergency_stack_bottom[];
+extern unsigned char nested_trap_test_emergency_stack_top[];
 #endif
 
 static void trace_view_initialize(struct panic_trace_view *view, uintptr_t sp, uintptr_t scratch)
@@ -33,14 +33,14 @@ static void trace_view_initialize(struct panic_trace_view *view, uintptr_t sp, u
     view->primary_bottom = (uintptr_t)__trap_stack_bottom;
     view->primary_top = (uintptr_t)__trap_stack_top;
 #ifdef MICROS_BUILD_NESTED_TRAP_TEST
-    view->emergency_bottom = (uintptr_t)micros_nested_trap_test_emergency_stack_bottom;
-    view->emergency_top = (uintptr_t)micros_nested_trap_test_emergency_stack_top;
+    view->emergency_bottom = (uintptr_t)nested_trap_test_emergency_stack_bottom;
+    view->emergency_top = (uintptr_t)nested_trap_test_emergency_stack_top;
 #else
     view->emergency_bottom = (uintptr_t)__trap_emergency_stack_bottom;
     view->emergency_top = (uintptr_t)__trap_emergency_stack_top;
 #endif
-    view->bank_bottom = (uintptr_t)micros_thread_kernel_stacks;
-    view->bank_top = (uintptr_t)micros_thread_kernel_stacks_end;
+    view->bank_bottom = (uintptr_t)thread_kernel_stacks;
+    view->bank_top = (uintptr_t)thread_kernel_stacks_end;
     view->idle_bottom = 0;
     view->idle_top = 0;
     view->installed_emergency_bottom = 0;
@@ -180,7 +180,7 @@ void panic_trace_report(void)
 
     __asm__ volatile("mv %0, sp" : "=r"(sp));
     __asm__ volatile("csrr %0, sscratch" : "=r"(scratch));
-    frame = micros_panic_trace_frame_pointer();
+    frame = panic_trace_frame_pointer();
     trace_view_initialize(&view, sp, scratch);
     trace_resolve_owners(&view);
     /* Local outputs, fixed text and selector-authenticated bounds satisfy the API preconditions. */
@@ -198,7 +198,7 @@ void panic_trace_report(void)
     uart_write(" limit=0x0000000000000020\n");
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
     panic_trace_test_header();
-    micros_panic_trace_test_started();
+    panic_trace_test_started();
 #endif
     for (;;) {
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
@@ -213,7 +213,7 @@ void panic_trace_report(void)
         }
         panic_trace_test_before_word();
 #endif
-        pc = micros_panic_trace_load_word(pc_address);
+        pc = panic_trace_load_word(pc_address);
 #ifdef MICROS_TEST_PANIC_TRACE_COUNTS
         MICROS_TEST_WORK_HIT(
             "panic-trace-word-pc", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC, MICROS_WORK_KIND_RECORD_VISIT, 1
@@ -222,7 +222,7 @@ void panic_trace_report(void)
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
         panic_trace_test_word();
 #endif
-        previous = micros_panic_trace_load_word(link_address);
+        previous = panic_trace_load_word(link_address);
 #ifdef MICROS_TEST_PANIC_TRACE_COUNTS
         MICROS_TEST_WORK_HIT(
             "panic-trace-word-link", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC, MICROS_WORK_KIND_RECORD_VISIT, 1

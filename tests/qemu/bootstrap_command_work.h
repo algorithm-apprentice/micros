@@ -9,19 +9,19 @@
 
 #include "kernel/boot/bootstrap_syscall.h"
 
-enum micros_syscall_return micros_boot02_dispatch(
+enum syscall_return micros_boot02_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments
 );
 bool micros_boot02_work_report(void);
 
-#define MICROS_BOOT02_DISPATCH micros_boot02_dispatch
-#define MICROS_BOOT02_REPORT() micros_boot02_work_report()
+#define BOOT02_DISPATCH micros_boot02_dispatch
+#define BOOT02_REPORT() micros_boot02_work_report()
 #else
-#define MICROS_BOOT02_DISPATCH bootstrap_handle_captured_user_ecall
-#define MICROS_BOOT02_REPORT() true
+#define BOOT02_DISPATCH bootstrap_handle_captured_user_ecall
+#define BOOT02_REPORT() true
 #endif
 
 #endif

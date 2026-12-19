@@ -13,17 +13,17 @@ from tools import generate_bootstrap_fixture
 
 
 VM_SYMBOLS = (
-    "micros_vm_scratch_preemption_vm_hook_trap",
-    "micros_vm_scratch_preemption_vm_hook_spin",
-    "micros_vm_scratch_preemption_vm_hook_resume",
-    "micros_vm_scratch_preemption_stale_load_fault",
-    "micros_vm_scratch_preemption_stale_load_unexpected",
+    "vm_scratch_preemption_vm_hook_trap",
+    "vm_scratch_preemption_vm_hook_spin",
+    "vm_scratch_preemption_vm_hook_resume",
+    "vm_scratch_preemption_stale_load_fault",
+    "vm_scratch_preemption_stale_load_unexpected",
 )
 PEER_SYMBOLS = (
-    "micros_vm_scratch_preemption_peer_hold_trap",
-    "micros_vm_scratch_preemption_peer_hold_resume",
-    "micros_vm_scratch_preemption_peer_run_trap",
-    "micros_vm_scratch_preemption_peer_run_resume",
+    "vm_scratch_preemption_peer_hold_trap",
+    "vm_scratch_preemption_peer_hold_resume",
+    "vm_scratch_preemption_peer_run_trap",
+    "vm_scratch_preemption_peer_run_resume",
 )
 
 
@@ -93,9 +93,9 @@ def _render_images(descriptors):
         )
     output.extend(
         (
-            "const struct micros_bootstrap_image",
-            "    micros_vm_scratch_preemption_test_images[",
-            "        MICROS_VM_SCRATCH_PREEMPTION_SERVICE_COUNT",
+            "const struct bootstrap_image",
+            "    vm_scratch_preemption_test_images[",
+            "        VM_SCRATCH_PREEMPTION_SERVICE_COUNT",
             "    ] = {",
         )
     )
@@ -112,7 +112,7 @@ def _render_manifest(limits):
     total_limit = launcher_limit + vm_limit + pm_limit + driver_limit
     return [
         "const struct micros_bootstrap_manifest",
-        "    micros_vm_scratch_preemption_test_manifest = {",
+        "    vm_scratch_preemption_test_manifest = {",
         "        .header = {",
         "            .magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC,",
         "            .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,",
@@ -120,31 +120,31 @@ def _render_manifest(limits):
         "            .entry_size = MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
         "            .entry_capacity = MICROS_BOOTSTRAP_SERVICE_CAPACITY,",
         "            .entry_count = "
-        "MICROS_VM_SCRATCH_PREEMPTION_SERVICE_COUNT,",
+        "VM_SCRATCH_PREEMPTION_SERVICE_COUNT,",
         f"            .total_user_page_limit = {total_limit},",
         "            .manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE,",
         "        },",
         "        .entries = {",
         "            {",
         "                .service_id = "
-        "MICROS_VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID,",
+        "VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID,",
         "                .image_id = 104,",
         "                .process_slot = 3,",
         "                .stack_page_count = 1,",
         "                .profile_id = "
-        "MICROS_VM_SCRATCH_PREEMPTION_DRIVER_PROFILE_ID,",
+        "VM_SCRATCH_PREEMPTION_DRIVER_PROFILE_ID,",
         '                .service_name = "vm-scratch-driver",',
         '                .profile_name = "VM_SCRATCH_DRIVER",',
         "                .prerequisites = "
         "UINT64_C(1) << "
-        "(MICROS_VM_SCRATCH_PREEMPTION_PM_SERVICE_ID - 1),",
+        "(VM_SCRATCH_PREEMPTION_PM_SERVICE_ID - 1),",
         "                .ready_timeout_counter_ticks = "
         "MICROS_VM_SCRATCH_PREEMPTION_READY_TIMEOUT,",
         f"                .user_page_limit = {driver_limit},",
         "            },",
         "            {",
         "                .service_id = "
-        "MICROS_VM_SCRATCH_PREEMPTION_LAUNCHER_SERVICE_ID,",
+        "VM_SCRATCH_PREEMPTION_LAUNCHER_SERVICE_ID,",
         "                .image_id = 101,",
         "                .process_slot = 0,",
         "                .stack_page_count = 1,",
@@ -158,7 +158,7 @@ def _render_manifest(limits):
         "            },",
         "            {",
         "                .service_id = "
-        "MICROS_VM_SCRATCH_PREEMPTION_PM_SERVICE_ID,",
+        "VM_SCRATCH_PREEMPTION_PM_SERVICE_ID,",
         "                .image_id = 103,",
         "                .process_slot = 2,",
         "                .stack_page_count = 1,",
@@ -167,7 +167,7 @@ def _render_manifest(limits):
         '                .profile_name = "PM",',
         "                .prerequisites = "
         "UINT64_C(1) << "
-        "(MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID - 1),",
+        "(VM_SCRATCH_PREEMPTION_VM_SERVICE_ID - 1),",
         "                .ready_timeout_counter_ticks = "
         "MICROS_VM_SCRATCH_PREEMPTION_READY_TIMEOUT,",
         f"                .user_page_limit = {pm_limit},",
@@ -175,7 +175,7 @@ def _render_manifest(limits):
         "            },",
         "            {",
         "                .service_id = "
-        "MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID,",
+        "VM_SCRATCH_PREEMPTION_VM_SERVICE_ID,",
         "                .image_id = 102,",
         "                .process_slot = 1,",
         "                .stack_page_count = 1,",
@@ -197,39 +197,39 @@ def _render_manifest(limits):
 def _render_addresses(vm, pm):
     addresses = (
         (
-            "micros_vm_scratch_preemption_peer_hold_trap_address",
+            "vm_scratch_preemption_peer_hold_trap_address",
             pm["symbols"][PEER_SYMBOLS[0]],
         ),
         (
-            "micros_vm_scratch_preemption_peer_hold_resume_address",
+            "vm_scratch_preemption_peer_hold_resume_address",
             pm["symbols"][PEER_SYMBOLS[1]],
         ),
         (
-            "micros_vm_scratch_preemption_peer_run_trap_address",
+            "vm_scratch_preemption_peer_run_trap_address",
             pm["symbols"][PEER_SYMBOLS[2]],
         ),
         (
-            "micros_vm_scratch_preemption_peer_run_resume_address",
+            "vm_scratch_preemption_peer_run_resume_address",
             pm["symbols"][PEER_SYMBOLS[3]],
         ),
         (
-            "micros_vm_scratch_preemption_vm_hook_trap_address",
+            "vm_scratch_preemption_vm_hook_trap_address",
             vm["symbols"][VM_SYMBOLS[0]],
         ),
         (
-            "micros_vm_scratch_preemption_vm_hook_spin_address",
+            "vm_scratch_preemption_vm_hook_spin_address",
             vm["symbols"][VM_SYMBOLS[1]],
         ),
         (
-            "micros_vm_scratch_preemption_vm_hook_resume_address",
+            "vm_scratch_preemption_vm_hook_resume_address",
             vm["symbols"][VM_SYMBOLS[2]],
         ),
         (
-            "micros_vm_scratch_preemption_stale_load_fault_address",
+            "vm_scratch_preemption_stale_load_fault_address",
             vm["symbols"][VM_SYMBOLS[3]],
         ),
         (
-            "micros_vm_scratch_preemption_stale_load_unexpected_address",
+            "vm_scratch_preemption_stale_load_unexpected_address",
             vm["symbols"][VM_SYMBOLS[4]],
         ),
     )

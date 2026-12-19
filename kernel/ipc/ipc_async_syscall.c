@@ -129,10 +129,10 @@ static uint64_t map_ipc_result_u64(
     return mapped;
 }
 
-enum micros_syscall_return ipc_async_handle_captured_user_ecall(
+enum syscall_return ipc_async_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
@@ -197,7 +197,7 @@ enum micros_syscall_return ipc_async_handle_captured_user_ecall(
         copy_from_spans((uint8_t *)entries, spans, span_count);
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         {
-            uint64_t rq_mask = micros_smp_online_slot_mask();
+            uint64_t rq_mask = smp_online_slot_mask();
 
             smp_rq_lock_mask(rq_mask);
             if (user_execution_store_context(

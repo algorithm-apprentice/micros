@@ -38,11 +38,11 @@ class SchedServiceFixtureGeneratorTest(unittest.TestCase):
     def test_renders_seven_service_topology_and_sched_budget(self):
         output = generate_sched_service_fixture.render_fixture(self._images())
 
-        self.assertIn("micros_sched_service_test_images", output)
-        self.assertIn(".entry_count = MICROS_SCHED_TEST_SERVICE_COUNT", output)
+        self.assertIn("sched_service_test_images", output)
+        self.assertIn(".entry_count = SCHED_TEST_SERVICE_COUNT", output)
         self.assertIn(".profile_id = MICROS_PRIVILEGE_PROFILE_DS", output)
         self.assertIn(".profile_id = MICROS_PRIVILEGE_PROFILE_SCHED", output)
-        self.assertIn("micros_sched_service_test_report_address", output)
+        self.assertIn("sched_service_test_report_address", output)
 
     def test_rejects_missing_report_symbol(self):
         with self.assertRaises(check_user_elf.ElfFormatError):

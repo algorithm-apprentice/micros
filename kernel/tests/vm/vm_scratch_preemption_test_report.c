@@ -30,7 +30,7 @@ static struct scratch_report_authority acquire_report_authority(
 {
     struct scratch_report_authority authority;
 
-    authority.bootstrap = micros_bootstrap_runtime_state();
+    authority.bootstrap = bootstrap_runtime_state();
     authority.handoff = vm_handoff_runtime_state();
     authority.control = pm_control_runtime_state();
     authority.ownership = frame_ownership_runtime_ledger();
@@ -39,7 +39,7 @@ static struct scratch_report_authority acquire_report_authority(
     authority.vm = authority.bootstrap == NULL
         ? NULL
         : bootstrap_control_find_binding(
-            authority.bootstrap, MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
+            authority.bootstrap, VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
         );
     authority.record = authority.handoff == NULL
             || context->scratch_process.slot >= PROCESS_CAPACITY
@@ -73,7 +73,7 @@ static bool report_fault_context_is_valid(
 {
     return (
         frame->scause == MICROS_TEST_EXCEPTION_LOAD_PAGE_FAULT
-        && frame->sepc == micros_vm_scratch_preemption_stale_load_fault_address
+        && frame->sepc == vm_scratch_preemption_stale_load_fault_address
         && frame->stval == VM_SCRATCH_VIRTUAL_ADDRESS
         && frame->a0 == VM_SCRATCH_VIRTUAL_ADDRESS
         && vm_scratch_test_current_is(hart, authority->vm)
