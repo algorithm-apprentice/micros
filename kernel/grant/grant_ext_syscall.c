@@ -32,6 +32,7 @@ struct grant_ext_user_span {
 
 struct grant_ext_sv39_copy_ctx {
     const struct micros_kernel_objects *objects;
+    bool dropped_mm;
 };
 
 static enum syscall_abi_result resolve_user_spans(
@@ -189,10 +190,14 @@ static enum micros_grant_error ext_sv39_copy_cb(
                 authority->length
             )
         ) {
-            /* TTY UART leaf validation acquires scratch MM(1); drop GRANT(2) only for
-             * device-intersecting ranges (which reject with FAULT without copying). */
+            /* TTY UART leaf validation acquires scratch MM internally; drop GRANT and MM
+             * only for device-intersecting ranges (which reject with FAULT without copying). */
             smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             released_grant_for_tty = true;
+            copy_ctx->dropped_mm = true;
+        } else {
+            device_ptr = NULL;
         }
     }
     remote_err = grant_copy_plan_range(
@@ -218,6 +223,7 @@ static enum micros_grant_error ext_sv39_copy_cb(
     if (remote_err == GRANT_ERROR_INVARIANT || local_err == GRANT_ERROR_INVARIANT) {
         riscv_irq_restore(saved_status);
         if (released_grant_for_tty) {
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
             smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
         }
         return GRANT_ERROR_INVARIANT;
@@ -225,6 +231,7 @@ static enum micros_grant_error ext_sv39_copy_cb(
     if (remote_err == GRANT_ERROR_PHASE || local_err == GRANT_ERROR_PHASE) {
         riscv_irq_restore(saved_status);
         if (released_grant_for_tty) {
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
             smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
         }
         return GRANT_ERROR_PHASE;
@@ -235,6 +242,7 @@ static enum micros_grant_error ext_sv39_copy_cb(
         }
         riscv_irq_restore(saved_status);
         if (released_grant_for_tty) {
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
             smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
         }
         return GRANT_ERROR_FAULT;
@@ -247,6 +255,7 @@ static enum micros_grant_error ext_sv39_copy_cb(
     if (plan_err != GRANT_OK) {
         riscv_irq_restore(saved_status);
         if (released_grant_for_tty) {
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
             smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
         }
         return plan_err;
@@ -254,6 +263,7 @@ static enum micros_grant_error ext_sv39_copy_cb(
     grant_copy_commit(src_plan, dst_plan, authority->length);
     riscv_irq_restore(saved_status);
     if (released_grant_for_tty) {
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     }
     return GRANT_OK;
@@ -283,6 +293,7 @@ enum micros_syscall_return grant_ext_handle_captured_user_ecall(
         return SYSCALL_RETURN_NORMAL;
     }
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     switch (arguments->a0) {
     case GRANT_EXT_CREATE: {
@@ -401,7 +412,10 @@ enum micros_syscall_return grant_ext_handle_captured_user_ecall(
     case GRANT_EXT_VSAFECOPY: {
         struct grant_vec_entry entries[GRANT_EXT_VECT_MAX];
         struct grant_ext_user_span spans[2];
-        struct grant_ext_sv39_copy_ctx copy_ctx = {.objects = objects};
+        struct grant_ext_sv39_copy_ctx copy_ctx = {
+            .objects = objects,
+            .dropped_mm = false,
+        };
         size_t span_count = 0;
         size_t count;
         size_t completed = 0;
@@ -437,6 +451,20 @@ enum micros_syscall_return grant_ext_handle_captured_user_ecall(
             frame->a0 = map_grant_result_u64(hart, frame, grant_err);
             break;
         }
+        if (copy_ctx.dropped_mm) {
+            span_res = resolve_user_spans(
+                context->process,
+                arguments->a1,
+                count * sizeof(struct grant_vec_entry),
+                SV39_PERMISSION_WRITE,
+                spans,
+                &span_count
+            );
+            if (span_res != SYSCALL_ABI_OK) {
+                frame->a0 = (uint64_t)(int64_t)span_res;
+                break;
+            }
+        }
         copy_to_spans(spans, span_count, (const uint8_t *)entries);
         frame->a0 = (uint64_t)completed;
         break;
@@ -465,5 +493,6 @@ enum micros_syscall_return grant_ext_handle_captured_user_ecall(
         break;
     }
     smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return SYSCALL_RETURN_NORMAL;
 }

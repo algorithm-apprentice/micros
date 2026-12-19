@@ -68,8 +68,9 @@ static bool test_lock_hierarchy_and_inversions(void)
 
     smp_lock_table_init(&tbl);
 
-    /* Full strictly-ordered nesting chain: KERNEL -> MM -> GRANT -> FUTEX -> RQ0 -> RQ3 -> PERF */
-    CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_KERNEL));
+    /* Full strictly-ordered BKL-free nesting chain:
+     * OBJECTS(1) -> MM(2) -> GRANT(3) -> FUTEX(4) -> RQ0(5) -> RQ3(5) -> PERF(6) */
+    CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_OBJECTS));
     CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_MM));
     CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_GRANT));
     CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_FUTEX));
@@ -80,7 +81,7 @@ static bool test_lock_hierarchy_and_inversions(void)
     /* All invalid inversions / re-entries while holding locks must fail deterministically! */
     CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_PERF));
     CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_RQ_BASE + 2U));
-    CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_KERNEL));
+    CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_OBJECTS));
 
     CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_PERF));
     CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_RQ_BASE + 1U)); /* 1 < 3 forbidden */
@@ -88,8 +89,10 @@ static bool test_lock_hierarchy_and_inversions(void)
     CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_RQ_BASE + 3U));
     CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_RQ_BASE + 0U));
     CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_FUTEX));
-    /* IPC shares rank 3 with FUTEX: legal under GRANT(2) -> IPC(3) -> RQ(4),
-     * and mutually exclusive (cannot nest) with FUTEX(3) or invert into GRANT(2)/MM(1). */
+    /* IRQ shares rank 3 with GRANT: cannot nest with GRANT(3). */
+    CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_IRQ));
+    /* IPC shares rank 4 with FUTEX: legal under GRANT(3) -> IPC(4) -> RQ(5),
+     * and mutually exclusive (cannot nest) with FUTEX(4) or invert into GRANT(3)/MM(2). */
     CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_IPC));
     CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_FUTEX));
     CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_GRANT));
@@ -98,8 +101,16 @@ static bool test_lock_hierarchy_and_inversions(void)
     CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_IPC));
     CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_MM));
     CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_GRANT));
+    /* IRQ(3) -> IPC(4) -> RQ(5) under MM(2); inverting into MM(2) or OBJECTS(1) forbidden. */
+    CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_IRQ));
+    CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_GRANT));
+    CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_MM));
+    CHECK(smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_IPC));
+    CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_IPC));
+    CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_IRQ));
+    CHECK(!smp_lock_acquire(&tbl, 0U, LOCK_DOMAIN_OBJECTS));
     CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_MM));
-    CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_KERNEL));
+    CHECK(smp_lock_release(&tbl, 0U, LOCK_DOMAIN_OBJECTS));
 
     /* Pair helper accepts unordered (3, 1) and acquires (1, 3) cleanly! */
     CHECK(smp_rq_lock_pair(&tbl, 1U, 3U, 1U));
@@ -125,7 +136,7 @@ static bool test_lock_hierarchy_and_inversions(void)
     CHECK(snap.version == MICROS_LOCKSTAT_VERSION);
     CHECK(snap.size == sizeof(snap));
     CHECK(snap.online_harts == 4U);
-    CHECK(snap.order_violations == 8U);
+    CHECK(snap.order_violations == 12U);
     CHECK(snap.bkl_bypass_syscalls == 1U);
     CHECK(snap.bkl_bypass_timers == 1U);
     CHECK(snap.bkl_bypass_futex_wakes == 1U);
@@ -133,8 +144,12 @@ static bool test_lock_hierarchy_and_inversions(void)
     CHECK(snap.bkl_bypass_ipc == 1U);
     CHECK(snap.affinity_migrations == 1U);
     CHECK(snap.steal_successes == 1U);
-    CHECK(snap.locks[LOCK_DOMAIN_KERNEL].acquisitions == 1U);
-    CHECK(snap.locks[LOCK_DOMAIN_IPC].acquisitions == 1U);
+    CHECK(snap.locks[LOCK_DOMAIN_KERNEL].acquisitions == 0U);
+    CHECK(snap.locks[LOCK_DOMAIN_OBJECTS].acquisitions == 1U);
+    CHECK(snap.locks[LOCK_DOMAIN_OBJECTS].rank == LOCK_RANK_OBJECTS);
+    CHECK(snap.locks[LOCK_DOMAIN_IRQ].acquisitions == 1U);
+    CHECK(snap.locks[LOCK_DOMAIN_IRQ].rank == LOCK_RANK_IRQ);
+    CHECK(snap.locks[LOCK_DOMAIN_IPC].acquisitions == 2U);
     CHECK(snap.locks[LOCK_DOMAIN_IPC].rank == LOCK_RANK_IPC);
     CHECK(snap.locks[LOCK_DOMAIN_RQ_BASE + 1U].acquisitions == 1U);
     CHECK(snap.locks[LOCK_DOMAIN_RQ_BASE + 2U].acquisitions == 2U);
@@ -487,7 +502,11 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     g_mock_ls.affinity_migrations = 5U;
     g_mock_ls.steal_successes = 3U;
     g_mock_ls.order_violations = 0U;
-    g_mock_ls.locks[LOCK_DOMAIN_KERNEL].acquisitions = 100U;
+    g_mock_ls.locks[LOCK_DOMAIN_KERNEL].acquisitions = 0U;
+    g_mock_ls.locks[LOCK_DOMAIN_OBJECTS].acquisitions = 100U;
+    g_mock_ls.locks[LOCK_DOMAIN_OBJECTS].rank = LOCK_RANK_OBJECTS;
+    g_mock_ls.locks[LOCK_DOMAIN_IRQ].acquisitions = 37U;
+    g_mock_ls.locks[LOCK_DOMAIN_IRQ].rank = LOCK_RANK_IRQ;
     g_mock_ls.locks[LOCK_DOMAIN_IPC].acquisitions = 211U;
     g_mock_ls.locks[LOCK_DOMAIN_IPC].rank = LOCK_RANK_IPC;
     g_mock_ls.locks[LOCK_DOMAIN_RQ_BASE + 2U].acquisitions = 88U;
@@ -555,7 +574,10 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
         memcpy(rbuf, gbytes, (size_t)ract.transferred_count);
         rbuf[ract.transferred_count] = '\0';
         const char *txt = (const char *)rbuf;
-        CHECK(strstr(txt, "ipc\t3\t211\t") != NULL);
+        CHECK(strstr(txt, "kernel\t0\t0\t") != NULL);
+        CHECK(strstr(txt, "objects\t1\t100\t") != NULL);
+        CHECK(strstr(txt, "irq\t3\t37\t") != NULL);
+        CHECK(strstr(txt, "ipc\t4\t211\t") != NULL);
         CHECK(strstr(txt, "bkl_bypass_syscalls 42\n") != NULL);
         CHECK(strstr(txt, "bkl_bypass_timers 19\n") != NULL);
         CHECK(strstr(txt, "bkl_bypass_futex_wakes 77\n") != NULL);
@@ -563,7 +585,7 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
         CHECK(strstr(txt, "bkl_bypass_ipc 205\n") != NULL);
         CHECK(strstr(txt, "affinity_migrations 5\n") != NULL);
         CHECK(strstr(txt, "order_violations 0\n") != NULL);
-        CHECK(strstr(txt, "rq2\t4\t88\t") != NULL);
+        CHECK(strstr(txt, "rq2\t5\t88\t") != NULL);
     }
 
     /* 4d. PM MICROS_PM_MESSAGE_AFFINITY: GET, SET, privilege & PID-ns isolation */

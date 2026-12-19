@@ -99,10 +99,18 @@ enum micros_scheduler_error scheduler_runtime_validate_selected_thread(
             &process
         ) != KERNEL_OBJECT_OK
         || process->address_space_root == 0
-        || user_address_space_prepare_activation(thread->owner, &root)
-            != USER_ADDRESS_SPACE_OK
     ) {
         return SCHEDULER_ERROR_CONTEXT;
+    }
+    {
+        enum user_address_space_error as_err;
+
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        as_err = user_address_space_prepare_activation(thread->owner, &root);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        if (as_err != USER_ADDRESS_SPACE_OK) {
+            return SCHEDULER_ERROR_CONTEXT;
+        }
     }
     runtime->selected_root[slot] = root;
     return SCHEDULER_OK;

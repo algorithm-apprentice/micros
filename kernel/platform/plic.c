@@ -9,6 +9,15 @@
 
 static struct micros_plic_controller plic_controller;
 static bool plic_initialized;
+static bool plic_any_enabled_atomic;
+
+static void plic_sync_enabled_flag(void)
+{
+    bool enabled = plic_initialized
+        && plic_controller_has_enabled_sources(&plic_controller);
+
+    __atomic_store_n(&plic_any_enabled_atomic, enabled, __ATOMIC_RELEASE);
+}
 
 static volatile uint32_t *plic_register(uintptr_t address)
 {
@@ -60,6 +69,7 @@ bool plic_initialize(void)
     }
     riscv_mmio_fence();
     plic_initialized = plic_validate(PLIC_DISABLED);
+    plic_sync_enabled_flag();
     return plic_initialized;
 }
 
@@ -85,6 +95,7 @@ bool plic_enable_tty(void)
         return false;
     }
     riscv_mmio_fence();
+    plic_sync_enabled_flag();
     return plic_validate(PLIC_ENABLED);
 }
 
@@ -122,6 +133,7 @@ void plic_commit_tty_enable_prevalidated(
         plan
     );
     riscv_mmio_fence();
+    plic_sync_enabled_flag();
 }
 
 bool plic_disable_tty(void)
@@ -133,6 +145,7 @@ bool plic_disable_tty(void)
         return false;
     }
     riscv_mmio_fence();
+    plic_sync_enabled_flag();
     return plic_validate(PLIC_DISABLED);
 }
 
@@ -148,6 +161,7 @@ bool plic_panic_disable(void)
         return false;
     }
     riscv_mmio_fence();
+    plic_sync_enabled_flag();
     return plic_validate(PLIC_DISABLED);
 }
 
@@ -164,6 +178,7 @@ bool plic_configure_source(uint32_t source, bool enable)
         return false;
     }
     riscv_mmio_fence();
+    plic_sync_enabled_flag();
     return plic_controller_validate(&plic_controller) == PLIC_OK;
 }
 
@@ -180,6 +195,7 @@ bool plic_unconfigure_source(uint32_t source)
         return false;
     }
     riscv_mmio_fence();
+    plic_sync_enabled_flag();
     return plic_controller_validate(&plic_controller) == PLIC_OK;
 }
 
@@ -196,6 +212,7 @@ bool plic_mask_source(uint32_t source)
         return false;
     }
     riscv_mmio_fence();
+    plic_sync_enabled_flag();
     return plic_controller_validate(&plic_controller) == PLIC_OK;
 }
 
@@ -212,13 +229,13 @@ bool plic_unmask_source(uint32_t source)
         return false;
     }
     riscv_mmio_fence();
+    plic_sync_enabled_flag();
     return plic_controller_validate(&plic_controller) == PLIC_OK;
 }
 
 bool plic_has_enabled_sources(void)
 {
-    return plic_initialized
-        && plic_controller_has_enabled_sources(&plic_controller);
+    return __atomic_load_n(&plic_any_enabled_atomic, __ATOMIC_ACQUIRE);
 }
 
 bool plic_claim(uint32_t *source)

@@ -6,6 +6,7 @@
 #include "kernel/endpoint/endpoint_internal.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/platform/plic.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/tty/tty_handoff_runtime.h"
 #include "kernel/memory/user_address_space_internal.h"
 #include "kernel/vm/vm_handoff_runtime.h"
@@ -389,29 +390,37 @@ enum micros_syscall_return bootstrap_syscall_handle_console_begin(
     if (result != SYSCALL_ABI_OK) {
         return bootstrap_syscall_return_result(frame, result);
     }
-    prepare_console_begin_notification(
-        hart,
-        frame,
-        context,
-        request,
-        registry,
-        vm_binding,
-        &notification
-    );
+    {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
 
-    uart_console_begin_quiesce_prevalidated();
-    tty_handoff_runtime_commit_begin_deadline_prevalidated(
-        &begin
-    );
-    uart_console_handoff_commit_prevalidated();
-    tty_handoff_runtime_commit_begin_phase_prevalidated(
-        &begin
-    );
-    ipc_commit_kernel_notification_prevalidated(
-        registry,
-        context->objects,
-        &notification
-    );
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+        smp_rq_lock_mask(rq_mask);
+        prepare_console_begin_notification(
+            hart,
+            frame,
+            context,
+            request,
+            registry,
+            vm_binding,
+            &notification
+        );
+
+        uart_console_begin_quiesce_prevalidated();
+        tty_handoff_runtime_commit_begin_deadline_prevalidated(
+            &begin
+        );
+        uart_console_handoff_commit_prevalidated();
+        tty_handoff_runtime_commit_begin_phase_prevalidated(
+            &begin
+        );
+        ipc_commit_kernel_notification_prevalidated(
+            registry,
+            context->objects,
+            &notification
+        );
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    }
     if (
         !uart_console_handoff_is_quiesced()
     ) {
@@ -487,8 +496,19 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
     );
     uint64_t now = riscv_read_time();
 
-    bootstrap_runtime_check_deadline(now);
+    bootstrap_runtime_check_deadline_locked(now);
     if (!console) {
+        bool role_ready = bootstrap_syscall_role_gate_ready(
+            state,
+            registry,
+            context->objects,
+            request->service_id,
+            true
+        );
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+        smp_rq_lock_mask(rq_mask);
         error = bootstrap_control_release(
             state,
             registry,
@@ -496,15 +516,13 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
             context->hart,
             request->service_id,
             now,
-            bootstrap_syscall_role_gate_ready(
-                state,
-                registry,
-                context->objects,
-                request->service_id,
-                true
-            )
+            role_ready
         );
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
     } else {
+        uint64_t rq_mask = micros_smp_online_slot_mask();
+
         tty = micros_tty_handoff_runtime_state();
         tty_error =
             tty_handoff_runtime_prepare_release(&released);
@@ -525,12 +543,26 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
                 tty->root_physical_address,
                 true
             ) != USER_ADDRESS_SPACE_OK
-            || !console_event_state_is_clear(
+        ) {
+            bootstrap_syscall_fail_active_bootstrap(
+                hart,
+                frame,
+                BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
+                request->service_id,
+                ENDPOINT_NONE
+            );
+        }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+        smp_rq_lock_mask(rq_mask);
+        if (
+            !console_event_state_is_clear(
                 state,
                 registry,
                 context->objects
             )
         ) {
+            smp_rq_unlock_mask(rq_mask);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
             bootstrap_syscall_fail_active_bootstrap(
                 hart,
                 frame,
@@ -554,6 +586,8 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
                 &released
             );
         }
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
     return finish_release(hart, frame, request->service_id, error);
 }

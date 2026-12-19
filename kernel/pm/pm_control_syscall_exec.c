@@ -74,6 +74,8 @@ static enum micros_syscall_return handle_exec_begin(
                     runtime, SYSCALL_ABI_STATE
                 );
             }
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+            smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
             if (
                 runtime->handoff->faults[ep_rec->owner.slot].state
                     != VM_FAULT_STATE_NONE
@@ -85,6 +87,8 @@ static enum micros_syscall_return handle_exec_begin(
                        &count
                    )
             ) {
+                smp_domain_lock_release(LOCK_DOMAIN_IPC);
+                smp_domain_lock_release(LOCK_DOMAIN_MM);
                 if (qres == SMP_QUIESCE_ACTIVE) {
                     smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
                 }
@@ -103,6 +107,8 @@ static enum micros_syscall_return handle_exec_begin(
                     break;
                 }
             }
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             if (
                 blocked_on_vm
                 || !thread_control_terminate_other_threads(
@@ -130,6 +136,7 @@ static enum micros_syscall_return handle_exec_begin(
         uint64_t rq_mask = micros_smp_online_slot_mask();
         bool cancel_ok;
 
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         control_error = pm_control_exec_begin_preflight(
@@ -146,6 +153,7 @@ static enum micros_syscall_return handle_exec_begin(
         if (control_error == PM_CONTROL_ERROR_STATE) {
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return pm_control_syscall_return_result(
                 runtime,
                 SYSCALL_ABI_STATE
@@ -160,6 +168,7 @@ static enum micros_syscall_return handle_exec_begin(
         ) {
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             pm_control_syscall_fail(runtime);
         }
         smp_rq_lock_mask(rq_mask);
@@ -189,6 +198,7 @@ static enum micros_syscall_return handle_exec_begin(
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         if (!cancel_ok) {
             pm_control_syscall_fail(runtime);
         }
@@ -215,6 +225,7 @@ static enum micros_syscall_return handle_exec_finish(
         uint64_t rq_mask = micros_smp_online_slot_mask();
         bool finish_ok;
 
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         control_error = pm_control_exec_finish_preflight(
@@ -232,6 +243,7 @@ static enum micros_syscall_return handle_exec_finish(
         if (control_error == PM_CONTROL_ERROR_STATE) {
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return pm_control_syscall_return_result(
                 runtime,
                 SYSCALL_ABI_STATE
@@ -253,6 +265,7 @@ static enum micros_syscall_return handle_exec_finish(
         ) {
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             pm_control_syscall_fail(runtime);
         }
         smp_rq_lock_mask(rq_mask);
@@ -278,6 +291,7 @@ static enum micros_syscall_return handle_exec_finish(
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         if (!finish_ok) {
             pm_control_syscall_fail(runtime);
         }

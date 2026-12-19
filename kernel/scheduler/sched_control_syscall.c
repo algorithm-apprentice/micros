@@ -41,7 +41,7 @@ struct sched_user_span {
 void sched_control_runtime_reset(void)
 {
     sched_control_reset(&sched_control_state);
-    pending_user_timer_tick = false;
+    __atomic_store_n(&pending_user_timer_tick, false, __ATOMIC_RELEASE);
 }
 
 void sched_control_runtime_cancel_thread_event(
@@ -81,22 +81,19 @@ void sched_control_runtime_force_detach_endpoint(
         true
     );
     smp_rq_unlock_mask(rq_mask);
-    pending_user_timer_tick = false;
+    __atomic_store_n(&pending_user_timer_tick, false, __ATOMIC_RELEASE);
 }
 
 void sched_control_note_user_timer_tick(void)
 {
-    if (sched_control_state.attached) {
-        pending_user_timer_tick = true;
+    if (__atomic_load_n(&sched_control_state.attached, __ATOMIC_ACQUIRE)) {
+        __atomic_store_n(&pending_user_timer_tick, true, __ATOMIC_RELEASE);
     }
 }
 
 bool sched_control_consume_user_timer_tick(void)
 {
-    bool pending = pending_user_timer_tick;
-
-    pending_user_timer_tick = false;
-    return pending;
+    return __atomic_exchange_n(&pending_user_timer_tick, false, __ATOMIC_ACQ_REL);
 }
 
 static enum syscall_abi_result copy_bytes_to_user(
@@ -128,6 +125,7 @@ static enum syscall_abi_result copy_bytes_to_user(
     ) {
         return SYSCALL_ABI_MEMORY_FAULT;
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     while (remaining != 0) {
         uint64_t physical_address;
         uint32_t permissions;
@@ -148,6 +146,7 @@ static enum syscall_abi_result copy_bytes_to_user(
             || contiguous == 0
             || span_count >= 2
         ) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return SYSCALL_ABI_MEMORY_FAULT;
         }
         chunk = remaining < contiguous ? remaining : contiguous;
@@ -165,6 +164,7 @@ static enum syscall_abi_result copy_bytes_to_user(
         );
         offset += spans[span_index].length;
     }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return SYSCALL_ABI_OK;
 }
 
@@ -179,22 +179,30 @@ void sched_control_check_thread_quantum(
     enum micros_ipc_error ipc_error;
     enum syscall_abi_result result;
 
+    if (!__atomic_load_n(&sched_control_state.attached, __ATOMIC_ACQUIRE)) {
+        return;
+    }
     if (objects == NULL) {
         objects = kernel_object_runtime_authoritative_registry();
     }
+    if (objects == NULL) {
+        return;
+    }
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
     if (
         !sched_control_state.attached
-        || objects == NULL
         || !sched_control_thread_needs_quantum(
             &sched_control_state,
             objects,
             thread_handle
         )
     ) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return;
     }
     registry = ipc_runtime_authoritative_registry();
     if (registry == NULL) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return;
     }
     uint64_t rq_mask = micros_smp_online_slot_mask();
@@ -215,6 +223,7 @@ void sched_control_check_thread_quantum(
             true
         );
         smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return;
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
@@ -239,6 +248,7 @@ void sched_control_check_thread_quantum(
             true
         );
         smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return;
     }
     result = sched_control_on_thread_quantum(
@@ -259,6 +269,7 @@ void sched_control_check_thread_quantum(
             true
         );
         smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return;
     }
     ipc_commit_kernel_notification_prevalidated(
@@ -268,6 +279,7 @@ void sched_control_check_thread_quantum(
     );
     smp_rq_unlock_mask(rq_mask);
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
 }
 
 void sched_control_runtime_timer_tick(void)
@@ -278,16 +290,23 @@ void sched_control_runtime_timer_tick(void)
     bool should_balance = false;
     uint64_t rq_mask;
 
+    if (!__atomic_load_n(&sched_control_state.attached, __ATOMIC_ACQUIRE)) {
+        return;
+    }
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
     if (!sched_control_state.attached) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return;
     }
     sched_control_on_timer_tick(&sched_control_state, &should_balance);
     if (!should_balance) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return;
     }
     objects = kernel_object_runtime_authoritative_registry();
     registry = ipc_runtime_authoritative_registry();
     if (objects == NULL || registry == NULL) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return;
     }
     rq_mask = micros_smp_online_slot_mask();
@@ -313,6 +332,7 @@ void sched_control_runtime_timer_tick(void)
             true
         );
         smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return;
     }
     ipc_commit_kernel_notification_prevalidated(
@@ -322,6 +342,7 @@ void sched_control_runtime_timer_tick(void)
     );
     smp_rq_unlock_mask(rq_mask);
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
 }
 
 enum micros_syscall_return sched_control_handle_captured_user_ecall(
@@ -358,6 +379,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
         return SYSCALL_RETURN_NORMAL;
     }
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
     switch (request.command) {
     case SCHED_CONTROL_ATTACH: {
         const struct micros_process *caller =
@@ -472,7 +494,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
         );
         smp_rq_unlock_mask(rq_mask);
         if (result == SYSCALL_ABI_OK) {
-            pending_user_timer_tick = false;
+            __atomic_store_n(&pending_user_timer_tick, false, __ATOMIC_RELEASE);
         }
         break;
     }
@@ -695,6 +717,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
         result = SYSCALL_ABI_ARGUMENT;
         break;
     }
+    smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
 
     frame->a0 = (uint64_t)(int64_t)result;
     return SYSCALL_RETURN_NORMAL;

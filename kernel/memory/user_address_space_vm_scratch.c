@@ -325,6 +325,7 @@ user_address_space_prepare_vm_scratch_mapping(
     }
     clear_bytes(&candidate, sizeof(candidate));
     saved_status = user_address_space_runtime_lock();
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     error = preflight_vm_scratch_operation(
         &runtime,
         process,
@@ -377,6 +378,7 @@ user_address_space_prepare_vm_scratch_mapping(
     error = USER_ADDRESS_SPACE_OK;
 
 done:
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     user_address_space_runtime_unlock(saved_status);
     return error;
 }
@@ -436,6 +438,7 @@ user_address_space_prepare_vm_scratch_removal(
     }
     clear_bytes(&candidate, sizeof(candidate));
     saved_status = user_address_space_runtime_lock();
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     error = preflight_vm_scratch_operation(
         &runtime,
         process,
@@ -481,6 +484,7 @@ user_address_space_prepare_vm_scratch_removal(
     error = USER_ADDRESS_SPACE_OK;
 
 done:
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     user_address_space_runtime_unlock(saved_status);
     return error;
 }

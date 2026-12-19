@@ -416,6 +416,21 @@ void smp_domain_lock_release(uint32_t domain)
     (void)domain;
 }
 
+uint64_t micros_smp_online_slot_mask(void)
+{
+    return 1U;
+}
+
+void smp_rq_lock_mask(uint64_t slot_mask)
+{
+    (void)slot_mask;
+}
+
+void smp_rq_unlock_mask(uint64_t slot_mask)
+{
+    (void)slot_mask;
+}
+
 _Noreturn void micros_trap_panic_entry(
     uintptr_t hart_id,
     const char *reason,

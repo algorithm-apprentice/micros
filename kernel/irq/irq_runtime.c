@@ -243,11 +243,18 @@ void irq_runtime_dispatch_external(
     if (smp_is_active() && !plic_has_enabled_sources()) {
         return;
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_IRQ);
+    if (smp_is_active() && !plic_has_enabled_sources()) {
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
+        return;
+    }
     if (!plic_claim_on_hart((uint64_t)hart->hardware_id, &source)) {
         (void)tty_interrupt_dispatch_claimed(hart, frame, UINT32_MAX);
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
         return;
     }
     if (source == 0) {
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
         return;
     }
     if (irq_runtime_handles_source(source)) {
@@ -264,20 +271,27 @@ void irq_runtime_dispatch_external(
             &k_irq_runtime_ops
         );
 
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
         if (res != IRQ_DISPATCH_HANDLED && res != IRQ_DISPATCH_SPURIOUS) {
             TRAP_PANIC(hart->hardware_id, "irq-dispatch-invariant", frame);
         }
         return;
     }
     (void)tty_interrupt_dispatch_claimed(hart, frame, source);
+    smp_domain_lock_release(LOCK_DOMAIN_IRQ);
 }
 
 bool irq_runtime_detach_endpoint(endpoint_t endpoint)
 {
+    bool ok;
+
     if (!irq_runtime_initialized) {
         return true;
     }
-    return irq_router_detach_endpoint(&irq_router, endpoint, &k_irq_runtime_ops);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IRQ);
+    ok = irq_router_detach_endpoint(&irq_router, endpoint, &k_irq_runtime_ops);
+    smp_domain_lock_release(LOCK_DOMAIN_IRQ);
+    return ok;
 }
 
 void irq_runtime_panic_disable(void)

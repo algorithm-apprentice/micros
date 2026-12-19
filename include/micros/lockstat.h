@@ -4,27 +4,31 @@
 #include <stdint.h>
 
 enum {
-    MICROS_LOCKSTAT_VERSION = 2U,
+    MICROS_LOCKSTAT_VERSION = 3U,
     LOCK_DOMAIN_KERNEL = 0U,
-    LOCK_DOMAIN_MM = 1U,
-    LOCK_DOMAIN_GRANT = 2U,
-    LOCK_DOMAIN_FUTEX = 3U,
-    LOCK_DOMAIN_IPC = 4U,
-    LOCK_DOMAIN_PERF = 5U,
-    LOCK_DOMAIN_RQ_BASE = 6U,
+    LOCK_DOMAIN_OBJECTS = 1U,
+    LOCK_DOMAIN_MM = 2U,
+    LOCK_DOMAIN_GRANT = 3U,
+    LOCK_DOMAIN_IRQ = 4U,
+    LOCK_DOMAIN_FUTEX = 5U,
+    LOCK_DOMAIN_IPC = 6U,
+    LOCK_DOMAIN_PERF = 7U,
+    LOCK_DOMAIN_RQ_BASE = 8U,
     LOCK_DOMAIN_RQ_COUNT = 8U,
-    LOCK_DOMAIN_COUNT = 14U,
+    LOCK_DOMAIN_COUNT = 16U,
 };
 
 enum lock_rank {
     LOCK_RANK_KERNEL = 0,
-    LOCK_RANK_MM = 1,
-    LOCK_RANK_GRANT = 2,
-    LOCK_RANK_FUTEX = 3,
-    LOCK_RANK_IPC = 3,
-    LOCK_RANK_RQ = 4,
-    LOCK_RANK_PERF = 5,
-    LOCK_RANK_COUNT = 6,
+    LOCK_RANK_OBJECTS = 1,
+    LOCK_RANK_MM = 2,
+    LOCK_RANK_GRANT = 3,
+    LOCK_RANK_IRQ = 3,
+    LOCK_RANK_FUTEX = 4,
+    LOCK_RANK_IPC = 4,
+    LOCK_RANK_RQ = 5,
+    LOCK_RANK_PERF = 6,
+    LOCK_RANK_COUNT = 7,
 };
 
 struct micros_lockstat_entry {
@@ -57,8 +61,8 @@ _Static_assert(
 );
 
 _Static_assert(
-    sizeof(struct micros_lockstat_snapshot) == 528U,
-    "micros_lockstat_snapshot ABI must remain 528 bytes"
+    sizeof(struct micros_lockstat_snapshot) == 592U,
+    "micros_lockstat_snapshot ABI must remain 592 bytes"
 );
 
 #endif

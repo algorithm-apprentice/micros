@@ -8,6 +8,7 @@
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/objects/kernel_object_private.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/execution/user_execution_internal.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/kernel_object_runtime.h"
@@ -108,7 +109,10 @@ bool user_execution_prepare_thread_stack(
     uintptr_t bottom = 0;
     uintptr_t top = 0;
 
-    if (!derive_stack_bounds(thread, &bottom, &top)) {
+    if (
+        !derive_stack_bounds(thread, &bottom, &top)
+        || smp_thread_stack_is_busy(thread.slot)
+    ) {
         return false;
     }
     clear_stack(bottom);
@@ -189,6 +193,7 @@ prepare_post_handoff_binding(
             != KERNEL_OBJECT_OK
         || objects->registered_hart_count == 0
         || hart_handle.slot != 0
+        || smp_thread_stack_is_busy(thread_handle.slot)
         || !derive_stack_bounds(
             thread_handle,
             &candidate->kernel_stack_bottom,
@@ -336,6 +341,9 @@ void user_execution_commit_post_handoff_prevalidated(
     const struct user_execution_binding *binding
 )
 {
+    if (smp_thread_stack_is_busy(binding->thread.slot)) {
+        MICROS_PANIC(binding->thread.slot, "user-exec-stack-busy");
+    }
     clear_stack(binding->kernel_stack_bottom);
 }
 

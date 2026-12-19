@@ -2,6 +2,7 @@
 #include "kernel/vm/vm_snapshot_transport.h"
 #include "kernel/vm/vm_bootstrap_internal.h"
 #include "kernel/boot/bootstrap_runtime_internal.h"
+#include "kernel/smp/smp_runtime.h"
 #include "lib/runtime/memory.h"
 #include "lib/vm/vm_boot_internal.h"
 
@@ -158,6 +159,7 @@ static bool destination_is_valid(const struct vm_snapshot_destination *destinati
         || destination->address > USER_VIRTUAL_END - MICROS_VM_BOOT_INFO_SIZE) {
         return false;
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     while (offset < MICROS_VM_BOOT_INFO_SIZE) {
         uint64_t physical = 0U;
         uint32_t permissions = 0U;
@@ -168,11 +170,13 @@ static bool destination_is_valid(const struct vm_snapshot_destination *destinati
         ) != USER_ADDRESS_SPACE_OK || physical == 0U || contiguous == 0U
             || (permissions & (VM_PERMISSION_READ | VM_PERMISSION_WRITE))
                 != (VM_PERMISSION_READ | VM_PERMISSION_WRITE)) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
         offset += contiguous < MICROS_VM_BOOT_INFO_SIZE - offset
             ? contiguous : MICROS_VM_BOOT_INFO_SIZE - offset;
     }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return true;
 }
 

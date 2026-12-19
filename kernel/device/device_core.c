@@ -211,6 +211,28 @@ static void teardown_one_mmio_binding(
     }
 }
 
+static void clear_endpoint_dma_pins(
+    struct device_core_state *state,
+    endpoint_t endpoint,
+    const struct device_detach_ops *detach_ops
+)
+{
+    if (detach_ops != NULL && detach_ops->lock_mm != NULL) {
+        detach_ops->lock_mm(detach_ops->context);
+    }
+    for (size_t i = 0U; i < DEVICE_DMA_PIN_CAPACITY; ++i) {
+        if (state->dma_pins[i].active && state->dma_pins[i].endpoint == endpoint) {
+            zero_bytes(&state->dma_pins[i], sizeof(state->dma_pins[i]));
+            if (state->active_dma_pin_count != 0U) {
+                --state->active_dma_pin_count;
+            }
+        }
+    }
+    if (detach_ops != NULL && detach_ops->unlock_mm != NULL) {
+        detach_ops->unlock_mm(detach_ops->context);
+    }
+}
+
 void device_core_init(struct device_core_state *state)
 {
     if (state == NULL) {
@@ -370,14 +392,7 @@ enum syscall_abi_result device_core_set_policy(
                 teardown_one_mmio_binding(state, i, detach_ops);
             }
         }
-        for (size_t i = 0U; i < DEVICE_DMA_PIN_CAPACITY; ++i) {
-            if (state->dma_pins[i].active && state->dma_pins[i].endpoint == target_endpoint) {
-                zero_bytes(&state->dma_pins[i], sizeof(state->dma_pins[i]));
-                if (state->active_dma_pin_count != 0U) {
-                    --state->active_dma_pin_count;
-                }
-            }
-        }
+        clear_endpoint_dma_pins(state, target_endpoint, detach_ops);
         if (rec != NULL) {
             zero_bytes(rec, sizeof(*rec));
             if (state->active_policy_count != 0U) {
@@ -420,14 +435,7 @@ enum syscall_abi_result device_core_set_policy(
         }
     }
     if (spec->max_dma_pages == 0U) {
-        for (size_t i = 0U; i < DEVICE_DMA_PIN_CAPACITY; ++i) {
-            if (state->dma_pins[i].active && state->dma_pins[i].endpoint == target_endpoint) {
-                zero_bytes(&state->dma_pins[i], sizeof(state->dma_pins[i]));
-                if (state->active_dma_pin_count != 0U) {
-                    --state->active_dma_pin_count;
-                }
-            }
-        }
+        clear_endpoint_dma_pins(state, target_endpoint, detach_ops);
     }
 
     rec->window_count = spec->window_count;
@@ -816,14 +824,7 @@ void device_core_detach_endpoint(
             teardown_one_mmio_binding(state, i, detach_ops);
         }
     }
-    for (size_t i = 0U; i < DEVICE_DMA_PIN_CAPACITY; ++i) {
-        if (state->dma_pins[i].active && state->dma_pins[i].endpoint == endpoint) {
-            zero_bytes(&state->dma_pins[i], sizeof(state->dma_pins[i]));
-            if (state->active_dma_pin_count != 0U) {
-                --state->active_dma_pin_count;
-            }
-        }
-    }
+    clear_endpoint_dma_pins(state, endpoint, detach_ops);
     rec = find_policy_mut(state, endpoint);
     if (rec != NULL) {
         zero_bytes(rec, sizeof(*rec));

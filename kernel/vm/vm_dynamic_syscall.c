@@ -174,7 +174,7 @@ static bool resolve_active_target(
     return true;
 }
 
-/* Caller MUST hold MICROS_LOCK_DOMAIN_GRANT (rank 2) and MICROS_LOCK_DOMAIN_IPC (rank 3). */
+/* Caller MUST hold LOCK_DOMAIN_GRANT (rank 3) and LOCK_DOMAIN_IPC (rank 4). */
 static bool target_page_is_reclaim_pinned_locked(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle target_process,
@@ -643,9 +643,15 @@ static enum syscall_abi_result do_map_page(
         return SYSCALL_ABI_STATE;
     }
     if (is_load) {
-        if (vm_handoff_syscall_prepare_fixed_object(
-                vm->process, source_va, SV39_PAGE_SIZE,
-                SV39_PERMISSION_READ, &source_plan) != VM_FIXED_OBJECT_OK) {
+        enum vm_fixed_object_error obj_err;
+
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        obj_err = vm_handoff_syscall_prepare_fixed_object(
+            vm->process, source_va, SV39_PAGE_SIZE,
+            SV39_PERMISSION_READ, &source_plan
+        );
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        if (obj_err != VM_FIXED_OBJECT_OK) {
             return SYSCALL_ABI_MEMORY_FAULT;
         }
     } else if (source_va != 0) {
@@ -1159,13 +1165,18 @@ static enum syscall_abi_result do_evict_page(
     ) {
         return SYSCALL_ABI_ARGUMENT;
     }
-    if (
-        vm_handoff_syscall_prepare_fixed_object(
+    {
+        enum vm_fixed_object_error obj_err;
+
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        obj_err = vm_handoff_syscall_prepare_fixed_object(
             vm->process, dst_va, SV39_PAGE_SIZE,
             SV39_PERMISSION_WRITE, &dst_plan
-        ) != VM_FIXED_OBJECT_OK
-    ) {
-        return SYSCALL_ABI_MEMORY_FAULT;
+        );
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        if (obj_err != VM_FIXED_OBJECT_OK) {
+            return SYSCALL_ABI_MEMORY_FAULT;
+        }
     }
     if (target_page_is_reclaim_pinned(objects, process, target_endpoint, va)) {
         return SYSCALL_ABI_WOULD_BLOCK;
@@ -1594,6 +1605,34 @@ static bool profile_is_recoverable_core_service(
         || profile == MICROS_PRIVILEGE_PROFILE_SCHED;
 }
 
+static void detach_thread_from_hart_locked(
+    struct micros_kernel_objects *objects,
+    struct micros_thread_handle thread_handle
+)
+{
+    struct micros_thread *thread;
+
+    if (objects == NULL || thread_handle.slot >= THREAD_CAPACITY) {
+        return;
+    }
+    thread = &objects->threads[thread_handle.slot];
+    if (
+        thread->scheduler_assigned
+        && thread->scheduler_hart.slot < HART_CAPACITY
+    ) {
+        struct micros_hart *owner_hart = &objects->harts[thread->scheduler_hart.slot];
+
+        if (
+            owner_hart->current_thread.slot == thread_handle.slot
+            && owner_hart->current_thread.generation == thread_handle.generation
+        ) {
+            owner_hart->current_thread = (struct micros_thread_handle){0U, 0U};
+            owner_hart->trap.primary_stack_bottom = owner_hart->idle_primary_stack_bottom;
+            owner_hart->trap.primary_stack_top = owner_hart->idle_primary_stack_top;
+        }
+    }
+}
+
 bool vm_dynamic_handle_user_page_fault(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
@@ -1660,10 +1699,12 @@ bool vm_dynamic_handle_user_page_fault(
         smp_rq_unlock(hart_handle.slot);
 
         if (grants != NULL) {
+            smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
             (void)bootstrap_runtime_teardown_faulted_core_service(
                 objects, registry, grants, hart,
                 fault_owner, current_thread, fault_endpoint, fault_profile
             );
+            smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         }
         if (
             scheduler_select_captured_user_return(hart, frame)
@@ -1685,17 +1726,20 @@ bool vm_dynamic_handle_user_page_fault(
     }
 
     slot = thread->owner.slot;
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     if (
         slot >= PROCESS_CAPACITY
         || vm->mappings[slot].phase != VM_KERNEL_MAPPING_ACTIVE
         || !vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, thread->owner)
         || (thread->runtime_flags & ~THREAD_RTS_NO_QUANTUM) != 0
     ) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     if (vm->faults[slot].state != VM_FAULT_STATE_NONE) {
         /* Another sibling thread already has an in-flight fault for this process. */
         if (process->live_thread_count <= 1U) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
         uint32_t wait_flags =
@@ -1710,13 +1754,17 @@ bool vm_dynamic_handle_user_page_fault(
 
             smp_rq_lock_mask(rq_mask);
             set_err = thread_runtime_flags_set(objects, current_thread, wait_flags);
+            if (set_err == KERNEL_OBJECT_OK) {
+                detach_thread_from_hart_locked(objects, current_thread);
+            }
             smp_rq_unlock_mask(rq_mask);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             if (set_err != KERNEL_OBJECT_OK) {
                 return false;
             }
         }
         perf_runtime_record_page_fault(hart);
-        if (scheduler_select_user_return(hart, frame) != SCHEDULER_OK) {
+        if (scheduler_select_captured_user_return(hart, frame) != SCHEDULER_OK) {
             TRAP_PANIC(hart->hardware_id, "vm-pagefault-return", frame);
         }
         return true;
@@ -1725,6 +1773,7 @@ bool vm_dynamic_handle_user_page_fault(
         vm->vm_fault_count >= PROCESS_CAPACITY
         || vm->last_fault_token == UINT64_MAX
     ) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     {
@@ -1739,6 +1788,7 @@ bool vm_dynamic_handle_user_page_fault(
         ) {
             smp_rq_unlock_mask(rq_mask);
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
         if (
@@ -1747,8 +1797,10 @@ bool vm_dynamic_handle_user_page_fault(
         ) {
             smp_rq_unlock_mask(rq_mask);
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
+        detach_thread_from_hart_locked(objects, current_thread);
 
         if (objects->threads[current_thread.slot].page_faults < UINT32_MAX) {
             ++objects->threads[current_thread.slot].page_faults;
@@ -1771,9 +1823,10 @@ bool vm_dynamic_handle_user_page_fault(
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     perf_runtime_record_page_fault(hart);
 
-    if (scheduler_select_user_return(hart, frame) != SCHEDULER_OK) {
+    if (scheduler_select_captured_user_return(hart, frame) != SCHEDULER_OK) {
         TRAP_PANIC(hart->hardware_id, "vm-pagefault-return", frame);
     }
     return true;
@@ -1797,6 +1850,7 @@ bool vm_dynamic_enqueue_vm_fault(
     uint16_t slot = owner.slot;
     uint16_t tail;
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     if (
         bootstrap == NULL
         || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
@@ -1814,10 +1868,12 @@ bool vm_dynamic_enqueue_vm_fault(
         || !vm_handoff_syscall_process_handles_equal(thread->owner, owner)
         || (thread->runtime_flags & ~THREAD_RTS_NO_QUANTUM) != 0
     ) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     if (vm->faults[slot].state != VM_FAULT_STATE_NONE) {
         if (process->live_thread_count <= 1U) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
         uint32_t wait_flags =
@@ -1832,7 +1888,11 @@ bool vm_dynamic_enqueue_vm_fault(
 
             smp_rq_lock_mask(rq_mask);
             set_err = thread_runtime_flags_set(objects, thread_handle, wait_flags);
+            if (set_err == KERNEL_OBJECT_OK) {
+                detach_thread_from_hart_locked(objects, thread_handle);
+            }
             smp_rq_unlock_mask(rq_mask);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return set_err == KERNEL_OBJECT_OK;
         }
     }
@@ -1840,6 +1900,7 @@ bool vm_dynamic_enqueue_vm_fault(
         vm->vm_fault_count >= PROCESS_CAPACITY
         || vm->last_fault_token == UINT64_MAX
     ) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     {
@@ -1854,6 +1915,7 @@ bool vm_dynamic_enqueue_vm_fault(
         ) {
             smp_rq_unlock_mask(rq_mask);
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
         if (
@@ -1863,8 +1925,10 @@ bool vm_dynamic_enqueue_vm_fault(
         ) {
             smp_rq_unlock_mask(rq_mask);
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
+        detach_thread_from_hart_locked(objects, thread_handle);
         if (objects->threads[thread_handle.slot].page_faults < UINT32_MAX) {
             ++objects->threads[thread_handle.slot].page_faults;
         }
@@ -1886,6 +1950,7 @@ bool vm_dynamic_enqueue_vm_fault(
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return true;
 }
 
@@ -1906,6 +1971,7 @@ bool vm_dynamic_enqueue_pm_fault(
     uint16_t slot = owner.slot;
     uint16_t tail;
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     if (
         bootstrap == NULL
         || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
@@ -1919,6 +1985,7 @@ bool vm_dynamic_enqueue_pm_fault(
         || thread_resolve(objects, thread_handle, &thread) != KERNEL_OBJECT_OK
         || !vm_handoff_syscall_process_handles_equal(thread->owner, owner)
     ) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     if (process->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION) {
@@ -1926,9 +1993,11 @@ bool vm_dynamic_enqueue_pm_fault(
             vm->mappings[slot].phase != VM_KERNEL_MAPPING_ACTIVE
             || !vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, owner)
         ) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
     } else if (!profile_is_recoverable_core_service(bootstrap, process->privilege_profile)) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     if (vm->faults[slot].state != VM_FAULT_STATE_NONE) {
@@ -1937,6 +2006,7 @@ bool vm_dynamic_enqueue_pm_fault(
             || cause_code == MICROS_FAULT_CAUSE_SYSCALL_EXIT
             || process->live_thread_count <= 1U
         ) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
         if (
@@ -1953,11 +2023,16 @@ bool vm_dynamic_enqueue_pm_fault(
             set_err = thread_runtime_flags_set(
                 objects, thread_handle, THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE
             );
+            if (set_err == KERNEL_OBJECT_OK) {
+                detach_thread_from_hart_locked(objects, thread_handle);
+            }
             smp_rq_unlock_mask(rq_mask);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return set_err == KERNEL_OBJECT_OK;
         }
     }
     if (vm->pm_fault_count >= PROCESS_CAPACITY) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     {
@@ -1972,6 +2047,7 @@ bool vm_dynamic_enqueue_pm_fault(
         ) {
             smp_rq_unlock_mask(rq_mask);
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
         if (
@@ -1981,8 +2057,10 @@ bool vm_dynamic_enqueue_pm_fault(
         ) {
             smp_rq_unlock_mask(rq_mask);
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
+        detach_thread_from_hart_locked(objects, thread_handle);
         vm->faults[slot] = (struct vm_fault_record){
             .state = VM_FAULT_STATE_KILLED,
             .cause = cause_code,
@@ -1997,6 +2075,7 @@ bool vm_dynamic_enqueue_pm_fault(
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return true;
 }
 
@@ -2056,10 +2135,12 @@ bool vm_dynamic_handle_user_exception(
         smp_rq_unlock(hart_handle.slot);
 
         if (grants != NULL) {
+            smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
             (void)bootstrap_runtime_teardown_faulted_core_service(
                 objects, registry, grants, hart,
                 fault_owner, current_thread, fault_endpoint, fault_profile
             );
+            smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         }
         if (
             scheduler_select_captured_user_return(hart, frame)
@@ -2069,7 +2150,7 @@ bool vm_dynamic_handle_user_exception(
         }
         return true;
     }
-    if (scheduler_select_user_return(hart, frame) != SCHEDULER_OK) {
+    if (scheduler_select_captured_user_return(hart, frame) != SCHEDULER_OK) {
         TRAP_PANIC(hart->hardware_id, "user-exception-return", frame);
     }
     return true;
@@ -2088,19 +2169,23 @@ static enum syscall_abi_result handle_fault_dequeue(
     if (output_address == 0 || (output_address % 8) != 0) {
         return SYSCALL_ABI_ARGUMENT;
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     if (
         vm_handoff_syscall_prepare_fixed_object(
             vm->process, output_address, VM_PAGE_FAULT_INFO_SIZE,
             SV39_PERMISSION_WRITE, &output_plan
         ) != VM_FIXED_OBJECT_OK
     ) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return SYSCALL_ABI_MEMORY_FAULT;
     }
     if (vm->vm_fault_count == 0) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return SYSCALL_ABI_STATE;
     }
     slot = vm->vm_fault_queue[vm->vm_fault_head];
     if (slot >= PROCESS_CAPACITY || vm->faults[slot].state != VM_FAULT_STATE_PENDING) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return SYSCALL_ABI_STATE;
     }
     vm->vm_fault_head = (uint16_t)((vm->vm_fault_head + 1U) % PROCESS_CAPACITY);
@@ -2117,8 +2202,18 @@ static enum syscall_abi_result handle_fault_dequeue(
         .fault_pc = fault->fault_pc,
     };
     vm_handoff_syscall_write_fixed_object_prevalidated(&output_plan, &info);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return SYSCALL_ABI_OK;
 }
+
+static enum syscall_abi_result handle_fault_kill_locked(
+    struct vm_handoff_state *vm,
+    struct micros_endpoint_registry *registry,
+    struct micros_kernel_objects *objects,
+    endpoint_t endpoint_value,
+    uint64_t fault_token,
+    uint32_t cause
+);
 
 static enum syscall_abi_result handle_fault_kill(
     struct vm_handoff_state *vm,
@@ -2148,11 +2243,13 @@ static enum syscall_abi_result handle_fault_resume(
     if (fault_token == 0) {
         return SYSCALL_ABI_ARGUMENT;
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     if (
         endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != ENDPOINT_OK
         || process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
     ) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return SYSCALL_ABI_STATE;
     }
     slot = endpoint->owner.slot;
@@ -2161,6 +2258,7 @@ static enum syscall_abi_result handle_fault_resume(
         || vm->faults[slot].endpoint != endpoint_value
         || vm->faults[slot].fault_token != fault_token
     ) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return SYSCALL_ABI_STATE;
     }
     fault_thread = vm->faults[slot].fault_thread;
@@ -2176,11 +2274,17 @@ static enum syscall_abi_result handle_fault_resume(
                 & ~(THREAD_RTS_NO_QUANTUM | THREAD_RTS_SIGNAL_STOP))
                 != THREAD_RTS_PAGEFAULT
         ) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return SYSCALL_ABI_STATE;
         }
     }
     if ((vm->faults[slot].flags & VM_FAULT_FLAG_KILL_PENDING) != 0) {
-        return handle_fault_kill(vm, registry, objects, endpoint_value, fault_token, 0);
+        enum syscall_abi_result kres = handle_fault_kill_locked(
+            vm, registry, objects, endpoint_value, fault_token, 0
+        );
+
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        return kres;
     }
     if (
         process_collect_live_threads(
@@ -2188,37 +2292,56 @@ static enum syscall_abi_result handle_fault_resume(
         )
     ) {
         for (size_t i = 0; i < thread_count; ++i) {
-            const struct micros_thread *t;
-
-            if (
-                thread_resolve(objects, threads[i], &t) == KERNEL_OBJECT_OK
-                && (t->runtime_flags & THREAD_RTS_PAGEFAULT) != 0U
-                && (t->runtime_flags & THREAD_RTS_INACTIVE) == 0U
-            ) {
-                size_t rq_slot = t->scheduler_hart.slot;
+            for (;;) {
+                const struct micros_thread *t;
+                size_t rq_slot;
                 enum kernel_object_error unset_err;
 
-                if (rq_slot < HART_CAPACITY) {
-                    smp_rq_lock(rq_slot);
+                if (
+                    thread_resolve(objects, threads[i], &t) != KERNEL_OBJECT_OK
+                    || !t->scheduler_assigned
+                    || (t->runtime_flags & THREAD_RTS_PAGEFAULT) == 0U
+                    || (t->runtime_flags & THREAD_RTS_INACTIVE) != 0U
+                ) {
+                    break;
+                }
+                rq_slot = t->scheduler_hart.slot;
+                if (rq_slot >= HART_CAPACITY) {
+                    break;
+                }
+                smp_rq_lock(rq_slot);
+                if (
+                    thread_resolve(objects, threads[i], &t) != KERNEL_OBJECT_OK
+                    || !t->scheduler_assigned
+                    || (t->runtime_flags & THREAD_RTS_PAGEFAULT) == 0U
+                    || (t->runtime_flags & THREAD_RTS_INACTIVE) != 0U
+                ) {
+                    smp_rq_unlock(rq_slot);
+                    break;
+                }
+                if (t->scheduler_hart.slot != rq_slot) {
+                    smp_rq_unlock(rq_slot);
+                    continue;
                 }
                 unset_err = thread_runtime_flags_unset(
                     objects, threads[i], THREAD_RTS_PAGEFAULT
                 );
-                if (rq_slot < HART_CAPACITY) {
-                    smp_rq_unlock(rq_slot);
-                }
+                smp_rq_unlock(rq_slot);
                 if (unset_err != KERNEL_OBJECT_OK) {
+                    smp_domain_lock_release(LOCK_DOMAIN_MM);
                     return SYSCALL_ABI_STATE;
                 }
                 smp_notify_runnable_thread(objects, threads[i], current_hart);
+                break;
             }
         }
     }
     vm_handoff_syscall_clear_bytes(&vm->faults[slot], sizeof(vm->faults[slot]));
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return SYSCALL_ABI_OK;
 }
 
-static enum syscall_abi_result handle_fault_kill(
+static enum syscall_abi_result handle_fault_kill_locked(
     struct vm_handoff_state *vm,
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
@@ -2307,6 +2430,25 @@ static enum syscall_abi_result handle_fault_kill(
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
     return SYSCALL_ABI_OK;
+}
+
+static enum syscall_abi_result handle_fault_kill(
+    struct vm_handoff_state *vm,
+    struct micros_endpoint_registry *registry,
+    struct micros_kernel_objects *objects,
+    endpoint_t endpoint_value,
+    uint64_t fault_token,
+    uint32_t cause
+)
+{
+    enum syscall_abi_result res;
+
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    res = handle_fault_kill_locked(
+        vm, registry, objects, endpoint_value, fault_token, cause
+    );
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
+    return res;
 }
 
 static void vm_dynamic_refresh_maxrss(
@@ -2607,22 +2749,26 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         if (args->a1 == 0 || (args->a1 % 8U) != 0
             || args->a2 != 0 || args->a3 != 0 || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
             result = SYSCALL_ABI_ARGUMENT;
-        } else if (
-            vm_handoff_syscall_prepare_fixed_object(
-                vm->process, args->a1, sizeof(entropy_word),
-                SV39_PERMISSION_WRITE, &output_plan
-            ) != VM_FIXED_OBJECT_OK
-        ) {
-            result = SYSCALL_ABI_MEMORY_FAULT;
         } else {
-            static uint64_t vm_aslr_entropy_seq;
-            const struct micros_hart *cur_hart = kernel_object_runtime_current_hart();
-            uint64_t hart_mix = cur_hart != NULL ? ((uint64_t)cur_hart->hardware_id << 56) : 0U;
-            uint64_t seq = __atomic_add_fetch(&vm_aslr_entropy_seq, 1U, __ATOMIC_RELAXED);
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+            if (
+                vm_handoff_syscall_prepare_fixed_object(
+                    vm->process, args->a1, sizeof(entropy_word),
+                    SV39_PERMISSION_WRITE, &output_plan
+                ) != VM_FIXED_OBJECT_OK
+            ) {
+                result = SYSCALL_ABI_MEMORY_FAULT;
+            } else {
+                static uint64_t vm_aslr_entropy_seq;
+                const struct micros_hart *cur_hart = kernel_object_runtime_current_hart();
+                uint64_t hart_mix = cur_hart != NULL ? ((uint64_t)cur_hart->hardware_id << 56) : 0U;
+                uint64_t seq = __atomic_add_fetch(&vm_aslr_entropy_seq, 1U, __ATOMIC_RELAXED);
 
-            entropy_word = riscv_read_time() ^ hart_mix ^ (seq * UINT64_C(0x9e3779b97f4a7c15));
-            vm_handoff_syscall_write_fixed_object_prevalidated(&output_plan, &entropy_word);
-            result = SYSCALL_ABI_OK;
+                entropy_word = riscv_read_time() ^ hart_mix ^ (seq * UINT64_C(0x9e3779b97f4a7c15));
+                vm_handoff_syscall_write_fixed_object_prevalidated(&output_plan, &entropy_word);
+                result = SYSCALL_ABI_OK;
+            }
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
         }
         break;
     }

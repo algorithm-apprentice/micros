@@ -4,8 +4,10 @@ static struct smp_lock_table g_smp_lock_table;
 
 static const uint8_t k_domain_rank[LOCK_DOMAIN_COUNT] = {
     [LOCK_DOMAIN_KERNEL] = (uint8_t)LOCK_RANK_KERNEL,
+    [LOCK_DOMAIN_OBJECTS] = (uint8_t)LOCK_RANK_OBJECTS,
     [LOCK_DOMAIN_MM] = (uint8_t)LOCK_RANK_MM,
     [LOCK_DOMAIN_GRANT] = (uint8_t)LOCK_RANK_GRANT,
+    [LOCK_DOMAIN_IRQ] = (uint8_t)LOCK_RANK_IRQ,
     [LOCK_DOMAIN_FUTEX] = (uint8_t)LOCK_RANK_FUTEX,
     [LOCK_DOMAIN_IPC] = (uint8_t)LOCK_RANK_IPC,
     [LOCK_DOMAIN_PERF] = (uint8_t)LOCK_RANK_PERF,

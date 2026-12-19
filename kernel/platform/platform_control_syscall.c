@@ -145,6 +145,7 @@ enum micros_syscall_return platform_control_handle_captured_user_ecall(
             if (online_harts == 0U) {
                 online_harts = 1U;
             }
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
             result = resolve_user_spans(
                 context->process,
                 arguments->a1,
@@ -169,6 +170,7 @@ enum micros_syscall_return platform_control_handle_captured_user_ecall(
                     );
                 }
             }
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
         }
     } else {
         result = SYSCALL_ABI_ARGUMENT;

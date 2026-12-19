@@ -407,8 +407,8 @@ enum syscall_abi_result pm_control_runtime_timer_arm(
         return SYSCALL_ABI_STATE;
     }
     if (deadline_ns == 0) {
-        pm_timer_armed = false;
-        pm_timer_deadline_counter = 0;
+        __atomic_store_n(&pm_timer_armed, false, __ATOMIC_RELEASE);
+        __atomic_store_n(&pm_timer_deadline_counter, 0U, __ATOMIC_RELAXED);
         return SYSCALL_ABI_OK;
     }
     target_ticks = platform_ns_to_ticks_ceil(deadline_ns);
@@ -420,8 +420,8 @@ enum syscall_abi_result pm_control_runtime_timer_arm(
 
         uint64_t rq_mask = micros_smp_online_slot_mask();
 
-        pm_timer_armed = false;
-        pm_timer_deadline_counter = 0;
+        __atomic_store_n(&pm_timer_armed, false, __ATOMIC_RELEASE);
+        __atomic_store_n(&pm_timer_deadline_counter, 0U, __ATOMIC_RELAXED);
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
         if (
@@ -436,8 +436,8 @@ enum syscall_abi_result pm_control_runtime_timer_arm(
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return SYSCALL_ABI_OK;
     }
-    pm_timer_armed = true;
-    pm_timer_deadline_counter = target_counter;
+    __atomic_store_n(&pm_timer_deadline_counter, target_counter, __ATOMIC_RELAXED);
+    __atomic_store_n(&pm_timer_armed, true, __ATOMIC_RELEASE);
     return SYSCALL_ABI_OK;
 }
 
@@ -448,17 +448,26 @@ void pm_control_runtime_check_timer(uint64_t now_counter)
     struct ipc_kernel_notification_plan plan;
 
     if (
-        !pm_timer_armed
-        || control_state.service_id == 0
-        || now_counter < pm_timer_deadline_counter
+        !__atomic_load_n(&pm_timer_armed, __ATOMIC_ACQUIRE)
+        || now_counter < __atomic_load_n(&pm_timer_deadline_counter, __ATOMIC_RELAXED)
     ) {
         return;
     }
-    pm_timer_armed = false;
-    pm_timer_deadline_counter = 0;
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
+    if (
+        !__atomic_load_n(&pm_timer_armed, __ATOMIC_RELAXED)
+        || control_state.service_id == 0
+        || now_counter < pm_timer_deadline_counter
+    ) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+        return;
+    }
+    __atomic_store_n(&pm_timer_armed, false, __ATOMIC_RELEASE);
+    __atomic_store_n(&pm_timer_deadline_counter, 0U, __ATOMIC_RELAXED);
     objects = kernel_object_runtime_authoritative_registry();
     registry = ipc_runtime_authoritative_registry();
     if (objects == NULL || registry == NULL) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return;
     }
     {
@@ -477,4 +486,5 @@ void pm_control_runtime_check_timer(uint64_t now_counter)
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
+    smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
 }

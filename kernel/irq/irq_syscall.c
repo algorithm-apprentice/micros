@@ -8,6 +8,7 @@
 #include "kernel/irq/irq_core.h"
 #include "kernel/irq/irq_runtime.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
+#include "kernel/smp/smp_runtime.h"
 #include "micros/ipc_runtime.h"
 #include "micros/kernel_memory_map.h"
 #include "micros/kernel_object_runtime.h"
@@ -132,12 +133,15 @@ enum micros_syscall_return irq_handle_captured_user_ecall(
             result = SYSCALL_ABI_ARGUMENT;
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         result = resolve_user_write_spans(
             context->process, arguments->a4, sizeof(hook), spans, &span_count
         );
         if (result != SYSCALL_ABI_OK) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IRQ);
         result = irq_router_register(
             router,
             registry,
@@ -150,9 +154,11 @@ enum micros_syscall_return irq_handle_captured_user_ecall(
             ops,
             &hook
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
         if (result == SYSCALL_ABI_OK) {
             copy_to_spans(spans, span_count, (const uint8_t *)&hook);
         }
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         break;
     }
     case IRQ_CONTROL_UNREGISTER:
@@ -160,27 +166,33 @@ enum micros_syscall_return irq_handle_captured_user_ecall(
             result = SYSCALL_ABI_ARGUMENT;
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IRQ);
         result = irq_router_unregister(
             router, context->process, caller_endpoint, arguments->a1, ops
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
         break;
     case IRQ_CONTROL_REENABLE:
         if (arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0) {
             result = SYSCALL_ABI_ARGUMENT;
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IRQ);
         result = irq_router_reenable(
             router, context->process, caller_endpoint, arguments->a1, ops
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
         break;
     case IRQ_CONTROL_MASK:
         if (arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0) {
             result = SYSCALL_ABI_ARGUMENT;
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IRQ);
         result = irq_router_mask(
             router, context->process, caller_endpoint, arguments->a1, ops
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
         break;
     case IRQ_CONTROL_SET_POLICY:
         if (arguments->a1 > UINT32_MAX || arguments->a2 > UINT32_MAX
@@ -188,6 +200,7 @@ enum micros_syscall_return irq_handle_captured_user_ecall(
             result = SYSCALL_ABI_ARGUMENT;
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IRQ);
         result = irq_router_set_policy(
             router,
             registry,
@@ -197,6 +210,7 @@ enum micros_syscall_return irq_handle_captured_user_ecall(
             (uint32_t)arguments->a2,
             ops
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
         break;
     case IRQ_CONTROL_QUERY: {
         struct irq_user_span spans[2];
@@ -207,6 +221,7 @@ enum micros_syscall_return irq_handle_captured_user_ecall(
             result = SYSCALL_ABI_ARGUMENT;
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IRQ);
         result = irq_router_query(
             router,
             registry,
@@ -216,15 +231,18 @@ enum micros_syscall_return irq_handle_captured_user_ecall(
             (uint32_t)arguments->a1,
             &info
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
         if (result != SYSCALL_ABI_OK) {
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         result = resolve_user_write_spans(
             context->process, arguments->a2, sizeof(info), spans, &span_count
         );
         if (result == SYSCALL_ABI_OK) {
             copy_to_spans(spans, span_count, (const uint8_t *)&info);
         }
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         break;
     }
     case IRQ_CONTROL_SET_AFFINITY:
@@ -232,6 +250,7 @@ enum micros_syscall_return irq_handle_captured_user_ecall(
             result = SYSCALL_ABI_ARGUMENT;
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IRQ);
         result = irq_router_set_affinity(
             router,
             registry,
@@ -242,6 +261,7 @@ enum micros_syscall_return irq_handle_captured_user_ecall(
             arguments->a2,
             ops
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
         break;
     case IRQ_CONTROL_GET_AFFINITY: {
         struct irq_user_span spans[2];
@@ -252,6 +272,7 @@ enum micros_syscall_return irq_handle_captured_user_ecall(
             result = SYSCALL_ABI_ARGUMENT;
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IRQ);
         result = irq_router_get_affinity(
             router,
             registry,
@@ -262,15 +283,18 @@ enum micros_syscall_return irq_handle_captured_user_ecall(
             ops,
             &info
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IRQ);
         if (result != SYSCALL_ABI_OK) {
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         result = resolve_user_write_spans(
             context->process, arguments->a2, sizeof(info), spans, &span_count
         );
         if (result == SYSCALL_ABI_OK) {
             copy_to_spans(spans, span_count, (const uint8_t *)&info);
         }
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         break;
     }
     default:

@@ -88,6 +88,7 @@ struct smp_quiesce_set {
 };
 
 bool smp_thread_is_quiesced(struct micros_thread_handle thread);
+bool smp_thread_stack_is_busy(uint16_t slot);
 bool smp_process_is_quiesced(struct micros_process_handle process);
 void smp_clear_quiesced_thread(struct micros_thread_handle thread);
 enum smp_quiesce_result smp_quiesce_thread(

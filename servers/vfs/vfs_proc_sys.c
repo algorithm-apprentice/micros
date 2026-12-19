@@ -869,7 +869,7 @@ size_t vfs_proc_sys_format_file(
     }
     if (special == VFS_VIRT_PROC_LOCKSTAT) {
         static const char *const domain_names[LOCK_DOMAIN_COUNT] = {
-            "kernel", "mm", "grant", "futex", "ipc", "perf",
+            "kernel", "objects", "mm", "grant", "irq", "futex", "ipc", "perf",
             "rq0", "rq1", "rq2", "rq3", "rq4", "rq5", "rq6", "rq7",
         };
         bool ok = false;

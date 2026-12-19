@@ -146,7 +146,15 @@ void diagnostic_notify_pending(struct micros_hart *hart, struct micros_trap_fram
     struct ipc_kernel_notification_plan plan;
     uint64_t rq_mask;
 
+    if (
+        !__atomic_load_n(&diagnostic_reader.registered, __ATOMIC_ACQUIRE)
+        || !diagnostic_notification_pending()
+    ) {
+        return;
+    }
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
     if (!diagnostic_reader.registered || !diagnostic_notification_pending()) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return;
     }
     state = micros_tty_handoff_runtime_state();
@@ -163,12 +171,14 @@ void diagnostic_notify_pending(struct micros_hart *hart, struct micros_trap_fram
     ) {
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         panic_control(hart, frame);
     }
     ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
     smp_rq_unlock_mask(rq_mask);
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     diagnostic_notification_committed();
+    smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
 }
 
 void diagnostic_control_reset_reader(void)

@@ -383,7 +383,7 @@ void user_address_space_commit_tty_uart_mapping(
         panic_invariant("tty-uart-map-commit-conflict");
     }
     leaf->entries[plan->leaf_index] = plan->leaf_pte;
-    riscv_publish_page_table();
+    riscv_publish_page_table_mm_locked();
     clear_bytes(plan, sizeof(*plan));
 }
 

@@ -15,6 +15,7 @@
 #include "kernel/memory/user_address_space_internal.h"
 #include "kernel/platform/plic.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/tty/tty_handoff_runtime.h"
 #include "kernel/vm/vm_handoff_runtime.h"
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
@@ -210,6 +211,7 @@ static enum bootstrap_error prepare_ready_plan(
     const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *registry,
     uint64_t now,
+    bool gate_ready,
     struct bootstrap_ready_plan *plan,
     struct tty_handoff *tty_ready,
     bool *tty_ready_active
@@ -220,9 +222,6 @@ static enum bootstrap_error prepare_ready_plan(
     const struct bootstrap_manifest_entry *entry =
         binding == NULL ? NULL : &state->manifest.entries[binding->manifest_index];
     enum bootstrap_error error;
-    bool gate_ready = bootstrap_syscall_role_gate_ready(
-        state, registry, context->objects, request->service_id, false
-    );
 
     if (
         entry != NULL
@@ -327,14 +326,23 @@ static enum micros_syscall_return handle_accept_ready(
     enum micros_ipc_error ipc_error;
     bool tty_ready_active = false;
     uint64_t now = riscv_read_time();
+    uint64_t rq_mask = micros_smp_online_slot_mask();
+    bool gate_ready;
 
     (void)micros_runtime_memset(&guard, 0, sizeof(guard));
-    bootstrap_runtime_check_deadline(now);
+    bootstrap_runtime_check_deadline_locked(now);
+    gate_ready = bootstrap_syscall_role_gate_ready(
+        state, registry, context->objects, request->service_id, false
+    );
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+    smp_rq_lock_mask(rq_mask);
     error = prepare_ready_plan(
         hart, frame, context, request, state, registry,
-        now, &plan, &tty_ready, &tty_ready_active
+        now, gate_ready, &plan, &tty_ready, &tty_ready_active
     );
     if (error != BOOTSTRAP_OK) {
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return bootstrap_syscall_return_result(
             frame, bootstrap_syscall_map_bootstrap_error(error, true)
         );
@@ -343,6 +351,8 @@ static enum micros_syscall_return handle_accept_ready(
         hart, frame, context, request, registry, &plan, &guard
     );
     if (ipc_error != IPC_OK) {
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return bootstrap_syscall_return_result(frame, map_ipc_error(ipc_error));
     }
     bootstrap_control_commit_ready_prevalidated(state, &plan);
@@ -365,11 +375,15 @@ static enum micros_syscall_return handle_accept_ready(
         || scheduler_commit_current_ipc(context->objects, &guard)
             != KERNEL_OBJECT_OK
     ) {
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         bootstrap_syscall_fail_active_bootstrap(
             hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             request->service_id, request->endpoint
         );
     }
+    smp_rq_unlock_mask(rq_mask);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
     return SYSCALL_RETURN_CAPTURED;
 }
 
@@ -388,11 +402,16 @@ static enum micros_syscall_return handle_complete(
     struct scheduler_current_ipc_guard guard;
     const struct bootstrap_binding *controller;
     enum bootstrap_error error;
+    uint64_t rq_mask = micros_smp_online_slot_mask();
 
     (void)micros_runtime_memset(&guard, 0, sizeof(guard));
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     error = bootstrap_control_prepare_complete(
         state, registry, context->objects, grants, &plan
     );
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     if (error != BOOTSTRAP_OK) {
         if (error != BOOTSTRAP_ERROR_STATE) {
             bootstrap_syscall_fail_active_bootstrap(
@@ -426,8 +445,30 @@ static enum micros_syscall_return handle_complete(
             );
         }
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+    smp_rq_lock_mask(rq_mask);
+    error = bootstrap_control_prepare_complete(
+        state, registry, context->objects, grants, &plan
+    );
+    if (error != BOOTSTRAP_OK) {
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        if (error != BOOTSTRAP_ERROR_STATE) {
+            bootstrap_syscall_fail_active_bootstrap(
+                hart, frame, BOOTSTRAP_DIAGNOSTIC_COMPLETION, 0U, ENDPOINT_NONE
+            );
+        }
+        return bootstrap_syscall_return_result(
+            frame, bootstrap_syscall_map_bootstrap_error(error, false)
+        );
+    }
     if (scheduler_preflight_current_ipc(context->objects, context->hart)
         != KERNEL_OBJECT_OK) {
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         return bootstrap_syscall_return_result(frame, SYSCALL_ABI_STATE);
     }
     controller = &state->bindings[plan.controller_binding_index];
@@ -438,17 +479,26 @@ static enum micros_syscall_return handle_complete(
         if (ext_grants != NULL
             && controller->process.slot < PROCESS_CAPACITY
             && ext_grants->endpoint_slots[controller->process.slot] != 0U) {
+            smp_rq_unlock_mask(rq_mask);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_GRANT);
             return bootstrap_syscall_return_result(frame, SYSCALL_ABI_STATE);
         }
     }
     if (scheduler_begin_current_ipc(context->objects, context->hart, &guard)
         != KERNEL_OBJECT_OK) {
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         bootstrap_syscall_fail_active_bootstrap(
             hart, frame, BOOTSTRAP_DIAGNOSTIC_COMPLETION, 0U, ENDPOINT_NONE
         );
     }
     if (thread_scheduler_remove(context->objects, controller->thread)
         != KERNEL_OBJECT_OK) {
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         bootstrap_syscall_fail_active_bootstrap(
             hart, frame, BOOTSTRAP_DIAGNOSTIC_COMPLETION, 0U, ENDPOINT_NONE
         );
@@ -458,6 +508,9 @@ static enum micros_syscall_return handle_complete(
         state, registry, context->objects, &plan
     );
     context->objects->max_threads_per_process = PROCESS_MAX_THREADS;
+    smp_rq_unlock_mask(rq_mask);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     return SYSCALL_RETURN_CAPTURED;
 }
 
@@ -705,18 +758,32 @@ static enum syscall_abi_result preflight_runtime(
             hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, 0U, ENDPOINT_NONE
         );
     }
-    if (!controller_is_authorized(*state, *registry, context->objects, context)) {
-        return SYSCALL_ABI_UNAUTHORIZED;
+    {
+        bool authorized;
+
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+        authorized = controller_is_authorized(*state, *registry, context->objects, context);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        if (!authorized) {
+            return SYSCALL_ABI_UNAUTHORIZED;
+        }
     }
     preflight_selected_runtime(hart, frame, context, request, *state, *registry);
     *grants = grant_runtime_authoritative_registry();
-    if (
-        *grants == NULL
-        || grant_preflight_context(*grants, *registry, context->objects) != GRANT_OK
-    ) {
-        bootstrap_syscall_fail_active_bootstrap(
-            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, 0U, ENDPOINT_NONE
-        );
+    {
+        bool grants_ok;
+
+        smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+        grants_ok = (*grants != NULL)
+            && (grant_preflight_context(*grants, *registry, context->objects) == GRANT_OK);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        if (!grants_ok) {
+            bootstrap_syscall_fail_active_bootstrap(
+                hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, 0U, ENDPOINT_NONE
+            );
+        }
     }
     return SYSCALL_ABI_OK;
 }
@@ -779,11 +846,19 @@ bootstrap_handle_captured_user_ecall(
     if (result != SYSCALL_ABI_OK) {
         return bootstrap_syscall_return_result(frame, result);
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
     result = preflight_runtime(
         hart, frame, context, &request, &state, &registry, &grants
     );
     if (result != SYSCALL_ABI_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return bootstrap_syscall_return_result(frame, result);
     }
-    return dispatch_command(hart, frame, context, &request, state, registry, grants);
+    {
+        enum micros_syscall_return ret =
+            dispatch_command(hart, frame, context, &request, state, registry, grants);
+
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+        return ret;
+    }
 }

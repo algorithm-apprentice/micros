@@ -4,6 +4,9 @@
 
 #include "micros/platform_info.h"
 #include "micros/pm.h"
+#if defined(__riscv)
+#include "kernel/smp/smp_runtime.h"
+#endif
 
 static struct load_accounting_state load_runtime_state;
 
@@ -146,6 +149,14 @@ void load_accounting_on_tick(
     if (elapsed < interval) {
         return;
     }
+#if defined(__riscv)
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
+    if (counter < state->last_sample_counter || counter - state->last_sample_counter < interval) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+        return;
+    }
+    elapsed = counter - state->last_sample_counter;
+#endif
     steps = elapsed / interval;
     runnable = load_accounting_count_runnable(objects);
     if (steps > LOAD_HISTORY_SLOTS) {
@@ -158,6 +169,9 @@ void load_accounting_on_tick(
         uint64_t sample_time = state->last_sample_counter + interval;
         load_accounting_record_sample(state, runnable, sample_time);
     }
+#if defined(__riscv)
+    smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+#endif
 }
 
 bool load_accounting_snapshot(

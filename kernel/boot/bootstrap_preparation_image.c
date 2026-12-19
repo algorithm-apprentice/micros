@@ -1,4 +1,5 @@
 #include "kernel/boot/bootstrap_runtime_internal.h"
+#include "kernel/smp/smp_runtime.h"
 
 #include "micros/kernel_memory_map.h"
 #include "micros/platform_info.h"
@@ -258,6 +259,7 @@ bool bootstrap_preparation_write_user_range(
     const unsigned char *bytes = source;
     size_t copied = 0;
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     while (copied < size) {
         uint64_t physical;
         uint32_t permissions;
@@ -277,6 +279,7 @@ bool bootstrap_preparation_write_user_range(
             ) == 0
             || contiguous == 0
         ) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
         chunk = size - copied < contiguous
@@ -289,6 +292,7 @@ bool bootstrap_preparation_write_user_range(
         );
         copied += chunk;
     }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return true;
 }
 
@@ -302,6 +306,7 @@ static bool read_user_range(
     unsigned char *bytes = destination;
     size_t copied = 0;
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     while (copied < size) {
         uint64_t physical;
         uint32_t permissions;
@@ -321,6 +326,7 @@ static bool read_user_range(
             ) == 0
             || contiguous == 0
         ) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
         chunk = size - copied < contiguous
@@ -333,6 +339,7 @@ static bool read_user_range(
         );
         copied += chunk;
     }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return true;
 }
 
@@ -346,6 +353,7 @@ bool bootstrap_preparation_user_range_matches(
     const unsigned char *bytes = expected;
     size_t compared = 0;
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     while (compared < size) {
         uint64_t physical;
         uint32_t permissions;
@@ -365,6 +373,7 @@ bool bootstrap_preparation_user_range_matches(
             ) == 0
             || contiguous == 0
         ) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
         chunk = size - compared < contiguous
@@ -377,10 +386,12 @@ bool bootstrap_preparation_user_range_matches(
                 chunk
             )
         ) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return false;
         }
         compared += chunk;
     }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return true;
 }
 

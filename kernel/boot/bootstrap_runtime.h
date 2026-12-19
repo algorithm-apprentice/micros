@@ -72,6 +72,7 @@ void bootstrap_runtime_record_failure(
     uint64_t detail
 );
 
+void bootstrap_runtime_check_deadline_locked(uint64_t now);
 void bootstrap_runtime_check_deadline(uint64_t now);
 
 bool bootstrap_runtime_teardown_faulted_core_service(

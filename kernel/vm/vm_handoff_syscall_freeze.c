@@ -22,6 +22,7 @@ static enum vm_fixed_object_error prepare_freeze_fixed_objects(
 {
     enum vm_fixed_object_error error;
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     error = vm_handoff_syscall_prepare_fixed_object(
         context->process,
         request->plan_address,
@@ -30,6 +31,7 @@ static enum vm_fixed_object_error prepare_freeze_fixed_objects(
         &plans->input
     );
     if (error != VM_FIXED_OBJECT_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         if (error == VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
             return error;
         }
@@ -47,6 +49,7 @@ static enum vm_fixed_object_error prepare_freeze_fixed_objects(
         SV39_PERMISSION_WRITE,
         &plans->output
     );
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     if (error != VM_FIXED_OBJECT_OK && error != VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
         vm_handoff_syscall_fail(
             hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
@@ -230,6 +233,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
         );
     }
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     output_error = vm_handoff_syscall_prepare_fixed_object(
         state->process,
         request->output_address,
@@ -237,6 +241,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
         SV39_PERMISSION_WRITE,
         &plans->output_plan
     );
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     if (output_error == VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         return vm_handoff_syscall_return_result(
@@ -330,6 +335,7 @@ static enum vm_fixed_object_error prepare_fork_clone_fixed_objects(
 {
     enum vm_fixed_object_error error;
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     error = vm_handoff_syscall_prepare_fixed_object(
         context->process,
         request->plan_address,
@@ -338,6 +344,7 @@ static enum vm_fixed_object_error prepare_fork_clone_fixed_objects(
         &plans->input
     );
     if (error != VM_FIXED_OBJECT_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         if (error == VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
             return error;
         }
@@ -355,6 +362,7 @@ static enum vm_fixed_object_error prepare_fork_clone_fixed_objects(
         SV39_PERMISSION_WRITE,
         &plans->output
     );
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     if (error != VM_FIXED_OBJECT_OK && error != VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
         vm_handoff_syscall_fail(
             hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state

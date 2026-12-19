@@ -403,10 +403,10 @@ void bootstrap_runtime_teardown_faulted_core_endpoint(
         if (current_hart != NULL) {
             smp_kick_all_other_harts(current_hart);
         }
-        smp_kernel_lock_release();
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         for (volatile int spin = 0; spin < 32; ++spin) {
         }
-        smp_kernel_lock_acquire();
+        smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
     }
 }
 
@@ -532,11 +532,12 @@ enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
 
         /* Step 2: Cancel grants, close old endpoint (unblocking callers with DEAD_ENDPOINT),
          * cancel async/filter alarms, and detach from runqueue under GRANT -> IPC -> RQ.
-         * Wait briefly if a remote hart holds a transient staged reply from old_endpoint. */
+         * Wait briefly if a remote hart holds a transient staged reply or is still exiting
+         * old_thread's kernel stack. */
         {
             bool ready_to_close = false;
 
-            for (unsigned attempt = 0U; attempt < 64U; ++attempt) {
+            for (unsigned attempt = 0U; attempt < 512U; ++attempt) {
                 smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
                 smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
                 smp_rq_lock_mask(rq_mask);
@@ -545,6 +546,7 @@ enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
                     && proc->primary_endpoint == PROCESS_ENDPOINT_NONE
                     && !scheduler_core_thread_is_current(objects, old_thread)
                     && !thread->ready_linked
+                    && !smp_thread_stack_is_busy(old_thread.slot)
                 ) {
                     already_closed = true;
                     ready_to_close = true;
@@ -552,6 +554,7 @@ enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
                 }
                 if (
                     !scheduler_core_thread_is_current(objects, old_thread)
+                    && !smp_thread_stack_is_busy(old_thread.slot)
                     && !any_foreign_thread_has_staged_source(objects, old_proc, old_endpoint)
                 ) {
                     ready_to_close = true;
@@ -563,10 +566,10 @@ enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
                 if (!smp_is_active()) {
                     break;
                 }
-                smp_kernel_lock_release();
+                smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
                 for (volatile int spin = 0; spin < 32; ++spin) {
                 }
-                smp_kernel_lock_acquire();
+                smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
             }
             if (!ready_to_close) {
                 if (qres == SMP_QUIESCE_ACTIVE) {
@@ -624,17 +627,34 @@ enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
             smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         }
     } else {
-        /* Faulted core service was already closed in trap handler; confirm it is off all harts. */
-        smp_rq_lock_mask(rq_mask);
-        if (
-            scheduler_core_thread_is_current(objects, old_thread)
-            || thread->ready_linked
-            || (thread->runtime_flags & THREAD_RTS_INACTIVE) == 0U
-        ) {
+        /* Faulted core service was already closed in trap handler; confirm it is off all harts
+         * and no remote hart is still executing on old_thread's kernel stack. */
+        bool stack_clear = false;
+
+        for (unsigned attempt = 0U; attempt < 512U; ++attempt) {
+            smp_rq_lock_mask(rq_mask);
+            if (
+                !scheduler_core_thread_is_current(objects, old_thread)
+                && !thread->ready_linked
+                && (thread->runtime_flags & THREAD_RTS_INACTIVE) != 0U
+                && !smp_thread_stack_is_busy(old_thread.slot)
+            ) {
+                stack_clear = true;
+                smp_rq_unlock_mask(rq_mask);
+                break;
+            }
             smp_rq_unlock_mask(rq_mask);
+            if (!smp_is_active()) {
+                break;
+            }
+            smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+            for (volatile int spin = 0; spin < 32; ++spin) {
+            }
+            smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
+        }
+        if (!stack_clear) {
             return SYSCALL_ABI_WOULD_BLOCK;
         }
-        smp_rq_unlock_mask(rq_mask);
     }
 
     /* Step 3: Idempotently detach PLIC IRQ routes, user MMIO/DMA, scheduler and TTY state. */
@@ -648,8 +668,8 @@ enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
         tty_handoff_runtime_prepare_reincarnate();
     }
 
-    /* Step 4 & 5: Under MM(1), restore writable data/BSS/stack + patched service config and
-     * shoot down remote TLBs/I-caches; then under MM(1) -> GRANT(2) -> IPC(3) -> RQ(4),
+    /* Step 4 & 5: Under MM(2), restore writable data/BSS/stack + patched service config and
+     * shoot down remote TLBs/I-caches; then under MM(2) -> GRANT(3) -> IPC(4) -> RQ(5),
      * atomically rotate frame ownership, process/thread generations, initial context, active
      * endpoint, clear any queued/claimed fault entry, and enqueue runnable. */
     saved_sstatus =

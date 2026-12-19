@@ -64,6 +64,8 @@ static enum syscall_abi_result file_page_transition(
     uint64_t pte = 0;
     uint64_t physical;
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     const struct pm_control_state *pm_control =
         exiting ? pm_control_runtime_state() : NULL;
     const bool exec_teardown = exiting
@@ -72,6 +74,7 @@ static enum syscall_abi_result file_page_transition(
         && pm_control->exec.caller_endpoint == (endpoint_t)args->a1;
 
     struct micros_thread_handle target_thread = {0, 0};
+    enum syscall_abi_result result = SYSCALL_ABI_OK;
 
     if (endpoint_resolve_internal(registry, context->objects, (endpoint_t)args->a1, &endpoint)
             != ENDPOINT_OK
@@ -80,14 +83,16 @@ static enum syscall_abi_result file_page_transition(
                 ? ENDPOINT_STATE_SOURCE_ONLY : ENDPOINT_STATE_ACTIVE)
         || process_resolve(context->objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
-        return SYSCALL_ABI_STATE;
+        result = SYSCALL_ABI_STATE;
+        goto out;
     }
     if (exiting) {
         target_thread = process->sole_thread;
         if (thread_resolve(context->objects, target_thread, &thread) != KERNEL_OBJECT_OK
             || !vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
             || !file_page_target_is_stopped(thread, pm, vm->endpoint, true, !exec_teardown)) {
-            return SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
+            goto out;
         }
     } else {
         if (!process_find_ipc_reply_thread(
@@ -96,14 +101,16 @@ static enum syscall_abi_result file_page_transition(
             || thread_resolve(context->objects, target_thread, &thread) != KERNEL_OBJECT_OK
             || !vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
             || !file_page_target_is_stopped(thread, vfs, vm->endpoint, false, false)) {
-            return SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
+            goto out;
         }
     }
     if (exec_teardown) {
         if (!vm_handoff_syscall_process_handles_equal(pm_control->exec.caller, endpoint->owner)
             || pm_control->exec.caller_thread.slot != process->sole_thread.slot
             || pm_control->exec.caller_thread.generation != process->sole_thread.generation) {
-            return SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
+            goto out;
         }
     } else if (exiting) {
         if (pm_control == NULL || pm_control->exit.phase != PM_CONTROL_EXIT_STOPPED
@@ -111,7 +118,8 @@ static enum syscall_abi_result file_page_transition(
             || !vm_handoff_syscall_process_handles_equal(pm_control->exit.process, endpoint->owner)
             || pm_control->exit.thread.slot != process->sole_thread.slot
             || pm_control->exit.thread.generation != process->sole_thread.generation) {
-            return SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
+            goto out;
         }
     }
     mapping = &vm->mappings[endpoint->owner.slot];
@@ -121,53 +129,61 @@ static enum syscall_abi_result file_page_transition(
         || user_address_space_active_root() != vm->root_physical_address
         || process->address_space_root == vm->root_physical_address
         || (install ? mapping->file_page != 0 : mapping->file_page != args->a2)) {
-        return SYSCALL_ABI_STATE;
+        result = SYSCALL_ABI_STATE;
+        goto out;
     }
     if (install && mapping->entry_count == MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
-        return SYSCALL_ABI_CAPACITY;
+        result = SYSCALL_ABI_CAPACITY;
+        goto out;
     }
     if (user_address_space_runtime_require_read(&runtime) != USER_ADDRESS_SPACE_OK
         || user_address_space_locate_leaf_slot_locked(&runtime, endpoint->owner, VM_FILE_ADDRESS,
                &current, &leaf, &leaf_table) != USER_ADDRESS_SPACE_OK
         || leaf_table != mapping->table_frames[USER_ADDRESS_SPACE_VM_TABLE_IMAGE]) {
-        return SYSCALL_ABI_STATE;
+        result = SYSCALL_ABI_STATE;
+        goto out;
     }
     physical = install ? args->a2 : mapping->file_page;
     if (install) {
         if (*leaf != 0 || sv39_make_leaf_pte(physical, permissions, &pte) != SV39_OK) {
-            return SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
+            goto out;
         }
         if (vm_handoff_syscall_prepare_fixed_object(vm->process, args->a3,
                 VM_FILE_PAGE_SIZE, SV39_PERMISSION_READ, &source) != VM_FIXED_OBJECT_OK) {
-            return SYSCALL_ABI_MEMORY_FAULT;
+            result = SYSCALL_ABI_MEMORY_FAULT;
+            goto out;
         }
     } else if (physical == 0) {
-        return exiting && *leaf == 0 ? SYSCALL_ABI_OK : SYSCALL_ABI_STATE;
+        result = exiting && *leaf == 0 ? SYSCALL_ABI_OK : SYSCALL_ABI_STATE;
+        goto out;
     } else if (current.kind != SV39_PTE_LEAF || current.physical_address != physical
         || current.permissions != permissions) {
-        return SYSCALL_ABI_STATE;
+        result = SYSCALL_ABI_STATE;
+        goto out;
     }
     if (frame_ownership_runtime_file_page_preflight(endpoint->owner, physical, install, &frame)
         != FRAME_OWNERSHIP_OK) {
-        return SYSCALL_ABI_STATE;
+        result = SYSCALL_ABI_STATE;
+        goto out;
     }
     if (install) {
         vm_handoff_syscall_read_fixed_object_prevalidated(&source, micros_phys_to_virt(physical));
-        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         frame_ownership_runtime_file_page_commit(endpoint->owner, frame, true);
         mapping->file_page = physical;
         *leaf = pte;
         riscv_publish_page_table_mm_locked();
-        smp_domain_lock_release(LOCK_DOMAIN_MM);
     } else {
-        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         *leaf = 0;
         mapping->file_page = 0;
         riscv_publish_page_table_mm_locked();
         frame_ownership_runtime_file_page_commit(endpoint->owner, frame, false);
-        smp_domain_lock_release(LOCK_DOMAIN_MM);
     }
-    return SYSCALL_ABI_OK;
+
+out:
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+    return result;
 }
 
 enum micros_syscall_return vm_file_syscall_handle(

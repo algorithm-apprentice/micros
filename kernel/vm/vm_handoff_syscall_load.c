@@ -26,6 +26,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_begin(
 
     vm_handoff_syscall_clear_bytes(&load_plan, sizeof(load_plan));
     vm_handoff_syscall_clear_bytes(&output_plan, sizeof(output_plan));
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     object_error = vm_handoff_syscall_prepare_fixed_object(
         context->process,
         request->output_address,
@@ -33,6 +34,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_begin(
         SV39_PERMISSION_WRITE,
         &output_plan
     );
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     if (object_error == VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
         return vm_handoff_syscall_return_result(
             frame,
