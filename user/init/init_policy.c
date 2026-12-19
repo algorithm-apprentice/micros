@@ -84,7 +84,7 @@ static bool init_run_boot_rc(
     if (
         micros_application_lstat(client, "/etc/rc", &rc_stat)
             != MICROS_APPLICATION_CLIENT_OK
-        || rc_stat.result != MICROS_VFS_RESULT_OK
+        || rc_stat.result != VFS_RESULT_OK
     ) {
         return true;
     }

@@ -103,7 +103,7 @@ static enum pm_coordinator_error sync_proc_to_vfs(
     const struct pm_process_record *rec = &table->records[slot];
     struct pm_container_proc *cp = &table->container[slot];
     uint64_t args[5] = {
-        MICROS_VFS_CONTAINER_SYNC_PROC | ((uint64_t)rec->endpoint << 32),
+        VFS_CONTAINER_SYNC_PROC | ((uint64_t)rec->endpoint << 32),
         cp->ns_pid,
         (uint64_t)cp->uts_ns | ((uint64_t)cp->pid_ns << 8) | ((uint64_t)cp->cgroup_id << 16),
         0U,
@@ -114,9 +114,9 @@ static enum pm_coordinator_error sync_proc_to_vfs(
     if (
         pm_coordinator_vfs_exchange(
             coordinator, backend, backend_context,
-            MICROS_VFS_CONTROL_SYNC_CONTAINER, args, &vfs_res
+            VFS_CONTROL_SYNC_CONTAINER, args, &vfs_res
         ) != PM_COORDINATOR_OK
-        || vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK
+        || vfs_res.result != VFS_CONTROL_RESULT_OK
     ) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
@@ -145,14 +145,14 @@ static enum pm_coordinator_error sync_hostname_to_vfs(
     const char *hn = coordinator->table->uts_ns[uts_id].hostname;
     struct pm_coordinator_control_result vfs_res;
     uint64_t lo_args[5] = {
-        MICROS_VFS_CONTAINER_SYNC_HOST_LO | ((uint64_t)uts_id << 32),
+        VFS_CONTAINER_SYNC_HOST_LO | ((uint64_t)uts_id << 32),
         pack_8bytes_le(&hn[0]),
         pack_8bytes_le(&hn[8]),
         pack_8bytes_le(&hn[16]),
         pack_8bytes_le(&hn[24]),
     };
     uint64_t hi_args[5] = {
-        MICROS_VFS_CONTAINER_SYNC_HOST_HI | ((uint64_t)uts_id << 32),
+        VFS_CONTAINER_SYNC_HOST_HI | ((uint64_t)uts_id << 32),
         pack_8bytes_le(&hn[32]),
         pack_8bytes_le(&hn[40]),
         pack_8bytes_le(&hn[48]),
@@ -162,14 +162,14 @@ static enum pm_coordinator_error sync_hostname_to_vfs(
     if (
         pm_coordinator_vfs_exchange(
             coordinator, backend, backend_context,
-            MICROS_VFS_CONTROL_SYNC_CONTAINER, lo_args, &vfs_res
+            VFS_CONTROL_SYNC_CONTAINER, lo_args, &vfs_res
         ) != PM_COORDINATOR_OK
-        || vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK
+        || vfs_res.result != VFS_CONTROL_RESULT_OK
         || pm_coordinator_vfs_exchange(
             coordinator, backend, backend_context,
-            MICROS_VFS_CONTROL_SYNC_CONTAINER, hi_args, &vfs_res
+            VFS_CONTROL_SYNC_CONTAINER, hi_args, &vfs_res
         ) != PM_COORDINATOR_OK
-        || vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK
+        || vfs_res.result != VFS_CONTROL_RESULT_OK
     ) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
@@ -203,7 +203,7 @@ static enum pm_coordinator_error sync_cgroup_to_vfs(
         name_buf[i] = cg->name[i];
     }
     uint64_t args[5] = {
-        MICROS_VFS_CONTAINER_SYNC_CGROUP | ((uint64_t)hi << 32),
+        VFS_CONTAINER_SYNC_CGROUP | ((uint64_t)hi << 32),
         packed,
         pack_8bytes_le(&name_buf[0]),
         pack_8bytes_le(&name_buf[8]),
@@ -214,9 +214,9 @@ static enum pm_coordinator_error sync_cgroup_to_vfs(
     if (
         pm_coordinator_vfs_exchange(
             coordinator, backend, backend_context,
-            MICROS_VFS_CONTROL_SYNC_CONTAINER, args, &vfs_res
+            VFS_CONTROL_SYNC_CONTAINER, args, &vfs_res
         ) != PM_COORDINATOR_OK
-        || vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK
+        || vfs_res.result != VFS_CONTROL_RESULT_OK
     ) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
@@ -286,7 +286,7 @@ enum pm_coordinator_error pm_container_sync_proc_before_activate(
         return PM_COORDINATOR_OK;
     }
     uint64_t args[5] = {
-        MICROS_VFS_CONTAINER_SYNC_PROC | ((uint64_t)child_endpoint << 32),
+        VFS_CONTAINER_SYNC_PROC | ((uint64_t)child_endpoint << 32),
         child_ns_pid,
         (uint64_t)uts_ns | ((uint64_t)pid_ns << 8) | ((uint64_t)cgroup_id << 16),
         0U,
@@ -297,9 +297,9 @@ enum pm_coordinator_error pm_container_sync_proc_before_activate(
     if (
         pm_coordinator_vfs_exchange(
             coordinator, backend, backend_context,
-            MICROS_VFS_CONTROL_SYNC_CONTAINER, args, &vfs_res
+            VFS_CONTROL_SYNC_CONTAINER, args, &vfs_res
         ) != PM_COORDINATOR_OK
-        || vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK
+        || vfs_res.result != VFS_CONTROL_RESULT_OK
     ) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
@@ -731,8 +731,8 @@ enum pm_coordinator_error pm_coordinator_container_request(
 
         if ((want_mnt || want_net) && backend != NULL && backend->call != NULL) {
             uint64_t vfs_op = want_mnt
-                ? MICROS_VFS_CONTAINER_UNSHARE_MNT
-                : MICROS_VFS_CONTAINER_UNSHARE_NET;
+                ? VFS_CONTAINER_UNSHARE_MNT
+                : VFS_CONTAINER_UNSHARE_NET;
             uint64_t vfs_args[5] = {
                 vfs_op | ((uint64_t)proc->endpoint << 32),
                 (want_mnt && want_net) ? UINT64_C(1) : UINT64_C(0),
@@ -742,23 +742,23 @@ enum pm_coordinator_error pm_coordinator_container_request(
 
             if (pm_coordinator_vfs_exchange(
                     coordinator, backend, backend_context,
-                    MICROS_VFS_CONTROL_SYNC_CONTAINER, vfs_args, &vfs_res
+                    VFS_CONTROL_SYNC_CONTAINER, vfs_args, &vfs_res
                 ) != PM_COORDINATOR_OK) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
-            if (vfs_res.result == MICROS_VFS_CONTROL_RESULT_ACCESS) {
+            if (vfs_res.result == VFS_CONTROL_RESULT_ACCESS) {
                 build_container_reply(PM_RESULT_ACCESS, 0U, 0U, 0U, &response->message);
                 return PM_COORDINATOR_OK;
             }
-            if (vfs_res.result == MICROS_VFS_CONTROL_RESULT_NO_SPACE) {
+            if (vfs_res.result == VFS_CONTROL_RESULT_NO_SPACE) {
                 build_container_reply(PM_RESULT_NO_SPACE, 0U, 0U, 0U, &response->message);
                 return PM_COORDINATOR_OK;
             }
-            if (vfs_res.result == MICROS_VFS_CONTROL_RESULT_STATE) {
+            if (vfs_res.result == VFS_CONTROL_RESULT_STATE) {
                 build_container_reply(PM_RESULT_STATE, 0U, 0U, 0U, &response->message);
                 return PM_COORDINATOR_OK;
             }
-            if (vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK) {
+            if (vfs_res.result != VFS_CONTROL_RESULT_OK) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
             if (want_mnt && want_net) {
@@ -899,26 +899,26 @@ enum pm_coordinator_error pm_coordinator_container_request(
             }
             if (backend != NULL && backend->call != NULL) {
                 uint64_t vfs_args[5] = {
-                    MICROS_VFS_CONTAINER_SET_MNT_NS | ((uint64_t)proc->endpoint << 32),
+                    VFS_CONTAINER_SET_MNT_NS | ((uint64_t)proc->endpoint << 32),
                     arg1, 0U, 0U, 0U,
                 };
                 struct pm_coordinator_control_result vfs_res;
 
                 if (pm_coordinator_vfs_exchange(
                         coordinator, backend, backend_context,
-                        MICROS_VFS_CONTROL_SYNC_CONTAINER, vfs_args, &vfs_res
+                        VFS_CONTROL_SYNC_CONTAINER, vfs_args, &vfs_res
                     ) != PM_COORDINATOR_OK) {
                     return PM_COORDINATOR_ERROR_INVARIANT;
                 }
-                if (vfs_res.result == MICROS_VFS_CONTROL_RESULT_ACCESS) {
+                if (vfs_res.result == VFS_CONTROL_RESULT_ACCESS) {
                     build_container_reply(PM_RESULT_ACCESS, 0U, 0U, 0U, &response->message);
                     return PM_COORDINATOR_OK;
                 }
-                if (vfs_res.result == MICROS_VFS_CONTROL_RESULT_STATE) {
+                if (vfs_res.result == VFS_CONTROL_RESULT_STATE) {
                     build_container_reply(PM_RESULT_BUSY, 0U, 0U, 0U, &response->message);
                     return PM_COORDINATOR_OK;
                 }
-                if (vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK) {
+                if (vfs_res.result != VFS_CONTROL_RESULT_OK) {
                     build_container_reply(PM_RESULT_NOT_FOUND, 0U, 0U, 0U, &response->message);
                     return PM_COORDINATOR_OK;
                 }
@@ -931,22 +931,22 @@ enum pm_coordinator_error pm_coordinator_container_request(
             }
             if (backend != NULL && backend->call != NULL) {
                 uint64_t vfs_args[5] = {
-                    MICROS_VFS_CONTAINER_SET_NET_NS | ((uint64_t)proc->endpoint << 32),
+                    VFS_CONTAINER_SET_NET_NS | ((uint64_t)proc->endpoint << 32),
                     arg1, 0U, 0U, 0U,
                 };
                 struct pm_coordinator_control_result vfs_res;
 
                 if (pm_coordinator_vfs_exchange(
                         coordinator, backend, backend_context,
-                        MICROS_VFS_CONTROL_SYNC_CONTAINER, vfs_args, &vfs_res
+                        VFS_CONTROL_SYNC_CONTAINER, vfs_args, &vfs_res
                     ) != PM_COORDINATOR_OK) {
                     return PM_COORDINATOR_ERROR_INVARIANT;
                 }
-                if (vfs_res.result == MICROS_VFS_CONTROL_RESULT_ACCESS) {
+                if (vfs_res.result == VFS_CONTROL_RESULT_ACCESS) {
                     build_container_reply(PM_RESULT_ACCESS, 0U, 0U, 0U, &response->message);
                     return PM_COORDINATOR_OK;
                 }
-                if (vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK) {
+                if (vfs_res.result != VFS_CONTROL_RESULT_OK) {
                     build_container_reply(PM_RESULT_NOT_FOUND, 0U, 0U, 0U, &response->message);
                     return PM_COORDINATOR_OK;
                 }

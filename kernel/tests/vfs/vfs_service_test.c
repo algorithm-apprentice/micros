@@ -23,11 +23,11 @@
 #include "micros/vfs.h"
 #include "tests/qemu/vfs_service_protocol.h"
 
-#define MICROS_VFS_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
-#define MICROS_VFS_TEST_UART_LSR UINT8_C(5)
-#define MICROS_VFS_TEST_UART_LSR_THRE UINT8_C(0x20)
-#define MICROS_VFS_TEST_UART_LSR_TEMT UINT8_C(0x40)
-#define MICROS_VFS_TEST_UART_DRAIN_LIMIT UINT64_C(1000000)
+#define VFS_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
+#define VFS_TEST_UART_LSR UINT8_C(5)
+#define VFS_TEST_UART_LSR_THRE UINT8_C(0x20)
+#define VFS_TEST_UART_LSR_TEMT UINT8_C(0x40)
+#define VFS_TEST_UART_DRAIN_LIMIT UINT64_C(1000000)
 
 static const struct micros_privilege_profile profiles[] = {
     {
@@ -337,21 +337,21 @@ static bool vfs_test_uart_is_physically_drained(void)
 
     for (
         attempt = 0;
-        attempt < MICROS_VFS_TEST_UART_DRAIN_LIMIT;
+        attempt < VFS_TEST_UART_DRAIN_LIMIT;
         ++attempt
     ) {
         __asm__ volatile("fence iorw, iorw" ::: "memory");
         if (
             (
-                uart[MICROS_VFS_TEST_UART_LSR]
+                uart[VFS_TEST_UART_LSR]
                 & (
-                    MICROS_VFS_TEST_UART_LSR_THRE
-                    | MICROS_VFS_TEST_UART_LSR_TEMT
+                    VFS_TEST_UART_LSR_THRE
+                    | VFS_TEST_UART_LSR_TEMT
                 )
             )
             == (
-                MICROS_VFS_TEST_UART_LSR_THRE
-                | MICROS_VFS_TEST_UART_LSR_TEMT
+                VFS_TEST_UART_LSR_THRE
+                | VFS_TEST_UART_LSR_TEMT
             )
         ) {
             return true;
@@ -360,7 +360,7 @@ static bool vfs_test_uart_is_physically_drained(void)
     return false;
 }
 
-_Noreturn void micros_vfs_service_test_launch(void)
+_Noreturn void vfs_service_test_launch(void)
 {
     micros_bootstrap_runtime_launch(&runtime_config);
 }
@@ -391,7 +391,7 @@ static bool vfs_test_match_report_trap(
     return (
         hart != NULL
         && frame != NULL
-        && frame->scause == MICROS_VFS_TEST_EXCEPTION_BREAKPOINT
+        && frame->scause == VFS_TEST_EXCEPTION_BREAKPOINT
         && frame->sepc == micros_vfs_service_test_report_address
         && state->bootstrap != NULL
         && state->objects != NULL
@@ -425,19 +425,19 @@ static void vfs_test_classify_report(
 )
 {
     switch (frame->a0) {
-    case MICROS_VFS_TEST_FAILURE_CONFIGURATION:
+    case VFS_TEST_FAILURE_CONFIGURATION:
         vfs_test_failure(hart, frame, "vfs-service-test-configuration");
-    case MICROS_VFS_TEST_FAILURE_READY:
+    case VFS_TEST_FAILURE_READY:
         vfs_test_failure(hart, frame, "vfs-service-test-ready");
-    case MICROS_VFS_TEST_FAILURE_FILESYSTEM:
+    case VFS_TEST_FAILURE_FILESYSTEM:
         vfs_test_failure(hart, frame, "vfs-service-test-filesystem");
-    case MICROS_VFS_TEST_FAILURE_DIRECTORY:
+    case VFS_TEST_FAILURE_DIRECTORY:
         vfs_test_failure(hart, frame, "vfs-service-test-directory");
-    case MICROS_VFS_TEST_FAILURE_CONSOLE:
+    case VFS_TEST_FAILURE_CONSOLE:
         vfs_test_failure(hart, frame, "vfs-service-test-console");
-    case MICROS_VFS_TEST_FAILURE_DRAIN:
+    case VFS_TEST_FAILURE_DRAIN:
         vfs_test_failure(hart, frame, "vfs-service-test-drain");
-    case MICROS_VFS_TEST_REPORT_MAGIC:
+    case VFS_TEST_REPORT_MAGIC:
         return;
     default:
         vfs_test_failure(hart, frame, "vfs-service-test-report");
@@ -513,8 +513,8 @@ static _Noreturn void vfs_test_shutdown(void)
     }
 }
 
-enum micros_vfs_service_test_trap_result
-micros_vfs_service_test_handle_trap(
+enum vfs_service_test_trap_result
+vfs_service_test_handle_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -522,10 +522,10 @@ micros_vfs_service_test_handle_trap(
     struct vfs_test_terminal_state state;
 
     if (!vfs_test_match_report_trap(hart, frame, &state)) {
-        return MICROS_VFS_SERVICE_TEST_TRAP_MISMATCH;
+        return VFS_SERVICE_TEST_TRAP_MISMATCH;
     }
     if (!vfs_test_authenticate_reporter(&state)) {
-        return MICROS_VFS_SERVICE_TEST_TRAP_MISMATCH;
+        return VFS_SERVICE_TEST_TRAP_MISMATCH;
     }
     vfs_test_classify_report(hart, frame);
     if (!vfs_test_terminal_state_is_valid(&state)) {

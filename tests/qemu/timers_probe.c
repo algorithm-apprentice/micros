@@ -21,7 +21,7 @@ static bool write_line(const char *text)
     }
     return micros_application_write_all(&client, 1, (const uint8_t *)text, len, &ignored)
         == MICROS_APPLICATION_CLIENT_OK
-        && ignored == MICROS_VFS_RESULT_OK;
+        && ignored == VFS_RESULT_OK;
 }
 
 static bool str_eq(const char *a, const char *b)

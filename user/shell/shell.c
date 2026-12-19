@@ -23,7 +23,7 @@ static bool shell_write(
         size,
         &result
     ) == MICROS_APPLICATION_CLIENT_OK
-        && result == MICROS_VFS_RESULT_OK;
+        && result == VFS_RESULT_OK;
 }
 
 static bool shell_write_literal(
@@ -179,7 +179,7 @@ int micros_shell_run(
                 sizeof(shell_line),
                 &read_result
             ) != MICROS_APPLICATION_CLIENT_OK
-            || read_result.result != MICROS_VFS_RESULT_OK
+            || read_result.result != VFS_RESULT_OK
             || read_result.count > sizeof(shell_line)
         ) {
             return -1;

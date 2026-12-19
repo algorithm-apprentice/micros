@@ -30,7 +30,7 @@ bool vfs_core_namespace_mount_run(
         micros_vfs_mount(
             &context->state,
             &context->backend_io
-        ) == MICROS_VFS_CORE_ERROR_INVARIANT
+        ) == VFS_CORE_ERROR_INVARIANT
         && memcmp(
             &context->state,
             &context->snapshot,
@@ -43,16 +43,16 @@ bool vfs_core_namespace_mount_run(
         micros_vfs_mount(
             &context->state,
             &context->backend_io
-        ) == MICROS_VFS_CORE_OK
+        ) == VFS_CORE_OK
         && context->backend.mount_calls == 1
-        && context->state.phase == MICROS_VFS_PHASE_MOUNTED
+        && context->state.phase == VFS_PHASE_MOUNTED
         && context->state.vnodes[0].state
-            == MICROS_VFS_VNODE_ACTIVE
+            == VFS_VNODE_ACTIVE
         && context->state.vnodes[0].mount_root
         && context->state.vnodes[0].local_reference_count == 1
         && context->state.vnodes[0].backend_reference_count == 1
-        && micros_vfs_state_validate(&context->state)
-            == MICROS_VFS_CORE_OK
+        && vfs_state_validate(&context->state)
+            == VFS_CORE_OK
     );
     return true;
 }
@@ -61,8 +61,8 @@ bool vfs_core_namespace_path_grant_precedence_run(
     struct vfs_core_test_context *context
 )
 {
-    struct micros_vfs_request selected;
-    struct micros_vfs_result_action action;
+    struct vfs_request selected;
+    struct vfs_result_action action;
     micros_grant_t stale_path;
     size_t descriptor;
     static const uint8_t root_path[] = "/";
@@ -70,24 +70,24 @@ bool vfs_core_namespace_path_grant_precedence_run(
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     for (
         descriptor = 3;
-        descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY;
+        descriptor < VFS_DESCRIPTOR_CAPACITY;
         ++descriptor
     ) {
         selected = vfs_core_test_path_request(
             context,
-            MICROS_VFS_MESSAGE_OPEN,
+            VFS_MESSAGE_OPEN,
             "/etc/motd",
-            MICROS_VFS_OPEN_READ,
+            VFS_OPEN_READ,
             0
         );
         EXPECT_TRUE(
-            micros_vfs_handle_request(
+            vfs_handle_request(
                 &context->state,
                 &selected,
                 &context->fixture.io,
                 &action
-            ) == MICROS_VFS_CORE_OK
-            && action.result == MICROS_VFS_RESULT_OK
+            ) == VFS_CORE_OK
+            && action.result == VFS_RESULT_OK
             && action.descriptor == descriptor
         );
     }
@@ -107,19 +107,19 @@ bool vfs_core_namespace_path_grant_precedence_run(
     );
     selected = vfs_core_test_request(
         context,
-        MICROS_VFS_MESSAGE_OPEN
+        VFS_MESSAGE_OPEN
     );
     selected.grant = stale_path;
     selected.path_length = sizeof(root_path);
-    selected.open_flags = MICROS_VFS_OPEN_READ;
+    selected.open_flags = VFS_OPEN_READ;
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &selected,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_GRANT
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_GRANT
     );
     return true;
 }
@@ -128,25 +128,25 @@ bool vfs_core_namespace_mutation_begin(
     struct vfs_core_test_context *context
 )
 {
-    struct micros_vfs_request selected;
-    struct micros_vfs_result_action action;
+    struct vfs_request selected;
+    struct vfs_result_action action;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     selected = vfs_core_test_path_request(
         context,
-        MICROS_VFS_MESSAGE_MKDIR,
+        VFS_MESSAGE_MKDIR,
         "tmp",
         0,
         UINT32_C(0755)
     );
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &selected,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_OK
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_OK
         && vfs_test_fixture_find_path(
             &context->fixture,
             "/tmp"
@@ -156,37 +156,37 @@ bool vfs_core_namespace_mutation_begin(
     );
     selected = vfs_core_test_path_request(
         context,
-        MICROS_VFS_MESSAGE_MKDIR,
+        VFS_MESSAGE_MKDIR,
         "/tmp/",
         0,
         UINT32_C(0700)
     );
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &selected,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_EXISTS
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_EXISTS
     );
     selected = vfs_core_test_path_request(
         context,
-        MICROS_VFS_MESSAGE_OPEN,
+        VFS_MESSAGE_OPEN,
         "tmp/note",
-        MICROS_VFS_OPEN_READ
-            | MICROS_VFS_OPEN_WRITE
-            | MICROS_VFS_OPEN_CREATE,
+        VFS_OPEN_READ
+            | VFS_OPEN_WRITE
+            | VFS_OPEN_CREATE,
         UINT32_C(0640)
     );
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &selected,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_OK
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_OK
         && action.descriptor == 3
         && action.mode
             == (
@@ -207,42 +207,42 @@ bool vfs_core_namespace_mutation_continue(
     struct vfs_core_test_context *context
 )
 {
-    struct micros_vfs_request selected;
-    struct micros_vfs_result_action action;
+    struct vfs_request selected;
+    struct vfs_result_action action;
 
     selected = vfs_core_test_path_request(
         context,
-        MICROS_VFS_MESSAGE_OPEN,
+        VFS_MESSAGE_OPEN,
         "/tmp/note",
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_EXCLUSIVE
-            | MICROS_VFS_OPEN_CREATE,
+        VFS_OPEN_READ | VFS_OPEN_EXCLUSIVE
+            | VFS_OPEN_CREATE,
         UINT32_C(0600)
     );
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &selected,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_EXISTS
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_EXISTS
     );
     selected = vfs_core_test_path_request(
         context,
-        MICROS_VFS_MESSAGE_OPEN,
+        VFS_MESSAGE_OPEN,
         "/tmp/exclusive",
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_EXCLUSIVE
-            | MICROS_VFS_OPEN_CREATE,
+        VFS_OPEN_READ | VFS_OPEN_EXCLUSIVE
+            | VFS_OPEN_CREATE,
         UINT32_C(0600)
     );
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &selected,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_OK
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_OK
         && action.descriptor == 3
         && vfs_test_fixture_find_path(
             &context->fixture,
@@ -251,33 +251,33 @@ bool vfs_core_namespace_mutation_continue(
     );
     selected = vfs_core_test_request(
         context,
-        MICROS_VFS_MESSAGE_CLOSE
+        VFS_MESSAGE_CLOSE
     );
     selected.descriptor = 3;
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &selected,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_OK
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_OK
     );
     selected = vfs_core_test_path_request(
         context,
-        MICROS_VFS_MESSAGE_OPEN,
+        VFS_MESSAGE_OPEN,
         "/tmp/missing/",
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_CREATE,
+        VFS_OPEN_READ | VFS_OPEN_CREATE,
         UINT32_C(0600)
     );
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &selected,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_NOT_DIRECTORY
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_NOT_DIRECTORY
         && vfs_test_fixture_find_path(
             &context->fixture,
             "/tmp/missing"
@@ -285,38 +285,38 @@ bool vfs_core_namespace_mutation_continue(
     );
     selected = vfs_core_test_path_request(
         context,
-        MICROS_VFS_MESSAGE_CHDIR,
+        VFS_MESSAGE_CHDIR,
         "/tmp",
         0,
         0
     );
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &selected,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_OK
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_OK
         && context->state.processes[
             context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
         ].working_directory_vnode != 1
     );
     selected = vfs_core_test_path_request(
         context,
-        MICROS_VFS_MESSAGE_OPEN,
+        VFS_MESSAGE_OPEN,
         "note",
-        MICROS_VFS_OPEN_READ,
+        VFS_OPEN_READ,
         0
     );
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &selected,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_OK
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_OK
         && action.descriptor == 3
     );
     return true;
@@ -326,29 +326,29 @@ bool vfs_core_namespace_mutation_finish(
     struct vfs_core_test_context *context
 )
 {
-    struct micros_vfs_request selected =
+    struct vfs_request selected =
         vfs_core_test_path_request(
             context,
-            MICROS_VFS_MESSAGE_CHDIR,
+            VFS_MESSAGE_CHDIR,
             "/",
             0,
             0
         );
     const size_t app_slot = context->application_endpoint
         & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
-    struct micros_vfs_result_action action;
+    struct vfs_result_action action;
 
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &selected,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_OK
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_OK
         && context->state.processes[app_slot].working_directory_vnode == 1
-        && micros_vfs_state_validate(&context->state)
-            == MICROS_VFS_CORE_OK
+        && vfs_state_validate(&context->state)
+            == VFS_CORE_OK
         && context->note
             == vfs_test_fixture_find_path(
                 &context->fixture,
@@ -360,13 +360,13 @@ bool vfs_core_namespace_mutation_finish(
         uint16_t tmp_vnode;
 
         selected = vfs_core_test_path_request(
-            context, MICROS_VFS_MESSAGE_CHDIR, "/tmp", 0, 0
+            context, VFS_MESSAGE_CHDIR, "/tmp", 0, 0
         );
         EXPECT_TRUE(
-            micros_vfs_handle_request(
+            vfs_handle_request(
                 &context->state, &selected, &context->fixture.io, &action
-            ) == MICROS_VFS_CORE_OK
-            && action.result == MICROS_VFS_RESULT_OK
+            ) == VFS_CORE_OK
+            && action.result == VFS_RESULT_OK
             && vfs_test_fixture_revoke_application_grant(&context->fixture, selected.grant)
         );
         tmp_vnode = context->state.processes[app_slot].working_directory_vnode;
@@ -374,15 +374,15 @@ bool vfs_core_namespace_mutation_finish(
         /* Inject PUTNODE failure on releasing /tmp during chdir("/");
          * working_directory_vnode must remain tmp_vnode (not prematurely published to 1). */
         context->fixture.inject_ramfs_result = true;
-        context->fixture.injected_ramfs_operation = MICROS_VFS_RAMFS_PUTNODE;
+        context->fixture.injected_ramfs_operation = VFS_RAMFS_PUTNODE;
         context->fixture.injected_ramfs_result = RAMFS_RESULT_STATE;
         selected = vfs_core_test_path_request(
-            context, MICROS_VFS_MESSAGE_CHDIR, "/", 0, 0
+            context, VFS_MESSAGE_CHDIR, "/", 0, 0
         );
         EXPECT_TRUE(
-            micros_vfs_handle_request(
+            vfs_handle_request(
                 &context->state, &selected, &context->fixture.io, &action
-            ) == MICROS_VFS_CORE_ERROR_INVARIANT
+            ) == VFS_CORE_ERROR_INVARIANT
             && context->state.processes[app_slot].working_directory_vnode == tmp_vnode
             && vfs_test_fixture_revoke_application_grant(&context->fixture, selected.grant)
         );

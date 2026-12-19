@@ -10,7 +10,7 @@
 #include "lib/runtime/memory.h"
 
 enum {
-    DIR_RECORD_BATCH_MAX = MICROS_VFS_TRANSFER_MAX / MICROS_VFS_DIRECTORY_RECORD_SIZE,
+    DIR_RECORD_BATCH_MAX = VFS_TRANSFER_MAX / VFS_DIRECTORY_RECORD_SIZE,
 };
 
 struct __micros_dir {
@@ -18,7 +18,7 @@ struct __micros_dir {
     size_t count;
     size_t index;
     uint64_t next_ino;
-    struct micros_vfs_directory_record records[DIR_RECORD_BATCH_MAX];
+    struct vfs_directory_record records[DIR_RECORD_BATCH_MAX];
     struct dirent current;
 };
 
@@ -40,8 +40,8 @@ _Static_assert(
     offsetof(struct posix_dent, d_ino) == 0
         && offsetof(struct posix_dent, d_reclen) == 8
         && offsetof(struct posix_dent, d_type) == 10
-        && offsetof(struct posix_dent, d_name) == MICROS_VFS_POSIX_DENT_HEADER_SIZE
-        && _Alignof(struct posix_dent) == MICROS_VFS_POSIX_DENT_ALIGN,
+        && offsetof(struct posix_dent, d_name) == VFS_POSIX_DENT_HEADER_SIZE
+        && _Alignof(struct posix_dent) == VFS_POSIX_DENT_ALIGN,
     "struct posix_dent layout must match VFS POSIX getdents wire packing"
 );
 
@@ -103,7 +103,7 @@ DIR *opendir(const char *name)
 
 struct dirent *readdir(DIR *dirp)
 {
-    const struct micros_vfs_directory_record *rec;
+    const struct vfs_directory_record *rec;
 
     if (dirp == NULL) {
         errno = EBADF;
@@ -121,9 +121,9 @@ struct dirent *readdir(DIR *dirp)
         }
         err = micros_application_getdents(
             client, (uint32_t)dirp->fd,
-            DIR_RECORD_BATCH_MAX * MICROS_VFS_DIRECTORY_RECORD_SIZE, &res
+            DIR_RECORD_BATCH_MAX * VFS_DIRECTORY_RECORD_SIZE, &res
         );
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
             micros_posix_release_client(slot);
             (void)micros_posix_fail_vfs(err, res.result);
             return NULL;
@@ -132,7 +132,7 @@ struct dirent *readdir(DIR *dirp)
             micros_posix_release_client(slot);
             return NULL;
         }
-        dirp->count = res.count / MICROS_VFS_DIRECTORY_RECORD_SIZE;
+        dirp->count = res.count / VFS_DIRECTORY_RECORD_SIZE;
         if (dirp->count > DIR_RECORD_BATCH_MAX) {
             dirp->count = DIR_RECORD_BATCH_MAX;
         }
@@ -213,7 +213,7 @@ ssize_t posix_getdents(int fildes, void *buf, size_t nbyte, int flags)
     if (nbyte > 0 && buf == NULL) {
         return micros_posix_set_errno(EFAULT);
     }
-    chunk = nbyte > MICROS_VFS_TRANSFER_MAX ? MICROS_VFS_TRANSFER_MAX : nbyte;
+    chunk = nbyte > VFS_TRANSFER_MAX ? VFS_TRANSFER_MAX : nbyte;
     if (chunk > 0) {
         client = micros_posix_acquire_client(&slot);
         if (client == NULL) {
@@ -221,18 +221,18 @@ ssize_t posix_getdents(int fildes, void *buf, size_t nbyte, int flags)
         }
     }
     err = micros_application_getdents_posix(client, (uint32_t)fildes, chunk, &res);
-    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == MICROS_VFS_RESULT_OK && res.count > 0) {
+    if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK && res.count > 0) {
         (void)micros_runtime_memcpy(buf, client->page, res.count);
     }
     if (slot >= 0) {
         micros_posix_release_client(slot);
     }
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         if (err == MICROS_APPLICATION_CLIENT_OK) {
-            if (res.result == MICROS_VFS_RESULT_ACCESS) {
+            if (res.result == VFS_RESULT_ACCESS) {
                 return micros_posix_set_errno(EBADF);
             }
-            if (res.result == MICROS_VFS_RESULT_RANGE) {
+            if (res.result == VFS_RESULT_RANGE) {
                 return micros_posix_set_errno(EINVAL);
             }
         }

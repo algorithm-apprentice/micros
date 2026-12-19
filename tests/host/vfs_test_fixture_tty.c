@@ -12,8 +12,8 @@ static bool tty_id_is_used(const struct vfs_test_fixture *fixture, uint64_t id)
 
 static void tty_submit_read(
     struct vfs_test_fixture *fixture,
-    const struct micros_vfs_tty_request *request,
-    struct micros_vfs_tty_response *response
+    const struct vfs_tty_request *request,
+    struct vfs_tty_response *response
 )
 {
     struct vfs_test_backend_grant *grant;
@@ -74,8 +74,8 @@ static void tty_submit_read(
 
 static void tty_submit_write(
     struct vfs_test_fixture *fixture,
-    const struct micros_vfs_tty_request *request,
-    struct micros_vfs_tty_response *response
+    const struct vfs_tty_request *request,
+    struct vfs_tty_response *response
 )
 {
     struct vfs_test_backend_grant *grant;
@@ -128,8 +128,8 @@ static void tty_submit_write(
 
 static void tty_cancel(
     struct vfs_test_fixture *fixture,
-    const struct micros_vfs_tty_request *request,
-    struct micros_vfs_tty_response *response
+    const struct vfs_tty_request *request,
+    struct vfs_tty_response *response
 )
 {
     if (
@@ -155,8 +155,8 @@ static void tty_cancel(
 
 static void tty_collect(
     struct vfs_test_fixture *fixture,
-    const struct micros_vfs_tty_request *request,
-    struct micros_vfs_tty_response *response
+    const struct vfs_tty_request *request,
+    struct vfs_tty_response *response
 )
 {
     if (
@@ -197,10 +197,10 @@ static void tty_collect(
         : TTY_RESULT_REQUEST;
 }
 
-enum micros_vfs_backend_status vfs_test_fixture_tty_call(
+enum vfs_backend_status vfs_test_fixture_tty_call(
     void *context,
-    const struct micros_vfs_tty_request *request,
-    struct micros_vfs_tty_response *response
+    const struct vfs_tty_request *request,
+    struct vfs_tty_response *response
 )
 {
     struct vfs_test_fixture *fixture = context;
@@ -211,7 +211,7 @@ enum micros_vfs_backend_status vfs_test_fixture_tty_call(
         || request == NULL
         || response == NULL
     ) {
-        return MICROS_VFS_BACKEND_INVARIANT;
+        return VFS_BACKEND_INVARIANT;
     }
     memset(response, 0, sizeof(*response));
     response->request_id = request->request_id;
@@ -221,41 +221,41 @@ enum micros_vfs_backend_status vfs_test_fixture_tty_call(
     ) {
         fixture->inject_tty_result = false;
         response->result = fixture->injected_tty_result;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
     switch (request->operation) {
-    case MICROS_VFS_TTY_SUBMIT_READ:
+    case VFS_TTY_SUBMIT_READ:
         tty_submit_read(fixture, request, response);
         break;
-    case MICROS_VFS_TTY_SUBMIT_WRITE:
+    case VFS_TTY_SUBMIT_WRITE:
         tty_submit_write(fixture, request, response);
         break;
-    case MICROS_VFS_TTY_CANCEL:
+    case VFS_TTY_CANCEL:
         tty_cancel(fixture, request, response);
         break;
-    case MICROS_VFS_TTY_COLLECT:
+    case VFS_TTY_COLLECT:
         tty_collect(fixture, request, response);
         break;
-    case MICROS_VFS_TTY_SET_TERMIOS:
+    case VFS_TTY_SET_TERMIOS:
         response->result = vfs_test_fixture_lookup_backend_grant(
             fixture, request->grant, fixture->tty_endpoint, MICROS_GRANT_PERMISSION_READ,
             sizeof(struct termios_wire)
         ) != NULL ? TTY_RESULT_OK : TTY_RESULT_GRANT;
         break;
-    case MICROS_VFS_TTY_SET_WINSIZE:
+    case VFS_TTY_SET_WINSIZE:
         response->result = TTY_RESULT_OK;
         response->transferred_count = request->count != fixture->tty_winsize_packed ? 1 : 0;
         fixture->tty_winsize_packed = request->count;
         break;
-    case MICROS_VFS_TTY_GET_WINSIZE:
+    case VFS_TTY_GET_WINSIZE:
         response->result = TTY_RESULT_OK;
         response->transferred_count = fixture->tty_winsize_packed;
         break;
-    case MICROS_VFS_TTY_DRAIN:
+    case VFS_TTY_DRAIN:
         ++fixture->tty_drain_calls;
         response->result = fixture->tty_output_busy ? TTY_RESULT_AGAIN : TTY_RESULT_OK;
         break;
-    case MICROS_VFS_TTY_FLOW:
+    case VFS_TTY_FLOW:
         fixture->tty_last_flow_action = request->flags;
         if (request->flags == TERMIOS_TCOOFF) {
             fixture->tty_output_stopped = true;
@@ -265,20 +265,20 @@ enum micros_vfs_backend_status vfs_test_fixture_tty_call(
         response->result = request->flags <= TERMIOS_TCION
             ? TTY_RESULT_OK : TTY_RESULT_MALFORMED;
         break;
-    case MICROS_VFS_TTY_CLOCK:
+    case VFS_TTY_CLOCK:
         response->result = TTY_RESULT_OK;
         response->transferred_count = fixture->tty_ticks;
         break;
-    case MICROS_VFS_TTY_POLL:
+    case VFS_TTY_POLL:
         response->result = TTY_RESULT_OK;
         response->transferred_count = fixture->tty_poll_ready ? 1 : 0;
         break;
-    case MICROS_VFS_TTY_GET_TERMIOS:
-    case MICROS_VFS_TTY_FLUSH:
+    case VFS_TTY_GET_TERMIOS:
+    case VFS_TTY_FLUSH:
         response->result = TTY_RESULT_BAD_TYPE;
         break;
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)
-    case MICROS_VFS_TTY_TEST_DRAIN:
+    case VFS_TTY_TEST_DRAIN:
         if (fixture->pending_read.active || fixture->pending_write.active
             || fixture->read_completion.active || fixture->write_completion.active) {
             response->result = TTY_RESULT_STATE;
@@ -291,9 +291,9 @@ enum micros_vfs_backend_status vfs_test_fixture_tty_call(
         break;
 #endif
     default:
-        return MICROS_VFS_BACKEND_INVARIANT;
+        return VFS_BACKEND_INVARIANT;
     }
-    return MICROS_VFS_BACKEND_OK;
+    return VFS_BACKEND_OK;
 }
 
 bool vfs_test_fixture_complete_read(

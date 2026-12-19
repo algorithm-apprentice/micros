@@ -180,10 +180,10 @@ static bool run_malformed_pm(struct elf_spawn_model_context *context)
 static bool run_invalid_control(struct elf_spawn_model_context *context)
 {
     bool vm = context->operation == ELF_MODEL_INVALID_VM;
-    uint32_t command = vm ? VM_CONTROL_COMMIT_LOAD : MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS;
+    uint32_t command = vm ? VM_CONTROL_COMMIT_LOAD : VFS_CONTROL_PREPARE_DESCRIPTORS;
     struct micros_ipc_message message = {
         .source = ELF_MODEL_PM,
-        .type = vm ? VM_MESSAGE_PM_CONTROL : MICROS_VFS_MESSAGE_PM_CONTROL,
+        .type = vm ? VM_MESSAGE_PM_CONTROL : VFS_MESSAGE_PM_CONTROL,
         .reply_token = context->operation_reply,
     };
     struct micros_ipc_message reply;
@@ -205,15 +205,15 @@ static bool run_invalid_control(struct elf_spawn_model_context *context)
             vm_service_handle_message(&context->vm_service, elf_model_vm_backend(), context,
                 &message, &reply) == VM_SERVICE_OK);
     } else {
-        struct micros_vfs_service_reply_action action;
+        struct vfs_service_reply_action action;
 
         ELF_MODEL_EXPECT(context,
-            micros_vfs_service_handle_message(&context->vfs, &message, &context->filesystem.io, &action)
-                == MICROS_VFS_SERVICE_OK && action.active && action.reply_token == message.reply_token);
+            vfs_service_handle_message(&context->vfs, &message, &context->filesystem.io, &action)
+                == VFS_SERVICE_OK && action.active && action.reply_token == message.reply_token);
         reply = action.message;
     }
     ELF_MODEL_EXPECT(context,
-        reply.type == (vm ? VM_MESSAGE_PM_CONTROL_RESULT : MICROS_VFS_MESSAGE_PM_CONTROL_RESULT)
+        reply.type == (vm ? VM_MESSAGE_PM_CONTROL_RESULT : VFS_MESSAGE_PM_CONTROL_RESULT)
         && elf_model_read_word(&reply.payload[0]) == (UINT64_C(1) | (uint64_t)command << 32)
         && elf_model_read_word(&reply.payload[8]) == (uint32_t)expected
         && vm_core_test_bytes_are_zero(&reply.payload[16], 32));

@@ -27,7 +27,7 @@ static bool write_line(const char *text)
     }
     return micros_application_write_all(&client, 1, (const uint8_t *)text, len, &ignored)
         == MICROS_APPLICATION_CLIENT_OK
-        && ignored == MICROS_VFS_RESULT_OK;
+        && ignored == VFS_RESULT_OK;
 }
 
 static void handle_usr1(uint32_t signo, struct micros_signal_frame *frame)
@@ -244,7 +244,7 @@ static bool check_ipc_eintr(void)
     /* 1. Interrupt a child blocked in VFS pipe read with SIGUSR1 -> VFS returns INTERRUPTED. */
     if (
         micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -252,7 +252,7 @@ static bool check_ipc_eintr(void)
     w0 = vr.mode;
     if (
         micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -272,13 +272,13 @@ static bool check_ipc_eintr(void)
         if (
             micros_application_write(&client, w0, (const uint8_t *)"R", 1, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
         ) {
             micros_application_exit(11);
         }
         if (
             micros_application_read(&client, r1, 4, &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_INTERRUPTED
+            || vr.result != VFS_RESULT_INTERRUPTED
             || usr1_count != 1
         ) {
             micros_application_exit(12);
@@ -290,7 +290,7 @@ static bool check_ipc_eintr(void)
     (void)micros_application_close(r1, &vr);
     if (
         micros_application_read(&client, r0, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || vr.count != 1
     ) {
         return false;
@@ -315,7 +315,7 @@ static bool check_ipc_eintr(void)
     /* 2. Interrupt a child blocked in PM wait() with SIGUSR1 -> PM wait returns INTERRUPTED! */
     if (
         micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -336,7 +336,7 @@ static bool check_ipc_eintr(void)
         (void)micros_application_close(r0, &vr);
         if (
             micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
         ) {
             micros_application_exit(20);
         }
@@ -384,7 +384,7 @@ static bool check_ipc_eintr(void)
     (void)micros_application_close(w0, &vr);
     if (
         micros_application_read(&client, r0, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -432,7 +432,7 @@ static bool check_job_control_chld_and_kill(void)
 
         if (
             micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
         ) {
             return false;
         }
@@ -440,7 +440,7 @@ static bool check_job_control_chld_and_kill(void)
         w0 = vr.mode;
         if (
             micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
         ) {
             return false;
         }
@@ -458,7 +458,7 @@ static bool check_job_control_chld_and_kill(void)
             (void)micros_application_write(&client, w0, (const uint8_t *)"S", 1, &vr);
             if (
                 micros_application_read(&client, r1, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-                || vr.result != MICROS_VFS_RESULT_OK
+                || vr.result != VFS_RESULT_OK
                 || client.page[0] != 'G'
             ) {
                 micros_application_exit(61);
@@ -472,7 +472,7 @@ static bool check_job_control_chld_and_kill(void)
         (void)micros_application_close(r1, &vr);
         if (
             micros_application_read(&client, r0, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || micros_application_kill(child_pid, MICROS_SIGSTOP, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
@@ -484,7 +484,7 @@ static bool check_job_control_chld_and_kill(void)
             || pm.exit_code != MICROS_SIGSTOP
             || micros_application_write(&client, w1, (const uint8_t *)"G", 1, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || micros_application_kill(child_pid, MICROS_SIGCONT, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
@@ -495,7 +495,7 @@ static bool check_job_control_chld_and_kill(void)
             || pm.exit_kind != PM_EXIT_CONTINUED
             || pm.exit_code != MICROS_SIGCONT
             || micros_application_read(&client, r0, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || client.page[0] != 'A'
         ) {
             return false;
@@ -781,7 +781,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
 
         if (
             micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
         ) {
             return false;
         }
@@ -802,7 +802,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
         /* Pipe EOF confirms child exited and is now exiting/zombie before wait() reaps it. */
         if (
             micros_application_read(&client, zr, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || vr.count != 0
             || micros_application_close(zr, &vr) != MICROS_APPLICATION_CLIENT_OK
             || micros_application_kill(child_pid, 0, &pm) != MICROS_APPLICATION_CLIENT_OK

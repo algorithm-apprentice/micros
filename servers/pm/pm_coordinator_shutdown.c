@@ -46,7 +46,7 @@ static enum pm_coordinator_error shutdown_quiesce_and_reset(
     if (backend->call != NULL) {
         (void)pm_coordinator_vfs_exchange(
             coordinator, backend, backend_context,
-            MICROS_VFS_CONTROL_QUIESCE, zero_args, &vfs_res
+            VFS_CONTROL_QUIESCE, zero_args, &vfs_res
         );
     }
     if (backend->system_shutdown != NULL) {

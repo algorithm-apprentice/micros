@@ -46,7 +46,7 @@ static bool write_stdout(const char *text)
     }
     return micros_application_write_all(
         &client, 1, (const uint8_t *)text, len, &vfs_res
-    ) == MICROS_APPLICATION_CLIENT_OK && vfs_res == MICROS_VFS_RESULT_OK;
+    ) == MICROS_APPLICATION_CLIENT_OK && vfs_res == VFS_RESULT_OK;
 }
 
 static bool write_via_direct_mmap_grant(uint64_t mapped_addr, const char *text)
@@ -67,8 +67,8 @@ static bool write_via_direct_mmap_grant(uint64_t mapped_addr, const char *text)
     ) != MICROS_SYSCALL_ABI_OK) {
         return false;
     }
-    msg.type = MICROS_VFS_MESSAGE_WRITE;
-    write_u32_le(&msg.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    msg.type = VFS_MESSAGE_WRITE;
+    write_u32_le(&msg.payload[0], VFS_PROTOCOL_VERSION);
     write_u32_le(&msg.payload[8], 1);
     write_u32_le(&msg.payload[12], grant);
     write_u32_le(&msg.payload[24], (uint32_t)len);
@@ -78,8 +78,8 @@ static bool write_via_direct_mmap_grant(uint64_t mapped_addr, const char *text)
     }
     return status == MICROS_SYSCALL_ABI_OK
         && msg.source == micros_application_vfs_endpoint
-        && msg.type == MICROS_VFS_MESSAGE_RESULT
-        && (int32_t)read_u32_le(&msg.payload[8]) == MICROS_VFS_RESULT_OK;
+        && msg.type == VFS_MESSAGE_RESULT
+        && (int32_t)read_u32_le(&msg.payload[8]) == VFS_RESULT_OK;
 }
 
 static bool run_child_expect(

@@ -52,8 +52,8 @@ bool reference_find_process(const struct reference_state *reference, micros_endp
                             size_t *slot) {
     size_t index = reference_endpoint_slot(endpoint);
 
-    if (index < MICROS_VFS_PROCESS_CAPACITY &&
-        reference->processes[index].state == MICROS_VFS_PROCESS_ACTIVE &&
+    if (index < VFS_PROCESS_CAPACITY &&
+        reference->processes[index].state == VFS_PROCESS_ACTIVE &&
         reference->processes[index].endpoint == endpoint) {
         *slot = index;
         return true;
@@ -64,8 +64,8 @@ bool reference_find_process(const struct reference_state *reference, micros_endp
 static bool reference_find_free_open_file(const struct reference_state *reference, size_t *slot) {
     size_t index;
 
-    for (index = 0; index < MICROS_VFS_OPEN_FILE_CAPACITY; ++index) {
-        if (reference->open_files[index].state == MICROS_VFS_OPEN_FILE_FREE) {
+    for (index = 0; index < VFS_OPEN_FILE_CAPACITY; ++index) {
+        if (reference->open_files[index].state == VFS_OPEN_FILE_FREE) {
             *slot = index;
             return true;
         }
@@ -73,11 +73,11 @@ static bool reference_find_free_open_file(const struct reference_state *referenc
     return false;
 }
 
-static bool reference_find_free_descriptor(const struct micros_vfs_process_record *process,
+static bool reference_find_free_descriptor(const struct vfs_process_record *process,
                                            size_t *descriptor) {
     size_t index;
 
-    for (index = 0; index < MICROS_VFS_DESCRIPTOR_CAPACITY; ++index) {
+    for (index = 0; index < VFS_DESCRIPTOR_CAPACITY; ++index) {
         if (process->descriptors[index] == 0) {
             *descriptor = index;
             return true;
@@ -90,8 +90,8 @@ static bool reference_find_vnode(const struct reference_state *reference, uint64
                                  size_t *slot) {
     size_t index;
 
-    for (index = 0; index < MICROS_VFS_VNODE_CAPACITY; ++index) {
-        if (reference->vnodes[index].state == MICROS_VFS_VNODE_ACTIVE &&
+    for (index = 0; index < VFS_VNODE_CAPACITY; ++index) {
+        if (reference->vnodes[index].state == VFS_VNODE_ACTIVE &&
             reference->vnodes[index].node == node) {
             *slot = index;
             return true;
@@ -103,8 +103,8 @@ static bool reference_find_vnode(const struct reference_state *reference, uint64
 static bool reference_find_free_vnode(const struct reference_state *reference, size_t *slot) {
     size_t index;
 
-    for (index = 1; index < MICROS_VFS_VNODE_CAPACITY; ++index) {
-        if (reference->vnodes[index].state == MICROS_VFS_VNODE_FREE) {
+    for (index = 1; index < VFS_VNODE_CAPACITY; ++index) {
+        if (reference->vnodes[index].state == VFS_VNODE_FREE) {
             *slot = index;
             return true;
         }
@@ -114,7 +114,7 @@ static bool reference_find_free_vnode(const struct reference_state *reference, s
 
 static bool reference_integrate_vnode(struct vfs_model *selected, uint64_t node, uint32_t mode,
                                       uint64_t size, size_t *slot) {
-    struct micros_vfs_vnode *vnode;
+    struct vfs_vnode *vnode;
 
     if (reference_find_vnode(&selected->reference, node, slot)) {
         vnode = &selected->reference.vnodes[*slot];
@@ -128,8 +128,8 @@ static bool reference_integrate_vnode(struct vfs_model *selected, uint64_t node,
     if (!reference_find_free_vnode(&selected->reference, slot)) {
         return false;
     }
-    selected->reference.vnodes[*slot] = (struct micros_vfs_vnode){
-        .state = MICROS_VFS_VNODE_ACTIVE,
+    selected->reference.vnodes[*slot] = (struct vfs_vnode){
+        .state = VFS_VNODE_ACTIVE,
         .node = node,
         .mode = mode,
         .local_reference_count = 1,
@@ -141,10 +141,10 @@ static bool reference_integrate_vnode(struct vfs_model *selected, uint64_t node,
 
 static bool reference_release_vnode(struct vfs_model *selected, size_t slot) {
     struct reference_state *reference = &selected->reference;
-    struct micros_vfs_vnode *vnode;
+    struct vfs_vnode *vnode;
 
-    if (slot >= MICROS_VFS_VNODE_CAPACITY ||
-        reference->vnodes[slot].state != MICROS_VFS_VNODE_ACTIVE ||
+    if (slot >= VFS_VNODE_CAPACITY ||
+        reference->vnodes[slot].state != VFS_VNODE_ACTIVE ||
         reference->vnodes[slot].local_reference_count == 0) {
         return false;
     }
@@ -155,7 +155,7 @@ static bool reference_release_vnode(struct vfs_model *selected, size_t slot) {
             return false;
         }
         memset(vnode, 0, sizeof(*vnode));
-    } else if (vnode->backend_reference_count > MICROS_VFS_BACKEND_REFERENCE_THRESHOLD) {
+    } else if (vnode->backend_reference_count > VFS_BACKEND_REFERENCE_THRESHOLD) {
         vnode->backend_reference_count = 1;
         ++selected->coverage.threshold_cleanup;
     }
@@ -167,12 +167,12 @@ bool reference_close(struct vfs_model *selected, micros_endpoint_t endpoint,
     struct reference_state *reference = &selected->reference;
     size_t process_slot;
     uint16_t open_file_reference;
-    struct micros_vfs_open_file *open_file;
+    struct vfs_open_file *open_file;
     size_t vnode_slot = 0;
     bool release_vnode = false;
 
     if (!reference_find_process(reference, endpoint, &process_slot) ||
-        descriptor >= MICROS_VFS_DESCRIPTOR_CAPACITY) {
+        descriptor >= VFS_DESCRIPTOR_CAPACITY) {
         return false;
     }
     open_file_reference = reference->processes[process_slot].descriptors[descriptor];
@@ -188,7 +188,7 @@ bool reference_close(struct vfs_model *selected, micros_endpoint_t endpoint,
     if (open_file->reference_count != 0) {
         return true;
     }
-    if (open_file->kind == MICROS_VFS_OBJECT_RAMFS) {
+    if (open_file->kind == VFS_OBJECT_RAMFS) {
         vnode_slot = open_file->vnode - 1;
         release_vnode = true;
     }
@@ -201,42 +201,42 @@ bool reference_attach(struct reference_state *reference, micros_endpoint_t endpo
     size_t open_file_slots[3];
     size_t index;
 
-    if (process_slot >= MICROS_VFS_PROCESS_CAPACITY ||
-        reference->processes[process_slot].state != MICROS_VFS_PROCESS_FREE) {
+    if (process_slot >= VFS_PROCESS_CAPACITY ||
+        reference->processes[process_slot].state != VFS_PROCESS_FREE) {
         return false;
     }
     for (index = 0; index < 3; ++index) {
         if (!reference_find_free_open_file(reference, &open_file_slots[index])) {
             return false;
         }
-        reference->open_files[open_file_slots[index]].state = MICROS_VFS_OPEN_FILE_ACTIVE;
+        reference->open_files[open_file_slots[index]].state = VFS_OPEN_FILE_ACTIVE;
     }
     memset(&reference->open_files[open_file_slots[0]], 0,
            sizeof(reference->open_files[open_file_slots[0]]));
-    reference->open_files[open_file_slots[0]] = (struct micros_vfs_open_file){
-        .state = MICROS_VFS_OPEN_FILE_ACTIVE,
-        .kind = MICROS_VFS_OBJECT_CONSOLE,
-        .access = MICROS_VFS_ACCESS_READ,
-        .open_flags = MICROS_VFS_OPEN_READ,
+    reference->open_files[open_file_slots[0]] = (struct vfs_open_file){
+        .state = VFS_OPEN_FILE_ACTIVE,
+        .kind = VFS_OBJECT_CONSOLE,
+        .access = VFS_ACCESS_READ,
+        .open_flags = VFS_OPEN_READ,
         .reference_count = 1,
     };
-    reference->open_files[open_file_slots[1]] = (struct micros_vfs_open_file){
-        .state = MICROS_VFS_OPEN_FILE_ACTIVE,
-        .kind = MICROS_VFS_OBJECT_CONSOLE,
-        .access = MICROS_VFS_ACCESS_WRITE,
-        .open_flags = MICROS_VFS_OPEN_WRITE,
+    reference->open_files[open_file_slots[1]] = (struct vfs_open_file){
+        .state = VFS_OPEN_FILE_ACTIVE,
+        .kind = VFS_OBJECT_CONSOLE,
+        .access = VFS_ACCESS_WRITE,
+        .open_flags = VFS_OPEN_WRITE,
         .reference_count = 1,
     };
     reference->open_files[open_file_slots[2]] = reference->open_files[open_file_slots[1]];
-    reference->processes[process_slot] = (struct micros_vfs_process_record){
-        .state = MICROS_VFS_PROCESS_ACTIVE,
+    reference->processes[process_slot] = (struct vfs_process_record){
+        .state = VFS_PROCESS_ACTIVE,
         .endpoint = endpoint,
         .root_vnode = 1,
         .working_directory_vnode = 1,
         .pgid = 1,
         .sid = 1,
         .has_ctty = true,
-        .umask = MICROS_VFS_DEFAULT_UMASK,
+        .umask = VFS_DEFAULT_UMASK,
     };
     for (index = 0; index < 3; ++index) {
         reference->processes[process_slot].descriptors[index] =
@@ -258,7 +258,7 @@ bool reference_detach(struct vfs_model *selected, micros_endpoint_t endpoint) {
     }
     root_slot = reference->processes[process_slot].root_vnode - 1;
     cwd_slot = reference->processes[process_slot].working_directory_vnode - 1;
-    for (descriptor = 0; descriptor < MICROS_VFS_DESCRIPTOR_CAPACITY; ++descriptor) {
+    for (descriptor = 0; descriptor < VFS_DESCRIPTOR_CAPACITY; ++descriptor) {
         if (reference->processes[process_slot].descriptors[descriptor] != 0 &&
             !reference_close(selected, endpoint, (uint32_t)descriptor)) {
             return false;
@@ -279,7 +279,7 @@ bool reference_open(struct vfs_model *selected, micros_endpoint_t endpoint, uint
     size_t descriptor;
     size_t open_file_slot;
     size_t vnode_slot;
-    uint32_t access = open_flags & MICROS_VFS_ACCESS_DEFINED_MASK;
+    uint32_t access = open_flags & VFS_ACCESS_DEFINED_MASK;
 
     if (!reference_find_process(&selected->reference, endpoint, &process_slot) ||
         !reference_find_free_descriptor(&selected->reference.processes[process_slot],
@@ -289,9 +289,9 @@ bool reference_open(struct vfs_model *selected, micros_endpoint_t endpoint, uint
         !reference_integrate_vnode(selected, node, mode, size, &vnode_slot)) {
         return false;
     }
-    selected->reference.open_files[open_file_slot] = (struct micros_vfs_open_file){
-        .state = MICROS_VFS_OPEN_FILE_ACTIVE,
-        .kind = MICROS_VFS_OBJECT_RAMFS,
+    selected->reference.open_files[open_file_slot] = (struct vfs_open_file){
+        .state = VFS_OPEN_FILE_ACTIVE,
+        .kind = VFS_OBJECT_RAMFS,
         .access = access,
         .open_flags = open_flags,
         .reference_count = 1,
@@ -311,8 +311,8 @@ bool reference_share(struct reference_state *reference, micros_endpoint_t source
 
     if (!reference_find_process(reference, source, &source_slot) ||
         !reference_find_process(reference, destination, &destination_slot) ||
-        destination_descriptor >= MICROS_VFS_DESCRIPTOR_CAPACITY ||
-        source_descriptor >= MICROS_VFS_DESCRIPTOR_CAPACITY ||
+        destination_descriptor >= VFS_DESCRIPTOR_CAPACITY ||
+        source_descriptor >= VFS_DESCRIPTOR_CAPACITY ||
         reference->processes[destination_slot].descriptors[destination_descriptor] != 0) {
         return false;
     }
@@ -325,13 +325,13 @@ bool reference_share(struct reference_state *reference, micros_endpoint_t source
     return true;
 }
 
-struct micros_vfs_open_file *reference_open_file(struct reference_state *reference,
+struct vfs_open_file *reference_open_file(struct reference_state *reference,
                                                  micros_endpoint_t endpoint, uint32_t descriptor) {
     size_t process_slot;
     uint16_t open_file;
 
     if (!reference_find_process(reference, endpoint, &process_slot) ||
-        descriptor >= MICROS_VFS_DESCRIPTOR_CAPACITY) {
+        descriptor >= VFS_DESCRIPTOR_CAPACITY) {
         return NULL;
     }
     open_file = reference->processes[process_slot].descriptors[descriptor];
@@ -349,13 +349,13 @@ bool reference_chdir(struct vfs_model *selected, micros_endpoint_t endpoint, uin
     }
     old_slot = selected->reference.processes[process_slot].working_directory_vnode - 1;
     if (selected->reference.vnodes[old_slot].node == node) {
-        struct micros_vfs_vnode *current = &selected->reference.vnodes[old_slot];
+        struct vfs_vnode *current = &selected->reference.vnodes[old_slot];
 
         if (current->mode != mode || current->size != 0) {
             return false;
         }
         ++current->backend_reference_count;
-        if (current->backend_reference_count > MICROS_VFS_BACKEND_REFERENCE_THRESHOLD) {
+        if (current->backend_reference_count > VFS_BACKEND_REFERENCE_THRESHOLD) {
             current->backend_reference_count = 1;
             ++selected->coverage.threshold_cleanup;
         }
@@ -374,7 +374,7 @@ bool reference_chdir(struct vfs_model *selected, micros_endpoint_t endpoint, uin
 
 void reference_clear_pending(struct reference_state *reference) {
     memset(&reference->pending, 0, sizeof(reference->pending));
-    reference->backend_page_owner = MICROS_VFS_PAGE_FREE;
+    reference->backend_page_owner = VFS_PAGE_FREE;
 }
 
 void reference_advance_request_id(struct reference_state *reference, uint64_t request_id) {
@@ -385,8 +385,8 @@ uint32_t reference_backend_references(const struct reference_state *reference, s
     uint64_t node = reference_node_handle(node_slot);
     size_t vnode_slot;
 
-    for (vnode_slot = 0; vnode_slot < MICROS_VFS_VNODE_CAPACITY; ++vnode_slot) {
-        if (reference->vnodes[vnode_slot].state == MICROS_VFS_VNODE_ACTIVE &&
+    for (vnode_slot = 0; vnode_slot < VFS_VNODE_CAPACITY; ++vnode_slot) {
+        if (reference->vnodes[vnode_slot].state == VFS_VNODE_ACTIVE &&
             reference->vnodes[vnode_slot].node == node) {
             return reference->vnodes[vnode_slot].backend_reference_count;
         }

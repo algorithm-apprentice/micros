@@ -42,7 +42,7 @@ static void ipv4_handle_icmp(
         uint16_t ck = net_ipv4_checksum(state->l4_tx_buf, len);
         net_wr16(&state->l4_tx_buf[2], ck);
         (void)net_ipv4_tx(
-            state, io, ns, reply_src, src_be, MICROS_VFS_IPPROTO_ICMP, 64U, state->l4_tx_buf, len
+            state, io, ns, reply_src, src_be, VFS_IPPROTO_ICMP, 64U, state->l4_tx_buf, len
         );
     }
 }
@@ -102,7 +102,7 @@ void net_ipv4_rx(
             && rx_iface == NET_IFACE_ETH0
             && (state->dhcp.phase == MICROS_DHCP_SELECTING
                 || state->dhcp.phase == MICROS_DHCP_REQUESTING)
-            && proto == MICROS_VFS_IPPROTO_UDP
+            && proto == VFS_IPPROTO_UDP
         ) {
             /* Fall through to local UDP/DHCP delivery. */
         } else {
@@ -120,13 +120,13 @@ void net_ipv4_rx(
     net_raw_rx_v4(state, ns, src_be, proto, pkt, (size_t)total_len);
 
     switch (proto) {
-    case MICROS_VFS_IPPROTO_ICMP:
+    case VFS_IPPROTO_ICMP:
         ipv4_handle_icmp(state, io, ns, src_be, dst_be, payload, payload_len);
         break;
-    case MICROS_VFS_IPPROTO_UDP:
+    case VFS_IPPROTO_UDP:
         net_udp_rx_v4(state, io, ns, src_be, dst_be, payload, payload_len);
         break;
-    case MICROS_VFS_IPPROTO_TCP:
+    case VFS_IPPROTO_TCP:
         net_tcp_rx_v4(state, io, ns, src_be, dst_be, payload, payload_len);
         break;
     default:

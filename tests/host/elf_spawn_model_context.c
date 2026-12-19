@@ -79,10 +79,10 @@ static bool initialize_services(struct elf_spawn_model_context *context)
     vfs_test_fixture_initialize(&context->filesystem, ELF_MODEL_VFS, ELF_MODEL_VM,
                                 ELF_MODEL_PM, UINT32_C(0x1004), UINT32_C(0x1003));
     ELF_MODEL_EXPECT(context,
-        micros_vfs_state_initialize(&context->vfs, ELF_MODEL_VFS, ELF_MODEL_VM,
+        vfs_state_initialize(&context->vfs, ELF_MODEL_VFS, ELF_MODEL_VM,
                                     ELF_MODEL_PM, UINT32_C(0x1004), UINT32_C(0x1003))
-            == MICROS_VFS_CORE_OK
-        && micros_vfs_mount(&context->vfs, &context->filesystem.io) == MICROS_VFS_CORE_OK
+            == VFS_CORE_OK
+        && micros_vfs_mount(&context->vfs, &context->filesystem.io) == VFS_CORE_OK
         && vfs_test_fixture_add_root_file_with_mode(&context->filesystem, "app",
              RAMFS_MODE_REGULAR | 0755, context->vm->executable, context->executable_size)
     );

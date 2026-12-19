@@ -8,30 +8,30 @@
 #include "micros/ipc.h"
 #include "servers/vfs/vfs_core.h"
 
-enum micros_vfs_service_error {
-    MICROS_VFS_SERVICE_OK = 0,
-    MICROS_VFS_SERVICE_ERROR_ARGUMENT,
-    MICROS_VFS_SERVICE_ERROR_INVARIANT,
+enum vfs_service_error {
+    VFS_SERVICE_OK = 0,
+    VFS_SERVICE_ERROR_ARGUMENT,
+    VFS_SERVICE_ERROR_INVARIANT,
 };
 
-enum micros_vfs_protocol_status {
-    MICROS_VFS_PROTOCOL_OK = 0,
-    MICROS_VFS_PROTOCOL_BAD_TYPE,
-    MICROS_VFS_PROTOCOL_BAD_VERSION,
-    MICROS_VFS_PROTOCOL_MALFORMED,
-    MICROS_VFS_PROTOCOL_INVARIANT,
+enum vfs_protocol_status {
+    VFS_PROTOCOL_OK = 0,
+    VFS_PROTOCOL_BAD_TYPE,
+    VFS_PROTOCOL_BAD_VERSION,
+    VFS_PROTOCOL_MALFORMED,
+    VFS_PROTOCOL_INVARIANT,
 };
 
-enum micros_vfs_control_protocol_status {
-    MICROS_VFS_CONTROL_PROTOCOL_OK = 0,
-    MICROS_VFS_CONTROL_PROTOCOL_BAD_TYPE,
-    MICROS_VFS_CONTROL_PROTOCOL_BAD_VERSION,
-    MICROS_VFS_CONTROL_PROTOCOL_MALFORMED,
-    MICROS_VFS_CONTROL_PROTOCOL_CALLER,
-    MICROS_VFS_CONTROL_PROTOCOL_INVARIANT,
+enum vfs_control_protocol_status {
+    VFS_CONTROL_PROTOCOL_OK = 0,
+    VFS_CONTROL_PROTOCOL_BAD_TYPE,
+    VFS_CONTROL_PROTOCOL_BAD_VERSION,
+    VFS_CONTROL_PROTOCOL_MALFORMED,
+    VFS_CONTROL_PROTOCOL_CALLER,
+    VFS_CONTROL_PROTOCOL_INVARIANT,
 };
 
-struct micros_vfs_service_endpoints {
+struct vfs_service_endpoints {
     micros_endpoint_t launcher;
     micros_endpoint_t vm;
     micros_endpoint_t pm;
@@ -43,92 +43,92 @@ struct micros_vfs_service_endpoints {
     micros_endpoint_t rs;
 };
 
-struct micros_vfs_service_reply_action {
+struct vfs_service_reply_action {
     bool active;
     uint64_t reply_token;
     struct micros_ipc_message message;
 };
 
-bool micros_vfs_service_validate_configuration(
+bool vfs_service_validate_configuration(
     const volatile struct micros_bootstrap_service_config *config,
-    struct micros_vfs_service_endpoints *endpoints
+    struct vfs_service_endpoints *endpoints
 );
 
-bool micros_vfs_service_validate_mfs_configuration(
+bool vfs_service_validate_mfs_configuration(
     const volatile struct micros_bootstrap_service_config *config,
-    struct micros_vfs_service_endpoints *endpoints
+    struct vfs_service_endpoints *endpoints
 );
 
-bool micros_vfs_service_validate_net_configuration(
+bool vfs_service_validate_net_configuration(
     const volatile struct micros_bootstrap_service_config *config,
-    struct micros_vfs_service_endpoints *endpoints
+    struct vfs_service_endpoints *endpoints
 );
 
-bool micros_vfs_service_validate_full_os_configuration(
+bool vfs_service_validate_full_os_configuration(
     const volatile struct micros_bootstrap_service_config *config,
-    struct micros_vfs_service_endpoints *endpoints
+    struct vfs_service_endpoints *endpoints
 );
 
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST)
-bool micros_vfs_service_validate_test_configuration(
+bool vfs_service_validate_test_configuration(
     const volatile struct micros_bootstrap_service_config *config,
-    struct micros_vfs_service_endpoints *endpoints,
+    struct vfs_service_endpoints *endpoints,
     micros_endpoint_t *application_endpoint
 );
 #endif
 
-enum micros_vfs_protocol_status micros_vfs_service_decode_request(
+enum vfs_protocol_status vfs_service_decode_request(
     const struct micros_ipc_message *message,
-    struct micros_vfs_request *request
+    struct vfs_request *request
 );
 
-enum micros_vfs_control_protocol_status
-micros_vfs_service_decode_pm_control(
+enum vfs_control_protocol_status
+vfs_service_decode_pm_control(
     micros_endpoint_t pm_endpoint,
     const struct micros_ipc_message *message,
-    struct micros_vfs_control_request *request
+    struct vfs_control_request *request
 );
 
-enum micros_vfs_service_error micros_vfs_service_build_result(
-    const struct micros_vfs_result_action *result,
+enum vfs_service_error vfs_service_build_result(
+    const struct vfs_result_action *result,
     struct micros_ipc_message *message
 );
 
-enum micros_vfs_service_error
-micros_vfs_service_build_pm_control_result(
-    const struct micros_vfs_control_result_action *result,
+enum vfs_service_error
+vfs_service_build_pm_control_result(
+    const struct vfs_control_result_action *result,
     struct micros_ipc_message *message
 );
 
-enum micros_vfs_service_error micros_vfs_service_build_ramfs_call(
-    const struct micros_vfs_ramfs_request *request,
+enum vfs_service_error vfs_service_build_ramfs_call(
+    const struct vfs_ramfs_request *request,
     struct micros_ipc_message *message
 );
 
-enum micros_vfs_service_error micros_vfs_service_decode_ramfs_result(
+enum vfs_service_error vfs_service_decode_ramfs_result(
     micros_endpoint_t ramfs_endpoint,
-    const struct micros_vfs_ramfs_request *request,
+    const struct vfs_ramfs_request *request,
     const struct micros_ipc_message *message,
-    struct micros_vfs_ramfs_response *response
+    struct vfs_ramfs_response *response
 );
 
-enum micros_vfs_service_error micros_vfs_service_build_tty_call(
-    const struct micros_vfs_tty_request *request,
+enum vfs_service_error vfs_service_build_tty_call(
+    const struct vfs_tty_request *request,
     struct micros_ipc_message *message
 );
 
-enum micros_vfs_service_error micros_vfs_service_decode_tty_result(
+enum vfs_service_error vfs_service_decode_tty_result(
     micros_endpoint_t tty_endpoint,
-    const struct micros_vfs_tty_request *request,
+    const struct vfs_tty_request *request,
     const struct micros_ipc_message *message,
-    struct micros_vfs_tty_response *response
+    struct vfs_tty_response *response
 );
 
-enum micros_vfs_service_error micros_vfs_service_handle_message(
+enum vfs_service_error vfs_service_handle_message(
     struct micros_vfs_state *state,
     const struct micros_ipc_message *message,
     const struct micros_vfs_io *io,
-    struct micros_vfs_service_reply_action *action
+    struct vfs_service_reply_action *action
 );
 
 #endif

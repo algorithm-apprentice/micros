@@ -83,16 +83,16 @@ static bool probe_vfs_result_matches(const struct micros_ipc_message *message,
                                      struct probe_vfs_result *result) {
     int32_t result_code;
 
-    if (message->source != vfs_endpoint || message->type != MICROS_VFS_MESSAGE_RESULT ||
+    if (message->source != vfs_endpoint || message->type != VFS_MESSAGE_RESULT ||
         message->reply_token != 0 ||
-        probe_read_u32_le(&message->payload[0]) != MICROS_VFS_PROTOCOL_VERSION ||
+        probe_read_u32_le(&message->payload[0]) != VFS_PROTOCOL_VERSION ||
         probe_read_u32_le(&message->payload[4]) != request_type ||
         probe_read_u32_le(&message->payload[12]) != 0 ||
         !probe_bytes_are_zero(&message->payload[40], 8)) {
         return false;
     }
     result_code = (int32_t)probe_read_u32_le(&message->payload[8]);
-    if (result_code < MICROS_VFS_RESULT_RANGE || result_code > MICROS_VFS_RESULT_OK) {
+    if (result_code < VFS_RESULT_RANGE || result_code > VFS_RESULT_OK) {
         return false;
     }
     result->result = (enum micros_vfs_result)result_code;
@@ -100,17 +100,17 @@ static bool probe_vfs_result_matches(const struct micros_ipc_message *message,
     result->mode = probe_read_u32_le(&message->payload[20]);
     result->transferred_count = probe_read_u64_le(&message->payload[24]);
     result->position = probe_read_u64_le(&message->payload[32]);
-    if (result->result != MICROS_VFS_RESULT_OK) {
+    if (result->result != VFS_RESULT_OK) {
         return (result->descriptor == 0 && result->mode == 0 && result->transferred_count == 0 &&
                 result->position == 0);
     }
-    if (request_type == MICROS_VFS_MESSAGE_OPEN) {
+    if (request_type == VFS_MESSAGE_OPEN) {
         return (result->transferred_count == 0 && result->position == 0);
     }
-    if (request_type == MICROS_VFS_MESSAGE_READ || request_type == MICROS_VFS_MESSAGE_WRITE ||
-        request_type == MICROS_VFS_MESSAGE_GETDENTS) {
+    if (request_type == VFS_MESSAGE_READ || request_type == VFS_MESSAGE_WRITE ||
+        request_type == VFS_MESSAGE_GETDENTS) {
         return (result->descriptor == 0 && result->mode == 0 &&
-                result->transferred_count <= MICROS_VFS_TRANSFER_MAX);
+                result->transferred_count <= VFS_TRANSFER_MAX);
     }
     return (result->descriptor == 0 && result->mode == 0 && result->transferred_count == 0 &&
             result->position == 0);
@@ -151,14 +151,14 @@ bool probe_open(struct vfs_service_probe_context *context, micros_endpoint_t vfs
         return false;
     }
     probe_clear_bytes(&message, sizeof(message));
-    message.type = MICROS_VFS_MESSAGE_OPEN;
-    probe_write_u32_le(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    message.type = VFS_MESSAGE_OPEN;
+    probe_write_u32_le(&message.payload[0], VFS_PROTOCOL_VERSION);
     probe_write_u32_le(&message.payload[8], grant);
     probe_write_u32_le(&message.payload[12], (uint32_t)path_length);
     probe_write_u64_le(&message.payload[16], 0);
     probe_write_u32_le(&message.payload[24], open_flags);
     probe_write_u32_le(&message.payload[28], mode);
-    call_ok = probe_call_vfs(vfs_endpoint, &message, MICROS_VFS_MESSAGE_OPEN, result);
+    call_ok = probe_call_vfs(vfs_endpoint, &message, VFS_MESSAGE_OPEN, result);
     revoke_ok = (micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK);
     return call_ok && revoke_ok;
 }
@@ -183,11 +183,11 @@ bool probe_path_call(struct vfs_service_probe_context *context, micros_endpoint_
     }
     probe_clear_bytes(&message, sizeof(message));
     message.type = type;
-    probe_write_u32_le(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    probe_write_u32_le(&message.payload[0], VFS_PROTOCOL_VERSION);
     probe_write_u32_le(&message.payload[8], grant);
     probe_write_u32_le(&message.payload[12], (uint32_t)path_length);
     probe_write_u64_le(&message.payload[16], 0);
-    if (type == MICROS_VFS_MESSAGE_MKDIR) {
+    if (type == VFS_MESSAGE_MKDIR) {
         probe_write_u32_le(&message.payload[24], mode);
     }
     call_ok = probe_call_vfs(vfs_endpoint, &message, type, result);
@@ -200,11 +200,11 @@ bool probe_close(micros_endpoint_t vfs_endpoint, uint32_t descriptor) {
     struct probe_vfs_result result;
 
     probe_clear_bytes(&message, sizeof(message));
-    message.type = MICROS_VFS_MESSAGE_CLOSE;
-    probe_write_u32_le(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    message.type = VFS_MESSAGE_CLOSE;
+    probe_write_u32_le(&message.payload[0], VFS_PROTOCOL_VERSION);
     probe_write_u32_le(&message.payload[8], descriptor);
-    return (probe_call_vfs(vfs_endpoint, &message, MICROS_VFS_MESSAGE_CLOSE, &result) &&
-            result.result == MICROS_VFS_RESULT_OK && result.descriptor == 0 && result.mode == 0 &&
+    return (probe_call_vfs(vfs_endpoint, &message, VFS_MESSAGE_CLOSE, &result) &&
+            result.result == VFS_RESULT_OK && result.descriptor == 0 && result.mode == 0 &&
             result.transferred_count == 0 && result.position == 0);
 }
 
@@ -217,14 +217,14 @@ bool probe_transfer(struct vfs_service_probe_context *context, micros_endpoint_t
     bool call_ok;
     bool revoke_ok;
 
-    permissions = type == MICROS_VFS_MESSAGE_WRITE ? MICROS_GRANT_PERMISSION_READ
+    permissions = type == VFS_MESSAGE_WRITE ? MICROS_GRANT_PERMISSION_READ
                                                    : MICROS_GRANT_PERMISSION_WRITE;
     if (!probe_create_grant(context, vfs_endpoint, count, permissions, &grant)) {
         return false;
     }
     probe_clear_bytes(&message, sizeof(message));
     message.type = type;
-    probe_write_u32_le(&message.payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    probe_write_u32_le(&message.payload[0], VFS_PROTOCOL_VERSION);
     probe_write_u32_le(&message.payload[8], descriptor);
     probe_write_u32_le(&message.payload[12], grant);
     probe_write_u64_le(&message.payload[16], 0);
@@ -244,9 +244,9 @@ bool probe_write(struct vfs_service_probe_context *context, micros_endpoint_t vf
     probe_clear_bytes(context->buffer, sizeof(context->buffer));
     probe_copy_bytes(context->buffer, bytes, size);
     return (
-        probe_transfer(context, vfs_endpoint, MICROS_VFS_MESSAGE_WRITE, descriptor,
+        probe_transfer(context, vfs_endpoint, VFS_MESSAGE_WRITE, descriptor,
                        (uint32_t)size, &result) &&
-        result.result == MICROS_VFS_RESULT_OK && result.descriptor == 0 && result.mode == 0 &&
+        result.result == VFS_RESULT_OK && result.descriptor == 0 && result.mode == 0 &&
         result.transferred_count == size && result.position == 0);
 }
 
@@ -257,9 +257,9 @@ bool probe_read_exact(struct vfs_service_probe_context *context, micros_endpoint
     uint64_t position;
 
     probe_clear_bytes(context->buffer, sizeof(context->buffer));
-    if (!probe_transfer(context, vfs_endpoint, MICROS_VFS_MESSAGE_READ, descriptor,
+    if (!probe_transfer(context, vfs_endpoint, VFS_MESSAGE_READ, descriptor,
                         sizeof(context->buffer), &result) ||
-        result.result != MICROS_VFS_RESULT_OK || result.descriptor != 0 || result.mode != 0 ||
+        result.result != VFS_RESULT_OK || result.descriptor != 0 || result.mode != 0 ||
         result.transferred_count != expected_size || result.position != expected_size ||
         !probe_bytes_equal(context->buffer, expected, expected_size)) {
         return false;
@@ -269,8 +269,8 @@ bool probe_read_exact(struct vfs_service_probe_context *context, micros_endpoint
         return true;
     }
     probe_clear_bytes(context->buffer, sizeof(context->buffer));
-    return (probe_transfer(context, vfs_endpoint, MICROS_VFS_MESSAGE_READ, descriptor,
+    return (probe_transfer(context, vfs_endpoint, VFS_MESSAGE_READ, descriptor,
                            sizeof(context->buffer), &result) &&
-            result.result == MICROS_VFS_RESULT_OK && result.transferred_count == 0 &&
+            result.result == VFS_RESULT_OK && result.transferred_count == 0 &&
             result.position == position);
 }

@@ -18,7 +18,7 @@ struct vfs_test_application_grant {
     micros_endpoint_t endpoint;
     uint32_t permission;
     size_t length;
-    uint8_t bytes[MICROS_VFS_TRANSFER_MAX];
+    uint8_t bytes[VFS_TRANSFER_MAX];
 };
 
 struct vfs_test_backend_grant {
@@ -114,13 +114,13 @@ struct vfs_test_fixture {
     bool corrupt_directory_record;
     bool corrupt_read_count;
     bool inject_ramfs_result;
-    enum micros_vfs_ramfs_operation injected_ramfs_operation;
+    enum vfs_ramfs_operation injected_ramfs_operation;
     enum ramfs_result injected_ramfs_result;
     bool inject_tty_result;
     uint64_t read_completion_timestamp;
-    enum micros_vfs_tty_operation injected_tty_operation;
+    enum vfs_tty_operation injected_tty_operation;
     enum micros_tty_result injected_tty_result;
-    struct micros_vfs_result_action async_replies[32];
+    struct vfs_result_action async_replies[32];
     size_t async_reply_count;
     bool fail_vm_authorize;
     uint32_t vm_authorize_calls;

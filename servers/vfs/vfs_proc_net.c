@@ -141,7 +141,7 @@ static size_t append_sock_endpoint(
     uint16_t port
 )
 {
-    if (domain == MICROS_VFS_AF_INET6) {
+    if (domain == VFS_AF_INET6) {
         pos = vfs_virt_append_str(dst, cap, pos, "[");
         pos = append_ipv6(dst, cap, pos, ip);
         pos = vfs_virt_append_str(dst, cap, pos, "]:");
@@ -166,10 +166,10 @@ static const char *fw_proto_str(uint8_t p)
 {
     switch (p) {
     case 0U: return "any";
-    case MICROS_VFS_IPPROTO_ICMP: return "icmp";
-    case MICROS_VFS_IPPROTO_TCP: return "tcp";
-    case MICROS_VFS_IPPROTO_UDP: return "udp";
-    case MICROS_VFS_IPPROTO_ICMPV6: return "icmpv6";
+    case VFS_IPPROTO_ICMP: return "icmp";
+    case VFS_IPPROTO_TCP: return "tcp";
+    case VFS_IPPROTO_UDP: return "udp";
+    case VFS_IPPROTO_ICMPV6: return "icmpv6";
     default: return "other";
     }
 }
@@ -427,7 +427,7 @@ static size_t format_proc_net_fw_and_ct(
     size_t pos = 0U;
 
     vfs_load_ns_iface_names(caller_ns, io);
-    if (special == MICROS_VFS_VIRT_PROC_NET_FW) {
+    if (special == VFS_VIRT_PROC_NET_FW) {
         bool ok = false;
 
         vfs_zero_bytes(&vfs_net_snap_scratch.fw, sizeof(vfs_net_snap_scratch.fw));
@@ -744,9 +744,9 @@ static size_t format_proc_net_netns(
 
 static const char *nat_proto_str(uint8_t proto)
 {
-    if (proto == MICROS_VFS_IPPROTO_TCP) return "tcp";
-    if (proto == MICROS_VFS_IPPROTO_UDP) return "udp";
-    if (proto == MICROS_VFS_IPPROTO_ICMP) return "icmp";
+    if (proto == VFS_IPPROTO_TCP) return "tcp";
+    if (proto == VFS_IPPROTO_UDP) return "udp";
+    if (proto == VFS_IPPROTO_ICMP) return "icmp";
     return "other";
 }
 
@@ -1041,25 +1041,25 @@ size_t vfs_proc_net_format(
     size_t pos = 0U;
     bool has_net = false;
 
-    if (special == MICROS_VFS_VIRT_PROC_NET_NETNS) {
+    if (special == VFS_VIRT_PROC_NET_NETNS) {
         return format_proc_net_netns(caller_ns, io, buf, cap);
     }
-    if (special == MICROS_VFS_VIRT_PROC_NET_NAT) {
+    if (special == VFS_VIRT_PROC_NET_NAT) {
         return format_proc_net_nat(caller_ns, io, buf, cap);
     }
-    if (special == MICROS_VFS_VIRT_PROC_NET_BRIDGE) {
+    if (special == VFS_VIRT_PROC_NET_BRIDGE) {
         return format_proc_net_bridge(caller_ns, io, buf, cap);
     }
-    if (special == MICROS_VFS_VIRT_PROC_NET_ROUTE6) {
+    if (special == VFS_VIRT_PROC_NET_ROUTE6) {
         return format_proc_net_route6(caller_ns, io, buf, cap);
     }
-    if (special == MICROS_VFS_VIRT_PROC_NET_WG) {
+    if (special == VFS_VIRT_PROC_NET_WG) {
         return format_proc_net_wg(caller_ns == 0U ? io : NULL, buf, cap);
     }
-    if (special == MICROS_VFS_VIRT_PROC_NET_FW || special == MICROS_VFS_VIRT_PROC_NET_CONNTRACK) {
+    if (special == VFS_VIRT_PROC_NET_FW || special == VFS_VIRT_PROC_NET_CONNTRACK) {
         return format_proc_net_fw_and_ct(special, caller_ns, io, buf, cap);
     }
-    if (special == MICROS_VFS_VIRT_PROC_NET_ROUTE
+    if (special == VFS_VIRT_PROC_NET_ROUTE
         && io != NULL
         && (io->query_net_routes_ns != NULL || (caller_ns == 0U && io->query_net_routes != NULL))) {
         vfs_load_ns_iface_names(caller_ns, io);
@@ -1117,7 +1117,7 @@ size_t vfs_proc_net_format(
         }
     }
 
-    if (special == MICROS_VFS_VIRT_PROC_NET_DEV) {
+    if (special == VFS_VIRT_PROC_NET_DEV) {
         pos = vfs_virt_append_str(
             buf, cap, pos,
             "iface state mtu mac ipv4 netmask gw dns ipv6_global ipv6_ll rx_pkts rx_bytes rx_drops tx_pkts tx_bytes\n"
@@ -1353,7 +1353,7 @@ size_t vfs_proc_net_format(
         return pos;
     }
 
-    if (special == MICROS_VFS_VIRT_PROC_NET_ARP) {
+    if (special == VFS_VIRT_PROC_NET_ARP) {
         pos = vfs_virt_append_str(buf, cap, pos, "IP address HW type Flags HW address Mask Device\n");
         if (has_net) {
             const struct net_info_snapshot *ns = &vfs_net_info_scratch;
@@ -1383,7 +1383,7 @@ size_t vfs_proc_net_format(
         return pos;
     }
 
-    if (special == MICROS_VFS_VIRT_PROC_NET_ROUTE) {
+    if (special == VFS_VIRT_PROC_NET_ROUTE) {
         pos = vfs_virt_append_str(
             buf, cap, pos,
             "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
@@ -1437,7 +1437,7 @@ size_t vfs_proc_net_format(
         return pos;
     }
 
-    bool want_tcp = (special == MICROS_VFS_VIRT_PROC_NET_TCP);
+    bool want_tcp = (special == VFS_VIRT_PROC_NET_TCP);
 
     pos = vfs_virt_append_str(buf, cap, pos, "proto local remote state rxq txq\n");
     if (!has_net) {
@@ -1450,8 +1450,8 @@ size_t vfs_proc_net_format(
     }
     for (uint32_t i = 0U; i < cnt; ++i) {
         const struct net_socket_info *si = &vfs_net_info_scratch.sockets[i];
-        bool is_tcp = (si->sock_type == MICROS_VFS_SOCK_STREAM);
-        bool is_udp = (si->sock_type == MICROS_VFS_SOCK_DGRAM);
+        bool is_tcp = (si->sock_type == VFS_SOCK_STREAM);
+        bool is_udp = (si->sock_type == VFS_SOCK_DGRAM);
 
         if ((want_tcp && !is_tcp) || (!want_tcp && !is_udp)) {
             continue;
@@ -1459,9 +1459,9 @@ size_t vfs_proc_net_format(
         size_t row_start = pos;
 
         if (want_tcp) {
-            pos = vfs_virt_append_str(buf, cap, pos, si->domain == MICROS_VFS_AF_INET6 ? "tcp6 " : "tcp ");
+            pos = vfs_virt_append_str(buf, cap, pos, si->domain == VFS_AF_INET6 ? "tcp6 " : "tcp ");
         } else {
-            pos = vfs_virt_append_str(buf, cap, pos, si->domain == MICROS_VFS_AF_INET6 ? "udp6 " : "udp ");
+            pos = vfs_virt_append_str(buf, cap, pos, si->domain == VFS_AF_INET6 ? "udp6 " : "udp ");
         }
         pos = append_sock_endpoint(buf, cap, pos, si->domain, si->local_ip, si->local_port);
         pos = vfs_virt_append_str(buf, cap, pos, " ");
@@ -1489,46 +1489,46 @@ size_t vfs_proc_net_format(
 }
 
 
-enum micros_vfs_core_error vfs_proc_net_handle_ctl_write(
+enum vfs_core_error vfs_proc_net_handle_ctl_write(
     struct micros_vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_request *request,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 )
 {
-    enum micros_vfs_result result = MICROS_VFS_RESULT_OK;
+    enum micros_vfs_result result = VFS_RESULT_OK;
     char cmd_buf[256];
 
     if (state->processes[process_slot].euid != 0U) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
-        return MICROS_VFS_CORE_OK;
+        vfs_prepare_result(request, VFS_RESULT_PERM, action);
+        return VFS_CORE_OK;
     }
     if (request->count == 0U || request->count > sizeof(cmd_buf)) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
-        return MICROS_VFS_CORE_OK;
+        vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
+        return VFS_CORE_OK;
     }
-    if (vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_READ, &result) != MICROS_VFS_CORE_OK) {
-        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    if (vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_READ, &result) != VFS_CORE_OK) {
+        return VFS_CORE_ERROR_INVARIANT;
     }
-    if (result != MICROS_VFS_RESULT_OK) {
+    if (result != VFS_RESULT_OK) {
         vfs_prepare_result(request, result, action);
-        return MICROS_VFS_CORE_OK;
+        return VFS_CORE_OK;
     }
     if (io == NULL || io->client_copy == NULL) {
-        return MICROS_VFS_CORE_ERROR_INVARIANT;
+        return VFS_CORE_ERROR_INVARIANT;
     }
-    enum micros_vfs_client_result cr = io->client_copy(
-        io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
+    enum vfs_client_result cr = io->client_copy(
+        io->context, VFS_CLIENT_FROM_APPLICATION,
         request->source, request->grant, request->grant_offset, (uint8_t *)cmd_buf, (size_t)request->count
     );
 
-    if (cr == MICROS_VFS_CLIENT_INVARIANT) {
-        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    if (cr == VFS_CLIENT_INVARIANT) {
+        return VFS_CORE_ERROR_INVARIANT;
     }
-    if (cr == MICROS_VFS_CLIENT_REJECTED) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
-        return MICROS_VFS_CORE_OK;
+    if (cr == VFS_CLIENT_REJECTED) {
+        vfs_prepare_result(request, VFS_RESULT_GRANT, action);
+        return VFS_CORE_OK;
     }
     if (!vfs_net_ctl_parse(cmd_buf, (size_t)request->count, &vfs_net_snap_scratch.cfg)) {
         for (volatile size_t zi = 0U; zi < sizeof(cmd_buf); ++zi) {
@@ -1537,8 +1537,8 @@ enum micros_vfs_core_error vfs_proc_net_handle_ctl_write(
         for (volatile size_t zi = 0U; zi < sizeof(vfs_net_snap_scratch.cfg); ++zi) {
             ((volatile uint8_t *)&vfs_net_snap_scratch.cfg)[zi] = 0U;
         }
-        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
-        return MICROS_VFS_CORE_OK;
+        vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
+        return VFS_CORE_OK;
     }
     for (volatile size_t zi = 0U; zi < sizeof(cmd_buf); ++zi) {
         ((volatile uint8_t *)cmd_buf)[zi] = 0U;
@@ -1554,15 +1554,15 @@ enum micros_vfs_core_error vfs_proc_net_handle_ctl_write(
         for (volatile size_t zi = 0U; zi < sizeof(vfs_net_snap_scratch.cfg); ++zi) {
             ((volatile uint8_t *)&vfs_net_snap_scratch.cfg)[zi] = 0U;
         }
-        vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
-        return MICROS_VFS_CORE_OK;
+        vfs_prepare_result(request, VFS_RESULT_PERM, action);
+        return VFS_CORE_OK;
     }
     if (io->net_config == NULL) {
         for (volatile size_t zi = 0U; zi < sizeof(vfs_net_snap_scratch.cfg); ++zi) {
             ((volatile uint8_t *)&vfs_net_snap_scratch.cfg)[zi] = 0U;
         }
-        vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_SUPPORTED, action);
-        return MICROS_VFS_CORE_OK;
+        vfs_prepare_result(request, VFS_RESULT_NOT_SUPPORTED, action);
+        return VFS_CORE_OK;
     }
     enum micros_vfs_result nr = io->net_config(io->context, &vfs_net_snap_scratch.cfg, NULL);
 
@@ -1570,8 +1570,8 @@ enum micros_vfs_core_error vfs_proc_net_handle_ctl_write(
         ((volatile uint8_t *)&vfs_net_snap_scratch.cfg)[zi] = 0U;
     }
     vfs_prepare_result(request, nr, action);
-    if (nr == MICROS_VFS_RESULT_OK) {
+    if (nr == VFS_RESULT_OK) {
         action->transferred_count = request->count;
     }
-    return MICROS_VFS_CORE_OK;
+    return VFS_CORE_OK;
 }

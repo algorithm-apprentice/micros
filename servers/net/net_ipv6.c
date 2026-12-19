@@ -54,7 +54,7 @@ static void ipv6_handle_icmpv6(
     if (len < 4U) {
         return;
     }
-    if (net_ipv6_l4_checksum(src, dst, MICROS_VFS_IPPROTO_ICMPV6, icmp, len) != 0U) {
+    if (net_ipv6_l4_checksum(src, dst, VFS_IPPROTO_ICMPV6, icmp, len) != 0U) {
         return;
     }
     uint8_t type = icmp[0];
@@ -86,11 +86,11 @@ static void ipv6_handle_icmpv6(
         state->l4_tx_buf[2] = 0U;
         state->l4_tx_buf[3] = 0U;
         uint16_t ck = net_ipv6_l4_checksum(
-            reply_src, src, MICROS_VFS_IPPROTO_ICMPV6, state->l4_tx_buf, len
+            reply_src, src, VFS_IPPROTO_ICMPV6, state->l4_tx_buf, len
         );
         net_wr16(&state->l4_tx_buf[2], ck);
         (void)net_ipv6_tx(
-            state, io, ns, reply_src, src, MICROS_VFS_IPPROTO_ICMPV6, 64U, state->l4_tx_buf, len
+            state, io, ns, reply_src, src, VFS_IPPROTO_ICMPV6, 64U, state->l4_tx_buf, len
         );
     }
 }
@@ -134,13 +134,13 @@ void net_ipv6_rx(
     net_raw_rx_v6(state, ns, src, dst, next_hdr, payload, payload_len);
 
     switch (next_hdr) {
-    case MICROS_VFS_IPPROTO_ICMPV6:
+    case VFS_IPPROTO_ICMPV6:
         ipv6_handle_icmpv6(state, io, ns, rx_iface, src, dst, payload, payload_len);
         break;
-    case MICROS_VFS_IPPROTO_UDP:
+    case VFS_IPPROTO_UDP:
         net_udp_rx_v6(state, io, ns, src, dst, payload, payload_len);
         break;
-    case MICROS_VFS_IPPROTO_TCP:
+    case VFS_IPPROTO_TCP:
         net_tcp_rx_v6(state, io, ns, src, dst, payload, payload_len);
         break;
     default:

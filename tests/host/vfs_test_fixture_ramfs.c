@@ -109,7 +109,7 @@ static bool find_child(
 
 static enum ramfs_result lookup_resolve_authority(
     struct vfs_test_fixture *fixture,
-    const struct micros_vfs_ramfs_request *request,
+    const struct vfs_ramfs_request *request,
     struct fixture_lookup_context *selected
 )
 {
@@ -150,7 +150,7 @@ static enum ramfs_result lookup_resolve_authority(
 }
 
 static enum ramfs_result lookup_select_start(
-    const struct micros_vfs_ramfs_request *request,
+    const struct vfs_ramfs_request *request,
     struct fixture_lookup_context *selected
 )
 {
@@ -288,7 +288,7 @@ static enum ramfs_result lookup_walk_path(
 static enum ramfs_result lookup_publish(
     struct vfs_test_fixture *fixture,
     const struct fixture_lookup_context *selected,
-    struct micros_vfs_ramfs_response *response
+    struct vfs_ramfs_response *response
 )
 {
     struct vfs_test_node *node =
@@ -314,8 +314,8 @@ static enum ramfs_result lookup_publish(
 
 static enum ramfs_result fixture_lookup(
     struct vfs_test_fixture *fixture,
-    const struct micros_vfs_ramfs_request *request,
-    struct micros_vfs_ramfs_response *response
+    const struct vfs_ramfs_request *request,
+    struct vfs_ramfs_response *response
 )
 {
     struct fixture_lookup_context selected = {0};
@@ -342,9 +342,9 @@ static enum ramfs_result fixture_lookup(
 
 static enum ramfs_result fixture_create(
     struct vfs_test_fixture *fixture,
-    const struct micros_vfs_ramfs_request *request,
+    const struct vfs_ramfs_request *request,
     bool directory,
-    struct micros_vfs_ramfs_response *response
+    struct vfs_ramfs_response *response
 )
 {
     struct vfs_test_backend_grant *grant;
@@ -440,7 +440,7 @@ static enum ramfs_result fixture_create(
     fixture->nodes[free_slot].uid = request->uid;
     fixture->nodes[free_slot].gid = request->gid;
     fixture->nodes[free_slot].backend_references =
-        request->operation == MICROS_VFS_RAMFS_CREATE ? 1 : 0;
+        request->operation == VFS_RAMFS_CREATE ? 1 : 0;
     fixture->nodes[free_slot].parent = (uint16_t)parent_slot;
     fixture->nodes[free_slot].name_length =
         (uint16_t)name_length;
@@ -450,7 +450,7 @@ static enum ramfs_result fixture_create(
         name_length
     );
     (void)directory;
-    if (request->operation == MICROS_VFS_RAMFS_CREATE) {
+    if (request->operation == VFS_RAMFS_CREATE) {
         response->node = node_handle(free_slot, next_gen);
         response->mode = request->mode;
         response->position = (uint64_t)request->uid | ((uint64_t)request->gid << 32);
@@ -460,8 +460,8 @@ static enum ramfs_result fixture_create(
 
 static enum ramfs_result fixture_read(
     struct vfs_test_fixture *fixture,
-    const struct micros_vfs_ramfs_request *request,
-    struct micros_vfs_ramfs_response *response
+    const struct vfs_ramfs_request *request,
+    struct vfs_ramfs_response *response
 )
 {
     struct vfs_test_backend_grant *grant;
@@ -514,8 +514,8 @@ static enum ramfs_result fixture_read(
 
 static enum ramfs_result fixture_write(
     struct vfs_test_fixture *fixture,
-    const struct micros_vfs_ramfs_request *request,
-    struct micros_vfs_ramfs_response *response
+    const struct vfs_ramfs_request *request,
+    struct vfs_ramfs_response *response
 )
 {
     struct vfs_test_backend_grant *grant;
@@ -648,8 +648,8 @@ static bool directory_record(
 
 static enum ramfs_result fixture_getdents(
     struct vfs_test_fixture *fixture,
-    const struct micros_vfs_ramfs_request *request,
-    struct micros_vfs_ramfs_response *response
+    const struct vfs_ramfs_request *request,
+    struct vfs_ramfs_response *response
 )
 {
     struct vfs_test_backend_grant *grant;
@@ -749,7 +749,7 @@ static enum ramfs_result fixture_getdents(
 
 static enum ramfs_result fixture_putnode(
     struct vfs_test_fixture *fixture,
-    const struct micros_vfs_ramfs_request *request
+    const struct vfs_ramfs_request *request
 )
 {
     struct vfs_test_node *node = resolve_node(
@@ -824,10 +824,10 @@ static void fixture_detach_or_reclaim(struct vfs_test_node *node)
 
 static enum ramfs_result fixture_unlink_or_rmdir(
     struct vfs_test_fixture *fixture,
-    const struct micros_vfs_ramfs_request *request
+    const struct vfs_ramfs_request *request
 )
 {
-    bool is_rmdir = request->operation == MICROS_VFS_RAMFS_RMDIR;
+    bool is_rmdir = request->operation == VFS_RAMFS_RMDIR;
     struct vfs_test_node *parent = resolve_node(fixture, request->node);
     struct vfs_test_backend_grant *grant;
     size_t parent_slot;
@@ -863,7 +863,7 @@ static enum ramfs_result fixture_unlink_or_rmdir(
 
 static enum ramfs_result fixture_rename(
     struct vfs_test_fixture *fixture,
-    const struct micros_vfs_ramfs_request *request
+    const struct vfs_ramfs_request *request
 )
 {
     struct vfs_test_node *old_parent = resolve_node(fixture, request->start);
@@ -924,8 +924,8 @@ static enum ramfs_result fixture_rename(
 
 static enum ramfs_result fixture_truncate(
     struct vfs_test_fixture *fixture,
-    const struct micros_vfs_ramfs_request *request,
-    struct micros_vfs_ramfs_response *response
+    const struct vfs_ramfs_request *request,
+    struct vfs_ramfs_response *response
 )
 {
     struct vfs_test_node *node = resolve_node(fixture, request->node);
@@ -953,10 +953,10 @@ static enum ramfs_result fixture_truncate(
     return RAMFS_RESULT_OK;
 }
 
-enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
+enum vfs_backend_status vfs_test_fixture_ramfs_call(
     void *context,
-    const struct micros_vfs_ramfs_request *request,
-    struct micros_vfs_ramfs_response *response
+    const struct vfs_ramfs_request *request,
+    struct vfs_ramfs_response *response
 )
 {
     struct vfs_test_fixture *fixture = context;
@@ -968,7 +968,7 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
         || request == NULL
         || response == NULL
     ) {
-        return MICROS_VFS_BACKEND_INVARIANT;
+        return VFS_BACKEND_INVARIANT;
     }
     memset(response, 0, sizeof(*response));
     if (
@@ -978,10 +978,10 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
     ) {
         fixture->inject_ramfs_result = false;
         response->result = fixture->injected_ramfs_result;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
     switch (request->operation) {
-    case MICROS_VFS_RAMFS_MOUNT:
+    case VFS_RAMFS_MOUNT:
         if (fixture->mounted) {
             result = RAMFS_RESULT_STATE;
             break;
@@ -997,16 +997,16 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
             | ((uint64_t)fixture->nodes[0].gid << 32);
         result = RAMFS_RESULT_OK;
         break;
-    case MICROS_VFS_RAMFS_LOOKUP:
+    case VFS_RAMFS_LOOKUP:
         if (
             request->length < 2
             || request->length > RAMFS_PATH_MAX
         ) {
-            return MICROS_VFS_BACKEND_INVARIANT;
+            return VFS_BACKEND_INVARIANT;
         }
         result = fixture_lookup(fixture, request, response);
         break;
-    case MICROS_VFS_RAMFS_CREATE:
+    case VFS_RAMFS_CREATE:
         result = fixture_create(
             fixture,
             request,
@@ -1014,9 +1014,9 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
             response
         );
         break;
-    case MICROS_VFS_RAMFS_MKDIR:
-    case MICROS_VFS_RAMFS_MKFIFO:
-    case MICROS_VFS_RAMFS_MKSOCK:
+    case VFS_RAMFS_MKDIR:
+    case VFS_RAMFS_MKFIFO:
+    case VFS_RAMFS_MKSOCK:
         result = fixture_create(
             fixture,
             request,
@@ -1024,17 +1024,17 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
             response
         );
         break;
-    case MICROS_VFS_RAMFS_UNLINK:
-    case MICROS_VFS_RAMFS_RMDIR:
+    case VFS_RAMFS_UNLINK:
+    case VFS_RAMFS_RMDIR:
         result = fixture_unlink_or_rmdir(fixture, request);
         break;
-    case MICROS_VFS_RAMFS_RENAME:
+    case VFS_RAMFS_RENAME:
         result = fixture_rename(fixture, request);
         break;
-    case MICROS_VFS_RAMFS_TRUNCATE:
+    case VFS_RAMFS_TRUNCATE:
         result = fixture_truncate(fixture, request, response);
         break;
-    case MICROS_VFS_RAMFS_SETATTR: {
+    case VFS_RAMFS_SETATTR: {
         struct vfs_test_node *node = resolve_node(fixture, request->node);
 
         if (node == NULL) {
@@ -1066,7 +1066,7 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
         result = RAMFS_RESULT_OK;
         break;
     }
-    case MICROS_VFS_RAMFS_STAT_META: {
+    case VFS_RAMFS_STAT_META: {
         struct vfs_test_node *node = resolve_node(fixture, request->node);
 
         if (node == NULL || node->backend_references == 0) {
@@ -1081,7 +1081,7 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
         result = RAMFS_RESULT_OK;
         break;
     }
-    case MICROS_VFS_RAMFS_SYMLINK: {
+    case VFS_RAMFS_SYMLINK: {
         struct vfs_test_node *parent = resolve_node(fixture, request->node);
         struct vfs_test_backend_grant *grant = vfs_test_fixture_lookup_backend_grant(
             fixture, request->grant, fixture->ramfs_endpoint, MICROS_GRANT_PERMISSION_READ,
@@ -1152,7 +1152,7 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
         result = RAMFS_RESULT_OK;
         break;
     }
-    case MICROS_VFS_RAMFS_READLINK: {
+    case VFS_RAMFS_READLINK: {
         struct vfs_test_node *node = resolve_node(fixture, request->node);
         struct vfs_test_backend_grant *grant = vfs_test_fixture_lookup_backend_grant(
             fixture, request->grant, fixture->ramfs_endpoint, MICROS_GRANT_PERMISSION_WRITE,
@@ -1177,19 +1177,19 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
         result = RAMFS_RESULT_OK;
         break;
     }
-    case MICROS_VFS_RAMFS_READ:
+    case VFS_RAMFS_READ:
         result = fixture_read(fixture, request, response);
         break;
-    case MICROS_VFS_RAMFS_WRITE:
+    case VFS_RAMFS_WRITE:
         result = fixture_write(fixture, request, response);
         break;
-    case MICROS_VFS_RAMFS_GETDENTS:
+    case VFS_RAMFS_GETDENTS:
         result = fixture_getdents(fixture, request, response);
         break;
-    case MICROS_VFS_RAMFS_PUTNODE:
+    case VFS_RAMFS_PUTNODE:
         result = fixture_putnode(fixture, request);
         break;
-    case MICROS_VFS_RAMFS_STATVFS: {
+    case VFS_RAMFS_STATVFS: {
         uint32_t live_nodes = 0;
         uint32_t used_blocks = 0;
 
@@ -1219,10 +1219,10 @@ enum micros_vfs_backend_status vfs_test_fixture_ramfs_call(
         break;
     }
     default:
-        return MICROS_VFS_BACKEND_INVARIANT;
+        return VFS_BACKEND_INVARIANT;
     }
     response->result = result;
-    return MICROS_VFS_BACKEND_OK;
+    return VFS_BACKEND_OK;
 }
 
 static void seed_node(

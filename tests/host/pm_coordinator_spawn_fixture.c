@@ -210,7 +210,7 @@ static micros_runtime_result_t spawn_fixture_vfs_call(
     bool valid;
     size_t index;
 
-    if (command == MICROS_VFS_CONTROL_EXIT_PROCESS) {
+    if (command == VFS_CONTROL_EXIT_PROCESS) {
         return coordinator_exit_fixture_vfs(fixture, message);
     }
     for (index = 0; index < 5; ++index) {
@@ -218,35 +218,35 @@ static micros_runtime_result_t spawn_fixture_vfs_call(
     }
     valid = words[0] == fixture->expected_spawn_token;
     switch (command) {
-    case MICROS_VFS_CONTROL_PREPARE_IMAGE:
+    case VFS_CONTROL_PREPARE_IMAGE:
         step = COORDINATOR_MOCK_PREPARE_IMAGE;
         valid = valid && fixture->grant_live && words[1] == fixture->expected_pid
             && words[2] == (fixture->init_mode ? 0 : fixture->table.records[0].endpoint)
             && words[3] == ((uint64_t)fixture->request_size << 32 | UINT64_C(0x100))
             && words[4] == (uint64_t)fixture->init_mode;
         break;
-    case MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS:
+    case VFS_CONTROL_PREPARE_DESCRIPTORS:
         step = COORDINATOR_MOCK_PREPARE_DESCRIPTORS;
         valid = valid && fixture->mappings_frozen && words[1] == 501
             && words[2] == fixture->expected_pid && words[3] == 0 && words[4] == 0;
         break;
-    case MICROS_VFS_CONTROL_COMMIT_HIDDEN:
+    case VFS_CONTROL_COMMIT_HIDDEN:
         step = COORDINATOR_MOCK_COMMIT_HIDDEN;
         valid = valid && fixture->execution_live && words[1] == 501 && words[2] == 601
             && words[3] == spawn_fixture_endpoint(fixture) && words[4] == 0;
         break;
-    case MICROS_VFS_CONTROL_REVERT_HIDDEN:
+    case VFS_CONTROL_REVERT_HIDDEN:
         step = COORDINATOR_MOCK_REVERT_HIDDEN;
         valid = valid && fixture->hidden_live && !fixture->published && words[1] == 501
             && words[2] == 601 && words[3] == spawn_fixture_endpoint(fixture) && words[4] == 0;
         break;
-    case MICROS_VFS_CONTROL_ABORT_DESCRIPTORS:
+    case VFS_CONTROL_ABORT_DESCRIPTORS:
         step = COORDINATOR_MOCK_ABORT_DESCRIPTORS;
         valid = valid && fixture->descriptors_live && !fixture->execution_live
             && !fixture->hidden_live && words[1] == 501 && words[2] == 601
             && words[3] == 0 && words[4] == 0;
         break;
-    case MICROS_VFS_CONTROL_RELEASE_IMAGE:
+    case VFS_CONTROL_RELEASE_IMAGE:
         step = COORDINATOR_MOCK_RELEASE_IMAGE;
         valid = valid && fixture->image_live && words[1] == 501
             && words[2] == 0 && words[3] == 0 && words[4] == 0
@@ -261,11 +261,11 @@ static micros_runtime_result_t spawn_fixture_vfs_call(
         return MICROS_SYSCALL_ABI_STATE;
     }
     spawn_fixture_result(message, fixture->coordinator.bindings.vfs,
-                         MICROS_VFS_MESSAGE_PM_CONTROL_RESULT, command,
+                         VFS_MESSAGE_PM_CONTROL_RESULT, command,
                          fixture->fail_step == step
                             ? (step == COORDINATOR_MOCK_PREPARE_IMAGE
-                                ? MICROS_VFS_CONTROL_RESULT_IO : MICROS_VFS_CONTROL_RESULT_NO_SPACE)
-                            : MICROS_VFS_CONTROL_RESULT_OK);
+                                ? VFS_CONTROL_RESULT_IO : VFS_CONTROL_RESULT_NO_SPACE)
+                            : VFS_CONTROL_RESULT_OK);
     if (fixture->fail_step == step) {
         return MICROS_SYSCALL_ABI_OK;
     }
@@ -381,7 +381,7 @@ static micros_runtime_result_t spawn_fixture_call(
     struct coordinator_spawn_fixture *fixture = context;
 
     if (peer == fixture->coordinator.bindings.vfs
-        && message->type == MICROS_VFS_MESSAGE_PM_CONTROL) {
+        && message->type == VFS_MESSAGE_PM_CONTROL) {
         return spawn_fixture_vfs_call(fixture, message);
     }
     if (peer == fixture->coordinator.bindings.vm

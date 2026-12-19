@@ -88,11 +88,11 @@ static void reset_resources(void)
     for (size_t index = 1; index < 8; ++index) {
         baseline->services.boot_info.frame_states[index] = VM_LOCAL_FRAME_FREE;
     }
-    baseline->services.vfs.processes[0].state = MICROS_VFS_PROCESS_ACTIVE;
+    baseline->services.vfs.processes[0].state = VFS_PROCESS_ACTIVE;
     baseline->services.vfs.processes[0].endpoint = init->endpoint;
-    baseline->services.vfs.open_files[0].state = MICROS_VFS_OPEN_FILE_ACTIVE;
+    baseline->services.vfs.open_files[0].state = VFS_OPEN_FILE_ACTIVE;
     baseline->services.vfs.open_files[0].reference_count = 3;
-    baseline->services.vfs.vnodes[0].state = MICROS_VFS_VNODE_ACTIVE;
+    baseline->services.vfs.vnodes[0].state = VFS_VNODE_ACTIVE;
     baseline->services.vfs.vnodes[0].local_reference_count = 2;
     baseline->services.ramfs.nodes[0].live = true;
     baseline->services.ramfs.nodes[0].reference_count = 1;
@@ -360,7 +360,7 @@ bool test_elf_spawn_service_resource_oracle(void)
     current->vfs.vnodes[0].backend_reference_count++;
     CHECK(!micros_elf_spawn_same_service_resources(baseline, current));
     reset_resources();
-    current->vfs.backend_page_owner = MICROS_VFS_PAGE_SYNCHRONOUS;
+    current->vfs.backend_page_owner = VFS_PAGE_SYNCHRONOUS;
     CHECK(!micros_elf_spawn_same_service_resources(baseline, current));
     reset_resources();
     current->ramfs.nodes[0].reference_count++;

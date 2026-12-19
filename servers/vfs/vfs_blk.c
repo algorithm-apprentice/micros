@@ -10,17 +10,17 @@ static uint8_t vfs_blk_ct_buf[BLK_CRYPT_BLOCK_SIZE];
 static uint8_t vfs_blk_tag_buf[BLK_CRYPT_BLOCK_SIZE];
 static uint8_t vfs_blk_io_buf[BLK_CRYPT_BLOCK_SIZE];
 static uint8_t vfs_blk_sec_buf[BLK_CRYPT_BLOCK_SIZE];
-static uint8_t vfs_blk_user_buf[MICROS_VFS_TRANSFER_MAX];
-static uint64_t vfs_vdisk_reads[MICROS_VFS_VDISK_CAPACITY];
-static uint64_t vfs_vdisk_writes[MICROS_VFS_VDISK_CAPACITY];
+static uint8_t vfs_blk_user_buf[VFS_TRANSFER_MAX];
+static uint64_t vfs_vdisk_reads[VFS_VDISK_CAPACITY];
+static uint64_t vfs_vdisk_writes[VFS_VDISK_CAPACITY];
 static struct micros_blkctl_wire vfs_blk_wire_scratch;
 static struct blk_crypt_header vfs_blk_hdr_scratch;
-static struct micros_vfs_ramfs_request vfs_blk_ramfs_req;
-static struct micros_vfs_ramfs_response vfs_blk_ramfs_resp;
+static struct vfs_ramfs_request vfs_blk_ramfs_req;
+static struct vfs_ramfs_response vfs_blk_ramfs_resp;
 static struct blk_crypt_tag_entry vfs_blk_tag_prev;
 static struct blk_crypt_tag_entry vfs_blk_tag_next;
-static char vfs_blk_saved_path[MICROS_VFS_BLK_PATH_MAX];
-static char vfs_blk_saved_name[MICROS_VFS_BLK_NAME_MAX];
+static char vfs_blk_saved_path[VFS_BLK_PATH_MAX];
+static char vfs_blk_saved_name[VFS_BLK_NAME_MAX];
 
 static bool blk_str_eq(const char *a, const char *b)
 {
@@ -103,7 +103,7 @@ static bool blk_wire_str_valid(const char *s, uint32_t len, size_t cap)
 
 static bool blk_mapper_name_is_valid(const char *name, uint32_t len)
 {
-    if (len == 0U || len >= MICROS_VFS_BLK_NAME_MAX) {
+    if (len == 0U || len >= VFS_BLK_NAME_MAX) {
         return false;
     }
     if ((len == 1U && name[0] == '.') || (len == 2U && name[0] == '.' && name[1] == '.')) {
@@ -123,24 +123,24 @@ static bool blk_mapper_name_is_valid(const char *name, uint32_t len)
     return true;
 }
 
-bool vfs_blk_open_file_is_blkdev(const struct micros_vfs_open_file *file)
+bool vfs_blk_open_file_is_blkdev(const struct vfs_open_file *file)
 {
     return file != NULL
-        && file->kind == MICROS_VFS_OBJECT_VIRTUAL
-        && (file->virt_subkind == MICROS_VFS_VIRT_SUB_LOOP
-            || file->virt_subkind == MICROS_VFS_VIRT_SUB_CRYPT
-            || file->virt_subkind == MICROS_VFS_VIRT_SUB_VDISK
-            || file->virt_subkind == MICROS_VFS_VIRT_SUB_PART);
+        && file->kind == VFS_OBJECT_VIRTUAL
+        && (file->virt_subkind == VFS_VIRT_SUB_LOOP
+            || file->virt_subkind == VFS_VIRT_SUB_CRYPT
+            || file->virt_subkind == VFS_VIRT_SUB_VDISK
+            || file->virt_subkind == VFS_VIRT_SUB_PART);
 }
 
 static bool blk_parent_has_busy_parts(
     const struct micros_vfs_state *state,
-    enum micros_vfs_blk_dev_kind parent_kind,
+    enum vfs_blk_dev_kind parent_kind,
     uint8_t parent_slot
 )
 {
-    for (uint8_t i = 0U; i < MICROS_VFS_PART_CAPACITY; ++i) {
-        const struct micros_vfs_part_dev *p = &state->parts[i];
+    for (uint8_t i = 0U; i < VFS_PART_CAPACITY; ++i) {
+        const struct vfs_part_dev *p = &state->parts[i];
 
         if (p->in_use != 0U && p->parent_kind == (uint8_t)parent_kind && p->parent_slot == parent_slot
             && (p->mounted != 0U || p->open_refs > 0U)) {
@@ -152,11 +152,11 @@ static bool blk_parent_has_busy_parts(
 
 static void blk_clear_child_parts(
     struct micros_vfs_state *state,
-    enum micros_vfs_blk_dev_kind parent_kind,
+    enum vfs_blk_dev_kind parent_kind,
     uint8_t parent_slot
 )
 {
-    for (uint8_t i = 0U; i < MICROS_VFS_PART_CAPACITY; ++i) {
+    for (uint8_t i = 0U; i < VFS_PART_CAPACITY; ++i) {
         if (state->parts[i].in_use != 0U
             && state->parts[i].parent_kind == (uint8_t)parent_kind
             && state->parts[i].parent_slot == parent_slot) {
@@ -168,7 +168,7 @@ static void blk_clear_child_parts(
 struct blk_part_scan_ctx {
     struct micros_vfs_state *state;
     const struct micros_vfs_io *io;
-    enum micros_vfs_blk_dev_kind kind;
+    enum vfs_blk_dev_kind kind;
     uint8_t slot;
 };
 
@@ -177,13 +177,13 @@ static bool blk_part_scan_read_sec(void *raw_ctx, uint64_t lba, uint8_t out[512]
     struct blk_part_scan_ctx *c = raw_ctx;
 
     return vfs_blk_read_sectors(c->state, c->io, c->kind, c->slot, lba, 1U, out)
-        == MICROS_VFS_RESULT_OK;
+        == VFS_RESULT_OK;
 }
 
 static void blk_scan_partitions(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    enum micros_vfs_blk_dev_kind parent_kind,
+    enum vfs_blk_dev_kind parent_kind,
     uint8_t parent_slot
 )
 {
@@ -208,18 +208,18 @@ static void blk_scan_partitions(
         return;
     }
     for (uint32_t e = 0U; e < tbl.count && e < BLK_PART_MAX; ++e) {
-        uint8_t pslot = MICROS_VFS_PART_CAPACITY;
+        uint8_t pslot = VFS_PART_CAPACITY;
 
-        for (uint8_t i = 0U; i < MICROS_VFS_PART_CAPACITY; ++i) {
+        for (uint8_t i = 0U; i < VFS_PART_CAPACITY; ++i) {
             if (state->parts[i].in_use == 0U) {
                 pslot = i;
                 break;
             }
         }
-        if (pslot >= MICROS_VFS_PART_CAPACITY) {
+        if (pslot >= VFS_PART_CAPACITY) {
             break;
         }
-        struct micros_vfs_part_dev *pd = &state->parts[pslot];
+        struct vfs_part_dev *pd = &state->parts[pslot];
         vfs_zero_bytes(pd, sizeof(*pd));
         pd->in_use = 1U;
         pd->parent_kind = (uint8_t)parent_kind;
@@ -244,7 +244,7 @@ void vfs_blk_probe_virtio_disks(struct micros_vfs_state *state, const struct mic
     if (io == NULL || io->blk_info == NULL) {
         return;
     }
-    for (uint32_t idx = 0U; idx < MICROS_VFS_VDISK_CAPACITY; ++idx) {
+    for (uint32_t idx = 0U; idx < VFS_VDISK_CAPACITY; ++idx) {
         struct micros_platform_blk_info info;
 
         vfs_zero_bytes(&info, sizeof(info));
@@ -256,7 +256,7 @@ void vfs_blk_probe_virtio_disks(struct micros_vfs_state *state, const struct mic
             || info.capacity_sectors == 0U) {
             continue;
         }
-        struct micros_vfs_vdisk_dev *vd = &state->vdisks[idx];
+        struct vfs_vdisk_dev *vd = &state->vdisks[idx];
         uint8_t base_letter = (info.flags & MICROS_PLATFORM_BLK_FLAG_PRIMARY_PRESENT) != 0U
             ? (uint8_t)'b'
             : (uint8_t)'a';
@@ -268,7 +268,7 @@ void vfs_blk_probe_virtio_disks(struct micros_vfs_state *state, const struct mic
         vd->device_index = idx;
         vd->slot_index = info.slot_index;
         vd->capacity_sectors = info.capacity_sectors;
-        blk_scan_partitions(state, io, MICROS_VFS_BLK_DEV_VDISK, (uint8_t)idx);
+        blk_scan_partitions(state, io, VFS_BLK_DEV_VDISK, (uint8_t)idx);
     }
 }
 
@@ -285,12 +285,12 @@ void vfs_blk_format_part_name(
         return;
     }
     out[0] = '\0';
-    if (state == NULL || part_slot >= MICROS_VFS_PART_CAPACITY || state->parts[part_slot].in_use == 0U) {
+    if (state == NULL || part_slot >= VFS_PART_CAPACITY || state->parts[part_slot].in_use == 0U) {
         return;
     }
-    const struct micros_vfs_part_dev *pd = &state->parts[part_slot];
-    if (pd->parent_kind == MICROS_VFS_BLK_DEV_VDISK
-        && pd->parent_slot < MICROS_VFS_VDISK_CAPACITY
+    const struct vfs_part_dev *pd = &state->parts[part_slot];
+    if (pd->parent_kind == VFS_BLK_DEV_VDISK
+        && pd->parent_slot < VFS_VDISK_CAPACITY
         && state->vdisks[pd->parent_slot].in_use != 0U) {
         pos = blk_append_str(out, cap - 1U, pos, "vd");
         if (pos + 2U < cap) {
@@ -298,8 +298,8 @@ void vfs_blk_format_part_name(
             out[pos++] = (char)('0' + pd->part_number);
         }
         out[pos] = '\0';
-    } else if (pd->parent_kind == MICROS_VFS_BLK_DEV_LOOP
-               && pd->parent_slot < MICROS_VFS_LOOP_CAPACITY
+    } else if (pd->parent_kind == VFS_BLK_DEV_LOOP
+               && pd->parent_slot < VFS_LOOP_CAPACITY
                && state->loops[pd->parent_slot].in_use != 0U) {
         pos = blk_append_str(out, cap - 1U, pos, "loop");
         pos = blk_append_u64(out, cap - 1U, pos, pd->parent_slot);
@@ -314,12 +314,12 @@ bool vfs_blk_node_is_pinned(const struct micros_vfs_state *state, uint64_t node)
     if (state == NULL || node == 0U) {
         return false;
     }
-    for (size_t i = 0U; i < MICROS_VFS_LOOP_CAPACITY; ++i) {
+    for (size_t i = 0U; i < VFS_LOOP_CAPACITY; ++i) {
         if (state->loops[i].in_use != 0U && state->loops[i].backing_node == node) {
             return true;
         }
     }
-    for (size_t i = 0U; i < MICROS_VFS_CRYPT_CAPACITY; ++i) {
+    for (size_t i = 0U; i < VFS_CRYPT_CAPACITY; ++i) {
         if (
             state->crypts[i].in_use != 0U
             && state->crypts[i].backing_is_loop == 0U
@@ -334,7 +334,7 @@ bool vfs_blk_node_is_pinned(const struct micros_vfs_state *state, uint64_t node)
 bool vfs_blk_resolve_dev_path_ex(
     const struct micros_vfs_state *state,
     const char *path,
-    enum micros_vfs_blk_dev_kind *kind_out,
+    enum vfs_blk_dev_kind *kind_out,
     uint8_t *slot_out
 )
 {
@@ -348,7 +348,7 @@ bool vfs_blk_resolve_dev_path_ex(
 
     /* /dev/loop[0-3] and /dev/loop[0-3]p[1-4] */
     if (name[0] == 'l' && name[1] == 'o' && name[2] == 'o' && name[3] == 'p'
-        && name[4] >= '0' && name[4] < (char)('0' + MICROS_VFS_LOOP_CAPACITY)) {
+        && name[4] >= '0' && name[4] < (char)('0' + VFS_LOOP_CAPACITY)) {
         uint8_t lslot = (uint8_t)(name[4] - '0');
 
         if (state->loops[lslot].in_use == 0U) {
@@ -356,7 +356,7 @@ bool vfs_blk_resolve_dev_path_ex(
         }
         if (name[5] == '\0') {
             if (kind_out != NULL) {
-                *kind_out = MICROS_VFS_BLK_DEV_LOOP;
+                *kind_out = VFS_BLK_DEV_LOOP;
             }
             if (slot_out != NULL) {
                 *slot_out = lslot;
@@ -367,13 +367,13 @@ bool vfs_blk_resolve_dev_path_ex(
             && name[7] == '\0') {
             uint8_t pnum = (uint8_t)(name[6] - '0');
 
-            for (uint8_t i = 0U; i < MICROS_VFS_PART_CAPACITY; ++i) {
-                const struct micros_vfs_part_dev *pd = &state->parts[i];
+            for (uint8_t i = 0U; i < VFS_PART_CAPACITY; ++i) {
+                const struct vfs_part_dev *pd = &state->parts[i];
 
-                if (pd->in_use != 0U && pd->parent_kind == MICROS_VFS_BLK_DEV_LOOP
+                if (pd->in_use != 0U && pd->parent_kind == VFS_BLK_DEV_LOOP
                     && pd->parent_slot == lslot && pd->part_number == pnum) {
                     if (kind_out != NULL) {
-                        *kind_out = MICROS_VFS_BLK_DEV_PART;
+                        *kind_out = VFS_BLK_DEV_PART;
                     }
                     if (slot_out != NULL) {
                         *slot_out = i;
@@ -388,20 +388,20 @@ bool vfs_blk_resolve_dev_path_ex(
     /* /dev/vd[a-e] and /dev/vd[a-e][1-4] */
     if (name[0] == 'v' && name[1] == 'd' && name[2] >= 'a' && name[2] <= 'e') {
         uint8_t letter = (uint8_t)name[2];
-        uint8_t vslot = MICROS_VFS_VDISK_CAPACITY;
+        uint8_t vslot = VFS_VDISK_CAPACITY;
 
-        for (uint8_t i = 0U; i < MICROS_VFS_VDISK_CAPACITY; ++i) {
+        for (uint8_t i = 0U; i < VFS_VDISK_CAPACITY; ++i) {
             if (state->vdisks[i].in_use != 0U && state->vdisks[i].name_letter == letter) {
                 vslot = i;
                 break;
             }
         }
-        if (vslot >= MICROS_VFS_VDISK_CAPACITY) {
+        if (vslot >= VFS_VDISK_CAPACITY) {
             return false;
         }
         if (name[3] == '\0') {
             if (kind_out != NULL) {
-                *kind_out = MICROS_VFS_BLK_DEV_VDISK;
+                *kind_out = VFS_BLK_DEV_VDISK;
             }
             if (slot_out != NULL) {
                 *slot_out = vslot;
@@ -411,13 +411,13 @@ bool vfs_blk_resolve_dev_path_ex(
         if (name[3] >= '1' && name[3] <= (char)('0' + BLK_PART_MAX) && name[4] == '\0') {
             uint8_t pnum = (uint8_t)(name[3] - '0');
 
-            for (uint8_t i = 0U; i < MICROS_VFS_PART_CAPACITY; ++i) {
-                const struct micros_vfs_part_dev *pd = &state->parts[i];
+            for (uint8_t i = 0U; i < VFS_PART_CAPACITY; ++i) {
+                const struct vfs_part_dev *pd = &state->parts[i];
 
-                if (pd->in_use != 0U && pd->parent_kind == MICROS_VFS_BLK_DEV_VDISK
+                if (pd->in_use != 0U && pd->parent_kind == VFS_BLK_DEV_VDISK
                     && pd->parent_slot == vslot && pd->part_number == pnum) {
                     if (kind_out != NULL) {
-                        *kind_out = MICROS_VFS_BLK_DEV_PART;
+                        *kind_out = VFS_BLK_DEV_PART;
                     }
                     if (slot_out != NULL) {
                         *slot_out = i;
@@ -440,10 +440,10 @@ bool vfs_blk_resolve_dev_path_ex(
     if (cname[0] == '\0') {
         return false;
     }
-    for (uint8_t i = 0U; i < MICROS_VFS_CRYPT_CAPACITY; ++i) {
+    for (uint8_t i = 0U; i < VFS_CRYPT_CAPACITY; ++i) {
         if (state->crypts[i].in_use != 0U && blk_str_eq(state->crypts[i].name, cname)) {
             if (kind_out != NULL) {
-                *kind_out = MICROS_VFS_BLK_DEV_CRYPT;
+                *kind_out = VFS_BLK_DEV_CRYPT;
             }
             if (slot_out != NULL) {
                 *slot_out = i;
@@ -461,17 +461,17 @@ bool vfs_blk_resolve_dev_path(
     uint8_t *slot_out
 )
 {
-    enum micros_vfs_blk_dev_kind kind = MICROS_VFS_BLK_DEV_NONE;
+    enum vfs_blk_dev_kind kind = VFS_BLK_DEV_NONE;
     uint8_t slot = 0U;
 
     if (!vfs_blk_resolve_dev_path_ex(state, path, &kind, &slot)) {
         return false;
     }
-    if (kind != MICROS_VFS_BLK_DEV_LOOP && kind != MICROS_VFS_BLK_DEV_CRYPT) {
+    if (kind != VFS_BLK_DEV_LOOP && kind != VFS_BLK_DEV_CRYPT) {
         return false;
     }
     if (is_crypt_out != NULL) {
-        *is_crypt_out = kind == MICROS_VFS_BLK_DEV_CRYPT;
+        *is_crypt_out = kind == VFS_BLK_DEV_CRYPT;
     }
     if (slot_out != NULL) {
         *slot_out = slot;
@@ -481,7 +481,7 @@ bool vfs_blk_resolve_dev_path(
 
 uint64_t vfs_blk_dev_size_bytes_ex(
     const struct micros_vfs_state *state,
-    enum micros_vfs_blk_dev_kind kind,
+    enum vfs_blk_dev_kind kind,
     uint8_t slot
 )
 {
@@ -489,19 +489,19 @@ uint64_t vfs_blk_dev_size_bytes_ex(
         return 0U;
     }
     switch (kind) {
-    case MICROS_VFS_BLK_DEV_LOOP:
-        return (slot < MICROS_VFS_LOOP_CAPACITY && state->loops[slot].in_use != 0U)
+    case VFS_BLK_DEV_LOOP:
+        return (slot < VFS_LOOP_CAPACITY && state->loops[slot].in_use != 0U)
             ? state->loops[slot].size_bytes : 0U;
-    case MICROS_VFS_BLK_DEV_CRYPT:
-        return (slot < MICROS_VFS_CRYPT_CAPACITY && state->crypts[slot].in_use != 0U)
+    case VFS_BLK_DEV_CRYPT:
+        return (slot < VFS_CRYPT_CAPACITY && state->crypts[slot].in_use != 0U)
             ? state->crypts[slot].data_blocks * (uint64_t)BLK_CRYPT_BLOCK_SIZE : 0U;
-    case MICROS_VFS_BLK_DEV_VDISK:
-        return (slot < MICROS_VFS_VDISK_CAPACITY && state->vdisks[slot].in_use != 0U)
+    case VFS_BLK_DEV_VDISK:
+        return (slot < VFS_VDISK_CAPACITY && state->vdisks[slot].in_use != 0U)
             ? state->vdisks[slot].capacity_sectors * (uint64_t)BLK_SECTOR_SIZE : 0U;
-    case MICROS_VFS_BLK_DEV_PART:
-        return (slot < MICROS_VFS_PART_CAPACITY && state->parts[slot].in_use != 0U)
+    case VFS_BLK_DEV_PART:
+        return (slot < VFS_PART_CAPACITY && state->parts[slot].in_use != 0U)
             ? state->parts[slot].sector_count * (uint64_t)BLK_SECTOR_SIZE : 0U;
-    case MICROS_VFS_BLK_DEV_NONE:
+    case VFS_BLK_DEV_NONE:
     default:
         return 0U;
     }
@@ -509,7 +509,7 @@ uint64_t vfs_blk_dev_size_bytes_ex(
 
 bool vfs_blk_dev_is_readonly_ex(
     const struct micros_vfs_state *state,
-    enum micros_vfs_blk_dev_kind kind,
+    enum vfs_blk_dev_kind kind,
     uint8_t slot
 )
 {
@@ -517,27 +517,27 @@ bool vfs_blk_dev_is_readonly_ex(
         return true;
     }
     switch (kind) {
-    case MICROS_VFS_BLK_DEV_LOOP:
-        return slot >= MICROS_VFS_LOOP_CAPACITY
+    case VFS_BLK_DEV_LOOP:
+        return slot >= VFS_LOOP_CAPACITY
             || state->loops[slot].in_use == 0U
             || state->loops[slot].readonly != 0U;
-    case MICROS_VFS_BLK_DEV_CRYPT:
-        return slot >= MICROS_VFS_CRYPT_CAPACITY
+    case VFS_BLK_DEV_CRYPT:
+        return slot >= VFS_CRYPT_CAPACITY
             || state->crypts[slot].in_use == 0U
             || state->crypts[slot].readonly != 0U;
-    case MICROS_VFS_BLK_DEV_VDISK:
-        return slot >= MICROS_VFS_VDISK_CAPACITY
+    case VFS_BLK_DEV_VDISK:
+        return slot >= VFS_VDISK_CAPACITY
             || state->vdisks[slot].in_use == 0U
             || state->vdisks[slot].readonly != 0U;
-    case MICROS_VFS_BLK_DEV_PART:
-        if (slot >= MICROS_VFS_PART_CAPACITY || state->parts[slot].in_use == 0U) {
+    case VFS_BLK_DEV_PART:
+        if (slot >= VFS_PART_CAPACITY || state->parts[slot].in_use == 0U) {
             return true;
         }
         return vfs_blk_dev_is_readonly_ex(
-            state, (enum micros_vfs_blk_dev_kind)state->parts[slot].parent_kind,
+            state, (enum vfs_blk_dev_kind)state->parts[slot].parent_kind,
             state->parts[slot].parent_slot
         );
-    case MICROS_VFS_BLK_DEV_NONE:
+    case VFS_BLK_DEV_NONE:
     default:
         return true;
     }
@@ -545,7 +545,7 @@ bool vfs_blk_dev_is_readonly_ex(
 
 bool vfs_blk_dev_is_busy_for_mount(
     const struct micros_vfs_state *state,
-    enum micros_vfs_blk_dev_kind kind,
+    enum vfs_blk_dev_kind kind,
     uint8_t slot
 )
 {
@@ -553,42 +553,42 @@ bool vfs_blk_dev_is_busy_for_mount(
         return true;
     }
     switch (kind) {
-    case MICROS_VFS_BLK_DEV_LOOP:
-        return slot >= MICROS_VFS_LOOP_CAPACITY
+    case VFS_BLK_DEV_LOOP:
+        return slot >= VFS_LOOP_CAPACITY
             || state->loops[slot].in_use == 0U
             || state->loops[slot].mounted != 0U
             || state->loops[slot].crypt_refs > 0U
-            || blk_parent_has_busy_parts(state, MICROS_VFS_BLK_DEV_LOOP, slot);
-    case MICROS_VFS_BLK_DEV_CRYPT:
-        return slot >= MICROS_VFS_CRYPT_CAPACITY
+            || blk_parent_has_busy_parts(state, VFS_BLK_DEV_LOOP, slot);
+    case VFS_BLK_DEV_CRYPT:
+        return slot >= VFS_CRYPT_CAPACITY
             || state->crypts[slot].in_use == 0U
             || state->crypts[slot].mounted != 0U;
-    case MICROS_VFS_BLK_DEV_VDISK:
-        return slot >= MICROS_VFS_VDISK_CAPACITY
+    case VFS_BLK_DEV_VDISK:
+        return slot >= VFS_VDISK_CAPACITY
             || state->vdisks[slot].in_use == 0U
             || state->vdisks[slot].mounted != 0U
-            || blk_parent_has_busy_parts(state, MICROS_VFS_BLK_DEV_VDISK, slot);
-    case MICROS_VFS_BLK_DEV_PART: {
-        if (slot >= MICROS_VFS_PART_CAPACITY || state->parts[slot].in_use == 0U) {
+            || blk_parent_has_busy_parts(state, VFS_BLK_DEV_VDISK, slot);
+    case VFS_BLK_DEV_PART: {
+        if (slot >= VFS_PART_CAPACITY || state->parts[slot].in_use == 0U) {
             return true;
         }
-        const struct micros_vfs_part_dev *pd = &state->parts[slot];
+        const struct vfs_part_dev *pd = &state->parts[slot];
 
         if (pd->mounted != 0U) {
             return true;
         }
-        if (pd->parent_kind == MICROS_VFS_BLK_DEV_VDISK) {
-            return pd->parent_slot >= MICROS_VFS_VDISK_CAPACITY
+        if (pd->parent_kind == VFS_BLK_DEV_VDISK) {
+            return pd->parent_slot >= VFS_VDISK_CAPACITY
                 || state->vdisks[pd->parent_slot].mounted != 0U;
         }
-        if (pd->parent_kind == MICROS_VFS_BLK_DEV_LOOP) {
-            return pd->parent_slot >= MICROS_VFS_LOOP_CAPACITY
+        if (pd->parent_kind == VFS_BLK_DEV_LOOP) {
+            return pd->parent_slot >= VFS_LOOP_CAPACITY
                 || state->loops[pd->parent_slot].mounted != 0U
                 || state->loops[pd->parent_slot].crypt_refs > 0U;
         }
         return true;
     }
-    case MICROS_VFS_BLK_DEV_NONE:
+    case VFS_BLK_DEV_NONE:
     default:
         return true;
     }
@@ -596,7 +596,7 @@ bool vfs_blk_dev_is_busy_for_mount(
 
 void vfs_blk_dev_set_mounted_ex(
     struct micros_vfs_state *state,
-    enum micros_vfs_blk_dev_kind kind,
+    enum vfs_blk_dev_kind kind,
     uint8_t slot,
     bool mounted
 )
@@ -607,27 +607,27 @@ void vfs_blk_dev_set_mounted_ex(
         return;
     }
     switch (kind) {
-    case MICROS_VFS_BLK_DEV_LOOP:
-        if (slot < MICROS_VFS_LOOP_CAPACITY && state->loops[slot].in_use != 0U) {
+    case VFS_BLK_DEV_LOOP:
+        if (slot < VFS_LOOP_CAPACITY && state->loops[slot].in_use != 0U) {
             state->loops[slot].mounted = val;
         }
         break;
-    case MICROS_VFS_BLK_DEV_CRYPT:
-        if (slot < MICROS_VFS_CRYPT_CAPACITY && state->crypts[slot].in_use != 0U) {
+    case VFS_BLK_DEV_CRYPT:
+        if (slot < VFS_CRYPT_CAPACITY && state->crypts[slot].in_use != 0U) {
             state->crypts[slot].mounted = val;
         }
         break;
-    case MICROS_VFS_BLK_DEV_VDISK:
-        if (slot < MICROS_VFS_VDISK_CAPACITY && state->vdisks[slot].in_use != 0U) {
+    case VFS_BLK_DEV_VDISK:
+        if (slot < VFS_VDISK_CAPACITY && state->vdisks[slot].in_use != 0U) {
             state->vdisks[slot].mounted = val;
         }
         break;
-    case MICROS_VFS_BLK_DEV_PART:
-        if (slot < MICROS_VFS_PART_CAPACITY && state->parts[slot].in_use != 0U) {
+    case VFS_BLK_DEV_PART:
+        if (slot < VFS_PART_CAPACITY && state->parts[slot].in_use != 0U) {
             state->parts[slot].mounted = val;
         }
         break;
-    case MICROS_VFS_BLK_DEV_NONE:
+    case VFS_BLK_DEV_NONE:
     default:
         break;
     }
@@ -640,7 +640,7 @@ uint64_t vfs_blk_dev_size_bytes(
 )
 {
     return vfs_blk_dev_size_bytes_ex(
-        state, is_crypt ? MICROS_VFS_BLK_DEV_CRYPT : MICROS_VFS_BLK_DEV_LOOP, slot
+        state, is_crypt ? VFS_BLK_DEV_CRYPT : VFS_BLK_DEV_LOOP, slot
     );
 }
 
@@ -651,7 +651,7 @@ bool vfs_blk_dev_is_readonly(
 )
 {
     return vfs_blk_dev_is_readonly_ex(
-        state, is_crypt ? MICROS_VFS_BLK_DEV_CRYPT : MICROS_VFS_BLK_DEV_LOOP, slot
+        state, is_crypt ? VFS_BLK_DEV_CRYPT : VFS_BLK_DEV_LOOP, slot
     );
 }
 
@@ -665,11 +665,11 @@ bool vfs_blk_dev_is_mounted(
         return false;
     }
     if (is_crypt) {
-        return slot < MICROS_VFS_CRYPT_CAPACITY
+        return slot < VFS_CRYPT_CAPACITY
             && state->crypts[slot].in_use != 0U
             && state->crypts[slot].mounted != 0U;
     }
-    return slot < MICROS_VFS_LOOP_CAPACITY
+    return slot < VFS_LOOP_CAPACITY
         && state->loops[slot].in_use != 0U
         && state->loops[slot].mounted != 0U;
 }
@@ -682,7 +682,7 @@ void vfs_blk_dev_set_mounted(
 )
 {
     vfs_blk_dev_set_mounted_ex(
-        state, is_crypt ? MICROS_VFS_BLK_DEV_CRYPT : MICROS_VFS_BLK_DEV_LOOP, slot, mounted
+        state, is_crypt ? VFS_BLK_DEV_CRYPT : VFS_BLK_DEV_LOOP, slot, mounted
     );
 }
 
@@ -691,16 +691,16 @@ void vfs_blk_on_open(struct micros_vfs_state *state, uint8_t subkind, uint16_t s
     if (state == NULL) {
         return;
     }
-    if (subkind == MICROS_VFS_VIRT_SUB_LOOP && slot < MICROS_VFS_LOOP_CAPACITY
+    if (subkind == VFS_VIRT_SUB_LOOP && slot < VFS_LOOP_CAPACITY
         && state->loops[slot].in_use != 0U) {
         ++state->loops[slot].open_refs;
-    } else if (subkind == MICROS_VFS_VIRT_SUB_CRYPT && slot < MICROS_VFS_CRYPT_CAPACITY
+    } else if (subkind == VFS_VIRT_SUB_CRYPT && slot < VFS_CRYPT_CAPACITY
         && state->crypts[slot].in_use != 0U) {
         ++state->crypts[slot].open_refs;
-    } else if (subkind == MICROS_VFS_VIRT_SUB_VDISK && slot < MICROS_VFS_VDISK_CAPACITY
+    } else if (subkind == VFS_VIRT_SUB_VDISK && slot < VFS_VDISK_CAPACITY
         && state->vdisks[slot].in_use != 0U) {
         ++state->vdisks[slot].open_refs;
-    } else if (subkind == MICROS_VFS_VIRT_SUB_PART && slot < MICROS_VFS_PART_CAPACITY
+    } else if (subkind == VFS_VIRT_SUB_PART && slot < VFS_PART_CAPACITY
         && state->parts[slot].in_use != 0U) {
         ++state->parts[slot].open_refs;
     }
@@ -711,16 +711,16 @@ void vfs_blk_on_close(struct micros_vfs_state *state, uint8_t subkind, uint16_t 
     if (state == NULL) {
         return;
     }
-    if (subkind == MICROS_VFS_VIRT_SUB_LOOP && slot < MICROS_VFS_LOOP_CAPACITY
+    if (subkind == VFS_VIRT_SUB_LOOP && slot < VFS_LOOP_CAPACITY
         && state->loops[slot].open_refs > 0U) {
         --state->loops[slot].open_refs;
-    } else if (subkind == MICROS_VFS_VIRT_SUB_CRYPT && slot < MICROS_VFS_CRYPT_CAPACITY
+    } else if (subkind == VFS_VIRT_SUB_CRYPT && slot < VFS_CRYPT_CAPACITY
         && state->crypts[slot].open_refs > 0U) {
         --state->crypts[slot].open_refs;
-    } else if (subkind == MICROS_VFS_VIRT_SUB_VDISK && slot < MICROS_VFS_VDISK_CAPACITY
+    } else if (subkind == VFS_VIRT_SUB_VDISK && slot < VFS_VDISK_CAPACITY
         && state->vdisks[slot].open_refs > 0U) {
         --state->vdisks[slot].open_refs;
-    } else if (subkind == MICROS_VFS_VIRT_SUB_PART && slot < MICROS_VFS_PART_CAPACITY
+    } else if (subkind == VFS_VIRT_SUB_PART && slot < VFS_PART_CAPACITY
         && state->parts[slot].open_refs > 0U) {
         --state->parts[slot].open_refs;
     }
@@ -740,12 +740,12 @@ static enum micros_vfs_result backing_node_read_block(
     uint64_t byte_off = block_index * (uint64_t)BLK_CRYPT_BLOCK_SIZE;
 
     if (byte_off + BLK_CRYPT_BLOCK_SIZE > backing_size) {
-        return MICROS_VFS_RESULT_RANGE;
+        return VFS_RESULT_RANGE;
     }
     vfs_zero_bytes(out_block, BLK_CRYPT_BLOCK_SIZE);
     vfs_zero_bytes(&vfs_blk_ramfs_req, sizeof(vfs_blk_ramfs_req));
     vfs_zero_bytes(&vfs_blk_ramfs_resp, sizeof(vfs_blk_ramfs_resp));
-    vfs_blk_ramfs_req.operation = MICROS_VFS_RAMFS_READ;
+    vfs_blk_ramfs_req.operation = VFS_RAMFS_READ;
     vfs_blk_ramfs_req.node = backing_node;
     vfs_blk_ramfs_req.file_offset = byte_off;
     vfs_blk_ramfs_req.file_size = backing_size;
@@ -754,17 +754,17 @@ static enum micros_vfs_result backing_node_read_block(
     if (vfs_node_is_tmpfs(backing_node)) {
         vfs_blk_ramfs_req.direct_buf = out_block;
         if (vfs_backend_call(state, io, &vfs_blk_ramfs_req, &vfs_blk_ramfs_resp)
-            != MICROS_VFS_BACKEND_OK) {
-            return MICROS_VFS_RESULT_IO;
+            != VFS_BACKEND_OK) {
+            return VFS_RESULT_IO;
         }
         if (vfs_blk_ramfs_resp.result != RAMFS_RESULT_OK) {
-            return MICROS_VFS_RESULT_IO;
+            return VFS_RESULT_IO;
         }
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     if (io == NULL || io->ramfs_call == NULL
         || io->backend_grant_create == NULL || io->backend_grant_revoke == NULL) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     micros_grant_t grant = MICROS_GRANT_NONE;
 
@@ -772,19 +772,19 @@ static enum micros_vfs_result backing_node_read_block(
     if (io->backend_grant_create(
             io->context, state->ramfs_endpoint, vfs_blk_grant_page,
             BLK_CRYPT_BLOCK_SIZE, MICROS_GRANT_PERMISSION_WRITE, &grant
-        ) != MICROS_VFS_BACKEND_GRANT_OK || grant == MICROS_GRANT_NONE) {
-        return MICROS_VFS_RESULT_NO_SPACE;
+        ) != VFS_BACKEND_GRANT_OK || grant == MICROS_GRANT_NONE) {
+        return VFS_RESULT_NO_SPACE;
     }
     vfs_blk_ramfs_req.grant = grant;
-    enum micros_vfs_backend_status st = io->ramfs_call(
+    enum vfs_backend_status st = io->ramfs_call(
         io->context, &vfs_blk_ramfs_req, &vfs_blk_ramfs_resp
     );
     (void)io->backend_grant_revoke(io->context, grant);
-    if (st == MICROS_VFS_BACKEND_OK && vfs_blk_ramfs_resp.result == RAMFS_RESULT_OK) {
+    if (st == VFS_BACKEND_OK && vfs_blk_ramfs_resp.result == RAMFS_RESULT_OK) {
         vfs_copy_bytes(out_block, vfs_blk_grant_page, BLK_CRYPT_BLOCK_SIZE);
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
-    return MICROS_VFS_RESULT_IO;
+    return VFS_RESULT_IO;
 }
 
 static enum micros_vfs_result backing_node_write_block(
@@ -800,14 +800,14 @@ static enum micros_vfs_result backing_node_write_block(
     uint64_t byte_off = block_index * (uint64_t)BLK_CRYPT_BLOCK_SIZE;
 
     if (vfs_mount_is_readonly(state, backing_mount_id)) {
-        return MICROS_VFS_RESULT_READ_ONLY;
+        return VFS_RESULT_READ_ONLY;
     }
     if (byte_off + BLK_CRYPT_BLOCK_SIZE > backing_size) {
-        return MICROS_VFS_RESULT_RANGE;
+        return VFS_RESULT_RANGE;
     }
     vfs_zero_bytes(&vfs_blk_ramfs_req, sizeof(vfs_blk_ramfs_req));
     vfs_zero_bytes(&vfs_blk_ramfs_resp, sizeof(vfs_blk_ramfs_resp));
-    vfs_blk_ramfs_req.operation = MICROS_VFS_RAMFS_WRITE;
+    vfs_blk_ramfs_req.operation = VFS_RAMFS_WRITE;
     vfs_blk_ramfs_req.node = backing_node;
     vfs_blk_ramfs_req.file_offset = byte_off;
     vfs_blk_ramfs_req.file_size = backing_size;
@@ -816,19 +816,19 @@ static enum micros_vfs_result backing_node_write_block(
     if (vfs_node_is_tmpfs(backing_node)) {
         vfs_blk_ramfs_req.direct_buf = (uint8_t *)in_block;
         if (vfs_backend_call(state, io, &vfs_blk_ramfs_req, &vfs_blk_ramfs_resp)
-            != MICROS_VFS_BACKEND_OK) {
-            return MICROS_VFS_RESULT_IO;
+            != VFS_BACKEND_OK) {
+            return VFS_RESULT_IO;
         }
         if (vfs_blk_ramfs_resp.result != RAMFS_RESULT_OK
             || vfs_blk_ramfs_resp.count != BLK_CRYPT_BLOCK_SIZE) {
             return vfs_blk_ramfs_resp.result == RAMFS_RESULT_NO_SPACE
-                ? MICROS_VFS_RESULT_NO_SPACE : MICROS_VFS_RESULT_IO;
+                ? VFS_RESULT_NO_SPACE : VFS_RESULT_IO;
         }
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     if (io == NULL || io->ramfs_call == NULL
         || io->backend_grant_create == NULL || io->backend_grant_revoke == NULL) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     micros_grant_t grant = MICROS_GRANT_NONE;
 
@@ -836,20 +836,20 @@ static enum micros_vfs_result backing_node_write_block(
     if (io->backend_grant_create(
             io->context, state->ramfs_endpoint, vfs_blk_grant_page,
             BLK_CRYPT_BLOCK_SIZE, MICROS_GRANT_PERMISSION_READ, &grant
-        ) != MICROS_VFS_BACKEND_GRANT_OK || grant == MICROS_GRANT_NONE) {
-        return MICROS_VFS_RESULT_NO_SPACE;
+        ) != VFS_BACKEND_GRANT_OK || grant == MICROS_GRANT_NONE) {
+        return VFS_RESULT_NO_SPACE;
     }
     vfs_blk_ramfs_req.grant = grant;
-    enum micros_vfs_backend_status st = io->ramfs_call(
+    enum vfs_backend_status st = io->ramfs_call(
         io->context, &vfs_blk_ramfs_req, &vfs_blk_ramfs_resp
     );
     (void)io->backend_grant_revoke(io->context, grant);
-    if (st != MICROS_VFS_BACKEND_OK || vfs_blk_ramfs_resp.result != RAMFS_RESULT_OK
+    if (st != VFS_BACKEND_OK || vfs_blk_ramfs_resp.result != RAMFS_RESULT_OK
         || vfs_blk_ramfs_resp.count != BLK_CRYPT_BLOCK_SIZE) {
         return vfs_blk_ramfs_resp.result == RAMFS_RESULT_NO_SPACE
-            ? MICROS_VFS_RESULT_NO_SPACE : MICROS_VFS_RESULT_IO;
+            ? VFS_RESULT_NO_SPACE : VFS_RESULT_IO;
     }
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 static enum micros_vfs_result backing_node_sync(
@@ -859,22 +859,22 @@ static enum micros_vfs_result backing_node_sync(
 )
 {
     if (!state->mfs_root || vfs_node_is_tmpfs(backing_node)) {
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     if (io == NULL || io->ramfs_call == NULL) {
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     vfs_zero_bytes(&vfs_blk_ramfs_req, sizeof(vfs_blk_ramfs_req));
     vfs_zero_bytes(&vfs_blk_ramfs_resp, sizeof(vfs_blk_ramfs_resp));
-    vfs_blk_ramfs_req.operation = MICROS_VFS_RAMFS_FSYNC;
+    vfs_blk_ramfs_req.operation = VFS_RAMFS_FSYNC;
     vfs_blk_ramfs_req.node = backing_node;
 
     if (io->ramfs_call(io->context, &vfs_blk_ramfs_req, &vfs_blk_ramfs_resp)
-        != MICROS_VFS_BACKEND_OK) {
-        return MICROS_VFS_RESULT_IO;
+        != VFS_BACKEND_OK) {
+        return VFS_RESULT_IO;
     }
     return vfs_blk_ramfs_resp.result == RAMFS_RESULT_OK
-        ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_IO;
+        ? VFS_RESULT_OK : VFS_RESULT_IO;
 }
 
 /* ---------- Loop & Crypt 4 KiB Block Layer ---------- */
@@ -882,22 +882,22 @@ static enum micros_vfs_result backing_node_sync(
 static enum micros_vfs_result crypt_read_phys_block(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_crypt_dev *c,
+    const struct vfs_crypt_dev *c,
     uint64_t phys_block,
     uint8_t out_block[BLK_CRYPT_BLOCK_SIZE]
 )
 {
     if (c->backing_is_loop != 0U) {
-        if (c->backing_loop_slot >= MICROS_VFS_LOOP_CAPACITY
+        if (c->backing_loop_slot >= VFS_LOOP_CAPACITY
             || state->loops[c->backing_loop_slot].in_use == 0U) {
-            return MICROS_VFS_RESULT_NO_DEVICE;
+            return VFS_RESULT_NO_DEVICE;
         }
-        struct micros_vfs_loop_dev *lp = &state->loops[c->backing_loop_slot];
+        struct vfs_loop_dev *lp = &state->loops[c->backing_loop_slot];
         enum micros_vfs_result r = backing_node_read_block(
             state, io, lp->backing_node, lp->size_bytes, phys_block, out_block
         );
 
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             ++lp->reads;
         }
         return r;
@@ -912,26 +912,26 @@ static enum micros_vfs_result crypt_read_phys_block(
 static enum micros_vfs_result crypt_write_phys_block(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_crypt_dev *c,
+    const struct vfs_crypt_dev *c,
     uint64_t phys_block,
     const uint8_t in_block[BLK_CRYPT_BLOCK_SIZE]
 )
 {
     if (c->backing_is_loop != 0U) {
-        if (c->backing_loop_slot >= MICROS_VFS_LOOP_CAPACITY
+        if (c->backing_loop_slot >= VFS_LOOP_CAPACITY
             || state->loops[c->backing_loop_slot].in_use == 0U) {
-            return MICROS_VFS_RESULT_NO_DEVICE;
+            return VFS_RESULT_NO_DEVICE;
         }
-        struct micros_vfs_loop_dev *lp = &state->loops[c->backing_loop_slot];
+        struct vfs_loop_dev *lp = &state->loops[c->backing_loop_slot];
 
         if (lp->readonly != 0U) {
-            return MICROS_VFS_RESULT_READ_ONLY;
+            return VFS_RESULT_READ_ONLY;
         }
         enum micros_vfs_result r = backing_node_write_block(
             state, io, lp->backing_node, lp->size_bytes,
             lp->backing_mount_id, phys_block, in_block
         );
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             ++lp->writes;
         }
         return r;
@@ -953,37 +953,37 @@ enum micros_vfs_result vfs_blk_read_block(
 )
 {
     if (!is_crypt) {
-        if (slot >= MICROS_VFS_LOOP_CAPACITY || state->loops[slot].in_use == 0U) {
-            return MICROS_VFS_RESULT_NO_DEVICE;
+        if (slot >= VFS_LOOP_CAPACITY || state->loops[slot].in_use == 0U) {
+            return VFS_RESULT_NO_DEVICE;
         }
-        struct micros_vfs_loop_dev *lp = &state->loops[slot];
+        struct vfs_loop_dev *lp = &state->loops[slot];
         enum micros_vfs_result r = backing_node_read_block(
             state, io, lp->backing_node, lp->size_bytes, block_index, out_block
         );
 
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             ++lp->reads;
         }
         return r;
     }
-    if (slot >= MICROS_VFS_CRYPT_CAPACITY || state->crypts[slot].in_use == 0U) {
-        return MICROS_VFS_RESULT_NO_DEVICE;
+    if (slot >= VFS_CRYPT_CAPACITY || state->crypts[slot].in_use == 0U) {
+        return VFS_RESULT_NO_DEVICE;
     }
-    struct micros_vfs_crypt_dev *c = &state->crypts[slot];
+    struct vfs_crypt_dev *c = &state->crypts[slot];
 
     if (block_index >= c->data_blocks) {
-        return MICROS_VFS_RESULT_RANGE;
+        return VFS_RESULT_RANGE;
     }
     uint64_t tag_blk = 1U + (block_index / BLK_CRYPT_TAGS_PER_BLOCK);
     size_t tag_off = (size_t)((block_index % BLK_CRYPT_TAGS_PER_BLOCK) * 32U);
     uint64_t data_blk = 1U + c->tag_blocks + block_index;
     enum micros_vfs_result r = crypt_read_phys_block(state, io, c, tag_blk, vfs_blk_tag_buf);
 
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     r = crypt_read_phys_block(state, io, c, data_blk, vfs_blk_ct_buf);
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     blk_crypt_decode_tag_entry(&vfs_blk_tag_buf[tag_off], &vfs_blk_tag_prev);
@@ -992,10 +992,10 @@ enum micros_vfs_result vfs_blk_read_block(
     );
     if (ce != BLK_CRYPT_OK) {
         ++c->auth_failures;
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     ++c->reads;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result vfs_blk_write_block(
@@ -1008,45 +1008,45 @@ enum micros_vfs_result vfs_blk_write_block(
 )
 {
     if (!is_crypt) {
-        if (slot >= MICROS_VFS_LOOP_CAPACITY || state->loops[slot].in_use == 0U) {
-            return MICROS_VFS_RESULT_NO_DEVICE;
+        if (slot >= VFS_LOOP_CAPACITY || state->loops[slot].in_use == 0U) {
+            return VFS_RESULT_NO_DEVICE;
         }
-        struct micros_vfs_loop_dev *lp = &state->loops[slot];
+        struct vfs_loop_dev *lp = &state->loops[slot];
 
         if (lp->readonly != 0U) {
-            return MICROS_VFS_RESULT_READ_ONLY;
+            return VFS_RESULT_READ_ONLY;
         }
         enum micros_vfs_result r = backing_node_write_block(
             state, io, lp->backing_node, lp->size_bytes,
             lp->backing_mount_id, block_index, in_block
         );
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             ++lp->writes;
         }
         return r;
     }
-    if (slot >= MICROS_VFS_CRYPT_CAPACITY || state->crypts[slot].in_use == 0U) {
-        return MICROS_VFS_RESULT_NO_DEVICE;
+    if (slot >= VFS_CRYPT_CAPACITY || state->crypts[slot].in_use == 0U) {
+        return VFS_RESULT_NO_DEVICE;
     }
-    struct micros_vfs_crypt_dev *c = &state->crypts[slot];
+    struct vfs_crypt_dev *c = &state->crypts[slot];
 
     if (c->readonly != 0U) {
-        return MICROS_VFS_RESULT_READ_ONLY;
+        return VFS_RESULT_READ_ONLY;
     }
     if (block_index >= c->data_blocks) {
-        return MICROS_VFS_RESULT_RANGE;
+        return VFS_RESULT_RANGE;
     }
     uint64_t tag_blk = 1U + (block_index / BLK_CRYPT_TAGS_PER_BLOCK);
     size_t tag_off = (size_t)((block_index % BLK_CRYPT_TAGS_PER_BLOCK) * 32U);
     uint64_t data_blk = 1U + c->tag_blocks + block_index;
     enum micros_vfs_result r = crypt_read_phys_block(state, io, c, tag_blk, vfs_blk_tag_buf);
 
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     blk_crypt_decode_tag_entry(&vfs_blk_tag_buf[tag_off], &vfs_blk_tag_prev);
     if (vfs_blk_tag_prev.counter == UINT64_MAX) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     uint64_t new_counter = vfs_blk_tag_prev.counter + 1U;
 
@@ -1054,20 +1054,20 @@ enum micros_vfs_result vfs_blk_write_block(
             c->master_key, c->uuid, block_index, new_counter, in_block, vfs_blk_ct_buf,
             &vfs_blk_tag_next
         ) != BLK_CRYPT_OK) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     /* Write ciphertext block first, then commit AEAD tag+counter block. */
     r = crypt_write_phys_block(state, io, c, data_blk, vfs_blk_ct_buf);
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     blk_crypt_encode_tag_entry(&vfs_blk_tag_next, &vfs_blk_tag_buf[tag_off]);
     r = crypt_write_phys_block(state, io, c, tag_blk, vfs_blk_tag_buf);
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     ++c->writes;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result vfs_blk_sync_dev(
@@ -1078,15 +1078,15 @@ enum micros_vfs_result vfs_blk_sync_dev(
 )
 {
     if (!is_crypt) {
-        if (slot >= MICROS_VFS_LOOP_CAPACITY || state->loops[slot].in_use == 0U) {
-            return MICROS_VFS_RESULT_NO_DEVICE;
+        if (slot >= VFS_LOOP_CAPACITY || state->loops[slot].in_use == 0U) {
+            return VFS_RESULT_NO_DEVICE;
         }
         return backing_node_sync(state, io, state->loops[slot].backing_node);
     }
-    if (slot >= MICROS_VFS_CRYPT_CAPACITY || state->crypts[slot].in_use == 0U) {
-        return MICROS_VFS_RESULT_NO_DEVICE;
+    if (slot >= VFS_CRYPT_CAPACITY || state->crypts[slot].in_use == 0U) {
+        return VFS_RESULT_NO_DEVICE;
     }
-    const struct micros_vfs_crypt_dev *c = &state->crypts[slot];
+    const struct vfs_crypt_dev *c = &state->crypts[slot];
 
     if (c->backing_is_loop != 0U) {
         return vfs_blk_sync_dev(state, io, false, c->backing_loop_slot);
@@ -1099,7 +1099,7 @@ enum micros_vfs_result vfs_blk_sync_dev(
 enum micros_vfs_result vfs_blk_read_sectors(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    enum micros_vfs_blk_dev_kind kind,
+    enum vfs_blk_dev_kind kind,
     uint8_t slot,
     uint64_t lba,
     uint32_t sector_count,
@@ -1107,34 +1107,34 @@ enum micros_vfs_result vfs_blk_read_sectors(
 )
 {
     if (state == NULL || out_buf == NULL || sector_count == 0U) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
     switch (kind) {
-    case MICROS_VFS_BLK_DEV_PART: {
-        if (slot >= MICROS_VFS_PART_CAPACITY || state->parts[slot].in_use == 0U) {
-            return MICROS_VFS_RESULT_NO_DEVICE;
+    case VFS_BLK_DEV_PART: {
+        if (slot >= VFS_PART_CAPACITY || state->parts[slot].in_use == 0U) {
+            return VFS_RESULT_NO_DEVICE;
         }
-        const struct micros_vfs_part_dev *pd = &state->parts[slot];
+        const struct vfs_part_dev *pd = &state->parts[slot];
 
         if (lba >= pd->sector_count || (uint64_t)sector_count > pd->sector_count - lba) {
-            return MICROS_VFS_RESULT_RANGE;
+            return VFS_RESULT_RANGE;
         }
         return vfs_blk_read_sectors(
-            state, io, (enum micros_vfs_blk_dev_kind)pd->parent_kind,
+            state, io, (enum vfs_blk_dev_kind)pd->parent_kind,
             pd->parent_slot, pd->start_lba + lba, sector_count, out_buf
         );
     }
-    case MICROS_VFS_BLK_DEV_VDISK: {
-        if (slot >= MICROS_VFS_VDISK_CAPACITY || state->vdisks[slot].in_use == 0U) {
-            return MICROS_VFS_RESULT_NO_DEVICE;
+    case VFS_BLK_DEV_VDISK: {
+        if (slot >= VFS_VDISK_CAPACITY || state->vdisks[slot].in_use == 0U) {
+            return VFS_RESULT_NO_DEVICE;
         }
-        const struct micros_vfs_vdisk_dev *vd = &state->vdisks[slot];
+        const struct vfs_vdisk_dev *vd = &state->vdisks[slot];
 
         if (lba >= vd->capacity_sectors || (uint64_t)sector_count > vd->capacity_sectors - lba) {
-            return MICROS_VFS_RESULT_RANGE;
+            return VFS_RESULT_RANGE;
         }
         if (io == NULL || io->blk_transfer == NULL) {
-            return MICROS_VFS_RESULT_IO;
+            return VFS_RESULT_IO;
         }
         uint32_t done = 0U;
 
@@ -1148,23 +1148,23 @@ enum micros_vfs_result vfs_blk_read_sectors(
                     io->context, vd->device_index, BLK_TRANSFER_READ,
                     lba + done, step, out_buf + (size_t)done * BLK_SECTOR_SIZE
                 )) {
-                return MICROS_VFS_RESULT_IO;
+                return VFS_RESULT_IO;
             }
             done += step;
         }
         ++vfs_vdisk_reads[slot];
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
-    case MICROS_VFS_BLK_DEV_LOOP:
-    case MICROS_VFS_BLK_DEV_CRYPT: {
-        bool is_crypt = kind == MICROS_VFS_BLK_DEV_CRYPT;
+    case VFS_BLK_DEV_LOOP:
+    case VFS_BLK_DEV_CRYPT: {
+        bool is_crypt = kind == VFS_BLK_DEV_CRYPT;
         uint64_t total_secs = vfs_blk_dev_size_bytes(state, is_crypt, slot) / BLK_SECTOR_SIZE;
 
         if (total_secs == 0U) {
-            return MICROS_VFS_RESULT_NO_DEVICE;
+            return VFS_RESULT_NO_DEVICE;
         }
         if (lba >= total_secs || (uint64_t)sector_count > total_secs - lba) {
-            return MICROS_VFS_RESULT_RANGE;
+            return VFS_RESULT_RANGE;
         }
         uint32_t done = 0U;
 
@@ -1180,7 +1180,7 @@ enum micros_vfs_result vfs_blk_read_sectors(
             enum micros_vfs_result r = vfs_blk_read_block(
                 state, io, is_crypt, slot, blk, vfs_blk_sec_buf
             );
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
             vfs_copy_bytes(
@@ -1190,18 +1190,18 @@ enum micros_vfs_result vfs_blk_read_sectors(
             );
             done += take;
         }
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
-    case MICROS_VFS_BLK_DEV_NONE:
+    case VFS_BLK_DEV_NONE:
     default:
-        return MICROS_VFS_RESULT_NO_DEVICE;
+        return VFS_RESULT_NO_DEVICE;
     }
 }
 
 enum micros_vfs_result vfs_blk_write_sectors(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    enum micros_vfs_blk_dev_kind kind,
+    enum vfs_blk_dev_kind kind,
     uint8_t slot,
     uint64_t lba,
     uint32_t sector_count,
@@ -1209,37 +1209,37 @@ enum micros_vfs_result vfs_blk_write_sectors(
 )
 {
     if (state == NULL || in_buf == NULL || sector_count == 0U) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
     if (vfs_blk_dev_is_readonly_ex(state, kind, slot)) {
-        return MICROS_VFS_RESULT_READ_ONLY;
+        return VFS_RESULT_READ_ONLY;
     }
     switch (kind) {
-    case MICROS_VFS_BLK_DEV_PART: {
-        if (slot >= MICROS_VFS_PART_CAPACITY || state->parts[slot].in_use == 0U) {
-            return MICROS_VFS_RESULT_NO_DEVICE;
+    case VFS_BLK_DEV_PART: {
+        if (slot >= VFS_PART_CAPACITY || state->parts[slot].in_use == 0U) {
+            return VFS_RESULT_NO_DEVICE;
         }
-        const struct micros_vfs_part_dev *pd = &state->parts[slot];
+        const struct vfs_part_dev *pd = &state->parts[slot];
 
         if (lba >= pd->sector_count || (uint64_t)sector_count > pd->sector_count - lba) {
-            return MICROS_VFS_RESULT_RANGE;
+            return VFS_RESULT_RANGE;
         }
         return vfs_blk_write_sectors(
-            state, io, (enum micros_vfs_blk_dev_kind)pd->parent_kind,
+            state, io, (enum vfs_blk_dev_kind)pd->parent_kind,
             pd->parent_slot, pd->start_lba + lba, sector_count, in_buf
         );
     }
-    case MICROS_VFS_BLK_DEV_VDISK: {
-        if (slot >= MICROS_VFS_VDISK_CAPACITY || state->vdisks[slot].in_use == 0U) {
-            return MICROS_VFS_RESULT_NO_DEVICE;
+    case VFS_BLK_DEV_VDISK: {
+        if (slot >= VFS_VDISK_CAPACITY || state->vdisks[slot].in_use == 0U) {
+            return VFS_RESULT_NO_DEVICE;
         }
-        const struct micros_vfs_vdisk_dev *vd = &state->vdisks[slot];
+        const struct vfs_vdisk_dev *vd = &state->vdisks[slot];
 
         if (lba >= vd->capacity_sectors || (uint64_t)sector_count > vd->capacity_sectors - lba) {
-            return MICROS_VFS_RESULT_RANGE;
+            return VFS_RESULT_RANGE;
         }
         if (io == NULL || io->blk_transfer == NULL) {
-            return MICROS_VFS_RESULT_IO;
+            return VFS_RESULT_IO;
         }
         uint32_t done = 0U;
 
@@ -1253,23 +1253,23 @@ enum micros_vfs_result vfs_blk_write_sectors(
                     io->context, vd->device_index, BLK_TRANSFER_WRITE,
                     lba + done, step, (uint8_t *)(in_buf + (size_t)done * BLK_SECTOR_SIZE)
                 )) {
-                return MICROS_VFS_RESULT_IO;
+                return VFS_RESULT_IO;
             }
             done += step;
         }
         ++vfs_vdisk_writes[slot];
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
-    case MICROS_VFS_BLK_DEV_LOOP:
-    case MICROS_VFS_BLK_DEV_CRYPT: {
-        bool is_crypt = kind == MICROS_VFS_BLK_DEV_CRYPT;
+    case VFS_BLK_DEV_LOOP:
+    case VFS_BLK_DEV_CRYPT: {
+        bool is_crypt = kind == VFS_BLK_DEV_CRYPT;
         uint64_t total_secs = vfs_blk_dev_size_bytes(state, is_crypt, slot) / BLK_SECTOR_SIZE;
 
         if (total_secs == 0U) {
-            return MICROS_VFS_RESULT_NO_DEVICE;
+            return VFS_RESULT_NO_DEVICE;
         }
         if (lba >= total_secs || (uint64_t)sector_count > total_secs - lba) {
-            return MICROS_VFS_RESULT_RANGE;
+            return VFS_RESULT_RANGE;
         }
         uint32_t done = 0U;
 
@@ -1286,7 +1286,7 @@ enum micros_vfs_result vfs_blk_write_sectors(
                 enum micros_vfs_result rr = vfs_blk_read_block(
                     state, io, is_crypt, slot, blk, vfs_blk_sec_buf
                 );
-                if (rr != MICROS_VFS_RESULT_OK) {
+                if (rr != VFS_RESULT_OK) {
                     return rr;
                 }
             }
@@ -1298,31 +1298,31 @@ enum micros_vfs_result vfs_blk_write_sectors(
             enum micros_vfs_result wr = vfs_blk_write_block(
                 state, io, is_crypt, slot, blk, vfs_blk_sec_buf
             );
-            if (wr != MICROS_VFS_RESULT_OK) {
+            if (wr != VFS_RESULT_OK) {
                 return wr;
             }
             done += take;
         }
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
-    case MICROS_VFS_BLK_DEV_NONE:
+    case VFS_BLK_DEV_NONE:
     default:
-        return MICROS_VFS_RESULT_NO_DEVICE;
+        return VFS_RESULT_NO_DEVICE;
     }
 }
 
 enum micros_vfs_result vfs_blk_read_block_ex(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    enum micros_vfs_blk_dev_kind kind,
+    enum vfs_blk_dev_kind kind,
     uint8_t slot,
     uint64_t block_index,
     uint8_t out_block[BLK_CRYPT_BLOCK_SIZE]
 )
 {
-    if (kind == MICROS_VFS_BLK_DEV_LOOP || kind == MICROS_VFS_BLK_DEV_CRYPT) {
+    if (kind == VFS_BLK_DEV_LOOP || kind == VFS_BLK_DEV_CRYPT) {
         return vfs_blk_read_block(
-            state, io, kind == MICROS_VFS_BLK_DEV_CRYPT, slot, block_index, out_block
+            state, io, kind == VFS_BLK_DEV_CRYPT, slot, block_index, out_block
         );
     }
     return vfs_blk_read_sectors(
@@ -1335,15 +1335,15 @@ enum micros_vfs_result vfs_blk_read_block_ex(
 enum micros_vfs_result vfs_blk_write_block_ex(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    enum micros_vfs_blk_dev_kind kind,
+    enum vfs_blk_dev_kind kind,
     uint8_t slot,
     uint64_t block_index,
     const uint8_t in_block[BLK_CRYPT_BLOCK_SIZE]
 )
 {
-    if (kind == MICROS_VFS_BLK_DEV_LOOP || kind == MICROS_VFS_BLK_DEV_CRYPT) {
+    if (kind == VFS_BLK_DEV_LOOP || kind == VFS_BLK_DEV_CRYPT) {
         return vfs_blk_write_block(
-            state, io, kind == MICROS_VFS_BLK_DEV_CRYPT, slot, block_index, in_block
+            state, io, kind == VFS_BLK_DEV_CRYPT, slot, block_index, in_block
         );
     }
     return vfs_blk_write_sectors(
@@ -1356,125 +1356,125 @@ enum micros_vfs_result vfs_blk_write_block_ex(
 enum micros_vfs_result vfs_blk_sync_dev_ex(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    enum micros_vfs_blk_dev_kind kind,
+    enum vfs_blk_dev_kind kind,
     uint8_t slot
 )
 {
     switch (kind) {
-    case MICROS_VFS_BLK_DEV_LOOP:
-    case MICROS_VFS_BLK_DEV_CRYPT:
-        return vfs_blk_sync_dev(state, io, kind == MICROS_VFS_BLK_DEV_CRYPT, slot);
-    case MICROS_VFS_BLK_DEV_VDISK:
-        if (slot >= MICROS_VFS_VDISK_CAPACITY || state->vdisks[slot].in_use == 0U) {
-            return MICROS_VFS_RESULT_NO_DEVICE;
+    case VFS_BLK_DEV_LOOP:
+    case VFS_BLK_DEV_CRYPT:
+        return vfs_blk_sync_dev(state, io, kind == VFS_BLK_DEV_CRYPT, slot);
+    case VFS_BLK_DEV_VDISK:
+        if (slot >= VFS_VDISK_CAPACITY || state->vdisks[slot].in_use == 0U) {
+            return VFS_RESULT_NO_DEVICE;
         }
         if (io == NULL || io->blk_flush == NULL) {
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
         return io->blk_flush(io->context, state->vdisks[slot].device_index)
-            ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_IO;
-    case MICROS_VFS_BLK_DEV_PART:
-        if (slot >= MICROS_VFS_PART_CAPACITY || state->parts[slot].in_use == 0U) {
-            return MICROS_VFS_RESULT_NO_DEVICE;
+            ? VFS_RESULT_OK : VFS_RESULT_IO;
+    case VFS_BLK_DEV_PART:
+        if (slot >= VFS_PART_CAPACITY || state->parts[slot].in_use == 0U) {
+            return VFS_RESULT_NO_DEVICE;
         }
         return vfs_blk_sync_dev_ex(
-            state, io, (enum micros_vfs_blk_dev_kind)state->parts[slot].parent_kind,
+            state, io, (enum vfs_blk_dev_kind)state->parts[slot].parent_kind,
             state->parts[slot].parent_slot
         );
-    case MICROS_VFS_BLK_DEV_NONE:
+    case VFS_BLK_DEV_NONE:
     default:
-        return MICROS_VFS_RESULT_NO_DEVICE;
+        return VFS_RESULT_NO_DEVICE;
     }
 }
 
-static enum micros_vfs_blk_dev_kind blk_subkind_to_kind(uint8_t subkind)
+static enum vfs_blk_dev_kind blk_subkind_to_kind(uint8_t subkind)
 {
     switch (subkind) {
-    case MICROS_VFS_VIRT_SUB_LOOP: return MICROS_VFS_BLK_DEV_LOOP;
-    case MICROS_VFS_VIRT_SUB_CRYPT: return MICROS_VFS_BLK_DEV_CRYPT;
-    case MICROS_VFS_VIRT_SUB_VDISK: return MICROS_VFS_BLK_DEV_VDISK;
-    case MICROS_VFS_VIRT_SUB_PART: return MICROS_VFS_BLK_DEV_PART;
-    default: return MICROS_VFS_BLK_DEV_NONE;
+    case VFS_VIRT_SUB_LOOP: return VFS_BLK_DEV_LOOP;
+    case VFS_VIRT_SUB_CRYPT: return VFS_BLK_DEV_CRYPT;
+    case VFS_VIRT_SUB_VDISK: return VFS_BLK_DEV_VDISK;
+    case VFS_VIRT_SUB_PART: return VFS_BLK_DEV_PART;
+    default: return VFS_BLK_DEV_NONE;
     }
 }
 
 /* ---------- Arbitrary-Offset Byte Read/Write on Block Device FDs ---------- */
 
-enum micros_vfs_core_error vfs_blk_handle_rw(
+enum vfs_core_error vfs_blk_handle_rw(
     struct micros_vfs_state *state,
-    struct micros_vfs_open_file *file,
+    struct vfs_open_file *file,
     bool is_write,
     bool use_explicit_offset,
     uint64_t explicit_offset,
-    const struct micros_vfs_request *request,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 )
 {
-    enum micros_vfs_blk_dev_kind kind = blk_subkind_to_kind(file->virt_subkind);
+    enum vfs_blk_dev_kind kind = blk_subkind_to_kind(file->virt_subkind);
     uint8_t slot = (uint8_t)file->special;
     uint64_t cap = vfs_blk_dev_size_bytes_ex(state, kind, slot);
     uint64_t off = use_explicit_offset ? explicit_offset : file->position;
     uint32_t count = request->count;
-    bool use_sectors = (kind == MICROS_VFS_BLK_DEV_VDISK || kind == MICROS_VFS_BLK_DEV_PART);
+    bool use_sectors = (kind == VFS_BLK_DEV_VDISK || kind == VFS_BLK_DEV_PART);
     uint32_t unit = use_sectors ? BLK_SECTOR_SIZE : BLK_CRYPT_BLOCK_SIZE;
 
     if (cap == 0U) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_NO_DEVICE, action);
-        return MICROS_VFS_CORE_OK;
+        vfs_prepare_result(request, VFS_RESULT_NO_DEVICE, action);
+        return VFS_CORE_OK;
     }
     if (is_write && vfs_blk_dev_is_readonly_ex(state, kind, slot)) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
-        return MICROS_VFS_CORE_OK;
+        vfs_prepare_result(request, VFS_RESULT_READ_ONLY, action);
+        return VFS_CORE_OK;
     }
-    if (count > MICROS_VFS_TRANSFER_MAX) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_RANGE, action);
-        return MICROS_VFS_CORE_OK;
+    if (count > VFS_TRANSFER_MAX) {
+        vfs_prepare_result(request, VFS_RESULT_RANGE, action);
+        return VFS_CORE_OK;
     }
     if (off >= cap) {
         if (is_write && count > 0U) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_NO_SPACE, action);
+            vfs_prepare_result(request, VFS_RESULT_NO_SPACE, action);
         } else {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+            vfs_prepare_result(request, VFS_RESULT_OK, action);
             action->transferred_count = 0U;
         }
-        return MICROS_VFS_CORE_OK;
+        return VFS_CORE_OK;
     }
     if ((uint64_t)count > cap - off) {
         count = (uint32_t)(cap - off);
     }
     if (count == 0U) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+        vfs_prepare_result(request, VFS_RESULT_OK, action);
         action->transferred_count = 0U;
-        return MICROS_VFS_CORE_OK;
+        return VFS_CORE_OK;
     }
     if (io == NULL || io->client_copy == NULL) {
-        return MICROS_VFS_CORE_ERROR_INVARIANT;
+        return VFS_CORE_ERROR_INVARIANT;
     }
-    enum micros_vfs_result range_res = MICROS_VFS_RESULT_OK;
+    enum micros_vfs_result range_res = VFS_RESULT_OK;
     if (vfs_validate_application_range(
             request, io,
             is_write ? MICROS_GRANT_PERMISSION_READ : MICROS_GRANT_PERMISSION_WRITE,
             &range_res
-        ) != MICROS_VFS_CORE_OK) {
-        return MICROS_VFS_CORE_ERROR_INVARIANT;
+        ) != VFS_CORE_OK) {
+        return VFS_CORE_ERROR_INVARIANT;
     }
-    if (range_res != MICROS_VFS_RESULT_OK) {
+    if (range_res != VFS_RESULT_OK) {
         vfs_prepare_result(request, range_res, action);
-        return MICROS_VFS_CORE_OK;
+        return VFS_CORE_OK;
     }
     if (is_write) {
-        enum micros_vfs_client_result cr = io->client_copy(
-            io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
+        enum vfs_client_result cr = io->client_copy(
+            io->context, VFS_CLIENT_FROM_APPLICATION,
             request->source, request->grant, request->grant_offset,
             vfs_blk_user_buf, count
         );
-        if (cr == MICROS_VFS_CLIENT_REJECTED) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
-            return MICROS_VFS_CORE_OK;
+        if (cr == VFS_CLIENT_REJECTED) {
+            vfs_prepare_result(request, VFS_RESULT_GRANT, action);
+            return VFS_CORE_OK;
         }
-        if (cr != MICROS_VFS_CLIENT_OK) {
-            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        if (cr != VFS_CLIENT_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
         }
         uint32_t done = 0U;
 
@@ -1491,27 +1491,27 @@ enum micros_vfs_core_error vfs_blk_handle_rw(
                 enum micros_vfs_result rr = use_sectors
                     ? vfs_blk_read_sectors(state, io, kind, slot, idx, 1U, vfs_blk_io_buf)
                     : vfs_blk_read_block_ex(state, io, kind, slot, idx, vfs_blk_io_buf);
-                if (rr != MICROS_VFS_RESULT_OK) {
+                if (rr != VFS_RESULT_OK) {
                     vfs_prepare_result(request, rr, action);
-                    return MICROS_VFS_CORE_OK;
+                    return VFS_CORE_OK;
                 }
             }
             vfs_copy_bytes(&vfs_blk_io_buf[boff], &vfs_blk_user_buf[done], take);
             enum micros_vfs_result wr = use_sectors
                 ? vfs_blk_write_sectors(state, io, kind, slot, idx, 1U, vfs_blk_io_buf)
                 : vfs_blk_write_block_ex(state, io, kind, slot, idx, vfs_blk_io_buf);
-            if (wr != MICROS_VFS_RESULT_OK) {
+            if (wr != VFS_RESULT_OK) {
                 vfs_prepare_result(request, wr, action);
-                return MICROS_VFS_CORE_OK;
+                return VFS_CORE_OK;
             }
             done += (uint32_t)take;
         }
         if (!use_explicit_offset) {
             file->position = off + count;
         }
-        vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+        vfs_prepare_result(request, VFS_RESULT_OK, action);
         action->transferred_count = count;
-        return MICROS_VFS_CORE_OK;
+        return VFS_CORE_OK;
     }
 
     uint32_t done = 0U;
@@ -1528,38 +1528,38 @@ enum micros_vfs_core_error vfs_blk_handle_rw(
         enum micros_vfs_result rr = use_sectors
             ? vfs_blk_read_sectors(state, io, kind, slot, idx, 1U, vfs_blk_io_buf)
             : vfs_blk_read_block_ex(state, io, kind, slot, idx, vfs_blk_io_buf);
-        if (rr != MICROS_VFS_RESULT_OK) {
+        if (rr != VFS_RESULT_OK) {
             vfs_prepare_result(request, rr, action);
-            return MICROS_VFS_CORE_OK;
+            return VFS_CORE_OK;
         }
         vfs_copy_bytes(&vfs_blk_user_buf[done], &vfs_blk_io_buf[boff], take);
         done += (uint32_t)take;
     }
-    enum micros_vfs_client_result cr = io->client_copy(
-        io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
+    enum vfs_client_result cr = io->client_copy(
+        io->context, VFS_CLIENT_TO_APPLICATION,
         request->source, request->grant, request->grant_offset,
         vfs_blk_user_buf, count
     );
-    if (cr == MICROS_VFS_CLIENT_REJECTED) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
-        return MICROS_VFS_CORE_OK;
+    if (cr == VFS_CLIENT_REJECTED) {
+        vfs_prepare_result(request, VFS_RESULT_GRANT, action);
+        return VFS_CORE_OK;
     }
-    if (cr != MICROS_VFS_CLIENT_OK) {
-        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    if (cr != VFS_CLIENT_OK) {
+        return VFS_CORE_ERROR_INVARIANT;
     }
     if (!use_explicit_offset) {
         file->position = off + count;
     }
-    vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+    vfs_prepare_result(request, VFS_RESULT_OK, action);
     action->transferred_count = count;
-    return MICROS_VFS_CORE_OK;
+    return VFS_CORE_OK;
 }
 
 /* ---------- MICROS_VFS_MESSAGE_BLKCTL Handler ---------- */
 
-static enum micros_vfs_core_error blk_pin_regular_file(
+static enum vfs_core_error blk_pin_regular_file(
     struct micros_vfs_state *state,
-    const struct micros_vfs_process_record *proc,
+    const struct vfs_process_record *proc,
     const char *path,
     uint32_t path_len,
     bool require_writable,
@@ -1571,11 +1571,11 @@ static enum micros_vfs_core_error blk_pin_regular_file(
     enum micros_vfs_result *result_out
 )
 {
-    uint8_t path_buf[MICROS_VFS_BLK_PATH_MAX];
-    struct micros_vfs_ramfs_response resp;
+    uint8_t path_buf[VFS_BLK_PATH_MAX];
+    struct vfs_ramfs_response resp;
     uint8_t mid = 0U;
-    enum micros_vfs_result res = MICROS_VFS_RESULT_OK;
-    enum micros_vfs_core_error err;
+    enum micros_vfs_result res = VFS_RESULT_OK;
+    enum vfs_core_error err;
 
     vfs_zero_bytes(&resp, sizeof(resp));
 
@@ -1588,119 +1588,119 @@ static enum micros_vfs_core_error blk_pin_regular_file(
         false, 0U, false, false, NULL, io, &resp, &res, &mid
     );
     state->active_unveil_req = saved_unveil_req;
-    if (err != MICROS_VFS_CORE_OK || res != MICROS_VFS_RESULT_OK) {
+    if (err != VFS_CORE_OK || res != VFS_RESULT_OK) {
         *result_out = res;
         return err;
     }
     uint8_t mk = state->mounts[mid].kind;
     uint8_t rmk = (vfs_node_is_tmpfs(resp.node)
-                   && vfs_tmpfs_node_mount_id(resp.node) < MICROS_VFS_MOUNT_CAPACITY)
+                   && vfs_tmpfs_node_mount_id(resp.node) < VFS_MOUNT_CAPACITY)
         ? state->mounts[vfs_tmpfs_node_mount_id(resp.node)].kind
-        : MICROS_VFS_MOUNT_KIND_FREE;
-    bool backed_by_blk_fs = (mk == MICROS_VFS_MOUNT_KIND_MFS_BLK
-                             || mk == MICROS_VFS_MOUNT_KIND_VFAT
-                             || mk == MICROS_VFS_MOUNT_KIND_EXT2
-                             || rmk == MICROS_VFS_MOUNT_KIND_MFS_BLK
-                             || rmk == MICROS_VFS_MOUNT_KIND_VFAT
-                             || rmk == MICROS_VFS_MOUNT_KIND_EXT2);
+        : VFS_MOUNT_KIND_FREE;
+    bool backed_by_blk_fs = (mk == VFS_MOUNT_KIND_MFS_BLK
+                             || mk == VFS_MOUNT_KIND_VFAT
+                             || mk == VFS_MOUNT_KIND_EXT2
+                             || rmk == VFS_MOUNT_KIND_MFS_BLK
+                             || rmk == VFS_MOUNT_KIND_VFAT
+                             || rmk == VFS_MOUNT_KIND_EXT2);
 
     if ((resp.mode & RAMFS_MODE_TYPE_MASK) != RAMFS_MODE_REGULAR
         || backed_by_blk_fs) {
-        if (vfs_putnode(state, io, resp.node, 1U) != MICROS_VFS_CORE_OK) {
-            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        if (vfs_putnode(state, io, resp.node, 1U) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
         }
-        *result_out = MICROS_VFS_RESULT_MALFORMED;
-        return MICROS_VFS_CORE_OK;
+        *result_out = VFS_RESULT_MALFORMED;
+        return VFS_CORE_OK;
     }
     if (require_writable && vfs_mount_is_readonly(state, mid)) {
-        if (vfs_putnode(state, io, resp.node, 1U) != MICROS_VFS_CORE_OK) {
-            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        if (vfs_putnode(state, io, resp.node, 1U) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
         }
-        *result_out = MICROS_VFS_RESULT_READ_ONLY;
-        return MICROS_VFS_CORE_OK;
+        *result_out = VFS_RESULT_READ_ONLY;
+        return VFS_CORE_OK;
     }
     if (
         (state->swap_active && resp.node == state->swap_node)
         || vfs_blk_node_is_pinned(state, resp.node)
     ) {
-        if (vfs_putnode(state, io, resp.node, 1U) != MICROS_VFS_CORE_OK) {
-            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        if (vfs_putnode(state, io, resp.node, 1U) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
         }
-        *result_out = MICROS_VFS_RESULT_BUSY;
-        return MICROS_VFS_CORE_OK;
+        *result_out = VFS_RESULT_BUSY;
+        return VFS_CORE_OK;
     }
     uint64_t aligned_size = resp.file_size & ~((uint64_t)BLK_CRYPT_BLOCK_SIZE - 1U);
 
     if (aligned_size < BLK_CRYPT_BLOCK_SIZE) {
-        if (vfs_putnode(state, io, resp.node, 1U) != MICROS_VFS_CORE_OK) {
-            return MICROS_VFS_CORE_ERROR_INVARIANT;
+        if (vfs_putnode(state, io, resp.node, 1U) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
         }
-        *result_out = MICROS_VFS_RESULT_MALFORMED;
-        return MICROS_VFS_CORE_OK;
+        *result_out = VFS_RESULT_MALFORMED;
+        return VFS_CORE_OK;
     }
-    size_t free_vslot = MICROS_VFS_VNODE_CAPACITY;
+    size_t free_vslot = VFS_VNODE_CAPACITY;
 
-    for (size_t i = 0U; i < MICROS_VFS_VNODE_CAPACITY; ++i) {
-        if (state->vnodes[i].state == MICROS_VFS_VNODE_FREE) {
+    for (size_t i = 0U; i < VFS_VNODE_CAPACITY; ++i) {
+        if (state->vnodes[i].state == VFS_VNODE_FREE) {
             free_vslot = i;
             break;
         }
     }
-    if (free_vslot >= MICROS_VFS_VNODE_CAPACITY) {
-        if (vfs_putnode(state, io, resp.node, 1U) != MICROS_VFS_CORE_OK) {
-            return MICROS_VFS_CORE_ERROR_INVARIANT;
+    if (free_vslot >= VFS_VNODE_CAPACITY) {
+        if (vfs_putnode(state, io, resp.node, 1U) != VFS_CORE_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
         }
-        *result_out = MICROS_VFS_RESULT_NO_SPACE;
-        return MICROS_VFS_CORE_OK;
+        *result_out = VFS_RESULT_NO_SPACE;
+        return VFS_CORE_OK;
     }
     size_t vslot = 0U;
 
     if (vfs_namespace_integrate_vnode(state, &resp, free_vslot, io, &vslot)
-        != MICROS_VFS_CORE_OK) {
-        return MICROS_VFS_CORE_ERROR_INVARIANT;
+        != VFS_CORE_OK) {
+        return VFS_CORE_ERROR_INVARIANT;
     }
     *vnode_ref_out = (uint16_t)(vslot + 1U);
     *node_out = resp.node;
     *size_out = aligned_size;
     *mount_id_out = mid;
-    *result_out = MICROS_VFS_RESULT_OK;
-    return MICROS_VFS_CORE_OK;
+    *result_out = VFS_RESULT_OK;
+    return VFS_CORE_OK;
 }
 
-static enum micros_vfs_core_error blk_write_wire_reply(
-    const struct micros_vfs_request *request,
+static enum vfs_core_error blk_write_wire_reply(
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
     struct micros_blkctl_wire *wire,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 )
 {
-    enum micros_vfs_client_result cr = io->client_copy(
-        io->context, MICROS_VFS_CLIENT_TO_APPLICATION,
+    enum vfs_client_result cr = io->client_copy(
+        io->context, VFS_CLIENT_TO_APPLICATION,
         request->source, request->grant, request->grant_offset,
         (uint8_t *)wire, sizeof(*wire)
     );
-    if (cr == MICROS_VFS_CLIENT_REJECTED) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
-        return MICROS_VFS_CORE_OK;
+    if (cr == VFS_CLIENT_REJECTED) {
+        vfs_prepare_result(request, VFS_RESULT_GRANT, action);
+        return VFS_CORE_OK;
     }
-    if (cr != MICROS_VFS_CLIENT_OK) {
-        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    if (cr != VFS_CLIENT_OK) {
+        return VFS_CORE_ERROR_INVARIANT;
     }
-    vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
-    return MICROS_VFS_CORE_OK;
+    vfs_prepare_result(request, VFS_RESULT_OK, action);
+    return VFS_CORE_OK;
 }
 
-enum micros_vfs_core_error vfs_blk_handle_blkctl(
+enum vfs_core_error vfs_blk_handle_blkctl(
     struct micros_vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_request *request,
+    const struct vfs_request *request,
     const struct micros_vfs_io *io,
-    struct micros_vfs_result_action *action
+    struct vfs_result_action *action
 )
 {
-    const struct micros_vfs_process_record *proc = &state->processes[process_slot];
+    const struct vfs_process_record *proc = &state->processes[process_slot];
     struct micros_blkctl_wire *w = &vfs_blk_wire_scratch;
-    enum micros_vfs_core_error err = MICROS_VFS_CORE_OK;
+    enum vfs_core_error err = VFS_CORE_OK;
 
     if (
         request->descriptor != 0U || request->open_flags != 0U || request->mode != 0U
@@ -1710,28 +1710,28 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
         || request->grant == 0U || request->grant == MICROS_GRANT_NONE
         || UINT64_MAX - request->grant_offset < sizeof(*w)
     ) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
-        return MICROS_VFS_CORE_OK;
+        vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
+        return VFS_CORE_OK;
     }
-    if (state->pending.state != MICROS_VFS_PENDING_NONE) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
-        return MICROS_VFS_CORE_OK;
+    if (state->pending.state != VFS_PENDING_NONE) {
+        vfs_prepare_result(request, VFS_RESULT_BUSY, action);
+        return VFS_CORE_OK;
     }
     if (io == NULL || io->client_copy == NULL) {
-        return MICROS_VFS_CORE_ERROR_INVARIANT;
+        return VFS_CORE_ERROR_INVARIANT;
     }
     blk_crypt_zeroize(w, sizeof(*w));
-    enum micros_vfs_client_result cr = io->client_copy(
-        io->context, MICROS_VFS_CLIENT_FROM_APPLICATION,
+    enum vfs_client_result cr = io->client_copy(
+        io->context, VFS_CLIENT_FROM_APPLICATION,
         request->source, request->grant, request->grant_offset,
         (uint8_t *)w, sizeof(*w)
     );
-    if (cr == MICROS_VFS_CLIENT_REJECTED) {
-        vfs_prepare_result(request, MICROS_VFS_RESULT_GRANT, action);
-        return MICROS_VFS_CORE_OK;
+    if (cr == VFS_CLIENT_REJECTED) {
+        vfs_prepare_result(request, VFS_RESULT_GRANT, action);
+        return VFS_CORE_OK;
     }
-    if (cr != MICROS_VFS_CLIENT_OK) {
-        return MICROS_VFS_CORE_ERROR_INVARIANT;
+    if (cr != VFS_CLIENT_OK) {
+        return VFS_CORE_ERROR_INVARIANT;
     }
 
     bool is_query = (w->op == MICROS_BLKCTL_LOOP_STATUS || w->op == MICROS_BLKCTL_CRYPT_STATUS
@@ -1739,34 +1739,34 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
 
     if (vfs_process_is_chrooted(state, process_slot)) {
         blk_crypt_zeroize(w, sizeof(*w));
-        vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
-        return MICROS_VFS_CORE_OK;
+        vfs_prepare_result(request, VFS_RESULT_PERM, action);
+        return VFS_CORE_OK;
     }
     if (!is_query) {
         if (proc->euid != MICROS_CRED_UID_ROOT) {
             blk_crypt_zeroize(w, sizeof(*w));
-            vfs_prepare_result(request, MICROS_VFS_RESULT_PERM, action);
-            return MICROS_VFS_CORE_OK;
+            vfs_prepare_result(request, VFS_RESULT_PERM, action);
+            return VFS_CORE_OK;
         }
-        if ((state->shutdown_flags & MICROS_VFS_SHUTDOWN_QUIESCING) != 0U) {
+        if ((state->shutdown_flags & VFS_SHUTDOWN_QUIESCING) != 0U) {
             blk_crypt_zeroize(w, sizeof(*w));
-            vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
-            return MICROS_VFS_CORE_OK;
+            vfs_prepare_result(request, VFS_RESULT_READ_ONLY, action);
+            return VFS_CORE_OK;
         }
     }
 
     switch ((enum micros_blkctl_op)w->op) {
     case MICROS_BLKCTL_LOOP_FIND: {
-        uint32_t found = MICROS_VFS_LOOP_CAPACITY;
+        uint32_t found = VFS_LOOP_CAPACITY;
 
-        for (uint32_t i = 0U; i < MICROS_VFS_LOOP_CAPACITY; ++i) {
+        for (uint32_t i = 0U; i < VFS_LOOP_CAPACITY; ++i) {
             if (state->loops[i].in_use == 0U) {
                 found = i;
                 break;
             }
         }
-        if (found >= MICROS_VFS_LOOP_CAPACITY) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_NO_SPACE, action);
+        if (found >= VFS_LOOP_CAPACITY) {
+            vfs_prepare_result(request, VFS_RESULT_NO_SPACE, action);
             break;
         }
         blk_crypt_zeroize(w, sizeof(*w));
@@ -1784,46 +1784,46 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
             || !blk_wire_str_valid(w->path, w->path_len, sizeof(w->path))
             || w->path_len == 0U
         ) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+            vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
             break;
         }
         if (slot == MICROS_BLKCTL_LOOP_AUTO) {
-            slot = MICROS_VFS_LOOP_CAPACITY;
-            for (uint32_t i = 0U; i < MICROS_VFS_LOOP_CAPACITY; ++i) {
+            slot = VFS_LOOP_CAPACITY;
+            for (uint32_t i = 0U; i < VFS_LOOP_CAPACITY; ++i) {
                 if (state->loops[i].in_use == 0U) {
                     slot = i;
                     break;
                 }
             }
-            if (slot >= MICROS_VFS_LOOP_CAPACITY) {
-                vfs_prepare_result(request, MICROS_VFS_RESULT_NO_SPACE, action);
+            if (slot >= VFS_LOOP_CAPACITY) {
+                vfs_prepare_result(request, VFS_RESULT_NO_SPACE, action);
                 break;
             }
-        } else if (slot >= MICROS_VFS_LOOP_CAPACITY) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        } else if (slot >= VFS_LOOP_CAPACITY) {
+            vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
             break;
         } else if (state->loops[slot].in_use != 0U) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+            vfs_prepare_result(request, VFS_RESULT_BUSY, action);
             break;
         }
         uint16_t vref = 0U;
         uint64_t bnode = 0U;
         uint64_t bsize = 0U;
         uint8_t bmid = 0U;
-        enum micros_vfs_result pin_res = MICROS_VFS_RESULT_OK;
+        enum micros_vfs_result pin_res = VFS_RESULT_OK;
 
         err = blk_pin_regular_file(
             state, proc, w->path, w->path_len, !readonly, io,
             &vref, &bnode, &bsize, &bmid, &pin_res
         );
-        if (err != MICROS_VFS_CORE_OK) {
+        if (err != VFS_CORE_OK) {
             break;
         }
-        if (pin_res != MICROS_VFS_RESULT_OK) {
+        if (pin_res != VFS_RESULT_OK) {
             vfs_prepare_result(request, pin_res, action);
             break;
         }
-        struct micros_vfs_loop_dev *lp = &state->loops[slot];
+        struct vfs_loop_dev *lp = &state->loops[slot];
 
         blk_copy_str(vfs_blk_saved_path, sizeof(vfs_blk_saved_path), w->path);
         blk_crypt_zeroize(w, sizeof(*w));
@@ -1834,7 +1834,7 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
         blk_copy_str(w->path, sizeof(w->path), vfs_blk_saved_path);
         w->path_len = (uint32_t)blk_str_len(w->path, sizeof(w->path));
         err = blk_write_wire_reply(request, io, w, action);
-        if (err != MICROS_VFS_CORE_OK || action->result != MICROS_VFS_RESULT_OK) {
+        if (err != VFS_CORE_OK || action->result != VFS_RESULT_OK) {
             if (vref != 0U) {
                 (void)vfs_release_vnode_reference(state, (size_t)(vref - 1U), io);
             }
@@ -1848,52 +1848,52 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
         lp->backing_node = bnode;
         lp->size_bytes = bsize;
         blk_copy_str(lp->backing_path, sizeof(lp->backing_path), vfs_blk_saved_path);
-        blk_scan_partitions(state, io, MICROS_VFS_BLK_DEV_LOOP, (uint8_t)slot);
+        blk_scan_partitions(state, io, VFS_BLK_DEV_LOOP, (uint8_t)slot);
         break;
     }
     case MICROS_BLKCTL_LOOP_DETACH: {
         uint32_t slot = w->index;
 
-        if (slot >= MICROS_VFS_LOOP_CAPACITY) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        if (slot >= VFS_LOOP_CAPACITY) {
+            vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
             break;
         }
-        struct micros_vfs_loop_dev *lp = &state->loops[slot];
+        struct vfs_loop_dev *lp = &state->loops[slot];
 
         if (lp->in_use == 0U) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_NO_DEVICE, action);
+            vfs_prepare_result(request, VFS_RESULT_NO_DEVICE, action);
             break;
         }
         if (lp->open_refs > 0U || lp->crypt_refs > 0U || lp->mounted != 0U
-            || blk_parent_has_busy_parts(state, MICROS_VFS_BLK_DEV_LOOP, (uint8_t)slot)) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+            || blk_parent_has_busy_parts(state, VFS_BLK_DEV_LOOP, (uint8_t)slot)) {
+            vfs_prepare_result(request, VFS_RESULT_BUSY, action);
             break;
         }
         uint16_t vref = lp->backing_vnode;
 
         (void)backing_node_sync(state, io, lp->backing_node);
-        blk_clear_child_parts(state, MICROS_VFS_BLK_DEV_LOOP, (uint8_t)slot);
+        blk_clear_child_parts(state, VFS_BLK_DEV_LOOP, (uint8_t)slot);
         vfs_zero_bytes(lp, sizeof(*lp));
         if (vref != 0U) {
             err = vfs_release_vnode_reference(state, (size_t)(vref - 1U), io);
-            if (err != MICROS_VFS_CORE_OK) {
+            if (err != VFS_CORE_OK) {
                 break;
             }
         }
-        vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+        vfs_prepare_result(request, VFS_RESULT_OK, action);
         break;
     }
     case MICROS_BLKCTL_LOOP_STATUS: {
         uint32_t slot = w->index;
 
-        if (slot >= MICROS_VFS_LOOP_CAPACITY) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        if (slot >= VFS_LOOP_CAPACITY) {
+            vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
             break;
         }
-        const struct micros_vfs_loop_dev *lp = &state->loops[slot];
+        const struct vfs_loop_dev *lp = &state->loops[slot];
 
         if (lp->in_use == 0U) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_NO_DEVICE, action);
+            vfs_prepare_result(request, VFS_RESULT_NO_DEVICE, action);
             break;
         }
         blk_crypt_zeroize(w, sizeof(*w));
@@ -1921,25 +1921,25 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
             || !blk_mapper_name_is_valid(w->name, w->name_len)
             || !blk_wire_str_valid(w->path, w->path_len, sizeof(w->path))
             || w->path_len == 0U
-            || w->pass_len == 0U || w->pass_len > MICROS_VFS_BLK_PASS_MAX
+            || w->pass_len == 0U || w->pass_len > VFS_BLK_PASS_MAX
         ) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+            vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
             break;
         }
-        uint32_t free_slot = MICROS_VFS_CRYPT_CAPACITY;
+        uint32_t free_slot = VFS_CRYPT_CAPACITY;
 
-        for (uint32_t i = 0U; i < MICROS_VFS_CRYPT_CAPACITY; ++i) {
+        for (uint32_t i = 0U; i < VFS_CRYPT_CAPACITY; ++i) {
             if (state->crypts[i].in_use != 0U) {
                 if (blk_str_eq(state->crypts[i].name, w->name)) {
-                    vfs_prepare_result(request, MICROS_VFS_RESULT_EXISTS, action);
+                    vfs_prepare_result(request, VFS_RESULT_EXISTS, action);
                     goto done;
                 }
-            } else if (free_slot == MICROS_VFS_CRYPT_CAPACITY) {
+            } else if (free_slot == VFS_CRYPT_CAPACITY) {
                 free_slot = i;
             }
         }
-        if (free_slot >= MICROS_VFS_CRYPT_CAPACITY) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_NO_SPACE, action);
+        if (free_slot >= VFS_CRYPT_CAPACITY) {
+            vfs_prepare_result(request, VFS_RESULT_NO_SPACE, action);
             break;
         }
         bool src_is_crypt = false;
@@ -1951,7 +1951,7 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
         uint8_t b_mid = 0U;
 
         if (vfs_blk_resolve_dev_path(state, w->path, &src_is_crypt, &loop_slot)) {
-            enum micros_vfs_result uv_res = MICROS_VFS_RESULT_OK;
+            enum micros_vfs_result uv_res = VFS_RESULT_OK;
             uint8_t uv_req = MICROS_UNVEIL_READ | (readonly ? 0U : MICROS_UNVEIL_WRITE);
 
             if (!vfs_sandbox_check_virtual_path(
@@ -1963,33 +1963,33 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
             }
             if (src_is_crypt) {
                 /* Disallow nested crypt-on-crypt in v1 to keep scratch buffers non-reentrant. */
-                vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+                vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
                 break;
             }
-            const struct micros_vfs_loop_dev *lp = &state->loops[loop_slot];
+            const struct vfs_loop_dev *lp = &state->loops[loop_slot];
 
             if (lp->mounted != 0U || lp->crypt_refs > 0U
-                || blk_parent_has_busy_parts(state, MICROS_VFS_BLK_DEV_LOOP, loop_slot)) {
-                vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+                || blk_parent_has_busy_parts(state, VFS_BLK_DEV_LOOP, loop_slot)) {
+                vfs_prepare_result(request, VFS_RESULT_BUSY, action);
                 break;
             }
             if (!readonly && lp->readonly != 0U) {
-                vfs_prepare_result(request, MICROS_VFS_RESULT_READ_ONLY, action);
+                vfs_prepare_result(request, VFS_RESULT_READ_ONLY, action);
                 break;
             }
             backed_by_loop = true;
             b_size = lp->size_bytes;
         } else {
-            enum micros_vfs_result pin_res = MICROS_VFS_RESULT_OK;
+            enum micros_vfs_result pin_res = VFS_RESULT_OK;
 
             err = blk_pin_regular_file(
                 state, proc, w->path, w->path_len, !readonly, io,
                 &b_vref, &b_node, &b_size, &b_mid, &pin_res
             );
-            if (err != MICROS_VFS_CORE_OK) {
+            if (err != VFS_CORE_OK) {
                 break;
             }
-            if (pin_res != MICROS_VFS_RESULT_OK) {
+            if (pin_res != VFS_RESULT_OK) {
                 vfs_prepare_result(request, pin_res, action);
                 break;
             }
@@ -1999,7 +1999,7 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
             ? vfs_blk_read_block(state, io, false, loop_slot, 0U, vfs_blk_io_buf)
             : backing_node_read_block(state, io, b_node, b_size, 0U, vfs_blk_io_buf);
 
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             if (!backed_by_loop && b_vref != 0U) {
                 (void)vfs_release_vnode_reference(state, (size_t)(b_vref - 1U), io);
             }
@@ -2019,8 +2019,8 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
             }
             vfs_prepare_result(
                 request,
-                ce == BLK_CRYPT_ERR_AUTH ? MICROS_VFS_RESULT_ACCESS
-                                                : MICROS_VFS_RESULT_MALFORMED,
+                ce == BLK_CRYPT_ERR_AUTH ? VFS_RESULT_ACCESS
+                                                : VFS_RESULT_MALFORMED,
                 action
             );
             break;
@@ -2041,7 +2041,7 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
         blk_copy_str(w->path, sizeof(w->path), vfs_blk_saved_path);
         w->path_len = (uint32_t)blk_str_len(w->path, sizeof(w->path));
         err = blk_write_wire_reply(request, io, w, action);
-        if (err != MICROS_VFS_CORE_OK || action->result != MICROS_VFS_RESULT_OK) {
+        if (err != VFS_CORE_OK || action->result != VFS_RESULT_OK) {
             blk_crypt_zeroize(master_key, sizeof(master_key));
             blk_crypt_zeroize(&vfs_blk_hdr_scratch, sizeof(vfs_blk_hdr_scratch));
             if (!backed_by_loop && b_vref != 0U) {
@@ -2049,7 +2049,7 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
             }
             break;
         }
-        struct micros_vfs_crypt_dev *c = &state->crypts[free_slot];
+        struct vfs_crypt_dev *c = &state->crypts[free_slot];
 
         vfs_zero_bytes(c, sizeof(*c));
         c->in_use = 1U;
@@ -2075,25 +2075,25 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
     }
     case MICROS_BLKCTL_CRYPT_CLOSE: {
         if (!blk_wire_str_valid(w->name, w->name_len, sizeof(w->name)) || w->name_len == 0U) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+            vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
             break;
         }
-        uint32_t found = MICROS_VFS_CRYPT_CAPACITY;
+        uint32_t found = VFS_CRYPT_CAPACITY;
 
-        for (uint32_t i = 0U; i < MICROS_VFS_CRYPT_CAPACITY; ++i) {
+        for (uint32_t i = 0U; i < VFS_CRYPT_CAPACITY; ++i) {
             if (state->crypts[i].in_use != 0U && blk_str_eq(state->crypts[i].name, w->name)) {
                 found = i;
                 break;
             }
         }
-        if (found >= MICROS_VFS_CRYPT_CAPACITY) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_FOUND, action);
+        if (found >= VFS_CRYPT_CAPACITY) {
+            vfs_prepare_result(request, VFS_RESULT_NOT_FOUND, action);
             break;
         }
-        struct micros_vfs_crypt_dev *c = &state->crypts[found];
+        struct vfs_crypt_dev *c = &state->crypts[found];
 
         if (c->open_refs > 0U || c->mounted != 0U) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+            vfs_prepare_result(request, VFS_RESULT_BUSY, action);
             break;
         }
         (void)vfs_blk_sync_dev(state, io, true, (uint8_t)found);
@@ -2107,35 +2107,35 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
         blk_crypt_zeroize(vfs_blk_grant_page, sizeof(vfs_blk_grant_page));
         blk_crypt_zeroize(vfs_blk_ct_buf, sizeof(vfs_blk_ct_buf));
         blk_crypt_zeroize(vfs_blk_tag_buf, sizeof(vfs_blk_tag_buf));
-        if (was_loop && lslot < MICROS_VFS_LOOP_CAPACITY && state->loops[lslot].crypt_refs > 0U) {
+        if (was_loop && lslot < VFS_LOOP_CAPACITY && state->loops[lslot].crypt_refs > 0U) {
             --state->loops[lslot].crypt_refs;
         } else if (!was_loop && vref != 0U) {
             err = vfs_release_vnode_reference(state, (size_t)(vref - 1U), io);
-            if (err != MICROS_VFS_CORE_OK) {
+            if (err != VFS_CORE_OK) {
                 break;
             }
         }
-        vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+        vfs_prepare_result(request, VFS_RESULT_OK, action);
         break;
     }
     case MICROS_BLKCTL_CRYPT_STATUS: {
         if (!blk_wire_str_valid(w->name, w->name_len, sizeof(w->name)) || w->name_len == 0U) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+            vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
             break;
         }
-        uint32_t found = MICROS_VFS_CRYPT_CAPACITY;
+        uint32_t found = VFS_CRYPT_CAPACITY;
 
-        for (uint32_t i = 0U; i < MICROS_VFS_CRYPT_CAPACITY; ++i) {
+        for (uint32_t i = 0U; i < VFS_CRYPT_CAPACITY; ++i) {
             if (state->crypts[i].in_use != 0U && blk_str_eq(state->crypts[i].name, w->name)) {
                 found = i;
                 break;
             }
         }
-        if (found >= MICROS_VFS_CRYPT_CAPACITY) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_NOT_FOUND, action);
+        if (found >= VFS_CRYPT_CAPACITY) {
+            vfs_prepare_result(request, VFS_RESULT_NOT_FOUND, action);
             break;
         }
-        const struct micros_vfs_crypt_dev *c = &state->crypts[found];
+        const struct vfs_crypt_dev *c = &state->crypts[found];
 
         blk_crypt_zeroize(w, sizeof(*w));
         w->op = MICROS_BLKCTL_CRYPT_STATUS;
@@ -2159,12 +2159,12 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
         break;
     }
     case MICROS_BLKCTL_RESCAN: {
-        enum micros_vfs_blk_dev_kind kind = MICROS_VFS_BLK_DEV_NONE;
+        enum vfs_blk_dev_kind kind = VFS_BLK_DEV_NONE;
         uint8_t slot = 0U;
-        enum micros_vfs_result uv_res = MICROS_VFS_RESULT_OK;
+        enum micros_vfs_result uv_res = VFS_RESULT_OK;
 
         if (!blk_wire_str_valid(w->path, w->path_len, sizeof(w->path)) || w->path_len == 0U) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+            vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
             break;
         }
         if (!vfs_sandbox_check_virtual_path(
@@ -2175,20 +2175,20 @@ enum micros_vfs_core_error vfs_blk_handle_blkctl(
             break;
         }
         if (!vfs_blk_resolve_dev_path_ex(state, w->path, &kind, &slot)
-            || (kind != MICROS_VFS_BLK_DEV_VDISK && kind != MICROS_VFS_BLK_DEV_LOOP)) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_NO_DEVICE, action);
+            || (kind != VFS_BLK_DEV_VDISK && kind != VFS_BLK_DEV_LOOP)) {
+            vfs_prepare_result(request, VFS_RESULT_NO_DEVICE, action);
             break;
         }
         if (vfs_blk_dev_is_busy_for_mount(state, kind, slot)) {
-            vfs_prepare_result(request, MICROS_VFS_RESULT_BUSY, action);
+            vfs_prepare_result(request, VFS_RESULT_BUSY, action);
             break;
         }
         blk_scan_partitions(state, io, kind, slot);
-        vfs_prepare_result(request, MICROS_VFS_RESULT_OK, action);
+        vfs_prepare_result(request, VFS_RESULT_OK, action);
         break;
     }
     default:
-        vfs_prepare_result(request, MICROS_VFS_RESULT_MALFORMED, action);
+        vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         break;
     }
 
@@ -2214,8 +2214,8 @@ size_t vfs_blk_format_proc_blk(
     if (state == NULL) {
         return pos;
     }
-    for (uint32_t i = 0U; i < MICROS_VFS_LOOP_CAPACITY; ++i) {
-        const struct micros_vfs_loop_dev *lp = &state->loops[i];
+    for (uint32_t i = 0U; i < VFS_LOOP_CAPACITY; ++i) {
+        const struct vfs_loop_dev *lp = &state->loops[i];
 
         if (lp->in_use == 0U) {
             continue;
@@ -2239,8 +2239,8 @@ size_t vfs_blk_format_proc_blk(
         pos = blk_append_u64(buf, cap, pos, lp->writes);
         pos = blk_append_str(buf, cap, pos, "\t0\n");
     }
-    for (uint32_t i = 0U; i < MICROS_VFS_CRYPT_CAPACITY; ++i) {
-        const struct micros_vfs_crypt_dev *c = &state->crypts[i];
+    for (uint32_t i = 0U; i < VFS_CRYPT_CAPACITY; ++i) {
+        const struct vfs_crypt_dev *c = &state->crypts[i];
 
         if (c->in_use == 0U) {
             continue;
@@ -2268,8 +2268,8 @@ size_t vfs_blk_format_proc_blk(
         pos = blk_append_u64(buf, cap, pos, c->auth_failures);
         pos = blk_append_str(buf, cap, pos, "\n");
     }
-    for (uint32_t i = 0U; i < MICROS_VFS_VDISK_CAPACITY; ++i) {
-        const struct micros_vfs_vdisk_dev *vd = &state->vdisks[i];
+    for (uint32_t i = 0U; i < VFS_VDISK_CAPACITY; ++i) {
+        const struct vfs_vdisk_dev *vd = &state->vdisks[i];
 
         if (vd->in_use == 0U) {
             continue;
@@ -2292,8 +2292,8 @@ size_t vfs_blk_format_proc_blk(
         pos = blk_append_u64(buf, cap, pos, vfs_vdisk_writes[i]);
         pos = blk_append_str(buf, cap, pos, "\t0\n");
     }
-    for (uint8_t i = 0U; i < MICROS_VFS_PART_CAPACITY; ++i) {
-        const struct micros_vfs_part_dev *pd = &state->parts[i];
+    for (uint8_t i = 0U; i < VFS_PART_CAPACITY; ++i) {
+        const struct vfs_part_dev *pd = &state->parts[i];
 
         if (pd->in_use == 0U) {
             continue;
@@ -2311,7 +2311,7 @@ size_t vfs_blk_format_proc_blk(
         pos = blk_append_u64(buf, cap, pos, pd->start_lba);
         pos = blk_append_str(
             buf, cap, pos,
-            vfs_blk_dev_is_readonly_ex(state, MICROS_VFS_BLK_DEV_PART, i) ? "\tro" : "\trw"
+            vfs_blk_dev_is_readonly_ex(state, VFS_BLK_DEV_PART, i) ? "\tro" : "\trw"
         );
         if (pd->mounted != 0U) {
             pos = blk_append_str(buf, cap, pos, ",mounted");
@@ -2328,8 +2328,8 @@ bool vfs_blk_quiesce_unmounted(
 {
     bool detached = false;
 
-    for (uint8_t i = 0U; i < MICROS_VFS_CRYPT_CAPACITY; ++i) {
-        struct micros_vfs_crypt_dev *c = &state->crypts[i];
+    for (uint8_t i = 0U; i < VFS_CRYPT_CAPACITY; ++i) {
+        struct vfs_crypt_dev *c = &state->crypts[i];
 
         if (c->in_use == 0U || c->mounted != 0U) {
             continue;
@@ -2340,24 +2340,24 @@ bool vfs_blk_quiesce_unmounted(
         uint16_t vref = c->backing_vnode;
 
         blk_crypt_zeroize(c, sizeof(*c));
-        if (was_loop && lslot < MICROS_VFS_LOOP_CAPACITY && state->loops[lslot].crypt_refs > 0U) {
+        if (was_loop && lslot < VFS_LOOP_CAPACITY && state->loops[lslot].crypt_refs > 0U) {
             --state->loops[lslot].crypt_refs;
         } else if (!was_loop && vref != 0U) {
             (void)vfs_release_vnode_reference(state, (size_t)(vref - 1U), io);
         }
         detached = true;
     }
-    for (uint8_t i = 0U; i < MICROS_VFS_LOOP_CAPACITY; ++i) {
-        struct micros_vfs_loop_dev *lp = &state->loops[i];
+    for (uint8_t i = 0U; i < VFS_LOOP_CAPACITY; ++i) {
+        struct vfs_loop_dev *lp = &state->loops[i];
 
         if (lp->in_use == 0U || lp->mounted != 0U || lp->crypt_refs > 0U
-            || blk_parent_has_busy_parts(state, MICROS_VFS_BLK_DEV_LOOP, i)) {
+            || blk_parent_has_busy_parts(state, VFS_BLK_DEV_LOOP, i)) {
             continue;
         }
         uint16_t vref = lp->backing_vnode;
 
         (void)backing_node_sync(state, io, lp->backing_node);
-        blk_clear_child_parts(state, MICROS_VFS_BLK_DEV_LOOP, i);
+        blk_clear_child_parts(state, VFS_BLK_DEV_LOOP, i);
         vfs_zero_bytes(lp, sizeof(*lp));
         if (vref != 0U) {
             (void)vfs_release_vnode_reference(state, (size_t)(vref - 1U), io);
@@ -2367,29 +2367,29 @@ bool vfs_blk_quiesce_unmounted(
     return detached;
 }
 
-enum micros_vfs_core_error vfs_blk_quiesce_all(
+enum vfs_core_error vfs_blk_quiesce_all(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io
 )
 {
-    for (uint8_t i = 0U; i < MICROS_VFS_MFS_BLK_CAPACITY; ++i) {
+    for (uint8_t i = 0U; i < VFS_MFS_BLK_CAPACITY; ++i) {
         if (state->mfs_vols[i].in_use != 0U) {
             (void)vfs_mfs_blk_unmount(state, io, i);
         }
     }
-    for (uint8_t i = 0U; i < MICROS_VFS_VFAT_CAPACITY; ++i) {
+    for (uint8_t i = 0U; i < VFS_VFAT_CAPACITY; ++i) {
         if (state->vfat_vols[i].in_use != 0U) {
             (void)vfs_vfat_unmount(state, io, i);
         }
     }
-    for (uint8_t i = 0U; i < MICROS_VFS_EXT2_CAPACITY; ++i) {
+    for (uint8_t i = 0U; i < VFS_EXT2_CAPACITY; ++i) {
         if (state->ext2_vols[i].in_use != 0U) {
             (void)vfs_ext2_unmount(state, io, i);
         }
     }
-    for (uint8_t i = 0U; i < MICROS_VFS_VDISK_CAPACITY; ++i) {
+    for (uint8_t i = 0U; i < VFS_VDISK_CAPACITY; ++i) {
         if (state->vdisks[i].in_use != 0U) {
-            (void)vfs_blk_sync_dev_ex(state, io, MICROS_VFS_BLK_DEV_VDISK, i);
+            (void)vfs_blk_sync_dev_ex(state, io, VFS_BLK_DEV_VDISK, i);
         }
     }
     (void)vfs_blk_quiesce_unmounted(state, io);
@@ -2399,7 +2399,7 @@ enum micros_vfs_core_error vfs_blk_quiesce_all(
     blk_crypt_zeroize(vfs_blk_grant_page, sizeof(vfs_blk_grant_page));
     blk_crypt_zeroize(vfs_blk_ct_buf, sizeof(vfs_blk_ct_buf));
     blk_crypt_zeroize(vfs_blk_tag_buf, sizeof(vfs_blk_tag_buf));
-    return MICROS_VFS_CORE_OK;
+    return VFS_CORE_OK;
 }
 
 bool vfs_blk_mount_has_pinned(const struct micros_vfs_state *state, uint8_t mount_id)
@@ -2407,12 +2407,12 @@ bool vfs_blk_mount_has_pinned(const struct micros_vfs_state *state, uint8_t moun
     if (state == NULL) {
         return false;
     }
-    for (size_t i = 0U; i < MICROS_VFS_LOOP_CAPACITY; ++i) {
+    for (size_t i = 0U; i < VFS_LOOP_CAPACITY; ++i) {
         if (state->loops[i].in_use != 0U && state->loops[i].backing_mount_id == mount_id) {
             return true;
         }
     }
-    for (size_t i = 0U; i < MICROS_VFS_CRYPT_CAPACITY; ++i) {
+    for (size_t i = 0U; i < VFS_CRYPT_CAPACITY; ++i) {
         if (state->crypts[i].in_use != 0U && state->crypts[i].backing_is_loop == 0U
             && state->crypts[i].backing_mount_id == mount_id) {
             return true;
@@ -2426,11 +2426,11 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
     if (state == NULL) {
         return false;
     }
-    uint32_t expected_loop_open[MICROS_VFS_LOOP_CAPACITY];
-    uint32_t expected_crypt_open[MICROS_VFS_CRYPT_CAPACITY];
-    uint32_t expected_vdisk_open[MICROS_VFS_VDISK_CAPACITY];
-    uint32_t expected_part_open[MICROS_VFS_PART_CAPACITY];
-    uint32_t expected_loop_crypt[MICROS_VFS_LOOP_CAPACITY];
+    uint32_t expected_loop_open[VFS_LOOP_CAPACITY];
+    uint32_t expected_crypt_open[VFS_CRYPT_CAPACITY];
+    uint32_t expected_vdisk_open[VFS_VDISK_CAPACITY];
+    uint32_t expected_part_open[VFS_PART_CAPACITY];
+    uint32_t expected_loop_crypt[VFS_LOOP_CAPACITY];
 
     vfs_zero_bytes(expected_loop_open, sizeof(expected_loop_open));
     vfs_zero_bytes(expected_crypt_open, sizeof(expected_crypt_open));
@@ -2438,36 +2438,36 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
     vfs_zero_bytes(expected_part_open, sizeof(expected_part_open));
     vfs_zero_bytes(expected_loop_crypt, sizeof(expected_loop_crypt));
 
-    for (size_t f = 0U; f < MICROS_VFS_OPEN_FILE_CAPACITY; ++f) {
-        const struct micros_vfs_open_file *of = &state->open_files[f];
+    for (size_t f = 0U; f < VFS_OPEN_FILE_CAPACITY; ++f) {
+        const struct vfs_open_file *of = &state->open_files[f];
 
-        if (of->state != MICROS_VFS_OPEN_FILE_ACTIVE || of->kind != MICROS_VFS_OBJECT_VIRTUAL) {
+        if (of->state != VFS_OPEN_FILE_ACTIVE || of->kind != VFS_OBJECT_VIRTUAL) {
             continue;
         }
-        if (of->virt_subkind == MICROS_VFS_VIRT_SUB_LOOP) {
-            if (of->special >= MICROS_VFS_LOOP_CAPACITY || state->loops[of->special].in_use == 0U) {
+        if (of->virt_subkind == VFS_VIRT_SUB_LOOP) {
+            if (of->special >= VFS_LOOP_CAPACITY || state->loops[of->special].in_use == 0U) {
                 return false;
             }
             ++expected_loop_open[of->special];
-        } else if (of->virt_subkind == MICROS_VFS_VIRT_SUB_CRYPT) {
-            if (of->special >= MICROS_VFS_CRYPT_CAPACITY || state->crypts[of->special].in_use == 0U) {
+        } else if (of->virt_subkind == VFS_VIRT_SUB_CRYPT) {
+            if (of->special >= VFS_CRYPT_CAPACITY || state->crypts[of->special].in_use == 0U) {
                 return false;
             }
             ++expected_crypt_open[of->special];
-        } else if (of->virt_subkind == MICROS_VFS_VIRT_SUB_VDISK) {
-            if (of->special >= MICROS_VFS_VDISK_CAPACITY || state->vdisks[of->special].in_use == 0U) {
+        } else if (of->virt_subkind == VFS_VIRT_SUB_VDISK) {
+            if (of->special >= VFS_VDISK_CAPACITY || state->vdisks[of->special].in_use == 0U) {
                 return false;
             }
             ++expected_vdisk_open[of->special];
-        } else if (of->virt_subkind == MICROS_VFS_VIRT_SUB_PART) {
-            if (of->special >= MICROS_VFS_PART_CAPACITY || state->parts[of->special].in_use == 0U) {
+        } else if (of->virt_subkind == VFS_VIRT_SUB_PART) {
+            if (of->special >= VFS_PART_CAPACITY || state->parts[of->special].in_use == 0U) {
                 return false;
             }
             ++expected_part_open[of->special];
         }
     }
-    for (size_t i = 0U; i < MICROS_VFS_CRYPT_CAPACITY; ++i) {
-        const struct micros_vfs_crypt_dev *c = &state->crypts[i];
+    for (size_t i = 0U; i < VFS_CRYPT_CAPACITY; ++i) {
+        const struct vfs_crypt_dev *c = &state->crypts[i];
 
         if (c->in_use == 0U) {
             if (!vfs_bytes_are_zero(c, sizeof(*c))) {
@@ -2479,24 +2479,24 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
             return false;
         }
         if (c->backing_is_loop != 0U) {
-            if (c->backing_loop_slot >= MICROS_VFS_LOOP_CAPACITY
+            if (c->backing_loop_slot >= VFS_LOOP_CAPACITY
                 || state->loops[c->backing_loop_slot].in_use == 0U
                 || c->backing_vnode != 0U) {
                 return false;
             }
             ++expected_loop_crypt[c->backing_loop_slot];
         } else {
-            if (!vfs_reference_is_valid(c->backing_vnode, MICROS_VFS_VNODE_CAPACITY)
-                || state->vnodes[c->backing_vnode - 1U].state != MICROS_VFS_VNODE_ACTIVE
+            if (!vfs_reference_is_valid(c->backing_vnode, VFS_VNODE_CAPACITY)
+                || state->vnodes[c->backing_vnode - 1U].state != VFS_VNODE_ACTIVE
                 || state->vnodes[c->backing_vnode - 1U].node != c->backing_node
-                || c->backing_mount_id >= MICROS_VFS_MOUNT_CAPACITY
-                || state->mounts[c->backing_mount_id].kind == MICROS_VFS_MOUNT_KIND_FREE) {
+                || c->backing_mount_id >= VFS_MOUNT_CAPACITY
+                || state->mounts[c->backing_mount_id].kind == VFS_MOUNT_KIND_FREE) {
                 return false;
             }
         }
     }
-    for (size_t i = 0U; i < MICROS_VFS_LOOP_CAPACITY; ++i) {
-        const struct micros_vfs_loop_dev *lp = &state->loops[i];
+    for (size_t i = 0U; i < VFS_LOOP_CAPACITY; ++i) {
+        const struct vfs_loop_dev *lp = &state->loops[i];
 
         if (lp->in_use == 0U) {
             if (!vfs_bytes_are_zero(lp, sizeof(*lp))) {
@@ -2508,16 +2508,16 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
             || lp->crypt_refs != expected_loop_crypt[i]
             || lp->size_bytes < BLK_CRYPT_BLOCK_SIZE
             || (lp->size_bytes % BLK_CRYPT_BLOCK_SIZE) != 0U
-            || !vfs_reference_is_valid(lp->backing_vnode, MICROS_VFS_VNODE_CAPACITY)
-            || state->vnodes[lp->backing_vnode - 1U].state != MICROS_VFS_VNODE_ACTIVE
+            || !vfs_reference_is_valid(lp->backing_vnode, VFS_VNODE_CAPACITY)
+            || state->vnodes[lp->backing_vnode - 1U].state != VFS_VNODE_ACTIVE
             || state->vnodes[lp->backing_vnode - 1U].node != lp->backing_node
-            || lp->backing_mount_id >= MICROS_VFS_MOUNT_CAPACITY
-            || state->mounts[lp->backing_mount_id].kind == MICROS_VFS_MOUNT_KIND_FREE) {
+            || lp->backing_mount_id >= VFS_MOUNT_CAPACITY
+            || state->mounts[lp->backing_mount_id].kind == VFS_MOUNT_KIND_FREE) {
             return false;
         }
     }
-    for (size_t i = 0U; i < MICROS_VFS_VDISK_CAPACITY; ++i) {
-        const struct micros_vfs_vdisk_dev *vd = &state->vdisks[i];
+    for (size_t i = 0U; i < VFS_VDISK_CAPACITY; ++i) {
+        const struct vfs_vdisk_dev *vd = &state->vdisks[i];
 
         if (vd->in_use == 0U) {
             if (!vfs_bytes_are_zero(vd, sizeof(*vd))) {
@@ -2530,8 +2530,8 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
             return false;
         }
     }
-    for (size_t i = 0U; i < MICROS_VFS_PART_CAPACITY; ++i) {
-        const struct micros_vfs_part_dev *pd = &state->parts[i];
+    for (size_t i = 0U; i < VFS_PART_CAPACITY; ++i) {
+        const struct vfs_part_dev *pd = &state->parts[i];
 
         if (pd->in_use == 0U) {
             if (!vfs_bytes_are_zero(pd, sizeof(*pd))) {
@@ -2540,7 +2540,7 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
             continue;
         }
         uint64_t pbytes = vfs_blk_dev_size_bytes_ex(
-            state, (enum micros_vfs_blk_dev_kind)pd->parent_kind, pd->parent_slot
+            state, (enum vfs_blk_dev_kind)pd->parent_kind, pd->parent_slot
         );
         uint64_t psecs = pbytes / BLK_SECTOR_SIZE;
 
@@ -2551,10 +2551,10 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
             return false;
         }
     }
-    uint32_t expected_loop_mounted[MICROS_VFS_LOOP_CAPACITY];
-    uint32_t expected_crypt_mounted[MICROS_VFS_CRYPT_CAPACITY];
-    uint32_t expected_vdisk_mounted[MICROS_VFS_VDISK_CAPACITY];
-    uint32_t expected_part_mounted[MICROS_VFS_PART_CAPACITY];
+    uint32_t expected_loop_mounted[VFS_LOOP_CAPACITY];
+    uint32_t expected_crypt_mounted[VFS_CRYPT_CAPACITY];
+    uint32_t expected_vdisk_mounted[VFS_VDISK_CAPACITY];
+    uint32_t expected_part_mounted[VFS_PART_CAPACITY];
 
     vfs_zero_bytes(expected_loop_mounted, sizeof(expected_loop_mounted));
     vfs_zero_bytes(expected_crypt_mounted, sizeof(expected_crypt_mounted));
@@ -2565,23 +2565,23 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
         do { \
             uint8_t _k = (kind_val); \
             uint8_t _s = (slot_val); \
-            if (_k == MICROS_VFS_BLK_DEV_LOOP) { \
-                if (_s >= MICROS_VFS_LOOP_CAPACITY || state->loops[_s].in_use == 0U || state->loops[_s].mounted == 0U) { \
+            if (_k == VFS_BLK_DEV_LOOP) { \
+                if (_s >= VFS_LOOP_CAPACITY || state->loops[_s].in_use == 0U || state->loops[_s].mounted == 0U) { \
                     return false; \
                 } \
                 ++expected_loop_mounted[_s]; \
-            } else if (_k == MICROS_VFS_BLK_DEV_CRYPT) { \
-                if (_s >= MICROS_VFS_CRYPT_CAPACITY || state->crypts[_s].in_use == 0U || state->crypts[_s].mounted == 0U) { \
+            } else if (_k == VFS_BLK_DEV_CRYPT) { \
+                if (_s >= VFS_CRYPT_CAPACITY || state->crypts[_s].in_use == 0U || state->crypts[_s].mounted == 0U) { \
                     return false; \
                 } \
                 ++expected_crypt_mounted[_s]; \
-            } else if (_k == MICROS_VFS_BLK_DEV_VDISK) { \
-                if (_s >= MICROS_VFS_VDISK_CAPACITY || state->vdisks[_s].in_use == 0U || state->vdisks[_s].mounted == 0U) { \
+            } else if (_k == VFS_BLK_DEV_VDISK) { \
+                if (_s >= VFS_VDISK_CAPACITY || state->vdisks[_s].in_use == 0U || state->vdisks[_s].mounted == 0U) { \
                     return false; \
                 } \
                 ++expected_vdisk_mounted[_s]; \
-            } else if (_k == MICROS_VFS_BLK_DEV_PART) { \
-                if (_s >= MICROS_VFS_PART_CAPACITY || state->parts[_s].in_use == 0U || state->parts[_s].mounted == 0U) { \
+            } else if (_k == VFS_BLK_DEV_PART) { \
+                if (_s >= VFS_PART_CAPACITY || state->parts[_s].in_use == 0U || state->parts[_s].mounted == 0U) { \
                     return false; \
                 } \
                 ++expected_part_mounted[_s]; \
@@ -2590,8 +2590,8 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
             } \
         } while (0)
 
-    for (size_t i = 0U; i < MICROS_VFS_MFS_BLK_CAPACITY; ++i) {
-        const struct micros_vfs_mfs_blk_vol *v = &state->mfs_vols[i];
+    for (size_t i = 0U; i < VFS_MFS_BLK_CAPACITY; ++i) {
+        const struct vfs_mfs_blk_vol *v = &state->mfs_vols[i];
 
         if (v->in_use == 0U) {
             if (!vfs_bytes_are_zero(v, sizeof(*v))) {
@@ -2599,15 +2599,15 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
             }
             continue;
         }
-        if (v->mount_id == 0U || v->mount_id >= MICROS_VFS_MOUNT_CAPACITY
-            || state->mounts[v->mount_id].kind != MICROS_VFS_MOUNT_KIND_MFS_BLK
+        if (v->mount_id == 0U || v->mount_id >= VFS_MOUNT_CAPACITY
+            || state->mounts[v->mount_id].kind != VFS_MOUNT_KIND_MFS_BLK
             || state->mounts[v->mount_id].tmpfs_slot != i) {
             return false;
         }
         ACCOUNT_BLK_MOUNT(v->dev_kind, v->dev_slot);
     }
-    for (size_t i = 0U; i < MICROS_VFS_VFAT_CAPACITY; ++i) {
-        const struct micros_vfs_vfat_vol *v = &state->vfat_vols[i];
+    for (size_t i = 0U; i < VFS_VFAT_CAPACITY; ++i) {
+        const struct vfs_vfat_vol *v = &state->vfat_vols[i];
 
         if (v->in_use == 0U) {
             if (!vfs_bytes_are_zero(v, sizeof(*v))) {
@@ -2615,15 +2615,15 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
             }
             continue;
         }
-        if (v->mount_id == 0U || v->mount_id >= MICROS_VFS_MOUNT_CAPACITY
-            || state->mounts[v->mount_id].kind != MICROS_VFS_MOUNT_KIND_VFAT
+        if (v->mount_id == 0U || v->mount_id >= VFS_MOUNT_CAPACITY
+            || state->mounts[v->mount_id].kind != VFS_MOUNT_KIND_VFAT
             || state->mounts[v->mount_id].tmpfs_slot != i) {
             return false;
         }
         ACCOUNT_BLK_MOUNT(v->dev_kind, v->dev_slot);
     }
-    for (size_t i = 0U; i < MICROS_VFS_EXT2_CAPACITY; ++i) {
-        const struct micros_vfs_ext2_vol *v = &state->ext2_vols[i];
+    for (size_t i = 0U; i < VFS_EXT2_CAPACITY; ++i) {
+        const struct vfs_ext2_vol *v = &state->ext2_vols[i];
 
         if (v->in_use == 0U) {
             if (!vfs_bytes_are_zero(v, sizeof(*v))) {
@@ -2631,8 +2631,8 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
             }
             continue;
         }
-        if (v->mount_id == 0U || v->mount_id >= MICROS_VFS_MOUNT_CAPACITY
-            || state->mounts[v->mount_id].kind != MICROS_VFS_MOUNT_KIND_EXT2
+        if (v->mount_id == 0U || v->mount_id >= VFS_MOUNT_CAPACITY
+            || state->mounts[v->mount_id].kind != VFS_MOUNT_KIND_EXT2
             || state->mounts[v->mount_id].tmpfs_slot != i) {
             return false;
         }
@@ -2640,22 +2640,22 @@ bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
     }
     #undef ACCOUNT_BLK_MOUNT
 
-    for (size_t i = 0U; i < MICROS_VFS_LOOP_CAPACITY; ++i) {
+    for (size_t i = 0U; i < VFS_LOOP_CAPACITY; ++i) {
         if (state->loops[i].in_use != 0U && state->loops[i].mounted != expected_loop_mounted[i]) {
             return false;
         }
     }
-    for (size_t i = 0U; i < MICROS_VFS_CRYPT_CAPACITY; ++i) {
+    for (size_t i = 0U; i < VFS_CRYPT_CAPACITY; ++i) {
         if (state->crypts[i].in_use != 0U && state->crypts[i].mounted != expected_crypt_mounted[i]) {
             return false;
         }
     }
-    for (size_t i = 0U; i < MICROS_VFS_VDISK_CAPACITY; ++i) {
+    for (size_t i = 0U; i < VFS_VDISK_CAPACITY; ++i) {
         if (state->vdisks[i].in_use != 0U && state->vdisks[i].mounted != expected_vdisk_mounted[i]) {
             return false;
         }
     }
-    for (size_t i = 0U; i < MICROS_VFS_PART_CAPACITY; ++i) {
+    for (size_t i = 0U; i < VFS_PART_CAPACITY; ++i) {
         if (state->parts[i].in_use != 0U && state->parts[i].mounted != expected_part_mounted[i]) {
             return false;
         }

@@ -230,7 +230,7 @@ static bool cfg_apply(
     const struct net_config_req *req
 )
 {
-    return micros_net_config(st, io, req, NULL) == MICROS_VFS_RESULT_OK;
+    return micros_net_config(st, io, req, NULL) == VFS_RESULT_OK;
 }
 
 static bool setup_two_wg_nodes(struct wg_bus *bus, const uint8_t *psk_a, const uint8_t *psk_b)
@@ -426,7 +426,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
 
     icmp_req[2] = (uint8_t)(ick >> 8);
     icmp_req[3] = (uint8_t)ick;
-    CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
+    CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
     (void)bus_pump(bus);
     CHECK(!bus->a.wg.peers[0].cur.valid);
     CHECK(!bus->b.wg.peers[0].cur.valid);
@@ -437,12 +437,12 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
     CHECK(setup_two_wg_nodes(bus, psk1, psk1));
     uint32_t raw_h = 0U;
 
-    CHECK(net_socket_create(&bus->a, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_RAW, MICROS_VFS_IPPROTO_ICMP, true, &raw_h)
-          == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_create(&bus->a, VFS_AF_INET, VFS_SOCK_RAW, VFS_IPPROTO_ICMP, true, &raw_h)
+          == VFS_RESULT_OK);
 
     /* Capture Type 1 Handshake Initiation frame for TAI64N replay test */
     bus->capture_last_a_to_b = true;
-    CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
+    CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
     bus->capture_last_a_to_b = false;
     uint8_t saved_type1[NET_ETH_FRAME_MAX];
     size_t saved_type1_len = bus->captured_len;
@@ -460,7 +460,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
     struct net_addr rsrc;
 
     CHECK(net_socket_recv(&bus->a, &io_a, raw_h, rbuf, sizeof(rbuf), 0U, &rlen, &rsrc, NULL)
-          == MICROS_VFS_RESULT_OK);
+          == VFS_RESULT_OK);
     CHECK(rlen == 20U + sizeof(icmp_req));
     CHECK(net_ipv4_from_bytes(&rbuf[12]) == net_ipv4_make(10, 200, 0, 1));
     CHECK(net_ipv4_from_bytes(&rbuf[16]) == net_ipv4_make(10, 200, 0, 2));
@@ -478,20 +478,20 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
     uint32_t srv = 0U, cli = 0U, acc = 0U;
     struct net_addr bind_a, peer_a;
 
-    CHECK(net_socket_create(&bus->b, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, false, &srv)
-          == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_create(&bus->b, VFS_AF_INET, VFS_SOCK_STREAM, 0U, false, &srv)
+          == VFS_RESULT_OK);
     memset(&bind_a, 0, sizeof(bind_a));
-    bind_a.family = MICROS_VFS_AF_INET;
+    bind_a.family = VFS_AF_INET;
     bind_a.port = 8080U;
     net_ipv4_to_bytes(net_ipv4_make(10, 200, 0, 1), bind_a.ip);
-    CHECK(net_socket_bind(&bus->b, srv, &bind_a) == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_listen(&bus->b, srv, 4U) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_bind(&bus->b, srv, &bind_a) == VFS_RESULT_OK);
+    CHECK(net_socket_listen(&bus->b, srv, 4U) == VFS_RESULT_OK);
 
-    CHECK(net_socket_create(&bus->a, MICROS_VFS_AF_INET, MICROS_VFS_SOCK_STREAM, 0U, false, &cli)
-          == MICROS_VFS_RESULT_OK);
-    CHECK(net_socket_connect(&bus->a, &io_a, cli, &bind_a, true) == MICROS_VFS_RESULT_IN_PROGRESS);
+    CHECK(net_socket_create(&bus->a, VFS_AF_INET, VFS_SOCK_STREAM, 0U, false, &cli)
+          == VFS_RESULT_OK);
+    CHECK(net_socket_connect(&bus->a, &io_a, cli, &bind_a, true) == VFS_RESULT_IN_PROGRESS);
     (void)bus_pump(bus);
-    CHECK(net_socket_accept(&bus->b, srv, &acc, &peer_a) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_accept(&bus->b, srv, &acc, &peer_a) == VFS_RESULT_OK);
     CHECK(net_ipv4_from_bytes(peer_a.ip) == net_ipv4_make(10, 200, 0, 2));
 
     uint8_t big_tx[2048], big_rx[2048];
@@ -501,7 +501,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
         big_tx[i] = (uint8_t)((i * 37U + 13U) & 0xffU);
     }
     CHECK(net_socket_send(&bus->a, &io_a, cli, big_tx, sizeof(big_tx), 0U, NULL, &sent)
-          == MICROS_VFS_RESULT_OK && sent == sizeof(big_tx));
+          == VFS_RESULT_OK && sent == sizeof(big_tx));
     (void)bus_pump(bus);
     while (got_tot < sizeof(big_rx)) {
         size_t n = 0U;
@@ -509,7 +509,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
             &bus->b, &io_b, acc, big_rx + got_tot, sizeof(big_rx) - got_tot, 0U, &n, NULL, NULL
         );
 
-        if (rr != MICROS_VFS_RESULT_OK || n == 0U) {
+        if (rr != VFS_RESULT_OK || n == 0U) {
             break;
         }
         got_tot += n;
@@ -527,21 +527,21 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
     uint32_t u6_srv = 0U, u6_cli = 0U;
     struct net_addr a6;
 
-    CHECK(net_socket_create(&bus->b, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0U, false, &u6_srv)
-          == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_create(&bus->b, VFS_AF_INET6, VFS_SOCK_DGRAM, 0U, false, &u6_srv)
+          == VFS_RESULT_OK);
     memset(&a6, 0, sizeof(a6));
-    a6.family = MICROS_VFS_AF_INET6;
+    a6.family = VFS_AF_INET6;
     a6.port = 9001U;
     memcpy(a6.ip, v6_b, 16U);
-    CHECK(net_socket_bind(&bus->b, u6_srv, &a6) == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_bind(&bus->b, u6_srv, &a6) == VFS_RESULT_OK);
 
-    CHECK(net_socket_create(&bus->a, MICROS_VFS_AF_INET6, MICROS_VFS_SOCK_DGRAM, 0U, false, &u6_cli)
-          == MICROS_VFS_RESULT_OK);
+    CHECK(net_socket_create(&bus->a, VFS_AF_INET6, VFS_SOCK_DGRAM, 0U, false, &u6_cli)
+          == VFS_RESULT_OK);
     const uint8_t v6msg[] = "hello-wg0-ipv6";
 
     bus->capture_last_a_to_b = true;
     CHECK(net_socket_send(&bus->a, &io_a, u6_cli, v6msg, sizeof(v6msg) - 1U, 0U, &a6, &sent)
-          == MICROS_VFS_RESULT_OK && sent == sizeof(v6msg) - 1U);
+          == VFS_RESULT_OK && sent == sizeof(v6msg) - 1U);
     bus->capture_last_a_to_b = false;
     uint8_t saved_type4[NET_ETH_FRAME_MAX];
     size_t saved_type4_len = bus->captured_len;
@@ -552,7 +552,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
     struct net_addr v6src;
 
     CHECK(net_socket_recv(&bus->b, &io_b, u6_srv, rbuf, sizeof(rbuf), 0U, &rlen, &v6src, NULL)
-          == MICROS_VFS_RESULT_OK);
+          == VFS_RESULT_OK);
     CHECK(rlen == sizeof(v6msg) - 1U && memcmp(rbuf, v6msg, rlen) == 0);
     CHECK(memcmp(v6src.ip, v6_a, 16U) == 0);
 
@@ -567,7 +567,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
     inner_v4[0] = 0x45U;
     net_wr16(&inner_v4[2], 28U);
     inner_v4[8] = 64U;
-    inner_v4[9] = MICROS_VFS_IPPROTO_ICMP;
+    inner_v4[9] = VFS_IPPROTO_ICMP;
     net_ipv4_to_bytes(net_ipv4_make(10, 200, 0, 2), &inner_v4[12]);
     net_ipv4_to_bytes(net_ipv4_make(10, 200, 0, 1), &inner_v4[16]);
     net_wr16(&inner_v4[10], net_ipv4_checksum(inner_v4, 20U));
@@ -677,7 +677,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
 
         size_t q_before = bus->a_to_b.count;
 
-        CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(198, 51, 100, 7), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
+        CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(198, 51, 100, 7), VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
         CHECK(bus->a_to_b.count == q_before + 1U);
         bus->a_to_b.count = 0U;
     }
@@ -699,13 +699,13 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
         r.u8_a = NET_FW_DIR_IN;
         r.u8_b = NET_FW_ACT_DROP;
         r.u8_c = NET_FW_AF_IPV4;
-        r.u8_d = MICROS_VFS_IPPROTO_ICMP;
+        r.u8_d = VFS_IPPROTO_ICMP;
         r.u8_e = NET_IFACE_WG0;
         CHECK(cfg_apply(&bus->b, &io_b, &r));
 
         uint64_t fw_before = bus->b.fw[0].rules[0].packets;
 
-        CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
+        CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
         (void)bus_pump(bus);
         CHECK(bus->b.fw[0].rules[0].packets == fw_before + 1U);
         CHECK(bus->b_to_a.count == 0U);
@@ -723,7 +723,7 @@ static bool test_handshake_ipv4_ipv6_tcp_and_security(void)
         bus->now_ms += 100000U;
         uint32_t old_idx = bus->a.wg.peers[0].cur.local_index;
 
-        CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
+        CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
         (void)bus_pump(bus);
         CHECK(bus->a.wg.stats_handshakes_ok >= 2U);
         CHECK(bus->a.wg.peers[0].prev.valid && bus->a.wg.peers[0].prev.local_index == old_idx);
@@ -769,7 +769,7 @@ static bool test_review_regressions(void)
 
     icmp_req[2] = (uint8_t)(ick >> 8);
     icmp_req[3] = (uint8_t)ick;
-    CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), MICROS_VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
+    CHECK(net_ipv4_tx(&bus->a, &io_a, 0U, 0U, net_ipv4_make(10, 200, 0, 1), VFS_IPPROTO_ICMP, 64U, icmp_req, sizeof(icmp_req)));
     (void)bus_pump(bus);
     CHECK(bus->a.wg.peers[0].cur.valid && bus->b.wg.peers[0].cur.valid);
 
@@ -779,7 +779,7 @@ static bool test_review_regressions(void)
     inner_v4[0] = 0x45U;
     net_wr16(&inner_v4[2], 28U);
     inner_v4[8] = 64U;
-    inner_v4[9] = MICROS_VFS_IPPROTO_ICMP;
+    inner_v4[9] = VFS_IPPROTO_ICMP;
     net_ipv4_to_bytes(net_ipv4_make(10, 200, 0, 2), &inner_v4[12]);
     net_ipv4_to_bytes(net_ipv4_make(10, 200, 0, 1), &inner_v4[16]);
     net_wr16(&inner_v4[10], net_ipv4_checksum(inner_v4, 20U));
@@ -930,7 +930,7 @@ static bool test_review_regressions(void)
         memcpy(r.key_a, pk2, 32U);
         r.u8_a = 6U;
         r.u8_b = 0U;
-        CHECK(micros_net_config(&bus->a, &io_a, &r, NULL) == MICROS_VFS_RESULT_NO_SPACE);
+        CHECK(micros_net_config(&bus->a, &io_a, &r, NULL) == VFS_RESULT_NO_SPACE);
         CHECK(bus->a.wg.peers[0].allowed_count == p0_before);
     }
 

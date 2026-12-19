@@ -564,7 +564,7 @@ bool net_port_in_use(
             continue;
         }
         if (s->domain == domain) {
-            if (domain == MICROS_VFS_AF_INET) {
+            if (domain == VFS_AF_INET) {
                 uint32_t a = bind_addr != NULL ? net_ipv4_from_bytes(bind_addr->ip) : 0U;
                 uint32_t b = net_ipv4_from_bytes(s->local.ip);
 
@@ -588,8 +588,8 @@ bool net_port_in_use(
         }
         /* Cross-family conflict only when either IPv6 socket is dual-stack (!v6only). */
         if (
-            (s->domain == MICROS_VFS_AF_INET6 && !s->v6only)
-            || (domain == MICROS_VFS_AF_INET6 && !v6only)
+            (s->domain == VFS_AF_INET6 && !s->v6only)
+            || (domain == VFS_AF_INET6 && !v6only)
         ) {
             if (!(reuseaddr && s->reuseaddr)) {
                 return true;
@@ -920,55 +920,55 @@ enum micros_vfs_result net_socket_create_ns(
     uint8_t resolved_proto = protocol;
 
     if (state == NULL || !state->initialized || handle_out == NULL) {
-        return MICROS_VFS_RESULT_STATE;
+        return VFS_RESULT_STATE;
     }
     if (net_ns >= NET_NS_MAX || !state->netns[net_ns].in_use) {
-        return MICROS_VFS_RESULT_STATE;
+        return VFS_RESULT_STATE;
     }
-    if (domain != MICROS_VFS_AF_INET && domain != MICROS_VFS_AF_INET6) {
-        return MICROS_VFS_RESULT_AF_NO_SUPPORT;
+    if (domain != VFS_AF_INET && domain != VFS_AF_INET6) {
+        return VFS_RESULT_AF_NO_SUPPORT;
     }
-    if (sock_type == MICROS_VFS_SOCK_STREAM) {
-        if (protocol != 0U && protocol != MICROS_VFS_IPPROTO_TCP) {
-            return MICROS_VFS_RESULT_PROTO_NO_SUPPORT;
+    if (sock_type == VFS_SOCK_STREAM) {
+        if (protocol != 0U && protocol != VFS_IPPROTO_TCP) {
+            return VFS_RESULT_PROTO_NO_SUPPORT;
         }
-        resolved_proto = MICROS_VFS_IPPROTO_TCP;
-    } else if (sock_type == MICROS_VFS_SOCK_DGRAM) {
-        if (protocol != 0U && protocol != MICROS_VFS_IPPROTO_UDP) {
-            return MICROS_VFS_RESULT_PROTO_NO_SUPPORT;
+        resolved_proto = VFS_IPPROTO_TCP;
+    } else if (sock_type == VFS_SOCK_DGRAM) {
+        if (protocol != 0U && protocol != VFS_IPPROTO_UDP) {
+            return VFS_RESULT_PROTO_NO_SUPPORT;
         }
-        resolved_proto = MICROS_VFS_IPPROTO_UDP;
-    } else if (sock_type == MICROS_VFS_SOCK_RAW) {
+        resolved_proto = VFS_IPPROTO_UDP;
+    } else if (sock_type == VFS_SOCK_RAW) {
         if (!is_root) {
-            return MICROS_VFS_RESULT_PERM;
+            return VFS_RESULT_PERM;
         }
-        if (domain == MICROS_VFS_AF_INET) {
+        if (domain == VFS_AF_INET) {
             if (
-                protocol != MICROS_VFS_IPPROTO_ICMP
-                && protocol != MICROS_VFS_IPPROTO_RAW
-                && protocol != MICROS_VFS_IPPROTO_UDP
-                && protocol != MICROS_VFS_IPPROTO_TCP
+                protocol != VFS_IPPROTO_ICMP
+                && protocol != VFS_IPPROTO_RAW
+                && protocol != VFS_IPPROTO_UDP
+                && protocol != VFS_IPPROTO_TCP
             ) {
-                return MICROS_VFS_RESULT_PROTO_NO_SUPPORT;
+                return VFS_RESULT_PROTO_NO_SUPPORT;
             }
         } else {
             if (
-                protocol != MICROS_VFS_IPPROTO_ICMPV6
-                && protocol != MICROS_VFS_IPPROTO_RAW
-                && protocol != MICROS_VFS_IPPROTO_UDP
-                && protocol != MICROS_VFS_IPPROTO_TCP
+                protocol != VFS_IPPROTO_ICMPV6
+                && protocol != VFS_IPPROTO_RAW
+                && protocol != VFS_IPPROTO_UDP
+                && protocol != VFS_IPPROTO_TCP
             ) {
-                return MICROS_VFS_RESULT_PROTO_NO_SUPPORT;
+                return VFS_RESULT_PROTO_NO_SUPPORT;
             }
         }
     } else {
-        return MICROS_VFS_RESULT_SOCKT_NO_SUPPORT;
+        return VFS_RESULT_SOCKT_NO_SUPPORT;
     }
 
     int16_t slot = net_alloc_socket_slot(state);
 
     if (slot < 0) {
-        return MICROS_VFS_RESULT_NO_BUFS;
+        return VFS_RESULT_NO_BUFS;
     }
     struct net_socket *s = &state->sockets[slot];
 
@@ -977,10 +977,10 @@ enum micros_vfs_result net_socket_create_ns(
     s->protocol = resolved_proto;
     s->is_root = is_root;
     s->net_ns = net_ns;
-    s->hdrincl = (sock_type == MICROS_VFS_SOCK_RAW && resolved_proto == MICROS_VFS_IPPROTO_RAW);
+    s->hdrincl = (sock_type == VFS_SOCK_RAW && resolved_proto == VFS_IPPROTO_RAW);
     s->local.family = domain;
     *handle_out = net_make_handle(s->generation, (uint16_t)slot);
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result net_socket_create(
@@ -1005,14 +1005,14 @@ enum micros_vfs_result net_socket_close(
     struct net_socket *s = net_lookup_socket(state, handle, &slot);
 
     if (s == NULL) {
-        return MICROS_VFS_RESULT_NOT_SOCK;
+        return VFS_RESULT_NOT_SOCK;
     }
-    if (s->sock_type == MICROS_VFS_SOCK_STREAM) {
+    if (s->sock_type == VFS_SOCK_STREAM) {
         net_tcp_close(state, io, slot);
     } else {
         net_release_socket_slot(state, slot);
     }
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result net_socket_bind(
@@ -1025,19 +1025,19 @@ enum micros_vfs_result net_socket_bind(
     struct net_socket *s = net_lookup_socket(state, handle, &slot);
 
     if (s == NULL) {
-        return MICROS_VFS_RESULT_NOT_SOCK;
+        return VFS_RESULT_NOT_SOCK;
     }
     if (addr == NULL || addr->family != s->domain) {
-        return addr == NULL ? MICROS_VFS_RESULT_MALFORMED : MICROS_VFS_RESULT_AF_NO_SUPPORT;
+        return addr == NULL ? VFS_RESULT_MALFORMED : VFS_RESULT_AF_NO_SUPPORT;
     }
     if (s->bound) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
-    if (s->domain == MICROS_VFS_AF_INET) {
+    if (s->domain == VFS_AF_INET) {
         uint32_t ip_be = net_ipv4_from_bytes(addr->ip);
 
         if (ip_be != 0U && !net_ipv4_is_local(state, s->net_ns, ip_be)) {
-            return MICROS_VFS_RESULT_ADDR_NOT_AVAIL;
+            return VFS_RESULT_ADDR_NOT_AVAIL;
         }
     } else {
         if (!net_ipv6_is_zero(addr->ip) && !net_ipv6_is_local(state, s->net_ns, addr->ip)) {
@@ -1046,17 +1046,17 @@ enum micros_vfs_result net_socket_bind(
                 || !net_ipv6_is_v4mapped(addr->ip)
                 || !net_ipv4_is_local(state, s->net_ns, net_extract_v4mapped(addr->ip))
             ) {
-                return MICROS_VFS_RESULT_ADDR_NOT_AVAIL;
+                return VFS_RESULT_ADDR_NOT_AVAIL;
             }
         }
     }
     uint16_t port = addr->port;
 
-    if (s->sock_type != MICROS_VFS_SOCK_RAW) {
+    if (s->sock_type != VFS_SOCK_RAW) {
         if (port == 0U) {
             port = net_alloc_ephemeral_port(state, s->net_ns, s->domain, s->sock_type, s->protocol);
             if (port == 0U) {
-                return MICROS_VFS_RESULT_ADDR_IN_USE;
+                return VFS_RESULT_ADDR_IN_USE;
             }
         } else if (
             net_port_in_use(
@@ -1064,13 +1064,13 @@ enum micros_vfs_result net_socket_bind(
                 port, addr, s->reuseaddr, s->v6only
             )
         ) {
-            return MICROS_VFS_RESULT_ADDR_IN_USE;
+            return VFS_RESULT_ADDR_IN_USE;
         }
     }
     net_copy(&s->local, addr, sizeof(s->local));
     s->local.port = port;
     s->bound = true;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result net_socket_listen(
@@ -1083,19 +1083,19 @@ enum micros_vfs_result net_socket_listen(
     struct net_socket *s = net_lookup_socket(state, handle, &slot);
 
     if (s == NULL) {
-        return MICROS_VFS_RESULT_NOT_SOCK;
+        return VFS_RESULT_NOT_SOCK;
     }
-    if (s->sock_type != MICROS_VFS_SOCK_STREAM) {
-        return MICROS_VFS_RESULT_NOT_SUPPORTED;
+    if (s->sock_type != VFS_SOCK_STREAM) {
+        return VFS_RESULT_NOT_SUPPORTED;
     }
     if (s->connected) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
     if (!s->bound) {
         uint16_t port = net_alloc_ephemeral_port(state, s->net_ns, s->domain, s->sock_type, s->protocol);
 
         if (port == 0U) {
-            return MICROS_VFS_RESULT_ADDR_IN_USE;
+            return VFS_RESULT_ADDR_IN_USE;
         }
         s->local.family = s->domain;
         s->local.port = port;
@@ -1110,7 +1110,7 @@ enum micros_vfs_result net_socket_listen(
     s->backlog = (uint8_t)backlog;
     s->listening = true;
     s->tcp_state = MICROS_TCP_LISTEN;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result net_socket_accept(
@@ -1123,13 +1123,13 @@ enum micros_vfs_result net_socket_accept(
     struct net_socket *ls = net_lookup_socket(state, handle, NULL);
 
     if (ls == NULL) {
-        return MICROS_VFS_RESULT_NOT_SOCK;
+        return VFS_RESULT_NOT_SOCK;
     }
-    if (ls->sock_type != MICROS_VFS_SOCK_STREAM) {
-        return MICROS_VFS_RESULT_NOT_SUPPORTED;
+    if (ls->sock_type != VFS_SOCK_STREAM) {
+        return VFS_RESULT_NOT_SUPPORTED;
     }
     if (ls->tcp_state != MICROS_TCP_LISTEN) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
     while (ls->accept_count > 0U) {
         uint32_t ch = ls->accept_queue[ls->accept_head];
@@ -1146,10 +1146,10 @@ enum micros_vfs_result net_socket_accept(
             if (peer_out != NULL) {
                 net_copy(peer_out, &child->peer, sizeof(*peer_out));
             }
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
     }
-    return MICROS_VFS_RESULT_AGAIN;
+    return VFS_RESULT_AGAIN;
 }
 
 enum micros_vfs_result net_socket_connect(
@@ -1163,26 +1163,26 @@ enum micros_vfs_result net_socket_connect(
     struct net_socket *s = net_lookup_socket(state, handle, NULL);
 
     if (s == NULL) {
-        return MICROS_VFS_RESULT_NOT_SOCK;
+        return VFS_RESULT_NOT_SOCK;
     }
     if (addr == NULL) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
-    if (s->sock_type == MICROS_VFS_SOCK_STREAM) {
+    if (s->sock_type == VFS_SOCK_STREAM) {
         return net_tcp_connect(state, io, s, addr, nonblock);
     }
     /* UDP / RAW connect simply sets or clears default peer address. */
-    if (addr->family == MICROS_VFS_AF_UNSPEC) {
+    if (addr->family == VFS_AF_UNSPEC) {
         s->connected = false;
         net_zero(&s->peer, sizeof(s->peer));
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     if (addr->family != s->domain) {
-        return MICROS_VFS_RESULT_AF_NO_SUPPORT;
+        return VFS_RESULT_AF_NO_SUPPORT;
     }
     net_copy(&s->peer, addr, sizeof(s->peer));
     s->connected = true;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result net_socket_send(
@@ -1203,24 +1203,24 @@ enum micros_vfs_result net_socket_send(
         *sent_out = 0U;
     }
     if (s == NULL) {
-        return MICROS_VFS_RESULT_NOT_SOCK;
+        return VFS_RESULT_NOT_SOCK;
     }
     if (sent_out == NULL || (len > 0U && data == NULL)) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
     if (s->shut_wr) {
-        return MICROS_VFS_RESULT_BROKEN_PIPE;
+        return VFS_RESULT_BROKEN_PIPE;
     }
-    if (s->sock_type == MICROS_VFS_SOCK_STREAM) {
+    if (s->sock_type == VFS_SOCK_STREAM) {
         return net_tcp_send(state, io, s, data, len, sent_out);
     }
-    if (s->sock_type == MICROS_VFS_SOCK_DGRAM) {
+    if (s->sock_type == VFS_SOCK_DGRAM) {
         return net_udp_send(state, io, s, data, len, dest_or_null, sent_out);
     }
-    if (s->sock_type == MICROS_VFS_SOCK_RAW) {
+    if (s->sock_type == VFS_SOCK_RAW) {
         return net_raw_send(state, io, s, data, len, dest_or_null, sent_out);
     }
-    return MICROS_VFS_RESULT_NOT_SUPPORTED;
+    return VFS_RESULT_NOT_SUPPORTED;
 }
 
 enum micros_vfs_result net_socket_recv(
@@ -1236,7 +1236,7 @@ enum micros_vfs_result net_socket_recv(
 )
 {
     struct net_socket *s = net_lookup_socket(state, handle, NULL);
-    bool peek = (flags & MICROS_VFS_MSG_PEEK) != 0U;
+    bool peek = (flags & VFS_MSG_PEEK) != 0U;
 
     if (got_out != NULL) {
         *got_out = 0U;
@@ -1245,12 +1245,12 @@ enum micros_vfs_result net_socket_recv(
         *out_flags = 0U;
     }
     if (s == NULL) {
-        return MICROS_VFS_RESULT_NOT_SOCK;
+        return VFS_RESULT_NOT_SOCK;
     }
     if (got_out == NULL || (cap > 0U && data_out == NULL)) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
-    if (s->sock_type == MICROS_VFS_SOCK_STREAM) {
+    if (s->sock_type == VFS_SOCK_STREAM) {
         if (s->rx_len > 0U) {
             uint16_t prev_wnd = (uint16_t)(NET_TCP_BUF_SIZE - s->rx_len);
             size_t got = net_ring_read(
@@ -1264,31 +1264,31 @@ enum micros_vfs_result net_socket_recv(
             if (!peek && prev_wnd < NET_TCP_MSS_V4 && got > 0U) {
                 net_tcp_on_recv_consumed(state, io, s);
             }
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
         if (s->shut_rd) {
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
         if (s->peer_reset) {
             s->peer_reset = false;
-            return MICROS_VFS_RESULT_CONN_RESET;
+            return VFS_RESULT_CONN_RESET;
         }
         if (s->rx_eof || s->tcp_state == MICROS_TCP_CLOSE_WAIT || s->tcp_state == MICROS_TCP_CLOSED) {
-            return s->connected ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_NOT_CONN;
+            return s->connected ? VFS_RESULT_OK : VFS_RESULT_NOT_CONN;
         }
         if (s->tcp_state != MICROS_TCP_ESTABLISHED && s->tcp_state != MICROS_TCP_FIN_WAIT_1
             && s->tcp_state != MICROS_TCP_FIN_WAIT_2) {
-            return MICROS_VFS_RESULT_NOT_CONN;
+            return VFS_RESULT_NOT_CONN;
         }
-        return MICROS_VFS_RESULT_AGAIN;
+        return VFS_RESULT_AGAIN;
     }
 
     /* DGRAM / RAW receive */
     if (s->shut_rd) {
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     if (s->dg_count == 0U) {
-        return MICROS_VFS_RESULT_AGAIN;
+        return VFS_RESULT_AGAIN;
     }
     struct net_dgram_meta meta = s->dg_meta[s->dg_head];
     size_t copy_len = meta.len < cap ? meta.len : cap;
@@ -1297,7 +1297,7 @@ enum micros_vfs_result net_socket_recv(
         net_ring_peek_at(s->rx_buf, s->rx_head, NET_TCP_BUF_SIZE, 0U, data_out, copy_len);
     }
     if (meta.len > cap && out_flags != NULL) {
-        *out_flags |= MICROS_VFS_MSG_TRUNC;
+        *out_flags |= VFS_MSG_TRUNC;
     }
     if (!peek) {
         net_ring_drop(&s->rx_head, &s->rx_len, NET_TCP_BUF_SIZE, meta.len);
@@ -1310,8 +1310,8 @@ enum micros_vfs_result net_socket_recv(
         src_out->port = meta.src_port;
         net_copy(src_out->ip, meta.src_ip, 16U);
     }
-    *got_out = (flags & MICROS_VFS_MSG_TRUNC) != 0U ? meta.len : copy_len;
-    return MICROS_VFS_RESULT_OK;
+    *got_out = (flags & VFS_MSG_TRUNC) != 0U ? meta.len : copy_len;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result net_socket_shutdown(
@@ -1324,26 +1324,26 @@ enum micros_vfs_result net_socket_shutdown(
     struct net_socket *s = net_lookup_socket(state, handle, NULL);
 
     if (s == NULL) {
-        return MICROS_VFS_RESULT_NOT_SOCK;
+        return VFS_RESULT_NOT_SOCK;
     }
-    if (how > MICROS_VFS_SHUT_RDWR) {
-        return MICROS_VFS_RESULT_MALFORMED;
+    if (how > VFS_SHUT_RDWR) {
+        return VFS_RESULT_MALFORMED;
     }
-    if (s->sock_type == MICROS_VFS_SOCK_STREAM && !s->connected) {
-        return MICROS_VFS_RESULT_NOT_CONN;
+    if (s->sock_type == VFS_SOCK_STREAM && !s->connected) {
+        return VFS_RESULT_NOT_CONN;
     }
-    if (how == MICROS_VFS_SHUT_RD || how == MICROS_VFS_SHUT_RDWR) {
+    if (how == VFS_SHUT_RD || how == VFS_SHUT_RDWR) {
         s->shut_rd = true;
     }
-    if (how == MICROS_VFS_SHUT_WR || how == MICROS_VFS_SHUT_RDWR) {
-        if (s->sock_type == MICROS_VFS_SOCK_STREAM) {
+    if (how == VFS_SHUT_WR || how == VFS_SHUT_RDWR) {
+        if (s->sock_type == VFS_SOCK_STREAM) {
             net_tcp_shutdown_wr(state, io, s);
         } else {
             s->shut_wr = true;
         }
     }
     state->readiness_dirty = true;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result net_socket_getsockname(
@@ -1355,14 +1355,14 @@ enum micros_vfs_result net_socket_getsockname(
     const struct net_socket *s = net_lookup_socket_const(state, handle);
 
     if (s == NULL) {
-        return MICROS_VFS_RESULT_NOT_SOCK;
+        return VFS_RESULT_NOT_SOCK;
     }
     if (out == NULL) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
     net_copy(out, &s->local, sizeof(*out));
     out->family = s->domain;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result net_socket_getpeername(
@@ -1374,16 +1374,16 @@ enum micros_vfs_result net_socket_getpeername(
     const struct net_socket *s = net_lookup_socket_const(state, handle);
 
     if (s == NULL) {
-        return MICROS_VFS_RESULT_NOT_SOCK;
+        return VFS_RESULT_NOT_SOCK;
     }
     if (out == NULL) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
     if (!s->connected) {
-        return MICROS_VFS_RESULT_NOT_CONN;
+        return VFS_RESULT_NOT_CONN;
     }
     net_copy(out, &s->peer, sizeof(*out));
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result net_socket_getsockopt(
@@ -1398,70 +1398,70 @@ enum micros_vfs_result net_socket_getsockopt(
     struct net_socket *s = net_lookup_socket(state, handle, NULL);
 
     if (s == NULL) {
-        return MICROS_VFS_RESULT_NOT_SOCK;
+        return VFS_RESULT_NOT_SOCK;
     }
     net_zero(opt_val_out, 8U * sizeof(uint32_t));
     *opt_len_out = 4U;
 
-    if (level == MICROS_VFS_SOL_SOCKET) {
+    if (level == VFS_SOL_SOCKET) {
         switch (optname) {
-        case MICROS_VFS_SO_REUSEADDR:
+        case VFS_SO_REUSEADDR:
             opt_val_out[0] = s->reuseaddr ? 1U : 0U;
-            return MICROS_VFS_RESULT_OK;
-        case MICROS_VFS_SO_BROADCAST:
+            return VFS_RESULT_OK;
+        case VFS_SO_BROADCAST:
             opt_val_out[0] = s->broadcast ? 1U : 0U;
-            return MICROS_VFS_RESULT_OK;
-        case MICROS_VFS_SO_TYPE:
+            return VFS_RESULT_OK;
+        case VFS_SO_TYPE:
             opt_val_out[0] = s->sock_type;
-            return MICROS_VFS_RESULT_OK;
-        case MICROS_VFS_SO_DOMAIN:
+            return VFS_RESULT_OK;
+        case VFS_SO_DOMAIN:
             opt_val_out[0] = s->domain;
-            return MICROS_VFS_RESULT_OK;
-        case MICROS_VFS_SO_PROTOCOL:
+            return VFS_RESULT_OK;
+        case VFS_SO_PROTOCOL:
             opt_val_out[0] = s->protocol;
-            return MICROS_VFS_RESULT_OK;
-        case MICROS_VFS_SO_ACCEPTCONN:
+            return VFS_RESULT_OK;
+        case VFS_SO_ACCEPTCONN:
             opt_val_out[0] = s->listening ? 1U : 0U;
-            return MICROS_VFS_RESULT_OK;
-        case MICROS_VFS_SO_SNDBUF:
+            return VFS_RESULT_OK;
+        case VFS_SO_SNDBUF:
             opt_val_out[0] = s->sndbuf;
-            return MICROS_VFS_RESULT_OK;
-        case MICROS_VFS_SO_RCVBUF:
+            return VFS_RESULT_OK;
+        case VFS_SO_RCVBUF:
             opt_val_out[0] = s->rcvbuf;
-            return MICROS_VFS_RESULT_OK;
-        case MICROS_VFS_SO_ERROR:
+            return VFS_RESULT_OK;
+        case VFS_SO_ERROR:
             opt_val_out[0] = (uint32_t)s->so_error;
             s->so_error = 0;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         default:
-            return MICROS_VFS_RESULT_NO_PROTO_OPT;
+            return VFS_RESULT_NO_PROTO_OPT;
         }
     }
-    if (level == MICROS_VFS_IPPROTO_TCP && optname == MICROS_VFS_TCP_NODELAY) {
+    if (level == VFS_IPPROTO_TCP && optname == VFS_TCP_NODELAY) {
         opt_val_out[0] = s->nodelay ? 1U : 0U;
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
-    if (level == MICROS_VFS_IPPROTO_DEFAULT && s->domain == MICROS_VFS_AF_INET) {
-        if (optname == MICROS_VFS_IP_TTL) {
+    if (level == VFS_IPPROTO_DEFAULT && s->domain == VFS_AF_INET) {
+        if (optname == VFS_IP_TTL) {
             opt_val_out[0] = s->ttl;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
-        if (optname == MICROS_VFS_IP_HDRINCL) {
+        if (optname == VFS_IP_HDRINCL) {
             opt_val_out[0] = s->hdrincl ? 1U : 0U;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
     }
-    if (level == MICROS_VFS_IPPROTO_IPV6 && s->domain == MICROS_VFS_AF_INET6) {
-        if (optname == MICROS_VFS_IPV6_V6ONLY) {
+    if (level == VFS_IPPROTO_IPV6 && s->domain == VFS_AF_INET6) {
+        if (optname == VFS_IPV6_V6ONLY) {
             opt_val_out[0] = s->v6only ? 1U : 0U;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
-        if (optname == MICROS_VFS_IPV6_UNICAST_HOPS) {
+        if (optname == VFS_IPV6_UNICAST_HOPS) {
             opt_val_out[0] = s->ttl;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
     }
-    return MICROS_VFS_RESULT_NO_PROTO_OPT;
+    return VFS_RESULT_NO_PROTO_OPT;
 }
 
 enum micros_vfs_result net_socket_setsockopt(
@@ -1476,68 +1476,68 @@ enum micros_vfs_result net_socket_setsockopt(
     struct net_socket *s = net_lookup_socket(state, handle, NULL);
 
     if (s == NULL) {
-        return MICROS_VFS_RESULT_NOT_SOCK;
+        return VFS_RESULT_NOT_SOCK;
     }
     if (opt_len < 4U) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
-    if (level == MICROS_VFS_SOL_SOCKET) {
+    if (level == VFS_SOL_SOCKET) {
         switch (optname) {
-        case MICROS_VFS_SO_REUSEADDR:
+        case VFS_SO_REUSEADDR:
             s->reuseaddr = opt_val[0] != 0U;
-            return MICROS_VFS_RESULT_OK;
-        case MICROS_VFS_SO_BROADCAST:
+            return VFS_RESULT_OK;
+        case VFS_SO_BROADCAST:
             s->broadcast = opt_val[0] != 0U;
-            return MICROS_VFS_RESULT_OK;
-        case MICROS_VFS_SO_SNDBUF:
+            return VFS_RESULT_OK;
+        case VFS_SO_SNDBUF:
             s->sndbuf = opt_val[0] < 256U ? 256U : (opt_val[0] > 65536U ? 65536U : opt_val[0]);
-            return MICROS_VFS_RESULT_OK;
-        case MICROS_VFS_SO_RCVBUF:
+            return VFS_RESULT_OK;
+        case VFS_SO_RCVBUF:
             s->rcvbuf = opt_val[0] < 256U ? 256U : (opt_val[0] > 65536U ? 65536U : opt_val[0]);
-            return MICROS_VFS_RESULT_OK;
-        case MICROS_VFS_SO_KEEPALIVE:
-        case MICROS_VFS_SO_LINGER:
-        case MICROS_VFS_SO_RCVTIMEO:
-        case MICROS_VFS_SO_SNDTIMEO:
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
+        case VFS_SO_KEEPALIVE:
+        case VFS_SO_LINGER:
+        case VFS_SO_RCVTIMEO:
+        case VFS_SO_SNDTIMEO:
+            return VFS_RESULT_OK;
         default:
-            return MICROS_VFS_RESULT_NO_PROTO_OPT;
+            return VFS_RESULT_NO_PROTO_OPT;
         }
     }
-    if (level == MICROS_VFS_IPPROTO_TCP && optname == MICROS_VFS_TCP_NODELAY) {
+    if (level == VFS_IPPROTO_TCP && optname == VFS_TCP_NODELAY) {
         s->nodelay = opt_val[0] != 0U;
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
-    if (level == MICROS_VFS_IPPROTO_DEFAULT && s->domain == MICROS_VFS_AF_INET) {
-        if (optname == MICROS_VFS_IP_TTL) {
+    if (level == VFS_IPPROTO_DEFAULT && s->domain == VFS_AF_INET) {
+        if (optname == VFS_IP_TTL) {
             if (opt_val[0] == 0U || opt_val[0] > 255U) {
-                return MICROS_VFS_RESULT_MALFORMED;
+                return VFS_RESULT_MALFORMED;
             }
             s->ttl = (uint8_t)opt_val[0];
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
-        if (optname == MICROS_VFS_IP_HDRINCL && s->sock_type == MICROS_VFS_SOCK_RAW) {
+        if (optname == VFS_IP_HDRINCL && s->sock_type == VFS_SOCK_RAW) {
             s->hdrincl = opt_val[0] != 0U;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
     }
-    if (level == MICROS_VFS_IPPROTO_IPV6 && s->domain == MICROS_VFS_AF_INET6) {
-        if (optname == MICROS_VFS_IPV6_V6ONLY) {
+    if (level == VFS_IPPROTO_IPV6 && s->domain == VFS_AF_INET6) {
+        if (optname == VFS_IPV6_V6ONLY) {
             if (s->bound) {
-                return MICROS_VFS_RESULT_MALFORMED;
+                return VFS_RESULT_MALFORMED;
             }
             s->v6only = opt_val[0] != 0U;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
-        if (optname == MICROS_VFS_IPV6_UNICAST_HOPS) {
+        if (optname == VFS_IPV6_UNICAST_HOPS) {
             if (opt_val[0] > 255U) {
-                return MICROS_VFS_RESULT_MALFORMED;
+                return VFS_RESULT_MALFORMED;
             }
             s->ttl = opt_val[0] == 0U ? 64U : (uint8_t)opt_val[0];
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
     }
-    return MICROS_VFS_RESULT_NO_PROTO_OPT;
+    return VFS_RESULT_NO_PROTO_OPT;
 }
 
 uint16_t net_socket_poll_mask(
@@ -1551,7 +1551,7 @@ uint16_t net_socket_poll_mask(
     if (s == NULL) {
         return NET_POLL_ERR;
     }
-    if (s->sock_type == MICROS_VFS_SOCK_STREAM) {
+    if (s->sock_type == VFS_SOCK_STREAM) {
         if (s->tcp_state == MICROS_TCP_LISTEN) {
             if (s->accept_count > 0U) {
                 mask |= NET_POLL_IN;
@@ -1723,13 +1723,13 @@ enum micros_vfs_result micros_net_config(
         *val_out = 0U;
     }
     if (state == NULL || !state->initialized || req == NULL) {
-        return MICROS_VFS_RESULT_STATE;
+        return VFS_RESULT_STATE;
     }
     if (req->version != NET_PROTOCOL_VERSION) {
-        return MICROS_VFS_RESULT_BAD_VERSION;
+        return VFS_RESULT_BAD_VERSION;
     }
     if (req->caller_net_ns >= NET_NS_MAX || !state->netns[req->caller_net_ns].in_use) {
-        return MICROS_VFS_RESULT_PERM;
+        return VFS_RESULT_PERM;
     }
     switch (req->cmd) {
     case NET_CFG_IFACE_SET:
@@ -1744,17 +1744,17 @@ enum micros_vfs_result micros_net_config(
         return net_cfg_route6_del(state, req);
     case NET_CFG_ARP_SET:
         if (req->caller_net_ns != 0U) {
-            return MICROS_VFS_RESULT_PERM;
+            return VFS_RESULT_PERM;
         }
         return net_cfg_arp_set(state, io, req);
     case NET_CFG_ARP_DEL:
         if (req->caller_net_ns != 0U) {
-            return MICROS_VFS_RESULT_PERM;
+            return VFS_RESULT_PERM;
         }
         return net_cfg_arp_del(state, req);
     case NET_CFG_ARP_FLUSH:
         if (req->caller_net_ns != 0U) {
-            return MICROS_VFS_RESULT_PERM;
+            return VFS_RESULT_PERM;
         }
         return net_cfg_arp_flush(state, req);
     case NET_CFG_FW_SET_STATE:
@@ -1771,7 +1771,7 @@ enum micros_vfs_result micros_net_config(
     case NET_CFG_WG_DEL_PEER:
     case NET_CFG_WG_FLUSH:
         if (req->caller_net_ns != 0U) {
-            return MICROS_VFS_RESULT_PERM;
+            return VFS_RESULT_PERM;
         }
         return net_cfg_wg_dispatch(state, io, req, val_out);
     case NET_CFG_NETNS_CREATE:
@@ -1788,6 +1788,6 @@ enum micros_vfs_result micros_net_config(
     case NET_CFG_NAT_FLUSH:
         return net_cfg_ns_nat_dispatch(state, io, req, val_out);
     default:
-        return MICROS_VFS_RESULT_BAD_TYPE;
+        return VFS_RESULT_BAD_TYPE;
     }
 }

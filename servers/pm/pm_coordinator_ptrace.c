@@ -132,16 +132,16 @@ static enum pm_coordinator_error ptrace_stop_internal(
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
         if (!target_is_pm_caller) {
-            uint64_t arguments[5] = {MICROS_VFS_INTERRUPT_CONSOLE_ONLY, target->endpoint, 0, 0, 0};
+            uint64_t arguments[5] = {VFS_INTERRUPT_CONSOLE_ONLY, target->endpoint, 0, 0, 0};
             struct pm_coordinator_control_result vfs_res;
 
             if (
                 pm_coordinator_vfs_exchange(
                     coordinator, backend, backend_context,
-                    MICROS_VFS_CONTROL_INTERRUPT_PROCESS, arguments, &vfs_res
+                    VFS_CONTROL_INTERRUPT_PROCESS, arguments, &vfs_res
                 ) != PM_COORDINATOR_OK
-                || (vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK
-                    && vfs_res.result != MICROS_VFS_CONTROL_RESULT_STATE)
+                || (vfs_res.result != VFS_CONTROL_RESULT_OK
+                    && vfs_res.result != VFS_CONTROL_RESULT_STATE)
             ) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }

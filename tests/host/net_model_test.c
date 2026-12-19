@@ -160,7 +160,7 @@ int main(void)
     env.inject_loss = true;
     for (int trial = 0; trial < 8; ++trial) {
         bool use_v6 = (trial & 1) != 0;
-        uint16_t dom = use_v6 ? MICROS_VFS_AF_INET6 : MICROS_VFS_AF_INET;
+        uint16_t dom = use_v6 ? VFS_AF_INET6 : VFS_AF_INET;
         uint16_t port = (uint16_t)(20000U + trial);
         struct net_addr srv_addr;
         uint32_t ls = 0U, cli = 0U, acc = 0U;
@@ -180,12 +180,12 @@ int main(void)
             tx_a[k] = (uint8_t)((k * 31U + (size_t)trial * 17U) & 0xffU);
         }
         if (
-            net_socket_create(&env.nodes[1], dom, MICROS_VFS_SOCK_STREAM, 0, false, &ls)
-                != MICROS_VFS_RESULT_OK
-            || net_socket_bind(&env.nodes[1], ls, &srv_addr) != MICROS_VFS_RESULT_OK
-            || net_socket_listen(&env.nodes[1], ls, 4U) != MICROS_VFS_RESULT_OK
-            || net_socket_create(&env.nodes[0], dom, MICROS_VFS_SOCK_STREAM, 0, false, &cli)
-                != MICROS_VFS_RESULT_OK
+            net_socket_create(&env.nodes[1], dom, VFS_SOCK_STREAM, 0, false, &ls)
+                != VFS_RESULT_OK
+            || net_socket_bind(&env.nodes[1], ls, &srv_addr) != VFS_RESULT_OK
+            || net_socket_listen(&env.nodes[1], ls, 4U) != VFS_RESULT_OK
+            || net_socket_create(&env.nodes[0], dom, VFS_SOCK_STREAM, 0, false, &cli)
+                != VFS_RESULT_OK
         ) {
             fprintf(stderr, "FAIL seed=0x%llx trial=%d setup\n", (unsigned long long)seed, trial);
             return 1;
@@ -206,7 +206,7 @@ int main(void)
                 if (
                     net_socket_send(
                         &env.nodes[0], &env.ios[0], cli, tx_a + sent, want, 0, NULL, &n
-                    ) == MICROS_VFS_RESULT_OK
+                    ) == VFS_RESULT_OK
                 ) {
                     sent += n;
                 }
@@ -219,7 +219,7 @@ int main(void)
                     net_socket_recv(
                         &env.nodes[1], &env.ios[1], acc, rx_b + recvd, sizeof(rx_b) - recvd,
                         0, &got, NULL, &of
-                    ) == MICROS_VFS_RESULT_OK && got > 0U
+                    ) == VFS_RESULT_OK && got > 0U
                 ) {
                     recvd += got;
                 }

@@ -7,7 +7,7 @@
 
 #include "lib/runtime/memory.h"
 
-static void stt_fill_stat_info(const struct micros_vfs_stat_info *info, struct stat *buf)
+static void stt_fill_stat_info(const struct vfs_stat_info *info, struct stat *buf)
 {
     (void)micros_runtime_memset(buf, 0, sizeof(*buf));
     buf->st_dev = (dev_t)info->dev;
@@ -30,7 +30,7 @@ static void stt_fill_stat_info(const struct micros_vfs_stat_info *info, struct s
 int fstatat(int fd, const char *restrict path, struct stat *restrict buf, int flag)
 {
     struct micros_application_vfs_result res = {0};
-    struct micros_vfs_stat_info info = {0};
+    struct vfs_stat_info info = {0};
     enum micros_application_client_error err;
     struct micros_application_client *client;
     bool has_dirfd = false;
@@ -54,7 +54,7 @@ int fstatat(int fd, const char *restrict path, struct stat *restrict buf, int fl
         client, has_dirfd, dirfd, path, (flag & AT_SYMLINK_NOFOLLOW) != 0, &info, &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     stt_fill_stat_info(&info, buf);
@@ -74,7 +74,7 @@ int lstat(const char *restrict path, struct stat *restrict buf)
 int fstat(int fd, struct stat *buf)
 {
     struct micros_application_vfs_result res = {0};
-    struct micros_vfs_stat_info info = {0};
+    struct vfs_stat_info info = {0};
     enum micros_application_client_error err;
     struct micros_application_client *client;
     int slot = -1;
@@ -91,7 +91,7 @@ int fstat(int fd, struct stat *buf)
     }
     err = micros_application_fstat_info(client, (uint32_t)fd, &info, &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     stt_fill_stat_info(&info, buf);
@@ -125,7 +125,7 @@ int fchmodat(int fd, const char *path, mode_t mode, int flag)
         (flag & AT_SYMLINK_NOFOLLOW) != 0, &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -145,7 +145,7 @@ int fchmod(int fd, mode_t mode)
         return micros_posix_set_errno(EBADF);
     }
     err = micros_application_fchmod((uint32_t)fd, mode & UINT32_C(07777), &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -157,7 +157,7 @@ mode_t umask(mode_t mask)
 
     if (
         micros_application_umask(mask & UINT32_C(0777), &res) == MICROS_APPLICATION_CLIENT_OK
-        && res.result == MICROS_VFS_RESULT_OK
+        && res.result == VFS_RESULT_OK
     ) {
         return (mode_t)res.mode;
     }
@@ -185,7 +185,7 @@ int mkdirat(int fd, const char *path, mode_t mode)
     }
     err = micros_application_mkdirat(client, has_dirfd, dirfd, path, mode & UINT32_C(0777), &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -217,7 +217,7 @@ int mkfifoat(int fd, const char *path, mode_t mode)
     }
     err = micros_application_mkfifoat(client, has_dirfd, dirfd, path, mode & UINT32_C(0777), &res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -228,11 +228,11 @@ int mkfifo(const char *path, mode_t mode)
     return mkfifoat(AT_FDCWD, path, mode);
 }
 
-static bool stt_prepare_utimens(const struct timespec times[2], struct micros_vfs_utimens *out)
+static bool stt_prepare_utimens(const struct timespec times[2], struct vfs_utimens *out)
 {
     (void)micros_runtime_memset(out, 0, sizeof(*out));
     if (times == NULL) {
-        out->flags = MICROS_VFS_UTIME_ATIME_NOW | MICROS_VFS_UTIME_MTIME_NOW;
+        out->flags = VFS_UTIME_ATIME_NOW | VFS_UTIME_MTIME_NOW;
         return true;
     }
     for (int i = 0; i < 2; ++i) {
@@ -247,16 +247,16 @@ static bool stt_prepare_utimens(const struct timespec times[2], struct micros_vf
         }
     }
     if (times[0].tv_nsec == UTIME_NOW) {
-        out->flags |= MICROS_VFS_UTIME_ATIME_NOW;
+        out->flags |= VFS_UTIME_ATIME_NOW;
     } else if (times[0].tv_nsec != UTIME_OMIT) {
-        out->flags |= MICROS_VFS_UTIME_ATIME_SET;
+        out->flags |= VFS_UTIME_ATIME_SET;
         out->atime_ns = (uint64_t)times[0].tv_sec * MICROS_CLOCK_NS_PER_SEC
             + (uint64_t)times[0].tv_nsec;
     }
     if (times[1].tv_nsec == UTIME_NOW) {
-        out->flags |= MICROS_VFS_UTIME_MTIME_NOW;
+        out->flags |= VFS_UTIME_MTIME_NOW;
     } else if (times[1].tv_nsec != UTIME_OMIT) {
-        out->flags |= MICROS_VFS_UTIME_MTIME_SET;
+        out->flags |= VFS_UTIME_MTIME_SET;
         out->mtime_ns = (uint64_t)times[1].tv_sec * MICROS_CLOCK_NS_PER_SEC
             + (uint64_t)times[1].tv_nsec;
     }
@@ -266,7 +266,7 @@ static bool stt_prepare_utimens(const struct timespec times[2], struct micros_vf
 int utimensat(int fd, const char *path, const struct timespec times[2], int flag)
 {
     struct micros_application_vfs_result res = {0};
-    struct micros_vfs_utimens ut = {0};
+    struct vfs_utimens ut = {0};
     enum micros_application_client_error err;
     struct micros_application_client *client;
     bool has_dirfd = false;
@@ -293,7 +293,7 @@ int utimensat(int fd, const char *path, const struct timespec times[2], int flag
         client, has_dirfd, dirfd, path, (flag & AT_SYMLINK_NOFOLLOW) != 0, &ut, &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;
@@ -302,7 +302,7 @@ int utimensat(int fd, const char *path, const struct timespec times[2], int flag
 int futimens(int fd, const struct timespec times[2])
 {
     struct micros_application_vfs_result res = {0};
-    struct micros_vfs_utimens ut = {0};
+    struct vfs_utimens ut = {0};
     enum micros_application_client_error err;
 
     if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
@@ -312,7 +312,7 @@ int futimens(int fd, const struct timespec times[2])
         return -1;
     }
     err = micros_application_futimens((uint32_t)fd, &ut, &res);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return 0;

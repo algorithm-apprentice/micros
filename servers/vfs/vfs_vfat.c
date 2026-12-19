@@ -69,7 +69,7 @@ static uint64_t vf_compute_handle(
             | ((uint64_t)(dir_cluster & FAT32_CLUSTER_MASK) << 19)
             | (uint64_t)(entry_index & UINT32_C(0x7ffff));
     }
-    return MICROS_VFS_TMPFS_NODE_TAG
+    return VFS_TMPFS_NODE_TAG
         | ((uint64_t)(mount_id & 0xfU) << 48)
         | low48;
 }
@@ -85,33 +85,33 @@ static uint32_t vf_attr_to_mode(uint8_t attr)
     return RAMFS_MODE_REGULAR | UINT32_C(0644);
 }
 
-static void vf_fail(struct micros_vfs_ramfs_response *resp, enum micros_vfs_result vr)
+static void vf_fail(struct vfs_ramfs_response *resp, enum micros_vfs_result vr)
 {
     vfs_zero_bytes(resp, sizeof(*resp));
     resp->failure = vr;
     switch (vr) {
-    case MICROS_VFS_RESULT_NOT_FOUND:
+    case VFS_RESULT_NOT_FOUND:
         resp->result = RAMFS_RESULT_NOT_FOUND;
         return;
-    case MICROS_VFS_RESULT_EXISTS:
+    case VFS_RESULT_EXISTS:
         resp->result = RAMFS_RESULT_EXISTS;
         return;
-    case MICROS_VFS_RESULT_NOT_DIRECTORY:
+    case VFS_RESULT_NOT_DIRECTORY:
         resp->result = RAMFS_RESULT_NOT_DIRECTORY;
         return;
-    case MICROS_VFS_RESULT_IS_DIRECTORY:
+    case VFS_RESULT_IS_DIRECTORY:
         resp->result = RAMFS_RESULT_IS_DIRECTORY;
         return;
-    case MICROS_VFS_RESULT_NOT_EMPTY:
+    case VFS_RESULT_NOT_EMPTY:
         resp->result = RAMFS_RESULT_NOT_EMPTY;
         return;
-    case MICROS_VFS_RESULT_NO_SPACE:
+    case VFS_RESULT_NO_SPACE:
         resp->result = RAMFS_RESULT_NO_SPACE;
         return;
-    case MICROS_VFS_RESULT_RANGE:
+    case VFS_RESULT_RANGE:
         resp->result = RAMFS_RESULT_RANGE;
         return;
-    case MICROS_VFS_RESULT_MALFORMED:
+    case VFS_RESULT_MALFORMED:
         resp->result = RAMFS_RESULT_MALFORMED;
         return;
     default:
@@ -120,39 +120,39 @@ static void vf_fail(struct micros_vfs_ramfs_response *resp, enum micros_vfs_resu
     }
 }
 
-static struct micros_vfs_vfat_vol *vf_vol_for_node(struct micros_vfs_state *state, uint64_t node)
+static struct vfs_vfat_vol *vf_vol_for_node(struct micros_vfs_state *state, uint64_t node)
 {
     if (state == NULL || !vfs_node_is_tmpfs(node)) {
         return NULL;
     }
     uint8_t mid = vfs_tmpfs_node_mount_id(node);
 
-    if (mid == 0U || mid >= MICROS_VFS_MOUNT_CAPACITY
-        || state->mounts[mid].kind != MICROS_VFS_MOUNT_KIND_VFAT) {
+    if (mid == 0U || mid >= VFS_MOUNT_CAPACITY
+        || state->mounts[mid].kind != VFS_MOUNT_KIND_VFAT) {
         return NULL;
     }
     uint8_t slot = state->mounts[mid].tmpfs_slot;
 
-    if (slot >= MICROS_VFS_VFAT_CAPACITY || state->vfat_vols[slot].in_use == 0U) {
+    if (slot >= VFS_VFAT_CAPACITY || state->vfat_vols[slot].in_use == 0U) {
         return NULL;
     }
     return &state->vfat_vols[slot];
 }
 
-static struct micros_vfs_vfat_node *vf_resolve_node_slot(
+static struct vfs_vfat_node *vf_resolve_node_slot(
     struct micros_vfs_state *state,
     uint64_t node,
-    struct micros_vfs_vfat_vol **vol_out,
+    struct vfs_vfat_vol **vol_out,
     uint16_t *slot_out
 )
 {
-    struct micros_vfs_vfat_vol *vol = vf_vol_for_node(state, node);
+    struct vfs_vfat_vol *vol = vf_vol_for_node(state, node);
 
     if (vol == NULL) {
         return NULL;
     }
-    for (size_t i = 0U; i < MICROS_VFS_VFAT_NODE_CAPACITY; ++i) {
-        struct micros_vfs_vfat_node *n = &vol->nodes[i];
+    for (size_t i = 0U; i < VFS_VFAT_NODE_CAPACITY; ++i) {
+        struct vfs_vfat_node *n = &vol->nodes[i];
 
         if (n->in_use != 0U && n->node_handle == node) {
             if (vol_out != NULL) {
@@ -167,10 +167,10 @@ static struct micros_vfs_vfat_node *vf_resolve_node_slot(
     return NULL;
 }
 
-static struct micros_vfs_vfat_node *vf_resolve_node(
+static struct vfs_vfat_node *vf_resolve_node(
     struct micros_vfs_state *state,
     uint64_t node,
-    struct micros_vfs_vfat_vol **vol_out
+    struct vfs_vfat_vol **vol_out
 )
 {
     return vf_resolve_node_slot(state, node, vol_out, NULL);
@@ -183,8 +183,8 @@ bool vfs_node_is_vfat(const struct micros_vfs_state *state, uint64_t node)
     }
     uint8_t mid = vfs_tmpfs_node_mount_id(node);
 
-    return mid > 0U && mid < MICROS_VFS_MOUNT_CAPACITY
-        && state->mounts[mid].kind == MICROS_VFS_MOUNT_KIND_VFAT;
+    return mid > 0U && mid < VFS_MOUNT_CAPACITY
+        && state->mounts[mid].kind == VFS_MOUNT_KIND_VFAT;
 }
 
 bool vfs_vfat_node_is_valid(const struct micros_vfs_state *state, uint64_t node)
@@ -197,87 +197,87 @@ bool vfs_vfat_node_is_valid(const struct micros_vfs_state *state, uint64_t node)
 static enum micros_vfs_result vf_read_sec(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint64_t lba,
     uint8_t out[FAT32_SECTOR_SIZE]
 )
 {
     if (lba >= vol->bpb.total_sectors) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     return vfs_blk_read_sectors(
-        state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, lba, 1U, out
+        state, io, (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, lba, 1U, out
     );
 }
 
 static enum micros_vfs_result vf_write_sec(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint64_t lba,
     const uint8_t in[FAT32_SECTOR_SIZE]
 )
 {
     if (vol->readonly != 0U) {
-        return MICROS_VFS_RESULT_READ_ONLY;
+        return VFS_RESULT_READ_ONLY;
     }
     if (lba >= vol->bpb.total_sectors) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     return vfs_blk_write_sectors(
-        state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, lba, 1U, in
+        state, io, (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, lba, 1U, in
     );
 }
 
 static enum micros_vfs_result vf_fat_get(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint32_t clus,
     uint32_t *val_out
 )
 {
     if (!fat32_cluster_is_valid(&vol->bpb, clus)) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     uint32_t sec_off = clus / 128U;
     uint32_t ent_off = (clus % 128U) * 4U;
 
     if (sec_off >= vol->bpb.fat_sectors) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     enum micros_vfs_result r = vf_read_sec(
         state, io, vol, (uint64_t)vol->bpb.reserved_sectors + sec_off, vfat_fat_sec
     );
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     *val_out = vf_r32(vfat_fat_sec + ent_off) & FAT32_CLUSTER_MASK;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 /* Mirrors FAT update across ALL num_fats copies preserving top 4 reserved bits. */
 static enum micros_vfs_result vf_fat_set(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint32_t clus,
     uint32_t new_val
 )
 {
     if (!fat32_cluster_is_valid(&vol->bpb, clus)) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     uint32_t sec_off = clus / 128U;
     uint32_t ent_off = (clus % 128U) * 4U;
 
     if (sec_off >= vol->bpb.fat_sectors) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
     uint64_t base0 = (uint64_t)vol->bpb.reserved_sectors + sec_off;
     enum micros_vfs_result r = vf_read_sec(state, io, vol, base0, vfat_fat_sec);
 
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     uint32_t old_raw = vf_r32(vfat_fat_sec + ent_off);
@@ -290,17 +290,17 @@ static enum micros_vfs_result vf_fat_set(
             + (uint64_t)f * vol->bpb.fat_sectors + sec_off;
 
         r = vf_write_sec(state, io, vol, lba, vfat_fat_sec);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
     }
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 static enum micros_vfs_result vf_zero_cluster(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint32_t clus
 )
 {
@@ -309,17 +309,17 @@ static enum micros_vfs_result vf_zero_cluster(
     vfs_zero_bytes(vfat_sec0, sizeof(vfat_sec0));
     for (uint8_t s = 0U; s < vol->bpb.sectors_per_cluster; ++s) {
         enum micros_vfs_result r = vf_write_sec(state, io, vol, base + s, vfat_sec0);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
     }
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 static enum micros_vfs_result vf_alloc_cluster(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    struct micros_vfs_vfat_vol *vol,
+    struct vfs_vfat_vol *vol,
     uint32_t prev_clus,
     bool zero_data,
     uint32_t *out_clus
@@ -345,7 +345,7 @@ static enum micros_vfs_result vf_alloc_cluster(
             enum micros_vfs_result r = vf_read_sec(
                 state, io, vol, (uint64_t)vol->bpb.reserved_sectors + sec_off, vfat_fat_sec
             );
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
             cached_sec = sec_off;
@@ -357,22 +357,22 @@ static enum micros_vfs_result vf_alloc_cluster(
         }
     }
     if (found == 0U) {
-        return MICROS_VFS_RESULT_NO_SPACE;
+        return VFS_RESULT_NO_SPACE;
     }
     enum micros_vfs_result r = vf_fat_set(state, io, vol, found, FAT32_CLUSTER_EOC);
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     if (zero_data) {
         r = vf_zero_cluster(state, io, vol, found);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             (void)vf_fat_set(state, io, vol, found, FAT32_CLUSTER_FREE);
             return r;
         }
     }
     if (prev_clus >= 2U) {
         r = vf_fat_set(state, io, vol, prev_clus, found);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             (void)vf_fat_set(state, io, vol, found, FAT32_CLUSTER_FREE);
             return r;
         }
@@ -382,13 +382,13 @@ static enum micros_vfs_result vf_alloc_cluster(
     }
     vol->next_free_cluster = (found + 1U < total + 2U) ? (found + 1U) : 2U;
     *out_clus = found;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 static enum micros_vfs_result vf_free_chain(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    struct micros_vfs_vfat_vol *vol,
+    struct vfs_vfat_vol *vol,
     uint32_t start_clus
 )
 {
@@ -397,15 +397,15 @@ static enum micros_vfs_result vf_free_chain(
 
     for (uint32_t hops = 0U; hops < limit && cur >= 2U; ++hops) {
         if (!fat32_cluster_is_valid(&vol->bpb, cur)) {
-            return MICROS_VFS_RESULT_IO;
+            return VFS_RESULT_IO;
         }
         uint32_t nxt = 0U;
         enum micros_vfs_result r = vf_fat_get(state, io, vol, cur, &nxt);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         r = vf_fat_set(state, io, vol, cur, FAT32_CLUSTER_FREE);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         if (vol->free_clusters < vol->bpb.data_clusters) {
@@ -415,20 +415,20 @@ static enum micros_vfs_result vf_free_chain(
             vol->next_free_cluster = cur;
         }
         if (nxt >= FAT32_CLUSTER_EOC_MIN || nxt == FAT32_CLUSTER_FREE) {
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
         if (nxt == FAT32_CLUSTER_BAD) {
-            return MICROS_VFS_RESULT_IO;
+            return VFS_RESULT_IO;
         }
         cur = nxt;
     }
-    return cur >= 2U ? MICROS_VFS_RESULT_IO : MICROS_VFS_RESULT_OK;
+    return cur >= 2U ? VFS_RESULT_IO : VFS_RESULT_OK;
 }
 
 static enum micros_vfs_result vf_chain_nth(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint32_t start_clus,
     uint32_t index,
     uint32_t *clus_out,
@@ -445,15 +445,15 @@ static enum micros_vfs_result vf_chain_nth(
         if (last_out != NULL) {
             *last_out = 0U;
         }
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     for (uint32_t i = 0U; i < index; ++i) {
         if (i >= limit || !fat32_cluster_is_valid(&vol->bpb, cur)) {
-            return MICROS_VFS_RESULT_IO;
+            return VFS_RESULT_IO;
         }
         uint32_t nxt = 0U;
         enum micros_vfs_result r = vf_fat_get(state, io, vol, cur, &nxt);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         if (nxt >= FAT32_CLUSTER_EOC_MIN) {
@@ -463,11 +463,11 @@ static enum micros_vfs_result vf_chain_nth(
             if (last_out != NULL) {
                 *last_out = cur;
             }
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
         if (nxt < 2U || nxt == FAT32_CLUSTER_BAD
             || !fat32_cluster_is_valid(&vol->bpb, nxt)) {
-            return MICROS_VFS_RESULT_IO;
+            return VFS_RESULT_IO;
         }
         cur = nxt;
     }
@@ -477,17 +477,17 @@ static enum micros_vfs_result vf_chain_nth(
     if (last_out != NULL) {
         *last_out = cur;
     }
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 static enum micros_vfs_result vf_flush_fsinfo(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol
+    const struct vfs_vfat_vol *vol
 )
 {
     if (vol->readonly != 0U || vol->bpb.fsinfo_sector == 0U) {
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     fat32_build_fsinfo(vfat_sec0, vol->free_clusters, vol->next_free_cluster);
     return vf_write_sec(state, io, vol, vol->bpb.fsinfo_sector, vfat_sec0);
@@ -508,7 +508,7 @@ static void vf_now_dos(const struct micros_vfs_state *state, uint16_t *date_out,
 static enum micros_vfs_result vf_dir_read_raw_slot(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint32_t dir_clus,
     uint32_t slot_idx,
     uint8_t out_entry[FAT32_DIRENT_SIZE],
@@ -521,30 +521,30 @@ static enum micros_vfs_result vf_dir_read_raw_slot(
     uint32_t clus = 0U;
 
     enum micros_vfs_result r = vf_chain_nth(state, io, vol, dir_clus, clus_idx, &clus, NULL);
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     if (clus == 0U) {
         *past_end_out = true;
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     uint32_t sec_in_clus = (in_clus * FAT32_DIRENT_SIZE) / FAT32_SECTOR_SIZE;
     uint32_t off_in_sec = (in_clus * FAT32_DIRENT_SIZE) % FAT32_SECTOR_SIZE;
     uint64_t lba = fat32_cluster_to_lba(&vol->bpb, clus) + sec_in_clus;
 
     r = vf_read_sec(state, io, vol, lba, vfat_sec1);
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     vfs_copy_bytes(out_entry, vfat_sec1 + off_in_sec, FAT32_DIRENT_SIZE);
     *past_end_out = false;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 static enum micros_vfs_result vf_dir_write_raw_slot(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint32_t dir_clus,
     uint32_t slot_idx,
     const uint8_t in_entry[FAT32_DIRENT_SIZE]
@@ -556,15 +556,15 @@ static enum micros_vfs_result vf_dir_write_raw_slot(
     uint32_t clus = 0U;
 
     enum micros_vfs_result r = vf_chain_nth(state, io, vol, dir_clus, clus_idx, &clus, NULL);
-    if (r != MICROS_VFS_RESULT_OK || clus == 0U) {
-        return r != MICROS_VFS_RESULT_OK ? r : MICROS_VFS_RESULT_IO;
+    if (r != VFS_RESULT_OK || clus == 0U) {
+        return r != VFS_RESULT_OK ? r : VFS_RESULT_IO;
     }
     uint32_t sec_in_clus = (in_clus * FAT32_DIRENT_SIZE) / FAT32_SECTOR_SIZE;
     uint32_t off_in_sec = (in_clus * FAT32_DIRENT_SIZE) % FAT32_SECTOR_SIZE;
     uint64_t lba = fat32_cluster_to_lba(&vol->bpb, clus) + sec_in_clus;
 
     r = vf_read_sec(state, io, vol, lba, vfat_sec1);
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     vfs_copy_bytes(vfat_sec1 + off_in_sec, in_entry, FAT32_DIRENT_SIZE);
@@ -583,7 +583,7 @@ struct vf_dir_match {
     uint8_t short11[11];
 };
 
-static uint32_t vf_dir_max_clusters(const struct micros_vfs_vfat_vol *vol)
+static uint32_t vf_dir_max_clusters(const struct vfs_vfat_vol *vol)
 {
     return vol->bpb.data_clusters < VFS_VFAT_DIR_MAX_CLUSTERS
         ? vol->bpb.data_clusters
@@ -593,13 +593,13 @@ static uint32_t vf_dir_max_clusters(const struct micros_vfs_vfat_vol *vol)
 static enum micros_vfs_result vf_zero_cluster_tail(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint32_t clus,
     uint32_t tail_off
 )
 {
     if (clus < 2U || tail_off >= vol->bpb.cluster_bytes) {
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     uint32_t s_start = tail_off / FAT32_SECTOR_SIZE;
     uint32_t b_off = tail_off % FAT32_SECTOR_SIZE;
@@ -607,12 +607,12 @@ static enum micros_vfs_result vf_zero_cluster_tail(
 
     if (b_off != 0U) {
         enum micros_vfs_result r = vf_read_sec(state, io, vol, c_lba + s_start, vfat_sec0);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         vfs_zero_bytes(vfat_sec0 + b_off, FAT32_SECTOR_SIZE - b_off);
         r = vf_write_sec(state, io, vol, c_lba + s_start, vfat_sec0);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         ++s_start;
@@ -621,19 +621,19 @@ static enum micros_vfs_result vf_zero_cluster_tail(
         vfs_zero_bytes(vfat_sec0, sizeof(vfat_sec0));
         for (uint32_t s = s_start; s < vol->bpb.sectors_per_cluster; ++s) {
             enum micros_vfs_result r = vf_write_sec(state, io, vol, c_lba + s, vfat_sec0);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
         }
     }
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 /* Finds an entry by case-insensitive name (or by exact 8.3 short11 when match_short != NULL). */
 static enum micros_vfs_result vf_dir_find(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint32_t dir_clus,
     const char *target_name,
     size_t target_len,
@@ -657,7 +657,7 @@ static enum micros_vfs_result vf_dir_find(
 
         for (uint8_t s = 0U; s < vol->bpb.sectors_per_cluster; ++s) {
             enum micros_vfs_result r = vf_read_sec(state, io, vol, c_lba + s, vfat_sec0);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
             for (uint32_t e = 0U; e < FAT32_SECTOR_SIZE / FAT32_DIRENT_SIZE; ++e) {
@@ -667,7 +667,7 @@ static enum micros_vfs_result vf_dir_find(
                 uint8_t attr = de[11U];
 
                 if (b0 == 0x00U) {
-                    return MICROS_VFS_RESULT_OK; /* End of directory */
+                    return VFS_RESULT_OK; /* End of directory */
                 }
                 if (b0 == 0xe5U) {
                     lfn_active = false;
@@ -758,13 +758,13 @@ static enum micros_vfs_result vf_dir_find(
                     out->mtime_time = vf_r16(de + 22U);
                     out->mtime_date = vf_r16(de + 24U);
                     vfs_copy_bytes(out->short11, de, 11U);
-                    return MICROS_VFS_RESULT_OK;
+                    return VFS_RESULT_OK;
                 }
             }
         }
         uint32_t nxt = 0U;
         enum micros_vfs_result r = vf_fat_get(state, io, vol, cur_clus, &nxt);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         if (nxt >= FAT32_CLUSTER_EOC_MIN) {
@@ -773,18 +773,18 @@ static enum micros_vfs_result vf_dir_find(
         }
         if (nxt < 2U || nxt == FAT32_CLUSTER_BAD
             || !fat32_cluster_is_valid(&vol->bpb, nxt)) {
-            return MICROS_VFS_RESULT_IO;
+            return VFS_RESULT_IO;
         }
         cur_clus = nxt;
     }
-    return reached_end ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_IO;
+    return reached_end ? VFS_RESULT_OK : VFS_RESULT_IO;
 }
 
 /* Finds a child directory entry inside parent_clus by its starting cluster (skipping . and ..). */
 static enum micros_vfs_result vf_dir_find_by_cluster(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint32_t parent_clus,
     uint32_t target_clus,
     struct vf_dir_match *out
@@ -806,7 +806,7 @@ static enum micros_vfs_result vf_dir_find_by_cluster(
 
         for (uint8_t s = 0U; s < vol->bpb.sectors_per_cluster; ++s) {
             enum micros_vfs_result r = vf_read_sec(state, io, vol, c_lba + s, vfat_sec0);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
             for (uint32_t e = 0U; e < FAT32_SECTOR_SIZE / FAT32_DIRENT_SIZE; ++e) {
@@ -816,7 +816,7 @@ static enum micros_vfs_result vf_dir_find_by_cluster(
                 uint8_t attr = de[11U];
 
                 if (b0 == 0x00U) {
-                    return MICROS_VFS_RESULT_OK;
+                    return VFS_RESULT_OK;
                 }
                 if (b0 == 0xe5U) {
                     lfn_active = false;
@@ -885,13 +885,13 @@ static enum micros_vfs_result vf_dir_find_by_cluster(
                     out->mtime_time = vf_r16(de + 22U);
                     out->mtime_date = vf_r16(de + 24U);
                     vfs_copy_bytes(out->short11, de, 11U);
-                    return MICROS_VFS_RESULT_OK;
+                    return VFS_RESULT_OK;
                 }
             }
         }
         uint32_t nxt = 0U;
         enum micros_vfs_result r = vf_fat_get(state, io, vol, cur_clus, &nxt);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         if (nxt >= FAT32_CLUSTER_EOC_MIN) {
@@ -900,17 +900,17 @@ static enum micros_vfs_result vf_dir_find_by_cluster(
         }
         if (nxt < 2U || nxt == FAT32_CLUSTER_BAD
             || !fat32_cluster_is_valid(&vol->bpb, nxt)) {
-            return MICROS_VFS_RESULT_IO;
+            return VFS_RESULT_IO;
         }
         cur_clus = nxt;
     }
-    return reached_end ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_IO;
+    return reached_end ? VFS_RESULT_OK : VFS_RESULT_IO;
 }
 
 static enum micros_vfs_result vf_dir_is_empty(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint32_t dir_clus,
     bool *empty_out
 )
@@ -925,7 +925,7 @@ static enum micros_vfs_result vf_dir_is_empty(
 
         for (uint8_t s = 0U; s < vol->bpb.sectors_per_cluster; ++s) {
             enum micros_vfs_result r = vf_read_sec(state, io, vol, c_lba + s, vfat_sec0);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
             for (uint32_t e = 0U; e < FAT32_SECTOR_SIZE / FAT32_DIRENT_SIZE; ++e) {
@@ -934,7 +934,7 @@ static enum micros_vfs_result vf_dir_is_empty(
                 uint8_t attr = de[11U];
 
                 if (b0 == 0x00U) {
-                    return MICROS_VFS_RESULT_OK;
+                    return VFS_RESULT_OK;
                 }
                 if (b0 == 0xe5U
                     || (attr & FAT32_ATTR_LONG_NAME_MASK) == FAT32_ATTR_LONG_NAME
@@ -949,12 +949,12 @@ static enum micros_vfs_result vf_dir_is_empty(
                     continue;
                 }
                 *empty_out = false;
-                return MICROS_VFS_RESULT_OK;
+                return VFS_RESULT_OK;
             }
         }
         uint32_t nxt = 0U;
         enum micros_vfs_result r = vf_fat_get(state, io, vol, cur_clus, &nxt);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         if (nxt >= FAT32_CLUSTER_EOC_MIN) {
@@ -963,17 +963,17 @@ static enum micros_vfs_result vf_dir_is_empty(
         }
         if (nxt < 2U || nxt == FAT32_CLUSTER_BAD
             || !fat32_cluster_is_valid(&vol->bpb, nxt)) {
-            return MICROS_VFS_RESULT_IO;
+            return VFS_RESULT_IO;
         }
         cur_clus = nxt;
     }
-    return reached_end ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_IO;
+    return reached_end ? VFS_RESULT_OK : VFS_RESULT_IO;
 }
 
 static enum micros_vfs_result vf_dir_mark_deleted(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint32_t dir_clus,
     uint32_t lfn_start,
     uint32_t entry_idx
@@ -984,16 +984,16 @@ static enum micros_vfs_result vf_dir_mark_deleted(
     for (uint32_t idx = lfn_start; idx <= entry_idx; ++idx) {
         bool past = false;
         enum micros_vfs_result r = vf_dir_read_raw_slot(state, io, vol, dir_clus, idx, ent, &past);
-        if (r != MICROS_VFS_RESULT_OK || past) {
-            return r != MICROS_VFS_RESULT_OK ? r : MICROS_VFS_RESULT_IO;
+        if (r != VFS_RESULT_OK || past) {
+            return r != VFS_RESULT_OK ? r : VFS_RESULT_IO;
         }
         ent[0U] = 0xe5U;
         r = vf_dir_write_raw_slot(state, io, vol, dir_clus, idx, ent);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
     }
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 /* Allocates `need` contiguous free/deleted slots in dir_clus (growing the directory by
@@ -1001,7 +1001,7 @@ static enum micros_vfs_result vf_dir_mark_deleted(
 static enum micros_vfs_result vf_dir_insert_entry(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    struct micros_vfs_vfat_vol *vol,
+    struct vfs_vfat_vol *vol,
     uint32_t dir_clus,
     const char *name,
     size_t name_len,
@@ -1021,7 +1021,7 @@ static enum micros_vfs_result vf_dir_insert_entry(
         lfn_count = (uint32_t)((name_len + FAT32_LFN_CHARS_PER_ENTRY - 1U)
                                / FAT32_LFN_CHARS_PER_ENTRY);
         if (lfn_count == 0U || lfn_count > FAT32_MAX_LFN_ENTRIES) {
-            return MICROS_VFS_RESULT_RANGE;
+            return VFS_RESULT_RANGE;
         }
         bool unique = false;
         for (uint32_t tail = 1U; tail <= 99999U; ++tail) {
@@ -1031,7 +1031,7 @@ static enum micros_vfs_result vf_dir_insert_entry(
             enum micros_vfs_result r = vf_dir_find(
                 state, io, vol, dir_clus, NULL, 0U, short11, &dup
             );
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
             if (!dup.found) {
@@ -1040,7 +1040,7 @@ static enum micros_vfs_result vf_dir_insert_entry(
             }
         }
         if (!unique) {
-            return MICROS_VFS_RESULT_NO_SPACE;
+            return VFS_RESULT_NO_SPACE;
         }
     }
 
@@ -1082,7 +1082,7 @@ static enum micros_vfs_result vf_dir_insert_entry(
 
         for (uint8_t s = 0U; s < vol->bpb.sectors_per_cluster && !found_run; ++s) {
             enum micros_vfs_result r = vf_read_sec(state, io, vol, c_lba + s, vfat_sec0);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 return r;
             }
             for (uint32_t e = 0U; e < FAT32_SECTOR_SIZE / FAT32_DIRENT_SIZE; ++e) {
@@ -1108,7 +1108,7 @@ static enum micros_vfs_result vf_dir_insert_entry(
         }
         uint32_t nxt = 0U;
         enum micros_vfs_result r = vf_fat_get(state, io, vol, cur_clus, &nxt);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         if (nxt >= FAT32_CLUSTER_EOC_MIN) {
@@ -1117,21 +1117,21 @@ static enum micros_vfs_result vf_dir_insert_entry(
         }
         if (nxt < 2U || nxt == FAT32_CLUSTER_BAD
             || !fat32_cluster_is_valid(&vol->bpb, nxt)) {
-            return MICROS_VFS_RESULT_IO;
+            return VFS_RESULT_IO;
         }
         cur_clus = nxt;
     }
     if (!found_run && !reached_eoc) {
-        return MICROS_VFS_RESULT_IO;
+        return VFS_RESULT_IO;
     }
 
     while (!found_run) {
         if ((total_slots / ents_per_clus) >= VFS_VFAT_DIR_MAX_CLUSTERS) {
-            return MICROS_VFS_RESULT_NO_SPACE;
+            return VFS_RESULT_NO_SPACE;
         }
         uint32_t new_clus = 0U;
         enum micros_vfs_result r = vf_alloc_cluster(state, io, vol, last_clus, true, &new_clus);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         if (run_len == 0U) {
@@ -1149,32 +1149,32 @@ static enum micros_vfs_result vf_dir_insert_entry(
         enum micros_vfs_result r = vf_dir_write_raw_slot(
             state, io, vol, dir_clus, run_start + i, vfat_lfn_entries[i]
         );
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
     }
     *lfn_start_out = run_start;
     *entry_idx_out = run_start + lfn_count;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 static enum micros_vfs_result vf_sync_node_dirent(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
-    const struct micros_vfs_vfat_node *node
+    const struct vfs_vfat_vol *vol,
+    const struct vfs_vfat_node *node
 )
 {
     if (node->is_root != 0U || node->unlinked != 0U) {
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     uint8_t ent[FAT32_DIRENT_SIZE];
     bool past = false;
     enum micros_vfs_result r = vf_dir_read_raw_slot(
         state, io, vol, node->dir_cluster, node->dir_entry_index, ent, &past
     );
-    if (r != MICROS_VFS_RESULT_OK || past) {
-        return r != MICROS_VFS_RESULT_OK ? r : MICROS_VFS_RESULT_IO;
+    if (r != VFS_RESULT_OK || past) {
+        return r != VFS_RESULT_OK ? r : VFS_RESULT_IO;
     }
     ent[11U] = node->attr;
     vf_w16(ent + 20U, (uint16_t)(node->first_cluster >> 16));
@@ -1185,9 +1185,9 @@ static enum micros_vfs_result vf_sync_node_dirent(
     return vf_dir_write_raw_slot(state, io, vol, node->dir_cluster, node->dir_entry_index, ent);
 }
 
-static bool vf_has_free_node_slot(const struct micros_vfs_vfat_vol *vol)
+static bool vf_has_free_node_slot(const struct vfs_vfat_vol *vol)
 {
-    for (size_t i = 0U; i < MICROS_VFS_VFAT_NODE_CAPACITY; ++i) {
+    for (size_t i = 0U; i < VFS_VFAT_NODE_CAPACITY; ++i) {
         if (vol->nodes[i].in_use == 0U) {
             return true;
         }
@@ -1195,9 +1195,9 @@ static bool vf_has_free_node_slot(const struct micros_vfs_vfat_vol *vol)
     return false;
 }
 
-static bool vf_handle_in_use(const struct micros_vfs_vfat_vol *vol, uint64_t handle)
+static bool vf_handle_in_use(const struct vfs_vfat_vol *vol, uint64_t handle)
 {
-    for (size_t i = 0U; i < MICROS_VFS_VFAT_NODE_CAPACITY; ++i) {
+    for (size_t i = 0U; i < VFS_VFAT_NODE_CAPACITY; ++i) {
         if (vol->nodes[i].in_use != 0U && vol->nodes[i].node_handle == handle) {
             return true;
         }
@@ -1206,7 +1206,7 @@ static bool vf_handle_in_use(const struct micros_vfs_vfat_vol *vol, uint64_t han
 }
 
 static enum micros_vfs_result vf_register_or_dedup_node(
-    struct micros_vfs_vfat_vol *vol,
+    struct vfs_vfat_vol *vol,
     uint32_t dir_clus,
     uint32_t entry_idx,
     uint32_t lfn_start,
@@ -1218,14 +1218,14 @@ static enum micros_vfs_result vf_register_or_dedup_node(
     uint16_t *slot_out
 )
 {
-    size_t free_slot = MICROS_VFS_VFAT_NODE_CAPACITY;
+    size_t free_slot = VFS_VFAT_NODE_CAPACITY;
     bool is_dir = (attr & FAT32_ATTR_DIRECTORY) != 0U;
 
-    for (size_t i = 0U; i < MICROS_VFS_VFAT_NODE_CAPACITY; ++i) {
-        struct micros_vfs_vfat_node *n = &vol->nodes[i];
+    for (size_t i = 0U; i < VFS_VFAT_NODE_CAPACITY; ++i) {
+        struct vfs_vfat_node *n = &vol->nodes[i];
 
         if (n->in_use == 0U) {
-            if (free_slot == MICROS_VFS_VFAT_NODE_CAPACITY) {
+            if (free_slot == VFS_VFAT_NODE_CAPACITY) {
                 free_slot = i;
             }
             continue;
@@ -1239,15 +1239,15 @@ static enum micros_vfs_result vf_register_or_dedup_node(
             || (n->is_root == 0U && n->dir_cluster == dir_clus && n->dir_entry_index == entry_idx);
         if (same) {
             if (n->refcount == UINT32_MAX) {
-                return MICROS_VFS_RESULT_NO_SPACE;
+                return VFS_RESULT_NO_SPACE;
             }
             ++n->refcount;
             *slot_out = (uint16_t)i;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
     }
-    if (free_slot >= MICROS_VFS_VFAT_NODE_CAPACITY) {
-        return MICROS_VFS_RESULT_NO_SPACE;
+    if (free_slot >= VFS_VFAT_NODE_CAPACITY) {
+        return VFS_RESULT_NO_SPACE;
     }
     uint64_t handle = vf_compute_handle(vol->mount_id, is_dir, first_cluster, dir_clus, entry_idx);
     while (vf_handle_in_use(vol, handle)) {
@@ -1255,13 +1255,13 @@ static enum micros_vfs_result vf_register_or_dedup_node(
         if (vol->generation_counter == 0U) {
             vol->generation_counter = 1U;
         }
-        handle = MICROS_VFS_TMPFS_NODE_TAG
+        handle = VFS_TMPFS_NODE_TAG
             | ((uint64_t)(vol->mount_id & 0xfU) << 48)
             | (UINT64_C(1) << 52)
             | (uint64_t)vol->generation_counter;
     }
 
-    struct micros_vfs_vfat_node *n = &vol->nodes[free_slot];
+    struct vfs_vfat_node *n = &vol->nodes[free_slot];
 
     vfs_zero_bytes(n, sizeof(*n));
     n->in_use = 1U;
@@ -1280,16 +1280,16 @@ static enum micros_vfs_result vf_register_or_dedup_node(
     n->mtime_date = mtime_date;
     n->mtime_time = mtime_time;
     *slot_out = (uint16_t)free_slot;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 static void vf_fill_node_resp(
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint16_t slot,
-    struct micros_vfs_ramfs_response *resp
+    struct vfs_ramfs_response *resp
 )
 {
-    const struct micros_vfs_vfat_node *n = &vol->nodes[slot];
+    const struct vfs_vfat_node *n = &vol->nodes[slot];
 
     resp->result = RAMFS_RESULT_OK;
     resp->node = n->node_handle;
@@ -1299,14 +1299,14 @@ static void vf_fill_node_resp(
 }
 
 static bool vf_find_active_by_dirent(
-    struct micros_vfs_vfat_vol *vol,
+    struct vfs_vfat_vol *vol,
     uint32_t dir_clus,
     uint32_t entry_idx,
     size_t *slot_out
 )
 {
-    for (size_t i = 0U; i < MICROS_VFS_VFAT_NODE_CAPACITY; ++i) {
-        const struct micros_vfs_vfat_node *n = &vol->nodes[i];
+    for (size_t i = 0U; i < VFS_VFAT_NODE_CAPACITY; ++i) {
+        const struct vfs_vfat_node *n = &vol->nodes[i];
 
         if (n->in_use != 0U && n->is_root == 0U && n->unlinked == 0U
             && n->dir_cluster == dir_clus && n->dir_entry_index == entry_idx) {
@@ -1325,7 +1325,7 @@ enum micros_vfs_result vfs_vfat_mount(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
     uint8_t mount_id,
-    enum micros_vfs_blk_dev_kind dev_kind,
+    enum vfs_blk_dev_kind dev_kind,
     uint8_t dev_slot,
     bool readonly,
     uint8_t *vol_slot_out,
@@ -1334,36 +1334,36 @@ enum micros_vfs_result vfs_vfat_mount(
     uint64_t *root_owner_out
 )
 {
-    uint8_t vslot = MICROS_VFS_VFAT_CAPACITY;
+    uint8_t vslot = VFS_VFAT_CAPACITY;
 
-    for (uint8_t i = 0U; i < MICROS_VFS_VFAT_CAPACITY; ++i) {
+    for (uint8_t i = 0U; i < VFS_VFAT_CAPACITY; ++i) {
         if (state->vfat_vols[i].in_use == 0U) {
             vslot = i;
             break;
         }
     }
-    if (vslot >= MICROS_VFS_VFAT_CAPACITY) {
-        return MICROS_VFS_RESULT_NO_SPACE;
+    if (vslot >= VFS_VFAT_CAPACITY) {
+        return VFS_RESULT_NO_SPACE;
     }
     uint64_t dev_bytes = vfs_blk_dev_size_bytes_ex(state, dev_kind, dev_slot);
     uint64_t dev_secs = dev_bytes / FAT32_SECTOR_SIZE;
 
     if (dev_secs < FAT32_MIN_SECTORS) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
     enum micros_vfs_result r = vfs_blk_read_sectors(
         state, io, dev_kind, dev_slot, 0U, 1U, vfat_sec0
     );
-    if (r != MICROS_VFS_RESULT_OK) {
+    if (r != VFS_RESULT_OK) {
         return r;
     }
     struct fat32_bpb bpb;
 
     if (!fat32_parse_bpb(vfat_sec0, dev_secs, &bpb)) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
 
-    struct micros_vfs_vfat_vol *vol = &state->vfat_vols[vslot];
+    struct vfs_vfat_vol *vol = &state->vfat_vols[vslot];
     vfs_zero_bytes(vol, sizeof(*vol));
     vol->in_use = 1U;
     vol->readonly = readonly ? 1U : 0U;
@@ -1388,7 +1388,7 @@ enum micros_vfs_result vfs_vfat_mount(
         }
         if (sec_off != cached_sec) {
             r = vf_read_sec(state, io, vol, (uint64_t)bpb.reserved_sectors + sec_off, vfat_fat_sec);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 vfs_zero_bytes(vol, sizeof(*vol));
                 return r;
             }
@@ -1407,7 +1407,7 @@ enum micros_vfs_result vfs_vfat_mount(
     vol->next_free_cluster = first_free;
 
     /* Initialize root directory node at slot 0 */
-    struct micros_vfs_vfat_node *root = &vol->nodes[0];
+    struct vfs_vfat_node *root = &vol->nodes[0];
     root->in_use = 1U;
     root->is_dir = 1U;
     root->is_root = 1U;
@@ -1423,7 +1423,7 @@ enum micros_vfs_result vfs_vfat_mount(
     *root_node_out = root->node_handle;
     *root_mode_out = root->mode;
     *root_owner_out = 0U;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result vfs_vfat_set_readonly(
@@ -1433,32 +1433,32 @@ enum micros_vfs_result vfs_vfat_set_readonly(
     bool readonly
 )
 {
-    if (vol_slot >= MICROS_VFS_VFAT_CAPACITY || state->vfat_vols[vol_slot].in_use == 0U) {
-        return MICROS_VFS_RESULT_STATE;
+    if (vol_slot >= VFS_VFAT_CAPACITY || state->vfat_vols[vol_slot].in_use == 0U) {
+        return VFS_RESULT_STATE;
     }
-    struct micros_vfs_vfat_vol *vol = &state->vfat_vols[vol_slot];
+    struct vfs_vfat_vol *vol = &state->vfat_vols[vol_slot];
 
     if ((vol->readonly != 0U) == readonly) {
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     if (readonly) {
         (void)vf_flush_fsinfo(state, io, vol);
         enum micros_vfs_result r = vfs_blk_sync_dev_ex(
-            state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
+            state, io, (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
         );
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
         vol->readonly = 1U;
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
     if (vfs_blk_dev_is_readonly_ex(
-            state, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
+            state, (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
         )) {
-        return MICROS_VFS_RESULT_READ_ONLY;
+        return VFS_RESULT_READ_ONLY;
     }
     vol->readonly = 0U;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result vfs_vfat_unmount(
@@ -1467,22 +1467,22 @@ enum micros_vfs_result vfs_vfat_unmount(
     uint8_t vol_slot
 )
 {
-    if (vol_slot >= MICROS_VFS_VFAT_CAPACITY || state->vfat_vols[vol_slot].in_use == 0U) {
-        return MICROS_VFS_RESULT_STATE;
+    if (vol_slot >= VFS_VFAT_CAPACITY || state->vfat_vols[vol_slot].in_use == 0U) {
+        return VFS_RESULT_STATE;
     }
-    struct micros_vfs_vfat_vol *vol = &state->vfat_vols[vol_slot];
+    struct vfs_vfat_vol *vol = &state->vfat_vols[vol_slot];
 
     if (vol->readonly == 0U) {
         (void)vf_flush_fsinfo(state, io, vol);
         (void)vfs_blk_sync_dev_ex(
-            state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
+            state, io, (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
         );
     }
     vfs_blk_dev_set_mounted_ex(
-        state, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, false
+        state, (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot, false
     );
     vfs_zero_bytes(vol, sizeof(*vol));
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 enum micros_vfs_result vfs_vfat_fsync(
@@ -1491,19 +1491,19 @@ enum micros_vfs_result vfs_vfat_fsync(
     uint64_t node
 )
 {
-    struct micros_vfs_vfat_vol *vol = vf_vol_for_node(state, node);
+    struct vfs_vfat_vol *vol = vf_vol_for_node(state, node);
 
     if (vol == NULL) {
-        return MICROS_VFS_RESULT_NO_DEVICE;
+        return VFS_RESULT_NO_DEVICE;
     }
     if (vol->readonly == 0U) {
         enum micros_vfs_result r = vf_flush_fsinfo(state, io, vol);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             return r;
         }
     }
     return vfs_blk_sync_dev_ex(
-        state, io, (enum micros_vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
+        state, io, (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
     );
 }
 
@@ -1512,7 +1512,7 @@ enum micros_vfs_result vfs_vfat_fsync(
 static enum micros_vfs_result vf_check_descendant(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_vfat_vol *vol,
+    const struct vfs_vfat_vol *vol,
     uint32_t candidate_clus,
     uint32_t ancestor_clus,
     bool *is_desc_out
@@ -1524,48 +1524,48 @@ static enum micros_vfs_result vf_check_descendant(
     for (uint32_t depth = 0U; depth < 64U; ++depth) {
         if (cur == ancestor_clus) {
             *is_desc_out = true;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
         if (cur == vol->bpb.root_cluster || cur < 2U) {
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
         struct vf_dir_match dotdot;
         enum micros_vfs_result r = vf_dir_find(state, io, vol, cur, "..", 2U, NULL, &dotdot);
-        if (r != MICROS_VFS_RESULT_OK || !dotdot.found) {
+        if (r != VFS_RESULT_OK || !dotdot.found) {
             return r;
         }
         cur = dotdot.first_cluster == 0U ? vol->bpb.root_cluster : dotdot.first_cluster;
     }
-    return MICROS_VFS_RESULT_IO;
+    return VFS_RESULT_IO;
 }
 
-enum micros_vfs_backend_status vfs_vfat_call(
+enum vfs_backend_status vfs_vfat_call(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    const struct micros_vfs_ramfs_request *req,
-    struct micros_vfs_ramfs_response *resp
+    const struct vfs_ramfs_request *req,
+    struct vfs_ramfs_response *resp
 )
 {
-    struct micros_vfs_vfat_vol *vol = NULL;
-    struct micros_vfs_vfat_node *node = NULL;
+    struct vfs_vfat_vol *vol = NULL;
+    struct vfs_vfat_node *node = NULL;
     enum micros_vfs_result r;
 
     vfs_zero_bytes(resp, sizeof(*resp));
     if (state == NULL || req == NULL || resp == NULL) {
-        return MICROS_VFS_BACKEND_INVARIANT;
+        return VFS_BACKEND_INVARIANT;
     }
 
     switch (req->operation) {
-    case MICROS_VFS_RAMFS_LOOKUP: {
+    case VFS_RAMFS_LOOKUP: {
         uint16_t start_slot = 0U;
         node = vf_resolve_node_slot(state, req->start, &vol, &start_slot);
         if (node == NULL) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         if (node->is_dir == 0U) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_DIRECTORY);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_DIRECTORY);
+            return VFS_BACKEND_OK;
         }
         const char *path = (const char *)(req->path != NULL ? req->path : state->client_page);
         size_t plen = req->length;
@@ -1578,12 +1578,12 @@ enum micros_vfs_backend_status vfs_vfat_call(
         }
         if (plen == 0U || (plen == 1U && path[0] == '.')) {
             if (node->refcount == UINT32_MAX) {
-                vf_fail(resp, MICROS_VFS_RESULT_NO_SPACE);
-                return MICROS_VFS_BACKEND_OK;
+                vf_fail(resp, VFS_RESULT_NO_SPACE);
+                return VFS_BACKEND_OK;
             }
             ++node->refcount;
             vf_fill_node_resp(vol, start_slot, resp);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         /* Walk single or multi-component relative path */
         uint32_t cur_dir_clus = node->first_cluster;
@@ -1620,13 +1620,13 @@ enum micros_vfs_backend_status vfs_vfat_call(
                     continue;
                 }
                 r = vf_dir_find(state, io, vol, cur_dir_clus, "..", 2U, NULL, &m);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     vf_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
                 if (!m.found) {
-                    vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-                    return MICROS_VFS_BACKEND_OK;
+                    vf_fail(resp, VFS_RESULT_NOT_FOUND);
+                    return VFS_BACKEND_OK;
                 }
                 cur_dir_clus = m.first_cluster == 0U ? vol->bpb.root_cluster : m.first_cluster;
                 is_root_res = (cur_dir_clus == vol->bpb.root_cluster);
@@ -1636,76 +1636,76 @@ enum micros_vfs_backend_status vfs_vfat_call(
             resolved_via_dotdot = false;
             last_parent_clus = cur_dir_clus;
             r = vf_dir_find(state, io, vol, cur_dir_clus, comp, clen, NULL, &m);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 vf_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (!m.found) {
-                vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-                return MICROS_VFS_BACKEND_OK;
+                vf_fail(resp, VFS_RESULT_NOT_FOUND);
+                return VFS_BACKEND_OK;
             }
             is_root_res = false;
             if (pos < plen) {
                 if ((m.attr & FAT32_ATTR_DIRECTORY) == 0U) {
-                    vf_fail(resp, MICROS_VFS_RESULT_NOT_DIRECTORY);
-                    return MICROS_VFS_BACKEND_OK;
+                    vf_fail(resp, VFS_RESULT_NOT_DIRECTORY);
+                    return VFS_BACKEND_OK;
                 }
                 cur_dir_clus = m.first_cluster == 0U ? vol->bpb.root_cluster : m.first_cluster;
             }
         }
         if (stayed_on_start) {
             if (node->refcount == UINT32_MAX) {
-                vf_fail(resp, MICROS_VFS_RESULT_NO_SPACE);
-                return MICROS_VFS_BACKEND_OK;
+                vf_fail(resp, VFS_RESULT_NO_SPACE);
+                return VFS_BACKEND_OK;
             }
             ++node->refcount;
             vf_fill_node_resp(vol, start_slot, resp);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (is_root_res) {
             if (vol->nodes[0].refcount == UINT32_MAX) {
-                vf_fail(resp, MICROS_VFS_RESULT_NO_SPACE);
-                return MICROS_VFS_BACKEND_OK;
+                vf_fail(resp, VFS_RESULT_NO_SPACE);
+                return VFS_BACKEND_OK;
             }
             ++vol->nodes[0].refcount;
             vf_fill_node_resp(vol, 0U, resp);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (resolved_via_dotdot) {
             /* Match any active directory node for cur_dir_clus first, else locate its
              * canonical dirent in its grandparent directory so st_ino/unveil/SETATTR stay exact. */
-            for (size_t i = 0U; i < MICROS_VFS_VFAT_NODE_CAPACITY; ++i) {
-                struct micros_vfs_vfat_node *cn = &vol->nodes[i];
+            for (size_t i = 0U; i < VFS_VFAT_NODE_CAPACITY; ++i) {
+                struct vfs_vfat_node *cn = &vol->nodes[i];
                 if (cn->in_use != 0U && cn->unlinked == 0U && cn->is_dir != 0U
                     && cn->first_cluster == cur_dir_clus) {
                     if (cn->refcount == UINT32_MAX) {
-                        vf_fail(resp, MICROS_VFS_RESULT_NO_SPACE);
-                        return MICROS_VFS_BACKEND_OK;
+                        vf_fail(resp, VFS_RESULT_NO_SPACE);
+                        return VFS_BACKEND_OK;
                     }
                     ++cn->refcount;
                     vf_fill_node_resp(vol, (uint16_t)i, resp);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
             }
             struct vf_dir_match dd;
             r = vf_dir_find(state, io, vol, cur_dir_clus, "..", 2U, NULL, &dd);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 vf_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (!dd.found) {
-                vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-                return MICROS_VFS_BACKEND_OK;
+                vf_fail(resp, VFS_RESULT_NOT_FOUND);
+                return VFS_BACKEND_OK;
             }
             uint32_t gp_clus = dd.first_cluster == 0U ? vol->bpb.root_cluster : dd.first_cluster;
             r = vf_dir_find_by_cluster(state, io, vol, gp_clus, cur_dir_clus, &m);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 vf_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (!m.found) {
-                vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-                return MICROS_VFS_BACKEND_OK;
+                vf_fail(resp, VFS_RESULT_NOT_FOUND);
+                return VFS_BACKEND_OK;
             }
             last_parent_clus = gp_clus;
         }
@@ -1714,33 +1714,33 @@ enum micros_vfs_backend_status vfs_vfat_call(
             vol, last_parent_clus, m.entry_index, m.lfn_start_index,
             m.first_cluster, m.size, m.attr, m.mtime_date, m.mtime_time, &out_slot
         );
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             vf_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         vf_fill_node_resp(vol, out_slot, resp);
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
 
-    case MICROS_VFS_RAMFS_CREATE:
-    case MICROS_VFS_RAMFS_MKDIR: {
-        bool is_dir = req->operation == MICROS_VFS_RAMFS_MKDIR;
+    case VFS_RAMFS_CREATE:
+    case VFS_RAMFS_MKDIR: {
+        bool is_dir = req->operation == VFS_RAMFS_MKDIR;
         node = vf_resolve_node(state, req->node, &vol);
         if (node == NULL) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         if (vol->readonly != 0U) {
-            vf_fail(resp, MICROS_VFS_RESULT_READ_ONLY);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_READ_ONLY);
+            return VFS_BACKEND_OK;
         }
         if (node->is_dir == 0U) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_DIRECTORY);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_DIRECTORY);
+            return VFS_BACKEND_OK;
         }
         if (node->unlinked != 0U) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         const char *name = (const char *)(req->path != NULL ? req->path : state->client_page);
         size_t nlen = req->length;
@@ -1748,22 +1748,22 @@ enum micros_vfs_backend_status vfs_vfat_call(
             --nlen;
         }
         if (!fat32_name_is_valid(name, nlen)) {
-            vf_fail(resp, MICROS_VFS_RESULT_MALFORMED);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_MALFORMED);
+            return VFS_BACKEND_OK;
         }
         struct vf_dir_match existing;
         r = vf_dir_find(state, io, vol, node->first_cluster, name, nlen, NULL, &existing);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             vf_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (existing.found) {
-            vf_fail(resp, MICROS_VFS_RESULT_EXISTS);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_EXISTS);
+            return VFS_BACKEND_OK;
         }
         if (!is_dir && !vf_has_free_node_slot(vol)) {
-            vf_fail(resp, MICROS_VFS_RESULT_NO_SPACE);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NO_SPACE);
+            return VFS_BACKEND_OK;
         }
 
         uint16_t ddate = 0U;
@@ -1778,9 +1778,9 @@ enum micros_vfs_backend_status vfs_vfat_call(
 
         if (is_dir) {
             r = vf_alloc_cluster(state, io, vol, 0U, true, &new_clus);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 vf_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             /* Write "." and ".." into new directory cluster */
             uint8_t dot[FAT32_DIRENT_SIZE];
@@ -1798,17 +1798,17 @@ enum micros_vfs_backend_status vfs_vfat_call(
             vf_w16(dot + 24U, ddate);
             vf_w16(dot + 26U, (uint16_t)(new_clus & 0xffffU));
             r = vf_dir_write_raw_slot(state, io, vol, new_clus, 0U, dot);
-            if (r == MICROS_VFS_RESULT_OK) {
+            if (r == VFS_RESULT_OK) {
                 uint32_t parent_ref = node->is_root != 0U ? 0U : node->first_cluster;
                 dot[1U] = (uint8_t)'.';
                 vf_w16(dot + 20U, (uint16_t)(parent_ref >> 16));
                 vf_w16(dot + 26U, (uint16_t)(parent_ref & 0xffffU));
                 r = vf_dir_write_raw_slot(state, io, vol, new_clus, 1U, dot);
             }
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 (void)vf_free_chain(state, io, vol, new_clus);
                 vf_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
         }
 
@@ -1818,56 +1818,56 @@ enum micros_vfs_backend_status vfs_vfat_call(
             state, io, vol, node->first_cluster, name, nlen, attr,
             new_clus, 0U, ddate, dtime, &lfn_start, &ent_idx
         );
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             if (new_clus >= 2U) {
                 (void)vf_free_chain(state, io, vol, new_clus);
             }
             vf_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (is_dir) {
             resp->result = RAMFS_RESULT_OK;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         uint16_t out_slot = 0U;
         r = vf_register_or_dedup_node(
             vol, node->first_cluster, ent_idx, lfn_start,
             new_clus, 0U, attr, ddate, dtime, &out_slot
         );
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             vf_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         vf_fill_node_resp(vol, out_slot, resp);
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
 
-    case MICROS_VFS_RAMFS_READ:
-    case MICROS_VFS_RAMFS_WRITE: {
-        bool is_write = req->operation == MICROS_VFS_RAMFS_WRITE;
+    case VFS_RAMFS_READ:
+    case VFS_RAMFS_WRITE: {
+        bool is_write = req->operation == VFS_RAMFS_WRITE;
         uint8_t *buf = req->direct_buf != NULL ? req->direct_buf : state->backend_page;
 
         node = vf_resolve_node(state, req->node, &vol);
         if (node == NULL) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         if (node->is_dir != 0U) {
-            vf_fail(resp, MICROS_VFS_RESULT_IS_DIRECTORY);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_IS_DIRECTORY);
+            return VFS_BACKEND_OK;
         }
-        if (req->count > MICROS_VFS_TRANSFER_MAX) {
-            return MICROS_VFS_BACKEND_INVARIANT;
+        if (req->count > VFS_TRANSFER_MAX) {
+            return VFS_BACKEND_INVARIANT;
         }
         if (is_write) {
             if (vol->readonly != 0U) {
-                vf_fail(resp, MICROS_VFS_RESULT_READ_ONLY);
-                return MICROS_VFS_BACKEND_OK;
+                vf_fail(resp, VFS_RESULT_READ_ONLY);
+                return VFS_BACKEND_OK;
             }
             if (req->file_offset > VFS_VFAT_FILE_SIZE_MAX
                 || req->count > VFS_VFAT_FILE_SIZE_MAX - req->file_offset) {
-                vf_fail(resp, MICROS_VFS_RESULT_NO_SPACE);
-                return MICROS_VFS_BACKEND_OK;
+                vf_fail(resp, VFS_RESULT_NO_SPACE);
+                return VFS_BACKEND_OK;
             }
             uint64_t end_off = req->file_offset + req->count;
             uint32_t orig_size = node->size;
@@ -1887,9 +1887,9 @@ enum micros_vfs_backend_status vfs_vfat_call(
                     ++cur_cnt;
                     uint32_t nxt = 0U;
                     r = vf_fat_get(state, io, vol, c, &nxt);
-                    if (r != MICROS_VFS_RESULT_OK) {
+                    if (r != VFS_RESULT_OK) {
                         vf_fail(resp, r);
-                        return MICROS_VFS_BACKEND_OK;
+                        return VFS_BACKEND_OK;
                     }
                     if (nxt >= FAT32_CLUSTER_EOC_MIN) {
                         reached_eoc = true;
@@ -1897,14 +1897,14 @@ enum micros_vfs_backend_status vfs_vfat_call(
                     }
                     if (nxt < 2U || nxt == FAT32_CLUSTER_BAD
                         || !fat32_cluster_is_valid(&vol->bpb, nxt)) {
-                        vf_fail(resp, MICROS_VFS_RESULT_IO);
-                        return MICROS_VFS_BACKEND_OK;
+                        vf_fail(resp, VFS_RESULT_IO);
+                        return VFS_BACKEND_OK;
                     }
                     c = nxt;
                 }
                 if (!reached_eoc) {
-                    vf_fail(resp, MICROS_VFS_RESULT_IO);
-                    return MICROS_VFS_BACKEND_OK;
+                    vf_fail(resp, VFS_RESULT_IO);
+                    return VFS_BACKEND_OK;
                 }
             }
             uint32_t added_head_prev = last_clus;
@@ -1912,7 +1912,7 @@ enum micros_vfs_backend_status vfs_vfat_call(
             while (cur_cnt < need_clus) {
                 uint32_t nc = 0U;
                 r = vf_alloc_cluster(state, io, vol, last_clus, true, &nc);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     if (first_added >= 2U) {
                         if (added_head_prev >= 2U) {
                             (void)vf_fat_set(state, io, vol, added_head_prev, FAT32_CLUSTER_EOC);
@@ -1922,7 +1922,7 @@ enum micros_vfs_backend_status vfs_vfat_call(
                     node->first_cluster = orig_first;
                     node->size = orig_size;
                     vf_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
                 if (node->first_cluster < 2U) {
                     node->first_cluster = nc;
@@ -1939,14 +1939,14 @@ enum micros_vfs_backend_status vfs_vfat_call(
                 uint32_t old_last_idx = (orig_size - 1U) / cbytes;
                 uint32_t old_last_clus = 0U;
                 r = vf_chain_nth(state, io, vol, node->first_cluster, old_last_idx, &old_last_clus, NULL);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     vf_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
                 r = vf_zero_cluster_tail(state, io, vol, old_last_clus, orig_size % cbytes);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     vf_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
             }
 
@@ -1964,23 +1964,23 @@ enum micros_vfs_backend_status vfs_vfat_call(
                 }
                 uint32_t clus = 0U;
                 r = vf_chain_nth(state, io, vol, node->first_cluster, cidx, &clus, NULL);
-                if (r != MICROS_VFS_RESULT_OK || clus < 2U) {
-                    vf_fail(resp, r != MICROS_VFS_RESULT_OK ? r : MICROS_VFS_RESULT_IO);
-                    return MICROS_VFS_BACKEND_OK;
+                if (r != VFS_RESULT_OK || clus < 2U) {
+                    vf_fail(resp, r != VFS_RESULT_OK ? r : VFS_RESULT_IO);
+                    return VFS_BACKEND_OK;
                 }
                 uint64_t lba = fat32_cluster_to_lba(&vol->bpb, clus) + sec_in_c;
                 if (off_in_s != 0U || chunk != FAT32_SECTOR_SIZE) {
                     r = vf_read_sec(state, io, vol, lba, vfat_sec0);
-                    if (r != MICROS_VFS_RESULT_OK) {
+                    if (r != VFS_RESULT_OK) {
                         vf_fail(resp, r);
-                        return MICROS_VFS_BACKEND_OK;
+                        return VFS_BACKEND_OK;
                     }
                 }
                 vfs_copy_bytes(vfat_sec0 + off_in_s, buf + done, chunk);
                 r = vf_write_sec(state, io, vol, lba, vfat_sec0);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     vf_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
                 done += chunk;
             }
@@ -1989,15 +1989,15 @@ enum micros_vfs_backend_status vfs_vfat_call(
             }
             vf_now_dos(state, &node->mtime_date, &node->mtime_time);
             r = vf_sync_node_dirent(state, io, vol, node);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 vf_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             resp->result = RAMFS_RESULT_OK;
             resp->count = (uint32_t)done;
             resp->file_size = node->size;
             resp->position = req->file_offset + done;
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
 
         /* READ */
@@ -2019,18 +2019,18 @@ enum micros_vfs_backend_status vfs_vfat_call(
             }
             uint32_t clus = 0U;
             r = vf_chain_nth(state, io, vol, node->first_cluster, cidx, &clus, NULL);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 vf_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (clus < 2U) {
                 vfs_zero_bytes(buf + done, chunk);
             } else {
                 uint64_t lba = fat32_cluster_to_lba(&vol->bpb, clus) + sec_in_c;
                 r = vf_read_sec(state, io, vol, lba, vfat_sec0);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     vf_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
                 vfs_copy_bytes(buf + done, vfat_sec0 + off_in_s, chunk);
             }
@@ -2040,22 +2040,22 @@ enum micros_vfs_backend_status vfs_vfat_call(
         resp->count = (uint32_t)done;
         resp->file_size = node->size;
         resp->position = req->file_offset + done;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
 
-    case MICROS_VFS_RAMFS_GETDENTS: {
+    case VFS_RAMFS_GETDENTS: {
         uint8_t *out = req->direct_buf != NULL ? req->direct_buf : state->backend_page;
         size_t rec_size = RAMFS_DIRECTORY_RECORD_SIZE;
         uint64_t dir_end = vfs_node_directory_end(state, req->node);
 
         node = vf_resolve_node(state, req->node, &vol);
         if (node == NULL) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         if (node->is_dir == 0U) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_DIRECTORY);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_DIRECTORY);
+            return VFS_BACKEND_OK;
         }
 
         uint64_t target_idx = req->cursor;
@@ -2101,9 +2101,9 @@ enum micros_vfs_backend_status vfs_vfat_call(
 
                 for (uint8_t s = 0U; s < vol->bpb.sectors_per_cluster && !hit_end; ++s) {
                     r = vf_read_sec(state, io, vol, c_lba + s, vfat_sec0);
-                    if (r != MICROS_VFS_RESULT_OK) {
+                    if (r != VFS_RESULT_OK) {
                         vf_fail(resp, r);
-                        return MICROS_VFS_BACKEND_OK;
+                        return VFS_BACKEND_OK;
                     }
                     for (uint32_t e = 0U; e < FAT32_SECTOR_SIZE / FAT32_DIRENT_SIZE; ++e) {
                         const uint8_t *de = vfat_sec0 + e * FAT32_DIRENT_SIZE;
@@ -2212,9 +2212,9 @@ enum micros_vfs_backend_status vfs_vfat_call(
                 }
                 uint32_t nxt = 0U;
                 r = vf_fat_get(state, io, vol, cur_clus, &nxt);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     vf_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
                 if (nxt >= FAT32_CLUSTER_EOC_MIN) {
                     chain_terminated = true;
@@ -2222,23 +2222,23 @@ enum micros_vfs_backend_status vfs_vfat_call(
                 }
                 if (nxt < 2U || nxt == FAT32_CLUSTER_BAD
                     || !fat32_cluster_is_valid(&vol->bpb, nxt)) {
-                    vf_fail(resp, MICROS_VFS_RESULT_IO);
-                    return MICROS_VFS_BACKEND_OK;
+                    vf_fail(resp, VFS_RESULT_IO);
+                    return VFS_BACKEND_OK;
                 }
                 cur_clus = nxt;
             }
             if (!chain_terminated) {
-                vf_fail(resp, MICROS_VFS_RESULT_IO);
-                return MICROS_VFS_BACKEND_OK;
+                vf_fail(resp, VFS_RESULT_IO);
+                return VFS_BACKEND_OK;
             }
         }
         resp->result = RAMFS_RESULT_OK;
         resp->count = (uint32_t)written;
         resp->position = reached_eof ? dir_end : cur_idx;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
 
-    case MICROS_VFS_RAMFS_PUTNODE: {
+    case VFS_RAMFS_PUTNODE: {
         node = vf_resolve_node(state, req->node, &vol);
         if (node != NULL) {
             if (node->is_root != 0U) {
@@ -2260,25 +2260,25 @@ enum micros_vfs_backend_status vfs_vfat_call(
             }
         }
         resp->result = RAMFS_RESULT_OK;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
 
-    case MICROS_VFS_RAMFS_UNLINK:
-    case MICROS_VFS_RAMFS_RMDIR: {
-        bool is_rmdir = req->operation == MICROS_VFS_RAMFS_RMDIR;
+    case VFS_RAMFS_UNLINK:
+    case VFS_RAMFS_RMDIR: {
+        bool is_rmdir = req->operation == VFS_RAMFS_RMDIR;
 
         node = vf_resolve_node(state, req->node, &vol);
         if (node == NULL) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         if (vol->readonly != 0U) {
-            vf_fail(resp, MICROS_VFS_RESULT_READ_ONLY);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_READ_ONLY);
+            return VFS_BACKEND_OK;
         }
         if (node->is_dir == 0U) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_DIRECTORY);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_DIRECTORY);
+            return VFS_BACKEND_OK;
         }
         const char *name = (const char *)(req->path != NULL ? req->path : state->client_page);
         size_t nlen = req->length;
@@ -2287,41 +2287,41 @@ enum micros_vfs_backend_status vfs_vfat_call(
         }
         struct vf_dir_match m;
         r = vf_dir_find(state, io, vol, node->first_cluster, name, nlen, NULL, &m);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             vf_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (!m.found) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         bool target_is_dir = (m.attr & FAT32_ATTR_DIRECTORY) != 0U;
         if (is_rmdir && !target_is_dir) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_DIRECTORY);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_DIRECTORY);
+            return VFS_BACKEND_OK;
         }
         if (!is_rmdir && target_is_dir) {
-            vf_fail(resp, MICROS_VFS_RESULT_IS_DIRECTORY);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_IS_DIRECTORY);
+            return VFS_BACKEND_OK;
         }
         if (is_rmdir) {
             bool empty = false;
             r = vf_dir_is_empty(state, io, vol, m.first_cluster, &empty);
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 vf_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (!empty) {
-                vf_fail(resp, MICROS_VFS_RESULT_NOT_EMPTY);
-                return MICROS_VFS_BACKEND_OK;
+                vf_fail(resp, VFS_RESULT_NOT_EMPTY);
+                return VFS_BACKEND_OK;
             }
         }
         r = vf_dir_mark_deleted(
             state, io, vol, node->first_cluster, m.lfn_start_index, m.entry_index
         );
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             vf_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         size_t active_slot = 0U;
         if (vf_find_active_by_dirent(vol, node->first_cluster, m.entry_index, &active_slot)) {
@@ -2330,52 +2330,52 @@ enum micros_vfs_backend_status vfs_vfat_call(
             (void)vf_free_chain(state, io, vol, m.first_cluster);
         }
         resp->result = RAMFS_RESULT_OK;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
 
-    case MICROS_VFS_RAMFS_RENAME: {
-        struct micros_vfs_vfat_vol *vol2 = NULL;
-        struct micros_vfs_vfat_node *old_p = vf_resolve_node(state, req->start, &vol);
-        struct micros_vfs_vfat_node *new_p = vf_resolve_node(state, req->root, &vol2);
+    case VFS_RAMFS_RENAME: {
+        struct vfs_vfat_vol *vol2 = NULL;
+        struct vfs_vfat_node *old_p = vf_resolve_node(state, req->start, &vol);
+        struct vfs_vfat_node *new_p = vf_resolve_node(state, req->root, &vol2);
 
         if (old_p == NULL || new_p == NULL || vol != vol2) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         if (vol->readonly != 0U) {
-            vf_fail(resp, MICROS_VFS_RESULT_READ_ONLY);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_READ_ONLY);
+            return VFS_BACKEND_OK;
         }
         if (old_p->is_dir == 0U || new_p->is_dir == 0U) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_DIRECTORY);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_DIRECTORY);
+            return VFS_BACKEND_OK;
         }
         if (old_p->unlinked != 0U || new_p->unlinked != 0U) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         const uint8_t *rbuf = req->path != NULL ? req->path : state->client_page;
         if (req->length < 2U || req->count < 2U) {
-            vf_fail(resp, MICROS_VFS_RESULT_MALFORMED);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_MALFORMED);
+            return VFS_BACKEND_OK;
         }
         const char *old_name = (const char *)rbuf;
         size_t old_len = (size_t)(req->length - 1U);
         const char *new_name = (const char *)(rbuf + req->length);
         size_t new_len = (size_t)(req->count - 1U);
         if (!fat32_name_is_valid(new_name, new_len)) {
-            vf_fail(resp, MICROS_VFS_RESULT_MALFORMED);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_MALFORMED);
+            return VFS_BACKEND_OK;
         }
         struct vf_dir_match src;
         r = vf_dir_find(state, io, vol, old_p->first_cluster, old_name, old_len, NULL, &src);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             vf_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (!src.found) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         bool src_is_dir = (src.attr & FAT32_ATTR_DIRECTORY) != 0U;
         if (src_is_dir && new_p->first_cluster != old_p->first_cluster) {
@@ -2383,21 +2383,21 @@ enum micros_vfs_backend_status vfs_vfat_call(
             r = vf_check_descendant(
                 state, io, vol, new_p->first_cluster, src.first_cluster, &is_desc
             );
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 vf_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             if (is_desc) {
-                vf_fail(resp, MICROS_VFS_RESULT_MALFORMED);
-                return MICROS_VFS_BACKEND_OK;
+                vf_fail(resp, VFS_RESULT_MALFORMED);
+                return VFS_BACKEND_OK;
             }
         }
 
         struct vf_dir_match dst;
         r = vf_dir_find(state, io, vol, new_p->first_cluster, new_name, new_len, NULL, &dst);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             vf_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         bool same_entry = dst.found
             && old_p->first_cluster == new_p->first_cluster
@@ -2406,31 +2406,31 @@ enum micros_vfs_backend_status vfs_vfat_call(
         if (dst.found && !same_entry) {
             bool dst_is_dir = (dst.attr & FAT32_ATTR_DIRECTORY) != 0U;
             if (src_is_dir && !dst_is_dir) {
-                vf_fail(resp, MICROS_VFS_RESULT_NOT_DIRECTORY);
-                return MICROS_VFS_BACKEND_OK;
+                vf_fail(resp, VFS_RESULT_NOT_DIRECTORY);
+                return VFS_BACKEND_OK;
             }
             if (!src_is_dir && dst_is_dir) {
-                vf_fail(resp, MICROS_VFS_RESULT_IS_DIRECTORY);
-                return MICROS_VFS_BACKEND_OK;
+                vf_fail(resp, VFS_RESULT_IS_DIRECTORY);
+                return VFS_BACKEND_OK;
             }
             if (dst_is_dir) {
                 bool empty = false;
                 r = vf_dir_is_empty(state, io, vol, dst.first_cluster, &empty);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     vf_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
                 if (!empty) {
-                    vf_fail(resp, MICROS_VFS_RESULT_NOT_EMPTY);
-                    return MICROS_VFS_BACKEND_OK;
+                    vf_fail(resp, VFS_RESULT_NOT_EMPTY);
+                    return VFS_BACKEND_OK;
                 }
             }
             r = vf_dir_mark_deleted(
                 state, io, vol, new_p->first_cluster, dst.lfn_start_index, dst.entry_index
             );
-            if (r != MICROS_VFS_RESULT_OK) {
+            if (r != VFS_RESULT_OK) {
                 vf_fail(resp, r);
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
             size_t dst_active = 0U;
             if (vf_find_active_by_dirent(vol, new_p->first_cluster, dst.entry_index, &dst_active)) {
@@ -2450,7 +2450,7 @@ enum micros_vfs_backend_status vfs_vfat_call(
             }
             if (identical) {
                 resp->result = RAMFS_RESULT_OK;
-                return MICROS_VFS_BACKEND_OK;
+                return VFS_BACKEND_OK;
             }
         }
 
@@ -2466,16 +2466,16 @@ enum micros_vfs_backend_status vfs_vfat_call(
             src.first_cluster, src_is_dir ? 0U : src.size,
             src.mtime_date, src.mtime_time, &new_lfn_start, &new_ent_idx
         );
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             vf_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         r = vf_dir_mark_deleted(
             state, io, vol, old_p->first_cluster, src.lfn_start_index, src.entry_index
         );
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             vf_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         if (had_src_active) {
             vol->nodes[src_active].dir_cluster = new_p->first_cluster;
@@ -2486,7 +2486,7 @@ enum micros_vfs_backend_status vfs_vfat_call(
             uint8_t dd[FAT32_DIRENT_SIZE];
             bool past = false;
             if (vf_dir_read_raw_slot(state, io, vol, src.first_cluster, 1U, dd, &past)
-                    == MICROS_VFS_RESULT_OK
+                    == VFS_RESULT_OK
                 && !past && dd[0] == (uint8_t)'.' && dd[1] == (uint8_t)'.') {
                 uint32_t pref = new_p->is_root != 0U ? 0U : new_p->first_cluster;
                 vf_w16(dd + 20U, (uint16_t)(pref >> 16));
@@ -2495,27 +2495,27 @@ enum micros_vfs_backend_status vfs_vfat_call(
             }
         }
         resp->result = RAMFS_RESULT_OK;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
 
-    case MICROS_VFS_RAMFS_TRUNCATE: {
+    case VFS_RAMFS_TRUNCATE: {
         node = vf_resolve_node(state, req->node, &vol);
         if (node == NULL) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         if (vol->readonly != 0U) {
-            vf_fail(resp, MICROS_VFS_RESULT_READ_ONLY);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_READ_ONLY);
+            return VFS_BACKEND_OK;
         }
         if (node->is_dir != 0U) {
-            vf_fail(resp, MICROS_VFS_RESULT_IS_DIRECTORY);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_IS_DIRECTORY);
+            return VFS_BACKEND_OK;
         }
         uint64_t new_size = req->file_offset;
         if (new_size > VFS_VFAT_FILE_SIZE_MAX) {
-            vf_fail(resp, MICROS_VFS_RESULT_NO_SPACE);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NO_SPACE);
+            return VFS_BACKEND_OK;
         }
         uint32_t cbytes = vol->bpb.cluster_bytes;
         uint32_t keep = new_size == 0U ? 0U : (uint32_t)((new_size + cbytes - 1U) / cbytes);
@@ -2524,30 +2524,30 @@ enum micros_vfs_backend_status vfs_vfat_call(
             if (keep == 0U) {
                 if (node->first_cluster >= 2U) {
                     r = vf_free_chain(state, io, vol, node->first_cluster);
-                    if (r != MICROS_VFS_RESULT_OK) {
+                    if (r != VFS_RESULT_OK) {
                         vf_fail(resp, r);
-                        return MICROS_VFS_BACKEND_OK;
+                        return VFS_BACKEND_OK;
                     }
                     node->first_cluster = 0U;
                 }
             } else {
                 uint32_t last_keep = 0U;
                 r = vf_chain_nth(state, io, vol, node->first_cluster, keep - 1U, &last_keep, NULL);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     vf_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
                 if (last_keep >= 2U) {
                     uint32_t tail = 0U;
                     r = vf_fat_get(state, io, vol, last_keep, &tail);
-                    if (r != MICROS_VFS_RESULT_OK) {
+                    if (r != VFS_RESULT_OK) {
                         vf_fail(resp, r);
-                        return MICROS_VFS_BACKEND_OK;
+                        return VFS_BACKEND_OK;
                     }
                     r = vf_fat_set(state, io, vol, last_keep, FAT32_CLUSTER_EOC);
-                    if (r != MICROS_VFS_RESULT_OK) {
+                    if (r != VFS_RESULT_OK) {
                         vf_fail(resp, r);
-                        return MICROS_VFS_BACKEND_OK;
+                        return VFS_BACKEND_OK;
                     }
                     if (tail >= 2U && tail < FAT32_CLUSTER_EOC_MIN) {
                         (void)vf_free_chain(state, io, vol, tail);
@@ -2556,9 +2556,9 @@ enum micros_vfs_backend_status vfs_vfat_call(
                         r = vf_zero_cluster_tail(
                             state, io, vol, last_keep, (uint32_t)(new_size % cbytes)
                         );
-                        if (r != MICROS_VFS_RESULT_OK) {
+                        if (r != VFS_RESULT_OK) {
                             vf_fail(resp, r);
-                            return MICROS_VFS_BACKEND_OK;
+                            return VFS_BACKEND_OK;
                         }
                     }
                 }
@@ -2577,9 +2577,9 @@ enum micros_vfs_backend_status vfs_vfat_call(
                     ++cur_cnt;
                     uint32_t nxt = 0U;
                     r = vf_fat_get(state, io, vol, c, &nxt);
-                    if (r != MICROS_VFS_RESULT_OK) {
+                    if (r != VFS_RESULT_OK) {
                         vf_fail(resp, r);
-                        return MICROS_VFS_BACKEND_OK;
+                        return VFS_BACKEND_OK;
                     }
                     if (nxt >= FAT32_CLUSTER_EOC_MIN) {
                         reached_eoc = true;
@@ -2587,22 +2587,22 @@ enum micros_vfs_backend_status vfs_vfat_call(
                     }
                     if (nxt < 2U || nxt == FAT32_CLUSTER_BAD
                         || !fat32_cluster_is_valid(&vol->bpb, nxt)) {
-                        vf_fail(resp, MICROS_VFS_RESULT_IO);
-                        return MICROS_VFS_BACKEND_OK;
+                        vf_fail(resp, VFS_RESULT_IO);
+                        return VFS_BACKEND_OK;
                     }
                     c = nxt;
                 }
                 if (!reached_eoc) {
-                    vf_fail(resp, MICROS_VFS_RESULT_IO);
-                    return MICROS_VFS_BACKEND_OK;
+                    vf_fail(resp, VFS_RESULT_IO);
+                    return VFS_BACKEND_OK;
                 }
             }
             /* Zero trailing bytes in previous last partial cluster */
             if (node->size > 0U && (node->size % cbytes) != 0U && last_c >= 2U) {
                 r = vf_zero_cluster_tail(state, io, vol, last_c, node->size % cbytes);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     vf_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
             }
             uint32_t added_head_prev = last_c;
@@ -2610,7 +2610,7 @@ enum micros_vfs_backend_status vfs_vfat_call(
             while (cur_cnt < keep) {
                 uint32_t nc = 0U;
                 r = vf_alloc_cluster(state, io, vol, last_c, true, &nc);
-                if (r != MICROS_VFS_RESULT_OK) {
+                if (r != VFS_RESULT_OK) {
                     if (first_added >= 2U) {
                         if (added_head_prev >= 2U) {
                             (void)vf_fat_set(
@@ -2621,7 +2621,7 @@ enum micros_vfs_backend_status vfs_vfat_call(
                     }
                     node->first_cluster = orig_first;
                     vf_fail(resp, r);
-                    return MICROS_VFS_BACKEND_OK;
+                    return VFS_BACKEND_OK;
                 }
                 if (node->first_cluster < 2U) {
                     node->first_cluster = nc;
@@ -2636,29 +2636,29 @@ enum micros_vfs_backend_status vfs_vfat_call(
         node->size = (uint32_t)new_size;
         vf_now_dos(state, &node->mtime_date, &node->mtime_time);
         r = vf_sync_node_dirent(state, io, vol, node);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             vf_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         resp->result = RAMFS_RESULT_OK;
         resp->file_size = node->size;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
 
-    case MICROS_VFS_RAMFS_SETATTR: {
+    case VFS_RAMFS_SETATTR: {
         node = vf_resolve_node(state, req->node, &vol);
         if (node == NULL) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         if (vol->readonly != 0U) {
-            vf_fail(resp, MICROS_VFS_RESULT_READ_ONLY);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_READ_ONLY);
+            return VFS_BACKEND_OK;
         }
         if (((req->attr_mask & RAMFS_SETATTR_UID) != 0U && req->uid != 0U)
             || ((req->attr_mask & RAMFS_SETATTR_GID) != 0U && req->gid != 0U)) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_SUPPORTED);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_SUPPORTED);
+            return VFS_BACKEND_OK;
         }
         if ((req->attr_mask & RAMFS_SETATTR_MODE) != 0U && node->is_dir == 0U) {
             if ((req->mode & UINT32_C(0222)) == 0U) {
@@ -2675,30 +2675,30 @@ enum micros_vfs_backend_status vfs_vfat_call(
             );
         }
         r = vf_sync_node_dirent(state, io, vol, node);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             vf_fail(resp, r);
-            return MICROS_VFS_BACKEND_OK;
+            return VFS_BACKEND_OK;
         }
         resp->result = RAMFS_RESULT_OK;
         resp->mode = node->mode;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
 
-    case MICROS_VFS_RAMFS_FSYNC: {
+    case VFS_RAMFS_FSYNC: {
         r = vfs_vfat_fsync(state, io, req->node);
-        if (r != MICROS_VFS_RESULT_OK) {
+        if (r != VFS_RESULT_OK) {
             vf_fail(resp, r);
         } else {
             resp->result = RAMFS_RESULT_OK;
         }
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
 
-    case MICROS_VFS_RAMFS_STAT_META: {
+    case VFS_RAMFS_STAT_META: {
         node = vf_resolve_node(state, req->node, &vol);
         if (node == NULL) {
-            vf_fail(resp, MICROS_VFS_RESULT_NOT_FOUND);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NOT_FOUND);
+            return VFS_BACKEND_OK;
         }
         uint64_t mtime_ns = (uint64_t)fat32_dos_to_unix(node->mtime_date, node->mtime_time)
             * UINT64_C(1000000000);
@@ -2709,14 +2709,14 @@ enum micros_vfs_backend_status vfs_vfat_call(
         resp->position = mtime_ns;
         resp->count = node->is_dir != 0U ? 2U : 1U;
         resp->mode = node->mode;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
 
-    case MICROS_VFS_RAMFS_STATVFS: {
+    case VFS_RAMFS_STATVFS: {
         vol = vf_vol_for_node(state, req->node);
         if (vol == NULL) {
-            vf_fail(resp, MICROS_VFS_RESULT_NO_DEVICE);
-            return MICROS_VFS_BACKEND_OK;
+            vf_fail(resp, VFS_RESULT_NO_DEVICE);
+            return VFS_BACKEND_OK;
         }
         uint32_t bfree = vol->free_clusters;
         if (bfree > vol->bpb.data_clusters) {
@@ -2724,24 +2724,24 @@ enum micros_vfs_backend_status vfs_vfat_call(
         }
         resp->result = RAMFS_RESULT_OK;
         resp->mode = vol->bpb.cluster_bytes;
-        resp->count = MICROS_VFS_NAME_MAX;
+        resp->count = VFS_NAME_MAX;
         resp->node = ((uint64_t)vol->bpb.data_clusters << 32) | (uint64_t)bfree;
         resp->file_size = ((uint64_t)vol->bpb.data_clusters << 32) | (uint64_t)bfree;
         resp->position = (uint64_t)bfree;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
 
-    case MICROS_VFS_RAMFS_SYMLINK:
-    case MICROS_VFS_RAMFS_READLINK:
-    case MICROS_VFS_RAMFS_LINK:
-    case MICROS_VFS_RAMFS_MKFIFO:
-    case MICROS_VFS_RAMFS_MKSOCK:
-        vf_fail(resp, MICROS_VFS_RESULT_NOT_SUPPORTED);
-        return MICROS_VFS_BACKEND_OK;
+    case VFS_RAMFS_SYMLINK:
+    case VFS_RAMFS_READLINK:
+    case VFS_RAMFS_LINK:
+    case VFS_RAMFS_MKFIFO:
+    case VFS_RAMFS_MKSOCK:
+        vf_fail(resp, VFS_RESULT_NOT_SUPPORTED);
+        return VFS_BACKEND_OK;
 
-    case MICROS_VFS_RAMFS_MOUNT:
-    case MICROS_VFS_RAMFS_UNMOUNT:
+    case VFS_RAMFS_MOUNT:
+    case VFS_RAMFS_UNMOUNT:
     default:
-        return MICROS_VFS_BACKEND_INVARIANT;
+        return VFS_BACKEND_INVARIANT;
     }
 }

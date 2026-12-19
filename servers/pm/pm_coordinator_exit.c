@@ -64,9 +64,9 @@ static enum pm_coordinator_error release_vfs_process(
     struct pm_coordinator_control_result result;
 
     if (pm_coordinator_vfs_exchange(
-        exit->coordinator, exit->backend, exit->context, MICROS_VFS_CONTROL_EXIT_PROCESS,
+        exit->coordinator, exit->backend, exit->context, VFS_CONTROL_EXIT_PROCESS,
         arguments, &result
-    ) != PM_COORDINATOR_OK || result.result != MICROS_VFS_CONTROL_RESULT_OK) {
+    ) != PM_COORDINATOR_OK || result.result != VFS_CONTROL_RESULT_OK) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
     return PM_COORDINATOR_OK;

@@ -69,19 +69,19 @@ static bool test_errno_and_strerror(void)
         && micros_posix_errno_from_pm(PM_RESULT_ACCESS) == MICROS_POSIX_EPERM
         && micros_posix_errno_from_pm(PM_RESULT_INTERRUPTED) == MICROS_POSIX_EINTR
         && micros_posix_errno_from_pm(PM_RESULT_NOT_TTY) == MICROS_POSIX_ENOTTY
-        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NOT_FOUND) == MICROS_POSIX_ENOENT
-        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_EXISTS) == MICROS_POSIX_EEXIST
-        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_ACCESS) == MICROS_POSIX_EACCES
-        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_DESCRIPTOR) == MICROS_POSIX_EBADF
-        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_BROKEN_PIPE) == MICROS_POSIX_EPIPE
-        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NO_DEVICE) == MICROS_POSIX_ENXIO
-        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_AGAIN) == MICROS_POSIX_EAGAIN
-        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NOT_EMPTY) == MICROS_POSIX_ENOTEMPTY
-        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_LOOP) == MICROS_POSIX_ELOOP
-        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_DEADLK) == MICROS_POSIX_EDEADLK
-        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NO_LOCKS) == MICROS_POSIX_ENOLCK
-        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_OVERFLOW) == MICROS_POSIX_EOVERFLOW
-        && micros_posix_errno_from_vfs(MICROS_VFS_RESULT_PERM) == MICROS_POSIX_EPERM
+        && micros_posix_errno_from_vfs(VFS_RESULT_NOT_FOUND) == MICROS_POSIX_ENOENT
+        && micros_posix_errno_from_vfs(VFS_RESULT_EXISTS) == MICROS_POSIX_EEXIST
+        && micros_posix_errno_from_vfs(VFS_RESULT_ACCESS) == MICROS_POSIX_EACCES
+        && micros_posix_errno_from_vfs(VFS_RESULT_DESCRIPTOR) == MICROS_POSIX_EBADF
+        && micros_posix_errno_from_vfs(VFS_RESULT_BROKEN_PIPE) == MICROS_POSIX_EPIPE
+        && micros_posix_errno_from_vfs(VFS_RESULT_NO_DEVICE) == MICROS_POSIX_ENXIO
+        && micros_posix_errno_from_vfs(VFS_RESULT_AGAIN) == MICROS_POSIX_EAGAIN
+        && micros_posix_errno_from_vfs(VFS_RESULT_NOT_EMPTY) == MICROS_POSIX_ENOTEMPTY
+        && micros_posix_errno_from_vfs(VFS_RESULT_LOOP) == MICROS_POSIX_ELOOP
+        && micros_posix_errno_from_vfs(VFS_RESULT_DEADLK) == MICROS_POSIX_EDEADLK
+        && micros_posix_errno_from_vfs(VFS_RESULT_NO_LOCKS) == MICROS_POSIX_ENOLCK
+        && micros_posix_errno_from_vfs(VFS_RESULT_OVERFLOW) == MICROS_POSIX_EOVERFLOW
+        && micros_posix_errno_from_vfs(VFS_RESULT_PERM) == MICROS_POSIX_EPERM
         && micros_posix_errno_from_vfs((enum micros_vfs_result)INT_MIN) == MICROS_POSIX_EINVAL
         && micros_posix_errno_from_pm((enum micros_pm_result)INT_MIN) == MICROS_POSIX_EINVAL
         && micros_posix_errno_from_vm((enum vm_user_result)INT_MIN) == MICROS_POSIX_EINVAL
@@ -944,17 +944,17 @@ static bool test_socket_net_core_and_errnos(void)
     char buf[64];
     uint16_t port = 0;
 
-    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NOT_SOCK) == MICROS_POSIX_ENOTSOCK);
-    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_ADDR_IN_USE) == MICROS_POSIX_EADDRINUSE);
-    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_CONN_REFUSED) == MICROS_POSIX_ECONNREFUSED);
-    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_CONN_RESET) == MICROS_POSIX_ECONNRESET);
-    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_IN_PROGRESS) == MICROS_POSIX_EINPROGRESS);
-    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_ALREADY) == MICROS_POSIX_EALREADY);
-    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_IS_CONN) == MICROS_POSIX_EISCONN);
-    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NOT_CONN) == MICROS_POSIX_ENOTCONN);
-    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_MSG_SIZE) == MICROS_POSIX_EMSGSIZE);
-    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_AF_NO_SUPPORT) == MICROS_POSIX_EAFNOSUPPORT);
-    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_NO_PROTO_OPT) == MICROS_POSIX_ENOPROTOOPT);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(VFS_RESULT_NOT_SOCK) == MICROS_POSIX_ENOTSOCK);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(VFS_RESULT_ADDR_IN_USE) == MICROS_POSIX_EADDRINUSE);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(VFS_RESULT_CONN_REFUSED) == MICROS_POSIX_ECONNREFUSED);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(VFS_RESULT_CONN_RESET) == MICROS_POSIX_ECONNRESET);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(VFS_RESULT_IN_PROGRESS) == MICROS_POSIX_EINPROGRESS);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(VFS_RESULT_ALREADY) == MICROS_POSIX_EALREADY);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(VFS_RESULT_IS_CONN) == MICROS_POSIX_EISCONN);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(VFS_RESULT_NOT_CONN) == MICROS_POSIX_ENOTCONN);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(VFS_RESULT_MSG_SIZE) == MICROS_POSIX_EMSGSIZE);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(VFS_RESULT_AF_NO_SUPPORT) == MICROS_POSIX_EAFNOSUPPORT);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(VFS_RESULT_NO_PROTO_OPT) == MICROS_POSIX_ENOPROTOOPT);
     EXPECT_TRUE(strcmp(micros_posix_strerror_text(MICROS_POSIX_ECONNREFUSED), "Connection refused") == 0);
     EXPECT_TRUE(strcmp(micros_posix_strerror_text(MICROS_POSIX_EADDRINUSE), "Address already in use") == 0);
 
@@ -1012,7 +1012,7 @@ static bool test_pm_rusage_and_ptrace_contracts(void)
     EXPECT_TRUE(micros_posix_errno_from_pm(PM_RESULT_MALFORMED) == MICROS_POSIX_EINVAL);
     EXPECT_TRUE(micros_posix_errno_from_pm(PM_RESULT_STATE) == MICROS_POSIX_EPERM);
     EXPECT_TRUE(micros_posix_errno_from_pm(PM_RESULT_IO) == MICROS_POSIX_EIO);
-    EXPECT_TRUE(micros_posix_errno_from_vfs(MICROS_VFS_RESULT_READ_ONLY) == MICROS_POSIX_EROFS);
+    EXPECT_TRUE(micros_posix_errno_from_vfs(VFS_RESULT_READ_ONLY) == MICROS_POSIX_EROFS);
     EXPECT_TRUE(PM_EXIT_FLAG_COREDUMP == 0x80);
     EXPECT_TRUE(sizeof(struct pm_rusage_snapshot) == PM_RUSAGE_SNAPSHOT_SIZE);
     {

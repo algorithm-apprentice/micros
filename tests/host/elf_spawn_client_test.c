@@ -93,16 +93,16 @@ static void client_test_pm_reply(struct micros_ipc_message *message, uint32_t ty
 
 static void client_test_vfs_reply(struct micros_ipc_message *message, uint32_t type)
 {
-    message->type = MICROS_VFS_MESSAGE_RESULT;
-    client_test_write_u32(message->payload, MICROS_VFS_PROTOCOL_VERSION);
+    message->type = VFS_MESSAGE_RESULT;
+    client_test_write_u32(message->payload, VFS_PROTOCOL_VERSION);
     client_test_write_u32(message->payload + 4, type);
-    if (type == MICROS_VFS_MESSAGE_OPEN) {
+    if (type == VFS_MESSAGE_OPEN) {
         client_test_write_u32(message->payload + 16, 3);
         client_test_write_u32(message->payload + 20, UINT32_C(0x8000) | UINT32_C(0444));
-    } else if (type == MICROS_VFS_MESSAGE_WRITE) {
+    } else if (type == VFS_MESSAGE_WRITE) {
         client_test_write_u64(message->payload + 24,
             client_test_read_u32(client_context.sent.payload + 24));
-    } else if (type == MICROS_VFS_MESSAGE_READ) {
+    } else if (type == VFS_MESSAGE_READ) {
         memcpy((void *)client_context.base, MICROS_ELF_SPAWN_DATA,
                sizeof(MICROS_ELF_SPAWN_DATA) - 1);
         client_test_write_u64(message->payload + 24, sizeof(MICROS_ELF_SPAWN_DATA) - 1);

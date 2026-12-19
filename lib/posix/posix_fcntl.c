@@ -24,9 +24,9 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
         return false;
     }
     static const uint8_t acc_map[3] = {
-        MICROS_VFS_OPEN_READ,
-        MICROS_VFS_OPEN_WRITE,
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE,
+        VFS_OPEN_READ,
+        VFS_OPEN_WRITE,
+        VFS_OPEN_READ | VFS_OPEN_WRITE,
     };
     static const uint8_t flag_bits[10][2] = {
         {6U, 2U},   /* O_CREAT -> MICROS_VFS_OPEN_CREATE */
@@ -42,20 +42,20 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
     };
 
     _Static_assert(
-        O_CREAT == (1 << 6) && MICROS_VFS_OPEN_CREATE == (1U << 2)
-            && O_EXCL == (1 << 7) && MICROS_VFS_OPEN_EXCLUSIVE == (1U << 3)
-            && O_NOCTTY == (1 << 8) && MICROS_VFS_OPEN_NOCTTY == (1U << 9)
-            && O_TRUNC == (1 << 9) && MICROS_VFS_OPEN_TRUNC == (1U << 6)
-            && O_APPEND == (1 << 10) && MICROS_VFS_OPEN_APPEND == (1U << 7)
-            && O_NONBLOCK == (1 << 11) && MICROS_VFS_OPEN_NONBLOCK == (1U << 8)
-            && O_DIRECTORY == (1 << 16) && MICROS_VFS_OPEN_DIRECTORY == (1U << 4)
-            && O_NOFOLLOW == (1 << 17) && MICROS_VFS_OPEN_NOFOLLOW == (1U << 10)
-            && O_CLOFORK == (1 << 18) && MICROS_VFS_OPEN_CLOFORK == (1U << 11)
-            && O_CLOEXEC == (1 << 19) && MICROS_VFS_OPEN_CLOEXEC == (1U << 5),
+        O_CREAT == (1 << 6) && VFS_OPEN_CREATE == (1U << 2)
+            && O_EXCL == (1 << 7) && VFS_OPEN_EXCLUSIVE == (1U << 3)
+            && O_NOCTTY == (1 << 8) && VFS_OPEN_NOCTTY == (1U << 9)
+            && O_TRUNC == (1 << 9) && VFS_OPEN_TRUNC == (1U << 6)
+            && O_APPEND == (1 << 10) && VFS_OPEN_APPEND == (1U << 7)
+            && O_NONBLOCK == (1 << 11) && VFS_OPEN_NONBLOCK == (1U << 8)
+            && O_DIRECTORY == (1 << 16) && VFS_OPEN_DIRECTORY == (1U << 4)
+            && O_NOFOLLOW == (1 << 17) && VFS_OPEN_NOFOLLOW == (1U << 10)
+            && O_CLOFORK == (1 << 18) && VFS_OPEN_CLOFORK == (1U << 11)
+            && O_CLOEXEC == (1 << 19) && VFS_OPEN_CLOEXEC == (1U << 5),
         "open flag bit map mismatch"
     );
     if (acc == O_EXEC) {
-        out = MICROS_VFS_OPEN_EXEC;
+        out = VFS_OPEN_EXEC;
     } else if ((unsigned int)acc < 3U) {
         out = acc_map[acc];
     } else {
@@ -67,12 +67,12 @@ static bool fcn_translate_open_flags(int oflag, uint32_t *vfs_flags_out)
         }
     }
     if ((oflag & O_SYNC) == O_SYNC) {
-        out |= MICROS_VFS_OPEN_SYNC | MICROS_VFS_OPEN_DSYNC;
+        out |= VFS_OPEN_SYNC | VFS_OPEN_DSYNC;
     } else if ((oflag & O_DSYNC) != 0) {
-        out |= MICROS_VFS_OPEN_DSYNC;
+        out |= VFS_OPEN_DSYNC;
     }
     if ((oflag & O_RSYNC) != 0) {
-        out |= MICROS_VFS_OPEN_RSYNC;
+        out |= VFS_OPEN_RSYNC;
     }
     *vfs_flags_out = out;
     return true;
@@ -83,24 +83,24 @@ static int fcn_reverse_fl(uint32_t vfs_flags)
     int out;
 
     _Static_assert(
-        O_APPEND == (MICROS_VFS_OPEN_APPEND << 3)
-            && O_NONBLOCK == (MICROS_VFS_OPEN_NONBLOCK << 3),
+        O_APPEND == (VFS_OPEN_APPEND << 3)
+            && O_NONBLOCK == (VFS_OPEN_NONBLOCK << 3),
         "O_APPEND/O_NONBLOCK shift mismatch"
     );
-    if ((vfs_flags & MICROS_VFS_OPEN_EXEC) != 0) {
+    if ((vfs_flags & VFS_OPEN_EXEC) != 0) {
         out = O_EXEC;
-    } else if ((vfs_flags & MICROS_VFS_OPEN_WRITE) != 0) {
-        out = (vfs_flags & MICROS_VFS_OPEN_READ) != 0 ? O_RDWR : O_WRONLY;
+    } else if ((vfs_flags & VFS_OPEN_WRITE) != 0) {
+        out = (vfs_flags & VFS_OPEN_READ) != 0 ? O_RDWR : O_WRONLY;
     } else {
         out = O_RDONLY;
     }
-    out |= (int)((vfs_flags & (MICROS_VFS_OPEN_APPEND | MICROS_VFS_OPEN_NONBLOCK)) << 3);
-    if ((vfs_flags & MICROS_VFS_OPEN_SYNC) != 0) {
+    out |= (int)((vfs_flags & (VFS_OPEN_APPEND | VFS_OPEN_NONBLOCK)) << 3);
+    if ((vfs_flags & VFS_OPEN_SYNC) != 0) {
         out |= O_SYNC;
-    } else if ((vfs_flags & MICROS_VFS_OPEN_DSYNC) != 0) {
+    } else if ((vfs_flags & VFS_OPEN_DSYNC) != 0) {
         out |= O_DSYNC;
     }
-    if ((vfs_flags & MICROS_VFS_OPEN_RSYNC) != 0) {
+    if ((vfs_flags & VFS_OPEN_RSYNC) != 0) {
         out |= O_RSYNC;
     }
     return out;
@@ -134,7 +134,7 @@ static int fcn_open_impl(int dirfd_arg, const char *path, int oflag, mode_t mode
         (oflag & O_CREAT) != 0 ? (mode & UINT32_C(0777)) : 0U, &res
     );
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, res.result);
     }
     return (int)res.descriptor;
@@ -194,31 +194,31 @@ int fcntl(int fd, int cmd, ...)
         uint32_t vfs_arg = 0;
 
         _Static_assert(
-            F_GETFD == MICROS_VFS_FCNTL_GETFD && F_SETFD == MICROS_VFS_FCNTL_SETFD
-                && F_GETFL == MICROS_VFS_FCNTL_GETFL && F_SETFL == MICROS_VFS_FCNTL_SETFL
-                && FD_CLOEXEC == MICROS_VFS_FD_CLOEXEC && FD_CLOFORK == MICROS_VFS_FD_CLOFORK,
+            F_GETFD == VFS_FCNTL_GETFD && F_SETFD == VFS_FCNTL_SETFD
+                && F_GETFL == VFS_FCNTL_GETFL && F_SETFL == VFS_FCNTL_SETFL
+                && FD_CLOEXEC == VFS_FD_CLOEXEC && FD_CLOFORK == VFS_FD_CLOFORK,
             "fcntl/FD_CLO* mapping"
         );
         if (cmd == F_SETFD) {
-            vfs_arg = (uint32_t)arg & (MICROS_VFS_FD_CLOEXEC | MICROS_VFS_FD_CLOFORK);
+            vfs_arg = (uint32_t)arg & (VFS_FD_CLOEXEC | VFS_FD_CLOFORK);
         } else if (cmd == F_SETFL) {
             vfs_arg = (uint32_t)(arg & (O_APPEND | O_NONBLOCK)) >> 3;
         }
         err = micros_application_fcntl(
-            (uint32_t)fd, (enum micros_vfs_fcntl_command)cmd, vfs_arg, &res
+            (uint32_t)fd, (enum vfs_fcntl_command)cmd, vfs_arg, &res
         );
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
             goto vfs_fail;
         }
         if (cmd == F_GETFD) {
-            return (int)(res.descriptor & (MICROS_VFS_FD_CLOEXEC | MICROS_VFS_FD_CLOFORK));
+            return (int)(res.descriptor & (VFS_FD_CLOEXEC | VFS_FD_CLOFORK));
         }
         return cmd == F_GETFL ? fcn_reverse_fl(res.descriptor) : 0;
     }
     if ((cmd >= F_GETLK && cmd <= F_SETLKW) || (cmd >= F_OFD_GETLK && cmd <= F_OFD_SETLKW)) {
         va_list ap;
         struct flock *fl;
-        enum micros_vfs_flock_command vcmd;
+        enum vfs_flock_command vcmd;
         bool is_ofd = cmd >= F_OFD_GETLK;
 
         _Static_assert(F_SETLK == F_GETLK + 1 && F_SETLKW == F_GETLK + 2, "F_*LK spacing");
@@ -227,20 +227,20 @@ int fcntl(int fd, int cmd, ...)
             "F_OFD_*LK spacing"
         );
         _Static_assert(
-            MICROS_VFS_FLOCK_SETLK == MICROS_VFS_FLOCK_GETLK + 1
-                && MICROS_VFS_FLOCK_SETLKW == MICROS_VFS_FLOCK_GETLK + 2
-                && MICROS_VFS_FLOCK_OFD_SETLK == MICROS_VFS_FLOCK_OFD_GETLK + 1
-                && MICROS_VFS_FLOCK_OFD_SETLKW == MICROS_VFS_FLOCK_OFD_GETLK + 2,
+            VFS_FLOCK_SETLK == VFS_FLOCK_GETLK + 1
+                && VFS_FLOCK_SETLKW == VFS_FLOCK_GETLK + 2
+                && VFS_FLOCK_OFD_SETLK == VFS_FLOCK_OFD_GETLK + 1
+                && VFS_FLOCK_OFD_SETLKW == VFS_FLOCK_OFD_GETLK + 2,
             "VFS FLOCK spacing"
         );
         _Static_assert(
             F_RDLCK == 0 && F_WRLCK == 1 && F_UNLCK == 2
-                && MICROS_VFS_LOCK_RD == 1 && MICROS_VFS_LOCK_WR == 2 && MICROS_VFS_LOCK_UN == 3,
+                && VFS_LOCK_RD == 1 && VFS_LOCK_WR == 2 && VFS_LOCK_UN == 3,
             "lock type spacing"
         );
         _Static_assert(
-            SEEK_SET == MICROS_VFS_SEEK_SET && SEEK_CUR == MICROS_VFS_SEEK_CUR
-                && SEEK_END == MICROS_VFS_SEEK_END,
+            SEEK_SET == VFS_SEEK_SET && SEEK_CUR == VFS_SEEK_CUR
+                && SEEK_END == VFS_SEEK_END,
             "seek whence spacing"
         );
         va_start(ap, cmd);
@@ -254,22 +254,22 @@ int fcntl(int fd, int cmd, ...)
             || fl->l_whence < SEEK_SET || fl->l_whence > SEEK_END) {
             goto einval;
         }
-        vcmd = (enum micros_vfs_flock_command)(is_ofd
-            ? (MICROS_VFS_FLOCK_OFD_GETLK + (cmd - F_OFD_GETLK))
-            : (MICROS_VFS_FLOCK_GETLK + (cmd - F_GETLK)));
+        vcmd = (enum vfs_flock_command)(is_ofd
+            ? (VFS_FLOCK_OFD_GETLK + (cmd - F_OFD_GETLK))
+            : (VFS_FLOCK_GETLK + (cmd - F_GETLK)));
         err = micros_application_flock(
-            (uint32_t)fd, vcmd, (enum micros_vfs_lock_type)(fl->l_type + 1),
-            (enum micros_vfs_seek_whence)fl->l_whence, (int64_t)fl->l_start, (int64_t)fl->l_len,
+            (uint32_t)fd, vcmd, (enum vfs_lock_type)(fl->l_type + 1),
+            (enum vfs_seek_whence)fl->l_whence, (int64_t)fl->l_start, (int64_t)fl->l_len,
             &res
         );
-        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != MICROS_VFS_RESULT_OK) {
+        if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
             goto vfs_fail;
         }
         if (cmd == F_GETLK || cmd == F_OFD_GETLK) {
-            if (res.descriptor == MICROS_VFS_LOCK_UN) {
+            if (res.descriptor == VFS_LOCK_UN) {
                 fl->l_type = F_UNLCK;
             } else {
-                fl->l_type = res.descriptor == MICROS_VFS_LOCK_RD ? F_RDLCK : F_WRLCK;
+                fl->l_type = res.descriptor == VFS_LOCK_RD ? F_RDLCK : F_WRLCK;
                 fl->l_whence = SEEK_SET;
                 fl->l_start = (off_t)res.position;
                 fl->l_len = (off_t)res.count;
@@ -283,7 +283,7 @@ int fcntl(int fd, int cmd, ...)
 
         _Static_assert(
             F_DUPFD_CLOFORK == F_DUPFD_CLOEXEC + 1
-                && MICROS_VFS_FD_CLOEXEC == 1U && MICROS_VFS_FD_CLOFORK == 2U,
+                && VFS_FD_CLOEXEC == 1U && VFS_FD_CLOFORK == 2U,
             "F_DUPFD_CLO* mapping"
         );
         if (arg < 0 || arg >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
@@ -293,16 +293,16 @@ int fcntl(int fd, int cmd, ...)
         if (err != MICROS_APPLICATION_CLIENT_OK) {
             goto vfs_fail;
         }
-        if (res.result == MICROS_VFS_RESULT_RANGE) {
+        if (res.result == VFS_RESULT_RANGE) {
             goto einval;
         }
         if (
-            res.result == MICROS_VFS_RESULT_NO_SPACE
-            || res.result == MICROS_VFS_RESULT_DESCRIPTOR_LIMIT
+            res.result == VFS_RESULT_NO_SPACE
+            || res.result == VFS_RESULT_DESCRIPTOR_LIMIT
         ) {
             return micros_posix_set_errno(EMFILE);
         }
-        if (res.result != MICROS_VFS_RESULT_OK) {
+        if (res.result != VFS_RESULT_OK) {
             goto vfs_fail;
         }
         return (int)res.descriptor;

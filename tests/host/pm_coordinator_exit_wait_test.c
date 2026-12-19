@@ -442,9 +442,9 @@ static micros_runtime_result_t sig_mock_call(
     uint32_t cmd = (uint32_t)msg->payload[4] | ((uint32_t)msg->payload[5] << 8)
         | ((uint32_t)msg->payload[6] << 16) | ((uint32_t)msg->payload[7] << 24);
     uint32_t version = peer == ctx->coordinator->bindings.vfs
-        ? MICROS_VFS_PROTOCOL_VERSION : VM_CONTROL_PROTOCOL_VERSION;
+        ? VFS_PROTOCOL_VERSION : VM_CONTROL_PROTOCOL_VERSION;
     uint32_t rep_type = peer == ctx->coordinator->bindings.vfs
-        ? MICROS_VFS_MESSAGE_PM_CONTROL_RESULT : VM_MESSAGE_PM_CONTROL_RESULT;
+        ? VFS_MESSAGE_PM_CONTROL_RESULT : VM_MESSAGE_PM_CONTROL_RESULT;
 
     int32_t status_code = 0;
     uint64_t out0 = 0;
@@ -452,7 +452,7 @@ static micros_runtime_result_t sig_mock_call(
     uint64_t out2 = 0;
 
     if (peer == ctx->coordinator->bindings.vfs) {
-        if (cmd == MICROS_VFS_CONTROL_INTERRUPT_PROCESS) {
+        if (cmd == VFS_CONTROL_INTERRUPT_PROCESS) {
             ++ctx->vfs_interrupt_count;
             ctx->last_vfs_interrupt_mode = (uint32_t)msg->payload[8]
                 | ((uint32_t)msg->payload[9] << 8)
@@ -462,18 +462,18 @@ static micros_runtime_result_t sig_mock_call(
                 | ((uint32_t)msg->payload[17] << 8)
                 | ((uint32_t)msg->payload[18] << 16)
                 | ((uint32_t)msg->payload[19] << 24);
-        } else if (cmd == MICROS_VFS_CONTROL_CHECK_TTY) {
+        } else if (cmd == VFS_CONTROL_CHECK_TTY) {
             status_code = ctx->check_tty_result;
             out0 = ctx->pty_session;
             out1 = ctx->pty_foreground;
-        } else if (cmd == MICROS_VFS_CONTROL_PTY_JOB && ctx->pty_signals != 0) {
+        } else if (cmd == VFS_CONTROL_PTY_JOB && ctx->pty_signals != 0) {
             out0 = ctx->pty_session;
             out1 = ctx->pty_foreground;
             out2 = ctx->pty_signals;
             ctx->pty_signals = 0;
-        } else if (cmd == MICROS_VFS_CONTROL_SYNC_JOB_STATE) {
+        } else if (cmd == VFS_CONTROL_SYNC_JOB_STATE) {
             ++ctx->vfs_sync_count;
-        } else if (cmd == MICROS_VFS_CONTROL_SYNC_CLOCK) {
+        } else if (cmd == VFS_CONTROL_SYNC_CLOCK) {
             uint64_t raw = 0;
 
             for (size_t i = 0; i < 8; ++i) {
@@ -482,21 +482,21 @@ static micros_runtime_result_t sig_mock_call(
             ++ctx->vfs_clock_sync_count;
             ctx->last_vfs_clock_offset = raw <= INT64_MAX
                 ? (int64_t)raw : -1 - (int64_t)(UINT64_MAX - raw);
-        } else if (cmd == MICROS_VFS_CONTROL_POP_BG_TTIN) {
+        } else if (cmd == VFS_CONTROL_POP_BG_TTIN) {
             uint64_t action = (uint32_t)msg->payload[8] | ((uint32_t)msg->payload[9] << 8);
 
-            if (action == MICROS_VFS_BG_TTIN_PEEK) {
+            if (action == VFS_BG_TTIN_PEEK) {
                 out0 = ctx->pending_bg_ttin_ep;
                 out1 = out0 != 0 ? ctx->pending_bg_ttin_flags : 0;
-            } else if (action == MICROS_VFS_BG_TTIN_REPLY_IO) {
+            } else if (action == VFS_BG_TTIN_REPLY_IO) {
                 ++ctx->bg_ttin_reply_io_count;
                 ctx->pending_bg_ttin_ep = 0;
                 ctx->pending_bg_ttin_flags = 0;
-            } else if (action == MICROS_VFS_BG_TTIN_REPLY_EINTR) {
+            } else if (action == VFS_BG_TTIN_REPLY_EINTR) {
                 ++ctx->bg_ttin_reply_eintr_count;
                 ctx->pending_bg_ttin_ep = 0;
                 ctx->pending_bg_ttin_flags = 0;
-            } else if (action == MICROS_VFS_BG_TTIN_REPLY_ALLOW) {
+            } else if (action == VFS_BG_TTIN_REPLY_ALLOW) {
                 ++ctx->bg_ttin_reply_allow_count;
                 ctx->pending_bg_ttin_ep = 0;
                 ctx->pending_bg_ttin_flags = 0;
@@ -816,7 +816,7 @@ static bool coordinator_signal_full_lifecycle(void)
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && ctx.vfs_interrupt_count == 1
-        && ctx.last_vfs_interrupt_mode == MICROS_VFS_INTERRUPT_ALL
+        && ctx.last_vfs_interrupt_mode == VFS_INTERRUPT_ALL
         && ctx.kill_count == 1
         && fixture.table.records[child3.slot].state == PM_PROCESS_ZOMBIE
         && fixture.table.records[child3.slot].exit_kind == PM_EXIT_SIGNALED
@@ -1153,7 +1153,7 @@ static bool coordinator_job_control_lifecycle(void)
      * which orphans stopped child c3 (pgid=3) -> c3 gets SIGHUP+SIGCONT and terminates with SIGHUP! */
     COORDINATOR_EXPECT(
         pm_coordinator_vfs_notification(
-            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_SIGINT
+            &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_SIGINT
         ) == PM_COORDINATOR_OK
         && fixture.table.records[1].state == PM_PROCESS_ZOMBIE
         && fixture.table.records[1].exit_kind == PM_EXIT_SIGNALED
@@ -1210,7 +1210,7 @@ static bool pty_group_change_and_orphan_signals(void)
     ctx.pty_session = 2;
     ctx.pty_foreground = 2;
     ctx.pty_signals = TTY_EVENT_SIGTSTP;
-    COORDINATOR_EXPECT(pm_coordinator_vfs_notification(&fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_PTY)
+    COORDINATOR_EXPECT(pm_coordinator_vfs_notification(&fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_PTY)
         == PM_COORDINATOR_OK && ctx.stop_count == 0 && leader->signals.pending == 0);
 
     request = exit_wait_test_message(leader->endpoint, PM_MESSAGE_SIGACTION, 3501, 0);
@@ -1221,7 +1221,7 @@ static bool pty_group_change_and_orphan_signals(void)
     COORDINATOR_EXPECT(pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &request, &response)
         == PM_COORDINATOR_OK && read_u32_sig(&response.message.payload[8]) == PM_RESULT_OK);
     ctx.pty_signals = TTY_EVENT_SIGTSTP;
-    COORDINATOR_EXPECT(pm_coordinator_vfs_notification(&fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_PTY)
+    COORDINATOR_EXPECT(pm_coordinator_vfs_notification(&fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_PTY)
         == PM_COORDINATOR_OK && ctx.stop_count == 0 && ctx.last_stage_ep == leader->endpoint
         && ctx.last_stage.signo == MICROS_SIGTSTP);
 
@@ -1301,7 +1301,7 @@ static bool coordinator_job_control_edge_cases(void)
     COORDINATOR_EXPECT(
         pm_table_validate(&fixture.table) == PM_MODEL_OK
         && pm_coordinator_vfs_notification(
-            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_SIGINT
+            &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_SIGINT
         ) == PM_COORDINATOR_OK
     );
 
@@ -1347,7 +1347,7 @@ static bool coordinator_job_control_edge_cases(void)
     ctx.vfs_interrupt_count = 0;
     COORDINATOR_EXPECT(
         pm_coordinator_vfs_notification(
-            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+            &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_BG_TTIN
         ) == PM_COORDINATOR_OK
         && ctx.bg_ttin_reply_eintr_count == 1
         && ctx.bg_ttin_reply_io_count == 0
@@ -1355,13 +1355,13 @@ static bool coordinator_job_control_edge_cases(void)
         && fixture.table.records[p3.slot].signals.stop_signal == MICROS_SIGTTIN
         && (fixture.table.records[p5.slot].signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0
         && ctx.vfs_interrupt_count >= 1
-        && ctx.last_vfs_interrupt_mode == MICROS_VFS_INTERRUPT_CONSOLE_ONLY
+        && ctx.last_vfs_interrupt_mode == VFS_INTERRUPT_CONSOLE_ONLY
     );
     ctx.pending_bg_ttin_ep = ep2;
     ctx.stop_count = 0;
     COORDINATOR_EXPECT(
         pm_coordinator_vfs_notification(
-            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+            &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_BG_TTIN
         ) == PM_COORDINATOR_OK
         && ctx.bg_ttin_reply_eintr_count == 2
         && ctx.stop_count == 0
@@ -1371,7 +1371,7 @@ static bool coordinator_job_control_edge_cases(void)
     ctx.stop_count = 0;
     COORDINATOR_EXPECT(
         pm_coordinator_vfs_notification(
-            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+            &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_BG_TTIN
         ) == PM_COORDINATOR_OK
         && ctx.bg_ttin_reply_io_count == 1
         && ctx.stop_count == 0
@@ -1384,7 +1384,7 @@ static bool coordinator_job_control_edge_cases(void)
     ctx.stage_count = 0;
     COORDINATOR_EXPECT(
         pm_coordinator_vfs_notification(
-            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_SIGWINCH
+            &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_SIGWINCH
         ) == PM_COORDINATOR_OK
         && ctx.stage_count == 0
         && fixture.table.records[1].state == PM_PROCESS_RUNNING
@@ -1407,7 +1407,7 @@ static bool coordinator_job_control_edge_cases(void)
     );
     COORDINATOR_EXPECT(
         pm_coordinator_vfs_notification(
-            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_SIGWINCH
+            &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_SIGWINCH
         ) == PM_COORDINATOR_OK
         && ctx.stage_count == 1 && ctx.last_stage_ep == ep2 && ctx.last_stage.signo == MICROS_SIGWINCH
     );
@@ -1418,7 +1418,7 @@ static bool coordinator_job_control_edge_cases(void)
     ctx.stage_count = 0;
     COORDINATOR_EXPECT(
         pm_coordinator_vfs_notification(
-            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_PTY
+            &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_PTY
         ) == PM_COORDINATOR_OK
         && ctx.stage_count == 1 && ctx.last_stage_ep == ep2 && ctx.last_stage.signo == MICROS_SIGWINCH
     );
@@ -1439,10 +1439,10 @@ static bool coordinator_job_control_edge_cases(void)
         (uint8_t)~(PM_SIGNAL_FLAG_STOPPED | PM_SIGNAL_FLAG_STOP_UNREPORTED);
     fixture.table.records[p5.slot].signals.stop_signal = 0;
     ctx.pending_bg_ttin_ep = ep3;
-    ctx.pending_bg_ttin_flags = MICROS_VFS_BG_JOB_PTY | MICROS_VFS_BG_JOB_TTOU;
+    ctx.pending_bg_ttin_flags = VFS_BG_JOB_PTY | VFS_BG_JOB_TTOU;
     COORDINATOR_EXPECT(
         pm_coordinator_vfs_notification(
-            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+            &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_BG_TTIN
         ) == PM_COORDINATOR_OK
         && ctx.bg_ttin_reply_eintr_count == 3
         && (fixture.table.records[p3.slot].signals.flags & PM_SIGNAL_FLAG_STOPPED) != 0
@@ -1450,20 +1450,20 @@ static bool coordinator_job_control_edge_cases(void)
     );
     /* PTY BG_TTOU on orphaned p4: default -> REPLY_IO; ignoring SIGTTOU -> REPLY_ALLOW! */
     ctx.pending_bg_ttin_ep = ep4;
-    ctx.pending_bg_ttin_flags = MICROS_VFS_BG_JOB_PTY | MICROS_VFS_BG_JOB_TTOU;
+    ctx.pending_bg_ttin_flags = VFS_BG_JOB_PTY | VFS_BG_JOB_TTOU;
     COORDINATOR_EXPECT(
         pm_coordinator_vfs_notification(
-            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+            &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_BG_TTIN
         ) == PM_COORDINATOR_OK
         && ctx.bg_ttin_reply_io_count == 2
         && ctx.bg_ttin_reply_allow_count == 0
     );
     fixture.table.records[p4.slot].signals.ignored |= MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
     ctx.pending_bg_ttin_ep = ep4;
-    ctx.pending_bg_ttin_flags = MICROS_VFS_BG_JOB_PTY | MICROS_VFS_BG_JOB_TTOU;
+    ctx.pending_bg_ttin_flags = VFS_BG_JOB_PTY | VFS_BG_JOB_TTOU;
     COORDINATOR_EXPECT(
         pm_coordinator_vfs_notification(
-            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+            &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_BG_TTIN
         ) == PM_COORDINATOR_OK
         && ctx.bg_ttin_reply_allow_count == 1
     );
@@ -1471,29 +1471,29 @@ static bool coordinator_job_control_edge_cases(void)
     fixture.table.records[p4.slot].signals.ignored &= ~MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
     fixture.table.records[p4.slot].signals.mask |= MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
     ctx.pending_bg_ttin_ep = ep4;
-    ctx.pending_bg_ttin_flags = MICROS_VFS_BG_JOB_TTOU;
+    ctx.pending_bg_ttin_flags = VFS_BG_JOB_TTOU;
     COORDINATOR_EXPECT(
         pm_coordinator_vfs_notification(
-            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+            &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_BG_TTIN
         ) == PM_COORDINATOR_OK
         && ctx.bg_ttin_reply_allow_count == 2
     );
     fixture.table.records[p4.slot].signals.mask &= ~MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
     ctx.pending_bg_ttin_ep = ep4;
-    ctx.pending_bg_ttin_flags = MICROS_VFS_BG_JOB_PTY | MICROS_VFS_BG_JOB_TTOU | MICROS_VFS_BG_JOB_NOT_BG;
+    ctx.pending_bg_ttin_flags = VFS_BG_JOB_PTY | VFS_BG_JOB_TTOU | VFS_BG_JOB_NOT_BG;
     COORDINATOR_EXPECT(
         pm_coordinator_vfs_notification(
-            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+            &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_BG_TTIN
         ) == PM_COORDINATOR_OK
         && ctx.bg_ttin_reply_allow_count == 3
     );
     /* PTY BG_TTIN with NOT_BG -> REPLY_EINTR without signal. */
     ctx.pending_bg_ttin_ep = ep4;
-    ctx.pending_bg_ttin_flags = MICROS_VFS_BG_JOB_PTY | MICROS_VFS_BG_JOB_NOT_BG;
+    ctx.pending_bg_ttin_flags = VFS_BG_JOB_PTY | VFS_BG_JOB_NOT_BG;
     ctx.stop_count = 0;
     COORDINATOR_EXPECT(
         pm_coordinator_vfs_notification(
-            &fixture.coordinator, &backend, &ctx, MICROS_VFS_PM_EVENT_BG_TTIN
+            &fixture.coordinator, &backend, &ctx, VFS_PM_EVENT_BG_TTIN
         ) == PM_COORDINATOR_OK
         && ctx.bg_ttin_reply_eintr_count == 4 && ctx.stop_count == 0
     );
@@ -1951,7 +1951,7 @@ static bool coordinator_credentials_lifecycle(void)
     COORDINATOR_EXPECT(
         pm_cred_apply_exec_setid(
             &fixture.coordinator, &backend, &ctx, &fixture.table.records[1],
-            MICROS_VFS_MODE_ISUID | MICROS_VFS_MODE_ISGID,
+            VFS_MODE_ISUID | VFS_MODE_ISGID,
             (uint64_t)0 | ((uint64_t)555 << 32)
         ) == PM_COORDINATOR_OK
         && fixture.table.records[1].ruid == 1000
@@ -2843,40 +2843,40 @@ static micros_runtime_result_t som26_call(
 {
     struct som26_mock_ctx *m = c;
 
-    if (msg->type == MICROS_VFS_MESSAGE_PM_CONTROL
-        && read_u32_sig(&msg->payload[4]) == MICROS_VFS_CONTROL_WRITE_CORE) {
+    if (msg->type == VFS_MESSAGE_PM_CONTROL
+        && read_u32_sig(&msg->payload[4]) == VFS_CONTROL_WRITE_CORE) {
         ++m->core_write_count;
         memset(msg, 0, sizeof(*msg));
         msg->source = peer;
-        msg->type = MICROS_VFS_MESSAGE_PM_CONTROL_RESULT;
-        write_u32_sig(&msg->payload[0], MICROS_VFS_PROTOCOL_VERSION);
-        write_u32_sig(&msg->payload[4], MICROS_VFS_CONTROL_WRITE_CORE);
+        msg->type = VFS_MESSAGE_PM_CONTROL_RESULT;
+        write_u32_sig(&msg->payload[0], VFS_PROTOCOL_VERSION);
+        write_u32_sig(&msg->payload[4], VFS_CONTROL_WRITE_CORE);
         write_u32_sig(
             &msg->payload[8],
             (uint32_t)(int32_t)(m->core_write_fail
-                                ? MICROS_VFS_CONTROL_RESULT_ACCESS
-                                : MICROS_VFS_CONTROL_RESULT_OK)
+                                ? VFS_CONTROL_RESULT_ACCESS
+                                : VFS_CONTROL_RESULT_OK)
         );
         return MICROS_SYSCALL_ABI_OK;
     }
-    if (msg->type == MICROS_VFS_MESSAGE_PM_CONTROL
-        && read_u32_sig(&msg->payload[4]) == MICROS_VFS_CONTROL_QUIESCE) {
+    if (msg->type == VFS_MESSAGE_PM_CONTROL
+        && read_u32_sig(&msg->payload[4]) == VFS_CONTROL_QUIESCE) {
         ++m->vfs_quiesce_count;
         memset(msg, 0, sizeof(*msg));
         msg->source = peer;
-        msg->type = MICROS_VFS_MESSAGE_PM_CONTROL_RESULT;
-        write_u32_sig(&msg->payload[0], MICROS_VFS_PROTOCOL_VERSION);
-        write_u32_sig(&msg->payload[4], MICROS_VFS_CONTROL_QUIESCE);
+        msg->type = VFS_MESSAGE_PM_CONTROL_RESULT;
+        write_u32_sig(&msg->payload[0], VFS_PROTOCOL_VERSION);
+        write_u32_sig(&msg->payload[4], VFS_CONTROL_QUIESCE);
         write_u32_sig(
             &msg->payload[8],
             (uint32_t)(int32_t)(m->vfs_quiesce_fail
-                                ? MICROS_VFS_CONTROL_RESULT_IO
-                                : MICROS_VFS_CONTROL_RESULT_OK)
+                                ? VFS_CONTROL_RESULT_IO
+                                : VFS_CONTROL_RESULT_OK)
         );
         return MICROS_SYSCALL_ABI_OK;
     }
-    if (msg->type == MICROS_VFS_MESSAGE_PM_CONTROL
-        && read_u32_sig(&msg->payload[4]) == MICROS_VFS_CONTROL_SYNC_RLIMIT) {
+    if (msg->type == VFS_MESSAGE_PM_CONTROL
+        && read_u32_sig(&msg->payload[4]) == VFS_CONTROL_SYNC_RLIMIT) {
         ++m->vfs_rlimit_sync_count;
         m->last_vfs_rlimit_res = read_u32_sig(&msg->payload[8]);
         m->last_vfs_rlimit_cur = read_u64_sig(&msg->payload[16]);
@@ -4834,12 +4834,12 @@ static bool coordinator_waitid_and_fexec_lifecycle(void)
         uint64_t vargs[5] = {
             1U, 1U, ep1,
             ((uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32) | 1U,
-            MICROS_VFS_PREPARE_IMAGE_BY_FD | 7U,
+            VFS_PREPARE_IMAGE_BY_FD | 7U,
         };
         struct micros_ipc_message vmsg;
 
         COORDINATOR_EXPECT(
-            pm_coordinator_build_vfs_control(MICROS_VFS_CONTROL_PREPARE_IMAGE, vargs, &vmsg)
+            pm_coordinator_build_vfs_control(VFS_CONTROL_PREPARE_IMAGE, vargs, &vmsg)
                 == PM_COORDINATOR_PROTOCOL_OK
         );
     }

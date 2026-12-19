@@ -26,7 +26,7 @@ volatile struct micros_bootstrap_service_config micros_bootstrap_service_config;
 
 static volatile uint64_t net_service_data = NET_SERVICE_DATA_MAGIC;
 static struct micros_net_state net_state;
-static _Alignas(struct net_info_snapshot) uint8_t net_xfer_buf[MICROS_VFS_TRANSFER_MAX];
+static _Alignas(struct net_info_snapshot) uint8_t net_xfer_buf[VFS_TRANSFER_MAX];
 _Static_assert(
     sizeof(net_xfer_buf) >= sizeof(struct net_info_snapshot)
         && sizeof(net_xfer_buf) >= sizeof(struct net_route_snapshot)
@@ -224,7 +224,7 @@ static bool net_svc_validate_config(
             return false;
         }
     }
-    *vfs_ep_out = micros_bootstrap_service_config.services[MICROS_VFS_SERVICE_ID - 1U].endpoint;
+    *vfs_ep_out = micros_bootstrap_service_config.services[VFS_SERVICE_ID - 1U].endpoint;
     if (reincarnated_out != NULL) {
         *reincarnated_out = (flags & MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U;
     }
@@ -255,16 +255,16 @@ static bool net_svc_send_ready(void)
 }
 
 static void wire_to_net_addr(
-    const struct micros_vfs_socket_addr_wire *wire,
+    const struct vfs_socket_addr_wire *wire,
     struct net_addr *out
 )
 {
     net_zero(out, sizeof(*out));
     out->family = wire->family;
     out->port = net_bswap16(wire->port);
-    if (wire->family == MICROS_VFS_AF_INET) {
+    if (wire->family == VFS_AF_INET) {
         net_ipv4_to_bytes(wire->ipv4, out->ip);
-    } else if (wire->family == MICROS_VFS_AF_INET6) {
+    } else if (wire->family == VFS_AF_INET6) {
         out->flowinfo = wire->ipv4;
         out->scope_id = wire->reserved;
         net_copy(out->ip, wire->path, 16U);
@@ -273,15 +273,15 @@ static void wire_to_net_addr(
 
 static void net_addr_to_wire(
     const struct net_addr *in,
-    struct micros_vfs_socket_addr_wire *wire
+    struct vfs_socket_addr_wire *wire
 )
 {
     net_zero(wire, sizeof(*wire));
     wire->family = in->family;
     wire->port = net_bswap16(in->port);
-    if (in->family == MICROS_VFS_AF_INET) {
+    if (in->family == VFS_AF_INET) {
         wire->ipv4 = net_ipv4_from_bytes(in->ip);
-    } else if (in->family == MICROS_VFS_AF_INET6) {
+    } else if (in->family == VFS_AF_INET6) {
         wire->ipv4 = in->flowinfo;
         wire->reserved = in->scope_id;
         net_copy(wire->path, in->ip, 16U);
@@ -340,10 +340,10 @@ static void handle_socket_message(
     uint32_t arg1 = net_svc_rd32_le(&req->payload[16]);
     micros_grant_t grant = net_svc_rd32_le(&req->payload[20]);
     uint32_t grant_len = net_svc_rd32_le(&req->payload[24]);
-    struct micros_vfs_socket_wire *wire = (struct micros_vfs_socket_wire *)net_xfer_buf;
+    struct vfs_socket_wire *wire = (struct vfs_socket_wire *)net_xfer_buf;
 
     if (ver != NET_PROTOCOL_VERSION) {
-        build_result(reply, MICROS_VFS_RESULT_BAD_VERSION, 0U, 0U);
+        build_result(reply, VFS_RESULT_BAD_VERSION, 0U, 0U);
         return;
     }
 
@@ -358,7 +358,7 @@ static void handle_socket_message(
         enum micros_vfs_result r = net_socket_create_ns(
             &net_state, net_ns, domain, stype, proto, is_root, &new_h
         );
-        uint16_t pm = r == MICROS_VFS_RESULT_OK ? net_socket_poll_mask(&net_state, new_h) : 0U;
+        uint16_t pm = r == VFS_RESULT_OK ? net_socket_poll_mask(&net_state, new_h) : 0U;
 
         build_result(reply, r, new_h, (uint32_t)pm << 16);
         return;
@@ -367,14 +367,14 @@ static void handle_socket_message(
         struct net_addr addr;
 
         if (grant == MICROS_GRANT_NONE || grant_len != sizeof(*wire)) {
-            build_result(reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+            build_result(reply, VFS_RESULT_MALFORMED, 0U, 0U);
             return;
         }
         if (
             micros_runtime_grant_copy_from(caller, grant, 0U, (uintptr_t)wire, sizeof(*wire))
                 != MICROS_SYSCALL_ABI_OK
         ) {
-            build_result(reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
+            build_result(reply, VFS_RESULT_GRANT, 0U, 0U);
             return;
         }
         wire_to_net_addr(&wire->addr, &addr);
@@ -396,13 +396,13 @@ static void handle_socket_message(
         struct net_addr peer;
 
         if (grant != MICROS_GRANT_NONE && grant_len != sizeof(*wire)) {
-            build_result(reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+            build_result(reply, VFS_RESULT_MALFORMED, 0U, 0U);
             return;
         }
         net_zero(&peer, sizeof(peer));
         enum micros_vfs_result r = net_socket_accept(&net_state, handle, &new_h, &peer);
 
-        if (r == MICROS_VFS_RESULT_OK && grant != MICROS_GRANT_NONE) {
+        if (r == VFS_RESULT_OK && grant != MICROS_GRANT_NONE) {
             net_zero(wire, sizeof(*wire));
             net_addr_to_wire(&peer, &wire->addr);
             if (
@@ -410,12 +410,12 @@ static void handle_socket_message(
                     != MICROS_SYSCALL_ABI_OK
             ) {
                 (void)net_socket_close(&net_state, &k_net_hw_io, new_h);
-                build_result(reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
+                build_result(reply, VFS_RESULT_GRANT, 0U, 0U);
                 return;
             }
         }
         uint16_t listener_pm = net_socket_poll_mask(&net_state, handle);
-        uint32_t v1 = r == MICROS_VFS_RESULT_OK
+        uint32_t v1 = r == VFS_RESULT_OK
             ? (((uint32_t)net_socket_poll_mask(&net_state, new_h) << 16) | listener_pm)
             : ((uint32_t)listener_pm << 16);
 
@@ -426,14 +426,14 @@ static void handle_socket_message(
         struct net_addr addr;
 
         if (grant == MICROS_GRANT_NONE || grant_len != sizeof(*wire)) {
-            build_result(reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+            build_result(reply, VFS_RESULT_MALFORMED, 0U, 0U);
             return;
         }
         if (
             micros_runtime_grant_copy_from(caller, grant, 0U, (uintptr_t)wire, sizeof(*wire))
                 != MICROS_SYSCALL_ABI_OK
         ) {
-            build_result(reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
+            build_result(reply, VFS_RESULT_GRANT, 0U, 0U);
             return;
         }
         wire_to_net_addr(&wire->addr, &addr);
@@ -453,20 +453,20 @@ static void handle_socket_message(
         if (
             grant == MICROS_GRANT_NONE
             || grant_len < sizeof(*wire)
-            || grant_len > MICROS_VFS_TRANSFER_MAX
+            || grant_len > VFS_TRANSFER_MAX
             || arg1 > grant_len - sizeof(*wire)
         ) {
-            build_result(reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+            build_result(reply, VFS_RESULT_MALFORMED, 0U, 0U);
             return;
         }
         if (
             micros_runtime_grant_copy_from(caller, grant, 0U, (uintptr_t)net_xfer_buf, grant_len)
                 != MICROS_SYSCALL_ABI_OK
         ) {
-            build_result(reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
+            build_result(reply, VFS_RESULT_GRANT, 0U, 0U);
             return;
         }
-        if (wire->addr.family != MICROS_VFS_AF_UNSPEC) {
+        if (wire->addr.family != VFS_AF_UNSPEC) {
             wire_to_net_addr(&wire->addr, &dst_addr);
             dst_ptr = &dst_addr;
         }
@@ -493,10 +493,10 @@ static void handle_socket_message(
         if (
             grant == MICROS_GRANT_NONE
             || grant_len < sizeof(*wire)
-            || grant_len > MICROS_VFS_TRANSFER_MAX
+            || grant_len > VFS_TRANSFER_MAX
             || arg1 > grant_len - sizeof(*wire)
         ) {
-            build_result(reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+            build_result(reply, VFS_RESULT_MALFORMED, 0U, 0U);
             return;
         }
         net_zero(wire, sizeof(*wire));
@@ -513,7 +513,7 @@ static void handle_socket_message(
             &out_flags
         );
 
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             size_t copy_bytes = got < arg1 ? got : arg1;
 
             net_addr_to_wire(&src_addr, &wire->addr);
@@ -524,7 +524,7 @@ static void handle_socket_message(
                     caller, grant, 0U, (uintptr_t)net_xfer_buf, sizeof(*wire) + copy_bytes
                 ) != MICROS_SYSCALL_ABI_OK
             ) {
-                build_result(reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
+                build_result(reply, VFS_RESULT_GRANT, 0U, 0U);
                 return;
             }
         }
@@ -545,7 +545,7 @@ static void handle_socket_message(
         struct net_addr addr;
 
         if (grant == MICROS_GRANT_NONE || grant_len != sizeof(*wire)) {
-            build_result(reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+            build_result(reply, VFS_RESULT_MALFORMED, 0U, 0U);
             return;
         }
         net_zero(&addr, sizeof(addr));
@@ -553,14 +553,14 @@ static void handle_socket_message(
             ? net_socket_getsockname(&net_state, handle, &addr)
             : net_socket_getpeername(&net_state, handle, &addr);
 
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             net_zero(wire, sizeof(*wire));
             net_addr_to_wire(&addr, &wire->addr);
             if (
                 micros_runtime_grant_copy_to(caller, grant, 0U, (uintptr_t)wire, sizeof(*wire))
                     != MICROS_SYSCALL_ABI_OK
             ) {
-                build_result(reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
+                build_result(reply, VFS_RESULT_GRANT, 0U, 0U);
                 return;
             }
         }
@@ -571,7 +571,7 @@ static void handle_socket_message(
         uint32_t opt_len = 0U;
 
         if (grant == MICROS_GRANT_NONE || grant_len != sizeof(*wire)) {
-            build_result(reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+            build_result(reply, VFS_RESULT_MALFORMED, 0U, 0U);
             return;
         }
         net_zero(wire, sizeof(*wire));
@@ -579,13 +579,13 @@ static void handle_socket_message(
             &net_state, handle, arg0, arg1, wire->opt_val, &opt_len
         );
 
-        if (r == MICROS_VFS_RESULT_OK) {
+        if (r == VFS_RESULT_OK) {
             wire->data_len = opt_len;
             if (
                 micros_runtime_grant_copy_to(caller, grant, 0U, (uintptr_t)wire, sizeof(*wire))
                     != MICROS_SYSCALL_ABI_OK
             ) {
-                build_result(reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
+                build_result(reply, VFS_RESULT_GRANT, 0U, 0U);
                 return;
             }
         }
@@ -594,14 +594,14 @@ static void handle_socket_message(
     }
     case NET_SOCK_SETSOCKOPT: {
         if (grant == MICROS_GRANT_NONE || grant_len != sizeof(*wire)) {
-            build_result(reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+            build_result(reply, VFS_RESULT_MALFORMED, 0U, 0U);
             return;
         }
         if (
             micros_runtime_grant_copy_from(caller, grant, 0U, (uintptr_t)wire, sizeof(*wire))
                 != MICROS_SYSCALL_ABI_OK
         ) {
-            build_result(reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
+            build_result(reply, VFS_RESULT_GRANT, 0U, 0U);
             return;
         }
         enum micros_vfs_result r = net_socket_setsockopt(
@@ -611,7 +611,7 @@ static void handle_socket_message(
         return;
     }
     default:
-        build_result(reply, MICROS_VFS_RESULT_BAD_TYPE, 0U, 0U);
+        build_result(reply, VFS_RESULT_BAD_TYPE, 0U, 0U);
         return;
     }
 }
@@ -647,7 +647,7 @@ void micros_service_main(void)
     }
     net_dhcp_start(&net_state, &k_net_hw_io);
     if (reincarnated) {
-        (void)micros_runtime_notify(vfs_ep, MICROS_VFS_NET_EVENT_READY);
+        (void)micros_runtime_notify(vfs_ep, VFS_NET_EVENT_READY);
     }
 
     for (;;) {
@@ -658,7 +658,7 @@ void micros_service_main(void)
             rx_more = net_svc_drain_rx();
         }
         if (net_consume_readiness_dirty(&net_state)) {
-            (void)micros_runtime_notify(vfs_ep, MICROS_VFS_NET_EVENT_READY);
+            (void)micros_runtime_notify(vfs_ep, VFS_NET_EVENT_READY);
         }
 
         uint64_t now_ms = net_hw_now_ms(NULL);
@@ -709,7 +709,7 @@ void micros_service_main(void)
         }
         if (msg.source != vfs_ep || msg.reply_token == 0U) {
             if (msg.reply_token != 0U) {
-                build_result(&reply, MICROS_VFS_RESULT_CALLER, 0U, 0U);
+                build_result(&reply, VFS_RESULT_CALLER, 0U, 0U);
                 (void)micros_runtime_reply(msg.reply_token, &reply);
             }
             continue;
@@ -721,7 +721,7 @@ void micros_service_main(void)
             uint32_t h = net_svc_rd32_le(&msg.payload[4]);
 
             if (ver != NET_PROTOCOL_VERSION) {
-                build_result(&reply, MICROS_VFS_RESULT_BAD_VERSION, 0U, 0U);
+                build_result(&reply, VFS_RESULT_BAD_VERSION, 0U, 0U);
             } else {
                 enum micros_vfs_result cr = net_socket_close(&net_state, &k_net_hw_io, h);
 
@@ -732,9 +732,9 @@ void micros_service_main(void)
             micros_grant_t g = net_svc_rd32_le(&msg.payload[4]);
 
             if (ver != NET_PROTOCOL_VERSION) {
-                build_result(&reply, MICROS_VFS_RESULT_BAD_VERSION, 0U, 0U);
+                build_result(&reply, VFS_RESULT_BAD_VERSION, 0U, 0U);
             } else if (g == MICROS_GRANT_NONE) {
-                build_result(&reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+                build_result(&reply, VFS_RESULT_MALFORMED, 0U, 0U);
             } else {
                 net_fill_poll_snapshot(&net_state, &net_poll_snap);
                 if (
@@ -742,9 +742,9 @@ void micros_service_main(void)
                         msg.source, g, 0U, (uintptr_t)&net_poll_snap, sizeof(net_poll_snap)
                     ) != MICROS_SYSCALL_ABI_OK
                 ) {
-                    build_result(&reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
+                    build_result(&reply, VFS_RESULT_GRANT, 0U, 0U);
                 } else {
-                    build_result(&reply, MICROS_VFS_RESULT_OK, net_poll_snap.count, 0U);
+                    build_result(&reply, VFS_RESULT_OK, net_poll_snap.count, 0U);
                 }
             }
         } else if (msg.type == NET_MESSAGE_INFO) {
@@ -755,9 +755,9 @@ void micros_service_main(void)
             uint32_t caller_ns_u32 = net_svc_rd32_le(&msg.payload[16]);
 
             if (ver != NET_PROTOCOL_VERSION) {
-                build_result(&reply, MICROS_VFS_RESULT_BAD_VERSION, 0U, 0U);
+                build_result(&reply, VFS_RESULT_BAD_VERSION, 0U, 0U);
             } else if (g == MICROS_GRANT_NONE || caller_ns_u32 >= NET_NS_MAX) {
-                build_result(&reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+                build_result(&reply, VFS_RESULT_MALFORMED, 0U, 0U);
             } else {
                 net_tick(&net_state, &k_net_hw_io);
                 size_t want_len = 0U;
@@ -853,15 +853,15 @@ void micros_service_main(void)
                     }
                 }
                 if (want_len == 0U || glen != want_len) {
-                    build_result(&reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+                    build_result(&reply, VFS_RESULT_MALFORMED, 0U, 0U);
                 } else if (
                     micros_runtime_grant_copy_to(
                         msg.source, g, 0U, (uintptr_t)net_xfer_buf, want_len
                     ) != MICROS_SYSCALL_ABI_OK
                 ) {
-                    build_result(&reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
+                    build_result(&reply, VFS_RESULT_GRANT, 0U, 0U);
                 } else {
-                    build_result(&reply, MICROS_VFS_RESULT_OK, count_v0, 0U);
+                    build_result(&reply, VFS_RESULT_OK, count_v0, 0U);
                 }
             }
         } else if (msg.type == NET_MESSAGE_CONFIG) {
@@ -872,15 +872,15 @@ void micros_service_main(void)
                 (struct net_config_req *)net_xfer_buf;
 
             if (ver != NET_PROTOCOL_VERSION) {
-                build_result(&reply, MICROS_VFS_RESULT_BAD_VERSION, 0U, 0U);
+                build_result(&reply, VFS_RESULT_BAD_VERSION, 0U, 0U);
             } else if (g == MICROS_GRANT_NONE || glen != sizeof(*creq)) {
-                build_result(&reply, MICROS_VFS_RESULT_MALFORMED, 0U, 0U);
+                build_result(&reply, VFS_RESULT_MALFORMED, 0U, 0U);
             } else if (
                 micros_runtime_grant_copy_from(
                     msg.source, g, 0U, (uintptr_t)creq, sizeof(*creq)
                 ) != MICROS_SYSCALL_ABI_OK
             ) {
-                build_result(&reply, MICROS_VFS_RESULT_GRANT, 0U, 0U);
+                build_result(&reply, VFS_RESULT_GRANT, 0U, 0U);
             } else if (creq->version == NET_PROTOCOL_VERSION
                 && creq->cmd == NET_CFG_INJECT_FAULT) {
                 /* Controlled root-only hardware Sv39 store page fault for RS self-healing test. */
@@ -899,7 +899,7 @@ void micros_service_main(void)
                 build_result(&reply, cr, v0, 0U);
             }
         } else {
-            build_result(&reply, MICROS_VFS_RESULT_BAD_TYPE, 0U, 0U);
+            build_result(&reply, VFS_RESULT_BAD_TYPE, 0U, 0U);
         }
         (void)micros_runtime_reply(msg.reply_token, &reply);
     }

@@ -124,7 +124,7 @@ int unveil_flags(const char *path, const char *permissions, unsigned int flags)
     if (path == NULL) {
         wire_flags |= MICROS_UNVEIL_FLAG_LOCK;
         err = micros_application_vfs_unveil(NULL, NULL, 0U, wire_flags, &vfs_res);
-        if (err != MICROS_APPLICATION_CLIENT_OK || vfs_res.result != MICROS_VFS_RESULT_OK) {
+        if (err != MICROS_APPLICATION_CLIENT_OK || vfs_res.result != VFS_RESULT_OK) {
             return micros_posix_fail_vfs(err, vfs_res.result);
         }
         return sync_unveil_no_new_privs(flags);
@@ -138,7 +138,7 @@ int unveil_flags(const char *path, const char *permissions, unsigned int flags)
     }
     err = micros_application_vfs_unveil(client, path, (uint32_t)perms, wire_flags, &vfs_res);
     micros_posix_release_client(slot);
-    if (err != MICROS_APPLICATION_CLIENT_OK || vfs_res.result != MICROS_VFS_RESULT_OK) {
+    if (err != MICROS_APPLICATION_CLIENT_OK || vfs_res.result != VFS_RESULT_OK) {
         return micros_posix_fail_vfs(err, vfs_res.result);
     }
     return sync_unveil_no_new_privs(flags);

@@ -3,42 +3,42 @@
 #include <string.h>
 
 bool model_malformed_or_foreign(struct vfs_model *selected, uint64_t random) {
-    struct micros_vfs_request request;
-    struct micros_vfs_result_action action;
+    struct vfs_request request;
+    struct vfs_result_action action;
 
     if ((random & 1) == 0) {
         request =
-            model_request(MICROS_VFS_MESSAGE_OPEN, VFS_MODEL_FIRST_ENDPOINT, selected->step + 1);
+            model_request(VFS_MESSAGE_OPEN, VFS_MODEL_FIRST_ENDPOINT, selected->step + 1);
         request.path_length = 2;
-        MODEL_EXPECT(selected, micros_vfs_handle_request(&selected->production, &request,
+        MODEL_EXPECT(selected, vfs_handle_request(&selected->production, &request,
                                                          &selected->fixture.io,
-                                                         &action) == MICROS_VFS_CORE_OK &&
-                                   action.result == MICROS_VFS_RESULT_MALFORMED);
+                                                         &action) == VFS_CORE_OK &&
+                                   action.result == VFS_RESULT_MALFORMED);
         ++selected->coverage.malformed;
     } else {
-        request = model_request(MICROS_VFS_MESSAGE_CLOSE, UINT32_C(0x00003009), selected->step + 1);
-        MODEL_EXPECT(selected, micros_vfs_handle_request(&selected->production, &request,
+        request = model_request(VFS_MESSAGE_CLOSE, UINT32_C(0x00003009), selected->step + 1);
+        MODEL_EXPECT(selected, vfs_handle_request(&selected->production, &request,
                                                          &selected->fixture.io,
-                                                         &action) == MICROS_VFS_CORE_OK &&
-                                   action.result == MICROS_VFS_RESULT_CALLER);
+                                                         &action) == VFS_CORE_OK &&
+                                   action.result == VFS_RESULT_CALLER);
         ++selected->coverage.foreign;
     }
     return compare_transition(selected);
 }
 
 bool model_mkdir(struct vfs_model *selected) {
-    struct micros_vfs_request request =
-        model_path_request(selected, MICROS_VFS_MESSAGE_MKDIR, VFS_MODEL_FIRST_ENDPOINT,
+    struct vfs_request request =
+        model_path_request(selected, VFS_MESSAGE_MKDIR, VFS_MODEL_FIRST_ENDPOINT,
                            selected->step + 1, "/tmp", 0, UINT32_C(0755));
-    struct micros_vfs_result_action action;
+    struct vfs_result_action action;
     bool existed = selected->tmp_exists;
 
     MODEL_EXPECT(selected,
                  request.grant != MICROS_GRANT_NONE &&
-                     micros_vfs_handle_request(&selected->production, &request,
+                     vfs_handle_request(&selected->production, &request,
                                                &selected->fixture.io,
-                                               &action) == MICROS_VFS_CORE_OK &&
-                     action.result == (existed ? MICROS_VFS_RESULT_EXISTS : MICROS_VFS_RESULT_OK) &&
+                                               &action) == VFS_CORE_OK &&
+                     action.result == (existed ? VFS_RESULT_EXISTS : VFS_RESULT_OK) &&
                      revoke_request_grant(selected, &request));
     if (!existed) {
         selected->tmp_exists = true;
@@ -53,9 +53,9 @@ bool model_mkdir(struct vfs_model *selected) {
 
 bool model_open_path(struct vfs_model *selected, micros_endpoint_t endpoint, const char *path,
                      uint32_t flags, uint32_t mode, uint32_t expected_descriptor, bool creation) {
-    struct micros_vfs_request request = model_path_request(
-        selected, MICROS_VFS_MESSAGE_OPEN, endpoint, selected->step + 1, path, flags, mode);
-    struct micros_vfs_result_action action;
+    struct vfs_request request = model_path_request(
+        selected, VFS_MESSAGE_OPEN, endpoint, selected->step + 1, path, flags, mode);
+    struct vfs_result_action action;
     uint64_t node;
     uint32_t expected_mode;
     uint64_t expected_size;
@@ -72,9 +72,9 @@ bool model_open_path(struct vfs_model *selected, micros_endpoint_t endpoint, con
     MODEL_EXPECT(
         selected,
         request.grant != MICROS_GRANT_NONE &&
-            micros_vfs_handle_request(&selected->production, &request, &selected->fixture.io,
-                                      &action) == MICROS_VFS_CORE_OK &&
-            action.result == MICROS_VFS_RESULT_OK && action.descriptor == expected_descriptor &&
+            vfs_handle_request(&selected->production, &request, &selected->fixture.io,
+                                      &action) == VFS_CORE_OK &&
+            action.result == VFS_RESULT_OK && action.descriptor == expected_descriptor &&
             action.mode == expected_mode && revoke_request_grant(selected, &request));
     if (created) {
         selected->note_exists = true;
@@ -95,12 +95,12 @@ bool model_open_path(struct vfs_model *selected, micros_endpoint_t endpoint, con
 }
 
 bool model_share_motd(struct vfs_model *selected) {
-    enum micros_vfs_trusted_result result;
+    enum vfs_trusted_result result;
 
-    MODEL_EXPECT(selected, micros_vfs_share_descriptor(
+    MODEL_EXPECT(selected, vfs_share_descriptor(
                                &selected->production, VFS_MODEL_FIRST_ENDPOINT, 3,
-                               VFS_MODEL_SECOND_ENDPOINT, 3, &result) == MICROS_VFS_CORE_OK &&
-                               result == MICROS_VFS_TRUSTED_OK &&
+                               VFS_MODEL_SECOND_ENDPOINT, 3, &result) == VFS_CORE_OK &&
+                               result == VFS_TRUSTED_OK &&
                                reference_share(&selected->reference, VFS_MODEL_FIRST_ENDPOINT, 3,
                                                VFS_MODEL_SECOND_ENDPOINT, 3));
     ++selected->coverage.shared;
@@ -109,10 +109,10 @@ bool model_share_motd(struct vfs_model *selected) {
 
 bool model_read(struct vfs_model *selected, micros_endpoint_t endpoint, uint32_t descriptor,
                 uint32_t count, bool valid) {
-    struct micros_vfs_request request =
-        model_request(MICROS_VFS_MESSAGE_READ, endpoint, selected->step + 1);
-    struct micros_vfs_result_action action;
-    struct micros_vfs_open_file *open_file =
+    struct vfs_request request =
+        model_request(VFS_MESSAGE_READ, endpoint, selected->step + 1);
+    struct vfs_result_action action;
+    struct vfs_open_file *open_file =
         reference_open_file(&selected->reference, endpoint, descriptor);
     micros_grant_t grant;
     uint64_t expected_count;
@@ -134,10 +134,10 @@ bool model_read(struct vfs_model *selected, micros_endpoint_t endpoint, uint32_t
     expected_position = open_file->position + expected_count;
     MODEL_EXPECT(selected,
                  grant != MICROS_GRANT_NONE &&
-                     micros_vfs_handle_request(&selected->production, &request,
+                     vfs_handle_request(&selected->production, &request,
                                                &selected->fixture.io,
-                                               &action) == MICROS_VFS_CORE_OK &&
-                     action.result == (valid ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_GRANT) &&
+                                               &action) == VFS_CORE_OK &&
+                     action.result == (valid ? VFS_RESULT_OK : VFS_RESULT_GRANT) &&
                      (!valid || (action.transferred_count == expected_count &&
                                  action.position == expected_position)) &&
                      vfs_test_fixture_revoke_application_grant(&selected->fixture, grant));
@@ -152,12 +152,12 @@ bool model_read(struct vfs_model *selected, micros_endpoint_t endpoint, uint32_t
 
 bool model_write_note(struct vfs_model *selected) {
     static const uint8_t bytes[] = "hello";
-    struct micros_vfs_request request =
-        model_request(MICROS_VFS_MESSAGE_WRITE, VFS_MODEL_FIRST_ENDPOINT, selected->step + 1);
-    struct micros_vfs_result_action action;
-    struct micros_vfs_open_file *open_file =
+    struct vfs_request request =
+        model_request(VFS_MESSAGE_WRITE, VFS_MODEL_FIRST_ENDPOINT, selected->step + 1);
+    struct vfs_result_action action;
+    struct vfs_open_file *open_file =
         reference_open_file(&selected->reference, VFS_MODEL_FIRST_ENDPOINT, 3);
-    struct micros_vfs_vnode *vnode;
+    struct vfs_vnode *vnode;
     micros_grant_t grant;
     uint64_t expected_position;
 
@@ -173,9 +173,9 @@ bool model_write_note(struct vfs_model *selected) {
     MODEL_EXPECT(
         selected,
         grant != MICROS_GRANT_NONE &&
-            micros_vfs_handle_request(&selected->production, &request, &selected->fixture.io,
-                                      &action) == MICROS_VFS_CORE_OK &&
-            action.result == MICROS_VFS_RESULT_OK && action.position == expected_position &&
+            vfs_handle_request(&selected->production, &request, &selected->fixture.io,
+                                      &action) == VFS_CORE_OK &&
+            action.result == VFS_RESULT_OK && action.position == expected_position &&
             action.transferred_count == sizeof(bytes) - 1 &&
             vfs_test_fixture_revoke_application_grant(&selected->fixture, grant));
     open_file->position = expected_position;
@@ -194,35 +194,35 @@ bool model_write_note(struct vfs_model *selected) {
     request.grant = grant;
     MODEL_EXPECT(selected,
                  grant != MICROS_GRANT_NONE &&
-                     micros_vfs_handle_request(&selected->production, &request,
+                     vfs_handle_request(&selected->production, &request,
                                                &selected->fixture.io,
-                                               &action) == MICROS_VFS_CORE_OK &&
-                     action.result == MICROS_VFS_RESULT_GRANT &&
+                                               &action) == VFS_CORE_OK &&
+                     action.result == VFS_RESULT_GRANT &&
                      vfs_test_fixture_revoke_application_grant(&selected->fixture, grant));
     ++selected->coverage.grant_failure;
     return compare_transition(selected);
 }
 
 bool model_close(struct vfs_model *selected, micros_endpoint_t endpoint, uint32_t descriptor) {
-    struct micros_vfs_request request =
-        model_request(MICROS_VFS_MESSAGE_CLOSE, endpoint, selected->step + 1);
-    struct micros_vfs_result_action action;
+    struct vfs_request request =
+        model_request(VFS_MESSAGE_CLOSE, endpoint, selected->step + 1);
+    struct vfs_result_action action;
 
     request.descriptor = descriptor;
     MODEL_EXPECT(selected,
-                 micros_vfs_handle_request(&selected->production, &request, &selected->fixture.io,
-                                           &action) == MICROS_VFS_CORE_OK &&
-                     action.result == MICROS_VFS_RESULT_OK &&
+                 vfs_handle_request(&selected->production, &request, &selected->fixture.io,
+                                           &action) == VFS_CORE_OK &&
+                     action.result == VFS_RESULT_OK &&
                      reference_close(selected, endpoint, descriptor));
     ++selected->coverage.close;
     return compare_transition(selected);
 }
 
 bool model_chdir_path(struct vfs_model *selected, const char *path) {
-    struct micros_vfs_request request =
-        model_path_request(selected, MICROS_VFS_MESSAGE_CHDIR, VFS_MODEL_FIRST_ENDPOINT,
+    struct vfs_request request =
+        model_path_request(selected, VFS_MESSAGE_CHDIR, VFS_MODEL_FIRST_ENDPOINT,
                            selected->step + 1, path, 0, 0);
-    struct micros_vfs_result_action action;
+    struct vfs_result_action action;
     uint64_t node;
     uint32_t mode;
     uint64_t size;
@@ -233,10 +233,10 @@ bool model_chdir_path(struct vfs_model *selected, const char *path) {
                      size == 0);
 
     MODEL_EXPECT(selected, request.grant != MICROS_GRANT_NONE &&
-                               micros_vfs_handle_request(&selected->production, &request,
+                               vfs_handle_request(&selected->production, &request,
                                                          &selected->fixture.io,
-                                                         &action) == MICROS_VFS_CORE_OK &&
-                               action.result == MICROS_VFS_RESULT_OK &&
+                                                         &action) == VFS_CORE_OK &&
+                               action.result == VFS_RESULT_OK &&
                                revoke_request_grant(selected, &request));
     MODEL_EXPECT(selected, vfs_test_fixture_find_path(&selected->fixture, path) == node &&
                                reference_chdir(selected, VFS_MODEL_FIRST_ENDPOINT, node, mode));
@@ -246,10 +246,10 @@ bool model_chdir_path(struct vfs_model *selected, const char *path) {
 
 bool model_getdents(struct vfs_model *selected, bool reject_copy, uint64_t expected_position,
                     uint64_t expected_count) {
-    struct micros_vfs_request request =
-        model_request(MICROS_VFS_MESSAGE_GETDENTS, VFS_MODEL_FIRST_ENDPOINT, selected->step + 1);
-    struct micros_vfs_result_action action;
-    struct micros_vfs_open_file *open_file =
+    struct vfs_request request =
+        model_request(VFS_MESSAGE_GETDENTS, VFS_MODEL_FIRST_ENDPOINT, selected->step + 1);
+    struct vfs_result_action action;
+    struct vfs_open_file *open_file =
         reference_open_file(&selected->reference, VFS_MODEL_FIRST_ENDPOINT, 3);
     micros_grant_t grant;
 
@@ -263,9 +263,9 @@ bool model_getdents(struct vfs_model *selected, bool reject_copy, uint64_t expec
     MODEL_EXPECT(
         selected,
         grant != MICROS_GRANT_NONE &&
-            micros_vfs_handle_request(&selected->production, &request, &selected->fixture.io,
-                                      &action) == MICROS_VFS_CORE_OK &&
-            action.result == (reject_copy ? MICROS_VFS_RESULT_GRANT : MICROS_VFS_RESULT_OK) &&
+            vfs_handle_request(&selected->production, &request, &selected->fixture.io,
+                                      &action) == VFS_CORE_OK &&
+            action.result == (reject_copy ? VFS_RESULT_GRANT : VFS_RESULT_OK) &&
             (reject_copy || (action.position == expected_position &&
                              action.transferred_count == expected_count)) &&
             vfs_test_fixture_revoke_application_grant(&selected->fixture, grant));

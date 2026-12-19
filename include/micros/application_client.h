@@ -220,12 +220,12 @@ enum micros_application_client_error micros_application_dup3(
     uint32_t descriptor, uint32_t target, uint32_t flags, struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_fcntl(
-    uint32_t descriptor, enum micros_vfs_fcntl_command command, uint32_t argument,
+    uint32_t descriptor, enum vfs_fcntl_command command, uint32_t argument,
     struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_flock(
-    uint32_t descriptor, enum micros_vfs_flock_command command,
-    enum micros_vfs_lock_type lock_type, enum micros_vfs_seek_whence whence,
+    uint32_t descriptor, enum vfs_flock_command command,
+    enum vfs_lock_type lock_type, enum vfs_seek_whence whence,
     int64_t start, int64_t length, struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_poll(
@@ -235,14 +235,14 @@ enum micros_application_client_error micros_application_poll(
 enum micros_application_client_error micros_application_socket_call(
     struct micros_application_client *client,
     uint32_t descriptor_or_domain,
-    enum micros_vfs_socket_command command,
+    enum vfs_socket_command command,
     uint32_t argument,
     uint32_t grant_permission,
     size_t grant_length,
     struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_lseek(
-    uint32_t descriptor, int64_t offset, enum micros_vfs_seek_whence whence,
+    uint32_t descriptor, int64_t offset, enum vfs_seek_whence whence,
     struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_fstat(
@@ -250,7 +250,7 @@ enum micros_application_client_error micros_application_fstat(
 );
 enum micros_application_client_error micros_application_fstat_info(
     struct micros_application_client *client, uint32_t descriptor,
-    struct micros_vfs_stat_info *info_out, struct micros_application_vfs_result *result
+    struct vfs_stat_info *info_out, struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_stat(
     struct micros_application_client *client, const char *path, struct micros_application_vfs_result *result
@@ -260,7 +260,7 @@ enum micros_application_client_error micros_application_lstat(
 );
 enum micros_application_client_error micros_application_statat_info(
     struct micros_application_client *client, bool has_dirfd, uint32_t dirfd,
-    const char *path, bool nofollow, struct micros_vfs_stat_info *info_out,
+    const char *path, bool nofollow, struct vfs_stat_info *info_out,
     struct micros_application_vfs_result *result
 );
 enum micros_application_client_error micros_application_mkdirat(
@@ -709,13 +709,13 @@ enum micros_application_client_error micros_application_utimensat(
     uint32_t dirfd,
     const char *path,
     bool nofollow,
-    const struct micros_vfs_utimens *utimens,
+    const struct vfs_utimens *utimens,
     struct micros_application_vfs_result *result
 );
 
 enum micros_application_client_error micros_application_futimens(
     uint32_t descriptor,
-    const struct micros_vfs_utimens *utimens,
+    const struct vfs_utimens *utimens,
     struct micros_application_vfs_result *result
 );
 
@@ -948,14 +948,14 @@ enum micros_application_client_error micros_application_sync(
 enum micros_application_client_error micros_application_statvfs(
     struct micros_application_client *client,
     const char *path,
-    struct micros_vfs_statvfs *out,
+    struct vfs_statvfs *out,
     struct micros_application_vfs_result *result
 );
 
 enum micros_application_client_error micros_application_fstatvfs(
     struct micros_application_client *client,
     uint32_t descriptor,
-    struct micros_vfs_statvfs *out,
+    struct vfs_statvfs *out,
     struct micros_application_vfs_result *result
 );
 

@@ -208,7 +208,7 @@ void trap_test_hooks_vfs_fault(
         && !user_external
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
-        (void)micros_vfs_service_test_handle_trap(hart, frame);
+        (void)vfs_service_test_handle_trap(hart, frame);
     }
 #endif
     (void)hart;

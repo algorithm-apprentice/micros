@@ -650,7 +650,7 @@ static int pt_io_wait_hook(int fd, bool for_write)
         }
         io_seq = __atomic_load_n(&pthread_io_wake_seq, __ATOMIC_ACQUIRE);
         err = micros_application_poll(want_in, want_out, bit, 0, &pres);
-        if (err != MICROS_APPLICATION_CLIENT_OK || pres.result != MICROS_VFS_RESULT_OK) {
+        if (err != MICROS_APPLICATION_CLIENT_OK || pres.result != VFS_RESULT_OK) {
             return 0;
         }
         if ((pres.position | pres.count | (uint64_t)pres.mode) != 0U) {

@@ -74,7 +74,7 @@ _Static_assert(
 #define NET_MESSAGE_RESULT UINT32_C(0x000c0006)
 
 /* Notification bit sent from NET -> VFS when socket readiness changes */
-#define MICROS_VFS_NET_EVENT_READY UINT64_C(0x00000001)
+#define VFS_NET_EVENT_READY UINT64_C(0x00000001)
 
 /* Socket subcommands carried in MICROS_NET_MESSAGE_SOCKET payload[4..7] */
 enum net_socket_cmd {

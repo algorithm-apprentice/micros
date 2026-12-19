@@ -15,16 +15,16 @@ static const micros_endpoint_t tty_endpoint =
 static const micros_endpoint_t application_endpoint =
     UINT32_C(0x00002007);
 
-static enum micros_vfs_backend_status test_ramfs_call(
+static enum vfs_backend_status test_ramfs_call(
     void *context,
-    const struct micros_vfs_ramfs_request *request,
-    struct micros_vfs_ramfs_response *response
+    const struct vfs_ramfs_request *request,
+    struct vfs_ramfs_response *response
 )
 {
     struct vfs_core_test_backend *selected = context;
 
     memset(response, 0, sizeof(*response));
-    if (request->operation == MICROS_VFS_RAMFS_MOUNT) {
+    if (request->operation == VFS_RAMFS_MOUNT) {
         ++selected->mount_calls;
         response->result = RAMFS_RESULT_OK;
         response->node = selected->mount_node == 0
@@ -32,26 +32,26 @@ static enum micros_vfs_backend_status test_ramfs_call(
             : selected->mount_node;
         response->mode =
             RAMFS_MODE_DIRECTORY | UINT32_C(0755);
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    if (request->operation == MICROS_VFS_RAMFS_PUTNODE) {
+    if (request->operation == VFS_RAMFS_PUTNODE) {
         ++selected->putnode_calls;
         selected->last_putnode = request->node;
         selected->last_putnode_count = request->count;
         response->result = RAMFS_RESULT_OK;
-        return MICROS_VFS_BACKEND_OK;
+        return VFS_BACKEND_OK;
     }
-    return MICROS_VFS_BACKEND_INVARIANT;
+    return VFS_BACKEND_INVARIANT;
 }
 
-static enum micros_vfs_backend_status corrupting_ramfs_call(
+static enum vfs_backend_status corrupting_ramfs_call(
     void *context,
-    const struct micros_vfs_ramfs_request *request,
-    struct micros_vfs_ramfs_response *response
+    const struct vfs_ramfs_request *request,
+    struct vfs_ramfs_response *response
 )
 {
     struct vfs_core_test_corrupting_ramfs *selected = context;
-    enum micros_vfs_backend_status status =
+    enum vfs_backend_status status =
         selected->delegate->ramfs_call(
             selected->delegate->context,
             request,
@@ -59,8 +59,8 @@ static enum micros_vfs_backend_status corrupting_ramfs_call(
         );
 
     if (
-        status == MICROS_VFS_BACKEND_OK
-        && request->operation == MICROS_VFS_RAMFS_PUTNODE
+        status == VFS_BACKEND_OK
+        && request->operation == VFS_RAMFS_PUTNODE
     ) {
         selected->state->reserved = 1;
         selected->corrupted = true;
@@ -94,43 +94,43 @@ bool vfs_core_test_initialize_full(
     struct vfs_core_test_context *context
 )
 {
-    enum micros_vfs_trusted_result result;
+    enum vfs_trusted_result result;
 
     vfs_core_test_context_initialize(context);
     if (
-        micros_vfs_state_initialize(
+        vfs_state_initialize(
             &context->state,
             vfs_endpoint,
             vm_endpoint,
             pm_endpoint,
             ramfs_endpoint,
             tty_endpoint
-        ) != MICROS_VFS_CORE_OK
+        ) != VFS_CORE_OK
         || micros_vfs_mount(
             &context->state,
             &context->fixture.io
-        ) != MICROS_VFS_CORE_OK
-        || micros_vfs_attach_console(
+        ) != VFS_CORE_OK
+        || vfs_attach_console(
             &context->state,
             application_endpoint,
             0,
             &result
-        ) != MICROS_VFS_CORE_OK
-        || result != MICROS_VFS_TRUSTED_OK
+        ) != VFS_CORE_OK
+        || result != VFS_TRUSTED_OK
     ) {
         return false;
     }
     return true;
 }
 
-struct micros_vfs_request vfs_core_test_request(
+struct vfs_request vfs_core_test_request(
     const struct vfs_core_test_context *context,
     uint32_t type
 )
 {
-    struct micros_vfs_request selected = {
+    struct vfs_request selected = {
         .type = type,
-        .version = MICROS_VFS_PROTOCOL_VERSION,
+        .version = VFS_PROTOCOL_VERSION,
         .source = context->application_endpoint,
         .reply_token = 1,
     };
@@ -138,7 +138,7 @@ struct micros_vfs_request vfs_core_test_request(
     return selected;
 }
 
-struct micros_vfs_request vfs_core_test_path_request(
+struct vfs_request vfs_core_test_path_request(
     struct vfs_core_test_context *context,
     uint32_t type,
     const char *path,
@@ -146,7 +146,7 @@ struct micros_vfs_request vfs_core_test_path_request(
     uint32_t mode
 )
 {
-    struct micros_vfs_request selected =
+    struct vfs_request selected =
         vfs_core_test_request(context, type);
     size_t length = strlen(path) + 1;
 
@@ -163,14 +163,14 @@ struct micros_vfs_request vfs_core_test_path_request(
     return selected;
 }
 
-struct micros_vfs_control_request vfs_core_test_exit_request(
+struct vfs_control_request vfs_core_test_exit_request(
     const struct vfs_core_test_context *context,
     micros_endpoint_t endpoint
 )
 {
-    return (struct micros_vfs_control_request){
-        .version = MICROS_VFS_PROTOCOL_VERSION,
-        .command = MICROS_VFS_CONTROL_EXIT_PROCESS,
+    return (struct vfs_control_request){
+        .version = VFS_PROTOCOL_VERSION,
+        .command = VFS_CONTROL_EXIT_PROCESS,
         .source = context->fixture.pm_endpoint,
         .reply_token = UINT64_C(0x76),
         .lifecycle_token = UINT64_C(0x601),
@@ -180,15 +180,15 @@ struct micros_vfs_control_request vfs_core_test_exit_request(
 }
 
 bool vfs_core_test_control_action_is_exact(
-    const struct micros_vfs_control_result_action *action,
-    const struct micros_vfs_control_request *request,
-    enum micros_vfs_control_result result
+    const struct vfs_control_result_action *action,
+    const struct vfs_control_request *request,
+    enum vfs_control_result result
 )
 {
     return (
         action->active
         && action->reply_token == request->reply_token
-        && action->command == MICROS_VFS_CONTROL_EXIT_PROCESS
+        && action->command == VFS_CONTROL_EXIT_PROCESS
         && action->result == result
         && action->image_token == 0
         && action->executable_grant == 0
@@ -208,12 +208,12 @@ bool vfs_core_test_state_names_endpoint(
 
     for (
         process_slot = 0;
-        process_slot < MICROS_VFS_PROCESS_CAPACITY;
+        process_slot < VFS_PROCESS_CAPACITY;
         ++process_slot
     ) {
         if (
             state->processes[process_slot].state
-                == MICROS_VFS_PROCESS_ACTIVE
+                == VFS_PROCESS_ACTIVE
             && state->processes[process_slot].endpoint == endpoint
         ) {
             return true;

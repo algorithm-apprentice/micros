@@ -19,7 +19,7 @@ static bool write_line(const char *text)
     }
     return micros_application_write_all(&client, 1, (const uint8_t *)text, len, &ignored)
         == MICROS_APPLICATION_CLIENT_OK
-        && ignored == MICROS_VFS_RESULT_OK;
+        && ignored == VFS_RESULT_OK;
 }
 
 static bool str_eq(const char *a, const char *b)
@@ -131,21 +131,21 @@ static bool check_umask_chmod_chown_access(void)
     /* 1. Umask 0077 masks 0666 -> 0600; restore 0022. */
     if (
         micros_application_umask(0077, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
-        || vr.mode != MICROS_VFS_DEFAULT_UMASK
+        || vr.result != VFS_RESULT_OK
+        || vr.mode != VFS_DEFAULT_UMASK
         || micros_application_open(
             &client, "/cmask",
-            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE,
+            VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
             0666, &vr
         ) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_close(vr.descriptor, &vr) != MICROS_APPLICATION_CLIENT_OK
         || micros_application_stat(&client, "/cmask", &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || vr.mode != (RAMFS_MODE_REGULAR | 0600U)
         || vr.uid != 0 || vr.gid != 0
         || micros_application_umask(0022, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || vr.mode != 0077
     ) {
         return false;
@@ -155,46 +155,46 @@ static bool check_umask_chmod_chown_access(void)
      * and /cfile (04755 -> chown(1000,2000) clears ISUID -> fchmod 0640). */
     if (
         micros_application_mkdir(&client, "/csecret", 0700, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_open(
             &client, "/csecret/pub",
-            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE,
+            VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
             0644, &vr
         ) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_close(vr.descriptor, &vr) != MICROS_APPLICATION_CLIENT_OK
         || micros_application_mkdir(&client, "/csticky", 0777, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_chmod(&client, "/csticky", 01777, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_mkdir(&client, "/csgid", 0777, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_chown(&client, "/csgid", MICROS_CRED_NO_CHANGE, 3000, &vr)
             != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_chmod(&client, "/csgid", 02775, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_open(
             &client, "/cfile",
-            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE,
+            VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
             0644, &vr
         ) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
     fd = vr.descriptor;
     if (
         micros_application_fchmod(fd, 04755, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_fchown(fd, 1000, 2000, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_fstat(fd, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || vr.mode != (RAMFS_MODE_REGULAR | 0755U)
         || vr.uid != 1000 || vr.gid != 2000
         || micros_application_fchmod(fd, 0640, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_close(fd, &vr) != MICROS_APPLICATION_CLIENT_OK
     ) {
         return false;
@@ -213,59 +213,59 @@ static bool check_umask_chmod_chown_access(void)
             micros_application_setreuid(1000, MICROS_CRED_NO_CHANGE, &pm)
                 != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
-            || micros_application_access(&client, "/csecret/pub", MICROS_VFS_R_OK, &vr)
+            || micros_application_access(&client, "/csecret/pub", VFS_R_OK, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_ACCESS
+            || vr.result != VFS_RESULT_ACCESS
             || micros_application_access(
-                &client, "/csecret/pub", MICROS_VFS_R_OK | MICROS_VFS_ACCESS_EACCESS, &vr
+                &client, "/csecret/pub", VFS_R_OK | VFS_ACCESS_EACCESS, &vr
             ) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || micros_application_access(
-                &client, "/csecret/pub", MICROS_VFS_X_OK | MICROS_VFS_ACCESS_EACCESS, &vr
+                &client, "/csecret/pub", VFS_X_OK | VFS_ACCESS_EACCESS, &vr
             ) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_ACCESS
+            || vr.result != VFS_RESULT_ACCESS
             || micros_application_setgid(1000, &pm) != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
             || micros_application_setuid(1000, &pm) != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
             || micros_application_stat(&client, "/csecret/missing", &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_ACCESS
+            || vr.result != VFS_RESULT_ACCESS
             || micros_application_chdir(&client, "/csecret", &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_ACCESS
+            || vr.result != VFS_RESULT_ACCESS
             || micros_application_chown(&client, "/cfile", 1001, MICROS_CRED_NO_CHANGE, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_ACCESS
+            || vr.result != VFS_RESULT_ACCESS
             || micros_application_chown(&client, "/cfile", MICROS_CRED_NO_CHANGE, 5000, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_ACCESS
+            || vr.result != VFS_RESULT_ACCESS
             || micros_application_chown(&client, "/cfile", MICROS_CRED_NO_CHANGE, 3000, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || micros_application_open(
                 &client, "/csgid/item",
-                MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE,
+                VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
                 0666, &vr
             ) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || micros_application_close(vr.descriptor, &vr) != MICROS_APPLICATION_CLIENT_OK
             || micros_application_stat(&client, "/csgid/item", &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || vr.uid != 1000 || vr.gid != 3000
             || vr.mode != (RAMFS_MODE_REGULAR | 0644U)
             || micros_application_mkdir(&client, "/csgid/sub", 0775, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || micros_application_stat(&client, "/csgid/sub", &vr) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || vr.uid != 1000 || vr.gid != 3000
             || vr.mode != (RAMFS_MODE_DIRECTORY | 02755U)
             || micros_application_open(
                 &client, "/csticky/mine",
-                MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE,
+                VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
                 0644, &vr
             ) != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || micros_application_close(vr.descriptor, &vr) != MICROS_APPLICATION_CLIENT_OK
         ) {
             micros_application_exit(21);
@@ -296,22 +296,22 @@ static bool check_umask_chmod_chown_access(void)
             || pm.result != PM_RESULT_OK
             || micros_application_setuid(1001, &pm) != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
-            || micros_application_open(&client, "/cfile", MICROS_VFS_OPEN_READ, 0, &vr)
+            || micros_application_open(&client, "/cfile", VFS_OPEN_READ, 0, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || micros_application_close(vr.descriptor, &vr) != MICROS_APPLICATION_CLIENT_OK
-            || micros_application_open(&client, "/cfile", MICROS_VFS_OPEN_WRITE, 0, &vr)
+            || micros_application_open(&client, "/cfile", VFS_OPEN_WRITE, 0, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_ACCESS
+            || vr.result != VFS_RESULT_ACCESS
             || micros_application_truncate(&client, "/cfile", 0, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_ACCESS
+            || vr.result != VFS_RESULT_ACCESS
             || micros_application_chmod(&client, "/cfile", 0666, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_ACCESS
+            || vr.result != VFS_RESULT_ACCESS
             || micros_application_unlink(&client, "/csticky/mine", &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_ACCESS
+            || vr.result != VFS_RESULT_ACCESS
         ) {
             micros_application_exit(31);
         }
@@ -326,13 +326,13 @@ static bool check_umask_chmod_chown_access(void)
         /* 5. Non-root O_SEARCH/O_EXEC (0111 vs 0666) and utimensat EPERM vs ATIME_NOW|MTIME_NOW */
         || micros_application_chmod(&client, "/csecret/pub", 0111, &vr)
             != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_chmod(&client, "/csecret", 0111, &vr)
             != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_chmod(&client, "/cfile", 0666, &vr)
             != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_seteuid(1001, &pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
     ) {
@@ -341,53 +341,53 @@ static bool check_umask_chmod_chown_access(void)
     {
         uint32_t xdir_fd = UINT32_MAX;
         uint32_t xfile_fd = UINT32_MAX;
-        struct micros_vfs_utimens ut_exp = {
+        struct vfs_utimens ut_exp = {
             .atime_ns = 1000, .mtime_ns = 2000,
-            .flags = MICROS_VFS_UTIME_ATIME_SET | MICROS_VFS_UTIME_MTIME_SET,
+            .flags = VFS_UTIME_ATIME_SET | VFS_UTIME_MTIME_SET,
         };
-        struct micros_vfs_utimens ut_now = {
-            .flags = MICROS_VFS_UTIME_ATIME_NOW | MICROS_VFS_UTIME_MTIME_NOW,
+        struct vfs_utimens ut_now = {
+            .flags = VFS_UTIME_ATIME_NOW | VFS_UTIME_MTIME_NOW,
         };
         bool ok = false;
 
         if (
             micros_application_open(
-                &client, "/csecret", MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY, 0, &vr
+                &client, "/csecret", VFS_OPEN_READ | VFS_OPEN_DIRECTORY, 0, &vr
             ) == MICROS_APPLICATION_CLIENT_OK
-            && vr.result == MICROS_VFS_RESULT_ACCESS
+            && vr.result == VFS_RESULT_ACCESS
             && micros_application_open(
-                &client, "/csecret", MICROS_VFS_OPEN_EXEC | MICROS_VFS_OPEN_DIRECTORY, 0, &vr
+                &client, "/csecret", VFS_OPEN_EXEC | VFS_OPEN_DIRECTORY, 0, &vr
             ) == MICROS_APPLICATION_CLIENT_OK
-            && vr.result == MICROS_VFS_RESULT_OK
+            && vr.result == VFS_RESULT_OK
         ) {
             xdir_fd = vr.descriptor;
             if (
-                micros_application_fcntl(xdir_fd, MICROS_VFS_FCNTL_GETFL, 0, &vr)
+                micros_application_fcntl(xdir_fd, VFS_FCNTL_GETFL, 0, &vr)
                     == MICROS_APPLICATION_CLIENT_OK
-                && vr.result == MICROS_VFS_RESULT_OK
-                && vr.descriptor == MICROS_VFS_OPEN_EXEC
+                && vr.result == VFS_RESULT_OK
+                && vr.descriptor == VFS_OPEN_EXEC
                 && micros_application_getdents(
-                    &client, xdir_fd, MICROS_VFS_DIRECTORY_RECORD_SIZE, &vr
+                    &client, xdir_fd, VFS_DIRECTORY_RECORD_SIZE, &vr
                 ) == MICROS_APPLICATION_CLIENT_OK
-                && vr.result == MICROS_VFS_RESULT_ACCESS
+                && vr.result == VFS_RESULT_ACCESS
                 && micros_application_openat(
-                    &client, true, xdir_fd, "pub", MICROS_VFS_OPEN_EXEC, 0, &vr
+                    &client, true, xdir_fd, "pub", VFS_OPEN_EXEC, 0, &vr
                 ) == MICROS_APPLICATION_CLIENT_OK
-                && vr.result == MICROS_VFS_RESULT_OK
+                && vr.result == VFS_RESULT_OK
             ) {
                 xfile_fd = vr.descriptor;
                 ok = micros_application_read(&client, xfile_fd, 4, &vr)
                         == MICROS_APPLICATION_CLIENT_OK
-                    && vr.result == MICROS_VFS_RESULT_ACCESS
-                    && micros_application_open(&client, "/cfile", MICROS_VFS_OPEN_EXEC, 0, &vr)
+                    && vr.result == VFS_RESULT_ACCESS
+                    && micros_application_open(&client, "/cfile", VFS_OPEN_EXEC, 0, &vr)
                         == MICROS_APPLICATION_CLIENT_OK
-                    && vr.result == MICROS_VFS_RESULT_ACCESS
+                    && vr.result == VFS_RESULT_ACCESS
                     && micros_application_utimensat(&client, false, 0, "/cfile", false, &ut_exp, &vr)
                         == MICROS_APPLICATION_CLIENT_OK
-                    && vr.result == MICROS_VFS_RESULT_PERM
+                    && vr.result == VFS_RESULT_PERM
                     && micros_application_utimensat(&client, false, 0, "/cfile", false, &ut_now, &vr)
                         == MICROS_APPLICATION_CLIENT_OK
-                    && vr.result == MICROS_VFS_RESULT_OK;
+                    && vr.result == VFS_RESULT_OK;
             }
         }
         if (xfile_fd != UINT32_MAX) {
@@ -407,23 +407,23 @@ static bool check_umask_chmod_chown_access(void)
     if (
         /* Clean up all temporary RAMFS files/dirs as root. */
         micros_application_unlink(&client, "/csticky/mine", &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_rmdir(&client, "/csticky", &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_rmdir(&client, "/csgid/sub", &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_unlink(&client, "/csgid/item", &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_rmdir(&client, "/csgid", &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_unlink(&client, "/csecret/pub", &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_rmdir(&client, "/csecret", &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_unlink(&client, "/cfile", &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_unlink(&client, "/cmask", &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -447,17 +447,17 @@ static bool check_setuid_exec_and_kill_auth(void)
     if (
         micros_application_open(
             &client, "/crootonly",
-            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE,
+            VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
             0600, &vr
         ) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_close(vr.descriptor, &vr) != MICROS_APPLICATION_CLIENT_OK
         || micros_application_chown(&client, "/sbin/credtest", 0, 777, &vr)
             != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_chmod(&client, "/sbin/credtest", 06755, &vr)
             != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
         || pm.result != PM_RESULT_OK
     ) {
@@ -473,9 +473,9 @@ static bool check_setuid_exec_and_kill_auth(void)
             || micros_application_setuid(1000, &pm) != MICROS_APPLICATION_CLIENT_OK
             || pm.result != PM_RESULT_OK
             /* Verify unprivileged child cannot open /crootonly BEFORE setuid exec! */
-            || micros_application_open(&client, "/crootonly", MICROS_VFS_OPEN_READ, 0, &vr)
+            || micros_application_open(&client, "/crootonly", VFS_OPEN_READ, 0, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_ACCESS
+            || vr.result != VFS_RESULT_ACCESS
         ) {
             micros_application_exit(41);
         }
@@ -491,12 +491,12 @@ static bool check_setuid_exec_and_kill_auth(void)
         /* Restore /sbin/credtest back to 0:0 0555 and remove /crootonly. */
         || micros_application_chown(&client, "/sbin/credtest", 0, 0, &vr)
             != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_chmod(&client, "/sbin/credtest", 0555, &vr)
             != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || micros_application_unlink(&client, "/crootonly", &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -505,7 +505,7 @@ static bool check_setuid_exec_and_kill_auth(void)
      * root parent CAN kill uid=2000! */
     if (
         micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -513,7 +513,7 @@ static bool check_setuid_exec_and_kill_auth(void)
     sync_w = vr.mode;
     if (
         micros_application_pipe(0, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
     ) {
         return false;
     }
@@ -549,7 +549,7 @@ static bool check_setuid_exec_and_kill_auth(void)
     (void)micros_application_close(hold_r, &vr);
     if (
         micros_application_read(&client, sync_r, 1, &vr) != MICROS_APPLICATION_CLIENT_OK
-        || vr.result != MICROS_VFS_RESULT_OK
+        || vr.result != VFS_RESULT_OK
         || client.page[0] != 'V'
         || micros_application_close(sync_r, &vr) != MICROS_APPLICATION_CLIENT_OK
         || micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
@@ -608,9 +608,9 @@ int micros_application_main(int argc, char *argv[], char *envp[])
             || cred.result != PM_RESULT_OK
             || cred.ruid != 1000 || cred.euid != 0 || cred.suid != 0
             || cred.rgid != 2000 || cred.egid != 777 || cred.sgid != 777
-            || micros_application_open(&client, "/crootonly", MICROS_VFS_OPEN_READ, 0, &vr)
+            || micros_application_open(&client, "/crootonly", VFS_OPEN_READ, 0, &vr)
                 != MICROS_APPLICATION_CLIENT_OK
-            || vr.result != MICROS_VFS_RESULT_OK
+            || vr.result != VFS_RESULT_OK
             || micros_application_close(vr.descriptor, &vr) != MICROS_APPLICATION_CLIENT_OK
         ) {
             return 71;

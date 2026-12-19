@@ -9,7 +9,7 @@
 #include "micros/vfs.h"
 
 enum {
-    MICROS_VFS_ELF_INTERP_PATH_MAX = 128,
+    VFS_ELF_INTERP_PATH_MAX = 128,
 };
 
 enum vfs_elf_interp_status {
@@ -25,7 +25,7 @@ enum vfs_elf_interp_status vfs_elf_parse_interp(
     size_t interp_cap
 );
 
-enum micros_vfs_control_result vfs_elf_rewrite_interp_request(
+enum vfs_control_result vfs_elf_rewrite_interp_request(
     const uint8_t *orig_request_bytes,
     const struct micros_spawn_request *orig_decoded,
     const char *interp_path,

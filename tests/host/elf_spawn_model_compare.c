@@ -208,7 +208,7 @@ static bool compare_vm_frames(const struct elf_spawn_model_context *context)
 }
 
 static size_t expected_vfs_process(
-    const struct elf_reference_state *reference, size_t vfs_slot, struct micros_vfs_process_record *record
+    const struct elf_reference_state *reference, size_t vfs_slot, struct vfs_process_record *record
 )
 {
     size_t slot;
@@ -223,7 +223,7 @@ static size_t expected_vfs_process(
         }
         ++running;
         if (process->vfs_slot == vfs_slot) {
-            record->state = MICROS_VFS_PROCESS_ACTIVE;
+            record->state = VFS_PROCESS_ACTIVE;
             record->endpoint = reference_endpoint(process);
             record->semantic_pid = process->pid;
             record->root_vnode = 1;
@@ -231,7 +231,7 @@ static size_t expected_vfs_process(
             record->pgid = 1;
             record->sid = 1;
             record->has_ctty = true;
-            record->umask = MICROS_VFS_DEFAULT_UMASK;
+            record->umask = VFS_DEFAULT_UMASK;
             record->descriptors[0] = 1;
             record->descriptors[1] = 2;
             record->descriptors[2] = 3;
@@ -245,30 +245,30 @@ static bool compare_vfs_ownership(const struct elf_spawn_model_context *context)
     size_t slot;
     size_t running = 0;
 
-    for (slot = 0; slot < MICROS_VFS_PROCESS_CAPACITY; ++slot) {
-        struct micros_vfs_process_record expected;
+    for (slot = 0; slot < VFS_PROCESS_CAPACITY; ++slot) {
+        struct vfs_process_record expected;
 
         running = expected_vfs_process(&context->reference, slot, &expected);
         if (memcmp(&expected, &context->vfs.processes[slot], sizeof(expected)) != 0) {
             return false;
         }
     }
-    for (slot = 0; slot < MICROS_VFS_OPEN_FILE_CAPACITY; ++slot) {
-        struct micros_vfs_open_file expected = {0};
+    for (slot = 0; slot < VFS_OPEN_FILE_CAPACITY; ++slot) {
+        struct vfs_open_file expected = {0};
 
         if (slot < 3) {
-            expected.state = MICROS_VFS_OPEN_FILE_ACTIVE;
-            expected.kind = MICROS_VFS_OBJECT_CONSOLE;
-            expected.access = slot == 0 ? MICROS_VFS_ACCESS_READ : MICROS_VFS_ACCESS_WRITE;
-            expected.open_flags = slot == 0 ? MICROS_VFS_OPEN_READ : MICROS_VFS_OPEN_WRITE;
+            expected.state = VFS_OPEN_FILE_ACTIVE;
+            expected.kind = VFS_OBJECT_CONSOLE;
+            expected.access = slot == 0 ? VFS_ACCESS_READ : VFS_ACCESS_WRITE;
+            expected.open_flags = slot == 0 ? VFS_OPEN_READ : VFS_OPEN_WRITE;
             expected.reference_count = (uint32_t)running;
         }
         if (memcmp(&expected, &context->vfs.open_files[slot], sizeof(expected)) != 0) {
             return false;
         }
     }
-    for (slot = 0; slot < MICROS_VFS_VNODE_CAPACITY; ++slot) {
-        struct micros_vfs_vnode expected = {0};
+    for (slot = 0; slot < VFS_VNODE_CAPACITY; ++slot) {
+        struct vfs_vnode expected = {0};
 
         if (slot == 0) {
             expected = context->root_vnode;
@@ -299,8 +299,8 @@ static bool compare_idle_resources(const struct elf_spawn_model_context *context
         || !vm_core_test_bytes_are_zero(context->vfs.spawn_executable_bytes, sizeof(context->vfs.spawn_executable_bytes))
         || memcmp(&context->vfs.spawn, &context->idle_vfs_spawn, sizeof(context->vfs.spawn)) != 0
         || memcmp(&context->vfs.pending, &context->idle_vfs_pending, sizeof(context->vfs.pending)) != 0
-        || context->vfs.client_page_owner != MICROS_VFS_PAGE_FREE
-        || context->vfs.backend_page_owner != MICROS_VFS_PAGE_FREE
+        || context->vfs.client_page_owner != VFS_PAGE_FREE
+        || context->vfs.backend_page_owner != VFS_PAGE_FREE
         || context->filesystem.backend_grant_count != 0 || context->filesystem.tty_output_length != 0
         || context->filesystem.pending_read.active || context->filesystem.read_completion.active
         || context->filesystem.write_completion.active || context->filesystem.tty_output_busy) {
@@ -325,7 +325,7 @@ bool elf_model_compare(const struct elf_spawn_model_context *context)
 
     if (context->violation || !compare_pm(context)
         || vm_state_validate(&context->vm->state) != VM_CORE_OK
-        || micros_vfs_state_validate(&context->vfs) != MICROS_VFS_CORE_OK
+        || vfs_state_validate(&context->vfs) != VFS_CORE_OK
         || !compare_vm_records(context) || !compare_vm_frames(context)
         || !compare_vfs_ownership(context) || !compare_idle_resources(context)
         || context->vfs.last_image_token != context->reference.image_tokens

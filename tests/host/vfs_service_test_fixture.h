@@ -41,7 +41,7 @@ vfs_service_test_request_message(const struct vfs_service_test_context *context,
 
 struct micros_ipc_message
 vfs_service_test_pm_control_message(const struct vfs_service_test_context *context,
-                                    enum micros_vfs_control_command command);
+                                    enum vfs_control_command command);
 
 struct micros_bootstrap_service_config vfs_service_test_production_config(void);
 

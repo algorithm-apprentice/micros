@@ -336,9 +336,9 @@ enum pm_coordinator_error pm_coordinator_rlimit_request(
                     if (
                         pm_coordinator_vfs_exchange(
                             coordinator, backend, backend_context,
-                            MICROS_VFS_CONTROL_SYNC_RLIMIT, vfs_args, &vfs_res
+                            VFS_CONTROL_SYNC_RLIMIT, vfs_args, &vfs_res
                         ) != PM_COORDINATOR_OK
-                        || vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK
+                        || vfs_res.result != VFS_CONTROL_RESULT_OK
                     ) {
                         return PM_COORDINATOR_ERROR_INVARIANT;
                     }
@@ -811,7 +811,7 @@ bool pm_core_dump_try_write(
     total_size = phnum == 2
         ? (uint32_t)(stack_off + stack_len)
         : (uint32_t)(note_off + CORE_NOTE_TOTAL_SIZE);
-    if (total_size > cap || total_size > MICROS_VFS_TRANSFER_MAX) {
+    if (total_size > cap || total_size > VFS_TRANSFER_MAX) {
         pm_common_zero_bytes(buf, sizeof(coordinator->request_bytes));
         return false;
     }
@@ -891,9 +891,9 @@ bool pm_core_dump_try_write(
         if (
             pm_coordinator_vfs_exchange(
                 coordinator, backend, backend_context,
-                MICROS_VFS_CONTROL_WRITE_CORE, args, &vfs_res
+                VFS_CONTROL_WRITE_CORE, args, &vfs_res
             ) == PM_COORDINATOR_OK
-            && vfs_res.result == MICROS_VFS_CONTROL_RESULT_OK
+            && vfs_res.result == VFS_CONTROL_RESULT_OK
         ) {
             written = true;
         }

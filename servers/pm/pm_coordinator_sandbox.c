@@ -67,7 +67,7 @@ enum pm_coordinator_error pm_sandbox_sync_peers(
     }
     {
         uint64_t vfs_args[5] = {
-            MICROS_VFS_SYNC_SANDBOX_SET | ((uint64_t)target_endpoint << 32),
+            VFS_SYNC_SANDBOX_SET | ((uint64_t)target_endpoint << 32),
             (uint64_t)sb->flags | ((uint64_t)sb->promises << 32),
             (uint64_t)sb->exec_promises,
             0,
@@ -78,9 +78,9 @@ enum pm_coordinator_error pm_sandbox_sync_peers(
         if (
             pm_coordinator_vfs_exchange(
                 coordinator, backend, backend_context,
-                MICROS_VFS_CONTROL_SYNC_SANDBOX, vfs_args, &vfs_res
+                VFS_CONTROL_SYNC_SANDBOX, vfs_args, &vfs_res
             ) != PM_COORDINATOR_OK
-            || vfs_res.result != MICROS_VFS_CONTROL_RESULT_OK
+            || vfs_res.result != VFS_CONTROL_RESULT_OK
         ) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
@@ -138,7 +138,7 @@ enum pm_coordinator_error pm_sandbox_drain_vfs_kills(
         return PM_COORDINATOR_OK;
     }
     for (size_t iter = 0; iter < PM_PROCESS_CAPACITY; ++iter) {
-        uint64_t args[5] = {MICROS_VFS_SYNC_SANDBOX_POP_KILL, 0, 0, 0, 0};
+        uint64_t args[5] = {VFS_SYNC_SANDBOX_POP_KILL, 0, 0, 0, 0};
         struct pm_coordinator_control_result res;
         micros_endpoint_t victim_ep;
         struct pm_process_handle victim;
@@ -147,9 +147,9 @@ enum pm_coordinator_error pm_sandbox_drain_vfs_kills(
         if (
             pm_coordinator_vfs_exchange(
                 coordinator, backend, backend_context,
-                MICROS_VFS_CONTROL_SYNC_SANDBOX, args, &res
+                VFS_CONTROL_SYNC_SANDBOX, args, &res
             ) != PM_COORDINATOR_OK
-            || res.result != MICROS_VFS_CONTROL_RESULT_OK
+            || res.result != VFS_CONTROL_RESULT_OK
         ) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }

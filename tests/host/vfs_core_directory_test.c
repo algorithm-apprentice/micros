@@ -19,7 +19,7 @@
     } while (false)
 
 struct directory_test_case {
-    struct micros_vfs_request request;
+    struct vfs_request request;
     micros_grant_t destination;
     uint8_t *records;
 };
@@ -29,41 +29,41 @@ static bool build_open_and_translate_first_records(
     struct directory_test_case *test_case
 )
 {
-    struct micros_vfs_request selected;
-    struct micros_vfs_result_action action;
+    struct vfs_request selected;
+    struct vfs_result_action action;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     selected = vfs_core_test_path_request(
         context,
-        MICROS_VFS_MESSAGE_MKDIR,
+        VFS_MESSAGE_MKDIR,
         "/tmp",
         0,
         UINT32_C(0755)
     );
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &selected,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_OK
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_OK
     );
     selected = vfs_core_test_path_request(
         context,
-        MICROS_VFS_MESSAGE_OPEN,
+        VFS_MESSAGE_OPEN,
         "/",
-        MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY,
+        VFS_OPEN_READ | VFS_OPEN_DIRECTORY,
         0
     );
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &selected,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_OK
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_OK
         && action.descriptor == 3
     );
     test_case->destination =
@@ -76,19 +76,19 @@ static bool build_open_and_translate_first_records(
         );
     test_case->request = vfs_core_test_request(
         context,
-        MICROS_VFS_MESSAGE_GETDENTS
+        VFS_MESSAGE_GETDENTS
     );
     test_case->request.descriptor = 3;
     test_case->request.grant = test_case->destination;
     test_case->request.count = 160;
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &test_case->request,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_OK
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_OK
         && action.transferred_count == 160
         && action.position == 3
     );
@@ -121,17 +121,17 @@ static bool grant_failure_preserves_directory_cursor(
     const struct directory_test_case *test_case
 )
 {
-    struct micros_vfs_result_action action;
+    struct vfs_result_action action;
 
     context->fixture.reject_client_copy = true;
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &test_case->request,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_GRANT
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_GRANT
         && context->state.open_files[
             context->state.processes[
                 context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
@@ -147,18 +147,18 @@ static bool translate_remaining_records_and_eof(
     struct directory_test_case *test_case
 )
 {
-    struct micros_vfs_result_action action;
+    struct vfs_result_action action;
     size_t validate_calls;
 
     test_case->request.grant_offset = 160;
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &test_case->request,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_OK
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_OK
         && action.transferred_count == 160
         && action.position == RAMFS_DIRECTORY_CURSOR_END
         && vfs_core_test_read_u32_le(
@@ -185,13 +185,13 @@ static bool translate_remaining_records_and_eof(
     validate_calls = context->fixture.client_validate_calls;
     test_case->request.grant_offset = 0;
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &test_case->request,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_OK
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_OK
         && action.transferred_count == 0
         && action.position == RAMFS_DIRECTORY_CURSOR_END
         && context->fixture.client_validate_calls == validate_calls
@@ -203,22 +203,22 @@ static bool directory_range_is_rejected(
     struct vfs_core_test_context *context
 )
 {
-    struct micros_vfs_request selected = vfs_core_test_request(
+    struct vfs_request selected = vfs_core_test_request(
         context,
-        MICROS_VFS_MESSAGE_GETDENTS
+        VFS_MESSAGE_GETDENTS
     );
-    struct micros_vfs_result_action action;
+    struct vfs_result_action action;
 
     selected.descriptor = 3;
     selected.count = 81;
     EXPECT_TRUE(
-        micros_vfs_handle_request(
+        vfs_handle_request(
             &context->state,
             &selected,
             &context->fixture.io,
             &action
-        ) == MICROS_VFS_CORE_OK
-        && action.result == MICROS_VFS_RESULT_RANGE
+        ) == VFS_CORE_OK
+        && action.result == VFS_RESULT_RANGE
     );
     return true;
 }

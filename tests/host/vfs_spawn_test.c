@@ -1,7 +1,7 @@
 #include "tests/host/vfs_spawn_test_fixture.h"
 #include "tests/host/vfs_test_suites.h"
 
-bool micros_vfs_spawn_test_run(void) {
+bool vfs_spawn_test_run(void) {
     static struct vfs_spawn_test_context context;
 
     vfs_spawn_test_context_initialize(&context);

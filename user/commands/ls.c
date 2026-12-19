@@ -13,7 +13,7 @@
 
 struct ls_name {
     uint32_t length;
-    uint8_t bytes[MICROS_VFS_NAME_MAX];
+    uint8_t bytes[VFS_NAME_MAX];
 };
 
 enum { LS_NAME_CAPACITY = MICROS_BOUNDED_SORT_COUNT_MAX };
@@ -23,7 +23,7 @@ _Static_assert(LS_NAME_CAPACITY >= RAMFS_NODE_CAPACITY - 1, "ls RAMFS directory 
 static struct micros_application_client ls_client;
 static struct ls_name ls_names[LS_NAME_CAPACITY];
 static uint8_t ls_order[LS_NAME_CAPACITY];
-static uint8_t ls_line[MICROS_VFS_NAME_MAX + 1];
+static uint8_t ls_line[VFS_NAME_MAX + 1];
 
 static bool ls_startup_valid(
     int argc,
@@ -47,7 +47,7 @@ static bool ls_write_error(void)
         10,
         &result
     ) == MICROS_APPLICATION_CLIENT_OK
-        && result == MICROS_VFS_RESULT_OK;
+        && result == VFS_RESULT_OK;
 }
 
 static bool ls_mode_is_canonical(uint32_t mode)
@@ -57,7 +57,7 @@ static bool ls_mode_is_canonical(uint32_t mode)
     return (
         type == RAMFS_MODE_REGULAR
         || type == RAMFS_MODE_DIRECTORY
-        || type == MICROS_VFS_MODE_SYMLINK
+        || type == VFS_MODE_SYMLINK
     ) && (
         mode
         & ~(
@@ -68,16 +68,16 @@ static bool ls_mode_is_canonical(uint32_t mode)
 }
 
 static bool ls_record_valid(
-    const struct micros_vfs_directory_record *record
+    const struct vfs_directory_record *record
 )
 {
     size_t index;
 
     if (
-        record->size != MICROS_VFS_DIRECTORY_RECORD_SIZE
+        record->size != VFS_DIRECTORY_RECORD_SIZE
         || !ls_mode_is_canonical(record->mode)
         || record->name_length == 0
-        || record->name_length > MICROS_VFS_NAME_MAX
+        || record->name_length > VFS_NAME_MAX
         || record->reserved0 != 0
         || record->reserved1 != 0
     ) {
@@ -93,7 +93,7 @@ static bool ls_record_valid(
     }
     for (
         index = record->name_length;
-        index < MICROS_VFS_NAME_MAX;
+        index < VFS_NAME_MAX;
         ++index
     ) {
         if (record->name[index] != 0) {
@@ -104,7 +104,7 @@ static bool ls_record_valid(
 }
 
 static bool ls_name_is(
-    const struct micros_vfs_directory_record *record,
+    const struct vfs_directory_record *record,
     const char *name
 )
 {
@@ -112,7 +112,7 @@ static bool ls_name_is(
 
     return micros_text_length(
             name,
-            MICROS_VFS_NAME_MAX,
+            VFS_NAME_MAX,
             &length
         )
         && length == record->name_length
@@ -125,7 +125,7 @@ static bool ls_name_is(
 
 static void ls_store_name(
     struct ls_name *name,
-    const struct micros_vfs_directory_record *record
+    const struct vfs_directory_record *record
 )
 {
     size_t index;
@@ -134,7 +134,7 @@ static void ls_store_name(
     for (index = 0; index < record->name_length; ++index) {
         name->bytes[index] = record->name[index];
     }
-    for (; index < MICROS_VFS_NAME_MAX; ++index) {
+    for (; index < VFS_NAME_MAX; ++index) {
         name->bytes[index] = 0;
     }
 }
@@ -192,7 +192,7 @@ static bool ls_sort_and_check_unique(size_t count)
 
 /* Keep the smallest batch of names after the last printed name. */
 static bool ls_consider_name(
-    const struct micros_vfs_directory_record *record,
+    const struct vfs_directory_record *record,
     const struct ls_name *after,
     size_t *name_count,
     bool *more
@@ -253,8 +253,8 @@ static int ls_collect(
 {
     struct micros_application_vfs_result result;
     size_t records = 0;
-    const size_t request_bytes = sizeof(ls_client.page) / MICROS_VFS_DIRECTORY_RECORD_SIZE
-        * MICROS_VFS_DIRECTORY_RECORD_SIZE;
+    const size_t request_bytes = sizeof(ls_client.page) / VFS_DIRECTORY_RECORD_SIZE
+        * VFS_DIRECTORY_RECORD_SIZE;
 
     *name_count = 0;
     *more = false;
@@ -271,23 +271,23 @@ static int ls_collect(
         ) {
             return -1;
         }
-        if (result.result != MICROS_VFS_RESULT_OK) {
+        if (result.result != VFS_RESULT_OK) {
             return 1;
         }
         if (result.count == 0) {
             return (*more || ls_sort_and_check_unique(*name_count)) ? 0 : 1;
         }
-        if (result.count > request_bytes || result.count % MICROS_VFS_DIRECTORY_RECORD_SIZE != 0
-            || result.count / MICROS_VFS_DIRECTORY_RECORD_SIZE > MFS_DIRECTORY_SLOTS_MAX - records) {
+        if (result.count > request_bytes || result.count % VFS_DIRECTORY_RECORD_SIZE != 0
+            || result.count / VFS_DIRECTORY_RECORD_SIZE > MFS_DIRECTORY_SLOTS_MAX - records) {
             return 1;
         }
-        records += result.count / MICROS_VFS_DIRECTORY_RECORD_SIZE;
+        records += result.count / VFS_DIRECTORY_RECORD_SIZE;
         for (
             offset = 0;
             offset < result.count;
-            offset += MICROS_VFS_DIRECTORY_RECORD_SIZE
+            offset += VFS_DIRECTORY_RECORD_SIZE
         ) {
-            struct micros_vfs_directory_record record;
+            struct vfs_directory_record record;
             uint8_t *destination = (uint8_t *)&record;
             size_t byte;
 
@@ -328,7 +328,7 @@ static int ls_write_names(size_t count)
         ) {
             return -1;
         }
-        if (result != MICROS_VFS_RESULT_OK) {
+        if (result != VFS_RESULT_OK) {
             return 1;
         }
     }
@@ -347,14 +347,14 @@ static int ls_read_batch(
         micros_application_open(
             &ls_client,
             path,
-            MICROS_VFS_OPEN_READ | MICROS_VFS_OPEN_DIRECTORY,
+            VFS_OPEN_READ | VFS_OPEN_DIRECTORY,
             0,
             &open_result
         ) != MICROS_APPLICATION_CLIENT_OK
     ) {
         return -1;
     }
-    if (open_result.result != MICROS_VFS_RESULT_OK) {
+    if (open_result.result != VFS_RESULT_OK) {
         return 1;
     }
     result = ls_collect(open_result.descriptor, after, name_count, more);
@@ -367,7 +367,7 @@ static int ls_read_batch(
         return -1;
     }
     if (
-        close_result.result != MICROS_VFS_RESULT_OK
+        close_result.result != VFS_RESULT_OK
         && result >= 0
     ) {
         result = 1;

@@ -22,8 +22,8 @@ static bool grant_pair_is_valid(uint64_t word, uint32_t minimum, uint32_t maximu
 
 static bool vfs_command_is_defined(uint32_t command)
 {
-    return command >= MICROS_VFS_CONTROL_PREPARE_IMAGE
-        && command <= MICROS_VFS_CONTROL_SYNC_CONTAINER;
+    return command >= VFS_CONTROL_PREPARE_IMAGE
+        && command <= VFS_CONTROL_SYNC_CONTAINER;
 }
 
 static bool vm_command_is_defined(uint32_t command)
@@ -34,55 +34,55 @@ static bool vm_command_is_defined(uint32_t command)
 
 static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5])
 {
-    if (command == MICROS_VFS_CONTROL_INTERRUPT_PROCESS) {
-        return (arguments[0] == MICROS_VFS_INTERRUPT_ALL
-                || arguments[0] == MICROS_VFS_INTERRUPT_CONSOLE_ONLY)
+    if (command == VFS_CONTROL_INTERRUPT_PROCESS) {
+        return (arguments[0] == VFS_INTERRUPT_ALL
+                || arguments[0] == VFS_INTERRUPT_CONSOLE_ONLY)
             && endpoint_word_is_valid(arguments[1])
             && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
     }
-    if (command == MICROS_VFS_CONTROL_CHECK_TTY) {
+    if (command == VFS_CONTROL_CHECK_TTY) {
         return arguments[0] == 0
             && endpoint_word_is_valid(arguments[1])
             && arguments[2] <= UINT32_MAX
             && arguments[3] == 0 && arguments[4] == 0;
     }
-    if (command == MICROS_VFS_CONTROL_SYNC_JOB_STATE) {
+    if (command == VFS_CONTROL_SYNC_JOB_STATE) {
         uint32_t ep = (uint32_t)arguments[1];
         uint32_t flags = (uint32_t)(arguments[1] >> 32);
 
         return (ep == 0 || endpoint_word_is_valid(ep)) && (flags & ~UINT32_C(0x3)) == 0;
     }
-    if (command == MICROS_VFS_CONTROL_POP_BG_TTIN) {
+    if (command == VFS_CONTROL_POP_BG_TTIN) {
         return (
-            (arguments[0] == MICROS_VFS_BG_TTIN_PEEK && arguments[1] == 0)
-            || ((arguments[0] == MICROS_VFS_BG_TTIN_REPLY_IO
-                 || arguments[0] == MICROS_VFS_BG_TTIN_REPLY_EINTR
-                 || arguments[0] == MICROS_VFS_BG_TTIN_REPLY_ALLOW)
+            (arguments[0] == VFS_BG_TTIN_PEEK && arguments[1] == 0)
+            || ((arguments[0] == VFS_BG_TTIN_REPLY_IO
+                 || arguments[0] == VFS_BG_TTIN_REPLY_EINTR
+                 || arguments[0] == VFS_BG_TTIN_REPLY_ALLOW)
                 && endpoint_word_is_valid(arguments[1]))
         ) && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
     }
-    if (command == MICROS_VFS_CONTROL_PTY_JOB) {
-        if (arguments[0] == MICROS_VFS_PTY_POP_EVENT) {
+    if (command == VFS_CONTROL_PTY_JOB) {
+        if (arguments[0] == VFS_PTY_POP_EVENT) {
             return arguments[1] == 0 && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
         }
-        return (arguments[0] == MICROS_VFS_PTY_ATTACH || arguments[0] == MICROS_VFS_PTY_SET_FOREGROUND)
+        return (arguments[0] == VFS_PTY_ATTACH || arguments[0] == VFS_PTY_SET_FOREGROUND)
             && endpoint_word_is_valid((uint32_t)arguments[1]) && arguments[2] != 0
             && arguments[3] != 0 && arguments[4] == 0;
     }
-    if (command == MICROS_VFS_CONTROL_WRITE_CORE) {
+    if (command == VFS_CONTROL_WRITE_CORE) {
         return endpoint_word_is_valid(arguments[0])
-            && grant_pair_is_valid(arguments[1], 1, MICROS_VFS_TRANSFER_MAX)
+            && grant_pair_is_valid(arguments[1], 1, VFS_TRANSFER_MAX)
             && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
     }
-    if (command == MICROS_VFS_CONTROL_QUIESCE) {
+    if (command == VFS_CONTROL_QUIESCE) {
         return arguments[0] == 0 && arguments[1] == 0
             && arguments[2] == 0 && arguments[3] == 0 && arguments[4] == 0;
     }
-    if (command == MICROS_VFS_CONTROL_SYNC_CLOCK) {
+    if (command == VFS_CONTROL_SYNC_CLOCK) {
         return arguments[1] == 0 && arguments[2] == 0
             && arguments[3] == 0 && arguments[4] == 0;
     }
-    if (command == MICROS_VFS_CONTROL_SYNC_RLIMIT) {
+    if (command == VFS_CONTROL_SYNC_RLIMIT) {
         uint32_t res = (uint32_t)(arguments[0] & UINT64_C(0xffffffff));
         uint32_t ep = (uint32_t)(arguments[0] >> 32);
 
@@ -91,40 +91,40 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
             && arguments[1] <= arguments[2]
             && arguments[3] == 0 && arguments[4] == 0;
     }
-    if (command == MICROS_VFS_CONTROL_SYNC_SANDBOX) {
+    if (command == VFS_CONTROL_SYNC_SANDBOX) {
         uint32_t op = (uint32_t)(arguments[0] & UINT64_C(0xffffffff));
         uint32_t ep = (uint32_t)(arguments[0] >> 32);
 
-        if (op == MICROS_VFS_SYNC_SANDBOX_POP_KILL) {
+        if (op == VFS_SYNC_SANDBOX_POP_KILL) {
             return ep == 0U && arguments[1] == 0U && arguments[2] == 0U
                 && arguments[3] == 0U && arguments[4] == 0U;
         }
-        return op == MICROS_VFS_SYNC_SANDBOX_SET
+        return op == VFS_SYNC_SANDBOX_SET
             && endpoint_word_is_valid(ep)
             && (arguments[2] >> 32) == 0U
             && arguments[3] == 0U && arguments[4] == 0U;
     }
-    if (command == MICROS_VFS_CONTROL_SYNC_CONTAINER) {
+    if (command == VFS_CONTROL_SYNC_CONTAINER) {
         uint32_t op = (uint32_t)(arguments[0] & UINT64_C(0xffffffff));
 
-        return op >= MICROS_VFS_CONTAINER_UNSHARE_MNT
-            && op <= MICROS_VFS_CONTAINER_SET_NET_NS;
+        return op >= VFS_CONTAINER_UNSHARE_MNT
+            && op <= VFS_CONTAINER_SET_NET_NS;
     }
-    if (command == MICROS_VFS_CONTROL_SYNC_CRED) {
+    if (command == VFS_CONTROL_SYNC_CRED) {
         uint32_t sub = (uint32_t)(arguments[0] & UINT64_C(0xff));
         uint32_t n = (uint32_t)((arguments[0] >> 8) & UINT64_C(0xff));
         uint32_t res = (uint32_t)((arguments[0] >> 16) & UINT64_C(0xffff));
         uint32_t ep = (uint32_t)(arguments[0] >> 32);
 
         return res == 0 && endpoint_word_is_valid(ep)
-            && ((sub == MICROS_VFS_SYNC_CRED_IDS && n == 0 && arguments[3] == 0 && arguments[4] == 0)
-                || (sub == MICROS_VFS_SYNC_CRED_GROUPS && n <= MICROS_CRED_GROUPS_MAX));
+            && ((sub == VFS_SYNC_CRED_IDS && n == 0 && arguments[3] == 0 && arguments[4] == 0)
+                || (sub == VFS_SYNC_CRED_GROUPS && n <= MICROS_CRED_GROUPS_MAX));
     }
     if (arguments[0] == 0) {
         return false;
     }
     switch (command) {
-    case MICROS_VFS_CONTROL_PREPARE_IMAGE:
+    case VFS_CONTROL_PREPARE_IMAGE:
         return (
             arguments[1] != 0
             && grant_pair_is_valid(arguments[3], MICROS_SPAWN_REQUEST_SIZE_MIN,
@@ -132,31 +132,31 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
             && (
                 (arguments[4] == 0 && endpoint_word_is_valid(arguments[2]))
                 || (arguments[4] == 1 && arguments[2] == 0)
-                || ((arguments[4] & MICROS_VFS_PREPARE_IMAGE_BY_FD) != 0
-                    && (arguments[4] & ~MICROS_VFS_PREPARE_IMAGE_BY_FD) <= UINT32_MAX
+                || ((arguments[4] & VFS_PREPARE_IMAGE_BY_FD) != 0
+                    && (arguments[4] & ~VFS_PREPARE_IMAGE_BY_FD) <= UINT32_MAX
                     && endpoint_word_is_valid(arguments[2]))
             )
         );
-    case MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS:
+    case VFS_CONTROL_PREPARE_DESCRIPTORS:
         return arguments[1] != 0 && arguments[2] != 0
             && arguments[3] == 0 && arguments[4] == 0;
-    case MICROS_VFS_CONTROL_COMMIT_HIDDEN:
-    case MICROS_VFS_CONTROL_REVERT_HIDDEN:
+    case VFS_CONTROL_COMMIT_HIDDEN:
+    case VFS_CONTROL_REVERT_HIDDEN:
         return arguments[1] != 0 && arguments[2] != 0
             && endpoint_word_is_valid(arguments[3]) && arguments[4] == 0;
-    case MICROS_VFS_CONTROL_ABORT_DESCRIPTORS:
+    case VFS_CONTROL_ABORT_DESCRIPTORS:
         return arguments[1] != 0 && arguments[2] != 0
             && arguments[3] == 0 && arguments[4] == 0;
-    case MICROS_VFS_CONTROL_RELEASE_IMAGE:
+    case VFS_CONTROL_RELEASE_IMAGE:
         return arguments[1] != 0 && arguments[2] == 0
             && arguments[3] == 0 && arguments[4] == 0;
-    case MICROS_VFS_CONTROL_EXIT_PROCESS:
+    case VFS_CONTROL_EXIT_PROCESS:
         return endpoint_word_is_valid(arguments[1]) && arguments[2] != 0
             && arguments[3] == 0 && arguments[4] == 0;
-    case MICROS_VFS_CONTROL_EXEC_COMMIT:
+    case VFS_CONTROL_EXEC_COMMIT:
         return arguments[1] != 0 && endpoint_word_is_valid(arguments[2])
             && arguments[3] != 0 && arguments[4] == 0;
-    case MICROS_VFS_CONTROL_FORK_PROCESS:
+    case VFS_CONTROL_FORK_PROCESS:
         return endpoint_word_is_valid(arguments[1])
             && endpoint_word_is_valid(arguments[2])
             && arguments[1] != arguments[2]
@@ -256,7 +256,7 @@ pm_coordinator_build_vfs_control(
         return PM_COORDINATOR_PROTOCOL_ERROR_ARGUMENT;
     }
     build_control_message(
-        MICROS_VFS_MESSAGE_PM_CONTROL, MICROS_VFS_PROTOCOL_VERSION,
+        VFS_MESSAGE_PM_CONTROL, VFS_PROTOCOL_VERSION,
         command, arguments, message
     );
     return PM_COORDINATOR_PROTOCOL_OK;
@@ -332,7 +332,7 @@ static bool vfs_success_output_is_valid(
     if (result->result != 0) {
         return true;
     }
-    if (command == MICROS_VFS_CONTROL_PREPARE_IMAGE) {
+    if (command == VFS_CONTROL_PREPARE_IMAGE) {
         bool stack_ok = result->output[3] == 0U
             || (result->output[3] < MICROS_APPLICATION_STACK_TOP
                 && result->output[3]
@@ -346,14 +346,14 @@ static bool vfs_success_output_is_valid(
             && stack_ok
         );
     }
-    if (command == MICROS_VFS_CONTROL_PREPARE_DESCRIPTORS) {
+    if (command == VFS_CONTROL_PREPARE_DESCRIPTORS) {
         return result->output[0] != 0 && outputs_are_zero(result->output, 1);
     }
-    if (command == MICROS_VFS_CONTROL_SYNC_SANDBOX) {
+    if (command == VFS_CONTROL_SYNC_SANDBOX) {
         return (result->output[0] == 0U || endpoint_word_is_valid(result->output[0]))
             && outputs_are_zero(result->output, 1);
     }
-    if (command == MICROS_VFS_CONTROL_SYNC_CONTAINER) {
+    if (command == VFS_CONTROL_SYNC_CONTAINER) {
         uint64_t lo = result->output[0] & UINT64_C(0xff);
         uint64_t hi = (result->output[0] >> 8) & UINT64_C(0xff);
 
@@ -362,27 +362,27 @@ static bool vfs_success_output_is_valid(
             && hi < NET_NS_CAPACITY
             && outputs_are_zero(result->output, 1);
     }
-    if (command == MICROS_VFS_CONTROL_POP_BG_TTIN) {
-        return (result->output[1] & ~MICROS_VFS_BG_JOB_FLAGS_MASK) == 0
+    if (command == VFS_CONTROL_POP_BG_TTIN) {
+        return (result->output[1] & ~VFS_BG_JOB_FLAGS_MASK) == 0
             && (result->output[0] != 0 || result->output[1] == 0)
-            && ((result->output[1] & MICROS_VFS_BG_JOB_NOT_BG) == 0
-                || (result->output[1] & MICROS_VFS_BG_JOB_PTY) != 0)
+            && ((result->output[1] & VFS_BG_JOB_NOT_BG) == 0
+                || (result->output[1] & VFS_BG_JOB_PTY) != 0)
             && outputs_are_zero(result->output, 2);
     }
-    if (command == MICROS_VFS_CONTROL_PTY_JOB) {
+    if (command == VFS_CONTROL_PTY_JOB) {
         return (result->output[0] != 0 || result->output[1] == 0)
             && (result->output[2] == 0 || (result->output[1] != 0
                 && (result->output[2] & ~TTY_EVENT_SIGNAL_MASK) == 0))
             && result->output[3] == 0;
     }
-    if (command == MICROS_VFS_CONTROL_CHECK_TTY) {
+    if (command == VFS_CONTROL_CHECK_TTY) {
         return (result->output[0] == 0) == (result->output[1] == 0) && outputs_are_zero(result->output, 2);
     }
     if (
-        command == MICROS_VFS_CONTROL_EXEC_COMMIT
-        || command == MICROS_VFS_CONTROL_COMMIT_HIDDEN
+        command == VFS_CONTROL_EXEC_COMMIT
+        || command == VFS_CONTROL_COMMIT_HIDDEN
     ) {
-        return (result->output[0] & ~(uint64_t)(MICROS_VFS_MODE_ISUID | MICROS_VFS_MODE_ISGID)) == 0
+        return (result->output[0] & ~(uint64_t)(VFS_MODE_ISUID | VFS_MODE_ISGID)) == 0
             && (result->output[0] != 0 || result->output[1] == 0)
             && outputs_are_zero(result->output, 2);
     }
@@ -435,8 +435,8 @@ pm_coordinator_decode_vfs_result(
     }
     if (
         !decode_control_envelope(
-            peer, MICROS_VFS_MESSAGE_PM_CONTROL_RESULT, MICROS_VFS_PROTOCOL_VERSION,
-            command, MICROS_VFS_CONTROL_RESULT_EXECUTABLE, message, &decoded
+            peer, VFS_MESSAGE_PM_CONTROL_RESULT, VFS_PROTOCOL_VERSION,
+            command, VFS_CONTROL_RESULT_EXECUTABLE, message, &decoded
         )
         || !vfs_success_output_is_valid(command, &decoded)
     ) {

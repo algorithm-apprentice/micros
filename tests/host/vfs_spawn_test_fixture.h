@@ -43,26 +43,26 @@ void vfs_spawn_test_set_descriptor_actions(struct vfs_spawn_test_context *contex
 size_t vfs_spawn_test_build_oversized_stack_request(struct vfs_spawn_test_context *context,
                                                     const char *path);
 
-struct micros_vfs_control_request
+struct vfs_control_request
 vfs_spawn_test_prepare_request(struct vfs_spawn_test_context *context, size_t request_size,
                                uint64_t spawn_token);
 
-struct micros_vfs_control_request
+struct vfs_control_request
 vfs_spawn_test_release_request(const struct vfs_spawn_test_context *context, uint64_t spawn_token,
                                uint64_t image_token);
 
-struct micros_vfs_control_request
+struct vfs_control_request
 vfs_spawn_test_prepare_descriptors_request(const struct vfs_spawn_test_context *context,
                                            uint64_t spawn_token, uint64_t image_token);
 
-struct micros_vfs_control_request
+struct vfs_control_request
 vfs_spawn_test_abort_descriptors_request(const struct vfs_spawn_test_context *context,
                                          uint64_t spawn_token, uint64_t image_token,
                                          uint64_t descriptor_token);
 
-struct micros_vfs_control_request
+struct vfs_control_request
 vfs_spawn_test_hidden_request(const struct vfs_spawn_test_context *context,
-                              enum micros_vfs_control_command command, uint64_t spawn_token,
+                              enum vfs_control_command command, uint64_t spawn_token,
                               uint64_t image_token, uint64_t descriptor_token,
                               micros_endpoint_t child_endpoint);
 

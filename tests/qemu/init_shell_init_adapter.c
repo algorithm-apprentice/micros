@@ -57,7 +57,7 @@ void micros_init_checkpoint_baseline(
             sizeof(MICROS_INIT_SHELL_READY) - 1,
             &result
         ) != MICROS_APPLICATION_CLIENT_OK
-        || result != MICROS_VFS_RESULT_OK
+        || result != VFS_RESULT_OK
     ) {
         micros_init_shell_report(
             MICROS_INIT_SHELL_REPORT_FAILURE,
@@ -77,7 +77,7 @@ void micros_init_checkpoint_reaped(
     message.type = MICROS_INIT_SHELL_VFS_DRAIN_TYPE;
     init_shell_write_u32(
         &message.payload[0],
-        MICROS_VFS_PROTOCOL_VERSION
+        VFS_PROTOCOL_VERSION
     );
     if (
         micros_runtime_call(
@@ -85,14 +85,14 @@ void micros_init_checkpoint_reaped(
             &message
         ) != MICROS_SYSCALL_ABI_OK
         || message.source != micros_application_vfs_endpoint
-        || message.type != MICROS_VFS_MESSAGE_RESULT
+        || message.type != VFS_MESSAGE_RESULT
         || message.reply_token != 0
         || init_shell_read_u32(&message.payload[0])
-            != MICROS_VFS_PROTOCOL_VERSION
+            != VFS_PROTOCOL_VERSION
         || init_shell_read_u32(&message.payload[4])
             != MICROS_INIT_SHELL_VFS_DRAIN_TYPE
         || (int32_t)init_shell_read_u32(&message.payload[8])
-            != MICROS_VFS_RESULT_OK
+            != VFS_RESULT_OK
         || !init_shell_bytes_zero(&message.payload[12], 36)
     ) {
         micros_init_shell_report(

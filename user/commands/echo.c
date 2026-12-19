@@ -41,7 +41,7 @@ static int echo_flush(size_t *buffered)
         return -1;
     }
     *buffered = 0;
-    return result == MICROS_VFS_RESULT_OK ? 0 : 1;
+    return result == VFS_RESULT_OK ? 0 : 1;
 }
 
 static int echo_emit_bytes(

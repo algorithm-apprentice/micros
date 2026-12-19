@@ -293,10 +293,10 @@ static bool ct_add_grant(
 
 static bool ct_vfs_path(
     struct vfs_ct_harness *h, micros_endpoint_t ep, uint32_t type,
-    const char *path, uint32_t flags, uint32_t mode, struct micros_vfs_result_action *act
+    const char *path, uint32_t flags, uint32_t mode, struct vfs_result_action *act
 )
 {
-    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, type);
+    struct vfs_request req = vfs_core_test_request(&h->vfs, type);
     micros_grant_t g = MICROS_GRANT_NONE;
     size_t plen = strlen(path) + 1U;
 
@@ -306,20 +306,20 @@ static bool ct_vfs_path(
     req.path_length = (uint32_t)plen;
     req.open_flags = flags;
     req.mode = mode;
-    CHECK(micros_vfs_handle_request(&h->vfs.state, &req, &h->io, act) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_handle_request(&h->vfs.state, &req, &h->io, act) == VFS_CORE_OK);
     CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
     return true;
 }
 
 static bool ct_vfs_close(struct vfs_ct_harness *h, micros_endpoint_t ep, uint32_t fd)
 {
-    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_CLOSE);
-    struct micros_vfs_result_action act = {0};
+    struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_CLOSE);
+    struct vfs_result_action act = {0};
 
     req.source = ep;
     req.descriptor = fd;
-    CHECK(micros_vfs_handle_request(&h->vfs.state, &req, &h->io, &act) == MICROS_VFS_CORE_OK);
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_handle_request(&h->vfs.state, &req, &h->io, &act) == VFS_CORE_OK);
+    CHECK(act.result == VFS_RESULT_OK);
     return true;
 }
 
@@ -328,13 +328,13 @@ static bool ct_vfs_read_file(
     char *out, size_t out_cap
 )
 {
-    struct micros_vfs_result_action act = {0};
+    struct vfs_result_action act = {0};
     micros_grant_t g = MICROS_GRANT_NONE;
-    struct micros_vfs_request rreq = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_READ);
+    struct vfs_request rreq = vfs_core_test_request(&h->vfs, VFS_MESSAGE_READ);
 
     memset(out, 0, out_cap);
-    CHECK(ct_vfs_path(h, ep, MICROS_VFS_MESSAGE_OPEN, path, MICROS_VFS_OPEN_READ, 0U, &act));
-    if (act.result != MICROS_VFS_RESULT_OK) {
+    CHECK(ct_vfs_path(h, ep, VFS_MESSAGE_OPEN, path, VFS_OPEN_READ, 0U, &act));
+    if (act.result != VFS_RESULT_OK) {
         return false;
     }
     uint32_t fd = act.descriptor;
@@ -343,8 +343,8 @@ static bool ct_vfs_read_file(
     rreq.descriptor = fd;
     rreq.grant = g;
     rreq.count = (uint32_t)(out_cap - 1U);
-    CHECK(micros_vfs_handle_request(&h->vfs.state, &rreq, &h->io, &act) == MICROS_VFS_CORE_OK);
-    CHECK(act.result == MICROS_VFS_RESULT_OK);
+    CHECK(vfs_handle_request(&h->vfs.state, &rreq, &h->io, &act) == VFS_CORE_OK);
+    CHECK(act.result == VFS_RESULT_OK);
     {
         uint8_t *gbytes = vfs_test_fixture_application_bytes(&h->vfs.fixture, g);
 
@@ -363,9 +363,9 @@ static bool ct_vfs_mount(
     enum micros_vfs_result *res_out
 )
 {
-    struct micros_vfs_mount_wire wire;
-    struct micros_vfs_request req = vfs_core_test_request(&h->vfs, MICROS_VFS_MESSAGE_MOUNT);
-    struct micros_vfs_result_action act = {0};
+    struct vfs_mount_wire wire;
+    struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_MOUNT);
+    struct vfs_result_action act = {0};
     micros_grant_t g = MICROS_GRANT_NONE;
 
     memset(&wire, 0, sizeof(wire));
@@ -380,7 +380,7 @@ static bool ct_vfs_mount(
     req.source = ep;
     req.grant = g;
     req.path_length = sizeof(wire);
-    CHECK(micros_vfs_handle_request(&h->vfs.state, &req, &h->io, &act) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_handle_request(&h->vfs.state, &req, &h->io, &act) == VFS_CORE_OK);
     CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
     *res_out = act.result;
     return true;
@@ -389,9 +389,9 @@ static bool ct_vfs_mount(
 static bool test_vfs_mount_ns_and_proc(void)
 {
     static struct vfs_ct_harness h;
-    struct micros_vfs_result_action act = {0};
-    struct micros_vfs_control_result_action cact = {0};
-    enum micros_vfs_result mres = MICROS_VFS_RESULT_OK;
+    struct vfs_result_action act = {0};
+    struct vfs_control_result_action cact = {0};
+    enum micros_vfs_result mres = VFS_RESULT_OK;
     char text[1024];
 
     CHECK(ct_init_vfs(&h));
@@ -399,14 +399,14 @@ static bool test_vfs_mount_ns_and_proc(void)
     micros_endpoint_t ep_b = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 9U);
 
     /* Create mountpoints /hm and /pm, and fork process B (pid 2) from A (pid 1). */
-    CHECK(ct_vfs_path(&h, ep_a, MICROS_VFS_MESSAGE_MKDIR, "/hm", 0U, 0755U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
-    CHECK(ct_vfs_path(&h, ep_a, MICROS_VFS_MESSAGE_MKDIR, "/pm", 0U, 0755U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(ct_vfs_path(&h, ep_a, VFS_MESSAGE_MKDIR, "/hm", 0U, 0755U, &act)
+          && act.result == VFS_RESULT_OK);
+    CHECK(ct_vfs_path(&h, ep_a, VFS_MESSAGE_MKDIR, "/pm", 0U, 0755U, &act)
+          && act.result == VFS_RESULT_OK);
     {
-        struct micros_vfs_control_request fork_req = {
-            .version = MICROS_VFS_PROTOCOL_VERSION,
-            .command = MICROS_VFS_CONTROL_FORK_PROCESS,
+        struct vfs_control_request fork_req = {
+            .version = VFS_PROTOCOL_VERSION,
+            .command = VFS_CONTROL_FORK_PROCESS,
             .source = h.vfs.state.pm_endpoint,
             .reply_token = 10U,
             .lifecycle_token = 100U,
@@ -414,43 +414,43 @@ static bool test_vfs_mount_ns_and_proc(void)
             .child_endpoint = ep_b,
             .semantic_pid = 2U,
         };
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &fork_req, &h.io, &cact) == MICROS_VFS_CORE_OK);
-        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        CHECK(vfs_handle_control(&h.vfs.state, &fork_req, &h.io, &cact) == VFS_CORE_OK);
+        CHECK(cact.result == VFS_CONTROL_RESULT_OK);
     }
 
     /* Host A mounts tmpfs at /hm (visible in mnt_ns 0). */
-    CHECK(ct_vfs_mount(&h, ep_a, "tmpfs", "hosttmp", "/hm", 0U, &mres) && mres == MICROS_VFS_RESULT_OK);
-    CHECK(ct_vfs_path(&h, ep_a, MICROS_VFS_MESSAGE_OPEN, "/hm/hostfile",
-                      MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(ct_vfs_mount(&h, ep_a, "tmpfs", "hosttmp", "/hm", 0U, &mres) && mres == VFS_RESULT_OK);
+    CHECK(ct_vfs_path(&h, ep_a, VFS_MESSAGE_OPEN, "/hm/hostfile",
+                      VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
+          && act.result == VFS_RESULT_OK);
     CHECK(ct_vfs_close(&h, ep_a, act.descriptor));
 
     /* B unshares mount namespace -> gets mnt_ns = 1, inherits /hm! */
     {
-        struct micros_vfs_control_request ureq = {
-            .version = MICROS_VFS_PROTOCOL_VERSION,
-            .command = MICROS_VFS_CONTROL_SYNC_CONTAINER,
+        struct vfs_control_request ureq = {
+            .version = VFS_PROTOCOL_VERSION,
+            .command = VFS_CONTROL_SYNC_CONTAINER,
             .source = h.vfs.state.pm_endpoint,
             .reply_token = 11U,
-            .lifecycle_token = MICROS_VFS_CONTAINER_UNSHARE_MNT | ((uint64_t)ep_b << 32),
+            .lifecycle_token = VFS_CONTAINER_UNSHARE_MNT | ((uint64_t)ep_b << 32),
         };
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &ureq, &h.io, &cact) == MICROS_VFS_CORE_OK);
-        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK && cact.descriptor_token == 1U);
+        CHECK(vfs_handle_control(&h.vfs.state, &ureq, &h.io, &cact) == VFS_CORE_OK);
+        CHECK(cact.result == VFS_CONTROL_RESULT_OK && cact.descriptor_token == 1U);
     }
 
     /* B mounts private tmpfs at /pm and creates /pm/secret. */
-    CHECK(ct_vfs_mount(&h, ep_b, "tmpfs", "privtmp", "/pm", 0U, &mres) && mres == MICROS_VFS_RESULT_OK);
-    CHECK(ct_vfs_path(&h, ep_b, MICROS_VFS_MESSAGE_OPEN, "/pm/secret",
-                      MICROS_VFS_OPEN_WRITE | MICROS_VFS_OPEN_CREATE, 0644U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(ct_vfs_mount(&h, ep_b, "tmpfs", "privtmp", "/pm", 0U, &mres) && mres == VFS_RESULT_OK);
+    CHECK(ct_vfs_path(&h, ep_b, VFS_MESSAGE_OPEN, "/pm/secret",
+                      VFS_OPEN_WRITE | VFS_OPEN_CREATE, 0644U, &act)
+          && act.result == VFS_RESULT_OK);
     CHECK(ct_vfs_close(&h, ep_b, act.descriptor));
 
     /* Isolation check: B sees /pm/secret and /proc/mounts lists /pm; host A sees NEITHER! */
-    CHECK(ct_vfs_path(&h, ep_b, MICROS_VFS_MESSAGE_OPEN, "/pm/secret", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(ct_vfs_path(&h, ep_b, VFS_MESSAGE_OPEN, "/pm/secret", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_OK);
     CHECK(ct_vfs_close(&h, ep_b, act.descriptor));
-    CHECK(ct_vfs_path(&h, ep_a, MICROS_VFS_MESSAGE_OPEN, "/pm/secret", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_NOT_FOUND);
+    CHECK(ct_vfs_path(&h, ep_a, VFS_MESSAGE_OPEN, "/pm/secret", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_NOT_FOUND);
 
     CHECK(ct_vfs_read_file(&h, ep_b, "/proc/mounts", text, sizeof(text)));
     CHECK(strstr(text, "/pm tmpfs") != NULL && strstr(text, "/hm tmpfs") != NULL);
@@ -459,57 +459,57 @@ static bool test_vfs_mount_ns_and_proc(void)
 
     /* Security check: B cannot remount shared host mount /hm or /! */
     CHECK(ct_vfs_mount(&h, ep_b, "tmpfs", "hosttmp", "/hm",
-                       MICROS_VFS_MOUNT_REMOUNT | MICROS_VFS_MOUNT_RDONLY, &mres)
-          && mres == MICROS_VFS_RESULT_PERM);
+                       VFS_MOUNT_REMOUNT | VFS_MOUNT_RDONLY, &mres)
+          && mres == VFS_RESULT_PERM);
 
     /* B unmounts /hm: detached from mnt_ns 1 only; host A still sees /hm/hostfile! */
-    CHECK(ct_vfs_path(&h, ep_b, MICROS_VFS_MESSAGE_UMOUNT, "/hm", 0U, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
-    CHECK(ct_vfs_path(&h, ep_b, MICROS_VFS_MESSAGE_OPEN, "/hm/hostfile", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_NOT_FOUND);
-    CHECK(ct_vfs_path(&h, ep_a, MICROS_VFS_MESSAGE_OPEN, "/hm/hostfile", MICROS_VFS_OPEN_READ, 0U, &act)
-          && act.result == MICROS_VFS_RESULT_OK);
+    CHECK(ct_vfs_path(&h, ep_b, VFS_MESSAGE_UMOUNT, "/hm", 0U, 0U, &act)
+          && act.result == VFS_RESULT_OK);
+    CHECK(ct_vfs_path(&h, ep_b, VFS_MESSAGE_OPEN, "/hm/hostfile", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_NOT_FOUND);
+    CHECK(ct_vfs_path(&h, ep_a, VFS_MESSAGE_OPEN, "/hm/hostfile", VFS_OPEN_READ, 0U, &act)
+          && act.result == VFS_RESULT_OK);
     CHECK(ct_vfs_close(&h, ep_a, act.descriptor));
 
     /* Sync UTS hostname "box1", cgroup 1 "web", and B's container metadata -> verify /proc views! */
     {
         char hlo[32] = "box1";
         char cgname[24] = "web";
-        struct micros_vfs_control_request hreq = {
-            .version = MICROS_VFS_PROTOCOL_VERSION,
-            .command = MICROS_VFS_CONTROL_SYNC_CONTAINER,
+        struct vfs_control_request hreq = {
+            .version = VFS_PROTOCOL_VERSION,
+            .command = VFS_CONTROL_SYNC_CONTAINER,
             .source = h.vfs.state.pm_endpoint,
             .reply_token = 12U,
-            .lifecycle_token = MICROS_VFS_CONTAINER_SYNC_HOST_LO | (UINT64_C(1) << 32),
+            .lifecycle_token = VFS_CONTAINER_SYNC_HOST_LO | (UINT64_C(1) << 32),
             .semantic_pid = pack8(hlo),
         };
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &hreq, &h.io, &cact) == MICROS_VFS_CORE_OK
-              && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        CHECK(vfs_handle_control(&h.vfs.state, &hreq, &h.io, &cact) == VFS_CORE_OK
+              && cact.result == VFS_CONTROL_RESULT_OK);
 
-        struct micros_vfs_control_request cgreq = {
-            .version = MICROS_VFS_PROTOCOL_VERSION,
-            .command = MICROS_VFS_CONTROL_SYNC_CONTAINER,
+        struct vfs_control_request cgreq = {
+            .version = VFS_PROTOCOL_VERSION,
+            .command = VFS_CONTROL_SYNC_CONTAINER,
             .source = h.vfs.state.pm_endpoint,
             .reply_token = 13U,
-            .lifecycle_token = MICROS_VFS_CONTAINER_SYNC_CGROUP
+            .lifecycle_token = VFS_CONTAINER_SYNC_CGROUP
                 | ((UINT64_C(1) | (UINT64_C(1) << 8) | (UINT64_C(1) << 16)) << 32),
             .semantic_pid = UINT64_C(4) | (UINT64_C(200) << 16) | (UINT64_C(64) << 32),
             .image_token = pack8(cgname),
         };
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &cgreq, &h.io, &cact) == MICROS_VFS_CORE_OK
-              && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        CHECK(vfs_handle_control(&h.vfs.state, &cgreq, &h.io, &cact) == VFS_CORE_OK
+              && cact.result == VFS_CONTROL_RESULT_OK);
 
-        struct micros_vfs_control_request preq = {
-            .version = MICROS_VFS_PROTOCOL_VERSION,
-            .command = MICROS_VFS_CONTROL_SYNC_CONTAINER,
+        struct vfs_control_request preq = {
+            .version = VFS_PROTOCOL_VERSION,
+            .command = VFS_CONTROL_SYNC_CONTAINER,
             .source = h.vfs.state.pm_endpoint,
             .reply_token = 14U,
-            .lifecycle_token = MICROS_VFS_CONTAINER_SYNC_PROC | ((uint64_t)ep_b << 32),
+            .lifecycle_token = VFS_CONTAINER_SYNC_PROC | ((uint64_t)ep_b << 32),
             .semantic_pid = 1U, /* ns_pid = 1 */
             .image_token = UINT64_C(1) | (UINT64_C(1) << 8) | (UINT64_C(1) << 16),
         };
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &preq, &h.io, &cact) == MICROS_VFS_CORE_OK
-              && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        CHECK(vfs_handle_control(&h.vfs.state, &preq, &h.io, &cact) == VFS_CORE_OK
+              && cact.result == VFS_CONTROL_RESULT_OK);
     }
 
     CHECK(ct_vfs_read_file(&h, ep_b, "/proc/sys/kernel/hostname", text, sizeof(text)));
@@ -534,21 +534,21 @@ static bool test_vfs_mount_ns_and_proc(void)
         uint32_t open_fds[4] = {0};
 
         for (size_t i = 0U; i < 4U; ++i) {
-            struct micros_vfs_result_action oact = {0};
+            struct vfs_result_action oact = {0};
 
-            CHECK(ct_vfs_path(&h, ep_b, MICROS_VFS_MESSAGE_OPEN, vpaths[i], MICROS_VFS_OPEN_READ, 0U, &oact));
-            CHECK(oact.result == MICROS_VFS_RESULT_OK);
+            CHECK(ct_vfs_path(&h, ep_b, VFS_MESSAGE_OPEN, vpaths[i], VFS_OPEN_READ, 0U, &oact));
+            CHECK(oact.result == VFS_RESULT_OK);
             open_fds[i] = oact.descriptor;
         }
-        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
         for (size_t i = 0U; i < 4U; ++i) {
-            struct micros_vfs_request creq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_CLOSE);
-            struct micros_vfs_result_action cact_close = {0};
+            struct vfs_request creq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_CLOSE);
+            struct vfs_result_action cact_close = {0};
 
             creq.source = ep_b;
             creq.descriptor = open_fds[i];
-            CHECK(micros_vfs_handle_request(&h.vfs.state, &creq, &h.io, &cact_close) == MICROS_VFS_CORE_OK);
-            CHECK(cact_close.result == MICROS_VFS_RESULT_OK);
+            CHECK(vfs_handle_request(&h.vfs.state, &creq, &h.io, &cact_close) == VFS_CORE_OK);
+            CHECK(cact_close.result == VFS_RESULT_OK);
         }
     }
 
@@ -563,49 +563,49 @@ static bool test_vfs_mount_ns_and_proc(void)
     /* Consistency regression: vfs_virtual_canonicalize_path in pid_ns 1 uses ns_pid (not global semantic_pid)! */
     {
         micros_endpoint_t ep_b2 = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 22U);
-        enum micros_vfs_trusted_result tr = MICROS_VFS_TRUSTED_OK;
+        enum vfs_trusted_result tr = VFS_TRUSTED_OK;
 
-        CHECK(micros_vfs_attach_console(&h.vfs.state, ep_b2, 0U, &tr) == MICROS_VFS_CORE_OK
-              && tr == MICROS_VFS_TRUSTED_OK);
+        CHECK(vfs_attach_console(&h.vfs.state, ep_b2, 0U, &tr) == VFS_CORE_OK
+              && tr == VFS_TRUSTED_OK);
         size_t slot_b = 0U, slot_b2 = 0U;
-        for (size_t i = 0U; i < MICROS_VFS_PROCESS_CAPACITY; ++i) {
-            if (h.vfs.state.processes[i].state == MICROS_VFS_PROCESS_ACTIVE) {
+        for (size_t i = 0U; i < VFS_PROCESS_CAPACITY; ++i) {
+            if (h.vfs.state.processes[i].state == VFS_PROCESS_ACTIVE) {
                 if (h.vfs.state.processes[i].endpoint == ep_b) slot_b = i;
                 if (h.vfs.state.processes[i].endpoint == ep_b2) slot_b2 = i;
             }
         }
         h.vfs.state.processes[slot_b2].semantic_pid = 99U;
-        struct micros_vfs_control_request sreq2 = {
-            .version = MICROS_VFS_PROTOCOL_VERSION,
-            .command = MICROS_VFS_CONTROL_SYNC_CONTAINER,
+        struct vfs_control_request sreq2 = {
+            .version = VFS_PROTOCOL_VERSION,
+            .command = VFS_CONTROL_SYNC_CONTAINER,
             .source = h.vfs.state.pm_endpoint,
             .reply_token = 69U,
-            .lifecycle_token = MICROS_VFS_CONTAINER_SYNC_PROC | ((uint64_t)ep_b2 << 32),
+            .lifecycle_token = VFS_CONTAINER_SYNC_PROC | ((uint64_t)ep_b2 << 32),
             .semantic_pid = 2U,
             .image_token = UINT64_C(1) | (UINT64_C(1) << 8) | (UINT64_C(1) << 16),
         };
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &sreq2, &h.io, &cact) == MICROS_VFS_CORE_OK
-              && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        CHECK(vfs_handle_control(&h.vfs.state, &sreq2, &h.io, &cact) == VFS_CORE_OK
+              && cact.result == VFS_CONTROL_RESULT_OK);
 
         char canon[64];
         size_t clen = 0U;
         bool is_proc = false;
-        struct micros_vfs_request creq = {0};
+        struct vfs_request creq = {0};
         creq.source = ep_b;
         CHECK(vfs_virtual_canonicalize_path(
             &h.vfs.state, slot_b, &creq, (const uint8_t *)"/proc/2/status", 15U,
             canon, sizeof(canon), &clen, &is_proc
         ));
         CHECK(is_proc && strcmp(canon, "/proc/2/status") == 0);
-        CHECK(micros_vfs_detach(&h.vfs.state, ep_b2, &h.io, &tr) == MICROS_VFS_CORE_OK
-              && tr == MICROS_VFS_TRUSTED_OK);
+        CHECK(vfs_detach(&h.vfs.state, ep_b2, &h.io, &tr) == VFS_CORE_OK
+              && tr == VFS_TRUSTED_OK);
     }
 
     /* Chrooted process cannot UNSHARE_MNT or SET_MNT_NS (returns ACCESS -> EPERM). */
     {
         size_t pslot_a = 0U;
-        for (size_t i = 0U; i < MICROS_VFS_PROCESS_CAPACITY; ++i) {
-            if (h.vfs.state.processes[i].state == MICROS_VFS_PROCESS_ACTIVE
+        for (size_t i = 0U; i < VFS_PROCESS_CAPACITY; ++i) {
+            if (h.vfs.state.processes[i].state == VFS_PROCESS_ACTIVE
                 && h.vfs.state.processes[i].endpoint == ep_a) {
                 pslot_a = i;
                 break;
@@ -613,49 +613,49 @@ static bool test_vfs_mount_ns_and_proc(void)
         }
         uint16_t saved_root_vnode = h.vfs.state.processes[pslot_a].root_vnode;
         h.vfs.state.processes[pslot_a].root_vnode = saved_root_vnode + 1U;
-        struct micros_vfs_control_request ureq = {
-            .version = MICROS_VFS_PROTOCOL_VERSION,
-            .command = MICROS_VFS_CONTROL_SYNC_CONTAINER,
+        struct vfs_control_request ureq = {
+            .version = VFS_PROTOCOL_VERSION,
+            .command = VFS_CONTROL_SYNC_CONTAINER,
             .source = h.vfs.state.pm_endpoint,
             .reply_token = 70U,
-            .lifecycle_token = MICROS_VFS_CONTAINER_UNSHARE_MNT | ((uint64_t)ep_a << 32),
+            .lifecycle_token = VFS_CONTAINER_UNSHARE_MNT | ((uint64_t)ep_a << 32),
         };
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &ureq, &h.io, &cact) == MICROS_VFS_CORE_OK);
-        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_ACCESS);
-        ureq.lifecycle_token = MICROS_VFS_CONTAINER_SET_MNT_NS | ((uint64_t)ep_a << 32);
+        CHECK(vfs_handle_control(&h.vfs.state, &ureq, &h.io, &cact) == VFS_CORE_OK);
+        CHECK(cact.result == VFS_CONTROL_RESULT_ACCESS);
+        ureq.lifecycle_token = VFS_CONTAINER_SET_MNT_NS | ((uint64_t)ep_a << 32);
         ureq.semantic_pid = 0U;
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &ureq, &h.io, &cact) == MICROS_VFS_CORE_OK);
-        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_ACCESS);
+        CHECK(vfs_handle_control(&h.vfs.state, &ureq, &h.io, &cact) == VFS_CORE_OK);
+        CHECK(cact.result == VFS_CONTROL_RESULT_ACCESS);
         h.vfs.state.processes[pslot_a].root_vnode = saved_root_vnode;
     }
 
     /* 2b. Atomic UNSHARE_NET + SET_NET_NS + combined UNSHARE_MNT|NET + exit cleanup */
     {
-        struct micros_vfs_control_request nreq = {
-            .version = MICROS_VFS_PROTOCOL_VERSION,
-            .command = MICROS_VFS_CONTROL_SYNC_CONTAINER,
+        struct vfs_control_request nreq = {
+            .version = VFS_PROTOCOL_VERSION,
+            .command = VFS_CONTROL_SYNC_CONTAINER,
             .source = h.vfs.state.pm_endpoint,
             .reply_token = 77U,
-            .lifecycle_token = MICROS_VFS_CONTAINER_UNSHARE_NET | ((uint64_t)ep_b << 32),
+            .lifecycle_token = VFS_CONTAINER_UNSHARE_NET | ((uint64_t)ep_b << 32),
         };
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &nreq, &h.io, &cact) == MICROS_VFS_CORE_OK);
-        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK && cact.descriptor_token == 1U);
+        CHECK(vfs_handle_control(&h.vfs.state, &nreq, &h.io, &cact) == VFS_CORE_OK);
+        CHECK(cact.result == VFS_CONTROL_RESULT_OK && cact.descriptor_token == 1U);
         CHECK(ct_vfs_read_file(&h, ep_b, "/proc/self/ns", text, sizeof(text)));
         CHECK(strcmp(text, "uts:[1]\npid:[1]\nmnt:[1]\nnet:[1]\n") == 0);
 
         /* ep_a joins netns 1 via SET_NET_NS, then returns to 0 */
-        nreq.lifecycle_token = MICROS_VFS_CONTAINER_SET_NET_NS | ((uint64_t)ep_a << 32);
+        nreq.lifecycle_token = VFS_CONTAINER_SET_NET_NS | ((uint64_t)ep_a << 32);
         nreq.semantic_pid = 1U;
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &nreq, &h.io, &cact) == MICROS_VFS_CORE_OK
-              && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        CHECK(vfs_handle_control(&h.vfs.state, &nreq, &h.io, &cact) == VFS_CORE_OK
+              && cact.result == VFS_CONTROL_RESULT_OK);
         nreq.semantic_pid = 0U;
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &nreq, &h.io, &cact) == MICROS_VFS_CORE_OK
-              && cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        CHECK(vfs_handle_control(&h.vfs.state, &nreq, &h.io, &cact) == VFS_CORE_OK
+              && cact.result == VFS_CONTROL_RESULT_OK);
         /* Invalid/unused netns rejected with NOT_FOUND */
         nreq.semantic_pid = 2U;
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &nreq, &h.io, &cact) == MICROS_VFS_CORE_OK
-              && cact.result == MICROS_VFS_CONTROL_RESULT_NOT_FOUND);
-        CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+        CHECK(vfs_handle_control(&h.vfs.state, &nreq, &h.io, &cact) == VFS_CORE_OK
+              && cact.result == VFS_CONTROL_RESULT_NOT_FOUND);
+        CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
     }
 
     /* PID-ns filtered /proc/<pid>: B sees itself as /proc/1 and CANNOT see host pid 2! */
@@ -666,22 +666,22 @@ static bool test_vfs_mount_ns_and_proc(void)
 
     /* Exiting B automatically releases mnt_ns 1, net_ns 1, AND destroys private tmpfs /pm! */
     {
-        struct micros_vfs_control_request ereq = {
-            .version = MICROS_VFS_PROTOCOL_VERSION,
-            .command = MICROS_VFS_CONTROL_EXIT_PROCESS,
+        struct vfs_control_request ereq = {
+            .version = VFS_PROTOCOL_VERSION,
+            .command = VFS_CONTROL_EXIT_PROCESS,
             .source = h.vfs.state.pm_endpoint,
             .reply_token = 15U,
             .lifecycle_token = 101U,
             .child_endpoint = ep_b,
             .semantic_pid = 2U,
         };
-        CHECK(micros_vfs_handle_control(&h.vfs.state, &ereq, &h.io, &cact) == MICROS_VFS_CORE_OK);
-        CHECK(cact.result == MICROS_VFS_CONTROL_RESULT_OK);
+        CHECK(vfs_handle_control(&h.vfs.state, &ereq, &h.io, &cact) == VFS_CORE_OK);
+        CHECK(cact.result == VFS_CONTROL_RESULT_OK);
     }
     CHECK((h.vfs.state.mnt_ns_used_mask & UINT8_C(0x02)) == 0U);
     CHECK((h.vfs.state.net_ns_used_mask & UINT8_C(0x02)) == 0U);
     CHECK(h.vfs.state.dynamic_mount_count == 1U); /* only /hm remains */
-    CHECK(micros_vfs_state_validate(&h.vfs.state) == MICROS_VFS_CORE_OK);
+    CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
     return true;
 }
 
@@ -731,10 +731,10 @@ static micros_runtime_result_t pm_mock_vfs_state_err_call(
     ++(*count);
     memset(message, 0, sizeof(*message));
     message->source = target;
-    message->type = MICROS_VFS_MESSAGE_PM_CONTROL_RESULT;
-    wr32(&message->payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    message->type = VFS_MESSAGE_PM_CONTROL_RESULT;
+    wr32(&message->payload[0], VFS_PROTOCOL_VERSION);
     wr32(&message->payload[4], cmd);
-    wr32(&message->payload[8], (uint32_t)MICROS_VFS_CONTROL_RESULT_STATE);
+    wr32(&message->payload[8], (uint32_t)VFS_CONTROL_RESULT_STATE);
     return MICROS_SYSCALL_ABI_OK;
 }
 
@@ -759,8 +759,8 @@ static micros_runtime_result_t pm_mock_vfs_container_ok_call(
     uint32_t arg1 = rd32(&message->payload[16]);
     uint64_t out0 = 0U;
 
-    if (cmd == MICROS_VFS_CONTROL_SYNC_CONTAINER) {
-        if (op == MICROS_VFS_CONTAINER_UNSHARE_MNT) {
+    if (cmd == VFS_CONTROL_SYNC_CONTAINER) {
+        if (op == VFS_CONTAINER_UNSHARE_MNT) {
             st->cur_mnt = 2U;
             if (arg1 == 1U) {
                 ++st->unshare_mnt_net_calls;
@@ -769,25 +769,25 @@ static micros_runtime_result_t pm_mock_vfs_container_ok_call(
             } else {
                 out0 = st->cur_mnt;
             }
-        } else if (op == MICROS_VFS_CONTAINER_UNSHARE_NET) {
+        } else if (op == VFS_CONTAINER_UNSHARE_NET) {
             ++st->unshare_net_calls;
             st->cur_net = 1U;
             out0 = st->cur_net;
-        } else if (op == MICROS_VFS_CONTAINER_SET_NET_NS) {
+        } else if (op == VFS_CONTAINER_SET_NET_NS) {
             ++st->set_net_calls;
             st->cur_net = (uint8_t)arg1;
             out0 = st->cur_net;
-        } else if (op == MICROS_VFS_CONTAINER_SYNC_PROC) {
+        } else if (op == VFS_CONTAINER_SYNC_PROC) {
             ++st->sync_proc_calls;
             out0 = (uint64_t)st->cur_mnt | ((uint64_t)st->cur_net << 8);
         }
     }
     memset(message, 0, sizeof(*message));
     message->source = target;
-    message->type = MICROS_VFS_MESSAGE_PM_CONTROL_RESULT;
-    wr32(&message->payload[0], MICROS_VFS_PROTOCOL_VERSION);
+    message->type = VFS_MESSAGE_PM_CONTROL_RESULT;
+    wr32(&message->payload[0], VFS_PROTOCOL_VERSION);
     wr32(&message->payload[4], cmd);
-    wr32(&message->payload[8], (uint32_t)MICROS_VFS_CONTROL_RESULT_OK);
+    wr32(&message->payload[8], (uint32_t)VFS_CONTROL_RESULT_OK);
     wr32(&message->payload[16], (uint32_t)(out0 & UINT64_C(0xffffffff)));
     wr32(&message->payload[20], (uint32_t)(out0 >> 32));
     return MICROS_SYSCALL_ABI_OK;

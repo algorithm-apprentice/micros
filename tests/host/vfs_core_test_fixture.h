@@ -41,12 +41,12 @@ bool vfs_core_test_initialize_full(
     struct vfs_core_test_context *context
 );
 
-struct micros_vfs_request vfs_core_test_request(
+struct vfs_request vfs_core_test_request(
     const struct vfs_core_test_context *context,
     uint32_t type
 );
 
-struct micros_vfs_request vfs_core_test_path_request(
+struct vfs_request vfs_core_test_path_request(
     struct vfs_core_test_context *context,
     uint32_t type,
     const char *path,
@@ -54,15 +54,15 @@ struct micros_vfs_request vfs_core_test_path_request(
     uint32_t mode
 );
 
-struct micros_vfs_control_request vfs_core_test_exit_request(
+struct vfs_control_request vfs_core_test_exit_request(
     const struct vfs_core_test_context *context,
     micros_endpoint_t endpoint
 );
 
 bool vfs_core_test_control_action_is_exact(
-    const struct micros_vfs_control_result_action *action,
-    const struct micros_vfs_control_request *request,
-    enum micros_vfs_control_result result
+    const struct vfs_control_result_action *action,
+    const struct vfs_control_request *request,
+    enum vfs_control_result result
 );
 
 bool vfs_core_test_state_names_endpoint(

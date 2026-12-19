@@ -10,13 +10,13 @@ static bool udp_socket_matches_v4(
 )
 {
     if (!s->in_use || s->owner_closed || s->net_ns != ns
-        || s->sock_type != MICROS_VFS_SOCK_DGRAM || !s->bound) {
+        || s->sock_type != VFS_SOCK_DGRAM || !s->bound) {
         return false;
     }
     if (s->local.port != dst_port) {
         return false;
     }
-    if (s->domain == MICROS_VFS_AF_INET) {
+    if (s->domain == VFS_AF_INET) {
         uint32_t lip = net_ipv4_from_bytes(s->local.ip);
 
         if (lip != 0U && lip != dst_be) {
@@ -31,7 +31,7 @@ static bool udp_socket_matches_v4(
         }
         return true;
     }
-    if (s->domain == MICROS_VFS_AF_INET6 && !s->v6only) {
+    if (s->domain == VFS_AF_INET6 && !s->v6only) {
         if (!net_ipv6_is_zero(s->local.ip)) {
             if (!net_ipv6_is_v4mapped(s->local.ip)
                 || net_extract_v4mapped(s->local.ip) != dst_be) {
@@ -63,8 +63,8 @@ static bool udp_socket_matches_v6(
         !s->in_use
         || s->owner_closed
         || s->net_ns != ns
-        || s->sock_type != MICROS_VFS_SOCK_DGRAM
-        || s->domain != MICROS_VFS_AF_INET6
+        || s->sock_type != VFS_SOCK_DGRAM
+        || s->domain != VFS_AF_INET6
         || !s->bound
         || s->local.port != dst_port
     ) {
@@ -107,7 +107,7 @@ void net_udp_rx_v4(
         ++state->stats_rx_drops;
         return;
     }
-    if (cksum != 0U && net_ipv4_l4_checksum(src_be, dst_be, MICROS_VFS_IPPROTO_UDP, udp, ulen) != 0U) {
+    if (cksum != 0U && net_ipv4_l4_checksum(src_be, dst_be, VFS_IPPROTO_UDP, udp, ulen) != 0U) {
         ++state->stats_rx_drops;
         return;
     }
@@ -163,12 +163,12 @@ void net_udp_rx_v4(
     struct net_addr src_addr;
 
     net_zero(&src_addr, sizeof(src_addr));
-    if (target->domain == MICROS_VFS_AF_INET6) {
-        src_addr.family = MICROS_VFS_AF_INET6;
+    if (target->domain == VFS_AF_INET6) {
+        src_addr.family = VFS_AF_INET6;
         src_addr.port = src_port;
         net_make_v4mapped(src_be, src_addr.ip);
     } else {
-        src_addr.family = MICROS_VFS_AF_INET;
+        src_addr.family = VFS_AF_INET;
         src_addr.port = src_port;
         net_ipv4_to_bytes(src_be, src_addr.ip);
     }
@@ -201,7 +201,7 @@ void net_udp_rx_v6(
         ulen < 8U
         || ulen > len
         || cksum == 0U
-        || net_ipv6_l4_checksum(src, dst, MICROS_VFS_IPPROTO_UDP, udp, ulen) != 0U
+        || net_ipv6_l4_checksum(src, dst, VFS_IPPROTO_UDP, udp, ulen) != 0U
     ) {
         ++state->stats_rx_drops;
         return;
@@ -248,7 +248,7 @@ void net_udp_rx_v6(
     struct net_addr src_addr;
 
     net_zero(&src_addr, sizeof(src_addr));
-    src_addr.family = MICROS_VFS_AF_INET6;
+    src_addr.family = VFS_AF_INET6;
     src_addr.port = src_port;
     net_copy(src_addr.ip, src, 16U);
     if (net_dgram_push(target, payload, payload_len, &src_addr)) {
@@ -268,17 +268,17 @@ enum micros_vfs_result net_udp_send(
 {
     const struct net_addr *dst = dest_or_null != NULL ? dest_or_null : (s->connected ? &s->peer : NULL);
 
-    if (dst == NULL || dst->family == MICROS_VFS_AF_UNSPEC) {
-        return MICROS_VFS_RESULT_DEST_ADDR_REQ;
+    if (dst == NULL || dst->family == VFS_AF_UNSPEC) {
+        return VFS_RESULT_DEST_ADDR_REQ;
     }
     if (dst->port == 0U) {
-        return MICROS_VFS_RESULT_MALFORMED;
+        return VFS_RESULT_MALFORMED;
     }
     if (!s->bound) {
         uint16_t port = net_alloc_ephemeral_port(state, s->net_ns, s->domain, s->sock_type, s->protocol);
 
         if (port == 0U) {
-            return MICROS_VFS_RESULT_ADDR_IN_USE;
+            return VFS_RESULT_ADDR_IN_USE;
         }
         s->local.family = s->domain;
         s->local.port = port;
@@ -288,28 +288,28 @@ enum micros_vfs_result net_udp_send(
     bool use_v4 = false;
     uint32_t dst_v4_be = 0U;
 
-    if (s->domain == MICROS_VFS_AF_INET) {
-        if (dst->family != MICROS_VFS_AF_INET) {
-            return MICROS_VFS_RESULT_AF_NO_SUPPORT;
+    if (s->domain == VFS_AF_INET) {
+        if (dst->family != VFS_AF_INET) {
+            return VFS_RESULT_AF_NO_SUPPORT;
         }
         use_v4 = true;
         dst_v4_be = net_ipv4_from_bytes(dst->ip);
         if (dst_v4_be == 0U) {
             dst_v4_be = net_ipv4_make(127U, 0U, 0U, 1U);
         }
-    } else if (s->domain == MICROS_VFS_AF_INET6) {
-        if (dst->family != MICROS_VFS_AF_INET6) {
-            return MICROS_VFS_RESULT_AF_NO_SUPPORT;
+    } else if (s->domain == VFS_AF_INET6) {
+        if (dst->family != VFS_AF_INET6) {
+            return VFS_RESULT_AF_NO_SUPPORT;
         }
         if (net_ipv6_is_v4mapped(dst->ip)) {
             if (s->v6only) {
-                return MICROS_VFS_RESULT_NET_UNREACH;
+                return VFS_RESULT_NET_UNREACH;
             }
             use_v4 = true;
             dst_v4_be = net_extract_v4mapped(dst->ip);
         }
     } else {
-        return MICROS_VFS_RESULT_AF_NO_SUPPORT;
+        return VFS_RESULT_AF_NO_SUPPORT;
     }
 
     if (use_v4) {
@@ -322,11 +322,11 @@ enum micros_vfs_result net_udp_send(
         }
 
         if (8U + len > eff_mtu - 20U) {
-            return MICROS_VFS_RESULT_MSG_SIZE;
+            return VFS_RESULT_MSG_SIZE;
         }
         uint32_t src_v4 = 0U;
 
-        if (s->domain == MICROS_VFS_AF_INET) {
+        if (s->domain == VFS_AF_INET) {
             src_v4 = net_ipv4_from_bytes(s->local.ip);
         } else if (s->bound && net_ipv6_is_v4mapped(s->local.ip)) {
             src_v4 = net_extract_v4mapped(s->local.ip);
@@ -344,13 +344,13 @@ enum micros_vfs_result net_udp_send(
         if (len > 0U) {
             net_copy(&udp[8], data, len);
         }
-        uint16_t ck = net_ipv4_l4_checksum(src_v4, dst_v4_be, MICROS_VFS_IPPROTO_UDP, udp, 8U + len);
+        uint16_t ck = net_ipv4_l4_checksum(src_v4, dst_v4_be, VFS_IPPROTO_UDP, udp, 8U + len);
         net_wr16(&udp[6], ck == 0U ? UINT16_C(0xffff) : ck);
-        if (!net_ipv4_tx(state, io, s->net_ns, src_v4, dst_v4_be, MICROS_VFS_IPPROTO_UDP, s->ttl, udp, 8U + len)) {
-            return MICROS_VFS_RESULT_NET_UNREACH;
+        if (!net_ipv4_tx(state, io, s->net_ns, src_v4, dst_v4_be, VFS_IPPROTO_UDP, s->ttl, udp, 8U + len)) {
+            return VFS_RESULT_NET_UNREACH;
         }
         *sent_out = len;
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
 
     uint32_t eff_mtu_v6 = NET_MTU_DEFAULT;
@@ -362,7 +362,7 @@ enum micros_vfs_result net_udp_send(
     }
 
     if (8U + len > eff_mtu_v6 - 40U) {
-        return MICROS_VFS_RESULT_MSG_SIZE;
+        return VFS_RESULT_MSG_SIZE;
     }
     uint8_t dst_v6[16];
     uint8_t src_v6[16];
@@ -374,7 +374,7 @@ enum micros_vfs_result net_udp_send(
     if (net_ipv6_is_zero(s->local.ip)) {
         net_ipv6_select_src(state, s->net_ns, dst_v6, src_v6);
     } else if (net_ipv6_is_v4mapped(s->local.ip)) {
-        return MICROS_VFS_RESULT_NET_UNREACH;
+        return VFS_RESULT_NET_UNREACH;
     } else {
         net_copy(src_v6, s->local.ip, 16U);
     }
@@ -387,13 +387,13 @@ enum micros_vfs_result net_udp_send(
     if (len > 0U) {
         net_copy(&udp[8], data, len);
     }
-    uint16_t ck = net_ipv6_l4_checksum(src_v6, dst_v6, MICROS_VFS_IPPROTO_UDP, udp, 8U + len);
+    uint16_t ck = net_ipv6_l4_checksum(src_v6, dst_v6, VFS_IPPROTO_UDP, udp, 8U + len);
     net_wr16(&udp[6], ck == 0U ? UINT16_C(0xffff) : ck);
-    if (!net_ipv6_tx(state, io, s->net_ns, src_v6, dst_v6, MICROS_VFS_IPPROTO_UDP, s->ttl, udp, 8U + len)) {
-        return MICROS_VFS_RESULT_NET_UNREACH;
+    if (!net_ipv6_tx(state, io, s->net_ns, src_v6, dst_v6, VFS_IPPROTO_UDP, s->ttl, udp, 8U + len)) {
+        return VFS_RESULT_NET_UNREACH;
     }
     *sent_out = len;
-    return MICROS_VFS_RESULT_OK;
+    return VFS_RESULT_OK;
 }
 
 void net_raw_rx_v4(
@@ -408,7 +408,7 @@ void net_raw_rx_v4(
     struct net_addr src_addr;
 
     net_zero(&src_addr, sizeof(src_addr));
-    src_addr.family = MICROS_VFS_AF_INET;
+    src_addr.family = VFS_AF_INET;
     net_ipv4_to_bytes(src_be, src_addr.ip);
 
     for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
@@ -418,13 +418,13 @@ void net_raw_rx_v4(
             !s->in_use
             || s->owner_closed
             || s->net_ns != ns
-            || s->sock_type != MICROS_VFS_SOCK_RAW
-            || s->domain != MICROS_VFS_AF_INET
+            || s->sock_type != VFS_SOCK_RAW
+            || s->domain != VFS_AF_INET
             || s->shut_rd
         ) {
             continue;
         }
-        if (s->protocol != proto && s->protocol != MICROS_VFS_IPPROTO_RAW) {
+        if (s->protocol != proto && s->protocol != VFS_IPPROTO_RAW) {
             continue;
         }
         if (s->bound) {
@@ -461,7 +461,7 @@ void net_raw_rx_v6(
     struct net_addr src_addr;
 
     net_zero(&src_addr, sizeof(src_addr));
-    src_addr.family = MICROS_VFS_AF_INET6;
+    src_addr.family = VFS_AF_INET6;
     net_copy(src_addr.ip, src, 16U);
 
     for (uint16_t i = 0; i < NET_SOCKET_CAPACITY; ++i) {
@@ -471,13 +471,13 @@ void net_raw_rx_v6(
             !s->in_use
             || s->owner_closed
             || s->net_ns != ns
-            || s->sock_type != MICROS_VFS_SOCK_RAW
-            || s->domain != MICROS_VFS_AF_INET6
+            || s->sock_type != VFS_SOCK_RAW
+            || s->domain != VFS_AF_INET6
             || s->shut_rd
         ) {
             continue;
         }
-        if (s->protocol != next_hdr && s->protocol != MICROS_VFS_IPPROTO_RAW) {
+        if (s->protocol != next_hdr && s->protocol != VFS_IPPROTO_RAW) {
             continue;
         }
         if (s->bound && !net_ipv6_is_zero(s->local.ip) && !net_eq(s->local.ip, dst, 16U)) {
@@ -504,16 +504,16 @@ enum micros_vfs_result net_raw_send(
 {
     const struct net_addr *dst = dest_or_null != NULL ? dest_or_null : (s->connected ? &s->peer : NULL);
 
-    if (s->domain == MICROS_VFS_AF_INET) {
-        if (s->hdrincl || s->protocol == MICROS_VFS_IPPROTO_RAW) {
+    if (s->domain == VFS_AF_INET) {
+        if (s->hdrincl || s->protocol == VFS_IPPROTO_RAW) {
             if (!net_ipv4_tx_raw_packet(state, io, s->net_ns, data, len)) {
-                return MICROS_VFS_RESULT_MALFORMED;
+                return VFS_RESULT_MALFORMED;
             }
             *sent_out = len;
-            return MICROS_VFS_RESULT_OK;
+            return VFS_RESULT_OK;
         }
-        if (dst == NULL || dst->family != MICROS_VFS_AF_INET) {
-            return dst == NULL ? MICROS_VFS_RESULT_DEST_ADDR_REQ : MICROS_VFS_RESULT_AF_NO_SUPPORT;
+        if (dst == NULL || dst->family != VFS_AF_INET) {
+            return dst == NULL ? VFS_RESULT_DEST_ADDR_REQ : VFS_RESULT_AF_NO_SUPPORT;
         }
         uint32_t dst_be = net_ipv4_from_bytes(dst->ip);
         uint32_t eff_mtu = NET_MTU_DEFAULT;
@@ -525,19 +525,19 @@ enum micros_vfs_result net_raw_send(
         }
 
         if (len > eff_mtu - 20U) {
-            return MICROS_VFS_RESULT_MSG_SIZE;
+            return VFS_RESULT_MSG_SIZE;
         }
         uint32_t src_be = s->bound ? net_ipv4_from_bytes(s->local.ip) : 0U;
 
         if (!net_ipv4_tx(state, io, s->net_ns, src_be, dst_be, s->protocol, s->ttl, data, len)) {
-            return MICROS_VFS_RESULT_NET_UNREACH;
+            return VFS_RESULT_NET_UNREACH;
         }
         *sent_out = len;
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
-    if (s->domain == MICROS_VFS_AF_INET6) {
-        if (dst == NULL || dst->family != MICROS_VFS_AF_INET6) {
-            return dst == NULL ? MICROS_VFS_RESULT_DEST_ADDR_REQ : MICROS_VFS_RESULT_AF_NO_SUPPORT;
+    if (s->domain == VFS_AF_INET6) {
+        if (dst == NULL || dst->family != VFS_AF_INET6) {
+            return dst == NULL ? VFS_RESULT_DEST_ADDR_REQ : VFS_RESULT_AF_NO_SUPPORT;
         }
         uint32_t eff_mtu_v6 = NET_MTU_DEFAULT;
 
@@ -548,7 +548,7 @@ enum micros_vfs_result net_raw_send(
         }
 
         if (len > eff_mtu_v6 - 40U) {
-            return MICROS_VFS_RESULT_MSG_SIZE;
+            return VFS_RESULT_MSG_SIZE;
         }
         uint8_t src_v6[16];
 
@@ -558,24 +558,24 @@ enum micros_vfs_result net_raw_send(
             net_ipv6_select_src(state, s->net_ns, dst->ip, src_v6);
         }
         /* RFC 3542: kernel/stack fills ICMPv6 checksum at offset 2 automatically. */
-        if (s->protocol == MICROS_VFS_IPPROTO_ICMPV6 && len >= 4U) {
+        if (s->protocol == VFS_IPPROTO_ICMPV6 && len >= 4U) {
             net_copy(state->l4_tx_buf, data, len);
             state->l4_tx_buf[2] = 0U;
             state->l4_tx_buf[3] = 0U;
             uint16_t ck = net_ipv6_l4_checksum(
-                src_v6, dst->ip, MICROS_VFS_IPPROTO_ICMPV6, state->l4_tx_buf, len
+                src_v6, dst->ip, VFS_IPPROTO_ICMPV6, state->l4_tx_buf, len
             );
             net_wr16(&state->l4_tx_buf[2], ck);
             if (!net_ipv6_tx(state, io, s->net_ns, src_v6, dst->ip, s->protocol, s->ttl, state->l4_tx_buf, len)) {
-                return MICROS_VFS_RESULT_NET_UNREACH;
+                return VFS_RESULT_NET_UNREACH;
             }
         } else {
             if (!net_ipv6_tx(state, io, s->net_ns, src_v6, dst->ip, s->protocol, s->ttl, data, len)) {
-                return MICROS_VFS_RESULT_NET_UNREACH;
+                return VFS_RESULT_NET_UNREACH;
             }
         }
         *sent_out = len;
-        return MICROS_VFS_RESULT_OK;
+        return VFS_RESULT_OK;
     }
-    return MICROS_VFS_RESULT_AF_NO_SUPPORT;
+    return VFS_RESULT_AF_NO_SUPPORT;
 }
