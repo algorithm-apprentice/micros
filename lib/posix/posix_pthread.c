@@ -211,7 +211,7 @@ static void pt_reap_zombies(void)
 
 static void pt_sync_pm_mask(void)
 {
-    sigset_t effective = MICROS_SIGNAL_ALL_MASK;
+    sigset_t effective = SIGNAL_ALL_MASK;
     bool any = false;
     struct micros_application_sigprocmask_result res = {0};
 
@@ -229,7 +229,7 @@ static void pt_sync_pm_mask(void)
     if (!any) {
         effective = 0U;
     }
-    effective &= MICROS_SIGNAL_ALL_MASK;
+    effective &= SIGNAL_ALL_MASK;
     pt_spin_unlock(&pthread_table_lock);
     /* Always push to PM: kernel signal delivery alters PM's mask without updating user space
      * (e.g. siglongjmp() out of a signal handler relies on sigprocmask(SIG_SETMASK) restoring it). */
@@ -251,7 +251,7 @@ static void pt_wake_thread_event(struct micros_pthread_tcb *t)
 static void pt_stash_fwd_siginfo(
     struct micros_pthread_tcb *target,
     int signo,
-    const struct micros_signal_frame *frame
+    const struct signal_frame *frame
 )
 {
     if (target == NULL || frame == NULL || signo < 1 || signo >= NSIG) {
@@ -308,7 +308,7 @@ static void pt_deliver_pending_signals(void)
     for (;;) {
         sigset_t mask = __atomic_load_n(&self->sig_mask, __ATOMIC_ACQUIRE);
         sigset_t pending = __atomic_load_n(&self->sig_pending, __ATOMIC_ACQUIRE);
-        sigset_t ready = pending & ~mask & MICROS_SIGNAL_ALL_MASK;
+        sigset_t ready = pending & ~mask & SIGNAL_ALL_MASK;
 
         if (ready == 0U) {
             break;
@@ -316,7 +316,7 @@ static void pt_deliver_pending_signals(void)
         int sig = 0;
 
         for (int s = 1; s < NSIG; ++s) {
-            if ((ready & MICROS_SIGNAL_BIT((uint32_t)s)) != 0U) {
+            if ((ready & SIGNAL_BIT((uint32_t)s)) != 0U) {
                 sig = s;
                 break;
             }
@@ -324,7 +324,7 @@ static void pt_deliver_pending_signals(void)
         if (sig == 0) {
             break;
         }
-        sigset_t bit = MICROS_SIGNAL_BIT((uint32_t)sig);
+        sigset_t bit = SIGNAL_BIT((uint32_t)sig);
         sigset_t old = __atomic_fetch_and(&self->sig_pending, ~bit, __ATOMIC_ACQ_REL);
 
         if ((old & bit) == 0U) {
@@ -390,7 +390,7 @@ static uint64_t pt_thread_key_hook(void)
     return (uint64_t)self->id;
 }
 
-static bool pt_sig_accept_or_forward_hook(int signo, const struct micros_signal_frame *frame)
+static bool pt_sig_accept_or_forward_hook(int signo, const struct signal_frame *frame)
 {
     struct micros_pthread_tcb *self = pt_self();
     struct micros_pthread_tcb *slots = __atomic_load_n(&pthread_slots, __ATOMIC_ACQUIRE);
@@ -399,7 +399,7 @@ static bool pt_sig_accept_or_forward_hook(int signo, const struct micros_signal_
     if (self == NULL || signo < 1 || signo >= NSIG) {
         return true;
     }
-    bit = MICROS_SIGNAL_BIT((uint32_t)signo);
+    bit = SIGNAL_BIT((uint32_t)signo);
     if ((__atomic_load_n(&self->sig_mask, __ATOMIC_ACQUIRE) & bit) == 0U) {
         return true;
     }
@@ -489,7 +489,7 @@ int micros_pthread_futex_wait_abs(
         }
     }
     fres = micros_runtime_futex_wait(uaddr, expected, timeout_ns, flags);
-    if (fres == MICROS_SYSCALL_ABI_TIMED_OUT && has_timeout) {
+    if (fres == SYSCALL_ABI_TIMED_OUT && has_timeout) {
         int rerr = 0;
 
         (void)pt_remaining_ns(clock_id, abstime, &rerr);
@@ -616,7 +616,7 @@ static int pt_io_wait_hook(int fd, bool for_write)
 
     pthread_testcancel();
     if (__atomic_load_n(&pthread_live_count, __ATOMIC_ACQUIRE) <= 1U
-        || fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+        || fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return 0;
     }
     if (for_write) {
@@ -715,7 +715,7 @@ static void pt_atfork_unlock_internal_hook(void)
 static void pt_atfork_child_hook(bool run_handlers)
 {
     struct micros_pthread_tcb *self = pt_self();
-    struct micros_thread_self_info sinfo = {0};
+    struct thread_self_info sinfo = {0};
 
     __atomic_store_n(&pthread_table_lock, 0U, __ATOMIC_RELAXED);
     __atomic_store_n(&pthread_pm_mask_lock, 0U, __ATOMIC_RELAXED);
@@ -743,7 +743,7 @@ static void pt_atfork_child_hook(bool run_handlers)
         memset(self->fwd_info, 0, sizeof(self->fwd_info));
         self->client_busy = 0U;
         self->kernel_alive = 1U;
-        if (micros_runtime_thread_self(&sinfo) == MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_thread_self(&sinfo) == SYSCALL_ABI_OK) {
             self->kernel_token = sinfo.token;
         } else {
             self->kernel_token = 0U;
@@ -772,7 +772,7 @@ static sigset_t pt_sigpending_hook(void)
     struct micros_pthread_tcb *self = pt_self();
 
     if (self != NULL) {
-        return __atomic_load_n(&self->sig_pending, __ATOMIC_ACQUIRE) & MICROS_SIGNAL_ALL_MASK;
+        return __atomic_load_n(&self->sig_pending, __ATOMIC_ACQUIRE) & SIGNAL_ALL_MASK;
     }
     return 0U;
 }
@@ -786,13 +786,13 @@ static int pt_consume_local_pending(sigset_t wait_set, siginfo_t *info_out)
     }
     for (;;) {
         sigset_t pending = __atomic_load_n(&self->sig_pending, __ATOMIC_ACQUIRE);
-        sigset_t ready = pending & wait_set & MICROS_SIGNAL_ALL_MASK;
+        sigset_t ready = pending & wait_set & SIGNAL_ALL_MASK;
 
         if (ready == 0U) {
             return 0;
         }
         for (int s = 1; s < NSIG; ++s) {
-            sigset_t bit = MICROS_SIGNAL_BIT((uint32_t)s);
+            sigset_t bit = SIGNAL_BIT((uint32_t)s);
 
             if ((ready & bit) != 0U) {
                 sigset_t old = __atomic_fetch_and(&self->sig_pending, ~bit, __ATOMIC_ACQ_REL);
@@ -953,7 +953,7 @@ static int pt_thread_cputime_hook(clockid_t clockid, bool query_time, uint64_t *
     if (ktok == 0U) {
         return EINVAL;
     }
-    if (micros_runtime_thread_cputime(ktok, &cpu_ns) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_thread_cputime(ktok, &cpu_ns) != SYSCALL_ABI_OK) {
         return EINVAL;
     }
     if (query_time && ns_out != NULL) {
@@ -1011,7 +1011,7 @@ static bool pt_ensure_init(void)
             }
             struct micros_pthread_tcb *main_tcb = &slots[0];
             struct micros_application_sigprocmask_result mres = {0};
-            struct micros_thread_self_info sinfo = {0};
+            struct thread_self_info sinfo = {0};
 
             main_tcb->state = PT_RUNNABLE;
             main_tcb->generation = 1U;
@@ -1021,13 +1021,13 @@ static bool pt_ensure_init(void)
             main_tcb->sig_epoch = micros_posix_signal_epoch;
             main_tcb->cancel_state = PTHREAD_CANCEL_ENABLE;
             main_tcb->cancel_type = PTHREAD_CANCEL_DEFERRED;
-            if (micros_runtime_thread_self(&sinfo) == MICROS_SYSCALL_ABI_OK) {
+            if (micros_runtime_thread_self(&sinfo) == SYSCALL_ABI_OK) {
                 main_tcb->kernel_token = sinfo.token;
             }
             if (micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &mres)
                     == MICROS_APPLICATION_CLIENT_OK
                 && mres.result == PM_RESULT_OK) {
-                main_tcb->sig_mask = mres.old_mask & MICROS_SIGNAL_ALL_MASK;
+                main_tcb->sig_mask = mres.old_mask & SIGNAL_ALL_MASK;
             }
             __atomic_store_n(&pthread_slots, slots, __ATOMIC_RELEASE);
             __atomic_store_n(&pthread_live_count, 1U, __ATOMIC_RELEASE);
@@ -1413,14 +1413,14 @@ int pthread_create(
             (uintptr_t)t,
             &t->kernel_token
         );
-        if (kres != MICROS_SYSCALL_ABI_WOULD_BLOCK) {
+        if (kres != SYSCALL_ABI_WOULD_BLOCK) {
             break;
         }
         pt_spin_unlock(&pthread_table_lock);
         (void)micros_runtime_thread_yield();
         pt_spin_lock(&pthread_table_lock);
     }
-    if (kres != MICROS_SYSCALL_ABI_OK) {
+    if (kres != SYSCALL_ABI_OK) {
         __atomic_fetch_sub(&pthread_live_count, 1U, __ATOMIC_ACQ_REL);
         uint32_t keep_gen = t->generation;
 
@@ -1920,7 +1920,7 @@ static int pt_sigmask_update(int how, const sigset_t *set, sigset_t *oldset, boo
     struct micros_pthread_tcb *self;
     sigset_t prev;
     sigset_t next;
-    sigset_t unblockable = MICROS_SIGNAL_BIT(SIGKILL) | MICROS_SIGNAL_BIT(SIGSTOP);
+    sigset_t unblockable = SIGNAL_BIT(SIGKILL) | SIGNAL_BIT(SIGSTOP);
 
     if (!pt_ensure_init()) {
         return ENOMEM;
@@ -1934,11 +1934,11 @@ static int pt_sigmask_update(int how, const sigset_t *set, sigset_t *oldset, boo
         return 0;
     }
     if (how == SIG_BLOCK) {
-        next = prev | (*set & MICROS_SIGNAL_ALL_MASK);
+        next = prev | (*set & SIGNAL_ALL_MASK);
     } else if (how == SIG_UNBLOCK) {
-        next = prev & ~(*set & MICROS_SIGNAL_ALL_MASK);
+        next = prev & ~(*set & SIGNAL_ALL_MASK);
     } else if (how == SIG_SETMASK) {
-        next = *set & MICROS_SIGNAL_ALL_MASK;
+        next = *set & SIGNAL_ALL_MASK;
     } else {
         return EINVAL;
     }
@@ -1979,7 +1979,7 @@ int pthread_kill(pthread_t thread, int sig)
         pt_spin_unlock(&pthread_table_lock);
         return 0;
     }
-    __atomic_fetch_or(&t->sig_pending, MICROS_SIGNAL_BIT((uint32_t)sig), __ATOMIC_ACQ_REL);
+    __atomic_fetch_or(&t->sig_pending, SIGNAL_BIT((uint32_t)sig), __ATOMIC_ACQ_REL);
     is_self = (t == self);
     pt_spin_unlock(&pthread_table_lock);
 

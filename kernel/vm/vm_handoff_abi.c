@@ -25,8 +25,8 @@ static bool vm_handoff_command_is_known(uint32_t command)
     );
 }
 
-enum micros_syscall_abi_result vm_handoff_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_handoff_decode(
+    const struct syscall_arguments *arguments,
     struct micros_vm_handoff_request *request
 )
 {
@@ -39,18 +39,18 @@ enum micros_syscall_abi_result vm_handoff_decode(
         || request == NULL
         || !vm_handoff_pointer_is_aligned(
             arguments,
-            _Alignof(struct micros_syscall_arguments)
+            _Alignof(struct syscall_arguments)
         )
         || !vm_handoff_pointer_is_aligned(
             request,
             _Alignof(struct micros_vm_handoff_request)
         )
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     if (
         vm_handoff_decode_command(arguments, &command)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || !fits_u32(arguments->a1)
         || !fits_u32(arguments->a2)
         || !fits_u32(arguments->a3)
@@ -58,7 +58,7 @@ enum micros_syscall_abi_result vm_handoff_decode(
         || !fits_u32(arguments->a5)
         || command != VM_HANDOFF_READY
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     packed_counts = (uint32_t)arguments->a2;
     vm_handoff_clear_bytes(&candidate, sizeof(candidate));
@@ -71,11 +71,11 @@ enum micros_syscall_abi_result vm_handoff_decode(
     candidate.mapping_count = (uint32_t)arguments->a5;
     candidate.digest = arguments->a6;
     vm_handoff_copy_bytes(request, &candidate, sizeof(candidate));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result vm_handoff_decode_command(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_handoff_decode_command(
+    const struct syscall_arguments *arguments,
     uint32_t *command
 )
 {
@@ -86,23 +86,23 @@ enum micros_syscall_abi_result vm_handoff_decode_command(
         || command == NULL
         || !vm_handoff_pointer_is_aligned(
             arguments,
-            _Alignof(struct micros_syscall_arguments)
+            _Alignof(struct syscall_arguments)
         )
         || !vm_handoff_pointer_is_aligned(command, _Alignof(uint32_t))
-        || arguments->a7 != MICROS_SYSCALL_ABI_VM_HANDOFF
+        || arguments->a7 != SYSCALL_ABI_VM_HANDOFF
         || !fits_u32(arguments->a0)
         || !vm_handoff_command_is_known((uint32_t)arguments->a0)
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     candidate = (uint32_t)arguments->a0;
     vm_handoff_copy_bytes(command, &candidate, sizeof(candidate));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result
+enum syscall_abi_result
 vm_handoff_decode_tty_mapping(
-    const struct micros_syscall_arguments *arguments,
+    const struct syscall_arguments *arguments,
     struct vm_tty_mapping_request *request
 )
 {
@@ -116,7 +116,7 @@ vm_handoff_decode_tty_mapping(
         || request == NULL
         || !vm_handoff_pointer_is_aligned(
             arguments,
-            _Alignof(struct micros_syscall_arguments)
+            _Alignof(struct syscall_arguments)
         )
         || !vm_handoff_pointer_is_aligned(
             request,
@@ -125,18 +125,18 @@ vm_handoff_decode_tty_mapping(
         || vm_handoff_decode_command(
             arguments,
             &command
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || command != VM_HANDOFF_MAP_TTY_UART
         || !fits_u32(arguments->a1)
         || !fits_u32(arguments->a2)
         || !fits_u32(arguments->a3)
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     irq_source = (uint32_t)(arguments->a6 >> 32);
     mapped_length = (uint32_t)arguments->a6;
     if (irq_source == 0 || mapped_length == 0) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
 
     vm_handoff_clear_bytes(&candidate, sizeof(candidate));
@@ -149,11 +149,11 @@ vm_handoff_decode_tty_mapping(
     candidate.irq_source = irq_source;
     candidate.mapped_length = mapped_length;
     vm_handoff_copy_bytes(request, &candidate, sizeof(candidate));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result vm_load_begin_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_load_begin_decode(
+    const struct syscall_arguments *arguments,
     struct vm_load_begin_request *request
 )
 {
@@ -165,14 +165,14 @@ enum micros_syscall_abi_result vm_load_begin_decode(
         || request == NULL
         || !vm_handoff_pointer_is_aligned(
             arguments,
-            _Alignof(struct micros_syscall_arguments)
+            _Alignof(struct syscall_arguments)
         )
         || !vm_handoff_pointer_is_aligned(
             request,
             _Alignof(struct vm_load_begin_request)
         )
         || vm_handoff_decode_command(arguments, &command)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || command != VM_LOAD_BEGIN
         || arguments->a1 == 0
         || arguments->a2 == 0
@@ -182,17 +182,17 @@ enum micros_syscall_abi_result vm_load_begin_decode(
         || arguments->a5 != 0
         || arguments->a6 != 0
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     vm_handoff_clear_bytes(&candidate, sizeof(candidate));
     candidate.process_reservation_token = arguments->a1;
     candidate.output_address = arguments->a2;
     vm_handoff_copy_bytes(request, &candidate, sizeof(candidate));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result vm_scratch_map_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_scratch_map_decode(
+    const struct syscall_arguments *arguments,
     struct vm_scratch_map_request *request
 )
 {
@@ -204,14 +204,14 @@ enum micros_syscall_abi_result vm_scratch_map_decode(
         || request == NULL
         || !vm_handoff_pointer_is_aligned(
             arguments,
-            _Alignof(struct micros_syscall_arguments)
+            _Alignof(struct syscall_arguments)
         )
         || !vm_handoff_pointer_is_aligned(
             request,
             _Alignof(struct vm_scratch_map_request)
         )
         || vm_handoff_decode_command(arguments, &command)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || command != VM_SCRATCH_MAP
         || arguments->a1 == 0
         || !vm_handoff_user_page_is_valid(arguments->a2)
@@ -222,7 +222,7 @@ enum micros_syscall_abi_result vm_scratch_map_decode(
         || arguments->a5 != VM_SCRATCH_VIRTUAL_ADDRESS
         || arguments->a6 != 0
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     vm_handoff_clear_bytes(&candidate, sizeof(candidate));
     candidate.load_token = arguments->a1;
@@ -230,11 +230,11 @@ enum micros_syscall_abi_result vm_scratch_map_decode(
     candidate.physical_address = arguments->a3;
     candidate.permissions = (uint32_t)arguments->a4;
     vm_handoff_copy_bytes(request, &candidate, sizeof(candidate));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result vm_scratch_commit_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_scratch_commit_decode(
+    const struct syscall_arguments *arguments,
     struct vm_scratch_commit_request *request
 )
 {
@@ -246,14 +246,14 @@ enum micros_syscall_abi_result vm_scratch_commit_decode(
         || request == NULL
         || !vm_handoff_pointer_is_aligned(
             arguments,
-            _Alignof(struct micros_syscall_arguments)
+            _Alignof(struct syscall_arguments)
         )
         || !vm_handoff_pointer_is_aligned(
             request,
             _Alignof(struct vm_scratch_commit_request)
         )
         || vm_handoff_decode_command(arguments, &command)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || command != VM_SCRATCH_COMMIT
         || arguments->a1 == 0
         || !vm_handoff_user_page_is_valid(arguments->a2)
@@ -263,18 +263,18 @@ enum micros_syscall_abi_result vm_scratch_commit_decode(
         || arguments->a5 != 0
         || arguments->a6 != 0
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     vm_handoff_clear_bytes(&candidate, sizeof(candidate));
     candidate.load_token = arguments->a1;
     candidate.virtual_address = arguments->a2;
     candidate.physical_address = arguments->a3;
     vm_handoff_copy_bytes(request, &candidate, sizeof(candidate));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result vm_load_freeze_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_load_freeze_decode(
+    const struct syscall_arguments *arguments,
     struct vm_load_freeze_request *request
 )
 {
@@ -286,14 +286,14 @@ enum micros_syscall_abi_result vm_load_freeze_decode(
         || request == NULL
         || !vm_handoff_pointer_is_aligned(
             arguments,
-            _Alignof(struct micros_syscall_arguments)
+            _Alignof(struct syscall_arguments)
         )
         || !vm_handoff_pointer_is_aligned(
             request,
             _Alignof(struct vm_load_freeze_request)
         )
         || vm_handoff_decode_command(arguments, &command)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || command != VM_LOAD_FREEZE
         || arguments->a1 == 0
         || arguments->a1 % 8 != 0
@@ -304,17 +304,17 @@ enum micros_syscall_abi_result vm_load_freeze_decode(
         || arguments->a5 != 0
         || arguments->a6 != 0
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     vm_handoff_clear_bytes(&candidate, sizeof(candidate));
     candidate.plan_address = arguments->a1;
     candidate.output_address = arguments->a3;
     vm_handoff_copy_bytes(request, &candidate, sizeof(candidate));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result vm_load_abort_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_load_abort_decode(
+    const struct syscall_arguments *arguments,
     struct vm_load_abort_request *request
 )
 {
@@ -326,14 +326,14 @@ enum micros_syscall_abi_result vm_load_abort_decode(
         || request == NULL
         || !vm_handoff_pointer_is_aligned(
             arguments,
-            _Alignof(struct micros_syscall_arguments)
+            _Alignof(struct syscall_arguments)
         )
         || !vm_handoff_pointer_is_aligned(
             request,
             _Alignof(struct vm_load_abort_request)
         )
         || vm_handoff_decode_command(arguments, &command)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || command != VM_LOAD_ABORT
         || arguments->a1 == 0
         || arguments->a3 != 0
@@ -341,17 +341,17 @@ enum micros_syscall_abi_result vm_load_abort_decode(
         || arguments->a5 != 0
         || arguments->a6 != 0
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     vm_handoff_clear_bytes(&candidate, sizeof(candidate));
     candidate.load_token = arguments->a1;
     candidate.mapping_generation = arguments->a2;
     vm_handoff_copy_bytes(request, &candidate, sizeof(candidate));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result vm_load_commit_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_load_commit_decode(
+    const struct syscall_arguments *arguments,
     struct vm_load_commit_request *request
 )
 {
@@ -363,14 +363,14 @@ enum micros_syscall_abi_result vm_load_commit_decode(
         || request == NULL
         || !vm_handoff_pointer_is_aligned(
             arguments,
-            _Alignof(struct micros_syscall_arguments)
+            _Alignof(struct syscall_arguments)
         )
         || !vm_handoff_pointer_is_aligned(
             request,
             _Alignof(struct vm_load_commit_request)
         )
         || vm_handoff_decode_command(arguments, &command)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || command != VM_LOAD_COMMIT
         || arguments->a1 == 0
         || arguments->a2 == 0
@@ -379,17 +379,17 @@ enum micros_syscall_abi_result vm_load_commit_decode(
         || arguments->a5 != 0
         || arguments->a6 != 0
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     vm_handoff_clear_bytes(&candidate, sizeof(candidate));
     candidate.load_token = arguments->a1;
     candidate.mapping_generation = arguments->a2;
     vm_handoff_copy_bytes(request, &candidate, sizeof(candidate));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result vm_exit_release_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_exit_release_decode(
+    const struct syscall_arguments *arguments,
     struct vm_exit_release_request *request
 )
 {
@@ -401,14 +401,14 @@ enum micros_syscall_abi_result vm_exit_release_decode(
         || request == NULL
         || !vm_handoff_pointer_is_aligned(
             arguments,
-            _Alignof(struct micros_syscall_arguments)
+            _Alignof(struct syscall_arguments)
         )
         || !vm_handoff_pointer_is_aligned(
             request,
             _Alignof(struct vm_exit_release_request)
         )
         || vm_handoff_decode_command(arguments, &command)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || command != VM_EXIT_RELEASE
         || arguments->a1 == 0
         || arguments->a2 == 0
@@ -417,18 +417,18 @@ enum micros_syscall_abi_result vm_exit_release_decode(
         || arguments->a5 != 0
         || arguments->a6 != 0
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     vm_handoff_clear_bytes(&candidate, sizeof(candidate));
     candidate.exit_token = arguments->a1;
     candidate.load_token = arguments->a2;
     candidate.mapping_generation = arguments->a3;
     vm_handoff_copy_bytes(request, &candidate, sizeof(candidate));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result vm_exec_swap_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_exec_swap_decode(
+    const struct syscall_arguments *arguments,
     struct vm_exec_swap_request *request
 )
 {
@@ -440,18 +440,18 @@ enum micros_syscall_abi_result vm_exec_swap_decode(
         || request == NULL
         || !vm_handoff_pointer_is_aligned(
             arguments,
-            _Alignof(struct micros_syscall_arguments)
+            _Alignof(struct syscall_arguments)
         )
         || !vm_handoff_pointer_is_aligned(
             request,
             _Alignof(struct vm_exec_swap_request)
         )
         || vm_handoff_decode_command(arguments, &command)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || command != VM_EXEC_SWAP
         || !fits_u32(arguments->a1)
-        || arguments->a1 == MICROS_ENDPOINT_NONE
-        || arguments->a1 == MICROS_ENDPOINT_ANY
+        || arguments->a1 == ENDPOINT_NONE
+        || arguments->a1 == ENDPOINT_ANY
         || arguments->a2 == 0
         || arguments->a3 == 0
         || arguments->a4 == 0
@@ -459,7 +459,7 @@ enum micros_syscall_abi_result vm_exec_swap_decode(
         || arguments->a5 != VM_EXEC_SWAP_RESULT_SIZE
         || arguments->a6 != 0
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     vm_handoff_clear_bytes(&candidate, sizeof(candidate));
     candidate.caller_endpoint = (uint32_t)arguments->a1;
@@ -467,11 +467,11 @@ enum micros_syscall_abi_result vm_exec_swap_decode(
     candidate.staging_mapping_generation = arguments->a3;
     candidate.output_address = arguments->a4;
     vm_handoff_copy_bytes(request, &candidate, sizeof(candidate));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result vm_fork_clone_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_fork_clone_decode(
+    const struct syscall_arguments *arguments,
     struct vm_fork_clone_request *request
 )
 {
@@ -483,14 +483,14 @@ enum micros_syscall_abi_result vm_fork_clone_decode(
         || request == NULL
         || !vm_handoff_pointer_is_aligned(
             arguments,
-            _Alignof(struct micros_syscall_arguments)
+            _Alignof(struct syscall_arguments)
         )
         || !vm_handoff_pointer_is_aligned(
             request,
             _Alignof(struct vm_fork_clone_request)
         )
         || vm_handoff_decode_command(arguments, &command)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || command != VM_FORK_CLONE_STATIC
         || arguments->a1 == 0
         || arguments->a1 % 8 != 0
@@ -501,11 +501,11 @@ enum micros_syscall_abi_result vm_fork_clone_decode(
         || arguments->a5 != 0
         || arguments->a6 != 0
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     vm_handoff_clear_bytes(&candidate, sizeof(candidate));
     candidate.plan_address = arguments->a1;
     candidate.output_address = arguments->a3;
     vm_handoff_copy_bytes(request, &candidate, sizeof(candidate));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }

@@ -35,12 +35,12 @@ static void init_shell_wait_other_harts_idle(struct micros_hart *self)
             }
             if (h->current_thread.generation != 0U || h->ready_count != 0U) {
                 other_busy = true;
-                if (h->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_IDLE && h->ready_count != 0U) {
+                if (h->accounting_owner == SCHEDULER_ACCOUNTING_IDLE && h->ready_count != 0U) {
                     smp_send_reschedule_ipi_to_slot(i);
                 }
             }
         }
-        for (size_t t = 0; t < MICROS_THREAD_CAPACITY; ++t) {
+        for (size_t t = 0; t < THREAD_CAPACITY; ++t) {
             const struct micros_thread *thr = &objects->threads[t];
 
             if (
@@ -61,8 +61,8 @@ static void init_shell_wait_other_harts_idle(struct micros_hart *self)
         if (!other_busy) {
             if (
                 self_thr.generation != 0U
-                && self_thr.slot < MICROS_THREAD_CAPACITY
-                && objects->threads[self_thr.slot].runtime_flags == MICROS_THREAD_RTS_PREEMPTED
+                && self_thr.slot < THREAD_CAPACITY
+                && objects->threads[self_thr.slot].runtime_flags == THREAD_RTS_PREEMPTED
                 && !objects->threads[self_thr.slot].ready_linked
             ) {
                 objects->threads[self_thr.slot].runtime_flags = 0U;
@@ -132,7 +132,7 @@ static bool init_shell_runtime_idle(
         && resources->kernel.objects.live_thread_count
             == MICROS_INIT_SHELL_SERVICE_COUNT + 1
         && expected_tables != 0U
-        && expected_tables <= MICROS_ELF_SPAWN_TABLE_CAPACITY
+        && expected_tables <= ELF_SPAWN_TABLE_CAPACITY
         && resources->kernel.table_count == expected_tables
         && resources->kernel.grants.active_count == 0
         && resources->kernel.pm.active_transaction == 0
@@ -167,7 +167,7 @@ static bool init_shell_uart_empty(void)
 static bool init_shell_baseline(
     struct init_shell_test_context *context,
     struct micros_process_handle process,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     if (
@@ -207,7 +207,7 @@ static bool init_shell_final(
             &context->current.services,
             context->init_endpoint
         )
-        && micros_elf_spawn_same_kernel_resources(
+        && elf_spawn_same_kernel_resources(
             &context->baseline.kernel,
             &context->current.kernel
         )
@@ -268,7 +268,7 @@ bool init_shell_test_process_report(
     struct init_shell_test_context *context =
         init_shell_test_context_get();
     struct micros_process_handle process;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
 
     if (
         !init_shell_test_current_process(&process, &endpoint)

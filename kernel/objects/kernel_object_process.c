@@ -1,6 +1,6 @@
 #include "kernel/objects/kernel_object_private.h"
 
-enum kernel_object_error micros_process_resolve(
+enum kernel_object_error process_resolve(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle handle,
     const struct micros_process **process
@@ -30,7 +30,7 @@ enum kernel_object_error micros_process_resolve(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_process_create(
+enum kernel_object_error process_create(
     struct micros_kernel_objects *objects,
     struct micros_process_handle *handle
 )
@@ -44,13 +44,13 @@ enum kernel_object_error micros_process_create(
     if (error != KERNEL_OBJECT_OK) {
         return error;
     }
-    for (size_t i = 0U; i < MICROS_PROCESS_CAPACITY; ++i) {
+    for (size_t i = 0U; i < PROCESS_CAPACITY; ++i) {
         enum kernel_object_error create_error;
 
         if (objects->processes[i].slot_state != KERNEL_OBJECT_SLOT_FREE) {
             continue;
         }
-        create_error = micros_process_create_at(objects, (uint16_t)i, handle);
+        create_error = process_create_at(objects, (uint16_t)i, handle);
         if (create_error == KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED) {
             continue;
         }
@@ -59,7 +59,7 @@ enum kernel_object_error micros_process_create(
     return KERNEL_OBJECT_ERROR_EXHAUSTED;
 }
 
-enum kernel_object_error micros_process_create_at(
+enum kernel_object_error process_create_at(
     struct micros_kernel_objects *objects,
     uint16_t slot,
     struct micros_process_handle *handle
@@ -69,7 +69,7 @@ enum kernel_object_error micros_process_create_at(
     uint32_t generation;
     enum kernel_object_error error;
 
-    if (handle == NULL || slot >= MICROS_PROCESS_CAPACITY) {
+    if (handle == NULL || slot >= PROCESS_CAPACITY) {
         return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
     error = kernel_object_require_initialized(objects);
@@ -83,7 +83,7 @@ enum kernel_object_error micros_process_create_at(
     if (process->slot_state != KERNEL_OBJECT_SLOT_FREE) {
         return KERNEL_OBJECT_ERROR_STATE;
     }
-    error = micros_process_next_generation(slot, process->generation, &generation);
+    error = process_next_generation(slot, process->generation, &generation);
     if (error != KERNEL_OBJECT_OK) {
         return error;
     }
@@ -91,7 +91,7 @@ enum kernel_object_error micros_process_create_at(
     process->generation = generation;
     process->live_thread_count = 0U;
     process->address_space_root = 0U;
-    process->primary_endpoint = MICROS_PROCESS_ENDPOINT_NONE;
+    process->primary_endpoint = PROCESS_ENDPOINT_NONE;
     process->privilege_profile = 0U;
     process->endpoint_lifecycle_consumed = false;
     process->sole_thread = (struct micros_thread_handle){0U, 0U};
@@ -103,7 +103,7 @@ enum kernel_object_error micros_process_create_at(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_process_release(
+enum kernel_object_error process_release(
     struct micros_kernel_objects *objects,
     struct micros_process_handle handle
 )
@@ -123,12 +123,12 @@ enum kernel_object_error micros_process_release(
     if (
         process->live_thread_count != 0U
         || process->address_space_root != 0U
-        || process->primary_endpoint != MICROS_PROCESS_ENDPOINT_NONE
+        || process->primary_endpoint != PROCESS_ENDPOINT_NONE
         || process->privilege_profile != 0U
     ) {
         return KERNEL_OBJECT_ERROR_STATE;
     }
-    error = micros_process_next_generation(handle.slot, process->generation, &unused_generation);
+    error = process_next_generation(handle.slot, process->generation, &unused_generation);
     if (error == KERNEL_OBJECT_OK) {
         process->slot_state = KERNEL_OBJECT_SLOT_FREE;
     } else if (error == KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED) {
@@ -138,7 +138,7 @@ enum kernel_object_error micros_process_release(
     }
     process->live_thread_count = 0U;
     process->address_space_root = 0U;
-    process->primary_endpoint = MICROS_PROCESS_ENDPOINT_NONE;
+    process->primary_endpoint = PROCESS_ENDPOINT_NONE;
     process->privilege_profile = 0U;
     process->endpoint_lifecycle_consumed = false;
     process->sole_thread = (struct micros_thread_handle){0U, 0U};
@@ -148,7 +148,7 @@ enum kernel_object_error micros_process_release(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_process_attach_address_space(
+enum kernel_object_error process_attach_address_space(
     struct micros_kernel_objects *objects,
     struct micros_process_handle process_handle,
     uintptr_t root
@@ -175,7 +175,7 @@ enum kernel_object_error micros_process_attach_address_space(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_process_detach_address_space(
+enum kernel_object_error process_detach_address_space(
     struct micros_kernel_objects *objects,
     struct micros_process_handle process_handle,
     uintptr_t expected_root
@@ -203,7 +203,7 @@ enum kernel_object_error micros_process_detach_address_space(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_process_replace_address_space(
+enum kernel_object_error process_replace_address_space(
     struct micros_kernel_objects *objects,
     struct micros_process_handle process_handle,
     uintptr_t expected_old_root,

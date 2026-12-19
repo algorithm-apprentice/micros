@@ -4,7 +4,7 @@
 #include "micros/bootstrap.h"
 
 struct bootstrap_manifest_candidate {
-    struct micros_bootstrap_manifest_plan plan;
+    struct bootstrap_manifest_plan plan;
     uint64_t active_ids;
     uint64_t total_pages;
     uint64_t prepared_mapping_count;
@@ -13,10 +13,10 @@ struct bootstrap_manifest_candidate {
     uint32_t console_count;
     uint32_t pm_count;
     uint8_t controller_profile_id;
-    const struct micros_bootstrap_manifest_entry *pm_entry;
-    const struct micros_bootstrap_manifest_entry *pm_identity_entry;
-    const struct micros_bootstrap_manifest_entry *console_entry;
-    const struct micros_bootstrap_manifest_entry *console_identity_entry;
+    const struct bootstrap_manifest_entry *pm_entry;
+    const struct bootstrap_manifest_entry *pm_identity_entry;
+    const struct bootstrap_manifest_entry *console_entry;
+    const struct bootstrap_manifest_entry *console_identity_entry;
 };
 
 void bootstrap_manifest_copy_bytes(
@@ -31,14 +31,14 @@ bool bootstrap_manifest_pointer_is_aligned(
     size_t alignment
 );
 bool bootstrap_manifest_fixed_name_is_canonical(
-    const char name[MICROS_BOOTSTRAP_NAME_SIZE]
+    const char name[BOOTSTRAP_NAME_SIZE]
 );
 bool bootstrap_manifest_fixed_names_equal(
-    const char left[MICROS_BOOTSTRAP_NAME_SIZE],
-    const char right[MICROS_BOOTSTRAP_NAME_SIZE]
+    const char left[BOOTSTRAP_NAME_SIZE],
+    const char right[BOOTSTRAP_NAME_SIZE]
 );
 bool bootstrap_manifest_fixed_name_matches_literal(
-    const char name[MICROS_BOOTSTRAP_NAME_SIZE],
+    const char name[BOOTSTRAP_NAME_SIZE],
     const char *literal
 );
 
@@ -47,11 +47,11 @@ const struct micros_privilege_profile *bootstrap_manifest_find_profile(
     size_t count,
     uint8_t profile_id
 );
-enum micros_bootstrap_error bootstrap_manifest_validate_profile_table(
+enum bootstrap_error bootstrap_manifest_validate_profile_table(
     const struct micros_privilege_profile *profiles,
     size_t profile_count
 );
-enum micros_bootstrap_error
+enum bootstrap_error
 bootstrap_manifest_validate_profile_relationships(
     const struct micros_bootstrap_manifest *manifest,
     const struct micros_privilege_profile *profiles,

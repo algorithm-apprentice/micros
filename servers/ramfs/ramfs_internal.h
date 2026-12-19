@@ -27,7 +27,7 @@ void ramfs_write_u32_le(uint8_t *bytes, uint32_t value);
 
 void ramfs_write_u64_le(uint8_t *bytes, uint64_t value);
 
-bool ramfs_endpoint_is_valid(micros_endpoint_t endpoint);
+bool ramfs_endpoint_is_valid(endpoint_t endpoint);
 
 bool ramfs_mode_is_canonical(uint32_t mode);
 
@@ -92,7 +92,7 @@ enum ramfs_core_error ramfs_validate_state(
 );
 
 enum ramfs_core_error ramfs_prepare_reply(
-    const struct micros_ipc_message *request,
+    const struct ipc_message *request,
     enum ramfs_result result,
     const struct ramfs_result_fields *fields,
     struct ramfs_reply_action *action
@@ -102,7 +102,7 @@ enum ramfs_copy_result ramfs_copy_grant(
     const struct micros_ramfs_state *state,
     const struct micros_ramfs_io *io,
     enum ramfs_copy_direction direction,
-    micros_grant_t grant,
+    grant_t grant,
     uint64_t grant_offset,
     uint8_t *local,
     size_t length

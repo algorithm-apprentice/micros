@@ -295,7 +295,7 @@ static size_t format_proc_perf_stat(
     const struct perf_snapshot *s = &vfs_net_snap_scratch.perf;
     uint64_t target_pid = 0U;
 
-    if (ok && s->sampler_target_endpoint != MICROS_ENDPOINT_ANY) {
+    if (ok && s->sampler_target_endpoint != ENDPOINT_ANY) {
         const struct vfs_process_record *tp =
             vfs_virt_lookup_live_proc_by_endpoint(state, s->sampler_target_endpoint, NULL);
 
@@ -313,7 +313,7 @@ static size_t format_proc_perf_stat(
     pos = vfs_virt_append_str(buf, cap, pos, " target_pid=");
     pos = vfs_virt_append_u64(buf, cap, pos, target_pid);
     pos = vfs_virt_append_str(buf, cap, pos, " target_ep=");
-    pos = vfs_virt_append_hex32(buf, cap, pos, ok ? s->sampler_target_endpoint : MICROS_ENDPOINT_ANY);
+    pos = vfs_virt_append_hex32(buf, cap, pos, ok ? s->sampler_target_endpoint : ENDPOINT_ANY);
     pos = vfs_virt_append_str(buf, cap, pos, " buffered=");
     pos = vfs_virt_append_u64(buf, cap, pos, ok ? s->buffered_samples : 0U);
     pos = vfs_virt_append_str(buf, cap, pos, " total_samples=");
@@ -606,7 +606,7 @@ size_t vfs_proc_sys_format_file(
     size_t caller_slot,
     uint8_t subkind,
     uint16_t special,
-    micros_endpoint_t proc_endpoint,
+    endpoint_t proc_endpoint,
     const struct micros_vfs_io *io,
     char *buf,
     size_t cap
@@ -1173,7 +1173,7 @@ static size_t format_perf_sample_batch(
         uint64_t pid = 0U;
         const char *mode_s = "K";
 
-        if (s->endpoint != MICROS_ENDPOINT_NONE) {
+        if (s->endpoint != ENDPOINT_NONE) {
             const struct vfs_process_record *pr =
                 vfs_virt_lookup_live_proc_by_endpoint(state, s->endpoint, NULL);
 
@@ -1231,7 +1231,7 @@ enum vfs_core_error vfs_proc_sys_handle_perf_samples_read(
         return VFS_CORE_OK;
     }
     if (vfs_validate_application_range(
-            request, io, MICROS_GRANT_PERMISSION_WRITE, &result
+            request, io, GRANT_PERMISSION_WRITE, &result
         ) != VFS_CORE_OK) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -1352,7 +1352,7 @@ enum vfs_core_error vfs_proc_sys_handle_perf_ctl_write(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_READ, &result) != VFS_CORE_OK) {
+    if (vfs_validate_application_range(request, io, GRANT_PERMISSION_READ, &result) != VFS_CORE_OK) {
         return VFS_CORE_ERROR_INVARIANT;
     }
     if (result != VFS_RESULT_OK) {
@@ -1388,7 +1388,7 @@ enum vfs_core_error vfs_proc_sys_handle_perf_ctl_write(
         return VFS_CORE_OK;
     }
     if (vfs_net_snap_scratch.perf_ctl.op == PERF_CTL_START && target_pid != 0U) {
-        micros_endpoint_t target_ep = MICROS_ENDPOINT_NONE;
+        endpoint_t target_ep = ENDPOINT_NONE;
 
         if (!vfs_virt_find_process_by_pid(state, process_slot, target_pid, &target_ep)) {
             vfs_prepare_result(request, VFS_RESULT_NOT_FOUND, action);
@@ -1455,7 +1455,7 @@ enum vfs_core_error vfs_proc_sys_handle_aslr_write(
     if (io == NULL || io->client_copy == NULL) {
         return VFS_CORE_ERROR_INVARIANT;
     }
-    if (vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_READ, &result)
+    if (vfs_validate_application_range(request, io, GRANT_PERMISSION_READ, &result)
         != VFS_CORE_OK) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -1528,7 +1528,7 @@ enum vfs_core_error vfs_proc_sys_handle_vm_reclaim_write(
     if (io == NULL || io->client_copy == NULL) {
         return VFS_CORE_ERROR_INVARIANT;
     }
-    if (vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_READ, &result)
+    if (vfs_validate_application_range(request, io, GRANT_PERMISSION_READ, &result)
         != VFS_CORE_OK) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -1612,7 +1612,7 @@ enum vfs_core_error vfs_proc_sys_handle_rng_driver_read(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_WRITE, &result) != VFS_CORE_OK) {
+    if (vfs_validate_application_range(request, io, GRANT_PERMISSION_WRITE, &result) != VFS_CORE_OK) {
         return VFS_CORE_ERROR_INVARIANT;
     }
     if (result != VFS_RESULT_OK) {
@@ -1673,7 +1673,7 @@ enum vfs_core_error vfs_proc_sys_handle_rng_driver_write(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_READ, &result) != VFS_CORE_OK) {
+    if (vfs_validate_application_range(request, io, GRANT_PERMISSION_READ, &result) != VFS_CORE_OK) {
         return VFS_CORE_ERROR_INVARIANT;
     }
     if (result != VFS_RESULT_OK) {
@@ -1753,7 +1753,7 @@ enum vfs_core_error vfs_proc_sys_handle_service_ctl_write(
         return VFS_CORE_OK;
     }
     if (
-        vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_READ, &result)
+        vfs_validate_application_range(request, io, GRANT_PERMISSION_READ, &result)
             != VFS_CORE_OK
     ) {
         return VFS_CORE_ERROR_INVARIANT;

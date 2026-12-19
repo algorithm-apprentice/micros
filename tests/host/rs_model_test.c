@@ -33,23 +33,23 @@ struct ref_service {
     bool has_checkpoint;
     uint64_t checkpoint;
     uint32_t instance_id;
-    micros_endpoint_t endpoint;
-    micros_endpoint_t last_crashed;
+    endpoint_t endpoint;
+    endpoint_t last_crashed;
 };
 
 struct model_ds_entry {
     bool in_use;
     char key[DS_KEY_BUFFER_SIZE];
-    micros_endpoint_t owner;
+    endpoint_t owner;
     uint64_t value;
 };
 
 struct model_ctx {
     const char *grant_label;
     uint8_t fail_mode; /* 0=none, 1=ds_pub_ep, 2=ds_pub_u64, 3=sched_start */
-    micros_endpoint_t rs_ep;
+    endpoint_t rs_ep;
     struct model_ds_entry ds[MODEL_DS_CAPACITY];
-    micros_endpoint_t sched_ep[MICROS_PROCESS_CAPACITY];
+    endpoint_t sched_ep[PROCESS_CAPACITY];
 };
 
 static uint64_t rng_next(uint64_t *s)
@@ -63,9 +63,9 @@ static uint64_t rng_next(uint64_t *s)
     return x;
 }
 
-static micros_endpoint_t make_ep(uint16_t slot, uint32_t gen)
+static endpoint_t make_ep(uint16_t slot, uint32_t gen)
 {
-    return (gen << MICROS_ENDPOINT_SLOT_BITS) | (uint32_t)slot;
+    return (gen << ENDPOINT_SLOT_BITS) | (uint32_t)slot;
 }
 
 static uint32_t read_u32(const uint8_t *b)
@@ -119,7 +119,7 @@ static void model_ds_put(
     struct model_ctx *m,
     const char *key,
     size_t len,
-    micros_endpoint_t owner,
+    endpoint_t owner,
     uint64_t value
 )
 {
@@ -145,8 +145,8 @@ static void model_ds_put(
 
 static bool m_copy_label(
     void *ctx,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     uint8_t *dst,
     size_t len
 )
@@ -163,8 +163,8 @@ static bool m_ds_pub_ep(
     void *ctx,
     const char *k,
     size_t kl,
-    micros_endpoint_t owner,
-    micros_endpoint_t val,
+    endpoint_t owner,
+    endpoint_t val,
     bool rep
 )
 {
@@ -199,7 +199,7 @@ static bool m_ds_unpub(void *ctx, const char *k, size_t kl)
     return true;
 }
 
-static bool m_ds_purge(void *ctx, micros_endpoint_t owner)
+static bool m_ds_purge(void *ctx, endpoint_t owner)
 {
     struct model_ctx *m = ctx;
     size_t i;
@@ -214,14 +214,14 @@ static bool m_ds_purge(void *ctx, micros_endpoint_t owner)
 
 static bool m_sched_start(
     void *ctx,
-    micros_endpoint_t t,
+    endpoint_t t,
     uint8_t mp,
     uint8_t ip,
     uint64_t q
 )
 {
     struct model_ctx *m = ctx;
-    uint16_t slot = (uint16_t)(t & ((1u << MICROS_ENDPOINT_SLOT_BITS) - 1u));
+    uint16_t slot = (uint16_t)(t & ((1u << ENDPOINT_SLOT_BITS) - 1u));
 
     (void)mp;
     (void)ip;
@@ -229,24 +229,24 @@ static bool m_sched_start(
     if (m->fail_mode == 3) {
         return false;
     }
-    if (slot < MICROS_PROCESS_CAPACITY) {
+    if (slot < PROCESS_CAPACITY) {
         m->sched_ep[slot] = t;
     }
     return true;
 }
 
-static bool m_sched_stop(void *ctx, micros_endpoint_t t)
+static bool m_sched_stop(void *ctx, endpoint_t t)
 {
     struct model_ctx *m = ctx;
-    uint16_t slot = (uint16_t)(t & ((1u << MICROS_ENDPOINT_SLOT_BITS) - 1u));
+    uint16_t slot = (uint16_t)(t & ((1u << ENDPOINT_SLOT_BITS) - 1u));
 
-    if (slot < MICROS_PROCESS_CAPACITY && m->sched_ep[slot] == t) {
-        m->sched_ep[slot] = MICROS_ENDPOINT_NONE;
+    if (slot < PROCESS_CAPACITY && m->sched_ep[slot] == t) {
+        m->sched_ep[slot] = ENDPOINT_NONE;
     }
     return true;
 }
 
-static void m_notify(void *ctx, micros_endpoint_t s, uint64_t mask)
+static void m_notify(void *ctx, endpoint_t s, uint64_t mask)
 {
     (void)ctx;
     (void)s;
@@ -286,7 +286,7 @@ static bool check_invariants(
     }
 
     /* 2. Endpoint reverse-index bijection across all 64 slots */
-    for (i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+    for (i = 0; i < PROCESS_CAPACITY; ++i) {
         int16_t mapped = sut->endpoint_index[i];
 
         if (mapped >= 0) {
@@ -295,7 +295,7 @@ static bool check_invariants(
             if (
                 mapped >= RS_SERVICE_CAPACITY
                 || !sut->services[mapped].in_use
-                || sut->services[mapped].endpoint == MICROS_ENDPOINT_NONE
+                || sut->services[mapped].endpoint == ENDPOINT_NONE
             ) {
                 fprintf(
                     stderr,
@@ -309,7 +309,7 @@ static bool check_invariants(
             }
             ep_slot = (uint16_t)(
                 sut->services[mapped].endpoint
-                & ((1u << MICROS_ENDPOINT_SLOT_BITS) - 1u)
+                & ((1u << ENDPOINT_SLOT_BITS) - 1u)
             );
             if (ep_slot != i) {
                 fprintf(
@@ -340,8 +340,8 @@ static bool check_invariants(
             return false;
         }
         if (expected_used) {
-            micros_endpoint_t sub = sut->dependencies[i].subscriber;
-            uint16_t sub_slot = (uint16_t)(sub & ((1u << MICROS_ENDPOINT_SLOT_BITS) - 1u));
+            endpoint_t sub = sut->dependencies[i].subscriber;
+            uint16_t sub_slot = (uint16_t)(sub & ((1u << ENDPOINT_SLOT_BITS) - 1u));
 
             if (sub_slot >= 10 && sub_slot < 10 + LABEL_POOL) {
                 size_t svc_i = (size_t)(sub_slot - 10);
@@ -441,7 +441,7 @@ static bool check_invariants(
         if (ref[i].state == RS_STATE_RUNNING) {
             if (
                 ds_svc == NULL
-                || (micros_endpoint_t)ds_svc->value != ref[i].endpoint
+                || (endpoint_t)ds_svc->value != ref[i].endpoint
                 || ds_svc->owner != ref[i].endpoint
             ) {
                 fprintf(
@@ -475,7 +475,7 @@ static bool check_invariants(
                 );
                 return false;
             }
-            if (ctx->sched_ep[proc_slot] != MICROS_ENDPOINT_NONE) {
+            if (ctx->sched_ep[proc_slot] != ENDPOINT_NONE) {
                 fprintf(
                     stderr,
                     "seed=%llu step=%zu label=%s leaked SCHED entry in state %u\n",
@@ -543,21 +543,21 @@ int main(void)
         .sched_stop = m_sched_stop,
         .notify_dependency = m_notify,
     };
-    const micros_endpoint_t self_ep = make_ep(1, 1);
-    const micros_endpoint_t admin_ep = make_ep(2, 1);
-    const micros_endpoint_t dep_ep = make_ep(3, 1);
+    const endpoint_t self_ep = make_ep(1, 1);
+    const endpoint_t admin_ep = make_ep(2, 1);
+    const endpoint_t dep_ep = make_ep(3, 1);
     size_t step;
     size_t i;
 
     memset(&ctx, 0, sizeof(ctx));
     ctx.rs_ep = self_ep;
-    for (i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
-        ctx.sched_ep[i] = MICROS_ENDPOINT_NONE;
+    for (i = 0; i < PROCESS_CAPACITY; ++i) {
+        ctx.sched_ep[i] = ENDPOINT_NONE;
     }
     memset(ref, 0, sizeof(ref));
     for (i = 0; i < LABEL_POOL; ++i) {
-        ref[i].endpoint = MICROS_ENDPOINT_NONE;
-        ref[i].last_crashed = MICROS_ENDPOINT_NONE;
+        ref[i].endpoint = ENDPOINT_NONE;
+        ref[i].last_crashed = ENDPOINT_NONE;
         next_gen[i] = 1;
     }
     if (!rs_state_initialize(&sut, self_ep, admin_ep)) {
@@ -569,8 +569,8 @@ int main(void)
         size_t idx = (size_t)(rng_next(&rng) % LABEL_POOL);
         uint16_t slot = (uint16_t)(10 + idx);
         uint64_t fault_roll = rng_next(&rng) % 16;
-        struct micros_ipc_message req;
-        struct micros_ipc_message rep;
+        struct ipc_message req;
+        struct ipc_message rep;
         int32_t actual_res;
 
         ctx.grant_label = k_labels[idx];
@@ -580,7 +580,7 @@ int main(void)
 
         if (op == 0) {
             /* UP */
-            micros_endpoint_t ep = make_ep(slot, next_gen[idx]);
+            endpoint_t ep = make_ep(slot, next_gen[idx]);
             uint8_t pol = (uint8_t)(rng_next(&rng) % 2);
             uint8_t mr = (uint8_t)(rng_next(&rng) % 4);
             uint8_t hb = (uint8_t)(rng_next(&rng) % 5);
@@ -621,7 +621,7 @@ int main(void)
                 ref[idx].missed = 0;
                 ref[idx].checkpoint = 0;
                 ref[idx].has_checkpoint = false;
-                ref[idx].last_crashed = MICROS_ENDPOINT_NONE;
+                ref[idx].last_crashed = ENDPOINT_NONE;
                 ++ref[idx].instance_id;
                 ref[idx].endpoint = ep;
                 ++next_gen[idx];
@@ -637,7 +637,7 @@ int main(void)
             uint32_t id = stale_id ? (ref[idx].instance_id + 9) : ref[idx].instance_id;
             int32_t exp_res;
 
-            req.source = ref[idx].endpoint != MICROS_ENDPOINT_NONE
+            req.source = ref[idx].endpoint != ENDPOINT_NONE
                 ? ref[idx].endpoint
                 : make_ep(slot, 1);
             req.type = RS_MESSAGE_READY;
@@ -646,7 +646,7 @@ int main(void)
             rs_handle_request(&sut, &backend, &req, &rep);
             actual_res = (int32_t)read_u32(&rep.payload[8]);
 
-            if (!ref[idx].exists || ref[idx].endpoint == MICROS_ENDPOINT_NONE) {
+            if (!ref[idx].exists || ref[idx].endpoint == ENDPOINT_NONE) {
                 exp_res = RS_RESULT_NOT_FOUND;
             } else if (
                 ref[idx].state != RS_STATE_STARTING
@@ -676,7 +676,7 @@ int main(void)
                     }
                     ref[idx].state = RS_STATE_RUNNING;
                     ref[idx].missed = 0;
-                    ref[idx].last_crashed = MICROS_ENDPOINT_NONE;
+                    ref[idx].last_crashed = ENDPOINT_NONE;
                     exp_res = RS_RESULT_OK;
                 }
             }
@@ -690,7 +690,7 @@ int main(void)
             uint64_t cp = 500 + (rng_next(&rng) % 10000);
             int32_t exp_res;
 
-            req.source = ref[idx].endpoint != MICROS_ENDPOINT_NONE
+            req.source = ref[idx].endpoint != ENDPOINT_NONE
                 ? ref[idx].endpoint
                 : make_ep(slot, 1);
             req.type = RS_MESSAGE_HEARTBEAT;
@@ -700,7 +700,7 @@ int main(void)
             rs_handle_request(&sut, &backend, &req, &rep);
             actual_res = (int32_t)read_u32(&rep.payload[8]);
 
-            if (!ref[idx].exists || ref[idx].endpoint == MICROS_ENDPOINT_NONE) {
+            if (!ref[idx].exists || ref[idx].endpoint == ENDPOINT_NONE) {
                 exp_res = RS_RESULT_NOT_FOUND;
             } else if (ref[idx].state != RS_STATE_RUNNING) {
                 exp_res = RS_RESULT_STATE;
@@ -722,16 +722,16 @@ int main(void)
             /* CRASH_REPORT */
             bool provide_rep = (rng_next(&rng) % 4) != 0;
             bool wrong_ep = (rng_next(&rng) % 8) == 0;
-            micros_endpoint_t target_old =
-                (ref[idx].state == RS_STATE_RESTARTING && ref[idx].endpoint == MICROS_ENDPOINT_NONE)
+            endpoint_t target_old =
+                (ref[idx].state == RS_STATE_RESTARTING && ref[idx].endpoint == ENDPOINT_NONE)
                     ? ref[idx].last_crashed
                     : ref[idx].endpoint;
-            micros_endpoint_t crashed = (wrong_ep || target_old == MICROS_ENDPOINT_NONE)
+            endpoint_t crashed = (wrong_ep || target_old == ENDPOINT_NONE)
                 ? make_ep(slot, next_gen[idx] + 50)
                 : target_old;
-            micros_endpoint_t repl = provide_rep
+            endpoint_t repl = provide_rep
                 ? make_ep(slot, next_gen[idx])
-                : MICROS_ENDPOINT_NONE;
+                : ENDPOINT_NONE;
             int32_t exp_res;
 
             req.source = admin_ep;
@@ -752,21 +752,21 @@ int main(void)
                 && ref[idx].state != RS_STATE_RESTARTING
             ) {
                 exp_res = RS_RESULT_STATE;
-            } else if (crashed != target_old || target_old == MICROS_ENDPOINT_NONE) {
+            } else if (crashed != target_old || target_old == ENDPOINT_NONE) {
                 exp_res = RS_RESULT_STALE;
             } else if (
                 ref[idx].state == RS_STATE_RESTARTING
-                && ref[idx].endpoint == MICROS_ENDPOINT_NONE
-                && repl == MICROS_ENDPOINT_NONE
+                && ref[idx].endpoint == ENDPOINT_NONE
+                && repl == ENDPOINT_NONE
             ) {
                 exp_res = RS_RESULT_STATE;
             } else {
                 bool watchdog_tripped =
-                    (ref[idx].state == RS_STATE_RESTARTING && ref[idx].endpoint == MICROS_ENDPOINT_NONE);
+                    (ref[idx].state == RS_STATE_RESTARTING && ref[idx].endpoint == ENDPOINT_NONE);
 
                 if (!watchdog_tripped) {
                     ref[idx].last_crashed = ref[idx].endpoint;
-                    ref[idx].endpoint = MICROS_ENDPOINT_NONE;
+                    ref[idx].endpoint = ENDPOINT_NONE;
                     if (ref[idx].policy == RS_POLICY_DISCARD) {
                         ref[idx].checkpoint = 0;
                         ref[idx].has_checkpoint = false;
@@ -784,7 +784,7 @@ int main(void)
                     if (!watchdog_tripped) {
                         ++ref[idx].instance_id;
                     }
-                    if (repl != MICROS_ENDPOINT_NONE) {
+                    if (repl != ENDPOINT_NONE) {
                         ref[idx].endpoint = repl;
                         ++next_gen[idx];
                     }
@@ -820,7 +820,7 @@ int main(void)
                 if ((uint32_t)ref[i].missed + ticks >= (uint32_t)ref[i].heartbeat_limit) {
                     ref[i].missed = ref[i].heartbeat_limit;
                     ref[i].last_crashed = ref[i].endpoint;
-                    ref[i].endpoint = MICROS_ENDPOINT_NONE;
+                    ref[i].endpoint = ENDPOINT_NONE;
                     if (ref[i].policy == RS_POLICY_DISCARD) {
                         ref[i].checkpoint = 0;
                         ref[i].has_checkpoint = false;
@@ -861,8 +861,8 @@ int main(void)
                 exp_res = RS_RESULT_STATE;
             } else {
                 ref[idx].state = RS_STATE_STOPPED;
-                ref[idx].endpoint = MICROS_ENDPOINT_NONE;
-                ref[idx].last_crashed = MICROS_ENDPOINT_NONE;
+                ref[idx].endpoint = ENDPOINT_NONE;
+                ref[idx].last_crashed = ENDPOINT_NONE;
                 ref[idx].missed = 0;
                 ref[idx].checkpoint = 0;
                 ref[idx].has_checkpoint = false;
@@ -874,7 +874,7 @@ int main(void)
             }
         } else if (op == 6) {
             /* SUBSCRIBE_DEP from either dep_ep or a live managed service */
-            bool use_live_svc = (rng_next(&rng) % 2) == 0 && ref[idx].endpoint != MICROS_ENDPOINT_NONE;
+            bool use_live_svc = (rng_next(&rng) % 2) == 0 && ref[idx].endpoint != ENDPOINT_NONE;
             size_t target_idx = (size_t)(rng_next(&rng) % LABEL_POOL);
             bool wildcard = (rng_next(&rng) % 3) == 0;
 

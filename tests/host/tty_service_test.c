@@ -8,8 +8,8 @@
 
 bool tty_output_drain_test_run(void);
 
-static const micros_endpoint_t tty_endpoint = UINT32_C(0x00007003);
-static const micros_endpoint_t vfs_endpoint = UINT32_C(0x00009005);
+static const endpoint_t tty_endpoint = UINT32_C(0x00007003);
+static const endpoint_t vfs_endpoint = UINT32_C(0x00009005);
 
 static struct tty_uart_state uart;
 static uint8_t uart_interrupt;
@@ -97,7 +97,7 @@ static void write_u64_le(uint8_t *bytes, uint64_t value)
     }
 }
 
-static int32_t read_result(const struct micros_ipc_message *message)
+static int32_t read_result(const struct ipc_message *message)
 {
     uint32_t value =
         (uint32_t)message->payload[8]
@@ -119,15 +119,15 @@ static uint64_t read_u64_le(const uint8_t *bytes)
     return value;
 }
 
-static struct micros_ipc_message submit_request(
+static struct ipc_message submit_request(
     uint32_t type,
     uint64_t request_id,
-    micros_grant_t grant,
+    grant_t grant,
     uint64_t offset,
     uint64_t count
 )
 {
-    struct micros_ipc_message message = {
+    struct ipc_message message = {
         .source = vfs_endpoint,
         .type = type,
         .reply_token = UINT64_C(0x55),
@@ -141,12 +141,12 @@ static struct micros_ipc_message submit_request(
     return message;
 }
 
-static struct micros_ipc_message identity_request(
+static struct ipc_message identity_request(
     uint32_t type,
     uint64_t request_id
 )
 {
-    struct micros_ipc_message message = {
+    struct ipc_message message = {
         .source = vfs_endpoint,
         .type = type,
         .reply_token = UINT64_C(0x66),
@@ -160,8 +160,8 @@ static struct micros_ipc_message identity_request(
 static enum tty_service_copy_result copy_operation(
     void *context,
     enum tty_service_copy_direction direction,
-    micros_endpoint_t endpoint,
-    micros_grant_t grant,
+    endpoint_t endpoint,
+    grant_t grant,
     uint64_t offset,
     uint8_t *local,
     size_t length
@@ -247,7 +247,7 @@ static bool test_read_completion_and_collection(void)
         .uart = &uart, .bus = &bus,
     };
     struct tty_service_reply_action action;
-    struct micros_ipc_message message =
+    struct ipc_message message =
         submit_request(
             TTY_MESSAGE_SUBMIT_READ,
             1,
@@ -330,7 +330,7 @@ static bool test_cancel_and_grant_failure(void)
         .uart = &uart, .bus = &bus,
     };
     struct tty_service_reply_action action;
-    struct micros_ipc_message message =
+    struct ipc_message message =
         submit_request(
             TTY_MESSAGE_SUBMIT_READ,
             1,
@@ -407,7 +407,7 @@ static bool test_write_completion_and_overlap(void)
         .uart = &uart, .bus = &bus,
     };
     struct tty_service_reply_action action;
-    struct micros_ipc_message message =
+    struct ipc_message message =
         submit_request(
             TTY_MESSAGE_SUBMIT_WRITE,
             1,
@@ -491,7 +491,7 @@ static bool test_caller_phase_and_request_order(void)
         .uart = &uart, .bus = &bus,
     };
     struct tty_service_reply_action action;
-    struct micros_ipc_message message =
+    struct ipc_message message =
         submit_request(
             TTY_MESSAGE_SUBMIT_READ,
             1,
@@ -563,7 +563,7 @@ static bool test_immediate_read_and_reply_owned_collection(void)
     };
     struct tty_service_reply_action first_action;
     struct tty_service_reply_action second_action;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct tty_effects effects;
     uint64_t notification;
 
@@ -653,7 +653,7 @@ static bool test_revoked_retained_read_preserves_input(void)
         .uart = &uart, .bus = &bus,
     };
     struct tty_service_reply_action action;
-    struct micros_ipc_message message =
+    struct ipc_message message =
         submit_request(
             TTY_MESSAGE_SUBMIT_READ,
             1,
@@ -758,7 +758,7 @@ static bool test_rejected_and_reused_submit_ids(void)
         .uart = &uart, .bus = &bus,
     };
     struct tty_service_reply_action action;
-    struct micros_ipc_message message =
+    struct ipc_message message =
         submit_request(
             TTY_MESSAGE_SUBMIT_WRITE,
             4,
@@ -842,7 +842,7 @@ static bool test_read_submission_validates_full_grant_range(void)
         .uart = &uart, .bus = &bus,
     };
     struct tty_service_reply_action action;
-    struct micros_ipc_message message =
+    struct ipc_message message =
         submit_request(
             TTY_MESSAGE_SUBMIT_READ,
             1,
@@ -924,7 +924,7 @@ static bool test_pending_write_cancel_and_reuse(void)
         .copy = copy_operation, .context = &fixture, .uart = &uart, .bus = &bus,
     };
     struct tty_service_reply_action action;
-    struct micros_ipc_message message = submit_request(TTY_MESSAGE_SUBMIT_WRITE, 17, 7, 3, 3);
+    struct ipc_message message = submit_request(TTY_MESSAGE_SUBMIT_WRITE, 17, 7, 3, 3);
     uint64_t notification;
 
     EXPECT_TRUE(initialize_service(&state) && fill_output(40959));
@@ -960,7 +960,7 @@ static bool test_pending_write_refill_or_rejection(void)
 {
     struct tty_service_state state;
     struct tty_service_reply_action action;
-    struct micros_ipc_message message = submit_request(TTY_MESSAGE_SUBMIT_WRITE, 1, 7, 3, 3);
+    struct ipc_message message = submit_request(TTY_MESSAGE_SUBMIT_WRITE, 1, 7, 3, 3);
     uint64_t notification;
 
     for (size_t reject = 0; reject < 2; ++reject) {
@@ -1002,7 +1002,7 @@ static bool test_initial_copy_rejection_before_and_after_prefix(void)
 {
     struct tty_service_state state;
     struct tty_service_reply_action action;
-    struct micros_ipc_message message = submit_request(TTY_MESSAGE_SUBMIT_WRITE, 1, 7, 3, 3);
+    struct ipc_message message = submit_request(TTY_MESSAGE_SUBMIT_WRITE, 1, 7, 3, 3);
 
     for (size_t prefix = 0; prefix < 2; ++prefix) {
         struct copy_fixture fixture = {
@@ -1040,7 +1040,7 @@ static bool test_input_transfers_at_full_boundary(void)
         .copy = copy_operation, .context = &fixture, .uart = &uart, .bus = &bus,
     };
     struct tty_service_reply_action action;
-    struct micros_ipc_message message = submit_request(TTY_MESSAGE_SUBMIT_READ, 1, 7, 3, 64);
+    struct ipc_message message = submit_request(TTY_MESSAGE_SUBMIT_READ, 1, 7, 3, 64);
     struct tty_effects effects;
     uint64_t notification;
 
@@ -1072,7 +1072,7 @@ static bool test_console_nonblocking_read_and_raw_output(void)
     const struct tty_service_io io = {
         .copy = copy_operation, .context = &fixture, .uart = &uart, .bus = &bus,
     };
-    struct micros_ipc_message request = submit_request(TTY_MESSAGE_SET_TERMIOS, 1, 7, 3,
+    struct ipc_message request = submit_request(TTY_MESSAGE_SET_TERMIOS, 1, 7, 3,
                                                        sizeof(struct termios_wire));
     struct tty_service_reply_action action;
     uint64_t notification;
@@ -1134,7 +1134,7 @@ static bool test_pending_read_adopts_timed_mode(void)
         .copy = copy_operation, .clock_read = fixture_clock_read, .context = &fixture, .uart = &uart, .bus = &bus,
     };
     struct tty_service_reply_action action;
-    struct micros_ipc_message request = submit_request(TTY_MESSAGE_SUBMIT_READ, 1, 7, 3, 8);
+    struct ipc_message request = submit_request(TTY_MESSAGE_SUBMIT_READ, 1, 7, 3, 8);
     uint64_t notification;
 
     EXPECT_TRUE(initialize_service(&state));
@@ -1171,7 +1171,7 @@ static bool test_timed_poll_deadline(void)
     const struct tty_service_io io = {
         .copy = copy_operation, .clock_read = fixture_clock_read, .context = &fixture, .uart = &uart, .bus = &bus,
     };
-    struct micros_ipc_message request;
+    struct ipc_message request;
     struct tty_service_reply_action action;
     uint64_t notification;
 
@@ -1267,7 +1267,7 @@ static bool test_rejected_eof_read_keeps_delimiter(void)
     const struct tty_service_io io = {
         .copy = copy_operation, .context = &fixture, .uart = &uart, .bus = &bus,
     };
-    struct micros_ipc_message request = submit_request(TTY_MESSAGE_SUBMIT_READ, 1, 7, 3, 8);
+    struct ipc_message request = submit_request(TTY_MESSAGE_SUBMIT_READ, 1, 7, 3, 8);
     struct tty_service_reply_action action;
     uint64_t notification;
 
@@ -1296,7 +1296,7 @@ static bool test_flow_and_winsize_changed(void)
         .copy = copy_operation, .clock_read = fixture_clock_read, .context = &fixture,
         .uart = &local_uart, .bus = &local_bus,
     };
-    struct micros_ipc_message request;
+    struct ipc_message request;
     struct tty_service_reply_action action;
     uint64_t notification = 0;
 

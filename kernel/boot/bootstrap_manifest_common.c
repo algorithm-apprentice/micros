@@ -55,7 +55,7 @@ bool bootstrap_manifest_pointer_is_aligned(
 }
 
 bool bootstrap_manifest_fixed_name_is_canonical(
-    const char name[MICROS_BOOTSTRAP_NAME_SIZE]
+    const char name[BOOTSTRAP_NAME_SIZE]
 )
 {
     bool found_nul = false;
@@ -64,7 +64,7 @@ bool bootstrap_manifest_fixed_name_is_canonical(
     if (name[0] == '\0') {
         return false;
     }
-    for (index = 0; index < MICROS_BOOTSTRAP_NAME_SIZE; ++index) {
+    for (index = 0; index < BOOTSTRAP_NAME_SIZE; ++index) {
         if (name[index] == '\0') {
             found_nul = true;
         } else if (found_nul) {
@@ -75,13 +75,13 @@ bool bootstrap_manifest_fixed_name_is_canonical(
 }
 
 bool bootstrap_manifest_fixed_names_equal(
-    const char left[MICROS_BOOTSTRAP_NAME_SIZE],
-    const char right[MICROS_BOOTSTRAP_NAME_SIZE]
+    const char left[BOOTSTRAP_NAME_SIZE],
+    const char right[BOOTSTRAP_NAME_SIZE]
 )
 {
     size_t index;
 
-    for (index = 0; index < MICROS_BOOTSTRAP_NAME_SIZE; ++index) {
+    for (index = 0; index < BOOTSTRAP_NAME_SIZE; ++index) {
         if (left[index] != right[index]) {
             return false;
         }
@@ -90,7 +90,7 @@ bool bootstrap_manifest_fixed_names_equal(
 }
 
 bool bootstrap_manifest_fixed_name_matches_literal(
-    const char name[MICROS_BOOTSTRAP_NAME_SIZE],
+    const char name[BOOTSTRAP_NAME_SIZE],
     const char *literal
 )
 {
@@ -98,14 +98,14 @@ bool bootstrap_manifest_fixed_name_matches_literal(
 
     while (literal[index] != '\0') {
         if (
-            index >= MICROS_BOOTSTRAP_NAME_SIZE
+            index >= BOOTSTRAP_NAME_SIZE
             || name[index] != literal[index]
         ) {
             return false;
         }
         ++index;
     }
-    for (; index < MICROS_BOOTSTRAP_NAME_SIZE; ++index) {
+    for (; index < BOOTSTRAP_NAME_SIZE; ++index) {
         if (name[index] != '\0') {
             return false;
         }

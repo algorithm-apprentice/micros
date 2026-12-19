@@ -41,7 +41,7 @@ struct grant_model_trace_entry {
     enum grant_model_operation operation;
     size_t grantor;
     size_t grantee;
-    micros_grant_t grant;
+    grant_t grant;
     size_t offset;
     size_t length;
     uint32_t permission;
@@ -54,7 +54,7 @@ struct grant_test_fixture {
     struct micros_kernel_objects objects;
     struct micros_process_handle processes[GRANT_PROCESS_COUNT];
     struct micros_thread_handle threads[GRANT_PROCESS_COUNT];
-    micros_endpoint_t endpoints[GRANT_PROCESS_COUNT];
+    endpoint_t endpoints[GRANT_PROCESS_COUNT];
     struct micros_hart_handle hart;
     struct grant_model_trace_entry model_trace[GRANT_MODEL_TRACE_COUNT];
     size_t model_trace_count;
@@ -62,8 +62,8 @@ struct grant_test_fixture {
 
 struct grant_model_index {
     size_t free_count;
-    uint16_t free_slots[MICROS_GRANT_CAPACITY];
-    uint32_t publication[MICROS_GRANT_CAPACITY];
+    uint16_t free_slots[GRANT_CAPACITY];
+    uint32_t publication[GRANT_CAPACITY];
     uint32_t last_publication;
 };
 
@@ -72,7 +72,7 @@ struct grant_model_run {
     struct grant_model_index index;
     uint16_t expected_process_slot[GRANT_PROCESS_COUNT];
     uint32_t expected_process_generation[GRANT_PROCESS_COUNT];
-    micros_endpoint_t expected_endpoint[GRANT_PROCESS_COUNT];
+    endpoint_t expected_endpoint[GRANT_PROCESS_COUNT];
     unsigned char grantor_bytes[64];
     unsigned char grantee_bytes[64];
     unsigned char expected_grantor_bytes[64];
@@ -86,7 +86,7 @@ struct grant_model_iteration {
     size_t grantor;
     size_t grantee;
     size_t slot;
-    micros_grant_t grant;
+    grant_t grant;
     size_t trace_offset;
     size_t trace_length;
     uint32_t trace_permission;
@@ -95,8 +95,8 @@ struct grant_model_iteration {
 
 struct grant_test_fixture *grant_test_context(void);
 
-bool micros_grant_test_run(void);
-bool micros_grant_model_test_run(void);
+bool grant_test_run(void);
+bool grant_model_test_run(void);
 
 bool grant_test_setup_fixture(
     struct grant_test_fixture *fixture
@@ -111,7 +111,7 @@ bool grant_test_expect_create_failure_unchanged(
     struct grant_test_fixture *fixture,
     enum micros_grant_error expected,
     struct micros_process_handle grantor,
-    micros_endpoint_t grantee,
+    endpoint_t grantee,
     uintptr_t base,
     size_t length,
     uint32_t permissions
@@ -163,7 +163,7 @@ void grant_test_record_model_trace(
     enum grant_model_operation operation,
     size_t grantor,
     size_t grantee,
-    micros_grant_t grant,
+    grant_t grant,
     size_t offset,
     size_t length,
     uint32_t permission,
@@ -178,9 +178,9 @@ bool grant_test_model_fail(
 
 bool grant_test_cancel_plan_matches_reference(
     struct grant_test_fixture *fixture,
-    const struct micros_grant_cancel_plan *plan,
+    const struct grant_cancel_plan *plan,
     const struct micros_grant_registry *model,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 );
 
 bool grant_test_model_create(

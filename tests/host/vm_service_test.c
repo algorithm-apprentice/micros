@@ -4,8 +4,8 @@ static bool release_message(
     struct vm_service_test_fixture *fixture, uint32_t command, const uint64_t arguments[5]
 )
 {
-    struct micros_ipc_message request = vm_service_test_message(command, arguments);
-    struct micros_ipc_message reply;
+    struct ipc_message request = vm_service_test_message(command, arguments);
+    struct ipc_message reply;
 
     VM_SERVICE_EXPECT(
         vm_service_handle_message(&fixture->service, vm_service_test_backend(), fixture,
@@ -41,8 +41,8 @@ bool test_vm_service_load_and_release(struct vm_core_test_context *context)
      * 1 header + 1 request + 3 file-backed pages), zero-fills the BSS scratch page, and
      * keeps state->executable_page canonically zero. */
     {
-        struct micros_ipc_message req;
-        struct micros_ipc_message reply;
+        struct ipc_message req;
+        struct ipc_message reply;
         uint64_t arguments[5];
 
         VM_SERVICE_EXPECT(vm_service_test_initialize(&fixture, context));
@@ -103,8 +103,8 @@ bool test_vm_service_expected_load_rejection(struct vm_core_test_context *contex
     size_t scenario;
 
     for (scenario = 0; scenario < 5; ++scenario) {
-        struct micros_ipc_message request;
-        struct micros_ipc_message reply;
+        struct ipc_message request;
+        struct ipc_message reply;
         uint64_t arguments[5] = {101, 2, 0, 0, 0};
         size_t expected_header_copy;
 
@@ -149,9 +149,9 @@ static bool service_invariant_preserves_reply(
     struct vm_service_test_fixture *fixture, uint32_t command, const uint64_t arguments[5]
 )
 {
-    struct micros_ipc_message request = vm_service_test_message(command, arguments);
-    struct micros_ipc_message reply;
-    struct micros_ipc_message previous;
+    struct ipc_message request = vm_service_test_message(command, arguments);
+    struct ipc_message reply;
+    struct ipc_message previous;
 
     memset(&reply, 0xa5, sizeof(reply));
     previous = reply;

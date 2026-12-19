@@ -20,12 +20,12 @@ bool micros_init_startup_valid(
 )
 {
     return argc == 1
-        && micros_user_arguments_valid(argc, argv, "init")
-        && micros_user_environment_valid(
+        && user_arguments_valid(argc, argv, "init")
+        && user_environment_valid(
             envp,
             "PATH=/bin:/sbin"
         )
-        && micros_user_runtime_metadata_valid(true);
+        && user_runtime_metadata_valid(true);
 }
 
 static bool init_reap_orphans_blocking(void)
@@ -70,7 +70,7 @@ static bool init_reap_orphans_nonblocking(void)
 
 static bool init_run_boot_rc(
     struct micros_application_client *client,
-    const struct micros_spawn_descriptor_action actions[3],
+    const struct spawn_descriptor_action actions[3],
     bool *shutdown_active
 )
 {
@@ -144,10 +144,10 @@ bool micros_init_run_session(
 {
     static const char *const arguments[] = {"sh"};
     static const char *const environment[] = {"PATH=/bin"};
-    static const struct micros_spawn_descriptor_action actions[] = {
-        {0, 0, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
-        {1, 1, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
-        {2, 2, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
+    static const struct spawn_descriptor_action actions[] = {
+        {0, 0, SPAWN_DESCRIPTOR_DUPLICATE},
+        {1, 1, SPAWN_DESCRIPTOR_DUPLICATE},
+        {2, 2, SPAWN_DESCRIPTOR_DUPLICATE},
     };
     struct micros_application_pm_result spawn_result;
     struct micros_application_pm_result wait_result;

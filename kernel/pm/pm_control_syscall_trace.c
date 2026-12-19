@@ -24,7 +24,7 @@ struct trace_user_span {
     size_t length;
 };
 
-static enum micros_syscall_abi_result translate_user_spans(
+static enum syscall_abi_result translate_user_spans(
     const struct micros_pm_control_syscall_runtime *runtime,
     struct micros_process_handle process,
     uint64_t user_va,
@@ -50,10 +50,10 @@ static enum micros_syscall_abi_result translate_user_spans(
         total_len == 0
         || total_len > SV39_PAGE_SIZE
         || user_va < MICROS_USER_VIRTUAL_BASE
-        || total_len > MICROS_USER_VIRTUAL_END
-        || user_va > MICROS_USER_VIRTUAL_END - total_len
+        || total_len > USER_VIRTUAL_END
+        || user_va > USER_VIRTUAL_END - total_len
     ) {
-        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        return SYSCALL_ABI_MEMORY_FAULT;
     }
     device_status = tty_handoff_runtime_inspect_device_binding(
         runtime->objects, &device_authority
@@ -67,7 +67,7 @@ static enum micros_syscall_abi_result translate_user_spans(
             &device_authority, process, (uintptr_t)user_va, total_len
         )
     ) {
-        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        return SYSCALL_ABI_MEMORY_FAULT;
     }
 
     while (remaining != 0) {
@@ -76,26 +76,26 @@ static enum micros_syscall_abi_result translate_user_spans(
         size_t contiguous = 0;
         size_t chunk;
         bool rx_override = false;
-        enum micros_user_address_space_error error;
+        enum user_address_space_error error;
 
         if (count >= 2) {
-            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            return SYSCALL_ABI_MEMORY_FAULT;
         }
         if (current >= DEVICE_MMIO_VA_BASE && current < DEVICE_MMIO_VA_END) {
-            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            return SYSCALL_ABI_MEMORY_FAULT;
         }
-        error = micros_user_address_space_translate(
+        error = user_address_space_translate(
             process, current, &physical_address, &permissions, &contiguous
         );
         if (
-            error == MICROS_USER_ADDRESS_SPACE_ERROR_RANGE
-            || error == MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
-            || error == MICROS_USER_ADDRESS_SPACE_ERROR_PERMISSION
+            error == USER_ADDRESS_SPACE_ERROR_RANGE
+            || error == USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
+            || error == USER_ADDRESS_SPACE_ERROR_PERMISSION
         ) {
-            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            return SYSCALL_ABI_MEMORY_FAULT;
         }
-        if (error != MICROS_USER_ADDRESS_SPACE_OK || contiguous == 0) {
-            return MICROS_SYSCALL_ABI_STATE;
+        if (error != USER_ADDRESS_SPACE_OK || contiguous == 0) {
+            return SYSCALL_ABI_STATE;
         }
         if ((permissions & required_perm) != required_perm) {
             if (
@@ -105,7 +105,7 @@ static enum micros_syscall_abi_result translate_user_spans(
             ) {
                 rx_override = true;
             } else {
-                return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+                return SYSCALL_ABI_MEMORY_FAULT;
             }
         }
         if (rx_override) {
@@ -121,7 +121,7 @@ static enum micros_syscall_abi_result translate_user_spans(
                 || owner.slot != process.slot
                 || owner.generation != process.generation
             ) {
-                return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+                return SYSCALL_ABI_MEMORY_FAULT;
             }
         } else if (reject_shared_cow_write && runtime->ownership != NULL) {
             struct frame_owner owner;
@@ -132,7 +132,7 @@ static enum micros_syscall_abi_result translate_user_spans(
                     != FRAME_OWNERSHIP_OK
                 || owner.kind == FRAME_OWNER_VM_SHARED
             ) {
-                return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+                return SYSCALL_ABI_MEMORY_FAULT;
             }
         }
         if (hit_exec_out != NULL && (permissions & SV39_PERMISSION_EXECUTE) != 0) {
@@ -146,7 +146,7 @@ static enum micros_syscall_abi_result translate_user_spans(
         remaining -= chunk;
     }
     *span_count_out = count;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static void copy_from_spans(
@@ -224,7 +224,7 @@ static enum micros_syscall_return handle_rusage_read(
     struct trace_user_span pm_spans[2];
     size_t pm_span_count = 0;
     struct pm_rusage_snapshot snapshot;
-    enum micros_syscall_abi_result span_res;
+    enum syscall_abi_result span_res;
     enum pm_control_error err;
 
     span_res = translate_user_spans(
@@ -232,7 +232,7 @@ static enum micros_syscall_return handle_rusage_read(
         sizeof(snapshot), SV39_PERMISSION_WRITE, false, false,
         pm_spans, &pm_span_count, NULL
     );
-    if (span_res != MICROS_SYSCALL_ABI_OK) {
+    if (span_res != SYSCALL_ABI_OK) {
         return pm_control_syscall_return_result(runtime, span_res);
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
@@ -242,16 +242,16 @@ static enum micros_syscall_return handle_rusage_read(
     );
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     if (err == PM_CONTROL_ERROR_STATE) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     if (err == PM_CONTROL_ERROR_ARGUMENT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
     }
     if (err != PM_CONTROL_OK) {
         pm_control_syscall_fail(runtime);
     }
     copy_to_spans(pm_spans, pm_span_count, (const uint8_t *)&snapshot);
-    return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+    return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
 static enum micros_syscall_return handle_trace_regs(
@@ -264,7 +264,7 @@ static enum micros_syscall_return handle_trace_regs(
     size_t pm_span_count = 0;
     struct micros_user_context in_ctx;
     struct pm_control_trace_regs_plan plan;
-    enum micros_syscall_abi_result span_res;
+    enum syscall_abi_result span_res;
     enum pm_control_error err;
 
     span_res = translate_user_spans(
@@ -273,7 +273,7 @@ static enum micros_syscall_return handle_trace_regs(
         write ? SV39_PERMISSION_READ : SV39_PERMISSION_WRITE,
         false, false, pm_spans, &pm_span_count, NULL
     );
-    if (span_res != MICROS_SYSCALL_ABI_OK) {
+    if (span_res != SYSCALL_ABI_OK) {
         return pm_control_syscall_return_result(runtime, span_res);
     }
     if (write) {
@@ -286,26 +286,26 @@ static enum micros_syscall_return handle_trace_regs(
     );
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     if (err == PM_CONTROL_ERROR_ARGUMENT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
     }
     if (err == PM_CONTROL_ERROR_STATE) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     if (err != PM_CONTROL_OK) {
         pm_control_syscall_fail(runtime);
     }
     if (write) {
         if (
-            micros_user_execution_validate_context(plan.thread, &plan.context)
-                != MICROS_USER_EXECUTION_OK
+            user_execution_validate_context(plan.thread, &plan.context)
+                != USER_EXECUTION_OK
         ) {
-            return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+            return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
         }
         pm_control_trace_regs_commit_prevalidated(runtime->objects, &plan);
     } else {
         copy_to_spans(pm_spans, pm_span_count, (const uint8_t *)&plan.context);
     }
-    return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+    return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
 static enum micros_syscall_return handle_trace_mem(
@@ -324,7 +324,7 @@ static enum micros_syscall_return handle_trace_mem(
     size_t pm_count = 0;
     size_t target_count = 0;
     bool target_exec = false;
-    enum micros_syscall_abi_result result = MICROS_SYSCALL_ABI_OK;
+    enum syscall_abi_result result = SYSCALL_ABI_OK;
     enum pm_control_error err;
 
     qset.count = 0U;
@@ -337,7 +337,7 @@ static enum micros_syscall_return handle_trace_mem(
             &qset
         );
         if (qres == SMP_QUIESCE_TIMEOUT) {
-            return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+            return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
         }
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
@@ -347,11 +347,11 @@ static enum micros_syscall_return handle_trace_mem(
     );
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     if (err == PM_CONTROL_ERROR_ARGUMENT) {
-        result = MICROS_SYSCALL_ABI_ARGUMENT;
+        result = SYSCALL_ABI_ARGUMENT;
         goto done;
     }
     if (err == PM_CONTROL_ERROR_STATE) {
-        result = MICROS_SYSCALL_ABI_STATE;
+        result = SYSCALL_ABI_STATE;
         goto done;
     }
     if (err != PM_CONTROL_OK) {
@@ -365,7 +365,7 @@ static enum micros_syscall_return handle_trace_mem(
         write ? SV39_PERMISSION_READ : SV39_PERMISSION_WRITE,
         false, false, pm_spans, &pm_count, NULL
     );
-    if (result != MICROS_SYSCALL_ABI_OK) {
+    if (result != SYSCALL_ABI_OK) {
         goto done;
     }
     result = translate_user_spans(
@@ -373,7 +373,7 @@ static enum micros_syscall_return handle_trace_mem(
         write ? SV39_PERMISSION_WRITE : SV39_PERMISSION_READ,
         write, allow_rx, target_spans, &target_count, &target_exec
     );
-    if (result != MICROS_SYSCALL_ABI_OK) {
+    if (result != SYSCALL_ABI_OK) {
         goto done;
     }
     if (write) {
@@ -413,10 +413,10 @@ static enum micros_syscall_return handle_trace_resume(
             smp_rq_unlock_mask(rq_mask);
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             if (err == PM_CONTROL_ERROR_ARGUMENT) {
-                return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+                return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
             }
             if (err == PM_CONTROL_ERROR_STATE) {
-                return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+                return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
             }
             pm_control_syscall_fail(runtime);
         }
@@ -430,7 +430,7 @@ static enum micros_syscall_return handle_trace_resume(
         }
     }
     smp_kick_idle_hart(runtime->hart);
-    return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+    return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
 static enum micros_syscall_return handle_shutdown(
@@ -440,17 +440,17 @@ static enum micros_syscall_return handle_shutdown(
 {
     enum pm_control_error err;
     bool sealed = runtime->bootstrap != NULL
-        && runtime->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED;
+        && runtime->bootstrap->phase == BOOTSTRAP_PHASE_SEALED;
 
     err = pm_control_shutdown_preflight(
         runtime->state, runtime->objects, runtime->registry, runtime->handoff,
         sealed, request->shutdown_mode
     );
     if (err == PM_CONTROL_ERROR_ARGUMENT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
     }
     if (err == PM_CONTROL_ERROR_STATE) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     if (err != PM_CONTROL_OK) {
         pm_control_syscall_fail(runtime);
@@ -487,18 +487,18 @@ static enum micros_syscall_return handle_query_load(
     struct trace_user_span spans[2];
     size_t span_count = 0;
     enum pm_control_error err;
-    enum micros_syscall_abi_result abi_res;
+    enum syscall_abi_result abi_res;
     bool sealed = runtime->bootstrap != NULL
-        && runtime->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED;
+        && runtime->bootstrap->phase == BOOTSTRAP_PHASE_SEALED;
 
     err = pm_control_query_load_preflight(
         runtime->state, runtime->objects, runtime->registry, runtime->handoff, sealed
     );
     if (err == PM_CONTROL_ERROR_ARGUMENT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
     }
     if (err == PM_CONTROL_ERROR_STATE) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     if (err != PM_CONTROL_OK) {
         pm_control_syscall_fail(runtime);
@@ -511,7 +511,7 @@ static enum micros_syscall_return handle_query_load(
             &info
         )
     ) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     if (runtime->ownership != NULL && runtime->ownership->allocator != NULL) {
         info.total_frames = runtime->ownership->allocator->managed_frame_count;
@@ -521,11 +521,11 @@ static enum micros_syscall_return handle_query_load(
         runtime, runtime->context->process, request->output_address, sizeof(info),
         SV39_PERMISSION_WRITE, false, false, spans, &span_count, NULL
     );
-    if (abi_res != MICROS_SYSCALL_ABI_OK) {
+    if (abi_res != SYSCALL_ABI_OK) {
         return pm_control_syscall_return_result(runtime, abi_res);
     }
     copy_to_spans(spans, span_count, (const uint8_t *)&info);
-    return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+    return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
 static enum micros_syscall_return handle_system_snapshot(
@@ -537,10 +537,10 @@ static enum micros_syscall_return handle_system_snapshot(
     struct trace_user_span spans[2];
     size_t span_count = 0;
     enum pm_control_error err;
-    enum micros_syscall_abi_result abi_res;
+    enum syscall_abi_result abi_res;
     uint64_t uptime_ns = 0;
     bool sealed = runtime->bootstrap != NULL
-        && runtime->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED;
+        && runtime->bootstrap->phase == BOOTSTRAP_PHASE_SEALED;
 
     if (
         load_accounting_snapshot(
@@ -566,10 +566,10 @@ static enum micros_syscall_return handle_system_snapshot(
         &pm_system_snapshot_scratch
     );
     if (err == PM_CONTROL_ERROR_ARGUMENT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
     }
     if (err == PM_CONTROL_ERROR_STATE) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     if (err != PM_CONTROL_OK) {
         pm_control_syscall_fail(runtime);
@@ -579,11 +579,11 @@ static enum micros_syscall_return handle_system_snapshot(
         sizeof(pm_system_snapshot_scratch), SV39_PERMISSION_WRITE, false, false,
         spans, &span_count, NULL
     );
-    if (abi_res != MICROS_SYSCALL_ABI_OK) {
+    if (abi_res != SYSCALL_ABI_OK) {
         return pm_control_syscall_return_result(runtime, abi_res);
     }
     copy_to_spans(spans, span_count, (const uint8_t *)&pm_system_snapshot_scratch);
-    return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+    return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
 static enum micros_syscall_return handle_set_priority(
@@ -595,7 +595,7 @@ static enum micros_syscall_return handle_set_priority(
     enum smp_quiesce_result qres;
     enum pm_control_error err;
     bool sealed = runtime->bootstrap != NULL
-        && runtime->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED;
+        && runtime->bootstrap->phase == BOOTSTRAP_PHASE_SEALED;
 
     qset.count = 0U;
 
@@ -607,7 +607,7 @@ static enum micros_syscall_return handle_set_priority(
         &qset
     );
     if (qres == SMP_QUIESCE_TIMEOUT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     {
         uint64_t rq_mask = micros_smp_online_slot_mask();
@@ -630,15 +630,15 @@ static enum micros_syscall_return handle_set_priority(
         smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
     }
     if (err == PM_CONTROL_ERROR_ARGUMENT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
     }
     if (err == PM_CONTROL_ERROR_STATE) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     if (err != PM_CONTROL_OK) {
         pm_control_syscall_fail(runtime);
     }
-    return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+    return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
 static enum micros_syscall_return handle_trace_syscall(
@@ -659,7 +659,7 @@ static enum micros_syscall_return handle_trace_syscall(
         &qset
     );
     if (qres == SMP_QUIESCE_TIMEOUT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     err = pm_control_trace_syscall_apply(
@@ -675,15 +675,15 @@ static enum micros_syscall_return handle_trace_syscall(
         smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
     }
     if (err == PM_CONTROL_ERROR_ARGUMENT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
     }
     if (err == PM_CONTROL_ERROR_STATE) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     if (err != PM_CONTROL_OK) {
         pm_control_syscall_fail(runtime);
     }
-    return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+    return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
 static enum micros_syscall_return handle_set_affinity(
@@ -691,22 +691,22 @@ static enum micros_syscall_return handle_set_affinity(
     const struct micros_pm_control_request *request
 )
 {
-    const struct micros_endpoint_record *ep_rec = NULL;
+    const struct endpoint_record *ep_rec = NULL;
     struct smp_quiesce_set qset;
     enum smp_quiesce_result qres;
     uint64_t eff_mask = 0U;
     bool ok;
 
     if (
-        micros_endpoint_resolve_active(
+        endpoint_resolve_active(
             runtime->registry, runtime->objects, request->endpoint, &ep_rec
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || ep_rec == NULL
-        || ep_rec->owner.slot >= MICROS_PROCESS_CAPACITY
+        || ep_rec->owner.slot >= PROCESS_CAPACITY
         || runtime->objects->processes[ep_rec->owner.slot].privilege_profile
             != MICROS_PRIVILEGE_PROFILE_APPLICATION
     ) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     qset.count = 0U;
     qres = smp_quiesce_endpoint_all(
@@ -717,7 +717,7 @@ static enum micros_syscall_return handle_set_affinity(
         &qset
     );
     if (qres == SMP_QUIESCE_TIMEOUT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     ok = smp_set_process_affinity(
         runtime->objects,
@@ -730,10 +730,10 @@ static enum micros_syscall_return handle_set_affinity(
         smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
     }
     if (!ok) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
     }
     runtime->frame->a0 = eff_mask;
-    return MICROS_SYSCALL_RETURN_NORMAL;
+    return SYSCALL_RETURN_NORMAL;
 }
 
 static enum micros_syscall_return handle_get_affinity(
@@ -741,28 +741,28 @@ static enum micros_syscall_return handle_get_affinity(
     const struct micros_pm_control_request *request
 )
 {
-    const struct micros_endpoint_record *ep_rec = NULL;
+    const struct endpoint_record *ep_rec = NULL;
     const struct micros_process *proc;
     uint64_t raw_mask;
     uint64_t eff_mask;
 
     if (
-        micros_endpoint_resolve_active(
+        endpoint_resolve_active(
             runtime->registry, runtime->objects, request->endpoint, &ep_rec
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || ep_rec == NULL
-        || ep_rec->owner.slot >= MICROS_PROCESS_CAPACITY
+        || ep_rec->owner.slot >= PROCESS_CAPACITY
     ) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     proc = &runtime->objects->processes[ep_rec->owner.slot];
     if (proc->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     if (
         proc->live_thread_count == 1U
         && proc->sole_thread.generation != 0U
-        && proc->sole_thread.slot < MICROS_THREAD_CAPACITY
+        && proc->sole_thread.slot < THREAD_CAPACITY
     ) {
         raw_mask = runtime->objects->threads[proc->sole_thread.slot].cpu_affinity_mask;
     } else {
@@ -770,7 +770,7 @@ static enum micros_syscall_return handle_get_affinity(
     }
     eff_mask = smp_affinity_effective_mask(raw_mask, micros_smp_online_slot_mask());
     runtime->frame->a0 = eff_mask;
-    return MICROS_SYSCALL_RETURN_NORMAL;
+    return SYSCALL_RETURN_NORMAL;
 }
 
 enum micros_syscall_return pm_control_syscall_handle_trace(

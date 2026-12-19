@@ -64,8 +64,8 @@ struct mock_blk_env {
 
 static bool mock_copy_from(
     void *ctx,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     uint8_t *dst,
     size_t len
 )
@@ -83,8 +83,8 @@ static bool mock_copy_from(
 
 static bool mock_copy_to(
     void *ctx,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     const uint8_t *src,
     size_t len
 )
@@ -144,7 +144,7 @@ static struct blk_backend make_backend(struct mock_blk_env *env)
     };
 }
 
-static int32_t rep_res(const struct micros_ipc_message *rep)
+static int32_t rep_res(const struct ipc_message *rep)
 {
     return (int32_t)read_u32(&rep->payload[8]);
 }
@@ -162,8 +162,8 @@ static bool test_info_rw_cache_eviction_and_tail_block(void)
         .max_transfer_sectors = BLK_MAX_TRANSFER_SECTORS,
         .reserved = 0,
     };
-    struct micros_ipc_message req;
-    struct micros_ipc_message rep;
+    struct ipc_message req;
+    struct ipc_message rep;
     uint32_t blk;
     size_t i;
 

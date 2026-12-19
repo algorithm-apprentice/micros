@@ -32,7 +32,7 @@ static void drain_write_u64(uint8_t *bytes, uint64_t value)
     }
 }
 
-static bool drain_request_shape_is_valid(const struct micros_ipc_message *message, uint64_t id)
+static bool drain_request_shape_is_valid(const struct ipc_message *message, uint64_t id)
 {
     if (id == 0 || drain_read_u32(message->payload + 4) != 0) {
         return false;
@@ -52,7 +52,7 @@ static bool drain_state_is_valid(
 )
 {
     return service != NULL && uart != NULL && diagnostic != NULL && service->owned
-        && service->vfs_endpoint != MICROS_ENDPOINT_NONE && service->vfs_endpoint != MICROS_ENDPOINT_ANY
+        && service->vfs_endpoint != ENDPOINT_NONE && service->vfs_endpoint != ENDPOINT_ANY
         && tty_service_validate_metadata(service) == TTY_SERVICE_OK
         && tty_uart_validate_metadata(uart, &service->terminal) == TTY_UART_OK
         && (uintptr_t)diagnostic % _Alignof(struct micros_tty_diagnostic) == 0
@@ -77,13 +77,13 @@ static bool drain_output_is_empty(
 
 enum tty_test_drain_result tty_test_drain_handle(
     struct tty_test_drain_state *drain,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     const struct tty_service_state *service,
     const struct tty_uart_state *uart,
     const struct micros_tty_diagnostic *diagnostic
 )
 {
-    struct micros_ipc_message reply = {.type = TTY_MESSAGE_RESULT};
+    struct ipc_message reply = {.type = TTY_MESSAGE_RESULT};
     enum micros_tty_result result;
     uint64_t id;
 
@@ -102,7 +102,7 @@ enum tty_test_drain_result tty_test_drain_handle(
     } else if (!drain_request_shape_is_valid(message, id)) {
         result = TTY_RESULT_MALFORMED;
     } else if (message->source != service->vfs_endpoint
-               || service->vfs_endpoint == MICROS_ENDPOINT_NONE || service->vfs_endpoint == MICROS_ENDPOINT_ANY) {
+               || service->vfs_endpoint == ENDPOINT_NONE || service->vfs_endpoint == ENDPOINT_ANY) {
         result = TTY_RESULT_CALLER;
     } else if (!service->owned) {
         result = TTY_RESULT_STATE;
@@ -117,7 +117,7 @@ enum tty_test_drain_result tty_test_drain_handle(
     drain_write_u32(reply.payload + 4, TTY_TEST_MESSAGE_DRAIN);
     drain_write_u32(reply.payload + 8, (uint32_t)(int32_t)result);
     drain_write_u64(reply.payload + 16, id);
-    if (micros_runtime_reply(message->reply_token, &reply) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_reply(message->reply_token, &reply) != SYSCALL_ABI_OK) {
         return TTY_TEST_DRAIN_ERROR;
     }
     if (result == TTY_RESULT_BUSY) {
@@ -146,5 +146,5 @@ bool tty_test_drain_progress(
         return true;
     }
     drain->armed = false;
-    return micros_runtime_notify(service->vfs_endpoint, TTY_EVENT_WRITABLE) == MICROS_SYSCALL_ABI_OK;
+    return micros_runtime_notify(service->vfs_endpoint, TTY_EVENT_WRITABLE) == SYSCALL_ABI_OK;
 }

@@ -14,13 +14,13 @@ struct vfs_file_pending {
 bool vfs_file_handle(
     struct micros_vfs_state *state, struct vfs_file_pending *pending,
     const struct micros_vfs_io *io, uint8_t page[VM_FILE_PAGE_SIZE],
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct vfs_service_reply_action *action
 );
 
 bool vfs_file_release_process(
     struct micros_vfs_state *state, struct vfs_file_pending *pending,
-    micros_endpoint_t application
+    endpoint_t application
 );
 
 #endif

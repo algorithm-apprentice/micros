@@ -63,8 +63,8 @@ struct micros_user_context ipc_model_context_pattern(uint64_t base)
 }
 
 bool ipc_model_messages_equal(
-    const struct micros_ipc_message *left,
-    const struct micros_ipc_message *right
+    const struct ipc_message *left,
+    const struct ipc_message *right
 )
 {
     return memcmp(left, right, sizeof(*left)) == 0;
@@ -74,14 +74,14 @@ bool ipc_model_thread_is_held_clear(
     const struct model_thread *thread
 )
 {
-    static const struct micros_ipc_message zero_message;
+    static const struct ipc_message zero_message;
 
     return (
         thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && thread->scheduler_assigned
-        && thread->runtime_flags == MICROS_THREAD_RTS_INACTIVE
+        && thread->runtime_flags == THREAD_RTS_INACTIVE
         && !thread->ready_linked
-        && thread->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
+        && thread->ipc_queue_kind == IPC_QUEUE_NONE
         && ipc_model_thread_handle_is_zero(thread->ipc_next)
         && ipc_model_messages_equal(
             &thread->ipc_outbound_message,
@@ -95,7 +95,7 @@ bool ipc_model_thread_is_held_clear(
             &thread->ipc_inbound_message,
             &zero_message
         )
-        && thread->ipc_staged_result == MICROS_IPC_OK
+        && thread->ipc_staged_result == IPC_OK
         && thread->ipc_reply_token == 0
         && thread->ipc_reply_callee == 0
     );

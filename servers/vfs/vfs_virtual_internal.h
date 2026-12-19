@@ -45,7 +45,7 @@ size_t vfs_virt_append_hex64(char *dst, size_t cap, size_t pos, uint64_t val);
 size_t vfs_virt_append_hex_addr(char *dst, size_t cap, size_t pos, uint64_t val);
 const struct vfs_process_record *vfs_virt_lookup_live_proc_by_endpoint(
     const struct micros_vfs_state *state,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     size_t *slot_out
 );
 uint64_t vfs_virt_visible_pid_for_caller(
@@ -57,7 +57,7 @@ bool vfs_virt_find_process_by_pid(
     const struct micros_vfs_state *state,
     size_t caller_slot,
     uint64_t pid,
-    micros_endpoint_t *ep_out
+    endpoint_t *ep_out
 );
 uint64_t vfs_virt_query_monotonic_ticks(const struct micros_vfs_io *io);
 
@@ -88,7 +88,7 @@ size_t vfs_proc_sys_format_file(
     size_t caller_slot,
     uint8_t subkind,
     uint16_t special,
-    micros_endpoint_t proc_endpoint,
+    endpoint_t proc_endpoint,
     const struct micros_vfs_io *io,
     char *buf,
     size_t cap

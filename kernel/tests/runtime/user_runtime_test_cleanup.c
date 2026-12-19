@@ -19,24 +19,24 @@ static bool user_runtime_test_configurations_complete(
 )
 {
     static const uint64_t role_status[USER_RUNTIME_PROCESS_COUNT] = {
-        MICROS_USER_RUNTIME_TEST_STATUS_STARTUP
-            | MICROS_USER_RUNTIME_TEST_STATUS_STACK
-            | MICROS_USER_RUNTIME_TEST_STATUS_MEMORY
-            | MICROS_USER_RUNTIME_TEST_STATUS_REGISTERS
-            | MICROS_USER_RUNTIME_TEST_STATUS_IPC
-            | MICROS_USER_RUNTIME_TEST_STATUS_GRANTS
-            | MICROS_USER_RUNTIME_TEST_STATUS_COMPLETE,
-        MICROS_USER_RUNTIME_TEST_STATUS_STARTUP
-            | MICROS_USER_RUNTIME_TEST_STATUS_STACK
-            | MICROS_USER_RUNTIME_TEST_STATUS_MEMORY
-            | MICROS_USER_RUNTIME_TEST_STATUS_IPC
-            | MICROS_USER_RUNTIME_TEST_STATUS_GRANTS
-            | MICROS_USER_RUNTIME_TEST_STATUS_COMPLETE,
-        MICROS_USER_RUNTIME_TEST_STATUS_STARTUP
-            | MICROS_USER_RUNTIME_TEST_STATUS_STACK
-            | MICROS_USER_RUNTIME_TEST_STATUS_MEMORY
-            | MICROS_USER_RUNTIME_TEST_STATUS_IPC
-            | MICROS_USER_RUNTIME_TEST_STATUS_COMPLETE,
+        USER_RUNTIME_TEST_STATUS_STARTUP
+            | USER_RUNTIME_TEST_STATUS_STACK
+            | USER_RUNTIME_TEST_STATUS_MEMORY
+            | USER_RUNTIME_TEST_STATUS_REGISTERS
+            | USER_RUNTIME_TEST_STATUS_IPC
+            | USER_RUNTIME_TEST_STATUS_GRANTS
+            | USER_RUNTIME_TEST_STATUS_COMPLETE,
+        USER_RUNTIME_TEST_STATUS_STARTUP
+            | USER_RUNTIME_TEST_STATUS_STACK
+            | USER_RUNTIME_TEST_STATUS_MEMORY
+            | USER_RUNTIME_TEST_STATUS_IPC
+            | USER_RUNTIME_TEST_STATUS_GRANTS
+            | USER_RUNTIME_TEST_STATUS_COMPLETE,
+        USER_RUNTIME_TEST_STATUS_STARTUP
+            | USER_RUNTIME_TEST_STATUS_STACK
+            | USER_RUNTIME_TEST_STATUS_MEMORY
+            | USER_RUNTIME_TEST_STATUS_IPC
+            | USER_RUNTIME_TEST_STATUS_COMPLETE,
     };
     size_t actor;
 
@@ -45,7 +45,7 @@ static bool user_runtime_test_configurations_complete(
 
         if (
             !user_runtime_test_read_configuration(runtime, actor, &config)
-            || config.version != MICROS_USER_RUNTIME_TEST_VERSION
+            || config.version != USER_RUNTIME_TEST_VERSION
             || config.role != actor + 1
             || config.client_endpoint != runtime->endpoints[USER_RUNTIME_CLIENT]
             || config.server_endpoint != runtime->endpoints[USER_RUNTIME_SERVER]
@@ -65,29 +65,29 @@ static bool user_runtime_test_close_endpoint(
     size_t actor
 )
 {
-    struct micros_grant_cancel_plan plan;
+    struct grant_cancel_plan plan;
     enum micros_grant_error grant_error;
     enum micros_ipc_error ipc_error;
 
-    grant_error = micros_grant_prepare_endpoint_cancel(
+    grant_error = grant_prepare_endpoint_cancel(
         runtime->grant_registry,
         runtime->endpoint_registry,
         objects,
         runtime->endpoints[actor],
         &plan
     );
-    if (grant_error != MICROS_GRANT_OK) {
+    if (grant_error != GRANT_OK) {
         uart_write("MICROS_USER_RUNTIME_CLOSE grant-prepare=");
         uart_write_hex64(grant_error);
         uart_write("\n");
         return false;
     }
-    ipc_error = micros_ipc_endpoint_close(
+    ipc_error = ipc_endpoint_close(
         runtime->endpoint_registry,
         objects,
         runtime->endpoints[actor]
     );
-    if (ipc_error != MICROS_IPC_OK) {
+    if (ipc_error != IPC_OK) {
         const struct micros_thread *thread =
             &objects->threads[runtime->threads[actor].slot];
 
@@ -106,11 +106,11 @@ static bool user_runtime_test_close_endpoint(
         uart_write("\n");
         return false;
     }
-    grant_error = micros_grant_commit_endpoint_cancel(
+    grant_error = grant_commit_endpoint_cancel(
         runtime->grant_registry,
         &plan
     );
-    if (grant_error != MICROS_GRANT_OK) {
+    if (grant_error != GRANT_OK) {
         uart_write("MICROS_USER_RUNTIME_CLOSE grant-commit=");
         uart_write_hex64(grant_error);
         uart_write("\n");
@@ -129,13 +129,13 @@ static bool user_runtime_test_release_process(
     size_t page_index;
 
     if (
-        micros_thread_scheduler_remove(
+        thread_scheduler_remove(
             objects,
             runtime->threads[actor]
         ) != KERNEL_OBJECT_OK
-        || micros_user_execution_detach(runtime->threads[actor])
-            != MICROS_USER_EXECUTION_OK
-        || micros_thread_release(objects, runtime->threads[actor])
+        || user_execution_detach(runtime->threads[actor])
+            != USER_EXECUTION_OK
+        || thread_release(objects, runtime->threads[actor])
             != KERNEL_OBJECT_OK
     ) {
         return false;
@@ -146,11 +146,11 @@ static bool user_runtime_test_release_process(
         ++page_index
     ) {
         if (
-            micros_user_address_space_release_page(
+            user_address_space_release_page(
                 runtime->processes[actor],
                 runtime->images[actor].pages[page_index].virtual_address,
                 &released
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
             || released
                 != runtime->images[actor].pages[page_index].physical_address
         ) {
@@ -158,14 +158,14 @@ static bool user_runtime_test_release_process(
         }
     }
     if (
-        micros_user_address_space_release_page(
+        user_address_space_release_page(
             runtime->processes[actor],
-            MICROS_USER_STACK_TOP - SV39_PAGE_SIZE,
+            USER_STACK_TOP - SV39_PAGE_SIZE,
             &released
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || released != runtime->images[actor].stack_physical
-        || micros_user_address_space_destroy(runtime->processes[actor])
-            != MICROS_USER_ADDRESS_SPACE_OK
+        || user_address_space_destroy(runtime->processes[actor])
+            != USER_ADDRESS_SPACE_OK
         || frame_ownership_runtime_release_process(
             objects,
             runtime->processes[actor]
@@ -182,10 +182,10 @@ static bool user_runtime_test_endpoint_registry_is_empty(
 {
     size_t index;
 
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         if (
             runtime->endpoint_registry->endpoints[index].state
-                != MICROS_ENDPOINT_STATE_FREE
+                != ENDPOINT_STATE_FREE
         ) {
             return false;
         }
@@ -215,7 +215,7 @@ static bool user_runtime_test_scheduler_is_idle(
     }
     for (
         priority = 0;
-        priority < MICROS_SCHEDULER_PRIORITY_COUNT;
+        priority < SCHEDULER_PRIORITY_COUNT;
         ++priority
     ) {
         if (
@@ -283,8 +283,8 @@ _Noreturn void micros_user_runtime_test_finish(void)
                 RISCV_SATP_MODE_SV39
                 | (kernel_space->root_physical_address >> 12)
             )
-        || micros_grant_runtime_validate() != MICROS_GRANT_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        || grant_runtime_validate() != GRANT_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
         || kernel_objects_validate(objects)
             != KERNEL_OBJECT_OK
         || frame_ownership_runtime_validate(objects)

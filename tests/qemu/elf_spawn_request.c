@@ -21,18 +21,18 @@ static size_t elf_spawn_request_size(bool init)
 {
     if (init) {
         return (
-            MICROS_SPAWN_REQUEST_HEADER_SIZE
-            + sizeof(MICROS_ELF_SPAWN_INIT_PATH)
-            + sizeof(MICROS_ELF_SPAWN_INIT_ARGUMENT)
-            + sizeof(MICROS_ELF_SPAWN_ENVIRONMENT)
+            SPAWN_REQUEST_HEADER_SIZE
+            + sizeof(ELF_SPAWN_INIT_PATH)
+            + sizeof(ELF_SPAWN_INIT_ARGUMENT)
+            + sizeof(ELF_SPAWN_ENVIRONMENT)
         );
     }
     return (
-        MICROS_SPAWN_REQUEST_HEADER_SIZE
-        + sizeof(MICROS_ELF_SPAWN_CHILD_PATH)
-        + sizeof(MICROS_ELF_SPAWN_CHILD_ARGUMENT)
-        + sizeof(MICROS_ELF_SPAWN_CHILD_SECOND_ARGUMENT)
-        + sizeof(MICROS_ELF_SPAWN_ENVIRONMENT)
+        SPAWN_REQUEST_HEADER_SIZE
+        + sizeof(ELF_SPAWN_CHILD_PATH)
+        + sizeof(ELF_SPAWN_CHILD_ARGUMENT)
+        + sizeof(ELF_SPAWN_CHILD_SECOND_ARGUMENT)
+        + sizeof(ELF_SPAWN_ENVIRONMENT)
     );
 }
 
@@ -56,36 +56,36 @@ static void elf_spawn_append_string(
 
 static void elf_spawn_write_strings(uint8_t *bytes, bool init)
 {
-    size_t cursor = MICROS_SPAWN_REQUEST_HEADER_SIZE;
+    size_t cursor = SPAWN_REQUEST_HEADER_SIZE;
 
     elf_spawn_append_string(
-        bytes, MICROS_SPAWN_PATH_REFERENCE_OFFSET,
-        init ? MICROS_ELF_SPAWN_INIT_PATH : MICROS_ELF_SPAWN_CHILD_PATH,
-        init ? sizeof(MICROS_ELF_SPAWN_INIT_PATH)
-             : sizeof(MICROS_ELF_SPAWN_CHILD_PATH),
+        bytes, SPAWN_PATH_REFERENCE_OFFSET,
+        init ? ELF_SPAWN_INIT_PATH : ELF_SPAWN_CHILD_PATH,
+        init ? sizeof(ELF_SPAWN_INIT_PATH)
+             : sizeof(ELF_SPAWN_CHILD_PATH),
         &cursor
     );
     elf_spawn_append_string(
-        bytes, MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET,
-        init ? MICROS_ELF_SPAWN_INIT_ARGUMENT : MICROS_ELF_SPAWN_CHILD_ARGUMENT,
-        init ? sizeof(MICROS_ELF_SPAWN_INIT_ARGUMENT)
-             : sizeof(MICROS_ELF_SPAWN_CHILD_ARGUMENT),
+        bytes, SPAWN_ARGUMENT_REFERENCES_OFFSET,
+        init ? ELF_SPAWN_INIT_ARGUMENT : ELF_SPAWN_CHILD_ARGUMENT,
+        init ? sizeof(ELF_SPAWN_INIT_ARGUMENT)
+             : sizeof(ELF_SPAWN_CHILD_ARGUMENT),
         &cursor
     );
     if (!init) {
         elf_spawn_append_string(
             bytes,
-            MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET
-                + MICROS_SPAWN_STRING_REFERENCE_SIZE,
-            MICROS_ELF_SPAWN_CHILD_SECOND_ARGUMENT,
-            sizeof(MICROS_ELF_SPAWN_CHILD_SECOND_ARGUMENT),
+            SPAWN_ARGUMENT_REFERENCES_OFFSET
+                + SPAWN_STRING_REFERENCE_SIZE,
+            ELF_SPAWN_CHILD_SECOND_ARGUMENT,
+            sizeof(ELF_SPAWN_CHILD_SECOND_ARGUMENT),
             &cursor
         );
     }
     elf_spawn_append_string(
-        bytes, MICROS_SPAWN_ENVIRONMENT_REFERENCES_OFFSET,
-        MICROS_ELF_SPAWN_ENVIRONMENT,
-        sizeof(MICROS_ELF_SPAWN_ENVIRONMENT), &cursor
+        bytes, SPAWN_ENVIRONMENT_REFERENCES_OFFSET,
+        ELF_SPAWN_ENVIRONMENT,
+        sizeof(ELF_SPAWN_ENVIRONMENT), &cursor
     );
 }
 
@@ -98,36 +98,36 @@ static void elf_spawn_write_descriptors(
     uint16_t count = init ? 0 : missing ? 1 : 3;
     uint16_t index;
 
-    elf_spawn_write_u16_le(bytes + MICROS_SPAWN_DESCRIPTOR_ACTION_COUNT_OFFSET, count);
+    elf_spawn_write_u16_le(bytes + SPAWN_DESCRIPTOR_ACTION_COUNT_OFFSET, count);
     for (index = 0; index < count; ++index) {
-        size_t offset = MICROS_SPAWN_DESCRIPTOR_ACTIONS_OFFSET
-            + index * MICROS_SPAWN_DESCRIPTOR_ACTION_SIZE;
-        uint16_t source = missing ? MICROS_SPAWN_DESCRIPTOR_CAPACITY - 1 : index;
+        size_t offset = SPAWN_DESCRIPTOR_ACTIONS_OFFSET
+            + index * SPAWN_DESCRIPTOR_ACTION_SIZE;
+        uint16_t source = missing ? SPAWN_DESCRIPTOR_CAPACITY - 1 : index;
 
         elf_spawn_write_u16_le(bytes + offset, source);
         elf_spawn_write_u16_le(bytes + offset + 2, index);
-        elf_spawn_write_u32_le(bytes + offset + 4, MICROS_SPAWN_DESCRIPTOR_DUPLICATE);
+        elf_spawn_write_u32_le(bytes + offset + 4, SPAWN_DESCRIPTOR_DUPLICATE);
     }
 }
 
-bool micros_elf_spawn_build_request(
+bool elf_spawn_build_request(
     uint8_t *bytes,
     size_t capacity,
-    enum micros_elf_spawn_request_kind kind,
+    enum elf_spawn_request_kind kind,
     size_t *size
 )
 {
-    bool init = kind == MICROS_ELF_SPAWN_REQUEST_INIT;
+    bool init = kind == ELF_SPAWN_REQUEST_INIT;
     size_t needed = elf_spawn_request_size(init);
     size_t index;
 
     if (
         bytes == NULL || size == NULL
         || (
-            !init && kind != MICROS_ELF_SPAWN_REQUEST_CHILD
-            && kind != MICROS_ELF_SPAWN_REQUEST_MISSING_DESCRIPTOR
+            !init && kind != ELF_SPAWN_REQUEST_CHILD
+            && kind != ELF_SPAWN_REQUEST_MISSING_DESCRIPTOR
         )
-        || needed > MICROS_ELF_SPAWN_REQUEST_BUFFER_SIZE
+        || needed > ELF_SPAWN_REQUEST_BUFFER_SIZE
         || capacity < needed
     ) {
         return false;
@@ -135,14 +135,14 @@ bool micros_elf_spawn_build_request(
     for (index = 0; index < needed; ++index) {
         bytes[index] = 0;
     }
-    elf_spawn_write_u32_le(bytes, MICROS_SPAWN_REQUEST_VERSION);
-    elf_spawn_write_u32_le(bytes + 4, MICROS_SPAWN_REQUEST_HEADER_SIZE);
+    elf_spawn_write_u32_le(bytes, SPAWN_REQUEST_VERSION);
+    elf_spawn_write_u32_le(bytes + 4, SPAWN_REQUEST_HEADER_SIZE);
     elf_spawn_write_u32_le(bytes + 8, (uint32_t)needed);
-    elf_spawn_write_u16_le(bytes + MICROS_SPAWN_ARGUMENT_COUNT_OFFSET, init ? 1 : 2);
-    elf_spawn_write_u16_le(bytes + MICROS_SPAWN_ENVIRONMENT_COUNT_OFFSET, 1);
+    elf_spawn_write_u16_le(bytes + SPAWN_ARGUMENT_COUNT_OFFSET, init ? 1 : 2);
+    elf_spawn_write_u16_le(bytes + SPAWN_ENVIRONMENT_COUNT_OFFSET, 1);
     elf_spawn_write_strings(bytes, init);
     elf_spawn_write_descriptors(
-        bytes, init, kind == MICROS_ELF_SPAWN_REQUEST_MISSING_DESCRIPTOR
+        bytes, init, kind == ELF_SPAWN_REQUEST_MISSING_DESCRIPTOR
     );
     *size = needed;
     return true;

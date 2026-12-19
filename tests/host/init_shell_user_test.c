@@ -59,9 +59,9 @@ struct fake_userland {
     struct micros_application_system_process_snapshot sys_snapshot;
 };
 
-micros_endpoint_t micros_application_pm_endpoint = UINT32_C(0x00001002);
-micros_endpoint_t micros_application_vfs_endpoint = UINT32_C(0x00001005);
-micros_endpoint_t micros_application_vm_endpoint = UINT32_C(0x00001001);
+endpoint_t micros_application_pm_endpoint = UINT32_C(0x00001002);
+endpoint_t micros_application_vfs_endpoint = UINT32_C(0x00001005);
+endpoint_t micros_application_vm_endpoint = UINT32_C(0x00001001);
 uint64_t micros_application_pid = 1;
 uint64_t micros_application_page_size = 4096;
 
@@ -130,7 +130,7 @@ enum micros_application_client_error micros_application_spawn(
     size_t argument_count,
     const char *const environment[],
     size_t environment_count,
-    const struct micros_spawn_descriptor_action *descriptor_actions,
+    const struct spawn_descriptor_action *descriptor_actions,
     size_t descriptor_action_count,
     struct micros_application_pm_result *result
 )
@@ -159,7 +159,7 @@ enum micros_application_client_error micros_application_spawn(
             descriptor_actions[index].source != index
             || descriptor_actions[index].destination != index
             || descriptor_actions[index].operation
-                != MICROS_SPAWN_DESCRIPTOR_DUPLICATE
+                != SPAWN_DESCRIPTOR_DUPLICATE
         ) {
             return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
         }

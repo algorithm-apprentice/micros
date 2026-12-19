@@ -66,15 +66,15 @@ static void rt_sync_external_enable(void *ctx)
 
 static bool rt_notify_endpoint(
     void *ctx,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint64_t event_mask
 )
 {
     struct micros_endpoint_registry *registry =
-        micros_ipc_runtime_authoritative_registry();
+        ipc_runtime_authoritative_registry();
     struct micros_kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
-    struct micros_ipc_kernel_notification_plan plan;
+    struct ipc_kernel_notification_plan plan;
 
     (void)ctx;
     if (registry == NULL || objects == NULL) {
@@ -86,15 +86,15 @@ static bool rt_notify_endpoint(
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
         if (
-            micros_ipc_prepare_kernel_notification(
+            ipc_prepare_kernel_notification(
                 registry, objects, endpoint, event_mask, &plan
-            ) != MICROS_IPC_OK
+            ) != IPC_OK
         ) {
             smp_rq_unlock_mask(rq_mask);
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return false;
         }
-        micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
+        ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
@@ -236,7 +236,7 @@ void irq_runtime_dispatch_external(
         TRAP_PANIC(0, "irq-external-argument", frame);
     }
 #ifdef MICROS_BUILD_SCHEDULER_TEST
-    if (micros_scheduler_test_handle_external_interrupt(hart, frame)) {
+    if (scheduler_test_handle_external_interrupt(hart, frame)) {
         return;
     }
 #endif
@@ -252,7 +252,7 @@ void irq_runtime_dispatch_external(
     }
     if (irq_runtime_handles_source(source)) {
         const struct micros_endpoint_registry *registry =
-            micros_ipc_runtime_registry();
+            ipc_runtime_registry();
         const struct micros_kernel_objects *objects =
             kernel_object_runtime_registry();
         enum irq_dispatch_result res = irq_router_dispatch_claimed_on_hart(
@@ -272,7 +272,7 @@ void irq_runtime_dispatch_external(
     (void)tty_interrupt_dispatch_claimed(hart, frame, source);
 }
 
-bool irq_runtime_detach_endpoint(micros_endpoint_t endpoint)
+bool irq_runtime_detach_endpoint(endpoint_t endpoint)
 {
     if (!irq_runtime_initialized) {
         return true;

@@ -53,8 +53,8 @@ static bool write_via_direct_mmap_grant(uint64_t mapped_addr, const char *text)
 {
     volatile uint8_t *dst = (volatile uint8_t *)(uintptr_t)mapped_addr;
     size_t len = 0;
-    micros_grant_t grant = 0;
-    struct micros_ipc_message msg = {0};
+    grant_t grant = 0;
+    struct ipc_message msg = {0};
     micros_runtime_result_t status;
 
     while (text[len] != '\0') {
@@ -63,8 +63,8 @@ static bool write_via_direct_mmap_grant(uint64_t mapped_addr, const char *text)
     }
     if (micros_runtime_grant_create(
         micros_application_vfs_endpoint, (uintptr_t)mapped_addr, len,
-        MICROS_GRANT_PERMISSION_READ, &grant
-    ) != MICROS_SYSCALL_ABI_OK) {
+        GRANT_PERMISSION_READ, &grant
+    ) != SYSCALL_ABI_OK) {
         return false;
     }
     msg.type = VFS_MESSAGE_WRITE;
@@ -73,10 +73,10 @@ static bool write_via_direct_mmap_grant(uint64_t mapped_addr, const char *text)
     write_u32_le(&msg.payload[12], grant);
     write_u32_le(&msg.payload[24], (uint32_t)len);
     status = micros_runtime_call(micros_application_vfs_endpoint, &msg);
-    if (micros_runtime_grant_revoke(grant) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(grant) != SYSCALL_ABI_OK) {
         return false;
     }
-    return status == MICROS_SYSCALL_ABI_OK
+    return status == SYSCALL_ABI_OK
         && msg.source == micros_application_vfs_endpoint
         && msg.type == VFS_MESSAGE_RESULT
         && (int32_t)read_u32_le(&msg.payload[8]) == VFS_RESULT_OK;

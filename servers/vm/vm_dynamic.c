@@ -133,7 +133,7 @@ static bool ensure_l0_table(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t slot,
     uint32_t l0_key,
     uint16_t *table_node_out,
@@ -159,7 +159,7 @@ static bool ensure_l0_table(
             if (vm_table_free_count(store) < 2U || !backend->alloc_frame(context, &l1_pa)) {
                 return false;
             }
-            if (backend->install_table(context, endpoint, l1_key, l1_pa) != MICROS_SYSCALL_ABI_OK) {
+            if (backend->install_table(context, endpoint, l1_key, l1_pa) != SYSCALL_ABI_OK) {
                 backend->free_frame(context, l1_pa);
                 return false;
             }
@@ -179,7 +179,7 @@ static bool ensure_l0_table(
         }
         return false;
     }
-    if (backend->install_table(context, endpoint, l0_key, table_pa) != MICROS_SYSCALL_ABI_OK) {
+    if (backend->install_table(context, endpoint, l0_key, table_pa) != SYSCALL_ABI_OK) {
         backend->free_frame(context, table_pa);
         if (l1_created) {
             (void)backend->remove_table(context, endpoint, l1_key, l1_pa);
@@ -210,7 +210,7 @@ static void release_empty_l0_table(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t slot,
     uint32_t l0_key
 )
@@ -222,7 +222,7 @@ static void release_empty_l0_table(
         return;
     }
     uint64_t table_pa = store->tables[tbl].physical_address;
-    if (backend->remove_table(context, endpoint, l0_key, table_pa) != MICROS_SYSCALL_ABI_OK) {
+    if (backend->remove_table(context, endpoint, l0_key, table_pa) != SYSCALL_ABI_OK) {
         return;
     }
     (void)vm_table_remove(store, slot, tbl);
@@ -238,7 +238,7 @@ static void release_empty_l0_table(
             if (store->tables[l1_tbl].leaf_count == 0U) {
                 uint64_t l1_pa = store->tables[l1_tbl].physical_address;
 
-                if (backend->remove_table(context, endpoint, l1_key, l1_pa) == MICROS_SYSCALL_ABI_OK) {
+                if (backend->remove_table(context, endpoint, l1_key, l1_pa) == SYSCALL_ABI_OK) {
                     (void)vm_table_remove(store, slot, l1_tbl);
                     backend->free_frame(context, l1_pa);
                 }
@@ -289,7 +289,7 @@ static bool remove_region_and_drain_object(
             }
             if (block_freed && freed_pa != 0) {
                 if (backend->release_shared_frame == NULL
-                    || backend->release_shared_frame(context, freed_pa) != MICROS_SYSCALL_ABI_OK) {
+                    || backend->release_shared_frame(context, freed_pa) != SYSCALL_ABI_OK) {
                     return false;
                 }
                 backend->free_frame(context, freed_pa);
@@ -319,7 +319,7 @@ static bool page_is_evictable_candidate(
         return false;
     }
     slot = page->process_slot;
-    if (slot >= MICROS_PROCESS_CAPACITY) {
+    if (slot >= PROCESS_CAPACITY) {
         return false;
     }
     if (slot == avoid_slot && avoid_va != 0U && page->virtual_address == avoid_va) {
@@ -431,7 +431,7 @@ static bool reclaim_one_page(
         uint16_t vslot = page->process_slot;
         uint64_t va = page->virtual_address;
         uint64_t pa = store->phys_blocks[page->phys_block].physical_address;
-        micros_endpoint_t vep = MICROS_ENDPOINT_NONE;
+        endpoint_t vep = ENDPOINT_NONE;
 
         if (!backend->slot_to_endpoint(context, vslot, &vep)) {
             continue;
@@ -441,8 +441,8 @@ static bool reclaim_one_page(
         if ((page->in_use & VM_PAGE_FLAG_CLOCK_REF) != 0U) {
             /* First hand pass: clear reference bit and soft-hide mapped pages for hardware Sv39 aging. */
             if (page->mapped != 0) {
-                enum micros_syscall_abi_result ar = backend->age_page(context, vep, va, pa);
-                if (ar != MICROS_SYSCALL_ABI_OK) {
+                enum syscall_abi_result ar = backend->age_page(context, vep, va, pa);
+                if (ar != SYSCALL_ABI_OK) {
                     continue;
                 }
                 (void)vm_page_set_state(store, vslot, node, VM_PROT_NONE, false);
@@ -463,7 +463,7 @@ static bool reclaim_one_page(
         bool was_mapped = page->mapped != 0;
         uint32_t evict_flags = was_mapped
             ? VM_DYNAMIC_EVICT_MAPPED : VM_DYNAMIC_EVICT_HIDDEN;
-        if (backend->evict_page(context, vep, va, pa, evict_flags) != MICROS_SYSCALL_ABI_OK) {
+        if (backend->evict_page(context, vep, va, pa, evict_flags) != SYSCALL_ABI_OK) {
             continue;
         }
         if (!backend->swap_write_block(context, store->swap_disk_blocks[swap_slot])) {
@@ -472,7 +472,7 @@ static bool reclaim_one_page(
              * drop the stale page node and release the frame so kernel/VM ledgers agree. */
             if (backend->load_page(
                     context, vep, va, pa, VM_PROT_NONE, VM_DYNAMIC_MAP_LOAD_PRIVATE
-                ) != MICROS_SYSCALL_ABI_OK) {
+                ) != SYSCALL_ABI_OK) {
                 uint64_t freed_pa = 0U;
                 bool block_freed = false;
 
@@ -571,7 +571,7 @@ static bool materialize_page(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t slot,
     uint16_t reg,
     uint64_t page_va,
@@ -632,7 +632,7 @@ static bool materialize_page(
             }
             if (backend->load_page(
                 context, endpoint, page_va, data_pa, prot, VM_DYNAMIC_MAP_LOAD_PRIVATE
-            ) != MICROS_SYSCALL_ABI_OK) {
+            ) != SYSCALL_ABI_OK) {
                 if (table_created) {
                     release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
                 }
@@ -703,7 +703,7 @@ static bool materialize_page(
             }
             if (
                 backend->cow_split(context, endpoint, page_va, pa, target_pa, prot, cow_flags)
-                    != MICROS_SYSCALL_ABI_OK
+                    != SYSCALL_ABI_OK
             ) {
                 if (table_created) {
                     release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
@@ -745,7 +745,7 @@ static bool materialize_page(
         }
         if (backend->map_page(
             context, endpoint, page_va, pa, effective_prot, VM_DYNAMIC_MAP_RESTORE_HIDDEN
-        ) != MICROS_SYSCALL_ABI_OK) {
+        ) != SYSCALL_ABI_OK) {
             if (table_created) {
                 release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
             }
@@ -794,7 +794,7 @@ static bool materialize_page(
             }
             if (backend->map_page(
                 context, endpoint, page_va, pa, prot, VM_DYNAMIC_MAP_SHARED_ATTACH
-            ) != MICROS_SYSCALL_ABI_OK) {
+            ) != SYSCALL_ABI_OK) {
                 if (table_created) {
                     release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
                 }
@@ -840,7 +840,7 @@ static bool materialize_page(
         }
         if (backend->map_page(
             context, endpoint, page_va, data_pa, prot, VM_DYNAMIC_MAP_SHARED_NEW
-        ) != MICROS_SYSCALL_ABI_OK) {
+        ) != SYSCALL_ABI_OK) {
             if (table_created) {
                 release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
             }
@@ -914,7 +914,7 @@ static bool materialize_page(
     }
     if (backend->map_page(
         context, endpoint, page_va, data_pa, prot, VM_DYNAMIC_MAP_ZERO_NEW
-    ) != MICROS_SYSCALL_ABI_OK) {
+    ) != SYSCALL_ABI_OK) {
         if (table_created) {
             release_empty_l0_table(store, backend, context, endpoint, slot, l0_key);
         }
@@ -942,7 +942,7 @@ static bool unmap_resident_pages_in_range(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t slot,
     uint64_t start,
     uint64_t end
@@ -974,7 +974,7 @@ static bool unmap_resident_pages_in_range(
         uint32_t l0_key = va_l0_table_key(va);
         uint16_t tbl;
 
-        if (backend->unmap_page(context, endpoint, va, pa, flags) != MICROS_SYSCALL_ABI_OK) {
+        if (backend->unmap_page(context, endpoint, va, pa, flags) != SYSCALL_ABI_OK) {
             return false;
         }
         (void)vm_page_remove(store, slot, cur, &freed_pa, &block_freed);
@@ -999,7 +999,7 @@ static enum vm_user_result handle_munmap(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t slot,
     const struct vm_user_request *req
 );
@@ -1008,7 +1008,7 @@ static enum vm_user_result handle_mmap(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t slot,
     const struct vm_user_request *req,
     uint64_t *mapped_address_out
@@ -1270,7 +1270,7 @@ static enum vm_user_result handle_munmap(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t slot,
     const struct vm_user_request *req
 )
@@ -1372,7 +1372,7 @@ static enum vm_user_result handle_mprotect(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t slot,
     const struct vm_user_request *req
 )
@@ -1442,7 +1442,7 @@ static enum vm_user_result handle_mprotect(
             if (store->pages[p].prot != target_prot) {
                 uint64_t va = store->pages[p].virtual_address;
                 uint64_t pa = store->phys_blocks[store->pages[p].phys_block].physical_address;
-                if (backend->protect_page(context, endpoint, va, pa, target_prot) != MICROS_SYSCALL_ABI_OK) {
+                if (backend->protect_page(context, endpoint, va, pa, target_prot) != SYSCALL_ABI_OK) {
                     failed_va = va;
                     protect_failed = true;
                     break;
@@ -1546,7 +1546,7 @@ static enum vm_user_result handle_populate_page(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t grant_source,
+    endpoint_t grant_source,
     bool from_vfs,
     const struct vm_user_request *req
 )
@@ -1554,7 +1554,7 @@ static enum vm_user_result handle_populate_page(
     uint64_t va = req->address;
     uint32_t grant = req->reserved;
     bool overwrite = (req->flags & VM_POPULATE_OVERWRITE) != 0;
-    micros_endpoint_t target_ep = from_vfs ? (micros_endpoint_t)req->prot : grant_source;
+    endpoint_t target_ep = from_vfs ? (endpoint_t)req->prot : grant_source;
     uint16_t slot = 0;
     uint16_t reg;
     uint16_t existing;
@@ -1630,7 +1630,7 @@ static enum vm_user_result handle_populate_page(
         }
         if (backend->load_page(
             context, target_ep, va, pa, cur_prot, VM_DYNAMIC_MAP_OVERWRITE_SHARED
-        ) != MICROS_SYSCALL_ABI_OK) {
+        ) != SYSCALL_ABI_OK) {
             return VM_USER_RESULT_STATE;
         }
         return VM_USER_RESULT_OK;
@@ -1675,7 +1675,7 @@ static enum vm_user_result handle_populate_page(
             }
             if (backend->map_page(
                 context, target_ep, va, pa, prot, VM_DYNAMIC_MAP_SHARED_ATTACH
-            ) != MICROS_SYSCALL_ABI_OK) {
+            ) != SYSCALL_ABI_OK) {
                 if (table_created) {
                     release_empty_l0_table(store, backend, context, target_ep, slot, l0_key);
                 }
@@ -1697,7 +1697,7 @@ static enum vm_user_result handle_populate_page(
             if (overwrite) {
                 if (backend->load_page(
                     context, target_ep, va, pa, prot, VM_DYNAMIC_MAP_OVERWRITE_SHARED
-                ) != MICROS_SYSCALL_ABI_OK) {
+                ) != SYSCALL_ABI_OK) {
                     return VM_USER_RESULT_STATE;
                 }
             }
@@ -1736,7 +1736,7 @@ static enum vm_user_result handle_populate_page(
         }
         if (backend->load_page(
             context, target_ep, va, data_pa, prot, VM_DYNAMIC_MAP_LOAD_SHARED
-        ) != MICROS_SYSCALL_ABI_OK) {
+        ) != SYSCALL_ABI_OK) {
             if (table_created) {
                 release_empty_l0_table(store, backend, context, target_ep, slot, l0_key);
             }
@@ -1811,7 +1811,7 @@ static enum vm_user_result handle_populate_page(
     }
     if (backend->load_page(
         context, target_ep, va, data_pa, prot, VM_DYNAMIC_MAP_LOAD_PRIVATE
-    ) != MICROS_SYSCALL_ABI_OK) {
+    ) != SYSCALL_ABI_OK) {
         if (table_created) {
             release_empty_l0_table(store, backend, context, target_ep, slot, l0_key);
         }
@@ -1856,7 +1856,7 @@ static enum vm_user_result lock_dynamic_range(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t slot,
     uint64_t start,
     uint64_t end
@@ -1953,7 +1953,7 @@ static enum vm_user_result handle_mlock_or_munlock(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t slot,
     const struct vm_user_request *req,
     bool do_lock
@@ -1999,7 +1999,7 @@ static enum vm_user_result handle_mlockall(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t slot,
     const struct vm_user_request *req
 )
@@ -2052,7 +2052,7 @@ static enum vm_user_result handle_authorize_shared(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t source,
+    endpoint_t source,
     const struct vm_user_request *req
 )
 {
@@ -2068,7 +2068,7 @@ static enum vm_user_result handle_authorize_shared(
     ) {
         return VM_USER_RESULT_MALFORMED;
     }
-    if (!backend->resolve_application(context, (micros_endpoint_t)req->reserved, &target_slot)) {
+    if (!backend->resolve_application(context, (endpoint_t)req->reserved, &target_slot)) {
         return VM_USER_RESULT_CALLER;
     }
     store->processes[target_slot].shared_auth_key = req->backing_key;
@@ -2081,7 +2081,7 @@ static enum vm_user_result handle_query_stats(
     const struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t source,
+    endpoint_t source,
     const struct vm_user_request *req
 )
 {
@@ -2092,7 +2092,7 @@ static enum vm_user_result handle_query_stats(
     }
     if (
         req->reserved == 0U
-        || req->reserved == MICROS_GRANT_NONE
+        || req->reserved == GRANT_NONE
         || req->prot != VM_STATS_SNAPSHOT_SIZE
     ) {
         return VM_USER_RESULT_MALFORMED;
@@ -2115,7 +2115,7 @@ static enum vm_user_result handle_query_stats(
     }
     uint64_t total_swapped = 0;
 
-    for (uint16_t s = 0; s < MICROS_PROCESS_CAPACITY; ++s) {
+    for (uint16_t s = 0; s < PROCESS_CAPACITY; ++s) {
         total_swapped += store->processes[s].swapped_page_count;
     }
     snap.active_regions = store->used_regions;
@@ -2151,12 +2151,12 @@ static enum vm_user_result handle_query_maps(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t source,
+    endpoint_t source,
     const struct vm_user_request *req
 )
 {
     static struct vm_maps_snapshot snap;
-    micros_endpoint_t target_ep = (micros_endpoint_t)req->flags;
+    endpoint_t target_ep = (endpoint_t)req->flags;
     uint16_t slot = 0;
     size_t static_count = 0;
     uint16_t reg;
@@ -2167,10 +2167,10 @@ static enum vm_user_result handle_query_maps(
         return VM_USER_RESULT_CALLER;
     }
     if (
-        target_ep == MICROS_ENDPOINT_NONE
-        || target_ep == MICROS_ENDPOINT_ANY
+        target_ep == ENDPOINT_NONE
+        || target_ep == ENDPOINT_ANY
         || req->reserved == 0U
-        || req->reserved == MICROS_GRANT_NONE
+        || req->reserved == GRANT_NONE
         || req->prot != VM_MAPS_SNAPSHOT_SIZE
     ) {
         return VM_USER_RESULT_MALFORMED;
@@ -2284,7 +2284,7 @@ static enum vm_user_result handle_aslr_ctl(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t source,
+    endpoint_t source,
     const struct vm_user_request *req,
     uint64_t *mode_out
 )
@@ -2390,7 +2390,7 @@ static enum vm_user_result handle_swap_ctl(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    micros_endpoint_t source,
+    endpoint_t source,
     const struct vm_user_request *req,
     uint64_t *value_out
 )
@@ -2435,7 +2435,7 @@ static enum vm_user_result handle_swap_ctl(
 
         if (
             req->reserved == 0U
-            || req->reserved == MICROS_GRANT_NONE
+            || req->reserved == GRANT_NONE
             || byte_len == 0U
             || (byte_len & 3U) != 0U
             || req->address > UINT32_MAX
@@ -2521,7 +2521,7 @@ static enum vm_user_result handle_swap_ctl(
         return VM_USER_RESULT_OK;
     }
     if (req->flags == VM_SWAP_CTL_ON) {
-        if (req->reserved == 0U || req->reserved == MICROS_GRANT_NONE
+        if (req->reserved == 0U || req->reserved == GRANT_NONE
             || req->prot != sizeof(swap_req)) {
             return VM_USER_RESULT_MALFORMED;
         }
@@ -2579,7 +2579,7 @@ static enum vm_user_result handle_swap_ctl(
             return VM_USER_RESULT_STATE;
         }
         size_t total_swapped = 0U;
-        for (uint16_t slot = 0U; slot < MICROS_PROCESS_CAPACITY; ++slot) {
+        for (uint16_t slot = 0U; slot < PROCESS_CAPACITY; ++slot) {
             total_swapped += store->processes[slot].swapped_page_count;
         }
         if (
@@ -2589,11 +2589,11 @@ static enum vm_user_result handle_swap_ctl(
         ) {
             return VM_USER_RESULT_NO_SPACE;
         }
-        for (uint16_t slot = 0U; slot < MICROS_PROCESS_CAPACITY; ++slot) {
+        for (uint16_t slot = 0U; slot < PROCESS_CAPACITY; ++slot) {
             if (store->processes[slot].swapped_page_count == 0U) {
                 continue;
             }
-            micros_endpoint_t target_ep = MICROS_ENDPOINT_NONE;
+            endpoint_t target_ep = ENDPOINT_NONE;
             if (!backend->slot_to_endpoint(context, slot, &target_ep)) {
                 return VM_USER_RESULT_STATE;
             }
@@ -2619,7 +2619,7 @@ static enum vm_user_result handle_swap_ctl(
                     if (backend->load_page(
                         context, target_ep, va, data_pa,
                         VM_PROT_NONE, VM_DYNAMIC_MAP_LOAD_PRIVATE
-                    ) != MICROS_SYSCALL_ABI_OK) {
+                    ) != SYSCALL_ABI_OK) {
                         backend->free_frame(context, data_pa);
                         return VM_USER_RESULT_STATE;
                     }
@@ -2658,8 +2658,8 @@ void vm_dynamic_handle_user_message(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    const struct ipc_message *request,
+    struct ipc_message *reply
 )
 {
     struct vm_user_request decoded;
@@ -2766,14 +2766,14 @@ bool vm_dynamic_handle_page_fault(
     if (!backend->resolve_application(context, fault->endpoint, &slot)) {
         ++store->stat_fault_kills;
         return backend->fault_kill(context, fault->endpoint, fault->fault_token, fault->cause)
-            == MICROS_SYSCALL_ABI_OK;
+            == SYSCALL_ABI_OK;
     }
     page_va = fault->fault_address & ~(uint64_t)(VM_DYNAMIC_PAGE_SIZE - 1U);
     reg = vm_region_find_containing(store, slot, page_va);
     if (reg == VM_NODE_NONE || !fault_allowed_by_prot(fault->cause, store->regions[reg].prot)) {
         ++store->stat_fault_kills;
         return backend->fault_kill(context, fault->endpoint, fault->fault_token, fault->cause)
-            == MICROS_SYSCALL_ABI_OK;
+            == SYSCALL_ABI_OK;
     }
     bool oom = false;
     bool retry = false;
@@ -2785,7 +2785,7 @@ bool vm_dynamic_handle_page_fault(
             /* BLK endpoint rotated mid-swap-in; resume thread to re-fault cleanly after
              * VM receives PM's MICROS_VM_CONTROL_UPDATE_BLK rotation message. */
             return backend->fault_resume(context, fault->endpoint, fault->fault_token)
-                == MICROS_SYSCALL_ABI_OK;
+                == SYSCALL_ABI_OK;
         }
         uint32_t kill_cause = oom ? MICROS_FAULT_CAUSE_OOM : fault->cause;
         if (oom) {
@@ -2793,10 +2793,10 @@ bool vm_dynamic_handle_page_fault(
         }
         ++store->stat_fault_kills;
         return backend->fault_kill(context, fault->endpoint, fault->fault_token, kill_cause)
-            == MICROS_SYSCALL_ABI_OK;
+            == SYSCALL_ABI_OK;
     }
     return backend->fault_resume(context, fault->endpoint, fault->fault_token)
-        == MICROS_SYSCALL_ABI_OK;
+        == SYSCALL_ABI_OK;
 }
 
 static bool release_process_dynamic_state(
@@ -2805,13 +2805,13 @@ static bool release_process_dynamic_state(
     void *context,
     uint16_t process_slot,
     bool is_exec,
-    micros_endpoint_t caller_endpoint,
+    endpoint_t caller_endpoint,
     uint64_t exit_token,
     uint64_t load_token,
     uint64_t mapping_generation
 )
 {
-    if (store == NULL || backend == NULL || process_slot >= MICROS_PROCESS_CAPACITY) {
+    if (store == NULL || backend == NULL || process_slot >= PROCESS_CAPACITY) {
         return false;
     }
 
@@ -2832,13 +2832,13 @@ static bool release_process_dynamic_state(
         uint32_t flags = was_mapped ? VM_DYNAMIC_UNMAP_MAPPED : VM_DYNAMIC_UNMAP_HIDDEN;
         uint64_t freed_pa = 0;
         bool block_freed = false;
-        enum micros_syscall_abi_result unmap_status = is_exec
+        enum syscall_abi_result unmap_status = is_exec
             ? backend->unmap_page(context, caller_endpoint, va, pa, flags)
             : backend->exit_unmap_page(
                 context, exit_token, load_token, mapping_generation, va, pa, flags
             );
 
-        if (unmap_status != MICROS_SYSCALL_ABI_OK) {
+        if (unmap_status != SYSCALL_ABI_OK) {
             return false;
         }
         (void)vm_page_remove(store, process_slot, cur, &freed_pa, &block_freed);
@@ -2860,7 +2860,7 @@ static bool release_process_dynamic_state(
         uint16_t tbl = vm_table_first(store, process_slot);
         uint32_t key = store->tables[tbl].table_key;
         uint64_t pa = store->tables[tbl].physical_address;
-        enum micros_syscall_abi_result remove_status;
+        enum syscall_abi_result remove_status;
 
         if (store->tables[tbl].leaf_count != 0) {
             return false;
@@ -2870,7 +2870,7 @@ static bool release_process_dynamic_state(
             : backend->exit_remove_table(
                 context, exit_token, load_token, mapping_generation, key, pa
             );
-        if (remove_status != MICROS_SYSCALL_ABI_OK) {
+        if (remove_status != SYSCALL_ABI_OK) {
             return false;
         }
         if (!vm_table_remove(store, process_slot, tbl)) {
@@ -2927,7 +2927,7 @@ bool vm_dynamic_release_process_exit(
 {
     return release_process_dynamic_state(
         store, backend, context, process_slot, false,
-        MICROS_ENDPOINT_NONE, exit_token, load_token, mapping_generation
+        ENDPOINT_NONE, exit_token, load_token, mapping_generation
     );
 }
 
@@ -2936,7 +2936,7 @@ bool vm_dynamic_release_process_exec(
     const struct vm_dynamic_backend *backend,
     void *context,
     uint16_t process_slot,
-    micros_endpoint_t caller_endpoint
+    endpoint_t caller_endpoint
 )
 {
     return release_process_dynamic_state(
@@ -2969,7 +2969,7 @@ bool vm_dynamic_clone_fork(
     void *context,
     uint16_t parent_slot,
     uint16_t child_slot,
-    micros_endpoint_t parent_endpoint,
+    endpoint_t parent_endpoint,
     uint64_t child_load_token,
     uint64_t child_mapping_generation,
     enum vm_control_result *result_out
@@ -2995,8 +2995,8 @@ bool vm_dynamic_clone_fork(
         || backend->free_frame == NULL
         || backend->fork_install_table == NULL
         || backend->fork_share_page == NULL
-        || parent_slot >= MICROS_PROCESS_CAPACITY
-        || child_slot >= MICROS_PROCESS_CAPACITY
+        || parent_slot >= PROCESS_CAPACITY
+        || child_slot >= PROCESS_CAPACITY
         || parent_slot == child_slot
         || child_load_token == 0
         || child_mapping_generation == 0
@@ -3134,7 +3134,7 @@ bool vm_dynamic_clone_fork(
             if (
                 backend->fork_install_table(
                     context, child_load_token, child_mapping_generation, key, table_pa
-                ) != MICROS_SYSCALL_ABI_OK
+                ) != SYSCALL_ABI_OK
             ) {
                 release_fork_staging_tables(store, backend, context, table_index, table_count);
                 if (table_index == 0) {
@@ -3204,7 +3204,7 @@ bool vm_dynamic_clone_fork(
             backend->fork_share_page(
                 context, parent_endpoint, child_load_token, child_mapping_generation,
                 va, pa, share_flags
-            ) != MICROS_SYSCALL_ABI_OK
+            ) != SYSCALL_ABI_OK
         ) {
             if (page_index == 0 && table_count == 0) {
                 *result_out = VM_CONTROL_RESULT_STATE;
@@ -3272,7 +3272,7 @@ bool vm_dynamic_set_rlimit(
     uint64_t rlim_data_bytes
 )
 {
-    if (store == NULL || process_slot >= MICROS_PROCESS_CAPACITY) {
+    if (store == NULL || process_slot >= PROCESS_CAPACITY) {
         return false;
     }
     store->processes[process_slot].rlim_as_bytes = rlim_as_bytes;
@@ -3289,7 +3289,7 @@ bool vm_dynamic_set_sandbox(
 {
     if (
         store == NULL
-        || process_slot >= MICROS_PROCESS_CAPACITY
+        || process_slot >= PROCESS_CAPACITY
         || (sandbox_flags & ~MICROS_SANDBOX_FLAG_DEFINED_MASK) != 0U
         || (sandbox_promises & ~MICROS_PLEDGE_DEFINED_MASK) != 0U
     ) {
@@ -3321,7 +3321,7 @@ bool vm_dynamic_cgroup_attach(
 {
     if (
         store == NULL
-        || process_slot >= MICROS_PROCESS_CAPACITY
+        || process_slot >= PROCESS_CAPACITY
         || new_cgroup_id >= CGROUP_CAPACITY
     ) {
         return false;

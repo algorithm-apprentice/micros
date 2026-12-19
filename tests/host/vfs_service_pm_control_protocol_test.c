@@ -17,7 +17,7 @@
     } while (false)
 
 static bool decode_prepare_image_variants(struct vfs_service_test_context *context) {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         vfs_service_test_pm_control_message(context, VFS_CONTROL_PREPARE_IMAGE);
     struct vfs_control_request decoded;
 
@@ -25,7 +25,7 @@ static bool decode_prepare_image_variants(struct vfs_service_test_context *conte
     vfs_service_test_write_u64_le(&message.payload[16], UINT64_C(0x0000000100000007));
     vfs_service_test_write_u32_le(&message.payload[24], context->application_endpoint);
     vfs_service_test_write_u32_le(&message.payload[32], 9);
-    vfs_service_test_write_u32_le(&message.payload[36], MICROS_SPAWN_REQUEST_SIZE_MIN);
+    vfs_service_test_write_u32_le(&message.payload[36], SPAWN_REQUEST_SIZE_MIN);
     EXPECT_TRUE(
         vfs_service_decode_pm_control(context->pm_endpoint, &message, &decoded) ==
             VFS_CONTROL_PROTOCOL_OK &&
@@ -35,26 +35,26 @@ static bool decode_prepare_image_variants(struct vfs_service_test_context *conte
         decoded.lifecycle_token == UINT64_C(0x101) && decoded.image_token == 0 &&
         decoded.descriptor_token == 0 && decoded.semantic_pid == UINT64_C(0x0000000100000007) &&
         decoded.parent_endpoint == context->application_endpoint && decoded.request_grant == 9 &&
-        decoded.request_size == MICROS_SPAWN_REQUEST_SIZE_MIN && !decoded.trusted_init &&
+        decoded.request_size == SPAWN_REQUEST_SIZE_MIN && !decoded.trusted_init &&
         decoded.child_endpoint == 0);
 
     message = vfs_service_test_pm_control_message(context, VFS_CONTROL_PREPARE_IMAGE);
     vfs_service_test_write_u64_le(&message.payload[8], UINT64_C(0x102));
     vfs_service_test_write_u64_le(&message.payload[16], UINT64_C(0x0000000200000001));
     vfs_service_test_write_u32_le(&message.payload[32], 10);
-    vfs_service_test_write_u32_le(&message.payload[36], MICROS_SPAWN_REQUEST_SIZE_MAX);
+    vfs_service_test_write_u32_le(&message.payload[36], SPAWN_REQUEST_SIZE_MAX);
     vfs_service_test_write_u64_le(&message.payload[40], 1);
     EXPECT_TRUE(vfs_service_decode_pm_control(context->pm_endpoint, &message, &decoded) ==
                     VFS_CONTROL_PROTOCOL_OK &&
                 decoded.lifecycle_token == UINT64_C(0x102) &&
                 decoded.semantic_pid == UINT64_C(0x0000000200000001) &&
                 decoded.parent_endpoint == 0 && decoded.request_grant == 10 &&
-                decoded.request_size == MICROS_SPAWN_REQUEST_SIZE_MAX && decoded.trusted_init);
+                decoded.request_size == SPAWN_REQUEST_SIZE_MAX && decoded.trusted_init);
     return true;
 }
 
 static bool decode_descriptor_prepare(struct vfs_service_test_context *context) {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         vfs_service_test_pm_control_message(context, VFS_CONTROL_PREPARE_DESCRIPTORS);
     struct vfs_control_request decoded;
 
@@ -71,7 +71,7 @@ static bool decode_descriptor_prepare(struct vfs_service_test_context *context) 
 }
 
 static bool decode_hidden_commit_and_revert(struct vfs_service_test_context *context) {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         vfs_service_test_pm_control_message(context, VFS_CONTROL_COMMIT_HIDDEN);
     struct vfs_control_request decoded;
 
@@ -95,7 +95,7 @@ static bool decode_hidden_commit_and_revert(struct vfs_service_test_context *con
 }
 
 static bool decode_abort_and_release(struct vfs_service_test_context *context) {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         vfs_service_test_pm_control_message(context, VFS_CONTROL_ABORT_DESCRIPTORS);
     struct vfs_control_request decoded;
 
@@ -121,7 +121,7 @@ static bool decode_abort_and_release(struct vfs_service_test_context *context) {
 }
 
 static bool decode_exit_process(struct vfs_service_test_context *context) {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         vfs_service_test_pm_control_message(context, VFS_CONTROL_EXIT_PROCESS);
     struct vfs_control_request decoded;
 
@@ -138,7 +138,7 @@ static bool decode_exit_process(struct vfs_service_test_context *context) {
 }
 
 static bool invalid_pm_control_requests_preserve_output(struct vfs_service_test_context *context) {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         vfs_service_test_pm_control_message(context, VFS_CONTROL_EXIT_PROCESS);
     struct vfs_control_request decoded;
     struct vfs_control_request preserved;
@@ -203,7 +203,7 @@ static bool pm_control_reserved_words_are_rejected(struct vfs_service_test_conte
     memset(&decoded, 0x5a, sizeof(decoded));
     memcpy(&preserved, &decoded, sizeof(preserved));
     for (index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index) {
-        struct micros_ipc_message message =
+        struct ipc_message message =
             vfs_service_test_pm_control_message(context, cases[index].command);
 
         message.payload[cases[index].reserved_offset] = 1;
@@ -225,9 +225,9 @@ static bool encode_prepare_image_result(void) {
         .executable_grant = 11,
         .executable_size = 4097,
         .request_grant = 12,
-        .request_size = MICROS_SPAWN_REQUEST_SIZE_MIN,
+        .request_size = SPAWN_REQUEST_SIZE_MIN,
     };
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     EXPECT_TRUE(
         vfs_service_build_pm_control_result(&result, &message) == VFS_SERVICE_OK &&
@@ -241,7 +241,7 @@ static bool encode_prepare_image_result(void) {
         vfs_service_test_read_u32_le(&message.payload[24]) == 11 &&
         vfs_service_test_read_u32_le(&message.payload[28]) == 4097 &&
         vfs_service_test_read_u32_le(&message.payload[32]) == 12 &&
-        vfs_service_test_read_u32_le(&message.payload[36]) == MICROS_SPAWN_REQUEST_SIZE_MIN &&
+        vfs_service_test_read_u32_le(&message.payload[36]) == SPAWN_REQUEST_SIZE_MIN &&
         vfs_service_test_read_u64_le(&message.payload[40]) == 0);
     return true;
 }
@@ -254,7 +254,7 @@ static bool encode_descriptor_prepare_result(void) {
         .result = VFS_CONTROL_RESULT_OK,
         .descriptor_token = UINT64_C(0x301),
     };
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     EXPECT_TRUE(vfs_service_build_pm_control_result(&result, &message) ==
                     VFS_SERVICE_OK &&
@@ -272,7 +272,7 @@ static bool encode_zero_payload_and_non_ok_results(void) {
         .command = VFS_CONTROL_EXIT_PROCESS,
         .result = VFS_CONTROL_RESULT_OK,
     };
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     EXPECT_TRUE(vfs_service_build_pm_control_result(&result, &message) ==
                     VFS_SERVICE_OK &&
@@ -299,8 +299,8 @@ static bool invalid_pm_control_results_preserve_output(void) {
         .command = VFS_CONTROL_EXIT_PROCESS,
         .result = (enum vfs_control_result) - 11,
     };
-    struct micros_ipc_message message;
-    struct micros_ipc_message preserved;
+    struct ipc_message message;
+    struct ipc_message preserved;
 
     memset(&message, 0xa5, sizeof(message));
     memcpy(&preserved, &message, sizeof(preserved));
@@ -313,7 +313,7 @@ static bool invalid_pm_control_results_preserve_output(void) {
                     VFS_SERVICE_ERROR_ARGUMENT &&
                 memcmp(&message, &preserved, sizeof(message)) == 0);
     {
-        struct micros_ipc_message q_msg = {
+        struct ipc_message q_msg = {
             .source = 0x1001U,
             .type = VFS_MESSAGE_PM_CONTROL,
             .reply_token = 0x7bU,
@@ -365,7 +365,7 @@ static bool invalid_pm_control_results_preserve_output(void) {
         );
     }
     {
-        struct micros_ipc_message wc_msg = {
+        struct ipc_message wc_msg = {
             .source = 0x1001U,
             .type = VFS_MESSAGE_PM_CONTROL,
             .reply_token = 0x7aU,

@@ -17,14 +17,14 @@ void vfs_periph_overlay_platform_snapshot(struct platform_snapshot *snap);
 bool vfs_periph_read_hw_entropy(uint8_t *buf, size_t len);
 
 bool vfs_periph_rng_driver_feed(
-    micros_endpoint_t driver_ep,
+    endpoint_t driver_ep,
     const uint8_t *buf,
     size_t len
 );
 
-uint32_t vfs_periph_rng_driver_need(micros_endpoint_t driver_ep);
+uint32_t vfs_periph_rng_driver_need(endpoint_t driver_ep);
 
-void vfs_periph_rng_driver_detach(micros_endpoint_t driver_ep);
+void vfs_periph_rng_driver_detach(endpoint_t driver_ep);
 
 bool vfs_periph_p9_info(
     uint32_t device_index,

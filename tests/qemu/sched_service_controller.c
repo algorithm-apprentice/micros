@@ -9,8 +9,8 @@ volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
 static struct ds_test_client controller_ds_client;
-static micros_endpoint_t sched_endpoint;
-static micros_endpoint_t worker_endpoint;
+static endpoint_t sched_endpoint;
+static endpoint_t worker_endpoint;
 static volatile uint64_t controller_data_magic = UINT64_C(0x5343484354524c01);
 
 struct sched_reply_view {
@@ -24,14 +24,14 @@ struct sched_reply_view {
 
 static bool sched_call(
     uint32_t type,
-    micros_endpoint_t target,
+    endpoint_t target,
     uint8_t p0,
     uint8_t p1,
     uint64_t quantum,
     struct sched_reply_view *reply
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = type;
@@ -46,7 +46,7 @@ static bool sched_call(
         ds_test_write_u64(&msg.payload[16], quantum);
     }
     if (
-        micros_runtime_call(sched_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(sched_endpoint, &msg) != SYSCALL_ABI_OK
         || msg.source != sched_endpoint
         || msg.type != SCHED_MESSAGE_RESULT
         || msg.reply_token != 0
@@ -72,12 +72,12 @@ static bool call_worker(
     uint64_t *arg1_out
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = cmd_type;
     if (
-        micros_runtime_call(worker_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(worker_endpoint, &msg) != SYSCALL_ABI_OK
         || msg.source != worker_endpoint
         || msg.type != expected_reply_type
         || msg.reply_token != 0
@@ -95,18 +95,18 @@ static bool call_worker(
 
 static bool wait_bootstrap_sealed(void)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     for (;;) {
         ds_test_clear(&msg, sizeof(msg));
         if (
-            micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg)
-                != MICROS_SYSCALL_ABI_OK
+            micros_runtime_receive(ENDPOINT_ANY, &msg)
+                != SYSCALL_ABI_OK
         ) {
             return false;
         }
         if (
-            msg.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+            msg.type == IPC_TYPE_KERNEL_NOTIFICATION
             && (
                 ds_test_read_u64(&msg.payload[0])
                 & KERNEL_EVENT_BOOTSTRAP_SEALED
@@ -167,7 +167,7 @@ void micros_service_main(void)
         !ds_test_retrieve(&controller_ds_client, "service.sched", 0, &ds_reply)
         || ds_reply.result != DS_RESULT_OK
         || ds_reply.aux0 != DS_TYPE_ENDPOINT
-        || (micros_endpoint_t)ds_reply.scalar_value != sched_endpoint
+        || (endpoint_t)ds_reply.scalar_value != sched_endpoint
     ) {
         micros_sched_service_test_report(
             SCHED_TEST_FAILURE_DISCOVERY,
@@ -186,8 +186,8 @@ void micros_service_main(void)
             0,
             0,
             0,
-            MICROS_SYSCALL_ABI_SCHED_CONTROL
-        ) != MICROS_SYSCALL_ABI_UNAUTHORIZED
+            SYSCALL_ABI_SCHED_CONTROL
+        ) != SYSCALL_ABI_UNAUTHORIZED
         || micros_runtime_raw_syscall(
             SCHED_CONTROL_SET_POLICY,
             worker_endpoint,
@@ -196,8 +196,8 @@ void micros_service_main(void)
             SCHED_CONTROL_FLAG_MANAGE,
             0,
             0,
-            MICROS_SYSCALL_ABI_SCHED_CONTROL
-        ) != MICROS_SYSCALL_ABI_UNAUTHORIZED
+            SYSCALL_ABI_SCHED_CONTROL
+        ) != SYSCALL_ABI_UNAUTHORIZED
     ) {
         micros_sched_service_test_report(SCHED_TEST_FAILURE_AUTH, 1);
         __builtin_trap();

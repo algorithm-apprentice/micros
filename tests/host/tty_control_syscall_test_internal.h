@@ -24,7 +24,7 @@
 #include "micros/panic.h"
 
 struct tty_control_syscall_test_fixture {
-    struct micros_bootstrap_control_state bootstrap;
+    struct bootstrap_control_state bootstrap;
     struct micros_endpoint_registry registry;
     struct micros_kernel_objects objects;
     struct micros_tty_handoff_runtime_state tty_state;
@@ -51,15 +51,15 @@ struct tty_control_syscall_test_fixture {
 
 struct tty_control_syscall_test_fixture *tty_control_syscall_test_fixture(void);
 
-struct micros_syscall_arguments tty_control_syscall_test_commit_arguments(
+struct syscall_arguments tty_control_syscall_test_commit_arguments(
     struct tty_control_syscall_test_fixture *fixture
 );
 
-struct micros_syscall_arguments tty_control_syscall_test_complete_arguments(void);
+struct syscall_arguments tty_control_syscall_test_complete_arguments(void);
 
 enum micros_syscall_return tty_control_syscall_test_invoke(
     struct tty_control_syscall_test_fixture *fixture,
-    struct micros_syscall_arguments *arguments,
+    struct syscall_arguments *arguments,
     struct micros_trap_frame *frame
 );
 

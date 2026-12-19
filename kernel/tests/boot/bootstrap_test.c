@@ -116,7 +116,7 @@ static const struct micros_bootstrap_runtime_config runtime_config = {
     .policies = policies,
     .policy_count = sizeof(policies) / sizeof(policies[0]),
     .scheduler_preemption_interval =
-        MICROS_BOOTSTRAP_TEST_SCHEDULER_INTERVAL,
+        BOOTSTRAP_TEST_SCHEDULER_INTERVAL,
 };
 
 #ifdef MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST
@@ -168,13 +168,13 @@ static bool copy_user_bytes(
         size_t index;
 
         if (
-            micros_user_address_space_translate(
+            user_address_space_translate(
                 process,
                 address + copied,
                 &physical,
                 &permissions,
                 &contiguous
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
             || (
                 permissions & SV39_PERMISSION_READ
             ) == 0
@@ -208,14 +208,14 @@ static const struct micros_bootstrap_image *image_for_service(
 }
 
 static bool configuration_is_exact(
-    const struct micros_bootstrap_control_state *state,
-    const struct micros_bootstrap_binding *binding
+    const struct bootstrap_control_state *state,
+    const struct bootstrap_binding *binding
 )
 {
     const struct micros_bootstrap_image *image =
         image_for_service(binding->service_id);
-    const struct micros_bootstrap_binding *launcher =
-        micros_bootstrap_control_find_binding(
+    const struct bootstrap_binding *launcher =
+        bootstrap_control_find_binding(
             state,
             MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
         );
@@ -243,15 +243,15 @@ static bool configuration_is_exact(
             != (
                 binding->service_id
                     == MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
-                ? MICROS_BOOTSTRAP_MANIFEST_VIEW
+                ? BOOTSTRAP_MANIFEST_VIEW
                 : 0
             )
     ) {
         return false;
     }
     for (index = 0; index < config.service_count; ++index) {
-        const struct micros_bootstrap_binding *listed =
-            micros_bootstrap_control_find_binding(
+        const struct bootstrap_binding *listed =
+            bootstrap_control_find_binding(
                 state,
                 config.services[index].service_id
             );
@@ -288,7 +288,7 @@ static bool configuration_is_exact(
     return true;
 }
 
-_Noreturn void micros_bootstrap_test_launch(void)
+_Noreturn void bootstrap_test_launch(void)
 {
 #ifdef MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST
     copy_bytes(
@@ -311,24 +311,24 @@ _Noreturn void micros_bootstrap_test_launch(void)
     cycle_runtime_config.manifest = &cycle_manifest;
     cycle_runtime_config.expected_services =
         cycle_expected_services;
-    micros_bootstrap_runtime_launch(&cycle_runtime_config);
+    bootstrap_runtime_launch(&cycle_runtime_config);
 #else
-    micros_bootstrap_runtime_launch(&runtime_config);
+    bootstrap_runtime_launch(&runtime_config);
 #endif
 }
 
-_Noreturn void micros_bootstrap_test_handle_trap(
+_Noreturn void bootstrap_test_handle_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
 {
-    const struct micros_bootstrap_control_state *state =
+    const struct bootstrap_control_state *state =
         micros_bootstrap_runtime_state();
     const struct micros_endpoint_registry *registry =
-        micros_ipc_runtime_registry();
-    const struct micros_bootstrap_binding *launcher;
-    const struct micros_bootstrap_binding *last;
-    const struct micros_endpoint_record *endpoint;
+        ipc_runtime_registry();
+    const struct bootstrap_binding *launcher;
+    const struct bootstrap_binding *last;
+    const struct endpoint_record *endpoint;
     const struct micros_thread *launcher_thread;
     struct micros_thread_handle current;
     size_t index;
@@ -347,13 +347,13 @@ _Noreturn void micros_bootstrap_test_handle_trap(
         || frame->a0
             != (
                 uint64_t
-            )(int64_t)MICROS_SYSCALL_ABI_ENDPOINT_CLOSING
-        || state->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+            )(int64_t)SYSCALL_ABI_ENDPOINT_CLOSING
+        || state->phase != BOOTSTRAP_PHASE_SEALED
         || state->controller_process.generation != 0
         || state->controller_thread.generation != 0
         || state->controller_endpoint != 0
-        || micros_bootstrap_runtime_validate()
-            != MICROS_BOOTSTRAP_OK
+        || bootstrap_runtime_validate()
+            != BOOTSTRAP_OK
         || hart_current_thread(
             kernel_object_runtime_registry(),
             kernel_object_runtime_boot_hart_handle(),
@@ -362,11 +362,11 @@ _Noreturn void micros_bootstrap_test_handle_trap(
     ) {
         test_failure(hart, frame, "bootstrap-test-state");
     }
-    launcher = micros_bootstrap_control_find_binding(
+    launcher = bootstrap_control_find_binding(
         state,
         MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
     );
-    last = micros_bootstrap_control_find_binding(
+    last = bootstrap_control_find_binding(
         state,
         MICROS_BOOTSTRAP_TEST_LAST_SERVICE_ID
     );
@@ -375,34 +375,34 @@ _Noreturn void micros_bootstrap_test_handle_trap(
         || last == NULL
         || current.slot != last->thread.slot
         || current.generation != last->thread.generation
-        || micros_endpoint_resolve_internal(
+        || endpoint_resolve_internal(
             registry,
             kernel_object_runtime_registry(),
             launcher->endpoint,
             &endpoint
-        ) != MICROS_ENDPOINT_OK
-        || endpoint->state != MICROS_ENDPOINT_STATE_SOURCE_ONLY
-        || micros_endpoint_resolve_active(
+        ) != ENDPOINT_OK
+        || endpoint->state != ENDPOINT_STATE_SOURCE_ONLY
+        || endpoint_resolve_active(
             registry,
             kernel_object_runtime_registry(),
             launcher->endpoint,
             &endpoint
-        ) != MICROS_ENDPOINT_ERROR_CLOSING
-        || micros_thread_resolve(
+        ) != ENDPOINT_ERROR_CLOSING
+        || thread_resolve(
             kernel_object_runtime_registry(),
             launcher->thread,
             &launcher_thread
         ) != KERNEL_OBJECT_OK
         || launcher_thread->scheduler_assigned
         || launcher_thread->runtime_flags
-            != MICROS_THREAD_RTS_INACTIVE
+            != THREAD_RTS_INACTIVE
     ) {
         test_failure(hart, frame, "bootstrap-test-seal");
     }
     for (index = 0; index < state->entry_count; ++index) {
         if (
             state->transitions.entries[index].state
-                != MICROS_BOOTSTRAP_SERVICE_READY
+                != BOOTSTRAP_SERVICE_READY
             || !configuration_is_exact(
                 state,
                 &state->bindings[index]

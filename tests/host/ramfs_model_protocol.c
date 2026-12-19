@@ -24,9 +24,9 @@ static uint64_t read_u64_le(const uint8_t *bytes)
     return value;
 }
 
-static struct micros_ipc_message request(uint32_t type)
+static struct ipc_message request(uint32_t type)
 {
-    struct micros_ipc_message message = {0};
+    struct ipc_message message = {0};
 
     message.type = type;
     message.source = UINT32_C(0x00001005);
@@ -38,13 +38,13 @@ static struct micros_ipc_message request(uint32_t type)
     return message;
 }
 
-static struct micros_ipc_message lookup_request(
+static struct ipc_message lookup_request(
     uint64_t start,
     uint64_t root,
     uint32_t length
 )
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         request(RAMFS_MESSAGE_LOOKUP);
 
     ramfs_model_write_u64_le(&message.payload[8], start);
@@ -54,14 +54,14 @@ static struct micros_ipc_message lookup_request(
     return message;
 }
 
-static struct micros_ipc_message create_request(
+static struct ipc_message create_request(
     uint32_t type,
     uint64_t parent,
     uint32_t mode,
     uint32_t length
 )
 {
-    struct micros_ipc_message message = request(type);
+    struct ipc_message message = request(type);
 
     ramfs_model_write_u64_le(&message.payload[8], parent);
     ramfs_model_write_u32_le(&message.payload[16], mode);
@@ -70,14 +70,14 @@ static struct micros_ipc_message create_request(
     return message;
 }
 
-static struct micros_ipc_message transfer_request(
+static struct ipc_message transfer_request(
     uint32_t type,
     uint64_t node,
     uint64_t file_offset,
     uint32_t count
 )
 {
-    struct micros_ipc_message message = request(type);
+    struct ipc_message message = request(type);
 
     ramfs_model_write_u64_le(&message.payload[8], node);
     ramfs_model_write_u64_le(&message.payload[16], file_offset);
@@ -86,13 +86,13 @@ static struct micros_ipc_message transfer_request(
     return message;
 }
 
-static struct micros_ipc_message getdents_request(
+static struct ipc_message getdents_request(
     uint64_t node,
     uint64_t cursor,
     uint32_t count
 )
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         request(RAMFS_MESSAGE_GETDENTS);
 
     ramfs_model_write_u64_le(&message.payload[8], node);
@@ -102,12 +102,12 @@ static struct micros_ipc_message getdents_request(
     return message;
 }
 
-static struct micros_ipc_message putnode_request(
+static struct ipc_message putnode_request(
     uint64_t node,
     uint32_t count
 )
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         request(RAMFS_MESSAGE_PUTNODE);
 
     ramfs_model_write_u64_le(&message.payload[8], node);
@@ -119,7 +119,7 @@ static bool execute_call(
     struct ramfs_model *selected,
     enum model_operation operation,
     uint32_t detail,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     enum ramfs_result expected_result,
     const struct model_fields *expected_fields
 )
@@ -211,7 +211,7 @@ static void prepare_bus(struct ramfs_model *selected, uint8_t fill)
 
 bool ramfs_model_execute_mount(struct ramfs_model *selected)
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         request(RAMFS_MESSAGE_MOUNT);
     struct model_fields fields = {0};
     enum ramfs_result result;
@@ -239,7 +239,7 @@ bool ramfs_model_execute_lookup(
     bool reject
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct model_fields fields = {0};
     enum ramfs_result result;
 
@@ -289,7 +289,7 @@ bool ramfs_model_execute_create(
     const char *name
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct model_fields fields = {0};
     enum ramfs_result result;
     uint32_t mode = (
@@ -342,7 +342,7 @@ bool ramfs_model_execute_write(
     uint32_t count
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct model_fields fields = {0};
     enum ramfs_result result;
 
@@ -381,7 +381,7 @@ bool ramfs_model_execute_read(
     uint32_t count
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct model_fields fields = {0};
     enum ramfs_result result;
 
@@ -417,7 +417,7 @@ bool ramfs_model_execute_getdents(
     uint32_t capacity
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct model_fields fields = {0};
     enum ramfs_result result;
 
@@ -461,7 +461,7 @@ bool ramfs_model_execute_putnode(
     uint32_t count
 )
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         putnode_request(handle, count);
     struct model_fields fields = {0};
     enum ramfs_result result;
@@ -485,7 +485,7 @@ bool ramfs_model_execute_putnode(
 
 bool ramfs_model_execute_stale(struct ramfs_model *selected)
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         putnode_request(ramfs_handle(2, 2), 1);
     struct model_fields fields = {0};
 
@@ -503,7 +503,7 @@ bool ramfs_model_execute_stale(struct ramfs_model *selected)
 
 bool ramfs_model_execute_malformed(struct ramfs_model *selected)
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         request(RAMFS_MESSAGE_READ);
     struct model_fields fields = {0};
 

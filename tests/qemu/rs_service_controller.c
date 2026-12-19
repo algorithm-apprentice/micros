@@ -17,34 +17,34 @@ volatile struct micros_bootstrap_service_config
 
 static struct ds_test_client ctrl_ds_client;
 static uint8_t ctrl_label_buf[RS_LABEL_BUFFER_SIZE];
-static micros_endpoint_t vm_endpoint;
-static micros_endpoint_t ds_endpoint;
-static micros_endpoint_t sched_endpoint;
-static micros_endpoint_t dep_endpoint;
-static micros_endpoint_t rs_endpoint;
+static endpoint_t vm_endpoint;
+static endpoint_t ds_endpoint;
+static endpoint_t sched_endpoint;
+static endpoint_t dep_endpoint;
+static endpoint_t rs_endpoint;
 static volatile uint64_t ctrl_data_magic = UINT64_C(0x52534354524c0001);
 
 struct spawned_worker {
     uint64_t pid;
     uint64_t load_token;
     uint64_t mapping_generation;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
 };
 
 static bool wait_bootstrap_sealed(void)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     for (;;) {
         ds_test_clear(&msg, sizeof(msg));
         if (
-            micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg)
-                != MICROS_SYSCALL_ABI_OK
+            micros_runtime_receive(ENDPOINT_ANY, &msg)
+                != SYSCALL_ABI_OK
         ) {
             return false;
         }
         if (
-            msg.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+            msg.type == IPC_TYPE_KERNEL_NOTIFICATION
             && (
                 ds_test_read_u64(&msg.payload[0])
                 & KERNEL_EVENT_BOOTSTRAP_SEALED
@@ -61,7 +61,7 @@ static bool vm_control_call(
     uint64_t out[4]
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     size_t i;
 
     ds_test_clear(&msg, sizeof(msg));
@@ -75,7 +75,7 @@ static bool vm_control_call(
         ds_test_write_u64(&msg.payload[(i + 1) * 8], args[i]);
     }
     if (
-        micros_runtime_call(vm_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(vm_endpoint, &msg) != SYSCALL_ABI_OK
         || msg.source != vm_endpoint
         || msg.type != VM_MESSAGE_PM_CONTROL_RESULT
         || (uint32_t)ds_test_read_u64(&msg.payload[0])
@@ -96,7 +96,7 @@ static bool vm_control_call(
 
 static bool spawn_real_worker(uint64_t pid, struct spawned_worker *out)
 {
-    struct micros_ipc_message dep_msg;
+    struct ipc_message dep_msg;
     struct pm_reservation_result res = {0};
     struct pm_prepared_result prep = {0};
     uint64_t elf_arg = 0;
@@ -107,7 +107,7 @@ static bool spawn_real_worker(uint64_t pid, struct spawned_worker *out)
     ds_test_clear(&dep_msg, sizeof(dep_msg));
     dep_msg.type = RS_TEST_MSG_PREPARE_WORKER;
     if (
-        micros_runtime_call(dep_endpoint, &dep_msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(dep_endpoint, &dep_msg) != SYSCALL_ABI_OK
         || dep_msg.source != dep_endpoint
         || dep_msg.type != RS_TEST_MSG_WORKER_READY
     ) {
@@ -116,7 +116,7 @@ static bool spawn_real_worker(uint64_t pid, struct spawned_worker *out)
     elf_arg = ds_test_read_u64(&dep_msg.payload[0]);
     req_arg = ds_test_read_u64(&dep_msg.payload[8]);
 
-    if (pm_control_reserve(&res) != MICROS_SYSCALL_ABI_OK) {
+    if (pm_control_reserve(&res) != SYSCALL_ABI_OK) {
         return false;
     }
     vm_args[0] = res.transaction;
@@ -134,13 +134,13 @@ static bool spawn_real_worker(uint64_t pid, struct spawned_worker *out)
             vm_out[0],
             vm_out[1],
             &prep
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || pm_control_activate(
             res.transaction,
             vm_out[0],
             vm_out[1],
             prep.prepared_token
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -156,7 +156,7 @@ static bool spawn_real_worker(uint64_t pid, struct spawned_worker *out)
     ds_test_clear(&dep_msg, sizeof(dep_msg));
     dep_msg.type = RS_TEST_MSG_RELEASE_WORKER;
     if (
-        micros_runtime_call(dep_endpoint, &dep_msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(dep_endpoint, &dep_msg) != SYSCALL_ABI_OK
         || dep_msg.type != RS_TEST_MSG_ACK
     ) {
         return false;
@@ -165,23 +165,23 @@ static bool spawn_real_worker(uint64_t pid, struct spawned_worker *out)
     out->pid = pid;
     out->load_token = vm_out[0];
     out->mapping_generation = vm_out[1];
-    out->endpoint = (micros_endpoint_t)prep.endpoint;
+    out->endpoint = (endpoint_t)prep.endpoint;
     return true;
 }
 
 static bool serve_worker_until_wait_phase(
-    micros_endpoint_t worker_ep,
+    endpoint_t worker_ep,
     uint32_t mode,
     uint64_t *wait_reply_token_out
 )
 {
-    struct micros_ipc_message msg;
-    struct micros_ipc_message reply;
+    struct ipc_message msg;
+    struct ipc_message reply;
 
     /* 1. Handle WORKER_CONFIG */
     ds_test_clear(&msg, sizeof(msg));
     if (
-        micros_runtime_receive(worker_ep, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_receive(worker_ep, &msg) != SYSCALL_ABI_OK
         || msg.source != worker_ep
         || msg.type != RS_TEST_MSG_WORKER_CONFIG
         || msg.reply_token == 0
@@ -193,14 +193,14 @@ static bool serve_worker_until_wait_phase(
     ds_test_write_u32(&reply.payload[0], mode);
     ds_test_write_u32(&reply.payload[4], ds_endpoint);
     ds_test_write_u32(&reply.payload[8], rs_endpoint);
-    if (micros_runtime_reply(msg.reply_token, &reply) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_reply(msg.reply_token, &reply) != SYSCALL_ABI_OK) {
         return false;
     }
 
     /* 2. Wait for WORKER_WAIT_PHASE */
     ds_test_clear(&msg, sizeof(msg));
     if (
-        micros_runtime_receive(worker_ep, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_receive(worker_ep, &msg) != SYSCALL_ABI_OK
         || msg.source != worker_ep
         || msg.type != RS_TEST_MSG_WORKER_WAIT_PHASE
         || msg.reply_token == 0
@@ -217,14 +217,14 @@ static bool release_worker_and_reap_exit(
     int32_t expected_exit_code
 )
 {
-    struct micros_ipc_message reply;
-    struct micros_ipc_message exit_msg;
+    struct ipc_message reply;
+    struct ipc_message exit_msg;
     struct pm_exit_begin_result exit_res = {0};
     uint64_t vm_args[5];
 
     ds_test_clear(&reply, sizeof(reply));
     reply.type = RS_TEST_MSG_WORKER_GO;
-    if (micros_runtime_reply(wait_reply_token, &reply) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_reply(wait_reply_token, &reply) != SYSCALL_ABI_OK) {
         return false;
     }
 
@@ -232,7 +232,7 @@ static bool release_worker_and_reap_exit(
     ds_test_clear(&exit_msg, sizeof(exit_msg));
     if (
         micros_runtime_receive(worker->endpoint, &exit_msg)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || exit_msg.source != worker->endpoint
         || exit_msg.type != PM_MESSAGE_EXIT
         || (int32_t)ds_test_read_u32(&exit_msg.payload[8]) != expected_exit_code
@@ -241,9 +241,9 @@ static bool release_worker_and_reap_exit(
     }
     if (
         pm_control_exit_begin(worker->endpoint, &exit_res)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || pm_control_exit_detach(exit_res.exit_token, worker->endpoint)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -255,7 +255,7 @@ static bool release_worker_and_reap_exit(
     if (
         !vm_control_call(VM_CONTROL_EXIT_RELEASE, vm_args, NULL)
         || pm_control_release_exited_process(exit_res.exit_token)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -264,7 +264,7 @@ static bool release_worker_and_reap_exit(
 
 static bool rs_up(
     const char *label,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint8_t policy,
     uint8_t max_restarts,
     uint8_t max_prio,
@@ -274,8 +274,8 @@ static bool rs_up(
 )
 {
     size_t len = ds_test_strlen(label);
-    micros_grant_t lg = MICROS_GRANT_NONE;
-    struct micros_ipc_message msg;
+    grant_t lg = GRANT_NONE;
+    struct ipc_message msg;
     bool ok;
 
     ds_test_clear(ctrl_label_buf, sizeof(ctrl_label_buf));
@@ -285,9 +285,9 @@ static bool rs_up(
             rs_endpoint,
             (uintptr_t)ctrl_label_buf,
             len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &lg
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -303,11 +303,11 @@ static bool rs_up(
     msg.payload[23] = init_prio;
     ds_test_write_u64(&msg.payload[24], quantum);
     ds_test_write_u32(&msg.payload[32], hb_limit);
-    ok = micros_runtime_call(rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(rs_endpoint, &msg) == SYSCALL_ABI_OK
         && msg.source == rs_endpoint
         && msg.type == RS_MESSAGE_RESULT
         && (int32_t)ds_test_read_u32(&msg.payload[8]) == RS_RESULT_OK;
-    if (micros_runtime_grant_revoke(lg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(lg) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -316,15 +316,15 @@ static bool rs_up(
 static bool rs_crash_report(
     const char *label,
     uint32_t reason,
-    micros_endpoint_t crashed_ep,
-    micros_endpoint_t repl_ep,
+    endpoint_t crashed_ep,
+    endpoint_t repl_ep,
     int32_t expected_res,
     uint8_t *state_out
 )
 {
     size_t len = ds_test_strlen(label);
-    micros_grant_t lg = MICROS_GRANT_NONE;
-    struct micros_ipc_message msg;
+    grant_t lg = GRANT_NONE;
+    struct ipc_message msg;
     bool ok;
 
     ds_test_clear(ctrl_label_buf, sizeof(ctrl_label_buf));
@@ -334,9 +334,9 @@ static bool rs_crash_report(
             rs_endpoint,
             (uintptr_t)ctrl_label_buf,
             len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &lg
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -348,14 +348,14 @@ static bool rs_crash_report(
     ds_test_write_u32(&msg.payload[12], (uint32_t)len);
     ds_test_write_u32(&msg.payload[16], crashed_ep);
     ds_test_write_u32(&msg.payload[20], repl_ep);
-    ok = micros_runtime_call(rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(rs_endpoint, &msg) == SYSCALL_ABI_OK
         && msg.source == rs_endpoint
         && msg.type == RS_MESSAGE_RESULT
         && (int32_t)ds_test_read_u32(&msg.payload[8]) == expected_res;
     if (ok && state_out != NULL) {
         *state_out = msg.payload[12];
     }
-    if (micros_runtime_grant_revoke(lg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(lg) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -363,14 +363,14 @@ static bool rs_crash_report(
 
 static bool rs_heartbeat_tick(uint32_t ticks, uint32_t *triggered_out)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = RS_MESSAGE_HEARTBEAT_TICK;
     ds_test_write_u32(&msg.payload[0], RS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], ticks);
     if (
-        micros_runtime_call(rs_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(rs_endpoint, &msg) != SYSCALL_ABI_OK
         || msg.source != rs_endpoint
         || msg.type != RS_MESSAGE_RESULT
         || (int32_t)ds_test_read_u32(&msg.payload[8]) != RS_RESULT_OK
@@ -384,8 +384,8 @@ static bool rs_heartbeat_tick(uint32_t ticks, uint32_t *triggered_out)
 static bool rs_down(const char *label)
 {
     size_t len = ds_test_strlen(label);
-    micros_grant_t lg = MICROS_GRANT_NONE;
-    struct micros_ipc_message msg;
+    grant_t lg = GRANT_NONE;
+    struct ipc_message msg;
     bool ok;
 
     ds_test_clear(ctrl_label_buf, sizeof(ctrl_label_buf));
@@ -395,9 +395,9 @@ static bool rs_down(const char *label)
             rs_endpoint,
             (uintptr_t)ctrl_label_buf,
             len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &lg
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -406,11 +406,11 @@ static bool rs_down(const char *label)
     ds_test_write_u32(&msg.payload[0], RS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], lg);
     ds_test_write_u32(&msg.payload[12], (uint32_t)len);
-    ok = micros_runtime_call(rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(rs_endpoint, &msg) == SYSCALL_ABI_OK
         && msg.source == rs_endpoint
         && msg.type == RS_MESSAGE_RESULT
         && (int32_t)ds_test_read_u32(&msg.payload[8]) == RS_RESULT_OK;
-    if (micros_runtime_grant_revoke(lg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(lg) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -418,17 +418,17 @@ static bool rs_down(const char *label)
 
 static bool verify_dependency_phase(
     uint32_t phase_msg,
-    micros_endpoint_t ep0,
-    micros_endpoint_t ep1
+    endpoint_t ep0,
+    endpoint_t ep1
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = phase_msg;
     ds_test_write_u32(&msg.payload[0], ep0);
     ds_test_write_u32(&msg.payload[4], ep1);
-    return micros_runtime_call(dep_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+    return micros_runtime_call(dep_endpoint, &msg) == SYSCALL_ABI_OK
         && msg.source == dep_endpoint
         && msg.type == RS_TEST_MSG_ACK;
 }
@@ -479,10 +479,10 @@ void micros_service_main(void)
     if (
         !ds_test_retrieve(&ctrl_ds_client, "service.sched", 0, &ds_rep)
         || ds_rep.result != DS_RESULT_OK
-        || (micros_endpoint_t)ds_rep.scalar_value != sched_endpoint
+        || (endpoint_t)ds_rep.scalar_value != sched_endpoint
         || !ds_test_retrieve(&ctrl_ds_client, "service.rs", 0, &ds_rep)
         || ds_rep.result != DS_RESULT_OK
-        || (micros_endpoint_t)ds_rep.scalar_value != rs_endpoint
+        || (endpoint_t)ds_rep.scalar_value != rs_endpoint
     ) {
         micros_rs_service_test_report(RS_TEST_FAILURE_DISCOVERY, 1);
         __builtin_trap();
@@ -505,7 +505,7 @@ void micros_service_main(void)
         !verify_dependency_phase(
             RS_TEST_MSG_VERIFY_PHASE1,
             w1.endpoint,
-            MICROS_ENDPOINT_NONE
+            ENDPOINT_NONE
         )
     ) {
         micros_rs_service_test_report(RS_TEST_FAILURE_PHASE1, 4);
@@ -521,7 +521,7 @@ void micros_service_main(void)
         micros_rs_service_test_report(RS_TEST_FAILURE_PHASE2, 2);
         __builtin_trap();
     }
-    if (w2.endpoint == w1.endpoint || w2.endpoint == MICROS_ENDPOINT_NONE) {
+    if (w2.endpoint == w1.endpoint || w2.endpoint == ENDPOINT_NONE) {
         micros_rs_service_test_report(
             RS_TEST_FAILURE_PHASE2,
             ((uint64_t)w1.endpoint << 32) | (uint64_t)w2.endpoint
@@ -533,7 +533,7 @@ void micros_service_main(void)
         !rs_crash_report(
             "worker",
             RS_CRASH_FAULT,
-            w1.endpoint + (UINT32_C(5) << MICROS_ENDPOINT_SLOT_BITS),
+            w1.endpoint + (UINT32_C(5) << ENDPOINT_SLOT_BITS),
             w2.endpoint,
             RS_RESULT_STALE,
             NULL
@@ -606,7 +606,7 @@ void micros_service_main(void)
             "ephemeral",
             RS_CRASH_FAULT,
             e2.endpoint,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             RS_RESULT_OK,
             &rs_state
         )
@@ -627,7 +627,7 @@ void micros_service_main(void)
         || !verify_dependency_phase(
             RS_TEST_MSG_VERIFY_PHASE4,
             w2.endpoint,
-            MICROS_ENDPOINT_NONE
+            ENDPOINT_NONE
         )
     ) {
         micros_rs_service_test_report(RS_TEST_FAILURE_PHASE4, 1);

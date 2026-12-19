@@ -5,20 +5,20 @@ static enum micros_ipc_error production_drain_thread(struct ipc_model_test_conte
 {
     struct micros_thread *thread;
 
-    if (thread_slot >= MICROS_THREAD_CAPACITY) {
-        return MICROS_IPC_ERROR_ARGUMENT;
+    if (thread_slot >= THREAD_CAPACITY) {
+        return IPC_ERROR_ARGUMENT;
     }
     thread = &fixture->objects.threads[thread_slot];
     if (
         thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || !thread->ipc_delivery_pending
     ) {
-        return MICROS_IPC_ERROR_STATE;
+        return IPC_ERROR_STATE;
     }
     if (!ipc_fixture_return_request(
         &fixture->objects, (struct micros_thread_handle){(uint16_t)thread_slot, thread->generation}
     )) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
     thread->ipc_receive_buffer = 0;
     thread->ipc_delivery_pending = false;
@@ -27,8 +27,8 @@ static enum micros_ipc_error production_drain_thread(struct ipc_model_test_conte
         0,
         sizeof(thread->ipc_inbound_message)
     );
-    thread->ipc_staged_result = MICROS_IPC_OK;
-    return MICROS_IPC_OK;
+    thread->ipc_staged_result = IPC_OK;
+    return IPC_OK;
 }
 
 static enum micros_ipc_error production_hold_thread(struct ipc_model_test_context *fixture, size_t thread_slot)
@@ -37,23 +37,23 @@ static enum micros_ipc_error production_hold_thread(struct ipc_model_test_contex
     enum kernel_object_error error;
 
     if (
-        thread_slot >= MICROS_THREAD_CAPACITY
+        thread_slot >= THREAD_CAPACITY
         || fixture->objects.threads[thread_slot].slot_state
             != KERNEL_OBJECT_SLOT_LIVE
     ) {
-        return MICROS_IPC_ERROR_ARGUMENT;
+        return IPC_ERROR_ARGUMENT;
     }
     thread = (struct micros_thread_handle){
         .slot = (uint16_t)thread_slot,
         .generation = fixture->objects.threads[thread_slot].generation,
     };
-    error = micros_thread_scheduler_hold(&fixture->objects, thread);
+    error = thread_scheduler_hold(&fixture->objects, thread);
     if (error == KERNEL_OBJECT_OK) {
-        return MICROS_IPC_OK;
+        return IPC_OK;
     }
     return error == KERNEL_OBJECT_ERROR_STATE
-        ? MICROS_IPC_ERROR_STATE
-        : MICROS_IPC_ERROR_INVARIANT;
+        ? IPC_ERROR_STATE
+        : IPC_ERROR_INVARIANT;
 }
 
 static enum micros_ipc_error release_acceptance_owned_threads(
@@ -66,23 +66,23 @@ static enum micros_ipc_error release_acceptance_owned_threads(
 
     for (index = 0; index < owned_count; ++index) {
         if (
-            micros_thread_scheduler_remove(
+            thread_scheduler_remove(
                 &fixture->objects,
                 owned_threads[index]
             ) != KERNEL_OBJECT_OK
-            || micros_thread_detach_execution_context(
+            || thread_detach_execution_context(
                 &fixture->objects,
                 owned_threads[index]
             ) != KERNEL_OBJECT_OK
-            || micros_thread_release(
+            || thread_release(
                 &fixture->objects,
                 owned_threads[index]
             ) != KERNEL_OBJECT_OK
         ) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            return IPC_ERROR_INVARIANT;
         }
     }
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }
 
 static enum micros_ipc_error recreate_acceptance_thread_slots(
@@ -107,20 +107,20 @@ static enum micros_ipc_error recreate_acceptance_thread_slots(
             + owned_threads[index].slot * UINT64_C(0x00008000);
 
         if (
-            micros_thread_create(
+            thread_create(
                 &fixture->objects,
                 new_process,
                 &thread
             ) != KERNEL_OBJECT_OK
             || thread.slot != owned_threads[index].slot
-            || micros_thread_attach_execution_context(
+            || thread_attach_execution_context(
                 &fixture->objects,
                 thread,
                 stack_bottom,
-                stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
+                stack_bottom + THREAD_KERNEL_STACK_SIZE,
                 &context
             ) != KERNEL_OBJECT_OK
-            || micros_thread_scheduler_admit(
+            || thread_scheduler_admit(
                 &fixture->objects,
                 (struct micros_hart_handle){0, 1},
                 thread,
@@ -128,13 +128,13 @@ static enum micros_ipc_error recreate_acceptance_thread_slots(
                 100,
                 true
             ) != KERNEL_OBJECT_OK
-            || micros_thread_scheduler_hold(&fixture->objects, thread)
+            || thread_scheduler_hold(&fixture->objects, thread)
                 != KERNEL_OBJECT_OK
         ) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            return IPC_ERROR_INVARIANT;
         }
     }
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }
 
 static enum micros_ipc_error production_reuse_process(
@@ -147,20 +147,20 @@ static enum micros_ipc_error production_reuse_process(
     struct micros_thread_handle owned_threads[2];
     size_t owned_count = 0;
     size_t index;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
 
     if (
-        process_slot >= MICROS_PROCESS_CAPACITY
+        process_slot >= PROCESS_CAPACITY
         || fixture->objects.processes[process_slot].slot_state
             != KERNEL_OBJECT_SLOT_LIVE
     ) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
     old_process = (struct micros_process_handle){
         .slot = (uint16_t)process_slot,
         .generation = fixture->objects.processes[process_slot].generation,
     };
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         const struct micros_thread *thread = &fixture->objects.threads[index];
 
         if (
@@ -171,7 +171,7 @@ static enum micros_ipc_error production_reuse_process(
                 owned_count
                     >= sizeof(owned_threads) / sizeof(owned_threads[0])
             ) {
-                return MICROS_IPC_ERROR_INVARIANT;
+                return IPC_ERROR_INVARIANT;
             }
             owned_threads[owned_count] =
                 (struct micros_thread_handle){
@@ -181,34 +181,34 @@ static enum micros_ipc_error production_reuse_process(
             ++owned_count;
         }
     }
-    if (release_acceptance_owned_threads(fixture, owned_threads, owned_count) != MICROS_IPC_OK) {
-        return MICROS_IPC_ERROR_INVARIANT;
+    if (release_acceptance_owned_threads(fixture, owned_threads, owned_count) != IPC_OK) {
+        return IPC_ERROR_INVARIANT;
     }
     if (
-        micros_process_release(&fixture->objects, old_process)
+        process_release(&fixture->objects, old_process)
             != KERNEL_OBJECT_OK
-        || micros_process_create(&fixture->objects, &new_process)
+        || process_create(&fixture->objects, &new_process)
             != KERNEL_OBJECT_OK
         || new_process.slot != process_slot
-        || micros_endpoint_reserve(
+        || endpoint_reserve(
             &fixture->registry,
             &fixture->objects,
             new_process,
             &endpoint
-        ) != MICROS_ENDPOINT_OK
-        || micros_endpoint_install_profile(
+        ) != ENDPOINT_OK
+        || endpoint_install_profile(
             &fixture->registry,
             &fixture->objects,
             new_process,
             MODEL_FULL_PROFILE
-        ) != MICROS_ENDPOINT_OK
-        || micros_endpoint_activate(
+        ) != ENDPOINT_OK
+        || endpoint_activate(
             &fixture->registry,
             &fixture->objects,
             endpoint
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
     return recreate_acceptance_thread_slots(fixture, new_process, owned_threads, owned_count);
 }
@@ -216,13 +216,13 @@ static enum micros_ipc_error production_reuse_process(
 static enum micros_ipc_error production_close_reuse(
     struct ipc_model_test_context *fixture,
     size_t process_slot,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     enum micros_ipc_error error =
-        micros_ipc_endpoint_close(&fixture->registry, &fixture->objects, endpoint);
+        ipc_endpoint_close(&fixture->registry, &fixture->objects, endpoint);
 
-    if (error != MICROS_IPC_OK) {
+    if (error != IPC_OK) {
         return error;
     }
     return production_reuse_process(fixture, process_slot);
@@ -237,7 +237,7 @@ enum micros_ipc_error ipc_model_production_execute_action(
 
     if (
         action->operation != MODEL_OPERATION_CLOSE_REUSE
-        && action->thread_slot < MICROS_THREAD_CAPACITY
+        && action->thread_slot < THREAD_CAPACITY
         && fixture->objects.threads[action->thread_slot].slot_state
             == KERNEL_OBJECT_SLOT_LIVE
     ) {
@@ -251,7 +251,7 @@ enum micros_ipc_error ipc_model_production_execute_action(
     }
     switch (action->operation) {
     case MODEL_OPERATION_SEND:
-        return micros_ipc_send(
+        return ipc_send(
             &fixture->registry,
             &fixture->objects,
             thread,
@@ -259,7 +259,7 @@ enum micros_ipc_error ipc_model_production_execute_action(
             action->message
         );
     case MODEL_OPERATION_RECEIVE:
-        return micros_ipc_receive(
+        return ipc_receive(
             &fixture->registry,
             &fixture->objects,
             thread,
@@ -267,7 +267,7 @@ enum micros_ipc_error ipc_model_production_execute_action(
             action->buffer
         );
     case MODEL_OPERATION_CALL:
-        return micros_ipc_call(
+        return ipc_call(
             &fixture->registry,
             &fixture->objects,
             thread,
@@ -284,7 +284,7 @@ enum micros_ipc_error ipc_model_production_execute_action(
             action->message
         );
     case MODEL_OPERATION_REPLY_RECEIVE:
-        return micros_ipc_reply_receive(
+        return ipc_reply_receive(
             &fixture->registry,
             &fixture->objects,
             thread,
@@ -294,7 +294,7 @@ enum micros_ipc_error ipc_model_production_execute_action(
             action->buffer
         );
     case MODEL_OPERATION_NOTIFY:
-        return micros_ipc_notify(
+        return ipc_notify(
             &fixture->registry,
             &fixture->objects,
             thread,
@@ -302,7 +302,7 @@ enum micros_ipc_error ipc_model_production_execute_action(
             action->value
         );
     case MODEL_OPERATION_KERNEL_NOTIFY:
-        return micros_ipc_inject_kernel_notification(
+        return ipc_inject_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             action->endpoint,
@@ -319,6 +319,6 @@ enum micros_ipc_error ipc_model_production_execute_action(
             action->endpoint
         );
     default:
-        return MICROS_IPC_ERROR_ARGUMENT;
+        return IPC_ERROR_ARGUMENT;
     }
 }

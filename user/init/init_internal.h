@@ -1,5 +1,5 @@
-#ifndef MICROS_USER_INIT_INTERNAL_H
-#define MICROS_USER_INIT_INTERNAL_H
+#ifndef USER_INIT_INTERNAL_H
+#define USER_INIT_INTERNAL_H
 
 #include <stdbool.h>
 

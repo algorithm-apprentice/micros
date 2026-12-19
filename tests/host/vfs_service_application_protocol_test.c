@@ -47,7 +47,7 @@ static bool public_constants_are_exact(void) {
 }
 
 static bool application_protocol_is_exact(struct vfs_service_test_context *context) {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         vfs_service_test_request_message(context, VFS_MESSAGE_OPEN);
     struct vfs_request decoded;
     struct vfs_result_action result = {
@@ -58,7 +58,7 @@ static bool application_protocol_is_exact(struct vfs_service_test_context *conte
         .descriptor = 3,
         .mode = RAMFS_MODE_REGULAR | UINT32_C(0644),
     };
-    struct micros_ipc_message reply;
+    struct ipc_message reply;
 
     vfs_service_test_write_u32_le(&message.payload[8], 7);
     vfs_service_test_write_u32_le(&message.payload[12], 10);
@@ -122,7 +122,7 @@ bool vfs_service_public_constants_run(struct vfs_service_test_context *context) 
 }
 
 bool vfs_service_application_protocol_run(struct vfs_service_test_context *context) {
-    struct micros_ipc_message message = vfs_service_test_request_message(context, VFS_MESSAGE_LSEEK);
+    struct ipc_message message = vfs_service_test_request_message(context, VFS_MESSAGE_LSEEK);
     struct vfs_request request;
 
     vfs_service_test_write_u32_le(&message.payload[8], 6);

@@ -109,7 +109,7 @@ void scheduler_model_queue_tail(
     ) {
         if (model->threads[current].priority > priority) {
             model->threads[current].flags |=
-                MICROS_THREAD_RTS_PREEMPTED;
+                THREAD_RTS_PREEMPTED;
             scheduler_model_queue_remove(
                 model,
                 hart,
@@ -134,7 +134,7 @@ static size_t pick_ready(
 
     for (
         priority = 0;
-        priority < MICROS_SCHEDULER_PRIORITY_COUNT;
+        priority < SCHEDULER_PRIORITY_COUNT;
         ++priority
     ) {
         if (model->harts[hart].queue_counts[priority] != 0) {
@@ -154,7 +154,7 @@ bool scheduler_model_admit(
 )
 {
     enum kernel_object_error error =
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects,
             fixture->harts[hart],
             fixture->threads[slot],
@@ -183,7 +183,7 @@ bool scheduler_model_plan_and_commit(
     size_t hart
 )
 {
-    struct micros_scheduler_return_plan plan;
+    struct scheduler_return_plan plan;
     size_t old_current = model->harts[hart].current;
     size_t selected;
 
@@ -201,13 +201,13 @@ bool scheduler_model_plan_and_commit(
         old_current != MODEL_NONE
         && (
             model->threads[old_current].flags
-            & MICROS_THREAD_RTS_PREEMPTED
+            & THREAD_RTS_PREEMPTED
         ) != 0
     ) {
         struct model_thread *current =
             &model->threads[old_current];
 
-        current->flags &= ~MICROS_THREAD_RTS_PREEMPTED;
+        current->flags &= ~THREAD_RTS_PREEMPTED;
         if (current->flags == 0) {
             if (current->remaining == 0) {
                 queue_tail_without_preemption(
@@ -236,9 +236,9 @@ bool scheduler_model_plan_and_commit(
             &model->threads[selected];
 
         scheduler_model_queue_remove(model, hart, candidate->priority, selected);
-        candidate->flags |= MICROS_THREAD_RTS_NO_QUANTUM;
+        candidate->flags |= THREAD_RTS_NO_QUANTUM;
         candidate->remaining = candidate->quantum;
-        candidate->flags &= ~MICROS_THREAD_RTS_NO_QUANTUM;
+        candidate->flags &= ~THREAD_RTS_NO_QUANTUM;
         queue_tail_without_preemption(
             model,
             hart,
@@ -254,7 +254,7 @@ bool scheduler_model_plan_and_commit(
         return false;
     }
     if (selected == MODEL_NONE) {
-        if (plan.action != MICROS_SCHEDULER_RETURN_ENTER_IDLE) {
+        if (plan.action != SCHEDULER_RETURN_ENTER_IDLE) {
             return false;
         }
         ++model->coverage.return_idle;
@@ -265,7 +265,7 @@ bool scheduler_model_plan_and_commit(
     } else if (selected == old_current) {
         if (
             plan.action
-                != MICROS_SCHEDULER_RETURN_KEEP_CURRENT
+                != SCHEDULER_RETURN_KEEP_CURRENT
         ) {
             return false;
         }
@@ -273,7 +273,7 @@ bool scheduler_model_plan_and_commit(
     } else {
         if (
             plan.action
-                != MICROS_SCHEDULER_RETURN_SELECT_THREAD
+                != SCHEDULER_RETURN_SELECT_THREAD
         ) {
             return false;
         }

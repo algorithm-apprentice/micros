@@ -18,9 +18,9 @@
         } \
     } while (false)
 
-static const micros_endpoint_t first_endpoint =
+static const endpoint_t first_endpoint =
     UINT32_C(0x00002007);
-static const micros_endpoint_t second_endpoint =
+static const endpoint_t second_endpoint =
     UINT32_C(0x00002008);
 
 static bool attach_arguments_are_rejected(
@@ -64,9 +64,9 @@ static bool attach_processes_and_idempotence(
 )
 {
     const size_t first_slot = first_endpoint
-        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
     const size_t second_slot = second_endpoint
-        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
     enum vfs_trusted_result result;
 
     EXPECT_TRUE(
@@ -112,7 +112,7 @@ static bool attach_processes_and_idempotence(
     EXPECT_TRUE(
         vfs_attach_console(
             &context->state,
-            first_endpoint + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS),
+            first_endpoint + (UINT32_C(1) << ENDPOINT_SLOT_BITS),
             0,
             &result
         ) == VFS_CORE_OK
@@ -142,7 +142,7 @@ static bool descriptor_sharing_and_collision_are_exact(
 )
 {
     const size_t second_slot = second_endpoint
-        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
     enum vfs_trusted_result result;
 
     EXPECT_TRUE(
@@ -185,9 +185,9 @@ static bool detach_processes_and_idempotence_are_exact(
 )
 {
     const size_t first_slot = first_endpoint
-        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
     const size_t second_slot = second_endpoint
-        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
     enum vfs_trusted_result result;
 
     EXPECT_TRUE(
@@ -256,7 +256,7 @@ bool vfs_core_process_attach_share_detach_run(
 
 static bool find_process_slot(
     const struct micros_vfs_state *state,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     size_t *process_slot
 )
 {
@@ -281,7 +281,7 @@ static bool find_process_slot(
 
 static bool open_path_for_process(
     struct vfs_core_test_context *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     const char *path,
     uint32_t expected_descriptor,
     uint16_t *open_file_reference
@@ -301,12 +301,12 @@ static bool open_path_for_process(
     request.grant = vfs_test_fixture_add_application_grant(
         &context->fixture,
         endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         (const uint8_t *)path,
         request.path_length
     );
     if (
-        request.grant == MICROS_GRANT_NONE
+        request.grant == GRANT_NONE
         || vfs_handle_request(
             &context->state,
             &request,
@@ -332,7 +332,7 @@ static bool open_path_for_process(
 
 static bool close_process_descriptor(
     struct vfs_core_test_context *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint32_t descriptor
 )
 {

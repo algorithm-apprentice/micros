@@ -211,11 +211,11 @@ static bool path_op(
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, type);
     size_t len = strlen(path) + 1U;
-    micros_grant_t g = vfs_test_fixture_add_application_grant(
-        &h->vfs.fixture, h->vfs.application_endpoint, MICROS_GRANT_PERMISSION_READ,
+    grant_t g = vfs_test_fixture_add_application_grant(
+        &h->vfs.fixture, h->vfs.application_endpoint, GRANT_PERMISSION_READ,
         (const uint8_t *)path, len
     );
-    CHECK(g != MICROS_GRANT_NONE);
+    CHECK(g != GRANT_NONE);
     req.grant = g;
     req.path_length = (uint32_t)len;
     req.open_flags = open_flags;
@@ -239,10 +239,10 @@ static bool two_path_op(
     size_t l2 = strlen(p2) + 1U;
     memcpy(buf, p1, l1);
     memcpy(buf + l1, p2, l2);
-    micros_grant_t g = vfs_test_fixture_add_application_grant(
-        &h->vfs.fixture, h->vfs.application_endpoint, MICROS_GRANT_PERMISSION_READ, buf, l1 + l2
+    grant_t g = vfs_test_fixture_add_application_grant(
+        &h->vfs.fixture, h->vfs.application_endpoint, GRANT_PERMISSION_READ, buf, l1 + l2
     );
-    CHECK(g != MICROS_GRANT_NONE);
+    CHECK(g != GRANT_NONE);
     req.grant = g;
     req.path_length = (uint32_t)l1;
     req.count = (uint32_t)l2;
@@ -276,11 +276,11 @@ static bool mount_fs(
     }
     w.target_len = (uint32_t)strlen(target);
     strcpy(w.target, target);
-    micros_grant_t g = vfs_test_fixture_add_application_grant(
-        &h->vfs.fixture, h->vfs.application_endpoint, MICROS_GRANT_PERMISSION_READ,
+    grant_t g = vfs_test_fixture_add_application_grant(
+        &h->vfs.fixture, h->vfs.application_endpoint, GRANT_PERMISSION_READ,
         (const uint8_t *)&w, sizeof(w)
     );
-    CHECK(g != MICROS_GRANT_NONE);
+    CHECK(g != GRANT_NONE);
     req.grant = g;
     req.path_length = sizeof(w);
     bool ok = vfs_call(h, &req, &act);
@@ -305,11 +305,11 @@ static bool write_all(struct storage_harness *h, uint32_t fd, const uint8_t *src
         }
         struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_WRITE);
         struct vfs_result_action act;
-        micros_grant_t g = vfs_test_fixture_add_application_grant(
-            &h->vfs.fixture, h->vfs.application_endpoint, MICROS_GRANT_PERMISSION_READ,
+        grant_t g = vfs_test_fixture_add_application_grant(
+            &h->vfs.fixture, h->vfs.application_endpoint, GRANT_PERMISSION_READ,
             src + done, step
         );
-        CHECK(g != MICROS_GRANT_NONE);
+        CHECK(g != GRANT_NONE);
         req.descriptor = fd;
         req.grant = g;
         req.count = (uint32_t)step;
@@ -334,11 +334,11 @@ static bool read_all(struct storage_harness *h, uint32_t fd, uint8_t *dst, size_
         }
         struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_READ);
         struct vfs_result_action act;
-        micros_grant_t g = vfs_test_fixture_add_application_grant(
-            &h->vfs.fixture, h->vfs.application_endpoint, MICROS_GRANT_PERMISSION_WRITE,
+        grant_t g = vfs_test_fixture_add_application_grant(
+            &h->vfs.fixture, h->vfs.application_endpoint, GRANT_PERMISSION_WRITE,
             dst + done, step
         );
-        CHECK(g != MICROS_GRANT_NONE);
+        CHECK(g != GRANT_NONE);
         req.descriptor = fd;
         req.grant = g;
         req.count = (uint32_t)step;
@@ -617,12 +617,12 @@ static bool test_multidisk_vfat_and_ext2_full_lifecycle(void)
         bw.index = MICROS_BLKCTL_LOOP_AUTO;
         strcpy(bw.path, "/lp.img");
         bw.path_len = 7U;
-        micros_grant_t bg = vfs_test_fixture_add_application_grant(
+        grant_t bg = vfs_test_fixture_add_application_grant(
             &h.vfs.fixture, h.vfs.application_endpoint,
-            MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE,
             (const uint8_t *)&bw, sizeof(bw)
         );
-        CHECK(bg != MICROS_GRANT_NONE);
+        CHECK(bg != GRANT_NONE);
         breq.grant = bg;
         breq.path_length = sizeof(bw);
         CHECK(vfs_call(&h, &breq, &act) && act.result == VFS_RESULT_OK);
@@ -642,7 +642,7 @@ static bool test_multidisk_vfat_and_ext2_full_lifecycle(void)
         bw.index = 0U;
         bg = vfs_test_fixture_add_application_grant(
             &h.vfs.fixture, h.vfs.application_endpoint,
-            MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE,
             (const uint8_t *)&bw, sizeof(bw)
         );
         breq.grant = bg;
@@ -658,7 +658,7 @@ static bool test_multidisk_vfat_and_ext2_full_lifecycle(void)
         bw.path_len = 10U;
         bg = vfs_test_fixture_add_application_grant(
             &h.vfs.fixture, h.vfs.application_endpoint,
-            MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE,
             (const uint8_t *)&bw, sizeof(bw)
         );
         breq.grant = bg;
@@ -671,7 +671,7 @@ static bool test_multidisk_vfat_and_ext2_full_lifecycle(void)
         bw.index = 0U;
         bg = vfs_test_fixture_add_application_grant(
             &h.vfs.fixture, h.vfs.application_endpoint,
-            MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE,
             (const uint8_t *)&bw, sizeof(bw)
         );
         breq.grant = bg;
@@ -715,10 +715,10 @@ static bool pread_fd(
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_MAP_IO);
     struct vfs_result_action act;
-    micros_grant_t g = vfs_test_fixture_add_application_grant(
-        &h->vfs.fixture, h->vfs.application_endpoint, MICROS_GRANT_PERMISSION_WRITE, dst, len
+    grant_t g = vfs_test_fixture_add_application_grant(
+        &h->vfs.fixture, h->vfs.application_endpoint, GRANT_PERMISSION_WRITE, dst, len
     );
-    CHECK(g != MICROS_GRANT_NONE);
+    CHECK(g != GRANT_NONE);
     req.command = VFS_MAP_IO_PREAD;
     req.argument = VFS_MAP_IO_USER_FD;
     req.descriptor = fd;
@@ -753,10 +753,10 @@ static bool pwrite_fd(
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_MAP_IO);
     struct vfs_result_action act;
-    micros_grant_t g = vfs_test_fixture_add_application_grant(
-        &h->vfs.fixture, h->vfs.application_endpoint, MICROS_GRANT_PERMISSION_READ, src, len
+    grant_t g = vfs_test_fixture_add_application_grant(
+        &h->vfs.fixture, h->vfs.application_endpoint, GRANT_PERMISSION_READ, src, len
     );
-    CHECK(g != MICROS_GRANT_NONE);
+    CHECK(g != GRANT_NONE);
     req.command = VFS_MAP_IO_PWRITE;
     req.argument = VFS_MAP_IO_USER_FD | (do_fsync ? VFS_MAP_IO_FSYNC : 0U);
     req.descriptor = fd;
@@ -799,22 +799,22 @@ static bool unveil_op(
 )
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_UNVEIL);
-    micros_grant_t g = MICROS_GRANT_NONE;
+    grant_t g = GRANT_NONE;
 
     req.mode = perms;
     req.command = flags;
     if (path != NULL) {
         size_t plen = strlen(path) + 1U;
         g = vfs_test_fixture_add_application_grant(
-            &h->vfs.fixture, h->vfs.application_endpoint, MICROS_GRANT_PERMISSION_READ,
+            &h->vfs.fixture, h->vfs.application_endpoint, GRANT_PERMISSION_READ,
             (const uint8_t *)path, plen
         );
-        CHECK(g != MICROS_GRANT_NONE);
+        CHECK(g != GRANT_NONE);
         req.grant = g;
         req.path_length = (uint32_t)plen;
     }
     bool ok = vfs_call(h, &req, act);
-    if (g != MICROS_GRANT_NONE) {
+    if (g != GRANT_NONE) {
         CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
     }
     return ok;
@@ -829,12 +829,12 @@ static bool blkctl_op(
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_BLKCTL);
     w->op = cmd;
-    micros_grant_t g = vfs_test_fixture_add_application_grant(
+    grant_t g = vfs_test_fixture_add_application_grant(
         &h->vfs.fixture, h->vfs.application_endpoint,
-        MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE,
         (const uint8_t *)w, sizeof(*w)
     );
-    CHECK(g != MICROS_GRANT_NONE);
+    CHECK(g != GRANT_NONE);
     req.grant = g;
     req.path_length = (uint32_t)sizeof(*w);
     bool ok = vfs_call(h, &req, act);

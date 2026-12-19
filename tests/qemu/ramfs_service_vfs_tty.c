@@ -3,7 +3,7 @@
 
 static bool vfs_tty_result_matches(
     struct vfs_service_fixture *fixture,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     uint32_t request_type,
     struct vfs_tty_result *result
 )
@@ -38,12 +38,12 @@ static bool vfs_call_tty(
     struct vfs_service_fixture *fixture,
     uint32_t type,
     uint64_t request_id,
-    micros_grant_t grant,
+    grant_t grant,
     uint64_t count,
     struct vfs_tty_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     vfs_clear_bytes(&message, sizeof(message));
     message.type = type;
@@ -62,7 +62,7 @@ static bool vfs_call_tty(
     }
     return (
         micros_runtime_call(fixture->vfs_tty_endpoint, &message)
-            == MICROS_SYSCALL_ABI_OK
+            == SYSCALL_ABI_OK
         && vfs_tty_result_matches(fixture, &message, type, result)
         && result->request_id == request_id
     );
@@ -73,21 +73,21 @@ static bool vfs_receive_tty_events(
     uint64_t *events
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     uint64_t observed;
 
     vfs_clear_bytes(&message, sizeof(message));
     if (
         events == NULL
-        || micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
-            != MICROS_SYSCALL_ABI_OK
+        || micros_runtime_receive(ENDPOINT_ANY, &message)
+            != SYSCALL_ABI_OK
     ) {
         return false;
     }
     observed = vfs_read_u64_le(&message.payload[0]);
     if (
         message.source != fixture->vfs_tty_endpoint
-        || message.type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        || message.type != IPC_TYPE_KERNEL_NOTIFICATION
         || message.reply_token != 0
         || observed == 0
         || (
@@ -123,7 +123,7 @@ static bool vfs_collect_tty_write(
                 fixture,
                 TTY_MESSAGE_COLLECT,
                 request_id,
-                MICROS_GRANT_NONE,
+                GRANT_NONE,
                 0,
                 &result
             )
@@ -152,7 +152,7 @@ static bool vfs_wait_for_tty_drain(
     uint64_t events;
 
     for (;;) {
-        if (!vfs_call_tty(fixture, TTY_TEST_MESSAGE_DRAIN, UINT64_C(2), MICROS_GRANT_NONE, 0, &result)
+        if (!vfs_call_tty(fixture, TTY_TEST_MESSAGE_DRAIN, UINT64_C(2), GRANT_NONE, 0, &result)
             || result.transferred_count != 0) {
             return false;
         }
@@ -176,7 +176,7 @@ bool vfs_write_pass_marker(
 {
     static const uint8_t marker[] = MICROS_RAMFS_TEST_PASS;
     struct vfs_tty_result result;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     bool write_ok;
     bool revoke_ok;
 
@@ -190,9 +190,9 @@ bool vfs_write_pass_marker(
             fixture->vfs_tty_endpoint,
             (uintptr_t)fixture->vfs_tty_buffer,
             sizeof(fixture->vfs_tty_buffer),
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -215,7 +215,7 @@ bool vfs_write_pass_marker(
         && vfs_wait_for_tty_drain(fixture)
     );
     revoke_ok = (
-        micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK
+        micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK
     );
     return write_ok && revoke_ok;
 }

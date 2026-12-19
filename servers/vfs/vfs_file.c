@@ -16,10 +16,10 @@ static bool request_vm(
     enum vm_file_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     vm_file_encode_request(&message, request);
-    return micros_runtime_call(state->vm_endpoint, &message) == MICROS_SYSCALL_ABI_OK
+    return micros_runtime_call(state->vm_endpoint, &message) == SYSCALL_ABI_OK
         && vm_file_decode_result(&message, state->vm_endpoint, request, result);
 }
 
@@ -52,7 +52,7 @@ static bool reply_file_application(
 }
 
 static enum micros_vfs_result validate_file_application(
-    const struct micros_ipc_message *message, struct vfs_request *request, uint64_t *file_offset
+    const struct ipc_message *message, struct vfs_request *request, uint64_t *file_offset
 )
 {
     const uint8_t *data = message->payload;
@@ -126,7 +126,7 @@ static bool start_file_mapping(
 static bool dispatch_application_file(
     struct micros_vfs_state *state, struct vfs_file_pending *pending,
     const struct micros_vfs_io *io,
-    const struct micros_ipc_message *message, struct vfs_service_reply_action *action
+    const struct ipc_message *message, struct vfs_service_reply_action *action
 )
 {
     struct vfs_request request;
@@ -198,12 +198,12 @@ static bool read_file_page(
         }
     } else {
         grant_result = io->backend_grant_create(io->context, state->ramfs_endpoint,
-            page, count, MICROS_GRANT_PERMISSION_WRITE, &read.grant);
+            page, count, GRANT_PERMISSION_WRITE, &read.grant);
         if (grant_result == VFS_BACKEND_GRANT_CAPACITY) {
             *result = VM_FILE_NO_SPACE;
             return true;
         }
-        if (grant_result != VFS_BACKEND_GRANT_OK || read.grant == MICROS_GRANT_NONE || read.grant == 0) {
+        if (grant_result != VFS_BACKEND_GRANT_OK || read.grant == GRANT_NONE || read.grant == 0) {
             return false;
         }
         called = io->ramfs_call(io->context, &read, &response) == VFS_BACKEND_OK;
@@ -228,7 +228,7 @@ static bool read_file_page(
 static bool complete_file_mapping(
     struct micros_vfs_state *state, struct vfs_file_pending *pending,
     const struct micros_vfs_io *io, uint8_t page[VM_FILE_PAGE_SIZE],
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct vfs_service_reply_action *action
 )
 {
@@ -261,13 +261,13 @@ static bool complete_file_mapping(
     }
     if (complete.result == VM_FILE_OK) {
         enum vfs_backend_grant_result grant = io->backend_grant_create(io->context, state->vm_endpoint,
-            page, VM_FILE_PAGE_SIZE, MICROS_GRANT_PERMISSION_READ, &complete.grant);
+            page, VM_FILE_PAGE_SIZE, GRANT_PERMISSION_READ, &complete.grant);
 
         if (grant == VFS_BACKEND_GRANT_CAPACITY) {
             complete.result = VM_FILE_NO_SPACE;
             complete.grant = 0;
         } else if (grant != VFS_BACKEND_GRANT_OK || complete.grant == 0
-            || complete.grant == MICROS_GRANT_NONE) {
+            || complete.grant == GRANT_NONE) {
             return false;
         }
     }
@@ -288,7 +288,7 @@ static bool complete_file_mapping(
 bool vfs_file_handle(
     struct micros_vfs_state *state, struct vfs_file_pending *pending,
     const struct micros_vfs_io *io, uint8_t page[VM_FILE_PAGE_SIZE],
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct vfs_service_reply_action *action
 )
 {
@@ -296,7 +296,7 @@ bool vfs_file_handle(
         || state->phase != VFS_PHASE_MOUNTED) {
         return false;
     }
-    if (message->type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION && message->source == state->vm_endpoint) {
+    if (message->type == IPC_TYPE_KERNEL_NOTIFICATION && message->source == state->vm_endpoint) {
         return complete_file_mapping(state, pending, io, page, message, action);
     }
     return dispatch_application_file(state, pending, io, message, action);
@@ -304,7 +304,7 @@ bool vfs_file_handle(
 
 bool vfs_file_release_process(
     struct micros_vfs_state *state, struct vfs_file_pending *pending,
-    micros_endpoint_t application
+    endpoint_t application
 )
 {
     const struct vm_file_request request = {.command = VM_FILE_EXIT, .application = application};

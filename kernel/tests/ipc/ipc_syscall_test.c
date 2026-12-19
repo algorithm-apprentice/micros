@@ -1,6 +1,6 @@
 #include "kernel/tests/ipc/ipc_syscall_test_internal.h"
 
-_Noreturn void micros_ipc_syscall_runtime_run_self_test(void)
+_Noreturn void ipc_syscall_runtime_run_self_test(void)
 {
     struct ipc_syscall_test_context *fixture = ipc_syscall_test_context_get();
     struct ipc_syscall_setup_state state;
@@ -11,19 +11,19 @@ _Noreturn void micros_ipc_syscall_runtime_run_self_test(void)
     }
     __asm__ volatile("fence.i" : : : "memory");
     if (
-        micros_scheduler_initialize(IPC_SYSCALL_TEST_TIMER_INTERVAL)
-            != MICROS_SCHEDULER_OK
-        || micros_scheduler_admit(
+        scheduler_initialize(IPC_SYSCALL_TEST_TIMER_INTERVAL)
+            != SCHEDULER_OK
+        || scheduler_admit(
             fixture->threads[IPC_SYSCALL_CLIENT],
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             UINT64_MAX
-        ) != MICROS_SCHEDULER_OK
-        || micros_scheduler_admit(
+        ) != SCHEDULER_OK
+        || scheduler_admit(
             fixture->threads[IPC_SYSCALL_SERVER],
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             UINT64_MAX
-        ) != MICROS_SCHEDULER_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        ) != SCHEDULER_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
     ) {
         ipc_syscall_test_setup_failure(saved_status);
     }
@@ -36,7 +36,7 @@ _Noreturn void micros_ipc_syscall_runtime_run_self_test(void)
           "=r"(micros_ipc_syscall_test_saved_tp)
     );
     (void)saved_status;
-    (void)micros_scheduler_start();
+    (void)scheduler_start();
 
     ipc_syscall_test_setup_failure(saved_status);
 }

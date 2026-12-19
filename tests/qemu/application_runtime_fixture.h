@@ -30,9 +30,9 @@ extern const struct micros_application_test_image
 bool vm_application_test_fill_page(
     size_t page_index,
     uint8_t *page,
-    micros_endpoint_t pm_endpoint,
-    micros_endpoint_t metadata_peer,
-    micros_endpoint_t vm_endpoint
+    endpoint_t pm_endpoint,
+    endpoint_t metadata_peer,
+    endpoint_t vm_endpoint
 );
 bool vm_application_test_stack_pointer(uint64_t *stack_pointer);
 

@@ -152,7 +152,7 @@ static enum micros_vfs_result validate_descriptor_request(const struct vfs_reque
                 ? VFS_RESULT_OK : VFS_RESULT_MALFORMED;
         }
         if (request->count != sizeof(struct vfs_stat_info)
-            || request->grant == 0 || request->grant == MICROS_GRANT_NONE
+            || request->grant == 0 || request->grant == GRANT_NONE
             || UINT64_MAX - request->grant_offset < request->count) {
             return VFS_RESULT_MALFORMED;
         }
@@ -168,7 +168,7 @@ static enum micros_vfs_result validate_descriptor_request(const struct vfs_reque
             || request->argument != 0
             || request->seek_offset != 0
             || request->grant == 0
-            || request->grant == MICROS_GRANT_NONE
+            || request->grant == GRANT_NONE
             || request->count != sizeof(struct vfs_statvfs)
             || UINT64_MAX - request->grant_offset < request->count
         ) {

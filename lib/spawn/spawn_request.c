@@ -45,7 +45,7 @@ static bool spawn_request_string_bytes_are_canonical(
 
     if (
         size == 0
-        || size > MICROS_SPAWN_STRING_SIZE_MAX
+        || size > SPAWN_STRING_SIZE_MAX
         || bytes[size - 1] != 0
         || (require_nonempty && size == 1)
     ) {
@@ -76,7 +76,7 @@ static bool spawn_request_decode_string_reference(
     size_t expected_offset,
     bool require_nonempty,
     bool environment,
-    struct micros_spawn_string_reference *reference,
+    struct spawn_string_reference *reference,
     size_t *next_offset
 )
 {
@@ -111,18 +111,18 @@ static bool spawn_request_decode_header(
 )
 {
     if (
-        byte_count < MICROS_SPAWN_REQUEST_SIZE_MIN
-        || byte_count > MICROS_SPAWN_REQUEST_SIZE_MAX
-        || spawn_request_read_u32_le(&bytes[0]) != MICROS_SPAWN_REQUEST_VERSION
+        byte_count < SPAWN_REQUEST_SIZE_MIN
+        || byte_count > SPAWN_REQUEST_SIZE_MAX
+        || spawn_request_read_u32_le(&bytes[0]) != SPAWN_REQUEST_VERSION
         || spawn_request_read_u32_le(&bytes[4])
-            != MICROS_SPAWN_REQUEST_HEADER_SIZE
+            != SPAWN_REQUEST_HEADER_SIZE
         || spawn_request_read_u32_le(&bytes[8]) != byte_count
         || spawn_request_read_u32_le(&bytes[12]) != 0
         || !spawn_request_bytes_are_zero(&bytes[30], 2)
         || !spawn_request_bytes_are_zero(
-            &bytes[MICROS_SPAWN_HEADER_RESERVED_OFFSET],
-            MICROS_SPAWN_REQUEST_HEADER_SIZE
-                - MICROS_SPAWN_HEADER_RESERVED_OFFSET
+            &bytes[SPAWN_HEADER_RESERVED_OFFSET],
+            SPAWN_REQUEST_HEADER_SIZE
+                - SPAWN_HEADER_RESERVED_OFFSET
         )
     ) {
         return false;
@@ -130,20 +130,20 @@ static bool spawn_request_decode_header(
 
     decoded->total_size = (uint32_t)byte_count;
     decoded->argument_count = spawn_request_read_u16_le(
-        &bytes[MICROS_SPAWN_ARGUMENT_COUNT_OFFSET]
+        &bytes[SPAWN_ARGUMENT_COUNT_OFFSET]
     );
     decoded->environment_count = spawn_request_read_u16_le(
-        &bytes[MICROS_SPAWN_ENVIRONMENT_COUNT_OFFSET]
+        &bytes[SPAWN_ENVIRONMENT_COUNT_OFFSET]
     );
     decoded->descriptor_action_count = spawn_request_read_u16_le(
-        &bytes[MICROS_SPAWN_DESCRIPTOR_ACTION_COUNT_OFFSET]
+        &bytes[SPAWN_DESCRIPTOR_ACTION_COUNT_OFFSET]
     );
     return (
         decoded->argument_count != 0
-        && decoded->argument_count <= MICROS_SPAWN_ARGUMENT_CAPACITY
-        && decoded->environment_count <= MICROS_SPAWN_ENVIRONMENT_CAPACITY
+        && decoded->argument_count <= SPAWN_ARGUMENT_CAPACITY
+        && decoded->environment_count <= SPAWN_ENVIRONMENT_CAPACITY
         && decoded->descriptor_action_count
-            <= MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY
+            <= SPAWN_DESCRIPTOR_ACTION_CAPACITY
     );
 }
 
@@ -153,14 +153,14 @@ static bool spawn_request_decode_strings(
     struct micros_spawn_request *decoded
 )
 {
-    size_t cursor = MICROS_SPAWN_REQUEST_HEADER_SIZE;
+    size_t cursor = SPAWN_REQUEST_HEADER_SIZE;
     size_t index;
 
     if (
         !spawn_request_decode_string_reference(
             bytes,
             byte_count,
-            MICROS_SPAWN_PATH_REFERENCE_OFFSET,
+            SPAWN_PATH_REFERENCE_OFFSET,
             cursor,
             true,
             false,
@@ -175,8 +175,8 @@ static bool spawn_request_decode_strings(
         if (!spawn_request_decode_string_reference(
             bytes,
             byte_count,
-            MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET
-                + index * MICROS_SPAWN_STRING_REFERENCE_SIZE,
+            SPAWN_ARGUMENT_REFERENCES_OFFSET
+                + index * SPAWN_STRING_REFERENCE_SIZE,
             cursor,
             index == 0,
             false,
@@ -188,13 +188,13 @@ static bool spawn_request_decode_strings(
     }
     for (
         index = decoded->argument_count;
-        index < MICROS_SPAWN_ARGUMENT_CAPACITY;
+        index < SPAWN_ARGUMENT_CAPACITY;
         ++index
     ) {
         if (!spawn_request_bytes_are_zero(
-            &bytes[MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET
-                + index * MICROS_SPAWN_STRING_REFERENCE_SIZE],
-            MICROS_SPAWN_STRING_REFERENCE_SIZE
+            &bytes[SPAWN_ARGUMENT_REFERENCES_OFFSET
+                + index * SPAWN_STRING_REFERENCE_SIZE],
+            SPAWN_STRING_REFERENCE_SIZE
         )) {
             return false;
         }
@@ -204,8 +204,8 @@ static bool spawn_request_decode_strings(
         if (!spawn_request_decode_string_reference(
             bytes,
             byte_count,
-            MICROS_SPAWN_ENVIRONMENT_REFERENCES_OFFSET
-                + index * MICROS_SPAWN_STRING_REFERENCE_SIZE,
+            SPAWN_ENVIRONMENT_REFERENCES_OFFSET
+                + index * SPAWN_STRING_REFERENCE_SIZE,
             cursor,
             false,
             true,
@@ -217,13 +217,13 @@ static bool spawn_request_decode_strings(
     }
     for (
         index = decoded->environment_count;
-        index < MICROS_SPAWN_ENVIRONMENT_CAPACITY;
+        index < SPAWN_ENVIRONMENT_CAPACITY;
         ++index
     ) {
         if (!spawn_request_bytes_are_zero(
-            &bytes[MICROS_SPAWN_ENVIRONMENT_REFERENCES_OFFSET
-                + index * MICROS_SPAWN_STRING_REFERENCE_SIZE],
-            MICROS_SPAWN_STRING_REFERENCE_SIZE
+            &bytes[SPAWN_ENVIRONMENT_REFERENCES_OFFSET
+                + index * SPAWN_STRING_REFERENCE_SIZE],
+            SPAWN_STRING_REFERENCE_SIZE
         )) {
             return false;
         }
@@ -236,22 +236,22 @@ static bool spawn_request_decode_descriptors(
     struct micros_spawn_request *decoded
 )
 {
-    bool destinations[MICROS_SPAWN_DESCRIPTOR_CAPACITY] = {false};
+    bool destinations[SPAWN_DESCRIPTOR_CAPACITY] = {false};
     size_t index;
 
     for (index = 0; index < decoded->descriptor_action_count; ++index) {
-        struct micros_spawn_descriptor_action *action =
+        struct spawn_descriptor_action *action =
             &decoded->descriptor_actions[index];
-        size_t offset = MICROS_SPAWN_DESCRIPTOR_ACTIONS_OFFSET
-            + index * MICROS_SPAWN_DESCRIPTOR_ACTION_SIZE;
+        size_t offset = SPAWN_DESCRIPTOR_ACTIONS_OFFSET
+            + index * SPAWN_DESCRIPTOR_ACTION_SIZE;
 
         action->source = spawn_request_read_u16_le(&bytes[offset]);
         action->destination = spawn_request_read_u16_le(&bytes[offset + 2]);
         action->operation = spawn_request_read_u32_le(&bytes[offset + 4]);
         if (
-            action->source >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
-            || action->destination >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
-            || action->operation != MICROS_SPAWN_DESCRIPTOR_DUPLICATE
+            action->source >= SPAWN_DESCRIPTOR_CAPACITY
+            || action->destination >= SPAWN_DESCRIPTOR_CAPACITY
+            || action->operation != SPAWN_DESCRIPTOR_DUPLICATE
             || destinations[action->destination]
         ) {
             return false;
@@ -260,13 +260,13 @@ static bool spawn_request_decode_descriptors(
     }
     for (
         index = decoded->descriptor_action_count;
-        index < MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY;
+        index < SPAWN_DESCRIPTOR_ACTION_CAPACITY;
         ++index
     ) {
         if (!spawn_request_bytes_are_zero(
-            &bytes[MICROS_SPAWN_DESCRIPTOR_ACTIONS_OFFSET
-                + index * MICROS_SPAWN_DESCRIPTOR_ACTION_SIZE],
-            MICROS_SPAWN_DESCRIPTOR_ACTION_SIZE
+            &bytes[SPAWN_DESCRIPTOR_ACTIONS_OFFSET
+                + index * SPAWN_DESCRIPTOR_ACTION_SIZE],
+            SPAWN_DESCRIPTOR_ACTION_SIZE
         )) {
             return false;
         }
@@ -274,7 +274,7 @@ static bool spawn_request_decode_descriptors(
     return true;
 }
 
-enum micros_spawn_request_error micros_spawn_request_decode(
+enum spawn_request_error spawn_request_decode(
     const uint8_t *bytes,
     size_t byte_count,
     struct micros_spawn_request *request
@@ -285,16 +285,16 @@ enum micros_spawn_request_error micros_spawn_request_decode(
     struct micros_spawn_request decoded = {0};
 
     if (bytes == NULL || request == NULL) {
-        return MICROS_SPAWN_REQUEST_ERROR_ARGUMENT;
+        return SPAWN_REQUEST_ERROR_ARGUMENT;
     }
     if (
         !spawn_request_decode_header(bytes, byte_count, &decoded)
         || !spawn_request_decode_strings(bytes, byte_count, &decoded)
         || !spawn_request_decode_descriptors(bytes, &decoded)
     ) {
-        return MICROS_SPAWN_REQUEST_ERROR_MALFORMED;
+        return SPAWN_REQUEST_ERROR_MALFORMED;
     }
 
     *request = decoded;
-    return MICROS_SPAWN_REQUEST_OK;
+    return SPAWN_REQUEST_OK;
 }

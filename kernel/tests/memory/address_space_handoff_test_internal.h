@@ -111,7 +111,7 @@ struct micros_address_space_handoff_test_context {
     struct micros_endpoint_registry endpoint_snapshot;
     struct micros_grant_registry grant_snapshot;
     unsigned char
-        kernel_stack_snapshot[MICROS_THREAD_KERNEL_STACK_SIZE];
+        kernel_stack_snapshot[THREAD_KERNEL_STACK_SIZE];
     unsigned char page_table_snapshot[
         HANDOFF_PROCESS_COUNT
     ][3][SV39_PAGE_SIZE];
@@ -133,15 +133,15 @@ struct micros_address_space_handoff_test_context {
         reserved_processes[HANDOFF_RESERVED_PROCESS_COUNT];
     struct micros_process_handle processes[HANDOFF_PROCESS_COUNT];
     struct micros_thread_handle threads[HANDOFF_PROCESS_COUNT];
-    micros_endpoint_t endpoints[HANDOFF_PROCESS_COUNT];
+    endpoint_t endpoints[HANDOFF_PROCESS_COUNT];
     const struct micros_vm_boot_info *handoff_snapshot_info;
     _Alignas(VM_BOOT_INFO_ALIGNMENT)
     struct micros_vm_boot_info snapshot_capture;
     struct vm_boot_summary snapshot_summary;
     struct handoff_syscall_script
         syscall_scripts[HANDOFF_PROCESS_COUNT];
-    micros_grant_t syscall_read_grant;
-    micros_grant_t syscall_write_grant;
+    grant_t syscall_read_grant;
+    grant_t syscall_write_grant;
     enum handoff_syscall_control_action syscall_control_action;
     size_t syscall_control_next;
     volatile enum handoff_test_state test_state;
@@ -150,32 +150,32 @@ struct micros_address_space_handoff_test_context {
     struct micros_kernel_objects *objects;
     struct micros_endpoint_registry *endpoint_registry;
     struct micros_grant_registry *grant_registry;
-    struct micros_bootstrap_control_state tty_bootstrap;
-    struct micros_bootstrap_binding tty_binding;
-    struct micros_bootstrap_manifest_entry tty_entry;
+    struct bootstrap_control_state tty_bootstrap;
+    struct bootstrap_binding tty_binding;
+    struct bootstrap_manifest_entry tty_entry;
     struct micros_process_handle empty_process;
     struct micros_user_context contexts[HANDOFF_PROCESS_COUNT];
     struct micros_user_context observed_context;
-    struct micros_syscall_arguments grant_arguments;
+    struct syscall_arguments grant_arguments;
     struct micros_syscall_context grant_context;
     struct micros_trap_frame grant_frame;
     struct micros_hart grant_hart;
     struct micros_thread thread_snapshot;
-    struct micros_ipc_message message;
-    struct micros_ipc_message observed_message;
+    struct ipc_message message;
+    struct ipc_message observed_message;
     struct frame_owner process_user_owner;
     struct frame_owner retained_owner;
     struct frame_owner saved_owner;
     struct micros_grant_record grant_record;
-    struct micros_user_address_space_tty_uart_plan tty_map_plan;
-    struct micros_user_address_space_tty_uart_plan tty_map_sentinel;
+    struct user_address_space_tty_uart_plan tty_map_plan;
+    struct user_address_space_tty_uart_plan tty_map_sentinel;
     struct tty_handoff mapped_handoff;
     struct tty_handoff mapped_handoff_sentinel;
     struct micros_tty_handoff_runtime_state *tty_runtime;
     struct managed_inventory_context inventory;
-    micros_grant_t read_grant;
-    micros_grant_t write_grant;
-    micros_grant_t device_copy_grant;
+    grant_t read_grant;
+    grant_t write_grant;
+    grant_t device_copy_grant;
     uint64_t *tty_spare_pte;
     uint64_t *tty_uart_pte;
     uint64_t *corrupt_pte;

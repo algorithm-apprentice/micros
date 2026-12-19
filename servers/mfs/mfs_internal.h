@@ -15,7 +15,7 @@ struct mfs_reply {
 struct mfs_request {
     struct mfs_state *state;
     const struct mfs_backend *backend;
-    const struct micros_ipc_message *message;
+    const struct ipc_message *message;
     struct mfs_reply reply;
 };
 

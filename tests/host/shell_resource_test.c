@@ -18,8 +18,8 @@
         } \
     } while (false)
 
-static struct micros_elf_spawn_service_resources baseline;
-static struct micros_elf_spawn_service_resources current;
+static struct elf_spawn_service_resources baseline;
+static struct elf_spawn_service_resources current;
 
 static void reset_resources(void)
 {
@@ -41,7 +41,7 @@ static bool test_empty_head_normalization(void)
     current.uart.output_head = 23;
     current.uart.output_tail = 23;
     EXPECT_TRUE(
-        !micros_elf_spawn_same_service_resources(
+        !elf_spawn_same_service_resources(
             &baseline,
             &current
         )

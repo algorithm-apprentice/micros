@@ -6,10 +6,10 @@
 
 bool vm_server_serve_probe(struct vm_server_context *context)
 {
-    struct micros_ipc_message request;
-    struct micros_ipc_message reply;
+    struct ipc_message request;
+    struct ipc_message reply;
     uint64_t raw_grant;
-    micros_grant_t grant;
+    grant_t grant;
     uint32_t length;
     int probe_index = vm_server_find_service(
         MICROS_VM_HANDOFF_TEST_PROBE_SERVICE_ID
@@ -25,7 +25,7 @@ bool vm_server_serve_probe(struct vm_server_context *context)
             micros_bootstrap_service_config.services[probe_index]
                 .endpoint,
             &request
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || request.source
             != micros_bootstrap_service_config.services[probe_index]
                 .endpoint
@@ -44,7 +44,7 @@ bool vm_server_serve_probe(struct vm_server_context *context)
     ) {
         return false;
     }
-    grant = (micros_grant_t)raw_grant;
+    grant = (grant_t)raw_grant;
     if (
         micros_runtime_grant_copy_from(
             request.source,
@@ -52,7 +52,7 @@ bool vm_server_serve_probe(struct vm_server_context *context)
             0,
             (uintptr_t)context->grant_buffer,
             sizeof(context->grant_buffer)
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -69,7 +69,7 @@ bool vm_server_serve_probe(struct vm_server_context *context)
             0,
             (uintptr_t)context->grant_buffer,
             sizeof(context->grant_buffer)
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -81,7 +81,7 @@ bool vm_server_serve_probe(struct vm_server_context *context)
         VM_HANDOFF_TEST_PAYLOAD_MAGIC
     );
     return micros_runtime_reply(request.reply_token, &reply)
-        == MICROS_SYSCALL_ABI_OK;
+        == SYSCALL_ABI_OK;
 }
 
 #endif

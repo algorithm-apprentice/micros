@@ -80,10 +80,10 @@ bool vfs_core_state_corruption_run(
 {
     struct vfs_request selected;
     struct vfs_result_action action;
-    micros_grant_t destination;
+    grant_t destination;
 
     size_t app_slot = context->application_endpoint
-        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     context->snapshot = context->state;
@@ -155,7 +155,7 @@ bool vfs_core_state_corruption_run(
     destination = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         NULL,
         8
     );

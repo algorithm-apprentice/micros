@@ -50,7 +50,7 @@ static bool decode_vectors(
     if (
         !read_word(page, stack_offset, &value)
         || value == 0
-        || value > MICROS_SPAWN_ARGUMENT_CAPACITY
+        || value > SPAWN_ARGUMENT_CAPACITY
     ) {
         return false;
     }
@@ -62,7 +62,7 @@ static bool decode_vectors(
         return false;
     }
     layout->environment_offset = offset + sizeof(uint64_t);
-    for (count = 0; count <= MICROS_SPAWN_ENVIRONMENT_CAPACITY; ++count) {
+    for (count = 0; count <= SPAWN_ENVIRONMENT_CAPACITY; ++count) {
         offset = layout->environment_offset + count * sizeof(uint64_t);
         if (!read_word(page, offset, &value)) {
             return false;
@@ -71,7 +71,7 @@ static bool decode_vectors(
             break;
         }
     }
-    if (count > MICROS_SPAWN_ENVIRONMENT_CAPACITY) {
+    if (count > SPAWN_ENVIRONMENT_CAPACITY) {
         return false;
     }
     startup->environment_count = count;
@@ -93,14 +93,14 @@ static bool decode_vectors(
 static bool endpoint_value_is_valid(uint64_t value)
 {
     const uint64_t slot_mask =
-        (UINT64_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+        (UINT64_C(1) << ENDPOINT_SLOT_BITS) - 1;
 
     return (
         value <= UINT32_MAX
-        && value != MICROS_ENDPOINT_NONE
-        && value != MICROS_ENDPOINT_ANY
-        && (value >> MICROS_ENDPOINT_SLOT_BITS) != 0
-        && (value & slot_mask) < MICROS_PROCESS_CAPACITY
+        && value != ENDPOINT_NONE
+        && value != ENDPOINT_ANY
+        && (value >> ENDPOINT_SLOT_BITS) != 0
+        && (value & slot_mask) < PROCESS_CAPACITY
     );
 }
 
@@ -143,11 +143,11 @@ static bool decode_auxiliary(
     ) {
         return false;
     }
-    startup->pm_endpoint = (micros_endpoint_t)values[0];
-    startup->vfs_endpoint = (micros_endpoint_t)values[1];
+    startup->pm_endpoint = (endpoint_t)values[0];
+    startup->vfs_endpoint = (endpoint_t)values[1];
     startup->pid = values[2];
     startup->page_size = values[3];
-    startup->vm_endpoint = (micros_endpoint_t)values[4];
+    startup->vm_endpoint = (endpoint_t)values[4];
     return true;
 }
 
@@ -156,8 +156,8 @@ static bool consume_string(const uint8_t *page, size_t *cursor)
     size_t remaining = MICROS_APPLICATION_STACK_PAGE_SIZE - *cursor;
     size_t index;
 
-    if (remaining > MICROS_SPAWN_STRING_SIZE_MAX) {
-        remaining = MICROS_SPAWN_STRING_SIZE_MAX;
+    if (remaining > SPAWN_STRING_SIZE_MAX) {
+        remaining = SPAWN_STRING_SIZE_MAX;
     }
     for (index = 0; index < remaining; ++index) {
         if (page[*cursor + index] == 0) {

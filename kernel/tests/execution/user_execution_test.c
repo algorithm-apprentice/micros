@@ -19,21 +19,21 @@ _Noreturn void micros_user_execution_test_enter_production(
         (uint32_t)thread_generation,
     };
 
-    micros_scheduler_test_enter_without_timer(thread);
+    scheduler_test_enter_without_timer(thread);
 }
 
 static bool supervisor_return_is_valid(
-    const struct micros_user_execution_test_context *context
+    const struct user_execution_test_context *context
 )
 {
     return (
         context->test_state
-            == MICROS_USER_EXECUTION_TEST_SUPERVISOR
+            == USER_EXECUTION_TEST_SUPERVISOR
         && (
             micros_user_execution_test_immediate_status
             & MICROS_RISCV_SSTATUS_SIE
         ) == 0
-        && micros_user_execution_test_bytes_equal(
+        && user_execution_test_bytes_equal(
             micros_user_execution_test_saved_state,
             micros_user_execution_test_restored_state,
             sizeof(uint64_t) * 17
@@ -80,28 +80,28 @@ static _Noreturn void fail_setup(uintptr_t saved_status)
     }
 }
 
-_Noreturn void micros_user_execution_runtime_run_self_test(void)
+_Noreturn void user_execution_runtime_run_self_test(void)
 {
-    struct micros_user_execution_test_context *context =
-        micros_user_execution_test_context();
+    struct user_execution_test_context *context =
+        user_execution_test_context();
     uintptr_t saved_status;
 
     saved_status = riscv_irq_save();
     if (
-        !micros_user_execution_test_acquire(context)
-        || !micros_user_execution_test_create_fixture(context)
-        || !micros_user_execution_test_install_payload(context)
-        || !micros_user_execution_test_initialize_prepare_state(
+        !user_execution_test_acquire(context)
+        || !user_execution_test_create_fixture(context)
+        || !user_execution_test_install_payload(context)
+        || !user_execution_test_initialize_prepare_state(
             context
         )
-        || !micros_user_execution_test_reject_invalid_preparations(
+        || !user_execution_test_reject_invalid_preparations(
             context
         )
-        || !micros_user_execution_test_prepare_threads(context)
+        || !user_execution_test_prepare_threads(context)
     ) {
         fail_setup(saved_status);
     }
-    context->test_state = MICROS_USER_EXECUTION_TEST_KERNEL_FAULT;
+    context->test_state = USER_EXECUTION_TEST_KERNEL_FAULT;
     micros_user_execution_test_enter(
         context->test_thread.slot,
         context->test_thread.generation
@@ -110,6 +110,6 @@ _Noreturn void micros_user_execution_runtime_run_self_test(void)
         fail_setup(saved_status);
     }
     publish_lifecycle_result(
-        micros_user_execution_test_finish(context)
+        user_execution_test_finish(context)
     );
 }

@@ -143,7 +143,7 @@ static bool validate_entries_and_indexes(
         return false;
     }
 
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         uint16_t prev = DS_INDEX_NONE;
 
         cursor = state->owner_heads[index];

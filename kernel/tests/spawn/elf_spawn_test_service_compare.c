@@ -1,7 +1,7 @@
 #include "tests/qemu/elf_spawn_resources.h"
 
 #define SAME(a, b, member) \
-    micros_elf_spawn_resource_bytes_equal( \
+    elf_spawn_resource_bytes_equal( \
         &(a)->member, &(b)->member, sizeof((a)->member) \
     )
 
@@ -43,12 +43,12 @@ static bool same_pm(
     for (index = 0; index < PM_PROCESS_CAPACITY; ++index) {
         struct pm_process_record current;
 
-        micros_elf_spawn_resource_copy(&current, &b->records[index], sizeof(current));
+        elf_spawn_resource_copy(&current, &b->records[index], sizeof(current));
 
         if (current.state == PM_PROCESS_FREE) {
             current.generation = a->records[index].generation;
         }
-        if (!micros_elf_spawn_resource_bytes_equal(
+        if (!elf_spawn_resource_bytes_equal(
             &a->records[index], &current, sizeof(current)
         )) {
             return false;
@@ -57,15 +57,15 @@ static bool same_pm(
     return true;
 }
 
-static bool same_or_rotated_ep(micros_endpoint_t a, micros_endpoint_t b)
+static bool same_or_rotated_ep(endpoint_t a, endpoint_t b)
 {
-    uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U;
+    uint32_t slot_mask = (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U;
 
     return a == b
         || (a != 0U
             && b != 0U
             && (a & slot_mask) == (b & slot_mask)
-            && (b >> MICROS_ENDPOINT_SLOT_BITS) >= (a >> MICROS_ENDPOINT_SLOT_BITS));
+            && (b >> ENDPOINT_SLOT_BITS) >= (a >> ENDPOINT_SLOT_BITS));
 }
 
 static bool same_coordinator(
@@ -105,11 +105,11 @@ static bool same_vfs(
     size_t pages = offsetof(struct micros_vfs_state, client_page);
 
     return (
-        micros_elf_spawn_resource_bytes_equal(a, b, ramfs_ep_off)
+        elf_spawn_resource_bytes_equal(a, b, ramfs_ep_off)
         && same_or_rotated_ep(a->ramfs_endpoint, b->ramfs_endpoint)
         && same_or_rotated_ep(a->tty_endpoint, b->tty_endpoint)
         && same_or_rotated_ep(a->net_endpoint, b->net_endpoint)
-        && micros_elf_spawn_resource_bytes_equal(
+        && elf_spawn_resource_bytes_equal(
             (const uint8_t *)a + after_net_off,
             (const uint8_t *)b + after_net_off,
             tty_req_off - after_net_off
@@ -117,7 +117,7 @@ static bool same_vfs(
         && b->next_tty_request_id >= a->next_tty_request_id
         && b->last_image_token >= a->last_image_token
         && b->last_descriptor_token >= a->last_descriptor_token
-        && micros_elf_spawn_resource_bytes_equal(
+        && elf_spawn_resource_bytes_equal(
             (const uint8_t *)a + metadata,
             (const uint8_t *)b + metadata, pages - metadata
         )
@@ -211,7 +211,7 @@ static bool same_uart(
             && b->raw_head < TTY_UART_RAW_INPUT_CAPACITY
         )
         : (
-            micros_elf_spawn_resource_bytes_equal(
+            elf_spawn_resource_bytes_equal(
                 a, b, offsetof(struct tty_uart_state, output_head)
             )
             && SAME(a, b, raw_input)
@@ -228,7 +228,7 @@ static bool same_uart(
     );
 }
 
-static bool vm_allocator_hints_are_valid(const struct micros_elf_spawn_service_resources *snapshot)
+static bool vm_allocator_hints_are_valid(const struct elf_spawn_service_resources *snapshot)
 {
     const struct micros_vm_state *state = &snapshot->vm;
     uint64_t managed = state->boot_summary.managed_frame_count;
@@ -259,16 +259,16 @@ static bool vm_allocator_hints_are_valid(const struct micros_elf_spawn_service_r
 }
 
 static bool same_vm(
-    const struct micros_elf_spawn_service_resources *a,
-    const struct micros_elf_spawn_service_resources *b
+    const struct elf_spawn_service_resources *a,
+    const struct elf_spawn_service_resources *b
 )
 {
     size_t suffix = offsetof(struct micros_vm_state, executable_header);
 
     return vm_allocator_hints_are_valid(a) && vm_allocator_hints_are_valid(b)
-        && micros_elf_spawn_resource_bytes_equal(&a->vm, &b->vm,
+        && elf_spawn_resource_bytes_equal(&a->vm, &b->vm,
             offsetof(struct micros_vm_state, allocation_origin))
-        && micros_elf_spawn_resource_bytes_equal(
+        && elf_spawn_resource_bytes_equal(
             (const uint8_t *)&a->vm + suffix, (const uint8_t *)&b->vm + suffix, sizeof(a->vm) - suffix);
 }
 
@@ -297,14 +297,14 @@ static bool same_ramfs(
     for (index = 0; index < RAMFS_NODE_CAPACITY; ++index) {
         struct ramfs_node current;
 
-        micros_elf_spawn_resource_copy(&current, &b->nodes[index], sizeof(current));
+        elf_spawn_resource_copy(&current, &b->nodes[index], sizeof(current));
         if (!current.live) {
             if (current.generation < a->nodes[index].generation) {
                 return false;
             }
             current.generation = a->nodes[index].generation;
         }
-        if (!micros_elf_spawn_resource_bytes_equal(
+        if (!elf_spawn_resource_bytes_equal(
             &a->nodes[index], &current, sizeof(current)
         )) {
             return false;
@@ -314,8 +314,8 @@ static bool same_ramfs(
 }
 
 static bool same_service_resources(
-    const struct micros_elf_spawn_service_resources *baseline,
-    const struct micros_elf_spawn_service_resources *current,
+    const struct elf_spawn_service_resources *baseline,
+    const struct elf_spawn_service_resources *current,
     bool normalize_empty_heads
 )
 {
@@ -332,9 +332,9 @@ static bool same_service_resources(
     );
 }
 
-bool micros_elf_spawn_same_service_resources(
-    const struct micros_elf_spawn_service_resources *baseline,
-    const struct micros_elf_spawn_service_resources *current
+bool elf_spawn_same_service_resources(
+    const struct elf_spawn_service_resources *baseline,
+    const struct elf_spawn_service_resources *current
 )
 {
     return same_service_resources(baseline, current, false);
@@ -342,8 +342,8 @@ bool micros_elf_spawn_same_service_resources(
 
 #ifdef MICROS_BUILD_SHELL_TEST
 bool micros_shell_same_service_resources(
-    const struct micros_elf_spawn_service_resources *baseline,
-    const struct micros_elf_spawn_service_resources *current
+    const struct elf_spawn_service_resources *baseline,
+    const struct elf_spawn_service_resources *current
 )
 {
     return same_service_resources(baseline, current, true);

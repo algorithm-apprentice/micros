@@ -13,13 +13,13 @@
 struct vfs_service_test_context {
     struct micros_vfs_state state;
     struct vfs_test_fixture fixture;
-    micros_endpoint_t vfs_endpoint;
-    micros_endpoint_t vm_endpoint;
-    micros_endpoint_t ramfs_endpoint;
-    micros_endpoint_t tty_endpoint;
-    micros_endpoint_t pm_endpoint;
-    micros_endpoint_t application_endpoint;
-    micros_endpoint_t spawn_child_endpoint;
+    endpoint_t vfs_endpoint;
+    endpoint_t vm_endpoint;
+    endpoint_t ramfs_endpoint;
+    endpoint_t tty_endpoint;
+    endpoint_t pm_endpoint;
+    endpoint_t application_endpoint;
+    endpoint_t spawn_child_endpoint;
 };
 
 void vfs_service_test_context_initialize(struct vfs_service_test_context *context);
@@ -36,10 +36,10 @@ int32_t vfs_service_test_read_i32_le(const uint8_t *bytes);
 
 size_t vfs_service_test_build_control_spawn_request(uint8_t *bytes, const char *path);
 
-struct micros_ipc_message
+struct ipc_message
 vfs_service_test_request_message(const struct vfs_service_test_context *context, uint32_t type);
 
-struct micros_ipc_message
+struct ipc_message
 vfs_service_test_pm_control_message(const struct vfs_service_test_context *context,
                                     enum vfs_control_command command);
 

@@ -49,7 +49,7 @@ static void trace_view_initialize(struct panic_trace_view *view, uintptr_t sp, u
     view->selected_top = 0;
     view->attached_bottom = 0;
     view->attached_top = 0;
-    view->current_slot = MICROS_THREAD_CAPACITY;
+    view->current_slot = THREAD_CAPACITY;
     view->registry_ready = false;
     view->hart_live = false;
     view->traps_installed = false;
@@ -97,11 +97,11 @@ static void trace_resolve_owners(struct panic_trace_view *view)
     if (view->sp < view->bank_bottom || view->sp >= view->bank_top) {
         return;
     }
-    slot = (view->sp - view->bank_bottom) / MICROS_THREAD_KERNEL_STACK_SIZE;
+    slot = (view->sp - view->bank_bottom) / THREAD_KERNEL_STACK_SIZE;
     view->current_slot = hart->current_thread.slot;
     if (
-        slot >= MICROS_THREAD_CAPACITY || slot != view->current_slot
-        || micros_thread_resolve(objects, hart->current_thread, &thread) != KERNEL_OBJECT_OK
+        slot >= THREAD_CAPACITY || slot != view->current_slot
+        || thread_resolve(objects, hart->current_thread, &thread) != KERNEL_OBJECT_OK
     ) {
         return;
     }
@@ -109,7 +109,7 @@ static void trace_resolve_owners(struct panic_trace_view *view)
     view->context_attached = thread->context_attached;
     view->attached_bottom = thread->kernel_stack_bottom;
     view->attached_top = thread->kernel_stack_top;
-    view->process_live = micros_process_resolve(objects, thread->owner, &process) == KERNEL_OBJECT_OK;
+    view->process_live = process_resolve(objects, thread->owner, &process) == KERNEL_OBJECT_OK;
 }
 
 static const char *trace_owner_name(enum panic_trace_owner owner)

@@ -16,7 +16,7 @@ static bool pending_cleanup_debt_exists(
 
 static bool spawn_names_process(
     const struct micros_vfs_state *state,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     return (
@@ -82,7 +82,7 @@ release_process_directories(
 static enum vfs_core_error release_process_owned_state(
     struct micros_vfs_state *state,
     size_t process_slot,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     const struct micros_vfs_io *io,
     bool *debt
 )
@@ -136,7 +136,7 @@ static enum vfs_core_error release_process_owned_state(
 
 enum vfs_core_error vfs_process_attach_console(
     struct micros_vfs_state *state,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t root_vnode,
     enum vfs_trusted_result *result
 )
@@ -215,9 +215,9 @@ enum vfs_core_error vfs_process_attach_console(
 
 enum vfs_core_error vfs_process_share_descriptor(
     struct micros_vfs_state *state,
-    micros_endpoint_t source_endpoint,
+    endpoint_t source_endpoint,
     uint32_t source_descriptor,
-    micros_endpoint_t destination_endpoint,
+    endpoint_t destination_endpoint,
     uint32_t destination_descriptor,
     enum vfs_trusted_result *result
 )
@@ -281,7 +281,7 @@ enum vfs_core_error vfs_process_share_descriptor(
 
 enum vfs_core_error vfs_process_detach(
     struct micros_vfs_state *state,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     const struct micros_vfs_io *io,
     enum vfs_trusted_result *result
 )
@@ -354,7 +354,7 @@ static bool exit_request_is_canonical(
 
 static bool vfs_state_names_process(
     const struct micros_vfs_state *state,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     size_t process_slot;
@@ -741,7 +741,7 @@ enum vfs_core_error vfs_process_pop_bg_ttin(
         return VFS_CORE_OK;
     }
     if (request->lifecycle_token == VFS_BG_TTIN_PEEK) {
-        micros_endpoint_t found = 0;
+        endpoint_t found = 0;
         uint64_t flags = 0;
 
         for (size_t i = 0; i < VFS_PROCESS_CAPACITY; ++i) {

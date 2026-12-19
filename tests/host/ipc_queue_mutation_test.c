@@ -15,10 +15,10 @@ static struct micros_endpoint_registry registry;
 static struct micros_kernel_objects objects;
 static struct micros_process_handle processes[MUTATION_PROCESS_COUNT];
 static struct micros_thread_handle threads[MUTATION_PROCESS_COUNT];
-static micros_endpoint_t endpoints[MUTATION_PROCESS_COUNT];
+static endpoint_t endpoints[MUTATION_PROCESS_COUNT];
 static struct micros_hart_handle hart;
 
-bool micros_ipc_queue_mutation_test_run(void);
+bool ipc_queue_mutation_test_run(void);
 
 #define EXPECT_TRUE(expression) \
     do { \
@@ -86,8 +86,8 @@ static bool setup_mutation_fixture(void)
     memset(&registry, 0, sizeof(registry));
     memset(&objects, 0, sizeof(objects));
     if (
-        micros_endpoint_registry_initialize(&registry, &profile, 1)
-            != MICROS_ENDPOINT_OK
+        endpoint_registry_initialize(&registry, &profile, 1)
+            != ENDPOINT_OK
         || kernel_objects_initialize(&objects, 1, 1)
             != KERNEL_OBJECT_OK
         || hart_register(&objects, 0, &hart)
@@ -111,46 +111,46 @@ static bool setup_mutation_fixture(void)
             + index * UINT64_C(0x00008000);
 
         if (
-            micros_process_create(&objects, &processes[index])
+            process_create(&objects, &processes[index])
                 != KERNEL_OBJECT_OK
-            || micros_thread_create(
+            || thread_create(
                 &objects,
                 processes[index],
                 &threads[index]
             ) != KERNEL_OBJECT_OK
-            || micros_endpoint_reserve(
+            || endpoint_reserve(
                 &registry,
                 &objects,
                 processes[index],
                 &endpoints[index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_install_profile(
+            ) != ENDPOINT_OK
+            || endpoint_install_profile(
                 &registry,
                 &objects,
                 processes[index],
                 1
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_activate(
+            ) != ENDPOINT_OK
+            || endpoint_activate(
                 &registry,
                 &objects,
                 endpoints[index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_thread_attach_execution_context(
+            ) != ENDPOINT_OK
+            || thread_attach_execution_context(
                 &objects,
                 threads[index],
                 stack_bottom,
-                stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
+                stack_bottom + THREAD_KERNEL_STACK_SIZE,
                 &context
             ) != KERNEL_OBJECT_OK
-            || micros_thread_scheduler_admit(
+            || thread_scheduler_admit(
                 &objects,
                 hart,
                 threads[index],
-                MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+                SCHEDULER_PRIORITY_DEFAULT_USER,
                 100,
                 true
             ) != KERNEL_OBJECT_OK
-            || micros_thread_scheduler_hold(
+            || thread_scheduler_hold(
                 &objects,
                 threads[index]
             ) != KERNEL_OBJECT_OK
@@ -161,14 +161,14 @@ static bool setup_mutation_fixture(void)
     return true;
 }
 
-static struct micros_ipc_message message_pattern(
+static struct ipc_message message_pattern(
     uint32_t source,
     uint32_t type,
     uint64_t token,
     uint8_t payload
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     memset(&message, 0, sizeof(message));
     message.source = source;
@@ -181,18 +181,18 @@ static struct micros_ipc_message message_pattern(
 
 static bool test_sender_and_receiver_enqueue(void)
 {
-    struct micros_ipc_message ordinary =
-        message_pattern(MICROS_ENDPOINT_ANY, 10, 999, 1);
-    struct micros_ipc_message call =
-        message_pattern(MICROS_ENDPOINT_NONE, 20, 888, 2);
+    struct ipc_message ordinary =
+        message_pattern(ENDPOINT_ANY, 10, 999, 1);
+    struct ipc_message call =
+        message_pattern(ENDPOINT_NONE, 20, 888, 2);
     const struct micros_thread *first;
     const struct micros_thread *second;
     const struct micros_thread *receiver;
 
     EXPECT_TRUE(setup_mutation_fixture());
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_sender_enqueue(
+        IPC_OK,
+        ipc_sender_enqueue(
             &registry,
             &objects,
             threads[0],
@@ -203,8 +203,8 @@ static bool test_sender_and_receiver_enqueue(void)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_call(
+        IPC_OK,
+        ipc_call(
             &registry,
             &objects,
             threads[1],
@@ -214,12 +214,12 @@ static bool test_sender_and_receiver_enqueue(void)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &registry,
             &objects,
             threads[3],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x40002000)
         )
     );
@@ -236,7 +236,7 @@ static bool test_sender_and_receiver_enqueue(void)
         && first->ipc_outbound_message.reply_token == 0
         && first->ipc_outbound_message.type == ordinary.type
         && first->ipc_outbound_message.payload[0] == 1
-        && first->runtime_flags == MICROS_THREAD_RTS_IPC_SEND
+        && first->runtime_flags == THREAD_RTS_IPC_SEND
         && second->ipc_outbound_message.source == endpoints[1]
         && second->ipc_outbound_message.reply_token == 1
         && second->ipc_reply_token == 1
@@ -244,28 +244,28 @@ static bool test_sender_and_receiver_enqueue(void)
         && second->ipc_receive_buffer == (uintptr_t)&call
         && second->runtime_flags
             == (
-                MICROS_THREAD_RTS_IPC_SEND
-                | MICROS_THREAD_RTS_IPC_REPLY
+                THREAD_RTS_IPC_SEND
+                | THREAD_RTS_IPC_REPLY
             )
         && registry.endpoints[processes[3].slot].receiver_head.slot
             == threads[3].slot
         && registry.endpoints[processes[3].slot].receiver_tail.slot
             == threads[3].slot
-        && receiver->ipc_receive_source == MICROS_ENDPOINT_ANY
+        && receiver->ipc_receive_source == ENDPOINT_ANY
         && receiver->ipc_receive_buffer == UINT64_C(0x40002000)
         && receiver->runtime_flags
-            == MICROS_THREAD_RTS_IPC_RECEIVE
+            == THREAD_RTS_IPC_RECEIVE
     );
     EXPECT_TRUE(
-        micros_endpoint_registry_validate_objects(&registry, &objects)
-            == MICROS_ENDPOINT_OK
+        endpoint_registry_validate_objects(&registry, &objects)
+            == ENDPOINT_OK
     );
     return true;
 }
 
 static bool test_enqueue_failures_preserve_state(void)
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         message_pattern(123, 30, 456, 3);
     struct micros_endpoint_registry registry_snapshot;
     struct micros_kernel_objects objects_snapshot;
@@ -294,8 +294,8 @@ static bool test_enqueue_failures_preserve_state(void)
     } while (false)
 
     EXPECT_REJECTED(
-        MICROS_IPC_ERROR_ARGUMENT,
-        micros_ipc_sender_enqueue(
+        IPC_ERROR_ARGUMENT,
+        ipc_sender_enqueue(
             &registry,
             &objects,
             threads[0],
@@ -306,8 +306,8 @@ static bool test_enqueue_failures_preserve_state(void)
         )
     );
     EXPECT_REJECTED(
-        MICROS_IPC_ERROR_REPLY_TOKEN,
-        micros_ipc_sender_enqueue(
+        IPC_ERROR_REPLY_TOKEN,
+        ipc_sender_enqueue(
             &registry,
             &objects,
             threads[0],
@@ -317,10 +317,10 @@ static bool test_enqueue_failures_preserve_state(void)
             UINT64_C(0x40001000)
         )
     );
-    message.type |= MICROS_IPC_TYPE_KERNEL_MASK;
+    message.type |= IPC_TYPE_KERNEL_MASK;
     EXPECT_REJECTED(
-        MICROS_IPC_ERROR_ARGUMENT,
-        micros_ipc_sender_enqueue(
+        IPC_ERROR_ARGUMENT,
+        ipc_sender_enqueue(
             &registry,
             &objects,
             threads[0],
@@ -332,22 +332,22 @@ static bool test_enqueue_failures_preserve_state(void)
     );
     message = message_pattern(123, 30, 456, 3);
     EXPECT_REJECTED(
-        MICROS_IPC_ERROR_ARGUMENT,
-        micros_ipc_receiver_enqueue(
+        IPC_ERROR_ARGUMENT,
+        ipc_receiver_enqueue(
             &registry,
             &objects,
             threads[3],
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             UINT64_C(0x40002000)
         )
     );
     EXPECT_REJECTED(
-        MICROS_IPC_ERROR_ARGUMENT,
-        micros_ipc_receiver_enqueue(
+        IPC_ERROR_ARGUMENT,
+        ipc_receiver_enqueue(
             &registry,
             &objects,
             threads[3],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x40002004)
         )
     );
@@ -358,27 +358,27 @@ static bool test_enqueue_failures_preserve_state(void)
 
 static bool test_matching_peer_is_not_enqueued(void)
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         message_pattern(0, 40, 0, 4);
     struct micros_endpoint_registry registry_snapshot;
     struct micros_kernel_objects objects_snapshot;
 
     EXPECT_TRUE(setup_mutation_fixture());
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &registry,
             &objects,
             threads[3],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x40003000)
         )
     );
     registry_snapshot = registry;
     objects_snapshot = objects;
     EXPECT_IPC_ERROR(
-        MICROS_IPC_ERROR_NOT_READY,
-        micros_ipc_sender_enqueue(
+        IPC_ERROR_NOT_READY,
+        ipc_sender_enqueue(
             &registry,
             &objects,
             threads[0],
@@ -399,8 +399,8 @@ static bool test_matching_peer_is_not_enqueued(void)
 
     EXPECT_TRUE(setup_mutation_fixture());
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_sender_enqueue(
+        IPC_OK,
+        ipc_sender_enqueue(
             &registry,
             &objects,
             threads[0],
@@ -413,12 +413,12 @@ static bool test_matching_peer_is_not_enqueued(void)
     registry_snapshot = registry;
     objects_snapshot = objects;
     EXPECT_IPC_ERROR(
-        MICROS_IPC_ERROR_NOT_READY,
-        micros_ipc_receiver_enqueue(
+        IPC_ERROR_NOT_READY,
+        ipc_receiver_enqueue(
             &registry,
             &objects,
             threads[3],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x40003000)
         )
     );
@@ -435,7 +435,7 @@ static bool test_matching_peer_is_not_enqueued(void)
 
 static bool test_nonzero_token_and_thread_reuse_are_rejected(void)
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         message_pattern(0, 50, 0, 5);
     struct micros_endpoint_registry registry_snapshot;
     struct micros_kernel_objects objects_snapshot;
@@ -445,8 +445,8 @@ static bool test_nonzero_token_and_thread_reuse_are_rejected(void)
     registry_snapshot = registry;
     objects_snapshot = objects;
     EXPECT_IPC_ERROR(
-        MICROS_IPC_ERROR_REPLY_TOKEN,
-        micros_ipc_sender_enqueue(
+        IPC_ERROR_REPLY_TOKEN,
+        ipc_sender_enqueue(
             &registry,
             &objects,
             threads[0],
@@ -465,8 +465,8 @@ static bool test_nonzero_token_and_thread_reuse_are_rejected(void)
         && memcmp(&objects, &objects_snapshot, sizeof(objects)) == 0
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_ERROR_REPLY_TOKEN,
-        micros_ipc_sender_enqueue(
+        IPC_ERROR_REPLY_TOKEN,
+        ipc_sender_enqueue(
             &registry,
             &objects,
             threads[0],
@@ -485,8 +485,8 @@ static bool test_nonzero_token_and_thread_reuse_are_rejected(void)
         && memcmp(&objects, &objects_snapshot, sizeof(objects)) == 0
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_sender_enqueue(
+        IPC_OK,
+        ipc_sender_enqueue(
             &registry,
             &objects,
             threads[0],
@@ -499,8 +499,8 @@ static bool test_nonzero_token_and_thread_reuse_are_rejected(void)
     registry_snapshot = registry;
     objects_snapshot = objects;
     EXPECT_IPC_ERROR(
-        MICROS_IPC_ERROR_STATE,
-        micros_ipc_sender_enqueue(
+        IPC_ERROR_STATE,
+        ipc_sender_enqueue(
             &registry,
             &objects,
             threads[0],
@@ -521,7 +521,7 @@ static bool test_nonzero_token_and_thread_reuse_are_rejected(void)
     return true;
 }
 
-bool micros_ipc_queue_mutation_test_run(void)
+bool ipc_queue_mutation_test_run(void)
 {
     return (
         test_sender_and_receiver_enqueue()

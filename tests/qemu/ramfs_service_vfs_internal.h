@@ -30,8 +30,8 @@ struct vfs_tty_result {
 struct vfs_service_fixture {
     uint8_t vfs_ramfs_buffer[RAMFS_TRANSFER_MAX];
     uint8_t vfs_tty_buffer[256];
-    micros_endpoint_t vfs_ramfs_endpoint;
-    micros_endpoint_t vfs_tty_endpoint;
+    endpoint_t vfs_ramfs_endpoint;
+    endpoint_t vfs_tty_endpoint;
 };
 
 void vfs_clear_bytes(void *storage, size_t size);

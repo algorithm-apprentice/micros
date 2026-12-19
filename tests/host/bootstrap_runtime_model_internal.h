@@ -12,8 +12,8 @@ struct reference_runtime_entry {
     uint64_t prerequisites;
     uint64_t ready_timeout_counter_ticks;
     uint64_t ready_deadline;
-    enum micros_bootstrap_service_state state;
-    enum micros_bootstrap_endpoint_state endpoint_state;
+    enum bootstrap_service_state state;
+    enum bootstrap_endpoint_state endpoint_state;
     bool profile_installed;
     bool scheduler_assigned;
 };
@@ -41,29 +41,29 @@ struct model_trace_entry {
     enum model_operation operation;
     uint32_t service_id;
     uint64_t now;
-    enum micros_bootstrap_error expected_error;
-    enum micros_bootstrap_error actual_error;
-    enum micros_bootstrap_ready_class expected_class;
-    enum micros_bootstrap_ready_class actual_class;
+    enum bootstrap_error expected_error;
+    enum bootstrap_error actual_error;
+    enum bootstrap_ready_class expected_class;
+    enum bootstrap_ready_class actual_class;
 };
 
-enum micros_bootstrap_error bootstrap_runtime_reference_initialize(
+enum bootstrap_error bootstrap_runtime_reference_initialize(
     struct reference_runtime *runtime
 );
-enum micros_bootstrap_error bootstrap_runtime_reference_release(
+enum bootstrap_error bootstrap_runtime_reference_release(
     struct reference_runtime *runtime,
     uint32_t service_id,
     uint64_t now
 );
-enum micros_bootstrap_error bootstrap_runtime_reference_accept_ready(
+enum bootstrap_error bootstrap_runtime_reference_accept_ready(
     struct reference_runtime *runtime,
     uint32_t service_id,
     uint64_t now
 );
-enum micros_bootstrap_error bootstrap_runtime_reference_complete(
+enum bootstrap_error bootstrap_runtime_reference_complete(
     struct reference_runtime *runtime
 );
-enum micros_bootstrap_ready_class bootstrap_runtime_reference_classify_ready(
+enum bootstrap_ready_class bootstrap_runtime_reference_classify_ready(
     const struct reference_runtime *runtime,
     uint32_t source_service_id,
     uint32_t payload_service_id,

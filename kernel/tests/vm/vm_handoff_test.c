@@ -144,7 +144,7 @@ _Noreturn void vm_handoff_test_launch(void)
     uart_console_begin_quiesce_prevalidated();
     uart_console_handoff_commit_prevalidated();
 #endif
-    micros_bootstrap_runtime_launch(&runtime_config);
+    bootstrap_runtime_launch(&runtime_config);
 }
 
 _Noreturn void vm_handoff_test_handle_trap(
@@ -152,19 +152,19 @@ _Noreturn void vm_handoff_test_handle_trap(
     struct micros_trap_frame *frame
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct vm_handoff_state *handoff =
         vm_handoff_runtime_state();
     const struct micros_frame_ownership *ownership =
         frame_ownership_runtime_ledger();
     const struct micros_endpoint_registry *registry =
-        micros_ipc_runtime_registry();
+        ipc_runtime_registry();
     const struct micros_grant_registry *grants =
-        micros_grant_runtime_registry();
+        grant_runtime_registry();
     const struct micros_kernel_objects *objects =
         kernel_object_runtime_registry();
-    const struct micros_bootstrap_binding *probe;
+    const struct bootstrap_binding *probe;
     struct frame_owner temporary_owner;
     struct micros_thread_handle current;
     uint64_t unchanged = UINT64_C(0x1122334455667788);
@@ -182,19 +182,19 @@ _Noreturn void vm_handoff_test_handle_trap(
         || frame->scause != MICROS_TEST_EXCEPTION_BREAKPOINT
         || frame->sepc != micros_vm_handoff_test_report_address
         || frame->a0 != VM_HANDOFF_TEST_REPORT_MAGIC
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || handoff->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || ownership->phase
             != FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || grants->active_count != 0
-        || micros_bootstrap_runtime_validate()
-            != MICROS_BOOTSTRAP_OK
+        || bootstrap_runtime_validate()
+            != BOOTSTRAP_OK
         || vm_handoff_runtime_validate(
             bootstrap,
             registry,
             objects
         ) != VM_HANDOFF_OK
-        || micros_grant_runtime_validate() != MICROS_GRANT_OK
+        || grant_runtime_validate() != GRANT_OK
         || frame_owner_make_kernel(
             FRAME_OWNER_KERNEL_TEMPORARY,
             &temporary_owner
@@ -212,7 +212,7 @@ _Noreturn void vm_handoff_test_handle_trap(
     ) {
         test_failure(hart, frame, "vm-handoff-test-state");
     }
-    probe = micros_bootstrap_control_find_binding(
+    probe = bootstrap_control_find_binding(
         bootstrap,
         MICROS_VM_HANDOFF_TEST_PROBE_SERVICE_ID
     );
@@ -226,7 +226,7 @@ _Noreturn void vm_handoff_test_handle_trap(
     for (index = 0; index < bootstrap->entry_count; ++index) {
         if (
             bootstrap->transitions.entries[index].state
-                != MICROS_BOOTSTRAP_SERVICE_READY
+                != BOOTSTRAP_SERVICE_READY
         ) {
             test_failure(hart, frame, "vm-handoff-test-readiness");
         }

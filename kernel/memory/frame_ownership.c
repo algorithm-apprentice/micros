@@ -112,9 +112,9 @@ bool frame_process_handle_is_valid(
 )
 {
     return (
-        process.slot < MICROS_PROCESS_CAPACITY
+        process.slot < PROCESS_CAPACITY
         && process.generation != 0
-        && process.generation <= MICROS_PROCESS_GENERATION_MAX
+        && process.generation <= PROCESS_GENERATION_MAX
     );
 }
 
@@ -800,7 +800,7 @@ static bool index_head_is_valid(
     uint16_t slot
 )
 {
-    struct micros_process_frame_index index;
+    struct process_frame_index index;
     struct frame_owner_links links;
 
     index = ownership->process_frames[slot];
@@ -832,9 +832,9 @@ bool frame_ownership_index_can_insert(
 {
     struct frame_owner_links links;
     struct frame_owner owner;
-    struct micros_process_frame_index index;
+    struct process_frame_index index;
 
-    if (slot >= MICROS_PROCESS_CAPACITY || frame_index >= ownership->managed_frame_count || additions == 0) {
+    if (slot >= PROCESS_CAPACITY || frame_index >= ownership->managed_frame_count || additions == 0) {
         return false;
     }
     links = ownership->owner_links[frame_index];
@@ -857,7 +857,7 @@ bool frame_ownership_index_can_remove(
 {
     struct frame_owner owner;
     struct frame_owner_links links;
-    struct micros_process_frame_index index;
+    struct process_frame_index index;
     uint32_t encoded;
 
     if (frame_index >= ownership->managed_frame_count) {
@@ -905,7 +905,7 @@ void frame_ownership_index_insert_prevalidated(
 )
 {
     struct frame_owner owner;
-    struct micros_process_frame_index *index;
+    struct process_frame_index *index;
     uint32_t head;
 
     owner = ownership->owners[frame_index];
@@ -925,7 +925,7 @@ void frame_ownership_index_remove_prevalidated(
 )
 {
     struct frame_owner owner;
-    struct micros_process_frame_index *index;
+    struct process_frame_index *index;
     struct frame_owner_links links;
 
     owner = ownership->owners[frame_index];
@@ -953,7 +953,7 @@ frame_ownership_rotate_process_generation(
     uint32_t new_generation
 )
 {
-    struct micros_process_frame_index index;
+    struct process_frame_index index;
     uint32_t cursor;
     uint32_t visited = 0U;
 

@@ -25,8 +25,8 @@ _Static_assert(
 
 struct ramfs_protocol_case {
     struct ramfs_reply_action action;
-    struct micros_ipc_message message;
-    struct micros_ipc_message built;
+    struct ipc_message message;
+    struct ipc_message built;
     enum ramfs_result result;
     uint64_t root;
 };

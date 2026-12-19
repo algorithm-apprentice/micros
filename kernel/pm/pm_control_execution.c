@@ -45,7 +45,7 @@ static enum pm_control_error validate_frozen_mapping(
             vm->load.process,
             state->reserved_process
         )
-        || micros_process_resolve(
+        || process_resolve(
             objects,
             state->reserved_process,
             &process
@@ -72,7 +72,7 @@ static enum pm_control_error validate_frozen_mapping(
         && pm_control_thread_handle_is_zero(process->sole_thread)
         && process->address_space_root
             == record->root_physical_address
-        && process->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+        && process->primary_endpoint == PROCESS_ENDPOINT_NONE
         && process->privilege_profile == 0
         && !process->endpoint_lifecycle_consumed
     ) ? PM_CONTROL_OK
@@ -91,7 +91,7 @@ static bool prepare_environment_is_valid(
             == PM_CONTROL_OK
         && scheduler_core_preflight_registry(objects)
             == KERNEL_OBJECT_OK
-        && endpoint_preflight_registry(registry) == MICROS_ENDPOINT_OK
+        && endpoint_preflight_registry(registry) == ENDPOINT_OK
         && vm_handoff_validate_selected(vm)
             == VM_HANDOFF_OK
         && pm_control_application_profile_is_exact(
@@ -106,7 +106,7 @@ static bool prepare_runtime_resources_are_valid(
     const struct micros_endpoint_registry *registry
 )
 {
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_hart *hart;
 
     if (
@@ -126,7 +126,7 @@ static bool prepare_runtime_resources_are_valid(
     }
     endpoint = &registry->endpoints[state->reserved_process.slot];
     return (
-        endpoint->state == MICROS_ENDPOINT_STATE_FREE
+        endpoint->state == ENDPOINT_STATE_FREE
         && pm_control_bytes_are_zero(
             (const unsigned char *)endpoint
                 + sizeof(endpoint->state),
@@ -142,7 +142,7 @@ static enum pm_control_error select_prepare_thread(
 {
     size_t index;
 
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         const struct micros_thread *slot = &objects->threads[index];
         enum kernel_object_error generation_error;
         uint32_t generation;
@@ -158,7 +158,7 @@ static enum pm_control_error select_prepare_thread(
             || !kernel_object_thread_resources_are_clear(slot)) {
             return PM_CONTROL_ERROR_INVARIANT;
         }
-        generation_error = micros_thread_next_generation(
+        generation_error = thread_next_generation(
             slot->generation,
             &generation
         );
@@ -189,7 +189,7 @@ static void build_prepare_candidate(
 {
     candidate->process = state->reserved_process;
     candidate->endpoint = (
-        candidate->process.generation << MICROS_ENDPOINT_SLOT_BITS
+        candidate->process.generation << ENDPOINT_SLOT_BITS
     ) | candidate->process.slot;
     candidate->reservation_token = reservation_token;
     candidate->load_token = load_token;
@@ -267,7 +267,7 @@ enum pm_control_error pm_control_prepare_preflight(
     if (mapping_error != PM_CONTROL_OK) {
         return mapping_error;
     }
-    if (objects->live_thread_count >= MICROS_THREAD_CAPACITY
+    if (objects->live_thread_count >= THREAD_CAPACITY
         || objects->live_thread_count >= objects->live_process_count * objects->max_threads_per_process) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -296,7 +296,7 @@ void pm_control_prepare_commit_prevalidated(
         &objects->processes[plan->process.slot];
     struct micros_thread *thread =
         &objects->threads[plan->thread.slot];
-    struct micros_endpoint_record *endpoint =
+    struct endpoint_record *endpoint =
         &registry->endpoints[plan->process.slot];
 
     pm_control_clear_bytes(thread, sizeof(*thread));
@@ -311,7 +311,7 @@ void pm_control_prepare_commit_prevalidated(
         &binding->context,
         sizeof(thread->user_context)
     );
-    thread->runtime_flags = MICROS_THREAD_RTS_INACTIVE;
+    thread->runtime_flags = THREAD_RTS_INACTIVE;
     thread->scheduler_assigned = true;
     thread->scheduler_preemptible = true;
     thread->scheduler_priority =
@@ -326,7 +326,7 @@ void pm_control_prepare_commit_prevalidated(
     process->sole_thread = plan->thread;
 
     pm_control_clear_bytes(endpoint, sizeof(*endpoint));
-    endpoint->state = MICROS_ENDPOINT_STATE_RESERVED;
+    endpoint->state = ENDPOINT_STATE_RESERVED;
     endpoint->owner = plan->process;
     endpoint->value = plan->endpoint;
     process->primary_endpoint = plan->endpoint;
@@ -380,7 +380,7 @@ enum pm_control_error pm_control_prepare_fork_preflight(
 {
     struct pm_control_prepare_plan candidate;
     enum pm_control_error mapping_error;
-    const struct micros_endpoint_record *parent_ep;
+    const struct endpoint_record *parent_ep;
     const struct micros_process *parent_process;
     const struct micros_thread *parent_thread;
     uint32_t flags;
@@ -395,8 +395,8 @@ enum pm_control_error pm_control_prepare_fork_preflight(
             plan,
             _Alignof(struct pm_control_prepare_plan)
         )
-        || parent_endpoint == MICROS_ENDPOINT_NONE
-        || parent_endpoint == MICROS_ENDPOINT_ANY
+        || parent_endpoint == ENDPOINT_NONE
+        || parent_endpoint == ENDPOINT_ANY
         || child_pid == 0
     ) {
         return PM_CONTROL_ERROR_ARGUMENT;
@@ -414,11 +414,11 @@ enum pm_control_error pm_control_prepare_fork_preflight(
         return PM_CONTROL_ERROR_INVARIANT;
     }
     if (
-        micros_endpoint_resolve_active(registry, objects, parent_endpoint, &parent_ep)
-            != MICROS_ENDPOINT_OK
+        endpoint_resolve_active(registry, objects, parent_endpoint, &parent_ep)
+            != ENDPOINT_OK
         || pm_control_process_handles_equal(parent_ep->owner, state->process)
         || pm_control_process_handles_equal(parent_ep->owner, state->reserved_process)
-        || micros_process_resolve(objects, parent_ep->owner, &parent_process)
+        || process_resolve(objects, parent_ep->owner, &parent_process)
             != KERNEL_OBJECT_OK
         || parent_process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || parent_process->live_thread_count == 0
@@ -429,10 +429,10 @@ enum pm_control_error pm_control_prepare_fork_preflight(
         struct micros_thread_handle parent_thread_handle = {0, 0};
 
         if (
-            !micros_process_find_ipc_reply_thread_by_type(
+            !process_find_ipc_reply_thread_by_type(
                 objects, parent_ep->owner, state->endpoint, PM_MESSAGE_FORK, &parent_thread_handle
             )
-            || micros_thread_resolve(objects, parent_thread_handle, &parent_thread)
+            || thread_resolve(objects, parent_thread_handle, &parent_thread)
                 != KERNEL_OBJECT_OK
             || !pm_control_process_handles_equal(parent_thread->owner, parent_ep->owner)
             || !parent_thread->context_attached
@@ -441,12 +441,12 @@ enum pm_control_error pm_control_prepare_fork_preflight(
         }
     }
     flags = parent_thread->runtime_flags
-        & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);
+        & ~(THREAD_RTS_NO_QUANTUM | THREAD_RTS_SIGNAL_STOP);
     if (
-        flags != MICROS_THREAD_RTS_IPC_REPLY
-        || parent_thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
+        flags != THREAD_RTS_IPC_REPLY
+        || parent_thread->ipc_queue_kind != IPC_QUEUE_NONE
         || parent_thread->ipc_reply_token == 0
-        || parent_thread->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_RETURNED
+        || parent_thread->ipc_reply_phase != IPC_REPLY_PHASE_RETURNED
         || parent_thread->ipc_reply_callee != state->endpoint
         || parent_thread->ipc_delivery_pending
         || parent_thread->ipc_receive_buffer == 0
@@ -461,7 +461,7 @@ enum pm_control_error pm_control_prepare_fork_preflight(
         return mapping_error;
     }
     if (
-        objects->live_thread_count >= MICROS_THREAD_CAPACITY
+        objects->live_thread_count >= THREAD_CAPACITY
         || objects->live_thread_count
             >= objects->live_process_count * objects->max_threads_per_process
     ) {
@@ -477,7 +477,7 @@ enum pm_control_error pm_control_prepare_fork_preflight(
         &parent_thread->user_context,
         sizeof(candidate.initial_context)
     );
-    candidate.initial_context.a0 = MICROS_SYSCALL_ABI_OK;
+    candidate.initial_context.a0 = SYSCALL_ABI_OK;
     candidate.initial_context.sstatus = 0;
 
     candidate.fork_child_reply.source = state->endpoint;
@@ -546,7 +546,7 @@ pm_control_abort_prepared_preflight(
     ) {
         return PM_CONTROL_ERROR_STATE;
     }
-    generation_error = micros_thread_next_generation(
+    generation_error = thread_next_generation(
         state->prepared.thread.generation,
         &unused_generation
     );
@@ -594,7 +594,7 @@ void pm_control_abort_prepared_commit_prevalidated(
         &registry->endpoints[plan->process.slot],
         sizeof(registry->endpoints[plan->process.slot])
     );
-    process->primary_endpoint = MICROS_PROCESS_ENDPOINT_NONE;
+    process->primary_endpoint = PROCESS_ENDPOINT_NONE;
     process->privilege_profile = 0;
     process->endpoint_lifecycle_consumed = false;
     process->exited_thread_cpu_ticks = 0;

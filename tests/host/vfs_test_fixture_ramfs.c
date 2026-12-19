@@ -119,7 +119,7 @@ static enum ramfs_result lookup_resolve_authority(
             fixture,
             request->grant,
             fixture->ramfs_endpoint,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             request->length
         );
     struct vfs_test_node *start = resolve_node(
@@ -359,7 +359,7 @@ static enum ramfs_result fixture_create(
         fixture,
         request->grant,
         fixture->ramfs_endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         request->length
     );
     parent = resolve_node(fixture, request->node);
@@ -487,7 +487,7 @@ static enum ramfs_result fixture_read(
         fixture,
         request->grant,
         fixture->ramfs_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         request->count
     );
     if (grant == NULL) {
@@ -545,7 +545,7 @@ static enum ramfs_result fixture_write(
         fixture,
         request->grant,
         fixture->ramfs_endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         request->count
     );
     if (grant == NULL) {
@@ -682,7 +682,7 @@ static enum ramfs_result fixture_getdents(
         fixture,
         request->grant,
         fixture->ramfs_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         request->count
     );
     if (grant == NULL) {
@@ -843,7 +843,7 @@ static enum ramfs_result fixture_unlink_or_rmdir(
     }
     grant = vfs_test_fixture_lookup_backend_grant(
         fixture, request->grant, fixture->ramfs_endpoint,
-        MICROS_GRANT_PERMISSION_READ, request->length
+        GRANT_PERMISSION_READ, request->length
     );
     if (grant == NULL) {
         return RAMFS_RESULT_GRANT;
@@ -884,7 +884,7 @@ static enum ramfs_result fixture_rename(
     }
     grant = vfs_test_fixture_lookup_backend_grant(
         fixture, request->grant, fixture->ramfs_endpoint,
-        MICROS_GRANT_PERMISSION_READ, request->length + request->count
+        GRANT_PERMISSION_READ, request->length + request->count
     );
     if (grant == NULL) {
         return RAMFS_RESULT_GRANT;
@@ -1084,7 +1084,7 @@ enum vfs_backend_status vfs_test_fixture_ramfs_call(
     case VFS_RAMFS_SYMLINK: {
         struct vfs_test_node *parent = resolve_node(fixture, request->node);
         struct vfs_test_backend_grant *grant = vfs_test_fixture_lookup_backend_grant(
-            fixture, request->grant, fixture->ramfs_endpoint, MICROS_GRANT_PERMISSION_READ,
+            fixture, request->grant, fixture->ramfs_endpoint, GRANT_PERMISSION_READ,
             (size_t)request->length + (size_t)request->count
         );
         size_t parent_slot;
@@ -1155,7 +1155,7 @@ enum vfs_backend_status vfs_test_fixture_ramfs_call(
     case VFS_RAMFS_READLINK: {
         struct vfs_test_node *node = resolve_node(fixture, request->node);
         struct vfs_test_backend_grant *grant = vfs_test_fixture_lookup_backend_grant(
-            fixture, request->grant, fixture->ramfs_endpoint, MICROS_GRANT_PERMISSION_WRITE,
+            fixture, request->grant, fixture->ramfs_endpoint, GRANT_PERMISSION_WRITE,
             request->count
         );
 

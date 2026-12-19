@@ -16,7 +16,7 @@ void trap_fail_active_bootstrap_service_trap(
     struct micros_hart *hart
 )
 {
-    const struct micros_bootstrap_control_state *state =
+    const struct bootstrap_control_state *state =
         micros_bootstrap_runtime_state();
     struct micros_thread_handle current;
     size_t index;
@@ -24,8 +24,8 @@ void trap_fail_active_bootstrap_service_trap(
     if (
         state == NULL
         || (
-            state->phase != MICROS_BOOTSTRAP_PHASE_RUNNING
-            && state->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+            state->phase != BOOTSTRAP_PHASE_RUNNING
+            && state->phase != BOOTSTRAP_PHASE_SEALED
         )
         || hart_current_thread(
             kernel_object_runtime_registry(),
@@ -41,16 +41,16 @@ void trap_fail_active_bootstrap_service_trap(
             && state->bindings[index].thread.generation
                 == current.generation
         ) {
-            if (state->phase == MICROS_BOOTSTRAP_PHASE_RUNNING) {
-                micros_bootstrap_runtime_fail(
-                    MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT,
+            if (state->phase == BOOTSTRAP_PHASE_RUNNING) {
+                bootstrap_runtime_fail(
+                    BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT,
                     state->bindings[index].service_id,
                     state->bindings[index].endpoint,
                     0
                 );
             }
             if (
-                state->phase == MICROS_BOOTSTRAP_PHASE_SEALED
+                state->phase == BOOTSTRAP_PHASE_SEALED
                 && state->bindings[index].service_id
                     == TTY_SERVICE_ID
             ) {
@@ -64,18 +64,18 @@ void trap_fail_active_bootstrap_service_trap(
 
 void trap_record_tty_owner_failure(void)
 {
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct micros_tty_handoff_runtime_state *state =
         micros_tty_handoff_runtime_state();
 
     if (
         bootstrap != NULL
-        && bootstrap->phase == MICROS_BOOTSTRAP_PHASE_RUNNING
+        && bootstrap->phase == BOOTSTRAP_PHASE_RUNNING
         && state != NULL
     ) {
-        micros_bootstrap_runtime_fail(
-            MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT,
+        bootstrap_runtime_fail(
+            BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT,
             state->service_id,
             state->endpoint,
             0
@@ -118,7 +118,7 @@ static bool trap_vm_fault_is_current(
 static void trap_validate_vm_fault_runtime(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_frame_ownership *ownership,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
@@ -146,9 +146,9 @@ static void trap_classify_vm_fault(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct vm_handoff_state *handoff,
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_frame_ownership *ownership,
-    enum micros_bootstrap_service_state *service_state,
+    enum bootstrap_service_state *service_state,
     enum vm_self_fault_action *action,
     const char **ownership_name
 )
@@ -232,8 +232,8 @@ static _Noreturn void trap_fail_vm_self_fault(
         action == VM_SELF_FAULT_RUNNING_STARTING
         || action == VM_SELF_FAULT_RUNNING_READY
     ) {
-        micros_bootstrap_runtime_record_failure(
-            MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT,
+        bootstrap_runtime_record_failure(
+            BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT,
             handoff->service_id,
             handoff->endpoint,
             0
@@ -266,17 +266,17 @@ bool trap_handle_vm_self_fault(
 {
     const struct vm_handoff_state *handoff =
         vm_handoff_runtime_state();
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct micros_frame_ownership *ownership =
         frame_ownership_runtime_ledger();
     const struct micros_endpoint_registry *registry =
-        micros_ipc_runtime_registry();
+        ipc_runtime_registry();
     const struct micros_kernel_objects *objects =
         kernel_object_runtime_registry();
     struct micros_thread_handle current;
     const char *ownership_name;
-    enum micros_bootstrap_service_state service_state = 0;
+    enum bootstrap_service_state service_state = 0;
     enum vm_self_fault_action action;
 
     if (!trap_vm_fault_is_current(

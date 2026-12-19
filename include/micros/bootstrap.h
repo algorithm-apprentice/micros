@@ -1,5 +1,5 @@
-#ifndef MICROS_BOOTSTRAP_H
-#define MICROS_BOOTSTRAP_H
+#ifndef BOOTSTRAP_H
+#define BOOTSTRAP_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -11,14 +11,14 @@
 enum {
     MICROS_BOOTSTRAP_MANIFEST_VERSION = 1,
     MICROS_BOOTSTRAP_SERVICE_CAPACITY = 12,
-    MICROS_BOOTSTRAP_SERVICE_ID_LIMIT = 63,
+    BOOTSTRAP_SERVICE_ID_LIMIT = 63,
     MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE = 64,
     MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE = 192,
     MICROS_BOOTSTRAP_MANIFEST_SIZE =
         MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE
         + MICROS_BOOTSTRAP_SERVICE_CAPACITY
             * MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,
-    MICROS_BOOTSTRAP_NAME_SIZE = 32,
+    BOOTSTRAP_NAME_SIZE = 32,
     MICROS_BOOTSTRAP_IMAGE_VERSION = 1,
 };
 
@@ -62,13 +62,13 @@ enum {
 #define KERNEL_EVENT_IPC_ALARM UINT64_C(0x200)
 #define KERNEL_EVENT_IRQ_SHIFT 16U
 #define KERNEL_EVENT_IRQ_MASK (UINT64_C(0xffffffff) << KERNEL_EVENT_IRQ_SHIFT)
-#define MICROS_BOOTSTRAP_MANIFEST_VIEW UINT64_C(0x000000007fffe000)
-#define MICROS_BOOTSTRAP_UART_BASE UINT64_C(0x0000000010000000)
-#define MICROS_BOOTSTRAP_UART_LENGTH UINT64_C(0x0000000000001000)
-#define MICROS_BOOTSTRAP_UART_IRQ UINT32_C(10)
-#define MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED UINT64_C(0x1)
+#define BOOTSTRAP_MANIFEST_VIEW UINT64_C(0x000000007fffe000)
+#define BOOTSTRAP_UART_BASE UINT64_C(0x0000000010000000)
+#define BOOTSTRAP_UART_LENGTH UINT64_C(0x0000000000001000)
+#define BOOTSTRAP_UART_IRQ UINT32_C(10)
+#define BOOTSTRAP_CONFIG_FLAG_REINCARNATED UINT64_C(0x1)
 
-struct micros_bootstrap_manifest_header {
+struct bootstrap_manifest_header {
     uint32_t magic;
     uint16_t version;
     uint16_t header_size;
@@ -83,15 +83,15 @@ struct micros_bootstrap_manifest_header {
     uint64_t reserved2[4];
 };
 
-struct micros_bootstrap_manifest_entry {
+struct bootstrap_manifest_entry {
     uint32_t service_id;
     uint32_t image_id;
     uint16_t process_slot;
     uint16_t stack_page_count;
     uint8_t profile_id;
     uint8_t reserved0[3];
-    char service_name[MICROS_BOOTSTRAP_NAME_SIZE];
-    char profile_name[MICROS_BOOTSTRAP_NAME_SIZE];
+    char service_name[BOOTSTRAP_NAME_SIZE];
+    char profile_name[BOOTSTRAP_NAME_SIZE];
     uint64_t prerequisites;
     uint64_t ready_timeout_counter_ticks;
     uint32_t user_page_limit;
@@ -104,8 +104,8 @@ struct micros_bootstrap_manifest_entry {
 };
 
 struct micros_bootstrap_manifest {
-    struct micros_bootstrap_manifest_header header;
-    struct micros_bootstrap_manifest_entry
+    struct bootstrap_manifest_header header;
+    struct bootstrap_manifest_entry
         entries[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
 };
 
@@ -115,8 +115,8 @@ struct micros_bootstrap_expected_service {
     uint16_t process_slot;
     uint8_t profile_id;
     uint8_t reserved;
-    char service_name[MICROS_BOOTSTRAP_NAME_SIZE];
-    char profile_name[MICROS_BOOTSTRAP_NAME_SIZE];
+    char service_name[BOOTSTRAP_NAME_SIZE];
+    char profile_name[BOOTSTRAP_NAME_SIZE];
     uint64_t prerequisites;
     uint32_t call_targets;
     uint32_t role_flags;
@@ -125,7 +125,7 @@ struct micros_bootstrap_expected_service {
     uint64_t device_length;
 };
 
-struct micros_bootstrap_image_info {
+struct bootstrap_image_info {
     uint32_t version;
     uint32_t image_id;
     uint64_t entry;
@@ -139,7 +139,7 @@ struct micros_bootstrap_image_info {
     bool vm_boot_info_initially_zero;
 };
 
-struct micros_bootstrap_manifest_plan {
+struct bootstrap_manifest_plan {
     uint16_t entry_count;
     uint16_t reserved;
     uint32_t total_user_page_limit;
@@ -151,85 +151,85 @@ struct micros_bootstrap_manifest_plan {
     uint16_t ordered_manifest_indices[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
 };
 
-enum micros_bootstrap_error {
-    MICROS_BOOTSTRAP_OK = 0,
-    MICROS_BOOTSTRAP_ERROR_ARGUMENT,
-    MICROS_BOOTSTRAP_ERROR_SHAPE,
-    MICROS_BOOTSTRAP_ERROR_CAPACITY,
-    MICROS_BOOTSTRAP_ERROR_IDENTITY,
-    MICROS_BOOTSTRAP_ERROR_PROFILE,
-    MICROS_BOOTSTRAP_ERROR_IMAGE,
-    MICROS_BOOTSTRAP_ERROR_RANGE,
-    MICROS_BOOTSTRAP_ERROR_ROLE,
-    MICROS_BOOTSTRAP_ERROR_TOPOLOGY,
-    MICROS_BOOTSTRAP_ERROR_STATE,
-    MICROS_BOOTSTRAP_ERROR_INVARIANT,
+enum bootstrap_error {
+    BOOTSTRAP_OK = 0,
+    BOOTSTRAP_ERROR_ARGUMENT,
+    BOOTSTRAP_ERROR_SHAPE,
+    BOOTSTRAP_ERROR_CAPACITY,
+    BOOTSTRAP_ERROR_IDENTITY,
+    BOOTSTRAP_ERROR_PROFILE,
+    BOOTSTRAP_ERROR_IMAGE,
+    BOOTSTRAP_ERROR_RANGE,
+    BOOTSTRAP_ERROR_ROLE,
+    BOOTSTRAP_ERROR_TOPOLOGY,
+    BOOTSTRAP_ERROR_STATE,
+    BOOTSTRAP_ERROR_INVARIANT,
 };
 
-enum micros_bootstrap_diagnostic_reason {
-    MICROS_BOOTSTRAP_DIAGNOSTIC_MANIFEST_HEADER = 1,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_MANIFEST_ENTRY,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_MANIFEST_PROFILE,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_MANIFEST_IMAGE,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_MANIFEST_CYCLE,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_PREPARE,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_RELEASE_ORDER,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_READY_MALFORMED,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_READY_FOREIGN,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_READY_EARLY,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_READY_DUPLICATE,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_READY_ROLE_GATE,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_READY_TIMEOUT,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_COMPLETION,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_CONSOLE_MAP_GATE,
-    MICROS_BOOTSTRAP_DIAGNOSTIC_CONSOLE_PROTOCOL,
+enum bootstrap_diagnostic_reason {
+    BOOTSTRAP_DIAGNOSTIC_MANIFEST_HEADER = 1,
+    BOOTSTRAP_DIAGNOSTIC_MANIFEST_ENTRY,
+    BOOTSTRAP_DIAGNOSTIC_MANIFEST_PROFILE,
+    BOOTSTRAP_DIAGNOSTIC_MANIFEST_IMAGE,
+    BOOTSTRAP_DIAGNOSTIC_MANIFEST_CYCLE,
+    BOOTSTRAP_DIAGNOSTIC_PREPARE,
+    BOOTSTRAP_DIAGNOSTIC_RELEASE_ORDER,
+    BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
+    BOOTSTRAP_DIAGNOSTIC_READY_MALFORMED,
+    BOOTSTRAP_DIAGNOSTIC_READY_FOREIGN,
+    BOOTSTRAP_DIAGNOSTIC_READY_EARLY,
+    BOOTSTRAP_DIAGNOSTIC_READY_DUPLICATE,
+    BOOTSTRAP_DIAGNOSTIC_READY_ROLE_GATE,
+    BOOTSTRAP_DIAGNOSTIC_READY_TIMEOUT,
+    BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT,
+    BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+    BOOTSTRAP_DIAGNOSTIC_COMPLETION,
+    BOOTSTRAP_DIAGNOSTIC_CONSOLE_MAP_GATE,
+    BOOTSTRAP_DIAGNOSTIC_CONSOLE_PROTOCOL,
 };
 
-struct micros_bootstrap_diagnostic {
-    enum micros_bootstrap_diagnostic_reason reason;
+struct bootstrap_diagnostic {
+    enum bootstrap_diagnostic_reason reason;
     uint32_t service_id;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint64_t detail;
 };
 
 enum micros_bootstrap_phase {
-    MICROS_BOOTSTRAP_PHASE_UNINITIALIZED = 0,
-    MICROS_BOOTSTRAP_PHASE_PREPARING,
-    MICROS_BOOTSTRAP_PHASE_RUNNING,
-    MICROS_BOOTSTRAP_PHASE_SEALED,
-    MICROS_BOOTSTRAP_PHASE_FAILED,
+    BOOTSTRAP_PHASE_UNINITIALIZED = 0,
+    BOOTSTRAP_PHASE_PREPARING,
+    BOOTSTRAP_PHASE_RUNNING,
+    BOOTSTRAP_PHASE_SEALED,
+    BOOTSTRAP_PHASE_FAILED,
 };
 
-enum micros_bootstrap_service_state {
-    MICROS_BOOTSTRAP_SERVICE_PREPARED = 1,
-    MICROS_BOOTSTRAP_SERVICE_STARTING,
-    MICROS_BOOTSTRAP_SERVICE_READY,
+enum bootstrap_service_state {
+    BOOTSTRAP_SERVICE_PREPARED = 1,
+    BOOTSTRAP_SERVICE_STARTING,
+    BOOTSTRAP_SERVICE_READY,
 };
 
-enum micros_bootstrap_endpoint_state {
-    MICROS_BOOTSTRAP_ENDPOINT_RESERVED = 1,
-    MICROS_BOOTSTRAP_ENDPOINT_ACTIVE,
-    MICROS_BOOTSTRAP_ENDPOINT_SOURCE_ONLY,
+enum bootstrap_endpoint_state {
+    BOOTSTRAP_ENDPOINT_RESERVED = 1,
+    BOOTSTRAP_ENDPOINT_ACTIVE,
+    BOOTSTRAP_ENDPOINT_SOURCE_ONLY,
 };
 
-enum micros_bootstrap_ready_class {
-    MICROS_BOOTSTRAP_READY_ACCEPT = 0,
-    MICROS_BOOTSTRAP_READY_MALFORMED,
-    MICROS_BOOTSTRAP_READY_FOREIGN,
-    MICROS_BOOTSTRAP_READY_EARLY,
-    MICROS_BOOTSTRAP_READY_DUPLICATE,
+enum bootstrap_ready_class {
+    BOOTSTRAP_READY_ACCEPT = 0,
+    BOOTSTRAP_READY_MALFORMED,
+    BOOTSTRAP_READY_FOREIGN,
+    BOOTSTRAP_READY_EARLY,
+    BOOTSTRAP_READY_DUPLICATE,
 };
 
-struct micros_bootstrap_runtime_entry {
+struct bootstrap_runtime_entry {
     uint32_t service_id;
     uint64_t prerequisites;
     uint64_t ready_timeout_counter_ticks;
     uint64_t ready_deadline;
-    enum micros_bootstrap_service_state state;
-    enum micros_bootstrap_endpoint_state endpoint_state;
+    enum bootstrap_service_state state;
+    enum bootstrap_endpoint_state endpoint_state;
     bool profile_installed;
     bool scheduler_assigned;
 };
@@ -240,75 +240,75 @@ struct micros_bootstrap_runtime {
     uint16_t next_order_index;
     uint32_t controller_service_id;
     uint32_t starting_service_id;
-    struct micros_bootstrap_runtime_entry
+    struct bootstrap_runtime_entry
         entries[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
     uint32_t ordered_service_ids[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
-    uint8_t service_slots[MICROS_BOOTSTRAP_SERVICE_ID_LIMIT + 1];
+    uint8_t service_slots[BOOTSTRAP_SERVICE_ID_LIMIT + 1];
 };
 
-enum micros_bootstrap_error micros_bootstrap_manifest_validate(
+enum bootstrap_error bootstrap_manifest_validate(
     const struct micros_bootstrap_manifest *manifest,
     const struct micros_bootstrap_expected_service *expected_services,
     size_t expected_service_count,
-    const struct micros_bootstrap_image_info *images,
+    const struct bootstrap_image_info *images,
     size_t image_count,
     const struct micros_privilege_profile *profiles,
     size_t profile_count,
     uint64_t available_user_pages,
-    struct micros_bootstrap_manifest_plan *plan
+    struct bootstrap_manifest_plan *plan
 );
 
-enum micros_bootstrap_error micros_bootstrap_manifest_validate_detailed(
+enum bootstrap_error bootstrap_manifest_validate_detailed(
     const struct micros_bootstrap_manifest *manifest,
     const struct micros_bootstrap_expected_service *expected_services,
     size_t expected_service_count,
-    const struct micros_bootstrap_image_info *images,
+    const struct bootstrap_image_info *images,
     size_t image_count,
     const struct micros_privilege_profile *profiles,
     size_t profile_count,
     uint64_t available_user_pages,
-    struct micros_bootstrap_manifest_plan *plan,
-    struct micros_bootstrap_diagnostic *diagnostic
+    struct bootstrap_manifest_plan *plan,
+    struct bootstrap_diagnostic *diagnostic
 );
 
-enum micros_bootstrap_error micros_bootstrap_runtime_initialize(
+enum bootstrap_error bootstrap_runtime_initialize(
     const struct micros_bootstrap_manifest *manifest,
-    const struct micros_bootstrap_manifest_plan *plan,
+    const struct bootstrap_manifest_plan *plan,
     struct micros_bootstrap_runtime *runtime
 );
 
-enum micros_bootstrap_error micros_bootstrap_runtime_release(
+enum bootstrap_error bootstrap_runtime_release(
     struct micros_bootstrap_runtime *runtime,
     uint32_t service_id,
     uint64_t now
 );
 
-enum micros_bootstrap_error
-micros_bootstrap_runtime_release_retaining_deadline(
+enum bootstrap_error
+bootstrap_runtime_release_retaining_deadline(
     struct micros_bootstrap_runtime *runtime,
     uint32_t service_id,
     uint64_t now,
     uint64_t deadline
 );
 
-enum micros_bootstrap_error micros_bootstrap_runtime_accept_ready(
+enum bootstrap_error bootstrap_runtime_accept_ready(
     struct micros_bootstrap_runtime *runtime,
     uint32_t service_id,
     uint64_t now
 );
 
-enum micros_bootstrap_error micros_bootstrap_runtime_complete(
+enum bootstrap_error bootstrap_runtime_complete(
     struct micros_bootstrap_runtime *runtime
 );
 
-enum micros_bootstrap_ready_class micros_bootstrap_classify_ready(
+enum bootstrap_ready_class bootstrap_classify_ready(
     const struct micros_bootstrap_runtime *runtime,
     uint32_t source_service_id,
     uint32_t payload_service_id,
     bool message_shape_valid
 );
 
-struct micros_bootstrap_service_endpoint {
+struct bootstrap_service_endpoint {
     uint32_t service_id;
     uint32_t endpoint;
 };
@@ -320,134 +320,134 @@ struct micros_bootstrap_service_config {
     uint32_t self_endpoint;
     uint32_t launcher_endpoint;
     uint32_t service_count;
-    struct micros_bootstrap_service_endpoint
+    struct bootstrap_service_endpoint
         services[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
     uint64_t manifest_view_address;
     uint64_t reserved[4];
 };
 
 _Static_assert(
-    sizeof(struct micros_bootstrap_manifest_header)
+    sizeof(struct bootstrap_manifest_header)
         == MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE,
     "bootstrap manifest header ABI changed"
 );
 _Static_assert(
-    offsetof(struct micros_bootstrap_manifest_header, magic) == 0
+    offsetof(struct bootstrap_manifest_header, magic) == 0
         && offsetof(
-            struct micros_bootstrap_manifest_header,
+            struct bootstrap_manifest_header,
             version
         ) == 4
         && offsetof(
-            struct micros_bootstrap_manifest_header,
+            struct bootstrap_manifest_header,
             header_size
         ) == 6
         && offsetof(
-            struct micros_bootstrap_manifest_header,
+            struct bootstrap_manifest_header,
             entry_size
         ) == 8
         && offsetof(
-            struct micros_bootstrap_manifest_header,
+            struct bootstrap_manifest_header,
             entry_capacity
         ) == 10
         && offsetof(
-            struct micros_bootstrap_manifest_header,
+            struct bootstrap_manifest_header,
             entry_count
         ) == 12
         && offsetof(
-            struct micros_bootstrap_manifest_header,
+            struct bootstrap_manifest_header,
             reserved0
         ) == 14
         && offsetof(
-            struct micros_bootstrap_manifest_header,
+            struct bootstrap_manifest_header,
             total_user_page_limit
         ) == 16
         && offsetof(
-            struct micros_bootstrap_manifest_header,
+            struct bootstrap_manifest_header,
             flags
         ) == 20
         && offsetof(
-            struct micros_bootstrap_manifest_header,
+            struct bootstrap_manifest_header,
             manifest_size
         ) == 24
         && offsetof(
-            struct micros_bootstrap_manifest_header,
+            struct bootstrap_manifest_header,
             reserved1
         ) == 28
         && offsetof(
-            struct micros_bootstrap_manifest_header,
+            struct bootstrap_manifest_header,
             reserved2
         ) == 32,
     "bootstrap manifest header offsets changed"
 );
 _Static_assert(
-    sizeof(struct micros_bootstrap_manifest_entry)
+    sizeof(struct bootstrap_manifest_entry)
         == MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,
     "bootstrap manifest entry ABI changed"
 );
 _Static_assert(
-    offsetof(struct micros_bootstrap_manifest_entry, service_id) == 0
+    offsetof(struct bootstrap_manifest_entry, service_id) == 0
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             image_id
         ) == 4
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             process_slot
         ) == 8
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             stack_page_count
         ) == 10
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             profile_id
         ) == 12
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             reserved0
         ) == 13
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             service_name
         ) == 16
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             profile_name
         ) == 48
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             prerequisites
         ) == 80
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             ready_timeout_counter_ticks
         ) == 88
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             user_page_limit
         ) == 96
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             role_flags
         ) == 100
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             device_base
         ) == 104
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             device_length
         ) == 112
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             irq_source
         ) == 120
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             reserved1
         ) == 124
         && offsetof(
-            struct micros_bootstrap_manifest_entry,
+            struct bootstrap_manifest_entry,
             reserved2
         ) == 128,
     "bootstrap manifest entry offsets changed"
@@ -464,13 +464,13 @@ _Static_assert(
     "bootstrap manifest offsets changed"
 );
 _Static_assert(
-    sizeof(struct micros_bootstrap_service_endpoint) == 8
+    sizeof(struct bootstrap_service_endpoint) == 8
         && offsetof(
-            struct micros_bootstrap_service_endpoint,
+            struct bootstrap_service_endpoint,
             service_id
         ) == 0
         && offsetof(
-            struct micros_bootstrap_service_endpoint,
+            struct bootstrap_service_endpoint,
             endpoint
         ) == 4,
     "bootstrap service endpoint ABI changed"

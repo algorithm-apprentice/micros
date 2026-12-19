@@ -13,7 +13,7 @@ struct kernel_object_model_test_work {
     struct micros_thread_handle thread;
     struct micros_thread_handle unchanged_thread;
     struct micros_thread_handle current;
-    struct micros_scheduler_return_plan plan;
+    struct scheduler_return_plan plan;
     const struct micros_process *resolved_process;
     enum kernel_object_error error;
 };

@@ -67,14 +67,14 @@ static const struct micros_privilege_profile profiles[] = {
 
 static const struct micros_bootstrap_expected_service expected_services[] = {
     {
-        .service_id = MICROS_ELF_SPAWN_LAUNCHER_SERVICE_ID,
+        .service_id = ELF_SPAWN_LAUNCHER_SERVICE_ID,
         .image_id = 101, .process_slot = 0,
         .profile_id = MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
         .service_name = "bootstrap-launcher", .profile_name = "BOOTSTRAP_LAUNCHER",
         .role_flags = MICROS_BOOTSTRAP_ROLE_CONTROLLER,
     },
     {
-        .service_id = MICROS_ELF_SPAWN_VM_SERVICE_ID,
+        .service_id = ELF_SPAWN_VM_SERVICE_ID,
         .image_id = 102, .process_slot = 1,
         .profile_id = MICROS_PRIVILEGE_PROFILE_VM,
         .service_name = "vm", .profile_name = "VM",
@@ -83,7 +83,7 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
         .role_flags = MICROS_BOOTSTRAP_ROLE_VM,
     },
     {
-        .service_id = MICROS_ELF_SPAWN_PM_SERVICE_ID,
+        .service_id = ELF_SPAWN_PM_SERVICE_ID,
         .image_id = 103, .process_slot = 2,
         .profile_id = MICROS_PRIVILEGE_PROFILE_PM,
         .service_name = "pm", .profile_name = "PM",
@@ -92,7 +92,7 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
         .role_flags = MICROS_BOOTSTRAP_ROLE_PM,
     },
     {
-        .service_id = MICROS_ELF_SPAWN_TTY_SERVICE_ID,
+        .service_id = ELF_SPAWN_TTY_SERVICE_ID,
         .image_id = 104, .process_slot = 3,
         .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
         .service_name = "tty", .profile_name = "TTY",
@@ -104,7 +104,7 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
         .device_length = MICROS_TTY_UART_MAPPED_LENGTH,
     },
     {
-        .service_id = MICROS_ELF_SPAWN_RAMFS_SERVICE_ID,
+        .service_id = ELF_SPAWN_RAMFS_SERVICE_ID,
         .image_id = 105, .process_slot = 4,
         .profile_id = MICROS_PRIVILEGE_PROFILE_RAMFS,
         .service_name = "ramfs", .profile_name = "RAMFS",
@@ -112,7 +112,7 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
     },
     {
-        .service_id = MICROS_ELF_SPAWN_VFS_SERVICE_ID,
+        .service_id = ELF_SPAWN_VFS_SERVICE_ID,
         .image_id = 106, .process_slot = 5,
         .profile_id = MICROS_PRIVILEGE_PROFILE_VFS,
         .service_name = "vfs", .profile_name = "VFS",
@@ -130,7 +130,7 @@ static const struct micros_bootstrap_scheduler_policy policies[] = {
     {6, 8, true, 0, UINT64_C(1000000)},
 };
 
-const struct micros_bootstrap_runtime_config micros_elf_spawn_test_config = {
+const struct micros_bootstrap_runtime_config elf_spawn_test_config = {
     .manifest = &micros_elf_spawn_test_manifest,
     .expected_services = expected_services,
     .expected_service_count = MICROS_ELF_SPAWN_SERVICE_COUNT,

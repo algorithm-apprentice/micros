@@ -51,13 +51,13 @@ static void rw_write_u64(uint8_t *b, uint64_t v)
 }
 
 static bool rw_rs_ready(
-    micros_endpoint_t rs_ep,
+    endpoint_t rs_ep,
     uint32_t instance_id,
     uint64_t initial_checkpoint,
     uint64_t *checkpoint_out
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     rw_clear(&msg, sizeof(msg));
     msg.type = RS_MESSAGE_READY;
@@ -65,7 +65,7 @@ static bool rw_rs_ready(
     rw_write_u32(&msg.payload[8], instance_id);
     rw_write_u64(&msg.payload[16], initial_checkpoint);
     if (
-        micros_runtime_call(rs_ep, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(rs_ep, &msg) != SYSCALL_ABI_OK
         || msg.source != rs_ep
         || msg.type != RS_MESSAGE_RESULT
         || (int32_t)rw_read_u32(&msg.payload[8]) != RS_RESULT_OK
@@ -77,12 +77,12 @@ static bool rw_rs_ready(
 }
 
 static bool rw_rs_heartbeat(
-    micros_endpoint_t rs_ep,
+    endpoint_t rs_ep,
     uint32_t instance_id,
     uint64_t checkpoint
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     rw_clear(&msg, sizeof(msg));
     msg.type = RS_MESSAGE_HEARTBEAT;
@@ -90,22 +90,22 @@ static bool rw_rs_heartbeat(
     rw_write_u32(&msg.payload[4], RS_HEARTBEAT_FLAG_CHECKPOINT);
     rw_write_u32(&msg.payload[8], instance_id);
     rw_write_u64(&msg.payload[16], checkpoint);
-    return micros_runtime_call(rs_ep, &msg) == MICROS_SYSCALL_ABI_OK
+    return micros_runtime_call(rs_ep, &msg) == SYSCALL_ABI_OK
         && msg.source == rs_ep
         && msg.type == RS_MESSAGE_RESULT
         && (int32_t)rw_read_u32(&msg.payload[8]) == RS_RESULT_OK;
 }
 
 static bool rw_ds_retrieve_u64(
-    micros_endpoint_t ds_ep,
+    endpoint_t ds_ep,
     const char *key,
     size_t key_len,
     int32_t *result_out,
     uint64_t *value_out
 )
 {
-    micros_grant_t kg = MICROS_GRANT_NONE;
-    struct micros_ipc_message msg;
+    grant_t kg = GRANT_NONE;
+    struct ipc_message msg;
     size_t i;
     bool ok;
 
@@ -118,9 +118,9 @@ static bool rw_ds_retrieve_u64(
             ds_ep,
             (uintptr_t)worker_ds_key_buf,
             key_len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &kg
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -129,9 +129,9 @@ static bool rw_ds_retrieve_u64(
     rw_write_u32(&msg.payload[0], DS_PROTOCOL_VERSION);
     rw_write_u32(&msg.payload[8], kg);
     rw_write_u32(&msg.payload[12], (uint32_t)key_len);
-    rw_write_u32(&msg.payload[16], MICROS_GRANT_NONE);
+    rw_write_u32(&msg.payload[16], GRANT_NONE);
     rw_write_u32(&msg.payload[20], 0);
-    ok = micros_runtime_call(ds_ep, &msg) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(ds_ep, &msg) == SYSCALL_ABI_OK
         && msg.source == ds_ep
         && msg.type == DS_MESSAGE_RESULT
         && rw_read_u32(&msg.payload[0]) == DS_PROTOCOL_VERSION
@@ -140,20 +140,20 @@ static bool rw_ds_retrieve_u64(
         *result_out = (int32_t)rw_read_u32(&msg.payload[8]);
         *value_out = rw_read_u64(&msg.payload[40]);
     }
-    if (micros_runtime_grant_revoke(kg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(kg) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
 }
 
 static bool rw_rs_subscribe_label(
-    micros_endpoint_t rs_ep,
+    endpoint_t rs_ep,
     const char *label,
     size_t label_len
 )
 {
-    micros_grant_t lg = MICROS_GRANT_NONE;
-    struct micros_ipc_message msg;
+    grant_t lg = GRANT_NONE;
+    struct ipc_message msg;
     size_t i;
     bool ok;
 
@@ -166,9 +166,9 @@ static bool rw_rs_subscribe_label(
             rs_ep,
             (uintptr_t)worker_ds_key_buf,
             label_len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &lg
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -177,11 +177,11 @@ static bool rw_rs_subscribe_label(
     rw_write_u32(&msg.payload[0], RS_PROTOCOL_VERSION);
     rw_write_u32(&msg.payload[8], lg);
     rw_write_u32(&msg.payload[12], (uint32_t)label_len);
-    ok = micros_runtime_call(rs_ep, &msg) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(rs_ep, &msg) == SYSCALL_ABI_OK
         && msg.source == rs_ep
         && msg.type == RS_MESSAGE_RESULT
         && (int32_t)rw_read_u32(&msg.payload[8]) == RS_RESULT_OK;
-    if (micros_runtime_grant_revoke(lg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(lg) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -189,21 +189,21 @@ static bool rw_rs_subscribe_label(
 
 static bool rw_sync_controller(uint32_t msg_type)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     rw_clear(&msg, sizeof(msg));
     msg.type = msg_type;
     return micros_runtime_call(micros_application_pm_endpoint, &msg)
-            == MICROS_SYSCALL_ABI_OK
+            == SYSCALL_ABI_OK
         && msg.source == micros_application_pm_endpoint
         && msg.type == RS_TEST_MSG_WORKER_GO;
 }
 
 int micros_application_main(int argc, char *argv[], char *envp[])
 {
-    struct micros_ipc_message cfg;
-    micros_endpoint_t ds_ep;
-    micros_endpoint_t rs_ep;
+    struct ipc_message cfg;
+    endpoint_t ds_ep;
+    endpoint_t rs_ep;
     uint32_t mode;
     uint64_t cp = 0;
     int32_t ds_res = 0;
@@ -220,15 +220,15 @@ int micros_application_main(int argc, char *argv[], char *envp[])
     cfg.type = RS_TEST_MSG_WORKER_CONFIG;
     if (
         micros_runtime_call(micros_application_pm_endpoint, &cfg)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || cfg.source != micros_application_pm_endpoint
         || cfg.type != RS_TEST_MSG_WORKER_CONFIG_REPLY
     ) {
         return 98;
     }
     mode = rw_read_u32(&cfg.payload[0]);
-    ds_ep = (micros_endpoint_t)rw_read_u32(&cfg.payload[4]);
-    rs_ep = (micros_endpoint_t)rw_read_u32(&cfg.payload[8]);
+    ds_ep = (endpoint_t)rw_read_u32(&cfg.payload[4]);
+    rs_ep = (endpoint_t)rw_read_u32(&cfg.payload[8]);
 
     if (mode == RS_TEST_MODE_W1) {
         static const char dep_label[] = "worker";

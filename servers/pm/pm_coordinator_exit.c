@@ -6,7 +6,7 @@ struct coordinator_exit_transaction {
     const struct pm_coordinator_backend *backend;
     void *context;
     struct pm_process_handle process;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint64_t pid;
     uint64_t pgid;
     uint64_t sid;
@@ -78,7 +78,7 @@ static enum pm_coordinator_error detach_execution(
 {
     if (
         exit->backend->exit_detach(exit->context, exit->exit_token, exit->endpoint)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || pm_exit_detach(exit->coordinator->table, exit->process, exit->exit_token)
             != PM_MODEL_OK
     ) {
@@ -118,7 +118,7 @@ static enum pm_coordinator_error release_process_and_complete_waits(
 
     if (
         exit->backend->release_exited_process(exit->context, exit->exit_token)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || pm_exit_release_process(
             exit->coordinator->table, exit->process, exit->exit_token, &outcomes
         ) != PM_MODEL_OK
@@ -217,12 +217,12 @@ static enum pm_coordinator_error stop_and_commit_exit(
     *rejected = false;
     pm_common_zero_bytes(&result, sizeof(result));
     status = exit->backend->exit_begin(exit->context, exit->endpoint, &result);
-    if (status == MICROS_SYSCALL_ABI_STATE) {
+    if (status == SYSCALL_ABI_STATE) {
         *rejected = true;
         return PM_COORDINATOR_OK;
     }
     if (
-        status != MICROS_SYSCALL_ABI_OK || result.version != PM_EXIT_BEGIN_VERSION
+        status != SYSCALL_ABI_OK || result.version != PM_EXIT_BEGIN_VERSION
         || result.size != PM_EXIT_BEGIN_SIZE || result.exit_token == 0
         || result.reserved[0] != 0 || result.reserved[1] != 0
     ) {
@@ -258,7 +258,7 @@ enum pm_coordinator_error pm_coordinator_exit_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {
@@ -332,7 +332,7 @@ enum pm_coordinator_error pm_coordinator_fault_exit(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     int32_t exit_code
 )
 {
@@ -402,7 +402,7 @@ enum pm_coordinator_error pm_coordinator_fault_exit(
             if (
                 backend->trace_resume == NULL
                 || backend->trace_resume(backend_context, rec->endpoint)
-                    != MICROS_SYSCALL_ABI_OK
+                    != SYSCALL_ABI_OK
             ) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
@@ -494,12 +494,12 @@ enum pm_coordinator_error pm_coordinator_kill_process(
     exit.mapping_generation = plan.record->mapping_generation;
     pm_common_zero_bytes(&result, sizeof(result));
     status = backend->kill_begin(backend_context, exit.endpoint, &result);
-    if (status == MICROS_SYSCALL_ABI_STATE) {
+    if (status == SYSCALL_ABI_STATE) {
         *deferred = true;
         return PM_COORDINATOR_OK;
     }
     if (
-        status != MICROS_SYSCALL_ABI_OK || result.version != PM_EXIT_BEGIN_VERSION
+        status != SYSCALL_ABI_OK || result.version != PM_EXIT_BEGIN_VERSION
         || result.size != PM_EXIT_BEGIN_SIZE || result.exit_token == 0
         || result.reserved[0] != 0 || result.reserved[1] != 0
     ) {

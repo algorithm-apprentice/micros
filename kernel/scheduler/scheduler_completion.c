@@ -24,12 +24,12 @@ preflight_selected_completion(
     const struct micros_endpoint_registry *registry;
     const struct micros_thread *resolved;
     struct micros_thread_handle request_caller = {0U, 0U};
-    enum micros_ipc_buffer_error buffer_error;
+    enum ipc_buffer_error buffer_error;
 
     if (
         objects == NULL
         || completion == NULL
-        || micros_thread_resolve(objects, selected, &resolved)
+        || thread_resolve(objects, selected, &resolved)
             != KERNEL_OBJECT_OK
     ) {
         return SCHEDULER_COMPLETION_INVARIANT;
@@ -48,14 +48,14 @@ preflight_selected_completion(
         return clear ? SCHEDULER_COMPLETION_OK : SCHEDULER_COMPLETION_INVARIANT;
     }
     MICROS_IPC01_COMPLETION_BEGIN(selected);
-    registry = micros_ipc_runtime_registry();
+    registry = ipc_runtime_registry();
     if (
         registry == NULL
         || (resolved->ipc_inbound_message.reply_token != 0U
-            && !micros_endpoint_select_staged_request(
+            && !endpoint_select_staged_request(
                 registry, objects, selected, &request_caller
             ))
-        || !micros_ipc_abi_map_error(
+        || !ipc_abi_map_error(
             resolved->ipc_staged_result,
             &completion->abi_result
         )
@@ -80,21 +80,21 @@ preflight_selected_completion(
         MICROS_IPC01_COMPLETION_END(true, completion->abi_result, 0, completion->message.reply_token);
         return SCHEDULER_COMPLETION_OK;
     }
-    buffer_error = micros_ipc_buffer_prepare_write(
+    buffer_error = ipc_buffer_prepare_write(
         completion->owner,
         completion->receive_buffer,
         &completion->buffer_plan
     );
-    if (buffer_error == MICROS_IPC_BUFFER_ERROR_MESSAGE_FAULT) {
+    if (buffer_error == IPC_BUFFER_ERROR_MESSAGE_FAULT) {
         MICROS_IPC01_COMPLETION_END(false, 0, 0, 0);
         return SCHEDULER_COMPLETION_INVALID_BUFFER;
     }
     MICROS_IPC01_COMPLETION_END(
-        buffer_error == MICROS_IPC_BUFFER_OK, completion->abi_result,
-        buffer_error == MICROS_IPC_BUFFER_OK ? completion->buffer_plan.chunk_count : 0U,
+        buffer_error == IPC_BUFFER_OK, completion->abi_result,
+        buffer_error == IPC_BUFFER_OK ? completion->buffer_plan.chunk_count : 0U,
         completion->message.reply_token
     );
-    return buffer_error == MICROS_IPC_BUFFER_OK
+    return buffer_error == IPC_BUFFER_OK
         ? SCHEDULER_COMPLETION_OK
         : SCHEDULER_COMPLETION_INVARIANT;
 }
@@ -115,13 +115,13 @@ static enum scheduler_completion_error commit_selected_completion(
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     if (completion->receive_buffer != 0) {
-        micros_ipc_buffer_commit_write(
+        ipc_buffer_commit_write(
             &completion->buffer_plan,
             &completion->message
         );
     }
     if (completion->request_caller != NULL) {
-        completion->request_caller->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED;
+        completion->request_caller->ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
         completion->request_caller->ipc_request_receiver = (struct micros_thread_handle){0, 0};
     }
     runtime->selected_context[slot].a0 = completion->abi_result;
@@ -135,7 +135,7 @@ static enum scheduler_completion_error commit_selected_completion(
         &completion->thread->ipc_inbound_message,
         sizeof(completion->thread->ipc_inbound_message)
     );
-    completion->thread->ipc_staged_result = MICROS_IPC_OK;
+    completion->thread->ipc_staged_result = IPC_OK;
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     return SCHEDULER_COMPLETION_OK;
 }
@@ -161,7 +161,7 @@ static uint64_t find_unwritable_buffer_page(
 )
 {
     uint64_t current = receive_buffer;
-    size_t remaining = sizeof(struct micros_ipc_message);
+    size_t remaining = sizeof(struct ipc_message);
 
     while (remaining != 0U) {
         uint64_t physical_address = 0U;
@@ -170,9 +170,9 @@ static uint64_t find_unwritable_buffer_page(
         size_t chunk;
 
         if (
-            micros_user_address_space_translate(
+            user_address_space_translate(
                 owner, current, &physical_address, &permissions, &contiguous
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
             || (permissions & SV39_PERMISSION_WRITE) == 0U
             || contiguous == 0U
         ) {
@@ -213,12 +213,12 @@ bool scheduler_runtime_preflight_completion(
 
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         if (
-            selected.slot < MICROS_THREAD_CAPACITY
+            selected.slot < THREAD_CAPACITY
             && thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && thread->generation == selected.generation
             && thread->ipc_delivery_pending
             && thread->ipc_inbound_message.reply_token == 0U
-            && micros_process_resolve(objects, thread->owner, &process)
+            && process_resolve(objects, thread->owner, &process)
                 == KERNEL_OBJECT_OK
             && process->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
         ) {
@@ -253,7 +253,7 @@ bool scheduler_runtime_preflight_completion(
             scheduler_runtime_clear_bytes(
                 &thread->ipc_inbound_message, sizeof(thread->ipc_inbound_message)
             );
-            thread->ipc_staged_result = MICROS_IPC_OK;
+            thread->ipc_staged_result = IPC_OK;
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             if (
                 vm_dynamic_enqueue_pm_fault(
@@ -283,7 +283,7 @@ void scheduler_runtime_commit_completion_or_panic(
 }
 
 #ifdef MICROS_BUILD_SCHEDULER_TEST
-bool micros_scheduler_test_rejects_malformed_completion(
+bool scheduler_test_rejects_malformed_completion(
     struct micros_thread_handle thread
 )
 {

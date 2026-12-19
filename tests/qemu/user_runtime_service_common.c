@@ -2,26 +2,26 @@
 
 volatile struct micros_user_runtime_test_config
     micros_user_runtime_test_config = {
-        .version = MICROS_USER_RUNTIME_TEST_VERSION,
+        .version = USER_RUNTIME_TEST_VERSION,
     };
 const volatile uint64_t micros_user_runtime_test_rodata =
-    MICROS_USER_RUNTIME_TEST_RODATA_SENTINEL;
-volatile uint64_t micros_user_runtime_test_data_sentinel =
-    MICROS_USER_RUNTIME_TEST_DATA_SENTINEL;
-volatile struct test_region micros_user_runtime_test_read_region = {
-    .before = MICROS_USER_RUNTIME_TEST_CANARY_BEFORE,
+    USER_RUNTIME_TEST_RODATA_SENTINEL;
+volatile uint64_t user_runtime_test_data_sentinel =
+    USER_RUNTIME_TEST_DATA_SENTINEL;
+volatile struct test_region user_runtime_test_read_region = {
+    .before = USER_RUNTIME_TEST_CANARY_BEFORE,
     .bytes = {
         0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
         0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f,
         0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27,
         0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f,
     },
-    .after = MICROS_USER_RUNTIME_TEST_CANARY_AFTER,
+    .after = USER_RUNTIME_TEST_CANARY_AFTER,
 };
-volatile struct test_region micros_user_runtime_test_write_region;
-volatile struct test_region micros_user_runtime_test_server_region;
+volatile struct test_region user_runtime_test_write_region;
+volatile struct test_region user_runtime_test_server_region;
 volatile uint8_t
-    micros_user_runtime_test_bss_probe[TEST_BSS_PROBE_SIZE];
+    user_runtime_test_bss_probe[TEST_BSS_PROBE_SIZE];
 
 void *memcpy(
     void *restrict destination,
@@ -90,7 +90,7 @@ static uint64_t get_u64(const uint8_t *bytes)
 }
 
 void user_runtime_service_fill_message(
-    struct micros_ipc_message *message,
+    struct ipc_message *message,
     uint32_t type,
     uint8_t seed
 )
@@ -105,8 +105,8 @@ void user_runtime_service_fill_message(
 }
 
 bool user_runtime_service_message_matches(
-    const struct micros_ipc_message *message,
-    micros_endpoint_t source,
+    const struct ipc_message *message,
+    endpoint_t source,
     uint32_t type,
     uint8_t seed,
     bool require_token
@@ -132,18 +132,18 @@ bool user_runtime_service_message_matches(
 }
 
 bool user_runtime_service_notification_matches(
-    const struct micros_ipc_message *message,
-    micros_endpoint_t source
+    const struct ipc_message *message,
+    endpoint_t source
 )
 {
     size_t index;
 
     if (
         message->source != source
-        || message->type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        || message->type != IPC_TYPE_KERNEL_NOTIFICATION
         || message->reply_token != 0
         || get_u64(message->payload)
-            != MICROS_USER_RUNTIME_TEST_NOTIFY_MASK
+            != USER_RUNTIME_TEST_NOTIFY_MASK
     ) {
         return false;
     }
@@ -160,17 +160,17 @@ bool user_runtime_service_initial_bss_is_zero(void)
     return (
         bytes_are_zero(
             (const volatile uint8_t *)
-                &micros_user_runtime_test_write_region,
-            sizeof(micros_user_runtime_test_write_region)
+                &user_runtime_test_write_region,
+            sizeof(user_runtime_test_write_region)
         )
         && bytes_are_zero(
             (const volatile uint8_t *)
-                &micros_user_runtime_test_server_region,
-            sizeof(micros_user_runtime_test_server_region)
+                &user_runtime_test_server_region,
+            sizeof(user_runtime_test_server_region)
         )
         && bytes_are_zero(
-            micros_user_runtime_test_bss_probe,
-            sizeof(micros_user_runtime_test_bss_probe)
+            user_runtime_test_bss_probe,
+            sizeof(user_runtime_test_bss_probe)
         )
     );
 }

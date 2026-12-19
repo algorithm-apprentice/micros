@@ -54,22 +54,22 @@ static uint64_t read_u64_le(const uint8_t *p)
 
 static bool send_ready(void)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    msg.type = BOOTSTRAP_MESSAGE_READY;
     write_u32_le(&msg.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(&msg.payload[4], MICROS_IRQ_TEST_RS_SERVICE_ID);
     write_u32_le(&msg.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(&msg.payload[16], micros_bootstrap_service_config.self_endpoint);
     return micros_runtime_call(micros_bootstrap_service_config.launcher_endpoint, &msg)
-        == MICROS_SYSCALL_ABI_OK
-        && msg.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK;
+        == SYSCALL_ABI_OK
+        && msg.type == BOOTSTRAP_MESSAGE_READY_ACK;
 }
 
 void micros_service_main(void)
 {
-    micros_endpoint_t peer_ep;
+    endpoint_t peer_ep;
 
     if (rs_irq_data != UINT64_C(0x5253495251000003) || !send_ready()) {
         __builtin_trap();
@@ -79,20 +79,20 @@ void micros_service_main(void)
     ].endpoint;
 
     for (;;) {
-        struct micros_ipc_message req;
-        struct micros_ipc_message rep;
+        struct ipc_message req;
+        struct ipc_message rep;
 
         clear_bytes(&req, sizeof(req));
-        if (micros_runtime_receive(MICROS_ENDPOINT_ANY, &req) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_receive(ENDPOINT_ANY, &req) != SYSCALL_ABI_OK) {
             __builtin_trap();
         }
-        if (req.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
+        if (req.type == IPC_TYPE_KERNEL_NOTIFICATION) {
             continue;
         }
         clear_bytes(&rep, sizeof(rep));
         rep.type = IRQ_MSG_REPLY;
         if (req.type == IRQ_MSG_RS_SET_POLICY) {
-            micros_endpoint_t target = read_u32_le(&req.payload[0]);
+            endpoint_t target = read_u32_le(&req.payload[0]);
             uint32_t mask = read_u32_le(&req.payload[4]);
             micros_runtime_result_t r = micros_runtime_irq_set_policy(target, mask);
 
@@ -107,12 +107,12 @@ void micros_service_main(void)
             write_u32_le(&rep.payload[0], (uint32_t)(int32_t)r);
             copy_bytes(&rep.payload[8], (const uint8_t *)&info, sizeof(info));
         } else if (req.type == IRQ_MSG_RS_FORWARD_PEER) {
-            struct micros_ipc_message fwd;
+            struct ipc_message fwd;
 
             clear_bytes(&fwd, sizeof(fwd));
             fwd.type = read_u32_le(&req.payload[0]);
             copy_bytes(&fwd.payload[0], &req.payload[8], 16);
-            if (micros_runtime_call(peer_ep, &fwd) != MICROS_SYSCALL_ABI_OK) {
+            if (micros_runtime_call(peer_ep, &fwd) != SYSCALL_ABI_OK) {
                 write_u32_le(&rep.payload[0], (uint32_t)(int32_t)-701);
             } else {
                 copy_bytes(&rep.payload[0], &fwd.payload[0], 16);
@@ -135,7 +135,7 @@ void micros_service_main(void)
         } else {
             write_u32_le(&rep.payload[0], (uint32_t)(int32_t)-799);
         }
-        if (micros_runtime_reply(req.reply_token, &rep) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_reply(req.reply_token, &rep) != SYSCALL_ABI_OK) {
             __builtin_trap();
         }
     }

@@ -87,7 +87,7 @@ void trap_test_hooks_pre_capture(
 )
 {
 #ifdef MICROS_BUILD_USER_EXECUTION_TEST
-    if (!micros_user_execution_test_pre_capture(hart, frame)) {
+    if (!user_execution_test_pre_capture(hart, frame)) {
         TRAP_PANIC(
             hart->hardware_id,
             "user-execution-pre-capture",
@@ -125,8 +125,8 @@ bool trap_test_hooks_scratch_fault(
                 == VM_SCRATCH_PREEMPTION_TEST_TRAP_USER_RETURN
         ) {
             if (
-                micros_scheduler_select_user_return(hart, frame)
-                    != MICROS_SCHEDULER_OK
+                scheduler_select_user_return(hart, frame)
+                    != SCHEDULER_OK
             ) {
                 TRAP_PANIC(
                     hart->hardware_id,
@@ -173,8 +173,8 @@ bool trap_test_hooks_ramfs_fault(
                 == RAMFS_SERVICE_TEST_TRAP_USER_RETURN
         ) {
             if (
-                micros_scheduler_select_user_return(hart, frame)
-                    != MICROS_SCHEDULER_OK
+                scheduler_select_user_return(hart, frame)
+                    != SCHEDULER_OK
             ) {
                 TRAP_PANIC(
                     hart->hardware_id,
@@ -228,11 +228,11 @@ bool trap_test_hooks_user_faults(
 #ifdef MICROS_BUILD_ELF_SPAWN_TEST
     if (
         !user_timer && cause_code != MICROS_EXCEPTION_USER_ECALL
-        && micros_elf_spawn_test_handle_trap(hart, frame)
+        && elf_spawn_test_handle_trap(hart, frame)
     ) {
         if (
-            micros_scheduler_select_user_return(hart, frame)
-                != MICROS_SCHEDULER_OK
+            scheduler_select_user_return(hart, frame)
+                != SCHEDULER_OK
         ) {
             TRAP_PANIC(hart->hardware_id, "elf-spawn-test-return", frame);
         }
@@ -245,8 +245,8 @@ bool trap_test_hooks_user_faults(
         && micros_init_shell_test_handle_trap(hart, frame)
     ) {
         if (
-            micros_scheduler_select_user_return(hart, frame)
-                != MICROS_SCHEDULER_OK
+            scheduler_select_user_return(hart, frame)
+                != SCHEDULER_OK
         ) {
             TRAP_PANIC(hart->hardware_id, "shell-test-return", frame);
         }
@@ -258,7 +258,7 @@ bool trap_test_hooks_user_faults(
         !user_timer
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
-        micros_bootstrap_test_handle_trap(hart, frame);
+        bootstrap_test_handle_trap(hart, frame);
     }
 #endif
 #ifdef MICROS_BUILD_VM_HANDOFF_TEST
@@ -329,7 +329,7 @@ bool trap_test_hooks_user_faults(
     if (
         !user_timer
         && cause_code != MICROS_EXCEPTION_USER_ECALL
-        && micros_ipc_async_test_handle_trap(hart, frame)
+        && ipc_async_test_handle_trap(hart, frame)
     ) {
         return true;
     }
@@ -338,7 +338,7 @@ bool trap_test_hooks_user_faults(
     if (
         !user_timer
         && cause_code != MICROS_EXCEPTION_USER_ECALL
-        && micros_ipc_filter_test_handle_trap(hart, frame)
+        && ipc_filter_test_handle_trap(hart, frame)
     ) {
         return true;
     }
@@ -347,7 +347,7 @@ bool trap_test_hooks_user_faults(
     if (
         !user_timer
         && cause_code != MICROS_EXCEPTION_USER_ECALL
-        && micros_grant_ext_test_handle_trap(hart, frame)
+        && grant_ext_test_handle_trap(hart, frame)
     ) {
         return true;
     }
@@ -362,16 +362,16 @@ bool trap_test_hooks_user_faults(
         !user_timer
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
-        enum micros_user_runtime_test_trap_result result =
-            micros_user_runtime_test_handle_trap(hart, frame);
+        enum user_runtime_test_trap_result result =
+            user_runtime_test_handle_trap(hart, frame);
 
         if (
             result
-                == MICROS_USER_RUNTIME_TEST_TRAP_USER_RETURN
+                == USER_RUNTIME_TEST_TRAP_USER_RETURN
         ) {
             if (
-                micros_scheduler_select_user_return(hart, frame)
-                    != MICROS_SCHEDULER_OK
+                scheduler_select_user_return(hart, frame)
+                    != SCHEDULER_OK
             ) {
                 TRAP_PANIC(
                     hart->hardware_id,
@@ -383,7 +383,7 @@ bool trap_test_hooks_user_faults(
         }
         if (
             result
-                == MICROS_USER_RUNTIME_TEST_TRAP_SUPERVISOR_RETURN
+                == USER_RUNTIME_TEST_TRAP_SUPERVISOR_RETURN
         ) {
             return true;
         }
@@ -415,7 +415,7 @@ bool trap_test_hooks_control_ecall(
         && frame->a7 == UINT64_MAX
     ) {
         if (
-            !micros_ipc_ecall_core_test_finish_trap(
+            !ipc_ecall_core_test_finish_trap(
                 hart,
                 frame
             )
@@ -435,17 +435,17 @@ bool trap_test_hooks_control_ecall(
         && cause_code == MICROS_EXCEPTION_USER_ECALL
         && frame->a7 == UINT64_MAX
     ) {
-        enum micros_grant_syscall_test_control_result result =
-            micros_grant_syscall_test_handle_control_trap(
+        enum grant_syscall_test_control_result result =
+            grant_syscall_test_handle_control_trap(
                 hart,
                 frame
             );
 
         if (
             result
-                == MICROS_GRANT_SYSCALL_TEST_CONTROL_USER_RETURN
+                == GRANT_SYSCALL_TEST_CONTROL_USER_RETURN
             || result
-                == MICROS_GRANT_SYSCALL_TEST_CONTROL_SUPERVISOR_RETURN
+                == GRANT_SYSCALL_TEST_CONTROL_SUPERVISOR_RETURN
         ) {
             return true;
         }
@@ -505,7 +505,7 @@ bool trap_test_hooks_address_space_handoff(
                     );
                 }
                 syscall_return =
-                    micros_syscall_handle_user_ecall(hart, frame);
+                    syscall_handle_user_ecall(hart, frame);
                 if (
                     !micros_address_space_handoff_test_after_dispatch(
                         hart,
@@ -522,16 +522,16 @@ bool trap_test_hooks_address_space_handoff(
                 if (
                     (
                         syscall_return
-                            == MICROS_SYSCALL_RETURN_CAPTURED
-                            ? micros_scheduler_select_captured_user_return(
+                            == SYSCALL_RETURN_CAPTURED
+                            ? scheduler_select_captured_user_return(
                                 hart,
                                 frame
                             )
-                            : micros_scheduler_select_user_return(
+                            : scheduler_select_user_return(
                                 hart,
                                 frame
                             )
-                    ) != MICROS_SCHEDULER_OK
+                    ) != SCHEDULER_OK
                 ) {
                     TRAP_PANIC(
                         hart->hardware_id,
@@ -590,7 +590,7 @@ void trap_test_hooks_before_user_timer(
 #if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
     || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
     if (
-        !micros_scheduler_invalid_test_before_user_timer(
+        !scheduler_invalid_test_before_user_timer(
             hart,
             frame
         )
@@ -613,7 +613,7 @@ void trap_test_hooks_after_user_timer(
 {
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
     if (
-        !micros_ipc_syscall_test_before_timer_return(
+        !ipc_syscall_test_before_timer_return(
             hart
         )
     ) {
@@ -627,7 +627,7 @@ void trap_test_hooks_after_user_timer(
 #if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
     || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
     if (
-        !micros_scheduler_invalid_test_after_user_timer(
+        !scheduler_invalid_test_after_user_timer(
             hart,
             frame
         )
@@ -650,7 +650,7 @@ void trap_test_hooks_before_ecall(
 {
 #ifdef MICROS_BUILD_USER_RUNTIME_TEST
     if (
-        !micros_user_runtime_test_before_ecall(
+        !user_runtime_test_before_ecall(
             hart,
             frame
         )
@@ -664,7 +664,7 @@ void trap_test_hooks_before_ecall(
 #endif
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
     if (
-        !micros_ipc_syscall_test_before_ecall(
+        !ipc_syscall_test_before_ecall(
             hart,
             frame
         )
@@ -678,7 +678,7 @@ void trap_test_hooks_before_ecall(
 #endif
 #ifdef MICROS_BUILD_GRANT_SYSCALL_TEST
     if (
-        !micros_grant_syscall_test_before_ecall(
+        !grant_syscall_test_before_ecall(
             hart,
             frame
         )
@@ -702,7 +702,7 @@ void trap_test_hooks_after_dispatch(
 {
 #ifdef MICROS_BUILD_USER_RUNTIME_TEST
     if (
-        !micros_user_runtime_test_after_dispatch(
+        !user_runtime_test_after_dispatch(
             hart,
             frame,
             syscall_return
@@ -717,7 +717,7 @@ void trap_test_hooks_after_dispatch(
 #endif
 #ifdef MICROS_BUILD_GRANT_SYSCALL_TEST
     if (
-        !micros_grant_syscall_test_after_dispatch(
+        !grant_syscall_test_after_dispatch(
             hart,
             frame,
             syscall_return
@@ -732,7 +732,7 @@ void trap_test_hooks_after_dispatch(
 #endif
 #ifdef MICROS_BUILD_IPC_SYSCALL_PANIC_TEST
     if (
-        !micros_ipc_syscall_panic_test_before_return(
+        !ipc_syscall_panic_test_before_return(
             hart,
             frame,
             syscall_return
@@ -773,7 +773,7 @@ void trap_test_hooks_after_syscall_return(
 #endif
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
     if (
-        !micros_ipc_syscall_test_after_return(
+        !ipc_syscall_test_after_return(
             hart,
             frame
         )
@@ -787,7 +787,7 @@ void trap_test_hooks_after_syscall_return(
 #endif
 #ifdef MICROS_BUILD_GRANT_SYSCALL_TEST
     if (
-        !micros_grant_syscall_test_after_return(
+        !grant_syscall_test_after_return(
             hart,
             frame
         )
@@ -828,7 +828,7 @@ void trap_test_hooks_after_user_return(
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
     if (
         user_timer
-        && !micros_ipc_syscall_test_after_timer_return(
+        && !ipc_syscall_test_after_timer_return(
             hart,
             frame
         )
@@ -854,7 +854,7 @@ void trap_test_hooks_invalid_user_trap(
 )
 {
     if (
-        !micros_scheduler_invalid_test_handle_user_trap(
+        !scheduler_invalid_test_handle_user_trap(
             hart,
             frame,
             user_timer
@@ -874,8 +874,8 @@ bool trap_test_hooks_scheduler_user_trap(
     bool user_timer
 )
 {
-    enum micros_scheduler_test_trap_action action =
-        micros_scheduler_test_handle_user_trap(
+    enum scheduler_test_trap_action action =
+        scheduler_test_handle_user_trap(
             hart,
             frame,
             user_timer
@@ -883,19 +883,19 @@ bool trap_test_hooks_scheduler_user_trap(
 
     if (
         action
-            == MICROS_SCHEDULER_TEST_RETURN_SUPERVISOR
+            == SCHEDULER_TEST_RETURN_SUPERVISOR
     ) {
         return true;
     }
     if (
         action
-            == MICROS_SCHEDULER_TEST_CAPTURED_USER_RETURN
+            == SCHEDULER_TEST_CAPTURED_USER_RETURN
     ) {
         if (
-            micros_scheduler_select_captured_user_return(
+            scheduler_select_captured_user_return(
                 hart,
                 frame
-            ) != MICROS_SCHEDULER_OK
+            ) != SCHEDULER_OK
         ) {
             TRAP_PANIC(
                 hart->hardware_id,
@@ -906,7 +906,7 @@ bool trap_test_hooks_scheduler_user_trap(
         return true;
     }
     if (
-        action != MICROS_SCHEDULER_TEST_CONTINUE
+        action != SCHEDULER_TEST_CONTINUE
     ) {
         TRAP_PANIC(
             hart->hardware_id,
@@ -922,19 +922,19 @@ void trap_test_hooks_user_execution_trap(
     struct micros_trap_frame *frame
 )
 {
-    enum micros_user_execution_test_trap_result result;
+    enum user_execution_test_trap_result result;
 
-    result = micros_user_execution_handle_test_trap(
+    result = user_execution_handle_test_trap(
         hart,
         frame
     );
     if (
         result
-            == MICROS_USER_EXECUTION_TEST_TRAP_USER_RETURN
+            == USER_EXECUTION_TEST_TRAP_USER_RETURN
     ) {
         if (
-            micros_scheduler_select_user_return(hart, frame)
-                != MICROS_SCHEDULER_OK
+            scheduler_select_user_return(hart, frame)
+                != SCHEDULER_OK
         ) {
             TRAP_PANIC(
                 hart->hardware_id,
@@ -946,7 +946,7 @@ void trap_test_hooks_user_execution_trap(
     }
     if (
         result
-            == MICROS_USER_EXECUTION_TEST_TRAP_SUPERVISOR_RETURN
+            == USER_EXECUTION_TEST_TRAP_SUPERVISOR_RETURN
     ) {
         return;
     }
@@ -965,18 +965,18 @@ bool trap_test_hooks_supervisor_faults(
 {
 #ifdef MICROS_BUILD_USER_ADDRESS_SPACE_TEST
     {
-        enum micros_user_address_space_test_trap_result result =
-            micros_user_address_space_handle_test_trap(frame);
+        enum user_address_space_test_trap_result result =
+            user_address_space_handle_test_trap(frame);
 
         if (
             result
-                == MICROS_USER_ADDRESS_SPACE_TEST_TRAP_HANDLED
+                == USER_ADDRESS_SPACE_TEST_TRAP_HANDLED
         ) {
             return true;
         }
         if (
             result
-                == MICROS_USER_ADDRESS_SPACE_TEST_TRAP_MISMATCH
+                == USER_ADDRESS_SPACE_TEST_TRAP_MISMATCH
         ) {
             TRAP_PANIC(
                 hart->hardware_id,

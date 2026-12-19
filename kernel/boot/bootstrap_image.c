@@ -19,7 +19,7 @@ static void clear_bytes(void *storage, size_t size)
 }
 
 static bool range_bytes_are_zero(
-    const struct micros_bootstrap_image_segment *segment,
+    const struct bootstrap_image_segment *segment,
     uint64_t address,
     uint32_t size
 )
@@ -62,7 +62,7 @@ struct image_validation {
     bool vm_boot_info_found;
 };
 
-static enum micros_bootstrap_error validate_image_shape(
+static enum bootstrap_error validate_image_shape(
     const struct micros_bootstrap_image *image,
     bool has_vm_boot_info
 )
@@ -70,7 +70,7 @@ static enum micros_bootstrap_error validate_image_shape(
     if (
         image->version != MICROS_BOOTSTRAP_IMAGE_VERSION
         || image->image_id == 0
-        || image->entry != MICROS_USER_IMAGE_BASE
+        || image->entry != USER_IMAGE_BASE
         || image->segment_count
             != MICROS_BOOTSTRAP_IMAGE_SEGMENT_COUNT
         || image->config_address % 8 != 0
@@ -102,13 +102,13 @@ static enum micros_bootstrap_error validate_image_shape(
             )
         )
     ) {
-        return MICROS_BOOTSTRAP_ERROR_IMAGE;
+        return BOOTSTRAP_ERROR_IMAGE;
     }
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
-static enum micros_bootstrap_error validate_segment_shape(
-    const struct micros_bootstrap_image_segment *segment,
+static enum bootstrap_error validate_segment_shape(
+    const struct bootstrap_image_segment *segment,
     size_t index,
     uint64_t next_address
 )
@@ -116,11 +116,11 @@ static enum micros_bootstrap_error validate_segment_shape(
     static const uint32_t expected_flags[
         MICROS_BOOTSTRAP_IMAGE_SEGMENT_COUNT
     ] = {
-        MICROS_BOOTSTRAP_IMAGE_READ
-            | MICROS_BOOTSTRAP_IMAGE_EXECUTE,
-        MICROS_BOOTSTRAP_IMAGE_READ,
-        MICROS_BOOTSTRAP_IMAGE_READ
-            | MICROS_BOOTSTRAP_IMAGE_WRITE,
+        BOOTSTRAP_IMAGE_READ
+            | BOOTSTRAP_IMAGE_EXECUTE,
+        BOOTSTRAP_IMAGE_READ,
+        BOOTSTRAP_IMAGE_READ
+            | BOOTSTRAP_IMAGE_WRITE,
     };
 
     if (
@@ -136,14 +136,14 @@ static enum micros_bootstrap_error validate_segment_shape(
         || UINT64_MAX - segment->virtual_address
             < segment->memory_size
     ) {
-        return MICROS_BOOTSTRAP_ERROR_IMAGE;
+        return BOOTSTRAP_ERROR_IMAGE;
     }
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
 static bool validate_segment_objects(
     const struct micros_bootstrap_image *image,
-    const struct micros_bootstrap_image_segment *segment,
+    const struct bootstrap_image_segment *segment,
     uint64_t segment_end,
     bool has_vm_boot_info,
     struct image_validation *validation
@@ -155,7 +155,7 @@ static bool validate_segment_objects(
     ) {
         validation->entry_found = (
             segment->flags
-            & MICROS_BOOTSTRAP_IMAGE_EXECUTE
+            & BOOTSTRAP_IMAGE_EXECUTE
         ) != 0;
     }
     if (
@@ -170,7 +170,7 @@ static bool validate_segment_objects(
                 > segment_end
             || (
                 segment->flags
-                & MICROS_BOOTSTRAP_IMAGE_WRITE
+                & BOOTSTRAP_IMAGE_WRITE
             ) == 0
             || !range_bytes_are_zero(
                 segment,
@@ -194,7 +194,7 @@ static bool validate_segment_objects(
                 > segment_end - image->vm_boot_info_address
             || (
                 segment->flags
-                & MICROS_BOOTSTRAP_IMAGE_WRITE
+                & BOOTSTRAP_IMAGE_WRITE
             ) == 0
             || !range_bytes_are_zero(
                 segment,
@@ -209,7 +209,7 @@ static bool validate_segment_objects(
     return true;
 }
 
-static enum micros_bootstrap_error validate_image_segments(
+static enum bootstrap_error validate_image_segments(
     const struct micros_bootstrap_image *image,
     bool has_vm_boot_info,
     struct image_validation *validation
@@ -222,16 +222,16 @@ static enum micros_bootstrap_error validate_image_segments(
         index < MICROS_BOOTSTRAP_IMAGE_SEGMENT_COUNT;
         ++index
     ) {
-        const struct micros_bootstrap_image_segment *segment =
+        const struct bootstrap_image_segment *segment =
             &image->segments[index];
         uint64_t segment_end;
-        enum micros_bootstrap_error error = validate_segment_shape(
+        enum bootstrap_error error = validate_segment_shape(
             segment,
             index,
             validation->next_address
         );
 
-        if (error != MICROS_BOOTSTRAP_OK) {
+        if (error != BOOTSTRAP_OK) {
             return error;
         }
         segment_end =
@@ -245,40 +245,40 @@ static enum micros_bootstrap_error validate_image_segments(
                 validation
             )
         ) {
-            return MICROS_BOOTSTRAP_ERROR_IMAGE;
+            return BOOTSTRAP_ERROR_IMAGE;
         }
         if (
             UINT64_MAX - validation->page_count
                 < segment->memory_size / SV39_PAGE_SIZE
         ) {
-            return MICROS_BOOTSTRAP_ERROR_RANGE;
+            return BOOTSTRAP_ERROR_RANGE;
         }
         validation->page_count +=
             segment->memory_size / SV39_PAGE_SIZE;
         validation->next_address = segment_end;
     }
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
-static enum micros_bootstrap_error validate_image(
+static enum bootstrap_error validate_image(
     const struct micros_bootstrap_image *image,
-    struct micros_bootstrap_image_info *info
+    struct bootstrap_image_info *info
 )
 {
     struct image_validation validation = {
-        .next_address = MICROS_USER_IMAGE_BASE,
+        .next_address = USER_IMAGE_BASE,
     };
     bool has_vm_boot_info =
         image->vm_boot_info_address != 0
         || image->vm_boot_info_size != 0;
-    enum micros_bootstrap_error error =
+    enum bootstrap_error error =
         validate_image_shape(image, has_vm_boot_info);
 
-    if (error != MICROS_BOOTSTRAP_OK) {
+    if (error != BOOTSTRAP_OK) {
         return error;
     }
     error = validate_image_segments(image, has_vm_boot_info, &validation);
-    if (error != MICROS_BOOTSTRAP_OK) {
+    if (error != BOOTSTRAP_OK) {
         return error;
     }
     if (
@@ -288,9 +288,9 @@ static enum micros_bootstrap_error validate_image(
         || image->image_end != validation.next_address
         || image->page_count != validation.page_count
     ) {
-        return MICROS_BOOTSTRAP_ERROR_IMAGE;
+        return BOOTSTRAP_ERROR_IMAGE;
     }
-    *info = (struct micros_bootstrap_image_info){
+    *info = (struct bootstrap_image_info){
         .version = image->version,
         .image_id = image->image_id,
         .entry = image->entry,
@@ -303,17 +303,17 @@ static enum micros_bootstrap_error validate_image(
         .config_initially_zero = true,
         .vm_boot_info_initially_zero = has_vm_boot_info,
     };
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
-enum micros_bootstrap_error micros_bootstrap_image_catalog_validate(
+enum bootstrap_error bootstrap_image_catalog_validate(
     const struct micros_bootstrap_image *images,
     size_t image_count,
-    struct micros_bootstrap_image_info *infos,
+    struct bootstrap_image_info *infos,
     size_t info_capacity
 )
 {
-    struct micros_bootstrap_image_info candidate[
+    struct bootstrap_image_info candidate[
         MICROS_BOOTSTRAP_SERVICE_CAPACITY
     ];
     size_t index;
@@ -330,28 +330,28 @@ enum micros_bootstrap_error micros_bootstrap_image_catalog_validate(
         )
         || !pointer_is_aligned(
             infos,
-            _Alignof(struct micros_bootstrap_image_info)
+            _Alignof(struct bootstrap_image_info)
         )
     ) {
-        return MICROS_BOOTSTRAP_ERROR_ARGUMENT;
+        return BOOTSTRAP_ERROR_ARGUMENT;
     }
     clear_bytes(candidate, sizeof(candidate));
     for (index = 0; index < image_count; ++index) {
         size_t other;
-        enum micros_bootstrap_error error;
+        enum bootstrap_error error;
 
         for (other = 0; other < index; ++other) {
             if (images[other].image_id == images[index].image_id) {
-                return MICROS_BOOTSTRAP_ERROR_IMAGE;
+                return BOOTSTRAP_ERROR_IMAGE;
             }
         }
         error = validate_image(&images[index], &candidate[index]);
-        if (error != MICROS_BOOTSTRAP_OK) {
+        if (error != BOOTSTRAP_OK) {
             return error;
         }
     }
     for (index = 0; index < image_count; ++index) {
         (void)micros_runtime_memcpy(&infos[index], &candidate[index], sizeof(infos[index]));
     }
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }

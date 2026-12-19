@@ -13,7 +13,7 @@ static bool completion_state_is_clear(
     const struct micros_thread *thread
 )
 {
-    static const struct micros_ipc_message zero_message;
+    static const struct ipc_message zero_message;
 
     return (
         thread != NULL
@@ -24,7 +24,7 @@ static bool completion_state_is_clear(
             &zero_message,
             sizeof(zero_message)
         )
-        && thread->ipc_staged_result == MICROS_IPC_OK
+        && thread->ipc_staged_result == IPC_OK
     );
 }
 
@@ -104,11 +104,11 @@ bool scheduler_test_expect_no_message_completion(
         return false;
     }
     switch (result) {
-    case MICROS_IPC_OK:
-        abi_result = MICROS_IPC_ABI_OK;
+    case IPC_OK:
+        abi_result = IPC_ABI_OK;
         break;
-    case MICROS_IPC_ERROR_DEAD_ENDPOINT:
-        abi_result = MICROS_IPC_ABI_DEAD_ENDPOINT;
+    case IPC_ERROR_DEAD_ENDPOINT:
+        abi_result = IPC_ABI_DEAD_ENDPOINT;
         break;
     default:
         return false;
@@ -119,7 +119,7 @@ bool scheduler_test_expect_no_message_completion(
             objects,
             fixture->threads[thread_index],
             result
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return false;
     }
@@ -147,28 +147,28 @@ bool scheduler_test_expect_message_completion(
     }
     thread = &objects->threads[fixture->threads[thread_index].slot];
     scheduler_test_clear_bytes(&fixture->expected_message, sizeof(fixture->expected_message));
-    fixture->expected_message.source = MICROS_ENDPOINT_NONE;
+    fixture->expected_message.source = ENDPOINT_NONE;
     fixture->expected_message.type =
-        MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
+        IPC_TYPE_KERNEL_NOTIFICATION;
     fixture->expected_message.payload[0] = UINT8_C(0x05);
     if (
-        micros_thread_scheduler_hold(
+        thread_scheduler_hold(
             objects,
             fixture->threads[thread_index]
         ) != KERNEL_OBJECT_OK
-        || micros_ipc_receive(
+        || ipc_receive(
             fixture->registry,
             objects,
             fixture->threads[thread_index],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             TEST_IPC_BUFFER_VIRTUAL_ADDRESS
-        ) != MICROS_IPC_OK
-        || micros_ipc_inject_kernel_notification(
+        ) != IPC_OK
+        || ipc_inject_kernel_notification(
             fixture->registry,
             objects,
             fixture->endpoints[thread_index],
             UINT64_C(0x05)
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
         || !thread->ipc_delivery_pending
         || !scheduler_test_bytes_equal(
             &thread->ipc_inbound_message,
@@ -181,20 +181,20 @@ bool scheduler_test_expect_message_completion(
     fixture->expected_completion[thread_index] =
         TEST_COMPLETION_MESSAGE;
     fixture->expected_completion_result[thread_index] =
-        MICROS_IPC_ABI_OK;
+        IPC_ABI_OK;
     fixture->prepared_contexts[thread_index].a0 =
-        MICROS_IPC_ABI_OK;
-    return micros_ipc_runtime_validate() == MICROS_ENDPOINT_OK;
+        IPC_ABI_OK;
+    return ipc_runtime_validate() == ENDPOINT_OK;
 }
 
-enum micros_scheduler_test_trap_action
+enum scheduler_test_trap_action
 scheduler_test_completion_test_mismatch(uint64_t stage)
 {
     uart_write("MICROS_TEST_FAILURE scheduler-completion-stage=");
     uart_write_hex64(stage);
     uart_write("\n");
     uart_flush();
-    return MICROS_SCHEDULER_TEST_MISMATCH;
+    return SCHEDULER_TEST_MISMATCH;
 }
 
 bool scheduler_test_user_registers_match(
@@ -215,10 +215,10 @@ bool scheduler_test_user_registers_match(
         || hart == NULL
         || frame == NULL
         || objects == NULL
-        || micros_user_execution_inspect(
+        || user_execution_inspect(
             fixture->threads[thread_index],
             &observed
-        ) != MICROS_USER_EXECUTION_OK
+        ) != USER_EXECUTION_OK
     ) {
         return false;
     }
@@ -239,10 +239,10 @@ bool scheduler_test_user_registers_match(
         || hart->trap.primary_stack_top
             != fixture->kernel_stack_top[thread_index]
         || !scheduler_test_thread_handles_equal(
-            hart->ready_head[MICROS_SCHEDULER_PRIORITY_DEFAULT_USER],
+            hart->ready_head[SCHEDULER_PRIORITY_DEFAULT_USER],
             fixture->threads[thread_index]
         )
-        || micros_process_resolve(
+        || process_resolve(
             objects,
             fixture->processes[thread_index],
             &process
@@ -258,7 +258,7 @@ bool scheduler_test_user_registers_match(
     return true;
 }
 
-bool micros_scheduler_test_after_start(
+bool scheduler_test_after_start(
     const struct micros_hart *hart
 )
 {
@@ -272,7 +272,7 @@ bool micros_scheduler_test_after_start(
         || hart == NULL
         || scheduler_test_current_thread_index(fixture, hart) != 0
         || hart->accounting_owner
-            != MICROS_SCHEDULER_ACCOUNTING_THREAD
+            != SCHEDULER_ACCOUNTING_THREAD
         || hart->accounting_started_at
             < timer_test_last_program_counter()
         || hart->kernel_counter_ticks
@@ -287,7 +287,7 @@ bool micros_scheduler_test_after_start(
     return true;
 }
 
-bool micros_scheduler_test_after_user_return(
+bool scheduler_test_after_user_return(
     const struct micros_hart *hart,
     const struct micros_trap_frame *frame
 )
@@ -305,7 +305,7 @@ bool micros_scheduler_test_after_user_return(
         || hart == NULL
         || frame == NULL
         || hart->accounting_owner
-            != MICROS_SCHEDULER_ACCOUNTING_THREAD
+            != SCHEDULER_ACCOUNTING_THREAD
         || !scheduler_test_user_registers_match(fixture, thread_index, hart, frame)
         || !scheduler_test_observe_completion(fixture, objects, thread_index)
     ) {

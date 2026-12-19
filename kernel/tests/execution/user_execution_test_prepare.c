@@ -20,29 +20,29 @@ static uint32_t stack_permissions(void)
 }
 
 static bool create_first_process(
-    struct micros_user_execution_test_context *context
+    struct user_execution_test_context *context
 )
 {
     return (
-        micros_process_create(
+        process_create(
             context->objects,
             &context->test_process
         ) == KERNEL_OBJECT_OK
-        && micros_user_address_space_create(context->test_process)
-            == MICROS_USER_ADDRESS_SPACE_OK
-        && micros_user_address_space_allocate_page(
+        && user_address_space_create(context->test_process)
+            == USER_ADDRESS_SPACE_OK
+        && user_address_space_allocate_page(
             context->test_process,
-            MICROS_USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS,
+            USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS,
             code_permissions(),
             &context->code_physical_address
-        ) == MICROS_USER_ADDRESS_SPACE_OK
-        && micros_user_address_space_allocate_page(
+        ) == USER_ADDRESS_SPACE_OK
+        && user_address_space_allocate_page(
             context->test_process,
-            MICROS_USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS,
+            USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS,
             stack_permissions(),
             &context->stack_physical_address
-        ) == MICROS_USER_ADDRESS_SPACE_OK
-        && micros_thread_create(
+        ) == USER_ADDRESS_SPACE_OK
+        && thread_create(
             context->objects,
             context->test_process,
             &context->test_thread
@@ -51,29 +51,29 @@ static bool create_first_process(
 }
 
 static bool create_second_process(
-    struct micros_user_execution_test_context *context
+    struct user_execution_test_context *context
 )
 {
     return (
-        micros_process_create(
+        process_create(
             context->objects,
             &context->second_process
         ) == KERNEL_OBJECT_OK
-        && micros_user_address_space_create(context->second_process)
-            == MICROS_USER_ADDRESS_SPACE_OK
-        && micros_user_address_space_allocate_page(
+        && user_address_space_create(context->second_process)
+            == USER_ADDRESS_SPACE_OK
+        && user_address_space_allocate_page(
             context->second_process,
-            MICROS_USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS,
+            USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS,
             code_permissions(),
             &context->second_code_physical_address
-        ) == MICROS_USER_ADDRESS_SPACE_OK
-        && micros_user_address_space_allocate_page(
+        ) == USER_ADDRESS_SPACE_OK
+        && user_address_space_allocate_page(
             context->second_process,
-            MICROS_USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS,
+            USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS,
             stack_permissions(),
             &context->second_stack_physical_address
-        ) == MICROS_USER_ADDRESS_SPACE_OK
-        && micros_thread_create(
+        ) == USER_ADDRESS_SPACE_OK
+        && thread_create(
             context->objects,
             context->second_process,
             &context->second_thread
@@ -82,16 +82,16 @@ static bool create_second_process(
 }
 
 static bool kernel_stack_layout_is_valid(
-    struct micros_user_execution_test_context *context
+    struct user_execution_test_context *context
 )
 {
     return (
-        micros_user_execution_test_stack_bounds(
+        user_execution_test_stack_bounds(
             context->test_thread,
             &context->kernel_stack_bottom,
             &context->kernel_stack_top
         )
-        && micros_user_execution_test_stack_bounds(
+        && user_execution_test_stack_bounds(
             context->second_thread,
             &context->second_kernel_stack_bottom,
             &context->second_kernel_stack_top
@@ -99,38 +99,38 @@ static bool kernel_stack_layout_is_valid(
         && (uintptr_t)__thread_kernel_stacks_end
                 - (uintptr_t)__thread_kernel_stacks_start
             == (
-                MICROS_THREAD_CAPACITY
-                * MICROS_THREAD_KERNEL_STACK_SIZE
+                THREAD_CAPACITY
+                * THREAD_KERNEL_STACK_SIZE
             )
         && context->kernel_stack_bottom
             == (
                 (uintptr_t)__thread_kernel_stacks_start
                 + (
                     context->test_thread.slot
-                    * MICROS_THREAD_KERNEL_STACK_SIZE
+                    * THREAD_KERNEL_STACK_SIZE
                 )
             )
         && context->kernel_stack_top
             == context->kernel_stack_bottom
-                + MICROS_THREAD_KERNEL_STACK_SIZE
+                + THREAD_KERNEL_STACK_SIZE
         && context->second_kernel_stack_bottom
             == (
                 (uintptr_t)__thread_kernel_stacks_start
                 + (
                     context->second_thread.slot
-                    * MICROS_THREAD_KERNEL_STACK_SIZE
+                    * THREAD_KERNEL_STACK_SIZE
                 )
             )
         && context->second_kernel_stack_top
             == context->second_kernel_stack_bottom
-                + MICROS_THREAD_KERNEL_STACK_SIZE
+                + THREAD_KERNEL_STACK_SIZE
         && context->kernel_stack_top
             <= context->second_kernel_stack_bottom
     );
 }
 
-bool micros_user_execution_test_create_fixture(
-    struct micros_user_execution_test_context *context
+bool user_execution_test_create_fixture(
+    struct user_execution_test_context *context
 )
 {
     return (
@@ -141,8 +141,8 @@ bool micros_user_execution_test_create_fixture(
     );
 }
 
-bool micros_user_execution_test_install_payload(
-    struct micros_user_execution_test_context *context
+bool user_execution_test_install_payload(
+    struct user_execution_test_context *context
 )
 {
     size_t payload_size;
@@ -159,12 +159,12 @@ bool micros_user_execution_test_install_payload(
     ) {
         return false;
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         micros_phys_to_virt(context->code_physical_address),
         micros_user_execution_payload_start,
         payload_size
     );
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         micros_phys_to_virt(context->second_code_physical_address),
         micros_user_execution_payload_start,
         payload_size
@@ -173,70 +173,70 @@ bool micros_user_execution_test_install_payload(
     return true;
 }
 
-bool micros_user_execution_test_initialize_prepare_state(
-    struct micros_user_execution_test_context *context
+bool user_execution_test_initialize_prepare_state(
+    struct user_execution_test_context *context
 )
 {
     if (context == NULL) {
         return false;
     }
-    micros_user_execution_test_fill_context_pattern(
+    user_execution_test_fill_context_pattern(
         &context->initial_context,
         UINT64_C(0x100)
     );
     context->initial_context.sepc =
-        MICROS_USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS;
+        USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS;
     context->initial_context.sp =
-        MICROS_USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS
+        USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS
         + SV39_PAGE_SIZE;
     context->initial_context.sstatus = 0;
     context->initial_context.t0 = KERNEL_VIRTUAL_BASE;
-    micros_user_execution_test_fill_stack(
+    user_execution_test_fill_stack(
         context->kernel_stack_bottom,
         UINT64_C(0xa5a5a5a5a5a5a5a5)
     );
-    micros_user_execution_test_fill_stack(
+    user_execution_test_fill_stack(
         context->second_kernel_stack_bottom,
         UINT64_C(0x5a5a5a5a5a5a5a5a)
     );
     context->live_sstatus_before_prepare =
-        micros_user_execution_test_read_sstatus()
-        | MICROS_USER_EXECUTION_TEST_SSTATUS_FS;
-    micros_user_execution_test_write_sstatus(
+        user_execution_test_read_sstatus()
+        | USER_EXECUTION_TEST_SSTATUS_FS;
+    user_execution_test_write_sstatus(
         context->live_sstatus_before_prepare
     );
     context->live_sstatus_before_prepare =
-        micros_user_execution_test_read_sstatus();
+        user_execution_test_read_sstatus();
     return (
         (
             context->live_sstatus_before_prepare
-            & MICROS_USER_EXECUTION_TEST_SSTATUS_FS
-        ) == MICROS_USER_EXECUTION_TEST_SSTATUS_FS
+            & USER_EXECUTION_TEST_SSTATUS_FS
+        ) == USER_EXECUTION_TEST_SSTATUS_FS
         && (
             context->live_sstatus_before_prepare
-            & MICROS_USER_EXECUTION_TEST_SSTATUS_SD
+            & USER_EXECUTION_TEST_SSTATUS_SD
         ) != 0
     );
 }
 
 static bool preparation_is_rejected(
-    struct micros_user_execution_test_context *context,
+    struct user_execution_test_context *context,
     const struct micros_user_context *candidate,
-    enum micros_user_execution_error expected_error
+    enum user_execution_error expected_error
 )
 {
     return (
-        micros_user_execution_test_snapshot_prepare_state(context)
-        && micros_user_execution_prepare(
+        user_execution_test_snapshot_prepare_state(context)
+        && user_execution_prepare(
             context->test_thread,
             candidate
         ) == expected_error
-        && micros_user_execution_test_prepare_state_matches(context)
+        && user_execution_test_prepare_state_matches(context)
     );
 }
 
-bool micros_user_execution_test_reject_invalid_preparations(
-    struct micros_user_execution_test_context *context
+bool user_execution_test_reject_invalid_preparations(
+    struct user_execution_test_context *context
 )
 {
     struct micros_user_context invalid_context;
@@ -244,7 +244,7 @@ bool micros_user_execution_test_reject_invalid_preparations(
     if (context == NULL) {
         return false;
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &invalid_context,
         &context->initial_context,
         sizeof(invalid_context)
@@ -254,12 +254,12 @@ bool micros_user_execution_test_reject_invalid_preparations(
         !preparation_is_rejected(
             context,
             &invalid_context,
-            MICROS_USER_EXECUTION_ERROR_CONTEXT
+            USER_EXECUTION_ERROR_CONTEXT
         )
     ) {
         return false;
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &invalid_context,
         &context->initial_context,
         sizeof(invalid_context)
@@ -269,28 +269,28 @@ bool micros_user_execution_test_reject_invalid_preparations(
         !preparation_is_rejected(
             context,
             &invalid_context,
-            MICROS_USER_EXECUTION_ERROR_CONTEXT
+            USER_EXECUTION_ERROR_CONTEXT
         )
     ) {
         return false;
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &invalid_context,
         &context->initial_context,
         sizeof(invalid_context)
     );
     invalid_context.sepc =
-        MICROS_USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS;
+        USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS;
     if (
         !preparation_is_rejected(
             context,
             &invalid_context,
-            MICROS_USER_EXECUTION_ERROR_MAPPING
+            USER_EXECUTION_ERROR_MAPPING
         )
     ) {
         return false;
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &invalid_context,
         &context->initial_context,
         sizeof(invalid_context)
@@ -300,29 +300,29 @@ bool micros_user_execution_test_reject_invalid_preparations(
         !preparation_is_rejected(
             context,
             &invalid_context,
-            MICROS_USER_EXECUTION_ERROR_CONTEXT
+            USER_EXECUTION_ERROR_CONTEXT
         )
     ) {
         return false;
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &invalid_context,
         &context->initial_context,
         sizeof(invalid_context)
     );
     invalid_context.sp =
-        MICROS_USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS
+        USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS
         + SV39_PAGE_SIZE;
     if (
         !preparation_is_rejected(
             context,
             &invalid_context,
-            MICROS_USER_EXECUTION_ERROR_MAPPING
+            USER_EXECUTION_ERROR_MAPPING
         )
     ) {
         return false;
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &invalid_context,
         &context->initial_context,
         sizeof(invalid_context)
@@ -332,34 +332,34 @@ bool micros_user_execution_test_reject_invalid_preparations(
     return preparation_is_rejected(
         context,
         &invalid_context,
-        MICROS_USER_EXECUTION_ERROR_MAPPING
+        USER_EXECUTION_ERROR_MAPPING
     );
 }
 
 static bool prepare_first_thread(
-    struct micros_user_execution_test_context *context
+    struct user_execution_test_context *context
 )
 {
     struct micros_user_context observed;
 
     if (
-        micros_user_execution_prepare(
+        user_execution_prepare(
             context->test_thread,
             &context->initial_context
-        ) != MICROS_USER_EXECUTION_OK
-        || !micros_user_execution_test_stack_has_value(
+        ) != USER_EXECUTION_OK
+        || !user_execution_test_stack_has_value(
             context->kernel_stack_bottom,
             0
         )
-        || !micros_user_execution_test_stack_has_value(
+        || !user_execution_test_stack_has_value(
             context->second_kernel_stack_bottom,
             UINT64_C(0x5a5a5a5a5a5a5a5a)
         )
-        || micros_user_execution_inspect(
+        || user_execution_inspect(
             context->test_thread,
             &observed
-        ) != MICROS_USER_EXECUTION_OK
-        || !micros_user_execution_test_context_has_valid_status(
+        ) != USER_EXECUTION_OK
+        || !user_execution_test_context_has_valid_status(
             context,
             &observed
         )
@@ -368,7 +368,7 @@ static bool prepare_first_thread(
     ) {
         return false;
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &context->prepared_context,
         &observed,
         sizeof(context->prepared_context)
@@ -377,52 +377,52 @@ static bool prepare_first_thread(
 }
 
 static bool duplicate_prepare_is_rejected(
-    struct micros_user_execution_test_context *context
+    struct user_execution_test_context *context
 )
 {
     return (
-        micros_user_execution_test_snapshot_prepare_state(context)
-        && micros_user_execution_prepare(
+        user_execution_test_snapshot_prepare_state(context)
+        && user_execution_prepare(
             context->test_thread,
             &context->initial_context
-        ) == MICROS_USER_EXECUTION_ERROR_STATE
-        && micros_user_execution_test_prepare_state_matches(context)
+        ) == USER_EXECUTION_ERROR_STATE
+        && user_execution_test_prepare_state_matches(context)
     );
 }
 
 static bool prepare_second_thread(
-    struct micros_user_execution_test_context *context
+    struct user_execution_test_context *context
 )
 {
-    micros_user_execution_test_fill_stack(
+    user_execution_test_fill_stack(
         context->kernel_stack_bottom,
         UINT64_C(0x3c3c3c3c3c3c3c3c)
     );
     if (
-        micros_user_execution_prepare(
+        user_execution_prepare(
             context->second_thread,
             &context->initial_context
-        ) != MICROS_USER_EXECUTION_OK
-        || !micros_user_execution_test_stack_has_value(
+        ) != USER_EXECUTION_OK
+        || !user_execution_test_stack_has_value(
             context->second_kernel_stack_bottom,
             0
         )
-        || !micros_user_execution_test_stack_has_value(
+        || !user_execution_test_stack_has_value(
             context->kernel_stack_bottom,
             UINT64_C(0x3c3c3c3c3c3c3c3c)
         )
     ) {
         return false;
     }
-    micros_user_execution_test_fill_stack(
+    user_execution_test_fill_stack(
         context->kernel_stack_bottom,
         0
     );
     return true;
 }
 
-bool micros_user_execution_test_prepare_threads(
-    struct micros_user_execution_test_context *context
+bool user_execution_test_prepare_threads(
+    struct user_execution_test_context *context
 )
 {
     return (

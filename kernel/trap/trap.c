@@ -74,9 +74,9 @@ void micros_trap_dispatch(struct micros_trap_frame *frame)
             interrupt_route == TRAP_INTERRUPT_NONE
             && cause_code == MICROS_EXCEPTION_USER_ECALL
             && (
-                micros_thread_control_try_bkl_free_ecall(hart, frame)
-                || micros_grant_try_bkl_free_ecall(hart, frame)
-                || micros_ipc_try_bkl_free_ecall(hart, frame)
+                thread_control_try_bkl_free_ecall(hart, frame)
+                || grant_try_bkl_free_ecall(hart, frame)
+                || ipc_try_bkl_free_ecall(hart, frame)
             )
         ) {
             smp_exit_to_user_unlocked(
@@ -85,7 +85,7 @@ void micros_trap_dispatch(struct micros_trap_frame *frame)
         }
         if (
             interrupt_route == TRAP_INTERRUPT_USER_TIMER
-            && micros_scheduler_try_bkl_free_timer_tick(hart, frame)
+            && scheduler_try_bkl_free_timer_tick(hart, frame)
         ) {
             smp_exit_to_user_unlocked(
                 hart, (const struct micros_user_context *)frame

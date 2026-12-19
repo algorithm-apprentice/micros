@@ -4,9 +4,9 @@ struct close_cancels_complete_transaction_case {
     struct micros_thread_handle closing_extra[CLOSE_EXTRA_THREAD_COUNT];
     struct micros_thread_handle closing_threads[CLOSE_EXTRA_THREAD_COUNT + 1];
     struct micros_thread_handle affected_threads[4];
-    struct micros_ipc_message messages[5];
+    struct ipc_message messages[5];
     struct micros_thread any_snapshot;
-    struct micros_endpoint_record any_endpoint_snapshot;
+    struct endpoint_record any_endpoint_snapshot;
     uint64_t last_reply_token;
     size_t index;
 };
@@ -24,18 +24,18 @@ static bool prepare_foreign_delivered_and_queued_calls(
     scenario->messages[4] = ipc_close_test_message_pattern(UINT32_C(0x1005), UINT8_C(0x50));
 
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[CLOSE_PROCESS_CLOSING],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60001000)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_call(
+        IPC_OK,
+        ipc_call(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[CLOSE_PROCESS_FOREIGN_CALL_DELIVERED],
@@ -53,15 +53,15 @@ static bool prepare_foreign_delivered_and_queued_calls(
             fixture,
             fixture->primary_threads[CLOSE_PROCESS_CLOSING]
         )
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
 
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_send(
+        IPC_OK,
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[CLOSE_PROCESS_FOREIGN_SEND],
@@ -70,8 +70,8 @@ static bool prepare_foreign_delivered_and_queued_calls(
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_call(
+        IPC_OK,
+        ipc_call(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[CLOSE_PROCESS_FOREIGN_CALL_QUEUED],
@@ -93,14 +93,14 @@ static bool prepare_owned_closing_thread_dependencies(
             ipc_close_test_prepare_thread(
                 fixture,
                 CLOSE_PROCESS_CLOSING,
-                MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+                SCHEDULER_PRIORITY_DEFAULT_USER,
                 &scenario->closing_extra[scenario->index]
             )
         );
     }
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_send(
+        IPC_OK,
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             scenario->closing_extra[0],
@@ -110,8 +110,8 @@ static bool prepare_owned_closing_thread_dependencies(
     );
     EXPECT_TRUE(ipc_close_test_hold_thread_for_close(fixture, scenario->closing_extra[0]));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_call(
+        IPC_OK,
+        ipc_call(
             &fixture->registry,
             &fixture->objects,
             scenario->closing_extra[1],
@@ -122,8 +122,8 @@ static bool prepare_owned_closing_thread_dependencies(
     );
     EXPECT_TRUE(ipc_close_test_hold_thread_for_close(fixture, scenario->closing_extra[1]));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             scenario->closing_extra[3],
@@ -142,8 +142,8 @@ static bool prepare_close_receivers_events_and_unrelated_snapshot(
 )
 {
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[CLOSE_PROCESS_FOREIGN_SPECIFIC],
@@ -152,18 +152,18 @@ static bool prepare_close_receivers_events_and_unrelated_snapshot(
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[CLOSE_PROCESS_FOREIGN_ANY],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60004000)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_notify(
+        IPC_OK,
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             scenario->closing_extra[2],
@@ -173,8 +173,8 @@ static bool prepare_close_receivers_events_and_unrelated_snapshot(
     );
     EXPECT_TRUE(ipc_close_test_hold_thread_for_close(fixture, scenario->closing_extra[2]));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_notify(
+        IPC_OK,
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[CLOSE_PROCESS_NOTIFY_SOURCE],
@@ -192,10 +192,10 @@ static bool prepare_close_receivers_events_and_unrelated_snapshot(
     scenario->last_reply_token = fixture->registry.last_reply_token;
     EXPECT_TRUE(
         scenario->last_reply_token != 0
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
 
     return true;
@@ -207,8 +207,8 @@ static bool close_and_check_owned_and_foreign_cancellation(
 )
 {
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_endpoint_close(
+        IPC_OK,
+        ipc_endpoint_close(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[CLOSE_PROCESS_CLOSING]
@@ -279,18 +279,18 @@ static bool close_and_check_owned_and_foreign_cancellation(
             == 0
         && fixture->registry.endpoints[
             fixture->processes[CLOSE_PROCESS_CLOSING].slot
-        ].state == MICROS_ENDPOINT_STATE_FREE
+        ].state == ENDPOINT_STATE_FREE
         && fixture->objects.processes[
             fixture->processes[CLOSE_PROCESS_CLOSING].slot
-        ].primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+        ].primary_endpoint == PROCESS_ENDPOINT_NONE
         && fixture->objects.processes[
             fixture->processes[CLOSE_PROCESS_CLOSING].slot
         ].privilege_profile == 0
         && fixture->registry.last_reply_token == scenario->last_reply_token
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
@@ -309,15 +309,15 @@ bool test_close_cancels_complete_transaction(struct ipc_close_test_context *fixt
 
 bool test_cascading_close_discards_owned_dead_endpoint_result(struct ipc_close_test_context *fixture)
 {
-    struct micros_ipc_message first_message =
+    struct ipc_message first_message =
         ipc_close_test_message_pattern(UINT32_C(0x1701), UINT8_C(0x58));
-    struct micros_ipc_message second_message =
+    struct ipc_message second_message =
         ipc_close_test_message_pattern(UINT32_C(0x1702), UINT8_C(0x60));
 
     EXPECT_TRUE(ipc_close_test_setup_fixture(fixture, 3, 1));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_send(
+        IPC_OK,
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[1],
@@ -326,8 +326,8 @@ bool test_cascading_close_discards_owned_dead_endpoint_result(struct ipc_close_t
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_send(
+        IPC_OK,
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[2],
@@ -336,8 +336,8 @@ bool test_cascading_close_discards_owned_dead_endpoint_result(struct ipc_close_t
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_endpoint_close(
+        IPC_OK,
+        ipc_endpoint_close(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[0]
@@ -348,8 +348,8 @@ bool test_cascading_close_discards_owned_dead_endpoint_result(struct ipc_close_t
         && ipc_close_test_hold_thread_for_close(fixture, fixture->primary_threads[1])
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_endpoint_close(
+        IPC_OK,
+        ipc_endpoint_close(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[1]
@@ -359,22 +359,22 @@ bool test_cascading_close_discards_owned_dead_endpoint_result(struct ipc_close_t
         ipc_close_test_closing_thread_is_detached(fixture, fixture->primary_threads[1])
         && ipc_close_test_thread_has_dead_endpoint_result(fixture, fixture->primary_threads[2])
         && fixture->registry.endpoints[fixture->processes[0].slot].state
-            == MICROS_ENDPOINT_STATE_FREE
+            == ENDPOINT_STATE_FREE
         && fixture->registry.endpoints[fixture->processes[1].slot].state
-            == MICROS_ENDPOINT_STATE_FREE
+            == ENDPOINT_STATE_FREE
         && fixture->registry.endpoints[fixture->processes[2].slot].state
-            == MICROS_ENDPOINT_STATE_ACTIVE
-        && micros_endpoint_registry_validate_objects(
+            == ENDPOINT_STATE_ACTIVE
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
 
 bool test_source_only_close_cancels_queued_sender(struct ipc_close_test_context *fixture)
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         ipc_close_test_message_pattern(UINT32_C(0x1751), UINT8_C(0x5c));
 
     EXPECT_TRUE(
@@ -382,8 +382,8 @@ bool test_source_only_close_cancels_queued_sender(struct ipc_close_test_context 
         && ipc_close_test_hold_thread_for_close(fixture, fixture->primary_threads[0])
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_send(
+        IPC_OK,
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[1],
@@ -399,18 +399,18 @@ bool test_source_only_close_cancels_queued_sender(struct ipc_close_test_context 
         )
     );
     fixture->registry.endpoints[fixture->processes[0].slot].state =
-        MICROS_ENDPOINT_STATE_SOURCE_ONLY;
+        ENDPOINT_STATE_SOURCE_ONLY;
     EXPECT_TRUE(
         fixture->registry.endpoints[fixture->processes[0].slot].state
-            == MICROS_ENDPOINT_STATE_SOURCE_ONLY
-        && micros_endpoint_registry_validate_objects(
+            == ENDPOINT_STATE_SOURCE_ONLY
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_endpoint_close(
+        IPC_OK,
+        ipc_endpoint_close(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[0]
@@ -419,11 +419,11 @@ bool test_source_only_close_cancels_queued_sender(struct ipc_close_test_context 
     EXPECT_TRUE(
         ipc_close_test_thread_has_dead_endpoint_result(fixture, fixture->primary_threads[1])
         && fixture->registry.endpoints[fixture->processes[0].slot].state
-            == MICROS_ENDPOINT_STATE_FREE
-        && micros_endpoint_registry_validate_objects(
+            == ENDPOINT_STATE_FREE
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }

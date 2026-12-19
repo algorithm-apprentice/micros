@@ -221,21 +221,21 @@ struct grant_mechanism_case {
     struct micros_grant_registry *grant_registry;
     struct micros_process_handle processes[GRANT_TEST_PROCESS_COUNT];
     struct micros_process_handle replacement;
-    micros_endpoint_t endpoints[GRANT_TEST_PROCESS_COUNT];
-    micros_endpoint_t replacement_endpoint;
-    struct micros_grant_cancel_plan cancel_plan;
-    micros_grant_t read_grant;
-    micros_grant_t write_grant;
-    micros_grant_t remote_read_only_grant;
-    micros_grant_t unmapped_grant;
-    micros_grant_t cross_remote_permission_grant;
-    micros_grant_t cross_remote_unmapped_grant;
-    micros_grant_t stale_grant;
+    endpoint_t endpoints[GRANT_TEST_PROCESS_COUNT];
+    endpoint_t replacement_endpoint;
+    struct grant_cancel_plan cancel_plan;
+    grant_t read_grant;
+    grant_t write_grant;
+    grant_t remote_read_only_grant;
+    grant_t unmapped_grant;
+    grant_t cross_remote_permission_grant;
+    grant_t cross_remote_unmapped_grant;
+    grant_t stale_grant;
     size_t baseline_processes;
     size_t baseline_threads;
     uint64_t baseline_owned;
     uint64_t baseline_free;
-    micros_endpoint_t old_grantor_endpoint;
+    endpoint_t old_grantor_endpoint;
     size_t process_index;
     size_t page_index;
     uint64_t failure_stage;
@@ -260,7 +260,7 @@ static bool grant_test_mechanism_authority_denials(struct grant_mechanism_case *
             0,
             TEST_DATA_ADDRESS,
             1
-        ) != MICROS_GRANT_ERROR_UNAUTHORIZED
+        ) != GRANT_ERROR_UNAUTHORIZED
         || micros_grant_copy_to(
             work->grant_registry,
             work->endpoint_registry,
@@ -271,7 +271,7 @@ static bool grant_test_mechanism_authority_denials(struct grant_mechanism_case *
             0,
             TEST_DATA_ADDRESS,
             1
-        ) != MICROS_GRANT_ERROR_UNAUTHORIZED
+        ) != GRANT_ERROR_UNAUTHORIZED
         || micros_grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
@@ -282,7 +282,7 @@ static bool grant_test_mechanism_authority_denials(struct grant_mechanism_case *
             0,
             TEST_DATA_ADDRESS,
             1
-        ) != MICROS_GRANT_ERROR_UNAUTHORIZED
+        ) != GRANT_ERROR_UNAUTHORIZED
     );
 }
 
@@ -297,8 +297,8 @@ static bool grant_test_mechanism_range_denials(struct grant_mechanism_case *work
             work->read_grant,
             0,
             TEST_DATA_ADDRESS,
-            MICROS_GRANT_COPY_MAX + 1
-        ) != MICROS_GRANT_ERROR_RANGE
+            GRANT_COPY_MAX + 1
+        ) != GRANT_ERROR_RANGE
         || micros_grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
@@ -309,7 +309,7 @@ static bool grant_test_mechanism_range_denials(struct grant_mechanism_case *work
             257,
             TEST_DATA_ADDRESS,
             1
-        ) != MICROS_GRANT_ERROR_RANGE
+        ) != GRANT_ERROR_RANGE
         || micros_grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
@@ -318,9 +318,9 @@ static bool grant_test_mechanism_range_denials(struct grant_mechanism_case *work
             work->endpoints[GRANT_TEST_GRANTOR],
             work->read_grant,
             0,
-            MICROS_USER_VIRTUAL_END - 1,
+            USER_VIRTUAL_END - 1,
             2
-        ) != MICROS_GRANT_ERROR_RANGE
+        ) != GRANT_ERROR_RANGE
     );
 }
 
@@ -336,7 +336,7 @@ static bool grant_test_mechanism_mapping_zero_and_outputs(struct grant_mechanism
             0,
             TEST_UNMAPPED_ADDRESS,
             1
-        ) != MICROS_GRANT_ERROR_FAULT
+        ) != GRANT_ERROR_FAULT
         || micros_grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
@@ -347,7 +347,7 @@ static bool grant_test_mechanism_mapping_zero_and_outputs(struct grant_mechanism
             0,
             TEST_READ_ONLY_ADDRESS,
             1
-        ) != MICROS_GRANT_ERROR_FAULT
+        ) != GRANT_ERROR_FAULT
         || micros_grant_copy_to(
             work->grant_registry,
             work->endpoint_registry,
@@ -358,7 +358,7 @@ static bool grant_test_mechanism_mapping_zero_and_outputs(struct grant_mechanism
             0,
             TEST_DATA_ADDRESS,
             1
-        ) != MICROS_GRANT_ERROR_FAULT
+        ) != GRANT_ERROR_FAULT
         || micros_grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
@@ -369,7 +369,7 @@ static bool grant_test_mechanism_mapping_zero_and_outputs(struct grant_mechanism
             0,
             TEST_DATA_ADDRESS,
             1
-        ) != MICROS_GRANT_ERROR_FAULT
+        ) != GRANT_ERROR_FAULT
         || micros_grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
@@ -380,7 +380,7 @@ static bool grant_test_mechanism_mapping_zero_and_outputs(struct grant_mechanism
             0,
             0,
             0
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || *(const unsigned char *)micros_phys_to_virt_const(physical_for(
             GRANT_TEST_WRONG,
             TEST_DATA_ADDRESS
@@ -417,30 +417,30 @@ static bool grant_test_mechanism_prepare_processes(struct grant_mechanism_case *
         ++work->process_index
     ) {
         if (
-            micros_process_create(
+            process_create(
                 work->objects,
                 &work->processes[work->process_index]
             ) != KERNEL_OBJECT_OK
-            || micros_user_address_space_create(
+            || user_address_space_create(
                 work->processes[work->process_index]
-            ) != MICROS_USER_ADDRESS_SPACE_OK
-            || micros_endpoint_reserve(
+            ) != USER_ADDRESS_SPACE_OK
+            || endpoint_reserve(
                 work->endpoint_registry,
                 work->objects,
                 work->processes[work->process_index],
                 &work->endpoints[work->process_index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_install_profile(
+            ) != ENDPOINT_OK
+            || endpoint_install_profile(
                 work->endpoint_registry,
                 work->objects,
                 work->processes[work->process_index],
                 1
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_activate(
+            ) != ENDPOINT_OK
+            || endpoint_activate(
                 work->endpoint_registry,
                 work->objects,
                 work->endpoints[work->process_index]
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
         ) {
             return false;
         }
@@ -452,13 +452,13 @@ static bool grant_test_mechanism_prepare_processes(struct grant_mechanism_case *
                 permissions |= SV39_PERMISSION_WRITE;
             }
             if (
-                micros_user_address_space_allocate_page(
+                user_address_space_allocate_page(
                     work->processes[work->process_index],
                     TEST_DATA_ADDRESS
                         + work->page_index * SV39_PAGE_SIZE,
                     permissions,
                     &data_physical[work->process_index][work->page_index]
-                ) != MICROS_USER_ADDRESS_SPACE_OK
+                ) != USER_ADDRESS_SPACE_OK
             ) {
                 return false;
             }
@@ -487,9 +487,9 @@ static bool grant_test_mechanism_create_grants(struct grant_mechanism_case *work
             work->endpoints[GRANT_TEST_GRANTEE],
             TEST_DATA_SECOND_ADDRESS - 64,
             256,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &work->read_grant
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || micros_grant_create(
             work->grant_registry,
             work->endpoint_registry,
@@ -498,9 +498,9 @@ static bool grant_test_mechanism_create_grants(struct grant_mechanism_case *work
             work->endpoints[GRANT_TEST_GRANTEE],
             TEST_DATA_SECOND_ADDRESS - 64,
             256,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &work->write_grant
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || micros_grant_create(
             work->grant_registry,
             work->endpoint_registry,
@@ -509,9 +509,9 @@ static bool grant_test_mechanism_create_grants(struct grant_mechanism_case *work
             work->endpoints[GRANT_TEST_GRANTEE],
             TEST_READ_ONLY_ADDRESS,
             64,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &work->remote_read_only_grant
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || micros_grant_create(
             work->grant_registry,
             work->endpoint_registry,
@@ -520,9 +520,9 @@ static bool grant_test_mechanism_create_grants(struct grant_mechanism_case *work
             work->endpoints[GRANT_TEST_GRANTEE],
             TEST_UNMAPPED_ADDRESS,
             64,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &work->unmapped_grant
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || micros_grant_create(
             work->grant_registry,
             work->endpoint_registry,
@@ -531,9 +531,9 @@ static bool grant_test_mechanism_create_grants(struct grant_mechanism_case *work
             work->endpoints[GRANT_TEST_GRANTEE],
             TEST_READ_ONLY_ADDRESS - 32,
             64,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &work->cross_remote_permission_grant
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || micros_grant_create(
             work->grant_registry,
             work->endpoint_registry,
@@ -543,9 +543,9 @@ static bool grant_test_mechanism_create_grants(struct grant_mechanism_case *work
             TEST_READ_ONLY_ADDRESS
                 + SV39_PAGE_SIZE - 32,
             64,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &work->cross_remote_unmapped_grant
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
     ) {
         return false;
     }
@@ -581,7 +581,7 @@ static bool grant_test_mechanism_cross_from(struct grant_mechanism_case *work)
             0,
             TEST_DATA_SECOND_ADDRESS - 32,
             128
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || !pattern_matches(
             GRANT_TEST_GRANTEE,
             TEST_DATA_SECOND_ADDRESS - 32,
@@ -637,7 +637,7 @@ static bool grant_test_mechanism_cross_to_and_local(struct grant_mechanism_case 
             16,
             TEST_DATA_SECOND_ADDRESS - 48,
             96
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || !pattern_matches(
             GRANT_TEST_GRANTOR,
             TEST_DATA_SECOND_ADDRESS - 48,
@@ -654,7 +654,7 @@ static bool grant_test_mechanism_cross_to_and_local(struct grant_mechanism_case 
             64,
             TEST_DATA_ADDRESS + UINT64_C(0x100),
             32
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || !pattern_matches(
             GRANT_TEST_GRANTEE,
             TEST_DATA_ADDRESS + UINT64_C(0x100),
@@ -739,7 +739,7 @@ static bool grant_test_mechanism_cross_faults(struct grant_mechanism_case *work)
             0,
             TEST_READ_ONLY_ADDRESS - 32,
             64
-        ) != MICROS_GRANT_ERROR_FAULT
+        ) != GRANT_ERROR_FAULT
         || !pattern_matches(
             GRANT_TEST_GRANTOR,
             TEST_DATA_SECOND_ADDRESS - 64,
@@ -762,7 +762,7 @@ static bool grant_test_mechanism_cross_faults(struct grant_mechanism_case *work)
             0,
             TEST_DATA_ADDRESS + UINT64_C(0x200),
             64
-        ) != MICROS_GRANT_ERROR_FAULT
+        ) != GRANT_ERROR_FAULT
         || !pattern_matches(
             GRANT_TEST_GRANTEE,
             TEST_DATA_ADDRESS + UINT64_C(0x200),
@@ -785,7 +785,7 @@ static bool grant_test_mechanism_cross_faults(struct grant_mechanism_case *work)
             0,
             TEST_DATA_ADDRESS + UINT64_C(0x300),
             64
-        ) != MICROS_GRANT_ERROR_FAULT
+        ) != GRANT_ERROR_FAULT
         || !pattern_matches(
             GRANT_TEST_GRANTOR,
             TEST_READ_ONLY_ADDRESS + SV39_PAGE_SIZE - 32,
@@ -829,7 +829,7 @@ static bool grant_test_mechanism_unmapped_local_fault(struct grant_mechanism_cas
             0,
             TEST_READ_ONLY_ADDRESS + SV39_PAGE_SIZE - 32,
             64
-        ) != MICROS_GRANT_ERROR_FAULT
+        ) != GRANT_ERROR_FAULT
         || !pattern_matches(
             GRANT_TEST_GRANTEE,
             TEST_READ_ONLY_ADDRESS + SV39_PAGE_SIZE - 32,
@@ -908,7 +908,7 @@ static bool grant_test_mechanism_phase_and_stale_grant(struct grant_mechanism_ca
             0,
             0,
             0
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
     ) {
         ((struct micros_frame_ownership *)(uintptr_t)work->ledger)->phase =
             work->saved_phase;
@@ -937,16 +937,16 @@ static bool grant_test_mechanism_phase_and_stale_grant(struct grant_mechanism_ca
             work->endpoints[GRANT_TEST_GRANTEE],
             TEST_DATA_ADDRESS,
             64,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &work->stale_grant
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || micros_grant_revoke(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
             work->processes[GRANT_TEST_GRANTOR],
             work->stale_grant
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
     ) {
         return false;
     }
@@ -978,7 +978,7 @@ static bool grant_test_mechanism_phase_and_stale_grant(struct grant_mechanism_ca
             0,
             TEST_DATA_ADDRESS + UINT64_C(0x400),
             64
-        ) != MICROS_GRANT_ERROR_STALE_GRANT
+        ) != GRANT_ERROR_STALE_GRANT
         || !pattern_matches(
             GRANT_TEST_GRANTOR,
             TEST_DATA_ADDRESS,
@@ -1028,12 +1028,12 @@ static bool grant_test_mechanism_stale_endpoint(struct grant_mechanism_case *wor
             work->objects,
             work->processes[GRANT_TEST_GRANTEE],
             work->endpoints[GRANT_TEST_GRANTOR]
-                + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS),
+                + (UINT32_C(1) << ENDPOINT_SLOT_BITS),
             work->read_grant,
             0,
             TEST_DATA_ADDRESS + UINT64_C(0x400),
             64
-        ) != MICROS_GRANT_ERROR_DEAD_ENDPOINT
+        ) != GRANT_ERROR_DEAD_ENDPOINT
         || !pattern_matches(
             GRANT_TEST_GRANTOR,
             TEST_DATA_SECOND_ADDRESS - 64,
@@ -1063,51 +1063,51 @@ static bool grant_test_mechanism_cancel_close_reuse(struct grant_mechanism_case 
 
     work->old_grantor_endpoint = work->endpoints[GRANT_TEST_GRANTOR];
     if (
-        micros_grant_prepare_endpoint_cancel(
+        grant_prepare_endpoint_cancel(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
             work->endpoints[GRANT_TEST_GRANTOR],
             &work->cancel_plan
-        ) != MICROS_GRANT_OK
-        || micros_ipc_endpoint_close(
+        ) != GRANT_OK
+        || ipc_endpoint_close(
             work->endpoint_registry,
             work->objects,
             work->endpoints[GRANT_TEST_GRANTOR]
-        ) != MICROS_IPC_OK
-        || micros_grant_commit_endpoint_cancel(
+        ) != IPC_OK
+        || grant_commit_endpoint_cancel(
             work->grant_registry,
             &work->cancel_plan
-        ) != MICROS_GRANT_OK
-        || micros_user_address_space_destroy(
+        ) != GRANT_OK
+        || user_address_space_destroy(
             work->processes[GRANT_TEST_GRANTOR]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_process_release(
+        ) != USER_ADDRESS_SPACE_OK
+        || process_release(
             work->objects,
             work->processes[GRANT_TEST_GRANTOR]
         ) != KERNEL_OBJECT_OK
-        || micros_process_create(work->objects, &work->replacement)
+        || process_create(work->objects, &work->replacement)
             != KERNEL_OBJECT_OK
         || work->replacement.slot != work->processes[GRANT_TEST_GRANTOR].slot
         || work->replacement.generation
             != work->processes[GRANT_TEST_GRANTOR].generation + 1
-        || micros_endpoint_reserve(
+        || endpoint_reserve(
             work->endpoint_registry,
             work->objects,
             work->replacement,
             &work->replacement_endpoint
-        ) != MICROS_ENDPOINT_OK
-        || micros_endpoint_install_profile(
+        ) != ENDPOINT_OK
+        || endpoint_install_profile(
             work->endpoint_registry,
             work->objects,
             work->replacement,
             1
-        ) != MICROS_ENDPOINT_OK
-        || micros_endpoint_activate(
+        ) != ENDPOINT_OK
+        || endpoint_activate(
             work->endpoint_registry,
             work->objects,
             work->replacement_endpoint
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || work->replacement_endpoint == work->old_grantor_endpoint
     ) {
         return false;
@@ -1134,7 +1134,7 @@ static bool grant_test_mechanism_cancel_close_reuse(struct grant_mechanism_case 
             0,
             TEST_DATA_ADDRESS + UINT64_C(0x500),
             64
-        ) != MICROS_GRANT_ERROR_STALE_GRANT
+        ) != GRANT_ERROR_STALE_GRANT
         || !pattern_matches(
             GRANT_TEST_GRANTEE,
             TEST_DATA_ADDRESS + UINT64_C(0x500),
@@ -1163,33 +1163,33 @@ static bool grant_test_mechanism_cleanup_baseline(struct grant_mechanism_case *w
         work->process_index < GRANT_TEST_PROCESS_COUNT;
         ++work->process_index
     ) {
-        struct micros_grant_cancel_plan plan;
+        struct grant_cancel_plan plan;
 
         if (
-            micros_grant_prepare_endpoint_cancel(
+            grant_prepare_endpoint_cancel(
                 work->grant_registry,
                 work->endpoint_registry,
                 work->objects,
                 work->endpoints[work->process_index],
                 &plan
-            ) != MICROS_GRANT_OK
-            || micros_ipc_endpoint_close(
+            ) != GRANT_OK
+            || ipc_endpoint_close(
                 work->endpoint_registry,
                 work->objects,
                 work->endpoints[work->process_index]
-            ) != MICROS_IPC_OK
-            || micros_grant_commit_endpoint_cancel(
+            ) != IPC_OK
+            || grant_commit_endpoint_cancel(
                 work->grant_registry,
                 &plan
-            ) != MICROS_GRANT_OK
+            ) != GRANT_OK
             || (
                 work->objects->processes[work->processes[work->process_index].slot]
                     .address_space_root != 0
-                && micros_user_address_space_destroy(
+                && user_address_space_destroy(
                     work->processes[work->process_index]
-                ) != MICROS_USER_ADDRESS_SPACE_OK
+                ) != USER_ADDRESS_SPACE_OK
             )
-            || micros_process_release(
+            || process_release(
                 work->objects,
                 work->processes[work->process_index]
             ) != KERNEL_OBJECT_OK
@@ -1199,8 +1199,8 @@ static bool grant_test_mechanism_cleanup_baseline(struct grant_mechanism_case *w
     }
     if (
         work->grant_registry->active_count != 0
-        || micros_grant_runtime_validate() != MICROS_GRANT_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        || grant_runtime_validate() != GRANT_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
         || kernel_objects_validate(work->objects)
             != KERNEL_OBJECT_OK
         || frame_ownership_runtime_validate(work->objects)
@@ -1215,7 +1215,7 @@ static bool grant_test_mechanism_cleanup_baseline(struct grant_mechanism_case *w
     return true;
 }
 
-bool micros_grant_runtime_run_self_test(void)
+bool grant_runtime_run_self_test(void)
 {
     static const struct micros_privilege_profile profile = {
         .id = 1,
@@ -1238,18 +1238,18 @@ bool micros_grant_runtime_run_self_test(void)
     work.baseline_owned = work.ledger->owned_frame_count;
     work.baseline_free = work.ledger->allocator->free_frame_count;
     if (
-        micros_ipc_runtime_registry() != NULL
-        || micros_grant_runtime_registry() != NULL
-        || micros_ipc_runtime_initialize(&profile, 1)
-            != MICROS_ENDPOINT_OK
-        || micros_grant_runtime_initialize() != MICROS_GRANT_OK
+        ipc_runtime_registry() != NULL
+        || grant_runtime_registry() != NULL
+        || ipc_runtime_initialize(&profile, 1)
+            != ENDPOINT_OK
+        || grant_runtime_initialize() != GRANT_OK
         || (
             work.endpoint_registry =
-                micros_ipc_runtime_authoritative_registry()
+                ipc_runtime_authoritative_registry()
         ) == NULL
         || (
             work.grant_registry =
-                micros_grant_runtime_authoritative_registry()
+                grant_runtime_authoritative_registry()
         ) == NULL
     ) {
         goto done;

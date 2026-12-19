@@ -25,13 +25,13 @@ bool grant_test_setup_fixture(
     memset(fixture->threads, 0, sizeof(fixture->threads));
     memset(fixture->endpoints, 0, sizeof(fixture->endpoints));
     if (
-        micros_endpoint_registry_initialize(
+        endpoint_registry_initialize(
             &fixture->endpoint_registry,
             &profile,
             1
-        ) != MICROS_ENDPOINT_OK
-        || micros_grant_registry_initialize(&fixture->grant_registry)
-            != MICROS_GRANT_OK
+        ) != ENDPOINT_OK
+        || grant_registry_initialize(&fixture->grant_registry)
+            != GRANT_OK
         || kernel_objects_initialize(&fixture->objects, 1, 1)
             != KERNEL_OBJECT_OK
         || hart_register(&fixture->objects, 0, &fixture->hart)
@@ -49,40 +49,40 @@ bool grant_test_setup_fixture(
     }
     for (index = 0; index < GRANT_PROCESS_COUNT; ++index) {
         if (
-            micros_process_create(&fixture->objects, &fixture->processes[index])
+            process_create(&fixture->objects, &fixture->processes[index])
                 != KERNEL_OBJECT_OK
-            || micros_thread_create(
+            || thread_create(
                 &fixture->objects,
                 fixture->processes[index],
                 &fixture->threads[index]
             ) != KERNEL_OBJECT_OK
-            || micros_endpoint_reserve(
+            || endpoint_reserve(
                 &fixture->endpoint_registry,
                 &fixture->objects,
                 fixture->processes[index],
                 &fixture->endpoints[index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_install_profile(
+            ) != ENDPOINT_OK
+            || endpoint_install_profile(
                 &fixture->endpoint_registry,
                 &fixture->objects,
                 fixture->processes[index],
                 1
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_activate(
+            ) != ENDPOINT_OK
+            || endpoint_activate(
                 &fixture->endpoint_registry,
                 &fixture->objects,
                 fixture->endpoints[index]
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
         ) {
             return false;
         }
     }
     return (
-        micros_grant_registry_validate(
+        grant_registry_validate(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects
-        ) == MICROS_GRANT_OK
+        ) == GRANT_OK
     );
 }
 
@@ -92,34 +92,34 @@ bool grant_test_recreate_process(
 )
 {
     return (
-        micros_thread_release(&fixture->objects, fixture->threads[index])
+        thread_release(&fixture->objects, fixture->threads[index])
             == KERNEL_OBJECT_OK
-        && micros_process_release(&fixture->objects, fixture->processes[index])
+        && process_release(&fixture->objects, fixture->processes[index])
             == KERNEL_OBJECT_OK
-        && micros_process_create(&fixture->objects, &fixture->processes[index])
+        && process_create(&fixture->objects, &fixture->processes[index])
             == KERNEL_OBJECT_OK
-        && micros_thread_create(
+        && thread_create(
             &fixture->objects,
             fixture->processes[index],
             &fixture->threads[index]
         ) == KERNEL_OBJECT_OK
-        && micros_endpoint_reserve(
+        && endpoint_reserve(
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->processes[index],
             &fixture->endpoints[index]
-        ) == MICROS_ENDPOINT_OK
-        && micros_endpoint_install_profile(
+        ) == ENDPOINT_OK
+        && endpoint_install_profile(
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->processes[index],
             1
-        ) == MICROS_ENDPOINT_OK
-        && micros_endpoint_activate(
+        ) == ENDPOINT_OK
+        && endpoint_activate(
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->endpoints[index]
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
 }
 
@@ -127,14 +127,14 @@ bool grant_test_expect_create_failure_unchanged(
     struct grant_test_fixture *fixture,
     enum micros_grant_error expected,
     struct micros_process_handle grantor,
-    micros_endpoint_t grantee,
+    endpoint_t grantee,
     uintptr_t base,
     size_t length,
     uint32_t permissions
 )
 {
     struct micros_grant_registry snapshot = fixture->grant_registry;
-    micros_grant_t grant = UINT32_C(0xdeadbeef);
+    grant_t grant = UINT32_C(0xdeadbeef);
 
     EXPECT_GRANT_ERROR(
         expected,

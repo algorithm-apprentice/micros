@@ -14,10 +14,10 @@ static uint64_t pm_read_event_mask(const uint8_t payload[48])
 
 static bool pm_service_send_ready(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     pm_service_clear_bytes(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     pm_service_write_u32_le(
         &message.payload[0],
         MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -38,14 +38,14 @@ static bool pm_service_send_ready(void)
         micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
     return (
         message.source
             == micros_bootstrap_service_config.launcher_endpoint
-        && message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
+        && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && pm_service_read_u32_le(&message.payload[0])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -65,13 +65,13 @@ static bool pm_service_send_ready(void)
 
 #ifdef MICROS_VM_SCRATCH_PREEMPTION_TEST
 static _Noreturn void pm_service_run_scratch_preemption_test(
-    const struct micros_ipc_message *request
+    const struct ipc_message *request
 )
 {
     struct pm_reservation_result reservation;
-    struct micros_ipc_message reply;
-    struct micros_ipc_message blocked;
-    micros_endpoint_t driver_endpoint =
+    struct ipc_message reply;
+    struct ipc_message blocked;
+    endpoint_t driver_endpoint =
         micros_bootstrap_service_config.services[
             MICROS_VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID - 1
         ].endpoint;
@@ -91,7 +91,7 @@ static _Noreturn void pm_service_run_scratch_preemption_test(
             sizeof(request->payload) - 4
         )
         || pm_control_reserve(&reservation)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || reservation.version != PM_RESERVATION_VERSION
         || reservation.size != PM_RESERVATION_SIZE
         || reservation.transaction == 0
@@ -111,7 +111,7 @@ static _Noreturn void pm_service_run_scratch_preemption_test(
     );
     if (
         micros_runtime_reply(request->reply_token, &reply)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
         __builtin_trap();
     }
@@ -122,8 +122,8 @@ static _Noreturn void pm_service_run_scratch_preemption_test(
         VM_SCRATCH_PREEMPTION_PEER_RUN_MAGIC
     );
     if (
-        micros_runtime_receive(MICROS_ENDPOINT_ANY, &blocked)
-            != MICROS_SYSCALL_ABI_OK
+        micros_runtime_receive(ENDPOINT_ANY, &blocked)
+            != SYSCALL_ABI_OK
     ) {
         __builtin_trap();
     }
@@ -143,11 +143,11 @@ static void pm_drain_fault_exits(struct pm_service_context *context)
 
         pm_service_clear_bytes(&info, sizeof(info));
         status = pm_control_fault_dequeue(&info);
-        if (status == MICROS_SYSCALL_ABI_STATE) {
+        if (status == SYSCALL_ABI_STATE) {
             return;
         }
         if (
-            status != MICROS_SYSCALL_ABI_OK
+            status != SYSCALL_ABI_OK
             || info.version != PM_FAULT_EXIT_INFO_VERSION
             || info.size != PM_FAULT_EXIT_INFO_SIZE
             || info.reserved[0] != 0
@@ -168,7 +168,7 @@ static void pm_drain_fault_exits(struct pm_service_context *context)
 void micros_service_main(void)
 {
     struct pm_service_context *context = pm_service_context_get();
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         context->pm_service_data != UINT64_C(0x504d534552564943)
@@ -187,15 +187,15 @@ void micros_service_main(void)
     }
     pm_service_clear_bytes(&message, sizeof(message));
     if (
-        micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
-            != MICROS_SYSCALL_ABI_OK
+        micros_runtime_receive(ENDPOINT_ANY, &message)
+            != SYSCALL_ABI_OK
     ) {
         __builtin_trap();
     }
     for (;;) {
-        if (message.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
+        if (message.type == IPC_TYPE_KERNEL_NOTIFICATION) {
             uint64_t events = pm_read_event_mask(message.payload);
-            if (message.source == MICROS_ENDPOINT_NONE) {
+            if (message.source == ENDPOINT_NONE) {
                 if (
                     events == 0
                     || (events & ~(KERNEL_EVENT_BOOTSTRAP_SEALED
@@ -277,9 +277,9 @@ void micros_service_main(void)
             pm_service_clear_bytes(&message, sizeof(message));
             if (
                 micros_runtime_receive(
-                    MICROS_ENDPOINT_ANY,
+                    ENDPOINT_ANY,
                     &message
-                ) != MICROS_SYSCALL_ABI_OK
+                ) != SYSCALL_ABI_OK
             ) {
                 __builtin_trap();
             }
@@ -287,7 +287,7 @@ void micros_service_main(void)
 #ifdef MICROS_VM_SCRATCH_PREEMPTION_TEST
             pm_service_run_scratch_preemption_test(&message);
 #else
-            struct micros_ipc_message reply;
+            struct ipc_message reply;
             uint64_t reply_token = message.reply_token;
 
             enum pm_coordinator_response_kind kind =
@@ -297,14 +297,14 @@ void micros_service_main(void)
                 micros_runtime_result_t rr = micros_runtime_reply_receive(
                     reply_token,
                     &reply,
-                    MICROS_ENDPOINT_ANY,
+                    ENDPOINT_ANY,
                     &message
                 );
 
-                if (rr == MICROS_SYSCALL_ABI_REPLY_TOKEN) {
-                    rr = micros_runtime_receive(MICROS_ENDPOINT_ANY, &message);
+                if (rr == SYSCALL_ABI_REPLY_TOKEN) {
+                    rr = micros_runtime_receive(ENDPOINT_ANY, &message);
                 }
-                if (rr != MICROS_SYSCALL_ABI_OK) {
+                if (rr != SYSCALL_ABI_OK) {
                     __builtin_trap();
                 }
             } else if (
@@ -316,8 +316,8 @@ void micros_service_main(void)
                 || kind == PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
                 || kind == PM_COORDINATOR_RESPONSE_SHUTDOWN_PENDING
             ) {
-                if (micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
-                    != MICROS_SYSCALL_ABI_OK) {
+                if (micros_runtime_receive(ENDPOINT_ANY, &message)
+                    != SYSCALL_ABI_OK) {
                     __builtin_trap();
                 }
             } else {

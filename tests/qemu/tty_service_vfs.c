@@ -146,9 +146,9 @@ static bool validate_configuration(void)
             micros_bootstrap_service_config.services[index].service_id
                 != index + 1
             || micros_bootstrap_service_config.services[index].endpoint
-                == MICROS_ENDPOINT_NONE
+                == ENDPOINT_NONE
             || micros_bootstrap_service_config.services[index].endpoint
-                == MICROS_ENDPOINT_ANY
+                == ENDPOINT_ANY
         ) {
             return false;
         }
@@ -168,10 +168,10 @@ static bool validate_configuration(void)
 
 static bool send_ready(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     clear_bytes(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     write_u32_le(
         &message.payload[0],
         MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -192,14 +192,14 @@ static bool send_ready(void)
         micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
     return (
         message.source
             == micros_bootstrap_service_config.launcher_endpoint
-        && message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
+        && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && read_u32_le(&message.payload[0])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -218,8 +218,8 @@ static bool send_ready(void)
 }
 
 static bool tty_result_matches(
-    const struct micros_ipc_message *message,
-    micros_endpoint_t tty_endpoint,
+    const struct ipc_message *message,
+    endpoint_t tty_endpoint,
     uint32_t request_type,
     struct tty_call_result *result
 )
@@ -253,13 +253,13 @@ static bool tty_result_matches(
 static bool call_tty(
     uint32_t type,
     uint64_t request_id,
-    micros_grant_t grant,
+    grant_t grant,
     uint64_t count,
     struct tty_call_result *result
 )
 {
-    struct micros_ipc_message message;
-    micros_endpoint_t tty_endpoint =
+    struct ipc_message message;
+    endpoint_t tty_endpoint =
         micros_bootstrap_service_config.services[
             MICROS_TTY_HANDOFF_TEST_TTY_SERVICE_ID - 1
         ].endpoint;
@@ -281,7 +281,7 @@ static bool call_tty(
     }
     return (
         micros_runtime_call(tty_endpoint, &message)
-            == MICROS_SYSCALL_ABI_OK
+            == SYSCALL_ABI_OK
         && tty_result_matches(
             &message,
             tty_endpoint,
@@ -294,8 +294,8 @@ static bool call_tty(
 
 static bool receive_tty_events(uint64_t *events)
 {
-    struct micros_ipc_message message;
-    micros_endpoint_t tty_endpoint =
+    struct ipc_message message;
+    endpoint_t tty_endpoint =
         micros_bootstrap_service_config.services[
             MICROS_TTY_HANDOFF_TEST_TTY_SERVICE_ID - 1
         ].endpoint;
@@ -304,15 +304,15 @@ static bool receive_tty_events(uint64_t *events)
     clear_bytes(&message, sizeof(message));
     if (
         events == NULL
-        || micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
-            != MICROS_SYSCALL_ABI_OK
+        || micros_runtime_receive(ENDPOINT_ANY, &message)
+            != SYSCALL_ABI_OK
     ) {
         return false;
     }
     observed = read_u64_le(&message.payload[0]);
     if (
         message.source != tty_endpoint
-        || message.type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        || message.type != IPC_TYPE_KERNEL_NOTIFICATION
         || message.reply_token != 0
         || observed == 0
         || (
@@ -346,7 +346,7 @@ static bool collect_completed(
             !call_tty(
                 TTY_MESSAGE_COLLECT,
                 request_id,
-                MICROS_GRANT_NONE,
+                GRANT_NONE,
                 0,
                 &result
             )
@@ -369,7 +369,7 @@ static bool collect_completed(
 
 static bool submit_write(
     uint64_t request_id,
-    micros_grant_t grant,
+    grant_t grant,
     const uint8_t *bytes,
     size_t count
 )
@@ -403,7 +403,7 @@ static bool wait_for_physical_drain(void)
     uint64_t events;
 
     for (;;) {
-        if (!call_tty(TTY_TEST_MESSAGE_DRAIN, UINT64_C(4), MICROS_GRANT_NONE, 0, &result)
+        if (!call_tty(TTY_TEST_MESSAGE_DRAIN, UINT64_C(4), GRANT_NONE, 0, &result)
             || result.transferred_count != 0) {
             return false;
         }
@@ -437,9 +437,9 @@ void micros_service_main(void)
     static const uint8_t pass_marker[] =
         TTY_HANDOFF_TEST_PASS;
     struct tty_call_result result;
-    micros_endpoint_t tty_endpoint;
-    micros_grant_t read_grant = MICROS_GRANT_NONE;
-    micros_grant_t write_grant = MICROS_GRANT_NONE;
+    endpoint_t tty_endpoint;
+    grant_t read_grant = GRANT_NONE;
+    grant_t write_grant = GRANT_NONE;
 
     if (
         tty_service_vfs_data != UINT64_C(0x5454595646534441)
@@ -456,16 +456,16 @@ void micros_service_main(void)
             tty_endpoint,
             (uintptr_t)tty_read_buffer,
             sizeof(tty_read_buffer),
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &read_grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || micros_runtime_grant_create(
             tty_endpoint,
             (uintptr_t)tty_write_buffer,
             sizeof(tty_write_buffer),
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &write_grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || !call_tty(
             TTY_MESSAGE_SUBMIT_READ,
             UINT64_C(1),
@@ -498,9 +498,9 @@ void micros_service_main(void)
         )
         || !wait_for_physical_drain()
         || micros_runtime_grant_revoke(read_grant)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || micros_runtime_grant_revoke(write_grant)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
         __builtin_trap();
     }

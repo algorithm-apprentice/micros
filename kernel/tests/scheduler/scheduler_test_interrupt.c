@@ -72,7 +72,7 @@ bool scheduler_test_run_supervisor_external_test(struct scheduler_test_context *
     );
 }
 
-bool micros_scheduler_test_handle_external_interrupt(
+bool scheduler_test_handle_external_interrupt(
     struct micros_hart *hart,
     const struct micros_trap_frame *frame
 )
@@ -110,7 +110,7 @@ bool micros_scheduler_test_handle_external_interrupt(
                 !fixture->idle_external_started
                 || fixture->idle_external_observed
                 || hart->accounting_owner
-                    != MICROS_SCHEDULER_ACCOUNTING_KERNEL
+                    != SCHEDULER_ACCOUNTING_KERNEL
                 || hart->current_thread.generation != 0
                 || fixture->selector_entry_count
                     != fixture->selector_entries_before_spurious + 1
@@ -150,13 +150,13 @@ bool micros_scheduler_test_handle_external_interrupt(
                 fixture,
                 objects,
                 0,
-                MICROS_IPC_OK,
+                IPC_OK,
                 TEST_COMPLETION_EXTERNAL_IDLE
             )
-            || micros_thread_runtime_flags_unset(
+            || thread_runtime_flags_unset(
                 objects,
                 fixture->threads[0],
-                MICROS_THREAD_RTS_INACTIVE
+                THREAD_RTS_INACTIVE
             ) != KERNEL_OBJECT_OK
         ) {
             return false;
@@ -166,14 +166,14 @@ bool micros_scheduler_test_handle_external_interrupt(
     return true;
 }
 
-void micros_scheduler_test_note_selector_entry(void)
+void scheduler_test_note_selector_entry(void)
 {
     struct scheduler_test_context *fixture =
         scheduler_test_state();
     ++fixture->selector_entry_count;
 }
 
-bool micros_scheduler_test_handle_idle_timer(struct micros_hart *hart)
+bool scheduler_test_handle_idle_timer(struct micros_hart *hart)
 {
     struct scheduler_test_context *fixture =
         scheduler_test_state();
@@ -189,7 +189,7 @@ bool micros_scheduler_test_handle_idle_timer(struct micros_hart *hart)
         || fixture->selector_entry_count != fixture->selector_entries_before_spurious
         || !hart->reschedule_pending
         || hart->accounting_owner
-            != MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            != SCHEDULER_ACCOUNTING_KERNEL
     ) {
         return false;
     }
@@ -202,13 +202,13 @@ bool micros_scheduler_test_handle_idle_timer(struct micros_hart *hart)
             fixture,
             objects,
             0,
-            MICROS_IPC_OK,
+            IPC_OK,
             TEST_COMPLETION_IDLE
         )
-        || micros_thread_runtime_flags_unset(
+        || thread_runtime_flags_unset(
             objects,
             fixture->threads[0],
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         ) != KERNEL_OBJECT_OK
     ) {
         return false;

@@ -33,31 +33,31 @@ void probe_write_u64_le(uint8_t *bytes, uint64_t value);
 uint32_t probe_read_u32_le(const uint8_t *bytes);
 uint64_t probe_read_u64_le(const uint8_t *bytes);
 
-bool probe_call_vfs(micros_endpoint_t vfs_endpoint, struct micros_ipc_message *message,
+bool probe_call_vfs(endpoint_t vfs_endpoint, struct ipc_message *message,
                     uint32_t request_type,
                     struct probe_vfs_result *result);
-bool probe_open(struct vfs_service_probe_context *context, micros_endpoint_t vfs_endpoint,
+bool probe_open(struct vfs_service_probe_context *context, endpoint_t vfs_endpoint,
                 const char *path, uint32_t open_flags, uint32_t mode,
                 struct probe_vfs_result *result);
-bool probe_path_call(struct vfs_service_probe_context *context, micros_endpoint_t vfs_endpoint,
+bool probe_path_call(struct vfs_service_probe_context *context, endpoint_t vfs_endpoint,
                      uint32_t type, const char *path, uint32_t mode,
                      struct probe_vfs_result *result);
-bool probe_close(micros_endpoint_t vfs_endpoint, uint32_t descriptor);
-bool probe_transfer(struct vfs_service_probe_context *context, micros_endpoint_t vfs_endpoint,
+bool probe_close(endpoint_t vfs_endpoint, uint32_t descriptor);
+bool probe_transfer(struct vfs_service_probe_context *context, endpoint_t vfs_endpoint,
                     uint32_t type, uint32_t descriptor, uint32_t count,
                     struct probe_vfs_result *result);
-bool probe_write(struct vfs_service_probe_context *context, micros_endpoint_t vfs_endpoint,
+bool probe_write(struct vfs_service_probe_context *context, endpoint_t vfs_endpoint,
                  uint32_t descriptor, const uint8_t *bytes, size_t size);
-bool probe_read_exact(struct vfs_service_probe_context *context, micros_endpoint_t vfs_endpoint,
+bool probe_read_exact(struct vfs_service_probe_context *context, endpoint_t vfs_endpoint,
                       uint32_t descriptor, const uint8_t *expected, size_t expected_size,
                       bool require_eof);
 
 bool probe_test_filesystem(struct vfs_service_probe_context *context,
-                           micros_endpoint_t vfs_endpoint);
+                           endpoint_t vfs_endpoint);
 bool probe_enumerate_root(struct vfs_service_probe_context *context,
-                          micros_endpoint_t vfs_endpoint);
+                          endpoint_t vfs_endpoint);
 bool probe_test_console(struct vfs_service_probe_context *context,
-                        micros_endpoint_t vfs_endpoint);
-bool probe_request_drain(micros_endpoint_t vfs_endpoint);
+                        endpoint_t vfs_endpoint);
+bool probe_request_drain(endpoint_t vfs_endpoint);
 
 #endif

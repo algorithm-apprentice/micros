@@ -22,21 +22,21 @@
 static struct mfs_state state;
 static struct mfs_test_disk disk;
 static struct mfs_backend backend;
-static struct micros_ipc_message reply;
+static struct ipc_message reply;
 static const struct mfs_test_node no_node;
 
 static enum mfs_result simple(uint32_t type, struct mfs_test_node node)
 {
-    struct micros_ipc_message request = mfs_test_request(type, node);
+    struct ipc_message request = mfs_test_request(type, node);
 
     return mfs_test_call(&state, &backend, &request, &reply);
 }
 
 static enum mfs_result name_call(uint32_t type, struct mfs_test_node dir, char *name)
 {
-    struct micros_ipc_message request = mfs_test_request(type, dir);
+    struct ipc_message request = mfs_test_request(type, dir);
 
-    disk.grants[1] = (struct mfs_test_grant){name, strlen(name), MICROS_GRANT_PERMISSION_READ};
+    disk.grants[1] = (struct mfs_test_grant){name, strlen(name), GRANT_PERMISSION_READ};
     mfs_test_put32(&request.payload[16], 1);
     mfs_test_put32(&request.payload[20], (uint32_t)strlen(name));
     if (type == MFS_MESSAGE_CREATE || type == MFS_MESSAGE_MKDIR) {
@@ -53,7 +53,7 @@ static enum mfs_result transfer(
     uint32_t permission
 )
 {
-    struct micros_ipc_message request = mfs_test_request(type, node);
+    struct ipc_message request = mfs_test_request(type, node);
 
     disk.grants[1] = (struct mfs_test_grant){bytes, length, permission};
     mfs_test_put64(&request.payload[16], offset);
@@ -66,9 +66,9 @@ static enum mfs_result transfer(
 static struct micros_mfs_stat stat_node(struct mfs_test_node node)
 {
     struct micros_mfs_stat info;
-    struct micros_ipc_message request = mfs_test_request(MFS_MESSAGE_STAT, node);
+    struct ipc_message request = mfs_test_request(MFS_MESSAGE_STAT, node);
 
-    disk.grants[1] = (struct mfs_test_grant){&info, sizeof(info), MICROS_GRANT_PERMISSION_WRITE};
+    disk.grants[1] = (struct mfs_test_grant){&info, sizeof(info), GRANT_PERMISSION_WRITE};
     mfs_test_put32(&request.payload[16], 1);
     mfs_test_put32(&request.payload[20], sizeof(info));
     CHECK(mfs_test_call(&state, &backend, &request, &reply) == MFS_RESULT_OK);
@@ -78,9 +78,9 @@ static struct micros_mfs_stat stat_node(struct mfs_test_node node)
 static enum mfs_result link_node(struct mfs_test_node root, struct mfs_test_node file)
 {
     char name[] = "alias";
-    struct micros_ipc_message request = mfs_test_request(MFS_MESSAGE_LINK, root);
+    struct ipc_message request = mfs_test_request(MFS_MESSAGE_LINK, root);
 
-    disk.grants[1] = (struct mfs_test_grant){name, sizeof(name) - 1, MICROS_GRANT_PERMISSION_READ};
+    disk.grants[1] = (struct mfs_test_grant){name, sizeof(name) - 1, GRANT_PERMISSION_READ};
     mfs_test_put32(request.payload + 16, file.ino);
     mfs_test_put32(request.payload + 20, file.generation);
     mfs_test_put32(request.payload + 24, 1);
@@ -93,7 +93,7 @@ static enum mfs_result lock_range(
     uint64_t start, uint64_t length
 )
 {
-    struct micros_ipc_message request = mfs_test_request(MFS_MESSAGE_LOCK, file);
+    struct ipc_message request = mfs_test_request(MFS_MESSAGE_LOCK, file);
 
     mfs_test_put32(request.payload + 4, op);
     mfs_test_put32(request.payload + 16, owner);
@@ -109,7 +109,7 @@ static void test_orphan_recovery_and_sparse_io(void)
     struct mfs_test_node file;
     struct mfs_test_node orphan;
     struct micros_mfs_stat info;
-    struct micros_ipc_message request;
+    struct ipc_message request;
     const uint64_t start = (uint64_t)MFS_DIRECT_BLOCKS * MFS_BLOCK_SIZE - 3;
     uint8_t pattern[] = {1, 9, 17, 42, 73, 128, 255};
     uint8_t bytes[16];
@@ -117,7 +117,7 @@ static void test_orphan_recovery_and_sparse_io(void)
     backend = mfs_test_backend(&disk);
     CHECK(mfs_state_initialize(&state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
     request = mfs_test_request(MFS_MESSAGE_MKFS, no_node);
-    request.source += UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS;
+    request.source += UINT32_C(1) << ENDPOINT_SLOT_BITS;
     CHECK(mfs_test_call(&state, &backend, &request, &reply) == MFS_RESULT_CALLER);
     CHECK(simple(MFS_MESSAGE_MOUNT, no_node) == MFS_RESULT_NOT_FOUND);
     CHECK(simple(MFS_MESSAGE_MKFS, no_node) == MFS_RESULT_OK);
@@ -137,10 +137,10 @@ static void test_orphan_recovery_and_sparse_io(void)
         mfs_invalidate_cache(&state);
     }
     CHECK(transfer(MFS_MESSAGE_WRITE, file, start, pattern, sizeof(pattern),
-        MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_GRANT);
+        GRANT_PERMISSION_WRITE) == MFS_RESULT_GRANT);
     CHECK(stat_node(file).size == 0);
     CHECK(transfer(MFS_MESSAGE_WRITE, file, start, pattern, sizeof(pattern),
-        MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+        GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     info = stat_node(file);
     CHECK(info.uid == 42 && info.gid == 43 && info.mtime == 4321);
     CHECK(info.size == start + sizeof(pattern));
@@ -154,7 +154,7 @@ static void test_orphan_recovery_and_sparse_io(void)
         request = mfs_test_request(MFS_MESSAGE_TRUNCATE, file);
         CHECK(mfs_test_call(&state, &backend, &request, &reply) == MFS_RESULT_CORRUPT);
         CHECK(transfer(MFS_MESSAGE_READ, file, start, bytes, sizeof(bytes),
-            MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_CORRUPT);
+            GRANT_PERMISSION_WRITE) == MFS_RESULT_CORRUPT);
         mfs_test_put32(disk.live[indirect], previous);
         mfs_invalidate_cache(&state);
         CHECK(stat_node(file).size == start + sizeof(pattern));
@@ -163,7 +163,7 @@ static void test_orphan_recovery_and_sparse_io(void)
     CHECK(name_call(MFS_MESSAGE_CREATE, root, "orphan") == MFS_RESULT_OK);
     orphan = mfs_test_reply_node(&reply);
     CHECK(transfer(MFS_MESSAGE_WRITE, orphan, 0, pattern, sizeof(pattern),
-        MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+        GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     CHECK(name_call(MFS_MESSAGE_UNLINK, root, "orphan") == MFS_RESULT_OK);
     CHECK(stat_node(orphan).nlink == 0);
     CHECK(simple(MFS_MESSAGE_UNMOUNT, no_node) == MFS_RESULT_BUSY);
@@ -177,12 +177,12 @@ static void test_orphan_recovery_and_sparse_io(void)
     CHECK(mfs_test_get64(&reply.payload[32]) == 1);
     CHECK(name_call(MFS_MESSAGE_LOOKUP, root, "orphan") == MFS_RESULT_NOT_FOUND);
     CHECK(transfer(MFS_MESSAGE_READ, orphan, 0, bytes, sizeof(bytes),
-        MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_NODE);
+        GRANT_PERMISSION_WRITE) == MFS_RESULT_NODE);
     CHECK(name_call(MFS_MESSAGE_LOOKUP, root, "data") == MFS_RESULT_OK);
     CHECK(mfs_test_reply_node(&reply).generation == file.generation);
     memset(bytes, 255, sizeof(bytes));
     CHECK(transfer(MFS_MESSAGE_READ, file, start - 2, bytes, sizeof(bytes),
-        MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+        GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
     CHECK(mfs_test_get32(&reply.payload[12]) == sizeof(pattern) + 2);
     CHECK(bytes[0] == 0 && bytes[1] == 0 && bytes[9] == 255);
     CHECK(memcmp(bytes + 2, pattern, sizeof(pattern)) == 0);
@@ -201,7 +201,7 @@ static void test_metadata_and_links(void)
     struct mfs_test_node file;
     struct mfs_test_node symlink;
     struct micros_mfs_stat info;
-    struct micros_ipc_message request;
+    struct ipc_message request;
     uint8_t data[] = {7, 8, 9, 10};
     uint8_t bytes[sizeof(data)];
     char name[] = "pointer";
@@ -217,14 +217,14 @@ static void test_metadata_and_links(void)
     CHECK(name_call(MFS_MESSAGE_UNLINK, root, "data") == MFS_RESULT_OK);
     CHECK(stat_node(file).nlink == 1);
     CHECK(transfer(MFS_MESSAGE_WRITE, file, 0, data, sizeof(data),
-        MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+        GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     request = mfs_test_request(MFS_MESSAGE_TRUNCATE, file);
     mfs_test_put64(request.payload + 16, 1);
     CHECK(mfs_test_call(&state, &backend, &request, &reply) == MFS_RESULT_OK);
     mfs_test_put64(request.payload + 16, sizeof(data));
     CHECK(mfs_test_call(&state, &backend, &request, &reply) == MFS_RESULT_OK);
     CHECK(transfer(MFS_MESSAGE_READ, file, 0, bytes, sizeof(bytes),
-        MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+        GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
     CHECK(bytes[0] == data[0] && bytes[1] == 0 && bytes[2] == 0 && bytes[3] == 0);
     CHECK(stat_node(file).blocks == 8);
 
@@ -259,8 +259,8 @@ static void test_metadata_and_links(void)
     CHECK(mfs_test_call(&state, &backend, &request, &reply) == MFS_RESULT_MALFORMED);
 
     request = mfs_test_request(MFS_MESSAGE_SYMLINK, root);
-    disk.grants[1] = (struct mfs_test_grant){name, sizeof(name) - 1, MICROS_GRANT_PERMISSION_READ};
-    disk.grants[2] = (struct mfs_test_grant){target, sizeof(target) - 1, MICROS_GRANT_PERMISSION_READ};
+    disk.grants[1] = (struct mfs_test_grant){name, sizeof(name) - 1, GRANT_PERMISSION_READ};
+    disk.grants[2] = (struct mfs_test_grant){target, sizeof(target) - 1, GRANT_PERMISSION_READ};
     mfs_test_put32(request.payload + 16, 1);
     mfs_test_put32(request.payload + 20, sizeof(name) - 1);
     mfs_test_put32(request.payload + 24, 2);
@@ -270,7 +270,7 @@ static void test_metadata_and_links(void)
     symlink = mfs_test_reply_node(&reply);
     CHECK(stat_node(symlink).ctime == 77);
     request = mfs_test_request(MFS_MESSAGE_READLINK, symlink);
-    disk.grants[1] = (struct mfs_test_grant){bytes, sizeof(bytes), MICROS_GRANT_PERMISSION_WRITE};
+    disk.grants[1] = (struct mfs_test_grant){bytes, sizeof(bytes), GRANT_PERMISSION_WRITE};
     mfs_test_put32(request.payload + 16, 1);
     mfs_test_put32(request.payload + 20, sizeof(bytes));
     CHECK(mfs_test_call(&state, &backend, &request, &reply) == MFS_RESULT_OK);
@@ -278,7 +278,7 @@ static void test_metadata_and_links(void)
     CHECK(mfs_test_get32(reply.payload + 12) == sizeof(bytes));
 
     request = mfs_test_request(MFS_MESSAGE_GETDENTS, root);
-    disk.grants[1] = (struct mfs_test_grant){records, sizeof(records), MICROS_GRANT_PERMISSION_WRITE};
+    disk.grants[1] = (struct mfs_test_grant){records, sizeof(records), GRANT_PERMISSION_WRITE};
     mfs_test_put32(request.payload + 20, 1);
     mfs_test_put32(request.payload + 24, sizeof(records));
     CHECK(mfs_test_call(&state, &backend, &request, &reply) == MFS_RESULT_OK);
@@ -384,7 +384,7 @@ static void test_sparse_growth_clears_imported_tail(uint64_t write_offset)
     struct mfs_test_node file = mfs_test_reply_node(&reply);
 
     CHECK(transfer(MFS_MESSAGE_WRITE, file, 0, &first, 1,
-        MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+        GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     CHECK(simple(MFS_MESSAGE_PUTNODE, file) == MFS_RESULT_OK);
     CHECK(simple(MFS_MESSAGE_UNMOUNT, no_node) == MFS_RESULT_OK);
 
@@ -402,7 +402,7 @@ static void test_sparse_growth_clears_imported_tail(uint64_t write_offset)
     CHECK(name_call(MFS_MESSAGE_LOOKUP, root, "tail") == MFS_RESULT_OK);
     file = mfs_test_reply_node(&reply);
     CHECK(transfer(MFS_MESSAGE_WRITE, file, write_offset, &last, 1,
-        MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+        GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     struct micros_mfs_stat info = stat_node(file);
 
     unsigned data_blocks = write_offset < MFS_BLOCK_SIZE ? 1U : 2U;
@@ -413,7 +413,7 @@ static void test_sparse_growth_clears_imported_tail(uint64_t write_offset)
             length = sizeof(bytes);
         }
         CHECK(transfer(MFS_MESSAGE_READ, file, offset, bytes, length,
-            MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+            GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
         for (uint32_t i = 0; i < length; ++i) {
             uint64_t position = offset + i;
             CHECK(bytes[i] == (position == 0 ? first : position == write_offset ? last : 0));
@@ -426,7 +426,7 @@ static void test_fifo_persistence_and_rejection(void)
     struct mfs_test_node root;
     struct mfs_test_node fifo;
     struct micros_mfs_stat info;
-    struct micros_ipc_message request;
+    struct ipc_message request;
     uint8_t byte = 'x';
 
     memset(&disk, 0, sizeof(disk));
@@ -442,9 +442,9 @@ static void test_fifo_persistence_and_rejection(void)
     CHECK((info.mode & MICROS_MFS_MODE_TYPE_MASK) == MICROS_MFS_MODE_FIFO
         && info.size == 0 && info.blocks == 0 && info.nlink == 1);
     CHECK(transfer(MFS_MESSAGE_READ, fifo, 0, &byte, 1,
-        MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_INVALID_OP);
+        GRANT_PERMISSION_WRITE) == MFS_RESULT_INVALID_OP);
     CHECK(transfer(MFS_MESSAGE_WRITE, fifo, 0, &byte, 1,
-        MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_INVALID_OP);
+        GRANT_PERMISSION_READ) == MFS_RESULT_INVALID_OP);
     request = mfs_test_request(MFS_MESSAGE_TRUNCATE, fifo);
     CHECK(mfs_test_call(&state, &backend, &request, &reply) == MFS_RESULT_INVALID_OP);
     CHECK(simple(MFS_MESSAGE_PUTNODE, fifo) == MFS_RESULT_OK);
@@ -470,9 +470,9 @@ static void test_fifo_persistence_and_rejection(void)
     CHECK((info.mode & MICROS_MFS_MODE_TYPE_MASK) == MFS_MODE_SOCKET
         && info.size == 0 && info.blocks == 0 && info.nlink == 1);
     CHECK(transfer(MFS_MESSAGE_READ, fifo, 0, &byte, 1,
-        MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_INVALID_OP);
+        GRANT_PERMISSION_WRITE) == MFS_RESULT_INVALID_OP);
     CHECK(transfer(MFS_MESSAGE_WRITE, fifo, 0, &byte, 1,
-        MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_INVALID_OP);
+        GRANT_PERMISSION_READ) == MFS_RESULT_INVALID_OP);
     request = mfs_test_request(MFS_MESSAGE_TRUNCATE, fifo);
     CHECK(mfs_test_call(&state, &backend, &request, &reply) == MFS_RESULT_INVALID_OP);
     CHECK(simple(MFS_MESSAGE_PUTNODE, fifo) == MFS_RESULT_OK);
@@ -531,7 +531,7 @@ static void test_statvfs_live_accounting(void)
     CHECK(name_call(MFS_MESSAGE_CREATE, root, "blkfile") == MFS_RESULT_OK);
     file = mfs_test_reply_node(&reply);
     CHECK(transfer(MFS_MESSAGE_WRITE, file, 0, buf, sizeof(buf),
-        MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+        GRANT_PERMISSION_READ) == MFS_RESULT_OK);
 
     CHECK(simple(MFS_MESSAGE_STATVFS, no_node) == MFS_RESULT_OK);
     free_after = (uint32_t)(mfs_test_get64(&reply.payload[24]) >> 32);
@@ -550,7 +550,7 @@ static void test_double_indirect_sparse_truncate_and_recovery(void)
 {
     struct mfs_test_node root;
     struct mfs_test_node file;
-    struct micros_ipc_message request;
+    struct ipc_message request;
     uint32_t free_before;
     uint8_t p0[8] = "DIRECT0!";
     uint8_t p1[8] = "SINGLE1!";
@@ -574,10 +574,10 @@ static void test_double_indirect_sparse_truncate_and_recovery(void)
 
     CHECK(name_call(MFS_MESSAGE_CREATE, root, "huge") == MFS_RESULT_OK);
     file = mfs_test_reply_node(&reply);
-    CHECK(transfer(MFS_MESSAGE_WRITE, file, off0, p0, sizeof(p0), MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
-    CHECK(transfer(MFS_MESSAGE_WRITE, file, off1, p1, sizeof(p1), MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
-    CHECK(transfer(MFS_MESSAGE_WRITE, file, off2, p2, sizeof(p2), MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
-    CHECK(transfer(MFS_MESSAGE_WRITE, file, off3, p3, sizeof(p3), MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_WRITE, file, off0, p0, sizeof(p0), GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_WRITE, file, off1, p1, sizeof(p1), GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_WRITE, file, off2, p2, sizeof(p2), GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_WRITE, file, off3, p3, sizeof(p3), GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     /* 4 data + 1 single-indirect + 1 dindirect + 2 L2 indirect = 8 blocks = 64 sectors. */
     CHECK(stat_node(file).blocks == 8U * (MFS_BLOCK_SIZE / BLK_SECTOR_SIZE));
     CHECK(stat_node(file).size == off3 + sizeof(p3));
@@ -591,17 +591,17 @@ static void test_double_indirect_sparse_truncate_and_recovery(void)
     CHECK(name_call(MFS_MESSAGE_LOOKUP, root, "huge") == MFS_RESULT_OK);
     file = mfs_test_reply_node(&reply);
 
-    CHECK(transfer(MFS_MESSAGE_READ, file, off0, buf, sizeof(p0), MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_READ, file, off0, buf, sizeof(p0), GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
     CHECK(memcmp(buf, p0, sizeof(p0)) == 0);
-    CHECK(transfer(MFS_MESSAGE_READ, file, off1, buf, sizeof(p1), MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_READ, file, off1, buf, sizeof(p1), GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
     CHECK(memcmp(buf, p1, sizeof(p1)) == 0);
-    CHECK(transfer(MFS_MESSAGE_READ, file, off2, buf, sizeof(p2), MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_READ, file, off2, buf, sizeof(p2), GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
     CHECK(memcmp(buf, p2, sizeof(p2)) == 0);
-    CHECK(transfer(MFS_MESSAGE_READ, file, off3, buf, sizeof(p3), MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_READ, file, off3, buf, sizeof(p3), GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
     CHECK(memcmp(buf, p3, sizeof(p3)) == 0);
     /* Sparse hole inside double-indirect reads as zero. */
     memset(buf, 0xaa, sizeof(buf));
-    CHECK(transfer(MFS_MESSAGE_READ, file, off2 + MFS_BLOCK_SIZE, buf, 8, MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_READ, file, off2 + MFS_BLOCK_SIZE, buf, 8, GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
     for (size_t i = 0; i < 8; ++i) CHECK(buf[i] == 0);
 
     /* Partial truncate: drops L1[1] + data block at off3, keeps L1[0] + off2. */
@@ -609,7 +609,7 @@ static void test_double_indirect_sparse_truncate_and_recovery(void)
     mfs_test_put64(request.payload + 16, off2 + sizeof(p2));
     CHECK(mfs_test_call(&state, &backend, &request, &reply) == MFS_RESULT_OK);
     CHECK(stat_node(file).blocks == 6U * (MFS_BLOCK_SIZE / BLK_SECTOR_SIZE));
-    CHECK(transfer(MFS_MESSAGE_READ, file, off2, buf, sizeof(p2), MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_READ, file, off2, buf, sizeof(p2), GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
     CHECK(memcmp(buf, p2, sizeof(p2)) == 0);
 
     /* Full truncate to 0: releases dindirect, L1[0], indirect, and all data blocks. */
@@ -646,31 +646,31 @@ static void test_lru_data_block_cache_coherency(void)
     for (uint32_t b = 0; b < total_blocks; ++b) {
         memset(page, (int)(0x30U + b), sizeof(page));
         CHECK(transfer(MFS_MESSAGE_WRITE, file, (uint64_t)b * MFS_BLOCK_SIZE,
-                       page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+                       page, sizeof(page), GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     }
     /* Hot trailing blocks are resident from install_edits; repeated reads must hit cache! */
     hits_before = state.cache_hits;
     misses_before = state.cache_misses;
     for (uint32_t b = MFS_DATA_CACHE_SLOTS; b < total_blocks; ++b) {
         CHECK(transfer(MFS_MESSAGE_READ, file, (uint64_t)b * MFS_BLOCK_SIZE,
-                       out, sizeof(out), MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+                       out, sizeof(out), GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
         CHECK(out[0] == (uint8_t)(0x30U + b) && out[MFS_BLOCK_SIZE - 1] == (uint8_t)(0x30U + b));
     }
     CHECK(state.cache_hits > hits_before && state.cache_misses == misses_before);
 
     /* Cold block 0 was evicted by the trailing blocks; reading it causes a miss, then a second read hits! */
     misses_before = state.cache_misses;
-    CHECK(transfer(MFS_MESSAGE_READ, file, 0, out, sizeof(out), MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_READ, file, 0, out, sizeof(out), GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
     CHECK(out[0] == 0x30U && state.cache_misses > misses_before);
     hits_before = state.cache_hits;
     misses_before = state.cache_misses;
-    CHECK(transfer(MFS_MESSAGE_READ, file, 0, out, sizeof(out), MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_READ, file, 0, out, sizeof(out), GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
     CHECK(state.cache_hits > hits_before && state.cache_misses == misses_before);
 
     /* Overwriting a cached block must immediately refresh cached bytes. */
     memset(page, 0xee, sizeof(page));
-    CHECK(transfer(MFS_MESSAGE_WRITE, file, 0, page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
-    CHECK(transfer(MFS_MESSAGE_READ, file, 0, out, sizeof(out), MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_WRITE, file, 0, page, sizeof(page), GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_READ, file, 0, out, sizeof(out), GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
     CHECK(out[0] == 0xee && out[MFS_BLOCK_SIZE - 1] == 0xee);
 
     CHECK(simple(MFS_MESSAGE_PUTNODE, file) == MFS_RESULT_OK);
@@ -704,14 +704,14 @@ static void test_scaled_inodes_and_batched_recovery(void)
         node = mfs_test_reply_node(&reply);
         if (i % 32U == 0U && i / 32U < 15U) {
             pinned[i / 32U] = node;
-            CHECK(transfer(MFS_MESSAGE_WRITE, node, 0, &b, 1, MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+            CHECK(transfer(MFS_MESSAGE_WRITE, node, 0, &b, 1, GRANT_PERMISSION_READ) == MFS_RESULT_OK);
         } else {
             CHECK(simple(MFS_MESSAGE_PUTNODE, node) == MFS_RESULT_OK);
         }
     }
     /* Dirty pending_atime across 15 distinct inode-table blocks (> MICROS_MFS_JOURNAL_SLOTS=12). */
     for (unsigned k = 0; k < 15U; ++k) {
-        CHECK(transfer(MFS_MESSAGE_READ, pinned[k], 0, &out, 1, MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+        CHECK(transfer(MFS_MESSAGE_READ, pinned[k], 0, &out, 1, GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
         CHECK(out == 'A');
     }
     CHECK(simple(MFS_MESSAGE_FSYNC, no_node) == MFS_RESULT_OK);
@@ -777,15 +777,15 @@ static void test_mkfs_and_fsck_mfs_server_interop(void)
     sub = mfs_test_reply_node(&reply);
     CHECK(name_call(MFS_MESSAGE_CREATE, sub, "alpha") == MFS_RESULT_OK);
     f1 = mfs_test_reply_node(&reply);
-    CHECK(transfer(MFS_MESSAGE_WRITE, f1, 0, "ALPHA_PAYLOAD", 13, MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_WRITE, f1, 0, "ALPHA_PAYLOAD", 13, GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     CHECK(link_node(root, f1) == MFS_RESULT_OK);
     {
         char sname[] = "sym";
         char stgt[] = "sub/alpha";
-        struct micros_ipc_message req = mfs_test_request(MFS_MESSAGE_SYMLINK, root);
+        struct ipc_message req = mfs_test_request(MFS_MESSAGE_SYMLINK, root);
 
-        disk.grants[1] = (struct mfs_test_grant){sname, sizeof(sname) - 1, MICROS_GRANT_PERMISSION_READ};
-        disk.grants[2] = (struct mfs_test_grant){stgt, sizeof(stgt) - 1, MICROS_GRANT_PERMISSION_READ};
+        disk.grants[1] = (struct mfs_test_grant){sname, sizeof(sname) - 1, GRANT_PERMISSION_READ};
+        disk.grants[2] = (struct mfs_test_grant){stgt, sizeof(stgt) - 1, GRANT_PERMISSION_READ};
         mfs_test_put32(req.payload + 16, 1);
         mfs_test_put32(req.payload + 20, sizeof(sname) - 1);
         mfs_test_put32(req.payload + 24, 2);
@@ -795,14 +795,14 @@ static void test_mkfs_and_fsck_mfs_server_interop(void)
     }
     CHECK(name_call(MFS_MESSAGE_CREATE, root, "orphan_me") == MFS_RESULT_OK);
     f2 = mfs_test_reply_node(&reply);
-    CHECK(transfer(MFS_MESSAGE_WRITE, f2, 0, "LOST_TREASURE", 13, MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_WRITE, f2, 0, "LOST_TREASURE", 13, GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     CHECK(name_call(MFS_MESSAGE_CREATE, root, "sparse") == MFS_RESULT_OK);
     f3 = mfs_test_reply_node(&reply);
     {
         uint64_t dind_off = (uint64_t)(MFS_SINGLE_INDIRECT_END + 3U) * MFS_BLOCK_SIZE;
 
-        CHECK(transfer(MFS_MESSAGE_WRITE, f3, 0, "HEAD", 4, MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
-        CHECK(transfer(MFS_MESSAGE_WRITE, f3, dind_off, "TAIL", 4, MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+        CHECK(transfer(MFS_MESSAGE_WRITE, f3, 0, "HEAD", 4, GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+        CHECK(transfer(MFS_MESSAGE_WRITE, f3, dind_off, "TAIL", 4, GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     }
     CHECK(name_call(MFS_MESSAGE_MKFIFO, root, "pipe0") == MFS_RESULT_OK);
     CHECK(simple(MFS_MESSAGE_PUTNODE, mfs_test_reply_node(&reply)) == MFS_RESULT_OK);
@@ -884,7 +884,7 @@ static void test_mkfs_and_fsck_mfs_server_interop(void)
         CHECK(name_call(MFS_MESSAGE_LOOKUP, lf, nm) == MFS_RESULT_OK);
         rec = mfs_test_reply_node(&reply);
         memset(buf, 0, sizeof(buf));
-        CHECK(transfer(MFS_MESSAGE_READ, rec, 0, buf, 13, MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+        CHECK(transfer(MFS_MESSAGE_READ, rec, 0, buf, 13, GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
         CHECK(memcmp(buf, "LOST_TREASURE", 13) == 0);
         CHECK(simple(MFS_MESSAGE_PUTNODE, rec) == MFS_RESULT_OK);
     }
@@ -895,7 +895,7 @@ static void test_mkfs_and_fsck_mfs_server_interop(void)
         uint64_t dind_off = (uint64_t)(MFS_SINGLE_INDIRECT_END + 3U) * MFS_BLOCK_SIZE;
 
         memset(buf, 0, sizeof(buf));
-        CHECK(transfer(MFS_MESSAGE_READ, f3, dind_off, buf, 4, MICROS_GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
+        CHECK(transfer(MFS_MESSAGE_READ, f3, dind_off, buf, 4, GRANT_PERMISSION_WRITE) == MFS_RESULT_OK);
         CHECK(memcmp(buf, "TAIL", 4) == 0);
         CHECK(simple(MFS_MESSAGE_PUTNODE, f3) == MFS_RESULT_OK);
     }
@@ -907,10 +907,10 @@ static void test_mkfs_and_fsck_mfs_server_interop(void)
     CHECK(name_call(MFS_MESSAGE_LOOKUP, root, "sym") == MFS_RESULT_OK);
     {
         struct mfs_test_node sym = mfs_test_reply_node(&reply);
-        struct micros_ipc_message req = mfs_test_request(MFS_MESSAGE_READLINK, sym);
+        struct ipc_message req = mfs_test_request(MFS_MESSAGE_READLINK, sym);
 
         memset(buf, 0, sizeof(buf));
-        disk.grants[1] = (struct mfs_test_grant){buf, 9U, MICROS_GRANT_PERMISSION_WRITE};
+        disk.grants[1] = (struct mfs_test_grant){buf, 9U, GRANT_PERMISSION_WRITE};
         mfs_test_put32(req.payload + 16, 1);
         mfs_test_put32(req.payload + 20, 9U);
         CHECK(mfs_test_call(&state, &backend, &req, &reply) == MFS_RESULT_OK);
@@ -930,7 +930,7 @@ static void test_swap_map_and_pin_guards(void)
     struct mfs_test_node otherf;
     uint8_t page[MFS_BLOCK_SIZE];
     uint32_t mapped[4];
-    struct micros_ipc_message req;
+    struct ipc_message req;
 
     memset(&disk, 0, sizeof(disk));
     backend = mfs_test_backend(&disk);
@@ -943,10 +943,10 @@ static void test_swap_map_and_pin_guards(void)
     CHECK(name_call(MFS_MESSAGE_CREATE, root, "sparse_swp") == MFS_RESULT_OK);
     sparsef = mfs_test_reply_node(&reply);
     memset(page, 0x11, sizeof(page));
-    CHECK(transfer(MFS_MESSAGE_WRITE, sparsef, 0, page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
-    CHECK(transfer(MFS_MESSAGE_WRITE, sparsef, 3U * MFS_BLOCK_SIZE, page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_WRITE, sparsef, 0, page, sizeof(page), GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_WRITE, sparsef, 3U * MFS_BLOCK_SIZE, page, sizeof(page), GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     req = mfs_test_request(MFS_MESSAGE_SWAP_MAP, sparsef);
-    disk.grants[1] = (struct mfs_test_grant){mapped, sizeof(mapped), MICROS_GRANT_PERMISSION_WRITE};
+    disk.grants[1] = (struct mfs_test_grant){mapped, sizeof(mapped), GRANT_PERMISSION_WRITE};
     mfs_test_put32(req.payload + 16, 3U);
     mfs_test_put32(req.payload + 20, 1U);
     mfs_test_put32(req.payload + 24, 12U);
@@ -963,18 +963,18 @@ static void test_swap_map_and_pin_guards(void)
     otherf = mfs_test_reply_node(&reply);
     memset(page, 0, sizeof(page));
     CHECK(transfer(MFS_MESSAGE_WRITE, swapf, 16U * MFS_BLOCK_SIZE,
-                   page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+                   page, sizeof(page), GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     for (uint32_t b = 1U; b <= 16U; ++b) {
         memset(page, (int)(0x40U + b), sizeof(page));
         CHECK(transfer(MFS_MESSAGE_WRITE, swapf, (uint64_t)b * MFS_BLOCK_SIZE,
-                       page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+                       page, sizeof(page), GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     }
     memset(page, 0x40, sizeof(page));
     CHECK(transfer(MFS_MESSAGE_WRITE, swapf, 0U,
-                   page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+                   page, sizeof(page), GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     memset(mapped16, 0, sizeof(mapped16));
     req = mfs_test_request(MFS_MESSAGE_SWAP_MAP, swapf);
-    disk.grants[1] = (struct mfs_test_grant){mapped16, sizeof(mapped16), MICROS_GRANT_PERMISSION_WRITE};
+    disk.grants[1] = (struct mfs_test_grant){mapped16, sizeof(mapped16), GRANT_PERMISSION_WRITE};
     mfs_test_put32(req.payload + 16, 16U);
     mfs_test_put32(req.payload + 20, 1U);
     mfs_test_put32(req.payload + 24, 64U);
@@ -989,7 +989,7 @@ static void test_swap_map_and_pin_guards(void)
     (void)mapped;
 
     /* 3. While pinned: WRITE, TRUNCATE, UNLINK, RENAME (src & dst), UNMOUNT, second SWAP_MAP -> BUSY! */
-    CHECK(transfer(MFS_MESSAGE_WRITE, swapf, 0, page, 16U, MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_BUSY);
+    CHECK(transfer(MFS_MESSAGE_WRITE, swapf, 0, page, 16U, GRANT_PERMISSION_READ) == MFS_RESULT_BUSY);
     req = mfs_test_request(MFS_MESSAGE_TRUNCATE, swapf);
     mfs_test_put64(req.payload + 16, 0U);
     CHECK(mfs_test_call(&state, &backend, &req, &reply) == MFS_RESULT_BUSY);
@@ -1000,8 +1000,8 @@ static void test_swap_map_and_pin_guards(void)
         req = mfs_test_request(MFS_MESSAGE_RENAME, root);
         mfs_test_put32(req.payload + 24, root.ino);
         mfs_test_put32(req.payload + 28, root.generation);
-        disk.grants[1] = (struct mfs_test_grant){n1, sizeof(n1) - 1, MICROS_GRANT_PERMISSION_READ};
-        disk.grants[2] = (struct mfs_test_grant){n2, sizeof(n2) - 1, MICROS_GRANT_PERMISSION_READ};
+        disk.grants[1] = (struct mfs_test_grant){n1, sizeof(n1) - 1, GRANT_PERMISSION_READ};
+        disk.grants[2] = (struct mfs_test_grant){n2, sizeof(n2) - 1, GRANT_PERMISSION_READ};
         mfs_test_put32(req.payload + 16, 1U);
         mfs_test_put32(req.payload + 20, sizeof(n1) - 1);
         mfs_test_put32(req.payload + 32, 2U);
@@ -1025,7 +1025,7 @@ static void test_swap_map_and_pin_guards(void)
         uint32_t chunk_b[8] = {0};
 
         req = mfs_test_request(MFS_MESSAGE_SWAP_MAP, swapf);
-        disk.grants[1] = (struct mfs_test_grant){chunk_a, sizeof(chunk_a), MICROS_GRANT_PERMISSION_WRITE};
+        disk.grants[1] = (struct mfs_test_grant){chunk_a, sizeof(chunk_a), GRANT_PERMISSION_WRITE};
         mfs_test_put32(req.payload + 16, 8U);
         mfs_test_put32(req.payload + 20, 1U);
         mfs_test_put32(req.payload + 24, 32U);
@@ -1035,7 +1035,7 @@ static void test_swap_map_and_pin_guards(void)
         CHECK(state.swap_pinned_ino == 0U);
 
         req = mfs_test_request(MFS_MESSAGE_SWAP_MAP, swapf);
-        disk.grants[1] = (struct mfs_test_grant){chunk_b, sizeof(chunk_b), MICROS_GRANT_PERMISSION_WRITE};
+        disk.grants[1] = (struct mfs_test_grant){chunk_b, sizeof(chunk_b), GRANT_PERMISSION_WRITE};
         mfs_test_put32(req.payload + 16, 8U);
         mfs_test_put32(req.payload + 20, 1U);
         mfs_test_put32(req.payload + 24, 32U);
@@ -1050,7 +1050,7 @@ static void test_swap_map_and_pin_guards(void)
         CHECK(simple(MFS_MESSAGE_SWAP_UNPIN, swapf) == MFS_RESULT_OK);
         CHECK(state.swap_pinned_ino == 0U);
     }
-    CHECK(transfer(MFS_MESSAGE_WRITE, swapf, 0, page, 16U, MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+    CHECK(transfer(MFS_MESSAGE_WRITE, swapf, 0, page, 16U, GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     CHECK(simple(MFS_MESSAGE_PUTNODE, otherf) == MFS_RESULT_OK);
     CHECK(simple(MFS_MESSAGE_PUTNODE, swapf) == MFS_RESULT_OK);
     CHECK(name_call(MFS_MESSAGE_UNLINK, root, "swapfile") == MFS_RESULT_OK);
@@ -1062,7 +1062,7 @@ static void test_reopen_and_repin_swap_after_dirty_remount(void)
     struct mfs_test_node root;
     struct mfs_test_node file;
     struct mfs_test_node swapf;
-    struct micros_ipc_message req;
+    struct ipc_message req;
     uint8_t page[MFS_BLOCK_SIZE];
     uint8_t out[16];
     uint32_t mapped[4];
@@ -1080,15 +1080,15 @@ static void test_reopen_and_repin_swap_after_dirty_remount(void)
     CHECK(name_call(MFS_MESSAGE_CREATE, root, "open.dat") == MFS_RESULT_OK);
     file = mfs_test_reply_node(&reply);
     CHECK(transfer(MFS_MESSAGE_WRITE, file, 0, live_bytes, 8,
-                   MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+                   GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     CHECK(name_call(MFS_MESSAGE_CREATE, root, "swap.bin") == MFS_RESULT_OK);
     swapf = mfs_test_reply_node(&reply);
     for (uint32_t b = 0U; b < 5U; ++b) {
         CHECK(transfer(MFS_MESSAGE_WRITE, swapf, (uint64_t)b * MFS_BLOCK_SIZE,
-                       page, sizeof(page), MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+                       page, sizeof(page), GRANT_PERMISSION_READ) == MFS_RESULT_OK);
     }
     req = mfs_test_request(MFS_MESSAGE_SWAP_MAP, swapf);
-    disk.grants[1] = (struct mfs_test_grant){mapped, sizeof(mapped), MICROS_GRANT_PERMISSION_WRITE};
+    disk.grants[1] = (struct mfs_test_grant){mapped, sizeof(mapped), GRANT_PERMISSION_WRITE};
     mfs_test_put32(req.payload + 16, 4U);
     mfs_test_put32(req.payload + 20, 1U);
     mfs_test_put32(req.payload + 24, sizeof(mapped));
@@ -1118,7 +1118,7 @@ static void test_reopen_and_repin_swap_after_dirty_remount(void)
 
     /* Reading the reopened file directly without a fresh LOOKUP works seamlessly. */
     memset(out, 0, sizeof(out));
-    CHECK(transfer(MFS_MESSAGE_READ, file, 0, out, 8, MICROS_GRANT_PERMISSION_WRITE)
+    CHECK(transfer(MFS_MESSAGE_READ, file, 0, out, 8, GRANT_PERMISSION_WRITE)
           == MFS_RESULT_OK);
     CHECK(memcmp(out, "M18_LIVE", 8) == 0);
 
@@ -1136,7 +1136,7 @@ static void test_reopen_and_repin_swap_after_dirty_remount(void)
         CHECK(name_call(MFS_MESSAGE_CREATE, root, "ghost.tmp") == MFS_RESULT_OK);
         orphan = mfs_test_reply_node(&reply);
         CHECK(transfer(MFS_MESSAGE_WRITE, orphan, 0, secret, 8,
-                       MICROS_GRANT_PERMISSION_READ) == MFS_RESULT_OK);
+                       GRANT_PERMISSION_READ) == MFS_RESULT_OK);
         CHECK(name_call(MFS_MESSAGE_UNLINK, root, "ghost.tmp") == MFS_RESULT_OK);
 
         mfs_test_reboot(&disk);
@@ -1150,7 +1150,7 @@ static void test_reopen_and_repin_swap_after_dirty_remount(void)
         mfs_test_put32(req.payload + 16, 1U);
         CHECK(mfs_test_call(&state, &backend, &req, &reply) == MFS_RESULT_OK);
         memset(out, 0, sizeof(out));
-        CHECK(transfer(MFS_MESSAGE_READ, orphan, 0, out, 8, MICROS_GRANT_PERMISSION_WRITE)
+        CHECK(transfer(MFS_MESSAGE_READ, orphan, 0, out, 8, GRANT_PERMISSION_WRITE)
               == MFS_RESULT_OK);
         CHECK(memcmp(out, "ORPHAN42", 8) == 0);
         CHECK(simple(MFS_MESSAGE_PUTNODE, orphan) == MFS_RESULT_OK);

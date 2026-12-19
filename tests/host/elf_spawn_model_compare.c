@@ -2,9 +2,9 @@
 
 #include "micros/sv39.h"
 
-static micros_endpoint_t reference_endpoint(const struct elf_reference_process *process)
+static endpoint_t reference_endpoint(const struct elf_reference_process *process)
 {
-    return process->kernel_generation << MICROS_ENDPOINT_SLOT_BITS | process->kernel_slot;
+    return process->kernel_generation << ENDPOINT_SLOT_BITS | process->kernel_slot;
 }
 
 static void expected_pm_record(
@@ -15,8 +15,8 @@ static void expected_pm_record(
 
     memset(record, 0, sizeof(*record));
     record->generation = process->generation;
-    record->endpoint = MICROS_ENDPOINT_NONE;
-    record->spawn.prepared_endpoint = MICROS_ENDPOINT_NONE;
+    record->endpoint = ENDPOINT_NONE;
+    record->spawn.prepared_endpoint = ENDPOINT_NONE;
     if (process->state == ELF_REFERENCE_FREE) {
         return;
     }
@@ -306,7 +306,7 @@ static bool compare_idle_resources(const struct elf_spawn_model_context *context
         || context->filesystem.write_completion.active || context->filesystem.tty_output_busy) {
         return false;
     }
-    for (slot = 0; slot < MICROS_GRANT_CAPACITY; ++slot) {
+    for (slot = 0; slot < GRANT_CAPACITY; ++slot) {
         if (context->filesystem.backend_grants[slot].active) {
             return false;
         }
@@ -356,7 +356,7 @@ bool elf_model_compare_response(
         return false;
     }
     if (kind != PM_COORDINATOR_RESPONSE_REPLY) {
-        return response->reply_token == 0 && response->message.source == MICROS_ENDPOINT_NONE
+        return response->reply_token == 0 && response->message.source == ENDPOINT_NONE
             && response->message.type == 0 && response->message.reply_token == 0
             && vm_core_test_bytes_are_zero(response->message.payload, sizeof(response->message.payload));
     }

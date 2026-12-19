@@ -52,7 +52,7 @@ static enum pm_coordinator_error shutdown_quiesce_and_reset(
     if (backend->system_shutdown != NULL) {
         if (
             backend->system_shutdown(backend_context, coordinator->shutdown_action)
-                != MICROS_SYSCALL_ABI_OK
+                != SYSCALL_ABI_OK
         ) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
@@ -138,7 +138,7 @@ enum pm_coordinator_error pm_coordinator_shutdown_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {
@@ -217,7 +217,7 @@ enum pm_coordinator_error pm_coordinator_shutdown_request(
             struct pm_clock_info info;
 
             pm_common_zero_bytes(&info, sizeof(info));
-            if (backend->clock_read(backend_context, 0, &info) != MICROS_SYSCALL_ABI_OK) {
+            if (backend->clock_read(backend_context, 0, &info) != SYSCALL_ABI_OK) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
             now_ns = info.monotonic_ns;

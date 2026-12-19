@@ -10,25 +10,25 @@ volatile struct micros_bootstrap_service_config
 
 static struct ds_test_client controller_client;
 static uint8_t tty_buffer[256];
-static micros_endpoint_t tty_endpoint;
-static micros_endpoint_t subscriber_endpoint;
+static endpoint_t tty_endpoint;
+static endpoint_t subscriber_endpoint;
 static volatile uint64_t controller_data_magic = UINT64_C(0x44534354524c0001);
 
-static micros_endpoint_t make_ep(uint16_t slot, uint32_t gen)
+static endpoint_t make_ep(uint16_t slot, uint32_t gen)
 {
-    return (gen << MICROS_ENDPOINT_SLOT_BITS) | (uint32_t)slot;
+    return (gen << ENDPOINT_SLOT_BITS) | (uint32_t)slot;
 }
 
 static bool tty_call(
     uint32_t type,
     uint64_t request_id,
-    micros_grant_t grant,
+    grant_t grant,
     uint64_t count,
     enum micros_tty_result *result_out,
     uint64_t *transferred_out
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = type;
@@ -40,7 +40,7 @@ static bool tty_call(
         ds_test_write_u64(&msg.payload[32], count);
     }
     if (
-        micros_runtime_call(tty_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(tty_endpoint, &msg) != SYSCALL_ABI_OK
         || msg.source != tty_endpoint
         || msg.type != TTY_MESSAGE_RESULT
         || ds_test_read_u32(&msg.payload[0]) != TTY_PROTOCOL_VERSION
@@ -56,14 +56,14 @@ static bool tty_call(
 
 static bool tty_wait_event(uint64_t *events_out)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     if (
-        micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg)
-            != MICROS_SYSCALL_ABI_OK
+        micros_runtime_receive(ENDPOINT_ANY, &msg)
+            != SYSCALL_ABI_OK
         || msg.source != tty_endpoint
-        || msg.type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        || msg.type != IPC_TYPE_KERNEL_NOTIFICATION
         || msg.reply_token != 0
     ) {
         return false;
@@ -76,7 +76,7 @@ static bool write_pass_marker_and_drain(void)
 {
     static const uint8_t marker[] = MICROS_DS_TEST_PASS;
     size_t len = sizeof(marker) - 1;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     enum micros_tty_result res;
     uint64_t transferred = 0;
     uint64_t events = 0;
@@ -89,9 +89,9 @@ static bool write_pass_marker_and_drain(void)
             tty_endpoint,
             (uintptr_t)tty_buffer,
             sizeof(tty_buffer),
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -109,7 +109,7 @@ static bool write_pass_marker_and_drain(void)
                 !tty_call(
                     TTY_MESSAGE_COLLECT,
                     1,
-                    MICROS_GRANT_NONE,
+                    GRANT_NONE,
                     0,
                     &res,
                     &transferred
@@ -132,14 +132,14 @@ static bool write_pass_marker_and_drain(void)
             }
         }
     }
-    if (micros_runtime_grant_revoke(grant) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(grant) != SYSCALL_ABI_OK) {
         return false;
     }
     if (!ok) {
         return false;
     }
     for (;;) {
-        if (!tty_call(TTY_TEST_MESSAGE_DRAIN, 2, MICROS_GRANT_NONE, 0, &res, &transferred)) {
+        if (!tty_call(TTY_TEST_MESSAGE_DRAIN, 2, GRANT_NONE, 0, &res, &transferred)) {
             return false;
         }
         if (res == TTY_RESULT_OK) {
@@ -158,12 +158,12 @@ static bool write_pass_marker_and_drain(void)
 
 static bool wait_sync(uint32_t expected_type, uint64_t *reply_token_out)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     if (
         micros_runtime_receive(subscriber_endpoint, &msg)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || msg.source != subscriber_endpoint
         || msg.type != expected_type
         || msg.reply_token == 0
@@ -176,18 +176,18 @@ static bool wait_sync(uint32_t expected_type, uint64_t *reply_token_out)
 
 static bool send_sync_ack(uint64_t reply_token)
 {
-    struct micros_ipc_message ack;
+    struct ipc_message ack;
 
     ds_test_clear(&ack, sizeof(ack));
     ack.type = DS_TEST_SYNC_ACK;
-    return micros_runtime_reply(reply_token, &ack) == MICROS_SYSCALL_ABI_OK;
+    return micros_runtime_reply(reply_token, &ack) == SYSCALL_ABI_OK;
 }
 
 void micros_service_main(void)
 {
     static const uint8_t blob[] = "ds-blob-v1";
-    micros_endpoint_t worker_v1 = make_ep(12, 1);
-    micros_endpoint_t worker_v2 = make_ep(12, 2);
+    endpoint_t worker_v1 = make_ep(12, 1);
+    endpoint_t worker_v2 = make_ep(12, 2);
     struct ds_test_reply reply;
     uint64_t token = 0;
 
@@ -221,7 +221,7 @@ void micros_service_main(void)
             "service.boot",
             DS_TYPE_U32,
             DS_FLAG_PUBLIC,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             77,
             NULL,
             0,
@@ -242,7 +242,7 @@ void micros_service_main(void)
             "service.ramfs",
             DS_TYPE_ENDPOINT,
             DS_FLAG_PUBLIC,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             worker_v1,
             NULL,
             0,
@@ -254,7 +254,7 @@ void micros_service_main(void)
             "service.meta",
             DS_TYPE_MEM,
             DS_FLAG_PUBLIC,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             0,
             blob,
             sizeof(blob) - 1,
@@ -266,7 +266,7 @@ void micros_service_main(void)
             "private.secret",
             DS_TYPE_U64,
             0,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             UINT64_C(0x123456789abcdef0),
             NULL,
             0,

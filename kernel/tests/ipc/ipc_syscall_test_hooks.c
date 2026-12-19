@@ -1,6 +1,6 @@
 #include "kernel/tests/ipc/ipc_syscall_test_internal.h"
 
-bool micros_ipc_syscall_test_before_ecall(
+bool ipc_syscall_test_before_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -45,8 +45,8 @@ bool micros_ipc_syscall_test_before_ecall(
                 ->threads[fixture->threads[IPC_SYSCALL_CLIENT].slot];
 
         if (
-            client->runtime_flags != MICROS_THREAD_RTS_IPC_SEND
-            || client->ipc_queue_kind != MICROS_IPC_QUEUE_SENDER
+            client->runtime_flags != THREAD_RTS_IPC_SEND
+            || client->ipc_queue_kind != IPC_QUEUE_SENDER
         ) {
             return ipc_syscall_test_test_mismatch(
                 UINT64_C(0x21),
@@ -64,7 +64,7 @@ bool micros_ipc_syscall_test_before_ecall(
                 ->threads[fixture->threads[IPC_SYSCALL_SERVER].slot];
 
         if (
-            server->runtime_flags != MICROS_THREAD_RTS_IPC_REPLY
+            server->runtime_flags != THREAD_RTS_IPC_REPLY
             || server->ipc_reply_token == 0
             || server->ipc_delivery_pending
         ) {
@@ -147,7 +147,7 @@ static void report_return_mismatch(
     uart_flush();
 }
 
-bool micros_ipc_syscall_test_after_return(
+bool ipc_syscall_test_after_return(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -236,15 +236,15 @@ static bool prepare_supervisor_exit(
 
     if (
         objects == NULL
-        || micros_scheduler_account_user_trap(
+        || scheduler_account_user_trap(
             objects,
             kernel_object_runtime_boot_hart_handle(),
             riscv_read_time()
         ) != KERNEL_OBJECT_OK
-        || micros_scheduler_test_prepare_supervisor_return(
+        || scheduler_test_prepare_supervisor_return(
             hart,
             frame
-        ) != MICROS_SCHEDULER_OK
+        ) != SCHEDULER_OK
     ) {
         return false;
     }
@@ -256,7 +256,7 @@ static bool prepare_supervisor_exit(
     return true;
 }
 
-bool micros_ipc_syscall_test_before_timer_return(
+bool ipc_syscall_test_before_timer_return(
     struct micros_hart *hart
 )
 {
@@ -280,7 +280,7 @@ bool micros_ipc_syscall_test_before_timer_return(
             IPC_COMMAND_NONE
         );
     }
-    error = micros_thread_install_policy(
+    error = thread_install_policy(
         objects,
         fixture->threads[IPC_SYSCALL_PEER],
         IPC_SYSCALL_TEST_PEER_PRIORITY,
@@ -296,7 +296,7 @@ bool micros_ipc_syscall_test_before_timer_return(
     return true;
 }
 
-bool micros_ipc_syscall_test_after_timer_return(
+bool ipc_syscall_test_after_timer_return(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -322,7 +322,7 @@ bool micros_ipc_syscall_test_after_timer_return(
         &fixture->scripts[IPC_SYSCALL_PEER].captured,
         sizeof(peer_expected)
     );
-    peer_expected.a0 = MICROS_IPC_ABI_OK;
+    peer_expected.a0 = IPC_ABI_OK;
     peer_expected.sepc =
         ipc_syscall_test_user_address_of(
             micros_ipc_syscall_test_payload_spin
@@ -330,7 +330,7 @@ bool micros_ipc_syscall_test_after_timer_return(
     if (
         !client->ipc_delivery_pending
         || client->ipc_staged_result
-            != MICROS_IPC_ERROR_DEAD_ENDPOINT
+            != IPC_ERROR_DEAD_ENDPOINT
         || !ipc_syscall_test_bytes_equal(
             frame,
             &peer_expected,
@@ -346,27 +346,27 @@ bool micros_ipc_syscall_test_after_timer_return(
             IPC_TOKEN_ZERO,
             NULL
         )
-        || !micros_thread_ipc_state_is_clear(
+        || !thread_ipc_state_is_clear(
             &objects->threads[fixture->threads[IPC_SYSCALL_PEER].slot]
         )
-        || micros_scheduler_account_user_trap(
+        || scheduler_account_user_trap(
             objects,
             kernel_object_runtime_boot_hart_handle(),
             riscv_read_time()
         ) != KERNEL_OBJECT_OK
-        || micros_thread_scheduler_hold(
+        || thread_scheduler_hold(
             objects,
             fixture->threads[IPC_SYSCALL_PEER]
         ) != KERNEL_OBJECT_OK
-        || micros_scheduler_select_user_return(hart, frame)
-            != MICROS_SCHEDULER_OK
+        || scheduler_select_user_return(hart, frame)
+            != SCHEDULER_OK
         || ipc_syscall_test_current_thread_index(fixture, hart) != IPC_SYSCALL_CLIENT
         || !ipc_syscall_test_bytes_equal(
             frame,
             &fixture->timer_expected_context,
             sizeof(fixture->timer_expected_context)
         )
-        || !micros_thread_ipc_state_is_clear(
+        || !thread_ipc_state_is_clear(
             &objects->threads[fixture->threads[IPC_SYSCALL_CLIENT].slot]
         )
         || !prepare_supervisor_exit(hart, frame)

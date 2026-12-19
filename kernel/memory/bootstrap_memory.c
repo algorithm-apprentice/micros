@@ -353,7 +353,7 @@ static bool bootstrap_state_is_valid(
         && bootstrap_bitmap_is_valid(require_all_free);
 }
 
-enum frame_allocator_error micros_bootstrap_memory_initialize(
+enum frame_allocator_error bootstrap_memory_initialize(
     const struct fdt_memory_map *memory_map
 )
 {
@@ -468,7 +468,7 @@ enum frame_allocator_error micros_bootstrap_memory_initialize(
     return FRAME_ALLOCATOR_OK;
 }
 
-const struct micros_frame_allocator *micros_bootstrap_frame_allocator(void)
+const struct micros_frame_allocator *bootstrap_frame_allocator(void)
 {
     if (!bootstrap_allocator.initialized) {
         return NULL;
@@ -536,7 +536,7 @@ static enum frame_ownership_error validate_process_owners(
             continue;
         }
         if (
-            micros_process_resolve(
+            process_resolve(
                 objects,
                 (struct micros_process_handle){
                     owner.slot,
@@ -603,7 +603,7 @@ static enum frame_ownership_error validate_active_process_owners(
             continue;
         }
         if (
-            micros_process_resolve(
+            process_resolve(
                 objects,
                 (struct micros_process_handle){owner.slot, owner.generation},
                 &process
@@ -1654,7 +1654,7 @@ frame_ownership_runtime_release_process(
     if (ownership_error != FRAME_OWNERSHIP_OK) {
         return KERNEL_OBJECT_ERROR_INVARIANT;
     }
-    object_error = micros_process_resolve(
+    object_error = process_resolve(
         objects,
         process,
         &resolved_process
@@ -1673,11 +1673,11 @@ frame_ownership_runtime_release_process(
     if (owned_frame_count != 0) {
         return KERNEL_OBJECT_ERROR_STATE;
     }
-    return micros_process_release(objects, process);
+    return process_release(objects, process);
 }
 
 #ifdef MICROS_BUILD_FRAME_ALLOCATOR_TEST
-bool micros_bootstrap_memory_run_self_test(
+bool bootstrap_memory_run_self_test(
     const struct fdt_memory_map *memory_map
 )
 {

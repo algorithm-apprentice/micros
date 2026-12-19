@@ -25,7 +25,7 @@ static bool compare_acceptance_processes(
 {
     size_t index;
 
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         const struct model_process *expected =
             &model->processes[index];
         const struct micros_process *actual =
@@ -33,7 +33,7 @@ static bool compare_acceptance_processes(
         struct micros_thread_handle sole = {0, 0};
 
         if (expected->live_thread_count == 1) {
-            for (size_t slot = 0; slot < MICROS_THREAD_CAPACITY; ++slot) {
+            for (size_t slot = 0; slot < THREAD_CAPACITY; ++slot) {
                 const struct model_thread *thread = &model->threads[slot];
 
                 if (
@@ -80,10 +80,10 @@ static bool compare_acceptance_endpoints_and_events(
     size_t index;
     size_t other;
 
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         const struct model_endpoint *expected =
             &model->endpoints[index];
-        const struct micros_endpoint_record *actual =
+        const struct endpoint_record *actual =
             &fixture->registry.endpoints[index];
 
         if (
@@ -115,7 +115,7 @@ static bool compare_acceptance_endpoints_and_events(
             );
             return false;
         }
-        for (other = 0; other < MICROS_PROCESS_CAPACITY; ++other) {
+        for (other = 0; other < PROCESS_CAPACITY; ++other) {
             if (
                 expected->pending_events[other]
                     != actual->pending_events[other]
@@ -142,23 +142,23 @@ static void expected_request_state(
     struct micros_thread_handle *receiver
 )
 {
-    *phase = MICROS_IPC_REPLY_PHASE_NONE;
+    *phase = IPC_REPLY_PHASE_NONE;
     *receiver = ipc_model_null_thread_handle();
     if (caller->ipc_reply_token == 0) {
         return;
     }
-    if ((caller->runtime_flags & MICROS_THREAD_RTS_IPC_SEND) != 0) {
-        *phase = MICROS_IPC_REPLY_PHASE_QUEUED;
+    if ((caller->runtime_flags & THREAD_RTS_IPC_SEND) != 0) {
+        *phase = IPC_REPLY_PHASE_QUEUED;
         return;
     }
-    *phase = MICROS_IPC_REPLY_PHASE_RETURNED;
-    for (size_t slot = 0; slot < MICROS_THREAD_CAPACITY; ++slot) {
+    *phase = IPC_REPLY_PHASE_RETURNED;
+    for (size_t slot = 0; slot < THREAD_CAPACITY; ++slot) {
         const struct model_thread *candidate = &model->threads[slot];
 
         if (candidate->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && candidate->ipc_delivery_pending
             && candidate->ipc_inbound_message.reply_token == caller->ipc_reply_token) {
-            *phase = MICROS_IPC_REPLY_PHASE_STAGED;
+            *phase = IPC_REPLY_PHASE_STAGED;
             *receiver = (struct micros_thread_handle){(uint16_t)slot, candidate->generation};
             return;
         }
@@ -173,7 +173,7 @@ static bool compare_acceptance_threads(
 {
     size_t index;
 
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         const struct model_thread *expected = &model->threads[index];
         const struct micros_thread *actual = &fixture->objects.threads[index];
         uint32_t phase;
@@ -282,7 +282,7 @@ static bool compare_acceptance_hart_and_ready_queues(
         fprintf(stderr, "IPC model hart mismatch at step %zu\n", step);
         return false;
     }
-    for (index = 0; index < MICROS_SCHEDULER_PRIORITY_COUNT; ++index) {
+    for (index = 0; index < SCHEDULER_PRIORITY_COUNT; ++index) {
         if (
             !ipc_model_thread_handles_equal(
                 model->hart.ready_head[index],
@@ -319,10 +319,10 @@ static bool compare_acceptance_public_invariants(
             != KERNEL_OBJECT_OK
         || micros_scheduler_core_validate(&fixture->objects)
             != KERNEL_OBJECT_OK
-        || micros_endpoint_registry_validate_objects(
+        || endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         fprintf(stderr, "IPC model validator mismatch at step %zu\n", step);
         return false;
@@ -409,6 +409,6 @@ enum micros_ipc_error ipc_model_reference_execute_action(
     case MODEL_OPERATION_CLOSE_REUSE:
         return ipc_model_close_reuse(model, action->process_slot);
     default:
-        return MICROS_IPC_ERROR_ARGUMENT;
+        return IPC_ERROR_ARGUMENT;
     }
 }

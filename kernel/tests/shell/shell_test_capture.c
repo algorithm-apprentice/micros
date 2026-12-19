@@ -35,7 +35,7 @@ static bool init_shell_frame_address(
 }
 
 static bool init_shell_capture_page_tables(
-    struct micros_elf_spawn_kernel_resources *snapshot
+    struct elf_spawn_kernel_resources *snapshot
 )
 {
     const struct micros_frame_ownership *ledger =
@@ -49,12 +49,12 @@ static bool init_shell_capture_page_tables(
             ledger->owners[frame].kind
                 == FRAME_OWNER_PROCESS_PAGE_TABLE
         ) {
-            struct micros_elf_spawn_page_table *table;
+            struct elf_spawn_page_table *table;
             uint64_t address;
 
             if (
                 snapshot->table_count
-                    == MICROS_ELF_SPAWN_TABLE_CAPACITY
+                    == ELF_SPAWN_TABLE_CAPACITY
                 || !init_shell_frame_address(
                     ledger,
                     frame,
@@ -65,7 +65,7 @@ static bool init_shell_capture_page_tables(
             }
             table = &snapshot->tables[snapshot->table_count++];
             table->physical_address = address;
-            micros_elf_spawn_resource_copy(
+            elf_spawn_resource_copy(
                 table->entries,
                 micros_phys_to_virt_const(address),
                 FRAME_SIZE
@@ -76,17 +76,17 @@ static bool init_shell_capture_page_tables(
 }
 
 bool init_shell_test_capture_kernel(
-    struct micros_elf_spawn_kernel_resources *snapshot
+    struct elf_spawn_kernel_resources *snapshot
 )
 {
     const struct micros_kernel_objects *objects =
         kernel_object_runtime_registry();
     const struct micros_endpoint_registry *endpoints =
-        micros_ipc_runtime_registry();
+        ipc_runtime_registry();
     const struct micros_grant_registry *grants =
-        micros_grant_runtime_registry();
+        grant_runtime_registry();
     const struct micros_frame_allocator *allocator =
-        micros_bootstrap_frame_allocator();
+        bootstrap_frame_allocator();
     const struct micros_frame_ownership *ownership =
         frame_ownership_runtime_ledger();
     const struct vm_handoff_state *vm =
@@ -106,37 +106,37 @@ bool init_shell_test_capture_kernel(
     ) {
         return false;
     }
-    micros_elf_spawn_resource_copy(
+    elf_spawn_resource_copy(
         &snapshot->objects,
         objects,
         sizeof(*objects)
     );
-    micros_elf_spawn_resource_copy(
+    elf_spawn_resource_copy(
         &snapshot->endpoints,
         endpoints,
         sizeof(*endpoints)
     );
-    micros_elf_spawn_resource_copy(
+    elf_spawn_resource_copy(
         &snapshot->grants,
         grants,
         sizeof(*grants)
     );
-    micros_elf_spawn_resource_copy(
+    elf_spawn_resource_copy(
         &snapshot->allocator,
         allocator,
         sizeof(*allocator)
     );
-    micros_elf_spawn_resource_copy(
+    elf_spawn_resource_copy(
         &snapshot->ownership,
         ownership,
         sizeof(*ownership)
     );
-    micros_elf_spawn_resource_copy(
+    elf_spawn_resource_copy(
         &snapshot->vm,
         vm,
         sizeof(*vm)
     );
-    micros_elf_spawn_resource_copy(
+    elf_spawn_resource_copy(
         &snapshot->pm,
         pm,
         sizeof(*pm)

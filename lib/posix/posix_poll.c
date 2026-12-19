@@ -118,7 +118,7 @@ static int poll_core(
         if (fds[i].fd < 0) {
             continue;
         }
-        if (fds[i].fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+        if (fds[i].fd >= SPAWN_DESCRIPTOR_CAPACITY) {
             has_oor_nval = true;
             continue;
         }
@@ -250,7 +250,7 @@ static int poll_core(
         if (fds[i].fd < 0) {
             continue;
         }
-        if (fds[i].fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+        if (fds[i].fd >= SPAWN_DESCRIPTOR_CAPACITY) {
             fds[i].revents = POLLNVAL;
             ++ready_count;
             continue;
@@ -354,7 +354,7 @@ int pselect(
     const sigset_t *restrict sigmask
 )
 {
-    struct pollfd pfds[MICROS_SPAWN_DESCRIPTOR_CAPACITY];
+    struct pollfd pfds[SPAWN_DESCRIPTOR_CAPACITY];
     nfds_t count = 0;
     uint32_t except_only_mask = 0;
     fd_set orig_r = {{0}};
@@ -391,7 +391,7 @@ int pselect(
         if (ev == 0 && !in_e) {
             continue;
         }
-        if (fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+        if (fd >= SPAWN_DESCRIPTOR_CAPACITY) {
             return micros_posix_set_errno(EBADF);
         }
         if (ev == 0) {

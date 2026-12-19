@@ -3,7 +3,7 @@
 
 #include "lib/spawn/spawn_request.h"
 
-static uint8_t vfs_interp_request_scratch[MICROS_SPAWN_REQUEST_SIZE_MAX];
+static uint8_t vfs_interp_request_scratch[SPAWN_REQUEST_SIZE_MAX];
 
 static bool spawn_path_components_fit(
     const uint8_t *path,
@@ -50,11 +50,11 @@ static bool spawn_path_components_fit(
 
 static enum vfs_core_error create_spawn_grant(
     const struct micros_vfs_io *io,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint8_t *address,
     size_t length,
     uint32_t permissions,
-    micros_grant_t *grant,
+    grant_t *grant,
     enum vfs_control_result *result
 )
 {
@@ -69,8 +69,8 @@ static enum vfs_core_error create_spawn_grant(
         || grant == NULL
         || result == NULL
         || (
-            permissions != MICROS_GRANT_PERMISSION_READ
-            && permissions != MICROS_GRANT_PERMISSION_WRITE
+            permissions != GRANT_PERMISSION_READ
+            && permissions != GRANT_PERMISSION_WRITE
         )
     ) {
         return VFS_CORE_ERROR_INVARIANT;
@@ -90,7 +90,7 @@ static enum vfs_core_error create_spawn_grant(
     if (
         backend_result != VFS_BACKEND_GRANT_OK
         || *grant == 0
-        || *grant == MICROS_GRANT_NONE
+        || *grant == GRANT_NONE
     ) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -102,21 +102,21 @@ static enum vfs_core_error discard_spawn_preparation(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
     uint64_t node,
-    micros_grant_t executable_grant,
-    micros_grant_t request_grant,
+    grant_t executable_grant,
+    grant_t request_grant,
     size_t request_bytes_used,
     size_t executable_bytes_used
 )
 {
     if (
-        request_grant != MICROS_GRANT_NONE
+        request_grant != GRANT_NONE
         && vfs_revoke_backend_grant(io, request_grant)
             != VFS_CORE_OK
     ) {
         return VFS_CORE_ERROR_INVARIANT;
     }
     if (
-        executable_grant != MICROS_GRANT_NONE
+        executable_grant != GRANT_NONE
         && vfs_revoke_backend_grant(io, executable_grant)
             != VFS_CORE_OK
     ) {
@@ -152,7 +152,7 @@ static enum vfs_core_error call_spawn_lookup(
     const uint8_t *path =
         &state->spawn_request_bytes[decoded->path.offset];
     struct vfs_ramfs_request request;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     bool called;
 
     vfs_zero_bytes(&request, sizeof(request));
@@ -195,7 +195,7 @@ static enum vfs_core_error call_spawn_lookup(
             state->ramfs_endpoint,
             (uint8_t *)path,
             decoded->path.size,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &grant,
             result
         );
@@ -207,7 +207,7 @@ static enum vfs_core_error call_spawn_lookup(
     vfs_zero_bytes(response, sizeof(*response));
     called = io->ramfs_call != NULL
         && io->ramfs_call(io->context, &request, response) == VFS_BACKEND_OK;
-    if ((grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
+    if ((grant != GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
         || !called) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -269,7 +269,7 @@ static enum vfs_core_error read_spawn_executable(
     while (offset < target_size) {
         struct vfs_ramfs_request request;
         struct vfs_ramfs_response response;
-        micros_grant_t grant = MICROS_GRANT_NONE;
+        grant_t grant = GRANT_NONE;
         enum vfs_core_error error;
         uint64_t remaining = target_size - offset;
 
@@ -285,14 +285,14 @@ static enum vfs_core_error read_spawn_executable(
             : (uint32_t)remaining;
         if (vfs_node_is_tmpfs(lookup->node)) {
             request.direct_buf = &state->spawn_executable_bytes[offset];
-            grant = MICROS_GRANT_NONE;
+            grant = GRANT_NONE;
         } else {
             error = create_spawn_grant(
                 io,
                 state->ramfs_endpoint,
                 &state->spawn_executable_bytes[offset],
                 request.count,
-                MICROS_GRANT_PERMISSION_WRITE,
+                GRANT_PERMISSION_WRITE,
                 &grant,
                 result
             );
@@ -306,7 +306,7 @@ static enum vfs_core_error read_spawn_executable(
         }
         *written_bytes = (size_t)(offset + request.count);
         bool called = vfs_backend_call(state, io, &request, &response) == VFS_BACKEND_OK;
-        if ((grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
+        if ((grant != GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
             || !called) {
             return VFS_CORE_ERROR_INVARIANT;
         }
@@ -354,9 +354,9 @@ static bool spawn_image_request_is_valid(
         && request->lifecycle_token != 0
         && request->semantic_pid != 0
         && request->request_grant != 0
-        && request->request_grant != MICROS_GRANT_NONE
-        && request->request_size >= MICROS_SPAWN_REQUEST_SIZE_MIN
-        && request->request_size <= MICROS_SPAWN_REQUEST_SIZE_MAX
+        && request->request_grant != GRANT_NONE
+        && request->request_size >= SPAWN_REQUEST_SIZE_MIN
+        && request->request_size <= SPAWN_REQUEST_SIZE_MAX
         && request->image_token == 0
         && request->descriptor_token == 0
         && request->child_endpoint == 0
@@ -430,7 +430,7 @@ static enum vfs_core_error load_spawn_request(
         request->request_grant,
         0,
         request->request_size,
-        MICROS_GRANT_PERMISSION_READ
+        GRANT_PERMISSION_READ
     );
     if (client_result != VFS_CLIENT_OK) {
         return VFS_CORE_ERROR_INVARIANT;
@@ -446,15 +446,15 @@ static enum vfs_core_error load_spawn_request(
     );
     if (
         client_result != VFS_CLIENT_OK
-        || micros_spawn_request_decode(
+        || spawn_request_decode(
             state->spawn_request_bytes,
             request->request_size,
             decoded
-        ) != MICROS_SPAWN_REQUEST_OK
-        || micros_spawn_stack_layout_plan(
+        ) != SPAWN_REQUEST_OK
+        || spawn_stack_layout_plan(
             decoded,
             &stack_layout
-        ) != MICROS_SPAWN_STACK_LAYOUT_OK
+        ) != SPAWN_STACK_LAYOUT_OK
     ) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -572,7 +572,7 @@ static enum vfs_core_error lookup_interp_path(
         return VFS_CORE_OK;
     }
     struct vfs_ramfs_request req;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
 
     vfs_zero_bytes(&req, sizeof(req));
     req.operation = VFS_RAMFS_LOOKUP;
@@ -585,7 +585,7 @@ static enum vfs_core_error lookup_interp_path(
     } else {
         enum vfs_core_error err = create_spawn_grant(
             io, state->ramfs_endpoint, (uint8_t *)interp_path, interp_path_size,
-            MICROS_GRANT_PERMISSION_READ, &grant, result
+            GRANT_PERMISSION_READ, &grant, result
         );
         if (err != VFS_CORE_OK || *result != VFS_CONTROL_RESULT_OK) {
             return err;
@@ -594,7 +594,7 @@ static enum vfs_core_error lookup_interp_path(
     }
     bool called = io->ramfs_call != NULL
         && io->ramfs_call(io->context, &req, response) == VFS_BACKEND_OK;
-    if ((grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
+    if ((grant != GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
         || !called) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -813,8 +813,8 @@ static enum vfs_core_error transfer_spawn_executable(
     uint32_t *effective_exec_size,
     uint32_t *effective_req_size,
     uint64_t *rewritten_stack_out,
-    micros_grant_t *executable_grant,
-    micros_grant_t *request_grant,
+    grant_t *executable_grant,
+    grant_t *request_grant,
     enum vfs_control_result *result
 )
 {
@@ -868,7 +868,7 @@ static enum vfs_core_error transfer_spawn_executable(
             state->vm_endpoint,
             state->spawn_executable_bytes,
             *effective_exec_size,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             executable_grant,
             result
         );
@@ -882,7 +882,7 @@ static enum vfs_core_error transfer_spawn_executable(
             state->vm_endpoint,
             state->spawn_request_bytes,
             *effective_req_size,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             request_grant,
             result
         );
@@ -903,8 +903,8 @@ static enum vfs_core_error commit_spawn_image(
     uint32_t effective_exec_size,
     uint32_t effective_req_size,
     uint64_t rewritten_stack,
-    micros_grant_t executable_grant,
-    micros_grant_t request_grant,
+    grant_t executable_grant,
+    grant_t request_grant,
     struct vfs_control_result_action *action
 )
 {
@@ -974,8 +974,8 @@ enum vfs_core_error vfs_spawn_prepare_image(
 {
     struct micros_spawn_request decoded;
     struct vfs_ramfs_response lookup;
-    micros_grant_t executable_grant = MICROS_GRANT_NONE;
-    micros_grant_t request_grant = MICROS_GRANT_NONE;
+    grant_t executable_grant = GRANT_NONE;
+    grant_t request_grant = GRANT_NONE;
     uint16_t root_vnode = 1;
     uint16_t start_vnode = 1;
     size_t reserved_vnode_slot = 0;
@@ -1123,7 +1123,7 @@ enum vfs_core_error vfs_spawn_prepare_image(
                 ))
         ) {
             error = discard_spawn_preparation(
-                state, io, lookup.node, MICROS_GRANT_NONE, MICROS_GRANT_NONE,
+                state, io, lookup.node, GRANT_NONE, GRANT_NONE,
                 request->request_size, 0
             );
             if (error != VFS_CORE_OK) {
@@ -1280,7 +1280,7 @@ reserve_public_spawn_descriptors(
     const struct vfs_process_record *parent;
     size_t parent_slot;
     size_t descriptor;
-    uint16_t incremented[MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY];
+    uint16_t incremented[SPAWN_DESCRIPTOR_ACTION_CAPACITY];
     size_t incremented_count = 0;
 
     if (
@@ -1303,7 +1303,7 @@ reserve_public_spawn_descriptors(
         descriptor < state->spawn.descriptor_action_count;
         ++descriptor
     ) {
-        const struct micros_spawn_descriptor_action *item =
+        const struct spawn_descriptor_action *item =
             &state->spawn.descriptor_actions[descriptor];
         uint16_t reference;
 

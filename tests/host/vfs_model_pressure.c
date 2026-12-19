@@ -16,7 +16,7 @@ static bool model_descriptor_pressure(struct vfs_model *selected) {
     }
     request = model_path_request(selected, VFS_MESSAGE_OPEN, VFS_MODEL_FIRST_ENDPOINT,
                                  selected->step + 1, "/etc/motd", VFS_OPEN_READ, 0);
-    MODEL_EXPECT(selected, request.grant != MICROS_GRANT_NONE &&
+    MODEL_EXPECT(selected, request.grant != GRANT_NONE &&
                                vfs_handle_request(&selected->production, &request,
                                                          &selected->fixture.io,
                                                          &action) == VFS_CORE_OK &&
@@ -33,7 +33,7 @@ static bool model_descriptor_pressure(struct vfs_model *selected) {
 }
 
 static bool pressure_open(struct micros_vfs_state *state, struct vfs_test_fixture *fixture,
-                          micros_endpoint_t endpoint, const char *path, uint32_t flags,
+                          endpoint_t endpoint, const char *path, uint32_t flags,
                           enum micros_vfs_result expected) {
     struct vfs_request request = {
         .type = VFS_MESSAGE_OPEN,
@@ -46,9 +46,9 @@ static bool pressure_open(struct micros_vfs_state *state, struct vfs_test_fixtur
     size_t length = strlen(path) + 1;
 
     request.grant = vfs_test_fixture_add_application_grant(
-        fixture, endpoint, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)path, length);
+        fixture, endpoint, GRANT_PERMISSION_READ, (const uint8_t *)path, length);
     request.path_length = (uint32_t)length;
-    return (request.grant != MICROS_GRANT_NONE &&
+    return (request.grant != GRANT_NONE &&
             vfs_handle_request(state, &request, &fixture->io, &action) ==
                 VFS_CORE_OK &&
             action.result == expected &&
@@ -61,7 +61,7 @@ enum {
 };
 
 struct vnode_pressure_scenario {
-    micros_endpoint_t endpoints[VNODE_PRESSURE_PROCS];
+    endpoint_t endpoints[VNODE_PRESSURE_PROCS];
     size_t used_descriptors[VNODE_PRESSURE_PROCS];
     size_t active_vnodes;
 };
@@ -137,7 +137,7 @@ static bool attach_vnode_pressure_processes(struct vfs_model *selected,
 
     for (index = 0; index < VNODE_PRESSURE_PROCS; ++index) {
         scenario->endpoints[index] =
-            (micros_endpoint_t)(((uint32_t)index + 3) << MICROS_ENDPOINT_SLOT_BITS |
+            (endpoint_t)(((uint32_t)index + 3) << ENDPOINT_SLOT_BITS |
                                 ((uint32_t)index + 10));
         MODEL_EXPECT(selected, vfs_attach_console(&selected->pressure_state,
                                                          scenario->endpoints[index], 0,
@@ -224,8 +224,8 @@ static bool run_process_pressure(struct vfs_model *selected) {
                      micros_vfs_mount(&selected->pressure_state, &selected->pressure_fixture.io) ==
                          VFS_CORE_OK);
     for (index = 0; index < VFS_PROCESS_CAPACITY; ++index) {
-        micros_endpoint_t endpoint =
-            (micros_endpoint_t)((UINT32_C(2) << MICROS_ENDPOINT_SLOT_BITS) | (uint32_t)index);
+        endpoint_t endpoint =
+            (endpoint_t)((UINT32_C(2) << ENDPOINT_SLOT_BITS) | (uint32_t)index);
 
         MODEL_EXPECT(selected, vfs_attach_console(&selected->pressure_state, endpoint, 0,
                                                          &result) == VFS_CORE_OK &&
@@ -234,7 +234,7 @@ static bool run_process_pressure(struct vfs_model *selected) {
     MODEL_EXPECT(selected,
                  vfs_attach_console(
                      &selected->pressure_state,
-                     (micros_endpoint_t)((UINT32_C(3) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7)),
+                     (endpoint_t)((UINT32_C(3) << ENDPOINT_SLOT_BITS) | UINT32_C(7)),
                      0, &result) == VFS_CORE_OK &&
                      result == VFS_TRUSTED_BUSY);
     for (index = 0; index < VFS_PROCESS_CAPACITY; ++index) {
@@ -284,7 +284,7 @@ static bool run_fatal_backend_case(struct vfs_model *selected) {
         .open_flags = VFS_OPEN_READ,
     };
     request.grant = vfs_test_fixture_add_application_grant(
-        &selected->fatal_fixture, VFS_MODEL_FIRST_ENDPOINT, MICROS_GRANT_PERMISSION_READ,
+        &selected->fatal_fixture, VFS_MODEL_FIRST_ENDPOINT, GRANT_PERMISSION_READ,
         (const uint8_t *)"/etc/motd", 10);
     selected->fatal_fixture.inject_ramfs_result = true;
     selected->fatal_fixture.injected_ramfs_operation = VFS_RAMFS_LOOKUP;

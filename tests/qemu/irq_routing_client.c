@@ -72,62 +72,62 @@ static void fail(uint64_t step, uint64_t detail)
 
 static bool send_ready(void)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    msg.type = BOOTSTRAP_MESSAGE_READY;
     write_u32_le(&msg.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(&msg.payload[4], MICROS_IRQ_TEST_CLIENT_SERVICE_ID);
     write_u32_le(&msg.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(&msg.payload[16], micros_bootstrap_service_config.self_endpoint);
     return micros_runtime_call(micros_bootstrap_service_config.launcher_endpoint, &msg)
-        == MICROS_SYSCALL_ABI_OK
-        && msg.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK;
+        == SYSCALL_ABI_OK
+        && msg.type == BOOTSTRAP_MESSAGE_READY_ACK;
 }
 
 static bool wait_bootstrap_sealed(void)
 {
-    struct micros_ipc_message msg;
-    struct micros_ipc_message ack;
+    struct ipc_message msg;
+    struct ipc_message ack;
 
     for (;;) {
         clear_bytes(&msg, sizeof(msg));
-        if (micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_receive(ENDPOINT_ANY, &msg) != SYSCALL_ABI_OK) {
             return false;
         }
         if (msg.type == IRQ_MSG_START) {
             clear_bytes(&ack, sizeof(ack));
             ack.type = IRQ_MSG_REPLY;
-            return micros_runtime_reply(msg.reply_token, &ack) == MICROS_SYSCALL_ABI_OK;
+            return micros_runtime_reply(msg.reply_token, &ack) == SYSCALL_ABI_OK;
         }
     }
 }
 
-static bool rs_set_policy(micros_endpoint_t rs_ep, micros_endpoint_t target, uint32_t mask)
+static bool rs_set_policy(endpoint_t rs_ep, endpoint_t target, uint32_t mask)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
     msg.type = IRQ_MSG_RS_SET_POLICY;
     write_u32_le(&msg.payload[0], target);
     write_u32_le(&msg.payload[4], mask);
-    return micros_runtime_call(rs_ep, &msg) == MICROS_SYSCALL_ABI_OK
-        && (int32_t)read_u32_le(&msg.payload[0]) == MICROS_SYSCALL_ABI_OK;
+    return micros_runtime_call(rs_ep, &msg) == SYSCALL_ABI_OK
+        && (int32_t)read_u32_le(&msg.payload[0]) == SYSCALL_ABI_OK;
 }
 
 static bool rs_query(
-    micros_endpoint_t rs_ep,
+    endpoint_t rs_ep,
     uint32_t source,
     struct irq_source_info *info_out
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
     msg.type = IRQ_MSG_RS_QUERY;
     write_u32_le(&msg.payload[0], source);
-    if (micros_runtime_call(rs_ep, &msg) != MICROS_SYSCALL_ABI_OK
-        || (int32_t)read_u32_le(&msg.payload[0]) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_call(rs_ep, &msg) != SYSCALL_ABI_OK
+        || (int32_t)read_u32_le(&msg.payload[0]) != SYSCALL_ABI_OK) {
         return false;
     }
     copy_bytes((uint8_t *)info_out, &msg.payload[8], sizeof(*info_out));
@@ -135,36 +135,36 @@ static bool rs_query(
 }
 
 static int32_t rs_set_affinity(
-    micros_endpoint_t rs_ep,
+    endpoint_t rs_ep,
     uint32_t source,
     uint64_t target_hart
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
     msg.type = IRQ_MSG_RS_SET_AFFINITY;
     write_u32_le(&msg.payload[0], source);
     write_u64_le(&msg.payload[8], target_hart);
-    if (micros_runtime_call(rs_ep, &msg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_call(rs_ep, &msg) != SYSCALL_ABI_OK) {
         return -802;
     }
     return (int32_t)read_u32_le(&msg.payload[0]);
 }
 
 static bool rs_get_affinity(
-    micros_endpoint_t rs_ep,
+    endpoint_t rs_ep,
     uint32_t source,
     struct irq_affinity_info *info_out
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
     msg.type = IRQ_MSG_RS_GET_AFFINITY;
     write_u32_le(&msg.payload[0], source);
-    if (micros_runtime_call(rs_ep, &msg) != MICROS_SYSCALL_ABI_OK
-        || (int32_t)read_u32_le(&msg.payload[0]) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_call(rs_ep, &msg) != SYSCALL_ABI_OK
+        || (int32_t)read_u32_le(&msg.payload[0]) != SYSCALL_ABI_OK) {
         return false;
     }
     copy_bytes((uint8_t *)info_out, &msg.payload[8], sizeof(*info_out));
@@ -172,21 +172,21 @@ static bool rs_get_affinity(
 }
 
 static int32_t rs_peer_cmd(
-    micros_endpoint_t rs_ep,
+    endpoint_t rs_ep,
     uint32_t peer_msg_type,
     uint32_t source,
     uint64_t foreign_hook,
     uint32_t *count_out
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
     msg.type = IRQ_MSG_RS_FORWARD_PEER;
     write_u32_le(&msg.payload[0], peer_msg_type);
     write_u32_le(&msg.payload[8], source);
     write_u64_le(&msg.payload[16], foreign_hook);
-    if (micros_runtime_call(rs_ep, &msg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_call(rs_ep, &msg) != SYSCALL_ABI_OK) {
         return -801;
     }
     if (count_out != NULL) {
@@ -196,16 +196,16 @@ static int32_t rs_peer_cmd(
 }
 
 static bool tty_call(
-    micros_endpoint_t tty_ep,
+    endpoint_t tty_ep,
     uint32_t type,
     uint64_t request_id,
-    micros_grant_t grant,
+    grant_t grant,
     uint64_t count,
     int32_t *result_out,
     uint64_t *transferred_out
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
     msg.type = type;
@@ -216,7 +216,7 @@ static bool tty_call(
         write_u64_le(&msg.payload[24], 0);
         write_u64_le(&msg.payload[32], count);
     }
-    if (micros_runtime_call(tty_ep, &msg) != MICROS_SYSCALL_ABI_OK
+    if (micros_runtime_call(tty_ep, &msg) != SYSCALL_ABI_OK
         || msg.type != TTY_MESSAGE_RESULT) {
         return false;
     }
@@ -226,7 +226,7 @@ static bool tty_call(
 }
 
 static bool tty_collect_loop(
-    micros_endpoint_t tty_ep,
+    endpoint_t tty_ep,
     uint64_t request_id,
     uint64_t expected_count
 )
@@ -234,10 +234,10 @@ static bool tty_collect_loop(
     for (;;) {
         int32_t rc = 0;
         uint64_t n = 0;
-        struct micros_ipc_message notif;
+        struct ipc_message notif;
 
         if (!tty_call(tty_ep, TTY_MESSAGE_COLLECT, request_id,
-                      MICROS_GRANT_NONE, 0, &rc, &n)) {
+                      GRANT_NONE, 0, &rc, &n)) {
             return false;
         }
         if (rc == TTY_RESULT_OK) {
@@ -247,17 +247,17 @@ static bool tty_collect_loop(
             return false;
         }
         clear_bytes(&notif, sizeof(notif));
-        if (micros_runtime_receive(MICROS_ENDPOINT_ANY, &notif) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_receive(ENDPOINT_ANY, &notif) != SYSCALL_ABI_OK) {
             return false;
         }
     }
 }
 
-static bool verify_uart_coexistence(micros_endpoint_t tty_ep)
+static bool verify_uart_coexistence(endpoint_t tty_ep)
 {
     static const char prompt[] = "IRQ_COEX_READY\n";
-    micros_grant_t tx_grant = MICROS_GRANT_NONE;
-    micros_grant_t rx_grant = MICROS_GRANT_NONE;
+    grant_t tx_grant = GRANT_NONE;
+    grant_t rx_grant = GRANT_NONE;
     int32_t rc = 0;
     uint64_t n = 0;
 
@@ -266,8 +266,8 @@ static bool verify_uart_coexistence(micros_endpoint_t tty_ep)
 
     if (micros_runtime_grant_create(
             tty_ep, (uintptr_t)tty_tx_buf, sizeof(prompt) - 1,
-            MICROS_GRANT_PERMISSION_READ, &tx_grant
-        ) != MICROS_SYSCALL_ABI_OK) {
+            GRANT_PERMISSION_READ, &tx_grant
+        ) != SYSCALL_ABI_OK) {
         return false;
     }
     if (!tty_call(tty_ep, TTY_MESSAGE_SUBMIT_WRITE, 1, tx_grant,
@@ -278,15 +278,15 @@ static bool verify_uart_coexistence(micros_endpoint_t tty_ep)
         (void)micros_runtime_grant_revoke(tx_grant);
         return false;
     }
-    if (micros_runtime_grant_revoke(tx_grant) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(tx_grant) != SYSCALL_ABI_OK) {
         return false;
     }
 
     /* QEMU injects "ok\r" upon seeing IRQ_COEX_READY; TTY canonical line gives "ok\n" (3 bytes). */
     if (micros_runtime_grant_create(
             tty_ep, (uintptr_t)tty_rx_buf, sizeof(tty_rx_buf),
-            MICROS_GRANT_PERMISSION_WRITE, &rx_grant
-        ) != MICROS_SYSCALL_ABI_OK) {
+            GRANT_PERMISSION_WRITE, &rx_grant
+        ) != SYSCALL_ABI_OK) {
         return false;
     }
     if (!tty_call(tty_ep, TTY_MESSAGE_SUBMIT_READ, 2, rx_grant, 3, &rc, &n)
@@ -295,14 +295,14 @@ static bool verify_uart_coexistence(micros_endpoint_t tty_ep)
         (void)micros_runtime_grant_revoke(rx_grant);
         return false;
     }
-    if (micros_runtime_grant_revoke(rx_grant) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(rx_grant) != SYSCALL_ABI_OK) {
         return false;
     }
     return tty_rx_buf[0] == 'o' && tty_rx_buf[1] == 'k' && tty_rx_buf[2] == '\n';
 }
 
 static bool wait_for_claim_gen(
-    micros_endpoint_t rs_ep,
+    endpoint_t rs_ep,
     uint32_t source,
     uint32_t target_gen,
     struct irq_source_info *info_out
@@ -321,11 +321,11 @@ static bool wait_for_claim_gen(
 
 void micros_service_main(void)
 {
-    micros_endpoint_t peer_ep;
-    micros_endpoint_t tty_ep;
-    micros_endpoint_t rs_ep;
-    micros_endpoint_t blk_ep;
-    struct micros_ipc_message msg;
+    endpoint_t peer_ep;
+    endpoint_t tty_ep;
+    endpoint_t rs_ep;
+    endpoint_t blk_ep;
+    struct ipc_message msg;
     struct irq_source_info info;
     uint32_t irq_source = 0;
     irq_hook_t blk_hook = 0;
@@ -347,7 +347,7 @@ void micros_service_main(void)
      * registers shared hook. */
     clear_bytes(&msg, sizeof(msg));
     msg.type = IRQ_MSG_BLK_INIT;
-    if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_call(blk_ep, &msg) != SYSCALL_ABI_OK) {
         fail(10, 0);
     }
     rc = (int32_t)read_u32_le(&msg.payload[0]);
@@ -383,7 +383,7 @@ void micros_service_main(void)
     clear_bytes(&msg, sizeof(msg));
     msg.type = IRQ_MSG_BLK_SUBMIT_READ;
     write_u64_le(&msg.payload[0], 0);
-    if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK
+    if (micros_runtime_call(blk_ep, &msg) != SYSCALL_ABI_OK
         || (int32_t)read_u32_le(&msg.payload[0]) != 0) {
         fail(30, 0);
     }
@@ -399,7 +399,7 @@ void micros_service_main(void)
     clear_bytes(&msg, sizeof(msg));
     msg.type = IRQ_MSG_BLK_DRAIN_REENABLE;
     write_u64_le(&msg.payload[0], 0);
-    if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_call(blk_ep, &msg) != SYSCALL_ABI_OK) {
         fail(32, 0);
     }
     rc = (int32_t)read_u32_le(&msg.payload[0]);
@@ -434,12 +434,12 @@ void micros_service_main(void)
             || aff.last_claimed_hart_id != aff.target_hart_id) {
             fail(37, aff.flags);
         }
-        if (rs_set_affinity(rs_ep, irq_source, 63U) != MICROS_SYSCALL_ABI_ARGUMENT) {
+        if (rs_set_affinity(rs_ep, irq_source, 63U) != SYSCALL_ABI_ARGUMENT) {
             fail(38, 63U);
         }
-        if (rs_set_affinity(rs_ep, irq_source, aff.target_hart_id) != MICROS_SYSCALL_ABI_OK
+        if (rs_set_affinity(rs_ep, irq_source, aff.target_hart_id) != SYSCALL_ABI_OK
             || rs_set_affinity(rs_ep, irq_source, IRQ_AFFINITY_AUTO)
-                != MICROS_SYSCALL_ABI_OK) {
+                != SYSCALL_ABI_OK) {
             fail(39, aff.target_hart_id);
         }
     }
@@ -458,7 +458,7 @@ void micros_service_main(void)
     clear_bytes(&msg, sizeof(msg));
     msg.type = IRQ_MSG_BLK_SUBMIT_READ;
     write_u64_le(&msg.payload[0], 1);
-    if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK
+    if (micros_runtime_call(blk_ep, &msg) != SYSCALL_ABI_OK
         || (int32_t)read_u32_le(&msg.payload[0]) != 0) {
         fail(50, 0);
     }
@@ -470,7 +470,7 @@ void micros_service_main(void)
     clear_bytes(&msg, sizeof(msg));
     msg.type = IRQ_MSG_BLK_DRAIN_REENABLE;
     write_u64_le(&msg.payload[0], 1);
-    if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK
+    if (micros_runtime_call(blk_ep, &msg) != SYSCALL_ABI_OK
         || (int32_t)read_u32_le(&msg.payload[0]) != 0) {
         fail(52, 0);
     }
@@ -493,7 +493,7 @@ void micros_service_main(void)
     clear_bytes(&msg, sizeof(msg));
     msg.type = IRQ_MSG_BLK_SUBMIT_READ;
     write_u64_le(&msg.payload[0], 0);
-    if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK
+    if (micros_runtime_call(blk_ep, &msg) != SYSCALL_ABI_OK
         || (int32_t)read_u32_le(&msg.payload[0]) != 0) {
         fail(60, 0);
     }
@@ -506,13 +506,13 @@ void micros_service_main(void)
     clear_bytes(&msg, sizeof(msg));
     msg.type = IRQ_MSG_BLK_DRAIN_REENABLE;
     write_u64_le(&msg.payload[0], 0);
-    if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK
+    if (micros_runtime_call(blk_ep, &msg) != SYSCALL_ABI_OK
         || (int32_t)read_u32_le(&msg.payload[0]) != 0) {
         fail(62, 0);
     }
     clear_bytes(&msg, sizeof(msg));
     msg.type = IRQ_MSG_BLK_TEARDOWN;
-    if (micros_runtime_call(blk_ep, &msg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_call(blk_ep, &msg) != SYSCALL_ABI_OK) {
         fail(63, 0);
     }
     rc = (int32_t)read_u32_le(&msg.payload[0]);

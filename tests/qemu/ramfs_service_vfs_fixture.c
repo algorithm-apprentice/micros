@@ -106,21 +106,21 @@ uint64_t vfs_read_u64_le(const uint8_t *bytes)
 }
 
 static bool vfs_endpoint_is_canonical(
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     size_t expected_slot
 )
 {
     uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
     uint32_t slot = endpoint & slot_mask;
-    uint32_t generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+    uint32_t generation = endpoint >> ENDPOINT_SLOT_BITS;
 
     return (
-        endpoint != MICROS_ENDPOINT_NONE
-        && endpoint != MICROS_ENDPOINT_ANY
+        endpoint != ENDPOINT_NONE
+        && endpoint != ENDPOINT_ANY
         && slot == expected_slot
         && generation != 0
-        && generation <= MICROS_ENDPOINT_GENERATION_MAX
+        && generation <= ENDPOINT_GENERATION_MAX
     );
 }
 
@@ -193,10 +193,10 @@ bool vfs_validate_configuration(
 
 bool vfs_send_ready(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     vfs_clear_bytes(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     vfs_write_u32_le(
         &message.payload[0],
         MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -217,14 +217,14 @@ bool vfs_send_ready(void)
         micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
     return (
         message.source
             == micros_bootstrap_service_config.launcher_endpoint
-        && message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
+        && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && vfs_read_u32_le(&message.payload[0])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION

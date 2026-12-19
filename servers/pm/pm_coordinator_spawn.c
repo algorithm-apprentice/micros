@@ -17,12 +17,12 @@ static enum pm_coordinator_step reserve_kernel_process(struct pm_coordinator_spa
 
     pm_common_zero_bytes(&result, sizeof(result));
     status = spawn->backend->reserve(spawn->context, &result);
-    if (status == MICROS_SYSCALL_ABI_CAPACITY) {
+    if (status == SYSCALL_ABI_CAPACITY) {
         spawn->rejection = PM_RESULT_NO_SPACE;
         return PM_COORDINATOR_REJECTED;
     }
     if (
-        status != MICROS_SYSCALL_ABI_OK || result.version != PM_RESERVATION_VERSION
+        status != SYSCALL_ABI_OK || result.version != PM_RESERVATION_VERSION
         || result.size != PM_RESERVATION_SIZE || result.transaction == 0
         || result.reserved[0] != 0 || result.reserved[1] != 0
         || pm_spawn_reserve_kernel(
@@ -36,9 +36,9 @@ static enum pm_coordinator_step reserve_kernel_process(struct pm_coordinator_spa
 
 static enum pm_coordinator_step prepare_vfs_image(struct pm_coordinator_spawn *spawn)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct pm_coordinator_control_result result;
-    micros_grant_t grant = 0;
+    grant_t grant = 0;
     uint64_t arguments[5];
     micros_runtime_result_t status;
     enum pm_coordinator_step step;
@@ -46,17 +46,17 @@ static enum pm_coordinator_step prepare_vfs_image(struct pm_coordinator_spawn *s
     status = spawn->backend->grant_create(
         spawn->context, spawn->coordinator->bindings.vfs,
         (uintptr_t)spawn->coordinator->request_bytes, spawn->request_size,
-        MICROS_GRANT_PERMISSION_READ, &grant
+        GRANT_PERMISSION_READ, &grant
     );
-    if (status == MICROS_SYSCALL_ABI_CAPACITY) {
+    if (status == SYSCALL_ABI_CAPACITY) {
         spawn->rejection = PM_RESULT_NO_SPACE;
         return PM_COORDINATOR_REJECTED;
     }
-    if (status != MICROS_SYSCALL_ABI_OK || grant == 0) {
+    if (status != SYSCALL_ABI_OK || grant == 0) {
         return PM_COORDINATOR_CORRUPT;
     }
     if (!spawn->init && spawn->coordinator->parent_lost) {
-        return spawn->backend->grant_revoke(spawn->context, grant) == MICROS_SYSCALL_ABI_OK
+        return spawn->backend->grant_revoke(spawn->context, grant) == SYSCALL_ABI_OK
             ? PM_COORDINATOR_PARENT_GONE : PM_COORDINATOR_CORRUPT;
     }
     arguments[0] = spawn->spawn_token;
@@ -72,11 +72,11 @@ static enum pm_coordinator_step prepare_vfs_image(struct pm_coordinator_spawn *s
     status = spawn->backend->call(
         spawn->context, spawn->coordinator->bindings.vfs, &message
     );
-    if (spawn->backend->grant_revoke(spawn->context, grant) != MICROS_SYSCALL_ABI_OK) {
+    if (spawn->backend->grant_revoke(spawn->context, grant) != SYSCALL_ABI_OK) {
         return PM_COORDINATOR_CORRUPT;
     }
     if (
-        status != MICROS_SYSCALL_ABI_OK
+        status != SYSCALL_ABI_OK
         || pm_coordinator_decode_vfs_result(
             spawn->coordinator->bindings.vfs, VFS_CONTROL_PREPARE_IMAGE, &message, &result
         ) != PM_COORDINATOR_PROTOCOL_OK
@@ -159,12 +159,12 @@ static enum pm_coordinator_step prepare_kernel_execution(struct pm_coordinator_s
         spawn->context, resources->kernel_transaction, resources->vm_load_token,
         resources->mapping_generation, &result
     );
-    if (status == MICROS_SYSCALL_ABI_CAPACITY) {
+    if (status == SYSCALL_ABI_CAPACITY) {
         spawn->rejection = PM_RESULT_NO_SPACE;
         return PM_COORDINATOR_REJECTED;
     }
     if (
-        status != MICROS_SYSCALL_ABI_OK || result.version != PM_PREPARED_VERSION
+        status != SYSCALL_ABI_OK || result.version != PM_PREPARED_VERSION
         || result.size != PM_PREPARED_SIZE || result.prepared_token == 0
         || result.reserved0 != 0 || result.reserved1 != 0
         || result.endpoint == spawn->coordinator->bindings.self
@@ -303,11 +303,11 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
         spawn->context, resources->kernel_transaction, resources->vm_load_token,
         resources->mapping_generation, resources->kernel_prepared_token
     );
-    if (status == MICROS_SYSCALL_ABI_CAPACITY) {
+    if (status == SYSCALL_ABI_CAPACITY) {
         spawn->rejection = PM_RESULT_NO_SPACE;
         return PM_COORDINATOR_REJECTED;
     }
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         return PM_COORDINATOR_CORRUPT;
     }
     pm_spawn_commit_activation(&plan, &reply_token);
@@ -423,7 +423,7 @@ static bool release_spawn_resource(
         return spawn->backend->abort_prepared(
             spawn->context, resources->kernel_transaction, resources->vm_load_token,
             resources->mapping_generation, resources->kernel_prepared_token
-        ) == MICROS_SYSCALL_ABI_OK;
+        ) == SYSCALL_ABI_OK;
     case PM_ROLLBACK_VFS_DESCRIPTORS:
         arguments[0] = spawn->spawn_token;
         arguments[1] = resources->vfs_image_token;
@@ -454,7 +454,7 @@ static bool release_spawn_resource(
     case PM_ROLLBACK_KERNEL_PROCESS:
         return spawn->backend->abort_reserved(
             spawn->context, resources->kernel_transaction
-        ) == MICROS_SYSCALL_ABI_OK;
+        ) == SYSCALL_ABI_OK;
     case PM_ROLLBACK_NONE:
     default:
         return false;

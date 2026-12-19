@@ -51,7 +51,7 @@ bool user_runtime_test_allocate_image_pages(
         segment_index < micros_user_runtime_test_image.segment_count;
         ++segment_index
     ) {
-        const struct micros_user_runtime_image_segment *segment =
+        const struct user_runtime_image_segment *segment =
             &micros_user_runtime_test_image.segments[segment_index];
         uint32_t permissions =
             user_runtime_test_segment_permissions(segment->flags);
@@ -90,12 +90,12 @@ bool user_runtime_test_allocate_image_pages(
             page->permissions = permissions;
             page->segment_index = segment_index;
             if (
-                micros_user_address_space_allocate_page(
+                user_address_space_allocate_page(
                     runtime->processes[actor],
                     page->virtual_address,
                     permissions,
                     &page->physical_address
-                ) != MICROS_USER_ADDRESS_SPACE_OK
+                ) != USER_ADDRESS_SPACE_OK
             ) {
                 return false;
             }
@@ -126,7 +126,7 @@ bool user_runtime_test_copy_image_segments(
         segment_index < micros_user_runtime_test_image.segment_count;
         ++segment_index
     ) {
-        const struct micros_user_runtime_image_segment *segment =
+        const struct user_runtime_image_segment *segment =
             &micros_user_runtime_test_image.segments[segment_index];
         uint64_t copied = 0;
 
@@ -175,7 +175,7 @@ bool user_runtime_test_verify_loaded_pages(
     ) {
         const struct mapped_page *page =
             &runtime->images[actor].pages[page_index];
-        const struct micros_user_runtime_image_segment *segment =
+        const struct user_runtime_image_segment *segment =
             &micros_user_runtime_test_image.segments[
                 page->segment_index
             ];
@@ -190,12 +190,12 @@ bool user_runtime_test_verify_loaded_pages(
         uint32_t permissions;
 
         if (
-            micros_user_address_space_lookup(
+            user_address_space_lookup(
                 runtime->processes[actor],
                 page->virtual_address,
                 &physical,
                 &permissions
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
             || physical != page->physical_address
             || permissions != page->permissions
         ) {
@@ -231,13 +231,13 @@ static bool user_runtime_test_translate_range(
     size_t contiguous;
 
     return (
-        micros_user_address_space_translate(
+        user_address_space_translate(
             runtime->processes[actor],
             address,
             physical,
             &permissions,
             &contiguous
-        ) == MICROS_USER_ADDRESS_SPACE_OK
+        ) == USER_ADDRESS_SPACE_OK
         && contiguous >= size
         && (permissions & required_permissions)
             == required_permissions
@@ -250,7 +250,7 @@ bool user_runtime_test_patch_configuration(
 )
 {
     struct micros_user_runtime_test_config config = {
-        .version = MICROS_USER_RUNTIME_TEST_VERSION,
+        .version = USER_RUNTIME_TEST_VERSION,
         .role = actor + 1,
         .client_endpoint = runtime->endpoints[USER_RUNTIME_CLIENT],
         .server_endpoint = runtime->endpoints[USER_RUNTIME_SERVER],

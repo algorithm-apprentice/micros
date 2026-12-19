@@ -45,11 +45,11 @@ enum fake_operation {
 
 struct fake_runtime {
     enum fake_operation operation;
-    micros_endpoint_t grantee;
+    endpoint_t grantee;
     uintptr_t grant_base;
     size_t grant_length;
     uint32_t grant_permissions;
-    micros_grant_t grant;
+    grant_t grant;
     bool grant_active;
     bool revoke_fails;
     bool inflate_read_count;
@@ -62,9 +62,9 @@ struct fake_runtime {
     size_t write_limit;
 };
 
-micros_endpoint_t micros_application_pm_endpoint = UINT32_C(0x00001002);
-micros_endpoint_t micros_application_vfs_endpoint = UINT32_C(0x00001005);
-micros_endpoint_t micros_application_vm_endpoint = UINT32_C(0x00001001);
+endpoint_t micros_application_pm_endpoint = UINT32_C(0x00001002);
+endpoint_t micros_application_vfs_endpoint = UINT32_C(0x00001005);
+endpoint_t micros_application_vm_endpoint = UINT32_C(0x00001001);
 uint64_t micros_application_pid = 1;
 uint64_t micros_application_page_size = 4096;
 
@@ -177,11 +177,11 @@ static void fake_reset(enum fake_operation operation)
 }
 
 micros_runtime_result_t micros_runtime_grant_create(
-    micros_endpoint_t grantee,
+    endpoint_t grantee,
     uintptr_t base,
     size_t length,
     uint32_t permissions,
-    micros_grant_t *grant_out
+    grant_t *grant_out
 )
 {
     if (
@@ -190,7 +190,7 @@ micros_runtime_result_t micros_runtime_grant_create(
         || base == 0
         || length == 0
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     runtime.grantee = grantee;
     runtime.grant_base = base;
@@ -198,11 +198,11 @@ micros_runtime_result_t micros_runtime_grant_create(
     runtime.grant_permissions = permissions;
     runtime.grant_active = true;
     *grant_out = runtime.grant;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 micros_runtime_result_t micros_runtime_grant_revoke(
-    micros_grant_t grant
+    grant_t grant
 )
 {
     if (
@@ -210,14 +210,14 @@ micros_runtime_result_t micros_runtime_grant_revoke(
         || grant != runtime.grant
         || runtime.revoke_fails
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     runtime.grant_active = false;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static void build_pm_result(
-    struct micros_ipc_message *message,
+    struct ipc_message *message,
     uint32_t request,
     enum micros_pm_result result,
     uint64_t pid,
@@ -237,7 +237,7 @@ static void build_pm_result(
 }
 
 static void build_vfs_result(
-    struct micros_ipc_message *message,
+    struct ipc_message *message,
     uint32_t request,
     uint32_t descriptor,
     uint32_t mode,
@@ -258,7 +258,7 @@ static void build_vfs_result(
 }
 
 static bool fake_spawn(
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     struct micros_spawn_request request;
@@ -266,15 +266,15 @@ static bool fake_spawn(
     if (
         message->type != PM_MESSAGE_SPAWN
         || runtime.grantee != micros_application_pm_endpoint
-        || runtime.grant_permissions != MICROS_GRANT_PERMISSION_READ
+        || runtime.grant_permissions != GRANT_PERMISSION_READ
         || read_u32(message->payload) != PM_PROTOCOL_VERSION
         || read_u32(message->payload + 8) != runtime.grant
         || read_u32(message->payload + 12) != runtime.grant_length
-        || micros_spawn_request_decode(
+        || spawn_request_decode(
             (const uint8_t *)runtime.grant_base,
             runtime.grant_length,
             &request
-        ) != MICROS_SPAWN_REQUEST_OK
+        ) != SPAWN_REQUEST_OK
         || request.argument_count != 2
         || request.descriptor_action_count != 3
     ) {
@@ -292,7 +292,7 @@ static bool fake_spawn(
 }
 
 static bool fake_wait(
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     if (
@@ -313,7 +313,7 @@ static bool fake_wait(
 }
 
 static bool fake_process_list(
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     struct pm_process_snapshot_record *record;
@@ -321,7 +321,7 @@ static bool fake_process_list(
     if (
         message->type != PM_MESSAGE_PROCESS_LIST
         || runtime.grantee != micros_application_pm_endpoint
-        || runtime.grant_permissions != MICROS_GRANT_PERMISSION_WRITE
+        || runtime.grant_permissions != GRANT_PERMISSION_WRITE
         || runtime.grant_length != PM_PROCESS_LIST_BUFFER_SIZE
         || read_u32(message->payload + 8) != runtime.grant
         || read_u32(message->payload + 12)
@@ -368,7 +368,7 @@ static bool fake_process_list(
 }
 
 static bool fake_open(
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     static const char path[] = "/etc/motd";
@@ -376,7 +376,7 @@ static bool fake_open(
     if (
         message->type != VFS_MESSAGE_OPEN
         || runtime.grantee != micros_application_vfs_endpoint
-        || runtime.grant_permissions != MICROS_GRANT_PERMISSION_READ
+        || runtime.grant_permissions != GRANT_PERMISSION_READ
         || runtime.grant_length != sizeof(path)
         || !bytes_equal(
             (const void *)runtime.grant_base,
@@ -398,7 +398,7 @@ static bool fake_open(
 }
 
 static bool fake_transfer(
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     static const uint8_t read_data[] = {'a', 'b', 'c'};
@@ -414,7 +414,7 @@ static bool fake_transfer(
     if (runtime.operation == FAKE_READ) {
         if (
             message->type != VFS_MESSAGE_READ
-            || runtime.grant_permissions != MICROS_GRANT_PERMISSION_WRITE
+            || runtime.grant_permissions != GRANT_PERMISSION_WRITE
             || runtime.grant_length < sizeof(read_data)
         ) {
             return false;
@@ -441,7 +441,7 @@ static bool fake_transfer(
 
         if (
             message->type != VFS_MESSAGE_WRITE
-            || runtime.grant_permissions != MICROS_GRANT_PERMISSION_READ
+            || runtime.grant_permissions != GRANT_PERMISSION_READ
             || runtime.expected_write_offset
                 > runtime.expected_write_size
             || runtime.grant_length
@@ -476,7 +476,7 @@ static bool fake_transfer(
     }
     if (
         message->type != VFS_MESSAGE_GETDENTS
-        || runtime.grant_permissions != MICROS_GRANT_PERMISSION_WRITE
+        || runtime.grant_permissions != GRANT_PERMISSION_WRITE
         || runtime.grant_length < VFS_DIRECTORY_RECORD_SIZE
     ) {
         return false;
@@ -501,8 +501,8 @@ static bool fake_transfer(
 }
 
 micros_runtime_result_t micros_runtime_call(
-    micros_endpoint_t destination,
-    struct micros_ipc_message *message
+    endpoint_t destination,
+    struct ipc_message *message
 )
 {
     bool valid = false;
@@ -510,7 +510,7 @@ micros_runtime_result_t micros_runtime_call(
     ++runtime.call_count;
     if (runtime.inject_memory_faults > 0U) {
         --runtime.inject_memory_faults;
-        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        return SYSCALL_ABI_MEMORY_FAULT;
     }
     if (runtime.inject_vfs_grant_errors > 0U && destination == micros_application_vfs_endpoint) {
         uint32_t req_type = message->type;
@@ -518,7 +518,7 @@ micros_runtime_result_t micros_runtime_call(
         --runtime.inject_vfs_grant_errors;
         build_vfs_result(message, req_type, 0, 0, 0, 0);
         write_u32(&message->payload[8], (uint32_t)(int32_t)VFS_RESULT_GRANT);
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
     switch (runtime.operation) {
     case FAKE_SPAWN:
@@ -530,7 +530,7 @@ micros_runtime_result_t micros_runtime_call(
         valid = destination == micros_application_pm_endpoint
             && message->type == PM_MESSAGE_EXEC
             && runtime.grantee == micros_application_pm_endpoint
-            && runtime.grant_permissions == MICROS_GRANT_PERMISSION_READ
+            && runtime.grant_permissions == GRANT_PERMISSION_READ
             && read_u32(message->payload + 8) == runtime.grant
             && read_u32(message->payload + 12) == runtime.grant_length;
         if (valid) {
@@ -926,7 +926,7 @@ micros_runtime_result_t micros_runtime_call(
             write_u32(message->payload + 12, (MICROS_SIG_CATCH << 16) | MICROS_SA_NODEFER);
             write_u64(message->payload + 16, UINT64_C(0x40001000));
             write_u64(message->payload + 24, UINT64_C(0x40001040));
-            write_u64(message->payload + 32, MICROS_SIGNAL_BIT(MICROS_SIGUSR2));
+            write_u64(message->payload + 32, SIGNAL_BIT(MICROS_SIGUSR2));
         }
         break;
     case FAKE_SIGPROCMASK:
@@ -934,7 +934,7 @@ micros_runtime_result_t micros_runtime_call(
             && message->type == PM_MESSAGE_SIGPROCMASK
             && read_u32(message->payload) == PM_PROTOCOL_VERSION
             && read_u32(message->payload + 4) == MICROS_SIG_BLOCK
-            && read_u64(message->payload + 8) == MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+            && read_u64(message->payload + 8) == SIGNAL_BIT(MICROS_SIGUSR1);
         if (valid) {
             clear_bytes(message, sizeof(*message));
             message->source = micros_application_pm_endpoint;
@@ -942,8 +942,8 @@ micros_runtime_result_t micros_runtime_call(
             write_u32(message->payload, PM_PROTOCOL_VERSION);
             write_u32(message->payload + 4, PM_MESSAGE_SIGPROCMASK);
             write_u32(message->payload + 8, PM_RESULT_OK);
-            write_u64(message->payload + 16, MICROS_SIGNAL_BIT(MICROS_SIGUSR2));
-            write_u64(message->payload + 24, MICROS_SIGNAL_BIT(MICROS_SIGTERM));
+            write_u64(message->payload + 16, SIGNAL_BIT(MICROS_SIGUSR2));
+            write_u64(message->payload + 24, SIGNAL_BIT(MICROS_SIGTERM));
         }
         break;
     case FAKE_SIGSUSPEND:
@@ -1051,7 +1051,7 @@ micros_runtime_result_t micros_runtime_call(
         if (destination == micros_application_pm_endpoint) {
             valid = read_u32(message->payload) == PM_PROTOCOL_VERSION;
             if (valid && message->type == PM_MESSAGE_GETCRED) {
-                *message = (struct micros_ipc_message){0};
+                *message = (struct ipc_message){0};
                 message->source = micros_application_pm_endpoint;
                 message->type = PM_MESSAGE_RESULT;
                 write_u32(message->payload + 0, PM_PROTOCOL_VERSION);
@@ -1065,7 +1065,7 @@ micros_runtime_result_t micros_runtime_call(
                 write_u32(message->payload + 36, 3000);
             } else if (valid && message->type == PM_MESSAGE_GROUPS
                        && read_u32(message->payload + 4) == PM_GROUPS_GET) {
-                *message = (struct micros_ipc_message){0};
+                *message = (struct ipc_message){0};
                 message->source = micros_application_pm_endpoint;
                 message->type = PM_MESSAGE_RESULT;
                 write_u32(message->payload + 0, PM_PROTOCOL_VERSION);
@@ -1109,7 +1109,7 @@ micros_runtime_result_t micros_runtime_call(
             uint32_t req_arg1 = read_u32(message->payload + 12);
 
             valid = true;
-            *message = (struct micros_ipc_message){0};
+            *message = (struct ipc_message){0};
             message->source = micros_application_pm_endpoint;
             message->type = PM_MESSAGE_RESULT;
             write_u32(message->payload + 0, PM_PROTOCOL_VERSION);
@@ -1223,11 +1223,11 @@ micros_runtime_result_t micros_runtime_call(
         break;
     }
     return valid
-        ? MICROS_SYSCALL_ABI_OK
-        : MICROS_SYSCALL_ABI_ARGUMENT;
+        ? SYSCALL_ABI_OK
+        : SYSCALL_ABI_ARGUMENT;
 }
 
-static void dummy_signal_handler(uint32_t signo, struct micros_signal_frame *frame)
+static void dummy_signal_handler(uint32_t signo, struct signal_frame *frame)
 {
     (void)signo;
     (void)frame;
@@ -1237,10 +1237,10 @@ static bool test_pm_clients(void)
 {
     static const char *const arguments[] = {"echo", "hello"};
     static const char *const environment[] = {"PATH=/bin"};
-    static const struct micros_spawn_descriptor_action actions[] = {
-        {0, 0, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
-        {1, 1, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
-        {2, 2, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
+    static const struct spawn_descriptor_action actions[] = {
+        {0, 0, SPAWN_DESCRIPTOR_DUPLICATE},
+        {1, 1, SPAWN_DESCRIPTOR_DUPLICATE},
+        {2, 2, SPAWN_DESCRIPTOR_DUPLICATE},
     };
     struct micros_application_client client;
     struct micros_application_pm_result result = {0};
@@ -1380,7 +1380,7 @@ static bool test_pm_clients(void)
             && sa_res.result == PM_RESULT_OK
             && sa_res.disposition == MICROS_SIG_CATCH
             && sa_res.flags == MICROS_SA_NODEFER
-            && sa_res.mask == MICROS_SIGNAL_BIT(MICROS_SIGUSR2)
+            && sa_res.mask == SIGNAL_BIT(MICROS_SIGUSR2)
             && micros_application_sigaction(
                 MICROS_SIGUSR1, MICROS_SIG_CATCH, NULL, 0, 0, &sa_res
             ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
@@ -1388,18 +1388,18 @@ static bool test_pm_clients(void)
                 MICROS_SIGUSR1, MICROS_SIG_DFL, dummy_signal_handler, 0, 0, &sa_res
             ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
             && micros_application_sigaction(
-                MICROS_SIGUSR1, 0, NULL, MICROS_SIGNAL_BIT(MICROS_SIGUSR2),
+                MICROS_SIGUSR1, 0, NULL, SIGNAL_BIT(MICROS_SIGUSR2),
                 PM_SIGACTION_QUERY_ONLY, &sa_res
             ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
         );
         fake_reset(FAKE_SIGPROCMASK);
         EXPECT_TRUE(
             micros_application_sigprocmask(
-                MICROS_SIG_BLOCK, MICROS_SIGNAL_BIT(MICROS_SIGUSR1), &sm_res
+                MICROS_SIG_BLOCK, SIGNAL_BIT(MICROS_SIGUSR1), &sm_res
             ) == MICROS_APPLICATION_CLIENT_OK
             && sm_res.result == PM_RESULT_OK
-            && sm_res.old_mask == MICROS_SIGNAL_BIT(MICROS_SIGUSR2)
-            && sm_res.pending_mask == MICROS_SIGNAL_BIT(MICROS_SIGTERM)
+            && sm_res.old_mask == SIGNAL_BIT(MICROS_SIGUSR2)
+            && sm_res.pending_mask == SIGNAL_BIT(MICROS_SIGTERM)
             && micros_application_sigprocmask(MICROS_SIG_QUERY, 1, &sm_res)
                 == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
         );
@@ -1407,7 +1407,7 @@ static bool test_pm_clients(void)
         EXPECT_TRUE(
             micros_application_sigsuspend(0, &result) == MICROS_APPLICATION_CLIENT_OK
             && result.result == PM_RESULT_INTERRUPTED
-            && micros_application_sigsuspend(~MICROS_SIGNAL_ALL_MASK, &result)
+            && micros_application_sigsuspend(~SIGNAL_ALL_MASK, &result)
                 == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
         );
         {
@@ -1416,7 +1416,7 @@ static bool test_pm_clients(void)
             fake_reset(FAKE_SIGTIMEDWAIT_OK);
             EXPECT_TRUE(
                 micros_application_sigtimedwait(
-                    MICROS_SIGNAL_BIT(MICROS_SIGRTMIN), false, 0, 0, &sw_res
+                    SIGNAL_BIT(MICROS_SIGRTMIN), false, 0, 0, &sw_res
                 ) == MICROS_APPLICATION_CLIENT_OK
                 && sw_res.result == PM_RESULT_OK
                 && sw_res.signo == MICROS_SIGRTMIN
@@ -1428,13 +1428,13 @@ static bool test_pm_clients(void)
             fake_reset(FAKE_SIGTIMEDWAIT_BAD_SOURCE);
             EXPECT_TRUE(
                 micros_application_sigtimedwait(
-                    MICROS_SIGNAL_BIT(MICROS_SIGRTMIN), false, 0, 0, &sw_res
+                    SIGNAL_BIT(MICROS_SIGRTMIN), false, 0, 0, &sw_res
                 ) == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
             );
             fake_reset(FAKE_SIGTIMEDWAIT_BAD_TOKEN);
             EXPECT_TRUE(
                 micros_application_sigtimedwait(
-                    MICROS_SIGNAL_BIT(MICROS_SIGRTMIN), false, 0, 0, &sw_res
+                    SIGNAL_BIT(MICROS_SIGRTMIN), false, 0, 0, &sw_res
                 ) == MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL
             );
         }
@@ -1656,7 +1656,7 @@ static bool test_vfs_clients(void)
     EXPECT_TRUE(
         micros_application_write_all(
             &client,
-            MICROS_SPAWN_DESCRIPTOR_CAPACITY,
+            SPAWN_DESCRIPTOR_CAPACITY,
             client.page,
             0,
             &result.result
@@ -1666,7 +1666,7 @@ static bool test_vfs_clients(void)
     EXPECT_TRUE(
         micros_application_write(
             &client,
-            MICROS_SPAWN_DESCRIPTOR_CAPACITY,
+            SPAWN_DESCRIPTOR_CAPACITY,
             (const uint8_t *)"x",
             1,
             &result
@@ -1676,7 +1676,7 @@ static bool test_vfs_clients(void)
     EXPECT_TRUE(
         micros_application_read(
             &client,
-            MICROS_SPAWN_DESCRIPTOR_CAPACITY,
+            SPAWN_DESCRIPTOR_CAPACITY,
             1,
             &result
         ) == MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT

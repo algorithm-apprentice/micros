@@ -20,18 +20,18 @@ bool scheduler_host_test_priority_queues_and_tail_order(void)
     );
     EXPECT_UNCHANGED(
         KERNEL_OBJECT_ERROR_POLICY,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects,
             fixture->harts[0],
             fixture->threads[0],
-            MICROS_SCHEDULER_PRIORITY_COUNT,
+            SCHEDULER_PRIORITY_COUNT,
             100,
             true
         )
     );
     EXPECT_UNCHANGED(
         KERNEL_OBJECT_ERROR_POLICY,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects,
             fixture->harts[0],
             fixture->threads[0],
@@ -42,19 +42,19 @@ bool scheduler_host_test_priority_queues_and_tail_order(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 7, 100, true
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[1], 3, 100, true
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[2], 7, 100, true
         )
     );
@@ -73,7 +73,7 @@ bool scheduler_host_test_priority_queues_and_tail_order(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_hold(&fixture->objects, fixture->threads[1])
+        thread_scheduler_hold(&fixture->objects, fixture->threads[1])
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
@@ -82,10 +82,10 @@ bool scheduler_host_test_priority_queues_and_tail_order(void)
     EXPECT_TRUE(scheduler_host_handles_equal(selected, fixture->threads[0]));
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_runtime_flags_unset(
+        thread_runtime_flags_unset(
             &fixture->objects,
             fixture->threads[1],
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         )
     );
     EXPECT_ERROR(
@@ -107,16 +107,16 @@ bool scheduler_host_test_runtime_flag_zero_boundary(void)
     EXPECT_TRUE(scheduler_host_setup_fixture(fixture));
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 7, 100, true
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_runtime_flags_set(
+        thread_runtime_flags_set(
             &fixture->objects,
             fixture->threads[0],
-            MICROS_THREAD_RTS_NO_QUANTUM
+            THREAD_RTS_NO_QUANTUM
         )
     );
     EXPECT_TRUE(
@@ -125,31 +125,31 @@ bool scheduler_host_test_runtime_flag_zero_boundary(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_runtime_flags_set(
+        thread_runtime_flags_set(
             &fixture->objects,
             fixture->threads[0],
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_runtime_flags_unset(
+        thread_runtime_flags_unset(
             &fixture->objects,
             fixture->threads[0],
-            MICROS_THREAD_RTS_NO_QUANTUM
+            THREAD_RTS_NO_QUANTUM
         )
     );
     EXPECT_TRUE(
         fixture->objects.threads[fixture->threads[0].slot].runtime_flags
-            == MICROS_THREAD_RTS_INACTIVE
+            == THREAD_RTS_INACTIVE
         && !fixture->objects.threads[fixture->threads[0].slot].ready_linked
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_runtime_flags_unset(
+        thread_runtime_flags_unset(
             &fixture->objects,
             fixture->threads[0],
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         )
     );
     EXPECT_TRUE(
@@ -158,32 +158,32 @@ bool scheduler_host_test_runtime_flag_zero_boundary(void)
     );
     EXPECT_UNCHANGED(
         KERNEL_OBJECT_ERROR_ARGUMENT,
-        micros_thread_runtime_flags_set(
+        thread_runtime_flags_set(
             &fixture->objects,
             fixture->threads[0],
-            MICROS_THREAD_RTS_PREEMPTED
+            THREAD_RTS_PREEMPTED
         )
     );
     EXPECT_UNCHANGED(
         KERNEL_OBJECT_ERROR_ARGUMENT,
-        micros_thread_runtime_flags_unset(
+        thread_runtime_flags_unset(
             &fixture->objects,
             fixture->threads[0],
-            MICROS_THREAD_RTS_PREEMPTED
+            THREAD_RTS_PREEMPTED
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_hold(&fixture->objects, fixture->threads[0])
+        thread_scheduler_hold(&fixture->objects, fixture->threads[0])
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_remove(&fixture->objects, fixture->threads[0])
+        thread_scheduler_remove(&fixture->objects, fixture->threads[0])
     );
     EXPECT_TRUE(
         !fixture->objects.threads[fixture->threads[0].slot].scheduler_assigned
         && fixture->objects.threads[fixture->threads[0].slot].runtime_flags
-            == MICROS_THREAD_RTS_INACTIVE
+            == THREAD_RTS_INACTIVE
     );
     return true;
 }
@@ -197,19 +197,19 @@ bool scheduler_host_test_policy_replacement_is_atomic(void)
     EXPECT_TRUE(scheduler_host_setup_fixture(fixture));
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 7, 100, true
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[1], 7, 100, true
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_install_policy(
+        thread_install_policy(
             &fixture->objects,
             fixture->threads[1],
             2,
@@ -226,11 +226,11 @@ bool scheduler_host_test_policy_replacement_is_atomic(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_hold(&fixture->objects, fixture->threads[1])
+        thread_scheduler_hold(&fixture->objects, fixture->threads[1])
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_install_policy(
+        thread_install_policy(
             &fixture->objects,
             fixture->threads[1],
             9,
@@ -244,10 +244,10 @@ bool scheduler_host_test_policy_replacement_is_atomic(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_runtime_flags_unset(
+        thread_runtime_flags_unset(
             &fixture->objects,
             fixture->threads[1],
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         )
     );
     EXPECT_TRUE(
@@ -255,10 +255,10 @@ bool scheduler_host_test_policy_replacement_is_atomic(void)
     );
     EXPECT_UNCHANGED(
         KERNEL_OBJECT_ERROR_POLICY,
-        micros_thread_install_policy(
+        thread_install_policy(
             &fixture->objects,
             fixture->threads[1],
-            MICROS_SCHEDULER_PRIORITY_COUNT,
+            SCHEDULER_PRIORITY_COUNT,
             77
         )
     );
@@ -266,7 +266,7 @@ bool scheduler_host_test_policy_replacement_is_atomic(void)
     fixture->objects.threads[fixture->threads[1].slot].remaining_counter_ticks = 33;
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_set_priority(&fixture->objects, fixture->threads[1], 6)
+        thread_set_priority(&fixture->objects, fixture->threads[1], 6)
     );
     EXPECT_TRUE(
         fixture->objects.threads[fixture->threads[1].slot].scheduler_priority == 6
@@ -279,26 +279,26 @@ bool scheduler_host_test_policy_replacement_is_atomic(void)
     /* Blocked thread updates priority in place while preserving NO_QUANTUM and remaining ticks. */
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_runtime_flags_set(
-            &fixture->objects, fixture->threads[1], MICROS_THREAD_RTS_NO_QUANTUM
+        thread_runtime_flags_set(
+            &fixture->objects, fixture->threads[1], THREAD_RTS_NO_QUANTUM
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_set_priority(&fixture->objects, fixture->threads[1], 13)
+        thread_set_priority(&fixture->objects, fixture->threads[1], 13)
     );
     EXPECT_TRUE(
         fixture->objects.threads[fixture->threads[1].slot].scheduler_priority == 13
         && (fixture->objects.threads[fixture->threads[1].slot].runtime_flags
-            & MICROS_THREAD_RTS_NO_QUANTUM) != 0
+            & THREAD_RTS_NO_QUANTUM) != 0
         && fixture->objects.threads[fixture->threads[1].slot].remaining_counter_ticks == 33
         && !fixture->objects.threads[fixture->threads[1].slot].ready_linked
         && micros_scheduler_core_validate(&fixture->objects) == KERNEL_OBJECT_OK
     );
     EXPECT_UNCHANGED(
         KERNEL_OBJECT_ERROR_POLICY,
-        micros_thread_set_priority(
-            &fixture->objects, fixture->threads[1], MICROS_SCHEDULER_PRIORITY_COUNT
+        thread_set_priority(
+            &fixture->objects, fixture->threads[1], SCHEDULER_PRIORITY_COUNT
         )
     );
     return true;
@@ -317,19 +317,19 @@ bool scheduler_host_test_corrupt_queue_state_is_rejected(void)
     EXPECT_TRUE(scheduler_host_setup_fixture(fixture));
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 7, 100, true
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[1], 7, 100, true
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects, fixture->harts[1], fixture->threads[2], 5, 100, true
         )
     );
@@ -362,14 +362,14 @@ bool scheduler_host_test_corrupt_queue_state_is_rejected(void)
     );
     EXPECT_CORRUPTION(
         fixture->objects.threads[fixture->threads[0].slot].runtime_flags =
-            MICROS_THREAD_RTS_PREEMPTED
+            THREAD_RTS_PREEMPTED
     );
     EXPECT_CORRUPTION(
         fixture->objects.harts[fixture->harts[0].slot].current_thread = fixture->threads[0]
     );
     EXPECT_CORRUPTION(
         fixture->objects.harts[fixture->harts[0].slot].accounting_owner =
-            MICROS_SCHEDULER_ACCOUNTING_THREAD
+            SCHEDULER_ACCOUNTING_THREAD
     );
 
 #undef EXPECT_CORRUPTION

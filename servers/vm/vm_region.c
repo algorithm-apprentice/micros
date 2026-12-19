@@ -14,7 +14,7 @@ static void zero_bytes(void *storage, size_t size)
 
 static bool valid_slot(uint16_t slot)
 {
-    return slot < MICROS_PROCESS_CAPACITY;
+    return slot < PROCESS_CAPACITY;
 }
 
 static bool valid_region_bounds(uint64_t base, uint32_t page_count)
@@ -249,7 +249,7 @@ void vm_region_store_init(struct micros_vm_region_store *store)
     }
     zero_bytes(store, sizeof(*store));
     vm_aslr_init(&store->aslr, VM_ASLR_OFF);
-    for (size_t i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+    for (size_t i = 0; i < PROCESS_CAPACITY; ++i) {
         store->processes[i].region_root = VM_NODE_NONE;
         store->processes[i].page_root = VM_NODE_NONE;
         store->processes[i].table_root = VM_NODE_NONE;
@@ -2052,7 +2052,7 @@ bool vm_region_store_validate(const struct micros_vm_region_store *store)
 
     uint32_t cgroup_pages_counted[CGROUP_CAPACITY] = {0};
 
-    for (uint16_t slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
+    for (uint16_t slot = 0; slot < PROCESS_CAPACITY; ++slot) {
         const struct vm_process_dynamic *proc = &store->processes[slot];
         struct region_validate_ctx rctx = {store, obj_refs, 0, 0};
         struct page_validate_ctx pctx = {store, slot, 0, 0, 0, 0, block_refs, swap_refs};

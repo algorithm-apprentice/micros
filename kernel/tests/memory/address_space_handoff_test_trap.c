@@ -30,7 +30,7 @@ _Noreturn void micros_address_space_handoff_test_enter_production(
     uint64_t thread_generation
 )
 {
-    micros_scheduler_test_enter_without_timer(
+    scheduler_test_enter_without_timer(
         (struct micros_thread_handle){
             .slot = (uint16_t)thread_slot,
             .generation = (uint32_t)thread_generation,
@@ -95,26 +95,26 @@ micros_address_space_handoff_test_handle_trap(
         if (
             (
                 next->scheduler_assigned
-                ? micros_thread_runtime_flags_unset(
+                ? thread_runtime_flags_unset(
                     objects,
                     fixture->threads[fixture->syscall_control_next],
-                    MICROS_THREAD_RTS_INACTIVE
+                    THREAD_RTS_INACTIVE
                 )
-                : micros_thread_scheduler_admit(
+                : thread_scheduler_admit(
                     objects,
                     kernel_object_runtime_boot_hart_handle(),
                     fixture->threads[fixture->syscall_control_next],
-                    MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+                    SCHEDULER_PRIORITY_DEFAULT_USER,
                     UINT64_MAX,
                     true
                 )
             ) != KERNEL_OBJECT_OK
-            || micros_thread_scheduler_hold(
+            || thread_scheduler_hold(
                 objects,
                 fixture->threads[actor]
             ) != KERNEL_OBJECT_OK
-            || micros_scheduler_select_user_return(hart, frame)
-                != MICROS_SCHEDULER_OK
+            || scheduler_select_user_return(hart, frame)
+                != SCHEDULER_OK
             || handoff_test_current_actor(fixture, hart)
                 != fixture->syscall_control_next
             || !handoff_test_bytes_equal(fixture, frame, &expected, sizeof(expected))
@@ -132,10 +132,10 @@ micros_address_space_handoff_test_handle_trap(
     if (
         fixture->syscall_control_action
             != HANDOFF_SYSCALL_CONTROL_FINISH
-        || micros_scheduler_test_prepare_supervisor_return(
+        || scheduler_test_prepare_supervisor_return(
             hart,
             frame
-        ) != MICROS_SCHEDULER_OK
+        ) != SCHEDULER_OK
     ) {
         return MICROS_ADDRESS_SPACE_HANDOFF_TEST_TRAP_MISMATCH;
     }

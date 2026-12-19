@@ -22,10 +22,10 @@ static bool test_exact_requests(struct spawn_abi_test_context *context)
     static const char *const init_environment[] = {"PATH=/bin:/sbin"};
     static const char *const shell_arguments[] = {"sh"};
     static const char *const shell_environment[] = {"PATH=/bin"};
-    static const struct micros_spawn_descriptor_action shell_actions[] = {
-        {0, 0, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
-        {1, 1, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
-        {2, 2, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
+    static const struct spawn_descriptor_action shell_actions[] = {
+        {0, 0, SPAWN_DESCRIPTOR_DUPLICATE},
+        {1, 1, SPAWN_DESCRIPTOR_DUPLICATE},
+        {2, 2, SPAWN_DESCRIPTOR_DUPLICATE},
     };
     struct micros_spawn_request decoded;
     size_t size = 0;
@@ -43,19 +43,19 @@ static bool test_exact_requests(struct spawn_abi_test_context *context)
             NULL,
             0,
             &size
-        ) == MICROS_SPAWN_REQUEST_BUILD_OK
+        ) == SPAWN_REQUEST_BUILD_OK
     );
     EXPECT_TRUE(
         size
-            == MICROS_SPAWN_REQUEST_HEADER_SIZE
+            == SPAWN_REQUEST_HEADER_SIZE
                 + sizeof("/sbin/init")
                 + sizeof("init")
                 + sizeof("PATH=/bin:/sbin")
-        && micros_spawn_request_decode(
+        && spawn_request_decode(
             context->request_bytes,
             size,
             &decoded
-        ) == MICROS_SPAWN_REQUEST_OK
+        ) == SPAWN_REQUEST_OK
         && decoded.argument_count == 1
         && decoded.environment_count == 1
         && decoded.descriptor_action_count == 0
@@ -73,12 +73,12 @@ static bool test_exact_requests(struct spawn_abi_test_context *context)
             shell_actions,
             3,
             &size
-        ) == MICROS_SPAWN_REQUEST_BUILD_OK
-        && micros_spawn_request_decode(
+        ) == SPAWN_REQUEST_BUILD_OK
+        && spawn_request_decode(
             context->request_bytes,
             size,
             &decoded
-        ) == MICROS_SPAWN_REQUEST_OK
+        ) == SPAWN_REQUEST_OK
         && decoded.descriptor_action_count == 3
         && decoded.descriptor_actions[2].source == 2
         && decoded.descriptor_actions[2].destination == 2
@@ -90,12 +90,12 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
 {
     static const char *const valid_arguments[] = {"x"};
     static const char *const bad_environment[] = {"PATH"};
-    static const struct micros_spawn_descriptor_action duplicate_actions[] = {
-        {0, 0, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
-        {1, 0, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
+    static const struct spawn_descriptor_action duplicate_actions[] = {
+        {0, 0, SPAWN_DESCRIPTOR_DUPLICATE},
+        {1, 0, SPAWN_DESCRIPTOR_DUPLICATE},
     };
-    uint8_t before[MICROS_SPAWN_REQUEST_SIZE_MAX];
-    char unterminated[MICROS_SPAWN_STRING_SIZE_MAX];
+    uint8_t before[SPAWN_REQUEST_SIZE_MAX];
+    char unterminated[SPAWN_STRING_SIZE_MAX];
     size_t size = 77;
     size_t index;
 
@@ -125,7 +125,7 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
             0,
             &size
         ),
-        MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
+        SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
     );
     EXPECT_REJECTED(
         micros_spawn_request_build(
@@ -140,7 +140,7 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
             0,
             &size
         ),
-        MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
+        SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
     );
     EXPECT_REJECTED(
         micros_spawn_request_build(
@@ -155,7 +155,7 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
             0,
             &size
         ),
-        MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
+        SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
     );
     EXPECT_REJECTED(
         micros_spawn_request_build(
@@ -170,12 +170,12 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
             2,
             &size
         ),
-        MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
+        SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
     );
     EXPECT_REJECTED(
         micros_spawn_request_build(
             context->request_bytes,
-            MICROS_SPAWN_REQUEST_HEADER_SIZE,
+            SPAWN_REQUEST_HEADER_SIZE,
             "/x",
             valid_arguments,
             1,
@@ -185,7 +185,7 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
             0,
             &size
         ),
-        MICROS_SPAWN_REQUEST_BUILD_ERROR_TOO_BIG
+        SPAWN_REQUEST_BUILD_ERROR_TOO_BIG
     );
 
     for (index = 0; index < sizeof(unterminated); ++index) {
@@ -203,10 +203,10 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
             NULL,
             0,
             &size
-        ) == MICROS_SPAWN_REQUEST_BUILD_OK
+        ) == SPAWN_REQUEST_BUILD_OK
         && size
-            == MICROS_SPAWN_REQUEST_HEADER_SIZE
-                + MICROS_SPAWN_STRING_SIZE_MAX
+            == SPAWN_REQUEST_HEADER_SIZE
+                + SPAWN_STRING_SIZE_MAX
                 + sizeof("x")
     );
 
@@ -230,7 +230,7 @@ static bool test_failure_atomicity(struct spawn_abi_test_context *context)
                 NULL,
                 0,
                 &size
-            ) == MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
+            ) == SPAWN_REQUEST_BUILD_ERROR_ARGUMENT
             && memcmp(overlap_buffer + 64, "/bin/echo", sizeof("/bin/echo")) == 0
         );
     }

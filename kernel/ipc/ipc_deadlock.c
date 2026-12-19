@@ -2,33 +2,33 @@
 
 #include "kernel/scheduler/scheduler_core_internal.h"
 
-_Static_assert(MICROS_THREAD_CAPACITY <= 128, "dependency bitmap must cover every thread slot");
+_Static_assert(THREAD_CAPACITY <= 128, "dependency bitmap must cover every thread slot");
 
 static enum micros_ipc_error resolve_dependency_endpoint(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct micros_process_handle *owner
 )
 {
-    struct micros_endpoint_selection selected;
+    struct endpoint_selection selected;
 
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
-        || micros_endpoint_select(registry, objects, endpoint, &selected)
-            != MICROS_ENDPOINT_OK
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
+        || endpoint_select(registry, objects, endpoint, &selected)
+            != ENDPOINT_OK
     ) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
     if (
-        selected.record->state != MICROS_ENDPOINT_STATE_ACTIVE
-        && selected.record->state != MICROS_ENDPOINT_STATE_SOURCE_ONLY
+        selected.record->state != ENDPOINT_STATE_ACTIVE
+        && selected.record->state != ENDPOINT_STATE_SOURCE_ONLY
     ) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
     *owner = selected.record->owner;
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }
 
 static enum micros_ipc_error resolve_sole_live_thread(
@@ -44,10 +44,10 @@ static enum micros_ipc_error resolve_sole_live_thread(
     struct micros_thread_handle matched_handle;
 
     if (
-        owner.slot >= MICROS_PROCESS_CAPACITY
+        owner.slot >= PROCESS_CAPACITY
         || owner.generation == 0
     ) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
     process = &objects->processes[owner.slot];
     if (
@@ -55,21 +55,21 @@ static enum micros_ipc_error resolve_sole_live_thread(
         || process->generation != owner.generation
         || process->live_thread_count != 1
     ) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
     matched_handle = process->sole_thread;
     if (
         scheduler_core_preflight_thread(objects, matched_handle, &matched)
             != KERNEL_OBJECT_OK
         || !ipc_process_handles_equal(matched->owner, owner)
-        || ((matched->runtime_flags & MICROS_THREAD_RTS_IPC_MASK) != 0
-            && !micros_endpoint_thread_ipc_state_is_valid(registry, objects, matched_handle))
+        || ((matched->runtime_flags & THREAD_RTS_IPC_MASK) != 0
+            && !endpoint_thread_ipc_state_is_valid(registry, objects, matched_handle))
     ) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
     *thread_handle = matched_handle;
     *thread = matched;
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }
 
 static bool root_thread_index_is_valid(
@@ -82,8 +82,8 @@ static bool root_thread_index_is_valid(
 
     if (
         scheduler_core_preflight_registry(objects) != KERNEL_OBJECT_OK
-        || micros_thread_resolve(objects, handle, &thread) != KERNEL_OBJECT_OK
-        || micros_process_resolve(objects, thread->owner, &process) != KERNEL_OBJECT_OK
+        || thread_resolve(objects, handle, &thread) != KERNEL_OBJECT_OK
+        || process_resolve(objects, thread->owner, &process) != KERNEL_OBJECT_OK
         || process->live_thread_count == 0
         || process->live_thread_count > objects->max_threads_per_process
         || process->live_thread_count > objects->live_thread_count
@@ -100,7 +100,7 @@ static enum micros_ipc_error blocked_dependency(
     struct micros_thread_handle thread_handle,
     struct micros_thread_handle cleared_dependency,
     bool *has_dependency,
-    micros_endpoint_t *endpoint
+    endpoint_t *endpoint
 )
 {
     if (
@@ -108,52 +108,52 @@ static enum micros_ipc_error blocked_dependency(
         && ipc_thread_handles_equal(thread_handle, cleared_dependency)
     ) {
         *has_dependency = false;
-        return MICROS_IPC_OK;
+        return IPC_OK;
     }
     if (
         (
             thread->runtime_flags
-            & MICROS_THREAD_RTS_IPC_SEND
+            & THREAD_RTS_IPC_SEND
         ) != 0
     ) {
         *endpoint = thread->ipc_send_destination;
     } else if (
         (
             thread->runtime_flags
-            & MICROS_THREAD_RTS_IPC_REPLY
+            & THREAD_RTS_IPC_REPLY
         ) != 0
     ) {
         *endpoint = thread->ipc_reply_callee;
     } else if (
         (
             thread->runtime_flags
-            & MICROS_THREAD_RTS_IPC_RECEIVE
+            & THREAD_RTS_IPC_RECEIVE
         ) != 0
     ) {
-        if (thread->ipc_receive_source == MICROS_ENDPOINT_ANY) {
+        if (thread->ipc_receive_source == ENDPOINT_ANY) {
             *has_dependency = false;
-            return MICROS_IPC_OK;
+            return IPC_OK;
         }
         *endpoint = thread->ipc_receive_source;
     } else {
         *has_dependency = false;
-        return MICROS_IPC_OK;
+        return IPC_OK;
     }
     if (
-        *endpoint == MICROS_ENDPOINT_NONE
-        || *endpoint == MICROS_ENDPOINT_ANY
+        *endpoint == ENDPOINT_NONE
+        || *endpoint == ENDPOINT_ANY
     ) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
     *has_dependency = true;
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }
 
 enum micros_ipc_error ipc_preflight_deadlock(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle candidate,
-    micros_endpoint_t dependency,
+    endpoint_t dependency,
     struct micros_thread_handle cleared_dependency
 )
 {
@@ -162,26 +162,26 @@ enum micros_ipc_error ipc_preflight_deadlock(
     size_t steps;
 
     if (
-        dependency == MICROS_ENDPOINT_ANY
-        || dependency == MICROS_ENDPOINT_NONE
+        dependency == ENDPOINT_ANY
+        || dependency == ENDPOINT_NONE
     ) {
-        return dependency == MICROS_ENDPOINT_ANY
-            ? MICROS_IPC_OK
-            : MICROS_IPC_ERROR_INVARIANT;
+        return dependency == ENDPOINT_ANY
+            ? IPC_OK
+            : IPC_ERROR_INVARIANT;
     }
     if (!root_thread_index_is_valid(objects, candidate)) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
     if (!ipc_thread_handle_is_zero(cleared_dependency)
         && !root_thread_index_is_valid(objects, cleared_dependency)) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
 
-    for (steps = 0; steps < MICROS_THREAD_CAPACITY; ++steps) {
+    for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
         struct micros_process_handle owner;
         struct micros_thread_handle thread_handle;
         const struct micros_thread *thread;
-        micros_endpoint_t next_dependency = MICROS_ENDPOINT_NONE;
+        endpoint_t next_dependency = ENDPOINT_NONE;
         enum micros_ipc_error error;
         bool has_dependency;
         uint64_t *visited;
@@ -193,7 +193,7 @@ enum micros_ipc_error ipc_preflight_deadlock(
             dependency,
             &owner
         );
-        if (error != MICROS_IPC_OK) {
+        if (error != IPC_OK) {
             return error;
         }
         error = resolve_sole_live_thread(
@@ -203,16 +203,16 @@ enum micros_ipc_error ipc_preflight_deadlock(
             &thread_handle,
             &thread
         );
-        if (error != MICROS_IPC_OK) {
+        if (error != IPC_OK) {
             return error;
         }
         if (ipc_thread_handles_equal(thread_handle, candidate)) {
-            return MICROS_IPC_ERROR_DEADLOCK;
+            return IPC_ERROR_DEADLOCK;
         }
         visited = thread_handle.slot < 64 ? &visited_low : &visited_high;
         bit = UINT64_C(1) << (thread_handle.slot % 64);
         if ((*visited & bit) != 0) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            return IPC_ERROR_INVARIANT;
         }
         *visited |= bit;
 
@@ -223,13 +223,13 @@ enum micros_ipc_error ipc_preflight_deadlock(
             &has_dependency,
             &next_dependency
         );
-        if (error != MICROS_IPC_OK) {
+        if (error != IPC_OK) {
             return error;
         }
         if (!has_dependency) {
-            return MICROS_IPC_OK;
+            return IPC_OK;
         }
         dependency = next_dependency;
     }
-    return MICROS_IPC_ERROR_INVARIANT;
+    return IPC_ERROR_INVARIANT;
 }

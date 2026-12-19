@@ -3,9 +3,9 @@
 #include "micros/kernel_object_runtime.h"
 #include "micros/sv39.h"
 
-static struct micros_user_address_space_test_context test_context;
+static struct user_address_space_test_context test_context;
 
-void micros_user_address_space_test_copy_bytes(
+void user_address_space_test_copy_bytes(
     void *destination,
     const void *source,
     size_t size
@@ -30,7 +30,7 @@ void micros_user_address_space_test_copy_bytes(
     }
 }
 
-bool micros_user_address_space_test_bytes_equal(
+bool user_address_space_test_bytes_equal(
     const void *left,
     const void *right,
     size_t size
@@ -60,14 +60,14 @@ bool micros_user_address_space_test_bytes_equal(
     return true;
 }
 
-struct micros_user_address_space_test_context *
-micros_user_address_space_test_context(void)
+struct user_address_space_test_context *
+user_address_space_test_context(void)
 {
     return &test_context;
 }
 
-bool micros_user_address_space_test_acquire(
-    struct micros_user_address_space_test_context *context
+bool user_address_space_test_acquire(
+    struct user_address_space_test_context *context
 )
 {
     if (context == NULL) {
@@ -98,20 +98,20 @@ bool micros_user_address_space_test_acquire(
     return true;
 }
 
-void micros_user_address_space_test_reset_fault(
-    struct micros_user_address_space_test_context *context
+void user_address_space_test_reset_fault(
+    struct user_address_space_test_context *context
 )
 {
     if (context != NULL) {
         context->sum_fault_state
-            = MICROS_USER_ADDRESS_SPACE_TEST_SUM_FAULT_IDLE;
+            = USER_ADDRESS_SPACE_TEST_SUM_FAULT_IDLE;
     }
 }
 
-struct micros_user_address_space_test_page_table *
-micros_user_address_space_test_table_at(uint64_t physical_address)
+struct user_address_space_test_page_table *
+user_address_space_test_table_at(uint64_t physical_address)
 {
-    return (struct micros_user_address_space_test_page_table *)micros_phys_to_virt(
+    return (struct user_address_space_test_page_table *)micros_phys_to_virt(
         physical_address
     );
 }
@@ -145,7 +145,7 @@ static bool physical_address_for_frame_index(
     return false;
 }
 
-uint64_t micros_user_address_space_test_read_satp(void)
+uint64_t user_address_space_test_read_satp(void)
 {
     uint64_t satp;
 
@@ -164,7 +164,7 @@ static bool owners_equal(
     );
 }
 
-bool micros_user_address_space_test_resolve_process_root(
+bool user_address_space_test_resolve_process_root(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     uint64_t *root
@@ -173,7 +173,7 @@ bool micros_user_address_space_test_resolve_process_root(
     const struct micros_process *resolved;
 
     if (root == NULL
-        || micros_process_resolve(objects, process, &resolved)
+        || process_resolve(objects, process, &resolved)
             != KERNEL_OBJECT_OK
         || resolved->address_space_root == 0) {
         return false;
@@ -182,7 +182,7 @@ bool micros_user_address_space_test_resolve_process_root(
     return true;
 }
 
-bool micros_user_address_space_test_resolve_leaf_entry(
+bool user_address_space_test_resolve_leaf_entry(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     uint64_t virtual_address,
@@ -190,19 +190,19 @@ bool micros_user_address_space_test_resolve_leaf_entry(
 )
 {
     struct sv39_decoded_pte decoded;
-    struct micros_user_address_space_test_page_table *table;
+    struct user_address_space_test_page_table *table;
     uint64_t root;
     uint16_t index;
 
     if (leaf_entry == NULL
-        || !micros_user_address_space_test_resolve_process_root(
+        || !user_address_space_test_resolve_process_root(
             objects,
             process,
             &root
         )) {
         return false;
     }
-    table = micros_user_address_space_test_table_at(root);
+    table = user_address_space_test_table_at(root);
     if (sv39_vpn_index(virtual_address, 2, &index)
             != SV39_OK
         || sv39_decode_pte(table->entries[index], &decoded)
@@ -210,7 +210,7 @@ bool micros_user_address_space_test_resolve_leaf_entry(
         || decoded.kind != SV39_PTE_TABLE) {
         return false;
     }
-    table = micros_user_address_space_test_table_at(
+    table = user_address_space_test_table_at(
         decoded.physical_address
     );
     if (sv39_vpn_index(virtual_address, 1, &index)
@@ -220,7 +220,7 @@ bool micros_user_address_space_test_resolve_leaf_entry(
         || decoded.kind != SV39_PTE_TABLE) {
         return false;
     }
-    table = micros_user_address_space_test_table_at(
+    table = user_address_space_test_table_at(
         decoded.physical_address
     );
     if (sv39_vpn_index(virtual_address, 0, &index)
@@ -232,19 +232,19 @@ bool micros_user_address_space_test_resolve_leaf_entry(
 }
 
 static bool add_tree_snapshot(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t physical_address
 )
 {
     if (context->tree_snapshot_count
-        >= MICROS_USER_ADDRESS_SPACE_TEST_TREE_FRAME_CAPACITY) {
+        >= USER_ADDRESS_SPACE_TEST_TREE_FRAME_CAPACITY) {
         return false;
     }
     context->tree_snapshot_addresses[context->tree_snapshot_count]
         = physical_address;
-    micros_user_address_space_test_copy_bytes(
+    user_address_space_test_copy_bytes(
         &context->tree_snapshots[context->tree_snapshot_count],
-        micros_user_address_space_test_table_at(physical_address),
+        user_address_space_test_table_at(physical_address),
         sizeof(context->tree_snapshots[context->tree_snapshot_count])
     );
     ++context->tree_snapshot_count;
@@ -252,18 +252,18 @@ static bool add_tree_snapshot(
 }
 
 static bool snapshot_process_tree(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     struct micros_process_handle process,
     uint64_t virtual_address
 )
 {
     struct sv39_decoded_pte decoded;
-    struct micros_user_address_space_test_page_table *table;
+    struct user_address_space_test_page_table *table;
     uint64_t root;
     uint16_t index;
 
     context->tree_snapshot_count = 0;
-    if (!micros_user_address_space_test_resolve_process_root(
+    if (!user_address_space_test_resolve_process_root(
             context->objects,
             process,
             &root
@@ -271,7 +271,7 @@ static bool snapshot_process_tree(
         || !add_tree_snapshot(context, root)) {
         return false;
     }
-    table = micros_user_address_space_test_table_at(root);
+    table = user_address_space_test_table_at(root);
     if (sv39_vpn_index(virtual_address, 2, &index)
             != SV39_OK
         || sv39_decode_pte(table->entries[index], &decoded)
@@ -285,7 +285,7 @@ static bool snapshot_process_tree(
         || !add_tree_snapshot(context, decoded.physical_address)) {
         return false;
     }
-    table = micros_user_address_space_test_table_at(
+    table = user_address_space_test_table_at(
         decoded.physical_address
     );
     if (sv39_vpn_index(virtual_address, 1, &index)
@@ -303,8 +303,8 @@ static bool snapshot_process_tree(
     );
 }
 
-bool micros_user_address_space_test_snapshot_runtime(
-    struct micros_user_address_space_test_context *context,
+bool user_address_space_test_snapshot_runtime(
+    struct user_address_space_test_context *context,
     struct micros_process_handle process,
     uint64_t virtual_address
 )
@@ -317,17 +317,17 @@ bool micros_user_address_space_test_snapshot_runtime(
         || !snapshot_process_tree(context, process, virtual_address)) {
         return false;
     }
-    micros_user_address_space_test_copy_bytes(
+    user_address_space_test_copy_bytes(
         &context->ownership_snapshot,
         context->ledger,
         sizeof(context->ownership_snapshot)
     );
-    micros_user_address_space_test_copy_bytes(
+    user_address_space_test_copy_bytes(
         &context->allocator_snapshot,
         context->ledger->allocator,
         sizeof(context->allocator_snapshot)
     );
-    micros_user_address_space_test_copy_bytes(
+    user_address_space_test_copy_bytes(
         &context->objects_snapshot,
         context->objects,
         sizeof(context->objects_snapshot)
@@ -343,7 +343,7 @@ bool micros_user_address_space_test_snapshot_runtime(
             continue;
         }
         if (context->user_snapshot_count
-                >= MICROS_USER_ADDRESS_SPACE_TEST_USER_FRAME_CAPACITY
+                >= USER_ADDRESS_SPACE_TEST_USER_FRAME_CAPACITY
             || !physical_address_for_frame_index(
                 context->ledger,
                 frame_index,
@@ -353,7 +353,7 @@ bool micros_user_address_space_test_snapshot_runtime(
         }
         context->user_snapshot_addresses[context->user_snapshot_count]
             = physical_address;
-        micros_user_address_space_test_copy_bytes(
+        user_address_space_test_copy_bytes(
             context->user_frame_snapshots[context->user_snapshot_count],
             micros_phys_to_virt_const(physical_address),
             SV39_PAGE_SIZE
@@ -363,8 +363,8 @@ bool micros_user_address_space_test_snapshot_runtime(
     return true;
 }
 
-bool micros_user_address_space_test_snapshot_core(
-    struct micros_user_address_space_test_context *context
+bool user_address_space_test_snapshot_core(
+    struct user_address_space_test_context *context
 )
 {
     if (context == NULL || context->ledger == NULL
@@ -374,17 +374,17 @@ bool micros_user_address_space_test_snapshot_core(
     }
     context->tree_snapshot_count = 0;
     context->user_snapshot_count = 0;
-    micros_user_address_space_test_copy_bytes(
+    user_address_space_test_copy_bytes(
         &context->ownership_snapshot,
         context->ledger,
         sizeof(context->ownership_snapshot)
     );
-    micros_user_address_space_test_copy_bytes(
+    user_address_space_test_copy_bytes(
         &context->allocator_snapshot,
         context->ledger->allocator,
         sizeof(context->allocator_snapshot)
     );
-    micros_user_address_space_test_copy_bytes(
+    user_address_space_test_copy_bytes(
         &context->objects_snapshot,
         context->objects,
         sizeof(context->objects_snapshot)
@@ -392,8 +392,8 @@ bool micros_user_address_space_test_snapshot_core(
     return true;
 }
 
-bool micros_user_address_space_test_snapshot_matches(
-    const struct micros_user_address_space_test_context *context
+bool user_address_space_test_snapshot_matches(
+    const struct user_address_space_test_context *context
 )
 {
     size_t index;
@@ -401,17 +401,17 @@ bool micros_user_address_space_test_snapshot_matches(
     if (context == NULL || context->ledger == NULL
         || context->ledger->allocator == NULL
         || context->objects == NULL
-        || !micros_user_address_space_test_bytes_equal(
+        || !user_address_space_test_bytes_equal(
             context->ledger,
             &context->ownership_snapshot,
             sizeof(context->ownership_snapshot)
         )
-        || !micros_user_address_space_test_bytes_equal(
+        || !user_address_space_test_bytes_equal(
             context->ledger->allocator,
             &context->allocator_snapshot,
             sizeof(context->allocator_snapshot)
         )
-        || !micros_user_address_space_test_bytes_equal(
+        || !user_address_space_test_bytes_equal(
             context->objects,
             &context->objects_snapshot,
             sizeof(context->objects_snapshot)
@@ -419,8 +419,8 @@ bool micros_user_address_space_test_snapshot_matches(
         return false;
     }
     for (index = 0; index < context->tree_snapshot_count; ++index) {
-        if (!micros_user_address_space_test_bytes_equal(
-                micros_user_address_space_test_table_at(
+        if (!user_address_space_test_bytes_equal(
+                user_address_space_test_table_at(
                     context->tree_snapshot_addresses[index]
                 ),
                 &context->tree_snapshots[index],
@@ -430,7 +430,7 @@ bool micros_user_address_space_test_snapshot_matches(
         }
     }
     for (index = 0; index < context->user_snapshot_count; ++index) {
-        if (!micros_user_address_space_test_bytes_equal(
+        if (!user_address_space_test_bytes_equal(
                 micros_phys_to_virt_const(
                     context->user_snapshot_addresses[index]
                 ),
@@ -443,7 +443,7 @@ bool micros_user_address_space_test_snapshot_matches(
     return true;
 }
 
-bool micros_user_address_space_test_page_is_zero(
+bool user_address_space_test_page_is_zero(
     uint64_t physical_address
 )
 {
@@ -460,7 +460,7 @@ bool micros_user_address_space_test_page_is_zero(
     return true;
 }
 
-void micros_user_address_space_test_fill_page(
+void user_address_space_test_fill_page(
     uint64_t physical_address,
     uint64_t value
 )
@@ -474,7 +474,7 @@ void micros_user_address_space_test_fill_page(
     }
 }
 
-bool micros_user_address_space_test_frame_has_exact_owner(
+bool user_address_space_test_frame_has_exact_owner(
     const struct micros_frame_ownership *ledger,
     uint64_t physical_address,
     enum frame_owner_kind kind,

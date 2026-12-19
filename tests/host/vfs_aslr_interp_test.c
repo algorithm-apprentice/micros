@@ -31,7 +31,7 @@ static struct vfs_aslr_harness *g_h;
 
 static bool h_query_vm_maps(
     void *ctx,
-    micros_endpoint_t target,
+    endpoint_t target,
     struct vm_maps_snapshot *out
 )
 {
@@ -123,25 +123,25 @@ static bool init_harness(struct vfs_aslr_harness *h)
 
 static bool add_grant(
     struct vfs_aslr_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const void *data,
     size_t len,
     uint32_t perm,
-    micros_grant_t *out
+    grant_t *out
 )
 {
-    micros_grant_t g = vfs_test_fixture_add_application_grant(
+    grant_t g = vfs_test_fixture_add_application_grant(
         &h->vfs.fixture, ep, perm, (const uint8_t *)data, len
     );
 
-    CHECK(g != MICROS_GRANT_NONE);
+    CHECK(g != GRANT_NONE);
     *out = g;
     return true;
 }
 
 static bool dispatch_path(
     struct vfs_aslr_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint32_t msg_type,
     const char *path,
     uint32_t open_flags,
@@ -150,10 +150,10 @@ static bool dispatch_path(
 )
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, msg_type);
-    micros_grant_t g = MICROS_GRANT_NONE;
+    grant_t g = GRANT_NONE;
     size_t plen = strlen(path) + 1U;
 
-    CHECK(add_grant(h, ep, path, plen, MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(h, ep, path, plen, GRANT_PERMISSION_READ, &g));
     req.source = ep;
     req.grant = g;
     req.path_length = (uint32_t)plen;
@@ -166,7 +166,7 @@ static bool dispatch_path(
 
 static bool read_all_path(
     struct vfs_aslr_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const char *path,
     char *out,
     size_t cap,
@@ -182,10 +182,10 @@ static bool read_all_path(
     fd = act.descriptor;
     for (;;) {
         uint8_t chunk[256] = {0};
-        micros_grant_t g = MICROS_GRANT_NONE;
+        grant_t g = GRANT_NONE;
         struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_READ);
 
-        CHECK(add_grant(h, ep, chunk, sizeof(chunk), MICROS_GRANT_PERMISSION_WRITE, &g));
+        CHECK(add_grant(h, ep, chunk, sizeof(chunk), GRANT_PERMISSION_WRITE, &g));
         req.source = ep;
         req.descriptor = fd;
         req.grant = g;
@@ -217,14 +217,14 @@ static bool read_all_path(
 
 static bool write_aslr_path(
     struct vfs_aslr_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const char *text,
     enum micros_vfs_result *write_res_out
 )
 {
     struct vfs_result_action act;
     uint32_t fd;
-    micros_grant_t g = MICROS_GRANT_NONE;
+    grant_t g = GRANT_NONE;
     struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_WRITE);
 
     CHECK(dispatch_path(
@@ -236,7 +236,7 @@ static bool write_aslr_path(
         return true;
     }
     fd = act.descriptor;
-    CHECK(add_grant(h, ep, text, strlen(text), MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(h, ep, text, strlen(text), GRANT_PERMISSION_READ, &g));
     req.source = ep;
     req.descriptor = fd;
     req.grant = g;
@@ -363,11 +363,11 @@ static bool test_elf_interp_parser_and_rewriter(void)
     }
 
     /* Test request rewriting: preserves descriptor_actions, strips LD_* in secure mode. */
-    uint8_t orig_req[MICROS_SPAWN_REQUEST_SIZE_MAX];
-    uint8_t new_req[MICROS_SPAWN_REQUEST_SIZE_MAX];
+    uint8_t orig_req[SPAWN_REQUEST_SIZE_MAX];
+    uint8_t new_req[SPAWN_REQUEST_SIZE_MAX];
     const char *argv[] = {"custom_name", "arg1"};
     const char *envp[] = {"HOME=/root", "LD_LIBRARY_PATH=/tmp/evil", "LD_PRELOAD=/tmp/x.so", "PATH=/bin"};
-    struct micros_spawn_descriptor_action da[1] = {{.source = 3, .destination = 1, .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE}};
+    struct spawn_descriptor_action da[1] = {{.source = 3, .destination = 1, .operation = SPAWN_DESCRIPTOR_DUPLICATE}};
     size_t orig_sz = 0U;
     struct micros_spawn_request dec = {0};
     struct micros_spawn_request re_dec = {0};
@@ -376,15 +376,15 @@ static bool test_elf_interp_parser_and_rewriter(void)
 
     CHECK(micros_spawn_request_build(
         orig_req, sizeof(orig_req), "/persist/dynapp", argv, 2U, envp, 4U, da, 1U, &orig_sz
-    ) == MICROS_SPAWN_REQUEST_BUILD_OK);
-    CHECK(micros_spawn_request_decode(orig_req, orig_sz, &dec) == MICROS_SPAWN_REQUEST_OK);
+    ) == SPAWN_REQUEST_BUILD_OK);
+    CHECK(spawn_request_decode(orig_req, orig_sz, &dec) == SPAWN_REQUEST_OK);
 
     /* Non-secure mode keeps LD_LIBRARY_PATH and uses --exec */
     CHECK(vfs_elf_rewrite_interp_request(
         orig_req, &dec, "/lib/ld.so", false, 0U, false,
         new_req, sizeof(new_req), &new_sz, &new_sp
     ) == VFS_CONTROL_RESULT_OK);
-    CHECK(micros_spawn_request_decode(new_req, new_sz, &re_dec) == MICROS_SPAWN_REQUEST_OK);
+    CHECK(spawn_request_decode(new_req, new_sz, &re_dec) == SPAWN_REQUEST_OK);
     CHECK(re_dec.argument_count == 6U);
     CHECK(re_dec.environment_count == 4U);
     CHECK(re_dec.descriptor_action_count == 1U);
@@ -401,7 +401,7 @@ static bool test_elf_interp_parser_and_rewriter(void)
         orig_req, &dec, "/lib/ld.so", false, 0U, true,
         new_req, sizeof(new_req), &new_sz, &new_sp
     ) == VFS_CONTROL_RESULT_OK);
-    CHECK(micros_spawn_request_decode(new_req, new_sz, &re_dec) == MICROS_SPAWN_REQUEST_OK);
+    CHECK(spawn_request_decode(new_req, new_sz, &re_dec) == SPAWN_REQUEST_OK);
     CHECK(re_dec.environment_count == 2U);
     CHECK(strcmp((const char *)&new_req[re_dec.arguments[1].offset], "--exec-secure") == 0);
     CHECK(strcmp((const char *)&new_req[re_dec.environment[0].offset], "HOME=/root") == 0);
@@ -417,7 +417,7 @@ static bool test_proc_maps_and_aslr_sysctl(void)
     char buf[2048];
     size_t len = 0U;
     enum micros_vfs_result wres = VFS_RESULT_OK;
-    micros_endpoint_t ep;
+    endpoint_t ep;
     size_t pslot = 0U;
 
     CHECK(init_harness(&h));
@@ -455,7 +455,7 @@ static bool test_proc_maps_and_aslr_sysctl(void)
     CHECK(h.aslr_mode == 2U);
 
     /* Attach a second unprivileged process (alice, pid 20) via canonical attach_console */
-    micros_endpoint_t user_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 12U);
+    endpoint_t user_ep = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 12U);
     enum vfs_trusted_result trusted = VFS_TRUSTED_NO_SPACE;
     size_t user_slot = 0U;
 
@@ -487,7 +487,7 @@ static bool test_proc_maps_and_aslr_sysctl(void)
     /* CVE-2012-0056 regression: pre-open /proc/<child>/maps as alice, then elevate child
      * to setuid-root (euid=0) or setgid (rgid!=egid); read() MUST return EACCES and
      * lseek(SEEK_END) MUST return 0 without leaking live map length! */
-    micros_endpoint_t child_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 13U);
+    endpoint_t child_ep = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 13U);
     size_t child_slot = 0U;
     uint32_t held_fd = 0U;
 
@@ -508,11 +508,11 @@ static bool test_proc_maps_and_aslr_sysctl(void)
     h.vfs.state.processes[child_slot].euid = 0U;
     {
         uint8_t sink[128];
-        micros_grant_t rg = MICROS_GRANT_NONE;
+        grant_t rg = GRANT_NONE;
         struct vfs_request rreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_READ);
         struct vfs_request sreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_LSEEK);
 
-        CHECK(add_grant(&h, user_ep, sink, sizeof(sink), MICROS_GRANT_PERMISSION_WRITE, &rg));
+        CHECK(add_grant(&h, user_ep, sink, sizeof(sink), GRANT_PERMISSION_WRITE, &rg));
         rreq.source = user_ep;
         rreq.descriptor = held_fd;
         rreq.grant = rg;
@@ -538,10 +538,10 @@ static bool test_proc_maps_and_aslr_sysctl(void)
     CHECK(act.result == VFS_RESULT_ACCESS);
     {
         uint8_t sink[128];
-        micros_grant_t rg = MICROS_GRANT_NONE;
+        grant_t rg = GRANT_NONE;
         struct vfs_request rreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_READ);
 
-        CHECK(add_grant(&h, user_ep, sink, sizeof(sink), MICROS_GRANT_PERMISSION_WRITE, &rg));
+        CHECK(add_grant(&h, user_ep, sink, sizeof(sink), GRANT_PERMISSION_WRITE, &rg));
         rreq.source = user_ep;
         rreq.descriptor = held_fd;
         rreq.grant = rg;
@@ -567,7 +567,7 @@ static bool test_proc_maps_and_aslr_sysctl(void)
 
 static bool write_ramfs_file(
     struct vfs_aslr_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const char *path,
     const uint8_t *data,
     size_t len,
@@ -576,7 +576,7 @@ static bool write_ramfs_file(
 {
     struct vfs_result_action act;
     uint32_t fd;
-    micros_grant_t g = MICROS_GRANT_NONE;
+    grant_t g = GRANT_NONE;
     struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_WRITE);
 
     CHECK(dispatch_path(
@@ -585,7 +585,7 @@ static bool write_ramfs_file(
     ));
     CHECK(act.result == VFS_RESULT_OK);
     fd = act.descriptor;
-    CHECK(add_grant(h, ep, data, len, MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(h, ep, data, len, GRANT_PERMISSION_READ, &g));
     req.source = ep;
     req.descriptor = fd;
     req.grant = g;
@@ -613,13 +613,13 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
     uint8_t interp_elf[512];
     uint8_t pie_elf[512];
     uint8_t rec_elf[512];
-    uint8_t spawn_req[MICROS_SPAWN_REQUEST_SIZE_MAX];
+    uint8_t spawn_req[SPAWN_REQUEST_SIZE_MAX];
     size_t interp_sz;
     size_t pie_sz;
     size_t rec_sz;
     size_t spawn_sz = 0U;
-    micros_endpoint_t ep;
-    micros_grant_t req_grant = MICROS_GRANT_NONE;
+    endpoint_t ep;
+    grant_t req_grant = GRANT_NONE;
 
     CHECK(init_harness(&h));
     ep = h.vfs.application_endpoint;
@@ -642,8 +642,8 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
     const char *envp[] = {"PATH=/bin", "LD_LIBRARY_PATH=/tmp/evil"};
     CHECK(micros_spawn_request_build(
         spawn_req, sizeof(spawn_req), "/pie_app", argv, 2U, envp, 2U, NULL, 0U, &spawn_sz
-    ) == MICROS_SPAWN_REQUEST_BUILD_OK);
-    CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, MICROS_GRANT_PERMISSION_READ, &req_grant));
+    ) == SPAWN_REQUEST_BUILD_OK);
+    CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, GRANT_PERMISSION_READ, &req_grant));
 
     struct vfs_control_request creq = {
         .version = VFS_PROTOCOL_VERSION,
@@ -663,8 +663,8 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
     CHECK(cact.executable_size == interp_sz);
 
     struct micros_spawn_request rewritten = {0};
-    CHECK(micros_spawn_request_decode(h.vfs.state.spawn_request_bytes, cact.request_size, &rewritten)
-          == MICROS_SPAWN_REQUEST_OK);
+    CHECK(spawn_request_decode(h.vfs.state.spawn_request_bytes, cact.request_size, &rewritten)
+          == SPAWN_REQUEST_OK);
     CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.path.offset], "/lib/ld.so") == 0);
     CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.arguments[1].offset], "--exec-secure") == 0);
     CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.arguments[2].offset], "/pie_app") == 0);
@@ -690,8 +690,8 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
     const char *rargv[] = {"rec_app"};
     CHECK(micros_spawn_request_build(
         spawn_req, sizeof(spawn_req), "/rec_app", rargv, 1U, NULL, 0U, NULL, 0U, &spawn_sz
-    ) == MICROS_SPAWN_REQUEST_BUILD_OK);
-    CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, MICROS_GRANT_PERMISSION_READ, &req_grant));
+    ) == SPAWN_REQUEST_BUILD_OK);
+    CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, GRANT_PERMISSION_READ, &req_grant));
     creq.reply_token = 102U;
     creq.lifecycle_token = 2U;
     creq.request_grant = req_grant;
@@ -710,8 +710,8 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
         snprintf(fd_path, sizeof(fd_path), "/proc/self/fd/%u", exec_fd);
         CHECK(micros_spawn_request_build(
             spawn_req, sizeof(spawn_req), fd_path, argv, 2U, envp, 2U, NULL, 0U, &spawn_sz
-        ) == MICROS_SPAWN_REQUEST_BUILD_OK);
-        CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, MICROS_GRANT_PERMISSION_READ, &req_grant));
+        ) == SPAWN_REQUEST_BUILD_OK);
+        CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, GRANT_PERMISSION_READ, &req_grant));
         creq.reply_token = 103U;
         creq.lifecycle_token = 3U;
         creq.request_grant = req_grant;
@@ -720,8 +720,8 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
         CHECK(vfs_handle_control(&h.vfs.state, &creq, &h.io, &cact) == VFS_CORE_OK);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, req_grant));
         CHECK(cact.result == VFS_CONTROL_RESULT_OK);
-        CHECK(micros_spawn_request_decode(h.vfs.state.spawn_request_bytes, cact.request_size, &rewritten)
-              == MICROS_SPAWN_REQUEST_OK);
+        CHECK(spawn_request_decode(h.vfs.state.spawn_request_bytes, cact.request_size, &rewritten)
+              == SPAWN_REQUEST_OK);
         CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.arguments[1].offset],
                      "--exec-fd-secure") == 0);
         CHECK(rewritten.environment_count == 1U);
@@ -763,8 +763,8 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
         ));
         CHECK(micros_spawn_request_build(
             spawn_req, sizeof(spawn_req), "/big_pie", bargv, 2U, NULL, 0U, NULL, 0U, &spawn_sz
-        ) == MICROS_SPAWN_REQUEST_BUILD_OK);
-        CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, MICROS_GRANT_PERMISSION_READ, &req_grant));
+        ) == SPAWN_REQUEST_BUILD_OK);
+        CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, GRANT_PERMISSION_READ, &req_grant));
         creq.reply_token = 105U;
         creq.lifecycle_token = 4U;
         creq.extra = 0U;
@@ -774,8 +774,8 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, req_grant));
         CHECK(cact.result == VFS_CONTROL_RESULT_OK);
         CHECK(cact.executable_size == interp_sz);
-        CHECK(micros_spawn_request_decode(h.vfs.state.spawn_request_bytes, cact.request_size, &rewritten)
-              == MICROS_SPAWN_REQUEST_OK);
+        CHECK(spawn_request_decode(h.vfs.state.spawn_request_bytes, cact.request_size, &rewritten)
+              == SPAWN_REQUEST_OK);
         CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.path.offset], "/lib/ld.so") == 0);
         CHECK(strcmp((const char *)&h.vfs.state.spawn_request_bytes[rewritten.arguments[2].offset], "/big_pie") == 0);
         CHECK(vfs_state_validate(&h.vfs.state) == VFS_CORE_OK);
@@ -796,8 +796,8 @@ static bool test_vfs_spawn_prepare_image_pt_interp(void)
         ));
         CHECK(micros_spawn_request_build(
             spawn_req, sizeof(spawn_req), "/big_static", bargv, 1U, NULL, 0U, NULL, 0U, &spawn_sz
-        ) == MICROS_SPAWN_REQUEST_BUILD_OK);
-        CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, MICROS_GRANT_PERMISSION_READ, &req_grant));
+        ) == SPAWN_REQUEST_BUILD_OK);
+        CHECK(add_grant(&h, h.vfs.state.pm_endpoint, spawn_req, spawn_sz, GRANT_PERMISSION_READ, &req_grant));
         creq.reply_token = 107U;
         creq.lifecycle_token = 5U;
         creq.request_grant = req_grant;

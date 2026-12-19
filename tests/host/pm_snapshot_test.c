@@ -8,7 +8,7 @@ static bool test_command_name(void)
     char path[64];
     const char *arguments[] = {"tool"};
     struct pm_command_name command;
-    uint8_t request[MICROS_SPAWN_REQUEST_SIZE_MAX];
+    uint8_t request[SPAWN_REQUEST_SIZE_MAX];
     size_t request_size;
     size_t index;
 
@@ -36,7 +36,7 @@ static bool test_command_name(void)
             NULL,
             0,
             &request_size
-        ) == MICROS_SPAWN_REQUEST_BUILD_OK
+        ) == SPAWN_REQUEST_BUILD_OK
         && pm_command_name_build(
             request,
             request_size,
@@ -177,7 +177,7 @@ static bool test_snapshot_busy_is_atomic(void)
 
 static bool test_process_list_protocol(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct pm_request request;
 
     memset(&message, 0, sizeof(message));
@@ -225,7 +225,7 @@ static bool test_system_snapshot_merge_and_load_protocol(void)
     struct kernel_system_snapshot ksnap;
     uint8_t page[PM_PROCESS_LIST_BUFFER_SIZE];
     uint32_t count = 0;
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     struct pm_request req;
     const struct pm_system_snapshot_record *recs;
 
@@ -239,7 +239,7 @@ static bool test_system_snapshot_merge_and_load_protocol(void)
     ksnap.records[0].priority = 2;
     ksnap.records[0].thread_count = 1;
     ksnap.records[0].ready_linked = 0;
-    ksnap.records[0].runtime_flags = MICROS_THREAD_RTS_IPC_RECEIVE;
+    ksnap.records[0].runtime_flags = THREAD_RTS_IPC_RECEIVE;
     ksnap.records[0].rss_kib = 96;
     ksnap.records[0].name_length = 2;
     memcpy(ksnap.records[0].name, "vm", 2);
@@ -264,7 +264,7 @@ static bool test_system_snapshot_merge_and_load_protocol(void)
 
     /* Reserved uninitialized kernel slot (profile == 0) must NOT appear as a service! */
     ksnap.record_count = 4;
-    ksnap.records[3].endpoint = MICROS_ENDPOINT_NONE;
+    ksnap.records[3].endpoint = ENDPOINT_NONE;
     ksnap.records[3].privilege_profile = 0;
     ksnap.records[3].runtime_flags = 0;
 

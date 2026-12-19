@@ -76,44 +76,44 @@
 bool kernel_object_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_ENDPOINT_TEST
-bool micros_endpoint_runtime_run_self_test(void);
+bool endpoint_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_GRANT_TEST
-bool micros_grant_runtime_run_self_test(void);
+bool grant_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_IPC_TEST
-bool micros_ipc_runtime_run_self_test(void);
+bool ipc_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_IPC_ECALL_CORE_TEST
-_Noreturn void micros_ipc_ecall_core_runtime_run_self_test(void);
+_Noreturn void ipc_ecall_core_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
-_Noreturn void micros_ipc_syscall_runtime_run_self_test(void);
+_Noreturn void ipc_syscall_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_IPC_SYSCALL_PANIC_TEST
-_Noreturn void micros_ipc_syscall_panic_runtime_run_self_test(void);
+_Noreturn void ipc_syscall_panic_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_GRANT_SYSCALL_TEST
-_Noreturn void micros_grant_syscall_runtime_run_self_test(void);
+_Noreturn void grant_syscall_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_USER_RUNTIME_TEST
-_Noreturn void micros_user_runtime_runtime_run_self_test(void);
+_Noreturn void user_runtime_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_FRAME_OWNERSHIP_TEST
 bool frame_ownership_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_USER_ADDRESS_SPACE_TEST
-bool micros_user_address_space_runtime_run_self_test(void);
+bool user_address_space_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_USER_EXECUTION_TEST
-_Noreturn void micros_user_execution_runtime_run_self_test(void);
+_Noreturn void user_execution_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_SCHEDULER_TEST
-_Noreturn void micros_scheduler_runtime_run_self_test(void);
+_Noreturn void scheduler_runtime_run_self_test(void);
 #endif
 #if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
     || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
-_Noreturn void micros_scheduler_invalid_runtime_run_self_test(void);
+_Noreturn void scheduler_invalid_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_NESTED_TRAP_TEST
 void micros_nested_trap_test_trigger(void);
@@ -175,7 +175,7 @@ void boot_test_foundation(const struct boot_context *boot)
 #endif
 
 #ifdef MICROS_BUILD_FRAME_ALLOCATOR_TEST
-    if (!micros_bootstrap_memory_run_self_test(&boot->memory_map)) {
+    if (!bootstrap_memory_run_self_test(&boot->memory_map)) {
         MICROS_PANIC(boot->hart_id, "frame-allocator-test");
     }
     uart_write(
@@ -223,7 +223,7 @@ void boot_test_address_spaces(const struct boot_context *boot)
 #endif
 
 #ifdef MICROS_BUILD_USER_ADDRESS_SPACE_TEST
-    if (!micros_user_address_space_runtime_run_self_test()) {
+    if (!user_address_space_runtime_run_self_test()) {
         MICROS_PANIC(boot->hart_id, "user-address-space-test");
     }
     uart_write(
@@ -256,37 +256,37 @@ void boot_test_execution(const struct boot_context *boot)
 {
     (void)boot;
 #ifdef MICROS_BUILD_USER_EXECUTION_TEST
-    micros_user_execution_runtime_run_self_test();
+    user_execution_runtime_run_self_test();
     MICROS_PANIC(boot->hart_id, "user-execution-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_SCHEDULER_TEST
-    micros_scheduler_runtime_run_self_test();
+    scheduler_runtime_run_self_test();
     MICROS_PANIC(boot->hart_id, "scheduler-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_IPC_ECALL_CORE_TEST
-    micros_ipc_ecall_core_runtime_run_self_test();
+    ipc_ecall_core_runtime_run_self_test();
     MICROS_PANIC(boot->hart_id, "ipc-ecall-core-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
-    micros_ipc_syscall_runtime_run_self_test();
+    ipc_syscall_runtime_run_self_test();
     MICROS_PANIC(boot->hart_id, "ipc-syscall-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_IPC_SYSCALL_PANIC_TEST
-    micros_ipc_syscall_panic_runtime_run_self_test();
+    ipc_syscall_panic_runtime_run_self_test();
     MICROS_PANIC(boot->hart_id, "ipc-syscall-panic-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_GRANT_SYSCALL_TEST
-    micros_grant_syscall_runtime_run_self_test();
+    grant_syscall_runtime_run_self_test();
     MICROS_PANIC(boot->hart_id, "grant-syscall-test-returned");
 #endif
 
 #ifdef MICROS_BUILD_USER_RUNTIME_TEST
-    micros_user_runtime_runtime_run_self_test();
+    user_runtime_runtime_run_self_test();
     MICROS_PANIC(boot->hart_id, "user-runtime-test-returned");
 #endif
 }
@@ -297,7 +297,7 @@ void boot_test_services(const struct boot_context *boot)
 #if defined(MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST) \
     || defined(MICROS_BUILD_BOOTSTRAP_READY_TIMEOUT_TEST) \
     || defined(MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST)
-    micros_bootstrap_test_launch();
+    bootstrap_test_launch();
     MICROS_PANIC(boot->hart_id, "bootstrap-test-returned");
 #endif
 
@@ -357,24 +357,24 @@ void boot_test_services(const struct boot_context *boot)
     MICROS_PANIC(boot->hart_id, "irq-routing-test-returned");
 #endif
 #ifdef MICROS_BUILD_IPC_ASYNC_TEST
-    micros_ipc_async_test_run(boot->hart_id);
+    ipc_async_test_run(boot->hart_id);
 #endif
 #ifdef MICROS_BUILD_IPC_FILTER_TEST
-    micros_ipc_filter_test_run(boot->hart_id);
+    ipc_filter_test_run(boot->hart_id);
 #endif
 #ifdef MICROS_BUILD_GRANT_EXT_TEST
-    micros_grant_ext_test_run(boot->hart_id);
+    grant_ext_test_run(boot->hart_id);
 #endif
 #ifdef MICROS_BUILD_MFS_SERVICE_TEST
     mfs_service_test_launch();
 #endif
 #ifdef MICROS_BUILD_ELF_SPAWN_TEST
-    micros_elf_spawn_test_launch();
+    elf_spawn_test_launch();
     MICROS_PANIC(boot->hart_id, "elf-spawn-test-returned");
 #endif
 #if defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
     || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
-    micros_scheduler_invalid_runtime_run_self_test();
+    scheduler_invalid_runtime_run_self_test();
     MICROS_PANIC(boot->hart_id, "scheduler-invalid-test-returned");
 #endif
 }
@@ -395,7 +395,7 @@ void boot_test_objects_and_ipc(const struct boot_context *boot)
 #endif
 
 #ifdef MICROS_BUILD_ENDPOINT_TEST
-    if (!micros_endpoint_runtime_run_self_test()) {
+    if (!endpoint_runtime_run_self_test()) {
         MICROS_PANIC(boot->hart_id, "endpoint-test");
     }
     uart_write(
@@ -408,7 +408,7 @@ void boot_test_objects_and_ipc(const struct boot_context *boot)
 #endif
 
 #ifdef MICROS_BUILD_GRANT_TEST
-    if (!micros_grant_runtime_run_self_test()) {
+    if (!grant_runtime_run_self_test()) {
         MICROS_PANIC(boot->hart_id, "grant-test");
     }
     uart_write(
@@ -421,7 +421,7 @@ void boot_test_objects_and_ipc(const struct boot_context *boot)
 #endif
 
 #ifdef MICROS_BUILD_IPC_TEST
-    if (!micros_ipc_runtime_run_self_test()) {
+    if (!ipc_runtime_run_self_test()) {
         MICROS_PANIC(boot->hart_id, "ipc-test");
     }
     uart_write(

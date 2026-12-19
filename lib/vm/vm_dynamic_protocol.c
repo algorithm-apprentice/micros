@@ -71,7 +71,7 @@ void vm_user_encode_mmap_backing(
     uint32_t flags,
     uint64_t backing_key,
     uint64_t object_page_offset,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -90,7 +90,7 @@ void vm_user_encode_mmap(
     uint64_t length,
     uint32_t prot,
     uint32_t flags,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     vm_user_encode_mmap_backing(address, length, prot, flags, 0, 0, message);
@@ -99,7 +99,7 @@ void vm_user_encode_mmap(
 void vm_user_encode_munmap(
     uint64_t address,
     uint64_t length,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -113,7 +113,7 @@ void vm_user_encode_mprotect(
     uint64_t address,
     uint64_t length,
     uint32_t prot,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -125,13 +125,13 @@ void vm_user_encode_mprotect(
 }
 
 void vm_user_encode_populate_page_for(
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     uint64_t virtual_address,
     uint32_t grant,
     uint32_t flags,
     uint64_t backing_key,
     uint64_t file_page_index,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -149,7 +149,7 @@ void vm_user_encode_populate_page(
     uint64_t virtual_address,
     uint32_t grant,
     uint32_t flags,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     vm_user_encode_populate_page_for(0, virtual_address, grant, flags, 0, 0, message);
@@ -158,7 +158,7 @@ void vm_user_encode_populate_page(
 void vm_user_encode_msync_check(
     uint64_t address,
     uint64_t length,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -169,10 +169,10 @@ void vm_user_encode_msync_check(
 }
 
 void vm_user_encode_authorize_shared(
-    micros_endpoint_t caller_endpoint,
+    endpoint_t caller_endpoint,
     uint64_t backing_key,
     uint32_t max_prot,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -186,7 +186,7 @@ void vm_user_encode_authorize_shared(
 void vm_user_encode_mlock(
     uint64_t address,
     uint64_t length,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -199,7 +199,7 @@ void vm_user_encode_mlock(
 void vm_user_encode_munlock(
     uint64_t address,
     uint64_t length,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -211,7 +211,7 @@ void vm_user_encode_munlock(
 
 void vm_user_encode_mlockall(
     uint32_t flags,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -221,7 +221,7 @@ void vm_user_encode_mlockall(
 }
 
 void vm_user_encode_munlockall(
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -230,10 +230,10 @@ void vm_user_encode_munlockall(
 }
 
 void vm_user_encode_query_maps(
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     uint32_t grant,
     uint32_t snapshot_size,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -247,7 +247,7 @@ void vm_user_encode_query_maps(
 void vm_user_encode_aslr_ctl(
     uint32_t op,
     uint32_t mode,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -261,7 +261,7 @@ void vm_user_encode_swap_ctl(
     uint32_t op,
     uint32_t grant_or_val,
     uint32_t length,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -277,7 +277,7 @@ void vm_user_encode_swap_ctl_chunk(
     uint32_t byte_length,
     uint32_t start_slot,
     uint32_t total_slots,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -291,7 +291,7 @@ void vm_user_encode_swap_ctl_chunk(
 }
 
 enum vm_user_result vm_user_decode_request(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct vm_user_request *request
 )
 {
@@ -395,7 +395,7 @@ void vm_user_encode_reply(
     uint32_t command,
     enum vm_user_result result,
     uint64_t address,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     clear_bytes(message, sizeof(*message));
@@ -407,7 +407,7 @@ void vm_user_encode_reply(
 }
 
 bool vm_user_decode_reply(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct vm_user_reply *reply
 )
 {

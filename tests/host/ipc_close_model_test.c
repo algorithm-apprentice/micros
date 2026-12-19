@@ -76,7 +76,7 @@ struct close_model_scenario {
     uint32_t seed;
     size_t case_index;
     enum close_scenario_operation operation;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_thread actor_snapshot;
     struct micros_thread peer_snapshot;
     uint64_t event_mask;
@@ -119,13 +119,13 @@ static bool prepare_foreign_send_case(
 {
     scenario->actor_should_fail = true;
     if (
-        micros_ipc_send(
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[1],
             fixture->endpoints[0],
             &scenario->message
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return close_scenario_fail(
             fixture,
@@ -145,14 +145,14 @@ static bool prepare_foreign_call_case(
 {
                 scenario->actor_should_fail = true;
                 if (
-                    micros_ipc_call(
+                    ipc_call(
                         &fixture->registry,
                         &fixture->objects,
                         fixture->primary_threads[1],
                         fixture->endpoints[0],
                         &scenario->message,
                         (uintptr_t)&scenario->message
-    ) != MICROS_IPC_OK
+    ) != IPC_OK
                 ) {
                     return close_scenario_fail(
                         fixture,
@@ -172,13 +172,13 @@ static bool prepare_specific_receive_case(
 {
     scenario->actor_should_fail = true;
     if (
-        micros_ipc_receive(
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[1],
             fixture->endpoints[0],
             UINT64_C(0x61000000)
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return close_scenario_fail(
             fixture,
@@ -197,13 +197,13 @@ static bool prepare_any_receive_case(
 )
 {
     if (
-        micros_ipc_receive(
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[1],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x61000000)
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return close_scenario_fail(
             fixture,
@@ -222,13 +222,13 @@ static bool prepare_closing_send_case(
 )
 {
     if (
-        micros_ipc_send(
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[0],
             fixture->endpoints[1],
             &scenario->message
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
         || !ipc_close_test_hold_thread_for_close(fixture, fixture->primary_threads[0])
     ) {
         return close_scenario_fail(
@@ -249,20 +249,20 @@ static bool prepare_staged_send_case(
 {
     scenario->staged_close_blocked = true;
     if (
-        micros_ipc_receive(
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[1],
             fixture->endpoints[0],
             UINT64_C(0x61000000)
-        ) != MICROS_IPC_OK
-        || micros_ipc_send(
+        ) != IPC_OK
+        || ipc_send(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[0],
             fixture->endpoints[1],
             &scenario->message
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
         || !ipc_close_test_hold_thread_for_close(fixture, fixture->primary_threads[0])
     ) {
         return close_scenario_fail(
@@ -282,13 +282,13 @@ static bool prepare_notification_from_closing_case(
 )
 {
     if (
-        micros_ipc_notify(
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[0],
             fixture->endpoints[1],
             scenario->event_mask
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
         || !ipc_close_test_hold_thread_for_close(fixture, fixture->primary_threads[0])
     ) {
         return close_scenario_fail(
@@ -308,13 +308,13 @@ static bool prepare_notification_to_closing_case(
 )
 {
     if (
-        micros_ipc_notify(
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[1],
             fixture->endpoints[0],
             scenario->event_mask
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return close_scenario_fail(
             fixture,
@@ -368,7 +368,7 @@ static bool close_and_validate_model_endpoint(
         if (
             !ipc_close_test_expect_close_failure_unchanged(
                 fixture,
-                MICROS_IPC_ERROR_STATE,
+                IPC_ERROR_STATE,
                 fixture->endpoints[0]
             )
             || !ipc_close_test_clear_staged_delivery(fixture, fixture->primary_threads[1])
@@ -385,11 +385,11 @@ static bool close_and_validate_model_endpoint(
             fixture->objects.threads[fixture->primary_threads[1].slot];
     }
     if (
-        micros_ipc_endpoint_close(
+        ipc_endpoint_close(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[0]
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return close_scenario_fail(
             fixture,
@@ -402,11 +402,11 @@ static bool close_and_validate_model_endpoint(
     if (
         !ipc_close_test_closing_thread_is_detached(fixture, fixture->primary_threads[0])
         || fixture->registry.endpoints[fixture->processes[0].slot].state
-            != MICROS_ENDPOINT_STATE_FREE
-        || micros_endpoint_registry_validate_objects(
+            != ENDPOINT_STATE_FREE
+        || endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         return close_scenario_fail(
             fixture,

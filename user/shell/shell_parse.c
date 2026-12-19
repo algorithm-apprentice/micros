@@ -45,7 +45,7 @@ enum micros_shell_parse_result micros_shell_parse_line(
         }
         if (
             candidate.argument_count
-                == MICROS_SPAWN_ARGUMENT_CAPACITY
+                == SPAWN_ARGUMENT_CAPACITY
         ) {
             return MICROS_SHELL_PARSE_SYNTAX;
         }
@@ -69,7 +69,7 @@ enum micros_shell_parse_result micros_shell_parse_line(
 
 enum micros_shell_resolve_result micros_shell_resolve_path(
     const char *command,
-    char path[MICROS_SPAWN_PATH_SIZE_MAX]
+    char path[SPAWN_PATH_SIZE_MAX]
 )
 {
     bool slash = false;
@@ -81,7 +81,7 @@ enum micros_shell_resolve_result micros_shell_resolve_path(
         || path == NULL
         || !micros_text_length(
             command,
-            MICROS_SPAWN_STRING_SIZE_MAX,
+            SPAWN_STRING_SIZE_MAX,
             &length
         )
         || length == 0

@@ -19,8 +19,8 @@ struct tty_handoff_context *tty_handoff_context(void)
 }
 
 enum tty_handoff_error tty_handoff_runtime_prepare(
-    const struct micros_bootstrap_binding *binding,
-    const struct micros_bootstrap_manifest_entry *entry
+    const struct bootstrap_binding *binding,
+    const struct bootstrap_manifest_entry *entry
 )
 {
     struct micros_tty_handoff_runtime_state candidate;
@@ -39,7 +39,7 @@ enum tty_handoff_error tty_handoff_runtime_prepare(
         || !tty_handoff_endpoint_matches_process(binding->endpoint, binding->process)
         || binding->root == 0U
         || (binding->root % SV39_PAGE_SIZE) != 0U
-        || binding->thread.slot >= MICROS_THREAD_CAPACITY
+        || binding->thread.slot >= THREAD_CAPACITY
         || binding->thread.generation == 0U
         || entry->image_id == 0U
         || entry->profile_id != MICROS_PRIVILEGE_PROFILE_TTY
@@ -67,7 +67,7 @@ enum tty_handoff_error tty_handoff_runtime_prepare(
 }
 
 enum tty_handoff_error tty_handoff_runtime_bind_bootstrap(
-    const struct micros_bootstrap_control_state *bootstrap
+    const struct bootstrap_control_state *bootstrap
 )
 {
     if (bootstrap == NULL) {
@@ -405,7 +405,7 @@ void tty_handoff_runtime_prepare_reincarnate(void)
 void tty_handoff_runtime_rotate_identity(
     struct micros_process_handle process,
     struct micros_thread_handle thread,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     struct micros_tty_handoff_runtime_state *state = &context_state.tty_handoff_state;

@@ -766,13 +766,13 @@ static enum micros_vfs_result backing_node_read_block(
         || io->backend_grant_create == NULL || io->backend_grant_revoke == NULL) {
         return VFS_RESULT_IO;
     }
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
 
     vfs_zero_bytes(vfs_blk_grant_page, BLK_CRYPT_BLOCK_SIZE);
     if (io->backend_grant_create(
             io->context, state->ramfs_endpoint, vfs_blk_grant_page,
-            BLK_CRYPT_BLOCK_SIZE, MICROS_GRANT_PERMISSION_WRITE, &grant
-        ) != VFS_BACKEND_GRANT_OK || grant == MICROS_GRANT_NONE) {
+            BLK_CRYPT_BLOCK_SIZE, GRANT_PERMISSION_WRITE, &grant
+        ) != VFS_BACKEND_GRANT_OK || grant == GRANT_NONE) {
         return VFS_RESULT_NO_SPACE;
     }
     vfs_blk_ramfs_req.grant = grant;
@@ -830,13 +830,13 @@ static enum micros_vfs_result backing_node_write_block(
         || io->backend_grant_create == NULL || io->backend_grant_revoke == NULL) {
         return VFS_RESULT_IO;
     }
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
 
     vfs_copy_bytes(vfs_blk_grant_page, in_block, BLK_CRYPT_BLOCK_SIZE);
     if (io->backend_grant_create(
             io->context, state->ramfs_endpoint, vfs_blk_grant_page,
-            BLK_CRYPT_BLOCK_SIZE, MICROS_GRANT_PERMISSION_READ, &grant
-        ) != VFS_BACKEND_GRANT_OK || grant == MICROS_GRANT_NONE) {
+            BLK_CRYPT_BLOCK_SIZE, GRANT_PERMISSION_READ, &grant
+        ) != VFS_BACKEND_GRANT_OK || grant == GRANT_NONE) {
         return VFS_RESULT_NO_SPACE;
     }
     vfs_blk_ramfs_req.grant = grant;
@@ -1454,7 +1454,7 @@ enum vfs_core_error vfs_blk_handle_rw(
     enum micros_vfs_result range_res = VFS_RESULT_OK;
     if (vfs_validate_application_range(
             request, io,
-            is_write ? MICROS_GRANT_PERMISSION_READ : MICROS_GRANT_PERMISSION_WRITE,
+            is_write ? GRANT_PERMISSION_READ : GRANT_PERMISSION_WRITE,
             &range_res
         ) != VFS_CORE_OK) {
         return VFS_CORE_ERROR_INVARIANT;
@@ -1707,7 +1707,7 @@ enum vfs_core_error vfs_blk_handle_blkctl(
         || request->target_descriptor != 0U || request->command != 0U || request->argument != 0U
         || request->seek_offset != 0 || request->flags != 0U
         || request->path_length != sizeof(*w)
-        || request->grant == 0U || request->grant == MICROS_GRANT_NONE
+        || request->grant == 0U || request->grant == GRANT_NONE
         || UINT64_MAX - request->grant_offset < sizeof(*w)
     ) {
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);

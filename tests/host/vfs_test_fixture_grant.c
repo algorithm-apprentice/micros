@@ -5,8 +5,8 @@
 static const struct vfs_test_application_grant *
 resolve_application_grant(
     const struct vfs_test_fixture *fixture,
-    micros_endpoint_t endpoint,
-    micros_grant_t grant,
+    endpoint_t endpoint,
+    grant_t grant,
     uint64_t offset,
     size_t length,
     uint32_t permission
@@ -35,8 +35,8 @@ resolve_application_grant(
 
 struct vfs_test_backend_grant *vfs_test_fixture_lookup_backend_grant(
     struct vfs_test_fixture *fixture,
-    micros_grant_t grant,
-    micros_endpoint_t endpoint,
+    grant_t grant,
+    endpoint_t endpoint,
     uint32_t permission,
     size_t length
 )
@@ -48,7 +48,7 @@ struct vfs_test_backend_grant *vfs_test_fixture_lookup_backend_grant(
     }
     slot = grant - UINT32_C(0x100);
     if (
-        slot >= MICROS_GRANT_CAPACITY
+        slot >= GRANT_CAPACITY
         || !fixture->backend_grants[slot].active
         || fixture->backend_grants[slot].endpoint != endpoint
         || (
@@ -64,8 +64,8 @@ struct vfs_test_backend_grant *vfs_test_fixture_lookup_backend_grant(
 
 enum vfs_client_result vfs_test_fixture_client_validate(
     void *context,
-    micros_endpoint_t endpoint,
-    micros_grant_t grant,
+    endpoint_t endpoint,
+    grant_t grant,
     uint64_t offset,
     size_t length,
     uint32_t permission
@@ -92,8 +92,8 @@ enum vfs_client_result vfs_test_fixture_client_validate(
 enum vfs_client_result vfs_test_fixture_client_copy(
     void *context,
     enum vfs_client_direction direction,
-    micros_endpoint_t endpoint,
-    micros_grant_t grant,
+    endpoint_t endpoint,
+    grant_t grant,
     uint64_t offset,
     uint8_t *local,
     size_t length
@@ -113,8 +113,8 @@ enum vfs_client_result vfs_test_fixture_client_copy(
         offset,
         length,
         direction == VFS_CLIENT_FROM_APPLICATION
-            ? MICROS_GRANT_PERMISSION_READ
-            : MICROS_GRANT_PERMISSION_WRITE
+            ? GRANT_PERMISSION_READ
+            : GRANT_PERMISSION_WRITE
     );
     if (record == NULL) {
         return VFS_CLIENT_REJECTED;
@@ -134,11 +134,11 @@ enum vfs_client_result vfs_test_fixture_client_copy(
 enum vfs_backend_grant_result
 vfs_test_fixture_backend_grant_create(
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint8_t *local,
     size_t length,
     uint32_t permission,
-    micros_grant_t *grant
+    grant_t *grant
 )
 {
     struct vfs_test_fixture *fixture = context;
@@ -153,7 +153,7 @@ vfs_test_fixture_backend_grant_create(
             (
                 endpoint == fixture->vm_endpoint
                 && (
-                    permission != MICROS_GRANT_PERMISSION_READ
+                    permission != GRANT_PERMISSION_READ
                     || length
                         > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
                 )
@@ -163,9 +163,9 @@ vfs_test_fixture_backend_grant_create(
                 && (
                     length > VFS_TRANSFER_MAX
                     || (
-                        permission != MICROS_GRANT_PERMISSION_READ
+                        permission != GRANT_PERMISSION_READ
                         && permission
-                            != MICROS_GRANT_PERMISSION_WRITE
+                            != GRANT_PERMISSION_WRITE
                     )
                 )
             )
@@ -187,11 +187,11 @@ vfs_test_fixture_backend_grant_create(
             && fixture->backend_create_calls
                 == fixture->backend_capacity_on_create_call
         )
-        || fixture->backend_grant_count >= MICROS_GRANT_CAPACITY
+        || fixture->backend_grant_count >= GRANT_CAPACITY
     ) {
         return VFS_BACKEND_GRANT_CAPACITY;
     }
-    for (slot = 0; slot < MICROS_GRANT_CAPACITY; ++slot) {
+    for (slot = 0; slot < GRANT_CAPACITY; ++slot) {
         if (!fixture->backend_grants[slot].active) {
             fixture->backend_grants[slot] =
                 (struct vfs_test_backend_grant){
@@ -202,7 +202,7 @@ vfs_test_fixture_backend_grant_create(
                     .permission = permission,
                 };
             ++fixture->backend_grant_count;
-            *grant = (micros_grant_t)(
+            *grant = (grant_t)(
                 UINT32_C(0x100) + slot
             );
             return VFS_BACKEND_GRANT_OK;
@@ -213,7 +213,7 @@ vfs_test_fixture_backend_grant_create(
 
 enum vfs_backend_status vfs_test_fixture_backend_grant_revoke(
     void *context,
-    micros_grant_t grant
+    grant_t grant
 )
 {
     struct vfs_test_fixture *fixture = context;
@@ -228,7 +228,7 @@ enum vfs_backend_status vfs_test_fixture_backend_grant_revoke(
     }
     slot = grant - UINT32_C(0x100);
     if (
-        slot >= MICROS_GRANT_CAPACITY
+        slot >= GRANT_CAPACITY
         || !fixture->backend_grants[slot].active
     ) {
         return VFS_BACKEND_INVARIANT;
@@ -242,9 +242,9 @@ enum vfs_backend_status vfs_test_fixture_backend_grant_revoke(
     return VFS_BACKEND_OK;
 }
 
-micros_grant_t vfs_test_fixture_add_application_grant(
+grant_t vfs_test_fixture_add_application_grant(
     struct vfs_test_fixture *fixture,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint32_t permission,
     const uint8_t *bytes,
     size_t length
@@ -253,7 +253,7 @@ micros_grant_t vfs_test_fixture_add_application_grant(
     size_t slot;
 
     if (length > VFS_TRANSFER_MAX) {
-        return MICROS_GRANT_NONE;
+        return GRANT_NONE;
     }
     for (
         slot = 0;
@@ -273,15 +273,15 @@ micros_grant_t vfs_test_fixture_add_application_grant(
                     length
                 );
             }
-            return (micros_grant_t)(slot + 1);
+            return (grant_t)(slot + 1);
         }
     }
-    return MICROS_GRANT_NONE;
+    return GRANT_NONE;
 }
 
 bool vfs_test_fixture_revoke_application_grant(
     struct vfs_test_fixture *fixture,
-    micros_grant_t grant
+    grant_t grant
 )
 {
     if (
@@ -301,7 +301,7 @@ bool vfs_test_fixture_revoke_application_grant(
 
 uint8_t *vfs_test_fixture_application_bytes(
     struct vfs_test_fixture *fixture,
-    micros_grant_t grant
+    grant_t grant
 )
 {
     if (
@@ -317,7 +317,7 @@ uint8_t *vfs_test_fixture_application_bytes(
 const struct vfs_test_backend_grant *
 vfs_test_fixture_backend_grant(
     const struct vfs_test_fixture *fixture,
-    micros_grant_t grant
+    grant_t grant
 )
 {
     size_t slot;
@@ -327,7 +327,7 @@ vfs_test_fixture_backend_grant(
     }
     slot = grant - UINT32_C(0x100);
     if (
-        slot >= MICROS_GRANT_CAPACITY
+        slot >= GRANT_CAPACITY
         || !fixture->backend_grants[slot].active
     ) {
         return NULL;

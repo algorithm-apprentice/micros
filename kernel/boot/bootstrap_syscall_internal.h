@@ -7,27 +7,27 @@
 _Noreturn void bootstrap_syscall_fail_active_bootstrap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_bootstrap_diagnostic_reason reason,
+    enum bootstrap_diagnostic_reason reason,
     uint32_t service_id,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 );
 
 enum micros_syscall_return bootstrap_syscall_return_result(
     struct micros_trap_frame *frame,
-    enum micros_syscall_abi_result result
+    enum syscall_abi_result result
 );
 
-enum micros_syscall_abi_result bootstrap_syscall_map_bootstrap_error(
-    enum micros_bootstrap_error error,
+enum syscall_abi_result bootstrap_syscall_map_bootstrap_error(
+    enum bootstrap_error error,
     bool endpoint_identity
 );
 
 bool bootstrap_syscall_root_is_owned(
-    const struct micros_bootstrap_binding *binding
+    const struct bootstrap_binding *binding
 );
 
 bool bootstrap_syscall_role_gate_ready(
-    const struct micros_bootstrap_control_state *state,
+    const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     uint32_t service_id,
@@ -38,8 +38,8 @@ enum micros_syscall_return bootstrap_syscall_handle_console_begin(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
-    const struct micros_bootstrap_control_request *request,
-    struct micros_bootstrap_control_state *state,
+    const struct bootstrap_control_request *request,
+    struct bootstrap_control_state *state,
     struct micros_endpoint_registry *registry
 );
 
@@ -47,8 +47,8 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
-    const struct micros_bootstrap_control_request *request,
-    struct micros_bootstrap_control_state *state,
+    const struct bootstrap_control_request *request,
+    struct bootstrap_control_state *state,
     struct micros_endpoint_registry *registry
 );
 

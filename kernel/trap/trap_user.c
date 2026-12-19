@@ -15,8 +15,8 @@ static void trap_capture_user_context(
 )
 {
     if (
-        micros_scheduler_user_trap_enter(hart, frame)
-            != MICROS_SCHEDULER_OK
+        scheduler_user_trap_enter(hart, frame)
+            != SCHEDULER_OK
     ) {
         trap_fail_active_bootstrap_service_trap(hart);
         TRAP_PANIC(
@@ -27,8 +27,8 @@ static void trap_capture_user_context(
     }
     trap_test_hooks_pre_capture(hart, frame);
     if (
-        micros_user_execution_capture_trap(hart, frame)
-            != MICROS_USER_EXECUTION_OK
+        user_execution_capture_trap(hart, frame)
+            != USER_EXECUTION_OK
     ) {
         trap_fail_active_bootstrap_service_trap(hart);
         TRAP_PANIC(
@@ -167,8 +167,8 @@ void trap_handle_user_trap(
             hart->reschedule_pending = true;
         }
         if (
-            micros_scheduler_select_user_return(hart, frame)
-                != MICROS_SCHEDULER_OK
+            scheduler_select_user_return(hart, frame)
+                != SCHEDULER_OK
         ) {
             TRAP_PANIC(
                 hart->hardware_id,
@@ -210,8 +210,8 @@ void trap_handle_user_trap(
         return;
     }
     if (
-        micros_scheduler_select_user_return(hart, frame)
-            != MICROS_SCHEDULER_OK
+        scheduler_select_user_return(hart, frame)
+            != SCHEDULER_OK
     ) {
         TRAP_PANIC(
             hart->hardware_id,

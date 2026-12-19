@@ -2,5 +2,5 @@
 
 _Noreturn void sched_service_test_launch(void)
 {
-    micros_bootstrap_runtime_launch(&sched_test_runtime_config);
+    bootstrap_runtime_launch(&sched_test_runtime_config);
 }

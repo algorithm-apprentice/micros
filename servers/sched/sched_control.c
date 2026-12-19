@@ -15,12 +15,12 @@ micros_runtime_result_t sched_control_attach_syscall(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_SCHED_CONTROL
+        SYSCALL_ABI_SCHED_CONTROL
     );
 }
 
 micros_runtime_result_t sched_control_set_policy_syscall(
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     uint8_t priority,
     uint64_t quantum_counter_ticks,
     uint32_t flags
@@ -34,7 +34,7 @@ micros_runtime_result_t sched_control_set_policy_syscall(
         flags,
         0,
         0,
-        MICROS_SYSCALL_ABI_SCHED_CONTROL
+        SYSCALL_ABI_SCHED_CONTROL
     );
 }
 
@@ -43,7 +43,7 @@ micros_runtime_result_t sched_control_poll_event_syscall(
 )
 {
     if (event_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         SCHED_CONTROL_POLL_EVENT,
@@ -53,7 +53,7 @@ micros_runtime_result_t sched_control_poll_event_syscall(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_SCHED_CONTROL
+        SYSCALL_ABI_SCHED_CONTROL
     );
 }
 
@@ -67,7 +67,7 @@ micros_runtime_result_t sched_control_detach_syscall(void)
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_SCHED_CONTROL
+        SYSCALL_ABI_SCHED_CONTROL
     );
 }
 
@@ -76,7 +76,7 @@ micros_runtime_result_t sched_control_query_load_syscall(
 )
 {
     if (info_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         SCHED_CONTROL_QUERY_LOAD,
@@ -86,7 +86,7 @@ micros_runtime_result_t sched_control_query_load_syscall(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_SCHED_CONTROL
+        SYSCALL_ABI_SCHED_CONTROL
     );
 }
 
@@ -95,7 +95,7 @@ micros_runtime_result_t sched_control_perf_query_syscall(
 )
 {
     if (snap_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         SCHED_CONTROL_PERF_QUERY,
@@ -105,7 +105,7 @@ micros_runtime_result_t sched_control_perf_query_syscall(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_SCHED_CONTROL
+        SYSCALL_ABI_SCHED_CONTROL
     );
 }
 
@@ -113,7 +113,7 @@ micros_runtime_result_t sched_control_perf_control_syscall(
     uint32_t op,
     uint32_t period_ticks,
     uint32_t flags,
-    micros_endpoint_t target_endpoint
+    endpoint_t target_endpoint
 )
 {
     return micros_runtime_raw_syscall(
@@ -124,7 +124,7 @@ micros_runtime_result_t sched_control_perf_control_syscall(
         target_endpoint,
         0,
         0,
-        MICROS_SYSCALL_ABI_SCHED_CONTROL
+        SYSCALL_ABI_SCHED_CONTROL
     );
 }
 
@@ -134,7 +134,7 @@ micros_runtime_result_t sched_control_perf_drain_syscall(
 )
 {
     if (batch_out == NULL || max_samples == 0U || max_samples > PERF_DRAIN_MAX) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         SCHED_CONTROL_PERF_DRAIN,
@@ -144,7 +144,7 @@ micros_runtime_result_t sched_control_perf_drain_syscall(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_SCHED_CONTROL
+        SYSCALL_ABI_SCHED_CONTROL
     );
 }
 
@@ -153,7 +153,7 @@ micros_runtime_result_t sched_control_lockstat_syscall(
 )
 {
     if (snap_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         SCHED_CONTROL_LOCKSTAT,
@@ -163,6 +163,6 @@ micros_runtime_result_t sched_control_lockstat_syscall(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_SCHED_CONTROL
+        SYSCALL_ABI_SCHED_CONTROL
     );
 }

@@ -25,11 +25,11 @@ bool kernel_object_test_model_process_create(
 
     iteration->slot = kernel_object_test_model_lowest_free_process(model);
     iteration->expected = (
-        iteration->slot == MICROS_PROCESS_CAPACITY
+        iteration->slot == PROCESS_CAPACITY
             ? KERNEL_OBJECT_ERROR_EXHAUSTED
             : KERNEL_OBJECT_OK
     );
-    iteration->actual = micros_process_create(fixture, &output);
+    iteration->actual = process_create(fixture, &output);
     if (
         !kernel_object_test_model_reports_expected_error(
             iteration->expected,
@@ -69,7 +69,7 @@ bool kernel_object_test_model_process_release(
 {
     struct micros_process_handle handle;
 
-    iteration->slot = (iteration->value >> 8) % MICROS_PROCESS_CAPACITY;
+    iteration->slot = (iteration->value >> 8) % PROCESS_CAPACITY;
     handle = kernel_object_test_model_process_handle(model, iteration->slot);
     if (!model->processes[iteration->slot].live) {
         iteration->expected = KERNEL_OBJECT_ERROR_STALE;
@@ -81,7 +81,7 @@ bool kernel_object_test_model_process_release(
     } else {
         iteration->expected = KERNEL_OBJECT_OK;
     }
-    iteration->actual = micros_process_release(fixture, handle);
+    iteration->actual = process_release(fixture, handle);
     if (
         !kernel_object_test_model_reports_expected_error(
             iteration->expected,
@@ -108,7 +108,7 @@ bool kernel_object_test_model_thread_create(
 )
 {
     size_t owner_slot =
-        (iteration->value >> 8) % MICROS_PROCESS_CAPACITY;
+        (iteration->value >> 8) % PROCESS_CAPACITY;
     struct micros_process_handle owner =
         kernel_object_test_model_process_handle(model, owner_slot);
     struct micros_thread_handle output = {
@@ -123,12 +123,12 @@ bool kernel_object_test_model_thread_create(
         model->processes[owner_slot].thread_count >= 3
     ) {
         iteration->expected = KERNEL_OBJECT_ERROR_THREAD_LIMIT;
-    } else if (iteration->slot == MICROS_THREAD_CAPACITY) {
+    } else if (iteration->slot == THREAD_CAPACITY) {
         iteration->expected = KERNEL_OBJECT_ERROR_EXHAUSTED;
     } else {
         iteration->expected = KERNEL_OBJECT_OK;
     }
-    iteration->actual = micros_thread_create(fixture, owner, &output);
+    iteration->actual = thread_create(fixture, owner, &output);
     if (
         !kernel_object_test_model_reports_expected_error(
             iteration->expected,
@@ -170,7 +170,7 @@ bool kernel_object_test_model_thread_release(
 {
     struct micros_thread_handle handle;
 
-    iteration->slot = (iteration->value >> 8) % MICROS_THREAD_CAPACITY;
+    iteration->slot = (iteration->value >> 8) % THREAD_CAPACITY;
     handle = kernel_object_test_model_thread_handle(model, iteration->slot);
     if (!model->threads[iteration->slot].live) {
         iteration->expected = KERNEL_OBJECT_ERROR_STALE;
@@ -179,7 +179,7 @@ bool kernel_object_test_model_thread_release(
     } else {
         iteration->expected = KERNEL_OBJECT_OK;
     }
-    iteration->actual = micros_thread_release(fixture, handle);
+    iteration->actual = thread_release(fixture, handle);
     if (
         !kernel_object_test_model_reports_expected_error(
             iteration->expected,
@@ -221,7 +221,7 @@ bool kernel_object_test_model_address_space_attach(
     struct micros_process_handle handle;
     uintptr_t root;
 
-    iteration->slot = (iteration->value >> 8) % MICROS_PROCESS_CAPACITY;
+    iteration->slot = (iteration->value >> 8) % PROCESS_CAPACITY;
     handle = kernel_object_test_model_process_handle(model, iteration->slot);
     root = ((uintptr_t)iteration->slot + 1) * UINT64_C(0x1000);
     if (!model->processes[iteration->slot].live) {
@@ -233,7 +233,7 @@ bool kernel_object_test_model_address_space_attach(
     } else {
         iteration->expected = KERNEL_OBJECT_OK;
     }
-    iteration->actual = micros_process_attach_address_space(
+    iteration->actual = process_attach_address_space(
         fixture,
         handle,
         root
@@ -264,7 +264,7 @@ bool kernel_object_test_model_address_space_detach(
     struct micros_process_handle handle;
     uintptr_t expected_root;
 
-    iteration->slot = (iteration->value >> 8) % MICROS_PROCESS_CAPACITY;
+    iteration->slot = (iteration->value >> 8) % PROCESS_CAPACITY;
     handle = kernel_object_test_model_process_handle(model, iteration->slot);
     expected_root =
         model->processes[iteration->slot].address_space_root;
@@ -283,7 +283,7 @@ bool kernel_object_test_model_address_space_detach(
             iteration->expected = KERNEL_OBJECT_OK;
         }
     }
-    iteration->actual = micros_process_detach_address_space(
+    iteration->actual = process_detach_address_space(
         fixture,
         handle,
         expected_root
@@ -317,12 +317,12 @@ bool kernel_object_test_model_context_attach(
     uintptr_t stack_bottom;
     uintptr_t stack_top;
 
-    iteration->slot = (iteration->value >> 8) % MICROS_THREAD_CAPACITY;
+    iteration->slot = (iteration->value >> 8) % THREAD_CAPACITY;
     handle = kernel_object_test_model_thread_handle(model, iteration->slot);
     stack_bottom = UINT64_C(0x01000000)
         + (iteration->slot * UINT64_C(0x00008000));
     stack_top = stack_bottom
-        + MICROS_THREAD_KERNEL_STACK_SIZE;
+        + THREAD_KERNEL_STACK_SIZE;
     if (!model->threads[iteration->slot].live) {
         iteration->expected = KERNEL_OBJECT_ERROR_STALE;
     } else if (model->threads[iteration->slot].context_attached) {
@@ -330,7 +330,7 @@ bool kernel_object_test_model_context_attach(
     } else {
         iteration->expected = KERNEL_OBJECT_OK;
     }
-    iteration->actual = micros_thread_attach_execution_context(
+    iteration->actual = thread_attach_execution_context(
         fixture,
         handle,
         stack_bottom,
@@ -366,7 +366,7 @@ bool kernel_object_test_model_context_detach(
 {
     struct micros_thread_handle handle;
 
-    iteration->slot = (iteration->value >> 8) % MICROS_THREAD_CAPACITY;
+    iteration->slot = (iteration->value >> 8) % THREAD_CAPACITY;
     handle = kernel_object_test_model_thread_handle(model, iteration->slot);
     if (!model->threads[iteration->slot].live) {
         iteration->expected = KERNEL_OBJECT_ERROR_STALE;
@@ -375,7 +375,7 @@ bool kernel_object_test_model_context_detach(
     } else {
         iteration->expected = KERNEL_OBJECT_OK;
     }
-    iteration->actual = micros_thread_detach_execution_context(
+    iteration->actual = thread_detach_execution_context(
         fixture,
         handle
     );

@@ -519,7 +519,7 @@ static bool pty_waiter_is_owned(const struct micros_vfs_state *state, size_t slo
         || !vfs_reference_is_valid(process->descriptors[fd], VFS_OPEN_FILE_CAPACITY)
         || process->state != VFS_PROCESS_ACTIVE || process->endpoint != waiter->endpoint
         || waiter->reply_token == 0 || waiter->count == 0
-        || waiter->count > VFS_TRANSFER_MAX || waiter->grant == 0 || waiter->grant == MICROS_GRANT_NONE
+        || waiter->count > VFS_TRANSFER_MAX || waiter->grant == 0 || waiter->grant == GRANT_NONE
         || waiter->count > UINT64_MAX - waiter->grant_offset || waiter->committed >= waiter->count
         || (waiter->waiting_for_input_space && waiter->queue != VFS_PTY_MASTER_WRITE)
         || (pty_read_queue(waiter->queue) && waiter->committed != 0)
@@ -683,7 +683,7 @@ enum vfs_core_error vfs_pty_transfer(
         : (read ? VFS_PTY_SLAVE_READ : VFS_PTY_SLAVE_WRITE);
     enum micros_vfs_result result;
     enum vfs_core_error error = vfs_validate_application_range(request, io,
-        read ? MICROS_GRANT_PERMISSION_WRITE : MICROS_GRANT_PERMISSION_READ, &result);
+        read ? GRANT_PERMISSION_WRITE : GRANT_PERMISSION_READ, &result);
 
     if (error != VFS_CORE_OK || result != VFS_RESULT_OK) {
         if (error == VFS_CORE_OK) {

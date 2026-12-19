@@ -246,45 +246,45 @@ size_t vm_core_test_build_request(
     static const uint8_t path[] = "/bin/app";
     static const uint8_t argument[] = "app";
     static const uint8_t environment[] = "A=B";
-    size_t cursor = MICROS_SPAWN_REQUEST_HEADER_SIZE;
+    size_t cursor = SPAWN_REQUEST_HEADER_SIZE;
 
     memset(context->request, 0, sizeof(context->request));
-    vm_core_test_write_u32_le(&context->request[0], MICROS_SPAWN_REQUEST_VERSION);
-    vm_core_test_write_u32_le(&context->request[4], MICROS_SPAWN_REQUEST_HEADER_SIZE);
+    vm_core_test_write_u32_le(&context->request[0], SPAWN_REQUEST_VERSION);
+    vm_core_test_write_u32_le(&context->request[4], SPAWN_REQUEST_HEADER_SIZE);
     vm_core_test_write_u16_le(
-        &context->request[MICROS_SPAWN_ARGUMENT_COUNT_OFFSET],
+        &context->request[SPAWN_ARGUMENT_COUNT_OFFSET],
         1
     );
     vm_core_test_write_u16_le(
-        &context->request[MICROS_SPAWN_ENVIRONMENT_COUNT_OFFSET],
+        &context->request[SPAWN_ENVIRONMENT_COUNT_OFFSET],
         1
     );
     vm_core_test_write_u16_le(
-        &context->request[MICROS_SPAWN_PATH_REFERENCE_OFFSET],
+        &context->request[SPAWN_PATH_REFERENCE_OFFSET],
         (uint16_t)cursor
     );
     vm_core_test_write_u16_le(
-        &context->request[MICROS_SPAWN_PATH_REFERENCE_OFFSET + 2],
+        &context->request[SPAWN_PATH_REFERENCE_OFFSET + 2],
         sizeof(path)
     );
     memcpy(&context->request[cursor], path, sizeof(path));
     cursor += sizeof(path);
     vm_core_test_write_u16_le(
-        &context->request[MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET],
+        &context->request[SPAWN_ARGUMENT_REFERENCES_OFFSET],
         (uint16_t)cursor
     );
     vm_core_test_write_u16_le(
-        &context->request[MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET + 2],
+        &context->request[SPAWN_ARGUMENT_REFERENCES_OFFSET + 2],
         sizeof(argument)
     );
     memcpy(&context->request[cursor], argument, sizeof(argument));
     cursor += sizeof(argument);
     vm_core_test_write_u16_le(
-        &context->request[MICROS_SPAWN_ENVIRONMENT_REFERENCES_OFFSET],
+        &context->request[SPAWN_ENVIRONMENT_REFERENCES_OFFSET],
         (uint16_t)cursor
     );
     vm_core_test_write_u16_le(
-        &context->request[MICROS_SPAWN_ENVIRONMENT_REFERENCES_OFFSET + 2],
+        &context->request[SPAWN_ENVIRONMENT_REFERENCES_OFFSET + 2],
         sizeof(environment)
     );
     memcpy(&context->request[cursor], environment, sizeof(environment));

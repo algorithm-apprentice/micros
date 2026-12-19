@@ -24,7 +24,7 @@ enum tty_test_drain_result {
 
 enum tty_test_drain_result tty_test_drain_handle(
     struct tty_test_drain_state *drain,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     const struct tty_service_state *service,
     const struct tty_uart_state *uart,
     const struct micros_tty_diagnostic *diagnostic

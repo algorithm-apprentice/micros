@@ -55,20 +55,20 @@ void sched_service_test_handle_trap(
     struct micros_trap_frame *frame
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();
     const struct micros_tty_handoff_runtime_state *tty =
         micros_tty_handoff_runtime_state();
     const struct micros_endpoint_registry *registry =
-        micros_ipc_runtime_registry();
+        ipc_runtime_registry();
     const struct micros_grant_registry *grants =
-        micros_grant_runtime_registry();
+        grant_runtime_registry();
     const struct micros_kernel_objects *objects =
         kernel_object_runtime_registry();
-    const struct micros_bootstrap_binding *controller;
-    const struct micros_bootstrap_binding *worker;
+    const struct bootstrap_binding *controller;
+    const struct bootstrap_binding *worker;
     const struct micros_thread *worker_thread;
     struct micros_thread_handle current;
     size_t index;
@@ -83,11 +83,11 @@ void sched_service_test_handle_trap(
     ) {
         return;
     }
-    controller = micros_bootstrap_control_find_binding(
+    controller = bootstrap_control_find_binding(
         bootstrap,
         MICROS_SCHED_TEST_CONTROLLER_SERVICE_ID
     );
-    worker = micros_bootstrap_control_find_binding(
+    worker = bootstrap_control_find_binding(
         bootstrap,
         MICROS_SCHED_TEST_WORKER_SERVICE_ID
     );
@@ -117,9 +117,9 @@ void sched_service_test_handle_trap(
         || tty == NULL
         || registry == NULL
         || grants == NULL
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
-        || micros_bootstrap_runtime_validate() != MICROS_BOOTSTRAP_OK
+        || bootstrap_runtime_validate() != BOOTSTRAP_OK
         || vm_handoff_runtime_validate(bootstrap, registry, objects)
             != VM_HANDOFF_OK
     ) {
@@ -136,17 +136,17 @@ void sched_service_test_handle_trap(
         || !plic_validate(PLIC_ENABLED)
         || micros_tty_handoff_runtime_validate(bootstrap, registry, objects)
             != TTY_HANDOFF_OK
-        || micros_user_address_space_validate_tty_uart_mapping(
+        || user_address_space_validate_tty_uart_mapping(
             tty->process,
             tty->root_physical_address
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || !uart_is_physically_drained()
     ) {
         TRAP_PANIC(hart->hardware_id, "sched-test-tty-state", frame);
     }
     if (
         worker_thread->sched_managed
-        || (worker_thread->runtime_flags & MICROS_THREAD_RTS_NO_QUANTUM) != 0
+        || (worker_thread->runtime_flags & THREAD_RTS_NO_QUANTUM) != 0
     ) {
         TRAP_PANIC(hart->hardware_id, "sched-test-worker-state", frame);
     }
@@ -157,19 +157,19 @@ void sched_service_test_handle_trap(
             frame
         );
     }
-    if (micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK) {
+    if (ipc_runtime_validate() != ENDPOINT_OK) {
         TRAP_PANIC(hart->hardware_id, "sched-test-ipc-validate", frame);
     }
     if (
         grants->active_count != 0
-        || micros_grant_runtime_validate() != MICROS_GRANT_OK
+        || grant_runtime_validate() != GRANT_OK
     ) {
         TRAP_PANIC(hart->hardware_id, "sched-test-grant-validate", frame);
     }
     for (index = 0; index < bootstrap->entry_count; ++index) {
         if (
             bootstrap->transitions.entries[index].state
-                != MICROS_BOOTSTRAP_SERVICE_READY
+                != BOOTSTRAP_SERVICE_READY
         ) {
             TRAP_PANIC(
                 hart->hardware_id,

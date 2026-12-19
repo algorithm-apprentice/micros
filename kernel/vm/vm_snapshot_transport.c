@@ -186,7 +186,7 @@ bool vm_snapshot_stream_mapping(
     if (stream->mapping_count >= stream->plan->header.mapping_count
         || stream->mapping_count < space->mapping_index
         || stream->mapping_count - space->mapping_index >= space->mapping_count
-        || virtual_address < MICROS_USER_VIRTUAL_BASE || virtual_address >= MICROS_USER_VIRTUAL_END
+        || virtual_address < MICROS_USER_VIRTUAL_BASE || virtual_address >= USER_VIRTUAL_END
         || virtual_address % FRAME_SIZE != 0 || physical_address == 0
         || physical_address % FRAME_SIZE != 0
         || permissions == 0
@@ -274,11 +274,11 @@ bool vm_snapshot_emit_plan(
 
         stream.space_index = (uint16_t)index;
         if (
-            micros_user_address_space_snapshot_visit_prevalidated(
+            user_address_space_snapshot_visit_prevalidated(
                 (struct micros_process_handle){space->process_slot, space->process_generation},
                 space->root_physical_address, space->mapping_count,
                 vm_snapshot_stream_mapping, &stream
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
             || stream.mapping_count != space->mapping_index + space->mapping_count
         ) {
             return false;

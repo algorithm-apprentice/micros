@@ -7,7 +7,7 @@
 #include "micros/kernel_memory_map.h"
 
 static enum micros_grant_error validate_range_plan(
-    const struct micros_grant_copy_range_plan *plan,
+    const struct grant_copy_range_plan *plan,
     size_t length
 )
 {
@@ -15,18 +15,18 @@ static enum micros_grant_error validate_range_plan(
     size_t index;
 
     if (plan == NULL) {
-        return MICROS_GRANT_ERROR_ARGUMENT;
+        return GRANT_ERROR_ARGUMENT;
     }
     if (length == 0) {
         return plan->chunk_count == 0
-            ? MICROS_GRANT_OK
-            : MICROS_GRANT_ERROR_INVARIANT;
+            ? GRANT_OK
+            : GRANT_ERROR_INVARIANT;
     }
     if (plan->chunk_count == 0 || plan->chunk_count > 2) {
-        return MICROS_GRANT_ERROR_INVARIANT;
+        return GRANT_ERROR_INVARIANT;
     }
     for (index = 0; index < plan->chunk_count; ++index) {
-        const struct micros_grant_copy_chunk *chunk =
+        const struct grant_copy_chunk *chunk =
             &plan->chunks[index];
 
         if (
@@ -35,18 +35,18 @@ static enum micros_grant_error validate_range_plan(
                 < chunk->length
             || SIZE_MAX - total < chunk->length
         ) {
-            return MICROS_GRANT_ERROR_INVARIANT;
+            return GRANT_ERROR_INVARIANT;
         }
         total += chunk->length;
     }
     return total == length
-        ? MICROS_GRANT_OK
-        : MICROS_GRANT_ERROR_INVARIANT;
+        ? GRANT_OK
+        : GRANT_ERROR_INVARIANT;
 }
 
 static bool chunks_overlap(
-    const struct micros_grant_copy_chunk *left,
-    const struct micros_grant_copy_chunk *right
+    const struct grant_copy_chunk *left,
+    const struct grant_copy_chunk *right
 )
 {
     uint64_t left_end = left->physical_address + left->length;
@@ -58,9 +58,9 @@ static bool chunks_overlap(
     );
 }
 
-enum micros_grant_error micros_grant_copy_plan_validate(
-    const struct micros_grant_copy_range_plan *source,
-    const struct micros_grant_copy_range_plan *destination,
+enum micros_grant_error grant_copy_plan_validate(
+    const struct grant_copy_range_plan *source,
+    const struct grant_copy_range_plan *destination,
     size_t length
 )
 {
@@ -69,11 +69,11 @@ enum micros_grant_error micros_grant_copy_plan_validate(
     size_t destination_index;
 
     error = validate_range_plan(source, length);
-    if (error != MICROS_GRANT_OK) {
+    if (error != GRANT_OK) {
         return error;
     }
     error = validate_range_plan(destination, length);
-    if (error != MICROS_GRANT_OK) {
+    if (error != GRANT_OK) {
         return error;
     }
     for (
@@ -90,16 +90,16 @@ enum micros_grant_error micros_grant_copy_plan_validate(
                 &source->chunks[source_index],
                 &destination->chunks[destination_index]
             )) {
-                return MICROS_GRANT_ERROR_INVARIANT;
+                return GRANT_ERROR_INVARIANT;
             }
         }
     }
-    return MICROS_GRANT_OK;
+    return GRANT_OK;
 }
 
-void micros_grant_copy_commit(
-    const struct micros_grant_copy_range_plan *source,
-    const struct micros_grant_copy_range_plan *destination,
+void grant_copy_commit(
+    const struct grant_copy_range_plan *source,
+    const struct grant_copy_range_plan *destination,
     size_t length
 )
 {
@@ -110,9 +110,9 @@ void micros_grant_copy_commit(
     size_t copied = 0;
 
     while (copied < length) {
-        const struct micros_grant_copy_chunk *source_chunk =
+        const struct grant_copy_chunk *source_chunk =
             &source->chunks[source_index];
-        const struct micros_grant_copy_chunk *destination_chunk =
+        const struct grant_copy_chunk *destination_chunk =
             &destination->chunks[destination_index];
         size_t source_remaining =
             source_chunk->length - source_offset;

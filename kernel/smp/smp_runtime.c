@@ -29,7 +29,7 @@ extern _Noreturn void micros_riscv_exit_user_trap(
     const struct micros_user_context *context,
     struct micros_ticket_lock *lock_or_null
 );
-extern void micros_scheduler_secondary_hart_prepare(struct micros_hart *hart);
+extern void scheduler_secondary_hart_prepare(struct micros_hart *hart);
 
 uint64_t micros_smp_kernel_root_pa;
 
@@ -46,9 +46,9 @@ static volatile uint64_t smp_online_slot_mask;
 static volatile size_t smp_online_count = 1U;
 static volatile uint32_t smp_scheduler_ready;
 static volatile bool smp_active;
-static uint64_t smp_quiesce_bitmap[(MICROS_THREAD_CAPACITY + 63U) / 64U];
-static uint64_t smp_thread_quiesce_state[MICROS_THREAD_CAPACITY];
-static uint64_t smp_process_quiesce_state[MICROS_PROCESS_CAPACITY];
+static uint64_t smp_quiesce_bitmap[(THREAD_CAPACITY + 63U) / 64U];
+static uint64_t smp_thread_quiesce_state[THREAD_CAPACITY];
+static uint64_t smp_process_quiesce_state[PROCESS_CAPACITY];
 
 static inline uint64_t smp_quiesce_pack(uint32_t generation, uint32_t refcount)
 {
@@ -99,13 +99,13 @@ void smp_initialize(
 
     micros_smp_kernel_root_pa = kernel_root_pa;
     smp_lock_table_init(smp_lock_table_global());
-    for (size_t i = 0; i < (MICROS_THREAD_CAPACITY + 63U) / 64U; ++i) {
+    for (size_t i = 0; i < (THREAD_CAPACITY + 63U) / 64U; ++i) {
         smp_quiesce_bitmap[i] = 0U;
     }
-    for (size_t i = 0; i < MICROS_THREAD_CAPACITY; ++i) {
+    for (size_t i = 0; i < THREAD_CAPACITY; ++i) {
         __atomic_store_n(&smp_thread_quiesce_state[i], 0U, __ATOMIC_RELAXED);
     }
-    for (size_t i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+    for (size_t i = 0; i < PROCESS_CAPACITY; ++i) {
         __atomic_store_n(&smp_process_quiesce_state[i], 0U, __ATOMIC_RELAXED);
     }
     smp_scheduler_ready = 0U;
@@ -559,7 +559,7 @@ void smp_notify_runnable_thread(
     if (
         !smp_is_active()
         || objects == NULL
-        || thread_handle.slot >= MICROS_THREAD_CAPACITY
+        || thread_handle.slot >= THREAD_CAPACITY
         || thread_handle.generation == 0U
     ) {
         return;
@@ -580,7 +580,7 @@ void smp_notify_runnable_thread(
 
         if (
             owner_hart->current_thread.generation == 0U
-            || owner_hart->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_IDLE
+            || owner_hart->accounting_owner == SCHEDULER_ACCOUNTING_IDLE
         ) {
             smp_send_reschedule_ipi_to_slot(owner_slot);
             return;
@@ -635,7 +635,7 @@ void smp_dispatch_pending_work(
             continue;
         }
         uint32_t h_ready = __atomic_load_n(&h->ready_count, __ATOMIC_RELAXED);
-        enum micros_scheduler_accounting_owner h_acct =
+        enum scheduler_accounting_owner h_acct =
             __atomic_load_n(&h->accounting_owner, __ATOMIC_ACQUIRE);
 
         if (h->current_thread.generation != 0U && h_ready > 1U) {
@@ -647,11 +647,11 @@ void smp_dispatch_pending_work(
             slot != self_slot
             && (
                 (
-                    h_acct == MICROS_SCHEDULER_ACCOUNTING_IDLE
+                    h_acct == SCHEDULER_ACCOUNTING_IDLE
                     && h_ready > 0U
                 )
                 || (
-                    h_acct == MICROS_SCHEDULER_ACCOUNTING_THREAD
+                    h_acct == SCHEDULER_ACCOUNTING_THREAD
                     && __atomic_load_n(&h->reschedule_pending, __ATOMIC_RELAXED)
                 )
             )
@@ -672,7 +672,7 @@ void smp_dispatch_pending_work(
                 h->slot_state == KERNEL_OBJECT_SLOT_LIVE
                 && h->trap_installed
                 && __atomic_load_n(&h->accounting_owner, __ATOMIC_ACQUIRE)
-                    == MICROS_SCHEDULER_ACCOUNTING_IDLE
+                    == SCHEDULER_ACCOUNTING_IDLE
                 && h->current_thread.generation == 0U
                 && __atomic_load_n(&h->ready_count, __ATOMIC_RELAXED) == 0U
                 && h->hardware_id < 64U
@@ -825,7 +825,7 @@ static bool thread_is_pending_vm_commit(struct micros_thread_handle thread)
     const struct vm_handoff_state *vm;
     uint16_t proc_slot;
 
-    if (thread.generation == 0U || thread.slot >= MICROS_THREAD_CAPACITY) {
+    if (thread.generation == 0U || thread.slot >= THREAD_CAPACITY) {
         return false;
     }
     objects = kernel_object_runtime_registry();
@@ -841,7 +841,7 @@ static bool thread_is_pending_vm_commit(struct micros_thread_handle thread)
     }
     proc_slot = objects->threads[thread.slot].owner.slot;
     return (
-        proc_slot < MICROS_PROCESS_CAPACITY
+        proc_slot < PROCESS_CAPACITY
         && __atomic_load_n(&vm->mappings[proc_slot].phase, __ATOMIC_ACQUIRE)
             == VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT
     );
@@ -851,7 +851,7 @@ bool smp_process_is_quiesced(struct micros_process_handle process)
 {
     uint64_t packed;
 
-    if (process.generation == 0U || process.slot >= MICROS_PROCESS_CAPACITY) {
+    if (process.generation == 0U || process.slot >= PROCESS_CAPACITY) {
         return false;
     }
     packed = __atomic_load_n(&smp_process_quiesce_state[process.slot], __ATOMIC_ACQUIRE);
@@ -863,7 +863,7 @@ bool smp_thread_is_quiesced(struct micros_thread_handle thread)
 {
     uint64_t packed;
 
-    if (thread.generation == 0U || thread.slot >= MICROS_THREAD_CAPACITY) {
+    if (thread.generation == 0U || thread.slot >= THREAD_CAPACITY) {
         return false;
     }
     packed = __atomic_load_n(&smp_thread_quiesce_state[thread.slot], __ATOMIC_ACQUIRE);
@@ -913,8 +913,8 @@ enum smp_quiesce_result smp_quiesce_thread(
         !smp_is_active()
         || objects == NULL
         || thread.generation == 0U
-        || thread.slot >= MICROS_THREAD_CAPACITY
-        || micros_thread_resolve(objects, thread, &resolved) != KERNEL_OBJECT_OK
+        || thread.slot >= THREAD_CAPACITY
+        || thread_resolve(objects, thread, &resolved) != KERNEL_OBJECT_OK
     ) {
         return SMP_QUIESCE_NOT_NEEDED;
     }
@@ -940,7 +940,7 @@ enum smp_quiesce_result smp_quiesce_thread(
         struct micros_hart *running_hart = NULL;
         size_t running_slot = HART_CAPACITY;
 
-        if (micros_thread_resolve(objects, thread, &resolved) != KERNEL_OBJECT_OK) {
+        if (thread_resolve(objects, thread, &resolved) != KERNEL_OBJECT_OK) {
             smp_thread_quiesce_release_one(thread);
             return SMP_QUIESCE_NOT_NEEDED;
         }
@@ -990,7 +990,7 @@ enum smp_quiesce_result smp_quiesce_endpoint(
     struct micros_thread_handle *quiesced_out
 )
 {
-    const struct micros_endpoint_record *record;
+    const struct endpoint_record *record;
     const struct micros_process *process;
     enum smp_quiesce_result result;
 
@@ -1001,9 +1001,9 @@ enum smp_quiesce_result smp_quiesce_endpoint(
         return SMP_QUIESCE_NOT_NEEDED;
     }
     if (
-        micros_endpoint_resolve_active(registry, objects, endpoint, &record)
-            != MICROS_ENDPOINT_OK
-        || micros_process_resolve(objects, record->owner, &process)
+        endpoint_resolve_active(registry, objects, endpoint, &record)
+            != ENDPOINT_OK
+        || process_resolve(objects, record->owner, &process)
             != KERNEL_OBJECT_OK
         || process->sole_thread.generation == 0U
     ) {
@@ -1018,7 +1018,7 @@ enum smp_quiesce_result smp_quiesce_endpoint(
 
 void smp_clear_quiesced_thread(struct micros_thread_handle thread)
 {
-    if (thread.slot >= MICROS_THREAD_CAPACITY) {
+    if (thread.slot >= THREAD_CAPACITY) {
         return;
     }
     uint64_t packed = __atomic_load_n(&smp_thread_quiesce_state[thread.slot], __ATOMIC_RELAXED);
@@ -1044,7 +1044,7 @@ void smp_unquiesce_thread(
     uint64_t packed;
     uint32_t refs;
 
-    if (thread.generation == 0U || thread.slot >= MICROS_THREAD_CAPACITY) {
+    if (thread.generation == 0U || thread.slot >= THREAD_CAPACITY) {
         return;
     }
     packed = __atomic_load_n(&smp_thread_quiesce_state[thread.slot], __ATOMIC_RELAXED);
@@ -1076,10 +1076,10 @@ void smp_unquiesce_set(
     if (set == NULL) {
         return;
     }
-    for (size_t i = 0; i < set->count && i < MICROS_PROCESS_MAX_THREADS; ++i) {
+    for (size_t i = 0; i < set->count && i < PROCESS_MAX_THREADS; ++i) {
         smp_unquiesce_thread(objects, set->threads[i], current_hart);
     }
-    if (set->process_locked && set->process.slot < MICROS_PROCESS_CAPACITY) {
+    if (set->process_locked && set->process.slot < PROCESS_CAPACITY) {
         uint64_t packed = __atomic_load_n(
             &smp_process_quiesce_state[set->process.slot], __ATOMIC_RELAXED
         );
@@ -1123,7 +1123,7 @@ enum smp_quiesce_result smp_quiesce_process(
     struct smp_quiesce_set *set_out
 )
 {
-    struct micros_thread_handle collected[MICROS_PROCESS_MAX_THREADS];
+    struct micros_thread_handle collected[PROCESS_MAX_THREADS];
     size_t count = 0U;
 
     if (set_out != NULL) {
@@ -1136,7 +1136,7 @@ enum smp_quiesce_result smp_quiesce_process(
         || objects == NULL
         || set_out == NULL
         || process.generation == 0U
-        || process.slot >= MICROS_PROCESS_CAPACITY
+        || process.slot >= PROCESS_CAPACITY
     ) {
         return SMP_QUIESCE_NOT_NEEDED;
     }
@@ -1162,8 +1162,8 @@ enum smp_quiesce_result smp_quiesce_process(
     for (;;) {
         bool added_any = false;
 
-        if (!micros_process_collect_live_threads(
-                objects, process, collected, MICROS_PROCESS_MAX_THREADS, &count
+        if (!process_collect_live_threads(
+                objects, process, collected, PROCESS_MAX_THREADS, &count
             )) {
             smp_unquiesce_set(objects, set_out, current_hart);
             return SMP_QUIESCE_NOT_NEEDED;
@@ -1179,7 +1179,7 @@ enum smp_quiesce_result smp_quiesce_process(
             ) {
                 continue;
             }
-            if (set_out->count >= MICROS_PROCESS_MAX_THREADS) {
+            if (set_out->count >= PROCESS_MAX_THREADS) {
                 smp_unquiesce_set(objects, set_out, current_hart);
                 return SMP_QUIESCE_TIMEOUT;
             }
@@ -1208,7 +1208,7 @@ enum smp_quiesce_result smp_quiesce_endpoint_all(
     struct smp_quiesce_set *set_out
 )
 {
-    const struct micros_endpoint_record *record;
+    const struct endpoint_record *record;
 
     if (set_out != NULL) {
         set_out->count = 0U;
@@ -1217,8 +1217,8 @@ enum smp_quiesce_result smp_quiesce_endpoint_all(
         return SMP_QUIESCE_NOT_NEEDED;
     }
     if (
-        micros_endpoint_resolve_active(registry, objects, endpoint, &record)
-            != MICROS_ENDPOINT_OK
+        endpoint_resolve_active(registry, objects, endpoint, &record)
+            != ENDPOINT_OK
     ) {
         return SMP_QUIESCE_NOT_NEEDED;
     }
@@ -1318,7 +1318,7 @@ bool smp_migrate_thread_runtime(
     if (
         objects == NULL
         || thread_handle.generation == 0U
-        || thread_handle.slot >= MICROS_THREAD_CAPACITY
+        || thread_handle.slot >= THREAD_CAPACITY
         || target_hart_handle.generation == 0U
         || target_hart_handle.slot >= HART_CAPACITY
     ) {
@@ -1371,7 +1371,7 @@ bool smp_set_thread_affinity(
     if (
         objects == NULL
         || thread_handle.generation == 0U
-        || thread_handle.slot >= MICROS_THREAD_CAPACITY
+        || thread_handle.slot >= THREAD_CAPACITY
     ) {
         return false;
     }
@@ -1428,13 +1428,13 @@ bool smp_set_process_affinity(
     uint64_t stored_mask = 0U;
     uint64_t eff_mask = 0U;
     struct micros_process *process;
-    struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+    struct micros_thread_handle threads[PROCESS_MAX_THREADS];
     size_t count = 0U;
 
     if (
         objects == NULL
         || process_handle.generation == 0U
-        || process_handle.slot >= MICROS_PROCESS_CAPACITY
+        || process_handle.slot >= PROCESS_CAPACITY
     ) {
         return false;
     }
@@ -1449,8 +1449,8 @@ bool smp_set_process_affinity(
         return false;
     }
     process->default_cpu_affinity = stored_mask;
-    if (micros_process_collect_live_threads(
-            objects, process_handle, threads, MICROS_PROCESS_MAX_THREADS, &count
+    if (process_collect_live_threads(
+            objects, process_handle, threads, PROCESS_MAX_THREADS, &count
         )) {
         for (size_t i = 0U; i < count; ++i) {
             (void)smp_set_thread_affinity(
@@ -1469,18 +1469,18 @@ bool smp_try_steal_for_hart(
     struct micros_hart_handle thief_handle
 )
 {
-    uint64_t combined_mask[(MICROS_THREAD_CAPACITY + 63U) / 64U];
+    uint64_t combined_mask[(THREAD_CAPACITY + 63U) / 64U];
     const struct vm_handoff_state *vm;
     bool stolen = false;
 
     if (!smp_is_active()) {
         return false;
     }
-    for (size_t i = 0; i < (MICROS_THREAD_CAPACITY + 63U) / 64U; ++i) {
+    for (size_t i = 0; i < (THREAD_CAPACITY + 63U) / 64U; ++i) {
         combined_mask[i] = smp_quiesce_bitmap[i];
     }
     vm = vm_handoff_runtime_state();
-    if (vm != NULL && objects != NULL && vm->load.process.slot < MICROS_PROCESS_CAPACITY) {
+    if (vm != NULL && objects != NULL && vm->load.process.slot < PROCESS_CAPACITY) {
         uint16_t pslot = vm->load.process.slot;
 
         if (
@@ -1490,7 +1490,7 @@ bool smp_try_steal_for_hart(
         ) {
             struct micros_thread_handle sole = objects->processes[pslot].sole_thread;
 
-            if (sole.generation != 0U && sole.slot < MICROS_THREAD_CAPACITY) {
+            if (sole.generation != 0U && sole.slot < THREAD_CAPACITY) {
                 combined_mask[sole.slot / 64U] |=
                     UINT64_C(1) << (sole.slot % 64U);
             }
@@ -1570,6 +1570,6 @@ _Noreturn void micros_smp_secondary_main(
 
     smp_kernel_lock_acquire();
     smp_sync_local_external_interrupt_enable();
-    micros_scheduler_secondary_hart_prepare(hart);
+    scheduler_secondary_hart_prepare(hart);
     micros_scheduler_idle_pivot(hart);
 }

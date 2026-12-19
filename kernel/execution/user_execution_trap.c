@@ -34,8 +34,8 @@ static _Noreturn void panic_invariant(const char *reason)
     MICROS_PANIC(hart_id, reason);
 }
 
-enum micros_user_execution_error
-micros_user_execution_capture_trap(
+enum user_execution_error
+user_execution_capture_trap(
     struct micros_hart *hart,
     const struct micros_trap_frame *frame
 )
@@ -44,31 +44,31 @@ micros_user_execution_capture_trap(
     struct micros_thread_handle thread_handle;
     struct micros_user_context context;
     enum kernel_object_error object_error;
-    enum micros_user_execution_error error;
+    enum user_execution_error error;
 
-    error = micros_user_execution_validate_trap_capture(
+    error = user_execution_validate_trap_capture(
         hart,
         frame,
         &objects,
         &thread_handle
     );
-    if (error != MICROS_USER_EXECUTION_OK) {
+    if (error != USER_EXECUTION_OK) {
         return error;
     }
     copy_context(
         &context,
         (const struct micros_user_context *)frame
     );
-    object_error = micros_thread_capture_execution_context(
+    object_error = thread_capture_execution_context(
         objects,
         thread_handle,
         &context
     );
-    return micros_user_execution_map_object_error(object_error);
+    return user_execution_map_object_error(object_error);
 }
 
-enum micros_user_execution_error
-micros_user_execution_store_context(
+enum user_execution_error
+user_execution_store_context(
     struct micros_thread_handle thread,
     const struct micros_user_context *context
 )
@@ -79,22 +79,22 @@ micros_user_execution_store_context(
     uintptr_t saved_status;
 
     if (context == NULL) {
-        return MICROS_USER_EXECUTION_ERROR_ARGUMENT;
+        return USER_EXECUTION_ERROR_ARGUMENT;
     }
     if (objects == NULL) {
-        return MICROS_USER_EXECUTION_ERROR_NOT_INITIALIZED;
+        return USER_EXECUTION_ERROR_NOT_INITIALIZED;
     }
     saved_status = riscv_irq_save();
-    error = micros_thread_capture_execution_context(
+    error = thread_capture_execution_context(
         objects,
         thread,
         context
     );
     riscv_irq_restore(saved_status);
-    return micros_user_execution_map_object_error(error);
+    return user_execution_map_object_error(error);
 }
 
-void micros_user_execution_install_return_frame(
+void user_execution_install_return_frame(
     struct micros_trap_frame *frame,
     const struct micros_user_context *context,
     struct micros_hart *hart

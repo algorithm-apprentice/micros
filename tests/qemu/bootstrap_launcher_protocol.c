@@ -1,12 +1,12 @@
 #include "tests/qemu/bootstrap_launcher_internal.h"
 
 bool bootstrap_launcher_console_mapped_notification_is_canonical(
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 )
 {
     return (
-        message->source == MICROS_ENDPOINT_NONE
-        && message->type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        message->source == ENDPOINT_NONE
+        && message->type == IPC_TYPE_KERNEL_NOTIFICATION
         && message->reply_token == 0
         && bootstrap_launcher_read_u64_le(&message->payload[0])
             == KERNEL_EVENT_CONSOLE_MAPPED
@@ -18,19 +18,19 @@ bool bootstrap_launcher_console_mapped_notification_is_canonical(
 }
 
 static uint32_t message_shape_detail(
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 )
 {
     size_t index;
 
     if (
         (
-            message->type & MICROS_IPC_TYPE_KERNEL_MASK
+            message->type & IPC_TYPE_KERNEL_MASK
         ) != 0
     ) {
         return 9;
     }
-    if (message->type != MICROS_BOOTSTRAP_MESSAGE_READY) {
+    if (message->type != BOOTSTRAP_MESSAGE_READY) {
         return 1;
     }
     if (message->reply_token == 0) {
@@ -62,7 +62,7 @@ static uint32_t message_shape_detail(
 static int resolve_ready_source(
     const struct micros_bootstrap_manifest *manifest,
     uint32_t service_id,
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 )
 {
     uint32_t detail = message_shape_detail(message);
@@ -83,7 +83,7 @@ static int resolve_ready_source(
                 ? service_id
                 : manifest->entries[source_manifest_index].service_id,
             message->source,
-            MICROS_BOOTSTRAP_FAILURE_READY_MALFORMED,
+            BOOTSTRAP_FAILURE_READY_MALFORMED,
             detail
         );
     }
@@ -91,7 +91,7 @@ static int resolve_ready_source(
         bootstrap_launcher_fail(
             service_id,
             message->source,
-            MICROS_BOOTSTRAP_FAILURE_READY_FOREIGN,
+            BOOTSTRAP_FAILURE_READY_FOREIGN,
             0
         );
     }
@@ -101,7 +101,7 @@ static int resolve_ready_source(
 static void classify_ready_source(
     const struct bootstrap_launcher_context *launcher,
     uint32_t service_id,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     int source_manifest_index
 )
 {
@@ -117,7 +117,7 @@ static void classify_ready_source(
             bootstrap_launcher_fail(
                 service_id,
                 message->source,
-                MICROS_BOOTSTRAP_FAILURE_READY_MALFORMED,
+                BOOTSTRAP_FAILURE_READY_MALFORMED,
                 4
             );
         }
@@ -128,7 +128,7 @@ static void classify_ready_source(
             bootstrap_launcher_fail(
                 service_id,
                 message->source,
-                MICROS_BOOTSTRAP_FAILURE_READY_MALFORMED,
+                BOOTSTRAP_FAILURE_READY_MALFORMED,
                 7
             );
         }
@@ -139,7 +139,7 @@ static void classify_ready_source(
         bootstrap_launcher_fail(
             manifest->entries[source_manifest_index].service_id,
             message->source,
-            MICROS_BOOTSTRAP_FAILURE_READY_DUPLICATE,
+            BOOTSTRAP_FAILURE_READY_DUPLICATE,
             0
         );
     } else if (
@@ -149,14 +149,14 @@ static void classify_ready_source(
         bootstrap_launcher_fail(
             manifest->entries[source_manifest_index].service_id,
             message->source,
-            MICROS_BOOTSTRAP_FAILURE_READY_EARLY,
+            BOOTSTRAP_FAILURE_READY_EARLY,
             0
         );
     } else {
         bootstrap_launcher_fail(
             service_id,
             message->source,
-            MICROS_BOOTSTRAP_FAILURE_READY_FOREIGN,
+            BOOTSTRAP_FAILURE_READY_FOREIGN,
             0
         );
     }
@@ -165,7 +165,7 @@ static void classify_ready_source(
 void bootstrap_launcher_validate_ready_message(
     const struct bootstrap_launcher_context *launcher,
     uint32_t service_id,
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 )
 {
     int source_manifest_index =

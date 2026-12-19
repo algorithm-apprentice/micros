@@ -1,20 +1,20 @@
 #include "endpoint_test_internal.h"
 
-bool micros_ipc_call_test_run(void);
-bool micros_ipc_abi_test_run(void);
-bool micros_ipc_close_test_run(void);
-bool micros_ipc_deadlock_test_run(void);
-bool micros_ipc_delivery_test_run(void);
-bool micros_ipc_notify_test_run(void);
-bool micros_ipc_operation_test_run(void);
-bool micros_ipc_queue_test_run(void);
-bool micros_ipc_queue_mutation_test_run(void);
-bool micros_ipc_reply_test_run(void);
-bool micros_ipc_state_test_run(void);
-bool micros_grant_test_run(void);
-bool micros_grant_copy_test_run(void);
-bool micros_grant_syscall_core_test_run(void);
-bool micros_user_address_space_core_test_run(void);
+bool ipc_call_test_run(void);
+bool ipc_abi_test_run(void);
+bool ipc_close_test_run(void);
+bool ipc_deadlock_test_run(void);
+bool ipc_delivery_test_run(void);
+bool ipc_notify_test_run(void);
+bool ipc_operation_test_run(void);
+bool ipc_queue_test_run(void);
+bool ipc_queue_mutation_test_run(void);
+bool ipc_reply_test_run(void);
+bool ipc_state_test_run(void);
+bool grant_test_run(void);
+bool grant_copy_test_run(void);
+bool grant_syscall_core_test_run(void);
+bool user_address_space_core_test_run(void);
 
 static const struct {
     const char *name;
@@ -62,63 +62,63 @@ static const struct {
     },
     {
         "dormant IPC state substrate",
-        micros_ipc_state_test_run,
+        ipc_state_test_run,
     },
     {
         "direct grant registry lifecycle",
-        micros_grant_test_run,
+        grant_test_run,
     },
     {
         "checked direct grant copy",
-        micros_grant_copy_test_run,
+        grant_copy_test_run,
     },
     {
         "phase-aware user address-space authority",
-        micros_user_address_space_core_test_run,
+        user_address_space_core_test_run,
     },
     {
         "unified grant syscall ABI",
-        micros_grant_syscall_core_test_run,
+        grant_syscall_core_test_run,
     },
     {
         "stable IPC syscall ABI",
-        micros_ipc_abi_test_run,
+        ipc_abi_test_run,
     },
     {
         "IPC sender and receiver queue topology",
-        micros_ipc_queue_test_run,
+        ipc_queue_test_run,
     },
     {
         "IPC sender and receiver enqueue",
-        micros_ipc_queue_mutation_test_run,
+        ipc_queue_mutation_test_run,
     },
     {
         "IPC matching delivery commit",
-        micros_ipc_delivery_test_run,
+        ipc_delivery_test_run,
     },
     {
         "authorized IPC send and receive",
-        micros_ipc_operation_test_run,
+        ipc_operation_test_run,
     },
     {
         "authorized IPC call",
-        micros_ipc_call_test_run,
+        ipc_call_test_run,
     },
     {
         "authorized one-shot IPC reply",
-        micros_ipc_reply_test_run,
+        ipc_reply_test_run,
     },
     {
         "authorized coalesced IPC notify",
-        micros_ipc_notify_test_run,
+        ipc_notify_test_run,
     },
     {
         "bounded IPC deadlock detection",
-        micros_ipc_deadlock_test_run,
+        ipc_deadlock_test_run,
     },
     {
         "atomic IPC endpoint close cancellation",
-        micros_ipc_close_test_run,
+        ipc_close_test_run,
     },
     {
         "selected endpoint queries retain local authority",

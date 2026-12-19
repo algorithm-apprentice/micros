@@ -168,7 +168,7 @@ void ipc_syscall_test_copy_to_user_buffer(
     struct ipc_syscall_test_context *fixture,
     size_t process_index,
     uint64_t user_address,
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 )
 {
     const unsigned char *input = (const unsigned char *)message;
@@ -191,7 +191,7 @@ void ipc_syscall_test_copy_from_user_buffer(
     struct ipc_syscall_test_context *fixture,
     size_t process_index,
     uint64_t user_address,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     unsigned char *output = (unsigned char *)message;
@@ -381,7 +381,7 @@ void ipc_syscall_test_fill_message(
     uint8_t seed
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     size_t index;
 
     ipc_syscall_test_clear_bytes(&message, sizeof(message));
@@ -398,14 +398,14 @@ bool ipc_syscall_test_message_matches(
     struct ipc_syscall_test_context *fixture,
     size_t process_index,
     uint64_t user_address,
-    micros_endpoint_t source,
+    endpoint_t source,
     uint32_t type,
     uint8_t seed,
     enum ipc_token_expectation token_expectation,
     uint64_t *token
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     size_t index;
 
     ipc_syscall_test_copy_from_user_buffer(
@@ -437,7 +437,7 @@ bool ipc_syscall_test_message_matches(
 }
 
 static uint64_t notification_mask(
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 )
 {
     uint64_t mask = 0;
@@ -452,11 +452,11 @@ static uint64_t notification_mask(
 bool ipc_syscall_test_notification_matches(
     struct ipc_syscall_test_context *fixture,
     size_t process_index,
-    micros_endpoint_t source,
+    endpoint_t source,
     uint64_t mask
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     size_t index;
 
     ipc_syscall_test_copy_from_user_buffer(
@@ -467,7 +467,7 @@ bool ipc_syscall_test_notification_matches(
     );
     if (
         message.source != source
-        || message.type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        || message.type != IPC_TYPE_KERNEL_NOTIFICATION
         || message.reply_token != 0
         || notification_mask(&message) != mask
     ) {

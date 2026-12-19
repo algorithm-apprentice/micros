@@ -39,12 +39,12 @@ static bool str_eq_bounded(const char *a, const char *b, size_t max_len)
 static bool grant_failure_is_expected(micros_runtime_result_t status)
 {
     switch (status) {
-    case MICROS_SYSCALL_ABI_ARGUMENT:
-    case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
-    case MICROS_SYSCALL_ABI_UNAUTHORIZED:
-    case MICROS_SYSCALL_ABI_MEMORY_FAULT:
-    case MICROS_SYSCALL_ABI_STALE_GRANT:
-    case MICROS_SYSCALL_ABI_RANGE:
+    case SYSCALL_ABI_ARGUMENT:
+    case SYSCALL_ABI_DEAD_ENDPOINT:
+    case SYSCALL_ABI_UNAUTHORIZED:
+    case SYSCALL_ABI_MEMORY_FAULT:
+    case SYSCALL_ABI_STALE_GRANT:
+    case SYSCALL_ABI_RANGE:
         return true;
     default:
         return false;
@@ -56,11 +56,11 @@ static void build_container_reply(
     uint64_t w0,
     uint64_t w1,
     uint64_t w2,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     pm_common_zero_bytes(message, sizeof(*message));
-    message->source = MICROS_ENDPOINT_NONE;
+    message->source = ENDPOINT_NONE;
     message->type = PM_MESSAGE_RESULT;
     cg_write_u32_le(&message->payload[0], PM_PROTOCOL_VERSION);
     cg_write_u32_le(&message->payload[4], PM_MESSAGE_CONTAINER);
@@ -228,7 +228,7 @@ static enum pm_coordinator_error sync_cgroup_to_vm(
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t sub_op,
-    micros_endpoint_t target_ep,
+    endpoint_t target_ep,
     uint64_t arg1,
     uint64_t arg2,
     struct pm_coordinator_control_result *out_res
@@ -268,7 +268,7 @@ enum pm_coordinator_error pm_container_sync_proc_before_activate(
     const struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    micros_endpoint_t child_endpoint,
+    endpoint_t child_endpoint,
     uint64_t child_global_pid,
     uint64_t child_ns_pid,
     uint8_t uts_ns,
@@ -545,7 +545,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {
@@ -606,10 +606,10 @@ enum pm_coordinator_error pm_coordinator_container_request(
                 }
             }
             micros_runtime_result_t st = backend->grant_copy_to(
-                backend_context, proc->endpoint, (micros_grant_t)arg0, 0U,
+                backend_context, proc->endpoint, (grant_t)arg0, 0U,
                 (uintptr_t)hbuf, arg1
             );
-            if (st != MICROS_SYSCALL_ABI_OK) {
+            if (st != SYSCALL_ABI_OK) {
                 if (!grant_failure_is_expected(st)) {
                     return PM_COORDINATOR_ERROR_INVARIANT;
                 }
@@ -675,10 +675,10 @@ enum pm_coordinator_error pm_coordinator_container_request(
             }
         }
         micros_runtime_result_t st = backend->grant_copy_to(
-            backend_context, proc->endpoint, (micros_grant_t)arg0, 0U,
+            backend_context, proc->endpoint, (grant_t)arg0, 0U,
             (uintptr_t)&snap, sizeof(snap)
         );
-        if (st != MICROS_SYSCALL_ABI_OK) {
+        if (st != SYSCALL_ABI_OK) {
             if (!grant_failure_is_expected(st)) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
@@ -970,10 +970,10 @@ enum pm_coordinator_error pm_coordinator_container_request(
         char hbuf[UTS_HOSTNAME_MAX];
         pm_common_zero_bytes(hbuf, sizeof(hbuf));
         micros_runtime_result_t st = backend->grant_copy_from(
-            backend_context, proc->endpoint, (micros_grant_t)arg0, 0U,
+            backend_context, proc->endpoint, (grant_t)arg0, 0U,
             (uintptr_t)hbuf, arg1
         );
-        if (st != MICROS_SYSCALL_ABI_OK) {
+        if (st != SYSCALL_ABI_OK) {
             if (!grant_failure_is_expected(st)) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
@@ -1011,10 +1011,10 @@ enum pm_coordinator_error pm_coordinator_container_request(
         char name_buf[MICROS_CGROUP_NAME_MAX];
         pm_common_zero_bytes(name_buf, sizeof(name_buf));
         micros_runtime_result_t st = backend->grant_copy_from(
-            backend_context, proc->endpoint, (micros_grant_t)arg0, 0U,
+            backend_context, proc->endpoint, (grant_t)arg0, 0U,
             (uintptr_t)name_buf, arg1
         );
-        if (st != MICROS_SYSCALL_ABI_OK) {
+        if (st != SYSCALL_ABI_OK) {
             if (!grant_failure_is_expected(st)) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
@@ -1150,10 +1150,10 @@ enum pm_coordinator_error pm_coordinator_container_request(
         struct cgroup_limit_wire wire;
         pm_common_zero_bytes(&wire, sizeof(wire));
         micros_runtime_result_t st = backend->grant_copy_from(
-            backend_context, proc->endpoint, (micros_grant_t)arg0, 0U,
+            backend_context, proc->endpoint, (grant_t)arg0, 0U,
             (uintptr_t)&wire, sizeof(wire)
         );
-        if (st != MICROS_SYSCALL_ABI_OK) {
+        if (st != SYSCALL_ABI_OK) {
             if (!grant_failure_is_expected(st)) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }

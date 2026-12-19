@@ -1,7 +1,7 @@
 #include "kernel/scheduler/scheduler_core_private.h"
 
 struct scheduler_return_cursor {
-    struct micros_scheduler_return_queue *queue;
+    struct scheduler_return_queue *queue;
     struct micros_thread_handle initial_head;
     struct micros_thread_handle initial_tail;
     struct micros_thread_handle rotated_last;
@@ -10,7 +10,7 @@ struct scheduler_return_cursor {
 };
 
 static struct scheduler_return_cursor *return_queue_at_priority(
-    const struct micros_scheduler_return_plan *candidate,
+    const struct scheduler_return_plan *candidate,
     struct scheduler_return_cursor cursors[2],
     uint8_t priority
 )
@@ -27,19 +27,19 @@ static struct scheduler_return_cursor *return_queue_at_priority(
 static enum kernel_object_error prepare_return_queue(
     const struct micros_hart *hart,
     uint8_t priority,
-    struct micros_scheduler_return_plan *candidate,
+    struct scheduler_return_plan *candidate,
     struct scheduler_return_cursor cursors[2],
     struct scheduler_return_cursor **result
 )
 {
     struct scheduler_return_cursor *cursor = return_queue_at_priority(candidate, cursors, priority);
-    struct micros_scheduler_return_queue *queue;
+    struct scheduler_return_queue *queue;
 
     if (cursor != NULL) {
         *result = cursor;
         return KERNEL_OBJECT_OK;
     }
-    if (candidate->queue_count >= 2U || priority >= MICROS_SCHEDULER_PRIORITY_COUNT) {
+    if (candidate->queue_count >= 2U || priority >= SCHEDULER_PRIORITY_COUNT) {
         return KERNEL_OBJECT_ERROR_INVARIANT;
     }
     cursor = &cursors[candidate->queue_count];
@@ -62,12 +62,12 @@ static enum kernel_object_error prepare_return_queue(
 
 static enum kernel_object_error pick_return_queue(
     const struct micros_hart *hart,
-    struct micros_scheduler_return_plan *candidate,
+    struct scheduler_return_plan *candidate,
     struct scheduler_return_cursor cursors[2],
     struct scheduler_return_cursor **result
 )
 {
-    for (size_t priority = 0U; priority < MICROS_SCHEDULER_PRIORITY_COUNT; ++priority) {
+    for (size_t priority = 0U; priority < SCHEDULER_PRIORITY_COUNT; ++priority) {
         struct scheduler_return_cursor *cursor =
             return_queue_at_priority(candidate, cursors, (uint8_t)priority);
         struct micros_thread_handle head =
@@ -84,13 +84,13 @@ static enum kernel_object_error pick_return_queue(
 static enum kernel_object_error repair_preempted_candidate(
     const struct micros_kernel_objects *objects,
     const struct micros_hart *hart,
-    struct micros_scheduler_return_plan *candidate,
+    struct scheduler_return_plan *candidate,
     struct scheduler_return_cursor cursors[2]
 )
 {
     const struct micros_thread *current;
     struct scheduler_return_cursor *cursor;
-    struct micros_scheduler_return_queue *queue;
+    struct scheduler_return_queue *queue;
     enum kernel_object_error error;
     uint32_t resulting;
 
@@ -98,8 +98,8 @@ static enum kernel_object_error repair_preempted_candidate(
         return KERNEL_OBJECT_OK;
     }
     current = &objects->threads[candidate->outgoing.slot];
-    candidate->repair_preempted = (current->runtime_flags & MICROS_THREAD_RTS_PREEMPTED) != 0U;
-    resulting = current->runtime_flags & ~MICROS_THREAD_RTS_PREEMPTED;
+    candidate->repair_preempted = (current->runtime_flags & THREAD_RTS_PREEMPTED) != 0U;
+    resulting = current->runtime_flags & ~THREAD_RTS_PREEMPTED;
     if (resulting != 0U) {
         return KERNEL_OBJECT_OK;
     }
@@ -124,13 +124,13 @@ static enum kernel_object_error repair_preempted_candidate(
 
 static enum kernel_object_error rotate_return_head(
     const struct micros_kernel_objects *objects,
-    const struct micros_scheduler_return_plan *candidate,
+    const struct scheduler_return_plan *candidate,
     struct scheduler_return_cursor *cursor,
     struct micros_thread_handle selected,
     const struct micros_thread *thread
 )
 {
-    struct micros_scheduler_return_queue *queue = cursor->queue;
+    struct scheduler_return_queue *queue = cursor->queue;
     struct micros_thread_handle next;
     bool inserted = candidate->publish_current
         && scheduler_core_thread_handles_equal(selected, candidate->outgoing);
@@ -181,7 +181,7 @@ static enum kernel_object_error rotate_return_head(
 static enum kernel_object_error select_and_renew_candidate(
     const struct micros_kernel_objects *objects,
     const struct micros_hart *hart,
-    struct micros_scheduler_return_plan *candidate,
+    struct scheduler_return_plan *candidate,
     struct scheduler_return_cursor cursors[2]
 )
 {
@@ -207,12 +207,12 @@ static enum kernel_object_error select_and_renew_candidate(
         }
     }
     while (cursor != NULL) {
-        struct micros_scheduler_return_queue *queue = cursor->queue;
+        struct scheduler_return_queue *queue = cursor->queue;
         struct micros_thread_handle selected = queue->after_head;
         const struct micros_thread *thread;
         bool current = scheduler_core_thread_handles_equal(selected, candidate->outgoing);
 
-        if (selected.slot >= MICROS_THREAD_CAPACITY) {
+        if (selected.slot >= THREAD_CAPACITY) {
             return KERNEL_OBJECT_ERROR_INVARIANT;
         }
         thread = &objects->threads[selected.slot];
@@ -229,7 +229,7 @@ static enum kernel_object_error select_and_renew_candidate(
             }
             break;
         }
-        if (++renew_count > MICROS_THREAD_CAPACITY) {
+        if (++renew_count > THREAD_CAPACITY) {
             return KERNEL_OBJECT_ERROR_INVARIANT;
         }
         if (current) {
@@ -260,7 +260,7 @@ static enum kernel_object_error select_and_renew_candidate(
 }
 
 static enum kernel_object_error set_return_patch(
-    struct micros_scheduler_return_queue *queue,
+    struct scheduler_return_queue *queue,
     struct micros_thread_handle thread,
     struct micros_thread_handle next
 )
@@ -282,11 +282,11 @@ static enum kernel_object_error set_return_patch(
 
 static enum kernel_object_error finish_return_queue(
     const struct micros_kernel_objects *objects,
-    const struct micros_scheduler_return_plan *candidate,
+    const struct scheduler_return_plan *candidate,
     struct scheduler_return_cursor *cursor
 )
 {
-    struct micros_scheduler_return_queue *queue = cursor->queue;
+    struct scheduler_return_queue *queue = cursor->queue;
     enum kernel_object_error error;
 
     if (candidate->publish_current) {
@@ -327,11 +327,11 @@ static enum kernel_object_error finish_return_queue(
 enum kernel_object_error hart_plan_user_return(
     const struct micros_kernel_objects *objects,
     struct micros_hart_handle hart_handle,
-    struct micros_scheduler_return_plan *plan
+    struct scheduler_return_plan *plan
 )
 {
     const struct micros_hart *hart;
-    struct micros_scheduler_return_plan candidate;
+    struct scheduler_return_plan candidate;
     struct scheduler_return_cursor cursors[2];
     enum kernel_object_error error;
 
@@ -343,8 +343,8 @@ enum kernel_object_error hart_plan_user_return(
         return error;
     }
     if (
-        hart->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_THREAD
-        || hart->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_IDLE
+        hart->accounting_owner == SCHEDULER_ACCOUNTING_THREAD
+        || hart->accounting_owner == SCHEDULER_ACCOUNTING_IDLE
     ) {
         return KERNEL_OBJECT_ERROR_STATE;
     }
@@ -366,17 +366,17 @@ enum kernel_object_error hart_plan_user_return(
         }
     }
     candidate.action = scheduler_core_thread_handle_is_null(candidate.selected)
-        ? MICROS_SCHEDULER_RETURN_ENTER_IDLE
+        ? SCHEDULER_RETURN_ENTER_IDLE
         : scheduler_core_thread_handles_equal(candidate.selected, candidate.outgoing)
-            ? MICROS_SCHEDULER_RETURN_KEEP_CURRENT
-            : MICROS_SCHEDULER_RETURN_SELECT_THREAD;
+            ? SCHEDULER_RETURN_KEEP_CURRENT
+            : SCHEDULER_RETURN_SELECT_THREAD;
     scheduler_core_copy_bytes(plan, &candidate, sizeof(*plan));
     return KERNEL_OBJECT_OK;
 }
 
 static bool queue_deltas_equal(
-    const struct micros_scheduler_return_queue *left,
-    const struct micros_scheduler_return_queue *right
+    const struct scheduler_return_queue *left,
+    const struct scheduler_return_queue *right
 )
 {
     if (
@@ -407,8 +407,8 @@ static bool queue_deltas_equal(
 }
 
 static bool plans_equal(
-    const struct micros_scheduler_return_plan *left,
-    const struct micros_scheduler_return_plan *right
+    const struct scheduler_return_plan *left,
+    const struct scheduler_return_plan *right
 )
 {
     if (
@@ -435,10 +435,10 @@ static bool plans_equal(
 
 enum kernel_object_error hart_commit_user_return(
     struct micros_kernel_objects *objects,
-    const struct micros_scheduler_return_plan *plan
+    const struct scheduler_return_plan *plan
 )
 {
-    struct micros_scheduler_return_plan expected;
+    struct scheduler_return_plan expected;
     enum kernel_object_error error;
 
     if (objects == NULL || plan == NULL) {
@@ -451,32 +451,32 @@ enum kernel_object_error hart_commit_user_return(
     if (!plans_equal(plan, &expected)) {
         return KERNEL_OBJECT_ERROR_STATE;
     }
-    micros_scheduler_apply_return_plan(objects, plan);
+    scheduler_apply_return_plan(objects, plan);
     return KERNEL_OBJECT_OK;
 }
 
 static void renew_return_thread(struct micros_thread *thread)
 {
-    thread->runtime_flags |= MICROS_THREAD_RTS_NO_QUANTUM;
+    thread->runtime_flags |= THREAD_RTS_NO_QUANTUM;
     thread->remaining_counter_ticks = thread->quantum_counter_ticks;
-    thread->runtime_flags &= ~MICROS_THREAD_RTS_NO_QUANTUM;
+    thread->runtime_flags &= ~THREAD_RTS_NO_QUANTUM;
 }
 
-void micros_scheduler_apply_return_plan(
+void scheduler_apply_return_plan(
     struct micros_kernel_objects *objects,
-    const struct micros_scheduler_return_plan *plan
+    const struct scheduler_return_plan *plan
 )
 {
     struct micros_hart *hart = &objects->harts[plan->hart.slot];
 
     if (plan->repair_preempted) {
-        objects->threads[plan->outgoing.slot].runtime_flags &= ~MICROS_THREAD_RTS_PREEMPTED;
+        objects->threads[plan->outgoing.slot].runtime_flags &= ~THREAD_RTS_PREEMPTED;
     }
     if (plan->renew_current) {
         renew_return_thread(&objects->threads[plan->outgoing.slot]);
     }
     for (size_t index = 0U; index < plan->queue_count; ++index) {
-        const struct micros_scheduler_return_queue *queue = &plan->queues[index];
+        const struct scheduler_return_queue *queue = &plan->queues[index];
         struct micros_thread_handle cursor = queue->renew_first;
 
         for (size_t renewed = 0U; renewed < queue->renew_count; ++renewed) {
@@ -491,7 +491,7 @@ void micros_scheduler_apply_return_plan(
         ++hart->ready_count;
     }
     for (size_t index = 0U; index < plan->queue_count; ++index) {
-        const struct micros_scheduler_return_queue *queue = &plan->queues[index];
+        const struct scheduler_return_queue *queue = &plan->queues[index];
 
         for (size_t patch = 0U; patch < queue->patch_count; ++patch) {
             objects->threads[queue->patches[patch].thread.slot].ready_next =

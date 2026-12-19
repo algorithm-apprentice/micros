@@ -1,10 +1,10 @@
-#ifndef MICROS_ENDPOINT_INTERNAL_H
-#define MICROS_ENDPOINT_INTERNAL_H
+#ifndef ENDPOINT_INTERNAL_H
+#define ENDPOINT_INTERNAL_H
 
 #include "micros/endpoint.h"
 
-struct micros_endpoint_selection {
-    const struct micros_endpoint_record *record;
+struct endpoint_selection {
+    const struct endpoint_record *record;
     const struct micros_process *process;
 };
 
@@ -19,34 +19,34 @@ enum micros_endpoint_error endpoint_preflight_process(
     const struct micros_process **process
 );
 
-bool micros_endpoint_names_slot(micros_endpoint_t endpoint, uint16_t slot);
+bool endpoint_names_slot(endpoint_t endpoint, uint16_t slot);
 
-bool micros_endpoint_reply_token_slot(uint64_t token, uint16_t *slot);
-bool micros_endpoint_next_reply_token(uint64_t previous, uint16_t slot, uint64_t *token);
+bool endpoint_reply_token_slot(uint64_t token, uint16_t *slot);
+bool endpoint_next_reply_token(uint64_t previous, uint16_t slot, uint64_t *token);
 
-enum micros_endpoint_error micros_endpoint_select(
+enum micros_endpoint_error endpoint_select(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint,
-    struct micros_endpoint_selection *selection
+    endpoint_t endpoint,
+    struct endpoint_selection *selection
 );
 
-bool micros_endpoint_queue_member_is_valid(
+bool endpoint_queue_member_is_valid(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_selection *destination,
+    const struct endpoint_selection *destination,
     struct micros_thread_handle handle,
     enum micros_ipc_queue_kind kind,
     const struct micros_thread **result
 );
 
-bool micros_endpoint_thread_ipc_state_is_valid(
+bool endpoint_thread_ipc_state_is_valid(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle handle
 );
 
-bool micros_endpoint_select_staged_request(
+bool endpoint_select_staged_request(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle receiver_handle,
@@ -56,43 +56,43 @@ bool micros_endpoint_select_staged_request(
 bool endpoint_pending_notification_state_is_valid(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_record *endpoint
+    const struct endpoint_record *endpoint
 );
 
-enum micros_endpoint_error micros_endpoint_preflight_publish(
+enum micros_endpoint_error endpoint_preflight_publish(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint8_t profile_id
 );
 
-void micros_endpoint_commit_publish_prevalidated(
+void endpoint_commit_publish_prevalidated(
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint8_t profile_id
 );
 
 enum micros_endpoint_error
-micros_endpoint_preflight_source_only(
+endpoint_preflight_source_only(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 );
 
 enum micros_endpoint_error
-micros_endpoint_preflight_source_only_for_teardown(
+endpoint_preflight_source_only_for_teardown(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 );
 
-void micros_endpoint_commit_source_only_prevalidated(
+void endpoint_commit_source_only_prevalidated(
     struct micros_endpoint_registry *registry,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 );
 
-void micros_endpoint_close_commit_prevalidated(
+void endpoint_close_commit_prevalidated(
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
     struct micros_process_handle owner

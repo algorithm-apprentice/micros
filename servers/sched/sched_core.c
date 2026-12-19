@@ -53,27 +53,27 @@ static void write_u64_le(uint8_t *bytes, uint64_t value)
 }
 
 static bool unpack_canonical_endpoint(
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t *slot_out
 )
 {
     const uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
     uint32_t slot;
     uint32_t generation;
 
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
     ) {
         return false;
     }
     slot = endpoint & slot_mask;
-    generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+    generation = endpoint >> ENDPOINT_SLOT_BITS;
     if (
-        slot >= MICROS_PROCESS_CAPACITY
+        slot >= PROCESS_CAPACITY
         || generation == 0
-        || generation > MICROS_ENDPOINT_GENERATION_MAX
+        || generation > ENDPOINT_GENERATION_MAX
     ) {
         return false;
     }
@@ -86,14 +86,14 @@ static bool unpack_canonical_endpoint(
 static enum sched_result map_kernel_result(int64_t result)
 {
     switch (result) {
-    case MICROS_SYSCALL_ABI_OK:
+    case SYSCALL_ABI_OK:
         return SCHED_RESULT_OK;
-    case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
-    case MICROS_SYSCALL_ABI_ENDPOINT_CLOSING:
+    case SYSCALL_ABI_DEAD_ENDPOINT:
+    case SYSCALL_ABI_ENDPOINT_CLOSING:
         return SCHED_RESULT_DEAD;
-    case MICROS_SYSCALL_ABI_UNAUTHORIZED:
+    case SYSCALL_ABI_UNAUTHORIZED:
         return SCHED_RESULT_ACCESS;
-    case MICROS_SYSCALL_ABI_ARGUMENT:
+    case SYSCALL_ABI_ARGUMENT:
         return SCHED_RESULT_MALFORMED;
     default:
         return SCHED_RESULT_STATE;
@@ -127,7 +127,7 @@ static void remove_slot(struct micros_sched_state *state, uint16_t slot_index)
 static void insert_slot(
     struct micros_sched_state *state,
     uint16_t slot_index,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint8_t max_priority,
     uint8_t current_priority,
     uint64_t quantum_ticks
@@ -151,7 +151,7 @@ static void insert_slot(
 }
 
 static void format_reply(
-    struct micros_ipc_message *response,
+    struct ipc_message *response,
     uint32_t request_type,
     enum sched_result result,
     const struct sched_slot *slot
@@ -173,8 +173,8 @@ static void format_reply(
 
 bool sched_state_initialize(
     struct micros_sched_state *state,
-    micros_endpoint_t self_endpoint,
-    micros_endpoint_t controller_endpoint
+    endpoint_t self_endpoint,
+    endpoint_t controller_endpoint
 )
 {
     if (
@@ -195,11 +195,11 @@ bool sched_state_initialize(
 static void handle_start(
     struct micros_sched_state *state,
     const struct sched_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
-    micros_endpoint_t target;
+    endpoint_t target;
     uint16_t slot_index;
     uint8_t max_priority;
     uint8_t initial_priority;
@@ -229,7 +229,7 @@ static void handle_start(
         );
         return;
     }
-    target = (micros_endpoint_t)read_u32_le(&request->payload[8]);
+    target = (endpoint_t)read_u32_le(&request->payload[8]);
     max_priority = request->payload[12];
     initial_priority = request->payload[13];
     quantum_ticks = read_u64_le(&request->payload[16]);
@@ -271,7 +271,7 @@ static void handle_start(
         quantum_ticks,
         SCHED_CONTROL_FLAG_MANAGE
     );
-    if (kernel_result != MICROS_SYSCALL_ABI_OK) {
+    if (kernel_result != SYSCALL_ABI_OK) {
         format_reply(
             response,
             SCHED_MESSAGE_START,
@@ -300,11 +300,11 @@ static void handle_start(
 static void handle_stop(
     struct micros_sched_state *state,
     const struct sched_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
-    micros_endpoint_t target;
+    endpoint_t target;
     uint16_t slot_index;
     struct sched_slot snapshot;
     int64_t kernel_result;
@@ -330,7 +330,7 @@ static void handle_stop(
         );
         return;
     }
-    target = (micros_endpoint_t)read_u32_le(&request->payload[8]);
+    target = (endpoint_t)read_u32_le(&request->payload[8]);
     if (!unpack_canonical_endpoint(target, &slot_index)) {
         format_reply(
             response,
@@ -361,7 +361,7 @@ static void handle_stop(
         snapshot.quantum_ticks,
         SCHED_CONTROL_FLAG_UNMANAGE
     );
-    if (kernel_result == MICROS_SYSCALL_ABI_OK) {
+    if (kernel_result == SYSCALL_ABI_OK) {
         remove_slot(state, slot_index);
         format_reply(
             response,
@@ -372,8 +372,8 @@ static void handle_stop(
         return;
     }
     if (
-        kernel_result == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
-        || kernel_result == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING
+        kernel_result == SYSCALL_ABI_DEAD_ENDPOINT
+        || kernel_result == SYSCALL_ABI_ENDPOINT_CLOSING
     ) {
         remove_slot(state, slot_index);
         format_reply(
@@ -395,11 +395,11 @@ static void handle_stop(
 static void handle_set_nice(
     struct micros_sched_state *state,
     const struct sched_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
-    micros_endpoint_t target;
+    endpoint_t target;
     uint16_t slot_index;
     uint8_t new_max;
     uint8_t new_priority;
@@ -431,7 +431,7 @@ static void handle_set_nice(
         );
         return;
     }
-    target = (micros_endpoint_t)read_u32_le(&request->payload[8]);
+    target = (endpoint_t)read_u32_le(&request->payload[8]);
     new_max = request->payload[12];
     new_priority = request->payload[13];
     requested_quantum = read_u64_le(&request->payload[16]);
@@ -477,7 +477,7 @@ static void handle_set_nice(
         effective_quantum,
         0
     );
-    if (kernel_result == MICROS_SYSCALL_ABI_OK) {
+    if (kernel_result == SYSCALL_ABI_OK) {
         slot->max_priority = new_max;
         slot->current_priority = new_priority;
         slot->quantum_ticks = effective_quantum;
@@ -490,8 +490,8 @@ static void handle_set_nice(
         return;
     }
     if (
-        kernel_result == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
-        || kernel_result == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING
+        kernel_result == SYSCALL_ABI_DEAD_ENDPOINT
+        || kernel_result == SYSCALL_ABI_ENDPOINT_CLOSING
     ) {
         remove_slot(state, slot_index);
         format_reply(
@@ -512,11 +512,11 @@ static void handle_set_nice(
 
 static void handle_query(
     const struct micros_sched_state *state,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
-    micros_endpoint_t target;
+    endpoint_t target;
     uint16_t slot_index;
     const struct sched_slot *slot;
 
@@ -532,7 +532,7 @@ static void handle_query(
         );
         return;
     }
-    target = (micros_endpoint_t)read_u32_le(&request->payload[8]);
+    target = (endpoint_t)read_u32_le(&request->payload[8]);
     if (!unpack_canonical_endpoint(target, &slot_index)) {
         format_reply(
             response,
@@ -562,11 +562,11 @@ static void handle_query(
 
 static void handle_query_load(
     const struct sched_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
-    micros_grant_t grant;
+    grant_t grant;
     uint32_t size;
     struct micros_load_info info;
     int64_t status;
@@ -578,9 +578,9 @@ static void handle_query_load(
         format_reply(response, SCHED_MESSAGE_QUERY_LOAD, SCHED_RESULT_MALFORMED, NULL);
         return;
     }
-    grant = (micros_grant_t)read_u32_le(&request->payload[8]);
+    grant = (grant_t)read_u32_le(&request->payload[8]);
     size = read_u32_le(&request->payload[12]);
-    if (grant == 0 || grant == MICROS_GRANT_NONE || size != LOAD_INFO_SIZE) {
+    if (grant == 0 || grant == GRANT_NONE || size != LOAD_INFO_SIZE) {
         format_reply(response, SCHED_MESSAGE_QUERY_LOAD, SCHED_RESULT_MALFORMED, NULL);
         return;
     }
@@ -589,14 +589,14 @@ static void handle_query_load(
         return;
     }
     status = backend->query_load(backend->context, &info);
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         format_reply(
             response, SCHED_MESSAGE_QUERY_LOAD, map_kernel_result(status), NULL
         );
         return;
     }
     status = backend->grant_copy_to(backend->context, request->source, grant, &info, sizeof(info));
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         format_reply(response, SCHED_MESSAGE_QUERY_LOAD, SCHED_RESULT_STATE, NULL);
         return;
     }
@@ -613,11 +613,11 @@ static union {
 
 static void handle_perf_query(
     const struct sched_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
-    micros_grant_t grant;
+    grant_t grant;
     uint32_t size;
     int64_t status;
 
@@ -628,9 +628,9 @@ static void handle_perf_query(
         format_reply(response, SCHED_MESSAGE_PERF_QUERY, SCHED_RESULT_MALFORMED, NULL);
         return;
     }
-    grant = (micros_grant_t)read_u32_le(&request->payload[8]);
+    grant = (grant_t)read_u32_le(&request->payload[8]);
     size = read_u32_le(&request->payload[12]);
-    if (grant == 0U || grant == MICROS_GRANT_NONE || size != PERF_SNAPSHOT_SIZE) {
+    if (grant == 0U || grant == GRANT_NONE || size != PERF_SNAPSHOT_SIZE) {
         format_reply(response, SCHED_MESSAGE_PERF_QUERY, SCHED_RESULT_MALFORMED, NULL);
         return;
     }
@@ -639,7 +639,7 @@ static void handle_perf_query(
         return;
     }
     status = backend->perf_query(backend->context, &sched_perf_buf.snap);
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         format_reply(
             response, SCHED_MESSAGE_PERF_QUERY, map_kernel_result(status), NULL
         );
@@ -649,7 +649,7 @@ static void handle_perf_query(
         backend->context, request->source, grant,
         &sched_perf_buf.snap, sizeof(sched_perf_buf.snap)
     );
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         format_reply(response, SCHED_MESSAGE_PERF_QUERY, SCHED_RESULT_STATE, NULL);
         return;
     }
@@ -658,11 +658,11 @@ static void handle_perf_query(
 
 static void handle_lockstat_query(
     const struct sched_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
-    micros_grant_t grant;
+    grant_t grant;
     uint32_t size;
     int64_t status;
 
@@ -673,9 +673,9 @@ static void handle_lockstat_query(
         format_reply(response, SCHED_MESSAGE_LOCKSTAT, SCHED_RESULT_MALFORMED, NULL);
         return;
     }
-    grant = (micros_grant_t)read_u32_le(&request->payload[8]);
+    grant = (grant_t)read_u32_le(&request->payload[8]);
     size = read_u32_le(&request->payload[12]);
-    if (grant == 0U || grant == MICROS_GRANT_NONE || size != sizeof(sched_perf_buf.lockstat)) {
+    if (grant == 0U || grant == GRANT_NONE || size != sizeof(sched_perf_buf.lockstat)) {
         format_reply(response, SCHED_MESSAGE_LOCKSTAT, SCHED_RESULT_MALFORMED, NULL);
         return;
     }
@@ -684,7 +684,7 @@ static void handle_lockstat_query(
         return;
     }
     status = backend->lockstat_query(backend->context, &sched_perf_buf.lockstat);
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         format_reply(
             response, SCHED_MESSAGE_LOCKSTAT, map_kernel_result(status), NULL
         );
@@ -694,7 +694,7 @@ static void handle_lockstat_query(
         backend->context, request->source, grant,
         &sched_perf_buf.lockstat, sizeof(sched_perf_buf.lockstat)
     );
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         format_reply(response, SCHED_MESSAGE_LOCKSTAT, SCHED_RESULT_STATE, NULL);
         return;
     }
@@ -703,14 +703,14 @@ static void handle_lockstat_query(
 
 static void handle_perf_control(
     const struct sched_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
     uint32_t op;
     uint32_t period_ticks;
     uint32_t flags;
-    micros_endpoint_t target_endpoint;
+    endpoint_t target_endpoint;
     int64_t status;
 
     if (!sched_bytes_are_zero(&request->payload[20], 28U)) {
@@ -720,7 +720,7 @@ static void handle_perf_control(
     op = read_u32_le(&request->payload[4]);
     period_ticks = read_u32_le(&request->payload[8]);
     flags = read_u32_le(&request->payload[12]);
-    target_endpoint = (micros_endpoint_t)read_u32_le(&request->payload[16]);
+    target_endpoint = (endpoint_t)read_u32_le(&request->payload[16]);
     if (op < PERF_CTL_START || op > PERF_CTL_INJECT_FAULT) {
         format_reply(response, SCHED_MESSAGE_PERF_CONTROL, SCHED_RESULT_MALFORMED, NULL);
         return;
@@ -732,7 +732,7 @@ static void handle_perf_control(
     status = backend->perf_control(
         backend->context, op, period_ticks, flags, target_endpoint
     );
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         format_reply(
             response, SCHED_MESSAGE_PERF_CONTROL, map_kernel_result(status), NULL
         );
@@ -743,12 +743,12 @@ static void handle_perf_control(
 
 static void handle_perf_drain(
     const struct sched_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
     uint32_t max_samples;
-    micros_grant_t grant;
+    grant_t grant;
     uint32_t size;
     int64_t status;
 
@@ -757,13 +757,13 @@ static void handle_perf_drain(
         return;
     }
     max_samples = read_u32_le(&request->payload[4]);
-    grant = (micros_grant_t)read_u32_le(&request->payload[8]);
+    grant = (grant_t)read_u32_le(&request->payload[8]);
     size = read_u32_le(&request->payload[12]);
     if (
         max_samples == 0U
         || max_samples > PERF_DRAIN_MAX
         || grant == 0U
-        || grant == MICROS_GRANT_NONE
+        || grant == GRANT_NONE
         || size != PERF_SAMPLE_BATCH_SIZE
     ) {
         format_reply(response, SCHED_MESSAGE_PERF_DRAIN, SCHED_RESULT_MALFORMED, NULL);
@@ -774,7 +774,7 @@ static void handle_perf_drain(
         return;
     }
     status = backend->perf_drain(backend->context, &sched_perf_buf.batch, max_samples);
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         format_reply(
             response, SCHED_MESSAGE_PERF_DRAIN, map_kernel_result(status), NULL
         );
@@ -784,7 +784,7 @@ static void handle_perf_drain(
         backend->context, request->source, grant,
         &sched_perf_buf.batch, sizeof(sched_perf_buf.batch)
     );
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         format_reply(response, SCHED_MESSAGE_PERF_DRAIN, SCHED_RESULT_STATE, NULL);
         return;
     }
@@ -796,8 +796,8 @@ static void handle_perf_drain(
 void sched_handle_request(
     struct micros_sched_state *state,
     const struct sched_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
     uint32_t version;
@@ -917,12 +917,12 @@ void sched_handle_no_quantum(
         slot->quantum_ticks,
         0
     );
-    if (kernel_result == MICROS_SYSCALL_ABI_OK) {
+    if (kernel_result == SYSCALL_ABI_OK) {
         slot->current_priority = next_priority;
         ++slot->no_quantum_count;
     } else if (
-        kernel_result == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
-        || kernel_result == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING
+        kernel_result == SYSCALL_ABI_DEAD_ENDPOINT
+        || kernel_result == SYSCALL_ABI_ENDPOINT_CLOSING
     ) {
         remove_slot(state, slot_index);
     }
@@ -961,13 +961,13 @@ void sched_balance_queues(
                 0
             );
 
-            if (kernel_result == MICROS_SYSCALL_ABI_OK) {
+            if (kernel_result == SYSCALL_ABI_OK) {
                 slot->current_priority = boosted;
                 ++slot->balance_boost_count;
                 ++index;
             } else if (
-                kernel_result == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
-                || kernel_result == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING
+                kernel_result == SYSCALL_ABI_DEAD_ENDPOINT
+                || kernel_result == SYSCALL_ABI_ENDPOINT_CLOSING
             ) {
                 /* Swap-remove replaces active_slots[index]; inspect swapped item next */
                 remove_slot(state, slot_index);

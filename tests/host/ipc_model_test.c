@@ -48,7 +48,7 @@ static bool coverage_is_complete(const struct model_coverage *coverage)
     return true;
 }
 
-bool micros_ipc_model_test_run(void)
+bool ipc_model_test_run(void)
 {
     struct ipc_model_test_context *fixture = ipc_model_test_context_get();
     const uint32_t seed = UINT32_C(0x30accee5);

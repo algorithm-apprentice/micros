@@ -26,7 +26,7 @@ struct platform_user_span {
     size_t length;
 };
 
-static enum micros_syscall_abi_result resolve_user_spans(
+static enum syscall_abi_result resolve_user_spans(
     struct micros_process_handle caller_process,
     uint64_t user_address,
     size_t length,
@@ -43,18 +43,18 @@ static enum micros_syscall_abi_result resolve_user_spans(
         length == 0U
         || length > sizeof(platform_snapshot_scratch)
         || user_address < MICROS_USER_VIRTUAL_BASE
-        || length > MICROS_USER_VIRTUAL_END
-        || user_address > MICROS_USER_VIRTUAL_END - length
+        || length > USER_VIRTUAL_END
+        || user_address > USER_VIRTUAL_END - length
     ) {
-        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        return SYSCALL_ABI_MEMORY_FAULT;
     }
     while (remaining != 0U) {
         uint64_t physical_address = 0U;
         uint32_t permissions = 0U;
         size_t contiguous = 0U;
         size_t chunk;
-        enum micros_user_address_space_error error =
-            micros_user_address_space_translate(
+        enum user_address_space_error error =
+            user_address_space_translate(
                 caller_process,
                 virtual_cursor,
                 &physical_address,
@@ -63,12 +63,12 @@ static enum micros_syscall_abi_result resolve_user_spans(
             );
 
         if (
-            error != MICROS_USER_ADDRESS_SPACE_OK
+            error != USER_ADDRESS_SPACE_OK
             || (permissions & required_perm) != required_perm
             || contiguous == 0U
             || span_count >= PLATFORM_USER_MAX_SPANS
         ) {
-            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            return SYSCALL_ABI_MEMORY_FAULT;
         }
         chunk = remaining < contiguous ? remaining : contiguous;
         spans[span_count].physical_address = (uintptr_t)physical_address;
@@ -78,7 +78,7 @@ static enum micros_syscall_abi_result resolve_user_spans(
         remaining -= chunk;
     }
     *span_count_out = span_count;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static void copy_to_spans(
@@ -108,22 +108,22 @@ enum micros_syscall_return platform_control_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
-    const struct micros_syscall_arguments *arguments
+    const struct syscall_arguments *arguments
 )
 {
-    const struct micros_endpoint_registry *registry = micros_ipc_runtime_registry();
+    const struct micros_endpoint_registry *registry = ipc_runtime_registry();
     const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
-    enum micros_syscall_abi_result result = MICROS_SYSCALL_ABI_ARGUMENT;
+    enum syscall_abi_result result = SYSCALL_ABI_ARGUMENT;
 
     (void)hart;
     if (frame == NULL || context == NULL || arguments == NULL) {
-        return MICROS_SYSCALL_RETURN_NORMAL;
+        return SYSCALL_RETURN_NORMAL;
     }
 
     result = platform_control_authorize(registry, objects, context->process);
-    if (result != MICROS_SYSCALL_ABI_OK) {
+    if (result != SYSCALL_ABI_OK) {
         frame->a0 = (uint64_t)(int64_t)result;
-        return MICROS_SYSCALL_RETURN_NORMAL;
+        return SYSCALL_RETURN_NORMAL;
     }
 
     if (arguments->a0 == PLATFORM_CONTROL_QUERY_INFO) {
@@ -140,7 +140,7 @@ enum micros_syscall_return platform_control_handle_captured_user_ecall(
             || arguments->a5 != 0U
             || arguments->a6 != 0U
         ) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            result = SYSCALL_ABI_ARGUMENT;
         } else {
             if (online_harts == 0U) {
                 online_harts = 1U;
@@ -153,14 +153,14 @@ enum micros_syscall_return platform_control_handle_captured_user_ecall(
                 spans,
                 &span_count
             );
-            if (result == MICROS_SYSCALL_ABI_OK) {
+            if (result == SYSCALL_ABI_OK) {
                 result = platform_control_fill_snapshot(
                     micros_platform_info(),
                     boot_hart_id,
                     online_harts,
                     &platform_snapshot_scratch
                 );
-                if (result == MICROS_SYSCALL_ABI_OK) {
+                if (result == SYSCALL_ABI_OK) {
                     copy_to_spans(
                         spans,
                         span_count,
@@ -171,9 +171,9 @@ enum micros_syscall_return platform_control_handle_captured_user_ecall(
             }
         }
     } else {
-        result = MICROS_SYSCALL_ABI_ARGUMENT;
+        result = SYSCALL_ABI_ARGUMENT;
     }
 
     frame->a0 = (uint64_t)(int64_t)result;
-    return MICROS_SYSCALL_RETURN_NORMAL;
+    return SYSCALL_RETURN_NORMAL;
 }

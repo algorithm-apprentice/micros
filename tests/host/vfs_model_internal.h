@@ -89,7 +89,7 @@ struct vfs_model {
     struct reference_state reference;
     struct vfs_test_fixture fixture;
     struct model_coverage coverage;
-    micros_grant_t retained_application_grant;
+    grant_t retained_application_grant;
     bool tmp_exists;
     bool note_exists;
     uint64_t note_size;
@@ -121,10 +121,10 @@ bool model_failure(const struct vfs_model *model, const char *expression, int li
 
 uint64_t model_random(struct vfs_model *model);
 void record_operation(struct vfs_model *model, enum model_operation operation, uint32_t detail);
-struct vfs_request model_request(uint32_t type, micros_endpoint_t source,
+struct vfs_request model_request(uint32_t type, endpoint_t source,
                                         uint64_t reply_token);
 struct vfs_request model_path_request(struct vfs_model *model, uint32_t type,
-                                             micros_endpoint_t endpoint, uint64_t reply_token,
+                                             endpoint_t endpoint, uint64_t reply_token,
                                              const char *path, uint32_t open_flags, uint32_t mode);
 bool revoke_request_grant(struct vfs_model *model, const struct vfs_request *request);
 bool vfs_model_initialize(struct vfs_model *model);
@@ -133,21 +133,21 @@ uint64_t reference_node_handle(size_t slot);
 bool reference_path_metadata(const struct vfs_model *model, const char *path, uint64_t *node,
                              uint32_t *mode, uint64_t *size);
 const char *absolute_model_path(const char *path);
-bool reference_find_process(const struct reference_state *reference, micros_endpoint_t endpoint,
+bool reference_find_process(const struct reference_state *reference, endpoint_t endpoint,
                             size_t *slot);
-bool reference_close(struct vfs_model *model, micros_endpoint_t endpoint,
+bool reference_close(struct vfs_model *model, endpoint_t endpoint,
                      uint32_t descriptor);
-bool reference_attach(struct reference_state *reference, micros_endpoint_t endpoint);
-bool reference_detach(struct vfs_model *model, micros_endpoint_t endpoint);
-bool reference_open(struct vfs_model *model, micros_endpoint_t endpoint, uint64_t node,
+bool reference_attach(struct reference_state *reference, endpoint_t endpoint);
+bool reference_detach(struct vfs_model *model, endpoint_t endpoint);
+bool reference_open(struct vfs_model *model, endpoint_t endpoint, uint64_t node,
                     uint32_t mode, uint64_t size, uint32_t open_flags,
                     uint32_t expected_descriptor);
-bool reference_share(struct reference_state *reference, micros_endpoint_t source,
-                     uint32_t source_descriptor, micros_endpoint_t destination,
+bool reference_share(struct reference_state *reference, endpoint_t source,
+                     uint32_t source_descriptor, endpoint_t destination,
                      uint32_t destination_descriptor);
 struct vfs_open_file *reference_open_file(struct reference_state *reference,
-                                                 micros_endpoint_t endpoint, uint32_t descriptor);
-bool reference_chdir(struct vfs_model *model, micros_endpoint_t endpoint, uint64_t node,
+                                                 endpoint_t endpoint, uint32_t descriptor);
+bool reference_chdir(struct vfs_model *model, endpoint_t endpoint, uint64_t node,
                      uint32_t mode);
 void reference_clear_pending(struct reference_state *reference);
 void reference_advance_request_id(struct reference_state *reference, uint64_t request_id);
@@ -161,13 +161,13 @@ bool model_detach_and_finish_cycle(struct vfs_model *model);
 
 bool model_malformed_or_foreign(struct vfs_model *model, uint64_t random);
 bool model_mkdir(struct vfs_model *model);
-bool model_open_path(struct vfs_model *model, micros_endpoint_t endpoint, const char *path,
+bool model_open_path(struct vfs_model *model, endpoint_t endpoint, const char *path,
                      uint32_t flags, uint32_t mode, uint32_t expected_descriptor, bool creation);
 bool model_share_motd(struct vfs_model *model);
-bool model_read(struct vfs_model *model, micros_endpoint_t endpoint, uint32_t descriptor,
+bool model_read(struct vfs_model *model, endpoint_t endpoint, uint32_t descriptor,
                 uint32_t count, bool valid);
 bool model_write_note(struct vfs_model *model);
-bool model_close(struct vfs_model *model, micros_endpoint_t endpoint, uint32_t descriptor);
+bool model_close(struct vfs_model *model, endpoint_t endpoint, uint32_t descriptor);
 bool model_chdir_path(struct vfs_model *model, const char *path);
 bool model_getdents(struct vfs_model *model, bool reject_copy, uint64_t expected_position,
                     uint64_t expected_count);

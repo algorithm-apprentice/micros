@@ -6,10 +6,10 @@ struct coordinator_control_case {
 };
 
 typedef enum pm_coordinator_protocol_status (*control_builder)(
-    uint32_t, const uint64_t[5], struct micros_ipc_message *
+    uint32_t, const uint64_t[5], struct ipc_message *
 );
 typedef enum pm_coordinator_protocol_status (*control_decoder)(
-    micros_endpoint_t, uint32_t, const struct micros_ipc_message *,
+    endpoint_t, uint32_t, const struct ipc_message *,
     struct pm_coordinator_control_result *
 );
 
@@ -33,11 +33,11 @@ static uint64_t coordinator_test_read_word(const uint8_t *bytes)
     return value;
 }
 
-static struct micros_ipc_message control_reply(
-    micros_endpoint_t source, uint32_t type, uint32_t command, int32_t result
+static struct ipc_message control_reply(
+    endpoint_t source, uint32_t type, uint32_t command, int32_t result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     memset(&message, 0, sizeof(message));
     message.source = source;
@@ -53,8 +53,8 @@ static bool check_control_request(
     control_builder build, uint32_t type, const struct coordinator_control_case *test
 )
 {
-    struct micros_ipc_message message;
-    struct micros_ipc_message sentinel;
+    struct ipc_message message;
+    struct ipc_message sentinel;
     uint64_t zero[5] = {0};
     size_t index;
 
@@ -63,7 +63,7 @@ static bool check_control_request(
     COORDINATOR_EXPECT(
         build(test->command, test->arguments, &message)
             == PM_COORDINATOR_PROTOCOL_OK
-        && message.source == MICROS_ENDPOINT_NONE
+        && message.source == ENDPOINT_NONE
         && message.reply_token == 0
         && message.type == type
         && coordinator_test_read_word(&message.payload[0])
@@ -93,12 +93,12 @@ static bool check_control_request(
 
 bool test_coordinator_vfs_control_contract(void)
 {
-    const uint64_t request = (uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32 | UINT64_C(0x100);
+    const uint64_t request = (uint64_t)SPAWN_REQUEST_SIZE_MIN << 32 | UINT64_C(0x100);
     const uint64_t executable = UINT64_C(4096) << 32 | UINT64_C(0x101);
-    const micros_endpoint_t child =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(6);
-    const micros_endpoint_t peer =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(5);
+    const endpoint_t child =
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(6);
+    const endpoint_t peer =
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(5);
     const struct coordinator_control_case cases[] = {
         {VFS_CONTROL_PREPARE_IMAGE, {11, 2, child, request, 0}},
         {VFS_CONTROL_PREPARE_IMAGE, {11, 1, 0, request, 1}},
@@ -110,7 +110,7 @@ bool test_coordinator_vfs_control_contract(void)
         {VFS_CONTROL_EXIT_PROCESS, {99, child, 2, 0, 0}},
     };
     struct pm_coordinator_control_result result;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     size_t index;
     int32_t failure;
 
@@ -166,10 +166,10 @@ bool test_coordinator_vfs_control_contract(void)
 
 bool test_coordinator_vm_control_contract(void)
 {
-    const uint64_t request = (uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32 | UINT64_C(0x100);
+    const uint64_t request = (uint64_t)SPAWN_REQUEST_SIZE_MIN << 32 | UINT64_C(0x100);
     const uint64_t executable = UINT64_C(4096) << 32 | UINT64_C(0x101);
-    const micros_endpoint_t peer =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(1);
+    const endpoint_t peer =
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(1);
     const struct coordinator_control_case cases[] = {
         {VM_CONTROL_LOAD, {21, 2, executable, request, 0}},
         {VM_CONTROL_ABORT_LOAD, {31, 41, 2, 0, 0}},
@@ -177,7 +177,7 @@ bool test_coordinator_vm_control_contract(void)
         {VM_CONTROL_EXIT_RELEASE, {51, 31, 41, 2, 0}},
     };
     struct pm_coordinator_control_result result;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     size_t index;
     int32_t failure;
 
@@ -232,8 +232,8 @@ bool test_coordinator_vm_control_contract(void)
 }
 
 static bool rejects_control_reply(
-    control_decoder decode, micros_endpoint_t peer, uint32_t command,
-    const struct micros_ipc_message *message
+    control_decoder decode, endpoint_t peer, uint32_t command,
+    const struct ipc_message *message
 )
 {
     struct pm_coordinator_control_result result;
@@ -250,17 +250,17 @@ static bool rejects_control_reply(
 }
 
 static bool check_control_envelope_rejections(
-    control_decoder decode, micros_endpoint_t peer, uint32_t type, uint32_t command
+    control_decoder decode, endpoint_t peer, uint32_t type, uint32_t command
 )
 {
-    struct micros_ipc_message baseline = control_reply(peer, type, command, -4);
-    struct micros_ipc_message message;
+    struct ipc_message baseline = control_reply(peer, type, command, -4);
+    struct ipc_message message;
 
     message = baseline;
-    message.source = MICROS_ENDPOINT_NONE;
+    message.source = ENDPOINT_NONE;
     COORDINATOR_EXPECT(rejects_control_reply(decode, peer, command, &message));
     message = baseline;
-    message.source ^= UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS;
+    message.source ^= UINT32_C(1) << ENDPOINT_SLOT_BITS;
     COORDINATOR_EXPECT(rejects_control_reply(decode, peer, command, &message));
     message = baseline;
     message.type ^= UINT32_C(1);
@@ -289,12 +289,12 @@ static bool check_control_envelope_rejections(
     return true;
 }
 
-static bool check_vfs_output_rejections(micros_endpoint_t peer)
+static bool check_vfs_output_rejections(endpoint_t peer)
 {
-    struct micros_ipc_message baseline = control_reply(
+    struct ipc_message baseline = control_reply(
         peer, VFS_MESSAGE_PM_CONTROL_RESULT, VFS_CONTROL_PREPARE_IMAGE, 0
     );
-    struct micros_ipc_message message;
+    struct ipc_message message;
     const struct {
         size_t offset;
         uint64_t word;
@@ -304,9 +304,9 @@ static bool check_vfs_output_rejections(micros_endpoint_t peer)
         {24, (uint64_t)(MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1) << 32 | 1},
         {24, UINT64_C(4096) << 32},
         {32, 0},
-        {32, (uint64_t)(MICROS_SPAWN_REQUEST_SIZE_MIN - 1) << 32 | 1},
+        {32, (uint64_t)(SPAWN_REQUEST_SIZE_MIN - 1) << 32 | 1},
         {32, UINT64_C(4097) << 32 | 1},
-        {32, (uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32},
+        {32, (uint64_t)SPAWN_REQUEST_SIZE_MIN << 32},
         {40, 1},
     };
     size_t index;
@@ -314,7 +314,7 @@ static bool check_vfs_output_rejections(micros_endpoint_t peer)
     coordinator_test_write_word(&baseline.payload[16], 77);
     coordinator_test_write_word(&baseline.payload[24], UINT64_C(4096) << 32 | 1);
     coordinator_test_write_word(
-        &baseline.payload[32], (uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32 | 2
+        &baseline.payload[32], (uint64_t)SPAWN_REQUEST_SIZE_MIN << 32 | 2
     );
     for (index = 0; index < sizeof(invalid) / sizeof(invalid[0]); ++index) {
         message = baseline;
@@ -336,12 +336,12 @@ static bool check_vfs_output_rejections(micros_endpoint_t peer)
     return true;
 }
 
-static bool check_vm_output_rejections(micros_endpoint_t peer)
+static bool check_vm_output_rejections(endpoint_t peer)
 {
-    struct micros_ipc_message baseline = control_reply(
+    struct ipc_message baseline = control_reply(
         peer, VM_MESSAGE_PM_CONTROL_RESULT, VM_CONTROL_LOAD, 0
     );
-    struct micros_ipc_message message;
+    struct ipc_message message;
     const uint64_t invalid_stack[] = {
         MICROS_APPLICATION_STACK_TOP, MICROS_APPLICATION_STACK_TOP - 1,
         MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_OCCUPIED_MAX - 16,
@@ -371,11 +371,11 @@ static bool check_vm_output_rejections(micros_endpoint_t peer)
 
 bool test_coordinator_control_rejections(void)
 {
-    const micros_endpoint_t vfs =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(5);
-    const micros_endpoint_t vm =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(1);
-    struct micros_ipc_message message;
+    const endpoint_t vfs =
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(5);
+    const endpoint_t vm =
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(1);
+    struct ipc_message message;
 
     COORDINATOR_EXPECT(
         check_control_envelope_rejections(

@@ -13,11 +13,11 @@ enum vm_service_error {
 };
 
 struct vm_service_bindings {
-    micros_endpoint_t self;
-    micros_endpoint_t pm;
-    micros_endpoint_t vfs;
+    endpoint_t self;
+    endpoint_t pm;
+    endpoint_t vfs;
     uint32_t reserved;
-    micros_endpoint_t blk;
+    endpoint_t blk;
 };
 
 struct micros_vm_service {
@@ -28,7 +28,7 @@ struct micros_vm_service {
 
 struct micros_vm_service_backend {
     micros_runtime_result_t (*copy_from)(
-        void *context, micros_endpoint_t grantor, micros_grant_t grant,
+        void *context, endpoint_t grantor, grant_t grant,
         size_t offset, uintptr_t destination, size_t size
     );
     micros_runtime_result_t (*load_begin)(
@@ -51,7 +51,7 @@ struct micros_vm_service_backend {
         void *context, uint64_t exit_token, uint64_t load_token, uint64_t generation
     );
     micros_runtime_result_t (*exec_swap)(
-        void *context, micros_endpoint_t caller_endpoint, uint64_t staging_load_token,
+        void *context, endpoint_t caller_endpoint, uint64_t staging_load_token,
         uint64_t staging_mapping_generation, struct vm_exec_swap_result *result
     );
     micros_runtime_result_t (*fork_clone_static)(
@@ -59,22 +59,22 @@ struct micros_vm_service_backend {
         struct vm_load_freeze_result *result
     );
     enum vm_service_error (*fork_clone_dynamic)(
-        void *context, micros_endpoint_t parent_endpoint,
+        void *context, endpoint_t parent_endpoint,
         uint64_t child_load_token, uint64_t child_mapping_generation,
         enum vm_control_result *result
     );
     enum vm_service_error (*sync_rlimit)(
-        void *context, micros_endpoint_t target_endpoint,
+        void *context, endpoint_t target_endpoint,
         uint64_t rlim_as_bytes, uint64_t rlim_data_bytes,
         enum vm_control_result *result
     );
     enum vm_service_error (*sync_sandbox)(
-        void *context, micros_endpoint_t target_endpoint,
+        void *context, endpoint_t target_endpoint,
         uint32_t sandbox_flags, uint32_t sandbox_promises,
         enum vm_control_result *result
     );
     enum vm_service_error (*sync_cgroup)(
-        void *context, uint32_t sub_op, micros_endpoint_t target_endpoint,
+        void *context, uint32_t sub_op, endpoint_t target_endpoint,
         uint64_t arg1, uint64_t arg2,
         enum vm_control_result *result,
         uint64_t outputs[4]
@@ -88,8 +88,8 @@ enum vm_service_error vm_service_initialize(
 const struct micros_vm_service_backend *vm_service_runtime_backend(void);
 enum vm_service_error vm_service_handle_message(
     struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
-    void *backend_context, const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    void *backend_context, const struct ipc_message *request,
+    struct ipc_message *reply
 );
 
 #endif

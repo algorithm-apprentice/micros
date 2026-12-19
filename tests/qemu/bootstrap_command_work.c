@@ -46,14 +46,14 @@ static uint64_t producer(void)
 
 static void begin_capture(
     const struct micros_syscall_context *context,
-    const struct micros_syscall_arguments *arguments
+    const struct syscall_arguments *arguments
 )
 {
-    const struct micros_bootstrap_control_state *state = micros_bootstrap_runtime_state();
-    const struct micros_bootstrap_binding *binding;
+    const struct bootstrap_control_state *state = micros_bootstrap_runtime_state();
+    const struct bootstrap_binding *binding;
 
     if (observer.active || observer.reported || observer.label == UINT64_MAX
-        || context->current.generation == 0 || context->current.slot >= MICROS_THREAD_CAPACITY
+        || context->current.generation == 0 || context->current.slot >= THREAD_CAPACITY
         || riscv_irq_is_enabled()) {
         observer.invalid = true;
         return;
@@ -62,8 +62,8 @@ static void begin_capture(
     observer.current.service_id = arguments->a1;
     observer.current.thread = context->current;
     observer.current.role = 0;
-    if (state != NULL && arguments->a1 <= MICROS_BOOTSTRAP_SERVICE_ID_LIMIT) {
-        binding = micros_bootstrap_control_find_binding(state, (uint32_t)arguments->a1);
+    if (state != NULL && arguments->a1 <= BOOTSTRAP_SERVICE_ID_LIMIT) {
+        binding = bootstrap_control_find_binding(state, (uint32_t)arguments->a1);
         if (binding != NULL && binding->manifest_index < state->entry_count) {
             observer.current.role = state->manifest.entries[binding->manifest_index].role_flags;
         }
@@ -108,7 +108,7 @@ static void finish_capture(enum micros_syscall_return kind, uint64_t result)
         }
         observer.audits += count;
     }
-    if (kind == MICROS_SYSCALL_RETURN_NORMAL && result != MICROS_SYSCALL_ABI_OK) {
+    if (kind == SYSCALL_RETURN_NORMAL && result != SYSCALL_ABI_OK) {
         if (observer.rejected == UINT64_MAX) {
             observer.invalid = true;
         } else {
@@ -147,13 +147,13 @@ enum micros_syscall_return micros_boot02_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
-    const struct micros_syscall_arguments *arguments
+    const struct syscall_arguments *arguments
 )
 {
     enum micros_syscall_return result;
 
     begin_capture(context, arguments);
-    result = micros_bootstrap_handle_captured_user_ecall(hart, frame, context, arguments);
+    result = bootstrap_handle_captured_user_ecall(hart, frame, context, arguments);
     finish_capture(result, frame->a0);
     return result;
 }

@@ -44,7 +44,7 @@ static bool spawn_resources_are_valid(
         && (
             execution
                 ? pm_common_endpoint_is_concrete(resources->prepared_endpoint)
-                : resources->prepared_endpoint == MICROS_ENDPOINT_NONE
+                : resources->prepared_endpoint == ENDPOINT_NONE
         )
     );
 }
@@ -63,7 +63,7 @@ static bool spawn_is_clear(
         && record->spawn.vfs_descriptor_token == 0
         && record->spawn.kernel_prepared_token == 0
         && record->spawn.pm_vfs_commit_token == 0
-        && record->spawn.prepared_endpoint == MICROS_ENDPOINT_NONE
+        && record->spawn.prepared_endpoint == ENDPOINT_NONE
         && !record->spawn.rollback_active
         && !record->spawn.rollback_parent_lost
         && record->spawn.reserved0 == 0
@@ -177,7 +177,7 @@ static bool validation_released_record_is_valid(
             record->command.bytes,
             sizeof(record->command.bytes)
         )
-        && record->endpoint == MICROS_ENDPOINT_NONE
+        && record->endpoint == ENDPOINT_NONE
         && spawn_is_clear(record)
         && exit_is_clear(record)
         && wait_is_clear(&record->wait)
@@ -237,7 +237,7 @@ static bool validation_spawning_record_is_valid(
 {
     return (
         !record->reaper
-        && record->endpoint == MICROS_ENDPOINT_NONE
+        && record->endpoint == ENDPOINT_NONE
         && exit_is_clear(record)
         && wait_is_clear(&record->wait)
         && !record->reap_pending
@@ -352,7 +352,7 @@ static bool validation_exiting_record_is_valid(
         )
         && (
             record->exit_stage == PM_EXIT_STAGE_STOPPED
-            || record->endpoint == MICROS_ENDPOINT_NONE
+            || record->endpoint == ENDPOINT_NONE
         )
         && (
             record->exit_stage == PM_EXIT_STAGE_STOPPED
@@ -370,7 +370,7 @@ static bool validation_zombie_record_is_valid(
         !record->init_candidate
         && !record->reaper
         && !pm_common_handle_is_none(record->parent)
-        && record->endpoint == MICROS_ENDPOINT_NONE
+        && record->endpoint == ENDPOINT_NONE
         && spawn_is_clear(record)
         && record->exit_stage == PM_EXIT_STAGE_NONE
         && (
@@ -463,7 +463,7 @@ bool pm_validation_record_is_valid(
     default:
         return false;
     }
-    return record->endpoint == MICROS_ENDPOINT_NONE
+    return record->endpoint == ENDPOINT_NONE
         || table->endpoint_owners[record->endpoint & PM_ENDPOINT_SLOT_MASK] == slot + 1;
 }
 
@@ -570,7 +570,7 @@ enum pm_model_error pm_validation_resolve_spawning_record(
 
 enum pm_model_error pm_validation_check_endpoint(
     const struct pm_table *table,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t excluded_slot
 )
 {
@@ -779,7 +779,7 @@ enum pm_model_error pm_table_validate(
             return PM_MODEL_ERROR_INVARIANT;
         }
     }
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         uint16_t owner = table->endpoint_owners[index];
         const struct pm_process_record *record;
 

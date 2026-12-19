@@ -5,7 +5,7 @@
 #include "arch/riscv64/trap_context.h"
 #include "micros/kernel_object_runtime.h"
 
-bool micros_scheduler_invalid_test_before_user_timer(
+bool scheduler_invalid_test_before_user_timer(
     const struct micros_hart *hart,
     const struct micros_trap_frame *frame
 )
@@ -36,7 +36,7 @@ bool micros_scheduler_invalid_test_before_user_timer(
     return true;
 }
 
-bool micros_scheduler_invalid_test_after_user_timer(
+bool scheduler_invalid_test_after_user_timer(
     const struct micros_hart *hart,
     const struct micros_trap_frame *frame
 )
@@ -78,7 +78,7 @@ bool micros_scheduler_invalid_test_after_user_timer(
     );
 }
 
-bool micros_scheduler_invalid_test_handle_user_trap(
+bool scheduler_invalid_test_handle_user_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     bool user_timer
@@ -90,7 +90,7 @@ bool micros_scheduler_invalid_test_handle_user_trap(
         hart == NULL
         || frame == NULL
         || hart->accounting_owner
-            != MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            != SCHEDULER_ACCOUNTING_KERNEL
     ) {
         return false;
     }
@@ -112,7 +112,7 @@ bool micros_scheduler_invalid_test_handle_user_trap(
     return true;
 }
 
-bool micros_scheduler_invalid_test_report(
+bool scheduler_invalid_test_report(
     struct micros_hart *hart,
     const struct micros_trap_frame *frame,
     bool outgoing
@@ -156,11 +156,11 @@ bool micros_scheduler_invalid_test_report(
         || hart->ready_tail[7].generation
             != fixture->threads[1].generation
         || hart->accounting_owner
-            != MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            != SCHEDULER_ACCOUNTING_KERNEL
         || hart->trap.primary_stack_bottom
             != fixture->kernel_stack_bottom[0]
         || hart->trap.primary_stack_top != fixture->kernel_stack_top[0]
-        || micros_process_resolve(
+        || process_resolve(
             objects,
             fixture->processes[0],
             &process

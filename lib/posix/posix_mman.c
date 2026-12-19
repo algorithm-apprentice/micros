@@ -402,7 +402,7 @@ void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
     }
 
     /* File-backed MAP_PRIVATE or MAP_SHARED. */
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         errno = EBADF;
         return MAP_FAILED;
     }

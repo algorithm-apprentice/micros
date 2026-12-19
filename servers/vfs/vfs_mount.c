@@ -962,7 +962,7 @@ enum vfs_core_error vfs_mount_handle_mount(
         || request->target_descriptor != 0U || request->command != 0U || request->argument != 0U
         || request->seek_offset != 0 || request->flags != 0U
         || request->path_length != sizeof(wire)
-        || request->grant == 0U || request->grant == MICROS_GRANT_NONE
+        || request->grant == 0U || request->grant == GRANT_NONE
         || UINT64_MAX - request->grant_offset < sizeof(wire)
     ) {
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
@@ -1540,7 +1540,7 @@ enum vfs_core_error vfs_mount_handle_umount(
         || request->target_descriptor != 0U || request->command != 0U || request->argument != 0U
         || request->seek_offset != 0 || request->count != 0U || request->flags != 0U
         || request->path_length < 2U || request->path_length > VFS_PATH_MAX
-        || request->grant == 0U || request->grant == MICROS_GRANT_NONE
+        || request->grant == 0U || request->grant == GRANT_NONE
     ) {
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
@@ -1808,8 +1808,8 @@ enum vfs_core_error vfs_mount_handle_swapon(
     char saved_path[64];
     int32_t priority = -2;
     uint32_t swap_pages = 0U;
-    micros_grant_t hdr_grant = MICROS_GRANT_NONE;
-    micros_grant_t map_grant = MICROS_GRANT_NONE;
+    grant_t hdr_grant = GRANT_NONE;
+    grant_t map_grant = GRANT_NONE;
 
     if (
         request->descriptor != 0U || request->open_flags != 0U || request->mode != 0U
@@ -1817,7 +1817,7 @@ enum vfs_core_error vfs_mount_handle_swapon(
         || request->seek_offset != 0 || request->count != 0U || request->flags != 0U
         || (request->argument & ~UINT32_C(0xffff)) != 0U
         || request->path_length < 2U || request->path_length > VFS_PATH_MAX
-        || request->grant == 0U || request->grant == MICROS_GRANT_NONE
+        || request->grant == 0U || request->grant == GRANT_NONE
     ) {
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
@@ -1893,9 +1893,9 @@ enum vfs_core_error vfs_mount_handle_swapon(
     vfs_zero_bytes(state->backend_page, sizeof(state->backend_page));
     enum vfs_backend_grant_result gr = io->backend_grant_create(
         io->context, state->ramfs_endpoint, state->backend_page,
-        VM_DYNAMIC_PAGE_SIZE, MICROS_GRANT_PERMISSION_WRITE, &hdr_grant
+        VM_DYNAMIC_PAGE_SIZE, GRANT_PERMISSION_WRITE, &hdr_grant
     );
-    if (gr != VFS_BACKEND_GRANT_OK || hdr_grant == MICROS_GRANT_NONE) {
+    if (gr != VFS_BACKEND_GRANT_OK || hdr_grant == GRANT_NONE) {
         (void)vfs_putnode(state, io, target_resp.node, 1U);
         vfs_prepare_result(request, VFS_RESULT_NO_SPACE, action);
         return VFS_CORE_OK;
@@ -1946,9 +1946,9 @@ enum vfs_core_error vfs_mount_handle_swapon(
         vfs_zero_bytes(state->backend_page, sizeof(state->backend_page));
         gr = io->backend_grant_create(
             io->context, state->ramfs_endpoint, state->backend_page,
-            chunk_bytes, MICROS_GRANT_PERMISSION_WRITE, &map_grant
+            chunk_bytes, GRANT_PERMISSION_WRITE, &map_grant
         );
-        if (gr != VFS_BACKEND_GRANT_OK || map_grant == MICROS_GRANT_NONE) {
+        if (gr != VFS_BACKEND_GRANT_OK || map_grant == GRANT_NONE) {
             fail_result = VFS_RESULT_NO_SPACE;
             break;
         }
@@ -1966,7 +1966,7 @@ enum vfs_core_error vfs_mount_handle_swapon(
         vfs_zero_bytes(&map_resp, sizeof(map_resp));
         st = io->ramfs_call(io->context, &map_req, &map_resp);
         (void)io->backend_grant_revoke(io->context, map_grant);
-        map_grant = MICROS_GRANT_NONE;
+        map_grant = GRANT_NONE;
         if (st != VFS_BACKEND_OK) {
             if (vm_staged) {
                 (void)io->vm_swap_ctl(io->context, VM_SWAP_CTL_ABORT, NULL, 0U, NULL);
@@ -2064,7 +2064,7 @@ enum vfs_core_error vfs_mount_handle_swapoff(
         || request->target_descriptor != 0U || request->command != 0U || request->argument != 0U
         || request->seek_offset != 0 || request->count != 0U || request->flags != 0U
         || request->path_length < 2U || request->path_length > VFS_PATH_MAX
-        || request->grant == 0U || request->grant == MICROS_GRANT_NONE
+        || request->grant == 0U || request->grant == GRANT_NONE
     ) {
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
@@ -2360,7 +2360,7 @@ enum vfs_core_error vfs_container_handle_sync(
         size_t pslot = 0U;
         bool also_net = (request->semantic_pid != 0U);
 
-        if (!vfs_find_process(state, (micros_endpoint_t)hi, &pslot)) {
+        if (!vfs_find_process(state, (endpoint_t)hi, &pslot)) {
             vfs_prepare_control_result(request, VFS_CONTROL_RESULT_STATE, action);
             return VFS_CORE_OK;
         }
@@ -2429,7 +2429,7 @@ enum vfs_core_error vfs_container_handle_sync(
     case VFS_CONTAINER_UNSHARE_NET: {
         size_t pslot = 0U;
 
-        if (!vfs_find_process(state, (micros_endpoint_t)hi, &pslot)) {
+        if (!vfs_find_process(state, (endpoint_t)hi, &pslot)) {
             vfs_prepare_control_result(request, VFS_CONTROL_RESULT_STATE, action);
             return VFS_CORE_OK;
         }
@@ -2465,7 +2465,7 @@ enum vfs_core_error vfs_container_handle_sync(
         size_t pslot = 0U;
         uint64_t target_ns = request->semantic_pid;
 
-        if (!vfs_find_process(state, (micros_endpoint_t)hi, &pslot)) {
+        if (!vfs_find_process(state, (endpoint_t)hi, &pslot)) {
             vfs_prepare_control_result(request, VFS_CONTROL_RESULT_STATE, action);
             return VFS_CORE_OK;
         }
@@ -2492,7 +2492,7 @@ enum vfs_core_error vfs_container_handle_sync(
         size_t pslot = 0U;
         uint64_t target_ns = request->semantic_pid;
 
-        if (!vfs_find_process(state, (micros_endpoint_t)hi, &pslot)) {
+        if (!vfs_find_process(state, (endpoint_t)hi, &pslot)) {
             vfs_prepare_control_result(request, VFS_CONTROL_RESULT_STATE, action);
             return VFS_CORE_OK;
         }
@@ -2527,7 +2527,7 @@ enum vfs_core_error vfs_container_handle_sync(
     case VFS_CONTAINER_SYNC_PROC: {
         size_t pslot = 0U;
 
-        if (!vfs_find_process(state, (micros_endpoint_t)hi, &pslot)) {
+        if (!vfs_find_process(state, (endpoint_t)hi, &pslot)) {
             vfs_prepare_control_result(request, VFS_CONTROL_RESULT_STATE, action);
             return VFS_CORE_OK;
         }

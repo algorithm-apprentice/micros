@@ -1,6 +1,6 @@
 #include "kernel/tests/grant/grant_syscall_test_internal.h"
 
-bool micros_grant_syscall_test_before_ecall(
+bool grant_syscall_test_before_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -55,7 +55,7 @@ bool micros_grant_syscall_test_before_ecall(
     return true;
 }
 
-bool micros_grant_syscall_test_after_dispatch(
+bool grant_syscall_test_after_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     enum micros_syscall_return syscall_return
@@ -74,7 +74,7 @@ bool micros_grant_syscall_test_after_dispatch(
         || !fixture->scripts[actor].awaiting
         || syscall_return != fixture->scripts[actor].expected_return
         || (
-            syscall_return == MICROS_SYSCALL_RETURN_NORMAL
+            syscall_return == SYSCALL_RETURN_NORMAL
             && grant_syscall_test_current_actor(fixture, hart) != actor
         )
     ) {
@@ -95,7 +95,7 @@ bool micros_grant_syscall_test_after_dispatch(
     return true;
 }
 
-bool micros_grant_syscall_test_after_return(
+bool grant_syscall_test_after_return(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -126,7 +126,7 @@ bool micros_grant_syscall_test_after_return(
     grant_syscall_test_copy_bytes(&expected, &script->captured, sizeof(expected));
     if (script->token_result) {
         if (
-            frame->a0 >= MICROS_GRANT_NONE
+            frame->a0 >= GRANT_NONE
             || (int64_t)frame->a0 < 0
         ) {
             return grant_syscall_test_test_mismatch(
@@ -176,7 +176,7 @@ bool micros_grant_syscall_test_after_return(
     return true;
 }
 
-static enum micros_grant_syscall_test_control_result grant_syscall_test_switch_control(
+static enum grant_syscall_test_control_result grant_syscall_test_switch_control(
     struct grant_syscall_test_fixture *fixture,
     struct micros_kernel_objects *objects,
     struct micros_hart *hart,
@@ -192,26 +192,26 @@ static enum micros_grant_syscall_test_control_result grant_syscall_test_switch_c
     if (
         (
             next->scheduler_assigned
-            ? micros_thread_runtime_flags_unset(
+            ? thread_runtime_flags_unset(
                 objects,
                 fixture->threads[fixture->control_next_actor],
-                MICROS_THREAD_RTS_INACTIVE
+                THREAD_RTS_INACTIVE
             )
-            : micros_thread_scheduler_admit(
+            : thread_scheduler_admit(
                 objects,
                 kernel_object_runtime_boot_hart_handle(),
                 fixture->threads[fixture->control_next_actor],
-                MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+                SCHEDULER_PRIORITY_DEFAULT_USER,
                 UINT64_MAX,
                 true
             )
         ) != KERNEL_OBJECT_OK
-        || micros_thread_scheduler_hold(
+        || thread_scheduler_hold(
             objects,
             fixture->threads[actor]
         ) != KERNEL_OBJECT_OK
-        || micros_scheduler_select_user_return(hart, frame)
-            != MICROS_SCHEDULER_OK
+        || scheduler_select_user_return(hart, frame)
+            != SCHEDULER_OK
         || grant_syscall_test_current_actor(fixture, hart) != fixture->control_next_actor
         || !grant_syscall_test_bytes_equal(frame, expected, sizeof(*expected))
         || !grant_syscall_test_scheduler_state_valid(
@@ -221,13 +221,13 @@ static enum micros_grant_syscall_test_control_result grant_syscall_test_switch_c
             true
         )
     ) {
-        return MICROS_GRANT_SYSCALL_TEST_CONTROL_MISMATCH;
+        return GRANT_SYSCALL_TEST_CONTROL_MISMATCH;
     }
     fixture->control_action = GRANT_CONTROL_NONE;
-    return MICROS_GRANT_SYSCALL_TEST_CONTROL_USER_RETURN;
+    return GRANT_SYSCALL_TEST_CONTROL_USER_RETURN;
 }
 
-static enum micros_grant_syscall_test_control_result grant_syscall_test_reuse_control(
+static enum grant_syscall_test_control_result grant_syscall_test_reuse_control(
     struct grant_syscall_test_fixture *fixture,
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
@@ -243,19 +243,19 @@ static enum micros_grant_syscall_test_control_result grant_syscall_test_reuse_co
             (struct micros_user_context *)frame,
             fixture->control_next_command
         )
-        || micros_scheduler_select_user_return(hart, frame)
-            != MICROS_SCHEDULER_OK
+        || scheduler_select_user_return(hart, frame)
+            != SCHEDULER_OK
         || grant_syscall_test_current_actor(fixture, hart) != actor
         || !grant_syscall_test_scheduler_state_valid(fixture, hart, actor, true)
     ) {
-        return MICROS_GRANT_SYSCALL_TEST_CONTROL_MISMATCH;
+        return GRANT_SYSCALL_TEST_CONTROL_MISMATCH;
     }
     fixture->control_action = GRANT_CONTROL_NONE;
-    return MICROS_GRANT_SYSCALL_TEST_CONTROL_USER_RETURN;
+    return GRANT_SYSCALL_TEST_CONTROL_USER_RETURN;
 }
 
-enum micros_grant_syscall_test_control_result
-micros_grant_syscall_test_handle_control_trap(
+enum grant_syscall_test_control_result
+grant_syscall_test_handle_control_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -291,7 +291,7 @@ micros_grant_syscall_test_handle_control_trap(
             )
         || fixture->control_action == GRANT_CONTROL_NONE
     ) {
-        return MICROS_GRANT_SYSCALL_TEST_CONTROL_MISMATCH;
+        return GRANT_SYSCALL_TEST_CONTROL_MISMATCH;
     }
     if (fixture->control_action == GRANT_CONTROL_SWITCH) {
         return grant_syscall_test_switch_control(fixture, objects, hart, frame, actor, &expected);
@@ -301,12 +301,12 @@ micros_grant_syscall_test_handle_control_trap(
     }
     if (
         fixture->control_action != GRANT_CONTROL_FINISH
-        || micros_scheduler_test_prepare_supervisor_return(
+        || scheduler_test_prepare_supervisor_return(
             hart,
             frame
-        ) != MICROS_SCHEDULER_OK
+        ) != SCHEDULER_OK
     ) {
-        return MICROS_GRANT_SYSCALL_TEST_CONTROL_MISMATCH;
+        return GRANT_SYSCALL_TEST_CONTROL_MISMATCH;
     }
     frame->sp = micros_grant_syscall_test_saved_sp;
     frame->sepc =
@@ -314,5 +314,5 @@ micros_grant_syscall_test_handle_control_trap(
     frame->sstatus &= ~control_mask;
     frame->sstatus |= RISCV_SSTATUS_SPP;
     fixture->control_action = GRANT_CONTROL_NONE;
-    return MICROS_GRANT_SYSCALL_TEST_CONTROL_SUPERVISOR_RETURN;
+    return GRANT_SYSCALL_TEST_CONTROL_SUPERVISOR_RETURN;
 }

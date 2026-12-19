@@ -48,7 +48,7 @@ extern const unsigned char micros_ipc_ecall_test_supervisor_resume[];
 struct ipc_ecall_test_context {
     struct micros_process_handle processes[IPC_ECALL_PROCESS_COUNT];
     struct micros_thread_handle client_thread;
-    micros_endpoint_t endpoints[IPC_ECALL_PROCESS_COUNT];
+    endpoint_t endpoints[IPC_ECALL_PROCESS_COUNT];
     struct micros_endpoint_registry *registry;
     uint64_t code_physical;
     uint64_t data_physical;
@@ -64,7 +64,7 @@ struct ipc_ecall_setup_state {
     const struct micros_frame_ownership *ledger;
     struct micros_kernel_objects *objects;
     struct micros_user_context context;
-    struct micros_ipc_message *message;
+    struct ipc_message *message;
     uintptr_t kernel_stack_bottom;
     uintptr_t kernel_stack_top;
     size_t payload_size;

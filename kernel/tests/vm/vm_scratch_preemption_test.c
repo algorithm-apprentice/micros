@@ -16,7 +16,7 @@ _Noreturn void vm_scratch_preemption_test_launch(void)
     context->scratch_physical_address = 0;
     context->scratch_load_token = 0;
     context->scratch_process = (struct micros_process_handle){0, 0};
-    micros_bootstrap_runtime_launch(&vm_scratch_test_runtime_config);
+    bootstrap_runtime_launch(&vm_scratch_test_runtime_config);
 }
 
 bool vm_scratch_preemption_test_before_user_timer(
@@ -26,12 +26,12 @@ bool vm_scratch_preemption_test_before_user_timer(
 {
     struct vm_scratch_preemption_test_context *context =
         vm_scratch_test_context_get();
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
-    const struct micros_bootstrap_binding *vm =
+    const struct bootstrap_binding *vm =
         bootstrap == NULL
             ? NULL
-            : micros_bootstrap_control_find_binding(
+            : bootstrap_control_find_binding(
                 bootstrap,
                 MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
             );
@@ -61,14 +61,14 @@ bool vm_scratch_preemption_test_after_user_timer(
 {
     struct vm_scratch_preemption_test_context *context =
         vm_scratch_test_context_get();
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct micros_kernel_objects *objects =
         kernel_object_runtime_registry();
-    const struct micros_bootstrap_binding *peer =
+    const struct bootstrap_binding *peer =
         bootstrap == NULL
             ? NULL
-            : micros_bootstrap_control_find_binding(
+            : bootstrap_control_find_binding(
                 bootstrap,
                 MICROS_VM_SCRATCH_PREEMPTION_PM_SERVICE_ID
             );
@@ -104,16 +104,16 @@ bool vm_scratch_preemption_test_after_syscall_return(
 {
     struct vm_scratch_preemption_test_context *context =
         vm_scratch_test_context_get();
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct vm_handoff_state *handoff =
         vm_handoff_runtime_state();
     const struct micros_kernel_objects *objects =
         kernel_object_runtime_registry();
-    const struct micros_bootstrap_binding *vm =
+    const struct bootstrap_binding *vm =
         bootstrap == NULL
             ? NULL
-            : micros_bootstrap_control_find_binding(
+            : bootstrap_control_find_binding(
                 bootstrap,
                 MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
             );
@@ -127,7 +127,7 @@ bool vm_scratch_preemption_test_after_syscall_return(
             hart == NULL
             || frame == NULL
             || objects == NULL
-            || syscall_return != MICROS_SYSCALL_RETURN_CAPTURED
+            || syscall_return != SYSCALL_RETURN_CAPTURED
             || !vm_scratch_test_current_is(hart, vm)
             || vm_scratch_test_read_satp()
                 != vm_scratch_test_expected_satp(
@@ -145,7 +145,7 @@ bool vm_scratch_preemption_test_after_syscall_return(
     }
     record = (
         handoff == NULL
-        || context->scratch_process.slot >= MICROS_PROCESS_CAPACITY
+        || context->scratch_process.slot >= PROCESS_CAPACITY
     )
         ? NULL
         : &handoff->mappings[context->scratch_process.slot];
@@ -155,10 +155,10 @@ bool vm_scratch_preemption_test_after_syscall_return(
         || objects == NULL
         || handoff == NULL
         || record == NULL
-        || syscall_return != MICROS_SYSCALL_RETURN_NORMAL
+        || syscall_return != SYSCALL_RETURN_NORMAL
         || !vm_scratch_test_current_is(hart, vm)
-        || frame->a0 != MICROS_SYSCALL_ABI_OK
-        || frame->a7 != MICROS_SYSCALL_ABI_VM_HANDOFF
+        || frame->a0 != SYSCALL_ABI_OK
+        || frame->a7 != SYSCALL_ABI_VM_HANDOFF
         || handoff->load.scratch_phase != VM_SCRATCH_CLEAR
         || handoff->load.load_token != context->scratch_load_token
         || record->entry_count != 1

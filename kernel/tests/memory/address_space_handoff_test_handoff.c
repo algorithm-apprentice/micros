@@ -45,27 +45,27 @@ bool handoff_test_verify_pre_handoff_access(
         sizeof(fixture->message)
     );
     if (
-        micros_user_address_space_validate(fixture->processes[HANDOFF_GRANTOR])
-            != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_translate(
+        user_address_space_validate(fixture->processes[HANDOFF_GRANTOR])
+            != USER_ADDRESS_SPACE_OK
+        || user_address_space_translate(
             fixture->processes[HANDOFF_GRANTOR],
             TEST_DATA_SECOND_ADDRESS - 32,
             &fixture->physical_address,
             &fixture->permissions,
             &fixture->contiguous
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || fixture->physical_address
             != handoff_test_physical_for(fixture,
                 HANDOFF_GRANTOR,
                 TEST_DATA_SECOND_ADDRESS - 32
             )
         || fixture->contiguous != 32
-        || micros_ipc_buffer_snapshot(
+        || ipc_buffer_snapshot(
             fixture->processes[HANDOFF_GRANTOR],
             TEST_DATA_SECOND_ADDRESS - 32,
-            MICROS_IPC_BUFFER_READ,
+            IPC_BUFFER_READ,
             &fixture->observed_message
-        ) != MICROS_IPC_BUFFER_OK
+        ) != IPC_BUFFER_OK
         || !handoff_test_bytes_equal(fixture,
             &fixture->observed_message,
             &fixture->message,
@@ -91,7 +91,7 @@ bool handoff_test_verify_pre_handoff_access(
             0,
             TEST_DATA_SECOND_ADDRESS - 32,
             128
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || !handoff_test_pattern_matches(fixture,
             HANDOFF_GRANTEE,
             TEST_DATA_SECOND_ADDRESS - 32,
@@ -110,8 +110,8 @@ static bool handoff_without_execution_is_rejected(
 )
 {
     return (
-        micros_user_execution_detach(fixture->threads[HANDOFF_GRANTEE])
-            == MICROS_USER_EXECUTION_OK
+        user_execution_detach(fixture->threads[HANDOFF_GRANTEE])
+            == USER_EXECUTION_OK
         && handoff_test_snapshot_state(
             fixture,
             fixture->ledger,
@@ -119,8 +119,8 @@ static bool handoff_without_execution_is_rejected(
             fixture->endpoint_registry,
             fixture->grant_registry
         )
-        && micros_user_address_space_prepare_wired_handoff()
-            == MICROS_USER_ADDRESS_SPACE_ERROR_STATE
+        && user_address_space_prepare_wired_handoff()
+            == USER_ADDRESS_SPACE_ERROR_STATE
         && handoff_test_state_matches(
             fixture,
             fixture->ledger,
@@ -130,10 +130,10 @@ static bool handoff_without_execution_is_rejected(
         )
         && fixture->ledger->phase
             == FRAME_OWNERSHIP_PHASE_BOOTSTRAP
-        && micros_user_execution_prepare(
+        && user_execution_prepare(
             fixture->threads[HANDOFF_GRANTEE],
             &fixture->contexts[HANDOFF_GRANTEE]
-        ) == MICROS_USER_EXECUTION_OK
+        ) == USER_EXECUTION_OK
     );
 }
 
@@ -158,8 +158,8 @@ static bool orphan_process_frame_is_rejected(
             fixture->endpoint_registry,
             fixture->grant_registry
         )
-        || micros_user_address_space_prepare_wired_handoff()
-            != MICROS_USER_ADDRESS_SPACE_ERROR_STATE
+        || user_address_space_prepare_wired_handoff()
+            != USER_ADDRESS_SPACE_ERROR_STATE
         || !handoff_test_state_matches(
             fixture,
             fixture->ledger,
@@ -205,8 +205,8 @@ static bool completion_without_execution_is_rejected(
 )
 {
     return (
-        micros_user_execution_detach(fixture->threads[HANDOFF_GRANTEE])
-            == MICROS_USER_EXECUTION_OK
+        user_execution_detach(fixture->threads[HANDOFF_GRANTEE])
+            == USER_EXECUTION_OK
         && handoff_test_snapshot_state(
             fixture,
             fixture->ledger,
@@ -214,8 +214,8 @@ static bool completion_without_execution_is_rejected(
             fixture->endpoint_registry,
             fixture->grant_registry
         )
-        && micros_user_address_space_complete_wired_handoff()
-            == MICROS_USER_ADDRESS_SPACE_ERROR_STATE
+        && user_address_space_complete_wired_handoff()
+            == USER_ADDRESS_SPACE_ERROR_STATE
         && handoff_test_state_matches(
             fixture,
             fixture->ledger,
@@ -223,10 +223,10 @@ static bool completion_without_execution_is_rejected(
             fixture->endpoint_registry,
             fixture->grant_registry
         )
-        && micros_user_execution_prepare(
+        && user_execution_prepare(
             fixture->threads[HANDOFF_GRANTEE],
             &fixture->contexts[HANDOFF_GRANTEE]
-        ) == MICROS_USER_EXECUTION_OK
+        ) == USER_EXECUTION_OK
     );
 }
 
@@ -247,8 +247,8 @@ static bool transferable_leaf_is_rejected_before_commit(
             fixture->endpoint_registry,
             fixture->grant_registry
         )
-        && micros_user_address_space_complete_wired_handoff()
-            == MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+        && user_address_space_complete_wired_handoff()
+            == USER_ADDRESS_SPACE_ERROR_OWNERSHIP
         && handoff_test_state_matches(
             fixture,
             fixture->ledger,
@@ -263,8 +263,8 @@ static bool transferable_leaf_is_rejected_before_commit(
             fixture->process_user_owner,
             FRAME_HANDOFF_VM_WIRED
         ) == FRAME_OWNERSHIP_OK
-        && micros_user_address_space_complete_wired_handoff()
-            == MICROS_USER_ADDRESS_SPACE_OK
+        && user_address_space_complete_wired_handoff()
+            == USER_ADDRESS_SPACE_OK
         && fixture->ledger->phase
             == FRAME_OWNERSHIP_PHASE_HANDED_OFF
     );

@@ -41,7 +41,7 @@ static struct kernel_page_table *table_at(
 
 static bool allocated_table_range(uint64_t physical_address, uint16_t *range_index)
 {
-    const struct micros_frame_allocator *allocator = micros_bootstrap_frame_allocator();
+    const struct micros_frame_allocator *allocator = bootstrap_frame_allocator();
     const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
     size_t index;
 
@@ -89,7 +89,7 @@ static bool selected_table_is_valid(uint64_t index)
             return false;
         }
         return kernel_address_space_table_frame_is_valid(
-            micros_bootstrap_frame_allocator(), frame_ownership_runtime_ledger(),
+            bootstrap_frame_allocator(), frame_ownership_runtime_ledger(),
             index, range_index, physical_address
         );
     }
@@ -473,7 +473,7 @@ enum kernel_address_space_error
 kernel_address_space_initialize(void)
 {
     const struct micros_frame_allocator *allocator =
-        micros_bootstrap_frame_allocator();
+        bootstrap_frame_allocator();
     uint64_t observed_satp;
     uint64_t expected_satp;
     enum kernel_address_space_error error;

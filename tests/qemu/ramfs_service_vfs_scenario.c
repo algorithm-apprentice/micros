@@ -128,7 +128,7 @@ static bool filesystem_seed_rights_eof(
             work->motd_node,
             0,
             sizeof(motd) - 1,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &work->result
         )
         || work->result.result != RAMFS_RESULT_GRANT
@@ -139,7 +139,7 @@ static bool filesystem_seed_rights_eof(
             work->motd_node,
             0,
             sizeof(motd),
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &work->result
         )
         || work->result.result != RAMFS_RESULT_OK
@@ -157,7 +157,7 @@ static bool filesystem_seed_rights_eof(
             work->motd_node,
             sizeof(motd) - 1,
             1,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &work->result
         )
         || work->result.result != RAMFS_RESULT_OK
@@ -269,7 +269,7 @@ static bool filesystem_sparse_directory_release(
             work->note_node,
             RAMFS_TEST_SPARSE_OFFSET,
             sizeof(note_data) - 1,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &work->result
         )
         || work->result.result != RAMFS_RESULT_OK
@@ -284,7 +284,7 @@ static bool filesystem_sparse_directory_release(
             work->note_node,
             RAMFS_BLOCK_SIZE,
             sizeof(sparse_read),
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &work->result
         )
         || work->result.result != RAMFS_RESULT_OK

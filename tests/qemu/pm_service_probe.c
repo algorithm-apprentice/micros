@@ -96,9 +96,9 @@ static bool validate_configuration(void)
             micros_bootstrap_service_config.services[index].service_id
                 != index + 1
             || micros_bootstrap_service_config.services[index].endpoint
-                == MICROS_ENDPOINT_NONE
+                == ENDPOINT_NONE
             || micros_bootstrap_service_config.services[index].endpoint
-                == MICROS_ENDPOINT_ANY
+                == ENDPOINT_ANY
         ) {
             return false;
         }
@@ -117,8 +117,8 @@ static bool validate_configuration(void)
 }
 
 static bool result_matches(
-    const struct micros_ipc_message *message,
-    micros_endpoint_t pm_endpoint,
+    const struct ipc_message *message,
+    endpoint_t pm_endpoint,
     enum micros_pm_result expected
 )
 {
@@ -150,8 +150,8 @@ static bool call_pm(
     enum micros_pm_result expected
 )
 {
-    struct micros_ipc_message message;
-    micros_endpoint_t pm_endpoint =
+    struct ipc_message message;
+    endpoint_t pm_endpoint =
         micros_bootstrap_service_config.services[
             MICROS_PM_TEST_PM_SERVICE_ID - 1
         ].endpoint;
@@ -162,7 +162,7 @@ static bool call_pm(
     write_u32_le(&message.payload[4], flags);
     if (
         micros_runtime_call(pm_endpoint, &message)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -171,10 +171,10 @@ static bool call_pm(
 
 static bool send_ready(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     clear_bytes(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     write_u32_le(
         &message.payload[0],
         MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -195,14 +195,14 @@ static bool send_ready(void)
         micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
     return (
         message.source
             == micros_bootstrap_service_config.launcher_endpoint
-        && message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
+        && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && read_u32_le(&message.payload[0])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -222,7 +222,7 @@ static bool send_ready(void)
 
 void micros_service_main(void)
 {
-    struct micros_ipc_message unexpected;
+    struct ipc_message unexpected;
 
     if (
         pm_service_probe_rodata
@@ -251,8 +251,8 @@ void micros_service_main(void)
     }
     clear_bytes(&unexpected, sizeof(unexpected));
     if (
-        micros_runtime_receive(MICROS_ENDPOINT_ANY, &unexpected)
-            != MICROS_SYSCALL_ABI_OK
+        micros_runtime_receive(ENDPOINT_ANY, &unexpected)
+            != SYSCALL_ABI_OK
     ) {
         __builtin_trap();
     }

@@ -57,22 +57,22 @@ size_t vfs_spawn_test_build_request(struct vfs_spawn_test_context *context, cons
     static const char argument[] = "child";
     size_t path_size = strlen(path) + 1;
     size_t argument_size = sizeof(argument);
-    size_t cursor = MICROS_SPAWN_REQUEST_HEADER_SIZE;
+    size_t cursor = SPAWN_REQUEST_HEADER_SIZE;
 
     memset(context->request_bytes, 0, sizeof(context->request_bytes));
-    vfs_spawn_test_write_u32_le(&context->request_bytes[0], MICROS_SPAWN_REQUEST_VERSION);
-    vfs_spawn_test_write_u32_le(&context->request_bytes[4], MICROS_SPAWN_REQUEST_HEADER_SIZE);
-    vfs_spawn_test_write_u16_le(&context->request_bytes[MICROS_SPAWN_ARGUMENT_COUNT_OFFSET], 1);
-    vfs_spawn_test_write_u16_le(&context->request_bytes[MICROS_SPAWN_PATH_REFERENCE_OFFSET],
+    vfs_spawn_test_write_u32_le(&context->request_bytes[0], SPAWN_REQUEST_VERSION);
+    vfs_spawn_test_write_u32_le(&context->request_bytes[4], SPAWN_REQUEST_HEADER_SIZE);
+    vfs_spawn_test_write_u16_le(&context->request_bytes[SPAWN_ARGUMENT_COUNT_OFFSET], 1);
+    vfs_spawn_test_write_u16_le(&context->request_bytes[SPAWN_PATH_REFERENCE_OFFSET],
                                 (uint16_t)cursor);
-    vfs_spawn_test_write_u16_le(&context->request_bytes[MICROS_SPAWN_PATH_REFERENCE_OFFSET + 2],
+    vfs_spawn_test_write_u16_le(&context->request_bytes[SPAWN_PATH_REFERENCE_OFFSET + 2],
                                 (uint16_t)path_size);
     memcpy(&context->request_bytes[cursor], path, path_size);
     cursor += path_size;
-    vfs_spawn_test_write_u16_le(&context->request_bytes[MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET],
+    vfs_spawn_test_write_u16_le(&context->request_bytes[SPAWN_ARGUMENT_REFERENCES_OFFSET],
                                 (uint16_t)cursor);
     vfs_spawn_test_write_u16_le(
-        &context->request_bytes[MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET + 2],
+        &context->request_bytes[SPAWN_ARGUMENT_REFERENCES_OFFSET + 2],
         (uint16_t)argument_size);
     memcpy(&context->request_bytes[cursor], argument, argument_size);
     cursor += argument_size;
@@ -81,16 +81,16 @@ size_t vfs_spawn_test_build_request(struct vfs_spawn_test_context *context, cons
 }
 
 void vfs_spawn_test_set_descriptor_actions(struct vfs_spawn_test_context *context,
-                                           const struct micros_spawn_descriptor_action *actions,
+                                           const struct spawn_descriptor_action *actions,
                                            size_t action_count) {
     size_t index;
 
     vfs_spawn_test_write_u16_le(
-        &context->request_bytes[MICROS_SPAWN_DESCRIPTOR_ACTION_COUNT_OFFSET],
+        &context->request_bytes[SPAWN_DESCRIPTOR_ACTION_COUNT_OFFSET],
         (uint16_t)action_count);
     for (index = 0; index < action_count; ++index) {
         size_t offset =
-            MICROS_SPAWN_DESCRIPTOR_ACTIONS_OFFSET + index * MICROS_SPAWN_DESCRIPTOR_ACTION_SIZE;
+            SPAWN_DESCRIPTOR_ACTIONS_OFFSET + index * SPAWN_DESCRIPTOR_ACTION_SIZE;
 
         vfs_spawn_test_write_u16_le(&context->request_bytes[offset], actions[index].source);
         vfs_spawn_test_write_u16_le(&context->request_bytes[offset + 2],
@@ -105,25 +105,25 @@ size_t vfs_spawn_test_build_oversized_stack_request(struct vfs_spawn_test_contex
         STRING_SIZE = 40,
     };
     size_t path_size = strlen(path) + 1;
-    size_t cursor = MICROS_SPAWN_REQUEST_HEADER_SIZE;
+    size_t cursor = SPAWN_REQUEST_HEADER_SIZE;
     size_t index;
 
     memset(context->request_bytes, 0, sizeof(context->request_bytes));
-    vfs_spawn_test_write_u32_le(&context->request_bytes[0], MICROS_SPAWN_REQUEST_VERSION);
-    vfs_spawn_test_write_u32_le(&context->request_bytes[4], MICROS_SPAWN_REQUEST_HEADER_SIZE);
-    vfs_spawn_test_write_u16_le(&context->request_bytes[MICROS_SPAWN_ARGUMENT_COUNT_OFFSET],
-                                MICROS_SPAWN_ARGUMENT_CAPACITY);
-    vfs_spawn_test_write_u16_le(&context->request_bytes[MICROS_SPAWN_ENVIRONMENT_COUNT_OFFSET],
-                                MICROS_SPAWN_ENVIRONMENT_CAPACITY);
-    vfs_spawn_test_write_u16_le(&context->request_bytes[MICROS_SPAWN_PATH_REFERENCE_OFFSET],
+    vfs_spawn_test_write_u32_le(&context->request_bytes[0], SPAWN_REQUEST_VERSION);
+    vfs_spawn_test_write_u32_le(&context->request_bytes[4], SPAWN_REQUEST_HEADER_SIZE);
+    vfs_spawn_test_write_u16_le(&context->request_bytes[SPAWN_ARGUMENT_COUNT_OFFSET],
+                                SPAWN_ARGUMENT_CAPACITY);
+    vfs_spawn_test_write_u16_le(&context->request_bytes[SPAWN_ENVIRONMENT_COUNT_OFFSET],
+                                SPAWN_ENVIRONMENT_CAPACITY);
+    vfs_spawn_test_write_u16_le(&context->request_bytes[SPAWN_PATH_REFERENCE_OFFSET],
                                 (uint16_t)cursor);
-    vfs_spawn_test_write_u16_le(&context->request_bytes[MICROS_SPAWN_PATH_REFERENCE_OFFSET + 2],
+    vfs_spawn_test_write_u16_le(&context->request_bytes[SPAWN_PATH_REFERENCE_OFFSET + 2],
                                 (uint16_t)path_size);
     memcpy(&context->request_bytes[cursor], path, path_size);
     cursor += path_size;
-    for (index = 0; index < MICROS_SPAWN_ARGUMENT_CAPACITY; ++index) {
+    for (index = 0; index < SPAWN_ARGUMENT_CAPACITY; ++index) {
         size_t reference =
-            MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET + index * MICROS_SPAWN_STRING_REFERENCE_SIZE;
+            SPAWN_ARGUMENT_REFERENCES_OFFSET + index * SPAWN_STRING_REFERENCE_SIZE;
 
         vfs_spawn_test_write_u16_le(&context->request_bytes[reference], (uint16_t)cursor);
         vfs_spawn_test_write_u16_le(&context->request_bytes[reference + 2], STRING_SIZE);
@@ -131,9 +131,9 @@ size_t vfs_spawn_test_build_oversized_stack_request(struct vfs_spawn_test_contex
         context->request_bytes[cursor + STRING_SIZE - 1] = 0;
         cursor += STRING_SIZE;
     }
-    for (index = 0; index < MICROS_SPAWN_ENVIRONMENT_CAPACITY; ++index) {
+    for (index = 0; index < SPAWN_ENVIRONMENT_CAPACITY; ++index) {
         size_t reference =
-            MICROS_SPAWN_ENVIRONMENT_REFERENCES_OFFSET + index * MICROS_SPAWN_STRING_REFERENCE_SIZE;
+            SPAWN_ENVIRONMENT_REFERENCES_OFFSET + index * SPAWN_STRING_REFERENCE_SIZE;
 
         vfs_spawn_test_write_u16_le(&context->request_bytes[reference], (uint16_t)cursor);
         vfs_spawn_test_write_u16_le(&context->request_bytes[reference + 2], STRING_SIZE);
@@ -162,7 +162,7 @@ vfs_spawn_test_prepare_request(struct vfs_spawn_test_context *context, size_t re
     };
 
     request.request_grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, context->pm_endpoint, MICROS_GRANT_PERMISSION_READ,
+        &context->fixture, context->pm_endpoint, GRANT_PERMISSION_READ,
         context->request_bytes, request_size);
     return request;
 }
@@ -213,7 +213,7 @@ struct vfs_control_request
 vfs_spawn_test_hidden_request(const struct vfs_spawn_test_context *context,
                               enum vfs_control_command command, uint64_t spawn_token,
                               uint64_t image_token, uint64_t descriptor_token,
-                              micros_endpoint_t child_endpoint) {
+                              endpoint_t child_endpoint) {
     return (struct vfs_control_request){
         .version = VFS_PROTOCOL_VERSION,
         .command = command,

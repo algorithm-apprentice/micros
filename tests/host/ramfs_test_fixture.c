@@ -4,7 +4,7 @@
 
 static struct ramfs_test_fixture test_fixture;
 
-const micros_endpoint_t ramfs_test_vfs_endpoint = UINT32_C(0x00001005);
+const endpoint_t ramfs_test_vfs_endpoint = UINT32_C(0x00001005);
 
 void ramfs_test_write_u32_le(uint8_t *bytes, uint32_t value)
 {
@@ -47,8 +47,8 @@ uint64_t ramfs_test_read_u64_le(const uint8_t *bytes)
 static enum ramfs_copy_result test_copy(
     void *context,
     enum ramfs_copy_direction direction,
-    micros_endpoint_t endpoint,
-    micros_grant_t grant,
+    endpoint_t endpoint,
+    grant_t grant,
     uint64_t grant_offset,
     uint8_t *local,
     size_t length
@@ -113,9 +113,9 @@ void ramfs_test_reset_bus(
     memset(&fixture->bus, 0, sizeof(fixture->bus));
 }
 
-struct micros_ipc_message ramfs_test_request(uint32_t type)
+struct ipc_message ramfs_test_request(uint32_t type)
 {
-    struct micros_ipc_message message = {0};
+    struct ipc_message message = {0};
 
     message.type = type;
     message.source = ramfs_test_vfs_endpoint;
@@ -127,14 +127,14 @@ struct micros_ipc_message ramfs_test_request(uint32_t type)
     return message;
 }
 
-struct micros_ipc_message ramfs_test_lookup_request(
+struct ipc_message ramfs_test_lookup_request(
     uint64_t start,
     uint64_t root,
     uint32_t length,
     uint64_t grant_offset
 )
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         ramfs_test_request(RAMFS_MESSAGE_LOOKUP);
 
     ramfs_test_write_u64_le(&message.payload[8], start);
@@ -145,7 +145,7 @@ struct micros_ipc_message ramfs_test_lookup_request(
     return message;
 }
 
-struct micros_ipc_message ramfs_test_create_request(
+struct ipc_message ramfs_test_create_request(
     uint32_t type,
     uint64_t parent,
     uint32_t mode,
@@ -153,7 +153,7 @@ struct micros_ipc_message ramfs_test_create_request(
     uint64_t grant_offset
 )
 {
-    struct micros_ipc_message message = ramfs_test_request(type);
+    struct ipc_message message = ramfs_test_request(type);
 
     ramfs_test_write_u64_le(&message.payload[8], parent);
     ramfs_test_write_u32_le(&message.payload[16], mode);
@@ -163,7 +163,7 @@ struct micros_ipc_message ramfs_test_create_request(
     return message;
 }
 
-struct micros_ipc_message ramfs_test_transfer_request(
+struct ipc_message ramfs_test_transfer_request(
     uint32_t type,
     uint64_t node,
     uint64_t file_offset,
@@ -171,7 +171,7 @@ struct micros_ipc_message ramfs_test_transfer_request(
     uint64_t grant_offset
 )
 {
-    struct micros_ipc_message message = ramfs_test_request(type);
+    struct ipc_message message = ramfs_test_request(type);
 
     ramfs_test_write_u64_le(&message.payload[8], node);
     ramfs_test_write_u64_le(&message.payload[16], file_offset);
@@ -181,14 +181,14 @@ struct micros_ipc_message ramfs_test_transfer_request(
     return message;
 }
 
-struct micros_ipc_message ramfs_test_getdents_request(
+struct ipc_message ramfs_test_getdents_request(
     uint64_t node,
     uint64_t cursor,
     uint32_t count,
     uint64_t grant_offset
 )
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         ramfs_test_request(RAMFS_MESSAGE_GETDENTS);
 
     ramfs_test_write_u64_le(&message.payload[8], node);
@@ -199,12 +199,12 @@ struct micros_ipc_message ramfs_test_getdents_request(
     return message;
 }
 
-struct micros_ipc_message ramfs_test_putnode_request(
+struct ipc_message ramfs_test_putnode_request(
     uint64_t node,
     uint32_t count
 )
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         ramfs_test_request(RAMFS_MESSAGE_PUTNODE);
 
     ramfs_test_write_u64_le(&message.payload[8], node);
@@ -237,7 +237,7 @@ static bool reply_error_fields_are_zero(
 
 bool ramfs_test_call_expect(
     struct ramfs_test_fixture *fixture,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     enum ramfs_result expected,
     struct ramfs_reply_action *action
 )
@@ -269,7 +269,7 @@ bool ramfs_test_call_expect(
 
 bool ramfs_test_failure_preserves_state(
     struct ramfs_test_fixture *fixture,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     enum ramfs_result expected
 )
 {
@@ -308,7 +308,7 @@ bool ramfs_test_initialize_mounted(
 )
 {
     struct ramfs_reply_action action;
-    struct micros_ipc_message message =
+    struct ipc_message message =
         ramfs_test_request(RAMFS_MESSAGE_MOUNT);
 
     return (
@@ -346,7 +346,7 @@ bool ramfs_test_lookup_path(
     struct ramfs_reply_action *action
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     ramfs_test_reset_bus(fixture);
     if (!write_grant_bytes(fixture, path, length, 0)) {
@@ -365,7 +365,7 @@ bool ramfs_test_create_node(
     struct ramfs_reply_action *action
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     size_t length = strlen(name) + 1;
 
     ramfs_test_reset_bus(fixture);

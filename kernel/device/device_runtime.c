@@ -40,7 +40,7 @@ static void runtime_unmap_mmio(
 )
 {
     (void)context;
-    (void)micros_user_address_space_unmap_device_mmio(
+    (void)user_address_space_unmap_device_mmio(
         process,
         virtual_base,
         physical_base,
@@ -130,7 +130,7 @@ const struct device_detach_ops *device_runtime_detach_ops(void)
     return &runtime_detach_ops;
 }
 
-void device_runtime_detach_endpoint(micros_endpoint_t endpoint)
+void device_runtime_detach_endpoint(endpoint_t endpoint)
 {
     device_core_detach_endpoint(&device_state, endpoint, &runtime_detach_ops);
 }

@@ -26,7 +26,7 @@ static enum vfs_backend_status fixture_reply_application(
 
 static bool fixture_vm_authorize_shared(
     void *context,
-    micros_endpoint_t caller,
+    endpoint_t caller,
     uint64_t backing_key,
     uint32_t max_prot
 )
@@ -45,9 +45,9 @@ static bool fixture_vm_authorize_shared(
 
 static bool fixture_vm_populate_shared(
     void *context,
-    micros_endpoint_t caller,
+    endpoint_t caller,
     uint64_t virtual_address,
-    micros_grant_t grant,
+    grant_t grant,
     uint32_t flags,
     uint64_t backing_key,
     uint64_t file_page_index,
@@ -59,7 +59,7 @@ static bool fixture_vm_populate_shared(
     (void)caller;
     (void)flags;
     if (fixture == NULL || grant < UINT32_C(0x100)
-        || (size_t)(grant - UINT32_C(0x100)) >= MICROS_GRANT_CAPACITY) {
+        || (size_t)(grant - UINT32_C(0x100)) >= GRANT_CAPACITY) {
         return false;
     }
     size_t slot = (size_t)(grant - UINT32_C(0x100));
@@ -79,11 +79,11 @@ static bool fixture_vm_populate_shared(
 
 void vfs_test_fixture_initialize(
     struct vfs_test_fixture *fixture,
-    micros_endpoint_t vfs_endpoint,
-    micros_endpoint_t vm_endpoint,
-    micros_endpoint_t pm_endpoint,
-    micros_endpoint_t ramfs_endpoint,
-    micros_endpoint_t tty_endpoint
+    endpoint_t vfs_endpoint,
+    endpoint_t vm_endpoint,
+    endpoint_t pm_endpoint,
+    endpoint_t ramfs_endpoint,
+    endpoint_t tty_endpoint
 )
 {
     memset(fixture, 0, sizeof(*fixture));

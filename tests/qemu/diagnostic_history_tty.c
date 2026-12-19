@@ -40,7 +40,7 @@ enum diagnostic_test_transfer_result diagnostic_test_tty_transfer(
     ) {
         return DIAGNOSTIC_TEST_TRANSFER_FAILED;
     }
-    if (result == MICROS_SYSCALL_ABI_STATE) {
+    if (result == SYSCALL_ABI_STATE) {
         for (index = 0; index < 10016; ++index) {
             if (diagnostic->snapshot[index] != UINT8_C(0xa5)) {
                 return DIAGNOSTIC_TEST_TRANSFER_FAILED;

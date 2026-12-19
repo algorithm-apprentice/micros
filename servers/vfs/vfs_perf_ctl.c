@@ -201,7 +201,7 @@ bool vfs_perf_ctl_parse(
     req_out->op = PERF_CTL_START;
     req_out->period_ticks = 1U;
     req_out->flags = PERF_SAMPLE_USER | PERF_SAMPLE_KERNEL;
-    req_out->target_endpoint = MICROS_ENDPOINT_ANY;
+    req_out->target_endpoint = ENDPOINT_ANY;
 
     while (perf_tok_next(buf, len, &pos, &tok, &tlen)) {
         const char *val = NULL;

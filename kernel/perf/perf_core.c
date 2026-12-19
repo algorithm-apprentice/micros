@@ -29,20 +29,20 @@ static uint64_t perf_ticks_to_ns(uint64_t ticks)
     return platform_ticks_to_ns(ticks);
 }
 
-static bool perf_endpoint_is_valid_target(micros_endpoint_t ep)
+static bool perf_endpoint_is_valid_target(endpoint_t ep)
 {
-    if (ep == MICROS_ENDPOINT_ANY) {
+    if (ep == ENDPOINT_ANY) {
         return true;
     }
-    if (ep == MICROS_ENDPOINT_NONE) {
+    if (ep == ENDPOINT_NONE) {
         return false;
     }
-    uint32_t slot = ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
-    uint32_t gen = ep >> MICROS_ENDPOINT_SLOT_BITS;
+    uint32_t slot = ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
+    uint32_t gen = ep >> ENDPOINT_SLOT_BITS;
 
-    return slot < MICROS_PROCESS_CAPACITY
+    return slot < PROCESS_CAPACITY
         && gen != 0U
-        && gen <= MICROS_ENDPOINT_GENERATION_MAX;
+        && gen <= ENDPOINT_GENERATION_MAX;
 }
 
 void perf_initialize(
@@ -58,7 +58,7 @@ void perf_initialize(
     state->boot_counter = boot_counter;
     state->sampler_period_ticks = 1U;
     state->sampler_flags = PERF_SAMPLE_USER | PERF_SAMPLE_KERNEL;
-    state->sampler_target_endpoint = MICROS_ENDPOINT_ANY;
+    state->sampler_target_endpoint = ENDPOINT_ANY;
     state->next_seq = 1U;
 }
 
@@ -178,7 +178,7 @@ void perf_record_timer_tick(
     uint64_t now_counter,
     uint64_t pc,
     uint64_t ra,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint8_t thread_slot,
     uint32_t sample_mode
 )
@@ -212,7 +212,7 @@ void perf_record_timer_tick(
         return;
     }
     if (
-        state->sampler_target_endpoint != MICROS_ENDPOINT_ANY
+        state->sampler_target_endpoint != ENDPOINT_ANY
         && state->sampler_target_endpoint != endpoint
     ) {
         return;
@@ -268,8 +268,8 @@ bool micros_perf_control(
         uint32_t flags = req->flags == 0U
             ? (PERF_SAMPLE_USER | PERF_SAMPLE_KERNEL)
             : req->flags;
-        micros_endpoint_t target = req->target_endpoint == 0U
-            ? MICROS_ENDPOINT_ANY
+        endpoint_t target = req->target_endpoint == 0U
+            ? ENDPOINT_ANY
             : req->target_endpoint;
 
         if (
@@ -363,12 +363,12 @@ bool perf_snapshot(
         uint32_t runnable = 0U;
         uint32_t blocked = 0U;
 
-        for (size_t i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+        for (size_t i = 0; i < PROCESS_CAPACITY; ++i) {
             if (objects->processes[i].slot_state == KERNEL_OBJECT_SLOT_LIVE) {
                 ++live_procs;
             }
         }
-        for (size_t i = 0; i < MICROS_THREAD_CAPACITY; ++i) {
+        for (size_t i = 0; i < THREAD_CAPACITY; ++i) {
             const struct micros_thread *t = &objects->threads[i];
 
             if (t->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
@@ -379,10 +379,10 @@ bool perf_snapshot(
                 ++runnable;
             } else if (
                 (t->runtime_flags
-                 & (MICROS_THREAD_RTS_IPC_MASK
-                    | MICROS_THREAD_RTS_PAGEFAULT
-                    | MICROS_THREAD_RTS_FUTEX
-                    | MICROS_THREAD_RTS_SIGNAL_STOP)) != 0U
+                 & (THREAD_RTS_IPC_MASK
+                    | THREAD_RTS_PAGEFAULT
+                    | THREAD_RTS_FUTEX
+                    | THREAD_RTS_SIGNAL_STOP)) != 0U
             ) {
                 ++blocked;
             }

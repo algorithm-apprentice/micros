@@ -30,8 +30,8 @@ struct irq_test_env {
     bool external_enabled;
     bool tty_owns_uart;
     uint32_t complete_count[32];
-    uint64_t notified_mask[MICROS_PROCESS_CAPACITY];
-    uint32_t notify_count[MICROS_PROCESS_CAPACITY];
+    uint64_t notified_mask[PROCESS_CAPACITY];
+    uint32_t notify_count[PROCESS_CAPACITY];
     struct irq_ops ops;
 };
 
@@ -90,13 +90,13 @@ static void env_sync_external_enable(void *ctx)
     env->external_enabled = plic_controller_has_enabled_sources(&env->plic);
 }
 
-static bool env_notify_endpoint(void *ctx, micros_endpoint_t ep, uint64_t event_mask)
+static bool env_notify_endpoint(void *ctx, endpoint_t ep, uint64_t event_mask)
 {
     struct irq_test_env *env = ctx;
-    const struct micros_endpoint_record *record = NULL;
+    const struct endpoint_record *record = NULL;
 
-    if (micros_endpoint_resolve_active(&env->registry, &env->objects, ep, &record)
-            != MICROS_ENDPOINT_OK
+    if (endpoint_resolve_active(&env->registry, &env->objects, ep, &record)
+            != ENDPOINT_OK
         || record == NULL) {
         return false;
     }
@@ -115,7 +115,7 @@ static bool env_source_reserved_by_tty(void *ctx, uint32_t source)
 static bool env_init(
     struct irq_test_env *env,
     struct micros_process_handle procs[5],
-    micros_endpoint_t eps[5]
+    endpoint_t eps[5]
 )
 {
     struct micros_privilege_profile profiles[5];
@@ -151,15 +151,15 @@ static bool env_init(
     strcpy(profiles[4].name, "APP");
     profiles[4].operations = MICROS_PRIVILEGE_OPERATION_CALL;
 
-    CHECK(micros_endpoint_registry_initialize(&env->registry, profiles, 5) == MICROS_ENDPOINT_OK);
+    CHECK(endpoint_registry_initialize(&env->registry, profiles, 5) == ENDPOINT_OK);
     for (size_t i = 0; i < 5; ++i) {
-        CHECK(micros_process_create(&env->objects, &procs[i]) == KERNEL_OBJECT_OK);
-        CHECK(micros_endpoint_reserve(&env->registry, &env->objects, procs[i], &eps[i])
-              == MICROS_ENDPOINT_OK);
-        CHECK(micros_endpoint_install_profile(&env->registry, &env->objects, procs[i], profiles[i].id)
-              == MICROS_ENDPOINT_OK);
-        CHECK(micros_endpoint_activate(&env->registry, &env->objects, eps[i])
-              == MICROS_ENDPOINT_OK);
+        CHECK(process_create(&env->objects, &procs[i]) == KERNEL_OBJECT_OK);
+        CHECK(endpoint_reserve(&env->registry, &env->objects, procs[i], &eps[i])
+              == ENDPOINT_OK);
+        CHECK(endpoint_install_profile(&env->registry, &env->objects, procs[i], profiles[i].id)
+              == ENDPOINT_OK);
+        CHECK(endpoint_activate(&env->registry, &env->objects, eps[i])
+              == ENDPOINT_OK);
     }
 
     regs = (struct plic_registers){
@@ -190,7 +190,7 @@ static bool test_shared_and_exclusive_lifecycle(void)
 {
     struct irq_test_env env;
     struct micros_process_handle procs[5];
-    micros_endpoint_t eps[5];
+    endpoint_t eps[5];
     irq_hook_t h_blk = 0;
     irq_hook_t h_b = 0;
     irq_hook_t h_bad = 0;
@@ -207,57 +207,57 @@ static bool test_shared_and_exclusive_lifecycle(void)
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[2], eps[2], 1,
               IRQ_FLAG_SHARED, UINT64_C(1) << 16, &env.ops, &h_bad
-          ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+          ) == SYSCALL_ABI_UNAUTHORIZED);
     CHECK(irq_router_set_policy(
               &env.router, &env.registry, &env.objects, procs[1], eps[2],
               UINT32_C(1) << 1, &env.ops
-          ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+          ) == SYSCALL_ABI_UNAUTHORIZED);
     CHECK(irq_router_set_policy(
               &env.router, &env.registry, &env.objects, procs[0], eps[4],
               UINT32_C(1) << 1, &env.ops
-          ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+          ) == SYSCALL_ABI_UNAUTHORIZED);
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[1], eps[1], 9,
               IRQ_FLAG_SHARED, UINT64_C(1) << 16, &env.ops, &h_bad
-          ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+          ) == SYSCALL_ABI_UNAUTHORIZED);
     CHECK(irq_router_set_policy(
               &env.router, &env.registry, &env.objects, procs[0], eps[2],
               (UINT32_C(1) << 1) | (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE), &env.ops
-          ) == MICROS_SYSCALL_ABI_OK);
+          ) == SYSCALL_ABI_OK);
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[2], eps[2],
               MICROS_TTY_UART_IRQ_SOURCE, IRQ_FLAG_SHARED,
               UINT64_C(1) << 16, &env.ops, &h_bad
-          ) == MICROS_SYSCALL_ABI_STATE);
+          ) == SYSCALL_ABI_STATE);
     /* Bad flags / bad notify bits rejected */
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[1], eps[1], 1,
               IRQ_FLAG_SHARED | IRQ_FLAG_EXCLUSIVE,
               UINT64_C(1) << 16, &env.ops, &h_bad
-          ) == MICROS_SYSCALL_ABI_ARGUMENT);
+          ) == SYSCALL_ABI_ARGUMENT);
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[1], eps[1], 1,
               IRQ_FLAG_SHARED, UINT64_C(1) << 3, &env.ops, &h_bad
-          ) == MICROS_SYSCALL_ABI_ARGUMENT);
+          ) == SYSCALL_ABI_ARGUMENT);
 
     /* Shared registration: BLK + DRV_B on source 1; exclusive conflict rejected. */
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[1], eps[1], 1,
               IRQ_FLAG_SHARED, UINT64_C(1) << 16, &env.ops, &h_blk
-          ) == MICROS_SYSCALL_ABI_OK && h_blk != 0);
+          ) == SYSCALL_ABI_OK && h_blk != 0);
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[2], eps[2], 1,
               IRQ_FLAG_EXCLUSIVE, UINT64_C(1) << 17, &env.ops, &h_bad
-          ) == MICROS_SYSCALL_ABI_STATE);
+          ) == SYSCALL_ABI_STATE);
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[2], eps[2], 1,
               IRQ_FLAG_SHARED, UINT64_C(1) << 17, &env.ops, &h_b
-          ) == MICROS_SYSCALL_ABI_OK && h_b != 0);
+          ) == SYSCALL_ABI_OK && h_b != 0);
     /* Duplicate notify_bit on same source by same owner rejected */
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[1], eps[1], 1,
               IRQ_FLAG_SHARED, UINT64_C(1) << 16, &env.ops, &h_bad
-          ) == MICROS_SYSCALL_ABI_STATE);
+          ) == SYSCALL_ABI_STATE);
     CHECK((env.plic_enable & (UINT32_C(1) << 1)) != 0
           && (env.plic_enable & (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE)) != 0
           && irq_router_validate(&env.router)
@@ -274,7 +274,7 @@ static bool test_shared_and_exclusive_lifecycle(void)
           && env.complete_count[1] == 0);
     CHECK(irq_router_query(
               &env.router, &env.registry, &env.objects, procs[0], eps[0], 1, &info
-          ) == MICROS_SYSCALL_ABI_OK
+          ) == SYSCALL_ABI_OK
           && info.phase == IRQ_SOURCE_IN_SERVICE
           && info.route_count == 2 && info.pending_acks == 2 && info.claim_generation == 1);
 
@@ -282,38 +282,38 @@ static bool test_shared_and_exclusive_lifecycle(void)
      * sources in its irq_mask (1..8) but NOT unauthorized source 9; DRV_B only sources in policy. */
     CHECK(irq_router_query(
               &env.router, &env.registry, &env.objects, procs[1], eps[1], 1, &info
-          ) == MICROS_SYSCALL_ABI_OK
+          ) == SYSCALL_ABI_OK
           && info.phase == IRQ_SOURCE_IN_SERVICE);
     CHECK(irq_router_query(
               &env.router, &env.registry, &env.objects, procs[1], eps[1], 9, &info
-          ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+          ) == SYSCALL_ABI_UNAUTHORIZED);
     CHECK(irq_router_query(
               &env.router, &env.registry, &env.objects, procs[2], eps[2], 1, &info
-          ) == MICROS_SYSCALL_ABI_OK);
+          ) == SYSCALL_ABI_OK);
     CHECK(irq_router_query(
               &env.router, &env.registry, &env.objects, procs[2], eps[2], 2, &info
-          ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+          ) == SYSCALL_ABI_UNAUTHORIZED);
     CHECK(irq_router_query(
               &env.router, &env.registry, &env.objects, procs[0], eps[0], 9, &info
-          ) == MICROS_SYSCALL_ABI_OK);
+          ) == SYSCALL_ABI_OK);
 
     /* Wrong owner cannot reenable/mask/unregister another driver's hook. */
     CHECK(irq_router_reenable(&env.router, procs[2], eps[2], h_blk, &env.ops)
-          == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+          == SYSCALL_ABI_UNAUTHORIZED);
     CHECK(irq_router_unregister(&env.router, procs[2], eps[2], h_blk, &env.ops)
-          == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+          == SYSCALL_ABI_UNAUTHORIZED);
 
     /* First driver reenables -> pending_acks drops to 1, PLIC still NOT completed! */
     CHECK(irq_router_reenable(&env.router, procs[1], eps[1], h_blk, &env.ops)
-          == MICROS_SYSCALL_ABI_OK);
+          == SYSCALL_ABI_OK);
     CHECK(env.complete_count[1] == 0 && (env.plic_enable & (UINT32_C(1) << 1)) == 0);
     /* Double reenable rejected */
     CHECK(irq_router_reenable(&env.router, procs[1], eps[1], h_blk, &env.ops)
-          == MICROS_SYSCALL_ABI_STATE);
+          == SYSCALL_ABI_STATE);
 
     /* Second driver reenables -> pending_acks == 0 -> PLIC completed and re-enabled! */
     CHECK(irq_router_reenable(&env.router, procs[2], eps[2], h_b, &env.ops)
-          == MICROS_SYSCALL_ABI_OK);
+          == SYSCALL_ABI_OK);
     CHECK(env.complete_count[1] == 1 && (env.plic_enable & (UINT32_C(1) << 1)) != 0
           && irq_router_validate(&env.router)
           && plic_controller_validate(&env.plic) == PLIC_OK);
@@ -326,7 +326,7 @@ static bool test_shared_and_exclusive_lifecycle(void)
               &env.router, &env.registry, &env.objects, 1, &env.ops
           ) == IRQ_DISPATCH_HANDLED);
     CHECK(irq_router_reenable(&env.router, procs[1], eps[1], h_blk, &env.ops)
-          == MICROS_SYSCALL_ABI_OK);
+          == SYSCALL_ABI_OK);
     CHECK(env.complete_count[1] == 1);
     CHECK(irq_router_detach_endpoint(&env.router, eps[2], &env.ops));
     CHECK(env.complete_count[1] == 2 && (env.plic_enable & (UINT32_C(1) << 1)) != 0
@@ -334,36 +334,36 @@ static bool test_shared_and_exclusive_lifecycle(void)
           && plic_controller_validate(&env.plic) == PLIC_OK);
     /* Stale handle h_b rejected cleanly */
     CHECK(irq_router_reenable(&env.router, procs[2], eps[2], h_b, &env.ops)
-          == MICROS_SYSCALL_ABI_STATE);
+          == SYSCALL_ABI_STATE);
     /* DRV_B lost dynamic policy on detach -> cannot re-register */
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[2], eps[2], 1,
               IRQ_FLAG_SHARED, UINT64_C(1) << 17, &env.ops, &h_bad
-          ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+          ) == SYSCALL_ABI_UNAUTHORIZED);
 
     /* Policy revocation mid-service: grant DRV_C, register, dispatch, RS revokes -> cleans up */
     irq_hook_t h_c = 0;
     CHECK(irq_router_set_policy(
               &env.router, &env.registry, &env.objects, procs[0], eps[3],
               UINT32_C(1) << 1, &env.ops
-          ) == MICROS_SYSCALL_ABI_OK);
+          ) == SYSCALL_ABI_OK);
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[3], eps[3], 1,
               IRQ_FLAG_SHARED, UINT64_C(1) << 18, &env.ops, &h_c
-          ) == MICROS_SYSCALL_ABI_OK);
+          ) == SYSCALL_ABI_OK);
     CHECK(irq_router_dispatch_claimed(
               &env.router, &env.registry, &env.objects, 1, &env.ops
           ) == IRQ_DISPATCH_HANDLED);
     CHECK(irq_router_reenable(&env.router, procs[1], eps[1], h_blk, &env.ops)
-          == MICROS_SYSCALL_ABI_OK);
+          == SYSCALL_ABI_OK);
     CHECK(irq_router_set_policy(
               &env.router, &env.registry, &env.objects, procs[0], eps[3], 0, &env.ops
-          ) == MICROS_SYSCALL_ABI_OK);
+          ) == SYSCALL_ABI_OK);
     CHECK(env.complete_count[1] == 3 && (env.plic_enable & (UINT32_C(1) << 1)) != 0);
 
     /* Unregister last hook on source 1 -> unconfigured cleanly, TTY unaffected! */
     CHECK(irq_router_unregister(&env.router, procs[1], eps[1], h_blk, &env.ops)
-          == MICROS_SYSCALL_ABI_OK);
+          == SYSCALL_ABI_OK);
     CHECK(env.plic_priorities[1] == 0
           && env.plic_enable == (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE)
           && irq_router_validate(&env.router)
@@ -514,7 +514,7 @@ static bool test_randomized_irq_model(void)
     struct model_trace_entry trace[32];
     size_t trace_count = 0;
     struct micros_process_handle procs[5];
-    micros_endpoint_t eps[5];
+    endpoint_t eps[5];
     const uint64_t seed = UINT64_C(0x1a90c0de20261208);
     uint64_t rng = seed;
 
@@ -527,10 +527,10 @@ static bool test_randomized_irq_model(void)
     CHECK(env_init(&env, procs, eps));
     CHECK(irq_router_set_policy(
               &env.router, &env.registry, &env.objects, procs[0], eps[2], 0x7eU, &env.ops
-          ) == MICROS_SYSCALL_ABI_OK);
+          ) == SYSCALL_ABI_OK);
     CHECK(irq_router_set_policy(
               &env.router, &env.registry, &env.objects, procs[0], eps[3], 0x7eU, &env.ops
-          ) == MICROS_SYSCALL_ABI_OK);
+          ) == SYSCALL_ABI_OK);
 
     for (unsigned step = 0; step < 2000; ++step) {
         unsigned op = (unsigned)(rng_next(&rng) % 7U);
@@ -547,8 +547,8 @@ static bool test_randomized_irq_model(void)
             }
             uint64_t nbit = UINT64_C(1) << (16U + (rng_next(&rng) % 8U));
             irq_hook_t h = 0;
-            enum micros_syscall_abi_result expected = MICROS_SYSCALL_ABI_OK;
-            enum micros_syscall_abi_result actual;
+            enum syscall_abi_result expected = SYSCALL_ABI_OK;
+            enum syscall_abi_result actual;
             bool dup = false;
 
             trace_arg = flags;
@@ -559,17 +559,17 @@ static bool test_randomized_irq_model(void)
                 }
             }
             if (!ref_authorized(&ref, owner_idx, src)) {
-                expected = MICROS_SYSCALL_ABI_UNAUTHORIZED;
+                expected = SYSCALL_ABI_UNAUTHORIZED;
             } else if (ref.sources[src].route_count > 0
                        && (ref.sources[src].exclusive
                            || (flags & IRQ_FLAG_EXCLUSIVE) != 0)) {
-                expected = MICROS_SYSCALL_ABI_STATE;
+                expected = SYSCALL_ABI_STATE;
             } else if (ref.sources[src].route_count >= IRQ_SHARED_LIMIT) {
-                expected = MICROS_SYSCALL_ABI_CAPACITY;
+                expected = SYSCALL_ABI_CAPACITY;
             } else if (dup) {
-                expected = MICROS_SYSCALL_ABI_STATE;
+                expected = SYSCALL_ABI_STATE;
             } else if (ref.hook_count >= IRQ_HOOK_CAPACITY) {
-                expected = MICROS_SYSCALL_ABI_CAPACITY;
+                expected = SYSCALL_ABI_CAPACITY;
             }
 
             actual = irq_router_register(
@@ -578,7 +578,7 @@ static bool test_randomized_irq_model(void)
             );
             if (actual != expected) {
                 fail_reason = "register result mismatch";
-            } else if (expected == MICROS_SYSCALL_ABI_OK) {
+            } else if (expected == SYSCALL_ABI_OK) {
                 bool start_masked = (flags & IRQ_FLAG_START_MASKED) != 0;
                 struct ref_source *rs = &ref.sources[src];
 
@@ -602,13 +602,13 @@ static bool test_randomized_irq_model(void)
             size_t idx = (size_t)(rng_next(&rng) % ref.hook_count);
             size_t oi = ref.hooks[idx].owner_idx;
             uint32_t hsrc = ref.hooks[idx].source;
-            enum micros_syscall_abi_result actual;
+            enum syscall_abi_result actual;
 
             trace_arg = (uint32_t)idx;
             actual = irq_router_unregister(
                 &env.router, procs[oi], eps[oi], ref.hooks[idx].handle, &env.ops
             );
-            if (actual != MICROS_SYSCALL_ABI_OK) {
+            if (actual != SYSCALL_ABI_OK) {
                 fail_reason = "unregister failed";
             } else {
                 ref_remove_hook_at(&ref, idx);
@@ -618,10 +618,10 @@ static bool test_randomized_irq_model(void)
             size_t idx = (size_t)(rng_next(&rng) % ref.hook_count);
             size_t oi = ref.hooks[idx].owner_idx;
             uint32_t hsrc = ref.hooks[idx].source;
-            enum micros_syscall_abi_result expected =
+            enum syscall_abi_result expected =
                 (ref.hooks[idx].state == REF_HOOK_ENABLED)
-                ? MICROS_SYSCALL_ABI_STATE : MICROS_SYSCALL_ABI_OK;
-            enum micros_syscall_abi_result actual;
+                ? SYSCALL_ABI_STATE : SYSCALL_ABI_OK;
+            enum syscall_abi_result actual;
 
             trace_arg = (uint32_t)idx;
             actual = irq_router_reenable(
@@ -629,7 +629,7 @@ static bool test_randomized_irq_model(void)
             );
             if (actual != expected) {
                 fail_reason = "reenable result mismatch";
-            } else if (expected == MICROS_SYSCALL_ABI_OK) {
+            } else if (expected == SYSCALL_ABI_OK) {
                 if (ref.hooks[idx].state == REF_HOOK_AWAITING) {
                     --ref.sources[hsrc].pending_acks;
                 }
@@ -640,10 +640,10 @@ static bool test_randomized_irq_model(void)
             size_t idx = (size_t)(rng_next(&rng) % ref.hook_count);
             size_t oi = ref.hooks[idx].owner_idx;
             uint32_t hsrc = ref.hooks[idx].source;
-            enum micros_syscall_abi_result expected =
+            enum syscall_abi_result expected =
                 (ref.hooks[idx].state == REF_HOOK_MASKED)
-                ? MICROS_SYSCALL_ABI_STATE : MICROS_SYSCALL_ABI_OK;
-            enum micros_syscall_abi_result actual;
+                ? SYSCALL_ABI_STATE : SYSCALL_ABI_OK;
+            enum syscall_abi_result actual;
 
             trace_arg = (uint32_t)idx;
             actual = irq_router_mask(
@@ -651,7 +651,7 @@ static bool test_randomized_irq_model(void)
             );
             if (actual != expected) {
                 fail_reason = "mask result mismatch";
-            } else if (expected == MICROS_SYSCALL_ABI_OK) {
+            } else if (expected == SYSCALL_ABI_OK) {
                 if (ref.hooks[idx].state == REF_HOOK_AWAITING) {
                     --ref.sources[hsrc].pending_acks;
                 }
@@ -694,7 +694,7 @@ static bool test_randomized_irq_model(void)
             if (irq_router_set_policy(
                     &env.router, &env.registry, &env.objects,
                     procs[0], eps[owner_idx], mask, &env.ops
-                ) != MICROS_SYSCALL_ABI_OK) {
+                ) != SYSCALL_ABI_OK) {
                 fail_reason = "set_policy failed";
             } else {
                 uint32_t affected = 0;
@@ -720,7 +720,7 @@ static bool test_randomized_irq_model(void)
                 || irq_router_set_policy(
                        &env.router, &env.registry, &env.objects,
                        procs[0], eps[owner_idx], 0x7eU, &env.ops
-                   ) != MICROS_SYSCALL_ABI_OK) {
+                   ) != SYSCALL_ABI_OK) {
                 fail_reason = "detach/regrant failed";
             } else {
                 uint32_t affected = 0;
@@ -772,7 +772,7 @@ static bool test_randomized_irq_model(void)
                 if (irq_router_query(
                         &env.router, &env.registry, &env.objects,
                         procs[0], eps[0], s, &info
-                    ) != MICROS_SYSCALL_ABI_OK
+                    ) != SYSCALL_ABI_OK
                     || info.phase != rs->phase
                     || info.flags != exp_flags
                     || info.route_count != rs->route_count
@@ -824,7 +824,7 @@ struct irq_smp_env {
     uint32_t rr_cursor;
     uint32_t online_mask;
     uint32_t complete_on_ctx[4];
-    uint64_t notified_mask[MICROS_PROCESS_CAPACITY];
+    uint64_t notified_mask[PROCESS_CAPACITY];
     struct irq_ops ops;
 };
 
@@ -877,13 +877,13 @@ static void smp_sync_external_enable(void *ctx)
     (void)ctx;
 }
 
-static bool smp_notify_endpoint(void *ctx, micros_endpoint_t ep, uint64_t mask)
+static bool smp_notify_endpoint(void *ctx, endpoint_t ep, uint64_t mask)
 {
     struct irq_smp_env *env = ctx;
-    const struct micros_endpoint_record *rec = NULL;
+    const struct endpoint_record *rec = NULL;
 
-    if (micros_endpoint_resolve_active(&env->registry, &env->objects, ep, &rec)
-            != MICROS_ENDPOINT_OK
+    if (endpoint_resolve_active(&env->registry, &env->objects, ep, &rec)
+            != ENDPOINT_OK
         || rec == NULL) {
         return false;
     }
@@ -973,7 +973,7 @@ static bool test_per_hart_affinity_and_in_service_migration(void)
     struct irq_smp_env env;
     struct micros_privilege_profile profiles[4];
     struct micros_process_handle procs[4];
-    micros_endpoint_t eps[4];
+    endpoint_t eps[4];
     struct micros_hart_handle hart;
     struct plic_context_registers ctxs[4];
     struct plic_registers regs;
@@ -1004,15 +1004,15 @@ static bool test_per_hart_affinity_and_in_service_migration(void)
     profiles[3].id = 4;
     strcpy(profiles[3].name, "APP");
     profiles[3].operations = MICROS_PRIVILEGE_OPERATION_CALL;
-    CHECK(micros_endpoint_registry_initialize(&env.registry, profiles, 4) == MICROS_ENDPOINT_OK);
+    CHECK(endpoint_registry_initialize(&env.registry, profiles, 4) == ENDPOINT_OK);
     for (size_t i = 0; i < 4; ++i) {
-        CHECK(micros_process_create(&env.objects, &procs[i]) == KERNEL_OBJECT_OK);
-        CHECK(micros_endpoint_reserve(&env.registry, &env.objects, procs[i], &eps[i])
-              == MICROS_ENDPOINT_OK);
-        CHECK(micros_endpoint_install_profile(&env.registry, &env.objects, procs[i], profiles[i].id)
-              == MICROS_ENDPOINT_OK);
-        CHECK(micros_endpoint_activate(&env.registry, &env.objects, eps[i])
-              == MICROS_ENDPOINT_OK);
+        CHECK(process_create(&env.objects, &procs[i]) == KERNEL_OBJECT_OK);
+        CHECK(endpoint_reserve(&env.registry, &env.objects, procs[i], &eps[i])
+              == ENDPOINT_OK);
+        CHECK(endpoint_install_profile(&env.registry, &env.objects, procs[i], profiles[i].id)
+              == ENDPOINT_OK);
+        CHECK(endpoint_activate(&env.registry, &env.objects, eps[i])
+              == ENDPOINT_OK);
     }
     ctxs[0] = (struct plic_context_registers){
         .hart_id = 1U, .context_id = 3U,
@@ -1068,18 +1068,18 @@ static bool test_per_hart_affinity_and_in_service_migration(void)
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[1], eps[1],
               2U, IRQ_FLAG_EXCLUSIVE, UINT64_C(1) << 16, &env.ops, &h1)
-          == MICROS_SYSCALL_ABI_OK);
+          == SYSCALL_ABI_OK);
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[2], eps[2],
               3U, IRQ_FLAG_EXCLUSIVE, UINT64_C(1) << 17, &env.ops, &h2)
-          == MICROS_SYSCALL_ABI_OK);
+          == SYSCALL_ABI_OK);
     CHECK(env.plic_enable[1][0] == (UINT32_C(1) << 2)
           && env.plic_enable[2][0] == (UINT32_C(1) << 3)
           && env.plic_enable[0][0] == 0U);
 
     CHECK(irq_router_get_affinity(
               &env.router, &env.registry, &env.objects, procs[1], eps[1],
-              2U, &env.ops, &aff) == MICROS_SYSCALL_ABI_OK
+              2U, &env.ops, &aff) == SYSCALL_ABI_OK
           && aff.version == IRQ_ABI_VERSION
           && aff.source == 2U
           && aff.target_hart_id == 0U
@@ -1089,14 +1089,14 @@ static bool test_per_hart_affinity_and_in_service_migration(void)
     /* Unauthorized application cannot set or query affinity. */
     CHECK(irq_router_set_affinity(
               &env.router, &env.registry, &env.objects, procs[3], eps[3],
-              2U, 3U, &env.ops) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+              2U, 3U, &env.ops) == SYSCALL_ABI_UNAUTHORIZED);
     /* Offline hart ID is rejected with ARGUMENT; TTY-reserved source is rejected with STATE. */
     CHECK(irq_router_set_affinity(
               &env.router, &env.registry, &env.objects, procs[0], eps[0],
-              2U, 7U, &env.ops) == MICROS_SYSCALL_ABI_ARGUMENT);
+              2U, 7U, &env.ops) == SYSCALL_ABI_ARGUMENT);
     CHECK(irq_router_set_affinity(
               &env.router, &env.registry, &env.objects, procs[0], eps[0],
-              MICROS_TTY_UART_IRQ_SOURCE, 3U, &env.ops) == MICROS_SYSCALL_ABI_STATE);
+              MICROS_TTY_UART_IRQ_SOURCE, 3U, &env.ops) == SYSCALL_ABI_STATE);
 
     /* Claim source 2 on hart 0 (ctx 1), dispatch, migrate to hart 3 (ctx 7) while IN_SERVICE. */
     env.plic_claim_complete[1] = 2U;
@@ -1107,10 +1107,10 @@ static bool test_per_hart_affinity_and_in_service_migration(void)
           == IRQ_DISPATCH_HANDLED);
     CHECK(irq_router_set_affinity(
               &env.router, &env.registry, &env.objects, procs[0], eps[0],
-              2U, 3U, &env.ops) == MICROS_SYSCALL_ABI_OK);
+              2U, 3U, &env.ops) == SYSCALL_ABI_OK);
     CHECK(irq_router_get_affinity(
               &env.router, &env.registry, &env.objects, procs[0], eps[0],
-              2U, &env.ops, &aff) == MICROS_SYSCALL_ABI_OK
+              2U, &env.ops, &aff) == SYSCALL_ABI_OK
           && aff.target_hart_id == 3U
           && aff.target_plic_context == 7U
           && aff.last_claimed_hart_id == 0U
@@ -1118,7 +1118,7 @@ static bool test_per_hart_affinity_and_in_service_migration(void)
 
     /* Reenable completes on claiming context 1 and re-arms on new target context 3! */
     CHECK(irq_router_reenable(&env.router, procs[1], eps[1], h1, &env.ops)
-          == MICROS_SYSCALL_ABI_OK
+          == SYSCALL_ABI_OK
           && env.complete_on_ctx[1] == 1U
           && env.plic_enable[1][0] == 0U
           && env.plic_enable[3][0] == (UINT32_C(1) << 2)
@@ -1127,34 +1127,34 @@ static bool test_per_hart_affinity_and_in_service_migration(void)
     /* AUTO affinity clears EXPLICIT and selects an online hart cleanly. */
     CHECK(irq_router_set_affinity(
               &env.router, &env.registry, &env.objects, procs[0], eps[0],
-              2U, IRQ_AFFINITY_AUTO, &env.ops) == MICROS_SYSCALL_ABI_OK);
+              2U, IRQ_AFFINITY_AUTO, &env.ops) == SYSCALL_ABI_OK);
     CHECK(irq_router_get_affinity(
               &env.router, &env.registry, &env.objects, procs[0], eps[0],
-              2U, &env.ops, &aff) == MICROS_SYSCALL_ABI_OK
+              2U, &env.ops, &aff) == SYSCALL_ABI_OK
           && (aff.flags & IRQ_AFFINITY_FLAG_EXPLICIT) == 0U);
 
     /* Unregister clears routes and resets affinity cleanly. */
     CHECK(irq_router_unregister(&env.router, procs[1], eps[1], h1, &env.ops)
-          == MICROS_SYSCALL_ABI_OK);
+          == SYSCALL_ABI_OK);
     CHECK(irq_router_unregister(&env.router, procs[2], eps[2], h2, &env.ops)
-          == MICROS_SYSCALL_ABI_OK);
+          == SYSCALL_ABI_OK);
 
     /* Pre-pinning an UNROUTED source before REGISTER preserves explicit affinity. */
     CHECK(irq_router_set_affinity(
               &env.router, &env.registry, &env.objects, procs[0], eps[0],
-              4U, 3U, &env.ops) == MICROS_SYSCALL_ABI_OK);
+              4U, 3U, &env.ops) == SYSCALL_ABI_OK);
     CHECK(irq_router_register(
               &env.router, &env.registry, &env.objects, procs[1], eps[1],
               4U, IRQ_FLAG_EXCLUSIVE, UINT64_C(1) << 18, &env.ops, &h1)
-          == MICROS_SYSCALL_ABI_OK);
+          == SYSCALL_ABI_OK);
     CHECK(env.plic_enable[3][0] == (UINT32_C(1) << 4)
           && irq_router_get_affinity(
                  &env.router, &env.registry, &env.objects, procs[0], eps[0],
-                 4U, &env.ops, &aff) == MICROS_SYSCALL_ABI_OK
+                 4U, &env.ops, &aff) == SYSCALL_ABI_OK
           && aff.target_hart_id == 3U
           && (aff.flags & IRQ_AFFINITY_FLAG_EXPLICIT) != 0U);
     CHECK(irq_router_unregister(&env.router, procs[1], eps[1], h1, &env.ops)
-          == MICROS_SYSCALL_ABI_OK);
+          == SYSCALL_ABI_OK);
 
     CHECK(env.router.active_hook_count == 0
           && env.plic_enable[0][0] == 0U && env.plic_enable[1][0] == 0U

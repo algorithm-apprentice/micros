@@ -2,13 +2,13 @@
 
 struct grant_model_authorization {
     struct micros_grant_registry snapshot;
-    struct micros_grant_copy_authority authority;
-    struct micros_grant_copy_authority sentinel;
-    struct micros_grant_copy_range_plan source_plan;
-    struct micros_grant_copy_range_plan destination_plan;
+    struct grant_copy_authority authority;
+    struct grant_copy_authority sentinel;
+    struct grant_copy_range_plan source_plan;
+    struct grant_copy_range_plan destination_plan;
     const struct micros_grant_record *record;
     struct micros_process_handle candidate_grantee;
-    micros_endpoint_t candidate_grantor;
+    endpoint_t candidate_grantor;
     enum micros_grant_error expected_result;
     size_t selected_slot;
     size_t record_grantor;
@@ -23,33 +23,33 @@ static void grant_test_model_select_reference(
 )
 {
     if (iteration->operation == GRANT_MODEL_AUTHORIZE_STALE) {
-        work->selected_slot = iteration->random % MICROS_GRANT_CAPACITY;
+        work->selected_slot = iteration->random % GRANT_CAPACITY;
     } else {
         for (
             work->index = 0;
-            work->index < MICROS_GRANT_CAPACITY;
+            work->index < GRANT_CAPACITY;
             ++work->index
         ) {
             if (
                 run->expected.grants[work->index].state
-                    == MICROS_GRANT_SLOT_ACTIVE
+                    == GRANT_SLOT_ACTIVE
             ) {
                 work->selected_slot = work->index;
                 break;
             }
         }
-        if (work->selected_slot == MICROS_GRANT_CAPACITY) {
-            work->selected_slot = iteration->random % MICROS_GRANT_CAPACITY;
+        if (work->selected_slot == GRANT_CAPACITY) {
+            work->selected_slot = iteration->random % GRANT_CAPACITY;
         }
     }
     iteration->slot = work->selected_slot;
     work->record = &run->expected.grants[iteration->slot];
     iteration->grant = (
-        work->record->generation << MICROS_GRANT_SLOT_BITS
-    ) | (micros_grant_t)iteration->slot;
+        work->record->generation << GRANT_SLOT_BITS
+    ) | (grant_t)iteration->slot;
     if (
         iteration->operation == GRANT_MODEL_AUTHORIZE_STALE
-        && work->record->state == MICROS_GRANT_SLOT_ACTIVE
+        && work->record->state == GRANT_SLOT_ACTIVE
     ) {
         uint32_t stale_generation =
             work->record->generation == 1
@@ -57,8 +57,8 @@ static void grant_test_model_select_reference(
                 : work->record->generation - 1;
 
         iteration->grant = (
-            stale_generation << MICROS_GRANT_SLOT_BITS
-        ) | (micros_grant_t)iteration->slot;
+            stale_generation << GRANT_SLOT_BITS
+        ) | (grant_t)iteration->slot;
     }
     for (work->index = 0; work->index < sizeof(run->grantor_bytes); ++work->index) {
         run->grantor_bytes[work->index] =
@@ -125,11 +125,11 @@ static bool grant_test_model_expect_authority(
 )
 {
     if (
-        work->record->state != MICROS_GRANT_SLOT_ACTIVE
+        work->record->state != GRANT_SLOT_ACTIVE
         || iteration->operation == GRANT_MODEL_AUTHORIZE_STALE
     ) {
-        work->expected_result = MICROS_GRANT_ERROR_STALE_GRANT;
-        iteration->trace_permission = MICROS_GRANT_PERMISSION_READ;
+        work->expected_result = GRANT_ERROR_STALE_GRANT;
+        iteration->trace_permission = GRANT_PERMISSION_READ;
     } else {
         size_t limit =
             work->record->length < sizeof(run->grantor_bytes)
@@ -147,18 +147,18 @@ static bool grant_test_model_expect_authority(
             % (work->record->length - iteration->trace_length + 1);
         switch (iteration->operation) {
         case GRANT_MODEL_AUTHORIZE_FROM:
-            iteration->trace_permission = MICROS_GRANT_PERMISSION_READ;
+            iteration->trace_permission = GRANT_PERMISSION_READ;
             break;
         case GRANT_MODEL_AUTHORIZE_TO:
-            iteration->trace_permission = MICROS_GRANT_PERMISSION_WRITE;
+            iteration->trace_permission = GRANT_PERMISSION_WRITE;
             break;
         case GRANT_MODEL_AUTHORIZE_DENIAL:
             iteration->trace_permission = (
                 work->record->permissions
-                    & MICROS_GRANT_PERMISSION_READ
+                    & GRANT_PERMISSION_READ
             )
-                ? MICROS_GRANT_PERMISSION_READ
-                : MICROS_GRANT_PERMISSION_WRITE;
+                ? GRANT_PERMISSION_READ
+                : GRANT_PERMISSION_WRITE;
             iteration->grantee =
                 (work->record_grantee + 1) % GRANT_PROCESS_COUNT;
             work->candidate_grantee = fixture->processes[iteration->grantee];
@@ -166,10 +166,10 @@ static bool grant_test_model_expect_authority(
         case GRANT_MODEL_AUTHORIZE_BOUNDS:
             iteration->trace_permission = (
                 work->record->permissions
-                    & MICROS_GRANT_PERMISSION_READ
+                    & GRANT_PERMISSION_READ
             )
-                ? MICROS_GRANT_PERMISSION_READ
-                : MICROS_GRANT_PERMISSION_WRITE;
+                ? GRANT_PERMISSION_READ
+                : GRANT_PERMISSION_WRITE;
             iteration->trace_offset = work->record->length;
             iteration->trace_length = 1;
             break;
@@ -181,17 +181,17 @@ static bool grant_test_model_expect_authority(
             );
         }
         if (iteration->operation == GRANT_MODEL_AUTHORIZE_DENIAL) {
-            work->expected_result = MICROS_GRANT_ERROR_UNAUTHORIZED;
+            work->expected_result = GRANT_ERROR_UNAUTHORIZED;
         } else if (
             (work->record->permissions & iteration->trace_permission) == 0
         ) {
-            work->expected_result = MICROS_GRANT_ERROR_UNAUTHORIZED;
+            work->expected_result = GRANT_ERROR_UNAUTHORIZED;
         } else if (
             iteration->operation == GRANT_MODEL_AUTHORIZE_BOUNDS
         ) {
-            work->expected_result = MICROS_GRANT_ERROR_RANGE;
+            work->expected_result = GRANT_ERROR_RANGE;
         } else {
-            work->expected_result = MICROS_GRANT_OK;
+            work->expected_result = GRANT_OK;
         }
     }
     return true;
@@ -206,7 +206,7 @@ static bool grant_test_model_observe_authority(
 {
     memset(&work->sentinel, 0xa5, sizeof(work->sentinel));
     work->authority = work->sentinel;
-    iteration->actual = micros_grant_prepare_copy_authority(
+    iteration->actual = grant_prepare_copy_authority(
         &fixture->grant_registry,
         &fixture->endpoint_registry,
         &fixture->objects,
@@ -304,7 +304,7 @@ static bool grant_test_model_copy_bytes(
         work->source_plan.chunks[0].length = iteration->trace_length;
         work->destination_plan.chunks[0].length = iteration->trace_length;
         if (
-            iteration->trace_permission == MICROS_GRANT_PERMISSION_READ
+            iteration->trace_permission == GRANT_PERMISSION_READ
         ) {
             work->source_plan.chunks[0].physical_address =
                 (uintptr_t)&run->grantor_bytes[0];
@@ -328,15 +328,15 @@ static bool grant_test_model_copy_bytes(
         }
     }
     if (
-        micros_grant_copy_plan_validate(
+        grant_copy_plan_validate(
             &work->source_plan,
             &work->destination_plan,
             iteration->trace_length
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
     ) {
         return grant_test_model_fail(fixture, step, "copy plan rejected");
     }
-    micros_grant_copy_commit(
+    grant_copy_commit(
         &work->source_plan,
         &work->destination_plan,
         iteration->trace_length
@@ -367,11 +367,11 @@ bool grant_test_model_authorize(
 {
     struct grant_model_authorization work;
     work.snapshot = fixture->grant_registry;
-    work.source_plan = (struct micros_grant_copy_range_plan){0};
-    work.destination_plan = (struct micros_grant_copy_range_plan){0};
+    work.source_plan = (struct grant_copy_range_plan){0};
+    work.destination_plan = (struct grant_copy_range_plan){0};
     work.candidate_grantee = fixture->processes[0];
     work.candidate_grantor = fixture->endpoints[0];
-    work.selected_slot = MICROS_GRANT_CAPACITY;
+    work.selected_slot = GRANT_CAPACITY;
     work.record_grantor = GRANT_PROCESS_COUNT;
     work.record_grantee = GRANT_PROCESS_COUNT;
 
@@ -382,7 +382,7 @@ bool grant_test_model_authorize(
     if (!grant_test_model_observe_authority(fixture, iteration, &work, step)) {
         return false;
     }
-    if (iteration->actual != MICROS_GRANT_OK) {
+    if (iteration->actual != GRANT_OK) {
         if (!grant_test_model_denial_outputs(fixture, run, &work, step)) {
             return false;
         }

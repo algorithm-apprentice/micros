@@ -18,8 +18,8 @@ struct kernel_object_test_uninitialized_work {
 };
 
 struct kernel_object_test_capacity_work {
-    struct micros_process_handle processes[MICROS_PROCESS_CAPACITY];
-    struct micros_thread_handle threads[MICROS_THREAD_CAPACITY];
+    struct micros_process_handle processes[PROCESS_CAPACITY];
+    struct micros_thread_handle threads[THREAD_CAPACITY];
     struct micros_hart_handle harts[HART_CAPACITY];
     struct micros_process_handle process_output;
     struct micros_thread_handle thread_output;
@@ -47,7 +47,7 @@ bool kernel_object_test_initialization_is_checked_and_one_shot(void)
         KERNEL_OBJECT_ERROR_POLICY,
         kernel_objects_initialize(
             fixture,
-            MICROS_THREAD_CAPACITY + 1,
+            THREAD_CAPACITY + 1,
             1
         )
     );
@@ -102,7 +102,7 @@ static bool kernel_object_test_uninitialized_process_operations(
 {
     EXPECT_ERROR_UNCHANGED(
         KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_process_create(fixture, &work->process_output)
+        process_create(fixture, &work->process_output)
     );
     EXPECT_TRUE(
         work->process_output.slot == UINT16_MAX
@@ -110,11 +110,11 @@ static bool kernel_object_test_uninitialized_process_operations(
     );
     EXPECT_ERROR_UNCHANGED(
         KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_process_release(fixture, work->process)
+        process_release(fixture, work->process)
     );
     EXPECT_ERROR_UNCHANGED(
         KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_process_attach_address_space(
+        process_attach_address_space(
             fixture,
             work->process,
             UINT64_C(0x1000)
@@ -122,7 +122,7 @@ static bool kernel_object_test_uninitialized_process_operations(
     );
     EXPECT_ERROR_UNCHANGED(
         KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_process_detach_address_space(
+        process_detach_address_space(
             fixture,
             work->process,
             UINT64_C(0x1000)
@@ -130,7 +130,7 @@ static bool kernel_object_test_uninitialized_process_operations(
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_process_resolve(
+        process_resolve(
             fixture,
             work->process,
             &work->resolved_process
@@ -150,7 +150,7 @@ static bool kernel_object_test_uninitialized_thread_context_operations(
 {
     EXPECT_ERROR_UNCHANGED(
         KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_thread_create(fixture, work->process, &work->thread_output)
+        thread_create(fixture, work->process, &work->thread_output)
     );
     EXPECT_TRUE(
         work->thread_output.slot == UINT16_MAX
@@ -158,11 +158,11 @@ static bool kernel_object_test_uninitialized_thread_context_operations(
     );
     EXPECT_ERROR_UNCHANGED(
         KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_thread_release(fixture, work->thread)
+        thread_release(fixture, work->thread)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_thread_resolve(fixture, work->thread, &work->resolved_thread)
+        thread_resolve(fixture, work->thread, &work->resolved_thread)
     );
     EXPECT_TRUE(
         work->resolved_thread
@@ -170,7 +170,7 @@ static bool kernel_object_test_uninitialized_thread_context_operations(
     );
     EXPECT_ERROR_UNCHANGED(
         KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_thread_attach_execution_context(
+        thread_attach_execution_context(
             fixture,
             work->thread,
             UINT64_C(0x100000),
@@ -180,7 +180,7 @@ static bool kernel_object_test_uninitialized_thread_context_operations(
     );
     EXPECT_ERROR_UNCHANGED(
         KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_thread_capture_execution_context(
+        thread_capture_execution_context(
             fixture,
             work->thread,
             &work->context
@@ -188,7 +188,7 @@ static bool kernel_object_test_uninitialized_thread_context_operations(
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_thread_inspect_execution_context(
+        thread_inspect_execution_context(
             fixture,
             work->thread,
             &work->context_output,
@@ -201,7 +201,7 @@ static bool kernel_object_test_uninitialized_thread_context_operations(
     EXPECT_TRUE(work->stack_top == UINTPTR_MAX);
     EXPECT_ERROR_UNCHANGED(
         KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_thread_detach_execution_context(fixture, work->thread)
+        thread_detach_execution_context(fixture, work->thread)
     );
     return true;
 }
@@ -313,16 +313,16 @@ static bool kernel_object_test_process_capacity_refusal(
         KERNEL_OBJECT_OK,
         kernel_objects_initialize(fixture, 1, 1)
     );
-    for (work->index = 0; work->index < MICROS_PROCESS_CAPACITY; ++work->index) {
+    for (work->index = 0; work->index < PROCESS_CAPACITY; ++work->index) {
         EXPECT_ERROR(
             KERNEL_OBJECT_OK,
-            micros_process_create(fixture, &work->processes[work->index])
+            process_create(fixture, &work->processes[work->index])
         );
         EXPECT_TRUE(work->processes[work->index].slot == work->index);
     }
     EXPECT_ERROR_UNCHANGED(
         KERNEL_OBJECT_ERROR_EXHAUSTED,
-        micros_process_create(fixture, &work->process_output)
+        process_create(fixture, &work->process_output)
     );
     EXPECT_TRUE(
         work->process_output.slot == UINT16_MAX
@@ -341,31 +341,31 @@ static bool kernel_object_test_thread_capacity_refusal(
         KERNEL_OBJECT_OK,
         kernel_objects_initialize(
             fixture,
-            MICROS_THREAD_CAPACITY,
+            THREAD_CAPACITY,
             1
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_process_create(fixture, &work->processes[0])
+        process_create(fixture, &work->processes[0])
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_process_create(fixture, &work->processes[1])
+        process_create(fixture, &work->processes[1])
     );
-    for (work->index = 0; work->index < MICROS_THREAD_CAPACITY; ++work->index) {
+    for (work->index = 0; work->index < THREAD_CAPACITY; ++work->index) {
         struct micros_process_handle owner =
             work->processes[work->index % 2];
 
         EXPECT_ERROR(
             KERNEL_OBJECT_OK,
-            micros_thread_create(fixture, owner, &work->threads[work->index])
+            thread_create(fixture, owner, &work->threads[work->index])
         );
         EXPECT_TRUE(work->threads[work->index].slot == work->index);
     }
     EXPECT_ERROR_UNCHANGED(
         KERNEL_OBJECT_ERROR_EXHAUSTED,
-        micros_thread_create(
+        thread_create(
             fixture,
             work->processes[0],
             &work->thread_output

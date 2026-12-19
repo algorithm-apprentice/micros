@@ -15,7 +15,7 @@ static bool prelude_hart0_initial(
     }
     model->harts[0].counter += 10;
     if (
-        micros_scheduler_account_enter_thread(
+        scheduler_account_enter_thread(
             &fixture->objects,
             fixture->harts[0],
             fixture->threads[0],
@@ -26,7 +26,7 @@ static bool prelude_hart0_initial(
     }
     model->harts[0].kernel_ticks += 10;
     model->harts[0].accounting_owner =
-        MICROS_SCHEDULER_ACCOUNTING_THREAD;
+        SCHEDULER_ACCOUNTING_THREAD;
     model->harts[0].accounting_started_at =
         model->harts[0].counter;
     model->harts[0].accounted_thread = 0;
@@ -34,7 +34,7 @@ static bool prelude_hart0_initial(
 
     model->harts[0].counter += 15;
     if (
-        micros_scheduler_account_user_trap(
+        scheduler_account_user_trap(
             &fixture->objects,
             fixture->harts[0],
             model->harts[0].counter
@@ -44,7 +44,7 @@ static bool prelude_hart0_initial(
     }
     model->threads[0].remaining -= 15;
     model->harts[0].accounting_owner =
-        MICROS_SCHEDULER_ACCOUNTING_KERNEL;
+        SCHEDULER_ACCOUNTING_KERNEL;
     model->harts[0].accounting_started_at =
         model->harts[0].counter;
     model->harts[0].accounted_thread = MODEL_NONE;
@@ -81,27 +81,27 @@ static bool prelude_policy_flags(
 )
 {
     if (
-        micros_thread_scheduler_hold(&fixture->objects, fixture->threads[1])
+        thread_scheduler_hold(&fixture->objects, fixture->threads[1])
             != KERNEL_OBJECT_OK
     ) {
         return false;
     }
     scheduler_model_queue_remove(model, 0, 10, 1);
-    model->threads[1].flags |= MICROS_THREAD_RTS_INACTIVE;
+    model->threads[1].flags |= THREAD_RTS_INACTIVE;
     ++model->coverage.flag_first;
     if (
-        micros_thread_runtime_flags_set(
+        thread_runtime_flags_set(
             &fixture->objects,
             fixture->threads[1],
-            MICROS_THREAD_RTS_NO_QUANTUM
+            THREAD_RTS_NO_QUANTUM
         ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
-    model->threads[1].flags |= MICROS_THREAD_RTS_NO_QUANTUM;
+    model->threads[1].flags |= THREAD_RTS_NO_QUANTUM;
     ++model->coverage.flag_additional;
     if (
-        micros_thread_install_policy(
+        thread_install_policy(
             &fixture->objects,
             fixture->threads[1],
             10,
@@ -112,24 +112,24 @@ static bool prelude_policy_flags(
     }
     model->threads[1].quantum = 70;
     model->threads[1].remaining = 70;
-    model->threads[1].flags &= ~MICROS_THREAD_RTS_NO_QUANTUM;
+    model->threads[1].flags &= ~THREAD_RTS_NO_QUANTUM;
     ++model->coverage.policy_blocked;
     ++model->coverage.flag_partial_clear;
     if (
-        micros_thread_runtime_flags_unset(
+        thread_runtime_flags_unset(
             &fixture->objects,
             fixture->threads[1],
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
-    model->threads[1].flags &= ~MICROS_THREAD_RTS_INACTIVE;
+    model->threads[1].flags &= ~THREAD_RTS_INACTIVE;
     scheduler_model_queue_tail(model, 0, 10, 1);
     ++model->coverage.flag_final_clear;
 
     if (
-        micros_thread_install_policy(
+        thread_install_policy(
             &fixture->objects,
             fixture->threads[2],
             3,
@@ -155,7 +155,7 @@ static bool prelude_exhaustion_rotation(
 {
     model->harts[0].counter += 5;
     if (
-        micros_scheduler_account_enter_thread(
+        scheduler_account_enter_thread(
             &fixture->objects,
             fixture->harts[0],
             fixture->threads[3],
@@ -166,14 +166,14 @@ static bool prelude_exhaustion_rotation(
     }
     model->harts[0].kernel_ticks += 5;
     model->harts[0].accounting_owner =
-        MICROS_SCHEDULER_ACCOUNTING_THREAD;
+        SCHEDULER_ACCOUNTING_THREAD;
     model->harts[0].accounting_started_at =
         model->harts[0].counter;
     model->harts[0].accounted_thread = 3;
     ++model->coverage.kernel_to_thread;
     model->harts[0].counter += 100;
     if (
-        micros_scheduler_account_user_trap(
+        scheduler_account_user_trap(
             &fixture->objects,
             fixture->harts[0],
             model->harts[0].counter
@@ -183,7 +183,7 @@ static bool prelude_exhaustion_rotation(
     }
     model->threads[3].remaining = 0;
     model->harts[0].accounting_owner =
-        MICROS_SCHEDULER_ACCOUNTING_KERNEL;
+        SCHEDULER_ACCOUNTING_KERNEL;
     model->harts[0].accounting_started_at =
         model->harts[0].counter;
     model->harts[0].accounted_thread = MODEL_NONE;
@@ -208,7 +208,7 @@ static bool prelude_idle_wake(
             struct model_thread *thread = &model->threads[slot];
 
             if (
-                micros_thread_scheduler_hold(
+                thread_scheduler_hold(
                     &fixture->objects,
                     fixture->threads[slot]
                 ) != KERNEL_OBJECT_OK
@@ -223,14 +223,14 @@ static bool prelude_idle_wake(
                     slot
                 );
             }
-            thread->flags |= MICROS_THREAD_RTS_INACTIVE;
+            thread->flags |= THREAD_RTS_INACTIVE;
         }
         if (!scheduler_model_plan_and_commit(fixture, model, 1)) {
             return false;
         }
         model->harts[1].counter += 5;
         if (
-            micros_scheduler_account_enter_idle(
+            scheduler_account_enter_idle(
                 &fixture->objects,
                 fixture->harts[1],
                 model->harts[1].counter
@@ -240,13 +240,13 @@ static bool prelude_idle_wake(
         }
         model->harts[1].kernel_ticks += 5;
         model->harts[1].accounting_owner =
-            MICROS_SCHEDULER_ACCOUNTING_IDLE;
+            SCHEDULER_ACCOUNTING_IDLE;
         model->harts[1].accounting_started_at =
             model->harts[1].counter;
         ++model->coverage.kernel_to_idle;
         model->harts[1].counter += 7;
         if (
-            micros_scheduler_account_idle_trap(
+            scheduler_account_idle_trap(
                 &fixture->objects,
                 fixture->harts[1],
                 model->harts[1].counter
@@ -256,7 +256,7 @@ static bool prelude_idle_wake(
         }
         model->harts[1].idle_ticks += 7;
         model->harts[1].accounting_owner =
-            MICROS_SCHEDULER_ACCOUNTING_KERNEL;
+            SCHEDULER_ACCOUNTING_KERNEL;
         model->harts[1].accounting_started_at =
             model->harts[1].counter;
         ++model->coverage.idle_to_kernel;
@@ -265,15 +265,15 @@ static bool prelude_idle_wake(
             struct model_thread *thread = &model->threads[slot];
 
             if (
-                micros_thread_runtime_flags_unset(
+                thread_runtime_flags_unset(
                     &fixture->objects,
                     fixture->threads[slot],
-                    MICROS_THREAD_RTS_INACTIVE
+                    THREAD_RTS_INACTIVE
                 ) != KERNEL_OBJECT_OK
             ) {
                 return false;
             }
-            thread->flags &= ~MICROS_THREAD_RTS_INACTIVE;
+            thread->flags &= ~THREAD_RTS_INACTIVE;
             scheduler_model_queue_tail(
                 model,
                 thread->hart,

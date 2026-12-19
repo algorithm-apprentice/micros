@@ -50,43 +50,43 @@ bool endpoint_qemu_initialize_runtimes(struct endpoint_qemu_work *work)
         work->baseline_processes != 0
         || work->baseline_threads != 0
         || work->baseline_harts != 1
-        || micros_ipc_runtime_registry() != NULL
-        || micros_ipc_runtime_authoritative_registry() != NULL
-        || micros_grant_runtime_registry() != NULL
-        || micros_grant_runtime_authoritative_registry() != NULL
-        || micros_grant_runtime_validate()
-            != MICROS_GRANT_ERROR_NOT_INITIALIZED
-        || micros_grant_runtime_initialize()
-            != MICROS_GRANT_ERROR_NOT_INITIALIZED
-        || micros_grant_runtime_registry() != NULL
-        || micros_grant_runtime_authoritative_registry() != NULL
-        || micros_ipc_runtime_validate()
-            != MICROS_ENDPOINT_ERROR_NOT_INITIALIZED
-        || micros_ipc_runtime_initialize(&invalid_profile, 1)
-            != MICROS_ENDPOINT_ERROR_PROFILE
-        || micros_ipc_runtime_registry() != NULL
-        || micros_ipc_runtime_authoritative_registry() != NULL
-        || micros_ipc_runtime_initialize(
+        || ipc_runtime_registry() != NULL
+        || ipc_runtime_authoritative_registry() != NULL
+        || grant_runtime_registry() != NULL
+        || grant_runtime_authoritative_registry() != NULL
+        || grant_runtime_validate()
+            != GRANT_ERROR_NOT_INITIALIZED
+        || grant_runtime_initialize()
+            != GRANT_ERROR_NOT_INITIALIZED
+        || grant_runtime_registry() != NULL
+        || grant_runtime_authoritative_registry() != NULL
+        || ipc_runtime_validate()
+            != ENDPOINT_ERROR_NOT_INITIALIZED
+        || ipc_runtime_initialize(&invalid_profile, 1)
+            != ENDPOINT_ERROR_PROFILE
+        || ipc_runtime_registry() != NULL
+        || ipc_runtime_authoritative_registry() != NULL
+        || ipc_runtime_initialize(
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
-        ) != MICROS_ENDPOINT_OK
-        || micros_grant_runtime_initialize() != MICROS_GRANT_OK
-        || micros_grant_runtime_initialize()
-            != MICROS_GRANT_ERROR_ALREADY_INITIALIZED
-        || micros_ipc_runtime_initialize(
+        ) != ENDPOINT_OK
+        || grant_runtime_initialize() != GRANT_OK
+        || grant_runtime_initialize()
+            != GRANT_ERROR_ALREADY_INITIALIZED
+        || ipc_runtime_initialize(
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
-        ) != MICROS_ENDPOINT_ERROR_ALREADY_INITIALIZED
+        ) != ENDPOINT_ERROR_ALREADY_INITIALIZED
         || (
             work->registry =
-                micros_ipc_runtime_authoritative_registry()
+                ipc_runtime_authoritative_registry()
         ) == NULL
         || (
             work->grant_registry =
-                micros_grant_runtime_authoritative_registry()
+                grant_runtime_authoritative_registry()
         ) == NULL
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
-        || micros_grant_runtime_validate() != MICROS_GRANT_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
+        || grant_runtime_validate() != GRANT_OK
     ) {
         return false;
     }
@@ -96,32 +96,32 @@ bool endpoint_qemu_initialize_runtimes(struct endpoint_qemu_work *work)
 bool endpoint_qemu_reserve_clients(struct endpoint_qemu_work *work)
 {
     if (
-        micros_process_create(work->objects, &work->processes[0])
+        process_create(work->objects, &work->processes[0])
             != KERNEL_OBJECT_OK
-        || micros_thread_create(
+        || thread_create(
             work->objects,
             work->processes[0],
             &work->threads[0]
         ) != KERNEL_OBJECT_OK
-        || micros_process_create(work->objects, &work->processes[1])
+        || process_create(work->objects, &work->processes[1])
             != KERNEL_OBJECT_OK
-        || micros_thread_create(
+        || thread_create(
             work->objects,
             work->processes[1],
             &work->threads[1]
         ) != KERNEL_OBJECT_OK
-        || micros_endpoint_reserve(
+        || endpoint_reserve(
             work->registry,
             work->objects,
             work->processes[0],
             &work->endpoints[0]
-        ) != MICROS_ENDPOINT_OK
-        || micros_endpoint_reserve(
+        ) != ENDPOINT_OK
+        || endpoint_reserve(
             work->registry,
             work->objects,
             work->processes[1],
             &work->endpoints[1]
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         return false;
     }

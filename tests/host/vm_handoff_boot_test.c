@@ -24,7 +24,7 @@ bool vm_handoff_test_test_prepares_matches_and_commits(void)
     const struct micros_process_handle process = {2, 7};
     const struct micros_thread_handle thread = {4, 9};
     struct vm_boot_summary summary = vm_handoff_test_valid_summary();
-    struct micros_syscall_arguments arguments = vm_handoff_test_valid_arguments();
+    struct syscall_arguments arguments = vm_handoff_test_valid_arguments();
     struct micros_vm_handoff_request request;
     struct vm_handoff_state state;
 
@@ -45,7 +45,7 @@ bool vm_handoff_test_test_prepares_matches_and_commits(void)
         && vm_handoff_state_validate(&state)
             == VM_HANDOFF_OK
         && vm_handoff_decode(&arguments, &request)
-            == MICROS_SYSCALL_ABI_OK
+            == SYSCALL_ABI_OK
         && vm_handoff_summary_matches(&state, &request)
     );
     ++request.version;
@@ -128,16 +128,16 @@ bool vm_handoff_test_test_rejects_invalid_state_without_mutation(void)
 bool vm_handoff_test_test_classifies_vm_self_fault_phase(void)
 {
     EXPECT_TRUE(
-        vm_self_fault_classify(MICROS_BOOTSTRAP_PHASE_RUNNING,
-            MICROS_BOOTSTRAP_SERVICE_STARTING) == VM_SELF_FAULT_RUNNING_STARTING
-        && vm_self_fault_classify(MICROS_BOOTSTRAP_PHASE_RUNNING,
-            MICROS_BOOTSTRAP_SERVICE_READY) == VM_SELF_FAULT_RUNNING_READY
-        && vm_self_fault_classify(MICROS_BOOTSTRAP_PHASE_SEALED,
-            MICROS_BOOTSTRAP_SERVICE_READY) == MICROS_VM_SELF_FAULT_SEALED
-        && vm_self_fault_classify(MICROS_BOOTSTRAP_PHASE_RUNNING,
-            MICROS_BOOTSTRAP_SERVICE_PREPARED) == VM_SELF_FAULT_INVALID
-        && vm_self_fault_classify(MICROS_BOOTSTRAP_PHASE_FAILED,
-            MICROS_BOOTSTRAP_SERVICE_READY) == VM_SELF_FAULT_INVALID
+        vm_self_fault_classify(BOOTSTRAP_PHASE_RUNNING,
+            BOOTSTRAP_SERVICE_STARTING) == VM_SELF_FAULT_RUNNING_STARTING
+        && vm_self_fault_classify(BOOTSTRAP_PHASE_RUNNING,
+            BOOTSTRAP_SERVICE_READY) == VM_SELF_FAULT_RUNNING_READY
+        && vm_self_fault_classify(BOOTSTRAP_PHASE_SEALED,
+            BOOTSTRAP_SERVICE_READY) == MICROS_VM_SELF_FAULT_SEALED
+        && vm_self_fault_classify(BOOTSTRAP_PHASE_RUNNING,
+            BOOTSTRAP_SERVICE_PREPARED) == VM_SELF_FAULT_INVALID
+        && vm_self_fault_classify(BOOTSTRAP_PHASE_FAILED,
+            BOOTSTRAP_SERVICE_READY) == VM_SELF_FAULT_INVALID
     );
     return true;
 }

@@ -18,7 +18,7 @@ struct ipc_model_test_context *ipc_model_test_context_get(void)
 }
 
 static void fill_message(
-    struct micros_ipc_message *message,
+    struct ipc_message *message,
     size_t step,
     bool kernel_type
 )
@@ -26,11 +26,11 @@ static void fill_message(
     size_t index;
 
     memset(message, 0, sizeof(*message));
-    message->source = MICROS_ENDPOINT_ANY;
+    message->source = ENDPOINT_ANY;
     message->type =
         (uint32_t)(UINT32_C(0x1000) + (uint32_t)step);
     if (kernel_type) {
-        message->type |= MICROS_IPC_TYPE_KERNEL_MASK;
+        message->type |= IPC_TYPE_KERNEL_MASK;
     }
     message->reply_token =
         UINT64_C(0xa5a5000000000000) | (uint64_t)step;
@@ -40,13 +40,13 @@ static void fill_message(
     }
 }
 
-struct micros_ipc_message *ipc_model_message_for_step(
+struct ipc_message *ipc_model_message_for_step(
     struct ipc_model_test_context *fixture,
     size_t step,
     bool kernel_type
 )
 {
-    struct micros_ipc_message *message =
+    struct ipc_message *message =
         &fixture->messages[step % MODEL_MESSAGE_COUNT];
 
     fill_message(message, step, kernel_type);
@@ -83,11 +83,11 @@ static void reset_acceptance_fixture_and_reference(
     fixture->model_trace_hash = UINT64_C(0x30accee57ace0001);
     for (
         setup->process_slot = 0;
-        setup->process_slot < MICROS_PROCESS_CAPACITY;
+        setup->process_slot < PROCESS_CAPACITY;
         ++setup->process_slot
     ) {
         model->processes[setup->process_slot].primary_endpoint =
-            MICROS_PROCESS_ENDPOINT_NONE;
+            PROCESS_ENDPOINT_NONE;
     }
 }
 
@@ -112,11 +112,11 @@ static bool initialize_acceptance_profiles_and_hart(
         },
     };
     if (
-        micros_endpoint_registry_initialize(
+        endpoint_registry_initialize(
             &fixture->registry,
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || kernel_objects_initialize(&fixture->objects, 2, 1)
             != KERNEL_OBJECT_OK
         || hart_register(&fixture->objects, 0, &setup->hart)
@@ -146,7 +146,7 @@ static bool prepare_acceptance_process_and_thread_inventory(
     model->hart_handle = setup->hart;
     for (setup->process_slot = 0; setup->process_slot < MODEL_PROCESS_COUNT; ++setup->process_slot) {
         struct micros_process_handle process;
-        micros_endpoint_t endpoint;
+        endpoint_t endpoint;
         uint8_t profile_id =
             setup->process_slot == MODEL_DENIED_PROCESS
                 ? MODEL_DENIED_PROFILE
@@ -154,16 +154,16 @@ static bool prepare_acceptance_process_and_thread_inventory(
         size_t local_index;
 
         if (
-            micros_process_create(&fixture->objects, &process)
+            process_create(&fixture->objects, &process)
                 != KERNEL_OBJECT_OK
             || process.slot != setup->process_slot
             || process.generation != 1
-            || micros_endpoint_reserve(
+            || endpoint_reserve(
                 &fixture->registry,
                 &fixture->objects,
                 process,
                 &endpoint
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
         ) {
             return false;
         }
@@ -174,7 +174,7 @@ static bool prepare_acceptance_process_and_thread_inventory(
         model->processes[setup->process_slot].privilege_profile = profile_id;
         model->processes[setup->process_slot].endpoint_lifecycle_consumed = true;
         model->endpoints[setup->process_slot].state =
-            MICROS_ENDPOINT_STATE_RESERVED;
+            ENDPOINT_STATE_RESERVED;
         model->endpoints[setup->process_slot].owner = process;
         model->endpoints[setup->process_slot].value = endpoint;
         for (
@@ -186,7 +186,7 @@ static bool prepare_acceptance_process_and_thread_inventory(
 
             if (
                 setup->next_thread_slot >= MODEL_THREAD_COUNT
-                || micros_thread_create(
+                || thread_create(
                     &fixture->objects,
                     process,
                     &thread
@@ -201,30 +201,30 @@ static bool prepare_acceptance_process_and_thread_inventory(
             model->threads[setup->next_thread_slot].generation = 1;
             model->threads[setup->next_thread_slot].owner = process;
             model->threads[setup->next_thread_slot].runtime_flags =
-                MICROS_THREAD_RTS_INACTIVE;
+                THREAD_RTS_INACTIVE;
             model->threads[setup->next_thread_slot].ipc_staged_result =
-                MICROS_IPC_OK;
+                IPC_OK;
             ++setup->next_thread_slot;
             ++model->processes[setup->process_slot].live_thread_count;
             ++model->live_thread_count;
         }
         if (
-            micros_endpoint_install_profile(
+            endpoint_install_profile(
                 &fixture->registry,
                 &fixture->objects,
                 process,
                 profile_id
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_activate(
+            ) != ENDPOINT_OK
+            || endpoint_activate(
                 &fixture->registry,
                 &fixture->objects,
                 endpoint
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
         ) {
             return false;
         }
         model->endpoints[setup->process_slot].state =
-            MICROS_ENDPOINT_STATE_ACTIVE;
+            ENDPOINT_STATE_ACTIVE;
         ++model->live_process_count;
     }
     if (setup->next_thread_slot != MODEL_THREAD_COUNT) {
@@ -250,14 +250,14 @@ static bool prepare_acceptance_execution_and_scheduler(
             + setup->next_thread_slot * UINT64_C(0x00008000);
 
         if (
-            micros_thread_attach_execution_context(
+            thread_attach_execution_context(
                 &fixture->objects,
                 thread,
                 stack_bottom,
-                stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
+                stack_bottom + THREAD_KERNEL_STACK_SIZE,
                 &context
             ) != KERNEL_OBJECT_OK
-            || micros_thread_scheduler_admit(
+            || thread_scheduler_admit(
                 &fixture->objects,
                 setup->hart,
                 thread,
@@ -265,7 +265,7 @@ static bool prepare_acceptance_execution_and_scheduler(
                 100,
                 true
             ) != KERNEL_OBJECT_OK
-            || micros_thread_scheduler_hold(&fixture->objects, thread)
+            || thread_scheduler_hold(&fixture->objects, thread)
                 != KERNEL_OBJECT_OK
         ) {
             return false;
@@ -274,7 +274,7 @@ static bool prepare_acceptance_execution_and_scheduler(
         model->threads[setup->next_thread_slot].kernel_stack_bottom =
             stack_bottom;
         model->threads[setup->next_thread_slot].kernel_stack_top =
-            stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE;
+            stack_bottom + THREAD_KERNEL_STACK_SIZE;
         model->threads[setup->next_thread_slot].scheduler_assigned = true;
         model->threads[setup->next_thread_slot].scheduler_preemptible = true;
         model->threads[setup->next_thread_slot].scheduler_priority =

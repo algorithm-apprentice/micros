@@ -19,7 +19,7 @@ void kernel_main(uintptr_t hart_id, uintptr_t fdt_address)
     boot_test_address_spaces(&boot);
     boot_test_execution(&boot);
 #ifdef MICROS_BUILD_INIT_SHELL
-    micros_bootstrap_runtime_launch(&micros_init_shell_boot_config);
+    bootstrap_runtime_launch(&micros_init_shell_boot_config);
 #endif
     boot_test_services(&boot);
     boot_test_objects_and_ipc(&boot);

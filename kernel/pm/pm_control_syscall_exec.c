@@ -18,12 +18,12 @@ static enum micros_syscall_return handle_exec_begin(
 )
 {
     struct pm_control_exec_begin_plan begin;
-    struct micros_grant_cancel_plan grants;
+    struct grant_cancel_plan grants;
     struct micros_grant_registry *grant_registry = runtime->grants;
     enum pm_control_error control_error;
 
     {
-        const struct micros_endpoint_record *ep_rec;
+        const struct endpoint_record *ep_rec;
         const struct micros_process *proc;
 
         if (
@@ -35,16 +35,16 @@ static enum micros_syscall_return handle_exec_begin(
             && runtime->handoff->phase == VM_HANDOFF_PHASE_HANDED_OFF
             && runtime->handoff->load.phase == VM_LOAD_PHASE_FROZEN
             && runtime->handoff->load.load_token == request->load_token
-            && micros_endpoint_resolve_active(
+            && endpoint_resolve_active(
                    runtime->registry, runtime->objects, request->endpoint, &ep_rec
-               ) == MICROS_ENDPOINT_OK
-            && micros_process_resolve(runtime->objects, ep_rec->owner, &proc)
+               ) == ENDPOINT_OK
+            && process_resolve(runtime->objects, ep_rec->owner, &proc)
                 == KERNEL_OBJECT_OK
             && proc->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
             && proc->live_thread_count > 1U
         ) {
             struct micros_thread_handle caller_thread = {0, 0};
-            struct micros_thread_handle all_threads[MICROS_PROCESS_MAX_THREADS];
+            struct micros_thread_handle all_threads[PROCESS_MAX_THREADS];
             struct smp_quiesce_set qset;
             enum smp_quiesce_result qres;
             size_t count = 0U;
@@ -53,8 +53,8 @@ static enum micros_syscall_return handle_exec_begin(
             qset.count = 0U;
             qset.process_locked = false;
             if (
-                ep_rec->owner.slot >= MICROS_PROCESS_CAPACITY
-                || !micros_process_find_ipc_reply_thread_by_type(
+                ep_rec->owner.slot >= PROCESS_CAPACITY
+                || !process_find_ipc_reply_thread_by_type(
                        runtime->objects,
                        ep_rec->owner,
                        runtime->state->endpoint,
@@ -63,7 +63,7 @@ static enum micros_syscall_return handle_exec_begin(
                    )
             ) {
                 return pm_control_syscall_return_result(
-                    runtime, MICROS_SYSCALL_ABI_STATE
+                    runtime, SYSCALL_ABI_STATE
                 );
             }
             qres = smp_quiesce_process(
@@ -71,17 +71,17 @@ static enum micros_syscall_return handle_exec_begin(
             );
             if (qres == SMP_QUIESCE_TIMEOUT) {
                 return pm_control_syscall_return_result(
-                    runtime, MICROS_SYSCALL_ABI_STATE
+                    runtime, SYSCALL_ABI_STATE
                 );
             }
             if (
                 runtime->handoff->faults[ep_rec->owner.slot].state
                     != VM_FAULT_STATE_NONE
-                || !micros_process_collect_live_threads(
+                || !process_collect_live_threads(
                        runtime->objects,
                        ep_rec->owner,
                        all_threads,
-                       MICROS_PROCESS_MAX_THREADS,
+                       PROCESS_MAX_THREADS,
                        &count
                    )
             ) {
@@ -89,7 +89,7 @@ static enum micros_syscall_return handle_exec_begin(
                     smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
                 }
                 return pm_control_syscall_return_result(
-                    runtime, MICROS_SYSCALL_ABI_STATE
+                    runtime, SYSCALL_ABI_STATE
                 );
             }
             for (size_t i = 0; i < count; ++i) {
@@ -105,7 +105,7 @@ static enum micros_syscall_return handle_exec_begin(
             }
             if (
                 blocked_on_vm
-                || !micros_thread_control_terminate_other_threads(
+                || !thread_control_terminate_other_threads(
                        runtime->objects,
                        runtime->registry,
                        runtime->handoff,
@@ -118,7 +118,7 @@ static enum micros_syscall_return handle_exec_begin(
                     smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
                 }
                 return pm_control_syscall_return_result(
-                    runtime, MICROS_SYSCALL_ABI_STATE
+                    runtime, SYSCALL_ABI_STATE
                 );
             }
             if (qres == SMP_QUIESCE_ACTIVE) {
@@ -148,7 +148,7 @@ static enum micros_syscall_return handle_exec_begin(
             smp_domain_lock_release(LOCK_DOMAIN_GRANT);
             return pm_control_syscall_return_result(
                 runtime,
-                MICROS_SYSCALL_ABI_STATE
+                SYSCALL_ABI_STATE
             );
         }
         if (
@@ -164,16 +164,16 @@ static enum micros_syscall_return handle_exec_begin(
         }
         smp_rq_lock_mask(rq_mask);
         cancel_ok = (
-            micros_grant_prepare_endpoint_cancel(
+            grant_prepare_endpoint_cancel(
                 grant_registry,
                 runtime->registry,
                 runtime->objects,
                 begin.caller_endpoint,
                 &grants
-            ) == MICROS_GRANT_OK
-            && micros_grant_commit_endpoint_cancel(grant_registry, &grants)
-                == MICROS_GRANT_OK
-            && micros_grant_ext_runtime_close_endpoint(begin.caller_endpoint)
+            ) == GRANT_OK
+            && grant_commit_endpoint_cancel(grant_registry, &grants)
+                == GRANT_OK
+            && grant_ext_runtime_close_endpoint(begin.caller_endpoint)
         );
         if (cancel_ok) {
             sched_control_runtime_cancel_thread_event(
@@ -197,7 +197,7 @@ static enum micros_syscall_return handle_exec_begin(
     }
     return pm_control_syscall_return_result(
         runtime,
-        MICROS_SYSCALL_ABI_OK
+        SYSCALL_ABI_OK
     );
 }
 
@@ -207,7 +207,7 @@ static enum micros_syscall_return handle_exec_finish(
 )
 {
     struct pm_control_exec_finish_plan finish;
-    struct micros_grant_cancel_plan grants;
+    struct grant_cancel_plan grants;
     struct micros_grant_registry *grant_registry = runtime->grants;
     enum pm_control_error control_error;
 
@@ -234,7 +234,7 @@ static enum micros_syscall_return handle_exec_finish(
             smp_domain_lock_release(LOCK_DOMAIN_GRANT);
             return pm_control_syscall_return_result(
                 runtime,
-                MICROS_SYSCALL_ABI_STATE
+                SYSCALL_ABI_STATE
             );
         }
         if (
@@ -257,16 +257,16 @@ static enum micros_syscall_return handle_exec_finish(
         }
         smp_rq_lock_mask(rq_mask);
         finish_ok = (
-            micros_grant_prepare_endpoint_cancel(
+            grant_prepare_endpoint_cancel(
                 grant_registry,
                 runtime->registry,
                 runtime->objects,
                 finish.caller_endpoint,
                 &grants
-            ) == MICROS_GRANT_OK
-            && micros_grant_commit_endpoint_cancel(grant_registry, &grants)
-                == MICROS_GRANT_OK
-            && micros_grant_ext_runtime_close_endpoint(finish.caller_endpoint)
+            ) == GRANT_OK
+            && grant_commit_endpoint_cancel(grant_registry, &grants)
+                == GRANT_OK
+            && grant_ext_runtime_close_endpoint(finish.caller_endpoint)
         );
         if (finish_ok) {
             pm_control_exec_finish_commit_prevalidated(
@@ -286,7 +286,7 @@ static enum micros_syscall_return handle_exec_finish(
     }
     return pm_control_syscall_return_result(
         runtime,
-        MICROS_SYSCALL_ABI_OK
+        SYSCALL_ABI_OK
     );
 }
 

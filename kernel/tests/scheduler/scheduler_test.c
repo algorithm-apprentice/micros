@@ -11,7 +11,7 @@
 volatile uint64_t micros_scheduler_test_idle_bypass_once;
 volatile uint64_t micros_scheduler_test_idle_bypass_observed;
 
-_Noreturn void micros_scheduler_runtime_run_self_test(void)
+_Noreturn void scheduler_runtime_run_self_test(void)
 {
     struct scheduler_test_context *fixture =
         scheduler_test_state();
@@ -44,14 +44,14 @@ _Noreturn void micros_scheduler_runtime_run_self_test(void)
         goto failure;
     }
     if (
-        micros_ipc_runtime_initialize(
+        ipc_runtime_initialize(
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         goto failure;
     }
-    fixture->registry = micros_ipc_runtime_authoritative_registry();
+    fixture->registry = ipc_runtime_authoritative_registry();
     if (fixture->registry == NULL) {
         goto failure;
     }
@@ -106,7 +106,7 @@ failure:
 
 void micros_scheduler_test_start_production(void)
 {
-    enum micros_scheduler_error error = micros_scheduler_start();
+    enum micros_scheduler_error error = scheduler_start();
 
     uart_write("MICROS_TEST_FAILURE scheduler-start-returned error=");
     uart_write_hex64((uint64_t)error);

@@ -38,7 +38,7 @@ bool vm_dynamic_enqueue_pm_fault(
 enum micros_syscall_return vm_dynamic_syscall_handle(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_arguments *args,
+    const struct syscall_arguments *args,
     const struct micros_syscall_context *context
 );
 

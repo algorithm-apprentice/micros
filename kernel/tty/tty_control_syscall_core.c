@@ -6,7 +6,7 @@
 enum tty_control_authority_result
 tty_control_syscall_authority_resolve(
     const struct micros_tty_handoff_runtime_state *state,
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     const struct micros_syscall_context *context
@@ -14,7 +14,7 @@ tty_control_syscall_authority_resolve(
 {
     const struct micros_process *caller_process;
     const struct micros_thread *caller_thread;
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_privilege_profile *profile;
     uint16_t ep_slot;
 
@@ -22,9 +22,9 @@ tty_control_syscall_authority_resolve(
         return TTY_CONTROL_AUTHORITY_INVARIANT;
     }
     if (
-        micros_process_resolve(objects, context->process, &caller_process)
+        process_resolve(objects, context->process, &caller_process)
             != KERNEL_OBJECT_OK
-        || micros_thread_resolve(objects, context->current, &caller_thread)
+        || thread_resolve(objects, context->current, &caller_thread)
             != KERNEL_OBJECT_OK
         || caller_thread->owner.slot != context->process.slot
         || caller_thread->owner.generation != context->process.generation
@@ -47,9 +47,9 @@ tty_control_syscall_authority_resolve(
     ) {
         return TTY_CONTROL_AUTHORITY_UNAUTHORIZED;
     }
-    ep_slot = (uint16_t)(state->endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
+    ep_slot = (uint16_t)(state->endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U));
     if (
-        ep_slot >= MICROS_PROCESS_CAPACITY
+        ep_slot >= PROCESS_CAPACITY
         || state->profile_id == 0U
         || state->profile_id >= MICROS_PRIVILEGE_PROFILE_CAPACITY
     ) {
@@ -60,7 +60,7 @@ tty_control_syscall_authority_resolve(
     if (
         caller_process->primary_endpoint != state->endpoint
         || caller_process->privilege_profile != state->profile_id
-        || endpoint->state != MICROS_ENDPOINT_STATE_ACTIVE
+        || endpoint->state != ENDPOINT_STATE_ACTIVE
         || endpoint->value != state->endpoint
         || profile->id != state->profile_id
         || profile->kernel_operations != KERNEL_OPERATION_TTY_CONTROL

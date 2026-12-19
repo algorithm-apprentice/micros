@@ -7,19 +7,19 @@ struct tty_handoff_test_fixture *tty_handoff_test_fixture(void)
     return &fixture_state;
 }
 
-const struct micros_bootstrap_binding *
-micros_bootstrap_control_find_binding(
-    const struct micros_bootstrap_control_state *state,
+const struct bootstrap_binding *
+bootstrap_control_find_binding(
+    const struct bootstrap_control_state *state,
     uint32_t service_id
 )
 {
-    return micros_bootstrap_control_find_binding_bounded(
+    return bootstrap_control_find_binding_bounded(
         state,
         service_id
     );
 }
 
-enum kernel_object_error micros_process_resolve(
+enum kernel_object_error process_resolve(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle handle,
     const struct micros_process **process
@@ -39,7 +39,7 @@ enum kernel_object_error micros_process_resolve(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_thread_resolve(
+enum kernel_object_error thread_resolve(
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle handle,
     const struct micros_thread **thread
@@ -59,11 +59,11 @@ enum kernel_object_error micros_thread_resolve(
     return KERNEL_OBJECT_OK;
 }
 
-enum micros_endpoint_error micros_endpoint_resolve_internal(
+enum micros_endpoint_error endpoint_resolve_internal(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint,
-    const struct micros_endpoint_record **record
+    endpoint_t endpoint,
+    const struct endpoint_record **record
 )
 {
     struct tty_handoff_test_fixture *fixture = tty_handoff_test_fixture();
@@ -74,23 +74,23 @@ enum micros_endpoint_error micros_endpoint_resolve_internal(
         || record == NULL
         || endpoint != fixture->runtime_endpoint.value
     ) {
-        return MICROS_ENDPOINT_ERROR_STALE;
+        return ENDPOINT_ERROR_STALE;
     }
     *record = &fixture->runtime_endpoint;
-    return MICROS_ENDPOINT_OK;
+    return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error micros_endpoint_registry_validate_objects(
+enum micros_endpoint_error endpoint_registry_validate_objects(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 )
 {
     return registry == NULL || objects == NULL
-        ? MICROS_ENDPOINT_ERROR_ARGUMENT : MICROS_ENDPOINT_OK;
+        ? ENDPOINT_ERROR_ARGUMENT : ENDPOINT_OK;
 }
 
 enum micros_endpoint_error
-micros_privilege_profile_allows_kernel_operation(
+privilege_profile_allows_kernel_operation(
     const struct micros_endpoint_registry *registry,
     uint8_t profile_id,
     uint8_t operation
@@ -101,6 +101,6 @@ micros_privilege_profile_allows_kernel_operation(
         && profile_id == MICROS_PRIVILEGE_PROFILE_TTY
         && operation == 3
     )
-        ? MICROS_ENDPOINT_OK
-        : MICROS_ENDPOINT_ERROR_UNAUTHORIZED;
+        ? ENDPOINT_OK
+        : ENDPOINT_ERROR_UNAUTHORIZED;
 }

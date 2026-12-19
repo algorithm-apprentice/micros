@@ -2,7 +2,7 @@
 
 #include "arch/riscv64/interrupt.h"
 
-bool micros_endpoint_runtime_run_self_test(void)
+bool endpoint_runtime_run_self_test(void)
 {
     struct endpoint_qemu_work work;
     uintptr_t saved_status;

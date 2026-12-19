@@ -8,7 +8,7 @@ bool tty_model_submit_read(
 {
     struct model_reference *reference = &model->reference;
     struct tty_service_reply_action action;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     uint64_t request_id = model->input_id_cursor + 1;
     uint64_t staged_count = 0;
     enum micros_tty_result expected_result;
@@ -18,7 +18,7 @@ bool tty_model_submit_read(
     );
     bool immediate = false;
     uint64_t expected_notification = 0;
-    micros_grant_t grant = (
+    grant_t grant = (
         grant_mode == MODEL_GRANT_INVALID
         ? UINT32_C(99)
         : MODEL_READ_GRANT
@@ -128,12 +128,12 @@ bool tty_model_submit_write(
 {
     struct model_reference *reference = &model->reference;
     struct tty_service_reply_action action;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     uint64_t request_id = model->input_id_cursor + 1;
     enum micros_tty_result expected_result;
     bool busy_completion = reference->write_completion.active;
     bool busy_pending = reference->pending_write;
-    micros_grant_t grant = (
+    grant_t grant = (
         grant_mode == MODEL_GRANT_INVALID
         ? UINT32_C(99)
         : MODEL_WRITE_GRANT
@@ -219,7 +219,7 @@ bool tty_model_cancel(
 {
     struct model_reference *reference = &model->reference;
     struct tty_service_reply_action action;
-    struct micros_ipc_message message = tty_model_identity_request(
+    struct ipc_message message = tty_model_identity_request(
         model,
         TTY_MESSAGE_CANCEL,
         request_id
@@ -286,7 +286,7 @@ bool tty_model_collect(
 {
     struct model_reference *reference = &model->reference;
     struct tty_service_reply_action action;
-    struct micros_ipc_message message = tty_model_identity_request(
+    struct ipc_message message = tty_model_identity_request(
         model,
         TTY_MESSAGE_COLLECT,
         request_id
@@ -550,7 +550,7 @@ bool tty_model_transmit_irq(struct tty_model *model)
 bool tty_model_malformed_submit(struct tty_model *model)
 {
     struct tty_service_reply_action action;
-    struct micros_ipc_message message = tty_model_submit_request(
+    struct ipc_message message = tty_model_submit_request(
         model,
         TTY_MESSAGE_SUBMIT_READ,
         0,

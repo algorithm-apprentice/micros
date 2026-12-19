@@ -9,7 +9,7 @@
 #include "micros/syscall_abi.h"
 #include "micros/tty.h"
 
-static struct micros_syscall_arguments captured;
+static struct syscall_arguments captured;
 static size_t syscall_count;
 static int64_t syscall_result;
 
@@ -38,7 +38,7 @@ int64_t micros_runtime_raw_syscall(
     uint64_t a7
 )
 {
-    captured = (struct micros_syscall_arguments){
+    captured = (struct syscall_arguments){
         .a0 = a0,
         .a1 = a1,
         .a2 = a2,
@@ -54,18 +54,18 @@ int64_t micros_runtime_raw_syscall(
 
 static bool test_commit_tuple(void)
 {
-    const micros_endpoint_t endpoint = UINT32_C(0x00007003);
+    const endpoint_t endpoint = UINT32_C(0x00007003);
 
     syscall_count = 0;
-    syscall_result = MICROS_SYSCALL_ABI_STATE;
+    syscall_result = SYSCALL_ABI_STATE;
     EXPECT_TRUE(
-        tty_control_commit(MICROS_ENDPOINT_NONE)
-            == MICROS_SYSCALL_ABI_ARGUMENT
-        && tty_control_commit(MICROS_ENDPOINT_ANY)
-            == MICROS_SYSCALL_ABI_ARGUMENT
+        tty_control_commit(ENDPOINT_NONE)
+            == SYSCALL_ABI_ARGUMENT
+        && tty_control_commit(ENDPOINT_ANY)
+            == SYSCALL_ABI_ARGUMENT
         && syscall_count == 0
         && tty_control_commit(endpoint)
-            == MICROS_SYSCALL_ABI_STATE
+            == SYSCALL_ABI_STATE
         && syscall_count == 1
         && captured.a0 == TTY_CONTROL_COMMIT
         && captured.a1 == TTY_CONTROL_VERSION
@@ -78,7 +78,7 @@ static bool test_commit_tuple(void)
                 (uint64_t)MICROS_TTY_UART_IRQ_SOURCE << 32
                 | MICROS_TTY_UART_MAPPED_LENGTH
             )
-        && captured.a7 == MICROS_SYSCALL_ABI_TTY_CONTROL
+        && captured.a7 == SYSCALL_ABI_TTY_CONTROL
     );
     return true;
 }
@@ -86,9 +86,9 @@ static bool test_commit_tuple(void)
 static bool test_irq_complete_tuple(void)
 {
     syscall_count = 0;
-    syscall_result = MICROS_SYSCALL_ABI_OK;
+    syscall_result = SYSCALL_ABI_OK;
     EXPECT_TRUE(
-        tty_control_irq_complete() == MICROS_SYSCALL_ABI_OK
+        tty_control_irq_complete() == SYSCALL_ABI_OK
         && syscall_count == 1
         && captured.a0 == TTY_CONTROL_IRQ_COMPLETE
         && captured.a1 == TTY_CONTROL_VERSION
@@ -97,7 +97,7 @@ static bool test_irq_complete_tuple(void)
         && captured.a4 == 0
         && captured.a5 == 0
         && captured.a6 == 0
-        && captured.a7 == MICROS_SYSCALL_ABI_TTY_CONTROL
+        && captured.a7 == SYSCALL_ABI_TTY_CONTROL
     );
     return true;
 }

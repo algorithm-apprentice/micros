@@ -40,8 +40,8 @@ static bool thread_handles_equal(
 }
 
 enum vm_handoff_error vm_handoff_runtime_prepare(
-    const struct micros_bootstrap_binding *binding,
-    const struct micros_bootstrap_manifest_entry *entry,
+    const struct bootstrap_binding *binding,
+    const struct bootstrap_manifest_entry *entry,
     const struct micros_bootstrap_image *image,
     const struct vm_snapshot_result *snapshot
 )
@@ -105,7 +105,7 @@ vm_handoff_runtime_authoritative_state(void)
 }
 
 enum vm_handoff_error vm_handoff_runtime_validate(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 )
@@ -116,11 +116,11 @@ enum vm_handoff_error vm_handoff_runtime_validate(
 #endif
     MICROS_VM01_WORK_HIT("vm01-kernel-runtime", MICROS_WORK_OWNER_KERNEL_VM,
                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
-    const struct micros_bootstrap_binding *binding;
-    const struct micros_bootstrap_manifest_entry *entry;
+    const struct bootstrap_binding *binding;
+    const struct bootstrap_manifest_entry *entry;
     const struct micros_process *process;
     const struct micros_thread *thread;
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_frame_ownership *ownership =
         frame_ownership_runtime_ledger();
     enum frame_ownership_phase expected_ownership_phase;
@@ -135,7 +135,7 @@ enum vm_handoff_error vm_handoff_runtime_validate(
     ) {
         return VM_HANDOFF_ERROR_INVARIANT;
     }
-    binding = micros_bootstrap_control_find_binding(
+    binding = bootstrap_control_find_binding(
         bootstrap,
         handoff_state.service_id
     );
@@ -166,7 +166,7 @@ enum vm_handoff_error vm_handoff_runtime_validate(
         || ownership->phase != expected_ownership_phase
         || frame_ownership_runtime_validate_metadata(objects)
             != FRAME_OWNERSHIP_OK
-        || micros_process_resolve(
+        || process_resolve(
             objects,
             handoff_state.process,
             &process
@@ -175,7 +175,7 @@ enum vm_handoff_error vm_handoff_runtime_validate(
             != handoff_state.root_physical_address
         || process->primary_endpoint != handoff_state.endpoint
         || process->privilege_profile != handoff_state.profile_id
-        || micros_thread_resolve(
+        || thread_resolve(
             objects,
             handoff_state.thread,
             &thread
@@ -185,21 +185,21 @@ enum vm_handoff_error vm_handoff_runtime_validate(
             handoff_state.process
         )
         || !thread->context_attached
-        || micros_endpoint_resolve_active(
+        || endpoint_resolve_active(
             registry,
             objects,
             handoff_state.endpoint,
             &endpoint
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || !process_handles_equal(
             endpoint->owner,
             handoff_state.process
         )
-        || micros_privilege_profile_allows_kernel_operation(
+        || privilege_profile_allows_kernel_operation(
             registry,
             (uint8_t)handoff_state.profile_id,
             1
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         return VM_HANDOFF_ERROR_INVARIANT;
     }
@@ -207,7 +207,7 @@ enum vm_handoff_error vm_handoff_runtime_validate(
 }
 
 enum vm_handoff_error vm_handoff_runtime_validate_command(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 )
@@ -215,15 +215,15 @@ enum vm_handoff_error vm_handoff_runtime_validate_command(
     MICROS_VM01_WORK_HIT("vm01-command-selected", MICROS_WORK_OWNER_KERNEL_VM,
                         MICROS_WORK_KIND_INDEX_PROBE, 1);
     const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
-    struct micros_bootstrap_service_selection selected;
+    struct bootstrap_service_selection selected;
     struct frame_owner root;
 
     if (ownership == NULL || ownership->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || vm_handoff_validate_selected(&handoff_state) != VM_HANDOFF_OK
         || handoff_state.phase != VM_HANDOFF_PHASE_HANDED_OFF
-        || micros_bootstrap_control_select_sealed_service(
+        || bootstrap_control_select_sealed_service(
             bootstrap, registry, objects, handoff_state.service_id, &selected
-        ) != MICROS_BOOTSTRAP_OK
+        ) != BOOTSTRAP_OK
         || bootstrap->plan.vm_service_id != handoff_state.service_id
         || selected.manifest->role_flags != MICROS_BOOTSTRAP_ROLE_VM
         || selected.manifest->image_id != handoff_state.image_id
@@ -232,9 +232,9 @@ enum vm_handoff_error vm_handoff_runtime_validate_command(
         || selected.binding->endpoint != handoff_state.endpoint
         || !process_handles_equal(selected.binding->process, handoff_state.process)
         || !thread_handles_equal(selected.binding->thread, handoff_state.thread)
-        || micros_privilege_profile_allows_kernel_operation(
+        || privilege_profile_allows_kernel_operation(
             registry, (uint8_t)handoff_state.profile_id, 1
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || frame_ownership_lookup(ownership, handoff_state.root_physical_address, &root)
             != FRAME_OWNERSHIP_OK
         || root.kind != FRAME_OWNER_PROCESS_PAGE_TABLE || root.reserved != 0
@@ -245,17 +245,17 @@ enum vm_handoff_error vm_handoff_runtime_validate_command(
 }
 
 bool vm_handoff_runtime_role_ready(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     uint32_t service_id,
     struct micros_process_handle process,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     const struct micros_frame_ownership *ownership =
         frame_ownership_runtime_ledger();
-    struct micros_bootstrap_service_selection selected;
+    struct bootstrap_service_selection selected;
     struct frame_owner root_owner;
 
     return (
@@ -268,9 +268,9 @@ bool vm_handoff_runtime_role_ready(
         && handoff_state.service_id == service_id
         && handoff_state.endpoint == endpoint
         && process_handles_equal(handoff_state.process, process)
-        && micros_bootstrap_control_select_service(
+        && bootstrap_control_select_service(
             bootstrap, registry, objects, service_id, &selected
-        ) == MICROS_BOOTSTRAP_OK
+        ) == BOOTSTRAP_OK
         && bootstrap->plan.vm_service_id == service_id
         && selected.manifest->role_flags == MICROS_BOOTSTRAP_ROLE_VM
         && selected.manifest->image_id == handoff_state.image_id
@@ -279,9 +279,9 @@ bool vm_handoff_runtime_role_ready(
         && selected.binding->endpoint == handoff_state.endpoint
         && process_handles_equal(selected.binding->process, handoff_state.process)
         && thread_handles_equal(selected.binding->thread, handoff_state.thread)
-        && micros_privilege_profile_allows_kernel_operation(
+        && privilege_profile_allows_kernel_operation(
             registry, (uint8_t)handoff_state.profile_id, 1
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
         && frame_ownership_lookup(
             ownership, handoff_state.root_physical_address, &root_owner
         ) == FRAME_OWNERSHIP_OK
@@ -293,10 +293,10 @@ bool vm_handoff_runtime_role_ready(
 
 enum vm_scratch_authority_status
 vm_handoff_runtime_scratch_authority(
-    struct micros_user_address_space_vm_scratch_authority *authority
+    struct user_address_space_vm_scratch_authority *authority
 )
 {
-    struct micros_user_address_space_vm_scratch_authority candidate;
+    struct user_address_space_vm_scratch_authority candidate;
 
     if (
         authority == NULL
@@ -315,7 +315,7 @@ vm_handoff_runtime_scratch_authority(
 
 enum vm_scratch_authority_status
 vm_handoff_runtime_inspect_scratch_binding(
-    struct micros_user_address_space_vm_scratch_authority *binding)
+    struct user_address_space_vm_scratch_authority *binding)
 {
     if (vm_handoff_inspect_scratch_binding(&handoff_state, binding) != VM_HANDOFF_OK) {
         return VM_SCRATCH_AUTHORITY_INVALID;

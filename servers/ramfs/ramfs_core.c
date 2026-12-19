@@ -136,7 +136,7 @@ static enum ramfs_core_error dispatch_request(
 
 enum ramfs_core_error ramfs_handle_call(
     struct micros_ramfs_state *state,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     const struct micros_ramfs_io *io,
     struct ramfs_reply_action *action
 )

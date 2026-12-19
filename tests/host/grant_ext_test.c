@@ -36,19 +36,19 @@ struct grant_env {
     struct micros_kernel_objects objects;
     struct micros_endpoint_registry registry;
     struct micros_grant_registry direct_reg;
-    struct micros_grant_ext_registry ext_reg;
+    struct grant_ext_registry ext_reg;
     struct micros_hart_handle hart;
     struct micros_process_handle procs[TEST_PROC_COUNT];
     struct micros_thread_handle threads[TEST_PROC_COUNT];
-    micros_endpoint_t eps[TEST_PROC_COUNT];
+    endpoint_t eps[TEST_PROC_COUNT];
     struct sim_mem sim;
 };
 
 static bool validate_all(const struct grant_env *env)
 {
-    return micros_grant_registry_validate(&env->direct_reg, &env->registry, &env->objects)
-            == MICROS_GRANT_OK
-        && micros_grant_ext_registry_validate(&env->ext_reg, &env->registry, &env->objects);
+    return grant_registry_validate(&env->direct_reg, &env->registry, &env->objects)
+            == GRANT_OK
+        && grant_ext_registry_validate(&env->ext_reg, &env->registry, &env->objects);
 }
 
 static bool setup_slot(struct grant_env *env, size_t i, uint8_t pid)
@@ -59,24 +59,24 @@ static bool setup_slot(struct grant_env *env, size_t i, uint8_t pid)
 
     memset(&ctx, 0, sizeof(ctx));
     ctx.sepc = UINT64_C(0x100000);
-    return micros_process_create(&env->objects, &env->procs[i]) == KERNEL_OBJECT_OK
-        && micros_process_attach_address_space(&env->objects, env->procs[i], root)
+    return process_create(&env->objects, &env->procs[i]) == KERNEL_OBJECT_OK
+        && process_attach_address_space(&env->objects, env->procs[i], root)
             == KERNEL_OBJECT_OK
-        && micros_endpoint_reserve(&env->registry, &env->objects, env->procs[i], &env->eps[i])
-            == MICROS_ENDPOINT_OK
-        && micros_endpoint_install_profile(&env->registry, &env->objects, env->procs[i], pid)
-            == MICROS_ENDPOINT_OK
-        && micros_endpoint_activate(&env->registry, &env->objects, env->eps[i])
-            == MICROS_ENDPOINT_OK
-        && micros_thread_create(&env->objects, env->procs[i], &env->threads[i])
+        && endpoint_reserve(&env->registry, &env->objects, env->procs[i], &env->eps[i])
+            == ENDPOINT_OK
+        && endpoint_install_profile(&env->registry, &env->objects, env->procs[i], pid)
+            == ENDPOINT_OK
+        && endpoint_activate(&env->registry, &env->objects, env->eps[i])
+            == ENDPOINT_OK
+        && thread_create(&env->objects, env->procs[i], &env->threads[i])
             == KERNEL_OBJECT_OK
-        && micros_thread_attach_execution_context(
+        && thread_attach_execution_context(
                &env->objects, env->threads[i],
-               stack_bottom, stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE, &ctx
+               stack_bottom, stack_bottom + THREAD_KERNEL_STACK_SIZE, &ctx
            ) == KERNEL_OBJECT_OK
-        && micros_thread_scheduler_admit(
+        && thread_scheduler_admit(
                &env->objects, env->hart, env->threads[i],
-               MICROS_SCHEDULER_PRIORITY_DEFAULT_USER, 100, true
+               SCHEDULER_PRIORITY_DEFAULT_USER, 100, true
            ) == KERNEL_OBJECT_OK;
 }
 
@@ -108,9 +108,9 @@ static bool env_init(struct grant_env *env, size_t count)
     profiles[2].kernel_operations =
         KERNEL_OPERATION_GRANT_MAGIC | KERNEL_OPERATION_GRANT_WILDCARD;
 
-    CHECK(micros_endpoint_registry_initialize(&env->registry, profiles, 3) == MICROS_ENDPOINT_OK);
-    CHECK(micros_grant_registry_initialize(&env->direct_reg) == MICROS_GRANT_OK);
-    micros_grant_ext_registry_initialize(&env->ext_reg);
+    CHECK(endpoint_registry_initialize(&env->registry, profiles, 3) == ENDPOINT_OK);
+    CHECK(grant_registry_initialize(&env->direct_reg) == GRANT_OK);
+    grant_ext_registry_initialize(&env->ext_reg);
 
     for (size_t i = 0; i < count; ++i) {
         uint8_t pid = (i < 6) ? 1U : (i == 6 ? 2U : 3U);
@@ -126,7 +126,7 @@ static bool env_init(struct grant_env *env, size_t count)
 
 static enum micros_grant_error sim_copy_cb(
     void *ctx,
-    const struct micros_grant_copy_authority *auth,
+    const struct grant_copy_authority *auth,
     uintptr_t local_address,
     bool *remote_fault_out
 )
@@ -138,55 +138,55 @@ static enum micros_grant_error sim_copy_cb(
     *remote_fault_out = false;
     ++sim->copy_calls;
     if (rslot >= TEST_PROC_COUNT || lslot >= TEST_PROC_COUNT) {
-        return MICROS_GRANT_ERROR_INVARIANT;
+        return GRANT_ERROR_INVARIANT;
     }
     if (sim->fault_remote[rslot] || auth->remote_address >= SIM_FAULT_VA
         || auth->remote_address < SIM_BASE) {
         *remote_fault_out = true;
-        return MICROS_GRANT_ERROR_FAULT;
+        return GRANT_ERROR_FAULT;
     }
     if (local_address < SIM_BASE) {
-        return MICROS_GRANT_ERROR_FAULT;
+        return GRANT_ERROR_FAULT;
     }
     uint64_t roff = auth->remote_address - SIM_BASE;
     uint64_t loff = local_address - SIM_BASE;
 
     if (roff > SIM_BUF_SIZE || auth->length > SIM_BUF_SIZE - roff) {
         *remote_fault_out = true;
-        return MICROS_GRANT_ERROR_FAULT;
+        return GRANT_ERROR_FAULT;
     }
     if (loff > SIM_BUF_SIZE || auth->length > SIM_BUF_SIZE - loff) {
-        return MICROS_GRANT_ERROR_FAULT;
+        return GRANT_ERROR_FAULT;
     }
-    if (auth->required_permission == MICROS_GRANT_PERMISSION_READ) {
+    if (auth->required_permission == GRANT_PERMISSION_READ) {
         memcpy(&sim->mem[lslot][loff], &sim->mem[rslot][roff], auth->length);
     } else {
         memcpy(&sim->mem[rslot][roff], &sim->mem[lslot][loff], auth->length);
     }
-    return MICROS_GRANT_OK;
+    return GRANT_OK;
 }
 
 static bool close_and_recreate(struct grant_env *env, size_t idx, uint8_t pid)
 {
-    micros_endpoint_t ep = env->eps[idx];
+    endpoint_t ep = env->eps[idx];
     uintptr_t root = UINT64_C(0x80400000) + (uintptr_t)(idx * 0x10000U);
-    struct micros_grant_cancel_plan dplan;
+    struct grant_cancel_plan dplan;
 
-    CHECK(micros_thread_scheduler_hold(&env->objects, env->threads[idx])
+    CHECK(thread_scheduler_hold(&env->objects, env->threads[idx])
           == KERNEL_OBJECT_OK);
-    CHECK(micros_grant_prepare_endpoint_cancel(&env->direct_reg, &env->registry, &env->objects, ep, &dplan)
-          == MICROS_GRANT_OK);
-    CHECK(micros_grant_commit_endpoint_cancel(&env->direct_reg, &dplan) == MICROS_GRANT_OK);
-    CHECK(micros_grant_ext_close_endpoint(&env->ext_reg, ep));
-    CHECK(micros_endpoint_close(&env->registry, &env->objects, ep) == MICROS_ENDPOINT_OK);
-    CHECK(micros_thread_scheduler_remove(&env->objects, env->threads[idx])
+    CHECK(grant_prepare_endpoint_cancel(&env->direct_reg, &env->registry, &env->objects, ep, &dplan)
+          == GRANT_OK);
+    CHECK(grant_commit_endpoint_cancel(&env->direct_reg, &dplan) == GRANT_OK);
+    CHECK(grant_ext_close_endpoint(&env->ext_reg, ep));
+    CHECK(micros_endpoint_close(&env->registry, &env->objects, ep) == ENDPOINT_OK);
+    CHECK(thread_scheduler_remove(&env->objects, env->threads[idx])
           == KERNEL_OBJECT_OK);
-    CHECK(micros_thread_detach_execution_context(&env->objects, env->threads[idx])
+    CHECK(thread_detach_execution_context(&env->objects, env->threads[idx])
           == KERNEL_OBJECT_OK);
-    CHECK(micros_thread_release(&env->objects, env->threads[idx]) == KERNEL_OBJECT_OK);
-    CHECK(micros_process_detach_address_space(&env->objects, env->procs[idx], root)
+    CHECK(thread_release(&env->objects, env->threads[idx]) == KERNEL_OBJECT_OK);
+    CHECK(process_detach_address_space(&env->objects, env->procs[idx], root)
           == KERNEL_OBJECT_OK);
-    CHECK(micros_process_release(&env->objects, env->procs[idx]) == KERNEL_OBJECT_OK);
+    CHECK(process_release(&env->objects, env->procs[idx]) == KERNEL_OBJECT_OK);
     CHECK(setup_slot(env, idx, pid));
     CHECK(env->eps[idx] != ep);
     CHECK(validate_all(env));
@@ -196,11 +196,11 @@ static bool close_and_recreate(struct grant_env *env, size_t idx, uint8_t pid)
 static bool test_unit(void)
 {
     struct grant_env env;
-    struct micros_grant_ext_create desc;
-    struct micros_grant_ext_info info;
-    micros_grant_t direct_g = MICROS_GRANT_NONE;
-    micros_grant_ext_t ext_g = MICROS_GRANT_EXT_NONE;
-    micros_grant_ext_t chain[7];
+    struct grant_ext_create desc;
+    struct grant_ext_info info;
+    grant_t direct_g = GRANT_NONE;
+    grant_ext_t ext_g = GRANT_EXT_NONE;
+    grant_ext_t chain[7];
     bool faulted = false;
     size_t completed = 0;
 
@@ -209,180 +209,180 @@ static bool test_unit(void)
     /* 1. Privilege enforcement: NORMAL (slot 0) cannot create MAGIC or WILDCARD;
      * MAGIC_ONLY (slot 6) can create MAGIC but NOT WILDCARD; TRUSTED (slot 7) can create both! */
     memset(&desc, 0, sizeof(desc));
-    desc.kind = MICROS_GRANT_EXT_KIND_DIRECT;
-    desc.permissions = MICROS_GRANT_PERMISSION_READ;
-    desc.grantee = MICROS_ENDPOINT_ANY;
+    desc.kind = GRANT_EXT_KIND_DIRECT;
+    desc.permissions = GRANT_PERMISSION_READ;
+    desc.grantee = ENDPOINT_ANY;
     desc.base_or_offset = SIM_BASE;
     desc.length = 256;
-    CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[0], &desc, &ext_g)
-          == MICROS_GRANT_ERROR_UNAUTHORIZED);
-    CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[6], &desc, &ext_g)
-          == MICROS_GRANT_ERROR_UNAUTHORIZED);
+    CHECK(grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[0], &desc, &ext_g)
+          == GRANT_ERROR_UNAUTHORIZED);
+    CHECK(grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[6], &desc, &ext_g)
+          == GRANT_ERROR_UNAUTHORIZED);
 
-    desc.kind = MICROS_GRANT_EXT_KIND_MAGIC;
+    desc.kind = GRANT_EXT_KIND_MAGIC;
     desc.grantee = env.eps[1];
     desc.target_endpoint = env.eps[0];
-    CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[0], &desc, &ext_g)
-          == MICROS_GRANT_ERROR_UNAUTHORIZED);
+    CHECK(grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[0], &desc, &ext_g)
+          == GRANT_ERROR_UNAUTHORIZED);
     /* MAGIC_ONLY (slot 6) succeeds on exact grantee MAGIC */
-    CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[6], &desc, &ext_g)
-          == MICROS_GRANT_OK && micros_grant_ext_is_ext(ext_g));
-    CHECK(micros_grant_ext_validate_range(
+    CHECK(grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[6], &desc, &ext_g)
+          == GRANT_OK && grant_ext_is_ext(ext_g));
+    CHECK(grant_ext_validate_range(
               &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
-              env.procs[1], env.eps[6], ext_g, 0, 256, MICROS_GRANT_PERMISSION_READ
-          ) == MICROS_GRANT_OK);
+              env.procs[1], env.eps[6], ext_g, 0, 256, GRANT_PERMISSION_READ
+          ) == GRANT_OK);
     /* Non-grantee (slot 2) rejected */
-    CHECK(micros_grant_ext_validate_range(
+    CHECK(grant_ext_validate_range(
               &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
-              env.procs[2], env.eps[6], ext_g, 0, 256, MICROS_GRANT_PERMISSION_READ
-          ) == MICROS_GRANT_ERROR_UNAUTHORIZED);
-    CHECK(micros_grant_ext_revoke(&env.ext_reg, &env.registry, &env.objects, env.procs[6], ext_g, &faulted)
-          == MICROS_GRANT_OK && !faulted);
+              env.procs[2], env.eps[6], ext_g, 0, 256, GRANT_PERMISSION_READ
+          ) == GRANT_ERROR_UNAUTHORIZED);
+    CHECK(grant_ext_revoke(&env.ext_reg, &env.registry, &env.objects, env.procs[6], ext_g, &faulted)
+          == GRANT_OK && !faulted);
 
     /* TRUSTED (slot 7) creates MAGIC + WILDCARD exposing proc 0's buffer to ANY process (except proc 0!) */
-    desc.kind = MICROS_GRANT_EXT_KIND_MAGIC;
-    desc.permissions = MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE;
-    desc.flags = MICROS_GRANT_EXT_FLAG_TRY;
-    desc.grantee = MICROS_ENDPOINT_ANY;
+    desc.kind = GRANT_EXT_KIND_MAGIC;
+    desc.permissions = GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE;
+    desc.flags = GRANT_EXT_FLAG_TRY;
+    desc.grantee = ENDPOINT_ANY;
     desc.target_endpoint = env.eps[0];
     desc.base_or_offset = SIM_BASE;
     desc.length = 512;
-    CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[7], &desc, &ext_g)
-          == MICROS_GRANT_OK);
+    CHECK(grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[7], &desc, &ext_g)
+          == GRANT_OK);
     /* Both proc 1 and proc 2 can validate; proc 0 (owner!) cannot self-copy via wildcard! */
-    CHECK(micros_grant_ext_validate_range(
+    CHECK(grant_ext_validate_range(
               &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
-              env.procs[1], env.eps[7], ext_g, 0, 512, MICROS_GRANT_PERMISSION_READ
-          ) == MICROS_GRANT_OK);
-    CHECK(micros_grant_ext_validate_range(
+              env.procs[1], env.eps[7], ext_g, 0, 512, GRANT_PERMISSION_READ
+          ) == GRANT_OK);
+    CHECK(grant_ext_validate_range(
               &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
-              env.procs[2], env.eps[7], ext_g, 0, 512, MICROS_GRANT_PERMISSION_WRITE
-          ) == MICROS_GRANT_OK);
-    CHECK(micros_grant_ext_validate_range(
+              env.procs[2], env.eps[7], ext_g, 0, 512, GRANT_PERMISSION_WRITE
+          ) == GRANT_OK);
+    CHECK(grant_ext_validate_range(
               &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
-              env.procs[0], env.eps[7], ext_g, 0, 64, MICROS_GRANT_PERMISSION_READ
-          ) == MICROS_GRANT_ERROR_UNAUTHORIZED);
-    CHECK(micros_grant_ext_revoke(&env.ext_reg, &env.registry, &env.objects, env.procs[7], ext_g, &faulted)
-          == MICROS_GRANT_OK && !faulted);
+              env.procs[0], env.eps[7], ext_g, 0, 64, GRANT_PERMISSION_READ
+          ) == GRANT_ERROR_UNAUTHORIZED);
+    CHECK(grant_ext_revoke(&env.ext_reg, &env.registry, &env.objects, env.procs[7], ext_g, &faulted)
+          == GRANT_OK && !faulted);
 
     /* 2. Indirect delegation chain: legacy direct (0->1) -> indirect depth 5 (1->2->3->4->5->6) PASS;
      * depth 6 (6->7) FAIL with STATE! Plus permission & sub-range narrowing! */
     CHECK(micros_grant_create(
               &env.direct_reg, &env.registry, &env.objects,
               env.procs[0], env.eps[1], SIM_BASE, 1024,
-              MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, &direct_g
-          ) == MICROS_GRANT_OK);
+              GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE, &direct_g
+          ) == GRANT_OK);
     /* Hop 1: proc 1 delegates direct_g to proc 2 with sub-range [100, +500), narrowing to READ only */
     memset(&desc, 0, sizeof(desc));
-    desc.kind = MICROS_GRANT_EXT_KIND_INDIRECT;
-    desc.permissions = MICROS_GRANT_PERMISSION_READ;
+    desc.kind = GRANT_EXT_KIND_INDIRECT;
+    desc.permissions = GRANT_PERMISSION_READ;
     desc.grantee = env.eps[2];
     desc.target_endpoint = env.eps[0];
     desc.parent_grant = (uint64_t)direct_g;
     desc.base_or_offset = 100;
     desc.length = 500;
-    CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[1], &desc, &chain[0])
-          == MICROS_GRANT_OK);
+    CHECK(grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[1], &desc, &chain[0])
+          == GRANT_OK);
     /* Write is rejected due to narrowing; READ beyond 500 is RANGE; READ within [100..600) OK! */
-    CHECK(micros_grant_ext_validate_range(
+    CHECK(grant_ext_validate_range(
               &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
-              env.procs[2], env.eps[1], chain[0], 0, 100, MICROS_GRANT_PERMISSION_WRITE
-          ) == MICROS_GRANT_ERROR_UNAUTHORIZED);
-    CHECK(micros_grant_ext_validate_range(
+              env.procs[2], env.eps[1], chain[0], 0, 100, GRANT_PERMISSION_WRITE
+          ) == GRANT_ERROR_UNAUTHORIZED);
+    CHECK(grant_ext_validate_range(
               &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
-              env.procs[2], env.eps[1], chain[0], 450, 100, MICROS_GRANT_PERMISSION_READ
-          ) == MICROS_GRANT_ERROR_RANGE);
-    CHECK(micros_grant_ext_validate_range(
+              env.procs[2], env.eps[1], chain[0], 450, 100, GRANT_PERMISSION_READ
+          ) == GRANT_ERROR_RANGE);
+    CHECK(grant_ext_validate_range(
               &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
-              env.procs[2], env.eps[1], chain[0], 50, 200, MICROS_GRANT_PERMISSION_READ
-          ) == MICROS_GRANT_OK);
+              env.procs[2], env.eps[1], chain[0], 50, 200, GRANT_PERMISSION_READ
+          ) == GRANT_OK);
 
     /* Extend hops 2..6: proc k delegates chain[k-2] to proc k+1 (k=2..6 -> chain[1..5]) */
     for (size_t k = 2; k <= 6; ++k) {
         memset(&desc, 0, sizeof(desc));
-        desc.kind = MICROS_GRANT_EXT_KIND_INDIRECT;
-        desc.permissions = MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE;
+        desc.kind = GRANT_EXT_KIND_INDIRECT;
+        desc.permissions = GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE;
         desc.grantee = env.eps[k + 1U];
         desc.target_endpoint = env.eps[k - 1U];
         desc.parent_grant = chain[k - 2U];
-        CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[k], &desc, &chain[k - 1U])
-              == MICROS_GRANT_OK);
+        CHECK(grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[k], &desc, &chain[k - 1U])
+              == GRANT_OK);
     }
     /* Depth 5 (chain[4]: proc 6 via 5 indirect hops -> direct_g) PASSES! */
-    CHECK(micros_grant_ext_validate_range(
+    CHECK(grant_ext_validate_range(
               &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
-              env.procs[6], env.eps[5], chain[4], 10, 64, MICROS_GRANT_PERMISSION_READ
-          ) == MICROS_GRANT_OK);
+              env.procs[6], env.eps[5], chain[4], 10, 64, GRANT_PERMISSION_READ
+          ) == GRANT_OK);
     /* Depth 6 (chain[5]: proc 7 via 6 indirect hops) FAILS with STATE! */
-    CHECK(micros_grant_ext_validate_range(
+    CHECK(grant_ext_validate_range(
               &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
-              env.procs[7], env.eps[6], chain[5], 10, 64, MICROS_GRANT_PERMISSION_READ
-          ) == MICROS_GRANT_ERROR_STATE);
+              env.procs[7], env.eps[6], chain[5], 10, 64, GRANT_PERMISSION_READ
+          ) == GRANT_ERROR_STATE);
 
     /* 3. Cycle detection: 2-node indirect cycle fails closed with STATE! */
     {
-        micros_grant_ext_t cyc1 = 0;
-        micros_grant_ext_t cyc2 = 0;
-        micros_grant_ext_t predicted_cyc2 = 0;
+        grant_ext_t cyc1 = 0;
+        grant_ext_t cyc2 = 0;
+        grant_ext_t predicted_cyc2 = 0;
         size_t next_free_slot = (size_t)(env.ext_reg.free_head - 1U);
         size_t slot_after = (size_t)(env.ext_reg.slots[next_free_slot].free_next - 1U);
 
-        CHECK(micros_grant_ext_pack(
+        CHECK(grant_ext_pack(
                   slot_after, env.ext_reg.slots[slot_after].generation, &predicted_cyc2
-              ) == MICROS_GRANT_OK);
+              ) == GRANT_OK);
         /* proc 1 creates cyc1 -> (proc 2, predicted_cyc2), grantee = proc 2 */
         memset(&desc, 0, sizeof(desc));
-        desc.kind = MICROS_GRANT_EXT_KIND_INDIRECT;
-        desc.permissions = MICROS_GRANT_PERMISSION_READ;
+        desc.kind = GRANT_EXT_KIND_INDIRECT;
+        desc.permissions = GRANT_PERMISSION_READ;
         desc.grantee = env.eps[2];
         desc.target_endpoint = env.eps[2];
         desc.parent_grant = predicted_cyc2;
-        CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[1], &desc, &cyc1)
-              == MICROS_GRANT_OK);
+        CHECK(grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[1], &desc, &cyc1)
+              == GRANT_OK);
         /* proc 2 creates cyc2 -> (proc 1, cyc1), grantee = proc 1 (matches predicted_cyc2!) */
         desc.grantee = env.eps[1];
         desc.target_endpoint = env.eps[1];
         desc.parent_grant = cyc1;
-        CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[2], &desc, &cyc2)
-              == MICROS_GRANT_OK && cyc2 == predicted_cyc2);
-        CHECK(micros_grant_ext_validate_range(
+        CHECK(grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[2], &desc, &cyc2)
+              == GRANT_OK && cyc2 == predicted_cyc2);
+        CHECK(grant_ext_validate_range(
                   &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
-                  env.procs[2], env.eps[1], cyc1, 0, 16, MICROS_GRANT_PERMISSION_READ
-              ) == MICROS_GRANT_ERROR_STATE);
-        CHECK(micros_grant_ext_revoke(&env.ext_reg, &env.registry, &env.objects, env.procs[1], cyc1, &faulted)
-              == MICROS_GRANT_OK);
-        CHECK(micros_grant_ext_revoke(&env.ext_reg, &env.registry, &env.objects, env.procs[2], cyc2, &faulted)
-              == MICROS_GRANT_OK);
+                  env.procs[2], env.eps[1], cyc1, 0, 16, GRANT_PERMISSION_READ
+              ) == GRANT_ERROR_STATE);
+        CHECK(grant_ext_revoke(&env.ext_reg, &env.registry, &env.objects, env.procs[1], cyc1, &faulted)
+              == GRANT_OK);
+        CHECK(grant_ext_revoke(&env.ext_reg, &env.registry, &env.objects, env.procs[2], cyc2, &faulted)
+              == GRANT_OK);
     }
 
     /* 4. VSAFECOPY ordering, heterogeneous direct/indirect/magic/wildcard, CPF_TRY fault marking,
      * partial-progress stop, INSPECT, and REVOKE_FAULTED! */
     {
-        micros_grant_ext_t try_grant = 0;
-        micros_grant_ext_t magic_grant = 0;
-        struct micros_grant_vec_entry vec[4];
+        grant_ext_t try_grant = 0;
+        grant_ext_t magic_grant = 0;
+        struct grant_vec_entry vec[4];
 
         /* Create a CPF_TRY extended DIRECT grant from proc 0 to proc 2 pointing to FAULT_VA */
         memset(&desc, 0, sizeof(desc));
-        desc.kind = MICROS_GRANT_EXT_KIND_DIRECT;
-        desc.permissions = MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE;
-        desc.flags = MICROS_GRANT_EXT_FLAG_TRY;
+        desc.kind = GRANT_EXT_KIND_DIRECT;
+        desc.permissions = GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE;
+        desc.flags = GRANT_EXT_FLAG_TRY;
         desc.grantee = env.eps[2];
         desc.base_or_offset = SIM_FAULT_VA;
         desc.length = 256;
-        CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[0], &desc, &try_grant)
-              == MICROS_GRANT_OK);
+        CHECK(grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[0], &desc, &try_grant)
+              == GRANT_OK);
 
         /* Create a MAGIC grant from TRUSTED(7) exposing proc 3's buffer to proc 2 */
         memset(&desc, 0, sizeof(desc));
-        desc.kind = MICROS_GRANT_EXT_KIND_MAGIC;
-        desc.permissions = MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE;
+        desc.kind = GRANT_EXT_KIND_MAGIC;
+        desc.permissions = GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE;
         desc.grantee = env.eps[2];
         desc.target_endpoint = env.eps[3];
         desc.base_or_offset = SIM_BASE;
         desc.length = 256;
-        CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[7], &desc, &magic_grant)
-              == MICROS_GRANT_OK);
+        CHECK(grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[7], &desc, &magic_grant)
+              == GRANT_OK);
 
         /* Prepare 4-entry VSAFECOPY from proc 2:
          * [0]: indirect chain[0] (reads proc 0 [100..164) -> proc 2 [0..64)) -> OK
@@ -390,33 +390,33 @@ static bool test_unit(void)
          * [2]: try_grant (reads FAULT_VA -> FAULT + sets FAULTED on try_grant!) -> stops!
          * [3]: magic_grant (must NOT execute!) */
         memset(vec, 0, sizeof(vec));
-        vec[0] = (struct micros_grant_vec_entry){
+        vec[0] = (struct grant_vec_entry){
             .remote_endpoint = env.eps[1],
-            .direction = MICROS_GRANT_VEC_COPY_FROM,
+            .direction = GRANT_VEC_COPY_FROM,
             .grant = chain[0],
             .grant_offset = 0,
             .local_address = SIM_BASE,
             .length = 64,
         };
-        vec[1] = (struct micros_grant_vec_entry){
+        vec[1] = (struct grant_vec_entry){
             .remote_endpoint = env.eps[7],
-            .direction = MICROS_GRANT_VEC_COPY_TO,
+            .direction = GRANT_VEC_COPY_TO,
             .grant = magic_grant,
             .grant_offset = 0,
             .local_address = SIM_BASE + 256U,
             .length = 64,
         };
-        vec[2] = (struct micros_grant_vec_entry){
+        vec[2] = (struct grant_vec_entry){
             .remote_endpoint = env.eps[0],
-            .direction = MICROS_GRANT_VEC_COPY_FROM,
+            .direction = GRANT_VEC_COPY_FROM,
             .grant = try_grant,
             .grant_offset = 0,
             .local_address = SIM_BASE + 512U,
             .length = 64,
         };
-        vec[3] = (struct micros_grant_vec_entry){
+        vec[3] = (struct grant_vec_entry){
             .remote_endpoint = env.eps[7],
-            .direction = MICROS_GRANT_VEC_COPY_FROM,
+            .direction = GRANT_VEC_COPY_FROM,
             .grant = magic_grant,
             .grant_offset = 128,
             .local_address = SIM_BASE + 768U,
@@ -424,155 +424,155 @@ static bool test_unit(void)
         };
 
         env.sim.copy_calls = 0;
-        CHECK(micros_grant_ext_vsafecopy(
+        CHECK(grant_ext_vsafecopy(
                   &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
                   env.procs[2], vec, 4, sim_copy_cb, &env.sim, &completed
-              ) == MICROS_GRANT_OK && completed == 2);
+              ) == GRANT_OK && completed == 2);
         CHECK(env.sim.copy_calls == 3);
-        CHECK(vec[0].result == MICROS_SYSCALL_ABI_OK);
-        CHECK(vec[1].result == MICROS_SYSCALL_ABI_OK);
-        CHECK(vec[2].result == MICROS_SYSCALL_ABI_MEMORY_FAULT);
+        CHECK(vec[0].result == SYSCALL_ABI_OK);
+        CHECK(vec[1].result == SYSCALL_ABI_OK);
+        CHECK(vec[2].result == SYSCALL_ABI_MEMORY_FAULT);
         CHECK(vec[3].result == 0);
         /* Verify exact byte contents committed for entries [0] and [1]! */
         CHECK(memcmp(&env.sim.mem[2][0], &env.sim.mem[0][100], 64) == 0);
         CHECK(memcmp(&env.sim.mem[3][0], &env.sim.mem[2][256], 64) == 0);
 
         /* INSPECT shows FAULTED bit set on try_grant, and REVOKE returns faulted=true! */
-        CHECK(micros_grant_ext_inspect(
+        CHECK(grant_ext_inspect(
                   &env.ext_reg, &env.registry, &env.objects, env.procs[0], try_grant, &info
-              ) == MICROS_GRANT_OK
-              && (info.flags & MICROS_GRANT_EXT_FLAG_FAULTED) != 0);
+              ) == GRANT_OK
+              && (info.flags & GRANT_EXT_FLAG_FAULTED) != 0);
         /* Foreign process cannot inspect or revoke */
-        CHECK(micros_grant_ext_inspect(
+        CHECK(grant_ext_inspect(
                   &env.ext_reg, &env.registry, &env.objects, env.procs[1], try_grant, &info
-              ) == MICROS_GRANT_ERROR_UNAUTHORIZED);
-        CHECK(micros_grant_ext_revoke(
+              ) == GRANT_ERROR_UNAUTHORIZED);
+        CHECK(grant_ext_revoke(
                   &env.ext_reg, &env.registry, &env.objects, env.procs[0], try_grant, &faulted
-              ) == MICROS_GRANT_OK && faulted);
+              ) == GRANT_OK && faulted);
         /* Clean revoke on magic_grant returns faulted=false! */
-        CHECK(micros_grant_ext_revoke(
+        CHECK(grant_ext_revoke(
                   &env.ext_reg, &env.registry, &env.objects, env.procs[7], magic_grant, &faulted
-              ) == MICROS_GRANT_OK && !faulted);
+              ) == GRANT_OK && !faulted);
 
         /* 4b. Direct 0-hop 32-bit micros_grant_t in VALIDATE & VSAFECOPY,
          * non-TRY clean revoke vs COPY_FLAG_TRY faulted revoke, and local-fault anti-spoof! */
-        micros_grant_ext_t plain_fault_g = 0;
-        micros_grant_ext_t try_local_g = 0;
-        struct micros_grant_vec_entry single[1];
+        grant_ext_t plain_fault_g = 0;
+        grant_ext_t try_local_g = 0;
+        struct grant_vec_entry single[1];
 
-        CHECK(micros_grant_ext_validate_range(
+        CHECK(grant_ext_validate_range(
                   &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
-                  env.procs[1], env.eps[0], (uint64_t)direct_g, 32, 32, MICROS_GRANT_PERMISSION_READ
-              ) == MICROS_GRANT_OK);
+                  env.procs[1], env.eps[0], (uint64_t)direct_g, 32, 32, GRANT_PERMISSION_READ
+              ) == GRANT_OK);
         memset(single, 0, sizeof(single));
-        single[0] = (struct micros_grant_vec_entry){
+        single[0] = (struct grant_vec_entry){
             .remote_endpoint = env.eps[0],
-            .direction = MICROS_GRANT_VEC_COPY_FROM,
+            .direction = GRANT_VEC_COPY_FROM,
             .grant = (uint64_t)direct_g,
             .grant_offset = 32,
             .local_address = SIM_BASE + 1024U,
             .length = 32,
         };
-        CHECK(micros_grant_ext_vsafecopy(
+        CHECK(grant_ext_vsafecopy(
                   &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
                   env.procs[1], single, 1, sim_copy_cb, &env.sim, &completed
-              ) == MICROS_GRANT_OK && completed == 1 && single[0].result == MICROS_SYSCALL_ABI_OK);
+              ) == GRANT_OK && completed == 1 && single[0].result == SYSCALL_ABI_OK);
         CHECK(memcmp(&env.sim.mem[1][1024], &env.sim.mem[0][32], 32) == 0);
 
         /* Non-TRY grant hitting remote fault with flags=0 stays clean (faulted=false),
          * then hitting remote fault with COPY_FLAG_TRY becomes FAULTED (faulted=true)! */
         memset(&desc, 0, sizeof(desc));
-        desc.kind = MICROS_GRANT_EXT_KIND_DIRECT;
-        desc.permissions = MICROS_GRANT_PERMISSION_READ;
+        desc.kind = GRANT_EXT_KIND_DIRECT;
+        desc.permissions = GRANT_PERMISSION_READ;
         desc.flags = 0;
         desc.grantee = env.eps[2];
         desc.base_or_offset = SIM_FAULT_VA;
         desc.length = 64;
-        CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[0], &desc, &plain_fault_g)
-              == MICROS_GRANT_OK);
+        CHECK(grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[0], &desc, &plain_fault_g)
+              == GRANT_OK);
         memset(single, 0, sizeof(single));
-        single[0] = (struct micros_grant_vec_entry){
+        single[0] = (struct grant_vec_entry){
             .remote_endpoint = env.eps[0],
-            .direction = MICROS_GRANT_VEC_COPY_FROM,
+            .direction = GRANT_VEC_COPY_FROM,
             .flags = 0,
             .grant = plain_fault_g,
             .grant_offset = 0,
             .local_address = SIM_BASE,
             .length = 32,
         };
-        CHECK(micros_grant_ext_vsafecopy(
+        CHECK(grant_ext_vsafecopy(
                   &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
                   env.procs[2], single, 1, sim_copy_cb, &env.sim, &completed
-              ) == MICROS_GRANT_OK && completed == 0
-              && single[0].result == MICROS_SYSCALL_ABI_MEMORY_FAULT);
-        CHECK(micros_grant_ext_inspect(
+              ) == GRANT_OK && completed == 0
+              && single[0].result == SYSCALL_ABI_MEMORY_FAULT);
+        CHECK(grant_ext_inspect(
                   &env.ext_reg, &env.registry, &env.objects, env.procs[0], plain_fault_g, &info
-              ) == MICROS_GRANT_OK && (info.flags & MICROS_GRANT_EXT_FLAG_FAULTED) == 0);
-        single[0].flags = MICROS_GRANT_EXT_COPY_FLAG_TRY;
-        CHECK(micros_grant_ext_vsafecopy(
+              ) == GRANT_OK && (info.flags & GRANT_EXT_FLAG_FAULTED) == 0);
+        single[0].flags = GRANT_EXT_COPY_FLAG_TRY;
+        CHECK(grant_ext_vsafecopy(
                   &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
                   env.procs[2], single, 1, sim_copy_cb, &env.sim, &completed
-              ) == MICROS_GRANT_OK && completed == 0
-              && single[0].result == MICROS_SYSCALL_ABI_MEMORY_FAULT);
-        CHECK(micros_grant_ext_revoke(
+              ) == GRANT_OK && completed == 0
+              && single[0].result == SYSCALL_ABI_MEMORY_FAULT);
+        CHECK(grant_ext_revoke(
                   &env.ext_reg, &env.registry, &env.objects, env.procs[0], plain_fault_g, &faulted
-              ) == MICROS_GRANT_OK && faulted);
+              ) == GRANT_OK && faulted);
 
         /* Healthy TRY grant hit with bad LOCAL address must NOT mark FAULTED (anti-spoof)! */
-        desc.flags = MICROS_GRANT_EXT_FLAG_TRY;
+        desc.flags = GRANT_EXT_FLAG_TRY;
         desc.base_or_offset = SIM_BASE;
-        CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[0], &desc, &try_local_g)
-              == MICROS_GRANT_OK);
+        CHECK(grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[0], &desc, &try_local_g)
+              == GRANT_OK);
         memset(single, 0, sizeof(single));
-        single[0] = (struct micros_grant_vec_entry){
+        single[0] = (struct grant_vec_entry){
             .remote_endpoint = env.eps[0],
-            .direction = MICROS_GRANT_VEC_COPY_FROM,
-            .flags = MICROS_GRANT_EXT_COPY_FLAG_TRY,
+            .direction = GRANT_VEC_COPY_FROM,
+            .flags = GRANT_EXT_COPY_FLAG_TRY,
             .grant = try_local_g,
             .grant_offset = 0,
             .local_address = SIM_BASE - 64U, /* invalid local buffer */
             .length = 32,
         };
-        CHECK(micros_grant_ext_vsafecopy(
+        CHECK(grant_ext_vsafecopy(
                   &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
                   env.procs[2], single, 1, sim_copy_cb, &env.sim, &completed
-              ) == MICROS_GRANT_OK && completed == 0
-              && single[0].result == MICROS_SYSCALL_ABI_MEMORY_FAULT);
-        CHECK(micros_grant_ext_revoke(
+              ) == GRANT_OK && completed == 0
+              && single[0].result == SYSCALL_ABI_MEMORY_FAULT);
+        CHECK(grant_ext_revoke(
                   &env.ext_reg, &env.registry, &env.objects, env.procs[0], try_local_g, &faulted
-              ) == MICROS_GRANT_OK && !faulted);
+              ) == GRANT_OK && !faulted);
     }
 
     /* 5. Quarantine at GENERATION_MAX + endpoint close teardown */
     {
-        micros_grant_ext_t qg = 0;
+        grant_ext_t qg = 0;
         size_t qslot = 0;
         uint32_t qgen = 0;
 
         memset(&desc, 0, sizeof(desc));
-        desc.kind = MICROS_GRANT_EXT_KIND_DIRECT;
-        desc.permissions = MICROS_GRANT_PERMISSION_READ;
+        desc.kind = GRANT_EXT_KIND_DIRECT;
+        desc.permissions = GRANT_PERMISSION_READ;
         desc.grantee = env.eps[1];
         desc.base_or_offset = SIM_BASE;
         desc.length = 64;
-        CHECK(micros_grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[0], &desc, &qg)
-              == MICROS_GRANT_OK);
-        CHECK(micros_grant_ext_unpack(qg, &qslot, &qgen) == MICROS_GRANT_OK);
-        env.ext_reg.slots[qslot].generation = MICROS_GRANT_EXT_GENERATION_MAX;
-        CHECK(micros_grant_ext_pack(qslot, MICROS_GRANT_EXT_GENERATION_MAX, &qg) == MICROS_GRANT_OK);
-        CHECK(micros_grant_ext_revoke(&env.ext_reg, &env.registry, &env.objects, env.procs[0], qg, &faulted)
-              == MICROS_GRANT_OK);
-        CHECK(env.ext_reg.slots[qslot].state == MICROS_GRANT_SLOT_QUARANTINED);
+        CHECK(grant_ext_create(&env.ext_reg, &env.registry, &env.objects, env.procs[0], &desc, &qg)
+              == GRANT_OK);
+        CHECK(grant_ext_unpack(qg, &qslot, &qgen) == GRANT_OK);
+        env.ext_reg.slots[qslot].generation = GRANT_EXT_GENERATION_MAX;
+        CHECK(grant_ext_pack(qslot, GRANT_EXT_GENERATION_MAX, &qg) == GRANT_OK);
+        CHECK(grant_ext_revoke(&env.ext_reg, &env.registry, &env.objects, env.procs[0], qg, &faulted)
+              == GRANT_OK);
+        CHECK(env.ext_reg.slots[qslot].state == GRANT_SLOT_QUARANTINED);
         CHECK(validate_all(&env));
     }
 
     /* Close proc 1 (grantor of chain[0] and target of chain[1]) -> revokes them & leaves valid state! */
     CHECK(close_and_recreate(&env, 1, 1));
     /* chain[4] (still pointing through revoked chain[1]) now fails with STALE_GRANT! */
-    CHECK(micros_grant_ext_validate_range(
+    CHECK(grant_ext_validate_range(
               &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
-              env.procs[6], env.eps[5], chain[4], 0, 16, MICROS_GRANT_PERMISSION_READ
-          ) == MICROS_GRANT_ERROR_STALE_GRANT);
+              env.procs[6], env.eps[5], chain[4], 0, 16, GRANT_PERMISSION_READ
+          ) == GRANT_ERROR_STALE_GRANT);
     /* Close remaining processes to drain everything cleanly */
     for (size_t i = 0; i < TEST_PROC_COUNT; ++i) {
         uint8_t pid = (i < 6) ? 1U : (i == 6 ? 2U : 3U);
@@ -597,96 +597,96 @@ struct ref_slot {
     size_t grantor;
     size_t grantee; /* TEST_PROC_COUNT means ANY */
     size_t target;
-    micros_endpoint_t grantor_ep;
-    micros_endpoint_t grantee_ep;
-    micros_endpoint_t target_ep;
+    endpoint_t grantor_ep;
+    endpoint_t grantee_ep;
+    endpoint_t target_ep;
     uint64_t parent_grant;
     uint64_t base_or_offset;
     uint64_t length;
-    micros_grant_ext_t token;
+    grant_ext_t token;
 };
 
 static int64_t ref_predict_entry(
-    struct ref_slot ref[MICROS_GRANT_EXT_CAPACITY],
-    const micros_endpoint_t eps[TEST_PROC_COUNT],
+    struct ref_slot ref[GRANT_EXT_CAPACITY],
+    const endpoint_t eps[TEST_PROC_COUNT],
     size_t requester,
-    const struct micros_grant_vec_entry *e
+    const struct grant_vec_entry *e
 )
 {
     uint32_t req_perm;
-    micros_endpoint_t cur_grantor_ep = e->remote_endpoint;
-    micros_endpoint_t cur_grantee_ep = eps[requester];
+    endpoint_t cur_grantor_ep = e->remote_endpoint;
+    endpoint_t cur_grantee_ep = eps[requester];
     uint64_t cur_token = e->grant;
     uint64_t acc_offset = e->grant_offset;
     uint64_t acc_length = e->length;
-    uint32_t eff_perms = MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE;
+    uint32_t eff_perms = GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE;
     uint64_t visited = 0;
     size_t depth = 0;
-    uint8_t chain[MICROS_GRANT_EXT_MAX_DEPTH + 1U];
+    uint8_t chain[GRANT_EXT_MAX_DEPTH + 1U];
     size_t chain_len = 0;
     bool try_enabled = false;
-    bool copy_try = (e->flags & MICROS_GRANT_EXT_COPY_FLAG_TRY) != 0;
+    bool copy_try = (e->flags & GRANT_EXT_COPY_FLAG_TRY) != 0;
 
-    if (e->reserved != 0 || (e->flags & ~MICROS_GRANT_EXT_COPY_FLAG_TRY) != 0) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+    if (e->reserved != 0 || (e->flags & ~GRANT_EXT_COPY_FLAG_TRY) != 0) {
+        return SYSCALL_ABI_ARGUMENT;
     }
-    if (e->length > MICROS_GRANT_COPY_MAX) {
-        return MICROS_SYSCALL_ABI_RANGE;
+    if (e->length > GRANT_COPY_MAX) {
+        return SYSCALL_ABI_RANGE;
     }
-    if (e->direction == MICROS_GRANT_VEC_COPY_FROM) {
-        req_perm = MICROS_GRANT_PERMISSION_READ;
-    } else if (e->direction == MICROS_GRANT_VEC_COPY_TO) {
-        req_perm = MICROS_GRANT_PERMISSION_WRITE;
+    if (e->direction == GRANT_VEC_COPY_FROM) {
+        req_perm = GRANT_PERMISSION_READ;
+    } else if (e->direction == GRANT_VEC_COPY_TO) {
+        req_perm = GRANT_PERMISSION_WRITE;
     } else {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
-    if (cur_grantor_ep == MICROS_ENDPOINT_NONE || cur_grantor_ep == MICROS_ENDPOINT_ANY
+    if (cur_grantor_ep == ENDPOINT_NONE || cur_grantor_ep == ENDPOINT_ANY
         || UINT64_MAX - acc_offset < acc_length) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
 
     for (;;) {
         size_t eslot = 0;
         uint32_t egen = 0;
 
-        if (!micros_grant_ext_is_ext(cur_token)
-            || micros_grant_ext_unpack(cur_token, &eslot, &egen) != MICROS_GRANT_OK) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+        if (!grant_ext_is_ext(cur_token)
+            || grant_ext_unpack(cur_token, &eslot, &egen) != GRANT_OK) {
+            return SYSCALL_ABI_ARGUMENT;
         }
         if (!ref[eslot].active || ref[eslot].token != cur_token) {
-            return MICROS_SYSCALL_ABI_STALE_GRANT;
+            return SYSCALL_ABI_STALE_GRANT;
         }
         if ((visited & (UINT64_C(1) << eslot)) != 0) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         visited |= UINT64_C(1) << eslot;
         if (ref[eslot].grantor_ep != cur_grantor_ep) {
-            return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+            return SYSCALL_ABI_UNAUTHORIZED;
         }
-        if (ref[eslot].grantee_ep != MICROS_ENDPOINT_ANY
+        if (ref[eslot].grantee_ep != ENDPOINT_ANY
             && ref[eslot].grantee_ep != cur_grantee_ep) {
-            return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+            return SYSCALL_ABI_UNAUTHORIZED;
         }
         eff_perms &= ref[eslot].perms;
-        if (chain_len > MICROS_GRANT_EXT_MAX_DEPTH) {
-            return MICROS_SYSCALL_ABI_STATE;
+        if (chain_len > GRANT_EXT_MAX_DEPTH) {
+            return SYSCALL_ABI_STATE;
         }
         chain[chain_len++] = (uint8_t)eslot;
         if (ref[eslot].try_flag) {
             try_enabled = true;
         }
 
-        if (ref[eslot].kind == MICROS_GRANT_EXT_KIND_DIRECT
-            || ref[eslot].kind == MICROS_GRANT_EXT_KIND_MAGIC) {
-            micros_endpoint_t owner_ep = (ref[eslot].kind == MICROS_GRANT_EXT_KIND_MAGIC)
+        if (ref[eslot].kind == GRANT_EXT_KIND_DIRECT
+            || ref[eslot].kind == GRANT_EXT_KIND_MAGIC) {
+            endpoint_t owner_ep = (ref[eslot].kind == GRANT_EXT_KIND_MAGIC)
                 ? ref[eslot].target_ep
                 : ref[eslot].grantor_ep;
 
             if (owner_ep == eps[requester] || (eff_perms & req_perm) != req_perm) {
-                return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+                return SYSCALL_ABI_UNAUTHORIZED;
             }
             if (acc_offset > ref[eslot].length || acc_length > ref[eslot].length - acc_offset) {
-                return MICROS_SYSCALL_ABI_RANGE;
+                return SYSCALL_ABI_RANGE;
             }
             uint64_t remote_va = ref[eslot].base_or_offset + acc_offset;
             bool remote_fault = (remote_va >= SIM_FAULT_VA || remote_va < SIM_BASE
@@ -700,23 +700,23 @@ static int64_t ref_predict_entry(
                         }
                     }
                 }
-                return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+                return SYSCALL_ABI_MEMORY_FAULT;
             }
             if (e->local_address < SIM_BASE
                 || (e->local_address - SIM_BASE) > SIM_BUF_SIZE
                 || acc_length > SIM_BUF_SIZE - (e->local_address - SIM_BASE)) {
-                return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+                return SYSCALL_ABI_MEMORY_FAULT;
             }
-            return MICROS_SYSCALL_ABI_OK;
+            return SYSCALL_ABI_OK;
         }
 
-        if (depth >= MICROS_GRANT_EXT_MAX_DEPTH) {
-            return MICROS_SYSCALL_ABI_STATE;
+        if (depth >= GRANT_EXT_MAX_DEPTH) {
+            return SYSCALL_ABI_STATE;
         }
         if (ref[eslot].length != 0) {
             if (acc_offset > ref[eslot].length || acc_length > ref[eslot].length - acc_offset
                 || UINT64_MAX - ref[eslot].base_or_offset < acc_offset) {
-                return MICROS_SYSCALL_ABI_RANGE;
+                return SYSCALL_ABI_RANGE;
             }
             acc_offset += ref[eslot].base_or_offset;
         }
@@ -743,7 +743,7 @@ static bool test_random_model(void)
     const uint64_t seed = UINT64_C(0x534f4d3235); /* "SOM25" */
     uint64_t rng = seed;
     struct grant_env env;
-    struct ref_slot ref[MICROS_GRANT_EXT_CAPACITY];
+    struct ref_slot ref[GRANT_EXT_CAPACITY];
     size_t ref_active = 0;
     char trace[MODEL_TRACE_LEN][96];
     size_t trace_pos = 0;
@@ -762,8 +762,8 @@ static bool test_random_model(void)
 
         if (op == 0 || op == 1) {
             /* CREATE DIRECT, MAGIC, or INDIRECT (with exact or wildcard grantee) */
-            struct micros_grant_ext_create d;
-            micros_grant_ext_t tok = 0;
+            struct grant_ext_create d;
+            grant_ext_t tok = 0;
             uint32_t kind = 1U + (uint32_t)((r >> 32) % 3U);
             bool wildcard = ((r >> 36) % 4U) == 0;
             bool try_fl = ((r >> 40) & 1U) != 0;
@@ -772,24 +772,24 @@ static bool test_random_model(void)
             memset(&d, 0, sizeof(d));
             d.kind = kind;
             d.permissions = perms;
-            d.flags = try_fl ? MICROS_GRANT_EXT_FLAG_TRY : 0U;
-            d.grantee = wildcard ? MICROS_ENDPOINT_ANY : env.eps[b];
-            if (kind == MICROS_GRANT_EXT_KIND_DIRECT) {
+            d.flags = try_fl ? GRANT_EXT_FLAG_TRY : 0U;
+            d.grantee = wildcard ? ENDPOINT_ANY : env.eps[b];
+            if (kind == GRANT_EXT_KIND_DIRECT) {
                 d.base_or_offset = ((r >> 44) % 5U == 0) ? SIM_FAULT_VA : SIM_BASE;
                 d.length = 256;
-            } else if (kind == MICROS_GRANT_EXT_KIND_MAGIC) {
+            } else if (kind == GRANT_EXT_KIND_MAGIC) {
                 d.target_endpoint = env.eps[c];
                 d.base_or_offset = ((r >> 44) % 5U == 0) ? SIM_FAULT_VA : SIM_BASE;
                 d.length = 256;
             } else {
                 /* Pick an existing active ext slot (if any) or dummy */
-                size_t pslot = (size_t)((r >> 48) % MICROS_GRANT_EXT_CAPACITY);
+                size_t pslot = (size_t)((r >> 48) % GRANT_EXT_CAPACITY);
                 if (ref[pslot].active) {
                     d.target_endpoint = env.eps[ref[pslot].grantor];
                     d.parent_grant = ref[pslot].token;
                 } else {
                     d.target_endpoint = env.eps[c];
-                    (void)micros_grant_ext_pack(0, 1, &d.parent_grant);
+                    (void)grant_ext_pack(0, 1, &d.parent_grant);
                 }
             }
             snprintf(trace[trace_pos % MODEL_TRACE_LEN], sizeof(trace[0]),
@@ -797,23 +797,23 @@ static bool test_random_model(void)
                      step, kind, a, b, c, (unsigned)wildcard);
             ++trace_pos;
 
-            enum micros_grant_error err = micros_grant_ext_create(
+            enum micros_grant_error err = grant_ext_create(
                 &env.ext_reg, &env.registry, &env.objects, env.procs[a], &d, &tok
             );
             bool has_wc = (a == 7);
             bool has_magic = (a == 6 || a == 7);
             bool exp_unauth = (wildcard && !has_wc)
-                || (kind == MICROS_GRANT_EXT_KIND_MAGIC && !has_magic);
+                || (kind == GRANT_EXT_KIND_MAGIC && !has_magic);
             bool exp_arg = (!wildcard && b == a)
-                || (kind == MICROS_GRANT_EXT_KIND_MAGIC && !wildcard && b == c)
-                || (kind == MICROS_GRANT_EXT_KIND_INDIRECT && d.target_endpoint == env.eps[a]);
+                || (kind == GRANT_EXT_KIND_MAGIC && !wildcard && b == c)
+                || (kind == GRANT_EXT_KIND_INDIRECT && d.target_endpoint == env.eps[a]);
 
-            if (err == MICROS_GRANT_OK) {
+            if (err == GRANT_OK) {
                 size_t sl = 0;
                 uint32_t gn = 0;
 
-                if (exp_unauth || exp_arg || ref_active >= MICROS_GRANT_EXT_CAPACITY
-                    || micros_grant_ext_unpack(tok, &sl, &gn) != MICROS_GRANT_OK
+                if (exp_unauth || exp_arg || ref_active >= GRANT_EXT_CAPACITY
+                    || grant_ext_unpack(tok, &sl, &gn) != GRANT_OK
                     || ref[sl].active) {
                     ok = false;
                 } else {
@@ -825,9 +825,9 @@ static bool test_random_model(void)
                         .perms = perms,
                         .grantor = a,
                         .grantee = wildcard ? TEST_PROC_COUNT : b,
-                        .target = (kind == MICROS_GRANT_EXT_KIND_DIRECT)
+                        .target = (kind == GRANT_EXT_KIND_DIRECT)
                             ? TEST_PROC_COUNT
-                            : (size_t)(d.target_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)),
+                            : (size_t)(d.target_endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)),
                         .grantor_ep = env.eps[a],
                         .grantee_ep = d.grantee,
                         .target_ep = d.target_endpoint,
@@ -838,16 +838,16 @@ static bool test_random_model(void)
                     };
                     ++ref_active;
                 }
-            } else if (ref_active >= MICROS_GRANT_EXT_CAPACITY && !exp_unauth && !exp_arg) {
-                if (err != MICROS_GRANT_ERROR_CAPACITY) {
+            } else if (ref_active >= GRANT_EXT_CAPACITY && !exp_unauth && !exp_arg) {
+                if (err != GRANT_ERROR_CAPACITY) {
                     ok = false;
                 }
             } else if (exp_unauth) {
-                if (err != MICROS_GRANT_ERROR_UNAUTHORIZED) {
+                if (err != GRANT_ERROR_UNAUTHORIZED) {
                     ok = false;
                 }
             } else if (exp_arg) {
-                if (err != MICROS_GRANT_ERROR_ARGUMENT) {
+                if (err != GRANT_ERROR_ARGUMENT) {
                     ok = false;
                 }
             } else {
@@ -855,7 +855,7 @@ static bool test_random_model(void)
             }
         } else if (op == 2) {
             /* REVOKE a random slot */
-            size_t sl = (size_t)((r >> 32) % MICROS_GRANT_EXT_CAPACITY);
+            size_t sl = (size_t)((r >> 32) % GRANT_EXT_CAPACITY);
             bool faulted = false;
 
             if (ref[sl].active) {
@@ -865,15 +865,15 @@ static bool test_random_model(void)
                          "step=%zu REVOKE sl=%zu caller=%zu owner=%zu",
                          step, sl, caller, ref[sl].grantor);
                 ++trace_pos;
-                enum micros_grant_error err = micros_grant_ext_revoke(
+                enum micros_grant_error err = grant_ext_revoke(
                     &env.ext_reg, &env.registry, &env.objects,
                     env.procs[caller], ref[sl].token, &faulted
                 );
                 if (caller != ref[sl].grantor) {
-                    if (err != MICROS_GRANT_ERROR_UNAUTHORIZED) {
+                    if (err != GRANT_ERROR_UNAUTHORIZED) {
                         ok = false;
                     }
-                } else if (err != MICROS_GRANT_OK || faulted != ref[sl].faulted) {
+                } else if (err != GRANT_OK || faulted != ref[sl].faulted) {
                     ok = false;
                 } else {
                     ref[sl].active = false;
@@ -883,16 +883,16 @@ static bool test_random_model(void)
         } else if (op == 3 || op == 4) {
             /* VSAFECOPY (1..3 entries) from proc a */
             size_t n = 1U + (size_t)((r >> 32) % 3U);
-            struct micros_grant_vec_entry vec[3];
+            struct grant_vec_entry vec[3];
             size_t done = 0;
 
             memset(vec, 0, sizeof(vec));
             for (size_t i = 0; i < n; ++i) {
                 uint64_t er = rng_next(&rng);
-                size_t sl = (size_t)(er % MICROS_GRANT_EXT_CAPACITY);
+                size_t sl = (size_t)(er % GRANT_EXT_CAPACITY);
 
                 vec[i].direction = 1U + (uint32_t)((er >> 8) % 2U);
-                vec[i].flags = ((er >> 12) & 1U) ? MICROS_GRANT_EXT_COPY_FLAG_TRY : 0U;
+                vec[i].flags = ((er >> 12) & 1U) ? GRANT_EXT_COPY_FLAG_TRY : 0U;
                 vec[i].grant_offset = (er >> 16) % 64U;
                 vec[i].local_address = SIM_BASE + 1024U + i * 64U;
                 vec[i].length = 32U;
@@ -901,7 +901,7 @@ static bool test_random_model(void)
                     vec[i].grant = ref[sl].token;
                 } else {
                     vec[i].remote_endpoint = env.eps[b];
-                    (void)micros_grant_ext_pack(sl, 1, &vec[i].grant);
+                    (void)grant_ext_pack(sl, 1, &vec[i].grant);
                 }
             }
             snprintf(trace[trace_pos % MODEL_TRACE_LEN], sizeof(trace[0]),
@@ -912,15 +912,15 @@ static bool test_random_model(void)
 
             for (size_t i = 0; i < n; ++i) {
                 exp_res[i] = ref_predict_entry(ref, env.eps, a, &vec[i]);
-                if (exp_res[i] != MICROS_SYSCALL_ABI_OK) {
+                if (exp_res[i] != SYSCALL_ABI_OK) {
                     break;
                 }
                 ++exp_done;
             }
-            if (micros_grant_ext_vsafecopy(
+            if (grant_ext_vsafecopy(
                     &env.ext_reg, &env.direct_reg, &env.registry, &env.objects,
                     env.procs[a], vec, n, sim_copy_cb, &env.sim, &done
-                ) != MICROS_GRANT_OK || done != exp_done) {
+                ) != GRANT_OK || done != exp_done) {
                 ok = false;
             }
             for (size_t i = 0; ok && i < n; ++i) {
@@ -939,7 +939,7 @@ static bool test_random_model(void)
                 if (!close_and_recreate(&env, a, pid)) {
                     ok = false;
                 } else {
-                    for (size_t i = 0; i < MICROS_GRANT_EXT_CAPACITY; ++i) {
+                    for (size_t i = 0; i < GRANT_EXT_CAPACITY; ++i) {
                         if (ref[i].active
                             && (ref[i].grantor == a || ref[i].grantee == a
                                 || ref[i].target == a)) {

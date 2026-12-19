@@ -15,7 +15,7 @@ enum {
 
 struct vfs_test_application_grant {
     bool active;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint32_t permission;
     size_t length;
     uint8_t bytes[VFS_TRANSFER_MAX];
@@ -23,7 +23,7 @@ struct vfs_test_application_grant {
 
 struct vfs_test_backend_grant {
     bool active;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint8_t *local;
     size_t length;
     uint32_t permission;
@@ -50,7 +50,7 @@ struct vfs_test_node {
 struct vfs_test_tty_request {
     bool active;
     uint64_t request_id;
-    micros_grant_t grant;
+    grant_t grant;
     uint64_t count;
 };
 
@@ -62,16 +62,16 @@ struct vfs_test_tty_completion {
 
 struct vfs_test_fixture {
     struct micros_vfs_io io;
-    micros_endpoint_t vfs_endpoint;
-    micros_endpoint_t vm_endpoint;
-    micros_endpoint_t pm_endpoint;
-    micros_endpoint_t ramfs_endpoint;
-    micros_endpoint_t tty_endpoint;
-    micros_endpoint_t net_endpoint;
+    endpoint_t vfs_endpoint;
+    endpoint_t vm_endpoint;
+    endpoint_t pm_endpoint;
+    endpoint_t ramfs_endpoint;
+    endpoint_t tty_endpoint;
+    endpoint_t net_endpoint;
     struct vfs_test_application_grant
         application_grants[VFS_TEST_APPLICATION_GRANT_CAPACITY];
     struct vfs_test_backend_grant
-        backend_grants[MICROS_GRANT_CAPACITY];
+        backend_grants[GRANT_CAPACITY];
     size_t backend_grant_count;
     struct vfs_test_node nodes[RAMFS_NODE_CAPACITY];
     bool mounted;
@@ -124,7 +124,7 @@ struct vfs_test_fixture {
     size_t async_reply_count;
     bool fail_vm_authorize;
     uint32_t vm_authorize_calls;
-    micros_endpoint_t last_vm_auth_caller;
+    endpoint_t last_vm_auth_caller;
     uint64_t last_vm_auth_key;
     uint32_t last_vm_auth_max_prot;
     uint32_t vm_populate_calls;
@@ -136,16 +136,16 @@ struct vfs_test_fixture {
 
 void vfs_test_fixture_initialize(
     struct vfs_test_fixture *fixture,
-    micros_endpoint_t vfs_endpoint,
-    micros_endpoint_t vm_endpoint,
-    micros_endpoint_t pm_endpoint,
-    micros_endpoint_t ramfs_endpoint,
-    micros_endpoint_t tty_endpoint
+    endpoint_t vfs_endpoint,
+    endpoint_t vm_endpoint,
+    endpoint_t pm_endpoint,
+    endpoint_t ramfs_endpoint,
+    endpoint_t tty_endpoint
 );
 
-micros_grant_t vfs_test_fixture_add_application_grant(
+grant_t vfs_test_fixture_add_application_grant(
     struct vfs_test_fixture *fixture,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint32_t permission,
     const uint8_t *bytes,
     size_t length
@@ -153,12 +153,12 @@ micros_grant_t vfs_test_fixture_add_application_grant(
 
 bool vfs_test_fixture_revoke_application_grant(
     struct vfs_test_fixture *fixture,
-    micros_grant_t grant
+    grant_t grant
 );
 
 uint8_t *vfs_test_fixture_application_bytes(
     struct vfs_test_fixture *fixture,
-    micros_grant_t grant
+    grant_t grant
 );
 
 uint64_t vfs_test_fixture_find_path(
@@ -184,7 +184,7 @@ bool vfs_test_fixture_add_root_file_with_mode(
 const struct vfs_test_backend_grant *
 vfs_test_fixture_backend_grant(
     const struct vfs_test_fixture *fixture,
-    micros_grant_t grant
+    grant_t grant
 );
 
 bool vfs_test_fixture_complete_read(

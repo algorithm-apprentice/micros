@@ -61,15 +61,15 @@ static uint64_t read_u64_le(const uint8_t *bytes)
     return value;
 }
 
-static struct micros_ipc_message submit_request(
+static struct ipc_message submit_request(
     uint32_t type,
     uint64_t request_id,
-    micros_grant_t grant,
+    grant_t grant,
     uint64_t offset,
     uint64_t count
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     memset(&message, 0, sizeof(message));
     message.source = UINT32_C(0x00001005);
@@ -83,12 +83,12 @@ static struct micros_ipc_message submit_request(
     return message;
 }
 
-static struct micros_ipc_message identity_request(
+static struct ipc_message identity_request(
     uint32_t type,
     uint64_t request_id
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     memset(&message, 0, sizeof(message));
     message.source = UINT32_C(0x00001005);
@@ -101,7 +101,7 @@ static struct micros_ipc_message identity_request(
 
 static bool test_protocol_contract(void)
 {
-    struct micros_ipc_message message = submit_request(
+    struct ipc_message message = submit_request(
         TTY_MESSAGE_SUBMIT_READ,
         UINT64_C(7),
         UINT32_C(0x1234),
@@ -220,8 +220,8 @@ static bool test_protocol_contract(void)
 
 static bool test_result_contract(void)
 {
-    struct micros_ipc_message result;
-    struct micros_ipc_message sentinel;
+    struct ipc_message result;
+    struct ipc_message sentinel;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     result = sentinel;

@@ -21,7 +21,7 @@ static bool user_runtime_test_hold_other_threads(
             continue;
         }
         if (
-            micros_thread_resolve(
+            thread_resolve(
                 objects,
                 runtime->threads[actor],
                 &thread
@@ -32,12 +32,12 @@ static bool user_runtime_test_hold_other_threads(
         if (
             (
                 thread->runtime_flags
-                & MICROS_THREAD_RTS_INACTIVE
+                & THREAD_RTS_INACTIVE
             ) == 0
-            && micros_thread_runtime_flags_set(
+            && thread_runtime_flags_set(
                 objects,
                 runtime->threads[actor],
-                MICROS_THREAD_RTS_INACTIVE
+                THREAD_RTS_INACTIVE
             ) != KERNEL_OBJECT_OK
         ) {
             return false;
@@ -46,7 +46,7 @@ static bool user_runtime_test_hold_other_threads(
     return true;
 }
 
-bool micros_user_runtime_test_before_ecall(
+bool user_runtime_test_before_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -64,11 +64,11 @@ bool micros_user_runtime_test_before_ecall(
     }
     if (
         actor == USER_RUNTIME_CLIENT
-        && frame->a7 == MICROS_SYSCALL_ABI_SEND
+        && frame->a7 == SYSCALL_ABI_SEND
         && user_runtime_test_read_configuration(runtime, actor, &config)
         && (
             config.status
-            & MICROS_USER_RUNTIME_TEST_STATUS_COMPLETE
+            & USER_RUNTIME_TEST_STATUS_COMPLETE
         ) != 0
     ) {
         runtime->final_client_send = true;
@@ -76,7 +76,7 @@ bool micros_user_runtime_test_before_ecall(
     return true;
 }
 
-bool micros_user_runtime_test_after_dispatch(
+bool user_runtime_test_after_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     enum micros_syscall_return syscall_return
@@ -94,18 +94,18 @@ bool micros_user_runtime_test_after_dispatch(
     runtime->final_client_send = false;
     return (
         objects != NULL
-        && syscall_return == MICROS_SYSCALL_RETURN_CAPTURED
-        && micros_thread_install_policy(
+        && syscall_return == SYSCALL_RETURN_CAPTURED
+        && thread_install_policy(
             objects,
             runtime->threads[USER_RUNTIME_SERVER],
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER + 1,
+            SCHEDULER_PRIORITY_DEFAULT_USER + 1,
             UINT64_MAX
         ) == KERNEL_OBJECT_OK
     );
 }
 
-enum micros_user_runtime_test_trap_result
-micros_user_runtime_test_handle_trap(
+enum user_runtime_test_trap_result
+user_runtime_test_handle_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -133,7 +133,7 @@ micros_user_runtime_test_handle_trap(
         || actor >= USER_RUNTIME_PROCESS_COUNT
         || (frame->scause & (UINT64_C(1) << 63)) != 0
     ) {
-        return MICROS_USER_RUNTIME_TEST_TRAP_MISMATCH;
+        return USER_RUNTIME_TEST_TRAP_MISMATCH;
     }
     cause = frame->scause & ((UINT64_C(1) << 63) - 1);
     if (
@@ -149,29 +149,29 @@ micros_user_runtime_test_handle_trap(
         frame->sepc =
             micros_user_runtime_test_image.rodata_resume_address;
         runtime->rodata_fault_seen = true;
-        return MICROS_USER_RUNTIME_TEST_TRAP_USER_RETURN;
+        return USER_RUNTIME_TEST_TRAP_USER_RETURN;
     }
     if (
         cause != USER_RUNTIME_EXCEPTION_BREAKPOINT
         || frame->sepc
             != micros_user_runtime_test_image.service_returned_address
     ) {
-        return MICROS_USER_RUNTIME_TEST_TRAP_MISMATCH;
+        return USER_RUNTIME_TEST_TRAP_MISMATCH;
     }
     runtime->returned_actor = actor;
     if (
         !user_runtime_test_hold_other_threads(runtime, objects, actor)
-        || micros_scheduler_test_prepare_supervisor_return(
+        || scheduler_test_prepare_supervisor_return(
             hart,
             frame
-        ) != MICROS_SCHEDULER_OK
+        ) != SCHEDULER_OK
     ) {
-        return MICROS_USER_RUNTIME_TEST_TRAP_MISMATCH;
+        return USER_RUNTIME_TEST_TRAP_MISMATCH;
     }
     frame->sp = micros_user_runtime_test_saved_sp;
     frame->sepc =
         (uintptr_t)micros_user_runtime_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
     frame->sstatus |= RISCV_SSTATUS_SPP;
-    return MICROS_USER_RUNTIME_TEST_TRAP_SUPERVISOR_RETURN;
+    return USER_RUNTIME_TEST_TRAP_SUPERVISOR_RETURN;
 }

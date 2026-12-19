@@ -93,7 +93,7 @@ static inline bool vfs_success_fields_are_valid(
 {
     switch (type) {
     case VFS_MESSAGE_OPEN:
-        return descriptor < MICROS_SPAWN_DESCRIPTOR_CAPACITY && mode != 0 && count == 0 && position == 0;
+        return descriptor < SPAWN_DESCRIPTOR_CAPACITY && mode != 0 && count == 0 && position == 0;
     case VFS_MESSAGE_CLOSE:
     case VFS_MESSAGE_MKDIR:
     case VFS_MESSAGE_CHDIR:
@@ -148,10 +148,10 @@ static inline bool vfs_success_fields_are_valid(
         return descriptor == 0 && mode == 0 && count <= VFS_TRANSFER_MAX
             && count % VFS_DIRECTORY_RECORD_SIZE == 0;
     case VFS_MESSAGE_PIPE:
-        return descriptor < mode && mode < MICROS_SPAWN_DESCRIPTOR_CAPACITY && count == 0 && position == 0;
+        return descriptor < mode && mode < SPAWN_DESCRIPTOR_CAPACITY && count == 0 && position == 0;
     case VFS_MESSAGE_DUP:
     case VFS_MESSAGE_DUP2:
-        return descriptor < MICROS_SPAWN_DESCRIPTOR_CAPACITY && mode == 0 && count == 0 && position == 0;
+        return descriptor < SPAWN_DESCRIPTOR_CAPACITY && mode == 0 && count == 0 && position == 0;
     case VFS_MESSAGE_FCNTL:
         return (descriptor & ~(VFS_ACCESS_DEFINED_MASK | VFS_FD_DEFINED_MASK
                                | VFS_STATUS_FLAGS_MASK)) == 0
@@ -180,12 +180,12 @@ static inline bool vfs_success_fields_are_valid(
             return false;
         }
         if (mode != 0) {
-            return descriptor < mode && mode < MICROS_SPAWN_DESCRIPTOR_CAPACITY && count == 0;
+            return descriptor < mode && mode < SPAWN_DESCRIPTOR_CAPACITY && count == 0;
         }
         if (count != 0) {
             return descriptor == 0;
         }
-        return descriptor < MICROS_SPAWN_DESCRIPTOR_CAPACITY;
+        return descriptor < SPAWN_DESCRIPTOR_CAPACITY;
     case VFS_MESSAGE_LSEEK:
         return descriptor == 0 && mode == 0 && count == 0 && position <= INT64_MAX;
     case VFS_MESSAGE_STAT:

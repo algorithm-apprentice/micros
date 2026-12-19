@@ -44,7 +44,7 @@ static bool production_configuration_is_exact(void) {
 static bool test_configuration_is_exact(struct vfs_service_test_context *context) {
     struct micros_bootstrap_service_config config = vfs_service_test_config(context);
     struct vfs_service_endpoints endpoints;
-    micros_endpoint_t selected_application;
+    endpoint_t selected_application;
 
     EXPECT_TRUE(vfs_service_validate_test_configuration(&config, &endpoints,
                                                                &selected_application) &&
@@ -82,7 +82,7 @@ static bool mfs_configuration_is_exact(void) {
 
     EXPECT_TRUE(!vfs_service_validate_mfs_configuration(&config, &endpoints));
     config.service_count = MICROS_INIT_SHELL_MFS_SERVICE_ID;
-    config.services[6] = (struct micros_bootstrap_service_endpoint){
+    config.services[6] = (struct bootstrap_service_endpoint){
         .service_id = MICROS_INIT_SHELL_MFS_SERVICE_ID, .endpoint = UINT32_C(0x00002006),
     };
     EXPECT_TRUE(vfs_service_validate_mfs_configuration(&config, &endpoints) &&
@@ -100,23 +100,23 @@ static bool full_os_configuration_is_exact(void) {
 
     EXPECT_TRUE(!vfs_service_validate_full_os_configuration(&config, &endpoints));
     config.service_count = MICROS_INIT_SHELL_MFS_SERVICE_ID;
-    config.services[6] = (struct micros_bootstrap_service_endpoint){
+    config.services[6] = (struct bootstrap_service_endpoint){
         .service_id = MICROS_INIT_SHELL_MFS_SERVICE_ID, .endpoint = UINT32_C(0x00002006),
     };
     EXPECT_TRUE(!vfs_service_validate_full_os_configuration(&config, &endpoints));
     config.service_count = MICROS_INIT_SHELL_FULL_OS_NET_SERVICE_ID;
-    config.services[7] = (struct micros_bootstrap_service_endpoint){
+    config.services[7] = (struct bootstrap_service_endpoint){
         .service_id = MICROS_INIT_SHELL_FULL_OS_NET_SERVICE_ID, .endpoint = UINT32_C(0x00002007),
     };
     EXPECT_TRUE(!vfs_service_validate_full_os_configuration(&config, &endpoints));
     config.service_count = MICROS_INIT_SHELL_FULL_OS_RS_SERVICE_ID;
-    config.services[8] = (struct micros_bootstrap_service_endpoint){
+    config.services[8] = (struct bootstrap_service_endpoint){
         .service_id = MICROS_INIT_SHELL_FULL_OS_DS_SERVICE_ID, .endpoint = UINT32_C(0x00002008),
     };
-    config.services[9] = (struct micros_bootstrap_service_endpoint){
+    config.services[9] = (struct bootstrap_service_endpoint){
         .service_id = MICROS_INIT_SHELL_FULL_OS_SCHED_SERVICE_ID, .endpoint = UINT32_C(0x00002009),
     };
-    config.services[10] = (struct micros_bootstrap_service_endpoint){
+    config.services[10] = (struct bootstrap_service_endpoint){
         .service_id = MICROS_INIT_SHELL_FULL_OS_RS_SERVICE_ID, .endpoint = UINT32_C(0x0000200a),
     };
     EXPECT_TRUE(vfs_service_validate_full_os_configuration(&config, &endpoints) &&

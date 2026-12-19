@@ -1,6 +1,6 @@
 #include "ipc_close_test_internal.h"
 
-bool micros_ipc_close_test_run(void)
+bool ipc_close_test_run(void)
 {
     struct ipc_close_test_context *fixture = ipc_close_test_context_get();
     static const struct {
@@ -51,7 +51,7 @@ bool micros_ipc_close_test_run(void)
     return true;
 }
 
-bool micros_ipc_close_model_test_run(void)
+bool ipc_close_model_test_run(void)
 {
     struct ipc_close_test_context *fixture = ipc_close_test_context_get();
     return test_seeded_close_scenarios(fixture);

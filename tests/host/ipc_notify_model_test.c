@@ -82,7 +82,7 @@ static bool notify_model_pending_matches(
     uint64_t expected_kernel
 )
 {
-    const struct micros_endpoint_record *destination =
+    const struct endpoint_record *destination =
         &fixture->registry.endpoints[
             fixture->processes[NOTIFY_PROCESS_DESTINATION].slot
         ];
@@ -109,7 +109,7 @@ static bool notify_model_pending_matches(
     ) {
         return false;
     }
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         if (
             index != fixture->processes[NOTIFY_PROCESS_SOURCE_LOW].slot
             && index != fixture->processes[NOTIFY_PROCESS_SOURCE_HIGH].slot
@@ -218,13 +218,13 @@ static bool model_notify_and_coalesce(
     bool was_pending = state->expected[state->source] != 0;
 
     if (
-        micros_ipc_notify(
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[state->process_index],
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
             state->event_mask
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return notify_model_fail(
             fixture,
@@ -257,12 +257,12 @@ static bool model_inject_kernel_event(
     bool was_pending = state->expected_kernel != 0;
 
     if (
-        micros_ipc_inject_kernel_notification(
+        ipc_inject_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
             state->event_mask
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return notify_model_fail(
             fixture,
@@ -284,17 +284,17 @@ static bool model_receive_selected_event(
     struct notify_model_step_state *state
 )
 {
-    struct micros_ipc_message delivered;
+    struct ipc_message delivered;
     size_t selected = state->source;
-    micros_endpoint_t receive_source =
+    endpoint_t receive_source =
         fixture->endpoints[state->process_index];
-    micros_endpoint_t expected_source;
+    endpoint_t expected_source;
     uint64_t expected_mask;
 
     if (state->operation == NOTIFY_MODEL_RECEIVE_ANY) {
-        receive_source = MICROS_ENDPOINT_ANY;
+        receive_source = ENDPOINT_ANY;
         if (state->expected_kernel != 0) {
-            expected_source = MICROS_ENDPOINT_NONE;
+            expected_source = ENDPOINT_NONE;
             expected_mask = state->expected_kernel;
         } else {
             selected = state->expected[0] != 0 ? 0 : 1;
@@ -310,14 +310,14 @@ static bool model_receive_selected_event(
         expected_mask = state->expected[selected];
     }
     if (
-        micros_ipc_receive(
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
             receive_source,
             UINT64_C(0x61000000)
                 + state->step * UINT64_C(0x100)
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
         || !ipc_notify_test_consume_staged_and_hold(
             fixture,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
@@ -337,7 +337,7 @@ static bool model_receive_selected_event(
         );
     }
     if (state->operation == NOTIFY_MODEL_RECEIVE_ANY) {
-        if (expected_source == MICROS_ENDPOINT_NONE) {
+        if (expected_source == ENDPOINT_NONE) {
             state->expected_kernel = 0;
             ++state->coverage.kernel_received_any;
         } else {
@@ -360,13 +360,13 @@ static bool model_reject_zero_event(
     struct micros_kernel_objects objects_snapshot = fixture->objects;
 
     if (
-        micros_ipc_notify(
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[state->process_index],
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
             0
-        ) != MICROS_IPC_ERROR_ARGUMENT
+        ) != IPC_ERROR_ARGUMENT
         || !ipc_notify_test_state_is_unchanged(
             fixture,
             &registry_snapshot,
@@ -393,13 +393,13 @@ static bool model_reject_notification_operation(
     struct micros_kernel_objects objects_snapshot = fixture->objects;
 
     if (
-        micros_ipc_notify(
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_NO_NOTIFY],
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
             state->event_mask
-        ) != MICROS_IPC_ERROR_UNAUTHORIZED
+        ) != IPC_ERROR_UNAUTHORIZED
         || !ipc_notify_test_state_is_unchanged(
             fixture,
             &registry_snapshot,
@@ -426,7 +426,7 @@ static bool model_reject_notification_target(
     struct micros_kernel_objects objects_snapshot = fixture->objects;
 
     if (
-        micros_ipc_notify(
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[
@@ -434,7 +434,7 @@ static bool model_reject_notification_target(
             ],
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
             state->event_mask
-        ) != MICROS_IPC_ERROR_UNAUTHORIZED
+        ) != IPC_ERROR_UNAUTHORIZED
         || !ipc_notify_test_state_is_unchanged(
             fixture,
             &registry_snapshot,
@@ -487,10 +487,10 @@ static bool compare_notify_model_state(
             state->expected,
             state->expected_kernel
         )
-        || micros_endpoint_registry_validate_objects(
+        || endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         return notify_model_fail(
             fixture,

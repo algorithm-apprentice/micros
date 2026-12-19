@@ -95,8 +95,8 @@ enum vfs_core_error vfs_namespace_truncate_node(
 
 static enum vfs_core_error copy_path_slice(
     struct micros_vfs_state *state,
-    micros_endpoint_t source,
-    micros_grant_t grant,
+    endpoint_t source,
+    grant_t grant,
     uint64_t offset,
     uint32_t length,
     bool has_dirfd,
@@ -447,7 +447,7 @@ enum vfs_core_error vfs_namespace_handle_unlink_or_rmdir(
     struct vfs_ramfs_response parent_resp;
     struct vfs_ramfs_request ramfs_request;
     struct vfs_ramfs_response response;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     enum micros_vfs_result result;
     enum vfs_core_error error;
     bool called;
@@ -504,11 +504,11 @@ enum vfs_core_error vfs_namespace_handle_unlink_or_rmdir(
     state->client_page[name_length] = 0;
     state->backend_page_owner = VFS_PAGE_SYNCHRONOUS;
     if (vfs_node_is_tmpfs(parent_resp.node)) {
-        grant = MICROS_GRANT_NONE;
+        grant = GRANT_NONE;
     } else {
         error = vfs_create_backend_grant(
             state, io, state->ramfs_endpoint, state->client_page, name_length + 1,
-            MICROS_GRANT_PERMISSION_READ, &grant, &result
+            GRANT_PERMISSION_READ, &grant, &result
         );
         if (error != VFS_CORE_OK || result != VFS_RESULT_OK) {
             state->backend_page_owner = VFS_PAGE_FREE;
@@ -529,7 +529,7 @@ enum vfs_core_error vfs_namespace_handle_unlink_or_rmdir(
     ramfs_request.length = (uint32_t)(name_length + 1);
     ramfs_request.path = vfs_node_is_tmpfs(parent_resp.node) ? state->client_page : NULL;
     called = vfs_backend_call(state, io, &ramfs_request, &response) == VFS_BACKEND_OK;
-    if ((grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
+    if ((grant != GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
         || vfs_putnode(state, io, parent_resp.node, 1) != VFS_CORE_OK
         || !called) {
         state->backend_page_owner = VFS_PAGE_FREE;
@@ -572,7 +572,7 @@ enum vfs_core_error vfs_namespace_handle_rename(
     struct vfs_request slice;
     struct vfs_ramfs_request ramfs_request;
     struct vfs_ramfs_response response;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     enum micros_vfs_result result;
     enum vfs_core_error error;
     size_t total_names;
@@ -741,7 +741,7 @@ enum vfs_core_error vfs_namespace_handle_rename(
     if (!state->mfs_root && !vfs_node_is_tmpfs(old_parent)) {
         error = vfs_create_backend_grant(
             state, io, state->ramfs_endpoint, state->client_page, total_names,
-            MICROS_GRANT_PERMISSION_READ, &grant, &result
+            GRANT_PERMISSION_READ, &grant, &result
         );
         if (error != VFS_CORE_OK || result != VFS_RESULT_OK) {
             state->backend_page_owner = VFS_PAGE_FREE;
@@ -765,7 +765,7 @@ enum vfs_core_error vfs_namespace_handle_rename(
     ramfs_request.count = (uint32_t)(new_name_len + 1);
     ramfs_request.path = (state->mfs_root || vfs_node_is_tmpfs(old_parent)) ? state->client_page : NULL;
     called = vfs_backend_call(state, io, &ramfs_request, &response) == VFS_BACKEND_OK;
-    if ((grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
+    if ((grant != GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
         || vfs_putnode(state, io, new_parent, 1) != VFS_CORE_OK
         || vfs_putnode(state, io, old_parent, 1) != VFS_CORE_OK
         || !called) {
@@ -809,7 +809,7 @@ enum vfs_core_error vfs_namespace_handle_link(
     struct vfs_ramfs_request ramfs_request;
     struct vfs_ramfs_response target_response;
     struct vfs_ramfs_response response;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     enum micros_vfs_result result;
     enum vfs_core_error error;
     bool called;
@@ -947,11 +947,11 @@ enum vfs_core_error vfs_namespace_handle_link(
     state->client_page[new_name_len] = 0;
     state->backend_page_owner = VFS_PAGE_SYNCHRONOUS;
     if (vfs_node_is_tmpfs(new_parent)) {
-        grant = MICROS_GRANT_NONE;
+        grant = GRANT_NONE;
     } else {
         error = vfs_create_backend_grant(
             state, io, state->ramfs_endpoint, state->client_page, new_name_len + 1,
-            MICROS_GRANT_PERMISSION_READ, &grant, &result
+            GRANT_PERMISSION_READ, &grant, &result
         );
         if (error != VFS_CORE_OK || result != VFS_RESULT_OK) {
             state->backend_page_owner = VFS_PAGE_FREE;
@@ -974,7 +974,7 @@ enum vfs_core_error vfs_namespace_handle_link(
     ramfs_request.length = (uint32_t)(new_name_len + 1);
     ramfs_request.path = vfs_node_is_tmpfs(new_parent) ? state->client_page : NULL;
     called = vfs_backend_call(state, io, &ramfs_request, &response) == VFS_BACKEND_OK;
-    if ((grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
+    if ((grant != GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
         || vfs_putnode(state, io, new_parent, 1) != VFS_CORE_OK
         || vfs_putnode(state, io, target_response.node, 1) != VFS_CORE_OK
         || !called) {
@@ -1199,7 +1199,7 @@ enum vfs_core_error vfs_namespace_handle_symlink(
     vfs_copy_bytes(&state->backend_page[name_len + 1], target, target_len);
     state->backend_page_owner = VFS_PAGE_SYNCHRONOUS;
     struct vfs_ramfs_request ramfs_req;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
 
     vfs_zero_bytes(&ramfs_req, sizeof(ramfs_req));
     ramfs_req.operation = VFS_RAMFS_SYMLINK;
@@ -1213,7 +1213,7 @@ enum vfs_core_error vfs_namespace_handle_symlink(
     } else {
         error = vfs_create_backend_grant(
             state, io, state->ramfs_endpoint, state->backend_page, total,
-            MICROS_GRANT_PERMISSION_READ, &grant, &result
+            GRANT_PERMISSION_READ, &grant, &result
         );
         if (error != VFS_CORE_OK || result != VFS_RESULT_OK) {
             vfs_zero_bytes(state->backend_page, total);
@@ -1230,7 +1230,7 @@ enum vfs_core_error vfs_namespace_handle_symlink(
         ramfs_req.grant = grant;
     }
     bool called = vfs_backend_call(state, io, &ramfs_req, &response) == VFS_BACKEND_OK;
-    if (grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK) {
+    if (grant != GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK) {
         called = false;
     }
     vfs_zero_bytes(state->backend_page, total);
@@ -1631,7 +1631,7 @@ enum vfs_core_error vfs_namespace_write_core(
     enum vfs_core_error error;
     bool hit_symlink = false;
     uint64_t core_node = 0;
-    micros_grant_t backend_grant = MICROS_GRANT_NONE;
+    grant_t backend_grant = GRANT_NONE;
     enum vfs_client_result copy_res;
     size_t vnode_slot = 0;
 
@@ -1641,10 +1641,10 @@ enum vfs_core_error vfs_namespace_write_core(
     vfs_zero_bytes(&write_req, sizeof(write_req));
 
     if (
-        request->child_endpoint == MICROS_ENDPOINT_NONE
-        || request->child_endpoint == MICROS_ENDPOINT_ANY
+        request->child_endpoint == ENDPOINT_NONE
+        || request->child_endpoint == ENDPOINT_ANY
         || request->request_grant == 0
-        || request->request_grant == MICROS_GRANT_NONE
+        || request->request_grant == GRANT_NONE
         || request->request_size == 0
         || request->request_size > VFS_TRANSFER_MAX
     ) {
@@ -1726,7 +1726,7 @@ enum vfs_core_error vfs_namespace_write_core(
     }
     if (vfs_res == VFS_RESULT_OK) {
         uint32_t existing_uid = (uint32_t)lookup_resp.position;
-        micros_grant_t unlink_grant = MICROS_GRANT_NONE;
+        grant_t unlink_grant = GRANT_NONE;
         struct vfs_ramfs_request unlink_req;
         struct vfs_ramfs_response unlink_resp;
         bool unlink_called;
@@ -1756,11 +1756,11 @@ enum vfs_core_error vfs_namespace_write_core(
         state->client_page_owner = VFS_PAGE_SYNCHRONOUS;
         state->backend_page_owner = VFS_PAGE_SYNCHRONOUS;
         if (vfs_node_is_tmpfs(cwd->node)) {
-            unlink_grant = MICROS_GRANT_NONE;
+            unlink_grant = GRANT_NONE;
         } else {
             error = vfs_create_backend_grant(
                 state, io, state->ramfs_endpoint, state->client_page, sizeof(core_name),
-                MICROS_GRANT_PERMISSION_READ, &unlink_grant, &vfs_res
+                GRANT_PERMISSION_READ, &unlink_grant, &vfs_res
             );
             if (error != VFS_CORE_OK || vfs_res != VFS_RESULT_OK) {
                 state->backend_page_owner = VFS_PAGE_FREE;
@@ -1780,7 +1780,7 @@ enum vfs_core_error vfs_namespace_write_core(
         unlink_req.path = vfs_node_is_tmpfs(cwd->node) ? state->client_page : NULL;
         unlink_called = vfs_backend_call(state, io, &unlink_req, &unlink_resp)
             == VFS_BACKEND_OK;
-        if ((unlink_grant != MICROS_GRANT_NONE
+        if ((unlink_grant != GRANT_NONE
                 && vfs_revoke_backend_grant(io, unlink_grant) != VFS_CORE_OK)
             || !unlink_called) {
             state->backend_page_owner = VFS_PAGE_FREE;
@@ -1854,11 +1854,11 @@ enum vfs_core_error vfs_namespace_write_core(
     }
 
     if (vfs_node_is_tmpfs(core_node)) {
-        backend_grant = MICROS_GRANT_NONE;
+        backend_grant = GRANT_NONE;
     } else {
         error = vfs_create_backend_grant(
             state, io, state->ramfs_endpoint, state->backend_page, request->request_size,
-            MICROS_GRANT_PERMISSION_READ, &backend_grant, &vfs_res
+            GRANT_PERMISSION_READ, &backend_grant, &vfs_res
         );
         if (error != VFS_CORE_OK || vfs_res != VFS_RESULT_OK) {
             state->backend_page_owner = VFS_PAGE_FREE;
@@ -1882,7 +1882,7 @@ enum vfs_core_error vfs_namespace_write_core(
     write_req.grant = backend_grant;
     write_req.direct_buf = vfs_node_is_tmpfs(core_node) ? state->backend_page : NULL;
     bool called = vfs_backend_call(state, io, &write_req, &write_resp) == VFS_BACKEND_OK;
-    enum vfs_core_error revoke_err = backend_grant != MICROS_GRANT_NONE
+    enum vfs_core_error revoke_err = backend_grant != GRANT_NONE
         ? vfs_revoke_backend_grant(io, backend_grant) : VFS_CORE_OK;
     state->backend_page_owner = VFS_PAGE_FREE;
     vfs_zero_bytes(state->backend_page, request->request_size);
@@ -2041,7 +2041,7 @@ enum vfs_core_error vfs_namespace_handle_statvfs(
         || request->path_length < 2
         || request->path_length > VFS_PATH_MAX
         || request->grant == 0
-        || request->grant == MICROS_GRANT_NONE
+        || request->grant == GRANT_NONE
         || request->count != sizeof(struct vfs_statvfs)
         || UINT64_MAX - request->grant_offset < request->count
         || UINT64_MAX - request->grant_offset < request->path_length

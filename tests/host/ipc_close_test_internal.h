@@ -45,9 +45,9 @@ struct close_scenario_trace_entry {
 struct ipc_close_test_context {
     struct micros_endpoint_registry registry;
     struct micros_kernel_objects objects;
-    struct micros_process_handle processes[MICROS_PROCESS_CAPACITY];
-    struct micros_thread_handle primary_threads[MICROS_PROCESS_CAPACITY];
-    micros_endpoint_t endpoints[MICROS_PROCESS_CAPACITY];
+    struct micros_process_handle processes[PROCESS_CAPACITY];
+    struct micros_thread_handle primary_threads[PROCESS_CAPACITY];
+    endpoint_t endpoints[PROCESS_CAPACITY];
     struct micros_hart_handle hart;
     struct close_scenario_trace_entry close_scenario_trace[CLOSE_SCENARIO_TRACE_COUNT];
     size_t close_scenario_trace_count;
@@ -100,10 +100,10 @@ struct ipc_close_test_context {
     } while (false)
 
 struct ipc_close_test_context *ipc_close_test_context_get(void);
-bool micros_ipc_close_model_test_run(void);
-bool micros_ipc_close_test_run(void);
+bool ipc_close_model_test_run(void);
+bool ipc_close_test_run(void);
 bool ipc_close_test_thread_handle_is_zero(struct micros_thread_handle handle);
-struct micros_ipc_message ipc_close_test_message_pattern(
+struct ipc_message ipc_close_test_message_pattern(
     uint32_t type,
     uint8_t payload_seed
 );
@@ -132,17 +132,17 @@ bool ipc_close_test_clear_staged_delivery(
     struct micros_thread_handle handle
 );
 bool ipc_close_test_endpoint_queue_is_empty(
-    const struct micros_endpoint_record *endpoint
+    const struct endpoint_record *endpoint
 );
 bool ipc_close_test_expect_close_failure_unchanged(
     struct ipc_close_test_context *fixture,
     enum micros_ipc_error expected,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 );
 bool ipc_close_test_make_single_sender_current_blocked(
     struct ipc_close_test_context *fixture,
     struct micros_thread_handle sender,
-    micros_endpoint_t destination
+    endpoint_t destination
 );
 bool test_close_cancels_complete_transaction(struct ipc_close_test_context *fixture);
 bool test_cascading_close_discards_owned_dead_endpoint_result(struct ipc_close_test_context *fixture);

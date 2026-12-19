@@ -7,16 +7,16 @@
 
 #include "tests/qemu/elf_spawn_protocol.h"
 
-enum micros_elf_spawn_request_kind {
-    MICROS_ELF_SPAWN_REQUEST_INIT = 1,
-    MICROS_ELF_SPAWN_REQUEST_CHILD,
-    MICROS_ELF_SPAWN_REQUEST_MISSING_DESCRIPTOR,
+enum elf_spawn_request_kind {
+    ELF_SPAWN_REQUEST_INIT = 1,
+    ELF_SPAWN_REQUEST_CHILD,
+    ELF_SPAWN_REQUEST_MISSING_DESCRIPTOR,
 };
 
-bool micros_elf_spawn_build_request(
+bool elf_spawn_build_request(
     uint8_t *bytes,
     size_t capacity,
-    enum micros_elf_spawn_request_kind kind,
+    enum elf_spawn_request_kind kind,
     size_t *size
 );
 

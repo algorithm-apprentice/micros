@@ -8,7 +8,7 @@ static micros_runtime_result_t vm_server_exit_release_wrapper(
     struct micros_vm_service *service = context;
 
     if (!vm_dynamic_runtime_release_exit(service, exit_token, load_token, mapping_generation)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     return vm_service_runtime_backend()->exit_release(
         NULL, exit_token, load_token, mapping_generation
@@ -16,14 +16,14 @@ static micros_runtime_result_t vm_server_exit_release_wrapper(
 }
 
 static micros_runtime_result_t vm_server_exec_swap_wrapper(
-    void *context, micros_endpoint_t caller_endpoint, uint64_t staging_load_token,
+    void *context, endpoint_t caller_endpoint, uint64_t staging_load_token,
     uint64_t staging_mapping_generation, struct vm_exec_swap_result *result
 )
 {
     struct micros_vm_service *service = context;
 
     if (!vm_dynamic_runtime_release_exec(service, caller_endpoint)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     return vm_service_runtime_backend()->exec_swap(
         NULL, caller_endpoint, staging_load_token, staging_mapping_generation, result
@@ -31,7 +31,7 @@ static micros_runtime_result_t vm_server_exec_swap_wrapper(
 }
 
 static enum vm_service_error vm_server_fork_dynamic_wrapper(
-    void *context, micros_endpoint_t parent_endpoint,
+    void *context, endpoint_t parent_endpoint,
     uint64_t child_load_token, uint64_t child_mapping_generation,
     enum vm_control_result *result
 )
@@ -55,7 +55,7 @@ static micros_runtime_result_t vm_server_abort_load_wrapper(
 }
 
 static enum vm_service_error vm_server_sync_rlimit_wrapper(
-    void *context, micros_endpoint_t target_endpoint,
+    void *context, endpoint_t target_endpoint,
     uint64_t rlim_as_bytes, uint64_t rlim_data_bytes,
     enum vm_control_result *result
 )
@@ -68,7 +68,7 @@ static enum vm_service_error vm_server_sync_rlimit_wrapper(
 }
 
 static enum vm_service_error vm_server_sync_sandbox_wrapper(
-    void *context, micros_endpoint_t target_endpoint,
+    void *context, endpoint_t target_endpoint,
     uint32_t sandbox_flags, uint32_t sandbox_promises,
     enum vm_control_result *result
 )
@@ -81,7 +81,7 @@ static enum vm_service_error vm_server_sync_sandbox_wrapper(
 }
 
 static enum vm_service_error vm_server_sync_cgroup_wrapper(
-    void *context, uint32_t sub_op, micros_endpoint_t target_endpoint,
+    void *context, uint32_t sub_op, endpoint_t target_endpoint,
     uint64_t arg1, uint64_t arg2,
     enum vm_control_result *result,
     uint64_t outputs[4]
@@ -134,10 +134,10 @@ bool vm_server_configure_control(struct vm_server_context *context)
 }
 
 bool vm_server_serve_control(
-    struct vm_server_context *context, const struct micros_ipc_message *request
+    struct vm_server_context *context, const struct ipc_message *request
 )
 {
-    struct micros_ipc_message reply;
+    struct ipc_message reply;
 #if defined(MICROS_TEST_VM_COMMAND_COUNTS)
     uint32_t command = (uint32_t)(vm_server_read_u64_le(request->payload) >> 32);
 
@@ -169,5 +169,5 @@ bool vm_server_serve_control(
         return false;
     }
 #endif
-    return micros_runtime_reply(request->reply_token, &reply) == MICROS_SYSCALL_ABI_OK;
+    return micros_runtime_reply(request->reply_token, &reply) == SYSCALL_ABI_OK;
 }

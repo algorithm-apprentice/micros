@@ -5,7 +5,7 @@
 #ifndef MICROS_VM_SCRATCH_PREEMPTION_TEST
 static enum micros_pm_result process_list_protocol_result(
     const struct pm_service_context *context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_request *request
 )
 {
@@ -49,12 +49,12 @@ static bool process_list_grant_failure_is_expected(
 )
 {
     switch (status) {
-    case MICROS_SYSCALL_ABI_ARGUMENT:
-    case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
-    case MICROS_SYSCALL_ABI_UNAUTHORIZED:
-    case MICROS_SYSCALL_ABI_MEMORY_FAULT:
-    case MICROS_SYSCALL_ABI_STALE_GRANT:
-    case MICROS_SYSCALL_ABI_RANGE:
+    case SYSCALL_ABI_ARGUMENT:
+    case SYSCALL_ABI_DEAD_ENDPOINT:
+    case SYSCALL_ABI_UNAUTHORIZED:
+    case SYSCALL_ABI_MEMORY_FAULT:
+    case SYSCALL_ABI_STALE_GRANT:
+    case SYSCALL_ABI_RANGE:
         return true;
     default:
         return false;
@@ -68,8 +68,8 @@ pm_service_serve_process_list(
     struct pm_service_context *context,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    const struct ipc_message *request,
+    struct ipc_message *reply
 )
 {
     struct pm_request decoded;
@@ -106,7 +106,7 @@ pm_service_serve_process_list(
                     &pm_kernel_snapshot_scratch, sizeof(pm_kernel_snapshot_scratch)
                 );
                 status = backend->system_snapshot(backend_context, &pm_kernel_snapshot_scratch);
-                if (status != MICROS_SYSCALL_ABI_OK) {
+                if (status != SYSCALL_ABI_OK) {
                     result = PM_RESULT_STATE;
                 } else {
                     struct pm_process_handle viewer;
@@ -169,7 +169,7 @@ pm_service_serve_process_list(
             (uintptr_t)context->process_snapshot_page,
             sizeof(context->process_snapshot_page)
         );
-        if (status != MICROS_SYSCALL_ABI_OK) {
+        if (status != SYSCALL_ABI_OK) {
             if (!process_list_grant_failure_is_expected(status)) {
                 __builtin_trap();
             }
@@ -232,8 +232,8 @@ pm_service_serve_load_info(
     struct pm_service_context *context,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    const struct ipc_message *request,
+    struct ipc_message *reply
 )
 {
     struct pm_request decoded;
@@ -261,7 +261,7 @@ pm_service_serve_load_info(
 
             pm_common_zero_bytes(&full_info, sizeof(full_info));
             status = backend->query_load(backend_context, &full_info);
-            if (status != MICROS_SYSCALL_ABI_OK) {
+            if (status != SYSCALL_ABI_OK) {
                 result = PM_RESULT_STATE;
             } else if ((decoded.flags & PM_LOAD_INFO_FLAG_SYSCONF) != 0U) {
                 info.version = full_info.version;
@@ -285,7 +285,7 @@ pm_service_serve_load_info(
             (uintptr_t)&info,
             sizeof(info)
         );
-        if (status != MICROS_SYSCALL_ABI_OK) {
+        if (status != SYSCALL_ABI_OK) {
             if (!process_list_grant_failure_is_expected(status)) {
                 __builtin_trap();
             }
@@ -304,7 +304,7 @@ pm_service_serve_load_info(
 
 static enum micros_pm_result protocol_result(
     const struct pm_service_context *context,
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 )
 {
     struct pm_request request;
@@ -344,8 +344,8 @@ static enum micros_pm_result protocol_result(
 }
 
 static enum pm_coordinator_response_kind serve_coordinator_request(
-    struct pm_service_context *context, const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    struct pm_service_context *context, const struct ipc_message *request,
+    struct ipc_message *reply
 )
 {
     const struct pm_coordinator_backend *backend = pm_service_backend_get();
@@ -473,8 +473,8 @@ static enum pm_coordinator_response_kind serve_coordinator_request(
 
 enum pm_coordinator_response_kind pm_service_serve_request(
     struct pm_service_context *context,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    const struct ipc_message *request,
+    struct ipc_message *reply
 )
 {
     const struct pm_coordinator_backend *backend =

@@ -35,8 +35,8 @@ static struct pm_coordinator_backend backend;
 
 static micros_runtime_result_t copy_snapshot(
     void *context,
-    micros_endpoint_t grantor,
-    micros_grant_t grant,
+    endpoint_t grantor,
+    grant_t grant,
     size_t offset,
     uintptr_t local_address,
     size_t length
@@ -52,9 +52,9 @@ static micros_runtime_result_t copy_snapshot(
         || local_address == 0
         || (length != PM_PROCESS_LIST_BUFFER_SIZE && length != LOAD_INFO_SIZE)
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
-    if (snapshot->status != MICROS_SYSCALL_ABI_OK) {
+    if (snapshot->status != SYSCALL_ABI_OK) {
         return snapshot->status;
     }
     memcpy(
@@ -62,7 +62,7 @@ static micros_runtime_result_t copy_snapshot(
         (const void *)local_address,
         length
     );
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 const struct pm_coordinator_backend *pm_service_backend_get(void)
@@ -70,9 +70,9 @@ const struct pm_coordinator_backend *pm_service_backend_get(void)
     return &backend;
 }
 
-static struct micros_ipc_message process_list_request(void)
+static struct ipc_message process_list_request(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     memset(&message, 0, sizeof(message));
     message.source = UINT32_C(0x00001000);
@@ -91,7 +91,7 @@ static struct micros_ipc_message process_list_request(void)
 }
 
 static bool result_is(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     enum micros_pm_result result,
     uint64_t count
 )
@@ -111,13 +111,13 @@ static bool test_success(void)
     struct pm_service_context context;
     struct snapshot_backend snapshot;
     struct pm_process_handle init;
-    struct micros_ipc_message request = process_list_request();
-    struct micros_ipc_message reply;
+    struct ipc_message request = process_list_request();
+    struct ipc_message reply;
     struct pm_process_snapshot_record *record;
 
     memset(&context, 0, sizeof(context));
     memset(&snapshot, 0, sizeof(snapshot));
-    snapshot.status = MICROS_SYSCALL_ABI_OK;
+    snapshot.status = SYSCALL_ABI_OK;
     EXPECT_TRUE(
         pm_test_initialize_running_init(
             &context.process_table,
@@ -158,7 +158,7 @@ static bool test_success(void)
 static bool test_production_init_request(void)
 {
     struct micros_spawn_request decoded;
-    uint8_t bytes[MICROS_SPAWN_REQUEST_SIZE_MAX];
+    uint8_t bytes[SPAWN_REQUEST_SIZE_MAX];
     size_t size;
 
     memset(bytes, 0xa5, sizeof(bytes));
@@ -168,11 +168,11 @@ static bool test_production_init_request(void)
             sizeof(bytes),
             &size
         )
-        && micros_spawn_request_decode(
+        && spawn_request_decode(
             bytes,
             size,
             &decoded
-        ) == MICROS_SPAWN_REQUEST_OK
+        ) == SPAWN_REQUEST_OK
         && decoded.argument_count == 1
         && decoded.environment_count == 1
         && decoded.descriptor_action_count == 0
@@ -198,13 +198,13 @@ static bool test_precedence_and_failures(void)
     struct snapshot_backend snapshot;
     struct pm_process_handle init;
     struct pm_process_handle child;
-    struct micros_ipc_message request;
-    struct micros_ipc_message reply;
+    struct ipc_message request;
+    struct ipc_message reply;
     uint64_t pid;
 
     memset(&context, 0, sizeof(context));
     memset(&snapshot, 0, sizeof(snapshot));
-    snapshot.status = MICROS_SYSCALL_ABI_MEMORY_FAULT;
+    snapshot.status = SYSCALL_ABI_MEMORY_FAULT;
     EXPECT_TRUE(
         pm_test_initialize_running_init(
             &context.process_table,
@@ -258,7 +258,7 @@ static bool test_precedence_and_failures(void)
         )
     );
 
-    snapshot.status = MICROS_SYSCALL_ABI_OK;
+    snapshot.status = SYSCALL_ABI_OK;
     snapshot.call_count = 0;
     EXPECT_TRUE(
         pm_begin_spawn(
@@ -298,7 +298,7 @@ static micros_runtime_result_t mock_pm_query_load(
     info_out->sample_count = 7;
     info_out->avg_1m = 65536;
     info_out->online_harts = 4;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_pm_system_snapshot(
@@ -316,7 +316,7 @@ static micros_runtime_result_t mock_pm_system_snapshot(
     out->records[0].thread_count = 1;
     out->records[0].name_length = 2;
     memcpy(out->records[0].name, "vm", 2);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static bool test_load_info_and_system_process_list(void)
@@ -324,14 +324,14 @@ static bool test_load_info_and_system_process_list(void)
     struct pm_service_context context;
     struct snapshot_backend snapshot;
     struct pm_process_handle init;
-    struct micros_ipc_message request;
-    struct micros_ipc_message reply;
+    struct ipc_message request;
+    struct ipc_message reply;
     struct micros_load_info copied_load;
     const struct pm_system_snapshot_record *recs;
 
     memset(&context, 0, sizeof(context));
     memset(&snapshot, 0, sizeof(snapshot));
-    snapshot.status = MICROS_SYSCALL_ABI_OK;
+    snapshot.status = SYSCALL_ABI_OK;
     EXPECT_TRUE(pm_test_initialize_running_init(&context.process_table, &init));
 
     /* 1. MICROS_PM_MESSAGE_PROCESS_LIST with SYSTEM flag returns VM service + init. */
@@ -357,7 +357,7 @@ static bool test_load_info_and_system_process_list(void)
 
     /* 2. MICROS_PM_MESSAGE_LOAD_INFO copies micros_load_info to caller grant. */
     memset(&snapshot, 0, sizeof(snapshot));
-    snapshot.status = MICROS_SYSCALL_ABI_OK;
+    snapshot.status = SYSCALL_ABI_OK;
     memset(&request, 0, sizeof(request));
     request.source = UINT32_C(0x00001000);
     request.type = PM_MESSAGE_LOAD_INFO;
@@ -383,7 +383,7 @@ static bool test_load_info_and_system_process_list(void)
     /* 3. Live NET binding exposes runtime IPv6 + RAW_SOCKETS capability flags; RS FAILED clears them. */
     context.coordinator.bindings.net = UINT32_C(0x00001007);
     memset(&snapshot, 0, sizeof(snapshot));
-    snapshot.status = MICROS_SYSCALL_ABI_OK;
+    snapshot.status = SYSCALL_ABI_OK;
     EXPECT_TRUE(
         pm_service_serve_load_info(&context, &backend, &snapshot, &request, &reply)
             == PM_COORDINATOR_RESPONSE_REPLY
@@ -398,7 +398,7 @@ static bool test_load_info_and_system_process_list(void)
     /* 3b. MICROS_PM_LOAD_INFO_FLAG_SYSCONF returns static/capability metadata only and zeros telemetry. */
     pm_test_write_u32_le(&request.payload[4], PM_LOAD_INFO_FLAG_SYSCONF);
     memset(&snapshot, 0, sizeof(snapshot));
-    snapshot.status = MICROS_SYSCALL_ABI_OK;
+    snapshot.status = SYSCALL_ABI_OK;
     EXPECT_TRUE(
         pm_service_serve_load_info(&context, &backend, &snapshot, &request, &reply)
             == PM_COORDINATOR_RESPONSE_REPLY
@@ -423,7 +423,7 @@ static bool test_load_info_and_system_process_list(void)
     context.coordinator.supervised[0].label_length = 3U;
     memcpy(context.coordinator.supervised[0].label, "net", 4U);
     memset(&snapshot, 0, sizeof(snapshot));
-    snapshot.status = MICROS_SYSCALL_ABI_OK;
+    snapshot.status = SYSCALL_ABI_OK;
     EXPECT_TRUE(
         pm_service_serve_load_info(&context, &backend, &snapshot, &request, &reply)
             == PM_COORDINATOR_RESPONSE_REPLY

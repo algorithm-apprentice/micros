@@ -57,7 +57,7 @@ const struct micros_vm_service_backend *vm_service_test_backend(void);
 bool vm_service_test_initialize(
     struct vm_service_test_fixture *fixture, struct vm_core_test_context *context
 );
-struct micros_ipc_message vm_service_test_message(
+struct ipc_message vm_service_test_message(
     uint32_t command, const uint64_t arguments[5]
 );
 uint64_t vm_service_test_read_word(const uint8_t *bytes);

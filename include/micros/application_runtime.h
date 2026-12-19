@@ -5,9 +5,9 @@
 
 #include "micros/endpoint.h"
 
-extern micros_endpoint_t micros_application_pm_endpoint;
-extern micros_endpoint_t micros_application_vfs_endpoint;
-extern micros_endpoint_t micros_application_vm_endpoint;
+extern endpoint_t micros_application_pm_endpoint;
+extern endpoint_t micros_application_vfs_endpoint;
+extern endpoint_t micros_application_vm_endpoint;
 extern uint64_t micros_application_pid;
 extern uint64_t micros_application_page_size;
 

@@ -26,16 +26,16 @@ static _Noreturn void fail_tty_interrupt(
     const struct micros_tty_handoff_runtime_state *state
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
 
     if (
         state != NULL
         && bootstrap != NULL
-        && bootstrap->phase == MICROS_BOOTSTRAP_PHASE_RUNNING
+        && bootstrap->phase == BOOTSTRAP_PHASE_RUNNING
     ) {
-        micros_bootstrap_runtime_fail(
-            MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT,
+        bootstrap_runtime_fail(
+            BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT,
             state->service_id,
             state->endpoint,
             0
@@ -55,7 +55,7 @@ enum tty_interrupt_result tty_interrupt_dispatch_claimed(
     struct micros_endpoint_registry *registry;
     struct micros_kernel_objects *objects;
     struct tty_handoff claimed_handoff;
-    struct micros_ipc_kernel_notification_plan notification;
+    struct ipc_kernel_notification_plan notification;
     uint64_t rq_mask;
 
     if (source == 0U) {
@@ -75,22 +75,22 @@ enum tty_interrupt_result tty_interrupt_dispatch_claimed(
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
     tty_service_test_record_claim(hart, frame);
 #endif
-    registry = micros_ipc_runtime_authoritative_registry();
+    registry = ipc_runtime_authoritative_registry();
     objects = kernel_object_runtime_authoritative_registry();
     rq_mask = micros_smp_online_slot_mask();
 
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     smp_rq_lock_mask(rq_mask);
     if (
-        micros_ipc_prepare_kernel_notification(
+        ipc_prepare_kernel_notification(
             registry, objects, state->endpoint, KERNEL_EVENT_TTY_IRQ, &notification
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         fail_tty_interrupt(hart, frame, state);
     }
-    micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notification);
+    ipc_commit_kernel_notification_prevalidated(registry, objects, &notification);
     smp_rq_unlock_mask(rq_mask);
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     return TTY_INTERRUPT_HANDLED;
@@ -104,7 +104,7 @@ enum tty_interrupt_result tty_interrupt_dispatch(
     uint32_t source;
 
 #ifdef MICROS_BUILD_SCHEDULER_TEST
-    if (micros_scheduler_test_handle_external_interrupt(hart, frame)) {
+    if (scheduler_test_handle_external_interrupt(hart, frame)) {
         return TTY_INTERRUPT_HANDLED;
     }
 #endif

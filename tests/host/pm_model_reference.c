@@ -158,7 +158,7 @@ bool pm_model_compare(
         : !pm_test_handles_equal(table->spawning, reference->records[spawning].handle)) {
         return false;
     }
-    for (uint16_t kernel_slot = 0; kernel_slot < MICROS_PROCESS_CAPACITY; ++kernel_slot) {
+    for (uint16_t kernel_slot = 0; kernel_slot < PROCESS_CAPACITY; ++kernel_slot) {
         uint16_t owner = 0;
 
         for (uint16_t slot = 0; slot < PM_PROCESS_CAPACITY; ++slot) {

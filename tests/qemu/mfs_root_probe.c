@@ -25,9 +25,9 @@ static const struct {
 
 static bool directory_request(uint32_t type, uint32_t mode, const char *path)
 {
-    struct micros_ipc_message message = {.type = type};
+    struct ipc_message message = {.type = type};
     struct micros_application_vfs_result reply;
-    micros_grant_t grant;
+    grant_t grant;
     size_t length;
     enum micros_application_client_error error;
 
@@ -37,8 +37,8 @@ static bool directory_request(uint32_t type, uint32_t mode, const char *path)
     application_client_copy(client.page, path, length);
     if (micros_runtime_grant_create(
             micros_application_vfs_endpoint, (uintptr_t)client.page,
-            length, MICROS_GRANT_PERMISSION_READ, &grant
-        ) != MICROS_SYSCALL_ABI_OK) {
+            length, GRANT_PERMISSION_READ, &grant
+        ) != SYSCALL_ABI_OK) {
         return false;
     }
     application_client_write_u32(message.payload, VFS_PROTOCOL_VERSION);
@@ -46,13 +46,13 @@ static bool directory_request(uint32_t type, uint32_t mode, const char *path)
     application_client_write_u32(message.payload + 12, (uint32_t)length);
     application_client_write_u32(message.payload + 24, mode);
     error = application_client_vfs_call(&message, type, &reply);
-    return micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK
+    return micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK
         && error == MICROS_APPLICATION_CLIENT_OK && reply.result == VFS_RESULT_OK;
 }
 
 static bool write_rejects_grant_pressure(uint32_t fd)
 {
-    static micros_grant_t held[MICROS_GRANT_CAPACITY - 2];
+    static grant_t held[GRANT_CAPACITY - 2];
     struct micros_application_vfs_result reply;
     size_t count = 0;
     bool passed = true;
@@ -61,8 +61,8 @@ static bool write_rejects_grant_pressure(uint32_t fd)
     for (; count < sizeof(held) / sizeof(held[0]); ++count) {
         if (micros_runtime_grant_create(
                 micros_application_vfs_endpoint, (uintptr_t)client.page, 1,
-                MICROS_GRANT_PERMISSION_READ, &held[count]
-            ) != MICROS_SYSCALL_ABI_OK) {
+                GRANT_PERMISSION_READ, &held[count]
+            ) != SYSCALL_ABI_OK) {
             passed = false;
             break;
         }
@@ -78,13 +78,13 @@ static bool write_rejects_grant_pressure(uint32_t fd)
     if (passed) {
         /* With one more slot, MFS must release its first grant when the second fails. */
         --count;
-        passed = micros_runtime_grant_revoke(held[count]) == MICROS_SYSCALL_ABI_OK
+        passed = micros_runtime_grant_revoke(held[count]) == SYSCALL_ABI_OK
             && micros_application_write(&client, fd, first, sizeof(first) - 1, &reply)
                 == MICROS_APPLICATION_CLIENT_OK && reply.result == VFS_RESULT_NO_SPACE;
     }
     while (count != 0) {
         --count;
-        if (micros_runtime_grant_revoke(held[count]) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_grant_revoke(held[count]) != SYSCALL_ABI_OK) {
             passed = false;
         }
     }
@@ -156,14 +156,14 @@ static bool read_data(void)
 
 static bool check_mapping_grant_pressure(uint32_t descriptor, enum micros_vfs_result expected_result)
 {
-    static micros_grant_t held[MICROS_GRANT_CAPACITY];
+    static grant_t held[GRANT_CAPACITY];
     size_t count = 0;
     bool passed = true;
     struct micros_application_vfs_result reply;
 
-    for (; count < MICROS_GRANT_CAPACITY; ++count) {
+    for (; count < GRANT_CAPACITY; ++count) {
         if (micros_runtime_grant_create(micros_application_vfs_endpoint, (uintptr_t)client.page,
-                1, MICROS_GRANT_PERMISSION_READ, &held[count]) != MICROS_SYSCALL_ABI_OK) {
+                1, GRANT_PERMISSION_READ, &held[count]) != SYSCALL_ABI_OK) {
             passed = false;
             break;
         }
@@ -173,7 +173,7 @@ static bool check_mapping_grant_pressure(uint32_t descriptor, enum micros_vfs_re
             && reply.result == expected_result;
     }
     while (count != 0) {
-        if (micros_runtime_grant_revoke(held[--count]) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_grant_revoke(held[--count]) != SYSCALL_ABI_OK) {
             passed = false;
         }
     }
@@ -249,7 +249,7 @@ static bool check_file_mapping(void)
     }
     descriptor = reply.descriptor;
     if (micros_runtime_raw_syscall(VM_FILE_REMOVE_PAGE, micros_application_vfs_endpoint, VM_FILE_PAGE_SIZE, 0,
-            0, 0, 0, MICROS_SYSCALL_ABI_VM_FILE) != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
+            0, 0, 0, SYSCALL_ABI_VM_FILE) != SYSCALL_ABI_UNAUTHORIZED) {
         return false;
     }
     if (micros_application_map_file(descriptor, 0, &reply) != MICROS_APPLICATION_CLIENT_OK
@@ -257,13 +257,13 @@ static bool check_file_mapping(void)
         return false;
     }
     mapped = (const volatile uint8_t *)(uintptr_t)reply.position;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
 
     if (micros_runtime_grant_create(micros_application_vfs_endpoint, (uintptr_t)mapped, 1,
-            MICROS_GRANT_PERMISSION_WRITE, &grant) != MICROS_SYSCALL_ABI_OK) {
+            GRANT_PERMISSION_WRITE, &grant) != SYSCALL_ABI_OK) {
         return false;
     }
-    struct micros_ipc_message read = {.type = VFS_MESSAGE_READ};
+    struct ipc_message read = {.type = VFS_MESSAGE_READ};
     struct micros_application_vfs_result denied;
 
     application_client_write_u32(read.payload, VFS_PROTOCOL_VERSION);
@@ -272,7 +272,7 @@ static bool check_file_mapping(void)
     application_client_write_u32(read.payload + 24, 1);
     enum micros_application_client_error status = application_client_vfs_call(&read, read.type, &denied);
 
-    if (micros_runtime_grant_revoke(grant) != MICROS_SYSCALL_ABI_OK
+    if (micros_runtime_grant_revoke(grant) != SYSCALL_ABI_OK
         || status != MICROS_APPLICATION_CLIENT_OK || denied.result != VFS_RESULT_GRANT) {
         return false;
     }

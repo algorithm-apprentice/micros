@@ -71,7 +71,7 @@ void micros_init_checkpoint_reaped(
     struct micros_application_client *client
 )
 {
-    struct micros_ipc_message message = {0};
+    struct ipc_message message = {0};
 
     (void)client;
     message.type = MICROS_INIT_SHELL_VFS_DRAIN_TYPE;
@@ -83,7 +83,7 @@ void micros_init_checkpoint_reaped(
         micros_runtime_call(
             micros_application_vfs_endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || message.source != micros_application_vfs_endpoint
         || message.type != VFS_MESSAGE_RESULT
         || message.reply_token != 0

@@ -1,14 +1,14 @@
 #include "tty_model_internal.h"
 
-struct micros_ipc_message tty_model_submit_request(
+struct ipc_message tty_model_submit_request(
     struct tty_model *model,
     uint32_t type,
     uint64_t request_id,
-    micros_grant_t grant,
+    grant_t grant,
     uint64_t count
 )
 {
-    struct micros_ipc_message message = {
+    struct ipc_message message = {
         .source = tty_model_vfs_endpoint,
         .type = type,
         .reply_token = UINT64_C(0x1000) + model->step,
@@ -22,13 +22,13 @@ struct micros_ipc_message tty_model_submit_request(
     return message;
 }
 
-struct micros_ipc_message tty_model_identity_request(
+struct ipc_message tty_model_identity_request(
     struct tty_model *model,
     uint32_t type,
     uint64_t request_id
 )
 {
-    struct micros_ipc_message message = {
+    struct ipc_message message = {
         .source = tty_model_vfs_endpoint,
         .type = type,
         .reply_token = UINT64_C(0x2000) + model->step,

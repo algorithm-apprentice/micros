@@ -90,7 +90,7 @@ enum vfs_core_error micros_vfs_mount(
 
 enum vfs_core_error vfs_attach_console(
     struct micros_vfs_state *state,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t root_vnode,
     enum vfs_trusted_result *result
 )
@@ -128,9 +128,9 @@ enum vfs_core_error vfs_attach_console(
 
 enum vfs_core_error vfs_share_descriptor(
     struct micros_vfs_state *state,
-    micros_endpoint_t source_endpoint,
+    endpoint_t source_endpoint,
     uint32_t source_descriptor,
-    micros_endpoint_t destination_endpoint,
+    endpoint_t destination_endpoint,
     uint32_t destination_descriptor,
     enum vfs_trusted_result *result
 )
@@ -167,7 +167,7 @@ enum vfs_core_error vfs_share_descriptor(
 
 enum vfs_core_error vfs_detach(
     struct micros_vfs_state *state,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     const struct micros_vfs_io *io,
     enum vfs_trusted_result *result
 )
@@ -237,7 +237,7 @@ enum vfs_core_error vfs_handle_tty_notification(
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
 enum vfs_core_error vfs_begin_test_drain(
     struct micros_vfs_state *state,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint64_t reply_token,
     const struct micros_vfs_io *io,
     struct vfs_result_action *action

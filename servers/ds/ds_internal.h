@@ -15,14 +15,14 @@
 
 struct ds_request {
     uint32_t type;
-    micros_endpoint_t source;
+    endpoint_t source;
     uint32_t entry_type;
     uint32_t flags;
-    micros_grant_t key_grant;
+    grant_t key_grant;
     uint32_t key_length;
-    micros_grant_t value_grant;
+    grant_t value_grant;
     uint32_t value_length;
-    micros_endpoint_t target_owner;
+    endpoint_t target_owner;
     uint32_t subscription_id;
     uint64_t scalar_value;
 };
@@ -33,7 +33,7 @@ struct ds_reply_fields {
     uint32_t aux0;
     uint32_t aux1;
     uint32_t aux2;
-    micros_endpoint_t owner;
+    endpoint_t owner;
     uint32_t aux3;
     uint64_t revision;
     uint64_t scalar_value;
@@ -49,8 +49,8 @@ uint64_t ds_read_u64_le(const uint8_t *bytes);
 void ds_write_u32_le(uint8_t *bytes, uint32_t value);
 void ds_write_u64_le(uint8_t *bytes, uint64_t value);
 
-bool ds_endpoint_is_canonical(micros_endpoint_t endpoint);
-uint16_t ds_endpoint_slot(micros_endpoint_t endpoint);
+bool ds_endpoint_is_canonical(endpoint_t endpoint);
+uint16_t ds_endpoint_slot(endpoint_t endpoint);
 bool ds_key_is_valid(const uint8_t *key, size_t length);
 bool ds_pattern_is_valid(
     const uint8_t *pattern,
@@ -61,21 +61,21 @@ bool ds_pattern_is_valid(
 uint16_t ds_hash_key(const uint8_t *key, size_t length);
 
 bool ds_decode_request(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct ds_request *request,
     enum ds_result *rejection
 );
 void ds_encode_reply(
-    micros_endpoint_t self_endpoint,
+    endpoint_t self_endpoint,
     const struct ds_reply_fields *fields,
-    struct micros_ipc_message *reply
+    struct ipc_message *reply
 );
 
 bool ds_entry_visible_to(
     const struct micros_ds_state *state,
     uint32_t entry_flags,
-    micros_endpoint_t entry_owner,
-    micros_endpoint_t viewer
+    endpoint_t entry_owner,
+    endpoint_t viewer
 );
 
 bool ds_subscription_matches_key(
@@ -98,9 +98,9 @@ enum ds_model_error ds_subscribers_notify_change(
     uint8_t key_length,
     uint32_t old_type,
     uint32_t new_type,
-    micros_endpoint_t old_owner,
+    endpoint_t old_owner,
     bool was_public,
-    micros_endpoint_t new_owner,
+    endpoint_t new_owner,
     bool is_public,
     bool exists_now,
     uint32_t event_kind,
@@ -109,7 +109,7 @@ enum ds_model_error ds_subscribers_notify_change(
 
 uint32_t ds_subscriber_purge_endpoint(
     struct micros_ds_state *state,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 );
 
 enum ds_model_error ds_handle_subscribe(

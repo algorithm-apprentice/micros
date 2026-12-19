@@ -17,25 +17,25 @@ static bool grant_syscall_test_prepare_actors(
         ++*actor
     ) {
         if (
-            micros_process_create(objects, &fixture->processes[*actor])
+            process_create(objects, &fixture->processes[*actor])
                 != KERNEL_OBJECT_OK
-            || micros_endpoint_reserve(
+            || endpoint_reserve(
                 fixture->endpoint_registry,
                 objects,
                 fixture->processes[*actor],
                 &fixture->endpoints[*actor]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_install_profile(
+            ) != ENDPOINT_OK
+            || endpoint_install_profile(
                 fixture->endpoint_registry,
                 objects,
                 fixture->processes[*actor],
                 (uint8_t)(*actor + 1)
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_activate(
+            ) != ENDPOINT_OK
+            || endpoint_activate(
                 fixture->endpoint_registry,
                 objects,
                 fixture->endpoints[*actor]
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
             || !grant_syscall_test_prepare_process(
                 fixture,
                 objects,
@@ -50,7 +50,7 @@ static bool grant_syscall_test_prepare_actors(
     return true;
 }
 
-_Noreturn void micros_grant_syscall_runtime_run_self_test(void)
+_Noreturn void grant_syscall_runtime_run_self_test(void)
 {
     struct grant_syscall_test_fixture *fixture = grant_syscall_test_context();
 
@@ -89,18 +89,18 @@ _Noreturn void micros_grant_syscall_runtime_run_self_test(void)
     fixture->baseline_threads = objects->live_thread_count;
     fixture->baseline_harts = objects->registered_hart_count;
     if (
-        micros_ipc_runtime_initialize(
+        ipc_runtime_initialize(
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
-        ) != MICROS_ENDPOINT_OK
-        || micros_grant_runtime_initialize() != MICROS_GRANT_OK
+        ) != ENDPOINT_OK
+        || grant_runtime_initialize() != GRANT_OK
         || (
             fixture->endpoint_registry =
-                micros_ipc_runtime_authoritative_registry()
+                ipc_runtime_authoritative_registry()
         ) == NULL
         || (
             fixture->grant_registry =
-                micros_grant_runtime_authoritative_registry()
+                grant_runtime_authoritative_registry()
         ) == NULL
     ) {
         goto failure;
@@ -130,8 +130,8 @@ _Noreturn void micros_grant_syscall_runtime_run_self_test(void)
         goto failure;
     }
     if (
-        micros_grant_runtime_validate() != MICROS_GRANT_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        grant_runtime_validate() != GRANT_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
         || kernel_objects_validate(objects)
             != KERNEL_OBJECT_OK
         || frame_ownership_runtime_validate(objects)
@@ -149,7 +149,7 @@ _Noreturn void micros_grant_syscall_runtime_run_self_test(void)
           "=r"(micros_grant_syscall_test_saved_tp)
     );
     (void)saved_status;
-    micros_scheduler_test_enter_without_timer(
+    scheduler_test_enter_without_timer(
         fixture->threads[GRANT_SYSCALL_GRANTOR]
     );
 
@@ -259,8 +259,8 @@ _Noreturn void micros_grant_syscall_test_finish(void)
     }
     failure_stage = 4;
     if (
-        micros_grant_runtime_validate() != MICROS_GRANT_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        grant_runtime_validate() != GRANT_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
         || kernel_objects_validate(objects)
             != KERNEL_OBJECT_OK
         || frame_ownership_runtime_validate(objects)

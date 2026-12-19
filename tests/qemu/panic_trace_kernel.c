@@ -16,7 +16,7 @@ volatile struct micros_panic_trace_test_observation micros_panic_trace_test_obse
 struct micros_test_work_snapshot panic_trace_test_work_snapshot;
 _Alignas(4) unsigned char panic_trace_test_history[12012];
 
-static struct micros_scheduler_return_plan selection;
+static struct scheduler_return_plan selection;
 static struct micros_user_context initial_context;
 static struct micros_kernel_objects *objects;
 static struct micros_hart *hart;
@@ -62,30 +62,30 @@ static void prepare_thread_stack(void)
 
     require(
         (uintptr_t)micros_thread_kernel_stacks_end - bottom
-            == MICROS_THREAD_CAPACITY * MICROS_THREAD_KERNEL_STACK_SIZE
+            == THREAD_CAPACITY * THREAD_KERNEL_STACK_SIZE
     );
-    require(micros_process_create(objects, &first_process) == KERNEL_OBJECT_OK);
-    require(micros_thread_create(objects, first_process, &first_thread) == KERNEL_OBJECT_OK);
-    require(micros_process_create(objects, &second_process) == KERNEL_OBJECT_OK);
-    require(micros_thread_create(objects, second_process, &selected_thread) == KERNEL_OBJECT_OK);
+    require(process_create(objects, &first_process) == KERNEL_OBJECT_OK);
+    require(thread_create(objects, first_process, &first_thread) == KERNEL_OBJECT_OK);
+    require(process_create(objects, &second_process) == KERNEL_OBJECT_OK);
+    require(thread_create(objects, second_process, &selected_thread) == KERNEL_OBJECT_OK);
     require(first_thread.slot == 0 && selected_thread.slot == 1);
-    for (index = 0; index < 2 * MICROS_THREAD_KERNEL_STACK_SIZE; ++index) {
+    for (index = 0; index < 2 * THREAD_KERNEL_STACK_SIZE; ++index) {
         storage[index] = 0;
     }
     require(
-        micros_thread_attach_execution_context(
-            objects, first_thread, bottom, bottom + MICROS_THREAD_KERNEL_STACK_SIZE, &initial_context
+        thread_attach_execution_context(
+            objects, first_thread, bottom, bottom + THREAD_KERNEL_STACK_SIZE, &initial_context
         ) == KERNEL_OBJECT_OK
     );
     require(
-        micros_thread_attach_execution_context(
-            objects, selected_thread, bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
-            bottom + 2 * MICROS_THREAD_KERNEL_STACK_SIZE, &initial_context
+        thread_attach_execution_context(
+            objects, selected_thread, bottom + THREAD_KERNEL_STACK_SIZE,
+            bottom + 2 * THREAD_KERNEL_STACK_SIZE, &initial_context
         ) == KERNEL_OBJECT_OK
     );
-    require(micros_scheduler_accounting_initialize(objects, owner, 0) == KERNEL_OBJECT_OK);
+    require(scheduler_accounting_initialize(objects, owner, 0) == KERNEL_OBJECT_OK);
     require(
-        micros_thread_scheduler_admit(objects, owner, selected_thread, 8, UINT64_C(1000000), false)
+        thread_scheduler_admit(objects, owner, selected_thread, 8, UINT64_C(1000000), false)
             == KERNEL_OBJECT_OK
     );
     require(hart_plan_user_return(objects, owner, &selection) == KERNEL_OBJECT_OK);
@@ -215,9 +215,9 @@ void panic_trace_test_after_core(void)
         uintptr_t bottom = (uintptr_t)micros_thread_kernel_stacks;
 
         objects->threads[selected_thread.slot].kernel_stack_bottom = bottom;
-        objects->threads[selected_thread.slot].kernel_stack_top = bottom + MICROS_THREAD_KERNEL_STACK_SIZE;
+        objects->threads[selected_thread.slot].kernel_stack_top = bottom + THREAD_KERNEL_STACK_SIZE;
         hart->trap.primary_stack_bottom = bottom;
-        hart->trap.primary_stack_top = bottom + MICROS_THREAD_KERNEL_STACK_SIZE;
+        hart->trap.primary_stack_top = bottom + THREAD_KERNEL_STACK_SIZE;
         corruption_injected = true;
     }
 }

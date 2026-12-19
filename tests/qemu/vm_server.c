@@ -61,20 +61,20 @@ void micros_service_main(void)
     micros_vm_trigger_self_fault();
 #endif
     for (;;) {
-        struct micros_ipc_message message;
+        struct ipc_message message;
 
         vm_server_clear_bytes(&message, sizeof(message));
         if (
-            micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
-                != MICROS_SYSCALL_ABI_OK
+            micros_runtime_receive(ENDPOINT_ANY, &message)
+                != SYSCALL_ABI_OK
         ) {
             __builtin_trap();
         }
-        if (message.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
+        if (message.type == IPC_TYPE_KERNEL_NOTIFICATION) {
             uint64_t events = vm_server_read_u64_le(message.payload);
             if (
                 context->control_mode != VM_SERVER_CONTROL_READY
-                || message.source != MICROS_ENDPOINT_NONE
+                || message.source != ENDPOINT_NONE
                 || events != KERNEL_EVENT_VM_PAGEFAULT
                 || !vm_dynamic_runtime_drain_faults(&context->control)
             ) {

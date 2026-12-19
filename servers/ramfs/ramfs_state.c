@@ -525,7 +525,7 @@ enum ramfs_core_error ramfs_state_validate(
 
 static void initialize_from_seed_plan(
     struct micros_ramfs_state *state,
-    micros_endpoint_t vfs_endpoint,
+    endpoint_t vfs_endpoint,
     const uint8_t *seed_image,
     const struct ramfs_seed_plan *plan
 )
@@ -617,7 +617,7 @@ static void initialize_from_seed_plan(
 
 enum ramfs_core_error ramfs_state_initialize(
     struct micros_ramfs_state *state,
-    micros_endpoint_t vfs_endpoint,
+    endpoint_t vfs_endpoint,
     const uint8_t *seed_image,
     size_t seed_image_size
 )

@@ -30,14 +30,14 @@ bool pm_test_handles_equal(
 );
 bool pm_test_handle_is_none(struct pm_process_handle handle);
 bool pm_test_bytes_are_zero(const void *storage, size_t size);
-struct micros_ipc_message pm_test_exit_request(int32_t exit_code);
-struct micros_ipc_message pm_test_wait_request(uint32_t flags, uint64_t child_pid);
-struct micros_ipc_message pm_test_spawn_request(uint32_t grant, uint32_t request_size);
-struct micros_ipc_message pm_test_sealed_event(void);
+struct ipc_message pm_test_exit_request(int32_t exit_code);
+struct ipc_message pm_test_wait_request(uint32_t flags, uint64_t child_pid);
+struct ipc_message pm_test_spawn_request(uint32_t grant, uint32_t request_size);
+struct ipc_message pm_test_sealed_event(void);
 bool pm_test_complete_spawn(
     struct pm_table *table,
     struct pm_process_handle child,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint64_t expected_reply_token
 );
 bool pm_test_initialize_running_init(
@@ -65,7 +65,7 @@ bool pm_test_rollback_spawn(
 bool pm_test_spawn_running_child(
     struct pm_table *table,
     struct pm_process_handle parent,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct pm_process_handle *child,
     uint64_t *pid
 );

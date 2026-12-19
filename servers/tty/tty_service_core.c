@@ -6,9 +6,9 @@
 
 /* ---- Shared request, reply, and validation helpers ---- */
 
-static bool tty_service_endpoint_is_valid(micros_endpoint_t endpoint)
+static bool tty_service_endpoint_is_valid(endpoint_t endpoint)
 {
-    return (endpoint != MICROS_ENDPOINT_NONE && endpoint != MICROS_ENDPOINT_ANY);
+    return (endpoint != ENDPOINT_NONE && endpoint != ENDPOINT_ANY);
 }
 
 static bool tty_service_request_is_clear(
@@ -71,7 +71,7 @@ static bool tty_service_write_request_is_valid(
         return request->request_id == 0U && request->grant == 0U && request->grant_offset == 0U
             && request->count == 0U && request->consumed == 0U;
     }
-    return request->request_id != 0U && request->grant != MICROS_GRANT_NONE
+    return request->request_id != 0U && request->grant != GRANT_NONE
         && request->count != 0U && request->count <= TTY_WRITE_CAPACITY
         && request->consumed < request->count
         && request->count <= UINT64_MAX - request->grant_offset;
@@ -111,13 +111,13 @@ enum tty_service_error tty_service_validate_metadata(
     if (
         state->initialization_magic != TTY_SERVICE_INITIALIZATION_MAGIC
         || !tty_service_endpoint_is_valid(state->self_endpoint)
-        || state->vfs_endpoint == MICROS_ENDPOINT_ANY
+        || state->vfs_endpoint == ENDPOINT_ANY
         || tty_state_validate_metadata(&state->terminal) != TTY_CORE_OK
         || (
             state->pending_read.active
             && (
                 state->pending_read.request_id == 0U
-                || state->pending_read.grant == MICROS_GRANT_NONE
+                || state->pending_read.grant == GRANT_NONE
                 || state->pending_read.count == 0U
                 || (state->pending_read.deadline != 0U && !state->pending_read.nonblocking)
                 || (state->pending_read.deadline == 0U && state->pending_read.interval != 0U)
@@ -150,7 +150,7 @@ enum tty_service_error tty_service_validate_metadata(
         || state->terminal.read_staging_eof
         || (state->pending_write.active && state->write_completion.active)
         || (
-            state->vfs_endpoint == MICROS_ENDPOINT_NONE
+            state->vfs_endpoint == ENDPOINT_NONE
             && (state->pending_read.active || state->pending_write.active
                 || state->read_completion.active || state->write_completion.active)
         )
@@ -218,7 +218,7 @@ enum tty_service_error tty_service_prepare_reply(
 }
 
 static enum tty_service_error tty_service_prepare_protocol_reply(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     enum tty_protocol_status status,
     struct tty_service_reply_action *action
 )
@@ -248,7 +248,7 @@ enum tty_service_copy_result tty_service_copy_grant(
     const struct tty_service_io *io,
     enum tty_service_copy_direction direction,
     const struct tty_service_state *state,
-    micros_grant_t grant,
+    grant_t grant,
     uint64_t grant_offset,
     uint8_t *local,
     size_t length
@@ -475,7 +475,7 @@ static enum tty_service_error tty_service_handle_termios_ctl(
 
         (void)micros_runtime_memcpy(&wire, &state->terminal.ldisc.termios, sizeof(wire));
 
-        if (request->grant == MICROS_GRANT_NONE || request->count != sizeof(wire)
+        if (request->grant == GRANT_NONE || request->count != sizeof(wire)
             || request->grant_offset > UINT64_MAX - sizeof(wire)) {
             return tty_service_prepare_reply(
                 request->reply_token, request->type, TTY_RESULT_MALFORMED,
@@ -504,7 +504,7 @@ static enum tty_service_error tty_service_handle_termios_ctl(
         uint64_t notification = 0;
 
         if (
-            request->grant == MICROS_GRANT_NONE
+            request->grant == GRANT_NONE
             || request->count != sizeof(wire)
             || request->grant_offset > UINT64_MAX - sizeof(wire)
             || request->flags > TERMIOS_TCSAFLUSH
@@ -685,14 +685,14 @@ static enum tty_service_error tty_service_handle_termios_ctl(
 
 enum tty_service_error tty_service_initialize(
     struct tty_service_state *state,
-    micros_endpoint_t self_endpoint,
-    micros_endpoint_t vfs_endpoint
+    endpoint_t self_endpoint,
+    endpoint_t vfs_endpoint
 )
 {
     if (
         state == NULL
         || !tty_service_endpoint_is_valid(self_endpoint)
-        || vfs_endpoint == MICROS_ENDPOINT_ANY
+        || vfs_endpoint == ENDPOINT_ANY
     ) {
         return TTY_SERVICE_ERROR_ARGUMENT;
     }
@@ -732,7 +732,7 @@ enum tty_service_error tty_service_commit_ownership(
 
 enum tty_service_error tty_service_handle_call(
     struct tty_service_state *state,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     const struct tty_service_io *io,
     struct tty_service_reply_action *action
 )
@@ -747,7 +747,7 @@ enum tty_service_error tty_service_handle_call(
         || message == NULL
         || action == NULL
         || message->reply_token == 0
-        || (message->type & MICROS_IPC_TYPE_KERNEL_MASK) != 0
+        || (message->type & IPC_TYPE_KERNEL_MASK) != 0
     ) {
         return TTY_SERVICE_ERROR_ARGUMENT;
     }

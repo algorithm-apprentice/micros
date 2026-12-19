@@ -3,8 +3,8 @@
 bool ds_entry_visible_to(
     const struct micros_ds_state *state,
     uint32_t entry_flags,
-    micros_endpoint_t entry_owner,
-    micros_endpoint_t viewer
+    endpoint_t entry_owner,
+    endpoint_t viewer
 )
 {
     return (entry_flags & DS_FLAG_PUBLIC) != 0
@@ -37,7 +37,7 @@ bool ds_subscription_matches_key(
 
 static struct ds_subscriber *find_subscriber(
     struct micros_ds_state *state,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     uint16_t position;
@@ -55,7 +55,7 @@ static struct ds_subscriber *find_subscriber(
 
 static struct ds_subscriber *allocate_subscriber(
     struct micros_ds_state *state,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     uint16_t slot;
@@ -105,7 +105,7 @@ static bool subscriber_enqueue_event(
     uint8_t key_length,
     uint32_t event_kind,
     uint32_t entry_type,
-    micros_endpoint_t owner,
+    endpoint_t owner,
     uint64_t revision
 )
 {
@@ -158,9 +158,9 @@ enum ds_model_error ds_subscribers_notify_change(
     uint8_t key_length,
     uint32_t old_type,
     uint32_t new_type,
-    micros_endpoint_t old_owner,
+    endpoint_t old_owner,
     bool was_public,
-    micros_endpoint_t new_owner,
+    endpoint_t new_owner,
     bool is_public,
     bool exists_now,
     uint32_t event_kind,
@@ -178,7 +178,7 @@ enum ds_model_error ds_subscribers_notify_change(
         bool visible_after;
         uint32_t delivered_kind;
         uint32_t delivered_type;
-        micros_endpoint_t delivered_owner;
+        endpoint_t delivered_owner;
         size_t index;
 
         for (index = 0; index < DS_SUBSCRIPTIONS_PER_CLIENT; ++index) {
@@ -195,7 +195,7 @@ enum ds_model_error ds_subscribers_notify_change(
         if (!matched) {
             continue;
         }
-        visible_before = old_owner != MICROS_ENDPOINT_NONE
+        visible_before = old_owner != ENDPOINT_NONE
             && ds_entry_visible_to(
                 state,
                 was_public ? DS_FLAG_PUBLIC : 0,
@@ -254,7 +254,7 @@ enum ds_model_error ds_subscribers_notify_change(
 
 uint32_t ds_subscriber_purge_endpoint(
     struct micros_ds_state *state,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     struct ds_subscriber *subscriber = find_subscriber(state, endpoint);

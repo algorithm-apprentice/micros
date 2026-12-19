@@ -20,12 +20,12 @@
 #include "micros/ipc_buffer.h"
 #include "micros/kernel_object_runtime.h"
 
-static bool ipc_fast_capture_endpoint(uint64_t value, micros_endpoint_t *endpoint)
+static bool ipc_fast_capture_endpoint(uint64_t value, endpoint_t *endpoint)
 {
     if (endpoint == NULL || value > UINT32_MAX) {
         return false;
     }
-    *endpoint = (micros_endpoint_t)value;
+    *endpoint = (endpoint_t)value;
     return true;
 }
 
@@ -38,9 +38,9 @@ static bool ipc_fast_admit_current_locked(
 {
     struct micros_thread *thread;
     const struct micros_process *process;
-    const struct micros_endpoint_record *record;
+    const struct endpoint_record *record;
 
-    if (cur.generation == 0U || cur.slot >= MICROS_THREAD_CAPACITY) {
+    if (cur.generation == 0U || cur.slot >= THREAD_CAPACITY) {
         return false;
     }
     thread = &objects->threads[cur.slot];
@@ -51,11 +51,11 @@ static bool ipc_fast_admit_current_locked(
         || thread->syscall_trace_flags != 0U
         || thread->signal_frame_pending
         || thread->ipc_delivery_pending
-        || thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
-        || thread->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_NONE
+        || thread->ipc_queue_kind != IPC_QUEUE_NONE
+        || thread->ipc_reply_phase != IPC_REPLY_PHASE_NONE
         || smp_thread_is_quiesced(cur)
         || thread->owner.generation == 0U
-        || thread->owner.slot >= MICROS_PROCESS_CAPACITY
+        || thread->owner.slot >= PROCESS_CAPACITY
         || smp_process_is_quiesced(thread->owner)
     ) {
         return false;
@@ -64,13 +64,13 @@ static bool ipc_fast_admit_current_locked(
     if (
         process->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || process->generation != thread->owner.generation
-        || process->primary_endpoint == MICROS_ENDPOINT_NONE
+        || process->primary_endpoint == ENDPOINT_NONE
     ) {
         return false;
     }
     record = &registry->endpoints[thread->owner.slot];
     if (
-        record->state != MICROS_ENDPOINT_STATE_ACTIVE
+        record->state != ENDPOINT_STATE_ACTIVE
         || record->value != process->primary_endpoint
         || record->owner.slot != thread->owner.slot
         || record->owner.generation != thread->owner.generation
@@ -91,9 +91,9 @@ static bool ipc_fast_wake_target_common(
     const struct micros_thread *caller_thread,
     struct micros_thread_handle target_handle,
     uint32_t expected_rts_flag,
-    struct micros_endpoint_record *unlink_endpoint,
+    struct endpoint_record *unlink_endpoint,
     struct micros_thread_handle unlink_prev,
-    const struct micros_ipc_message *msg,
+    const struct ipc_message *msg,
     bool clear_reply_state,
     size_t *wake_slot_out
 )
@@ -102,7 +102,7 @@ static bool ipc_fast_wake_target_common(
     struct micros_hart *target_hart;
     size_t target_slot;
 
-    if (target_handle.generation == 0U || target_handle.slot >= MICROS_THREAD_CAPACITY) {
+    if (target_handle.generation == 0U || target_handle.slot >= THREAD_CAPACITY) {
         return false;
     }
     target = &objects->threads[target_handle.slot];
@@ -114,7 +114,7 @@ static bool ipc_fast_wake_target_common(
         || target->ipc_delivery_pending
         || ipc_thread_is_current(objects, target_handle)
         || smp_thread_is_quiesced(target_handle)
-        || target->owner.slot >= MICROS_PROCESS_CAPACITY
+        || target->owner.slot >= PROCESS_CAPACITY
         || smp_process_is_quiesced(target->owner)
         || target->scheduler_hart.generation == 0U
         || target->scheduler_hart.slot >= HART_CAPACITY
@@ -136,8 +136,8 @@ static bool ipc_fast_wake_target_common(
     ) {
         return false;
     }
-    struct micros_scheduler_ipc_wake_plan wake_plan;
-    enum micros_scheduler_accounting_owner target_acct;
+    struct scheduler_ipc_wake_plan wake_plan;
+    enum scheduler_accounting_owner target_acct;
     (void)self_hart;
     smp_rq_lock(target_slot);
     target_acct = __atomic_load_n(&target_hart->accounting_owner, __ATOMIC_ACQUIRE);
@@ -152,9 +152,9 @@ static bool ipc_fast_wake_target_common(
         || smp_thread_is_quiesced(target_handle)
         || smp_process_is_quiesced(target->owner)
         || (target_slot != self_slot
-            && target_acct != MICROS_SCHEDULER_ACCOUNTING_THREAD
-            && target_acct != MICROS_SCHEDULER_ACCOUNTING_IDLE)
-        || micros_scheduler_prepare_ipc_wake(
+            && target_acct != SCHEDULER_ACCOUNTING_THREAD
+            && target_acct != SCHEDULER_ACCOUNTING_IDLE)
+        || scheduler_prepare_ipc_wake(
             objects, target_handle, expected_rts_flag, &wake_plan
         ) != KERNEL_OBJECT_OK
         || (wake_plan.resulting_flags == 0U && wake_plan.hart.slot != target_slot)
@@ -167,7 +167,7 @@ static bool ipc_fast_wake_target_common(
             objects, unlink_prev, target_handle,
             &unlink_endpoint->receiver_head, &unlink_endpoint->receiver_tail
         );
-        target->ipc_queue_kind = MICROS_IPC_QUEUE_NONE;
+        target->ipc_queue_kind = IPC_QUEUE_NONE;
         target->ipc_next.slot = 0U;
         target->ipc_next.generation = 0U;
         target->ipc_receive_source = 0U;
@@ -176,11 +176,11 @@ static bool ipc_fast_wake_target_common(
     if (clear_reply_state) {
         target->ipc_reply_token = 0U;
         target->ipc_reply_callee = 0U;
-        target->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_NONE;
+        target->ipc_reply_phase = IPC_REPLY_PHASE_NONE;
         target->ipc_call_type = 0U;
         target->ipc_request_receiver = (struct micros_thread_handle){0U, 0U};
     }
-    micros_scheduler_commit_ipc_wake_prevalidated(objects, &wake_plan);
+    scheduler_commit_ipc_wake_prevalidated(objects, &wake_plan);
     if (target_slot != self_slot) {
         target_hart->reschedule_pending = true;
     }
@@ -211,14 +211,14 @@ static __attribute__((noinline)) bool ipc_fast_notify(
     struct micros_trap_frame *frame
 )
 {
-    const struct micros_ipc_filter_registry *filter_reg =
-        micros_ipc_filter_bound_runtime_registry();
+    const struct ipc_filter_registry *filter_reg =
+        ipc_filter_bound_runtime_registry();
     struct ipc_participant notifier;
-    struct micros_endpoint_selection target;
+    struct endpoint_selection target;
     struct ipc_queue_selection receiver;
-    struct micros_endpoint_record *destination;
-    struct micros_ipc_message notification;
-    micros_endpoint_t dest_ep = MICROS_ENDPOINT_NONE;
+    struct endpoint_record *destination;
+    struct ipc_message notification;
+    endpoint_t dest_ep = ENDPOINT_NONE;
     uint64_t event_mask = frame->a1;
     size_t source_slot;
     size_t woken_slot = self_slot;
@@ -237,11 +237,11 @@ static __attribute__((noinline)) bool ipc_fast_notify(
         return false;
     }
     if (
-        ipc_admit_active_endpoint(registry, objects, dest_ep, &target) != MICROS_IPC_OK
-        || micros_privilege_profile_allows_target(
+        ipc_admit_active_endpoint(registry, objects, dest_ep, &target) != IPC_OK
+        || privilege_profile_allows_target(
             registry, (uint8_t)notifier.endpoint.process->privilege_profile,
             MICROS_PRIVILEGE_OPERATION_NOTIFY, (uint8_t)target.process->privilege_profile
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
@@ -250,7 +250,7 @@ static __attribute__((noinline)) bool ipc_fast_notify(
     source_slot = notifier.endpoint.record->owner.slot;
     ipc_clear_message(&notification);
     notification.source = notifier.endpoint.record->value;
-    notification.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
+    notification.type = IPC_TYPE_KERNEL_NOTIFICATION;
     notification.payload[0] = (uint8_t)(event_mask & 0xffU);
     notification.payload[1] = (uint8_t)((event_mask >> 8) & 0xffU);
     notification.payload[2] = (uint8_t)((event_mask >> 16) & 0xffU);
@@ -261,20 +261,20 @@ static __attribute__((noinline)) bool ipc_fast_notify(
     notification.payload[7] = (uint8_t)((event_mask >> 56) & 0xffU);
 
     err = ipc_select_queue_filtered(
-        registry, filter_reg, objects, &target, MICROS_IPC_QUEUE_RECEIVER,
-        notifier.endpoint.record->value, MICROS_IPC_TYPE_KERNEL_NOTIFICATION, &receiver
+        registry, filter_reg, objects, &target, IPC_QUEUE_RECEIVER,
+        notifier.endpoint.record->value, IPC_TYPE_KERNEL_NOTIFICATION, &receiver
     );
-    if (err == MICROS_IPC_OK) {
+    if (err == IPC_OK) {
         if (!ipc_fast_wake_target_common(
             objects, hart, self_slot, notifier.thread, receiver.handle,
-            MICROS_THREAD_RTS_IPC_RECEIVE, destination, receiver.previous,
+            THREAD_RTS_IPC_RECEIVE, destination, receiver.previous,
             &notification, false, &woken_slot
         )) {
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return false;
         }
         woke = true;
-    } else if (err == MICROS_IPC_ERROR_NOT_READY) {
+    } else if (err == IPC_ERROR_NOT_READY) {
         if (
             ((destination->pending_notification_sources & (UINT64_C(1) << source_slot)) != 0U)
                 != (destination->pending_events[source_slot] != 0U)
@@ -292,7 +292,7 @@ static __attribute__((noinline)) bool ipc_fast_notify(
     if (woke) {
         ipc_fast_kick_woken(hart, self_slot, woken_slot);
     }
-    frame->a0 = (uint64_t)(int64_t)MICROS_IPC_ABI_OK;
+    frame->a0 = (uint64_t)(int64_t)IPC_ABI_OK;
     return true;
 }
 
@@ -306,29 +306,29 @@ static __attribute__((noinline)) bool ipc_fast_reply(
     struct micros_trap_frame *frame
 )
 {
-    struct micros_ipc_message user_msg;
-    struct micros_ipc_message canonical;
+    struct ipc_message user_msg;
+    struct ipc_message canonical;
     struct ipc_participant replier;
     struct micros_thread_handle caller_handle;
     struct micros_thread *caller;
-    const struct micros_endpoint_record *caller_ep;
+    const struct endpoint_record *caller_ep;
     uint64_t reply_token = frame->a0;
     uint16_t slot = 0U;
     size_t woken_slot = self_slot;
-    enum micros_ipc_buffer_error berr;
+    enum ipc_buffer_error berr;
 
     if (
         frame->a2 != 0U || frame->a3 != 0U || reply_token == 0U
-        || micros_bootstrap_runtime_is_active_controller(process)
-        || !micros_endpoint_reply_token_slot(reply_token, &slot)
+        || bootstrap_runtime_is_active_controller(process)
+        || !endpoint_reply_token_slot(reply_token, &slot)
     ) {
         return false;
     }
     /* Rank 1: snapshot 64-byte reply message under MM lock. */
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
-    berr = micros_ipc_buffer_snapshot(process, frame->a1, MICROS_IPC_BUFFER_READ, &user_msg);
+    berr = ipc_buffer_snapshot(process, frame->a1, IPC_BUFFER_READ, &user_msg);
     smp_domain_lock_release(LOCK_DOMAIN_MM);
-    if (berr != MICROS_IPC_BUFFER_OK || (user_msg.type & MICROS_IPC_TYPE_KERNEL_MASK) != 0U) {
+    if (berr != IPC_BUFFER_OK || (user_msg.type & IPC_TYPE_KERNEL_MASK) != 0U) {
         return false;
     }
 
@@ -336,10 +336,10 @@ static __attribute__((noinline)) bool ipc_fast_reply(
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     if (
         !ipc_fast_admit_current_locked(registry, objects, cur, &replier)
-        || micros_privilege_profile_allows_operation(
+        || privilege_profile_allows_operation(
             registry, (uint8_t)replier.endpoint.process->privilege_profile,
             MICROS_PRIVILEGE_OPERATION_REPLY
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
@@ -348,11 +348,11 @@ static __attribute__((noinline)) bool ipc_fast_reply(
     if (
         caller->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || caller->ipc_reply_token != reply_token
-        || caller->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_RETURNED
-        || caller->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
-        || caller->runtime_flags != MICROS_THREAD_RTS_IPC_REPLY
+        || caller->ipc_reply_phase != IPC_REPLY_PHASE_RETURNED
+        || caller->ipc_queue_kind != IPC_QUEUE_NONE
+        || caller->runtime_flags != THREAD_RTS_IPC_REPLY
         || caller->ipc_reply_callee != replier.endpoint.record->value
-        || caller->owner.slot >= MICROS_PROCESS_CAPACITY
+        || caller->owner.slot >= PROCESS_CAPACITY
     ) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
@@ -360,7 +360,7 @@ static __attribute__((noinline)) bool ipc_fast_reply(
     caller_handle = (struct micros_thread_handle){slot, caller->generation};
     caller_ep = &registry->endpoints[caller->owner.slot];
     if (
-        caller_ep->state != MICROS_ENDPOINT_STATE_ACTIVE
+        caller_ep->state != ENDPOINT_STATE_ACTIVE
         || caller_ep->owner.slot != caller->owner.slot
         || caller_ep->owner.generation != caller->owner.generation
     ) {
@@ -370,7 +370,7 @@ static __attribute__((noinline)) bool ipc_fast_reply(
     ipc_canonicalize_message(&canonical, &user_msg, replier.endpoint.record->value, 0U);
     if (!ipc_fast_wake_target_common(
         objects, hart, self_slot, replier.thread, caller_handle,
-        MICROS_THREAD_RTS_IPC_REPLY, NULL, (struct micros_thread_handle){0U, 0U},
+        THREAD_RTS_IPC_REPLY, NULL, (struct micros_thread_handle){0U, 0U},
         &canonical, true, &woken_slot
     )) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
@@ -378,7 +378,7 @@ static __attribute__((noinline)) bool ipc_fast_reply(
     }
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     ipc_fast_kick_woken(hart, self_slot, woken_slot);
-    frame->a0 = (uint64_t)(int64_t)MICROS_IPC_ABI_OK;
+    frame->a0 = (uint64_t)(int64_t)IPC_ABI_OK;
     return true;
 }
 
@@ -393,28 +393,28 @@ static __attribute__((noinline)) bool ipc_fast_send(
     bool nonblocking
 )
 {
-    const struct micros_ipc_filter_registry *filter_reg =
-        micros_ipc_filter_bound_runtime_registry();
-    struct micros_ipc_message user_msg;
-    struct micros_ipc_message canonical;
+    const struct ipc_filter_registry *filter_reg =
+        ipc_filter_bound_runtime_registry();
+    struct ipc_message user_msg;
+    struct ipc_message canonical;
     struct ipc_participant sender;
-    struct micros_endpoint_selection target;
+    struct endpoint_selection target;
     struct ipc_queue_selection receiver;
-    struct micros_endpoint_record *destination;
-    micros_endpoint_t dest_ep = MICROS_ENDPOINT_NONE;
+    struct endpoint_record *destination;
+    endpoint_t dest_ep = ENDPOINT_NONE;
     uint32_t priv_op = nonblocking
         ? MICROS_PRIVILEGE_OPERATION_SENDNB : MICROS_PRIVILEGE_OPERATION_SEND;
     size_t woken_slot = self_slot;
-    enum micros_ipc_buffer_error berr;
+    enum ipc_buffer_error berr;
     enum micros_ipc_error err;
 
     if (frame->a2 != 0U || frame->a3 != 0U || !ipc_fast_capture_endpoint(frame->a0, &dest_ep)) {
         return false;
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
-    berr = micros_ipc_buffer_snapshot(process, frame->a1, MICROS_IPC_BUFFER_READ, &user_msg);
+    berr = ipc_buffer_snapshot(process, frame->a1, IPC_BUFFER_READ, &user_msg);
     smp_domain_lock_release(LOCK_DOMAIN_MM);
-    if (berr != MICROS_IPC_BUFFER_OK || (user_msg.type & MICROS_IPC_TYPE_KERNEL_MASK) != 0U) {
+    if (berr != IPC_BUFFER_OK || (user_msg.type & IPC_TYPE_KERNEL_MASK) != 0U) {
         return false;
     }
 
@@ -424,28 +424,28 @@ static __attribute__((noinline)) bool ipc_fast_send(
         return false;
     }
     if (
-        ipc_admit_active_endpoint(registry, objects, dest_ep, &target) != MICROS_IPC_OK
-        || micros_privilege_profile_allows_target(
+        ipc_admit_active_endpoint(registry, objects, dest_ep, &target) != IPC_OK
+        || privilege_profile_allows_target(
             registry, (uint8_t)sender.endpoint.process->privilege_profile,
             priv_op, (uint8_t)target.process->privilege_profile
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
     }
     err = ipc_select_queue_filtered(
-        registry, filter_reg, objects, &target, MICROS_IPC_QUEUE_RECEIVER,
+        registry, filter_reg, objects, &target, IPC_QUEUE_RECEIVER,
         sender.endpoint.record->value, user_msg.type, &receiver
     );
-    if (err == MICROS_IPC_ERROR_NOT_READY) {
+    if (err == IPC_ERROR_NOT_READY) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         if (nonblocking) {
-            frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_WOULD_BLOCK;
+            frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_WOULD_BLOCK;
             return true;
         }
         return false;
     }
-    if (err != MICROS_IPC_OK) {
+    if (err != IPC_OK) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
     }
@@ -453,7 +453,7 @@ static __attribute__((noinline)) bool ipc_fast_send(
     ipc_canonicalize_message(&canonical, &user_msg, sender.endpoint.record->value, 0U);
     if (!ipc_fast_wake_target_common(
         objects, hart, self_slot, sender.thread, receiver.handle,
-        MICROS_THREAD_RTS_IPC_RECEIVE, destination, receiver.previous,
+        THREAD_RTS_IPC_RECEIVE, destination, receiver.previous,
         &canonical, false, &woken_slot
     )) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
@@ -461,7 +461,7 @@ static __attribute__((noinline)) bool ipc_fast_send(
     }
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     ipc_fast_kick_woken(hart, self_slot, woken_slot);
-    frame->a0 = (uint64_t)(int64_t)MICROS_IPC_ABI_OK;
+    frame->a0 = (uint64_t)(int64_t)IPC_ABI_OK;
     return true;
 }
 
@@ -473,12 +473,12 @@ static __attribute__((noinline)) bool ipc_fast_receive_notification(
     struct micros_trap_frame *frame
 )
 {
-    const struct micros_ipc_filter_registry *filter_reg =
-        micros_ipc_filter_bound_runtime_registry();
+    const struct ipc_filter_registry *filter_reg =
+        ipc_filter_bound_runtime_registry();
     struct ipc_participant receiver;
     struct ipc_pending_notification_plan plan;
-    struct micros_endpoint_record *destination;
-    micros_endpoint_t source = MICROS_ENDPOINT_NONE;
+    struct endpoint_record *destination;
+    endpoint_t source = ENDPOINT_NONE;
     uint64_t receive_buffer = frame->a1;
     enum micros_ipc_error err;
 
@@ -486,7 +486,7 @@ static __attribute__((noinline)) bool ipc_fast_receive_notification(
         frame->a2 != 0U || frame->a3 != 0U
         || receive_buffer == 0U || (receive_buffer % 8U) != 0U
         || !ipc_fast_capture_endpoint(frame->a0, &source)
-        || source == MICROS_ENDPOINT_NONE
+        || source == ENDPOINT_NONE
     ) {
         return false;
     }
@@ -495,10 +495,10 @@ static __attribute__((noinline)) bool ipc_fast_receive_notification(
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     if (
         !ipc_fast_admit_current_locked(registry, objects, cur, &receiver)
-        || micros_privilege_profile_allows_operation(
+        || privilege_profile_allows_operation(
             registry, (uint8_t)receiver.endpoint.process->privilege_profile,
             MICROS_PRIVILEGE_OPERATION_RECEIVE
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         smp_domain_lock_release(LOCK_DOMAIN_MM);
@@ -517,12 +517,12 @@ static __attribute__((noinline)) bool ipc_fast_receive_notification(
     err = ipc_find_pending_notification_filtered(
         registry, filter_reg, objects, receiver.endpoint.record, source, &plan
     );
-    if (err != MICROS_IPC_OK) {
+    if (err != IPC_OK) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
-    if (micros_ipc_buffer_write(process, receive_buffer, &plan.message) != MICROS_IPC_BUFFER_OK) {
+    if (ipc_buffer_write(process, receive_buffer, &plan.message) != IPC_BUFFER_OK) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
@@ -531,16 +531,16 @@ static __attribute__((noinline)) bool ipc_fast_receive_notification(
     ipc_consume_pending_notification(destination, &plan);
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     smp_domain_lock_release(LOCK_DOMAIN_MM);
-    frame->a0 = (uint64_t)(int64_t)MICROS_IPC_ABI_OK;
+    frame->a0 = (uint64_t)(int64_t)IPC_ABI_OK;
     return true;
 }
 
-bool micros_ipc_try_bkl_free_ecall(
+bool ipc_try_bkl_free_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap;
+    const struct bootstrap_control_state *bootstrap;
     const struct vm_handoff_state *vm;
     const struct micros_frame_ownership *ledger;
     struct micros_kernel_objects *objects;
@@ -556,11 +556,11 @@ bool micros_ipc_try_bkl_free_ecall(
         || hart == NULL
         || frame == NULL
         || (
-            frame->a7 != MICROS_IPC_ABI_NOTIFY
-            && frame->a7 != MICROS_IPC_ABI_REPLY
-            && frame->a7 != MICROS_IPC_ABI_SENDNB
-            && frame->a7 != MICROS_IPC_ABI_SEND
-            && frame->a7 != MICROS_IPC_ABI_RECEIVE
+            frame->a7 != IPC_ABI_NOTIFY
+            && frame->a7 != IPC_ABI_REPLY
+            && frame->a7 != IPC_ABI_SENDNB
+            && frame->a7 != IPC_ABI_SEND
+            && frame->a7 != IPC_ABI_RECEIVE
         )
     ) {
         return false;
@@ -569,10 +569,10 @@ bool micros_ipc_try_bkl_free_ecall(
     vm = vm_handoff_runtime_state();
     ledger = frame_ownership_runtime_ledger();
     objects = kernel_object_runtime_authoritative_registry();
-    registry = micros_ipc_runtime_authoritative_registry();
+    registry = ipc_runtime_authoritative_registry();
     if (
         bootstrap == NULL
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || vm == NULL
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || ledger == NULL
@@ -587,7 +587,7 @@ bool micros_ipc_try_bkl_free_ecall(
         return false;
     }
     cur = hart->current_thread;
-    if (cur.generation == 0U || cur.slot >= MICROS_THREAD_CAPACITY) {
+    if (cur.generation == 0U || cur.slot >= THREAD_CAPACITY) {
         return false;
     }
     thread = &objects->threads[cur.slot];
@@ -597,26 +597,26 @@ bool micros_ipc_try_bkl_free_ecall(
         || thread->syscall_trace_flags != 0U
         || thread->signal_frame_pending
         || thread->owner.generation == 0U
-        || thread->owner.slot >= MICROS_PROCESS_CAPACITY
+        || thread->owner.slot >= PROCESS_CAPACITY
     ) {
         return false;
     }
     process = thread->owner;
 
     switch (frame->a7) {
-    case MICROS_IPC_ABI_NOTIFY:
+    case IPC_ABI_NOTIFY:
         handled = ipc_fast_notify(registry, objects, hart, hh.slot, cur, frame);
         break;
-    case MICROS_IPC_ABI_REPLY:
+    case IPC_ABI_REPLY:
         handled = ipc_fast_reply(registry, objects, hart, hh.slot, cur, process, frame);
         break;
-    case MICROS_IPC_ABI_SENDNB:
+    case IPC_ABI_SENDNB:
         handled = ipc_fast_send(registry, objects, hart, hh.slot, cur, process, frame, true);
         break;
-    case MICROS_IPC_ABI_SEND:
+    case IPC_ABI_SEND:
         handled = ipc_fast_send(registry, objects, hart, hh.slot, cur, process, frame, false);
         break;
-    case MICROS_IPC_ABI_RECEIVE:
+    case IPC_ABI_RECEIVE:
         handled = ipc_fast_receive_notification(registry, objects, cur, process, frame);
         break;
     default:

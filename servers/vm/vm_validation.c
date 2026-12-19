@@ -347,8 +347,8 @@ static bool vm_core_transaction_header_is_canonical(
         || transaction->executable_size
             > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
         || transaction->request_size
-            < MICROS_SPAWN_REQUEST_SIZE_MIN
-        || transaction->request_size > MICROS_SPAWN_REQUEST_SIZE_MAX
+            < SPAWN_REQUEST_SIZE_MIN
+        || transaction->request_size > SPAWN_REQUEST_SIZE_MAX
         || transaction->elf_plan.page_count
             < MICROS_APPLICATION_IMAGE_PAGE_MIN
         || transaction->elf_plan.page_count

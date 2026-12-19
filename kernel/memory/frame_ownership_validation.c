@@ -14,7 +14,7 @@ static enum frame_ownership_error validate_process_chain(
     uint64_t *count
 )
 {
-    struct micros_process_frame_index index;
+    struct process_frame_index index;
     struct frame_owner_links links;
     struct frame_owner owner;
     uint32_t node;
@@ -24,7 +24,7 @@ static enum frame_ownership_error validate_process_chain(
     uint64_t matched = 0;
     enum frame_ownership_error error;
 
-    if (slot >= MICROS_PROCESS_CAPACITY) {
+    if (slot >= PROCESS_CAPACITY) {
         return FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
     index = ownership->process_frames[slot];
@@ -89,7 +89,7 @@ static bool index_storage_is_valid(
     if (expected_owned > ownership->managed_frame_count) {
         return false;
     }
-    for (slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
+    for (slot = 0; slot < PROCESS_CAPACITY; ++slot) {
         if (
             validate_process_chain(ownership, slot, 0, false, &count)
                 != FRAME_OWNERSHIP_OK

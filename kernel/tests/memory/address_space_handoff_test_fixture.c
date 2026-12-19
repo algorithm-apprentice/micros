@@ -423,7 +423,7 @@ bool handoff_test_scheduler_state_valid(
             !after_return
             || (
                 hart->accounting_owner
-                    == MICROS_SCHEDULER_ACCOUNTING_THREAD
+                    == SCHEDULER_ACCOUNTING_THREAD
                 && hart->accounted_thread.slot
                     == fixture->threads[actor].slot
                 && hart->accounted_thread.generation

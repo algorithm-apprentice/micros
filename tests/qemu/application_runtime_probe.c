@@ -15,7 +15,7 @@ static bool text_is_equal(const char *actual, const char *expected)
     if (actual == NULL) {
         return false;
     }
-    for (index = 0; index < MICROS_SPAWN_STRING_SIZE_MAX; ++index) {
+    for (index = 0; index < SPAWN_STRING_SIZE_MAX; ++index) {
         if (actual[index] != expected[index]) {
             return false;
         }
@@ -28,11 +28,11 @@ static bool text_is_equal(const char *actual, const char *expected)
 
 int micros_application_main(int argc, char *argv[], char *envp[])
 {
-    const micros_endpoint_t pm_endpoint =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS)
+    const endpoint_t pm_endpoint =
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS)
         | (MICROS_PM_TEST_PM_SERVICE_ID - 1);
-    const micros_endpoint_t metadata_peer =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS)
+    const endpoint_t metadata_peer =
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS)
         | (MICROS_PM_TEST_PROBE_SERVICE_ID - 1);
     uint64_t gp;
     uint64_t tp;

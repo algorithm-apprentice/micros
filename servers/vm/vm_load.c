@@ -60,7 +60,7 @@ static bool prepare_source_shape_is_valid(
         && executable_header_size != 0
         && executable_size != 0
         && executable_header_size <= executable_size
-        && request_size >= MICROS_SPAWN_REQUEST_SIZE_MIN
+        && request_size >= SPAWN_REQUEST_SIZE_MIN
         && (!header_is_staged || executable_header_size <= sizeof(state->executable_header))
         && (!request_is_staged || request_size <= sizeof(state->request_bytes))
         && (
@@ -93,7 +93,7 @@ static enum vm_core_error prepare_binary_plans(
     if (executable_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX) {
         return vm_core_prepare_failure(state, VM_CORE_ERROR_TOO_BIG);
     }
-    if (request_size > MICROS_SPAWN_REQUEST_SIZE_MAX) {
+    if (request_size > SPAWN_REQUEST_SIZE_MAX) {
         return vm_core_prepare_failure(state, VM_CORE_ERROR_REQUEST);
     }
     switch (vm_elf_plan_header(
@@ -402,8 +402,8 @@ enum vm_core_error vm_fork_load_plan(
     enum vm_core_error error;
     size_t index;
 
-    if (state == NULL || plan == NULL || parent_endpoint == MICROS_ENDPOINT_NONE
-        || parent_endpoint == MICROS_ENDPOINT_ANY) {
+    if (state == NULL || plan == NULL || parent_endpoint == ENDPOINT_NONE
+        || parent_endpoint == ENDPOINT_ANY) {
         return VM_CORE_ERROR_ARGUMENT;
     }
     error = vm_core_state_is_initialized(state);
@@ -489,7 +489,7 @@ bool vm_state_is_frozen_fork_child(
     if (state == NULL) {
         return false;
     }
-    slot = application & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+    slot = application & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
     if (slot >= VM_MAPPING_RECORD_CAPACITY) {
         return false;
     }
@@ -498,7 +498,7 @@ bool vm_state_is_frozen_fork_child(
         && state->transaction.fork_parent_load_token != 0
         && slot == state->transaction.process.slot
         && mapping->phase == VM_MAPPING_RECORD_FROZEN
-        && mapping->process_generation == (application >> MICROS_ENDPOINT_SLOT_BITS)
+        && mapping->process_generation == (application >> ENDPOINT_SLOT_BITS)
         && state->file_pages[slot] == 0;
 }
 

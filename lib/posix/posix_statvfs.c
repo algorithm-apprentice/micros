@@ -62,7 +62,7 @@ int fstatvfs(int fildes, struct statvfs *buf)
     struct micros_application_client *client;
     int slot = -1;
 
-    if (fildes < 0 || fildes >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fildes < 0 || fildes >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (buf == NULL) {

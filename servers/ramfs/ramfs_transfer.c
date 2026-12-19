@@ -4,7 +4,7 @@ enum ramfs_copy_result ramfs_copy_grant(
     const struct micros_ramfs_state *state,
     const struct micros_ramfs_io *io,
     enum ramfs_copy_direction direction,
-    micros_grant_t grant,
+    grant_t grant,
     uint64_t grant_offset,
     uint8_t *local,
     size_t length

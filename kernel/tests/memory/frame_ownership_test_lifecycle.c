@@ -34,7 +34,7 @@ bool frame_ownership_test_prepare_process_generations(
 )
 {
     if (
-        micros_process_create(
+        process_create(
             context->objects,
             &context->stale_process
         ) != KERNEL_OBJECT_OK
@@ -42,7 +42,7 @@ bool frame_ownership_test_prepare_process_generations(
             context->objects,
             context->stale_process
         ) != KERNEL_OBJECT_OK
-        || micros_process_create(
+        || process_create(
             context->objects,
             &context->replacement_process
         ) != KERNEL_OBJECT_OK
@@ -50,7 +50,7 @@ bool frame_ownership_test_prepare_process_generations(
             != context->stale_process.slot
         || context->replacement_process.generation
             != context->stale_process.generation + 1
-        || micros_process_create(
+        || process_create(
             context->objects,
             &context->second_process
         ) != KERNEL_OBJECT_OK
@@ -63,19 +63,19 @@ bool frame_ownership_test_prepare_process_generations(
             1,
             1
         ) != KERNEL_OBJECT_OK
-        || micros_process_create(
+        || process_create(
             &context->substitute_objects,
             &context->substitute_stale_process
         ) != KERNEL_OBJECT_OK
-        || micros_process_release(
+        || process_release(
             &context->substitute_objects,
             context->substitute_stale_process
         ) != KERNEL_OBJECT_OK
-        || micros_process_create(
+        || process_create(
             &context->substitute_objects,
             &context->substitute_replacement_process
         ) != KERNEL_OBJECT_OK
-        || micros_process_create(
+        || process_create(
             &context->substitute_objects,
             &context->substitute_second_process
         ) != KERNEL_OBJECT_OK

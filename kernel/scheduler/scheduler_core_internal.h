@@ -1,5 +1,5 @@
-#ifndef MICROS_SCHEDULER_CORE_INTERNAL_H
-#define MICROS_SCHEDULER_CORE_INTERNAL_H
+#ifndef SCHEDULER_CORE_INTERNAL_H
+#define SCHEDULER_CORE_INTERNAL_H
 
 #include "micros/scheduler_core.h"
 
@@ -35,7 +35,7 @@ bool scheduler_core_thread_is_current(
 );
 
 enum kernel_object_error
-micros_thread_scheduler_admit_preflight(
+thread_scheduler_admit_preflight(
     const struct micros_kernel_objects *objects,
     struct micros_hart_handle hart,
     struct micros_thread_handle thread,
@@ -43,7 +43,7 @@ micros_thread_scheduler_admit_preflight(
     uint64_t quantum_counter_ticks
 );
 
-void micros_thread_scheduler_commit_admit_prevalidated(
+void thread_scheduler_commit_admit_prevalidated(
     struct micros_kernel_objects *objects,
     struct micros_hart_handle hart,
     struct micros_thread_handle thread,
@@ -53,47 +53,47 @@ void micros_thread_scheduler_commit_admit_prevalidated(
 );
 
 enum kernel_object_error
-micros_scheduler_preflight_current_ipc(
+scheduler_preflight_current_ipc(
     const struct micros_kernel_objects *objects,
     struct micros_hart_handle hart
 );
 
-void micros_scheduler_apply_return_plan(
+void scheduler_apply_return_plan(
     struct micros_kernel_objects *objects,
-    const struct micros_scheduler_return_plan *plan
+    const struct scheduler_return_plan *plan
 );
 
-struct micros_scheduler_ipc_transition {
+struct scheduler_ipc_transition {
     struct micros_thread_handle handle;
     uint32_t clear_flags;
     uint32_t set_flags;
 };
 
-enum kernel_object_error micros_scheduler_prepare_ipc_wake(
+enum kernel_object_error scheduler_prepare_ipc_wake(
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
     uint32_t clear_flag,
-    struct micros_scheduler_ipc_wake_plan *plan
+    struct scheduler_ipc_wake_plan *plan
 );
 
-void micros_scheduler_commit_ipc_wake_prevalidated(
+void scheduler_commit_ipc_wake_prevalidated(
     struct micros_kernel_objects *objects,
-    struct micros_scheduler_ipc_wake_plan *plan
+    struct scheduler_ipc_wake_plan *plan
 );
 
-enum kernel_object_error micros_scheduler_commit_ipc_transitions(
+enum kernel_object_error scheduler_commit_ipc_transitions(
     struct micros_kernel_objects *objects,
-    const struct micros_scheduler_ipc_transition *requests,
+    const struct scheduler_ipc_transition *requests,
     size_t request_count
 );
 
-enum kernel_object_error micros_scheduler_commit_ipc_wake(
+enum kernel_object_error scheduler_commit_ipc_wake(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
     uint32_t clear_flag
 );
 
-enum kernel_object_error micros_scheduler_commit_ipc_wake_pair(
+enum kernel_object_error scheduler_commit_ipc_wake_pair(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle first_thread,
     uint32_t first_clear_flag,
@@ -101,21 +101,21 @@ enum kernel_object_error micros_scheduler_commit_ipc_wake_pair(
     uint32_t second_clear_flag
 );
 
-enum kernel_object_error micros_scheduler_commit_ipc_call_delivery(
+enum kernel_object_error scheduler_commit_ipc_call_delivery(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle caller,
     struct micros_thread_handle receiver
 );
 
 enum kernel_object_error
-micros_scheduler_commit_ipc_reply_receive_wait(
+scheduler_commit_ipc_reply_receive_wait(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle caller,
     struct micros_thread_handle replier
 );
 
 enum kernel_object_error
-micros_scheduler_commit_ipc_reply_receive_delivery(
+scheduler_commit_ipc_reply_receive_delivery(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle caller,
     struct micros_thread_handle replier,

@@ -1,7 +1,7 @@
 #include "tests/qemu/ramfs_service_vfs_internal.h"
 
 static void vfs_initialize_ramfs_request(
-    struct micros_ipc_message *message,
+    struct ipc_message *message,
     uint32_t type,
     uint32_t version
 )
@@ -13,7 +13,7 @@ static void vfs_initialize_ramfs_request(
 
 static bool vfs_ramfs_result_matches(
     struct vfs_service_fixture *fixture,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     uint32_t request_type,
     struct vfs_ramfs_result *result
 )
@@ -56,28 +56,28 @@ static bool vfs_ramfs_result_matches(
 
 static bool vfs_call_ramfs(
     struct vfs_service_fixture *fixture,
-    struct micros_ipc_message *message,
+    struct ipc_message *message,
     uint32_t request_type,
     struct vfs_ramfs_result *result
 )
 {
     return (
         micros_runtime_call(fixture->vfs_ramfs_endpoint, message)
-            == MICROS_SYSCALL_ABI_OK
+            == SYSCALL_ABI_OK
         && vfs_ramfs_result_matches(fixture, message, request_type, result)
     );
 }
 
 static bool vfs_call_ramfs_with_grant(
     struct vfs_service_fixture *fixture,
-    struct micros_ipc_message *message,
+    struct ipc_message *message,
     uint32_t request_type,
     size_t grant_field_offset,
     uint32_t permissions,
     struct vfs_ramfs_result *result
 )
 {
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     bool call_ok;
     bool revoke_ok;
 
@@ -88,14 +88,14 @@ static bool vfs_call_ramfs_with_grant(
             sizeof(fixture->vfs_ramfs_buffer),
             permissions,
             &grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
     vfs_write_u32_le(&message->payload[grant_field_offset], grant);
     call_ok = vfs_call_ramfs(fixture, message, request_type, result);
     revoke_ok = (
-        micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK
+        micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK
     );
     return call_ok && revoke_ok;
 }
@@ -118,7 +118,7 @@ bool vfs_mount(
     uint64_t *root
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct vfs_ramfs_result result;
 
     vfs_initialize_ramfs_request(
@@ -157,7 +157,7 @@ bool vfs_lookup(
     struct vfs_ramfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         path == NULL
@@ -181,7 +181,7 @@ bool vfs_lookup(
         &message,
         RAMFS_MESSAGE_LOOKUP,
         24,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         result
     );
 }
@@ -196,7 +196,7 @@ bool vfs_create_node(
     struct vfs_ramfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         name == NULL
@@ -221,7 +221,7 @@ bool vfs_create_node(
         &message,
         type,
         20,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         result
     );
 }
@@ -236,7 +236,7 @@ bool vfs_transfer(
     struct vfs_ramfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     vfs_initialize_ramfs_request(
         &message,
@@ -265,7 +265,7 @@ bool vfs_transfer_without_grant(
     struct vfs_ramfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     vfs_initialize_ramfs_request(
         &message,
@@ -274,7 +274,7 @@ bool vfs_transfer_without_grant(
     );
     vfs_write_u64_le(&message.payload[8], node);
     vfs_write_u64_le(&message.payload[16], file_offset);
-    vfs_write_u32_le(&message.payload[24], MICROS_GRANT_NONE);
+    vfs_write_u32_le(&message.payload[24], GRANT_NONE);
     vfs_write_u32_le(&message.payload[28], count);
     return vfs_call_ramfs(fixture, &message, type, result);
 }
@@ -286,7 +286,7 @@ bool vfs_getdent(
     struct vfs_ramfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     vfs_fill_bytes(
         fixture->vfs_ramfs_buffer,
@@ -309,7 +309,7 @@ bool vfs_getdent(
         &message,
         RAMFS_MESSAGE_GETDENTS,
         24,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         result
     );
 }
@@ -321,7 +321,7 @@ bool vfs_putnode(
     enum ramfs_result expected
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct vfs_ramfs_result result;
 
     vfs_initialize_ramfs_request(
@@ -348,7 +348,7 @@ bool vfs_malformed_version_is_exact(
     uint64_t root
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct vfs_ramfs_result result;
 
     vfs_initialize_ramfs_request(

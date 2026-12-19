@@ -44,11 +44,11 @@ int main(void)
         },
         {
             "seeded two-hart model",
-            micros_scheduler_model_test_run,
+            scheduler_model_test_run,
         },
         {
             "current IPC scheduler guard",
-            micros_ipc_current_guard_test_run,
+            ipc_current_guard_test_run,
         },
     };
     size_t index;

@@ -26,12 +26,12 @@
 struct validation_fixture {
     struct micros_bootstrap_manifest manifest;
     struct micros_bootstrap_expected_service expected[2];
-    struct micros_bootstrap_image_info images[2];
+    struct bootstrap_image_info images[2];
     struct micros_privilege_profile profiles[2];
 };
 
 void bootstrap_manifest_test_set_name(
-    char output[MICROS_BOOTSTRAP_NAME_SIZE],
+    char output[BOOTSTRAP_NAME_SIZE],
     const char *name
 );
 struct micros_privilege_profile bootstrap_manifest_test_profile(
@@ -47,7 +47,7 @@ void bootstrap_manifest_test_initialize_validation_fixture(
 bool bootstrap_manifest_test_expect_validation_error(
     const struct validation_fixture *fixture,
     uint64_t available_pages,
-    enum micros_bootstrap_error expected_error
+    enum bootstrap_error expected_error
 );
 
 bool test_manifest_contract(void);

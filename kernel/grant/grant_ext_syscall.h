@@ -3,11 +3,11 @@
 
 #include "kernel/trap/syscall.h"
 
-enum micros_syscall_return micros_grant_ext_handle_captured_user_ecall(
+enum micros_syscall_return grant_ext_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
-    const struct micros_syscall_arguments *arguments
+    const struct syscall_arguments *arguments
 );
 
 #endif

@@ -8,7 +8,7 @@
 #include "micros/signal.h"
 
 static bool application_client_pm_result_is_valid(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     uint32_t request_type,
     uint64_t selected_pid,
     struct micros_application_pm_result *result
@@ -125,9 +125,9 @@ application_client_pm_image_call(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_pm_result candidate;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     enum micros_application_client_error error;
     bool revoked;
 
@@ -137,10 +137,10 @@ application_client_pm_image_call(
             micros_application_pm_endpoint,
             (uintptr_t)client->page,
             request_size,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &grant
-        ) != MICROS_SYSCALL_ABI_OK
-        || grant == MICROS_GRANT_NONE
+        ) != SYSCALL_ABI_OK
+        || grant == GRANT_NONE
     ) {
         application_client_clear(
             client->page,
@@ -149,7 +149,7 @@ application_client_pm_image_call(
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
     application_client_pin_buffer(
-        (uintptr_t)client->page, request_size, MICROS_GRANT_PERMISSION_READ
+        (uintptr_t)client->page, request_size, GRANT_PERMISSION_READ
     );
     message.type = message_type;
     application_client_write_u32(
@@ -162,7 +162,7 @@ application_client_pm_image_call(
     application_client_write_u32(&message.payload[16], extra_u32);
     error = application_client_pm_call(&message);
     revoked = micros_runtime_grant_revoke(grant)
-        == MICROS_SYSCALL_ABI_OK;
+        == SYSCALL_ABI_OK;
     application_client_clear(client->page, sizeof(client->page));
     if (!revoked) {
         return MICROS_APPLICATION_CLIENT_ERROR_INVARIANT;
@@ -195,13 +195,13 @@ enum micros_application_client_error micros_application_spawn(
     size_t argument_count,
     const char *const environment[],
     size_t environment_count,
-    const struct micros_spawn_descriptor_action *descriptor_actions,
+    const struct spawn_descriptor_action *descriptor_actions,
     size_t descriptor_action_count,
     struct micros_application_pm_result *result
 )
 {
     size_t request_size;
-    enum micros_spawn_request_build_error build_error;
+    enum spawn_request_build_error build_error;
 
     if (client == NULL || result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -218,7 +218,7 @@ enum micros_application_client_error micros_application_spawn(
         descriptor_action_count,
         &request_size
     );
-    if (build_error != MICROS_SPAWN_REQUEST_BUILD_OK) {
+    if (build_error != SPAWN_REQUEST_BUILD_OK) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     return application_client_pm_image_call(
@@ -242,7 +242,7 @@ enum micros_application_client_error micros_application_exec(
 )
 {
     size_t request_size;
-    enum micros_spawn_request_build_error build_error;
+    enum spawn_request_build_error build_error;
 
     if (client == NULL || result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -259,7 +259,7 @@ enum micros_application_client_error micros_application_exec(
         0,
         &request_size
     );
-    if (build_error != MICROS_SPAWN_REQUEST_BUILD_OK) {
+    if (build_error != SPAWN_REQUEST_BUILD_OK) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     return application_client_pm_image_call(
@@ -283,7 +283,7 @@ enum micros_application_client_error micros_application_fexec(
 )
 {
     size_t request_size;
-    enum micros_spawn_request_build_error build_error;
+    enum spawn_request_build_error build_error;
 
     if (client == NULL || result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -300,7 +300,7 @@ enum micros_application_client_error micros_application_fexec(
         0,
         &request_size
     );
-    if (build_error != MICROS_SPAWN_REQUEST_BUILD_OK) {
+    if (build_error != SPAWN_REQUEST_BUILD_OK) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     return application_client_pm_image_call(
@@ -314,7 +314,7 @@ enum micros_application_client_error micros_application_fexec(
 }
 
 static bool application_client_pm_fork_result_is_valid(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct micros_application_pm_result *result,
     uint64_t *child_self_pid
 )
@@ -369,7 +369,7 @@ enum micros_application_client_error micros_application_fork(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_pm_result candidate;
     uint64_t child_self_pid = 0;
     enum micros_application_client_error error;
@@ -406,7 +406,7 @@ enum micros_application_client_error micros_application_wait(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_pm_result candidate;
     enum micros_application_client_error error;
 
@@ -437,7 +437,7 @@ enum micros_application_client_error micros_application_wait(
 }
 
 static bool application_client_process_list_message(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     enum micros_pm_result *result,
     uint32_t *record_count
 )
@@ -497,9 +497,9 @@ static enum micros_application_client_error application_client_fetch_process_lis
     uint32_t *record_count_out
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     enum micros_pm_result service_result;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     enum micros_application_client_error error;
     uint32_t record_count;
     bool revoked;
@@ -510,15 +510,15 @@ static enum micros_application_client_error application_client_fetch_process_lis
             micros_application_pm_endpoint,
             (uintptr_t)client->page,
             sizeof(client->page),
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &grant
-        ) != MICROS_SYSCALL_ABI_OK
-        || grant == MICROS_GRANT_NONE
+        ) != SYSCALL_ABI_OK
+        || grant == GRANT_NONE
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
     application_client_pin_buffer(
-        (uintptr_t)client->page, sizeof(client->page), MICROS_GRANT_PERMISSION_WRITE
+        (uintptr_t)client->page, sizeof(client->page), GRANT_PERMISSION_WRITE
     );
     application_client_clear(&message, sizeof(message));
     message.type = PM_MESSAGE_PROCESS_LIST;
@@ -534,7 +534,7 @@ static enum micros_application_client_error application_client_fetch_process_lis
     );
     error = application_client_pm_call(&message);
     revoked = micros_runtime_grant_revoke(grant)
-        == MICROS_SYSCALL_ABI_OK;
+        == SYSCALL_ABI_OK;
     if (!revoked) {
         application_client_clear(client->page, sizeof(client->page));
         return MICROS_APPLICATION_CLIENT_ERROR_INVARIANT;
@@ -694,7 +694,7 @@ enum micros_application_client_error micros_application_wait_flags(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_pm_result candidate;
     enum micros_application_client_error error;
 
@@ -736,7 +736,7 @@ enum micros_application_client_error micros_application_waitid(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_pm_result candidate;
     enum micros_application_client_error error;
     uint32_t wire_flags = flags | PM_WAIT_WAITID;
@@ -793,11 +793,11 @@ enum micros_application_client_error micros_application_kill(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_pm_result candidate;
     enum micros_application_client_error error;
 
-    if (result == NULL || signo > MICROS_SIGNAL_MAX) {
+    if (result == NULL || signo > SIGNAL_MAX) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_clear(&message, sizeof(message));
@@ -819,13 +819,13 @@ enum micros_application_client_error micros_application_kill(
 enum micros_application_client_error micros_application_sigaction(
     uint32_t signo,
     uint32_t disposition,
-    micros_signal_handler_t handler,
+    signal_handler_t handler,
     uint64_t sa_mask,
     uint32_t sa_flags,
     struct micros_application_sigaction_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_sigaction_result candidate;
     enum micros_application_client_error error;
     int32_t service_result;
@@ -834,10 +834,10 @@ enum micros_application_client_error micros_application_sigaction(
 
     if (
         result == NULL
-        || !micros_signal_is_valid(signo)
+        || !signal_is_valid(signo)
         || (sa_flags & ~(MICROS_SA_DEFINED_MASK | PM_SIGACTION_QUERY_ONLY)) != 0
         || disposition > MICROS_SIG_CATCH
-        || (sa_mask & ~MICROS_SIGNAL_ALL_MASK) != 0
+        || (sa_mask & ~SIGNAL_ALL_MASK) != 0
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
@@ -907,7 +907,7 @@ enum micros_application_client_error micros_application_sigaction(
     } else if (
         (candidate.flags & ~MICROS_SA_DEFINED_MASK) != 0
         || candidate.disposition > MICROS_SIG_CATCH
-        || (candidate.mask & ~MICROS_SIGNAL_ALL_MASK) != 0
+        || (candidate.mask & ~SIGNAL_ALL_MASK) != 0
         || (candidate.disposition != MICROS_SIG_CATCH
             && (candidate.handler_pc != 0
                 || candidate.restorer_pc != 0
@@ -925,7 +925,7 @@ enum micros_application_client_error micros_application_sigprocmask(
     struct micros_application_sigprocmask_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_sigprocmask_result candidate;
     enum micros_application_client_error error;
     int32_t service_result;
@@ -933,7 +933,7 @@ enum micros_application_client_error micros_application_sigprocmask(
     if (
         result == NULL
         || how > MICROS_SIG_SETMASK
-        || (mask & ~MICROS_SIGNAL_ALL_MASK) != 0
+        || (mask & ~SIGNAL_ALL_MASK) != 0
         || (how == MICROS_SIG_QUERY && mask != 0)
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -970,8 +970,8 @@ enum micros_application_client_error micros_application_sigprocmask(
             return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
         }
     } else if (
-        (candidate.old_mask & ~MICROS_SIGNAL_ALL_MASK) != 0
-        || (candidate.pending_mask & ~MICROS_SIGNAL_ALL_MASK) != 0
+        (candidate.old_mask & ~SIGNAL_ALL_MASK) != 0
+        || (candidate.pending_mask & ~SIGNAL_ALL_MASK) != 0
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
@@ -984,11 +984,11 @@ enum micros_application_client_error micros_application_sigsuspend(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_pm_result candidate;
     enum micros_application_client_error error;
 
-    if (result == NULL || (mask & ~MICROS_SIGNAL_ALL_MASK) != 0) {
+    if (result == NULL || (mask & ~SIGNAL_ALL_MASK) != 0) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_clear(&message, sizeof(message));
@@ -1018,14 +1018,14 @@ enum micros_application_client_error micros_application_sigqueue(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_pm_result candidate;
     enum micros_application_client_error error;
 
     if (
         result == NULL
         || target_pid == 0
-        || (signo != 0 && !micros_signal_is_valid(signo))
+        || (signo != 0 && !signal_is_valid(signo))
         || !micros_si_code_is_valid(si_code)
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1060,14 +1060,14 @@ enum micros_application_client_error micros_application_sigtimedwait(
     struct micros_application_sigwait_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_sigwait_result candidate;
     enum micros_application_client_error error;
     int32_t service_result;
 
     if (
         result == NULL
-        || (wait_set & ~MICROS_SIGNAL_ALL_MASK) != 0
+        || (wait_set & ~SIGNAL_ALL_MASK) != 0
         || (!has_timeout && (timeout_sec != 0 || timeout_nsec != 0))
         || (has_timeout
             && (timeout_nsec >= MICROS_CLOCK_NS_PER_SEC
@@ -1111,7 +1111,7 @@ enum micros_application_client_error micros_application_sigtimedwait(
         candidate.si_uid = application_client_read_u32(&message.payload[24]);
         candidate.si_value = application_client_read_u64(&message.payload[32]);
         if (
-            !micros_signal_is_valid(candidate.signo)
+            !signal_is_valid(candidate.signo)
             || !micros_si_code_is_valid(candidate.si_code)
             || application_client_read_u32(&message.payload[28]) != 0
         ) {
@@ -1126,14 +1126,14 @@ enum micros_application_client_error micros_application_sigtimedwait(
 
 void micros_application_sigreturn(uintptr_t frame_sp)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     application_client_clear(&message, sizeof(message));
     message.type = PM_MESSAGE_SIGRETURN;
     application_client_write_u32(&message.payload[0], PM_PROTOCOL_VERSION);
     application_client_write_u64(&message.payload[8], (uint64_t)frame_sp);
     application_client_pin_buffer(
-        frame_sp, sizeof(struct micros_signal_frame), MICROS_GRANT_PERMISSION_READ
+        frame_sp, sizeof(struct signal_frame), GRANT_PERMISSION_READ
     );
     (void)application_client_pm_call(&message);
     __builtin_trap();
@@ -1155,7 +1155,7 @@ void micros_application_sigreturn_trampoline(void)
 #endif
 
 static enum micros_application_client_error application_client_pm_job_call(
-    struct micros_ipc_message *message,
+    struct ipc_message *message,
     struct micros_application_pm_result *result
 )
 {
@@ -1180,7 +1180,7 @@ enum micros_application_client_error micros_application_setpgid(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1198,7 +1198,7 @@ enum micros_application_client_error micros_application_getpgid(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1214,7 +1214,7 @@ enum micros_application_client_error micros_application_setsid(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1230,7 +1230,7 @@ enum micros_application_client_error micros_application_getsid(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1247,7 +1247,7 @@ static enum micros_application_client_error call_terminal_descriptor(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1279,7 +1279,7 @@ enum micros_application_client_error micros_application_tcsetpgrp(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1298,9 +1298,9 @@ enum micros_application_client_error micros_application_kill_group(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
-    if (result == NULL || signo > MICROS_SIGNAL_MAX) {
+    if (result == NULL || signo > SIGNAL_MAX) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_clear(&message, sizeof(message));
@@ -1317,9 +1317,9 @@ enum micros_application_client_error micros_application_kill_all(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
-    if (result == NULL || signo > MICROS_SIGNAL_MAX) {
+    if (result == NULL || signo > SIGNAL_MAX) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_clear(&message, sizeof(message));
@@ -1346,7 +1346,7 @@ enum micros_application_client_error micros_application_getcred(
     struct micros_application_cred_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_cred_result candidate;
     enum micros_application_client_error error;
     int32_t service_result;
@@ -1403,7 +1403,7 @@ static enum micros_application_client_error application_client_pm_setid(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1512,7 +1512,7 @@ enum micros_application_client_error micros_application_getgroups(
     struct micros_application_groups_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_groups_result candidate;
     enum micros_application_client_error error;
     int32_t service_result;
@@ -1568,7 +1568,7 @@ enum micros_application_client_error micros_application_setgroups(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL || count > MICROS_CRED_GROUPS_MAX || (count > 0 && groups == NULL)) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1585,7 +1585,7 @@ enum micros_application_client_error micros_application_setgroups(
 }
 
 static enum micros_application_client_error application_client_pm_time_call(
-    struct micros_ipc_message *message,
+    struct ipc_message *message,
     struct micros_application_time_result *result
 )
 {
@@ -1640,7 +1640,7 @@ enum micros_application_client_error micros_application_clock_gettime(
     struct micros_application_time_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL || !application_clock_id_is_valid(clock_id)) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1660,7 +1660,7 @@ enum micros_application_client_error micros_application_clock_settime(
     struct micros_application_time_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         result == NULL
@@ -1686,7 +1686,7 @@ enum micros_application_client_error micros_application_clock_getres(
     struct micros_application_time_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL || !application_clock_id_is_valid(clock_id)) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1704,7 +1704,7 @@ enum micros_application_client_error micros_application_clock_getcpuclockid(
     struct micros_application_time_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL || pid > MICROS_CLOCK_ID_MASK) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1725,7 +1725,7 @@ enum micros_application_client_error micros_application_clock_nanosleep(
     struct micros_application_time_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         result == NULL
@@ -1761,7 +1761,7 @@ enum micros_application_client_error micros_application_alarm(
     struct micros_application_time_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     enum micros_application_client_error error;
 
     if (result == NULL) {
@@ -1795,7 +1795,7 @@ enum micros_application_client_error micros_application_setitimer(
     struct micros_application_time_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         result == NULL
@@ -1820,7 +1820,7 @@ enum micros_application_client_error micros_application_getitimer(
     struct micros_application_time_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL || which > MICROS_ITIMER_PROF) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1840,12 +1840,12 @@ enum micros_application_client_error micros_application_timer_create_sival(
     struct micros_application_time_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         result == NULL
         || (clock_id != MICROS_CLOCK_REALTIME && clock_id != MICROS_CLOCK_MONOTONIC)
-        || (signo != 0 && signo != TIMER_SIGEV_NONE && !micros_signal_is_valid(signo))
+        || (signo != 0 && signo != TIMER_SIGEV_NONE && !signal_is_valid(signo))
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
@@ -1876,7 +1876,7 @@ enum micros_application_client_error micros_application_timer_settime(
     struct micros_application_time_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         result == NULL
@@ -1904,7 +1904,7 @@ enum micros_application_client_error micros_application_timer_gettime(
     struct micros_application_time_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL || timer_id == 0 || timer_id > UINT16_MAX) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1922,7 +1922,7 @@ enum micros_application_client_error micros_application_timer_getoverrun(
     struct micros_application_time_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL || timer_id == 0 || timer_id > UINT16_MAX) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1940,7 +1940,7 @@ enum micros_application_client_error micros_application_timer_delete(
     struct micros_application_time_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL || timer_id == 0 || timer_id > UINT16_MAX) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1960,10 +1960,10 @@ enum micros_application_client_error micros_application_wait_rusage(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_pm_result candidate;
     struct pm_rusage_snapshot local_rusage;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     enum micros_application_client_error error;
     uint32_t wire_flags = flags & ~(uint32_t)PM_WAIT_RUSAGE;
 
@@ -1979,15 +1979,15 @@ enum micros_application_client_error micros_application_wait_rusage(
             micros_application_pm_endpoint,
             (uintptr_t)&local_rusage,
             sizeof(local_rusage),
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &grant
-        ) != MICROS_SYSCALL_ABI_OK
-        || grant == MICROS_GRANT_NONE
+        ) != SYSCALL_ABI_OK
+        || grant == GRANT_NONE
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
     application_client_pin_buffer(
-        (uintptr_t)&local_rusage, sizeof(local_rusage), MICROS_GRANT_PERMISSION_WRITE
+        (uintptr_t)&local_rusage, sizeof(local_rusage), GRANT_PERMISSION_WRITE
     );
     application_client_clear(&message, sizeof(message));
     message.type = PM_MESSAGE_WAIT;
@@ -1996,7 +1996,7 @@ enum micros_application_client_error micros_application_wait_rusage(
     application_client_write_u64(&message.payload[8], selector);
     application_client_write_u32(&message.payload[24], grant);
     error = application_client_pm_call(&message);
-    if (micros_runtime_grant_revoke(grant) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(grant) != SYSCALL_ABI_OK) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
     if (error != MICROS_APPLICATION_CLIENT_OK) {
@@ -2024,9 +2024,9 @@ enum micros_application_client_error micros_application_getrusage(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct pm_rusage_snapshot local_rusage;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     enum micros_application_client_error error;
     int32_t service_result;
 
@@ -2043,15 +2043,15 @@ enum micros_application_client_error micros_application_getrusage(
             micros_application_pm_endpoint,
             (uintptr_t)&local_rusage,
             sizeof(local_rusage),
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &grant
-        ) != MICROS_SYSCALL_ABI_OK
-        || grant == MICROS_GRANT_NONE
+        ) != SYSCALL_ABI_OK
+        || grant == GRANT_NONE
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
     application_client_pin_buffer(
-        (uintptr_t)&local_rusage, sizeof(local_rusage), MICROS_GRANT_PERMISSION_WRITE
+        (uintptr_t)&local_rusage, sizeof(local_rusage), GRANT_PERMISSION_WRITE
     );
     application_client_clear(&message, sizeof(message));
     message.type = PM_MESSAGE_GETRUSAGE;
@@ -2059,7 +2059,7 @@ enum micros_application_client_error micros_application_getrusage(
     application_client_write_u32(&message.payload[4], who);
     application_client_write_u32(&message.payload[8], grant);
     error = application_client_pm_call(&message);
-    if (micros_runtime_grant_revoke(grant) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(grant) != SYSCALL_ABI_OK) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
     if (error != MICROS_APPLICATION_CLIENT_OK) {
@@ -2094,7 +2094,7 @@ enum micros_application_client_error micros_application_times(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     enum micros_application_client_error error;
     int32_t service_result;
 
@@ -2146,7 +2146,7 @@ static enum micros_application_client_error application_client_rlimit_call(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     enum micros_application_client_error error;
     int32_t service_result;
 
@@ -2231,9 +2231,9 @@ enum micros_application_client_error micros_application_ptrace(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_user_context local_regs;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     bool uses_regs = (request == PM_PTRACE_GETREGS || request == PM_PTRACE_SETREGS);
     enum micros_application_client_error error;
     int32_t service_result;
@@ -2243,7 +2243,7 @@ enum micros_application_client_error micros_application_ptrace(
     }
     if (uses_regs) {
         uint32_t perm = request == PM_PTRACE_GETREGS
-            ? MICROS_GRANT_PERMISSION_WRITE : MICROS_GRANT_PERMISSION_READ;
+            ? GRANT_PERMISSION_WRITE : GRANT_PERMISSION_READ;
 
         if (regs_io == NULL) {
             return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -2260,8 +2260,8 @@ enum micros_application_client_error micros_application_ptrace(
                 sizeof(local_regs),
                 perm,
                 &grant
-            ) != MICROS_SYSCALL_ABI_OK
-            || grant == MICROS_GRANT_NONE
+            ) != SYSCALL_ABI_OK
+            || grant == GRANT_NONE
         ) {
             return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
         }
@@ -2278,7 +2278,7 @@ enum micros_application_client_error micros_application_ptrace(
         application_client_write_u32(&message.payload[32], grant);
     }
     error = application_client_pm_call(&message);
-    if (uses_regs && micros_runtime_grant_revoke(grant) != MICROS_SYSCALL_ABI_OK) {
+    if (uses_regs && micros_runtime_grant_revoke(grant) != SYSCALL_ABI_OK) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
     if (error != MICROS_APPLICATION_CLIENT_OK) {
@@ -2318,7 +2318,7 @@ enum micros_application_client_error micros_application_shutdown(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         result == NULL
@@ -2346,9 +2346,9 @@ static enum micros_application_client_error application_client_load_info_flags(
 )
 {
     struct micros_load_info local_info;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_pm_result candidate;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     enum micros_application_client_error error;
     bool revoked;
 
@@ -2361,15 +2361,15 @@ static enum micros_application_client_error application_client_load_info_flags(
             micros_application_pm_endpoint,
             (uintptr_t)&local_info,
             sizeof(local_info),
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &grant
-        ) != MICROS_SYSCALL_ABI_OK
-        || grant == MICROS_GRANT_NONE
+        ) != SYSCALL_ABI_OK
+        || grant == GRANT_NONE
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
     application_client_pin_buffer(
-        (uintptr_t)&local_info, sizeof(local_info), MICROS_GRANT_PERMISSION_WRITE
+        (uintptr_t)&local_info, sizeof(local_info), GRANT_PERMISSION_WRITE
     );
     application_client_clear(&message, sizeof(message));
     message.type = PM_MESSAGE_LOAD_INFO;
@@ -2378,7 +2378,7 @@ static enum micros_application_client_error application_client_load_info_flags(
     application_client_write_u32(&message.payload[8], grant);
     application_client_write_u32(&message.payload[12], LOAD_INFO_SIZE);
     error = application_client_pm_call(&message);
-    revoked = micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK;
+    revoked = micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK;
     if (error != MICROS_APPLICATION_CLIENT_OK) {
         return error;
     }
@@ -2434,7 +2434,7 @@ static enum micros_application_client_error application_client_priority_call(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     enum micros_application_client_error error;
     int32_t service_result;
 
@@ -2524,7 +2524,7 @@ static enum micros_application_client_error application_client_affinity_call(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     enum micros_application_client_error error;
     int32_t service_result;
 
@@ -2622,8 +2622,8 @@ static enum micros_application_client_error application_client_service_call(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    struct ipc_message message;
+    grant_t grant = GRANT_NONE;
     enum micros_application_client_error error;
     int32_t service_result;
     bool revoked;
@@ -2633,15 +2633,15 @@ static enum micros_application_client_error application_client_service_call(
             micros_application_pm_endpoint,
             (uintptr_t)payload_buf,
             payload_len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &grant
-        ) != MICROS_SYSCALL_ABI_OK
-        || grant == MICROS_GRANT_NONE
+        ) != SYSCALL_ABI_OK
+        || grant == GRANT_NONE
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
     application_client_pin_buffer(
-        (uintptr_t)payload_buf, payload_len, MICROS_GRANT_PERMISSION_READ
+        (uintptr_t)payload_buf, payload_len, GRANT_PERMISSION_READ
     );
     application_client_clear(&message, sizeof(message));
     message.type = PM_MESSAGE_SERVICE;
@@ -2653,7 +2653,7 @@ static enum micros_application_client_error application_client_service_call(
     application_client_write_u32(&message.payload[20], arg1);
 
     error = application_client_pm_call(&message);
-    revoked = micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK;
+    revoked = micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK;
     if (error != MICROS_APPLICATION_CLIENT_OK) {
         return error;
     }
@@ -2686,7 +2686,7 @@ static enum micros_application_client_error application_client_service_call(
             status_out->max_restarts = message.payload[26];
             status_out->state_policy = message.payload[27];
             status_out->instance_id = application_client_read_u32(&message.payload[28]);
-            status_out->endpoint = (micros_endpoint_t)application_client_read_u32(&message.payload[32]);
+            status_out->endpoint = (endpoint_t)application_client_read_u32(&message.payload[32]);
         }
     } else if (!application_client_bytes_zero(&message.payload[16], 20)) {
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
@@ -2841,7 +2841,7 @@ enum micros_application_client_error micros_application_pm_sandbox(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     enum micros_application_client_error error;
     int32_t service_result;
 
@@ -2901,7 +2901,7 @@ static enum micros_application_client_error application_client_container_call(
     struct micros_application_pm_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     enum micros_application_client_error error;
     int32_t service_result;
 
@@ -2962,7 +2962,7 @@ static enum micros_application_client_error application_client_container_grant_c
     struct micros_application_pm_result *result
 )
 {
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     enum micros_application_client_error error;
     bool revoked;
 
@@ -2972,8 +2972,8 @@ static enum micros_application_client_error application_client_container_grant_c
     if (
         micros_runtime_grant_create(
             micros_application_pm_endpoint, (uintptr_t)buf, len, perm, &grant
-        ) != MICROS_SYSCALL_ABI_OK
-        || grant == MICROS_GRANT_NONE
+        ) != SYSCALL_ABI_OK
+        || grant == GRANT_NONE
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
     }
@@ -2981,7 +2981,7 @@ static enum micros_application_client_error application_client_container_grant_c
     error = application_client_container_call(
         sub_op, grant, (uint32_t)len, val0, 0U, w0_out, w1_out, w2_out, result
     );
-    revoked = micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK;
+    revoked = micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK;
     if (error != MICROS_APPLICATION_CLIENT_OK) {
         return error;
     }
@@ -3046,7 +3046,7 @@ enum micros_application_client_error micros_application_container_get_info(
         application_client_clear(hbuf, sizeof(hbuf));
         error = application_client_container_grant_call(
             PM_CONTAINER_GET_INFO, hbuf, sizeof(hbuf),
-            MICROS_GRANT_PERMISSION_WRITE, 0U, &w0, &w1, &w2, result
+            GRANT_PERMISSION_WRITE, 0U, &w0, &w1, &w2, result
         );
         if (error == MICROS_APPLICATION_CLIENT_OK && result->result == PM_RESULT_OK) {
             size_t i = 0U;
@@ -3094,7 +3094,7 @@ enum micros_application_client_error micros_application_container_sethostname(
     }
     return application_client_container_grant_call(
         PM_CONTAINER_SETHOSTNAME, hbuf, len,
-        MICROS_GRANT_PERMISSION_READ, 0U, NULL, NULL, NULL, result
+        GRANT_PERMISSION_READ, 0U, NULL, NULL, NULL, result
     );
 }
 
@@ -3119,7 +3119,7 @@ enum micros_application_client_error micros_application_container_cgroup_create(
     }
     return application_client_container_grant_call(
         PM_CONTAINER_CGROUP_CREATE, nbuf, len,
-        MICROS_GRANT_PERMISSION_READ, 0U, NULL, NULL, NULL, result
+        GRANT_PERMISSION_READ, 0U, NULL, NULL, NULL, result
     );
 }
 
@@ -3144,7 +3144,7 @@ enum micros_application_client_error micros_application_container_cgroup_delete(
     }
     return application_client_container_grant_call(
         PM_CONTAINER_CGROUP_DELETE, nbuf, len,
-        MICROS_GRANT_PERMISSION_READ, 0U, NULL, NULL, NULL, result
+        GRANT_PERMISSION_READ, 0U, NULL, NULL, NULL, result
     );
 }
 
@@ -3173,7 +3173,7 @@ enum micros_application_client_error micros_application_container_cgroup_set_lim
     wire.value = value;
     return application_client_container_grant_call(
         PM_CONTAINER_CGROUP_SET_LIMIT, &wire, sizeof(wire),
-        MICROS_GRANT_PERMISSION_READ, 0U, NULL, NULL, NULL, result
+        GRANT_PERMISSION_READ, 0U, NULL, NULL, NULL, result
     );
 }
 
@@ -3199,7 +3199,7 @@ enum micros_application_client_error micros_application_container_cgroup_attach(
     }
     return application_client_container_grant_call(
         PM_CONTAINER_CGROUP_ATTACH, nbuf, len,
-        MICROS_GRANT_PERMISSION_READ, pid, NULL, NULL, NULL, result
+        GRANT_PERMISSION_READ, pid, NULL, NULL, NULL, result
     );
 }
 
@@ -3214,6 +3214,6 @@ enum micros_application_client_error micros_application_container_cgroup_query(
     application_client_clear(snapshot_out, sizeof(*snapshot_out));
     return application_client_container_grant_call(
         PM_CONTAINER_CGROUP_QUERY, snapshot_out, sizeof(*snapshot_out),
-        MICROS_GRANT_PERMISSION_WRITE, 0U, NULL, NULL, NULL, result
+        GRANT_PERMISSION_WRITE, 0U, NULL, NULL, NULL, result
     );
 }

@@ -36,7 +36,7 @@ static bool str_eq(const char *a, const char *b)
     return *a == '\0' && *b == '\0';
 }
 
-static void handle_hup(uint32_t signo, struct micros_signal_frame *frame)
+static void handle_hup(uint32_t signo, struct signal_frame *frame)
 {
     (void)frame;
     if (signo == MICROS_SIGHUP) {
@@ -44,7 +44,7 @@ static void handle_hup(uint32_t signo, struct micros_signal_frame *frame)
     }
 }
 
-static void handle_bg_sig(uint32_t signo, struct micros_signal_frame *frame)
+static void handle_bg_sig(uint32_t signo, struct signal_frame *frame)
 {
     (void)frame;
     if (signo == MICROS_SIGINT || signo == MICROS_SIGTSTP || signo == MICROS_SIGQUIT) {

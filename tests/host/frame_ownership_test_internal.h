@@ -27,7 +27,7 @@ struct frame_ownership_test_context {
     uint64_t model_ordinals[TEST_FRAME_COUNT];
     uint64_t model_next_ordinal;
     struct frame_owner_links model_links[FRAME_ALLOCATOR_MAX_MANAGED_FRAMES];
-    struct micros_process_frame_index model_process_frames[MICROS_PROCESS_CAPACITY];
+    struct process_frame_index model_process_frames[PROCESS_CAPACITY];
 };
 
 struct frame_ownership_test_context *

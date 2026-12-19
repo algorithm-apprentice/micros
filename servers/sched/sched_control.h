@@ -15,7 +15,7 @@ micros_runtime_result_t sched_control_attach_syscall(
 );
 
 micros_runtime_result_t sched_control_set_policy_syscall(
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     uint8_t priority,
     uint64_t quantum_counter_ticks,
     uint32_t flags
@@ -39,7 +39,7 @@ micros_runtime_result_t sched_control_perf_control_syscall(
     uint32_t op,
     uint32_t period_ticks,
     uint32_t flags,
-    micros_endpoint_t target_endpoint
+    endpoint_t target_endpoint
 );
 
 micros_runtime_result_t sched_control_perf_drain_syscall(

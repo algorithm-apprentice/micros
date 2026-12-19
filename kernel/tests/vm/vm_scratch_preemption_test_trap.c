@@ -14,13 +14,13 @@
 #include "micros/vm.h"
 
 struct scratch_trap_authority {
-    const struct micros_bootstrap_control_state *bootstrap;
+    const struct bootstrap_control_state *bootstrap;
     const struct vm_handoff_state *handoff;
     const struct pm_control_state *control;
     const struct micros_endpoint_registry *registry;
     struct micros_kernel_objects *objects;
-    const struct micros_bootstrap_binding *vm;
-    const struct micros_bootstrap_binding *peer;
+    const struct bootstrap_binding *vm;
+    const struct bootstrap_binding *peer;
 };
 
 static bool peer_hold_trap_matches(
@@ -36,7 +36,7 @@ static bool peer_hold_trap_matches(
         && frame->sepc == micros_vm_scratch_preemption_peer_hold_trap_address
         && frame->a0 == VM_SCRATCH_PREEMPTION_PEER_HOLD_MAGIC
         && vm_scratch_test_current_is(hart, authority->peer)
-        && authority->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED
+        && authority->bootstrap->phase == BOOTSTRAP_PHASE_SEALED
         && authority->control != NULL
         && authority->control->active_transaction != 0
         && authority->control->reserved_process.slot
@@ -77,7 +77,7 @@ static bool vm_hook_trap_matches(
                     .address_space_root
             )
         && authority->objects->threads[authority->peer->thread.slot].runtime_flags
-            == MICROS_THREAD_RTS_INACTIVE
+            == THREAD_RTS_INACTIVE
         && authority->objects->threads[authority->peer->thread.slot].scheduler_assigned
         && *(const volatile uint64_t *)micros_phys_to_virt_const(
             authority->handoff->load.scratch.physical_address
@@ -107,8 +107,8 @@ static bool peer_run_trap_matches(
             authority->bootstrap, authority->handoff, authority->control,
             authority->registry, authority->objects
         )
-        && micros_user_address_space_validate(authority->vm->process)
-            == MICROS_USER_ADDRESS_SPACE_OK
+        && user_address_space_validate(authority->vm->process)
+            == USER_ADDRESS_SPACE_OK
         && *(const volatile uint64_t *)micros_phys_to_virt_const(context->scratch_physical_address)
             == VM_SCRATCH_PREEMPTION_SENTINEL
     );
@@ -122,7 +122,7 @@ static enum vm_scratch_preemption_test_trap_result hold_peer(
 {
     frame->sepc = micros_vm_scratch_preemption_peer_hold_resume_address;
     if (
-        micros_thread_scheduler_hold(authority->objects, authority->peer->thread)
+        thread_scheduler_hold(authority->objects, authority->peer->thread)
             != KERNEL_OBJECT_OK
     ) {
         return VM_SCRATCH_PREEMPTION_TEST_TRAP_MISMATCH;
@@ -142,8 +142,8 @@ static enum vm_scratch_preemption_test_trap_result arm_vm_preemption(
     context->scratch_process = authority->handoff->load.process;
     frame->sepc = micros_vm_scratch_preemption_vm_hook_spin_address;
     if (
-        micros_thread_runtime_flags_unset(
-            authority->objects, authority->peer->thread, MICROS_THREAD_RTS_INACTIVE
+        thread_runtime_flags_unset(
+            authority->objects, authority->peer->thread, THREAD_RTS_INACTIVE
         ) != KERNEL_OBJECT_OK
     ) {
         return VM_SCRATCH_PREEMPTION_TEST_TRAP_MISMATCH;
@@ -166,7 +166,7 @@ vm_scratch_preemption_test_handle_trap(
     authority.bootstrap = micros_bootstrap_runtime_state();
     authority.handoff = vm_handoff_runtime_state();
     authority.control = pm_control_runtime_state();
-    authority.registry = micros_ipc_runtime_registry();
+    authority.registry = ipc_runtime_registry();
     authority.objects = kernel_object_runtime_authoritative_registry();
     if (
         hart == NULL || frame == NULL
@@ -174,10 +174,10 @@ vm_scratch_preemption_test_handle_trap(
     ) {
         return VM_SCRATCH_PREEMPTION_TEST_TRAP_MISMATCH;
     }
-    authority.vm = micros_bootstrap_control_find_binding(
+    authority.vm = bootstrap_control_find_binding(
         authority.bootstrap, MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
     );
-    authority.peer = micros_bootstrap_control_find_binding(
+    authority.peer = bootstrap_control_find_binding(
         authority.bootstrap, MICROS_VM_SCRATCH_PREEMPTION_PM_SERVICE_ID
     );
     if (authority.vm == NULL || authority.peer == NULL) {

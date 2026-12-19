@@ -55,12 +55,12 @@ static bool begin_child_exit(
     scenario->child = context->child;
     memset(&sentinel, 0xa5, sizeof(sentinel));
     begin = sentinel;
-    context->objects.threads[scenario->thread.slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_STAGED;
+    context->objects.threads[scenario->thread.slot].ipc_reply_phase = IPC_REPLY_PHASE_STAGED;
     EXPECT_TRUE(pm_control_exit_begin_preflight(
         &context->control, &context->objects, &context->endpoints, &context->vm,
         pm_control_execution_test_process_endpoint(scenario->child), &begin
     ) == PM_CONTROL_ERROR_INVARIANT && memcmp(&begin, &sentinel, sizeof(begin)) == 0);
-    context->objects.threads[scenario->thread.slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED;
+    context->objects.threads[scenario->thread.slot].ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
     EXPECT_TRUE(
         pm_control_exit_begin_preflight(
             &context->control,
@@ -84,7 +84,7 @@ static bool begin_child_exit(
     context->objects.threads[scenario->thread.slot].sched_managed = true;
     context->objects.threads[scenario->thread.slot].sched_event_queued = true;
     context->objects.threads[scenario->thread.slot].runtime_flags |=
-        MICROS_THREAD_RTS_NO_QUANTUM;
+        THREAD_RTS_NO_QUANTUM;
     EXPECT_TRUE(
         pm_control_exit_begin_preflight(
             &context->control,
@@ -122,22 +122,22 @@ static bool begin_child_exit(
         && context->control.reservation_origin == 4
         && context->endpoints.endpoints[
             scenario->child.slot
-        ].state == MICROS_ENDPOINT_STATE_SOURCE_ONLY
+        ].state == ENDPOINT_STATE_SOURCE_ONLY
         && context->objects.threads[
             scenario->thread.slot
         ].runtime_flags
             == (
-                MICROS_THREAD_RTS_INACTIVE
-                | MICROS_THREAD_RTS_IPC_REPLY
+                THREAD_RTS_INACTIVE
+                | THREAD_RTS_IPC_REPLY
             )
         && pm_control_state_validate_objects(
             &context->control,
             &context->objects
         ) == PM_CONTROL_OK
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &context->endpoints,
             &context->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
         && pm_control_runtime_validate_reservation(
             &context->control,
             &context->objects,
@@ -179,11 +179,11 @@ static bool detach_child_execution(
             endpoint,
             &detach
         ) == PM_CONTROL_OK
-        && micros_ipc_endpoint_close(
+        && ipc_endpoint_close(
             &context->endpoints,
             &context->objects,
             endpoint
-        ) == MICROS_IPC_OK
+        ) == IPC_OK
     );
     pm_control_exit_detach_commit_prevalidated(
         &context->control,
@@ -206,7 +206,7 @@ static bool detach_child_execution(
         && context->objects.processes[scenario->child.slot].sole_thread.generation == 0
         && context->objects.processes[
             scenario->child.slot
-        ].primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+        ].primary_endpoint == PROCESS_ENDPOINT_NONE
         && context->objects.processes[
             scenario->child.slot
         ].privilege_profile == 0
@@ -515,7 +515,7 @@ static bool release_child_process(
         && context->objects.processes[
             scenario->child.slot
         ].generation == scenario->child.generation
-        && micros_process_resolve(
+        && process_resolve(
             &context->objects,
             scenario->child,
             &stale_process
@@ -527,10 +527,10 @@ static bool release_child_process(
         ) == PM_CONTROL_OK
         && kernel_objects_validate(&context->objects)
             == KERNEL_OBJECT_OK
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &context->endpoints,
             &context->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
         && vm_handoff_state_validate(&context->vm)
             == VM_HANDOFF_OK
     );
@@ -544,28 +544,28 @@ static bool test_fault_killed_exit_path(
     struct micros_thread_handle thread;
     struct pm_fault_exit_info info = {0};
     struct pm_control_exit_begin_plan begin;
-    struct micros_syscall_arguments args = {
+    struct syscall_arguments args = {
         .a0 = PM_CONTROL_FAULT_DEQUEUE,
         .a1 = UINT64_C(0x40008000),
         .a2 = PM_FAULT_EXIT_INFO_SIZE,
-        .a7 = MICROS_SYSCALL_ABI_PM_CONTROL,
+        .a7 = SYSCALL_ABI_PM_CONTROL,
     };
     struct micros_pm_control_request decoded;
     uint32_t child_endpoint;
 
-    EXPECT_TRUE(pm_control_decode(&args, &decoded) == MICROS_SYSCALL_ABI_OK
+    EXPECT_TRUE(pm_control_decode(&args, &decoded) == SYSCALL_ABI_OK
         && decoded.command == PM_CONTROL_FAULT_DEQUEUE
         && decoded.output_address == args.a1);
     args.a2 = PM_FAULT_EXIT_INFO_SIZE - 8;
-    EXPECT_TRUE(pm_control_decode(&args, &decoded) == MICROS_SYSCALL_ABI_ARGUMENT);
+    EXPECT_TRUE(pm_control_decode(&args, &decoded) == SYSCALL_ABI_ARGUMENT);
 
     EXPECT_TRUE(pm_control_execution_test_initialize_fixture(context));
     EXPECT_TRUE(pm_control_execution_test_activate_child(context, &thread));
     child_endpoint = pm_control_execution_test_process_endpoint(context->child);
 
     /* Park child in RTS_PAGEFAULT | RTS_INACTIVE with IPC clear, but NOT yet PM_CLAIMED. */
-    EXPECT_TRUE(micros_thread_runtime_flags_set(
-        &context->objects, thread, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+    EXPECT_TRUE(thread_runtime_flags_set(
+        &context->objects, thread, THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE
     ) == KERNEL_OBJECT_OK);
     EXPECT_TRUE(pm_control_exit_begin_preflight(
         &context->control, &context->objects, &context->endpoints, &context->vm,
@@ -580,7 +580,7 @@ static bool test_fault_killed_exit_path(
         context->vm.faults[core_slot] = (struct vm_fault_record){
             .state = VM_FAULT_STATE_KILLED,
             .cause = 15,
-            .endpoint = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | core_slot,
+            .endpoint = (UINT32_C(1) << ENDPOINT_SLOT_BITS) | core_slot,
         };
         context->vm.faults[context->child.slot] = (struct vm_fault_record){
             .state = VM_FAULT_STATE_KILLED,
@@ -616,7 +616,7 @@ static bool test_fault_killed_exit_path(
     pm_control_exit_begin_commit_prevalidated(
         &context->control, &context->objects, &context->endpoints, &begin
     );
-    EXPECT_TRUE(context->objects.threads[thread.slot].runtime_flags == MICROS_THREAD_RTS_INACTIVE);
+    EXPECT_TRUE(context->objects.threads[thread.slot].runtime_flags == THREAD_RTS_INACTIVE);
     EXPECT_TRUE(pm_control_state_validate_objects(&context->control, &context->objects)
         == PM_CONTROL_OK);
     EXPECT_TRUE(pm_control_runtime_validate_vm_reservation(
@@ -674,7 +674,7 @@ static bool test_transactional_exec_lifecycle(
     context->objects.threads[thread.slot].user_context.ra = UINT64_C(0xcafebabe);
     context->objects.threads[thread.slot].sched_managed = true;
     context->objects.threads[thread.slot].sched_event_queued = true;
-    context->objects.threads[thread.slot].runtime_flags |= MICROS_THREAD_RTS_NO_QUANTUM;
+    context->objects.threads[thread.slot].runtime_flags |= THREAD_RTS_NO_QUANTUM;
 
     /* 1. Reserve staging slot S and freeze a new image into S. */
     EXPECT_TRUE(
@@ -762,7 +762,7 @@ static bool test_transactional_exec_lifecycle(
     frame_ownership_vm_freeze_commit_prevalidated(&context->ownership, &owner_freeze);
     vm_load_freeze_commit_prevalidated(&context->vm, &freeze_plan);
     EXPECT_TRUE(
-        micros_process_attach_address_space(
+        process_attach_address_space(
             &context->objects, staging, new_table_frames[0]
         ) == KERNEL_OBJECT_OK
     );
@@ -794,13 +794,13 @@ static bool test_transactional_exec_lifecycle(
         saved_reply_token != 0
         && context->objects.threads[thread.slot].ipc_reply_token == 0
         && context->objects.threads[thread.slot].ipc_reply_callee == 0
-        && context->objects.threads[thread.slot].ipc_reply_phase == MICROS_IPC_REPLY_PHASE_NONE
+        && context->objects.threads[thread.slot].ipc_reply_phase == IPC_REPLY_PHASE_NONE
         && context->objects.threads[thread.slot].ipc_receive_buffer == 0
-        && micros_thread_ipc_state_is_clear(&context->objects.threads[thread.slot])
+        && thread_ipc_state_is_clear(&context->objects.threads[thread.slot])
         && context->control.exec.phase == PM_CONTROL_EXEC_ACTIVE
         && context->objects.threads[thread.slot].sched_managed
         && !context->objects.threads[thread.slot].sched_event_queued
-        && context->objects.threads[thread.slot].runtime_flags == MICROS_THREAD_RTS_INACTIVE
+        && context->objects.threads[thread.slot].runtime_flags == THREAD_RTS_INACTIVE
         && pm_control_state_validate_objects(&context->control, &context->objects)
             == PM_CONTROL_OK
         && pm_control_runtime_validate_reservation(
@@ -848,10 +848,10 @@ static bool test_transactional_exec_lifecycle(
             swap_action.old_entry_count + VM_LOAD_PAGE_TABLE_FRAME_COUNT,
             new_data_frames, swap_action.new_entry_count, swap_action.new_table_frames, &new_rebind
         ) == FRAME_OWNERSHIP_OK
-        && micros_process_detach_address_space(
+        && process_detach_address_space(
             &context->objects, staging, swap_action.new_root_physical_address
         ) == KERNEL_OBJECT_OK
-        && micros_process_replace_address_space(
+        && process_replace_address_space(
             &context->objects, caller, swap_action.old_root_physical_address,
             swap_action.new_root_physical_address
         ) == KERNEL_OBJECT_OK
@@ -893,7 +893,7 @@ static bool test_transactional_exec_lifecycle(
         && context->objects.processes[staging.slot].slot_state == KERNEL_OBJECT_SLOT_FREE
         && context->objects.processes[caller.slot].address_space_root == new_table_frames[0]
         && context->objects.threads[thread.slot].runtime_flags
-            == (stop_on_entry ? MICROS_THREAD_RTS_SIGNAL_STOP : 0U)
+            == (stop_on_entry ? THREAD_RTS_SIGNAL_STOP : 0U)
         && context->objects.threads[thread.slot].ready_linked == !stop_on_entry
         && context->objects.threads[thread.slot].user_context.sepc == MICROS_APPLICATION_ENTRY
         && context->objects.threads[thread.slot].user_context.sp == MICROS_APPLICATION_STACK_TOP - 80
@@ -903,8 +903,8 @@ static bool test_transactional_exec_lifecycle(
         && context->objects.threads[thread.slot].ipc_reply_token == 0
         && pm_control_state_validate_objects(&context->control, &context->objects)
             == PM_CONTROL_OK
-        && micros_endpoint_registry_validate_objects(&context->endpoints, &context->objects)
-            == MICROS_ENDPOINT_OK
+        && endpoint_registry_validate_objects(&context->endpoints, &context->objects)
+            == ENDPOINT_OK
         && frame_ownership_validate(&context->ownership) == FRAME_OWNERSHIP_OK
         && vm_handoff_state_validate(&context->vm) == VM_HANDOFF_OK
     );
@@ -996,7 +996,7 @@ static bool test_fork_prepare_activate_and_abort(
             &context->ownership, child, clone_req.data_frames, clone_req.entry_count,
             clone_req.table_frames, &clone_ownership
         ) == FRAME_OWNERSHIP_OK
-        && micros_process_attach_address_space(
+        && process_attach_address_space(
             &context->objects, child, clone_req.table_frames[0]
         ) == KERNEL_OBJECT_OK
     );
@@ -1027,7 +1027,7 @@ static bool test_fork_prepare_activate_and_abort(
         && fork_prepare.initial_context.sp == MICROS_APPLICATION_STACK_TOP - 128
         && fork_prepare.initial_context.ra == UINT64_C(0x40000240)
         && fork_prepare.initial_context.s0 == UINT64_C(0x1122334455667788)
-        && fork_prepare.initial_context.a0 == MICROS_SYSCALL_ABI_OK
+        && fork_prepare.initial_context.a0 == SYSCALL_ABI_OK
         && fork_prepare.initial_context.sstatus == 0
         && fork_prepare.fork_child_reply.source == context->control.endpoint
         && fork_prepare.fork_child_reply.type == PM_MESSAGE_RESULT
@@ -1126,9 +1126,9 @@ static bool test_signal_stage_return_stop_and_kill_begin(
         .flags = MICROS_SA_NODEFER,
         .handler_pc = MICROS_APPLICATION_ENTRY + 0x40,
         .restorer_pc = MICROS_APPLICATION_ENTRY + 0x80,
-        .saved_mask = MICROS_SIGNAL_BIT(MICROS_SIGUSR2),
+        .saved_mask = SIGNAL_BIT(MICROS_SIGUSR2),
     };
-    struct micros_signal_frame frame;
+    struct signal_frame frame;
     uint32_t child_endpoint = 0;
 
     EXPECT_TRUE(
@@ -1173,7 +1173,7 @@ static bool test_signal_stage_return_stop_and_kill_begin(
     EXPECT_TRUE(
         !context->objects.threads[child_thread.slot].ready_linked
         && (context->objects.threads[child_thread.slot].runtime_flags
-            & MICROS_THREAD_RTS_SIGNAL_STOP) != 0
+            & THREAD_RTS_SIGNAL_STOP) != 0
         && pm_control_signal_stop_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
             child_endpoint, false, &stop_plan
@@ -1189,13 +1189,13 @@ static bool test_signal_stage_return_stop_and_kill_begin(
     EXPECT_TRUE(
         pm_control_execution_test_block_child_in_exit_call(context, child_thread)
     );
-    context->objects.threads[child_thread.slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED;
+    context->objects.threads[child_thread.slot].ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
 
     memset(&frame, 0, sizeof(frame));
-    frame.magic = MICROS_SIGNAL_FRAME_MAGIC;
-    frame.version = MICROS_SIGNAL_FRAME_VERSION;
+    frame.magic = SIGNAL_FRAME_MAGIC;
+    frame.version = SIGNAL_FRAME_VERSION;
     frame.signo = MICROS_SIGUSR1;
-    frame.saved_mask = MICROS_SIGNAL_BIT(MICROS_SIGTERM);
+    frame.saved_mask = SIGNAL_BIT(MICROS_SIGTERM);
     frame.saved_context.sepc = MICROS_APPLICATION_ENTRY + 0x120;
     frame.saved_context.sp = MICROS_APPLICATION_STACK_TOP - 256;
     frame.saved_context.a0 = UINT64_C(0xdeadbeef);
@@ -1207,7 +1207,7 @@ static bool test_signal_stage_return_stop_and_kill_begin(
         ) == PM_CONTROL_OK
         && ret_plan.restored_context.sstatus != UINT64_C(0xffffffff)
         && ret_plan.restored_context.a0 == UINT64_C(0xdeadbeef)
-        && ret_plan.result.saved_mask == MICROS_SIGNAL_BIT(MICROS_SIGTERM)
+        && ret_plan.result.saved_mask == SIGNAL_BIT(MICROS_SIGTERM)
     );
     frame.magic = 0;
     EXPECT_TRUE(
@@ -1228,8 +1228,8 @@ static bool test_signal_stage_return_stop_and_kill_begin(
 
     /* 4. SIGNAL_STAGE on PM_CLAIMED fault clears fault record and wakes thread into handler. */
     EXPECT_TRUE(
-        micros_thread_runtime_flags_set(
-            &context->objects, child_thread, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+        thread_runtime_flags_set(
+            &context->objects, child_thread, THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE
         ) == KERNEL_OBJECT_OK
     );
     context->vm.faults[child.slot] = (struct vm_fault_record){
@@ -1255,8 +1255,8 @@ static bool test_signal_stage_return_stop_and_kill_begin(
 
     /* 4b. Finding 5: SIGNAL_STAGE rejects threads in IPC_SEND to PM or unclaimed VM page fault. */
     EXPECT_TRUE(
-        micros_thread_runtime_flags_set(
-            &context->objects, child_thread, MICROS_THREAD_RTS_PAGEFAULT
+        thread_runtime_flags_set(
+            &context->objects, child_thread, THREAD_RTS_PAGEFAULT
         ) == KERNEL_OBJECT_OK
     );
     context->objects.threads[child_thread.slot].signal_frame_pending = false;
@@ -1274,8 +1274,8 @@ static bool test_signal_stage_return_stop_and_kill_begin(
     );
     context->vm.faults[child.slot] = (struct vm_fault_record){0};
     EXPECT_TRUE(
-        micros_thread_runtime_flags_unset(
-            &context->objects, child_thread, MICROS_THREAD_RTS_PAGEFAULT
+        thread_runtime_flags_unset(
+            &context->objects, child_thread, THREAD_RTS_PAGEFAULT
         ) == KERNEL_OBJECT_OK
     );
 
@@ -1284,10 +1284,10 @@ static bool test_signal_stage_return_stop_and_kill_begin(
         struct pm_control_exit_begin_plan stopped_fault_begin;
 
         EXPECT_TRUE(
-            micros_thread_runtime_flags_set(
+            thread_runtime_flags_set(
                 &context->objects, child_thread,
-                MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
-                    | MICROS_THREAD_RTS_SIGNAL_STOP
+                THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE
+                    | THREAD_RTS_SIGNAL_STOP
             ) == KERNEL_OBJECT_OK
         );
         context->vm.faults[child.slot] = (struct vm_fault_record){
@@ -1327,10 +1327,10 @@ static bool test_signal_stage_return_stop_and_kill_begin(
         );
         context->vm.faults[child.slot] = (struct vm_fault_record){0};
         EXPECT_TRUE(
-            micros_thread_runtime_flags_unset(
+            thread_runtime_flags_unset(
                 &context->objects, child_thread,
-                MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
-                    | MICROS_THREAD_RTS_SIGNAL_STOP
+                THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE
+                    | THREAD_RTS_SIGNAL_STOP
             ) == KERNEL_OBJECT_OK
             && pm_control_set_priority_apply(
                 &context->control, &context->objects, &context->endpoints, &context->vm,
@@ -1355,19 +1355,19 @@ static bool test_signal_stage_return_stop_and_kill_begin(
         uint32_t vfs_endpoint = 0;
 
         EXPECT_TRUE(
-            micros_endpoint_reserve(
+            endpoint_reserve(
                 &context->endpoints, &context->objects, vfs_proc, &vfs_endpoint
-            ) == MICROS_ENDPOINT_OK
-            && micros_endpoint_install_profile(
+            ) == ENDPOINT_OK
+            && endpoint_install_profile(
                 &context->endpoints, &context->objects, vfs_proc, MICROS_PRIVILEGE_PROFILE_VFS
-            ) == MICROS_ENDPOINT_OK
-            && micros_endpoint_activate(
+            ) == ENDPOINT_OK
+            && endpoint_activate(
                 &context->endpoints, &context->objects, vfs_endpoint
-            ) == MICROS_ENDPOINT_OK
+            ) == ENDPOINT_OK
             && pm_control_execution_test_block_child_in_exit_call(context, child_thread)
         );
         context->objects.threads[child_thread.slot].ipc_reply_phase =
-            MICROS_IPC_REPLY_PHASE_RETURNED;
+            IPC_REPLY_PHASE_RETURNED;
         context->objects.threads[child_thread.slot].ipc_reply_callee = vfs_endpoint;
     }
     EXPECT_TRUE(
@@ -1385,13 +1385,13 @@ static bool test_signal_stage_return_stop_and_kill_begin(
         && !context->objects.threads[child_thread.slot].signal_frame_pending
         && !context->objects.threads[child_thread.slot].ipc_delivery_pending
         && context->objects.threads[child_thread.slot].runtime_flags
-            == (MICROS_THREAD_RTS_INACTIVE | MICROS_THREAD_RTS_IPC_REPLY)
+            == (THREAD_RTS_INACTIVE | THREAD_RTS_IPC_REPLY)
         && pm_control_exit_detach_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
             kill_plan.exit_token, child_endpoint, &detach_plan
         ) == PM_CONTROL_OK
-        && micros_ipc_endpoint_close(&context->endpoints, &context->objects, child_endpoint)
-            == MICROS_IPC_OK
+        && ipc_endpoint_close(&context->endpoints, &context->objects, child_endpoint)
+            == IPC_OK
     );
     return true;
 }
@@ -1509,7 +1509,7 @@ static bool test_trace_and_rusage_lifecycle(
             child_endpoint, true, &patched, &regs_plan
         ) == PM_CONTROL_ERROR_ARGUMENT
     );
-    patched.sepc = MICROS_USER_VIRTUAL_END;
+    patched.sepc = USER_VIRTUAL_END;
     EXPECT_TRUE(
         pm_control_trace_regs_preflight(
             &context->control, &context->objects, &context->endpoints, &context->vm,
@@ -1526,8 +1526,8 @@ static bool test_trace_and_rusage_lifecycle(
     );
     pm_control_signal_stop_commit_prevalidated(&context->objects, &stop_plan);
     EXPECT_TRUE(
-        micros_thread_runtime_flags_set(
-            &context->objects, child_thread, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+        thread_runtime_flags_set(
+            &context->objects, child_thread, THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE
         ) == KERNEL_OBJECT_OK
     );
     context->vm.faults[child.slot] = (struct vm_fault_record){
@@ -1583,17 +1583,17 @@ static bool test_trace_and_rusage_lifecycle(
                 child_endpoint, true
             ) == PM_CONTROL_OK
             && context->objects.threads[child_thread.slot].syscall_trace_flags
-                == MICROS_THREAD_TRACE_SYSCALL_ARMED
+                == THREAD_TRACE_SYSCALL_ARMED
         );
         /* SYSCALL_ENTRY stop resumed while ARMED transitions ENTRY_STOP -> IN_CALL. */
         EXPECT_TRUE(
-            micros_thread_runtime_flags_set(
+            thread_runtime_flags_set(
                 &context->objects, child_thread,
-                MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+                THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE
             ) == KERNEL_OBJECT_OK
         );
         context->objects.threads[child_thread.slot].syscall_trace_flags |=
-            MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP;
+            THREAD_TRACE_SYSCALL_ENTRY_STOP;
         context->vm.faults[child.slot] = (struct vm_fault_record){
             .state = VM_FAULT_STATE_PM_CLAIMED,
             .cause = MICROS_FAULT_CAUSE_SYSCALL_ENTRY,
@@ -1608,11 +1608,11 @@ static bool test_trace_and_rusage_lifecycle(
                 &context->objects, &context->vm, &resume_plan
             ) == PM_CONTROL_OK
             && context->objects.threads[child_thread.slot].syscall_trace_flags
-                == (MICROS_THREAD_TRACE_SYSCALL_ARMED | MICROS_THREAD_TRACE_SYSCALL_IN_CALL)
+                == (THREAD_TRACE_SYSCALL_ARMED | THREAD_TRACE_SYSCALL_IN_CALL)
         );
         /* Non-fault SIGNAL_STAGE (!clear_fault) must clear IN_CALL/ENTRY_STOP while preserving ARMED & EXIT_PENDING. */
         context->objects.threads[child_thread.slot].syscall_trace_flags |=
-            MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING;
+            THREAD_TRACE_SYSCALL_EXIT_PENDING;
         EXPECT_TRUE(
             pm_control_signal_stage_preflight(
                 &context->control, &context->objects, &context->endpoints, &context->vm,
@@ -1623,7 +1623,7 @@ static bool test_trace_and_rusage_lifecycle(
         pm_control_signal_stage_commit_prevalidated(&context->objects, &context->vm, &stage_plan);
         EXPECT_TRUE(
             context->objects.threads[child_thread.slot].syscall_trace_flags
-                == (MICROS_THREAD_TRACE_SYSCALL_ARMED | MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING)
+                == (THREAD_TRACE_SYSCALL_ARMED | THREAD_TRACE_SYSCALL_EXIT_PENDING)
         );
         context->objects.threads[child_thread.slot].signal_frame_pending = false;
         memset(
@@ -1632,14 +1632,14 @@ static bool test_trace_and_rusage_lifecycle(
         );
         /* Fault-claimed SIGNAL_STAGE (clear_fault) clears ENTRY_STOP | IN_CALL | EXIT_PENDING while keeping ARMED. */
         EXPECT_TRUE(
-            micros_thread_runtime_flags_set(
+            thread_runtime_flags_set(
                 &context->objects, child_thread,
-                MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+                THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE
             ) == KERNEL_OBJECT_OK
         );
         context->objects.threads[child_thread.slot].syscall_trace_flags =
-            MICROS_THREAD_TRACE_SYSCALL_ARMED | MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP
-            | MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING;
+            THREAD_TRACE_SYSCALL_ARMED | THREAD_TRACE_SYSCALL_ENTRY_STOP
+            | THREAD_TRACE_SYSCALL_EXIT_PENDING;
         context->vm.faults[child.slot] = (struct vm_fault_record){
             .state = VM_FAULT_STATE_PM_CLAIMED,
             .cause = MICROS_FAULT_CAUSE_SYSCALL_ENTRY,
@@ -1655,7 +1655,7 @@ static bool test_trace_and_rusage_lifecycle(
         pm_control_signal_stage_commit_prevalidated(&context->objects, &context->vm, &stage_plan);
         EXPECT_TRUE(
             context->objects.threads[child_thread.slot].syscall_trace_flags
-                == MICROS_THREAD_TRACE_SYSCALL_ARMED
+                == THREAD_TRACE_SYSCALL_ARMED
         );
         context->objects.threads[child_thread.slot].signal_frame_pending = false;
         memset(
@@ -1671,8 +1671,8 @@ static bool test_trace_and_rusage_lifecycle(
         );
         pm_control_signal_stop_commit_prevalidated(&context->objects, &stop_plan);
         context->objects.threads[child_thread.slot].syscall_trace_flags =
-            MICROS_THREAD_TRACE_SYSCALL_ARMED | MICROS_THREAD_TRACE_SYSCALL_IN_CALL
-            | MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING;
+            THREAD_TRACE_SYSCALL_ARMED | THREAD_TRACE_SYSCALL_IN_CALL
+            | THREAD_TRACE_SYSCALL_EXIT_PENDING;
         patched = context->objects.threads[child_thread.slot].user_context;
         patched.sepc += 4U;
         EXPECT_TRUE(
@@ -1684,7 +1684,7 @@ static bool test_trace_and_rusage_lifecycle(
         pm_control_trace_regs_commit_prevalidated(&context->objects, &regs_plan);
         EXPECT_TRUE(
             context->objects.threads[child_thread.slot].syscall_trace_flags
-                == MICROS_THREAD_TRACE_SYSCALL_ARMED
+                == THREAD_TRACE_SYSCALL_ARMED
         );
         EXPECT_TRUE(
             pm_control_signal_stop_preflight(
@@ -1695,14 +1695,14 @@ static bool test_trace_and_rusage_lifecycle(
         pm_control_signal_stop_commit_prevalidated(&context->objects, &stop_plan);
         /* Disarming clears all 4 trace bits, and TRACE_RESUME without ARMED must not set IN_CALL! */
         EXPECT_TRUE(
-            micros_thread_runtime_flags_set(
+            thread_runtime_flags_set(
                 &context->objects, child_thread,
-                MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+                THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE
             ) == KERNEL_OBJECT_OK
         );
         context->objects.threads[child_thread.slot].syscall_trace_flags =
-            MICROS_THREAD_TRACE_SYSCALL_ARMED | MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP
-            | MICROS_THREAD_TRACE_SYSCALL_IN_CALL | MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING;
+            THREAD_TRACE_SYSCALL_ARMED | THREAD_TRACE_SYSCALL_ENTRY_STOP
+            | THREAD_TRACE_SYSCALL_IN_CALL | THREAD_TRACE_SYSCALL_EXIT_PENDING;
         context->vm.faults[child.slot] = (struct vm_fault_record){
             .state = VM_FAULT_STATE_PM_CLAIMED,
             .cause = MICROS_FAULT_CAUSE_SYSCALL_ENTRY,
@@ -1717,7 +1717,7 @@ static bool test_trace_and_rusage_lifecycle(
         );
         /* Even if ENTRY_STOP were somehow set while ARMED == 0, TRACE_RESUME clears it without IN_CALL. */
         context->objects.threads[child_thread.slot].syscall_trace_flags =
-            MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP;
+            THREAD_TRACE_SYSCALL_ENTRY_STOP;
         EXPECT_TRUE(
             pm_control_trace_resume_preflight(
                 &context->control, &context->objects, &context->endpoints, &context->vm,
@@ -1803,8 +1803,8 @@ static bool test_trace_and_rusage_lifecycle(
     /* 7. PM_CONTROL_QUERY_LOAD & SYSTEM_SNAPSHOT preflight/fill (SOM-21, SOM-22). */
     {
         struct kernel_system_snapshot sys_snap;
-        struct micros_bootstrap_manifest_entry manifest_entries[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
-        struct micros_bootstrap_binding bindings[1];
+        struct bootstrap_manifest_entry manifest_entries[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        struct bootstrap_binding bindings[1];
         bool found_pm = false;
         bool found_child = false;
 

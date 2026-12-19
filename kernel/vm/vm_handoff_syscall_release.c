@@ -20,18 +20,18 @@ static void prepare_frozen_abort_release(
         data_frames,
         sizeof(data_frames)
     );
-    if (micros_user_address_space_prepare_vm_teardown(
+    if (user_address_space_prepare_vm_teardown(
         process,
         plans->action.root_physical_address,
         plans->action.table_frames,
         plans->action.entries,
         plans->action.entry_count,
         &plans->teardown
-    ) != MICROS_USER_ADDRESS_SPACE_OK) {
+    ) != USER_ADDRESS_SPACE_OK) {
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             state
         );
     }
@@ -49,7 +49,7 @@ static void prepare_frozen_abort_release(
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             state
         );
     }
@@ -79,23 +79,23 @@ static void prepare_loading_abort_release(
             vm_handoff_syscall_fail(
                 hart,
                 frame,
-                MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+                BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
                 state
             );
         }
         data_frames[data_frame_count] =
             plans->action.scratch_physical_address;
         ++data_frame_count;
-        if (micros_user_address_space_prepare_vm_scratch_removal(
+        if (user_address_space_prepare_vm_scratch_removal(
             state->process,
             state->root_physical_address,
             plans->action.scratch_physical_address,
             &plans->scratch
-        ) != MICROS_USER_ADDRESS_SPACE_OK) {
+        ) != USER_ADDRESS_SPACE_OK) {
             vm_handoff_syscall_fail(
                 hart,
                 frame,
-                MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+                BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
                 state
             );
         }
@@ -108,7 +108,7 @@ static void prepare_loading_abort_release(
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             state
         );
     }
@@ -120,7 +120,7 @@ static void commit_abort_release(
 )
 {
     if (plans->action.frozen) {
-        micros_user_address_space_commit_vm_teardown_prevalidated(
+        user_address_space_commit_vm_teardown_prevalidated(
             &plans->teardown
         );
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
@@ -132,7 +132,7 @@ static void commit_abort_release(
     } else {
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         if (plans->action.scratch_mapped) {
-            micros_user_address_space_commit_vm_scratch_removal(
+            user_address_space_commit_vm_scratch_removal(
                 &plans->scratch
             );
         }
@@ -157,7 +157,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_abort(
     struct micros_process_handle reserved_process;
     enum vm_handoff_error vm_error;
     enum reservation_check_result reservation;
-    enum micros_syscall_abi_result result;
+    enum syscall_abi_result result;
 
     vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
     vm_error = vm_load_abort_preflight(
@@ -174,7 +174,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_abort(
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             state
         );
     }
@@ -190,7 +190,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_abort(
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         return vm_handoff_syscall_return_result(
             frame,
-            MICROS_SYSCALL_ABI_STATE
+            SYSCALL_ABI_STATE
         );
     }
     if (reservation != RESERVATION_CHECK_OK) {
@@ -198,7 +198,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_abort(
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             state
         );
     }
@@ -217,7 +217,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_abort(
     vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
     return vm_handoff_syscall_return_result(
         frame,
-        MICROS_SYSCALL_ABI_OK
+        SYSCALL_ABI_OK
     );
 }
 
@@ -231,9 +231,9 @@ enum micros_syscall_return vm_handoff_syscall_handle_exit_release(
     struct vm_exit_release_command_plans *plans =
         &vm_handoff_syscall_plans()->exit_release;
     enum vm_handoff_error vm_error;
-    enum micros_user_address_space_error address_error;
+    enum user_address_space_error address_error;
     enum frame_ownership_error ownership_error;
-    enum micros_syscall_abi_result result;
+    enum syscall_abi_result result;
     size_t index;
 
     vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
@@ -252,11 +252,11 @@ enum micros_syscall_return vm_handoff_syscall_handle_exit_release(
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             state
         );
     }
-    address_error = micros_user_address_space_prepare_vm_teardown(
+    address_error = user_address_space_prepare_vm_teardown(
         plans->action.process,
         plans->action.root_physical_address,
         plans->action.table_frames,
@@ -264,12 +264,12 @@ enum micros_syscall_return vm_handoff_syscall_handle_exit_release(
         plans->action.entry_count,
         &plans->address_plan
     );
-    if (address_error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (address_error != USER_ADDRESS_SPACE_OK) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             state
         );
     }
@@ -290,12 +290,12 @@ enum micros_syscall_return vm_handoff_syscall_handle_exit_release(
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             state
         );
     }
 
-    micros_user_address_space_commit_vm_teardown_prevalidated(
+    user_address_space_commit_vm_teardown_prevalidated(
         &plans->address_plan
     );
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
@@ -308,5 +308,5 @@ enum micros_syscall_return vm_handoff_syscall_handle_exit_release(
     );
     smp_domain_lock_release(LOCK_DOMAIN_MM);
     vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-    return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_OK);
+    return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_OK);
 }

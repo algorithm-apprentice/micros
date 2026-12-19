@@ -91,7 +91,7 @@ static bool result_is_defined(enum ramfs_result result)
 }
 
 enum ramfs_protocol_status ramfs_decode_request(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct micros_ramfs_request *request
 )
 {
@@ -262,10 +262,10 @@ enum ramfs_core_error ramfs_build_result(
     uint64_t position,
     uint32_t count,
     uint32_t mode,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
 
     if (
         message == NULL
@@ -301,7 +301,7 @@ enum ramfs_core_error ramfs_build_result(
 }
 
 enum ramfs_core_error ramfs_prepare_reply(
-    const struct micros_ipc_message *request,
+    const struct ipc_message *request,
     enum ramfs_result result,
     const struct ramfs_result_fields *fields,
     struct ramfs_reply_action *action

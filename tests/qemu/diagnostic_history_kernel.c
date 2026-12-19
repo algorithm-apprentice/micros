@@ -88,8 +88,8 @@ bool diagnostic_test_before_read(uint32_t cursor)
         MICROS_PANIC(0, "diagnostic-test-reader");
     }
     if (state->handoff.route_phase == TTY_ROUTE_IN_SERVICE) {
-        const struct micros_endpoint_registry *registry = micros_ipc_runtime_registry();
-        const struct micros_endpoint_record *endpoint;
+        const struct micros_endpoint_registry *registry = ipc_runtime_registry();
+        const struct endpoint_record *endpoint;
 
         if (registry == NULL || state->process.slot != TTY_PROCESS_SLOT) {
             MICROS_PANIC(0, "diagnostic-test-deferred-irq");
@@ -97,7 +97,7 @@ bool diagnostic_test_before_read(uint32_t cursor)
         endpoint = &registry->endpoints[TTY_PROCESS_SLOT];
         if (
             state->handoff.claimed_source != 10
-            || endpoint->state != MICROS_ENDPOINT_STATE_ACTIVE || endpoint->value != state->endpoint
+            || endpoint->state != ENDPOINT_STATE_ACTIVE || endpoint->value != state->endpoint
             || endpoint->owner.slot != state->process.slot
             || endpoint->owner.generation != state->process.generation
             || endpoint->pending_kernel_events != UINT64_C(0x8)

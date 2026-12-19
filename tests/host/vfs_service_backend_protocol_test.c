@@ -18,7 +18,7 @@
 
 static bool ramfs_mount_and_lookup_calls_encode_exactly(void) {
     struct vfs_ramfs_request ramfs_request;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     memset(&ramfs_request, 0, sizeof(ramfs_request));
     ramfs_request.operation = VFS_RAMFS_MOUNT;
     EXPECT_TRUE(
@@ -57,7 +57,7 @@ static bool ramfs_mount_and_lookup_calls_encode_exactly(void) {
 
 static bool ramfs_create_calls_encode_exactly(void) {
     struct vfs_ramfs_request ramfs_request;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     ramfs_request = (struct vfs_ramfs_request){
         .operation = VFS_RAMFS_CREATE,
         .node = UINT64_C(0x100000001),
@@ -121,7 +121,7 @@ static bool ramfs_create_calls_encode_exactly(void) {
 
 static bool ramfs_data_calls_encode_exactly(void) {
     struct vfs_ramfs_request ramfs_request;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     ramfs_request = (struct vfs_ramfs_request){
         .operation = VFS_RAMFS_READ,
         .node = UINT64_C(0x100000002),
@@ -165,7 +165,7 @@ static bool ramfs_data_calls_encode_exactly(void) {
 
 static bool ramfs_putnode_calls_encode_exactly(void) {
     struct vfs_ramfs_request ramfs_request;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     ramfs_request = (struct vfs_ramfs_request){
         .operation = VFS_RAMFS_PUTNODE,
         .node = UINT64_C(0x100000004),
@@ -194,7 +194,7 @@ static bool ramfs_calls_encode_exactly(void) {
 static bool ramfs_results_decode_exactly(struct vfs_service_test_context *context) {
     struct vfs_ramfs_request ramfs_request;
     struct vfs_ramfs_response ramfs_response;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     ramfs_request = (struct vfs_ramfs_request){
         .operation = VFS_RAMFS_LOOKUP,
         .start = UINT64_C(0x100000000),
@@ -239,15 +239,15 @@ static bool tty_calls_encode_exactly(void) {
         .request_id = 3,
         .count = 5,
     };
-    struct micros_ipc_message message;
+    struct ipc_message message;
     tty_request.count = 0;
     EXPECT_TRUE(vfs_service_build_tty_call(&tty_request, &message) ==
                 VFS_SERVICE_ERROR_INVARIANT);
-    tty_request.grant = MICROS_GRANT_NONE;
+    tty_request.grant = GRANT_NONE;
     tty_request.count = 1;
     EXPECT_TRUE(vfs_service_build_tty_call(&tty_request, &message) ==
                     VFS_SERVICE_OK &&
-                vfs_service_test_read_u32_le(&message.payload[16]) == MICROS_GRANT_NONE);
+                vfs_service_test_read_u32_le(&message.payload[16]) == GRANT_NONE);
     tty_request.grant = 11;
     tty_request.count = 5;
     EXPECT_TRUE(vfs_service_build_tty_call(&tty_request, &message) ==
@@ -295,7 +295,7 @@ static bool tty_calls_encode_exactly(void) {
 static bool tty_results_decode_exactly(struct vfs_service_test_context *context) {
     struct vfs_tty_request tty_request;
     struct vfs_tty_response tty_response;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     tty_request = (struct vfs_tty_request){
         .operation = VFS_TTY_SUBMIT_WRITE,
         .grant = 11,
@@ -373,7 +373,7 @@ static bool tty_results_decode_exactly(struct vfs_service_test_context *context)
             .transferred_count = 5,
             .position = (UINT64_C(1) << 32) | 3U,
         };
-        struct micros_ipc_message built;
+        struct ipc_message built;
 
         EXPECT_TRUE(vfs_service_build_result(&stat_sym, &built) == VFS_SERVICE_OK);
         stat_sym.request_type = VFS_MESSAGE_FSTAT;
@@ -389,7 +389,7 @@ static bool tty_results_decode_exactly(struct vfs_service_test_context *context)
         EXPECT_TRUE(vfs_service_build_result(&stat_sym, &built) == VFS_SERVICE_OK);
 
         /* FLOCK decode (including signed negative offsets) & build_result validation. */
-        struct micros_ipc_message flock_msg = {
+        struct ipc_message flock_msg = {
             .source = UINT32_C(0x1007),
             .type = VFS_MESSAGE_FLOCK,
             .reply_token = 79,
@@ -428,7 +428,7 @@ static bool tty_results_decode_exactly(struct vfs_service_test_context *context)
         EXPECT_TRUE(vfs_service_build_result(&flock_res, &built) == VFS_SERVICE_OK);
 
         /* POLL decode & build_result validation (32-bit masks, ADR-0193). */
-        struct micros_ipc_message poll_msg = {
+        struct ipc_message poll_msg = {
             .source = UINT32_C(0x1007),
             .type = VFS_MESSAGE_POLL,
             .reply_token = 80,
@@ -459,7 +459,7 @@ static bool tty_results_decode_exactly(struct vfs_service_test_context *context)
                     == VFS_SERVICE_ERROR_INVARIANT);
     }
     {
-        struct micros_ipc_message sock_msg = {
+        struct ipc_message sock_msg = {
             .type = VFS_MESSAGE_SOCKET,
             .source = context->application_endpoint,
             .reply_token = 81,
@@ -478,7 +478,7 @@ static bool tty_results_decode_exactly(struct vfs_service_test_context *context)
         sock_msg.payload[40] = 1;
         EXPECT_TRUE(vfs_service_decode_request(&sock_msg, &sock_req)
                     == VFS_PROTOCOL_MALFORMED);
-        struct micros_ipc_message built;
+        struct ipc_message built;
         struct vfs_result_action sock_res = {
             .active = true,
             .request_type = VFS_MESSAGE_SOCKET,

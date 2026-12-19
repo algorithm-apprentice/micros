@@ -73,27 +73,27 @@ void ds_write_u64_le(uint8_t *bytes, uint64_t value)
     ds_write_u32_le(bytes + 4, (uint32_t)(value >> 32));
 }
 
-bool ds_endpoint_is_canonical(micros_endpoint_t endpoint)
+bool ds_endpoint_is_canonical(endpoint_t endpoint)
 {
     const uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
     uint32_t generation;
 
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
-        || (endpoint & slot_mask) >= MICROS_PROCESS_CAPACITY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
+        || (endpoint & slot_mask) >= PROCESS_CAPACITY
     ) {
         return false;
     }
-    generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
-    return generation != 0 && generation <= MICROS_ENDPOINT_GENERATION_MAX;
+    generation = endpoint >> ENDPOINT_SLOT_BITS;
+    return generation != 0 && generation <= ENDPOINT_GENERATION_MAX;
 }
 
-uint16_t ds_endpoint_slot(micros_endpoint_t endpoint)
+uint16_t ds_endpoint_slot(endpoint_t endpoint)
 {
     const uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
 
     return (uint16_t)(endpoint & slot_mask);
 }
@@ -171,7 +171,7 @@ uint16_t ds_hash_key(const uint8_t *key, size_t length)
 }
 
 static bool decode_publish(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct ds_request *request
 )
 {
@@ -187,7 +187,7 @@ static bool decode_publish(
     if (
         !ds_bytes_are_zero(&message->payload[40], 8)
         || (request->flags & ~DS_PUBLISH_FLAG_MASK) != 0
-        || request->key_grant == MICROS_GRANT_NONE
+        || request->key_grant == GRANT_NONE
         || request->key_length == 0
         || request->key_length > DS_KEY_MAX
     ) {
@@ -196,7 +196,7 @@ static bool decode_publish(
     switch (request->entry_type) {
     case DS_TYPE_ENDPOINT:
         if (
-            request->value_grant != MICROS_GRANT_NONE
+            request->value_grant != GRANT_NONE
             || request->value_length != 0
             || request->scalar_value > UINT32_MAX
             || !ds_endpoint_is_canonical((uint32_t)request->scalar_value)
@@ -206,7 +206,7 @@ static bool decode_publish(
         break;
     case DS_TYPE_U32:
         if (
-            request->value_grant != MICROS_GRANT_NONE
+            request->value_grant != GRANT_NONE
             || request->value_length != 0
             || request->scalar_value > UINT32_MAX
         ) {
@@ -215,7 +215,7 @@ static bool decode_publish(
         break;
     case DS_TYPE_U64:
         if (
-            request->value_grant != MICROS_GRANT_NONE
+            request->value_grant != GRANT_NONE
             || request->value_length != 0
         ) {
             return false;
@@ -223,7 +223,7 @@ static bool decode_publish(
         break;
     case DS_TYPE_MEM:
         if (
-            request->value_grant == MICROS_GRANT_NONE
+            request->value_grant == GRANT_NONE
             || request->value_length == 0
             || request->value_length > DS_VALUE_SIZE_MAX
             || request->scalar_value != 0
@@ -239,7 +239,7 @@ static bool decode_publish(
             return false;
         }
     } else if (
-        request->target_owner != MICROS_ENDPOINT_NONE
+        request->target_owner != ENDPOINT_NONE
         && request->target_owner != request->source
     ) {
         return false;
@@ -248,7 +248,7 @@ static bool decode_publish(
 }
 
 static bool decode_retrieve(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct ds_request *request
 )
 {
@@ -260,14 +260,14 @@ static bool decode_retrieve(
 
     if (
         request->flags != 0
-        || request->key_grant == MICROS_GRANT_NONE
+        || request->key_grant == GRANT_NONE
         || request->key_length == 0
         || request->key_length > DS_KEY_MAX
         || !ds_bytes_are_zero(&message->payload[24], 24)
     ) {
         return false;
     }
-    if (request->value_grant == MICROS_GRANT_NONE) {
+    if (request->value_grant == GRANT_NONE) {
         return request->value_length == 0;
     }
     return request->value_length != 0
@@ -275,7 +275,7 @@ static bool decode_retrieve(
 }
 
 static bool decode_unpublish(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct ds_request *request
 )
 {
@@ -284,14 +284,14 @@ static bool decode_unpublish(
     request->key_length = ds_read_u32_le(&message->payload[12]);
 
     return (request->flags & ~DS_FLAG_REPLACE_OWNER) == 0
-        && request->key_grant != MICROS_GRANT_NONE
+        && request->key_grant != GRANT_NONE
         && request->key_length != 0
         && request->key_length <= DS_KEY_MAX
         && ds_bytes_are_zero(&message->payload[16], 32);
 }
 
 static bool decode_subscribe(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct ds_request *request
 )
 {
@@ -300,14 +300,14 @@ static bool decode_subscribe(
     request->key_length = ds_read_u32_le(&message->payload[12]);
 
     return (request->flags & ~DS_SUB_FLAG_MASK) == 0
-        && request->key_grant != MICROS_GRANT_NONE
+        && request->key_grant != GRANT_NONE
         && request->key_length != 0
         && request->key_length <= DS_KEY_MAX
         && ds_bytes_are_zero(&message->payload[16], 32);
 }
 
 static bool decode_unsubscribe(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct ds_request *request
 )
 {
@@ -320,7 +320,7 @@ static bool decode_unsubscribe(
 }
 
 static bool decode_check(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct ds_request *request
 )
 {
@@ -329,14 +329,14 @@ static bool decode_check(
     request->key_length = ds_read_u32_le(&message->payload[12]);
 
     return request->flags == 0
-        && request->key_grant != MICROS_GRANT_NONE
+        && request->key_grant != GRANT_NONE
         && request->key_length != 0
         && request->key_length <= DS_KEY_BUFFER_SIZE
         && ds_bytes_are_zero(&message->payload[16], 32);
 }
 
 static bool decode_purge_owner(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct ds_request *request
 )
 {
@@ -349,7 +349,7 @@ static bool decode_purge_owner(
 }
 
 bool ds_decode_request(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct ds_request *request,
     enum ds_result *rejection
 )
@@ -416,9 +416,9 @@ bool ds_decode_request(
 }
 
 void ds_encode_reply(
-    micros_endpoint_t self_endpoint,
+    endpoint_t self_endpoint,
     const struct ds_reply_fields *fields,
-    struct micros_ipc_message *reply
+    struct ipc_message *reply
 )
 {
     ds_clear_bytes(reply, sizeof(*reply));

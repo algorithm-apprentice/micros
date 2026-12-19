@@ -198,7 +198,7 @@ bool micros_posix_resolve_dirfd(
         *dirfd_out = 0;
         return true;
     }
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         errno = EBADF;
         return false;
     }
@@ -306,7 +306,7 @@ _Noreturn void _exit(int status)
 {
     void (*sysv_exit)(void);
 
-    while (micros_runtime_thread_terminate_siblings() == MICROS_SYSCALL_ABI_WOULD_BLOCK) {
+    while (micros_runtime_thread_terminate_siblings() == SYSCALL_ABI_WOULD_BLOCK) {
         (void)micros_runtime_thread_yield();
     }
     sysv_exit = __atomic_load_n(&micros_posix_sysv_exit_hook, __ATOMIC_ACQUIRE);
@@ -320,7 +320,7 @@ _Noreturn void _Exit(int status)
 {
     void (*sysv_exit)(void);
 
-    while (micros_runtime_thread_terminate_siblings() == MICROS_SYSCALL_ABI_WOULD_BLOCK) {
+    while (micros_runtime_thread_terminate_siblings() == SYSCALL_ABI_WOULD_BLOCK) {
         (void)micros_runtime_thread_yield();
     }
     sysv_exit = __atomic_load_n(&micros_posix_sysv_exit_hook, __ATOMIC_ACQUIRE);

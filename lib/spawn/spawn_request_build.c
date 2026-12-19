@@ -47,7 +47,7 @@ static bool spawn_request_build_string_size(
     if (string == NULL || size == NULL) {
         return false;
     }
-    for (index = 0; index < MICROS_SPAWN_STRING_SIZE_MAX; ++index) {
+    for (index = 0; index < SPAWN_STRING_SIZE_MAX; ++index) {
         uint8_t byte = (uint8_t)string[index];
 
         if (byte == 0) {
@@ -71,27 +71,27 @@ static bool spawn_request_build_string_size(
 }
 
 static bool spawn_request_build_actions_valid(
-    const struct micros_spawn_descriptor_action *actions,
+    const struct spawn_descriptor_action *actions,
     size_t count
 )
 {
-    bool destinations[MICROS_SPAWN_DESCRIPTOR_CAPACITY] = {false};
+    bool destinations[SPAWN_DESCRIPTOR_CAPACITY] = {false};
     size_t index;
 
     if (
-        count > MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY
+        count > SPAWN_DESCRIPTOR_ACTION_CAPACITY
         || (count != 0 && actions == NULL)
     ) {
         return false;
     }
     for (index = 0; index < count; ++index) {
-        const struct micros_spawn_descriptor_action *action =
+        const struct spawn_descriptor_action *action =
             &actions[index];
 
         if (
-            action->source >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
-            || action->destination >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
-            || action->operation != MICROS_SPAWN_DESCRIPTOR_DUPLICATE
+            action->source >= SPAWN_DESCRIPTOR_CAPACITY
+            || action->destination >= SPAWN_DESCRIPTOR_CAPACITY
+            || action->operation != SPAWN_DESCRIPTOR_DUPLICATE
             || destinations[action->destination]
         ) {
             return false;
@@ -159,7 +159,7 @@ static bool spawn_request_ranges_overlap(
     return (size_t)(a_start - b_start) < right_size;
 }
 
-enum micros_spawn_request_build_error micros_spawn_request_build(
+enum spawn_request_build_error micros_spawn_request_build(
     uint8_t *bytes,
     size_t capacity,
     const char *path,
@@ -167,15 +167,15 @@ enum micros_spawn_request_build_error micros_spawn_request_build(
     size_t argument_count,
     const char *const environment[],
     size_t environment_count,
-    const struct micros_spawn_descriptor_action *descriptor_actions,
+    const struct spawn_descriptor_action *descriptor_actions,
     size_t descriptor_action_count,
     size_t *byte_count
 )
 {
     uint16_t path_size;
-    uint16_t argument_sizes[MICROS_SPAWN_ARGUMENT_CAPACITY];
-    uint16_t environment_sizes[MICROS_SPAWN_ENVIRONMENT_CAPACITY];
-    size_t total = MICROS_SPAWN_REQUEST_HEADER_SIZE;
+    uint16_t argument_sizes[SPAWN_ARGUMENT_CAPACITY];
+    uint16_t environment_sizes[SPAWN_ENVIRONMENT_CAPACITY];
+    size_t total = SPAWN_REQUEST_HEADER_SIZE;
     size_t cursor;
     size_t index;
 
@@ -183,9 +183,9 @@ enum micros_spawn_request_build_error micros_spawn_request_build(
         bytes == NULL
         || byte_count == NULL
         || argument_count == 0
-        || argument_count > MICROS_SPAWN_ARGUMENT_CAPACITY
+        || argument_count > SPAWN_ARGUMENT_CAPACITY
         || arguments == NULL
-        || environment_count > MICROS_SPAWN_ENVIRONMENT_CAPACITY
+        || environment_count > SPAWN_ENVIRONMENT_CAPACITY
         || (environment_count != 0 && environment == NULL)
         || !spawn_request_build_actions_valid(
             descriptor_actions,
@@ -198,7 +198,7 @@ enum micros_spawn_request_build_error micros_spawn_request_build(
             &path_size
         )
     ) {
-        return MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
+        return SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
     }
     total += path_size;
     for (index = 0; index < argument_count; ++index) {
@@ -208,7 +208,7 @@ enum micros_spawn_request_build_error micros_spawn_request_build(
             false,
             &argument_sizes[index]
         )) {
-            return MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
+            return SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
         }
         total += argument_sizes[index];
     }
@@ -219,15 +219,15 @@ enum micros_spawn_request_build_error micros_spawn_request_build(
             true,
             &environment_sizes[index]
         )) {
-            return MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
+            return SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
         }
         total += environment_sizes[index];
     }
     if (
-        total > MICROS_SPAWN_REQUEST_SIZE_MAX
+        total > SPAWN_REQUEST_SIZE_MAX
         || total > capacity
     ) {
-        return MICROS_SPAWN_REQUEST_BUILD_ERROR_TOO_BIG;
+        return SPAWN_REQUEST_BUILD_ERROR_TOO_BIG;
     }
     if (
         spawn_request_ranges_overlap(bytes, total, path, path_size)
@@ -241,7 +241,7 @@ enum micros_spawn_request_build_error micros_spawn_request_build(
             )
         )
     ) {
-        return MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
+        return SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
     }
     for (index = 0; index < argument_count; ++index) {
         if (
@@ -252,7 +252,7 @@ enum micros_spawn_request_build_error micros_spawn_request_build(
                 argument_sizes[index]
             )
         ) {
-            return MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
+            return SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
         }
     }
     for (index = 0; index < environment_count; ++index) {
@@ -264,37 +264,37 @@ enum micros_spawn_request_build_error micros_spawn_request_build(
                 environment_sizes[index]
             )
         ) {
-            return MICROS_SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
+            return SPAWN_REQUEST_BUILD_ERROR_ARGUMENT;
         }
     }
 
     spawn_request_build_clear(bytes, total);
     spawn_request_build_write_u32(
         &bytes[0],
-        MICROS_SPAWN_REQUEST_VERSION
+        SPAWN_REQUEST_VERSION
     );
     spawn_request_build_write_u32(
         &bytes[4],
-        MICROS_SPAWN_REQUEST_HEADER_SIZE
+        SPAWN_REQUEST_HEADER_SIZE
     );
     spawn_request_build_write_u32(&bytes[8], (uint32_t)total);
     spawn_request_build_write_u16(
-        &bytes[MICROS_SPAWN_ARGUMENT_COUNT_OFFSET],
+        &bytes[SPAWN_ARGUMENT_COUNT_OFFSET],
         (uint16_t)argument_count
     );
     spawn_request_build_write_u16(
-        &bytes[MICROS_SPAWN_ENVIRONMENT_COUNT_OFFSET],
+        &bytes[SPAWN_ENVIRONMENT_COUNT_OFFSET],
         (uint16_t)environment_count
     );
     spawn_request_build_write_u16(
-        &bytes[MICROS_SPAWN_DESCRIPTOR_ACTION_COUNT_OFFSET],
+        &bytes[SPAWN_DESCRIPTOR_ACTION_COUNT_OFFSET],
         (uint16_t)descriptor_action_count
     );
 
-    cursor = MICROS_SPAWN_REQUEST_HEADER_SIZE;
+    cursor = SPAWN_REQUEST_HEADER_SIZE;
     spawn_request_build_append(
         bytes,
-        MICROS_SPAWN_PATH_REFERENCE_OFFSET,
+        SPAWN_PATH_REFERENCE_OFFSET,
         &cursor,
         path,
         path_size
@@ -302,8 +302,8 @@ enum micros_spawn_request_build_error micros_spawn_request_build(
     for (index = 0; index < argument_count; ++index) {
         spawn_request_build_append(
             bytes,
-            MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET
-                + index * MICROS_SPAWN_STRING_REFERENCE_SIZE,
+            SPAWN_ARGUMENT_REFERENCES_OFFSET
+                + index * SPAWN_STRING_REFERENCE_SIZE,
             &cursor,
             arguments[index],
             argument_sizes[index]
@@ -312,16 +312,16 @@ enum micros_spawn_request_build_error micros_spawn_request_build(
     for (index = 0; index < environment_count; ++index) {
         spawn_request_build_append(
             bytes,
-            MICROS_SPAWN_ENVIRONMENT_REFERENCES_OFFSET
-                + index * MICROS_SPAWN_STRING_REFERENCE_SIZE,
+            SPAWN_ENVIRONMENT_REFERENCES_OFFSET
+                + index * SPAWN_STRING_REFERENCE_SIZE,
             &cursor,
             environment[index],
             environment_sizes[index]
         );
     }
     for (index = 0; index < descriptor_action_count; ++index) {
-        size_t offset = MICROS_SPAWN_DESCRIPTOR_ACTIONS_OFFSET
-            + index * MICROS_SPAWN_DESCRIPTOR_ACTION_SIZE;
+        size_t offset = SPAWN_DESCRIPTOR_ACTIONS_OFFSET
+            + index * SPAWN_DESCRIPTOR_ACTION_SIZE;
 
         spawn_request_build_write_u16(
             &bytes[offset],
@@ -337,5 +337,5 @@ enum micros_spawn_request_build_error micros_spawn_request_build(
         );
     }
     *byte_count = total;
-    return MICROS_SPAWN_REQUEST_BUILD_OK;
+    return SPAWN_REQUEST_BUILD_OK;
 }

@@ -128,7 +128,7 @@ void perf_runtime_record_timer_tick(
     uint32_t hid = hart != NULL ? (uint32_t)hart->hardware_id : (uint32_t)hslot;
     uint64_t pc = frame != NULL ? frame->sepc : 0U;
     uint64_t ra = frame != NULL ? frame->ra : 0U;
-    micros_endpoint_t ep = MICROS_ENDPOINT_NONE;
+    endpoint_t ep = ENDPOINT_NONE;
     uint8_t tslot = 0U;
 
     if (
@@ -136,7 +136,7 @@ void perf_runtime_record_timer_tick(
         && objects != NULL
         && hart != NULL
         && hart->current_thread.generation != 0U
-        && hart->current_thread.slot < MICROS_THREAD_CAPACITY
+        && hart->current_thread.slot < THREAD_CAPACITY
     ) {
         const struct micros_thread *t = &objects->threads[hart->current_thread.slot];
 
@@ -147,7 +147,7 @@ void perf_runtime_record_timer_tick(
             tslot = (uint8_t)(hart->current_thread.slot & 0xffU);
             if (
                 t->owner.generation != 0U
-                && t->owner.slot < MICROS_PROCESS_CAPACITY
+                && t->owner.slot < PROCESS_CAPACITY
                 && objects->processes[t->owner.slot].slot_state == KERNEL_OBJECT_SLOT_LIVE
                 && objects->processes[t->owner.slot].generation == t->owner.generation
             ) {

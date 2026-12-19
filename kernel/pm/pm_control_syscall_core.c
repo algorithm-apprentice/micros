@@ -38,7 +38,7 @@ static bool thread_handles_equal(
 }
 
 static bool endpoint_owner_decode(
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct micros_process_handle *process
 )
 {
@@ -46,17 +46,17 @@ static bool endpoint_owner_decode(
 
     if (
         process == NULL
-        || endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
+        || endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
     ) {
         return false;
     }
     candidate.slot =
-        (uint16_t)(endpoint & ((1U << MICROS_ENDPOINT_SLOT_BITS) - 1));
-    candidate.generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+        (uint16_t)(endpoint & ((1U << ENDPOINT_SLOT_BITS) - 1));
+    candidate.generation = endpoint >> ENDPOINT_SLOT_BITS;
     if (
         candidate.generation == 0
-        || candidate.generation > MICROS_ENDPOINT_GENERATION_MAX
+        || candidate.generation > ENDPOINT_GENERATION_MAX
     ) {
         return false;
     }
@@ -65,7 +65,7 @@ static bool endpoint_owner_decode(
 }
 
 static bool endpoint_matches_process(
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct micros_process_handle process
 )
 {
@@ -77,9 +77,9 @@ static bool endpoint_matches_process(
     );
 }
 
-static const struct micros_endpoint_record *authority_endpoint(
+static const struct endpoint_record *authority_endpoint(
     const struct micros_endpoint_registry *registry,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     struct micros_process_handle owner;
@@ -87,7 +87,7 @@ static const struct micros_endpoint_record *authority_endpoint(
     if (
         registry == NULL
         || !endpoint_owner_decode(endpoint, &owner)
-        || owner.slot >= MICROS_PROCESS_CAPACITY
+        || owner.slot >= PROCESS_CAPACITY
     ) {
         return NULL;
     }
@@ -116,7 +116,7 @@ bool pm_control_syscall_phase_is_ready(
 )
 {
     return (
-        bootstrap_phase == MICROS_BOOTSTRAP_PHASE_SEALED
+        bootstrap_phase == BOOTSTRAP_PHASE_SEALED
         && vm_handoff_phase == VM_HANDOFF_PHASE_HANDED_OFF
         && ownership_phase
             == FRAME_OWNERSHIP_PHASE_HANDED_OFF
@@ -169,12 +169,12 @@ pm_control_syscall_authority_classify(
     const struct pm_control_state *state,
     size_t bootstrap_entry_count,
     uint32_t planned_pm_service_id,
-    const struct micros_bootstrap_binding *binding,
-    const struct micros_bootstrap_manifest_entry *entry,
+    const struct bootstrap_binding *binding,
+    const struct bootstrap_manifest_entry *entry,
     const struct micros_syscall_context *context,
     const struct micros_process *caller_process,
     const struct micros_thread *caller_thread,
-    const struct micros_endpoint_record *endpoint,
+    const struct endpoint_record *endpoint,
     const struct micros_privilege_profile *profile
 )
 {
@@ -219,7 +219,7 @@ pm_control_syscall_authority_classify(
         )
         || caller_process->primary_endpoint != binding->endpoint
         || caller_process->privilege_profile != entry->profile_id
-        || endpoint->state != MICROS_ENDPOINT_STATE_ACTIVE
+        || endpoint->state != ENDPOINT_STATE_ACTIVE
         || endpoint->value != binding->endpoint
         || !process_handles_equal(
             endpoint->owner,
@@ -237,30 +237,30 @@ pm_control_syscall_authority_classify(
 enum pm_control_authority_result
 pm_control_syscall_authority_resolve(
     const struct pm_control_state *state,
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     const struct micros_syscall_context *context
 )
 {
-    const struct micros_bootstrap_binding *binding;
-    const struct micros_bootstrap_manifest_entry *entry;
+    const struct bootstrap_binding *binding;
+    const struct bootstrap_manifest_entry *entry;
     const struct micros_privilege_profile *profile;
     const struct micros_process *caller_process;
     const struct micros_thread *caller_thread;
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     enum pm_control_authority_result caller_result;
 
     if (objects == NULL || context == NULL) {
         return PM_CONTROL_AUTHORITY_INVARIANT;
     }
     if (
-        micros_process_resolve(
+        process_resolve(
             objects,
             context->process,
             &caller_process
         ) != KERNEL_OBJECT_OK
-        || micros_thread_resolve(
+        || thread_resolve(
             objects,
             context->current,
             &caller_thread
@@ -291,7 +291,7 @@ pm_control_syscall_authority_resolve(
     ) {
         return PM_CONTROL_AUTHORITY_UNAUTHORIZED;
     }
-    binding = micros_bootstrap_control_find_binding_bounded(
+    binding = bootstrap_control_find_binding_bounded(
         bootstrap,
         bootstrap->plan.pm_service_id
     );

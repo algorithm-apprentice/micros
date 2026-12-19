@@ -17,9 +17,9 @@ static bool echo_startup_valid(
     char *envp[]
 )
 {
-    return micros_user_command_arguments_valid(argc, argv, "echo")
-        && micros_user_environment_valid(envp, "PATH=/bin")
-        && micros_user_runtime_metadata_valid(false);
+    return user_command_arguments_valid(argc, argv, "echo")
+        && user_environment_valid(envp, "PATH=/bin")
+        && user_runtime_metadata_valid(false);
 }
 
 static int echo_flush(size_t *buffered)
@@ -101,7 +101,7 @@ int micros_echo_run(
         if (
             !micros_text_length(
                 argv[index],
-                MICROS_SPAWN_STRING_SIZE_MAX,
+                SPAWN_STRING_SIZE_MAX,
                 &length
             )
         ) {

@@ -142,7 +142,7 @@ enum pm_control_error pm_control_state_validate(
         || state->process.slot != 2
         || state->profile_id != MICROS_PRIVILEGE_PROFILE_PM
         || state->reserved != 0
-        || state->reservation_origin >= MICROS_PROCESS_CAPACITY
+        || state->reservation_origin >= PROCESS_CAPACITY
         || !pm_control_endpoint_matches_process(
             state->endpoint,
             state->process
@@ -263,7 +263,7 @@ enum pm_control_error pm_control_state_validate(
                     state->prepared.fork_parent_endpoint != 0
                     && (
                         state->prepared.fork_parent_endpoint
-                            == MICROS_ENDPOINT_ANY
+                            == ENDPOINT_ANY
                         || state->prepared.fork_parent_endpoint
                             == state->endpoint
                         || state->prepared.fork_parent_endpoint
@@ -296,7 +296,7 @@ static enum pm_control_error validate_stopped_objects(
         || process->privilege_profile
             != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || !process->endpoint_lifecycle_consumed
-        || micros_thread_resolve(
+        || thread_resolve(
             objects,
             state->exit.thread,
             &thread
@@ -309,7 +309,7 @@ static enum pm_control_error validate_stopped_objects(
         || !thread->scheduler_assigned
         || hart_resolve(objects, thread->scheduler_hart, &hart) != KERNEL_OBJECT_OK
         || !thread->scheduler_preemptible
-        || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
+        || thread->scheduler_priority >= SCHEDULER_PRIORITY_COUNT
         || thread->quantum_counter_ticks == 0
         || thread->sched_managed
         || thread->sched_event_queued
@@ -320,23 +320,23 @@ static enum pm_control_error validate_stopped_objects(
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
-    if (thread->runtime_flags == MICROS_THREAD_RTS_INACTIVE) {
-        return micros_thread_ipc_state_is_clear(thread)
+    if (thread->runtime_flags == THREAD_RTS_INACTIVE) {
+        return thread_ipc_state_is_clear(thread)
             ? PM_CONTROL_OK
             : PM_CONTROL_ERROR_INVARIANT;
     }
     if (
         thread->runtime_flags
             != (
-                MICROS_THREAD_RTS_INACTIVE
-                | MICROS_THREAD_RTS_IPC_REPLY
+                THREAD_RTS_INACTIVE
+                | THREAD_RTS_IPC_REPLY
             )
-        || thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
+        || thread->ipc_queue_kind != IPC_QUEUE_NONE
         || thread->ipc_reply_token == 0
-        || thread->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_RETURNED
+        || thread->ipc_reply_phase != IPC_REPLY_PHASE_RETURNED
         || !pm_control_thread_handle_is_zero(thread->ipc_request_receiver)
-        || thread->ipc_reply_callee == MICROS_ENDPOINT_NONE
-        || thread->ipc_reply_callee == MICROS_ENDPOINT_ANY
+        || thread->ipc_reply_callee == ENDPOINT_NONE
+        || thread->ipc_reply_callee == ENDPOINT_ANY
         || thread->ipc_receive_buffer == 0
         || thread->ipc_receive_buffer % 8 != 0
     ) {
@@ -358,7 +358,7 @@ static enum pm_control_error validate_detached_objects(
         process->live_thread_count == 0
         && pm_control_thread_handle_is_zero(process->sole_thread)
         && process->primary_endpoint
-            == MICROS_PROCESS_ENDPOINT_NONE
+            == PROCESS_ENDPOINT_NONE
         && process->privilege_profile == 0
         && process->endpoint_lifecycle_consumed
         && released->slot_state
@@ -386,7 +386,7 @@ static enum pm_control_error validate_prepared_objects(
         || process->privilege_profile
             != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || !process->endpoint_lifecycle_consumed
-        || micros_thread_resolve(
+        || thread_resolve(
             objects,
             state->prepared.thread,
             &thread
@@ -396,7 +396,7 @@ static enum pm_control_error validate_prepared_objects(
             state->prepared.process
         )
         || !thread->context_attached
-        || thread->runtime_flags != MICROS_THREAD_RTS_INACTIVE
+        || thread->runtime_flags != THREAD_RTS_INACTIVE
         || !thread->scheduler_assigned
         || hart_resolve(objects, state->prepared.hart, &hart) != KERNEL_OBJECT_OK
         || !thread->scheduler_preemptible
@@ -414,7 +414,7 @@ static enum pm_control_error validate_prepared_objects(
         || !pm_control_thread_handle_is_zero(
             thread->ready_next
         )
-        || !micros_thread_ipc_state_is_clear(thread)
+        || !thread_ipc_state_is_clear(thread)
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -436,7 +436,7 @@ static enum pm_control_error validate_exec_objects(
             staging->live_thread_count != 0
             || !pm_control_thread_handle_is_zero(staging->sole_thread)
             || staging->address_space_root == 0
-            || staging->primary_endpoint != MICROS_PROCESS_ENDPOINT_NONE
+            || staging->primary_endpoint != PROCESS_ENDPOINT_NONE
             || staging->privilege_profile != 0
             || staging->endpoint_lifecycle_consumed
         ) {
@@ -446,7 +446,7 @@ static enum pm_control_error validate_exec_objects(
         return PM_CONTROL_ERROR_INVARIANT;
     }
     if (
-        micros_process_resolve(objects, state->exec.caller, &caller) != KERNEL_OBJECT_OK
+        process_resolve(objects, state->exec.caller, &caller) != KERNEL_OBJECT_OK
         || caller->live_thread_count != 1
         || caller->sole_thread.slot != state->exec.caller_thread.slot
         || caller->sole_thread.generation != state->exec.caller_thread.generation
@@ -454,20 +454,20 @@ static enum pm_control_error validate_exec_objects(
         || caller->primary_endpoint != state->exec.caller_endpoint
         || caller->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || !caller->endpoint_lifecycle_consumed
-        || micros_thread_resolve(objects, state->exec.caller_thread, &thread)
+        || thread_resolve(objects, state->exec.caller_thread, &thread)
             != KERNEL_OBJECT_OK
         || !pm_control_process_handles_equal(thread->owner, state->exec.caller)
         || !thread->context_attached
         || !thread->scheduler_assigned
         || hart_resolve(objects, thread->scheduler_hart, &hart) != KERNEL_OBJECT_OK
         || !thread->scheduler_preemptible
-        || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
+        || thread->scheduler_priority >= SCHEDULER_PRIORITY_COUNT
         || thread->quantum_counter_ticks == 0
         || thread->sched_event_queued
         || thread->ready_linked
         || !pm_control_thread_handle_is_zero(thread->ready_next)
-        || thread->runtime_flags != MICROS_THREAD_RTS_INACTIVE
-        || !micros_thread_ipc_state_is_clear(thread)
+        || thread->runtime_flags != THREAD_RTS_INACTIVE
+        || !thread_ipc_state_is_clear(thread)
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -502,7 +502,7 @@ enum pm_control_error pm_control_validate_vm_objects(
             return PM_CONTROL_OK;
         }
         if (
-            micros_process_resolve(
+            process_resolve(
                 objects,
                 state->exit.process,
                 &process
@@ -520,7 +520,7 @@ enum pm_control_error pm_control_validate_vm_objects(
         return validate_stopped_objects(state, process, objects);
     }
     if (
-        micros_process_resolve(
+        process_resolve(
             objects,
             state->reserved_process,
             &process
@@ -586,7 +586,7 @@ enum pm_control_error pm_control_validate_selected_objects(
         enum kernel_object_error generation_error;
 
         thread = &objects->threads[state->exit.thread.slot];
-        generation_error = micros_thread_next_generation(thread->generation, &next);
+        generation_error = thread_next_generation(thread->generation, &next);
         return kernel_object_thread_resources_are_clear(thread)
             && ((thread->slot_state == KERNEL_OBJECT_SLOT_FREE && generation_error == KERNEL_OBJECT_OK)
                 || (thread->slot_state == KERNEL_OBJECT_SLOT_QUARANTINED
@@ -626,38 +626,38 @@ bool pm_control_application_profile_is_exact(
     uint32_t optional_targets = 0;
 
     if (
-        micros_privilege_profile_resolve(
+        privilege_profile_resolve(
             registry,
             MICROS_PRIVILEGE_PROFILE_APPLICATION,
             &profile
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         return false;
     }
     if (
-        micros_privilege_profile_resolve(
+        privilege_profile_resolve(
             registry,
             MICROS_PRIVILEGE_PROFILE_VM,
             &ds_profile
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     ) {
         optional_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM;
     }
     if (
-        micros_privilege_profile_resolve(
+        privilege_profile_resolve(
             registry,
             MICROS_PRIVILEGE_PROFILE_DS,
             &ds_profile
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     ) {
         optional_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS;
     }
     if (
-        micros_privilege_profile_resolve(
+        privilege_profile_resolve(
             registry,
             MICROS_PRIVILEGE_PROFILE_RS,
             &rs_profile
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     ) {
         optional_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS;
     }
@@ -680,7 +680,7 @@ bool pm_control_vm_prepared_binding_is_valid(
 )
 {
     const struct vm_kernel_mapping_record *record;
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_thread *thread;
 
     if (
@@ -691,13 +691,13 @@ bool pm_control_vm_prepared_binding_is_valid(
             vm->load.process,
             state->prepared.process
         )
-        || micros_endpoint_resolve_internal(
+        || endpoint_resolve_internal(
             registry,
             objects,
             state->prepared.endpoint,
             &endpoint
-        ) != MICROS_ENDPOINT_OK
-        || endpoint->state != MICROS_ENDPOINT_STATE_RESERVED
+        ) != ENDPOINT_OK
+        || endpoint->state != ENDPOINT_STATE_RESERVED
         || !pm_control_process_handles_equal(
             endpoint->owner,
             state->prepared.process
@@ -714,7 +714,7 @@ bool pm_control_vm_prepared_binding_is_valid(
             record->process,
             state->prepared.process
         )
-        && micros_thread_resolve(
+        && thread_resolve(
             objects,
             state->prepared.thread,
             &thread
@@ -729,7 +729,7 @@ bool pm_control_vm_prepared_binding_is_valid(
                 : (
                     thread->user_context.sstatus
                         == state->prepared.initial_sstatus
-                    && thread->user_context.a0 == MICROS_SYSCALL_ABI_OK
+                    && thread->user_context.a0 == SYSCALL_ABI_OK
                     && thread->user_context.sepc != 0
                     && thread->user_context.sp != 0
                 )
@@ -749,7 +749,7 @@ enum pm_control_error pm_control_validate_prepared_shape(
 )
 {
     if (pm_control_validate_selected_objects(state, objects) != PM_CONTROL_OK
-        || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
+        || endpoint_preflight_registry(registry) != ENDPOINT_OK
         || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
         || !pm_control_application_profile_is_exact(registry)) {
         return PM_CONTROL_ERROR_INVARIANT;

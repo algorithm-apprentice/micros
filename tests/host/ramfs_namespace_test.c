@@ -4,7 +4,7 @@
 
 struct ramfs_creation_case {
     struct ramfs_reply_action action;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     uint8_t malformed_name[4];
     uint64_t root;
     uint64_t created;
@@ -13,7 +13,7 @@ struct ramfs_creation_case {
 
 struct ramfs_lookup_case {
     struct ramfs_reply_action action;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     uint8_t overlong[RAMFS_NAME_MAX + 2];
     uint8_t embedded[6];
     uint8_t missing_nul[4];
@@ -734,13 +734,13 @@ bool ramfs_test_lookup_semantics_and_reference_limits_are_exact(
         && lookup_grant_and_reference_overflow(fixture, &work);
 }
 
-static struct micros_ipc_message ramfs_test_unlink_request(
+static struct ipc_message ramfs_test_unlink_request(
     uint32_t type,
     uint64_t parent,
     uint32_t length
 )
 {
-    struct micros_ipc_message message = ramfs_test_request(type);
+    struct ipc_message message = ramfs_test_request(type);
 
     ramfs_test_write_u64_le(&message.payload[8], parent);
     ramfs_test_write_u32_le(&message.payload[16], 1);
@@ -749,14 +749,14 @@ static struct micros_ipc_message ramfs_test_unlink_request(
     return message;
 }
 
-static struct micros_ipc_message ramfs_test_rename_request(
+static struct ipc_message ramfs_test_rename_request(
     uint64_t old_parent,
     uint64_t new_parent,
     uint32_t old_length,
     uint32_t new_length
 )
 {
-    struct micros_ipc_message message = ramfs_test_request(RAMFS_MESSAGE_RENAME);
+    struct ipc_message message = ramfs_test_request(RAMFS_MESSAGE_RENAME);
 
     ramfs_test_write_u64_le(&message.payload[8], old_parent);
     ramfs_test_write_u64_le(&message.payload[16], new_parent);
@@ -767,12 +767,12 @@ static struct micros_ipc_message ramfs_test_rename_request(
     return message;
 }
 
-static struct micros_ipc_message ramfs_test_truncate_request(
+static struct ipc_message ramfs_test_truncate_request(
     uint64_t node,
     uint64_t new_size
 )
 {
-    struct micros_ipc_message message = ramfs_test_request(RAMFS_MESSAGE_TRUNCATE);
+    struct ipc_message message = ramfs_test_request(RAMFS_MESSAGE_TRUNCATE);
 
     ramfs_test_write_u64_le(&message.payload[8], node);
     ramfs_test_write_u64_le(&message.payload[16], new_size);
@@ -784,7 +784,7 @@ static bool mutations_truncate_fifo_and_unlink_while_open(
 )
 {
     struct ramfs_reply_action action;
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     uint64_t root = ramfs_handle(0, 1);
     uint64_t file_h;
     uint64_t fifo_h;
@@ -1196,7 +1196,7 @@ static bool mutations_truncate_fifo_and_unlink_while_open(
     );
     /* RAM03: symlink "." and ".." return EXISTS. */
     {
-        struct micros_ipc_message smsg;
+        struct ipc_message smsg;
 
         ramfs_test_reset_bus(fixture);
         memcpy(fixture->bus.storage, ".\0/etc", 6);
@@ -1247,7 +1247,7 @@ bool ramfs_test_putnode_and_handle_validation_are_exact(
 )
 {
     struct ramfs_reply_action action;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     static const uint8_t motd_path[] = "/etc/motd";
     uint64_t root = ramfs_handle(0, 1);
     uint64_t motd = ramfs_handle(2, 1);

@@ -13,14 +13,14 @@ struct translation_fixture {
     _Alignas(4096) uint8_t pages[3][4096];
     unsigned calls;
     unsigned rejected_page;
-    enum micros_user_address_space_error rejected_result;
+    enum user_address_space_error rejected_result;
     bool readonly;
     bool duplicate;
 };
 
 static struct translation_fixture translation;
 
-enum micros_user_address_space_error micros_user_address_space_translate(
+enum user_address_space_error user_address_space_translate(
     struct micros_process_handle process,
     uint64_t address,
     uint64_t *physical_address,
@@ -50,7 +50,7 @@ enum micros_user_address_space_error micros_user_address_space_translate(
         *permissions |= SV39_PERMISSION_WRITE;
     }
     *contiguous_bytes = 4096;
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
 static void reset_translation(void)
@@ -58,7 +58,7 @@ static void reset_translation(void)
     memset(&translation, 0, sizeof(translation));
     memset(translation.pages, 0xcd, sizeof(translation.pages));
     translation.rejected_page = 3;
-    translation.rejected_result = MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED;
+    translation.rejected_result = USER_ADDRESS_SPACE_ERROR_NOT_MAPPED;
 }
 
 static struct micros_process_handle reader_process(void)
@@ -162,7 +162,7 @@ static bool registration_failure_is_atomic(void)
             translation.rejected_page = page;
             translation.readonly = mode == 1;
             if (mode == 2) {
-                translation.rejected_result = MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
+                translation.rejected_result = USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
             }
             DIAGNOSTIC_EXPECT(diagnostic_register(&reader, process, UINT64_C(0x40010000), 10016)
                 == expected);
@@ -197,7 +197,7 @@ static bool invalid_cursor_fails_before_copy(void)
 
 static bool decoder_publishes_exact_fields(void)
 {
-    struct micros_syscall_arguments arguments = {
+    struct syscall_arguments arguments = {
         .a0 = 3, .a1 = 1, .a2 = 4, .a3 = UINT32_C(0x1003),
         .a4 = UINT64_C(0x40010000), .a5 = 10016, .a7 = 14,
     };
@@ -215,7 +215,7 @@ static bool decoder_publishes_exact_fields(void)
     arguments.a6 = 1;
     DIAGNOSTIC_EXPECT(tty_control_decode(&arguments, &request) == -1);
     DIAGNOSTIC_EXPECT(memcmp(&request, &before, sizeof(request)) == 0);
-    arguments = (struct micros_syscall_arguments){.a0 = 4, .a1 = 1, .a2 = 17, .a7 = 14};
+    arguments = (struct syscall_arguments){.a0 = 4, .a1 = 1, .a2 = 17, .a7 = 14};
     DIAGNOSTIC_EXPECT(tty_control_decode(&arguments, &request) == 0);
     DIAGNOSTIC_EXPECT(
         request.command == 4 && request.version == 1 && request.diagnostic_cursor == 17

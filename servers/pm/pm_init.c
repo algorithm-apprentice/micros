@@ -24,7 +24,7 @@ bool pm_service_build_production_init_request(
         NULL,
         0,
         request_size
-    ) == MICROS_SPAWN_REQUEST_BUILD_OK;
+    ) == SPAWN_REQUEST_BUILD_OK;
 }
 
 void pm_service_start_production_init(

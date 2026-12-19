@@ -6,19 +6,19 @@
 struct vm_file_pending {
     uint64_t serial;
     uint64_t last_serial;
-    micros_endpoint_t application;
+    endpoint_t application;
 };
 
 struct vm_file_backend {
-    enum vm_file_result (*prepare)(void *context, micros_endpoint_t application);
+    enum vm_file_result (*prepare)(void *context, endpoint_t application);
     enum vm_file_result (*install)(
-        void *context, micros_endpoint_t application, micros_grant_t grant
+        void *context, endpoint_t application, grant_t grant
     );
-    enum vm_file_result (*unmap)(void *context, micros_endpoint_t application, bool exiting);
+    enum vm_file_result (*unmap)(void *context, endpoint_t application, bool exiting);
 };
 
 enum vm_file_result vm_file_handle(
-    struct vm_file_pending *pending, micros_endpoint_t vfs, micros_endpoint_t source,
+    struct vm_file_pending *pending, endpoint_t vfs, endpoint_t source,
     const struct vm_file_request *request, const struct vm_file_backend *backend,
     void *context, bool *notify
 );

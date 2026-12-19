@@ -3,8 +3,8 @@
 enum tty_service_copy_result tty_model_copy_grant(
     void *context,
     enum tty_service_copy_direction direction,
-    micros_endpoint_t endpoint,
-    micros_grant_t grant,
+    endpoint_t endpoint,
+    grant_t grant,
     uint64_t offset,
     uint8_t *local,
     size_t length

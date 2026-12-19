@@ -6,8 +6,8 @@
 #include "lib/runtime/memory.h"
 #include "micros/platform_info.h"
 
-enum micros_syscall_abi_result tty_control_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result tty_control_decode(
+    const struct syscall_arguments *arguments,
     struct micros_tty_control_request *request
 )
 {
@@ -16,13 +16,13 @@ enum micros_syscall_abi_result tty_control_decode(
     if (
         arguments == NULL
         || request == NULL
-        || arguments->a7 != MICROS_SYSCALL_ABI_TTY_CONTROL
+        || arguments->a7 != SYSCALL_ABI_TTY_CONTROL
         || arguments->a0 > UINT32_MAX
         || arguments->a1 > UINT32_MAX
         || arguments->a2 > UINT32_MAX
         || arguments->a3 > UINT32_MAX
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     (void)micros_runtime_memset(&candidate, 0, sizeof(candidate));
     candidate.command = (uint32_t)arguments->a0;
@@ -30,7 +30,7 @@ enum micros_syscall_abi_result tty_control_decode(
     switch (candidate.command) {
     case TTY_CONTROL_COMMIT:
         candidate.service_id = (uint32_t)arguments->a2;
-        candidate.endpoint = (micros_endpoint_t)arguments->a3;
+        candidate.endpoint = (endpoint_t)arguments->a3;
         candidate.virtual_base = arguments->a4;
         candidate.physical_base = arguments->a5;
         candidate.mapped_length = (uint32_t)arguments->a6;
@@ -39,23 +39,23 @@ enum micros_syscall_abi_result tty_control_decode(
     case TTY_CONTROL_IRQ_COMPLETE:
         if (arguments->a3 != 0U || arguments->a4 != 0U
             || arguments->a5 != 0U || arguments->a6 != 0U) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
         candidate.irq_source = (uint32_t)arguments->a2;
         break;
     case TTY_CONTROL_DIAGNOSTIC_REGISTER:
         if (arguments->a5 > UINT32_MAX || arguments->a6 != 0U) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
         candidate.service_id = (uint32_t)arguments->a2;
-        candidate.endpoint = (micros_endpoint_t)arguments->a3;
+        candidate.endpoint = (endpoint_t)arguments->a3;
         candidate.virtual_base = arguments->a4;
         candidate.mapped_length = (uint32_t)arguments->a5;
         break;
     case TTY_CONTROL_DIAGNOSTIC_READ:
         if (arguments->a3 != 0U || arguments->a4 != 0U
             || arguments->a5 != 0U || arguments->a6 != 0U) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
         candidate.diagnostic_cursor = (uint32_t)arguments->a2;
         break;
@@ -63,20 +63,20 @@ enum micros_syscall_abi_result tty_control_decode(
         if (candidate.version != TTY_CONTROL_VERSION
             || arguments->a2 != 0U || arguments->a3 != 0U
             || arguments->a4 != 0U || arguments->a5 != 0U || arguments->a6 != 0U) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
         break;
     default:
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     (void)micros_runtime_memcpy(request, &candidate, sizeof(*request));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 bool tty_control_commit_tuple_matches(
     const struct micros_tty_control_request *request,
     uint32_t service_id,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     return (

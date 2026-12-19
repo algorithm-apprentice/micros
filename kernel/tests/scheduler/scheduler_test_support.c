@@ -8,7 +8,7 @@
 #include "micros/user_address_space.h"
 
 #if defined ( MICROS_BUILD_USER_EXECUTION_TEST ) || defined ( MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST ) || defined ( MICROS_BUILD_IPC_ECALL_CORE_TEST ) || defined ( MICROS_BUILD_GRANT_SYSCALL_TEST )
-_Noreturn void micros_scheduler_test_enter_without_timer(
+_Noreturn void scheduler_test_enter_without_timer(
     struct micros_thread_handle thread
 )
 {
@@ -19,7 +19,7 @@ _Noreturn void micros_scheduler_test_enter_without_timer(
         kernel_object_runtime_boot_hart();
     struct micros_hart_handle hart_handle =
         kernel_object_runtime_boot_hart_handle();
-    struct micros_scheduler_return_plan plan;
+    struct scheduler_return_plan plan;
     struct scheduler_accounting_commit accounting;
     uintptr_t saved_status = riscv_irq_save();
 
@@ -27,7 +27,7 @@ _Noreturn void micros_scheduler_test_enter_without_timer(
         runtime->scheduler_initialized
         || objects == NULL
         || hart == NULL
-        || micros_scheduler_accounting_initialize(
+        || scheduler_accounting_initialize(
             objects,
             hart_handle,
             riscv_read_time()
@@ -40,11 +40,11 @@ _Noreturn void micros_scheduler_test_enter_without_timer(
     }
     runtime->scheduler_initialized = true;
     if (
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             objects,
             hart_handle,
             thread,
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             UINT64_MAX,
             true
         ) != KERNEL_OBJECT_OK
@@ -58,15 +58,15 @@ _Noreturn void micros_scheduler_test_enter_without_timer(
             objects,
             hart,
             plan.selected
-        ) != MICROS_SCHEDULER_OK
+        ) != SCHEDULER_OK
         || scheduler_runtime_load_selected_context(runtime, hart, plan.selected)
-            != MICROS_SCHEDULER_OK
+            != SCHEDULER_OK
         || scheduler_runtime_preflight_kernel_interval(hart, &accounting)
-            != MICROS_SCHEDULER_OK
+            != SCHEDULER_OK
     ) {
         MICROS_PANIC(hart->hardware_id, "scheduler-test-entry");
     }
-    micros_scheduler_apply_return_plan(objects, &plan);
+    scheduler_apply_return_plan(objects, &plan);
     scheduler_runtime_enter_selected_thread(
         runtime,
         hart,
@@ -84,7 +84,7 @@ _Noreturn void micros_scheduler_test_enter_without_timer(
 
 #if defined ( MICROS_BUILD_USER_EXECUTION_TEST ) || defined ( MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST ) || defined ( MICROS_BUILD_SCHEDULER_TEST ) || defined ( MICROS_BUILD_IPC_ECALL_CORE_TEST ) || defined ( MICROS_BUILD_IPC_SYSCALL_TEST ) || defined ( MICROS_BUILD_GRANT_SYSCALL_TEST ) || defined ( MICROS_BUILD_USER_RUNTIME_TEST )
 enum micros_scheduler_error
-micros_scheduler_test_prepare_supervisor_return(
+scheduler_test_prepare_supervisor_return(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -94,7 +94,7 @@ micros_scheduler_test_prepare_supervisor_return(
     struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
     struct micros_hart_handle hart_handle =
         kernel_object_runtime_boot_hart_handle();
-    struct micros_scheduler_return_plan plan;
+    struct scheduler_return_plan plan;
     struct micros_thread_handle current;
 
     if (
@@ -102,38 +102,38 @@ micros_scheduler_test_prepare_supervisor_return(
         || hart == NULL
         || frame == NULL
         || hart->accounting_owner
-            != MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            != SCHEDULER_ACCOUNTING_KERNEL
         || hart_current_thread(
             objects,
             hart_handle,
             &current
         ) != KERNEL_OBJECT_OK
     ) {
-        return MICROS_SCHEDULER_ERROR_STATE;
+        return SCHEDULER_ERROR_STATE;
     }
     if (
         runtime->scheduler_timer_enabled
         && hart->timer.active
         && !timer_stop(hart)
     ) {
-        return MICROS_SCHEDULER_ERROR_TIMER;
+        return SCHEDULER_ERROR_TIMER;
     }
     if (
-        micros_thread_scheduler_hold(objects, current)
+        thread_scheduler_hold(objects, current)
             != KERNEL_OBJECT_OK
         || hart_plan_user_return(
             objects,
             hart_handle,
             &plan
         ) != KERNEL_OBJECT_OK
-        || plan.action != MICROS_SCHEDULER_RETURN_ENTER_IDLE
+        || plan.action != SCHEDULER_RETURN_ENTER_IDLE
         || hart_commit_user_return(objects, &plan)
             != KERNEL_OBJECT_OK
-        || micros_user_address_space_activate_kernel()
-            != MICROS_USER_ADDRESS_SPACE_OK
+        || user_address_space_activate_kernel()
+            != USER_ADDRESS_SPACE_OK
     ) {
-        return MICROS_SCHEDULER_ERROR_INVARIANT;
+        return SCHEDULER_ERROR_INVARIANT;
     }
-    return MICROS_SCHEDULER_OK;
+    return SCHEDULER_OK;
 }
 #endif

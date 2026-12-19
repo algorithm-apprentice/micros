@@ -1,6 +1,6 @@
 #include "kernel/scheduler/scheduler_core_private.h"
 
-enum kernel_object_error micros_scheduler_accounting_initialize(
+enum kernel_object_error scheduler_accounting_initialize(
     struct micros_kernel_objects *objects,
     struct micros_hart_handle hart_handle,
     uint64_t counter
@@ -13,12 +13,12 @@ enum kernel_object_error micros_scheduler_accounting_initialize(
     if (error != KERNEL_OBJECT_OK) {
         return error;
     }
-    if (hart->accounting_owner != MICROS_SCHEDULER_ACCOUNTING_NONE) {
+    if (hart->accounting_owner != SCHEDULER_ACCOUNTING_NONE) {
         return KERNEL_OBJECT_ERROR_STATE;
     }
     __atomic_store_n(
         &hart->accounting_owner,
-        MICROS_SCHEDULER_ACCOUNTING_KERNEL,
+        SCHEDULER_ACCOUNTING_KERNEL,
         __ATOMIC_RELEASE
     );
     hart->accounting_started_at = counter;
@@ -26,7 +26,7 @@ enum kernel_object_error micros_scheduler_accounting_initialize(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_scheduler_account_user_trap(
+enum kernel_object_error scheduler_account_user_trap(
     struct micros_kernel_objects *objects,
     struct micros_hart_handle hart_handle,
     uint64_t counter
@@ -42,7 +42,7 @@ enum kernel_object_error micros_scheduler_account_user_trap(
         return error;
     }
     if (
-        hart->accounting_owner != MICROS_SCHEDULER_ACCOUNTING_THREAD
+        hart->accounting_owner != SCHEDULER_ACCOUNTING_THREAD
         || scheduler_core_thread_handle_is_null(hart->current_thread)
         || !scheduler_core_thread_handles_equal(hart->accounted_thread, hart->current_thread)
     ) {
@@ -67,7 +67,7 @@ enum kernel_object_error micros_scheduler_account_user_trap(
             : thread->cpu_counter_ticks + delta;
     __atomic_store_n(
         &hart->accounting_owner,
-        MICROS_SCHEDULER_ACCOUNTING_KERNEL,
+        SCHEDULER_ACCOUNTING_KERNEL,
         __ATOMIC_RELEASE
     );
     hart->accounting_started_at = counter;
@@ -75,7 +75,7 @@ enum kernel_object_error micros_scheduler_account_user_trap(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_scheduler_account_idle_trap(
+enum kernel_object_error scheduler_account_idle_trap(
     struct micros_kernel_objects *objects,
     struct micros_hart_handle hart_handle,
     uint64_t counter
@@ -90,7 +90,7 @@ enum kernel_object_error micros_scheduler_account_idle_trap(
         return error;
     }
     if (
-        hart->accounting_owner != MICROS_SCHEDULER_ACCOUNTING_IDLE
+        hart->accounting_owner != SCHEDULER_ACCOUNTING_IDLE
         || !scheduler_core_thread_handle_is_null(hart->current_thread)
     ) {
         return KERNEL_OBJECT_ERROR_STATE;
@@ -102,14 +102,14 @@ enum kernel_object_error micros_scheduler_account_idle_trap(
     hart->idle_counter_ticks += delta;
     __atomic_store_n(
         &hart->accounting_owner,
-        MICROS_SCHEDULER_ACCOUNTING_KERNEL,
+        SCHEDULER_ACCOUNTING_KERNEL,
         __ATOMIC_RELEASE
     );
     hart->accounting_started_at = counter;
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_scheduler_account_enter_thread(
+enum kernel_object_error scheduler_account_enter_thread(
     struct micros_kernel_objects *objects,
     struct micros_hart_handle hart_handle,
     struct micros_thread_handle thread_handle,
@@ -126,7 +126,7 @@ enum kernel_object_error micros_scheduler_account_enter_thread(
         return error;
     }
     if (
-        hart->accounting_owner != MICROS_SCHEDULER_ACCOUNTING_KERNEL
+        hart->accounting_owner != SCHEDULER_ACCOUNTING_KERNEL
         || !scheduler_core_thread_handles_equal(hart->current_thread, thread_handle)
     ) {
         return KERNEL_OBJECT_ERROR_STATE;
@@ -135,7 +135,7 @@ enum kernel_object_error micros_scheduler_account_enter_thread(
     if (
         error != KERNEL_OBJECT_OK
         || thread->runtime_flags != 0U
-        || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
+        || thread->scheduler_priority >= SCHEDULER_PRIORITY_COUNT
         || !thread->ready_linked
         || !scheduler_core_thread_handles_equal(
             hart->ready_head[thread->scheduler_priority], thread_handle
@@ -154,7 +154,7 @@ enum kernel_object_error micros_scheduler_account_enter_thread(
             : thread->sys_counter_ticks + delta;
     __atomic_store_n(
         &hart->accounting_owner,
-        MICROS_SCHEDULER_ACCOUNTING_THREAD,
+        SCHEDULER_ACCOUNTING_THREAD,
         __ATOMIC_RELEASE
     );
     hart->accounting_started_at = counter;
@@ -162,7 +162,7 @@ enum kernel_object_error micros_scheduler_account_enter_thread(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_scheduler_account_enter_idle(
+enum kernel_object_error scheduler_account_enter_idle(
     struct micros_kernel_objects *objects,
     struct micros_hart_handle hart_handle,
     uint64_t counter
@@ -177,7 +177,7 @@ enum kernel_object_error micros_scheduler_account_enter_idle(
         return error;
     }
     if (
-        hart->accounting_owner != MICROS_SCHEDULER_ACCOUNTING_KERNEL
+        hart->accounting_owner != SCHEDULER_ACCOUNTING_KERNEL
         || !scheduler_core_thread_handle_is_null(hart->current_thread)
     ) {
         return KERNEL_OBJECT_ERROR_STATE;
@@ -189,7 +189,7 @@ enum kernel_object_error micros_scheduler_account_enter_idle(
     hart->kernel_counter_ticks += delta;
     __atomic_store_n(
         &hart->accounting_owner,
-        MICROS_SCHEDULER_ACCOUNTING_IDLE,
+        SCHEDULER_ACCOUNTING_IDLE,
         __ATOMIC_RELEASE
     );
     hart->accounting_started_at = counter;

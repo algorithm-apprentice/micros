@@ -31,7 +31,7 @@ static void tty_submit_read(
         fixture,
         request->grant,
         fixture->tty_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         request->count
     );
     if (grant == NULL) {
@@ -95,7 +95,7 @@ static void tty_submit_write(
         fixture,
         request->grant,
         fixture->tty_endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         request->count
     );
     if (grant == NULL) {
@@ -238,7 +238,7 @@ enum vfs_backend_status vfs_test_fixture_tty_call(
         break;
     case VFS_TTY_SET_TERMIOS:
         response->result = vfs_test_fixture_lookup_backend_grant(
-            fixture, request->grant, fixture->tty_endpoint, MICROS_GRANT_PERMISSION_READ,
+            fixture, request->grant, fixture->tty_endpoint, GRANT_PERMISSION_READ,
             sizeof(struct termios_wire)
         ) != NULL ? TTY_RESULT_OK : TTY_RESULT_GRANT;
         break;
@@ -316,7 +316,7 @@ bool vfs_test_fixture_complete_read(
         fixture,
         fixture->pending_read.grant,
         fixture->tty_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         length
     );
     if (grant == NULL) {
@@ -368,7 +368,7 @@ bool vfs_test_fixture_complete_write(struct vfs_test_fixture *fixture)
     }
     grant = vfs_test_fixture_lookup_backend_grant(
         fixture, fixture->pending_write.grant, fixture->tty_endpoint,
-        MICROS_GRANT_PERMISSION_READ, fixture->pending_write.count
+        GRANT_PERMISSION_READ, fixture->pending_write.count
     );
     if (grant == NULL) {
         return false;

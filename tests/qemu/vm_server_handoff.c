@@ -5,11 +5,11 @@
 
 bool vm_server_send_ready(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     size_t index;
 
     vm_server_clear_bytes(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     vm_server_write_u32_le(
         &message.payload[0],
         MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -31,10 +31,10 @@ bool vm_server_send_ready(void)
         micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || message.source
             != micros_bootstrap_service_config.launcher_endpoint
-        || message.type != MICROS_BOOTSTRAP_MESSAGE_READY_ACK
+        || message.type != BOOTSTRAP_MESSAGE_READY_ACK
         || message.reply_token != 0
         || vm_server_read_u32_le(&message.payload[0])
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -72,6 +72,6 @@ bool vm_server_complete_handoff(void)
         micros_vm_boot_info.header.free_frame_count,
         micros_vm_boot_info.header.mapping_count,
         micros_vm_boot_info.header.digest,
-        MICROS_SYSCALL_ABI_VM_HANDOFF
-    ) == MICROS_SYSCALL_ABI_OK;
+        SYSCALL_ABI_VM_HANDOFF
+    ) == SYSCALL_ABI_OK;
 }

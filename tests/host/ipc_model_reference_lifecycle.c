@@ -2,7 +2,7 @@
 
 static bool model_thread_references_endpoint(
     const struct model_thread *thread,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     return (
@@ -12,7 +12,7 @@ static bool model_thread_references_endpoint(
         || thread->ipc_outbound_message.source == endpoint
         || (
             thread->ipc_delivery_pending
-            && thread->ipc_staged_result == MICROS_IPC_OK
+            && thread->ipc_staged_result == IPC_OK
             && thread->ipc_inbound_message.source == endpoint
         )
     );
@@ -22,7 +22,7 @@ static void model_rebuild_queue(
     struct model_state *model,
     struct micros_thread_handle *head,
     struct micros_thread_handle *tail,
-    const bool remove[MICROS_THREAD_CAPACITY]
+    const bool remove[THREAD_CAPACITY]
 )
 {
     struct micros_thread_handle current = *head;
@@ -30,7 +30,7 @@ static void model_rebuild_queue(
     struct micros_thread_handle retained_tail = ipc_model_null_thread_handle();
     size_t steps;
 
-    for (steps = 0; steps < MICROS_THREAD_CAPACITY; ++steps) {
+    for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
         struct micros_thread_handle next;
 
         if (ipc_model_thread_handle_is_zero(current)) {
@@ -63,12 +63,12 @@ enum model_close_action {
 };
 
 struct model_close_plan {
-    unsigned char actions[MICROS_THREAD_CAPACITY];
-    bool remove[MICROS_THREAD_CAPACITY];
-    struct model_transition transitions[MICROS_THREAD_CAPACITY];
+    unsigned char actions[THREAD_CAPACITY];
+    bool remove[THREAD_CAPACITY];
+    struct model_transition transitions[THREAD_CAPACITY];
     size_t transition_count;
     struct model_process *owner;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
 };
 
 static enum micros_ipc_error preflight_model_close_threads(
@@ -81,7 +81,7 @@ static enum micros_ipc_error preflight_model_close_threads(
 
     memset(plan->actions, 0, sizeof(plan->actions));
     memset(plan->remove, 0, sizeof(plan->remove));
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         const struct model_thread *thread = &model->threads[index];
         bool owned;
         bool queued_sender;
@@ -97,20 +97,20 @@ static enum micros_ipc_error preflight_model_close_threads(
             thread->owner.slot == process_slot
             && thread->owner.generation == plan->owner->generation;
         queued_sender =
-            thread->ipc_queue_kind == MICROS_IPC_QUEUE_SENDER
+            thread->ipc_queue_kind == IPC_QUEUE_SENDER
             && thread->ipc_send_destination == plan->endpoint;
         queued_receiver =
-            thread->ipc_queue_kind == MICROS_IPC_QUEUE_RECEIVER
+            thread->ipc_queue_kind == IPC_QUEUE_RECEIVER
             && thread->ipc_receive_source == plan->endpoint;
         reply_wait =
             thread->ipc_reply_token != 0
             && thread->ipc_reply_callee == plan->endpoint;
         staged_reference =
             thread->ipc_delivery_pending
-            && thread->ipc_staged_result == MICROS_IPC_OK
+            && thread->ipc_staged_result == IPC_OK
             && thread->ipc_inbound_message.source == plan->endpoint;
         clear_flags =
-            thread->runtime_flags & MICROS_THREAD_RTS_IPC_MASK;
+            thread->runtime_flags & THREAD_RTS_IPC_MASK;
         if (owned) {
             if (
                 ipc_model_thread_handles_equal(
@@ -119,35 +119,35 @@ static enum micros_ipc_error preflight_model_close_threads(
                 )
                 || (
                     thread->ipc_delivery_pending
-                    && thread->ipc_staged_result == MICROS_IPC_OK
+                    && thread->ipc_staged_result == IPC_OK
                 )
                 || (
                     thread->runtime_flags
-                    & MICROS_THREAD_RTS_INACTIVE
+                    & THREAD_RTS_INACTIVE
                 ) == 0
                 || (
                     thread->runtime_flags
-                    & ~MICROS_THREAD_RTS_IPC_MASK
-                ) != MICROS_THREAD_RTS_INACTIVE
+                    & ~THREAD_RTS_IPC_MASK
+                ) != THREAD_RTS_INACTIVE
             ) {
-                return MICROS_IPC_ERROR_STATE;
+                return IPC_ERROR_STATE;
             }
             if (!ipc_model_thread_is_held_clear(thread)) {
                 plan->actions[index] = CLOSE_CLEAR;
             }
             plan->remove[index] =
-                thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE;
+                thread->ipc_queue_kind != IPC_QUEUE_NONE;
         } else if (queued_sender || queued_receiver || reply_wait) {
             plan->actions[index] = CLOSE_DEAD;
             plan->remove[index] = queued_sender || queued_receiver;
         } else if (staged_reference) {
-            return MICROS_IPC_ERROR_STATE;
+            return IPC_ERROR_STATE;
         }
         if (
             model_thread_references_endpoint(thread, plan->endpoint)
             && plan->actions[index] == CLOSE_NONE
         ) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            return IPC_ERROR_INVARIANT;
         }
         if (plan->actions[index] != CLOSE_NONE && clear_flags != 0) {
             plan->transitions[plan->transition_count] =
@@ -158,7 +158,7 @@ static enum micros_ipc_error preflight_model_close_threads(
             ++plan->transition_count;
         }
     }
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }
 
 static void commit_model_close(
@@ -169,7 +169,7 @@ static void commit_model_close(
 {
     size_t index;
 
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         model_rebuild_queue(
             model,
             &model->endpoints[index].sender_head,
@@ -183,17 +183,17 @@ static void commit_model_close(
             plan->remove
         );
     }
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         if (plan->actions[index] == CLOSE_CLEAR) {
             ipc_model_clear_ipc_state(&model->threads[index]);
         } else if (plan->actions[index] == CLOSE_DEAD) {
             ipc_model_clear_ipc_state(&model->threads[index]);
             model->threads[index].ipc_delivery_pending = true;
             model->threads[index].ipc_staged_result =
-                MICROS_IPC_ERROR_DEAD_ENDPOINT;
+                IPC_ERROR_DEAD_ENDPOINT;
         }
     }
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         model->endpoints[index].pending_notification_sources &=
             ~(UINT64_C(1) << process_slot);
         model->endpoints[index].pending_events[process_slot] = 0;
@@ -209,7 +209,7 @@ static void commit_model_close(
         0,
         sizeof(model->endpoints[process_slot])
     );
-    plan->owner->primary_endpoint = MICROS_PROCESS_ENDPOINT_NONE;
+    plan->owner->primary_endpoint = PROCESS_ENDPOINT_NONE;
     plan->owner->privilege_profile = 0;
 }
 
@@ -222,30 +222,30 @@ static enum micros_ipc_error model_close_endpoint(
     enum micros_ipc_error error;
 
     plan.transition_count = 0;
-    if (process_slot >= MICROS_PROCESS_CAPACITY) {
-        return MICROS_IPC_ERROR_ARGUMENT;
+    if (process_slot >= PROCESS_CAPACITY) {
+        return IPC_ERROR_ARGUMENT;
     }
     plan.owner = &model->processes[process_slot];
     plan.endpoint = plan.owner->primary_endpoint;
     if (
         plan.owner->slot_state != KERNEL_OBJECT_SLOT_LIVE
-        || model->endpoints[process_slot].state != MICROS_ENDPOINT_STATE_ACTIVE
+        || model->endpoints[process_slot].state != ENDPOINT_STATE_ACTIVE
         || model->endpoints[process_slot].value != plan.endpoint
     ) {
-        return MICROS_IPC_ERROR_DEAD_ENDPOINT;
+        return IPC_ERROR_DEAD_ENDPOINT;
     }
     error = preflight_model_close_threads(model, process_slot, &plan);
-    if (error != MICROS_IPC_OK) {
+    if (error != IPC_OK) {
         return error;
     }
     if (plan.transition_count != 0) {
         error = ipc_model_apply_transitions(model, plan.transitions, plan.transition_count);
-        if (error != MICROS_IPC_OK) {
+        if (error != IPC_OK) {
             return error;
         }
     }
     commit_model_close(model, process_slot, &plan);
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }
 
 static bool model_reset_reused_thread(
@@ -270,15 +270,15 @@ static bool model_reset_reused_thread(
     thread->context_attached = true;
     thread->kernel_stack_bottom = stack_bottom;
     thread->kernel_stack_top =
-        stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE;
-    thread->runtime_flags = MICROS_THREAD_RTS_INACTIVE;
+        stack_bottom + THREAD_KERNEL_STACK_SIZE;
+    thread->runtime_flags = THREAD_RTS_INACTIVE;
     thread->scheduler_assigned = true;
     thread->scheduler_preemptible = true;
     thread->scheduler_priority = MODEL_PRIORITY;
     thread->scheduler_hart = model->hart_handle;
     thread->quantum_counter_ticks = 100;
     thread->remaining_counter_ticks = 100;
-    thread->ipc_staged_result = MICROS_IPC_OK;
+    thread->ipc_staged_result = IPC_OK;
     return true;
 }
 
@@ -293,16 +293,16 @@ static enum micros_ipc_error model_reuse_process(
     size_t owned_count = 0;
     size_t index;
     uint32_t generation;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
 
     if (
         process->slot_state != KERNEL_OBJECT_SLOT_LIVE
-        || process->primary_endpoint != MICROS_PROCESS_ENDPOINT_NONE
+        || process->primary_endpoint != PROCESS_ENDPOINT_NONE
         || process->privilege_profile != 0
     ) {
-        return MICROS_IPC_ERROR_STATE;
+        return IPC_ERROR_STATE;
     }
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         if (
             model->threads[index].slot_state
                 == KERNEL_OBJECT_SLOT_LIVE
@@ -314,25 +314,25 @@ static enum micros_ipc_error model_reuse_process(
                 owned_count >= sizeof(owned_slots) / sizeof(owned_slots[0])
                 || !ipc_model_thread_is_held_clear(&model->threads[index])
             ) {
-                return MICROS_IPC_ERROR_STATE;
+                return IPC_ERROR_STATE;
             }
             owned_slots[owned_count] = index;
             ++owned_count;
         }
     }
     if (owned_count != process->live_thread_count) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
     generation = process->generation + 1;
-    if (generation == 0 || generation > MICROS_PROCESS_GENERATION_MAX) {
-        return MICROS_IPC_ERROR_INVARIANT;
+    if (generation == 0 || generation > PROCESS_GENERATION_MAX) {
+        return IPC_ERROR_INVARIANT;
     }
     owner = (struct micros_process_handle){
         .slot = (uint16_t)process_slot,
         .generation = generation,
     };
     endpoint =
-        (generation << MICROS_ENDPOINT_SLOT_BITS)
+        (generation << ENDPOINT_SLOT_BITS)
         | (uint32_t)process_slot;
     memset(process, 0, sizeof(*process));
     process->slot_state = KERNEL_OBJECT_SLOT_LIVE;
@@ -347,7 +347,7 @@ static enum micros_ipc_error model_reuse_process(
         sizeof(model->endpoints[process_slot])
     );
     model->endpoints[process_slot].state =
-        MICROS_ENDPOINT_STATE_ACTIVE;
+        ENDPOINT_STATE_ACTIVE;
     model->endpoints[process_slot].owner = owner;
     model->endpoints[process_slot].value = endpoint;
     for (index = 0; index < owned_count; ++index) {
@@ -356,10 +356,10 @@ static enum micros_ipc_error model_reuse_process(
             owned_slots[index],
             owner
         )) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            return IPC_ERROR_INVARIANT;
         }
     }
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }
 
 enum micros_ipc_error ipc_model_close_reuse(
@@ -370,7 +370,7 @@ enum micros_ipc_error ipc_model_close_reuse(
     enum micros_ipc_error error =
         model_close_endpoint(model, process_slot);
 
-    if (error != MICROS_IPC_OK) {
+    if (error != IPC_OK) {
         return error;
     }
     return model_reuse_process(model, process_slot);

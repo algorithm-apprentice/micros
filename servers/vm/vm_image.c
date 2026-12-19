@@ -123,15 +123,15 @@ static enum micros_application_stack_error vm_image_plan_decoded_stack(
 {
     struct micros_application_stack_plan candidate;
     struct micros_spawn_stack_layout layout;
-    enum micros_spawn_stack_layout_error layout_error;
+    enum spawn_stack_layout_error layout_error;
     size_t frame_offset;
 
     vm_image_zero_bytes((uint8_t *)&candidate, sizeof(candidate));
-    layout_error = micros_spawn_stack_layout_plan(request, &layout);
-    if (layout_error == MICROS_SPAWN_STACK_LAYOUT_ERROR_ARGUMENT) {
+    layout_error = spawn_stack_layout_plan(request, &layout);
+    if (layout_error == SPAWN_STACK_LAYOUT_ERROR_ARGUMENT) {
         return MICROS_APPLICATION_STACK_ERROR_ARGUMENT;
     }
-    if (layout_error != MICROS_SPAWN_STACK_LAYOUT_OK) {
+    if (layout_error != SPAWN_STACK_LAYOUT_OK) {
         return MICROS_APPLICATION_STACK_ERROR_TOO_BIG;
     }
 
@@ -155,13 +155,13 @@ static enum micros_application_stack_error vm_image_decode_and_plan_stack(
     struct micros_application_stack_plan *plan
 )
 {
-    enum micros_spawn_request_error decode_error =
-        micros_spawn_request_decode(request_bytes, request_size, request);
+    enum spawn_request_error decode_error =
+        spawn_request_decode(request_bytes, request_size, request);
 
-    if (decode_error == MICROS_SPAWN_REQUEST_ERROR_ARGUMENT) {
+    if (decode_error == SPAWN_REQUEST_ERROR_ARGUMENT) {
         return MICROS_APPLICATION_STACK_ERROR_ARGUMENT;
     }
-    if (decode_error != MICROS_SPAWN_REQUEST_OK) {
+    if (decode_error != SPAWN_REQUEST_OK) {
         return MICROS_APPLICATION_STACK_ERROR_MALFORMED;
     }
     return vm_image_plan_decoded_stack(request, plan);
@@ -218,12 +218,12 @@ enum micros_application_stack_error micros_application_stack_build(
         || stack_page == NULL
         || plan == NULL
         || stack_page_size != MICROS_APPLICATION_STACK_PAGE_SIZE
-        || values->pm_endpoint == MICROS_ENDPOINT_NONE
-        || values->pm_endpoint == MICROS_ENDPOINT_ANY
-        || values->vfs_endpoint == MICROS_ENDPOINT_NONE
-        || values->vfs_endpoint == MICROS_ENDPOINT_ANY
-        || values->vm_endpoint == MICROS_ENDPOINT_NONE
-        || values->vm_endpoint == MICROS_ENDPOINT_ANY
+        || values->pm_endpoint == ENDPOINT_NONE
+        || values->pm_endpoint == ENDPOINT_ANY
+        || values->vfs_endpoint == ENDPOINT_NONE
+        || values->vfs_endpoint == ENDPOINT_ANY
+        || values->vm_endpoint == ENDPOINT_NONE
+        || values->vm_endpoint == ENDPOINT_ANY
         || values->pid == 0
         || vm_image_ranges_overlap(request_bytes, request_size, stack_page, stack_page_size)
     ) {
@@ -245,7 +245,7 @@ enum micros_application_stack_error micros_application_stack_build(
     vm_image_write_u64_le(&stack_page[candidate.argc_offset], request.argument_count);
     string_offset = candidate.strings_offset;
     for (index = 0; index < request.argument_count; ++index) {
-        const struct micros_spawn_string_reference *reference = &request.arguments[index];
+        const struct spawn_string_reference *reference = &request.arguments[index];
 
         vm_image_write_u64_le(
             &stack_page[candidate.arguments_offset + index * sizeof(uint64_t)],
@@ -257,7 +257,7 @@ enum micros_application_stack_error micros_application_stack_build(
         string_offset += reference->size;
     }
     for (index = 0; index < request.environment_count; ++index) {
-        const struct micros_spawn_string_reference *reference = &request.environment[index];
+        const struct spawn_string_reference *reference = &request.environment[index];
 
         vm_image_write_u64_le(
             &stack_page[candidate.environment_offset + index * sizeof(uint64_t)],

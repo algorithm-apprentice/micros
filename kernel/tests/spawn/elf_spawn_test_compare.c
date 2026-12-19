@@ -1,11 +1,11 @@
 #include "tests/qemu/elf_spawn_resources.h"
 
 #define SAME(a, b, member) \
-    micros_elf_spawn_resource_bytes_equal( \
+    elf_spawn_resource_bytes_equal( \
         &(a)->member, &(b)->member, sizeof((a)->member) \
     )
 
-void micros_elf_spawn_resource_copy(void *destination, const void *source, size_t size)
+void elf_spawn_resource_copy(void *destination, const void *source, size_t size)
 {
     uint8_t *to = destination;
     const uint8_t *from = source;
@@ -16,7 +16,7 @@ void micros_elf_spawn_resource_copy(void *destination, const void *source, size_
     }
 }
 
-bool micros_elf_spawn_resource_bytes_equal(
+bool elf_spawn_resource_bytes_equal(
     const void *left, const void *right, size_t size
 )
 {
@@ -42,12 +42,12 @@ static bool profile_is_reincarnatable(uint32_t profile)
 }
 
 static bool same_or_rotated_endpoint(
-    micros_endpoint_t a,
-    micros_endpoint_t b,
+    endpoint_t a,
+    endpoint_t b,
     bool allow_rotation
 )
 {
-    uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U;
+    uint32_t slot_mask = (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U;
 
     if (a == b) {
         return true;
@@ -56,7 +56,7 @@ static bool same_or_rotated_endpoint(
         return false;
     }
     return (a & slot_mask) == (b & slot_mask)
-        && (b >> MICROS_ENDPOINT_SLOT_BITS) >= (a >> MICROS_ENDPOINT_SLOT_BITS);
+        && (b >> ENDPOINT_SLOT_BITS) >= (a >> ENDPOINT_SLOT_BITS);
 }
 
 static bool same_process(
@@ -97,7 +97,7 @@ static bool same_thread(
     bool allow_rotation = a->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && b->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && a->owner.slot == b->owner.slot
-        && a->owner.slot < MICROS_PROCESS_CAPACITY
+        && a->owner.slot < PROCESS_CAPACITY
         && obj_a->processes[a->owner.slot].slot_state == KERNEL_OBJECT_SLOT_LIVE
         && obj_b->processes[b->owner.slot].slot_state == KERNEL_OBJECT_SLOT_LIVE
         && obj_a->processes[a->owner.slot].privilege_profile
@@ -185,7 +185,7 @@ static bool same_hart(
     ) {
         return false;
     }
-    for (prio = 0; prio < MICROS_SCHEDULER_PRIORITY_COUNT; ++prio) {
+    for (prio = 0; prio < SCHEDULER_PRIORITY_COUNT; ++prio) {
         if (!SAME_HANDLE(a->ready_head[prio], b->ready_head[prio])
             || !SAME_HANDLE(a->ready_tail[prio], b->ready_tail[prio])) {
             return false;
@@ -197,13 +197,13 @@ static bool same_hart(
 static bool same_endpoints(
     const struct micros_kernel_objects *obj_a,
     const struct micros_kernel_objects *obj_b,
-    const struct micros_endpoint_record *a,
-    const struct micros_endpoint_record *b
+    const struct endpoint_record *a,
+    const struct endpoint_record *b
 )
 {
     size_t i;
 
-    for (i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+    for (i = 0; i < PROCESS_CAPACITY; ++i) {
         bool allow_rotation = obj_a->processes[i].slot_state == KERNEL_OBJECT_SLOT_LIVE
             && obj_b->processes[i].slot_state == KERNEL_OBJECT_SLOT_LIVE
             && obj_a->processes[i].privilege_profile == obj_b->processes[i].privilege_profile
@@ -240,7 +240,7 @@ static bool same_endpoints(
             || !rx_tail_ok
             || a[i].pending_notification_sources != b[i].pending_notification_sources
             || a[i].pending_kernel_events != b[i].pending_kernel_events
-            || !micros_elf_spawn_resource_bytes_equal(
+            || !elf_spawn_resource_bytes_equal(
                 a[i].pending_events, b[i].pending_events, sizeof(a[i].pending_events)
             )
         ) {
@@ -274,12 +274,12 @@ static bool same_objects(
         return false;
     }
     multi_hart = a->registered_hart_count > 1;
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         if (!same_process(&a->processes[index], &b->processes[index])) {
             return false;
         }
     }
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         if (!same_thread(a, b, &a->threads[index], &b->threads[index], multi_hart)) {
             return false;
         }
@@ -314,21 +314,21 @@ static bool same_objects(
 
 static bool idle_grant_index_is_valid(const struct micros_grant_registry *registry)
 {
-    uint64_t free_slots[MICROS_GRANT_MASK_WORDS] = {0};
-    uint64_t seen[MICROS_GRANT_MASK_WORDS] = {0};
-    micros_grant_t cursor = registry->free_head;
-    const uint32_t slot_mask = (UINT32_C(1) << MICROS_GRANT_SLOT_BITS) - 1;
+    uint64_t free_slots[GRANT_MASK_WORDS] = {0};
+    uint64_t seen[GRANT_MASK_WORDS] = {0};
+    grant_t cursor = registry->free_head;
+    const uint32_t slot_mask = (UINT32_C(1) << GRANT_SLOT_BITS) - 1;
 
     if (registry->active_count != 0) {
         return false;
     }
-    for (size_t slot = 0; slot < MICROS_GRANT_CAPACITY; ++slot) {
+    for (size_t slot = 0; slot < GRANT_CAPACITY; ++slot) {
         const struct micros_grant_record *record = &registry->grants[slot];
         const unsigned char *bytes = (const unsigned char *)record;
 
-        if (record->generation == 0 || record->generation > MICROS_GRANT_GENERATION_MAX
-            || record->grantor_link.previous != MICROS_GRANT_NONE || record->grantor_link.next != MICROS_GRANT_NONE
-            || record->grantee_link.previous != MICROS_GRANT_NONE || record->grantee_link.next != MICROS_GRANT_NONE) {
+        if (record->generation == 0 || record->generation > GRANT_GENERATION_MAX
+            || record->grantor_link.previous != GRANT_NONE || record->grantor_link.next != GRANT_NONE
+            || record->grantee_link.previous != GRANT_NONE || record->grantee_link.next != GRANT_NONE) {
             return false;
         }
         for (size_t byte = offsetof(struct micros_grant_record, grantor); byte < sizeof(*record); ++byte) {
@@ -336,41 +336,41 @@ static bool idle_grant_index_is_valid(const struct micros_grant_registry *regist
                 return false;
             }
         }
-        if (record->state == MICROS_GRANT_SLOT_FREE) {
-            if (((record->generation << MICROS_GRANT_SLOT_BITS) | (uint32_t)slot) == MICROS_GRANT_NONE) {
+        if (record->state == GRANT_SLOT_FREE) {
+            if (((record->generation << GRANT_SLOT_BITS) | (uint32_t)slot) == GRANT_NONE) {
                 return false;
             }
             free_slots[slot >> 6] |= UINT64_C(1) << (slot & 63U);
-        } else if (record->state != MICROS_GRANT_SLOT_QUARANTINED || record->free_next != MICROS_GRANT_NONE
-                   || (record->generation != MICROS_GRANT_GENERATION_MAX
-                       && (slot != MICROS_GRANT_CAPACITY - 1 || record->generation != MICROS_GRANT_GENERATION_MAX - 1))) {
+        } else if (record->state != GRANT_SLOT_QUARANTINED || record->free_next != GRANT_NONE
+                   || (record->generation != GRANT_GENERATION_MAX
+                       && (slot != GRANT_CAPACITY - 1 || record->generation != GRANT_GENERATION_MAX - 1))) {
             return false;
         }
     }
-    for (size_t slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
-        if (registry->participants[slot].endpoint != MICROS_ENDPOINT_NONE
-            || registry->participants[slot].head != MICROS_GRANT_NONE) {
+    for (size_t slot = 0; slot < PROCESS_CAPACITY; ++slot) {
+        if (registry->participants[slot].endpoint != ENDPOINT_NONE
+            || registry->participants[slot].head != GRANT_NONE) {
             return false;
         }
     }
-    while (cursor != MICROS_GRANT_NONE) {
+    while (cursor != GRANT_NONE) {
         size_t slot = cursor & slot_mask;
-        uint32_t generation = cursor >> MICROS_GRANT_SLOT_BITS;
+        uint32_t generation = cursor >> GRANT_SLOT_BITS;
         const struct micros_grant_record *record;
         uint64_t bit;
 
-        if (slot >= MICROS_GRANT_CAPACITY || generation == 0) {
+        if (slot >= GRANT_CAPACITY || generation == 0) {
             return false;
         }
         record = &registry->grants[slot];
         bit = UINT64_C(1) << (slot & 63U);
-        if ((seen[slot >> 6] & bit) != 0 || record->state != MICROS_GRANT_SLOT_FREE || record->generation != generation) {
+        if ((seen[slot >> 6] & bit) != 0 || record->state != GRANT_SLOT_FREE || record->generation != generation) {
             return false;
         }
         seen[slot >> 6] |= bit;
         cursor = record->free_next;
     }
-    return micros_elf_spawn_resource_bytes_equal(seen, free_slots, sizeof(seen));
+    return elf_spawn_resource_bytes_equal(seen, free_slots, sizeof(seen));
 }
 
 static bool same_grants(
@@ -385,14 +385,14 @@ static bool same_grants(
     ) {
         return false;
     }
-    for (index = 0; index < MICROS_GRANT_CAPACITY; ++index) {
+    for (index = 0; index < GRANT_CAPACITY; ++index) {
         const struct micros_grant_record *baseline = &a->grants[index];
         const struct micros_grant_record *current = &b->grants[index];
 
         if (
             baseline->state != current->state
             || current->generation < baseline->generation
-            || (baseline->state == MICROS_GRANT_SLOT_QUARANTINED
+            || (baseline->state == GRANT_SLOT_QUARANTINED
                 && current->generation != baseline->generation)
         ) {
             return false;
@@ -412,10 +412,10 @@ static bool same_frame_owners(
 
     if (
         count > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
-        || !micros_elf_spawn_resource_bytes_equal(
+        || !elf_spawn_resource_bytes_equal(
             a, b, offsetof(struct micros_frame_ownership, owners)
         )
-        || !micros_elf_spawn_resource_bytes_equal(
+        || !elf_spawn_resource_bytes_equal(
             a->handoff_targets, b->handoff_targets, count
         )
     ) {
@@ -425,7 +425,7 @@ static bool same_frame_owners(
         const struct frame_owner *oa = &a->owners[f];
         const struct frame_owner *ob = &b->owners[f];
 
-        if (micros_elf_spawn_resource_bytes_equal(oa, ob, sizeof(*oa))) {
+        if (elf_spawn_resource_bytes_equal(oa, ob, sizeof(*oa))) {
             continue;
         }
         if (
@@ -435,7 +435,7 @@ static bool same_frame_owners(
             && oa->kind == ob->kind
             && oa->slot == ob->slot
             && oa->reserved == ob->reserved
-            && oa->slot < MICROS_PROCESS_CAPACITY
+            && oa->slot < PROCESS_CAPACITY
             && obj_a->processes[oa->slot].slot_state == KERNEL_OBJECT_SLOT_LIVE
             && obj_b->processes[ob->slot].slot_state == KERNEL_OBJECT_SLOT_LIVE
             && obj_a->processes[oa->slot].privilege_profile
@@ -511,7 +511,7 @@ static bool same_kernel_vm(
     ) {
         return false;
     }
-    for (i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+    for (i = 0; i < PROCESS_CAPACITY; ++i) {
         if (!same_vm_mapping(&a->mappings[i], &b->mappings[i])) {
             return false;
         }
@@ -534,8 +534,8 @@ static bool same_kernel_pm(
         && b->last_transaction >= a->last_transaction
         && b->last_prepared_token >= a->last_prepared_token
         && b->last_exit_token >= a->last_exit_token
-        && a->reservation_origin < MICROS_PROCESS_CAPACITY
-        && b->reservation_origin < MICROS_PROCESS_CAPACITY
+        && a->reservation_origin < PROCESS_CAPACITY
+        && b->reservation_origin < PROCESS_CAPACITY
         && a->active_transaction == b->active_transaction
         && SAME_HANDLE(a->reserved_process, b->reserved_process)
         && a->prepared.token == b->prepared.token
@@ -569,9 +569,9 @@ static bool same_kernel_pm(
     );
 }
 
-bool micros_elf_spawn_same_kernel_resources(
-    const struct micros_elf_spawn_kernel_resources *baseline,
-    const struct micros_elf_spawn_kernel_resources *current
+bool elf_spawn_same_kernel_resources(
+    const struct elf_spawn_kernel_resources *baseline,
+    const struct elf_spawn_kernel_resources *current
 )
 {
     return (
@@ -592,10 +592,10 @@ bool micros_elf_spawn_same_kernel_resources(
         )
         && same_kernel_vm(&baseline->vm, &current->vm)
         && same_kernel_pm(&baseline->pm, &current->pm)
-        && baseline->table_count <= MICROS_ELF_SPAWN_TABLE_CAPACITY
+        && baseline->table_count <= ELF_SPAWN_TABLE_CAPACITY
         && baseline->table_count == current->table_count
         && baseline->reserved == current->reserved
-        && micros_elf_spawn_resource_bytes_equal(
+        && elf_spawn_resource_bytes_equal(
             baseline->tables, current->tables,
             baseline->table_count * sizeof(baseline->tables[0])
         )

@@ -32,9 +32,9 @@ struct micros_application_pm_result {
     uint64_t pid;
 };
 
-typedef void (*micros_signal_handler_t)(
+typedef void (*signal_handler_t)(
     uint32_t signo,
-    struct micros_signal_frame *frame
+    struct signal_frame *frame
 );
 
 struct micros_application_sigaction_result {
@@ -126,7 +126,7 @@ enum micros_application_client_error micros_application_spawn(
     size_t argument_count,
     const char *const environment[],
     size_t environment_count,
-    const struct micros_spawn_descriptor_action *descriptor_actions,
+    const struct spawn_descriptor_action *descriptor_actions,
     size_t descriptor_action_count,
     struct micros_application_pm_result *result
 );
@@ -486,7 +486,7 @@ enum micros_application_client_error micros_application_kill(
 enum micros_application_client_error micros_application_sigaction(
     uint32_t signo,
     uint32_t disposition,
-    micros_signal_handler_t handler,
+    signal_handler_t handler,
     uint64_t sa_mask,
     uint32_t sa_flags,
     struct micros_application_sigaction_result *result
@@ -998,7 +998,7 @@ enum micros_application_client_error micros_application_sysconf_info(
 
 struct micros_application_service_status {
     uint64_t pid;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint32_t instance_id;
     uint8_t rs_state;
     uint8_t restart_count;

@@ -44,7 +44,7 @@ static bool validate_header(const struct micros_bootstrap_manifest *manifest)
 }
 
 static bool validate_entry_shape(
-    const struct micros_bootstrap_manifest_entry *entry
+    const struct bootstrap_manifest_entry *entry
 )
 {
     return !(
@@ -79,7 +79,7 @@ static bool validate_entry_shape(
 }
 
 static bool validate_entry_roles(
-    const struct micros_bootstrap_manifest_entry *entry,
+    const struct bootstrap_manifest_entry *entry,
     struct manifest_validation *validation
 )
 {
@@ -155,7 +155,7 @@ static bool validate_entry_identity_and_budget(
     struct manifest_validation *validation
 )
 {
-    const struct micros_bootstrap_manifest_entry *entry =
+    const struct bootstrap_manifest_entry *entry =
         &manifest->entries[index];
     size_t other;
 
@@ -205,7 +205,7 @@ static bool order_services(
             candidate_index < manifest->header.entry_count;
             ++candidate_index
         ) {
-            const struct micros_bootstrap_manifest_entry *entry =
+            const struct bootstrap_manifest_entry *entry =
                 &manifest->entries[candidate_index];
             uint64_t bit = UINT64_C(1) << (entry->service_id - 1);
 
@@ -255,7 +255,7 @@ bool bootstrap_launcher_validate_manifest(
         return false;
     }
     for (index = 0; index < manifest->header.entry_count; ++index) {
-        const struct micros_bootstrap_manifest_entry *entry =
+        const struct bootstrap_manifest_entry *entry =
             &manifest->entries[index];
 
         if (
@@ -297,13 +297,13 @@ bool bootstrap_launcher_validate_configuration(
         || micros_bootstrap_service_config.service_id
             != MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
         || micros_bootstrap_service_config.self_endpoint
-            == MICROS_ENDPOINT_NONE
+            == ENDPOINT_NONE
         || micros_bootstrap_service_config.launcher_endpoint
             != micros_bootstrap_service_config.self_endpoint
         || micros_bootstrap_service_config.service_count
             != manifest->header.entry_count
         || micros_bootstrap_service_config.manifest_view_address
-            != MICROS_BOOTSTRAP_MANIFEST_VIEW
+            != BOOTSTRAP_MANIFEST_VIEW
         || micros_bootstrap_service_config.reserved[0] != 0U
         || micros_bootstrap_service_config.reserved[3] != 0U
         || !micros_console_config_unpack(
@@ -319,8 +319,8 @@ bool bootstrap_launcher_validate_configuration(
         index < micros_bootstrap_service_config.service_count;
         ++index
     ) {
-        const struct micros_bootstrap_service_endpoint *service =
-            (const struct micros_bootstrap_service_endpoint *)
+        const struct bootstrap_service_endpoint *service =
+            (const struct bootstrap_service_endpoint *)
                 &micros_bootstrap_service_config.services[index];
 
         if (
@@ -332,7 +332,7 @@ bool bootstrap_launcher_validate_configuration(
                         index - 1
                     ].service_id
             )
-            || service->endpoint == MICROS_ENDPOINT_NONE
+            || service->endpoint == ENDPOINT_NONE
             || bootstrap_launcher_find_manifest_service(
                 manifest,
                 service->service_id

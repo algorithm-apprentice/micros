@@ -68,7 +68,7 @@ struct frame_owner_links {
     uint32_t next;
 };
 
-struct micros_process_frame_index {
+struct process_frame_index {
     uint32_t head;
     uint32_t count;
 };
@@ -83,7 +83,7 @@ struct frame_selection {
 
 _Static_assert(sizeof(struct frame_owner_links) == 8,
                "frame links must remain compact indices");
-_Static_assert(sizeof(struct micros_process_frame_index) == 8,
+_Static_assert(sizeof(struct process_frame_index) == 8,
                "process frame indexes must remain compact");
 _Static_assert(sizeof(struct frame_selection) == 49168,
                "RV64 frame selections have a fixed storage bound");
@@ -109,7 +109,7 @@ struct micros_frame_ownership {
         handoff_targets[FRAME_ALLOCATOR_MAX_MANAGED_FRAMES];
     struct frame_owner_links
         owner_links[FRAME_ALLOCATOR_MAX_MANAGED_FRAMES];
-    struct micros_process_frame_index process_frames[MICROS_PROCESS_CAPACITY];
+    struct process_frame_index process_frames[PROCESS_CAPACITY];
 };
 
 struct frame_vm_claim_plan {

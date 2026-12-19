@@ -14,13 +14,13 @@
 #include "micros/vm.h"
 
 struct scratch_report_authority {
-    const struct micros_bootstrap_control_state *bootstrap;
+    const struct bootstrap_control_state *bootstrap;
     const struct vm_handoff_state *handoff;
     const struct pm_control_state *control;
     const struct micros_frame_ownership *ownership;
     const struct micros_endpoint_registry *registry;
     const struct micros_kernel_objects *objects;
-    const struct micros_bootstrap_binding *vm;
+    const struct bootstrap_binding *vm;
     const struct vm_kernel_mapping_record *record;
 };
 
@@ -34,15 +34,15 @@ static struct scratch_report_authority acquire_report_authority(
     authority.handoff = vm_handoff_runtime_state();
     authority.control = pm_control_runtime_state();
     authority.ownership = frame_ownership_runtime_ledger();
-    authority.registry = micros_ipc_runtime_registry();
+    authority.registry = ipc_runtime_registry();
     authority.objects = kernel_object_runtime_registry();
     authority.vm = authority.bootstrap == NULL
         ? NULL
-        : micros_bootstrap_control_find_binding(
+        : bootstrap_control_find_binding(
             authority.bootstrap, MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
         );
     authority.record = authority.handoff == NULL
-            || context->scratch_process.slot >= MICROS_PROCESS_CAPACITY
+            || context->scratch_process.slot >= PROCESS_CAPACITY
         ? NULL
         : &authority.handoff->mappings[context->scratch_process.slot];
     return authority;
@@ -106,7 +106,7 @@ static bool report_load_record_is_valid(
         && record->phase == VM_KERNEL_MAPPING_LOADING
         && record->load_token == context->scratch_load_token
         && record->entry_count == 1
-        && record->entries[0].virtual_address == MICROS_USER_IMAGE_BASE
+        && record->entries[0].virtual_address == USER_IMAGE_BASE
         && record->entries[0].physical_address == context->scratch_physical_address
         && record->entries[0].permissions
             == (
@@ -126,14 +126,14 @@ static bool report_removed_mapping_is_valid(
     uint32_t permissions = UINT32_C(0xa5a5a5a5);
 
     return (
-        micros_user_address_space_lookup(
+        user_address_space_lookup(
             authority->vm->process, VM_SCRATCH_VIRTUAL_ADDRESS,
             &physical, &permissions
-        ) == MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
+        ) == USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
         && physical == UINT64_C(0x1122334455667788)
         && permissions == UINT32_C(0xa5a5a5a5)
-        && micros_user_address_space_validate(authority->vm->process)
-            == MICROS_USER_ADDRESS_SPACE_OK
+        && user_address_space_validate(authority->vm->process)
+            == USER_ADDRESS_SPACE_OK
         && frame_ownership_lookup(
             authority->ownership, context->scratch_physical_address, &owner
         ) == FRAME_OWNERSHIP_OK

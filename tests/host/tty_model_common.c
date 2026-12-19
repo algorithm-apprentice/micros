@@ -1,7 +1,7 @@
 #include "tty_model_internal.h"
 
-const micros_endpoint_t tty_model_tty_endpoint = UINT32_C(0x00007003);
-const micros_endpoint_t tty_model_vfs_endpoint = UINT32_C(0x00009005);
+const endpoint_t tty_model_tty_endpoint = UINT32_C(0x00007003);
+const endpoint_t tty_model_vfs_endpoint = UINT32_C(0x00009005);
 
 bool tty_model_failure(
     const char *expression,

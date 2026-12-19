@@ -3,9 +3,9 @@
 static struct pm_coordinator_bindings valid_bindings(void)
 {
     struct pm_coordinator_bindings bindings = {
-        .self = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(2),
-        .vm = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(1),
-        .vfs = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(5),
+        .self = (UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(2),
+        .vm = (UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(1),
+        .vfs = (UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(5),
         .rs = 0,
     };
 
@@ -86,9 +86,9 @@ bool test_coordinator_binding_failures(void)
     struct micros_pm_coordinator coordinator;
     struct micros_pm_coordinator snapshot;
     struct pm_coordinator_bindings bindings = valid_bindings();
-    micros_endpoint_t invalid[] = {
-        MICROS_ENDPOINT_NONE, MICROS_ENDPOINT_ANY, UINT32_C(1),
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | MICROS_PROCESS_CAPACITY,
+    endpoint_t invalid[] = {
+        ENDPOINT_NONE, ENDPOINT_ANY, UINT32_C(1),
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) | PROCESS_CAPACITY,
     };
     size_t index;
 
@@ -151,7 +151,7 @@ bool test_coordinator_table_failures(void)
     struct micros_pm_coordinator snapshot;
     struct pm_coordinator_bindings bindings = valid_bindings();
     struct pm_process_handle child;
-    struct micros_ipc_message event;
+    struct ipc_message event;
     uint64_t pid;
 
     memset(&table, 0, sizeof(table));
@@ -170,8 +170,8 @@ bool test_coordinator_table_failures(void)
     );
     COORDINATOR_EXPECT(pm_table_initialize(&table) == PM_MODEL_OK);
     memset(&event, 0, sizeof(event));
-    event.source = MICROS_ENDPOINT_NONE;
-    event.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
+    event.source = ENDPOINT_NONE;
+    event.type = IPC_TYPE_KERNEL_NOTIFICATION;
     event.payload[0] = (uint8_t)KERNEL_EVENT_BOOTSTRAP_SEALED;
     COORDINATOR_EXPECT(
         pm_enable_runtime(&table, &event) == PM_MODEL_OK

@@ -11,13 +11,13 @@ bool model_console_read_submit(struct vfs_model *selected) {
     uint64_t request_id = selected->reference.next_tty_request_id;
 
     selected->retained_application_grant = vfs_test_fixture_add_application_grant(
-        &selected->fixture, VFS_MODEL_SECOND_ENDPOINT, MICROS_GRANT_PERMISSION_WRITE, NULL, 8);
+        &selected->fixture, VFS_MODEL_SECOND_ENDPOINT, GRANT_PERMISSION_WRITE, NULL, 8);
     request.descriptor = 0;
     request.grant = selected->retained_application_grant;
     request.count = 8;
     MODEL_EXPECT(
         selected,
-        selected->retained_application_grant != MICROS_GRANT_NONE &&
+        selected->retained_application_grant != GRANT_NONE &&
             vfs_handle_request(&selected->production, &request, &selected->fixture.io,
                                       &action) == VFS_CORE_OK &&
             !action.active &&
@@ -45,7 +45,7 @@ static bool revoke_retained_grant(struct vfs_model *selected) {
     bool result = vfs_test_fixture_revoke_application_grant(&selected->fixture,
                                                             selected->retained_application_grant);
 
-    selected->retained_application_grant = MICROS_GRANT_NONE;
+    selected->retained_application_grant = GRANT_NONE;
     return result;
 }
 
@@ -123,13 +123,13 @@ bool model_console_write_submit(struct vfs_model *selected, bool defer_completio
     struct vfs_request request =
         model_request(VFS_MESSAGE_WRITE, VFS_MODEL_FIRST_ENDPOINT, selected->step + 1);
     struct vfs_result_action action;
-    micros_grant_t grant;
+    grant_t grant;
     size_t process_slot;
     uint16_t open_file;
     uint64_t request_id = selected->reference.next_tty_request_id;
 
     grant = vfs_test_fixture_add_application_grant(&selected->fixture, VFS_MODEL_FIRST_ENDPOINT,
-                                                   MICROS_GRANT_PERMISSION_READ, output,
+                                                   GRANT_PERMISSION_READ, output,
                                                    sizeof(output) - 1);
     request.descriptor = 1;
     request.grant = grant;
@@ -137,7 +137,7 @@ bool model_console_write_submit(struct vfs_model *selected, bool defer_completio
     selected->fixture.defer_tty_write = defer_completion;
     MODEL_EXPECT(
         selected,
-        grant != MICROS_GRANT_NONE &&
+        grant != GRANT_NONE &&
             vfs_handle_request(&selected->production, &request, &selected->fixture.io,
                                       &action) == VFS_CORE_OK &&
             !action.active &&
@@ -151,7 +151,7 @@ bool model_console_write_submit(struct vfs_model *selected, bool defer_completio
         .open_file = (uint16_t)(open_file - 1),
         .endpoint = VFS_MODEL_FIRST_ENDPOINT,
         .reply_token = request.reply_token,
-        .application_grant = MICROS_GRANT_NONE,
+        .application_grant = GRANT_NONE,
         .tty_grant = UINT32_C(0x100),
         .count = sizeof(output) - 1,
         .request_id = request_id,
@@ -199,8 +199,8 @@ bool model_test_drain_begin(struct vfs_model *selected) {
     selected->reference.pending = (struct vfs_pending_operation){
         .state = VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE,
         .reply_token = selected->step + 1,
-        .application_grant = MICROS_GRANT_NONE,
-        .tty_grant = MICROS_GRANT_NONE,
+        .application_grant = GRANT_NONE,
+        .tty_grant = GRANT_NONE,
         .request_id = request_id,
     };
     return compare_transition(selected);

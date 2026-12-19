@@ -5,14 +5,14 @@
 #include "micros/sv39.h"
 
 static bool elf_spawn_read_object(
-    enum micros_elf_spawn_service_object_index index,
+    enum elf_spawn_service_object_index index,
     size_t offset, void *destination, size_t size
 )
 {
     const struct micros_elf_spawn_service_object *object = &micros_elf_spawn_test_objects[index];
-    const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
-    const struct micros_bootstrap_binding *binding =
-        micros_bootstrap_control_find_binding(bootstrap, object->service_id);
+    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct bootstrap_binding *binding =
+        bootstrap_control_find_binding(bootstrap, object->service_id);
 
     return (
         binding != NULL && object->reserved == 0
@@ -26,9 +26,9 @@ static bool elf_spawn_read_object(
 
 static bool elf_spawn_read_vm_boot_info(struct micros_vm_boot_info *info)
 {
-    const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
-    const struct micros_bootstrap_binding *binding =
-        micros_bootstrap_control_find_binding(bootstrap, MICROS_ELF_SPAWN_VM_SERVICE_ID);
+    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct bootstrap_binding *binding =
+        bootstrap_control_find_binding(bootstrap, ELF_SPAWN_VM_SERVICE_ID);
 
     return binding != NULL && elf_spawn_test_read_process(
         binding->process, micros_elf_spawn_test_images[1].vm_boot_info_address,
@@ -46,7 +46,7 @@ bool elf_spawn_test_read_vm_work(struct micros_vm01_work_capture *capture)
 }
 #endif
 
-bool elf_spawn_test_capture_services(struct micros_elf_spawn_service_resources *snapshot)
+bool elf_spawn_test_capture_services(struct elf_spawn_service_resources *snapshot)
 {
     return (
         elf_spawn_read_object(MICROS_ELF_SPAWN_OBJECT_PM_CONTEXT,

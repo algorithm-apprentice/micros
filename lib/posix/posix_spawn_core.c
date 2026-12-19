@@ -9,7 +9,7 @@ enum {
     SPN_MAX_ACTIONS = 256,
 };
 
-int micros_spawn_attr_init(struct micros_spawn_attr_core *attr)
+int spawn_attr_init(struct spawn_attr_core *attr)
 {
     if (attr == NULL) {
         return MICROS_POSIX_EINVAL;
@@ -18,7 +18,7 @@ int micros_spawn_attr_init(struct micros_spawn_attr_core *attr)
     return 0;
 }
 
-int micros_spawn_attr_destroy(struct micros_spawn_attr_core *attr)
+int spawn_attr_destroy(struct spawn_attr_core *attr)
 {
     if (attr == NULL) {
         return MICROS_POSIX_EINVAL;
@@ -27,7 +27,7 @@ int micros_spawn_attr_destroy(struct micros_spawn_attr_core *attr)
     return 0;
 }
 
-int micros_spawn_attr_getflags(const struct micros_spawn_attr_core *attr, short *flags_out)
+int spawn_attr_getflags(const struct spawn_attr_core *attr, short *flags_out)
 {
     if (attr == NULL || flags_out == NULL) {
         return MICROS_POSIX_EINVAL;
@@ -36,16 +36,16 @@ int micros_spawn_attr_getflags(const struct micros_spawn_attr_core *attr, short 
     return 0;
 }
 
-int micros_spawn_attr_setflags(struct micros_spawn_attr_core *attr, short flags)
+int spawn_attr_setflags(struct spawn_attr_core *attr, short flags)
 {
-    if (attr == NULL || ((unsigned int)(unsigned short)flags & ~(unsigned int)MICROS_SPAWN_FLAG_DEFINED_MASK) != 0U) {
+    if (attr == NULL || ((unsigned int)(unsigned short)flags & ~(unsigned int)SPAWN_FLAG_DEFINED_MASK) != 0U) {
         return MICROS_POSIX_EINVAL;
     }
     attr->flags = flags;
     return 0;
 }
 
-int micros_spawn_attr_getpgroup(const struct micros_spawn_attr_core *attr, int64_t *pgroup_out)
+int spawn_attr_getpgroup(const struct spawn_attr_core *attr, int64_t *pgroup_out)
 {
     if (attr == NULL || pgroup_out == NULL) {
         return MICROS_POSIX_EINVAL;
@@ -54,7 +54,7 @@ int micros_spawn_attr_getpgroup(const struct micros_spawn_attr_core *attr, int64
     return 0;
 }
 
-int micros_spawn_attr_setpgroup(struct micros_spawn_attr_core *attr, int64_t pgroup)
+int spawn_attr_setpgroup(struct spawn_attr_core *attr, int64_t pgroup)
 {
     if (attr == NULL || pgroup < 0) {
         return MICROS_POSIX_EINVAL;
@@ -63,8 +63,8 @@ int micros_spawn_attr_setpgroup(struct micros_spawn_attr_core *attr, int64_t pgr
     return 0;
 }
 
-int micros_spawn_attr_getsigdefault(
-    const struct micros_spawn_attr_core *attr,
+int spawn_attr_getsigdefault(
+    const struct spawn_attr_core *attr,
     uint64_t *sigdefault_out
 )
 {
@@ -75,7 +75,7 @@ int micros_spawn_attr_getsigdefault(
     return 0;
 }
 
-int micros_spawn_attr_setsigdefault(struct micros_spawn_attr_core *attr, uint64_t sigdefault)
+int spawn_attr_setsigdefault(struct spawn_attr_core *attr, uint64_t sigdefault)
 {
     if (attr == NULL) {
         return MICROS_POSIX_EINVAL;
@@ -84,8 +84,8 @@ int micros_spawn_attr_setsigdefault(struct micros_spawn_attr_core *attr, uint64_
     return 0;
 }
 
-int micros_spawn_attr_getsigmask(
-    const struct micros_spawn_attr_core *attr,
+int spawn_attr_getsigmask(
+    const struct spawn_attr_core *attr,
     uint64_t *sigmask_out
 )
 {
@@ -96,7 +96,7 @@ int micros_spawn_attr_getsigmask(
     return 0;
 }
 
-int micros_spawn_attr_setsigmask(struct micros_spawn_attr_core *attr, uint64_t sigmask)
+int spawn_attr_setsigmask(struct spawn_attr_core *attr, uint64_t sigmask)
 {
     if (attr == NULL) {
         return MICROS_POSIX_EINVAL;
@@ -105,7 +105,7 @@ int micros_spawn_attr_setsigmask(struct micros_spawn_attr_core *attr, uint64_t s
     return 0;
 }
 
-int micros_spawn_actions_init(struct micros_spawn_actions_core *fa)
+int spawn_actions_init(struct spawn_actions_core *fa)
 {
     if (fa == NULL) {
         return MICROS_POSIX_EINVAL;
@@ -116,7 +116,7 @@ int micros_spawn_actions_init(struct micros_spawn_actions_core *fa)
     return 0;
 }
 
-int micros_spawn_actions_destroy(struct micros_spawn_actions_core *fa)
+int spawn_actions_destroy(struct spawn_actions_core *fa)
 {
     if (fa == NULL) {
         return MICROS_POSIX_EINVAL;
@@ -133,8 +133,8 @@ int micros_spawn_actions_destroy(struct micros_spawn_actions_core *fa)
 }
 
 static int spn_append_slot(
-    struct micros_spawn_actions_core *fa,
-    struct micros_spawn_action_entry **slot_out
+    struct spawn_actions_core *fa,
+    struct spawn_action_entry **slot_out
 )
 {
     if (fa->count >= SPN_MAX_ACTIONS) {
@@ -142,12 +142,12 @@ static int spn_append_slot(
     }
     if (fa->count >= fa->capacity) {
         size_t new_cap = fa->capacity == 0U ? (size_t)SPN_INITIAL_CAP : fa->capacity * 2U;
-        struct micros_spawn_action_entry *grown;
+        struct spawn_action_entry *grown;
 
         if (new_cap > SPN_MAX_ACTIONS) {
             new_cap = SPN_MAX_ACTIONS;
         }
-        grown = (struct micros_spawn_action_entry *)realloc(
+        grown = (struct spawn_action_entry *)realloc(
             fa->actions, new_cap * sizeof(*grown)
         );
         if (grown == NULL) {
@@ -173,13 +173,13 @@ static char *spn_dup_string(const char *s)
     return copy;
 }
 
-int micros_spawn_actions_addclose(
-    struct micros_spawn_actions_core *fa,
+int spawn_actions_addclose(
+    struct spawn_actions_core *fa,
     int fd,
     int max_fd
 )
 {
-    struct micros_spawn_action_entry *slot = NULL;
+    struct spawn_action_entry *slot = NULL;
     int rc;
 
     if (fa == NULL) {
@@ -192,20 +192,20 @@ int micros_spawn_actions_addclose(
     if (rc != 0) {
         return rc;
     }
-    slot->kind = MICROS_SPAWN_ACT_CLOSE;
+    slot->kind = SPAWN_ACT_CLOSE;
     slot->fd = fd;
     ++fa->count;
     return 0;
 }
 
-int micros_spawn_actions_adddup2(
-    struct micros_spawn_actions_core *fa,
+int spawn_actions_adddup2(
+    struct spawn_actions_core *fa,
     int fd,
     int newfd,
     int max_fd
 )
 {
-    struct micros_spawn_action_entry *slot = NULL;
+    struct spawn_action_entry *slot = NULL;
     int rc;
 
     if (fa == NULL) {
@@ -218,15 +218,15 @@ int micros_spawn_actions_adddup2(
     if (rc != 0) {
         return rc;
     }
-    slot->kind = MICROS_SPAWN_ACT_DUP2;
+    slot->kind = SPAWN_ACT_DUP2;
     slot->fd = fd;
     slot->newfd = newfd;
     ++fa->count;
     return 0;
 }
 
-int micros_spawn_actions_addopen(
-    struct micros_spawn_actions_core *fa,
+int spawn_actions_addopen(
+    struct spawn_actions_core *fa,
     int fd,
     const char *path,
     int oflag,
@@ -234,7 +234,7 @@ int micros_spawn_actions_addopen(
     int max_fd
 )
 {
-    struct micros_spawn_action_entry *slot = NULL;
+    struct spawn_action_entry *slot = NULL;
     char *copy;
     int rc;
 
@@ -253,7 +253,7 @@ int micros_spawn_actions_addopen(
         free(copy);
         return rc;
     }
-    slot->kind = MICROS_SPAWN_ACT_OPEN;
+    slot->kind = SPAWN_ACT_OPEN;
     slot->fd = fd;
     slot->oflag = oflag;
     slot->mode = mode;
@@ -262,12 +262,12 @@ int micros_spawn_actions_addopen(
     return 0;
 }
 
-int micros_spawn_actions_addchdir(
-    struct micros_spawn_actions_core *fa,
+int spawn_actions_addchdir(
+    struct spawn_actions_core *fa,
     const char *path
 )
 {
-    struct micros_spawn_action_entry *slot = NULL;
+    struct spawn_action_entry *slot = NULL;
     char *copy;
     int rc;
 
@@ -283,19 +283,19 @@ int micros_spawn_actions_addchdir(
         free(copy);
         return rc;
     }
-    slot->kind = MICROS_SPAWN_ACT_CHDIR;
+    slot->kind = SPAWN_ACT_CHDIR;
     slot->path = copy;
     ++fa->count;
     return 0;
 }
 
-int micros_spawn_actions_addfchdir(
-    struct micros_spawn_actions_core *fa,
+int spawn_actions_addfchdir(
+    struct spawn_actions_core *fa,
     int fd,
     int max_fd
 )
 {
-    struct micros_spawn_action_entry *slot = NULL;
+    struct spawn_action_entry *slot = NULL;
     int rc;
 
     if (fa == NULL) {
@@ -308,14 +308,14 @@ int micros_spawn_actions_addfchdir(
     if (rc != 0) {
         return rc;
     }
-    slot->kind = MICROS_SPAWN_ACT_FCHDIR;
+    slot->kind = SPAWN_ACT_FCHDIR;
     slot->fd = fd;
     ++fa->count;
     return 0;
 }
 
-bool micros_spawn_actions_references_fd(
-    const struct micros_spawn_actions_core *fa,
+bool spawn_actions_references_fd(
+    const struct spawn_actions_core *fa,
     int fd
 )
 {
@@ -323,17 +323,17 @@ bool micros_spawn_actions_references_fd(
         return false;
     }
     for (size_t i = 0; i < fa->count; ++i) {
-        const struct micros_spawn_action_entry *a = &fa->actions[i];
+        const struct spawn_action_entry *a = &fa->actions[i];
 
         if (
-            a->kind == MICROS_SPAWN_ACT_CLOSE
-            || a->kind == MICROS_SPAWN_ACT_OPEN
-            || a->kind == MICROS_SPAWN_ACT_FCHDIR
+            a->kind == SPAWN_ACT_CLOSE
+            || a->kind == SPAWN_ACT_OPEN
+            || a->kind == SPAWN_ACT_FCHDIR
         ) {
             if (a->fd == fd) {
                 return true;
             }
-        } else if (a->kind == MICROS_SPAWN_ACT_DUP2) {
+        } else if (a->kind == SPAWN_ACT_DUP2) {
             if (a->fd == fd || a->newfd == fd) {
                 return true;
             }
@@ -342,7 +342,7 @@ bool micros_spawn_actions_references_fd(
     return false;
 }
 
-bool micros_spawn_format_path_candidate(
+bool spawn_format_path_candidate(
     const char *dir,
     size_t dir_len,
     const char *file,

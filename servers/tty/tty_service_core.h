@@ -36,7 +36,7 @@ struct micros_tty_service_request {
     bool active;
     bool nonblocking;
     uint64_t request_id;
-    micros_grant_t grant;
+    grant_t grant;
     uint64_t grant_offset;
     uint64_t count;
     uint64_t deadline;
@@ -56,7 +56,7 @@ struct tty_service_completion {
 struct tty_service_write_request {
     bool active;
     uint64_t request_id;
-    micros_grant_t grant;
+    grant_t grant;
     uint64_t grant_offset;
     uint64_t count;
     uint64_t consumed;
@@ -64,8 +64,8 @@ struct tty_service_write_request {
 
 struct tty_service_state {
     uint64_t initialization_magic;
-    micros_endpoint_t self_endpoint;
-    micros_endpoint_t vfs_endpoint;
+    endpoint_t self_endpoint;
+    endpoint_t vfs_endpoint;
     bool owned;
     struct micros_tty_state terminal;
     struct micros_tty_service_request pending_read;
@@ -81,8 +81,8 @@ typedef enum tty_service_copy_result
 (*tty_service_copy_fn)(
     void *context,
     enum tty_service_copy_direction direction,
-    micros_endpoint_t vfs_endpoint,
-    micros_grant_t grant,
+    endpoint_t vfs_endpoint,
+    grant_t grant,
     uint64_t grant_offset,
     uint8_t *local,
     size_t length
@@ -99,7 +99,7 @@ struct tty_service_io {
 struct tty_service_reply_action {
     bool active;
     uint64_t reply_token;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     uint64_t notification_after_reply;
     enum tty_service_release release;
     uint64_t release_request_id;
@@ -107,8 +107,8 @@ struct tty_service_reply_action {
 
 enum tty_service_error tty_service_initialize(
     struct tty_service_state *state,
-    micros_endpoint_t self_endpoint,
-    micros_endpoint_t vfs_endpoint
+    endpoint_t self_endpoint,
+    endpoint_t vfs_endpoint
 );
 
 enum tty_service_error micros_tty_service_validate(
@@ -125,7 +125,7 @@ enum tty_service_error tty_service_commit_ownership(
 
 enum tty_service_error tty_service_handle_call(
     struct tty_service_state *state,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     const struct tty_service_io *io,
     struct tty_service_reply_action *action
 );

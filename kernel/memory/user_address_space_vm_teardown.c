@@ -15,59 +15,59 @@ static void clear_bytes(void *storage, size_t size)
 
 static bool bytes_equal(const void *left, const void *right, size_t size)
 {
-    return micros_user_address_space_bytes_equal(left, right, size);
+    return user_address_space_bytes_equal(left, right, size);
 }
 
 static void clear_page(uint64_t physical_address)
 {
-    micros_user_address_space_clear_page(physical_address);
+    user_address_space_clear_page(physical_address);
 }
 
 static uint64_t active_root(void)
 {
-    return micros_user_address_space_active_root();
+    return user_address_space_active_root();
 }
 
 static _Noreturn void panic_invariant(const char *reason)
 {
-    micros_user_address_space_panic_invariant(reason);
+    user_address_space_panic_invariant(reason);
 }
 
-static enum micros_user_address_space_error
+static enum user_address_space_error
 require_read_authority(
-    struct micros_user_address_space_runtime_view *view,
+    struct user_address_space_runtime_view *view,
     const struct micros_frame_ownership **ledger,
     const struct micros_kernel_objects **objects,
     const struct kernel_address_space_report **kernel_report
 )
 {
     enum frame_owner_kind leaf_owner_kind;
-    enum micros_user_address_space_error error =
-        micros_user_address_space_runtime_require_read(view);
+    enum user_address_space_error error =
+        user_address_space_runtime_require_read(view);
 
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         return error;
     }
-    error = micros_user_address_space_leaf_owner_kind(
+    error = user_address_space_leaf_owner_kind(
         view->ownership_phase,
         &leaf_owner_kind
     );
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         return error;
     }
     *ledger = view->ledger;
     *objects = view->objects;
     *kernel_report = view->kernel_report;
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-static enum micros_user_address_space_error resolve_process_with_root(
-    struct micros_user_address_space_runtime_view *view,
+static enum user_address_space_error resolve_process_with_root(
+    struct user_address_space_runtime_view *view,
     struct micros_process_handle process,
     const struct micros_process **resolved
 )
 {
-    return micros_user_address_space_runtime_resolve_process(
+    return user_address_space_runtime_resolve_process(
         view,
         process,
         true,
@@ -75,25 +75,25 @@ static enum micros_user_address_space_error resolve_process_with_root(
     );
 }
 
-static enum micros_user_address_space_error acquire_scratch(
-    const struct micros_user_address_space_runtime_view *view,
-    struct micros_user_address_space_scratch_lease *lease
+static enum user_address_space_error acquire_scratch(
+    const struct user_address_space_runtime_view *view,
+    struct user_address_space_scratch_lease *lease
 )
 {
-    return micros_user_address_space_acquire_selected_scratch(view, lease);
+    return user_address_space_acquire_selected_scratch(view, lease);
 }
 
 static void release_scratch(
-    struct micros_user_address_space_scratch_lease *lease
+    struct user_address_space_scratch_lease *lease
 )
 {
-    micros_user_address_space_release_scratch(lease);
+    user_address_space_release_scratch(lease);
 }
 
 static void copy_vm_action_mappings(
     const struct vm_kernel_mapping_entry *entries,
     size_t entry_count,
-    struct micros_user_address_space_vm_mapping *mappings
+    struct user_address_space_vm_mapping *mappings
 )
 {
     size_t index;
@@ -122,7 +122,7 @@ static bool teardown_record_matches(
 
     if (
         state == NULL
-        || process.slot >= MICROS_PROCESS_CAPACITY
+        || process.slot >= PROCESS_CAPACITY
         || table_frames == NULL
         || entries == NULL
     ) {
@@ -136,7 +136,7 @@ static bool teardown_record_matches(
             || record->phase
                 == VM_KERNEL_MAPPING_EXIT_DETACHED
         )
-        && micros_user_address_space_process_handles_equal(
+        && user_address_space_process_handles_equal(
             record->process,
             process
         )
@@ -162,9 +162,9 @@ struct vm_teardown_context {
     const struct micros_process *process;
 };
 
-static enum micros_user_address_space_error
+static enum user_address_space_error
 preflight_vm_teardown(
-    struct micros_user_address_space_runtime_view *runtime,
+    struct user_address_space_runtime_view *runtime,
     struct micros_process_handle process,
     uint64_t root_physical_address,
     const uint64_t
@@ -175,7 +175,7 @@ preflight_vm_teardown(
 )
 {
     const struct vm_handoff_state *state;
-    enum micros_user_address_space_error error;
+    enum user_address_space_error error;
 
     error = require_read_authority(
         runtime,
@@ -183,14 +183,14 @@ preflight_vm_teardown(
         &context->objects,
         &context->kernel_report
     );
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         return error;
     }
     if (
         context->ledger->phase
             != FRAME_OWNERSHIP_PHASE_HANDED_OFF
     ) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
+        return USER_ADDRESS_SPACE_ERROR_PHASE;
     }
     state = vm_handoff_runtime_state();
     if (
@@ -209,14 +209,14 @@ preflight_vm_teardown(
         )
         || active_root() != state->root_physical_address
     ) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
+        return USER_ADDRESS_SPACE_ERROR_STATE;
     }
     error = resolve_process_with_root(
         runtime,
         process,
         &context->process
     );
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         return error;
     }
     if (
@@ -224,19 +224,19 @@ preflight_vm_teardown(
             != root_physical_address
         || context->process->live_thread_count != 0
         || context->process->primary_endpoint
-            != MICROS_PROCESS_ENDPOINT_NONE
+            != PROCESS_ENDPOINT_NONE
         || context->process->privilege_profile != 0
         || active_root() == root_physical_address
     ) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
+        return USER_ADDRESS_SPACE_ERROR_STATE;
     }
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-static enum micros_user_address_space_error
+static enum user_address_space_error
 validate_vm_teardown_table_plan(
-    struct micros_user_address_space_runtime_view *runtime,
-    struct micros_user_address_space_scratch_lease *scratch,
+    struct user_address_space_runtime_view *runtime,
+    struct user_address_space_scratch_lease *scratch,
     struct micros_process_handle process,
     const uint64_t
         table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
@@ -244,24 +244,24 @@ validate_vm_teardown_table_plan(
     size_t entry_count
 )
 {
-    struct micros_user_address_space_vm_mapping
+    struct user_address_space_vm_mapping
         mappings[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
-    struct micros_user_address_space_vm_table_plan table_plan;
-    enum micros_user_address_space_error error;
+    struct user_address_space_vm_table_plan table_plan;
+    enum user_address_space_error error;
 
     clear_bytes(mappings, sizeof(mappings));
     copy_vm_action_mappings(entries, entry_count, mappings);
-    error = micros_user_address_space_prepare_vm_table_plan(
+    error = user_address_space_prepare_vm_table_plan(
         process,
         table_frames,
         mappings,
         entry_count,
         &table_plan
     );
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         return error;
     }
-    return micros_user_address_space_validate_vm_table_plan_locked(runtime, scratch, &table_plan);
+    return user_address_space_validate_vm_table_plan_locked(runtime, scratch, &table_plan);
 }
 
 static void prepare_vm_teardown_candidate(
@@ -271,7 +271,7 @@ static void prepare_vm_teardown_candidate(
         table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct vm_kernel_mapping_entry *entries,
     size_t entry_count,
-    struct micros_user_address_space_vm_teardown_plan *candidate
+    struct user_address_space_vm_teardown_plan *candidate
 )
 {
     size_t index;
@@ -293,21 +293,21 @@ static void prepare_vm_teardown_candidate(
     }
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_prepare_vm_teardown(
+enum user_address_space_error
+user_address_space_prepare_vm_teardown(
     struct micros_process_handle process,
     uint64_t root_physical_address,
     const uint64_t
         table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct vm_kernel_mapping_entry *entries,
     size_t entry_count,
-    struct micros_user_address_space_vm_teardown_plan *plan
+    struct user_address_space_vm_teardown_plan *plan
 )
 {
     struct vm_teardown_context context;
-    struct micros_user_address_space_runtime_view runtime;
-    struct micros_user_address_space_scratch_lease scratch;
-    enum micros_user_address_space_error error;
+    struct user_address_space_runtime_view runtime;
+    struct user_address_space_scratch_lease scratch;
+    enum user_address_space_error error;
     uintptr_t saved_status;
 
     if (
@@ -316,9 +316,9 @@ micros_user_address_space_prepare_vm_teardown(
         || plan == NULL
         || entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
     ) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+        return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
-    saved_status = micros_user_address_space_runtime_lock();
+    saved_status = user_address_space_runtime_lock();
     error = preflight_vm_teardown(
         &runtime,
         process,
@@ -328,11 +328,11 @@ micros_user_address_space_prepare_vm_teardown(
         entry_count,
         &context
     );
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         goto done;
     }
     error = acquire_scratch(&runtime, &scratch);
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         goto done;
     }
     error = validate_vm_teardown_table_plan(
@@ -343,7 +343,7 @@ micros_user_address_space_prepare_vm_teardown(
         entries,
         entry_count
     );
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         goto done_with_scratch;
     }
     clear_bytes(plan, sizeof(*plan));
@@ -355,17 +355,17 @@ micros_user_address_space_prepare_vm_teardown(
         entry_count,
         plan
     );
-    error = MICROS_USER_ADDRESS_SPACE_OK;
+    error = USER_ADDRESS_SPACE_OK;
 
 done_with_scratch:
     release_scratch(&scratch);
 done:
-    micros_user_address_space_runtime_unlock(saved_status);
+    user_address_space_runtime_unlock(saved_status);
     return error;
 }
 
-void micros_user_address_space_commit_vm_teardown_prevalidated(
-    struct micros_user_address_space_vm_teardown_plan *plan
+void user_address_space_commit_vm_teardown_prevalidated(
+    struct user_address_space_vm_teardown_plan *plan
 )
 {
     size_t index;
@@ -376,7 +376,7 @@ void micros_user_address_space_commit_vm_teardown_prevalidated(
         || !plan->active
         || plan->entry_count
             > MICROS_APPLICATION_RESIDENT_PAGE_MAX
-        || plan->process.slot >= MICROS_PROCESS_CAPACITY
+        || plan->process.slot >= PROCESS_CAPACITY
         || plan->process.generation == 0
         || plan->reserved1 != 0
         || plan->root_physical_address == 0
@@ -404,8 +404,8 @@ void micros_user_address_space_commit_vm_teardown_prevalidated(
     clear_bytes(plan, sizeof(*plan));
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_prepare_vm_exec_swap(
+enum user_address_space_error
+user_address_space_prepare_vm_exec_swap(
     struct micros_process_handle caller,
     uint64_t old_root_physical_address,
     const uint64_t old_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
@@ -416,18 +416,18 @@ micros_user_address_space_prepare_vm_exec_swap(
     const uint64_t new_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct vm_kernel_mapping_entry *new_entries,
     size_t new_entry_count,
-    struct micros_user_address_space_vm_exec_swap_plan *plan
+    struct user_address_space_vm_exec_swap_plan *plan
 )
 {
-    struct micros_user_address_space_runtime_view runtime;
-    struct micros_user_address_space_scratch_lease scratch;
+    struct user_address_space_runtime_view runtime;
+    struct user_address_space_scratch_lease scratch;
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
     const struct vm_handoff_state *state;
     const struct micros_process *caller_proc;
     const struct micros_process *staging_proc;
-    enum micros_user_address_space_error error;
+    enum user_address_space_error error;
     uintptr_t saved_status;
     size_t index;
 
@@ -439,15 +439,15 @@ micros_user_address_space_prepare_vm_exec_swap(
         || new_entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
         || caller.slot == staging.slot
     ) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+        return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
-    saved_status = micros_user_address_space_runtime_lock();
+    saved_status = user_address_space_runtime_lock();
     error = require_read_authority(&runtime, &ledger, &objects, &kernel_report);
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         goto done;
     }
     if (ledger->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
-        error = MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
+        error = USER_ADDRESS_SPACE_ERROR_PHASE;
         goto done;
     }
     state = vm_handoff_runtime_state();
@@ -461,49 +461,49 @@ micros_user_address_space_prepare_vm_exec_swap(
         || active_root() == new_root_physical_address
         || old_root_physical_address == new_root_physical_address
     ) {
-        error = MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
+        error = USER_ADDRESS_SPACE_ERROR_STATE;
         goto done;
     }
     error = resolve_process_with_root(&runtime, caller, &caller_proc);
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         goto done;
     }
     error = resolve_process_with_root(&runtime, staging, &staging_proc);
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         goto done;
     }
     if (
         caller_proc->address_space_root != old_root_physical_address
         || caller_proc->live_thread_count != 1
-        || caller_proc->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+        || caller_proc->primary_endpoint == PROCESS_ENDPOINT_NONE
         || caller_proc->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || staging_proc->address_space_root != new_root_physical_address
         || staging_proc->live_thread_count != 0
-        || staging_proc->primary_endpoint != MICROS_PROCESS_ENDPOINT_NONE
+        || staging_proc->primary_endpoint != PROCESS_ENDPOINT_NONE
         || staging_proc->privilege_profile != 0
     ) {
-        error = MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
+        error = USER_ADDRESS_SPACE_ERROR_STATE;
         goto done;
     }
     error = acquire_scratch(&runtime, &scratch);
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         goto done;
     }
     error = validate_vm_teardown_table_plan(
         &runtime, &scratch, caller, old_table_frames, old_entries, old_entry_count
     );
     release_scratch(&scratch);
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         goto done;
     }
     error = acquire_scratch(&runtime, &scratch);
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         goto done;
     }
     error = validate_vm_teardown_table_plan(
         &runtime, &scratch, staging, new_table_frames, new_entries, new_entry_count
     );
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         goto done_with_scratch;
     }
     clear_bytes(plan, sizeof(*plan));
@@ -519,17 +519,17 @@ micros_user_address_space_prepare_vm_exec_swap(
     for (index = 0; index < old_entry_count; ++index) {
         plan->old_data_frames[index] = old_entries[index].physical_address;
     }
-    error = MICROS_USER_ADDRESS_SPACE_OK;
+    error = USER_ADDRESS_SPACE_OK;
 
 done_with_scratch:
     release_scratch(&scratch);
 done:
-    micros_user_address_space_runtime_unlock(saved_status);
+    user_address_space_runtime_unlock(saved_status);
     return error;
 }
 
-void micros_user_address_space_commit_vm_exec_swap_prevalidated(
-    struct micros_user_address_space_vm_exec_swap_plan *plan
+void user_address_space_commit_vm_exec_swap_prevalidated(
+    struct user_address_space_vm_exec_swap_plan *plan
 )
 {
     size_t index;
@@ -539,8 +539,8 @@ void micros_user_address_space_commit_vm_exec_swap_prevalidated(
         plan == NULL
         || !plan->active
         || plan->old_entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
-        || plan->caller.slot >= MICROS_PROCESS_CAPACITY
-        || plan->staging.slot >= MICROS_PROCESS_CAPACITY
+        || plan->caller.slot >= PROCESS_CAPACITY
+        || plan->staging.slot >= PROCESS_CAPACITY
         || plan->caller.slot == plan->staging.slot
         || plan->old_root_physical_address == 0
         || plan->new_root_physical_address == 0

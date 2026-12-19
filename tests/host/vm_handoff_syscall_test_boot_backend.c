@@ -69,7 +69,7 @@ void tty_handoff_runtime_commit_mapped_prevalidated(
 }
 
 enum tty_handoff_error micros_tty_handoff_runtime_validate(
-    const struct micros_bootstrap_control_state *state,
+    const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
 )
@@ -109,18 +109,18 @@ bool uart_console_handoff_is_quiesced(void)
     return true;
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_complete_wired_handoff(void)
+enum user_address_space_error
+user_address_space_complete_wired_handoff(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
 
     (void)fixture;
 
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-enum micros_user_address_space_error micros_user_address_space_validate(
+enum user_address_space_error user_address_space_validate(
     struct micros_process_handle process
 )
 {
@@ -133,15 +133,15 @@ enum micros_user_address_space_error micros_user_address_space_validate(
         vm_handoff_syscall_test_process_handles_equal(process, fixture->tty_process)
         || vm_handoff_syscall_test_process_handles_equal(process, fixture->vm_process)
     )
-        ? MICROS_USER_ADDRESS_SPACE_OK
-        : MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+        ? USER_ADDRESS_SPACE_OK
+        : USER_ADDRESS_SPACE_ERROR_INVARIANT;
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_prepare_tty_uart_mapping(
+enum user_address_space_error
+user_address_space_prepare_tty_uart_mapping(
     struct micros_process_handle process,
     uint64_t expected_root_physical_address,
-    struct micros_user_address_space_tty_uart_plan *plan
+    struct user_address_space_tty_uart_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -159,15 +159,15 @@ micros_user_address_space_prepare_tty_uart_mapping(
         || fixture->notification_committed
     ) {
         fixture->order_violation = true;
-        return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+        return USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
     plan->active = true;
     fixture->operation_stage = 1;
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-void micros_user_address_space_commit_tty_uart_mapping(
-    struct micros_user_address_space_tty_uart_plan *plan
+void user_address_space_commit_tty_uart_mapping(
+    struct user_address_space_tty_uart_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -189,12 +189,12 @@ void micros_user_address_space_commit_tty_uart_mapping(
     fixture->operation_stage = 4;
 }
 
-enum micros_ipc_error micros_ipc_prepare_kernel_notification(
+enum micros_ipc_error ipc_prepare_kernel_notification(
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects,
-    micros_endpoint_t destination,
+    endpoint_t destination,
     uint64_t event_mask,
-    struct micros_ipc_kernel_notification_plan *plan
+    struct ipc_kernel_notification_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -213,21 +213,21 @@ enum micros_ipc_error micros_ipc_prepare_kernel_notification(
         || fixture->notification_committed
     ) {
         fixture->order_violation = true;
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
     fixture->operation_stage = 3;
     if (fixture->notification_should_fail) {
-        return MICROS_IPC_ERROR_STATE;
+        return IPC_ERROR_STATE;
     }
     plan->active = true;
     plan->event_mask = event_mask;
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }
 
-void micros_ipc_commit_kernel_notification_prevalidated(
+void ipc_commit_kernel_notification_prevalidated(
     struct micros_endpoint_registry *endpoint_registry,
     struct micros_kernel_objects *kernel_objects,
-    struct micros_ipc_kernel_notification_plan *plan
+    struct ipc_kernel_notification_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =

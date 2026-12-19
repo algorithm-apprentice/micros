@@ -51,22 +51,22 @@ static uint64_t read_u64_le(const uint8_t *p)
 
 static bool send_ready(void)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    msg.type = BOOTSTRAP_MESSAGE_READY;
     write_u32_le(&msg.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(&msg.payload[4], MICROS_IRQ_TEST_PEER_SERVICE_ID);
     write_u32_le(&msg.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(&msg.payload[16], micros_bootstrap_service_config.self_endpoint);
     return micros_runtime_call(micros_bootstrap_service_config.launcher_endpoint, &msg)
-        == MICROS_SYSCALL_ABI_OK
-        && msg.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK;
+        == SYSCALL_ABI_OK
+        && msg.type == BOOTSTRAP_MESSAGE_READY_ACK;
 }
 
 void micros_service_main(void)
 {
-    micros_endpoint_t client_ep;
+    endpoint_t client_ep;
 
     if (peer_data != UINT64_C(0x5045455249525102) || !send_ready()) {
         __builtin_trap();
@@ -76,34 +76,34 @@ void micros_service_main(void)
     ].endpoint;
     /* Wait for BOOTSTRAP_SEALED (delivered exclusively to PM) then kick client-vfs. */
     for (;;) {
-        struct micros_ipc_message notif;
+        struct ipc_message notif;
 
         clear_bytes(&notif, sizeof(notif));
-        if (micros_runtime_receive(MICROS_ENDPOINT_ANY, &notif) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_receive(ENDPOINT_ANY, &notif) != SYSCALL_ABI_OK) {
             __builtin_trap();
         }
-        if (notif.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        if (notif.type == IPC_TYPE_KERNEL_NOTIFICATION
             && (read_u64_le(&notif.payload[0]) & KERNEL_EVENT_BOOTSTRAP_SEALED) != 0) {
-            struct micros_ipc_message start;
+            struct ipc_message start;
 
             clear_bytes(&start, sizeof(start));
             start.type = IRQ_MSG_START;
-            if (micros_runtime_call(client_ep, &start) != MICROS_SYSCALL_ABI_OK) {
+            if (micros_runtime_call(client_ep, &start) != SYSCALL_ABI_OK) {
                 __builtin_trap();
             }
             break;
         }
     }
     for (;;) {
-        struct micros_ipc_message req;
-        struct micros_ipc_message rep;
+        struct ipc_message req;
+        struct ipc_message rep;
         int32_t rc = -999;
 
         clear_bytes(&req, sizeof(req));
-        if (micros_runtime_receive(MICROS_ENDPOINT_ANY, &req) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_receive(ENDPOINT_ANY, &req) != SYSCALL_ABI_OK) {
             __builtin_trap();
         }
-        if (req.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
+        if (req.type == IPC_TYPE_KERNEL_NOTIFICATION) {
             uint64_t ev = read_u64_le(&req.payload[0]);
 
             if ((ev & IRQ_TEST_PEER_NOTIFY_BIT) != 0) {
@@ -123,12 +123,12 @@ void micros_service_main(void)
             /* Zero static IRQ authority -> register & set_policy must fail UNAUTHORIZED */
             if (micros_runtime_irq_register(source, IRQ_FLAG_SHARED,
                                             IRQ_TEST_PEER_NOTIFY_BIT, &bad)
-                    != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
+                    != SYSCALL_ABI_UNAUTHORIZED) {
                 rc = -501;
             } else if (micros_runtime_irq_set_policy(
                            micros_bootstrap_service_config.self_endpoint,
                            UINT32_C(1) << source)
-                           != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
+                           != SYSCALL_ABI_UNAUTHORIZED) {
                 rc = -502;
             } else {
                 rc = 0;
@@ -138,18 +138,18 @@ void micros_service_main(void)
              * EXCLUSIVE on shared source must be STATE, wrong-owner hook UNAUTHORIZED. */
             if (micros_runtime_irq_register(MICROS_TTY_UART_IRQ_SOURCE, IRQ_FLAG_SHARED,
                                             IRQ_TEST_PEER_NOTIFY_BIT, &bad)
-                    != MICROS_SYSCALL_ABI_STATE) {
+                    != SYSCALL_ABI_STATE) {
                 rc = -511;
             } else if (micros_runtime_irq_register(source, IRQ_FLAG_EXCLUSIVE,
                                                    IRQ_TEST_PEER_NOTIFY_BIT, &bad)
-                    != MICROS_SYSCALL_ABI_STATE) {
+                    != SYSCALL_ABI_STATE) {
                 rc = -512;
             } else if (micros_runtime_irq_register(source, IRQ_FLAG_SHARED,
                                                    IRQ_TEST_PEER_NOTIFY_BIT, &peer_hook)
-                    != MICROS_SYSCALL_ABI_OK || peer_hook == IRQ_HOOK_NONE) {
+                    != SYSCALL_ABI_OK || peer_hook == IRQ_HOOK_NONE) {
                 rc = -513;
             } else if (micros_runtime_irq_reenable(foreign_hook)
-                    != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
+                    != SYSCALL_ABI_UNAUTHORIZED) {
                 rc = -514;
             } else {
                 rc = 0;
@@ -159,7 +159,7 @@ void micros_service_main(void)
                 rc = -521;
             } else {
                 latched_irq_events &= ~IRQ_TEST_PEER_NOTIFY_BIT;
-                if (micros_runtime_irq_reenable(peer_hook) != MICROS_SYSCALL_ABI_OK) {
+                if (micros_runtime_irq_reenable(peer_hook) != SYSCALL_ABI_OK) {
                     rc = -522;
                 } else {
                     rc = 0;
@@ -168,11 +168,11 @@ void micros_service_main(void)
             write_u32_le(&rep.payload[4], peer_irq_count);
         } else if (req.type == IRQ_MSG_PEER_VERIFY_REVOKED) {
             /* Stale revoked hook rejected with STATE; re-register rejected UNAUTHORIZED */
-            if (micros_runtime_irq_reenable(peer_hook) != MICROS_SYSCALL_ABI_STATE) {
+            if (micros_runtime_irq_reenable(peer_hook) != SYSCALL_ABI_STATE) {
                 rc = -531;
             } else if (micros_runtime_irq_register(source, IRQ_FLAG_SHARED,
                                                    IRQ_TEST_PEER_NOTIFY_BIT, &bad)
-                    != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
+                    != SYSCALL_ABI_UNAUTHORIZED) {
                 rc = -532;
             } else {
                 rc = 0;
@@ -180,7 +180,7 @@ void micros_service_main(void)
             write_u32_le(&rep.payload[4], peer_irq_count);
         }
         write_u32_le(&rep.payload[0], (uint32_t)rc);
-        if (micros_runtime_reply(req.reply_token, &rep) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_reply(req.reply_token, &rep) != SYSCALL_ABI_OK) {
             __builtin_trap();
         }
     }

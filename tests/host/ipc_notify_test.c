@@ -1,6 +1,6 @@
 #include "ipc_notify_test_internal.h"
 
-bool micros_ipc_notify_test_run(void)
+bool ipc_notify_test_run(void)
 {
     struct ipc_notify_test_context *fixture = ipc_notify_test_context_get();
     static const struct {
@@ -84,7 +84,7 @@ bool micros_ipc_notify_test_run(void)
     return true;
 }
 
-bool micros_ipc_notify_model_test_run(void)
+bool ipc_notify_model_test_run(void)
 {
     struct ipc_notify_test_context *fixture = ipc_notify_test_context_get();
     return test_seeded_notify_model(fixture);

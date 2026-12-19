@@ -24,12 +24,12 @@
 struct authority_fixture {
     struct micros_kernel_objects objects;
     struct pm_control_state state;
-    struct micros_bootstrap_binding binding;
-    struct micros_bootstrap_manifest_entry entry;
+    struct bootstrap_binding binding;
+    struct bootstrap_manifest_entry entry;
     struct micros_syscall_context context;
     struct micros_process process;
     struct micros_thread thread;
-    struct micros_endpoint_record endpoint;
+    struct endpoint_record endpoint;
     struct micros_privilege_profile profile;
 };
 
@@ -64,7 +64,7 @@ static bool initialize_authority_fixture(
     fixture->process.primary_endpoint = fixture->state.endpoint;
     fixture->process.privilege_profile =
         MICROS_PRIVILEGE_PROFILE_PM;
-    fixture->endpoint.state = MICROS_ENDPOINT_STATE_ACTIVE;
+    fixture->endpoint.state = ENDPOINT_STATE_ACTIVE;
     fixture->endpoint.owner = fixture->state.process;
     fixture->endpoint.value = fixture->state.endpoint;
     fixture->profile.id = MICROS_PRIVILEGE_PROFILE_PM;
@@ -130,7 +130,7 @@ static bool test_authority_binding_rejections(void)
 
     EXPECT_TRUE(initialize_authority_fixture(&fixture));
     fixture.binding.endpoint +=
-        UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS;
+        UINT32_C(1) << ENDPOINT_SLOT_BITS;
     fixture.state.endpoint = fixture.binding.endpoint;
     fixture.process.primary_endpoint = fixture.binding.endpoint;
     fixture.endpoint.value = fixture.binding.endpoint;
@@ -140,7 +140,7 @@ static bool test_authority_binding_rejections(void)
     );
 
     fixture.binding.endpoint -=
-        UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS;
+        UINT32_C(1) << ENDPOINT_SLOT_BITS;
     fixture.state.endpoint = fixture.binding.endpoint;
     fixture.process.primary_endpoint = fixture.binding.endpoint;
     fixture.endpoint.value = fixture.binding.endpoint;
@@ -199,7 +199,7 @@ bool test_syscall_authority(void)
 struct authority_resolution_fixture {
     struct micros_kernel_objects objects;
     struct pm_control_state state;
-    struct micros_bootstrap_control_state bootstrap;
+    struct bootstrap_control_state bootstrap;
     struct micros_endpoint_registry registry;
     struct micros_syscall_context context;
     struct micros_process_handle foreign_process;
@@ -210,9 +210,9 @@ static bool initialize_authority_resolution_fixture(
     struct authority_resolution_fixture *fixture
 )
 {
-    struct micros_bootstrap_binding *binding;
-    struct micros_bootstrap_manifest_entry *entry;
-    struct micros_endpoint_record *endpoint;
+    struct bootstrap_binding *binding;
+    struct bootstrap_manifest_entry *entry;
+    struct endpoint_record *endpoint;
     struct micros_privilege_profile *profile;
 
     memset(fixture, 0, sizeof(*fixture));
@@ -229,7 +229,7 @@ static bool initialize_authority_resolution_fixture(
         .generation = fixture->objects.processes[1].generation,
     };
     if (
-        micros_thread_create(
+        thread_create(
             &fixture->objects,
             fixture->foreign_process,
             &fixture->foreign_thread
@@ -257,7 +257,7 @@ static bool initialize_authority_resolution_fixture(
     entry->role_flags = MICROS_BOOTSTRAP_ROLE_PM;
     endpoint =
         &fixture->registry.endpoints[fixture->state.process.slot];
-    endpoint->state = MICROS_ENDPOINT_STATE_ACTIVE;
+    endpoint->state = ENDPOINT_STATE_ACTIVE;
     endpoint->owner = fixture->state.process;
     endpoint->value = fixture->state.endpoint;
     profile =
@@ -288,7 +288,7 @@ static enum pm_control_authority_result resolve_authority(
 bool test_syscall_authority_resolution(void)
 {
     struct authority_resolution_fixture fixture;
-    struct micros_endpoint_record *endpoint;
+    struct endpoint_record *endpoint;
 
     EXPECT_TRUE(initialize_authority_resolution_fixture(&fixture));
     endpoint =
@@ -301,7 +301,7 @@ bool test_syscall_authority_resolution(void)
     fixture.context.current = fixture.foreign_thread;
     fixture.bootstrap.entry_count =
         MICROS_BOOTSTRAP_SERVICE_CAPACITY + 1;
-    endpoint->state = MICROS_ENDPOINT_STATE_RESERVED;
+    endpoint->state = ENDPOINT_STATE_RESERVED;
     EXPECT_TRUE(
         resolve_authority(&fixture)
             == PM_CONTROL_AUTHORITY_UNAUTHORIZED
@@ -339,22 +339,22 @@ static bool test_phase_classification(void)
 {
     EXPECT_TRUE(
         pm_control_syscall_phase_is_ready(
-            MICROS_BOOTSTRAP_PHASE_SEALED,
+            BOOTSTRAP_PHASE_SEALED,
             VM_HANDOFF_PHASE_HANDED_OFF,
             FRAME_OWNERSHIP_PHASE_HANDED_OFF
         )
         && !pm_control_syscall_phase_is_ready(
-            MICROS_BOOTSTRAP_PHASE_RUNNING,
+            BOOTSTRAP_PHASE_RUNNING,
             VM_HANDOFF_PHASE_HANDED_OFF,
             FRAME_OWNERSHIP_PHASE_HANDED_OFF
         )
         && !pm_control_syscall_phase_is_ready(
-            MICROS_BOOTSTRAP_PHASE_SEALED,
+            BOOTSTRAP_PHASE_SEALED,
             VM_HANDOFF_PHASE_PREPARED,
             FRAME_OWNERSHIP_PHASE_HANDED_OFF
         )
         && !pm_control_syscall_phase_is_ready(
-            MICROS_BOOTSTRAP_PHASE_SEALED,
+            BOOTSTRAP_PHASE_SEALED,
             VM_HANDOFF_PHASE_HANDED_OFF,
             FRAME_OWNERSHIP_PHASE_BOOTSTRAP
         )

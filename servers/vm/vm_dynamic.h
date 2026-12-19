@@ -17,7 +17,7 @@ struct vm_dynamic_backend {
     bool (*has_free_frames)(void *context, size_t count);
     bool (*resolve_application)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint16_t *process_slot
     );
     bool (*static_range_is_mapped)(
@@ -26,52 +26,52 @@ struct vm_dynamic_backend {
         uint64_t start_va,
         uint64_t end_va
     );
-    enum micros_syscall_abi_result (*install_table)(
+    enum syscall_abi_result (*install_table)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint32_t table_key,
         uint64_t physical_address
     );
-    enum micros_syscall_abi_result (*remove_table)(
+    enum syscall_abi_result (*remove_table)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint32_t table_key,
         uint64_t physical_address
     );
-    enum micros_syscall_abi_result (*map_page)(
+    enum syscall_abi_result (*map_page)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint64_t virtual_address,
         uint64_t physical_address,
         uint32_t prot,
         uint32_t flags
     );
-    enum micros_syscall_abi_result (*protect_page)(
+    enum syscall_abi_result (*protect_page)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint64_t virtual_address,
         uint64_t physical_address,
         uint32_t prot
     );
-    enum micros_syscall_abi_result (*unmap_page)(
+    enum syscall_abi_result (*unmap_page)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint64_t virtual_address,
         uint64_t physical_address,
         uint32_t flags
     );
-    enum micros_syscall_abi_result (*fault_resume)(
+    enum syscall_abi_result (*fault_resume)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint64_t fault_token
     );
-    enum micros_syscall_abi_result (*fault_kill)(
+    enum syscall_abi_result (*fault_kill)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint64_t fault_token,
         uint32_t cause
     );
-    enum micros_syscall_abi_result (*exit_unmap_page)(
+    enum syscall_abi_result (*exit_unmap_page)(
         void *context,
         uint64_t exit_token,
         uint64_t load_token,
@@ -80,7 +80,7 @@ struct vm_dynamic_backend {
         uint64_t physical_address,
         uint32_t flags
     );
-    enum micros_syscall_abi_result (*exit_remove_table)(
+    enum syscall_abi_result (*exit_remove_table)(
         void *context,
         uint64_t exit_token,
         uint64_t load_token,
@@ -88,25 +88,25 @@ struct vm_dynamic_backend {
         uint32_t table_key,
         uint64_t physical_address
     );
-    enum micros_syscall_abi_result (*fork_install_table)(
+    enum syscall_abi_result (*fork_install_table)(
         void *context,
         uint64_t child_load_token,
         uint64_t child_mapping_generation,
         uint32_t table_key,
         uint64_t physical_address
     );
-    enum micros_syscall_abi_result (*fork_share_page)(
+    enum syscall_abi_result (*fork_share_page)(
         void *context,
-        micros_endpoint_t parent_endpoint,
+        endpoint_t parent_endpoint,
         uint64_t child_load_token,
         uint64_t child_mapping_generation,
         uint64_t virtual_address,
         uint64_t physical_address,
         uint32_t flags
     );
-    enum micros_syscall_abi_result (*cow_split)(
+    enum syscall_abi_result (*cow_split)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint64_t virtual_address,
         uint64_t old_physical_address,
         uint64_t new_physical_address,
@@ -115,22 +115,22 @@ struct vm_dynamic_backend {
     );
     bool (*is_vfs_endpoint)(
         void *context,
-        micros_endpoint_t endpoint
+        endpoint_t endpoint
     );
     bool (*copy_from_grant)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint32_t grant
     );
-    enum micros_syscall_abi_result (*load_page)(
+    enum syscall_abi_result (*load_page)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint64_t virtual_address,
         uint64_t physical_address,
         uint32_t prot,
         uint32_t flags
     );
-    enum micros_syscall_abi_result (*release_shared_frame)(
+    enum syscall_abi_result (*release_shared_frame)(
         void *context,
         uint64_t physical_address
     );
@@ -140,7 +140,7 @@ struct vm_dynamic_backend {
     );
     bool (*copy_to_grant)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint32_t grant,
         const void *src,
         size_t length
@@ -166,17 +166,17 @@ struct vm_dynamic_backend {
     bool (*slot_to_endpoint)(
         void *context,
         uint16_t process_slot,
-        micros_endpoint_t *endpoint_out
+        endpoint_t *endpoint_out
     );
-    enum micros_syscall_abi_result (*age_page)(
+    enum syscall_abi_result (*age_page)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint64_t virtual_address,
         uint64_t physical_address
     );
-    enum micros_syscall_abi_result (*evict_page)(
+    enum syscall_abi_result (*evict_page)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint64_t virtual_address,
         uint64_t physical_address,
         uint32_t flags
@@ -192,7 +192,7 @@ struct vm_dynamic_backend {
     );
     bool (*copy_from_grant_bytes)(
         void *context,
-        micros_endpoint_t endpoint,
+        endpoint_t endpoint,
         uint32_t grant,
         void *dst,
         size_t length
@@ -203,8 +203,8 @@ void vm_dynamic_handle_user_message(
     struct micros_vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    const struct ipc_message *request,
+    struct ipc_message *reply
 );
 
 bool vm_dynamic_handle_page_fault(
@@ -229,7 +229,7 @@ bool vm_dynamic_release_process_exec(
     const struct vm_dynamic_backend *backend,
     void *context,
     uint16_t process_slot,
-    micros_endpoint_t caller_endpoint
+    endpoint_t caller_endpoint
 );
 
 bool vm_dynamic_clone_fork(
@@ -238,7 +238,7 @@ bool vm_dynamic_clone_fork(
     void *context,
     uint16_t parent_slot,
     uint16_t child_slot,
-    micros_endpoint_t parent_endpoint,
+    endpoint_t parent_endpoint,
     uint64_t child_load_token,
     uint64_t child_mapping_generation,
     enum vm_control_result *result_out

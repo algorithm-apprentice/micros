@@ -8,15 +8,15 @@ static void update_coverage(
 {
     if ((size_t)operation < MODEL_OPERATION_COUNT) {
         ++coverage->operation_count[operation];
-        if (result == MICROS_IPC_OK) {
+        if (result == IPC_OK) {
             ++coverage->operation_success[operation];
         }
     }
-    if (result == MICROS_IPC_ERROR_DEADLOCK) {
+    if (result == IPC_ERROR_DEADLOCK) {
         ++coverage->deadlock;
-    } else if (result == MICROS_IPC_ERROR_UNAUTHORIZED) {
+    } else if (result == IPC_ERROR_UNAUTHORIZED) {
         ++coverage->unauthorized;
-    } else if (result == MICROS_IPC_ERROR_ARGUMENT) {
+    } else if (result == IPC_ERROR_ARGUMENT) {
         ++coverage->argument;
     }
 }

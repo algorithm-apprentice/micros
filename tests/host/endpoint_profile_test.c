@@ -39,20 +39,20 @@ bool endpoint_test_profile_table_is_immutable_and_specific(void)
     );
 
     EXPECT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_registry_initialize(
+        ENDPOINT_OK,
+        endpoint_registry_initialize(
             &fixture->registry,
             profiles,
             2
         )
     );
     EXPECT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_registry_validate(&fixture->registry)
+        ENDPOINT_OK,
+        endpoint_registry_validate(&fixture->registry)
     );
     EXPECT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_privilege_profile_resolve(
+        ENDPOINT_OK,
+        privilege_profile_resolve(
             &fixture->registry,
             1,
             &resolved
@@ -63,16 +63,16 @@ bool endpoint_test_profile_table_is_immutable_and_specific(void)
         && strcmp(resolved->name, "CLIENT") == 0
     );
     EXPECT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_privilege_profile_allows_operation(
+        ENDPOINT_OK,
+        privilege_profile_allows_operation(
             &fixture->registry,
             2,
             MICROS_PRIVILEGE_OPERATION_REPLY
         )
     );
     EXPECT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_privilege_profile_allows_target(
+        ENDPOINT_OK,
+        privilege_profile_allows_target(
             &fixture->registry,
             1,
             MICROS_PRIVILEGE_OPERATION_CALL,
@@ -80,8 +80,8 @@ bool endpoint_test_profile_table_is_immutable_and_specific(void)
         )
     );
     EXPECT_ERROR(
-        MICROS_ENDPOINT_ERROR_UNAUTHORIZED,
-        micros_privilege_profile_allows_target(
+        ENDPOINT_ERROR_UNAUTHORIZED,
+        privilege_profile_allows_target(
             &fixture->registry,
             1,
             MICROS_PRIVILEGE_OPERATION_SEND,
@@ -89,16 +89,16 @@ bool endpoint_test_profile_table_is_immutable_and_specific(void)
         )
     );
     EXPECT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_privilege_profile_allows_kernel_operation(
+        ENDPOINT_OK,
+        privilege_profile_allows_kernel_operation(
             &fixture->registry,
             1,
             3
         )
     );
     EXPECT_ERROR(
-        MICROS_ENDPOINT_ERROR_UNAUTHORIZED,
-        micros_privilege_profile_allows_kernel_operation(
+        ENDPOINT_ERROR_UNAUTHORIZED,
+        privilege_profile_allows_kernel_operation(
             &fixture->registry,
             1,
             4
@@ -109,8 +109,8 @@ bool endpoint_test_profile_table_is_immutable_and_specific(void)
         struct micros_endpoint_registry before = fixture->registry;
 
         EXPECT_ERROR(
-            MICROS_ENDPOINT_ERROR_ALREADY_INITIALIZED,
-            micros_endpoint_registry_initialize(
+            ENDPOINT_ERROR_ALREADY_INITIALIZED,
+            endpoint_registry_initialize(
                 &fixture->registry,
                 profiles,
                 2
@@ -128,7 +128,7 @@ bool endpoint_test_profile_table_is_immutable_and_specific(void)
         statement; \
         EXPECT_ERROR( \
             (expected), \
-            micros_endpoint_registry_initialize( \
+            endpoint_registry_initialize( \
                 &fixture->registry, \
                 work->profiles, \
                 2 \
@@ -168,14 +168,14 @@ static bool endpoint_test_rejected_duplicate_profiles(
 )
 {
     EXPECT_REJECTED_TABLE(
-        MICROS_ENDPOINT_ERROR_PROFILE,
+        ENDPOINT_ERROR_PROFILE,
         work->profiles[1].id = 1
     );
     work->profiles[1] = endpoint_test_profile(
         2, "TWO", MICROS_PRIVILEGE_OPERATION_RECEIVE, 0, 0, 0, 0
     );
     EXPECT_REJECTED_TABLE(
-        MICROS_ENDPOINT_ERROR_PROFILE,
+        ENDPOINT_ERROR_PROFILE,
         memcpy(work->profiles[1].name, work->profiles[0].name, sizeof(work->profiles[0].name))
     );
     work->profiles[1] = endpoint_test_profile(
@@ -190,7 +190,7 @@ static bool endpoint_test_rejected_profile_shapes(
 )
 {
     EXPECT_REJECTED_TABLE(
-        MICROS_ENDPOINT_ERROR_PROFILE,
+        ENDPOINT_ERROR_PROFILE,
         work->profiles[0].operations |= UINT32_C(0x80000000)
     );
     work->profiles[0] = endpoint_test_profile(
@@ -198,7 +198,7 @@ static bool endpoint_test_rejected_profile_shapes(
         0, 0, 0, 0
     );
     EXPECT_REJECTED_TABLE(
-        MICROS_ENDPOINT_ERROR_PROFILE,
+        ENDPOINT_ERROR_PROFILE,
         work->profiles[0].id = 0
     );
     work->profiles[0] = endpoint_test_profile(
@@ -206,7 +206,7 @@ static bool endpoint_test_rejected_profile_shapes(
         0, 0, 0, 0
     );
     EXPECT_REJECTED_TABLE(
-        MICROS_ENDPOINT_ERROR_PROFILE,
+        ENDPOINT_ERROR_PROFILE,
         work->profiles[0].name[0] = '\0'
     );
     work->profiles[0] = endpoint_test_profile(
@@ -214,7 +214,7 @@ static bool endpoint_test_rejected_profile_shapes(
         0, 0, 0, 0
     );
     EXPECT_REJECTED_TABLE(
-        MICROS_ENDPOINT_ERROR_PROFILE,
+        ENDPOINT_ERROR_PROFILE,
         memset(
             work->profiles[0].name,
             'A',
@@ -234,7 +234,7 @@ static bool endpoint_test_rejected_profile_targets(
 )
 {
     EXPECT_REJECTED_TABLE(
-        MICROS_ENDPOINT_ERROR_PROFILE,
+        ENDPOINT_ERROR_PROFILE,
         work->profiles[0].call_targets = UINT32_C(1) << 2
     );
     work->profiles[0] = endpoint_test_profile(
@@ -242,7 +242,7 @@ static bool endpoint_test_rejected_profile_targets(
         UINT32_C(1) << 3, 0, 0, 0
     );
     EXPECT_REJECTED_TABLE(
-        MICROS_ENDPOINT_ERROR_PROFILE,
+        ENDPOINT_ERROR_PROFILE,
         (void)0
     );
     work->profiles[0] = endpoint_test_profile(
@@ -250,7 +250,7 @@ static bool endpoint_test_rejected_profile_targets(
         UINT32_C(1), 0, 0, 0
     );
     EXPECT_REJECTED_TABLE(
-        MICROS_ENDPOINT_ERROR_PROFILE,
+        ENDPOINT_ERROR_PROFILE,
         (void)0
     );
     return true;
@@ -264,8 +264,8 @@ static bool endpoint_test_rejected_profile_capacities(
     memset(&fixture->registry, 0, sizeof(fixture->registry));
     work->before = fixture->registry;
     EXPECT_ERROR(
-        MICROS_ENDPOINT_ERROR_CAPACITY,
-        micros_endpoint_registry_initialize(
+        ENDPOINT_ERROR_CAPACITY,
+        endpoint_registry_initialize(
             &fixture->registry,
             work->profiles,
             0
@@ -273,8 +273,8 @@ static bool endpoint_test_rejected_profile_capacities(
     );
     EXPECT_TRUE(memcmp(&fixture->registry, &work->before, sizeof(fixture->registry)) == 0);
     EXPECT_ERROR(
-        MICROS_ENDPOINT_ERROR_CAPACITY,
-        micros_endpoint_registry_initialize(
+        ENDPOINT_ERROR_CAPACITY,
+        endpoint_registry_initialize(
             &fixture->registry,
             work->profiles,
             MICROS_PRIVILEGE_PROFILE_CAPACITY

@@ -34,7 +34,7 @@ static bool verify_model_coverage(const struct model_state *model)
     return true;
 }
 
-bool micros_scheduler_model_test_run(void)
+bool scheduler_model_test_run(void)
 {
     struct scheduler_model_fixture *fixture =
         scheduler_model_fixture();

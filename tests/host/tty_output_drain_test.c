@@ -11,7 +11,7 @@ bool tty_output_drain_test_run(void);
 static struct tty_service_state service;
 static struct tty_uart_state uart;
 static struct micros_tty_diagnostic diagnostic;
-static struct micros_ipc_message last_reply;
+static struct ipc_message last_reply;
 static size_t replies;
 static size_t notices;
 static uint8_t cause;
@@ -47,23 +47,23 @@ static const struct micros_tty_uart_bus bus = {
     .read = read_register, .write = write_register,
 };
 
-micros_runtime_result_t micros_runtime_reply(uint64_t token, const struct micros_ipc_message *message)
+micros_runtime_result_t micros_runtime_reply(uint64_t token, const struct ipc_message *message)
 {
     if (token != 55 || message == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     ++replies;
     last_reply = *message;
     return reply_status;
 }
 
-micros_runtime_result_t micros_runtime_notify(micros_endpoint_t endpoint, uint64_t events)
+micros_runtime_result_t micros_runtime_notify(endpoint_t endpoint, uint64_t events)
 {
     if (endpoint != UINT32_C(0x9005) || events != TTY_EVENT_WRITABLE) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     ++notices;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static int32_t response_result(void)
@@ -73,9 +73,9 @@ static int32_t response_result(void)
                      | (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24);
 }
 
-static struct micros_ipc_message request(void)
+static struct ipc_message request(void)
 {
-    struct micros_ipc_message message = {
+    struct ipc_message message = {
         .type = TTY_TEST_MESSAGE_DRAIN, .source = UINT32_C(0x9005), .reply_token = 55,
     };
     message.payload[0] = 1;
@@ -88,7 +88,7 @@ static bool initialize(void)
     replies = notices = 0;
     cause = 1;
     ready = false;
-    reply_status = MICROS_SYSCALL_ABI_OK;
+    reply_status = SYSCALL_ABI_OK;
     memset(&diagnostic, 0, sizeof(diagnostic));
     diagnostic.initialized = true;
     return tty_service_initialize(&service, UINT32_C(0x7003), UINT32_C(0x9005)) == TTY_SERVICE_OK
@@ -101,7 +101,7 @@ static bool queue_empty_after_foreground_only(void)
     struct tty_test_drain_state drain = {0};
     struct tty_uart_output_effects output;
     struct tty_uart_drain_effects effects;
-    struct micros_ipc_message message = request();
+    struct ipc_message message = request();
 
     EXPECT(initialize());
     EXPECT(tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == TTY_TEST_DRAIN_HANDLED
@@ -134,7 +134,7 @@ static bool bad_query_or_failed_reply_cannot_arm(void)
 {
     struct tty_test_drain_state drain = {0};
     struct tty_uart_output_effects output;
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     EXPECT(initialize());
     for (size_t fault = 0; fault < 4; ++fault) {
@@ -155,7 +155,7 @@ static bool bad_query_or_failed_reply_cannot_arm(void)
            && replies == before && !drain.armed);
     message = request();
     EXPECT(tty_uart_echo(&uart, &bus, TERMIOS_DEFAULT_OFLAG, 'x', &output) == TTY_UART_OK);
-    reply_status = MICROS_SYSCALL_ABI_STATE;
+    reply_status = SYSCALL_ABI_STATE;
     EXPECT(tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == TTY_TEST_DRAIN_ERROR
            && !drain.armed);
     message.type = TTY_MESSAGE_SUBMIT_READ;
@@ -166,7 +166,7 @@ static bool bad_query_or_failed_reply_cannot_arm(void)
 static bool unresolved_request_cannot_report_empty(void)
 {
     struct tty_test_drain_state drain = {0};
-    struct micros_ipc_message message = request();
+    struct ipc_message message = request();
 
     for (unsigned slot = 0; slot < 5; ++slot) {
         EXPECT(initialize());

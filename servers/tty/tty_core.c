@@ -120,7 +120,7 @@ bool tty_read_is_ready(
 }
 
 enum tty_protocol_status tty_decode_request(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct micros_tty_request *request
 )
 {
@@ -212,16 +212,16 @@ enum tty_core_error tty_build_result(
     enum micros_tty_result result,
     uint64_t request_id,
     uint64_t transferred_count,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
     bool full_u64_payload = (request_type == TTY_MESSAGE_GET_WINSIZE
                              || request_type == TTY_MESSAGE_CLOCK);
 
     if (
         message == NULL
-        || (request_type & MICROS_IPC_TYPE_KERNEL_MASK) != 0
+        || (request_type & IPC_TYPE_KERNEL_MASK) != 0
         || !result_is_defined(result)
         || (!full_u64_payload && transferred_count > TTY_TRANSFER_MAX)
         || (
@@ -263,7 +263,7 @@ enum tty_core_error tty_build_result(
     return TTY_CORE_OK;
 }
 
-void tty_result_set_read_timing(struct micros_ipc_message *message, uint32_t timing, uint64_t deadline)
+void tty_result_set_read_timing(struct ipc_message *message, uint32_t timing, uint64_t deadline)
 {
     write_u32_le(message->payload + 32, timing);
     write_u64_le(message->payload + 40, deadline);

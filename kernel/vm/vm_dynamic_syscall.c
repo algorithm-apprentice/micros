@@ -65,31 +65,31 @@ static bool target_thread_allows_vm_mutation(
     const struct micros_thread *thread,
     struct micros_thread_handle thread_handle,
     uint16_t slot,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     bool allow_exec_teardown
 )
 {
     uint32_t flags = thread->runtime_flags
-        & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);
+        & ~(THREAD_RTS_NO_QUANTUM | THREAD_RTS_SIGNAL_STOP);
 
     if (
-        flags == MICROS_THREAD_RTS_IPC_REPLY
+        flags == THREAD_RTS_IPC_REPLY
         && thread->ipc_reply_token != 0
-        && thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_RETURNED
+        && thread->ipc_reply_phase == IPC_REPLY_PHASE_RETURNED
     ) {
         if (thread->ipc_reply_callee == vm->endpoint) {
             return true;
         }
-        const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
-        const struct micros_bootstrap_binding *vfs = bootstrap != NULL
-            ? micros_bootstrap_control_find_binding(bootstrap, VFS_SERVICE_ID)
+        const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+        const struct bootstrap_binding *vfs = bootstrap != NULL
+            ? bootstrap_control_find_binding(bootstrap, VFS_SERVICE_ID)
             : NULL;
         if (vfs != NULL && thread->ipc_reply_callee == vfs->endpoint) {
             return true;
         }
     }
     if (
-        flags == MICROS_THREAD_RTS_PAGEFAULT
+        flags == THREAD_RTS_PAGEFAULT
         && vm->faults[slot].state == VM_FAULT_STATE_CLAIMED
         && vm->faults[slot].endpoint == endpoint
     ) {
@@ -105,7 +105,7 @@ static bool target_thread_allows_vm_mutation(
             && vm_handoff_syscall_process_handles_equal(pm_control->exec.caller, thread->owner)
             && pm_control->exec.caller_thread.slot == thread_handle.slot
             && pm_control->exec.caller_thread.generation == thread_handle.generation
-            && flags == MICROS_THREAD_RTS_INACTIVE
+            && flags == THREAD_RTS_INACTIVE
             && thread->ipc_reply_token == 0
         ) {
             return true;
@@ -118,25 +118,25 @@ static bool resolve_active_target(
     const struct vm_handoff_state *vm,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint_value,
+    endpoint_t endpoint_value,
     bool allow_exec_teardown,
     struct micros_process_handle *process_out,
     struct vm_kernel_mapping_record **mapping_out
 )
 {
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_process *process;
-    struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+    struct micros_thread_handle threads[PROCESS_MAX_THREADS];
     size_t thread_count = 0U;
     bool allowed = false;
     struct vm_kernel_mapping_record *mapping;
 
     if (
-        micros_endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != MICROS_ENDPOINT_OK
-        || micros_process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
+        endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != ENDPOINT_OK
+        || process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
-        || !micros_process_collect_live_threads(
-               objects, endpoint->owner, threads, MICROS_PROCESS_MAX_THREADS, &thread_count
+        || !process_collect_live_threads(
+               objects, endpoint->owner, threads, PROCESS_MAX_THREADS, &thread_count
            )
         || thread_count == 0U
     ) {
@@ -146,7 +146,7 @@ static bool resolve_active_target(
         const struct micros_thread *thread;
 
         if (
-            micros_thread_resolve(objects, threads[i], &thread) == KERNEL_OBJECT_OK
+            thread_resolve(objects, threads[i], &thread) == KERNEL_OBJECT_OK
             && vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
             && target_thread_allows_vm_mutation(
                    vm, thread, threads[i], endpoint->owner.slot, endpoint_value, allow_exec_teardown
@@ -164,7 +164,7 @@ static bool resolve_active_target(
         mapping->phase != VM_KERNEL_MAPPING_ACTIVE
         || !vm_handoff_syscall_process_handles_equal(mapping->process, endpoint->owner)
         || process->address_space_root != mapping->root_physical_address
-        || micros_user_address_space_active_root() != vm->root_physical_address
+        || user_address_space_active_root() != vm->root_physical_address
         || process->address_space_root == vm->root_physical_address
     ) {
         return false;
@@ -178,12 +178,12 @@ static bool resolve_active_target(
 static bool target_page_is_reclaim_pinned_locked(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle target_process,
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     uint64_t va
 )
 {
-    const struct micros_grant_registry *grants = micros_grant_runtime_registry();
-    const struct micros_grant_ext_registry *ext_grants = micros_grant_ext_runtime_registry();
+    const struct micros_grant_registry *grants = grant_runtime_registry();
+    const struct grant_ext_registry *ext_grants = grant_ext_runtime_registry();
     uint64_t page_end = va + SV39_PAGE_SIZE;
 
     if (device_runtime_page_is_dma_pinned(target_process, va)) {
@@ -193,20 +193,20 @@ static bool target_page_is_reclaim_pinned_locked(
     if (
         grants != NULL
         && grants->active_count != 0U
-        && target_process.slot < MICROS_PROCESS_CAPACITY
+        && target_process.slot < PROCESS_CAPACITY
     ) {
-        const struct micros_grant_endpoint_index *root =
+        const struct grant_endpoint_index *root =
             &grants->participants[target_process.slot];
-        micros_grant_t cursor =
-            (root->endpoint == target_endpoint) ? root->head : MICROS_GRANT_NONE;
-        const uint32_t slot_mask = (UINT32_C(1) << MICROS_GRANT_SLOT_BITS) - 1U;
+        grant_t cursor =
+            (root->endpoint == target_endpoint) ? root->head : GRANT_NONE;
+        const uint32_t slot_mask = (UINT32_C(1) << GRANT_SLOT_BITS) - 1U;
         size_t steps = 0U;
 
-        while (cursor != MICROS_GRANT_NONE && steps < MICROS_GRANT_CAPACITY) {
+        while (cursor != GRANT_NONE && steps < GRANT_CAPACITY) {
             size_t slot = (size_t)(cursor & slot_mask);
             const struct micros_grant_record *g = &grants->grants[slot];
 
-            if (g->state != MICROS_GRANT_SLOT_ACTIVE) {
+            if (g->state != GRANT_SLOT_ACTIVE) {
                 break;
             }
             if (g->grantor_endpoint == target_endpoint) {
@@ -231,16 +231,16 @@ static bool target_page_is_reclaim_pinned_locked(
 
         while (mask != 0U) {
             unsigned bit = (unsigned)__builtin_ctzll(mask);
-            const struct micros_grant_ext_slot *s = &ext_grants->slots[bit];
+            const struct grant_ext_slot *s = &ext_grants->slots[bit];
 
             mask &= mask - UINT64_C(1);
-            micros_endpoint_t mem_owner = (s->kind == MICROS_GRANT_EXT_KIND_MAGIC)
+            endpoint_t mem_owner = (s->kind == GRANT_EXT_KIND_MAGIC)
                 ? s->target_endpoint : s->grantor_endpoint;
 
             if (
-                s->state != MICROS_GRANT_SLOT_ACTIVE
-                || (s->kind != MICROS_GRANT_EXT_KIND_DIRECT
-                    && s->kind != MICROS_GRANT_EXT_KIND_MAGIC)
+                s->state != GRANT_SLOT_ACTIVE
+                || (s->kind != GRANT_EXT_KIND_DIRECT
+                    && s->kind != GRANT_EXT_KIND_MAGIC)
                 || mem_owner != target_endpoint
             ) {
                 continue;
@@ -255,19 +255,19 @@ static bool target_page_is_reclaim_pinned_locked(
         }
     }
     if (objects != NULL) {
-        struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+        struct micros_thread_handle threads[PROCESS_MAX_THREADS];
         size_t thread_count = 0U;
 
-        if (micros_process_collect_live_threads(
-                objects, target_process, threads, MICROS_PROCESS_MAX_THREADS, &thread_count
+        if (process_collect_live_threads(
+                objects, target_process, threads, PROCESS_MAX_THREADS, &thread_count
             )) {
             for (size_t i = 0U; i < thread_count; ++i) {
                 const struct micros_thread *t = &objects->threads[threads[i].slot];
 
                 if (t->ipc_receive_buffer != 0U) {
                     uint64_t r_base = (uint64_t)t->ipc_receive_buffer;
-                    uint64_t r_end = (sizeof(struct micros_ipc_message) > UINT64_MAX - r_base)
-                        ? UINT64_MAX : (r_base + sizeof(struct micros_ipc_message));
+                    uint64_t r_end = (sizeof(struct ipc_message) > UINT64_MAX - r_base)
+                        ? UINT64_MAX : (r_base + sizeof(struct ipc_message));
 
                     if (r_base < page_end && r_end > va) {
                         return true;
@@ -276,7 +276,7 @@ static bool target_page_is_reclaim_pinned_locked(
                      * so PM's SIGRETURN frame read (and adjacent syscall stack state) cannot fault. */
                     if (t->user_context.sp != 0U) {
                         uint64_t sp_base = t->user_context.sp;
-                        uint64_t sp_span = (uint64_t)sizeof(struct micros_signal_frame) + UINT64_C(256);
+                        uint64_t sp_span = (uint64_t)sizeof(struct signal_frame) + UINT64_C(256);
                         uint64_t sp_end = (sp_span > UINT64_MAX - sp_base)
                             ? UINT64_MAX : (sp_base + sp_span);
 
@@ -288,7 +288,7 @@ static bool target_page_is_reclaim_pinned_locked(
                 /* Keep the faulting thread's active stack page pinned while servicing its
                  * own VM fault to prevent single-instruction stack/data ping-pong thrashing. */
                 if (
-                    (t->runtime_flags & MICROS_THREAD_RTS_PAGEFAULT) != 0U
+                    (t->runtime_flags & THREAD_RTS_PAGEFAULT) != 0U
                     && t->user_context.sp >= va
                     && t->user_context.sp < page_end
                 ) {
@@ -303,7 +303,7 @@ static bool target_page_is_reclaim_pinned_locked(
 static bool target_page_is_reclaim_pinned(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle target_process,
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     uint64_t va
 )
 {
@@ -323,19 +323,19 @@ static bool resolve_reclaim_target(
     const struct vm_handoff_state *vm,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint_value,
+    endpoint_t endpoint_value,
     struct micros_process_handle *process_out,
     struct vm_kernel_mapping_record **mapping_out
 )
 {
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_process *process;
     const struct pm_control_state *pm_control = pm_control_runtime_state();
     struct vm_kernel_mapping_record *mapping;
 
     if (
-        micros_endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != MICROS_ENDPOINT_OK
-        || micros_process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
+        endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != ENDPOINT_OK
+        || process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || process->live_thread_count == 0U
     ) {
@@ -355,7 +355,7 @@ static bool resolve_reclaim_target(
         mapping->phase != VM_KERNEL_MAPPING_ACTIVE
         || !vm_handoff_syscall_process_handles_equal(mapping->process, endpoint->owner)
         || process->address_space_root != mapping->root_physical_address
-        || micros_user_address_space_active_root() != vm->root_physical_address
+        || user_address_space_active_root() != vm->root_physical_address
         || process->address_space_root == vm->root_physical_address
     ) {
         return false;
@@ -387,12 +387,12 @@ static bool resolve_exit_target(
         || pm_control->exit.token != exit_token
         || pm_control->exit.load_token != load_token
         || pm_control->exit.mapping_generation != mapping_generation
-        || micros_user_address_space_active_root() != vm->root_physical_address
+        || user_address_space_active_root() != vm->root_physical_address
     ) {
         return false;
     }
     slot = vm_load_token_slot(load_token);
-    if (slot >= MICROS_PROCESS_CAPACITY || slot != pm_control->exit.process.slot) {
+    if (slot >= PROCESS_CAPACITY || slot != pm_control->exit.process.slot) {
         return false;
     }
     mapping = &vm->mappings[slot];
@@ -427,7 +427,7 @@ static bool verify_dynamic_l1_table(
     }
     if (root_index == VM_STATIC_ROOT_INDEX) {
         *l1_entries_out = (uint64_t *)micros_phys_to_virt(
-            mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]
+            mapping->table_frames[USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE]
         );
         return true;
     }
@@ -510,7 +510,7 @@ static bool verify_dynamic_leaf_absent(
         && l0_entries[leaf_index] == 0;
 }
 
-static enum micros_syscall_abi_result do_install_table(
+static enum syscall_abi_result do_install_table(
     struct vm_kernel_mapping_record *mapping,
     struct micros_process_handle process,
     uint32_t table_key,
@@ -523,7 +523,7 @@ static enum micros_syscall_abi_result do_install_table(
     uint64_t frame_index = 0;
 
     if (!vm_table_key_is_valid(table_key)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (vm_table_key_is_l1(table_key)) {
         parent_entries = (uint64_t *)micros_phys_to_virt(mapping->root_physical_address);
@@ -532,7 +532,7 @@ static enum micros_syscall_abi_result do_install_table(
         uint16_t root_index = vm_table_key_l0_root(table_key);
 
         if (!verify_dynamic_l1_table(mapping, process, root_index, &parent_entries)) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         parent_slot = vm_table_key_l0_middle(table_key);
     }
@@ -542,7 +542,7 @@ static enum micros_syscall_abi_result do_install_table(
         || frame_ownership_runtime_dynamic_table_preflight(process, table_pa, true, &frame_index)
             != FRAME_OWNERSHIP_OK
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     vm_handoff_syscall_clear_bytes(micros_phys_to_virt(table_pa), SV39_PAGE_SIZE);
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
@@ -551,10 +551,10 @@ static enum micros_syscall_abi_result do_install_table(
     ++mapping->dynamic_table_count;
     riscv_publish_page_table_mm_locked();
     smp_domain_lock_release(LOCK_DOMAIN_MM);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result do_remove_table(
+static enum syscall_abi_result do_remove_table(
     struct vm_kernel_mapping_record *mapping,
     struct micros_process_handle process,
     uint32_t table_key,
@@ -568,7 +568,7 @@ static enum micros_syscall_abi_result do_remove_table(
     uint64_t frame_index = 0;
 
     if (!vm_table_key_is_valid(table_key) || mapping->dynamic_table_count == 0) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (vm_table_key_is_l1(table_key)) {
         parent_entries = (uint64_t *)micros_phys_to_virt(mapping->root_physical_address);
@@ -577,7 +577,7 @@ static enum micros_syscall_abi_result do_remove_table(
         uint16_t root_index = vm_table_key_l0_root(table_key);
 
         if (!verify_dynamic_l1_table(mapping, process, root_index, &parent_entries)) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         parent_slot = vm_table_key_l0_middle(table_key);
     }
@@ -586,19 +586,19 @@ static enum micros_syscall_abi_result do_remove_table(
         || decoded.kind != SV39_PTE_TABLE
         || decoded.physical_address != expected_table_pa
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     child_entries = (const uint64_t *)micros_phys_to_virt_const(expected_table_pa);
     for (size_t i = 0; i < SV39_TABLE_ENTRY_COUNT; ++i) {
         if (child_entries[i] != 0) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
     }
     if (
         frame_ownership_runtime_dynamic_table_preflight(process, expected_table_pa, false, &frame_index)
             != FRAME_OWNERSHIP_OK
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     parent_entries[parent_slot] = 0;
@@ -606,10 +606,10 @@ static enum micros_syscall_abi_result do_remove_table(
     frame_ownership_runtime_dynamic_table_commit(process, frame_index, false);
     --mapping->dynamic_table_count;
     smp_domain_lock_release(LOCK_DOMAIN_MM);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result do_map_page(
+static enum syscall_abi_result do_map_page(
     const struct vm_handoff_state *vm,
     struct vm_kernel_mapping_record *mapping,
     struct micros_process_handle process,
@@ -640,16 +640,16 @@ static enum micros_syscall_abi_result do_map_page(
         || ownership == NULL
         || flags > VM_DYNAMIC_MAP_OVERWRITE_SHARED
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (is_load) {
         if (vm_handoff_syscall_prepare_fixed_object(
                 vm->process, source_va, SV39_PAGE_SIZE,
                 SV39_PERMISSION_READ, &source_plan) != VM_FIXED_OBJECT_OK) {
-            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            return SYSCALL_ABI_MEMORY_FAULT;
         }
     } else if (source_va != 0) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
 
     if (flags == VM_DYNAMIC_MAP_OVERWRITE_SHARED) {
@@ -660,7 +660,7 @@ static enum micros_syscall_abi_result do_map_page(
             || owner.generation == 0
             || owner.reserved != 0
         ) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         if (prot != VM_PROT_NONE) {
             struct sv39_decoded_pte current;
@@ -672,21 +672,21 @@ static enum micros_syscall_abi_result do_map_page(
                 || current.kind != SV39_PTE_LEAF
                 || current.physical_address != pa
             ) {
-                return MICROS_SYSCALL_ABI_STATE;
+                return SYSCALL_ABI_STATE;
             }
         } else {
             if (
                 mapping->shared_hidden_count == 0
                 || !verify_dynamic_leaf_absent(mapping, process, root_index, middle_index, leaf_index)
             ) {
-                return MICROS_SYSCALL_ABI_STATE;
+                return SYSCALL_ABI_STATE;
             }
         }
         vm_handoff_syscall_read_fixed_object_prevalidated(
             &source_plan, micros_phys_to_virt(pa)
         );
         riscv_publish_instructions();
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
 
     if (
@@ -701,24 +701,24 @@ static enum micros_syscall_abi_result do_map_page(
                 || l0_entries[leaf_index] != 0
                 || sv39_make_leaf_pte(pa, sv39_perms, &leaf_pte) != SV39_OK
             ) {
-                return MICROS_SYSCALL_ABI_STATE;
+                return SYSCALL_ABI_STATE;
             }
         } else {
             if (!verify_dynamic_leaf_absent(mapping, process, root_index, middle_index, leaf_index)) {
-                return MICROS_SYSCALL_ABI_STATE;
+                return SYSCALL_ABI_STATE;
             }
         }
         if (flags == VM_DYNAMIC_MAP_SHARED_ATTACH) {
             if (frame_ownership_runtime_shared_rw_attach_preflight(pa, &frame_index)
                 != FRAME_OWNERSHIP_OK) {
-                return MICROS_SYSCALL_ABI_STATE;
+                return SYSCALL_ABI_STATE;
             }
             smp_domain_lock_acquire(LOCK_DOMAIN_MM);
             frame_ownership_runtime_shared_rw_attach_commit(frame_index);
         } else {
             if (frame_ownership_runtime_shared_rw_create_preflight(pa, &frame_index)
                 != FRAME_OWNERSHIP_OK) {
-                return MICROS_SYSCALL_ABI_STATE;
+                return SYSCALL_ABI_STATE;
             }
             if (flags == VM_DYNAMIC_MAP_SHARED_NEW) {
                 vm_handoff_syscall_clear_bytes(micros_phys_to_virt(pa), SV39_PAGE_SIZE);
@@ -741,7 +741,7 @@ static enum micros_syscall_abi_result do_map_page(
             ++mapping->shared_hidden_count;
         }
         smp_domain_lock_release(LOCK_DOMAIN_MM);
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
 
     if (flags == VM_DYNAMIC_MAP_LOAD_PRIVATE) {
@@ -755,17 +755,17 @@ static enum micros_syscall_abi_result do_map_page(
                 || l0_entries[leaf_index] != 0
                 || sv39_make_leaf_pte(pa, sv39_perms, &leaf_pte) != SV39_OK
             ) {
-                return MICROS_SYSCALL_ABI_STATE;
+                return SYSCALL_ABI_STATE;
             }
         } else {
             if (!verify_dynamic_leaf_absent(mapping, process, root_index, middle_index, leaf_index)) {
-                return MICROS_SYSCALL_ABI_STATE;
+                return SYSCALL_ABI_STATE;
             }
         }
         if (frame_ownership_runtime_dynamic_page_preflight(
                 process, pa, FRAME_OWNER_FREE, to_kind, &frame_index)
             != FRAME_OWNERSHIP_OK) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         vm_handoff_syscall_read_fixed_object_prevalidated(
             &source_plan, micros_phys_to_virt(pa)
@@ -785,7 +785,7 @@ static enum micros_syscall_abi_result do_map_page(
             ++mapping->hidden_page_count;
         }
         smp_domain_lock_release(LOCK_DOMAIN_MM);
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
 
     bool restore = flags == VM_DYNAMIC_MAP_RESTORE_HIDDEN;
@@ -795,7 +795,7 @@ static enum micros_syscall_abi_result do_map_page(
         || l0_entries[leaf_index] != 0
         || sv39_make_leaf_pte(pa, sv39_perms, &leaf_pte) != SV39_OK
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (
         restore
@@ -810,7 +810,7 @@ static enum micros_syscall_abi_result do_map_page(
             mapping->shared_hidden_count == 0
             || (owner.kind == FRAME_OWNER_VM_SHARED && (prot & VM_PROT_WRITE) != 0)
         ) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         l0_entries[leaf_index] = leaf_pte;
@@ -821,7 +821,7 @@ static enum micros_syscall_abi_result do_map_page(
             riscv_publish_instructions_mm_locked();
         }
         smp_domain_lock_release(LOCK_DOMAIN_MM);
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
 
     enum frame_owner_kind from_kind =
@@ -832,7 +832,7 @@ static enum micros_syscall_abi_result do_map_page(
                process, pa, from_kind, FRAME_OWNER_VM_WIRED, &frame_index
            ) != FRAME_OWNERSHIP_OK
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (!restore) {
         vm_handoff_syscall_clear_bytes(micros_phys_to_virt(pa), SV39_PAGE_SIZE);
@@ -851,14 +851,14 @@ static enum micros_syscall_abi_result do_map_page(
         riscv_publish_instructions_mm_locked();
     }
     smp_domain_lock_release(LOCK_DOMAIN_MM);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result do_protect_page(
+static enum syscall_abi_result do_protect_page(
     const struct micros_kernel_objects *objects,
     struct vm_kernel_mapping_record *mapping,
     struct micros_process_handle process,
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     bool reclaim_age,
     uint64_t va,
     uint64_t expected_pa,
@@ -884,7 +884,7 @@ static enum micros_syscall_abi_result do_protect_page(
         || current.physical_address != expected_pa
         || frame_ownership_lookup(ownership, expected_pa, &owner) != FRAME_OWNERSHIP_OK
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (
         (owner.kind == FRAME_OWNER_VM_SHARED
@@ -897,7 +897,7 @@ static enum micros_syscall_abi_result do_protect_page(
 
         if (mapping->shared_mapped_count == 0
             || (is_cow && (current.permissions & SV39_PERMISSION_WRITE) != 0)) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         if (new_prot == VM_PROT_NONE) {
             smp_domain_lock_acquire(LOCK_DOMAIN_MM);
@@ -908,7 +908,7 @@ static enum micros_syscall_abi_result do_protect_page(
                     smp_domain_lock_release(LOCK_DOMAIN_IPC);
                     smp_domain_lock_release(LOCK_DOMAIN_GRANT);
                     smp_domain_lock_release(LOCK_DOMAIN_MM);
-                    return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+                    return SYSCALL_ABI_WOULD_BLOCK;
                 }
                 l0_entries[leaf_index] = 0;
                 smp_domain_lock_release(LOCK_DOMAIN_IPC);
@@ -920,7 +920,7 @@ static enum micros_syscall_abi_result do_protect_page(
             --mapping->shared_mapped_count;
             ++mapping->shared_hidden_count;
             smp_domain_lock_release(LOCK_DOMAIN_MM);
-            return MICROS_SYSCALL_ABI_OK;
+            return SYSCALL_ABI_OK;
         }
         uint32_t sv39_perms = 0;
         uint64_t leaf_pte = 0;
@@ -929,7 +929,7 @@ static enum micros_syscall_abi_result do_protect_page(
             || !prot_to_sv39(new_prot, &sv39_perms)
             || sv39_make_leaf_pte(expected_pa, sv39_perms, &leaf_pte) != SV39_OK
         ) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         l0_entries[leaf_index] = leaf_pte;
@@ -938,11 +938,11 @@ static enum micros_syscall_abi_result do_protect_page(
             riscv_publish_instructions_mm_locked();
         }
         smp_domain_lock_release(LOCK_DOMAIN_MM);
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
 
     if (mapping->dynamic_page_count == 0) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (new_prot == VM_PROT_NONE) {
         uint64_t frame_index = 0;
@@ -953,7 +953,7 @@ static enum micros_syscall_abi_result do_protect_page(
                 FRAME_OWNER_VM_HIDDEN, &frame_index
             ) != FRAME_OWNERSHIP_OK
         ) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         if (reclaim_age) {
@@ -963,7 +963,7 @@ static enum micros_syscall_abi_result do_protect_page(
                 smp_domain_lock_release(LOCK_DOMAIN_IPC);
                 smp_domain_lock_release(LOCK_DOMAIN_GRANT);
                 smp_domain_lock_release(LOCK_DOMAIN_MM);
-                return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+                return SYSCALL_ABI_WOULD_BLOCK;
             }
             l0_entries[leaf_index] = 0;
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
@@ -978,7 +978,7 @@ static enum micros_syscall_abi_result do_protect_page(
         --mapping->dynamic_page_count;
         ++mapping->hidden_page_count;
         smp_domain_lock_release(LOCK_DOMAIN_MM);
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
 
     uint32_t sv39_perms = 0;
@@ -991,7 +991,7 @@ static enum micros_syscall_abi_result do_protect_page(
         || owner.generation != process.generation
         || sv39_make_leaf_pte(expected_pa, sv39_perms, &leaf_pte) != SV39_OK
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     l0_entries[leaf_index] = leaf_pte;
@@ -1000,10 +1000,10 @@ static enum micros_syscall_abi_result do_protect_page(
         riscv_publish_instructions_mm_locked();
     }
     smp_domain_lock_release(LOCK_DOMAIN_MM);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result do_unmap_page(
+static enum syscall_abi_result do_unmap_page(
     struct vm_kernel_mapping_record *mapping,
     struct micros_process_handle process,
     uint64_t va,
@@ -1024,7 +1024,7 @@ static enum micros_syscall_abi_result do_unmap_page(
         || device_runtime_page_is_dma_pinned(process, va)
         || frame_ownership_lookup(ownership, expected_pa, &owner) != FRAME_OWNERSHIP_OK
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (
         (owner.kind == FRAME_OWNER_VM_SHARED
@@ -1036,27 +1036,27 @@ static enum micros_syscall_abi_result do_unmap_page(
         bool is_cow = owner.kind == FRAME_OWNER_VM_SHARED;
 
         if (!is_cow && owner.generation < 2) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         if (flags == VM_DYNAMIC_UNMAP_HIDDEN) {
             if (
                 mapping->shared_hidden_count == 0
                 || !verify_dynamic_leaf_absent(mapping, process, root_index, middle_index, leaf_index)
             ) {
-                return MICROS_SYSCALL_ABI_STATE;
+                return SYSCALL_ABI_STATE;
             }
             if (frame_ownership_runtime_shared_release_preflight(expected_pa, &frame_index)
                 != FRAME_OWNERSHIP_OK) {
-                return MICROS_SYSCALL_ABI_STATE;
+                return SYSCALL_ABI_STATE;
             }
             smp_domain_lock_acquire(LOCK_DOMAIN_MM);
             frame_ownership_runtime_shared_release_commit(frame_index);
             --mapping->shared_hidden_count;
             smp_domain_lock_release(LOCK_DOMAIN_MM);
-            return MICROS_SYSCALL_ABI_OK;
+            return SYSCALL_ABI_OK;
         }
         if (flags != VM_DYNAMIC_UNMAP_MAPPED || mapping->shared_mapped_count == 0) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         uint64_t *l0_entries = NULL;
         struct sv39_decoded_pte current;
@@ -1069,7 +1069,7 @@ static enum micros_syscall_abi_result do_unmap_page(
             || frame_ownership_runtime_shared_release_preflight(expected_pa, &frame_index)
                 != FRAME_OWNERSHIP_OK
         ) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         l0_entries[leaf_index] = 0;
@@ -1077,7 +1077,7 @@ static enum micros_syscall_abi_result do_unmap_page(
         frame_ownership_runtime_shared_release_commit(frame_index);
         --mapping->shared_mapped_count;
         smp_domain_lock_release(LOCK_DOMAIN_MM);
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
 
     if (flags == VM_DYNAMIC_UNMAP_HIDDEN) {
@@ -1085,7 +1085,7 @@ static enum micros_syscall_abi_result do_unmap_page(
             mapping->hidden_page_count == 0
             || !verify_dynamic_leaf_absent(mapping, process, root_index, middle_index, leaf_index)
         ) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         if (
             frame_ownership_runtime_dynamic_page_preflight(
@@ -1093,7 +1093,7 @@ static enum micros_syscall_abi_result do_unmap_page(
                 FRAME_OWNER_FREE, &frame_index
             ) != FRAME_OWNERSHIP_OK
         ) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         frame_ownership_runtime_dynamic_page_commit(
@@ -1101,10 +1101,10 @@ static enum micros_syscall_abi_result do_unmap_page(
         );
         --mapping->hidden_page_count;
         smp_domain_lock_release(LOCK_DOMAIN_MM);
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
     if (flags != VM_DYNAMIC_UNMAP_MAPPED || mapping->dynamic_page_count == 0) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     uint64_t *l0_entries = NULL;
     struct sv39_decoded_pte current;
@@ -1118,7 +1118,7 @@ static enum micros_syscall_abi_result do_unmap_page(
                FRAME_OWNER_FREE, &frame_index
            ) != FRAME_OWNERSHIP_OK
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     l0_entries[leaf_index] = 0;
@@ -1128,15 +1128,15 @@ static enum micros_syscall_abi_result do_unmap_page(
     );
     --mapping->dynamic_page_count;
     smp_domain_lock_release(LOCK_DOMAIN_MM);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result do_evict_page(
+static enum syscall_abi_result do_evict_page(
     const struct vm_handoff_state *vm,
     const struct micros_kernel_objects *objects,
     struct vm_kernel_mapping_record *mapping,
     struct micros_process_handle process,
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     uint64_t va,
     uint64_t expected_pa,
     uint32_t flags,
@@ -1157,7 +1157,7 @@ static enum micros_syscall_abi_result do_evict_page(
         || (flags != VM_DYNAMIC_EVICT_MAPPED && flags != VM_DYNAMIC_EVICT_HIDDEN)
         || dst_va == 0
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     if (
         vm_handoff_syscall_prepare_fixed_object(
@@ -1165,13 +1165,13 @@ static enum micros_syscall_abi_result do_evict_page(
             SV39_PERMISSION_WRITE, &dst_plan
         ) != VM_FIXED_OBJECT_OK
     ) {
-        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        return SYSCALL_ABI_MEMORY_FAULT;
     }
     if (target_page_is_reclaim_pinned(objects, process, target_endpoint, va)) {
-        return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+        return SYSCALL_ABI_WOULD_BLOCK;
     }
     if (frame_ownership_lookup(ownership, expected_pa, &owner) != FRAME_OWNERSHIP_OK) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (flags == VM_DYNAMIC_EVICT_HIDDEN) {
         if (
@@ -1181,7 +1181,7 @@ static enum micros_syscall_abi_result do_evict_page(
             || owner.generation != process.generation
             || !verify_dynamic_leaf_absent(mapping, process, root_index, middle_index, leaf_index)
         ) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         if (
             frame_ownership_runtime_dynamic_page_preflight(
@@ -1189,7 +1189,7 @@ static enum micros_syscall_abi_result do_evict_page(
                 FRAME_OWNER_FREE, &frame_index
             ) != FRAME_OWNERSHIP_OK
         ) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         /* Frame is already unmapped & TLB-quiescent: copy out to VM, zero frame, release. */
         vm_handoff_syscall_write_fixed_object_prevalidated(
@@ -1202,7 +1202,7 @@ static enum micros_syscall_abi_result do_evict_page(
         );
         --mapping->hidden_page_count;
         smp_domain_lock_release(LOCK_DOMAIN_MM);
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
 
     uint64_t *l0_entries = NULL;
@@ -1222,7 +1222,7 @@ static enum micros_syscall_abi_result do_evict_page(
                FRAME_OWNER_FREE, &frame_index
            ) != FRAME_OWNERSHIP_OK
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     /* Strict SMP order: atomically verify reclaim pins + clear leaf PTE under MM->GRANT->IPC,
      * then 4-hart remote TLB shootdown -> copy quiescent page -> zero -> free under MM. */
@@ -1233,7 +1233,7 @@ static enum micros_syscall_abi_result do_evict_page(
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         smp_domain_lock_release(LOCK_DOMAIN_MM);
-        return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+        return SYSCALL_ABI_WOULD_BLOCK;
     }
     l0_entries[leaf_index] = 0;
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
@@ -1248,14 +1248,14 @@ static enum micros_syscall_abi_result do_evict_page(
     );
     --mapping->dynamic_page_count;
     smp_domain_lock_release(LOCK_DOMAIN_MM);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static bool resolve_fork_prepared_child(
     struct vm_handoff_state *vm,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    micros_endpoint_t parent_endpoint,
+    endpoint_t parent_endpoint,
     uint64_t child_load_token,
     uint64_t child_mapping_generation,
     struct micros_process_handle *parent_process_out,
@@ -1278,12 +1278,12 @@ static bool resolve_fork_prepared_child(
         || pm_control->prepared.mapping_generation != child_mapping_generation
         || vm->load.phase != VM_LOAD_PHASE_FROZEN
         || vm->load.load_token != child_load_token
-        || micros_user_address_space_active_root() != vm->root_physical_address
+        || user_address_space_active_root() != vm->root_physical_address
     ) {
         return false;
     }
     child_proc = pm_control->prepared.process;
-    if (child_proc.slot >= MICROS_PROCESS_CAPACITY) {
+    if (child_proc.slot >= PROCESS_CAPACITY) {
         return false;
     }
     child_map = &vm->mappings[child_proc.slot];
@@ -1295,8 +1295,8 @@ static bool resolve_fork_prepared_child(
     ) {
         return false;
     }
-    if (parent_endpoint != MICROS_ENDPOINT_NONE) {
-        const struct micros_endpoint_record *endpoint;
+    if (parent_endpoint != ENDPOINT_NONE) {
+        const struct endpoint_record *endpoint;
         const struct micros_process *parent_proc;
         struct micros_thread_handle parent_thread_handle = {0, 0};
         const struct micros_thread *parent_thread;
@@ -1305,28 +1305,28 @@ static bool resolve_fork_prepared_child(
 
         if (
             pm_control->prepared.fork_parent_endpoint != parent_endpoint
-            || micros_endpoint_resolve_active(registry, objects, parent_endpoint, &endpoint)
-                != MICROS_ENDPOINT_OK
+            || endpoint_resolve_active(registry, objects, parent_endpoint, &endpoint)
+                != ENDPOINT_OK
             || endpoint->owner.slot == child_proc.slot
-            || micros_process_resolve(objects, endpoint->owner, &parent_proc)
+            || process_resolve(objects, endpoint->owner, &parent_proc)
                 != KERNEL_OBJECT_OK
             || parent_proc->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
-            || !micros_process_find_ipc_reply_thread(
+            || !process_find_ipc_reply_thread(
                    objects, endpoint->owner, pm_control->endpoint, &parent_thread_handle
                )
-            || micros_thread_resolve(objects, parent_thread_handle, &parent_thread)
+            || thread_resolve(objects, parent_thread_handle, &parent_thread)
                 != KERNEL_OBJECT_OK
             || !vm_handoff_syscall_process_handles_equal(parent_thread->owner, endpoint->owner)
         ) {
             return false;
         }
         flags = parent_thread->runtime_flags
-            & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);
+            & ~(THREAD_RTS_NO_QUANTUM | THREAD_RTS_SIGNAL_STOP);
         if (
-            flags != MICROS_THREAD_RTS_IPC_REPLY
+            flags != THREAD_RTS_IPC_REPLY
             || parent_thread->ipc_reply_callee != pm_control->endpoint
             || parent_thread->ipc_reply_token == 0
-            || parent_thread->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_RETURNED
+            || parent_thread->ipc_reply_phase != IPC_REPLY_PHASE_RETURNED
             || parent_thread->ipc_delivery_pending
         ) {
             return false;
@@ -1347,7 +1347,7 @@ static bool resolve_fork_prepared_child(
     return true;
 }
 
-static enum micros_syscall_abi_result do_fork_share_page(
+static enum syscall_abi_result do_fork_share_page(
     struct vm_kernel_mapping_record *parent_mapping,
     struct micros_process_handle parent_process,
     struct vm_kernel_mapping_record *child_mapping,
@@ -1374,7 +1374,7 @@ static enum micros_syscall_abi_result do_fork_share_page(
         || (flags != VM_DYNAMIC_FORK_SHARE_MAPPED
             && flags != VM_DYNAMIC_FORK_SHARE_HIDDEN)
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     mapped = flags == VM_DYNAMIC_FORK_SHARE_MAPPED;
     if (
@@ -1386,7 +1386,7 @@ static enum micros_syscall_abi_result do_fork_share_page(
     ) {
         if (frame_ownership_runtime_shared_rw_attach_preflight(pa, &frame_index)
             != FRAME_OWNERSHIP_OK) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         if (mapped) {
             uint64_t *parent_l0 = NULL;
@@ -1402,7 +1402,7 @@ static enum micros_syscall_abi_result do_fork_share_page(
                 || parent_leaf.physical_address != pa
                 || child_l0[leaf_index] != 0
             ) {
-                return MICROS_SYSCALL_ABI_STATE;
+                return SYSCALL_ABI_STATE;
             }
             smp_domain_lock_acquire(LOCK_DOMAIN_MM);
             frame_ownership_runtime_shared_rw_attach_commit(frame_index);
@@ -1410,27 +1410,27 @@ static enum micros_syscall_abi_result do_fork_share_page(
             ++child_mapping->shared_mapped_count;
             riscv_publish_page_table_mm_locked();
             smp_domain_lock_release(LOCK_DOMAIN_MM);
-            return MICROS_SYSCALL_ABI_OK;
+            return SYSCALL_ABI_OK;
         }
         if (
             parent_mapping->shared_hidden_count == 0
             || !verify_dynamic_leaf_absent(parent_mapping, parent_process, root_index, middle_index, leaf_index)
             || !verify_dynamic_leaf_absent(child_mapping, child_process, root_index, middle_index, leaf_index)
         ) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         frame_ownership_runtime_shared_rw_attach_commit(frame_index);
         ++child_mapping->shared_hidden_count;
         smp_domain_lock_release(LOCK_DOMAIN_MM);
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
     if (
         frame_ownership_runtime_shared_share_preflight(
             parent_process, pa, mapped, &frame_index, &promoted
         ) != FRAME_OWNERSHIP_OK
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (mapped) {
         uint64_t *parent_l0 = NULL;
@@ -1451,11 +1451,11 @@ static enum micros_syscall_abi_result do_fork_share_page(
                 : (parent_mapping->shared_mapped_count == 0
                     || (parent_leaf.permissions & SV39_PERMISSION_WRITE) != 0))
         ) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         ro_perms = parent_leaf.permissions & ~SV39_PERMISSION_WRITE;
         if (sv39_make_leaf_pte(pa, ro_perms, &ro_pte) != SV39_OK) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         frame_ownership_runtime_shared_share_commit(frame_index, promoted, true);
@@ -1468,7 +1468,7 @@ static enum micros_syscall_abi_result do_fork_share_page(
         ++child_mapping->shared_mapped_count;
         riscv_publish_page_table_mm_locked();
         smp_domain_lock_release(LOCK_DOMAIN_MM);
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
 
     if (
@@ -1476,7 +1476,7 @@ static enum micros_syscall_abi_result do_fork_share_page(
         || !verify_dynamic_leaf_absent(parent_mapping, parent_process, root_index, middle_index, leaf_index)
         || !verify_dynamic_leaf_absent(child_mapping, child_process, root_index, middle_index, leaf_index)
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     frame_ownership_runtime_shared_share_commit(frame_index, promoted, false);
@@ -1486,10 +1486,10 @@ static enum micros_syscall_abi_result do_fork_share_page(
     }
     ++child_mapping->shared_hidden_count;
     smp_domain_lock_release(LOCK_DOMAIN_MM);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result do_cow_split(
+static enum syscall_abi_result do_cow_split(
     struct vm_kernel_mapping_record *mapping,
     struct micros_process_handle process,
     uint64_t va,
@@ -1518,7 +1518,7 @@ static enum micros_syscall_abi_result do_cow_split(
         || !verify_dynamic_l0_table(mapping, process, root_index, middle_index, &l0_entries)
         || sv39_make_leaf_pte(new_pa, sv39_perms, &leaf_pte) != SV39_OK
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     from_mapped = flags == VM_DYNAMIC_COW_FROM_MAPPED;
     if (from_mapped) {
@@ -1530,11 +1530,11 @@ static enum micros_syscall_abi_result do_cow_split(
             || current.physical_address != old_pa
             || (current.permissions & SV39_PERMISSION_WRITE) != 0
         ) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
     } else {
         if (mapping->shared_hidden_count == 0 || l0_entries[leaf_index] != 0) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
     }
     if (
@@ -1542,7 +1542,7 @@ static enum micros_syscall_abi_result do_cow_split(
             process, old_pa, new_pa, &old_index, &new_index
         ) != FRAME_OWNERSHIP_OK
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (new_pa != old_pa) {
         vm_handoff_syscall_copy_bytes(
@@ -1563,12 +1563,12 @@ static enum micros_syscall_abi_result do_cow_split(
         riscv_publish_instructions_mm_locked();
     }
     smp_domain_lock_release(LOCK_DOMAIN_MM);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static bool bootstrap_has_rs_service(const struct micros_bootstrap_control_state *bootstrap)
+static bool bootstrap_has_rs_service(const struct bootstrap_control_state *bootstrap)
 {
-    if (bootstrap == NULL || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED) {
+    if (bootstrap == NULL || bootstrap->phase != BOOTSTRAP_PHASE_SEALED) {
         return false;
     }
     for (size_t i = 0U; i < bootstrap->entry_count; ++i) {
@@ -1580,7 +1580,7 @@ static bool bootstrap_has_rs_service(const struct micros_bootstrap_control_state
 }
 
 static bool profile_is_recoverable_core_service(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     uint32_t profile
 )
 {
@@ -1600,20 +1600,20 @@ bool vm_dynamic_handle_user_page_fault(
     uint64_t cause_code
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
     struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
+    struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
     struct micros_thread_handle current_thread;
     const struct micros_thread *thread;
     const struct micros_process *process;
-    struct micros_ipc_kernel_notification_plan notify_plan;
+    struct ipc_kernel_notification_plan notify_plan;
     uint16_t slot;
     uint16_t tail;
 
     if (
         bootstrap == NULL
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || vm == NULL
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || objects == NULL
@@ -1621,8 +1621,8 @@ bool vm_dynamic_handle_user_page_fault(
         || hart_current_thread(
                objects, kernel_object_runtime_hart_handle(hart), &current_thread
            ) != KERNEL_OBJECT_OK
-        || micros_thread_resolve(objects, current_thread, &thread) != KERNEL_OBJECT_OK
-        || micros_process_resolve(objects, thread->owner, &process) != KERNEL_OBJECT_OK
+        || thread_resolve(objects, current_thread, &thread) != KERNEL_OBJECT_OK
+        || process_resolve(objects, thread->owner, &process) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -1630,12 +1630,12 @@ bool vm_dynamic_handle_user_page_fault(
         struct micros_hart_handle hart_handle =
             kernel_object_runtime_hart_handle(hart);
         struct micros_process_handle fault_owner = thread->owner;
-        micros_endpoint_t fault_endpoint = process->primary_endpoint;
+        endpoint_t fault_endpoint = process->primary_endpoint;
         uint8_t fault_profile = (uint8_t)process->privilege_profile;
-        struct micros_grant_registry *grants = micros_grant_runtime_authoritative_registry();
+        struct micros_grant_registry *grants = grant_runtime_authoritative_registry();
 
         if (
-            (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != 0
+            (thread->runtime_flags & ~THREAD_RTS_NO_QUANTUM) != 0
             || !vm_dynamic_enqueue_pm_fault(
                 fault_owner, current_thread, (uint32_t)cause_code
             )
@@ -1660,14 +1660,14 @@ bool vm_dynamic_handle_user_page_fault(
         smp_rq_unlock(hart_handle.slot);
 
         if (grants != NULL) {
-            (void)micros_bootstrap_runtime_teardown_faulted_core_service(
+            (void)bootstrap_runtime_teardown_faulted_core_service(
                 objects, registry, grants, hart,
                 fault_owner, current_thread, fault_endpoint, fault_profile
             );
         }
         if (
-            micros_scheduler_select_captured_user_return(hart, frame)
-                != MICROS_SCHEDULER_OK
+            scheduler_select_captured_user_return(hart, frame)
+                != SCHEDULER_OK
         ) {
             TRAP_PANIC(hart->hardware_id, "core-service-fault-return", frame);
         }
@@ -1686,10 +1686,10 @@ bool vm_dynamic_handle_user_page_fault(
 
     slot = thread->owner.slot;
     if (
-        slot >= MICROS_PROCESS_CAPACITY
+        slot >= PROCESS_CAPACITY
         || vm->mappings[slot].phase != VM_KERNEL_MAPPING_ACTIVE
         || !vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, thread->owner)
-        || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != 0
+        || (thread->runtime_flags & ~THREAD_RTS_NO_QUANTUM) != 0
     ) {
         return false;
     }
@@ -1701,28 +1701,28 @@ bool vm_dynamic_handle_user_page_fault(
         uint32_t wait_flags =
             (vm->faults[slot].state == VM_FAULT_STATE_KILLED
                 || vm->faults[slot].state == VM_FAULT_STATE_PM_CLAIMED)
-                ? (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)
-                : MICROS_THREAD_RTS_PAGEFAULT;
+                ? (THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE)
+                : THREAD_RTS_PAGEFAULT;
 
         {
             uint64_t rq_mask = micros_smp_online_slot_mask();
             enum kernel_object_error set_err;
 
             smp_rq_lock_mask(rq_mask);
-            set_err = micros_thread_runtime_flags_set(objects, current_thread, wait_flags);
+            set_err = thread_runtime_flags_set(objects, current_thread, wait_flags);
             smp_rq_unlock_mask(rq_mask);
             if (set_err != KERNEL_OBJECT_OK) {
                 return false;
             }
         }
         perf_runtime_record_page_fault(hart);
-        if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
+        if (scheduler_select_user_return(hart, frame) != SCHEDULER_OK) {
             TRAP_PANIC(hart->hardware_id, "vm-pagefault-return", frame);
         }
         return true;
     }
     if (
-        vm->vm_fault_count >= MICROS_PROCESS_CAPACITY
+        vm->vm_fault_count >= PROCESS_CAPACITY
         || vm->last_fault_token == UINT64_MAX
     ) {
         return false;
@@ -1733,16 +1733,16 @@ bool vm_dynamic_handle_user_page_fault(
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
         if (
-            micros_ipc_prepare_kernel_notification(
+            ipc_prepare_kernel_notification(
                 registry, objects, vm->endpoint, KERNEL_EVENT_VM_PAGEFAULT, &notify_plan
-            ) != MICROS_IPC_OK
+            ) != IPC_OK
         ) {
             smp_rq_unlock_mask(rq_mask);
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return false;
         }
         if (
-            micros_thread_runtime_flags_set(objects, current_thread, MICROS_THREAD_RTS_PAGEFAULT)
+            thread_runtime_flags_set(objects, current_thread, THREAD_RTS_PAGEFAULT)
                 != KERNEL_OBJECT_OK
         ) {
             smp_rq_unlock_mask(rq_mask);
@@ -1764,16 +1764,16 @@ bool vm_dynamic_handle_user_page_fault(
             .fault_pc = frame->sepc,
             .fault_thread = current_thread,
         };
-        tail = (uint16_t)((vm->vm_fault_head + vm->vm_fault_count) % MICROS_PROCESS_CAPACITY);
+        tail = (uint16_t)((vm->vm_fault_head + vm->vm_fault_count) % PROCESS_CAPACITY);
         vm->vm_fault_queue[tail] = slot;
         ++vm->vm_fault_count;
-        micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+        ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
     perf_runtime_record_page_fault(hart);
 
-    if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
+    if (scheduler_select_user_return(hart, frame) != SCHEDULER_OK) {
         TRAP_PANIC(hart->hardware_id, "vm-pagefault-return", frame);
     }
     return true;
@@ -1787,32 +1787,32 @@ bool vm_dynamic_enqueue_vm_fault(
     uint32_t cause_code
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
     struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
+    struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
     const struct micros_process *process;
     const struct micros_thread *thread;
-    struct micros_ipc_kernel_notification_plan notify_plan;
+    struct ipc_kernel_notification_plan notify_plan;
     uint16_t slot = owner.slot;
     uint16_t tail;
 
     if (
         bootstrap == NULL
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || vm == NULL
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || objects == NULL
         || registry == NULL
-        || slot >= MICROS_PROCESS_CAPACITY
+        || slot >= PROCESS_CAPACITY
         || !vm_dynamic_address_is_valid(fault_address)
         || vm->mappings[slot].phase != VM_KERNEL_MAPPING_ACTIVE
         || !vm_handoff_syscall_process_handles_equal(vm->mappings[slot].process, owner)
-        || micros_process_resolve(objects, owner, &process) != KERNEL_OBJECT_OK
+        || process_resolve(objects, owner, &process) != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
-        || micros_thread_resolve(objects, thread_handle, &thread) != KERNEL_OBJECT_OK
+        || thread_resolve(objects, thread_handle, &thread) != KERNEL_OBJECT_OK
         || !vm_handoff_syscall_process_handles_equal(thread->owner, owner)
-        || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != 0
+        || (thread->runtime_flags & ~THREAD_RTS_NO_QUANTUM) != 0
     ) {
         return false;
     }
@@ -1823,21 +1823,21 @@ bool vm_dynamic_enqueue_vm_fault(
         uint32_t wait_flags =
             (vm->faults[slot].state == VM_FAULT_STATE_KILLED
                 || vm->faults[slot].state == VM_FAULT_STATE_PM_CLAIMED)
-                ? (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)
-                : MICROS_THREAD_RTS_PAGEFAULT;
+                ? (THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE)
+                : THREAD_RTS_PAGEFAULT;
 
         {
             uint64_t rq_mask = micros_smp_online_slot_mask();
             enum kernel_object_error set_err;
 
             smp_rq_lock_mask(rq_mask);
-            set_err = micros_thread_runtime_flags_set(objects, thread_handle, wait_flags);
+            set_err = thread_runtime_flags_set(objects, thread_handle, wait_flags);
             smp_rq_unlock_mask(rq_mask);
             return set_err == KERNEL_OBJECT_OK;
         }
     }
     if (
-        vm->vm_fault_count >= MICROS_PROCESS_CAPACITY
+        vm->vm_fault_count >= PROCESS_CAPACITY
         || vm->last_fault_token == UINT64_MAX
     ) {
         return false;
@@ -1848,17 +1848,17 @@ bool vm_dynamic_enqueue_vm_fault(
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
         if (
-            micros_ipc_prepare_kernel_notification(
+            ipc_prepare_kernel_notification(
                 registry, objects, vm->endpoint, KERNEL_EVENT_VM_PAGEFAULT, &notify_plan
-            ) != MICROS_IPC_OK
+            ) != IPC_OK
         ) {
             smp_rq_unlock_mask(rq_mask);
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return false;
         }
         if (
-            micros_thread_runtime_flags_set(
-                objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT
+            thread_runtime_flags_set(
+                objects, thread_handle, THREAD_RTS_PAGEFAULT
             ) != KERNEL_OBJECT_OK
         ) {
             smp_rq_unlock_mask(rq_mask);
@@ -1879,10 +1879,10 @@ bool vm_dynamic_enqueue_vm_fault(
             .fault_pc = fault_pc,
             .fault_thread = thread_handle,
         };
-        tail = (uint16_t)((vm->vm_fault_head + vm->vm_fault_count) % MICROS_PROCESS_CAPACITY);
+        tail = (uint16_t)((vm->vm_fault_head + vm->vm_fault_count) % PROCESS_CAPACITY);
         vm->vm_fault_queue[tail] = slot;
         ++vm->vm_fault_count;
-        micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+        ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
@@ -1895,28 +1895,28 @@ bool vm_dynamic_enqueue_pm_fault(
     uint32_t cause_code
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
     const struct pm_control_state *pm_control = pm_control_runtime_state();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
     struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
+    struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
     const struct micros_process *process;
     const struct micros_thread *thread;
-    struct micros_ipc_kernel_notification_plan notify_plan;
+    struct ipc_kernel_notification_plan notify_plan;
     uint16_t slot = owner.slot;
     uint16_t tail;
 
     if (
         bootstrap == NULL
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || pm_control == NULL
         || vm == NULL
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || objects == NULL
         || registry == NULL
-        || slot >= MICROS_PROCESS_CAPACITY
-        || micros_process_resolve(objects, owner, &process) != KERNEL_OBJECT_OK
-        || micros_thread_resolve(objects, thread_handle, &thread) != KERNEL_OBJECT_OK
+        || slot >= PROCESS_CAPACITY
+        || process_resolve(objects, owner, &process) != KERNEL_OBJECT_OK
+        || thread_resolve(objects, thread_handle, &thread) != KERNEL_OBJECT_OK
         || !vm_handoff_syscall_process_handles_equal(thread->owner, owner)
     ) {
         return false;
@@ -1950,14 +1950,14 @@ bool vm_dynamic_enqueue_pm_fault(
             enum kernel_object_error set_err;
 
             smp_rq_lock_mask(rq_mask);
-            set_err = micros_thread_runtime_flags_set(
-                objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+            set_err = thread_runtime_flags_set(
+                objects, thread_handle, THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE
             );
             smp_rq_unlock_mask(rq_mask);
             return set_err == KERNEL_OBJECT_OK;
         }
     }
-    if (vm->pm_fault_count >= MICROS_PROCESS_CAPACITY) {
+    if (vm->pm_fault_count >= PROCESS_CAPACITY) {
         return false;
     }
     {
@@ -1966,17 +1966,17 @@ bool vm_dynamic_enqueue_pm_fault(
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
         if (
-            micros_ipc_prepare_kernel_notification(
+            ipc_prepare_kernel_notification(
                 registry, objects, pm_control->endpoint, KERNEL_EVENT_PM_FAULT_EXIT, &notify_plan
-            ) != MICROS_IPC_OK
+            ) != IPC_OK
         ) {
             smp_rq_unlock_mask(rq_mask);
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return false;
         }
         if (
-            micros_thread_runtime_flags_set(
-                objects, thread_handle, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+            thread_runtime_flags_set(
+                objects, thread_handle, THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE
             ) != KERNEL_OBJECT_OK
         ) {
             smp_rq_unlock_mask(rq_mask);
@@ -1990,10 +1990,10 @@ bool vm_dynamic_enqueue_pm_fault(
             .fault_pc = thread->user_context.sepc,
             .fault_thread = thread_handle,
         };
-        tail = (uint16_t)((vm->pm_fault_head + vm->pm_fault_count) % MICROS_PROCESS_CAPACITY);
+        tail = (uint16_t)((vm->pm_fault_head + vm->pm_fault_count) % PROCESS_CAPACITY);
         vm->pm_fault_queue[tail] = slot;
         ++vm->pm_fault_count;
-        micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+        ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
@@ -2006,9 +2006,9 @@ bool vm_dynamic_handle_user_exception(
     uint64_t cause_code
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
     struct micros_kernel_objects *objects = kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
+    struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
     struct micros_thread_handle current_thread;
     const struct micros_thread *thread;
     const struct micros_process *process;
@@ -2031,23 +2031,23 @@ bool vm_dynamic_handle_user_exception(
         || hart_current_thread(
                objects, kernel_object_runtime_hart_handle(hart), &current_thread
            ) != KERNEL_OBJECT_OK
-        || micros_thread_resolve(objects, current_thread, &thread) != KERNEL_OBJECT_OK
-        || micros_process_resolve(objects, thread->owner, &process) != KERNEL_OBJECT_OK
-        || (thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM) != 0
+        || thread_resolve(objects, current_thread, &thread) != KERNEL_OBJECT_OK
+        || process_resolve(objects, thread->owner, &process) != KERNEL_OBJECT_OK
+        || (thread->runtime_flags & ~THREAD_RTS_NO_QUANTUM) != 0
         || !vm_dynamic_enqueue_pm_fault(thread->owner, current_thread, (uint32_t)cause_code)
     ) {
         return false;
     }
     if (
         bootstrap != NULL
-        && bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED
+        && bootstrap->phase == BOOTSTRAP_PHASE_SEALED
         && profile_is_recoverable_core_service(bootstrap, process->privilege_profile)
     ) {
         struct micros_hart_handle hart_handle = kernel_object_runtime_hart_handle(hart);
         struct micros_process_handle fault_owner = thread->owner;
-        micros_endpoint_t fault_endpoint = process->primary_endpoint;
+        endpoint_t fault_endpoint = process->primary_endpoint;
         uint8_t fault_profile = (uint8_t)process->privilege_profile;
-        struct micros_grant_registry *grants = micros_grant_runtime_authoritative_registry();
+        struct micros_grant_registry *grants = grant_runtime_authoritative_registry();
 
         smp_rq_lock(hart_handle.slot);
         hart->current_thread = (struct micros_thread_handle){0U, 0U};
@@ -2056,26 +2056,26 @@ bool vm_dynamic_handle_user_exception(
         smp_rq_unlock(hart_handle.slot);
 
         if (grants != NULL) {
-            (void)micros_bootstrap_runtime_teardown_faulted_core_service(
+            (void)bootstrap_runtime_teardown_faulted_core_service(
                 objects, registry, grants, hart,
                 fault_owner, current_thread, fault_endpoint, fault_profile
             );
         }
         if (
-            micros_scheduler_select_captured_user_return(hart, frame)
-                != MICROS_SCHEDULER_OK
+            scheduler_select_captured_user_return(hart, frame)
+                != SCHEDULER_OK
         ) {
             TRAP_PANIC(hart->hardware_id, "core-service-exception-return", frame);
         }
         return true;
     }
-    if (micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
+    if (scheduler_select_user_return(hart, frame) != SCHEDULER_OK) {
         TRAP_PANIC(hart->hardware_id, "user-exception-return", frame);
     }
     return true;
 }
 
-static enum micros_syscall_abi_result handle_fault_dequeue(
+static enum syscall_abi_result handle_fault_dequeue(
     struct vm_handoff_state *vm,
     uint64_t output_address
 )
@@ -2086,7 +2086,7 @@ static enum micros_syscall_abi_result handle_fault_dequeue(
     struct vm_fault_record *fault;
 
     if (output_address == 0 || (output_address % 8) != 0) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     if (
         vm_handoff_syscall_prepare_fixed_object(
@@ -2094,16 +2094,16 @@ static enum micros_syscall_abi_result handle_fault_dequeue(
             SV39_PERMISSION_WRITE, &output_plan
         ) != VM_FIXED_OBJECT_OK
     ) {
-        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        return SYSCALL_ABI_MEMORY_FAULT;
     }
     if (vm->vm_fault_count == 0) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     slot = vm->vm_fault_queue[vm->vm_fault_head];
-    if (slot >= MICROS_PROCESS_CAPACITY || vm->faults[slot].state != VM_FAULT_STATE_PENDING) {
-        return MICROS_SYSCALL_ABI_STATE;
+    if (slot >= PROCESS_CAPACITY || vm->faults[slot].state != VM_FAULT_STATE_PENDING) {
+        return SYSCALL_ABI_STATE;
     }
-    vm->vm_fault_head = (uint16_t)((vm->vm_fault_head + 1U) % MICROS_PROCESS_CAPACITY);
+    vm->vm_fault_head = (uint16_t)((vm->vm_fault_head + 1U) % PROCESS_CAPACITY);
     --vm->vm_fault_count;
     fault = &vm->faults[slot];
     fault->state = VM_FAULT_STATE_CLAIMED;
@@ -2117,43 +2117,43 @@ static enum micros_syscall_abi_result handle_fault_dequeue(
         .fault_pc = fault->fault_pc,
     };
     vm_handoff_syscall_write_fixed_object_prevalidated(&output_plan, &info);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result handle_fault_kill(
+static enum syscall_abi_result handle_fault_kill(
     struct vm_handoff_state *vm,
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint_value,
+    endpoint_t endpoint_value,
     uint64_t fault_token,
     uint32_t cause
 );
 
-static enum micros_syscall_abi_result handle_fault_resume(
+static enum syscall_abi_result handle_fault_resume(
     struct vm_handoff_state *vm,
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint_value,
+    endpoint_t endpoint_value,
     uint64_t fault_token
 )
 {
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_process *process;
     struct micros_thread_handle fault_thread;
-    struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+    struct micros_thread_handle threads[PROCESS_MAX_THREADS];
     size_t thread_count = 0U;
     const struct micros_hart *current_hart = kernel_object_runtime_current_hart();
     uint16_t slot;
 
     if (fault_token == 0) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     if (
-        micros_endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != MICROS_ENDPOINT_OK
-        || micros_process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
+        endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != ENDPOINT_OK
+        || process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     slot = endpoint->owner.slot;
     if (
@@ -2161,7 +2161,7 @@ static enum micros_syscall_abi_result handle_fault_resume(
         || vm->faults[slot].endpoint != endpoint_value
         || vm->faults[slot].fault_token != fault_token
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     fault_thread = vm->faults[slot].fault_thread;
     if (fault_thread.generation == 0U && process->live_thread_count == 1U) {
@@ -2171,29 +2171,29 @@ static enum micros_syscall_abi_result handle_fault_resume(
         const struct micros_thread *thread;
 
         if (
-            micros_thread_resolve(objects, fault_thread, &thread) != KERNEL_OBJECT_OK
+            thread_resolve(objects, fault_thread, &thread) != KERNEL_OBJECT_OK
             || (thread->runtime_flags
-                & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP))
-                != MICROS_THREAD_RTS_PAGEFAULT
+                & ~(THREAD_RTS_NO_QUANTUM | THREAD_RTS_SIGNAL_STOP))
+                != THREAD_RTS_PAGEFAULT
         ) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
     }
     if ((vm->faults[slot].flags & VM_FAULT_FLAG_KILL_PENDING) != 0) {
         return handle_fault_kill(vm, registry, objects, endpoint_value, fault_token, 0);
     }
     if (
-        micros_process_collect_live_threads(
-            objects, endpoint->owner, threads, MICROS_PROCESS_MAX_THREADS, &thread_count
+        process_collect_live_threads(
+            objects, endpoint->owner, threads, PROCESS_MAX_THREADS, &thread_count
         )
     ) {
         for (size_t i = 0; i < thread_count; ++i) {
             const struct micros_thread *t;
 
             if (
-                micros_thread_resolve(objects, threads[i], &t) == KERNEL_OBJECT_OK
-                && (t->runtime_flags & MICROS_THREAD_RTS_PAGEFAULT) != 0U
-                && (t->runtime_flags & MICROS_THREAD_RTS_INACTIVE) == 0U
+                thread_resolve(objects, threads[i], &t) == KERNEL_OBJECT_OK
+                && (t->runtime_flags & THREAD_RTS_PAGEFAULT) != 0U
+                && (t->runtime_flags & THREAD_RTS_INACTIVE) == 0U
             ) {
                 size_t rq_slot = t->scheduler_hart.slot;
                 enum kernel_object_error unset_err;
@@ -2201,50 +2201,50 @@ static enum micros_syscall_abi_result handle_fault_resume(
                 if (rq_slot < HART_CAPACITY) {
                     smp_rq_lock(rq_slot);
                 }
-                unset_err = micros_thread_runtime_flags_unset(
-                    objects, threads[i], MICROS_THREAD_RTS_PAGEFAULT
+                unset_err = thread_runtime_flags_unset(
+                    objects, threads[i], THREAD_RTS_PAGEFAULT
                 );
                 if (rq_slot < HART_CAPACITY) {
                     smp_rq_unlock(rq_slot);
                 }
                 if (unset_err != KERNEL_OBJECT_OK) {
-                    return MICROS_SYSCALL_ABI_STATE;
+                    return SYSCALL_ABI_STATE;
                 }
                 smp_notify_runnable_thread(objects, threads[i], current_hart);
             }
         }
     }
     vm_handoff_syscall_clear_bytes(&vm->faults[slot], sizeof(vm->faults[slot]));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result handle_fault_kill(
+static enum syscall_abi_result handle_fault_kill(
     struct vm_handoff_state *vm,
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint_value,
+    endpoint_t endpoint_value,
     uint64_t fault_token,
     uint32_t cause
 )
 {
     const struct pm_control_state *pm_control = pm_control_runtime_state();
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_process *process;
     struct micros_thread_handle fault_thread;
     const struct micros_thread *thread;
-    struct micros_ipc_kernel_notification_plan notify_plan;
+    struct ipc_kernel_notification_plan notify_plan;
     uint16_t slot;
     uint16_t tail;
 
-    if (fault_token == 0 || pm_control == NULL || vm->pm_fault_count >= MICROS_PROCESS_CAPACITY) {
-        return MICROS_SYSCALL_ABI_STATE;
+    if (fault_token == 0 || pm_control == NULL || vm->pm_fault_count >= PROCESS_CAPACITY) {
+        return SYSCALL_ABI_STATE;
     }
     if (
-        micros_endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != MICROS_ENDPOINT_OK
-        || micros_process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
+        endpoint_resolve_active(registry, objects, endpoint_value, &endpoint) != ENDPOINT_OK
+        || process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     slot = endpoint->owner.slot;
     fault_thread = vm->faults[slot].fault_thread;
@@ -2255,12 +2255,12 @@ static enum micros_syscall_abi_result handle_fault_kill(
         vm->faults[slot].state != VM_FAULT_STATE_CLAIMED
         || vm->faults[slot].endpoint != endpoint_value
         || vm->faults[slot].fault_token != fault_token
-        || micros_thread_resolve(objects, fault_thread, &thread) != KERNEL_OBJECT_OK
+        || thread_resolve(objects, fault_thread, &thread) != KERNEL_OBJECT_OK
         || (thread->runtime_flags
-            & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP))
-            != MICROS_THREAD_RTS_PAGEFAULT
+            & ~(THREAD_RTS_NO_QUANTUM | THREAD_RTS_SIGNAL_STOP))
+            != THREAD_RTS_PAGEFAULT
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     {
         uint64_t rq_mask = micros_smp_online_slot_mask();
@@ -2268,21 +2268,21 @@ static enum micros_syscall_abi_result handle_fault_kill(
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
         if (
-            micros_ipc_prepare_kernel_notification(
+            ipc_prepare_kernel_notification(
                 registry, objects, pm_control->endpoint, KERNEL_EVENT_PM_FAULT_EXIT, &notify_plan
-            ) != MICROS_IPC_OK
+            ) != IPC_OK
         ) {
             smp_rq_unlock_mask(rq_mask);
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         if (
-            micros_thread_runtime_flags_set(objects, fault_thread, MICROS_THREAD_RTS_INACTIVE)
+            thread_runtime_flags_set(objects, fault_thread, THREAD_RTS_INACTIVE)
                 != KERNEL_OBJECT_OK
         ) {
             smp_rq_unlock_mask(rq_mask);
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         if (
             objects->threads[fault_thread.slot].ipc_delivery_pending
@@ -2294,19 +2294,19 @@ static enum micros_syscall_abi_result handle_fault_kill(
                 &objects->threads[fault_thread.slot].ipc_inbound_message,
                 sizeof(objects->threads[fault_thread.slot].ipc_inbound_message)
             );
-            objects->threads[fault_thread.slot].ipc_staged_result = MICROS_IPC_OK;
+            objects->threads[fault_thread.slot].ipc_staged_result = IPC_OK;
         }
         vm->faults[slot].fault_thread = fault_thread;
         vm->faults[slot].state = VM_FAULT_STATE_KILLED;
         vm->faults[slot].cause = cause != 0 ? cause : vm->faults[slot].cause;
-        tail = (uint16_t)((vm->pm_fault_head + vm->pm_fault_count) % MICROS_PROCESS_CAPACITY);
+        tail = (uint16_t)((vm->pm_fault_head + vm->pm_fault_count) % PROCESS_CAPACITY);
         vm->pm_fault_queue[tail] = slot;
         ++vm->pm_fault_count;
-        micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
+        ipc_commit_kernel_notification_prevalidated(registry, objects, &notify_plan);
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static void vm_dynamic_refresh_maxrss(
@@ -2323,8 +2323,8 @@ static void vm_dynamic_refresh_maxrss(
 
     if (
         objects == NULL || mapping == NULL || ownership == NULL
-        || process.slot >= MICROS_PROCESS_CAPACITY
-        || !micros_process_find_first_live_thread(objects, process, &first_thread)
+        || process.slot >= PROCESS_CAPACITY
+        || !process_find_first_live_thread(objects, process, &first_thread)
     ) {
         return;
     }
@@ -2339,53 +2339,53 @@ static void vm_dynamic_refresh_maxrss(
 enum micros_syscall_return vm_dynamic_syscall_handle(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_arguments *args,
+    const struct syscall_arguments *args,
     const struct micros_syscall_context *context
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
-    struct micros_endpoint_registry *registry = micros_ipc_runtime_authoritative_registry();
+    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    struct micros_endpoint_registry *registry = ipc_runtime_authoritative_registry();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
     struct micros_process_handle target_process;
     struct vm_kernel_mapping_record *mapping = NULL;
-    enum micros_syscall_abi_result result = MICROS_SYSCALL_ABI_ARGUMENT;
+    enum syscall_abi_result result = SYSCALL_ABI_ARGUMENT;
 
     (void)hart;
     if (
         !vm_handoff_syscall_vm_is_authorized(vm, registry, context->objects, context)
     ) {
-        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_UNAUTHORIZED);
+        return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_UNAUTHORIZED);
     }
     if (
         bootstrap == NULL
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || vm->load.phase == VM_LOAD_PHASE_LOADING
     ) {
-        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
+        return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_STATE);
     }
 
     switch (args->a0) {
     case VM_DYNAMIC_FAULT_DEQUEUE:
         if (args->a2 != 0 || args->a3 != 0 || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            result = SYSCALL_ABI_ARGUMENT;
         } else {
             result = handle_fault_dequeue(vm, args->a1);
         }
         break;
     case VM_DYNAMIC_FAULT_RESUME:
         if (args->a1 > UINT32_MAX || args->a3 != 0 || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            result = SYSCALL_ABI_ARGUMENT;
         } else {
-            result = handle_fault_resume(vm, registry, context->objects, (micros_endpoint_t)args->a1, args->a2);
+            result = handle_fault_resume(vm, registry, context->objects, (endpoint_t)args->a1, args->a2);
         }
         break;
     case VM_DYNAMIC_FAULT_KILL:
         if (args->a1 > UINT32_MAX || args->a3 > UINT32_MAX || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            result = SYSCALL_ABI_ARGUMENT;
         } else {
             result = handle_fault_kill(
-                vm, registry, context->objects, (micros_endpoint_t)args->a1, args->a2, (uint32_t)args->a3
+                vm, registry, context->objects, (endpoint_t)args->a1, args->a2, (uint32_t)args->a3
             );
         }
         break;
@@ -2393,10 +2393,10 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         if (args->a1 > UINT32_MAX || !dynamic_table_key_is_valid(args->a2)
             || args->a3 == 0 || (args->a3 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
-        } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+            result = SYSCALL_ABI_ARGUMENT;
+        } else if (!resolve_active_target(vm, registry, context->objects, (endpoint_t)args->a1,
                                           false, &target_process, &mapping)) {
-            result = MICROS_SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
         } else {
             result = do_install_table(mapping, target_process, (uint32_t)args->a2, args->a3);
         }
@@ -2405,10 +2405,10 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         if (args->a1 > UINT32_MAX || !dynamic_table_key_is_valid(args->a2)
             || args->a3 == 0 || (args->a3 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
-        } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+            result = SYSCALL_ABI_ARGUMENT;
+        } else if (!resolve_active_target(vm, registry, context->objects, (endpoint_t)args->a1,
                                           true, &target_process, &mapping)) {
-            result = MICROS_SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
         } else {
             result = do_remove_table(mapping, target_process, (uint32_t)args->a2, args->a3);
         }
@@ -2424,21 +2424,21 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
             || args->a3 == 0 || (args->a3 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a4 > UINT32_MAX || args->a5 > VM_DYNAMIC_MAP_OVERWRITE_SHARED
             || (!load_flag && args->a6 != 0)) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            result = SYSCALL_ABI_ARGUMENT;
         } else if (
             !(swapoff_restore
-                ? resolve_reclaim_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                ? resolve_reclaim_target(vm, registry, context->objects, (endpoint_t)args->a1,
                                          &target_process, &mapping)
-                : resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                : resolve_active_target(vm, registry, context->objects, (endpoint_t)args->a1,
                                         false, &target_process, &mapping))
         ) {
-            result = MICROS_SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
         } else {
             result = do_map_page(
                 vm, mapping, target_process, args->a2, args->a3,
                 (uint32_t)args->a4, (uint32_t)args->a5, args->a6
             );
-            if (result == MICROS_SYSCALL_ABI_OK) {
+            if (result == SYSCALL_ABI_OK) {
                 vm_dynamic_refresh_maxrss(context->objects, mapping, target_process);
             }
         }
@@ -2453,18 +2453,18 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
             || args->a4 > UINT32_MAX
             || (args->a5 != VM_DYNAMIC_PROTECT_NORMAL && !reclaim_age)
             || args->a6 != 0) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            result = SYSCALL_ABI_ARGUMENT;
         } else if (
             !(reclaim_age
-                ? resolve_reclaim_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                ? resolve_reclaim_target(vm, registry, context->objects, (endpoint_t)args->a1,
                                          &target_process, &mapping)
-                : resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                : resolve_active_target(vm, registry, context->objects, (endpoint_t)args->a1,
                                         false, &target_process, &mapping))
         ) {
-            result = MICROS_SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
         } else {
             result = do_protect_page(
-                context->objects, mapping, target_process, (micros_endpoint_t)args->a1,
+                context->objects, mapping, target_process, (endpoint_t)args->a1,
                 reclaim_age, args->a2, args->a3, (uint32_t)args->a4
             );
         }
@@ -2475,13 +2475,13 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
             || args->a3 == 0 || (args->a3 & (SV39_PAGE_SIZE - 1U)) != 0
             || (args->a4 != VM_DYNAMIC_EVICT_MAPPED && args->a4 != VM_DYNAMIC_EVICT_HIDDEN)
             || args->a5 == 0 || args->a6 != 0) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
-        } else if (!resolve_reclaim_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+            result = SYSCALL_ABI_ARGUMENT;
+        } else if (!resolve_reclaim_target(vm, registry, context->objects, (endpoint_t)args->a1,
                                            &target_process, &mapping)) {
-            result = MICROS_SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
         } else {
             result = do_evict_page(
-                vm, context->objects, mapping, target_process, (micros_endpoint_t)args->a1,
+                vm, context->objects, mapping, target_process, (endpoint_t)args->a1,
                 args->a2, args->a3, (uint32_t)args->a4, args->a5
             );
         }
@@ -2490,10 +2490,10 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         if (args->a1 > UINT32_MAX || !dynamic_va_is_valid(args->a2)
             || args->a3 == 0 || (args->a3 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a4 > UINT32_MAX || args->a5 != 0 || args->a6 != 0) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
-        } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+            result = SYSCALL_ABI_ARGUMENT;
+        } else if (!resolve_active_target(vm, registry, context->objects, (endpoint_t)args->a1,
                                           true, &target_process, &mapping)) {
-            result = MICROS_SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
         } else {
             result = do_unmap_page(mapping, target_process, args->a2, args->a3, (uint32_t)args->a4);
         }
@@ -2501,9 +2501,9 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
     case VM_DYNAMIC_EXIT_UNMAP_PAGE:
         if (!dynamic_va_is_valid(args->a3) || args->a4 == 0
             || (args->a4 & (SV39_PAGE_SIZE - 1U)) != 0 || args->a5 > UINT32_MAX) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            result = SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_exit_target(vm, args->a1, args->a2, args->a6, &target_process, &mapping)) {
-            result = MICROS_SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
         } else {
             result = do_unmap_page(mapping, target_process, args->a3, args->a4, (uint32_t)args->a5);
         }
@@ -2511,9 +2511,9 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
     case VM_DYNAMIC_EXIT_REMOVE_TABLE:
         if (!dynamic_table_key_is_valid(args->a3) || args->a4 == 0
             || (args->a4 & (SV39_PAGE_SIZE - 1U)) != 0 || args->a5 != 0) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            result = SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_exit_target(vm, args->a1, args->a2, args->a6, &target_process, &mapping)) {
-            result = MICROS_SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
         } else {
             result = do_remove_table(mapping, target_process, (uint32_t)args->a3, args->a4);
         }
@@ -2522,11 +2522,11 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         if (args->a1 == 0 || args->a2 == 0 || !dynamic_table_key_is_valid(args->a3)
             || args->a4 == 0 || (args->a4 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a5 != 0 || args->a6 != 0) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            result = SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_fork_prepared_child(
-                       vm, registry, context->objects, MICROS_ENDPOINT_NONE,
+                       vm, registry, context->objects, ENDPOINT_NONE,
                        args->a1, args->a2, NULL, NULL, &target_process, &mapping)) {
-            result = MICROS_SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
         } else {
             result = do_install_table(mapping, target_process, (uint32_t)args->a3, args->a4);
         }
@@ -2535,16 +2535,16 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
         struct micros_process_handle parent_process;
         struct vm_kernel_mapping_record *parent_mapping = NULL;
 
-        if (args->a1 > UINT32_MAX || args->a1 == MICROS_ENDPOINT_NONE
-            || args->a1 == MICROS_ENDPOINT_ANY || args->a2 == 0 || args->a3 == 0
+        if (args->a1 > UINT32_MAX || args->a1 == ENDPOINT_NONE
+            || args->a1 == ENDPOINT_ANY || args->a2 == 0 || args->a3 == 0
             || !dynamic_va_is_valid(args->a4) || args->a5 == 0
             || (args->a5 & (SV39_PAGE_SIZE - 1U)) != 0 || args->a6 > UINT32_MAX) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            result = SYSCALL_ABI_ARGUMENT;
         } else if (!resolve_fork_prepared_child(
-                       vm, registry, context->objects, (micros_endpoint_t)args->a1,
+                       vm, registry, context->objects, (endpoint_t)args->a1,
                        args->a2, args->a3, &parent_process, &parent_mapping,
                        &target_process, &mapping)) {
-            result = MICROS_SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
         } else {
             result = do_fork_share_page(
                 parent_mapping, parent_process, mapping, target_process,
@@ -2558,16 +2558,16 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
             || args->a3 == 0 || (args->a3 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a4 == 0 || (args->a4 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a5 > UINT32_MAX || args->a6 > UINT32_MAX) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
-        } else if (!resolve_active_target(vm, registry, context->objects, (micros_endpoint_t)args->a1,
+            result = SYSCALL_ABI_ARGUMENT;
+        } else if (!resolve_active_target(vm, registry, context->objects, (endpoint_t)args->a1,
                                           false, &target_process, &mapping)) {
-            result = MICROS_SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
         } else {
             result = do_cow_split(
                 mapping, target_process, args->a2, args->a3, args->a4,
                 (uint32_t)args->a5, (uint32_t)args->a6
             );
-            if (result == MICROS_SYSCALL_ABI_OK) {
+            if (result == SYSCALL_ABI_OK) {
                 vm_dynamic_refresh_maxrss(context->objects, mapping, target_process);
             }
         }
@@ -2579,10 +2579,10 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
 
         if (args->a1 == 0 || (args->a1 & (SV39_PAGE_SIZE - 1U)) != 0
             || args->a2 != 0 || args->a3 != 0 || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            result = SYSCALL_ABI_ARGUMENT;
         } else if (
             ownership == NULL
-            || micros_user_address_space_active_root() != vm->root_physical_address
+            || user_address_space_active_root() != vm->root_physical_address
             || frame_ownership_lookup(ownership, args->a1, &owner) != FRAME_OWNERSHIP_OK
             || owner.kind != FRAME_OWNER_VM_SHARED_RW
             || owner.slot != 0
@@ -2591,12 +2591,12 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
             || frame_ownership_runtime_shared_release_preflight(args->a1, &frame_index)
                 != FRAME_OWNERSHIP_OK
         ) {
-            result = MICROS_SYSCALL_ABI_STATE;
+            result = SYSCALL_ABI_STATE;
         } else {
             smp_domain_lock_acquire(LOCK_DOMAIN_MM);
             frame_ownership_runtime_shared_release_commit(frame_index);
             smp_domain_lock_release(LOCK_DOMAIN_MM);
-            result = MICROS_SYSCALL_ABI_OK;
+            result = SYSCALL_ABI_OK;
         }
         break;
     }
@@ -2606,14 +2606,14 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
 
         if (args->a1 == 0 || (args->a1 % 8U) != 0
             || args->a2 != 0 || args->a3 != 0 || args->a4 != 0 || args->a5 != 0 || args->a6 != 0) {
-            result = MICROS_SYSCALL_ABI_ARGUMENT;
+            result = SYSCALL_ABI_ARGUMENT;
         } else if (
             vm_handoff_syscall_prepare_fixed_object(
                 vm->process, args->a1, sizeof(entropy_word),
                 SV39_PERMISSION_WRITE, &output_plan
             ) != VM_FIXED_OBJECT_OK
         ) {
-            result = MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            result = SYSCALL_ABI_MEMORY_FAULT;
         } else {
             static uint64_t vm_aslr_entropy_seq;
             const struct micros_hart *cur_hart = kernel_object_runtime_current_hart();
@@ -2622,12 +2622,12 @@ enum micros_syscall_return vm_dynamic_syscall_handle(
 
             entropy_word = riscv_read_time() ^ hart_mix ^ (seq * UINT64_C(0x9e3779b97f4a7c15));
             vm_handoff_syscall_write_fixed_object_prevalidated(&output_plan, &entropy_word);
-            result = MICROS_SYSCALL_ABI_OK;
+            result = SYSCALL_ABI_OK;
         }
         break;
     }
     default:
-        result = MICROS_SYSCALL_ABI_ARGUMENT;
+        result = SYSCALL_ABI_ARGUMENT;
         break;
     }
     return vm_handoff_syscall_return_result(frame, result);

@@ -5,34 +5,34 @@
 static bool sender_queue_state_is_valid(
     const struct micros_endpoint_registry *registry,
     const struct micros_thread *thread,
-    micros_endpoint_t destination
+    endpoint_t destination
 )
 {
-    const struct micros_endpoint_record *source =
+    const struct endpoint_record *source =
         &registry->endpoints[thread->owner.slot];
     bool is_call =
         (
             thread->runtime_flags
-            & MICROS_THREAD_RTS_IPC_REPLY
+            & THREAD_RTS_IPC_REPLY
         ) != 0;
 
     if (
-        thread->ipc_queue_kind != MICROS_IPC_QUEUE_SENDER
+        thread->ipc_queue_kind != IPC_QUEUE_SENDER
         || (
             thread->runtime_flags
-            & MICROS_THREAD_RTS_IPC_SEND
+            & THREAD_RTS_IPC_SEND
         ) == 0
         || (
             thread->runtime_flags
-            & MICROS_THREAD_RTS_IPC_RECEIVE
+            & THREAD_RTS_IPC_RECEIVE
         ) != 0
-        || source->state != MICROS_ENDPOINT_STATE_ACTIVE
+        || source->state != ENDPOINT_STATE_ACTIVE
         || !endpoint_process_handles_equal(source->owner, thread->owner)
         || thread->ipc_send_destination != destination
         || thread->ipc_outbound_message.source != source->value
         || (
             thread->ipc_outbound_message.type
-            & MICROS_IPC_TYPE_KERNEL_MASK
+            & IPC_TYPE_KERNEL_MASK
         ) != 0
         || thread->ipc_receive_source != 0
         || !endpoint_delivery_state_is_clear(thread)
@@ -46,12 +46,12 @@ static bool sender_queue_state_is_valid(
             && thread->ipc_receive_buffer == 0
             && thread->ipc_reply_token == 0
             && thread->ipc_reply_callee == 0
-            && thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_NONE
+            && thread->ipc_reply_phase == IPC_REPLY_PHASE_NONE
         );
     }
     return (
         thread->ipc_reply_token != 0
-        && thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_QUEUED
+        && thread->ipc_reply_phase == IPC_REPLY_PHASE_QUEUED
         && thread->ipc_reply_callee == destination
         && thread->ipc_outbound_message.reply_token
             == thread->ipc_reply_token
@@ -63,17 +63,17 @@ static bool sender_queue_state_is_valid(
 static bool receiver_queue_state_is_valid(
     const struct micros_endpoint_registry *registry,
     const struct micros_thread *thread,
-    const struct micros_endpoint_record *endpoint
+    const struct endpoint_record *endpoint
 )
 {
-    const struct micros_endpoint_record *source;
+    const struct endpoint_record *source;
 
     if (
-        thread->ipc_queue_kind != MICROS_IPC_QUEUE_RECEIVER
+        thread->ipc_queue_kind != IPC_QUEUE_RECEIVER
         || (
             thread->runtime_flags
-            & MICROS_THREAD_RTS_IPC_MASK
-        ) != MICROS_THREAD_RTS_IPC_RECEIVE
+            & THREAD_RTS_IPC_MASK
+        ) != THREAD_RTS_IPC_RECEIVE
         || !endpoint_process_handles_equal(thread->owner, endpoint->owner)
         || !endpoint_bytes_are_zero(
             &thread->ipc_outbound_message,
@@ -85,12 +85,12 @@ static bool receiver_queue_state_is_valid(
         || !endpoint_delivery_state_is_clear(thread)
         || thread->ipc_reply_token != 0
         || thread->ipc_reply_callee != 0
-        || thread->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_NONE
+        || thread->ipc_reply_phase != IPC_REPLY_PHASE_NONE
         || !endpoint_thread_handle_is_zero(thread->ipc_request_receiver)
     ) {
         return false;
     }
-    if (thread->ipc_receive_source == MICROS_ENDPOINT_ANY) {
+    if (thread->ipc_receive_source == ENDPOINT_ANY) {
         return true;
     }
     if (
@@ -98,20 +98,20 @@ static bool receiver_queue_state_is_valid(
             registry,
             thread->ipc_receive_source,
             &source
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         return false;
     }
     return (
-        source->state == MICROS_ENDPOINT_STATE_ACTIVE
-        || source->state == MICROS_ENDPOINT_STATE_SOURCE_ONLY
+        source->state == ENDPOINT_STATE_ACTIVE
+        || source->state == ENDPOINT_STATE_SOURCE_ONLY
     );
 }
 
-bool micros_endpoint_queue_member_is_valid(
+bool endpoint_queue_member_is_valid(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_selection *destination,
+    const struct endpoint_selection *destination,
     struct micros_thread_handle handle,
     enum micros_ipc_queue_kind kind,
     const struct micros_thread **result
@@ -119,47 +119,47 @@ bool micros_endpoint_queue_member_is_valid(
 {
     const struct micros_thread *thread;
     const struct micros_thread *next;
-    struct micros_endpoint_selection source;
+    struct endpoint_selection source;
     uint16_t token_slot;
 
     if (
         registry == NULL || destination == NULL || result == NULL
         || destination->record == NULL || destination->process == NULL
-        || (destination->record->state != MICROS_ENDPOINT_STATE_ACTIVE
-            && destination->record->state != MICROS_ENDPOINT_STATE_SOURCE_ONLY)
+        || (destination->record->state != ENDPOINT_STATE_ACTIVE
+            && destination->record->state != ENDPOINT_STATE_SOURCE_ONLY)
         || scheduler_core_preflight_thread(objects, handle, &thread)
             != KERNEL_OBJECT_OK
         || (thread->ipc_reply_token != 0
             && (thread->ipc_reply_token > registry->last_reply_token
-                || !micros_endpoint_reply_token_slot(thread->ipc_reply_token, &token_slot)
+                || !endpoint_reply_token_slot(thread->ipc_reply_token, &token_slot)
                 || token_slot != handle.slot))
         || (!endpoint_thread_handle_is_zero(thread->ipc_next)
             && (endpoint_thread_handles_equal(handle, thread->ipc_next)
-                || micros_thread_resolve(objects, thread->ipc_next, &next)
+                || thread_resolve(objects, thread->ipc_next, &next)
                     != KERNEL_OBJECT_OK))
     ) {
         return false;
     }
-    if (kind == MICROS_IPC_QUEUE_SENDER) {
+    if (kind == IPC_QUEUE_SENDER) {
         if (
-            micros_endpoint_select(
+            endpoint_select(
                 registry, objects, objects->processes[thread->owner.slot].primary_endpoint,
                 &source
-            ) != MICROS_ENDPOINT_OK
-            || source.record->state != MICROS_ENDPOINT_STATE_ACTIVE
+            ) != ENDPOINT_OK
+            || source.record->state != ENDPOINT_STATE_ACTIVE
             || !sender_queue_state_is_valid(registry, thread, destination->record->value)
         ) {
             return false;
         }
-    } else if (kind == MICROS_IPC_QUEUE_RECEIVER) {
+    } else if (kind == IPC_QUEUE_RECEIVER) {
         if (
-            destination->record->state != MICROS_ENDPOINT_STATE_ACTIVE
-            || (thread->ipc_receive_source != MICROS_ENDPOINT_ANY
-                && (micros_endpoint_select(
+            destination->record->state != ENDPOINT_STATE_ACTIVE
+            || (thread->ipc_receive_source != ENDPOINT_ANY
+                && (endpoint_select(
                     registry, objects, thread->ipc_receive_source, &source
-                ) != MICROS_ENDPOINT_OK
-                    || (source.record->state != MICROS_ENDPOINT_STATE_ACTIVE
-                        && source.record->state != MICROS_ENDPOINT_STATE_SOURCE_ONLY)))
+                ) != ENDPOINT_OK
+                    || (source.record->state != ENDPOINT_STATE_ACTIVE
+                        && source.record->state != ENDPOINT_STATE_SOURCE_ONLY)))
             || !receiver_queue_state_is_valid(registry, thread, destination->record)
         ) {
             return false;
@@ -174,34 +174,34 @@ bool micros_endpoint_queue_member_is_valid(
 bool endpoint_queue_is_valid(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_record *endpoint,
+    const struct endpoint_record *endpoint,
     struct micros_thread_handle head,
     struct micros_thread_handle tail,
     enum micros_ipc_queue_kind kind,
-    bool seen[MICROS_THREAD_CAPACITY]
+    bool seen[THREAD_CAPACITY]
 )
 {
     struct micros_thread_handle current = head;
     size_t steps;
 
     if (endpoint_thread_handle_is_zero(head)) {
-        return kind == MICROS_IPC_QUEUE_SENDER || endpoint_thread_handle_is_zero(tail);
+        return kind == IPC_QUEUE_SENDER || endpoint_thread_handle_is_zero(tail);
     }
-    for (steps = 0; steps < MICROS_THREAD_CAPACITY; ++steps) {
+    for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
         const struct micros_thread *thread;
 
         if (
-            current.slot >= MICROS_THREAD_CAPACITY
+            current.slot >= THREAD_CAPACITY
             || current.generation == 0
             || seen[current.slot]
-            || micros_thread_resolve(objects, current, &thread)
+            || thread_resolve(objects, current, &thread)
                 != KERNEL_OBJECT_OK
         ) {
             return false;
         }
         seen[current.slot] = true;
         if (
-            kind == MICROS_IPC_QUEUE_SENDER
+            kind == IPC_QUEUE_SENDER
                 ? !sender_queue_state_is_valid(
                     registry,
                     thread,
@@ -215,7 +215,7 @@ bool endpoint_queue_is_valid(
         ) {
             return false;
         }
-        if (kind == MICROS_IPC_QUEUE_SENDER
+        if (kind == IPC_QUEUE_SENDER
             ? endpoint_thread_handle_is_zero(thread->ipc_next)
             : endpoint_thread_handles_equal(current, tail)) {
             return endpoint_thread_handle_is_zero(thread->ipc_next);
@@ -231,7 +231,7 @@ bool endpoint_queue_is_valid(
 bool endpoint_pending_notification_state_is_valid(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_record *endpoint
+    const struct endpoint_record *endpoint
 )
 {
     size_t index;
@@ -239,9 +239,9 @@ bool endpoint_pending_notification_state_is_valid(
     if (!endpoint_pending_notification_state_is_shallow_valid(endpoint)) {
         return false;
     }
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
-        const struct micros_endpoint_record *source;
-        struct micros_endpoint_selection selected;
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
+        const struct endpoint_record *source;
+        struct endpoint_selection selected;
 
         if (
             (
@@ -254,13 +254,13 @@ bool endpoint_pending_notification_state_is_valid(
         source = &registry->endpoints[index];
         if (
             (
-                source->state != MICROS_ENDPOINT_STATE_ACTIVE
+                source->state != ENDPOINT_STATE_ACTIVE
                 && source->state
-                    != MICROS_ENDPOINT_STATE_SOURCE_ONLY
+                    != ENDPOINT_STATE_SOURCE_ONLY
             )
             || source->owner.slot != index
-            || micros_endpoint_select(registry, objects, source->value, &selected)
-                != MICROS_ENDPOINT_OK
+            || endpoint_select(registry, objects, source->value, &selected)
+                != ENDPOINT_OK
             || selected.record != source
         ) {
             return false;
@@ -271,9 +271,9 @@ bool endpoint_pending_notification_state_is_valid(
 
 static bool receiver_matches_pending_notification(
     const struct micros_endpoint_registry *registry,
-    const struct micros_endpoint_record *endpoint,
+    const struct endpoint_record *endpoint,
     const struct micros_thread *receiver,
-    micros_endpoint_message_filter_fn filter_fn,
+    endpoint_message_filter_fn filter_fn,
     const void *filter_context
 )
 {
@@ -282,12 +282,12 @@ static bool receiver_matches_pending_notification(
     if (
         (
             receiver->runtime_flags
-            & MICROS_THREAD_RTS_IPC_REPLY
+            & THREAD_RTS_IPC_REPLY
         ) != 0
     ) {
         return false;
     }
-    if (receiver->ipc_receive_source == MICROS_ENDPOINT_ANY) {
+    if (receiver->ipc_receive_source == ENDPOINT_ANY) {
         if (
             endpoint->pending_kernel_events != 0
             && (
@@ -296,8 +296,8 @@ static bool receiver_matches_pending_notification(
                     filter_context,
                     endpoint->owner.slot,
                     endpoint->value,
-                    MICROS_ENDPOINT_NONE,
-                    MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+                    ENDPOINT_NONE,
+                    IPC_TYPE_KERNEL_NOTIFICATION
                 )
             )
         ) {
@@ -309,7 +309,7 @@ static bool receiver_matches_pending_notification(
         if (filter_fn == NULL) {
             return true;
         }
-        for (size_t s = 0; s < MICROS_PROCESS_CAPACITY; ++s) {
+        for (size_t s = 0; s < PROCESS_CAPACITY; ++s) {
             if ((endpoint->pending_notification_sources & (UINT64_C(1) << s)) == 0) {
                 continue;
             }
@@ -318,7 +318,7 @@ static bool receiver_matches_pending_notification(
                     endpoint->owner.slot,
                     endpoint->value,
                     registry->endpoints[s].value,
-                    MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+                    IPC_TYPE_KERNEL_NOTIFICATION
                 )) {
                 return true;
             }
@@ -326,11 +326,11 @@ static bool receiver_matches_pending_notification(
         return false;
     }
     if (
-        micros_endpoint_unpack(
+        endpoint_unpack(
             receiver->ipc_receive_source,
             &source
-        ) != MICROS_ENDPOINT_OK
-        || source.slot >= MICROS_PROCESS_CAPACITY
+        ) != ENDPOINT_OK
+        || source.slot >= PROCESS_CAPACITY
         || (
             endpoint->pending_notification_sources
             & (UINT64_C(1) << source.slot)
@@ -347,15 +347,15 @@ static bool receiver_matches_pending_notification(
             endpoint->owner.slot,
             endpoint->value,
             receiver->ipc_receive_source,
-            MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+            IPC_TYPE_KERNEL_NOTIFICATION
         );
 }
 
 bool endpoint_has_matchable_work(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_record *endpoint,
-    micros_endpoint_message_filter_fn filter_fn,
+    const struct endpoint_record *endpoint,
+    endpoint_message_filter_fn filter_fn,
     const void *filter_context
 )
 {
@@ -368,7 +368,7 @@ bool endpoint_has_matchable_work(
     }
     for (
         receiver_steps = 0;
-        receiver_steps < MICROS_THREAD_CAPACITY;
+        receiver_steps < THREAD_CAPACITY;
         ++receiver_steps
     ) {
         const struct micros_thread *receiver =
@@ -391,7 +391,7 @@ bool endpoint_has_matchable_work(
         if (!endpoint_thread_handle_is_zero(sender_handle)) {
             for (
                 sender_steps = 0;
-                sender_steps < MICROS_THREAD_CAPACITY;
+                sender_steps < THREAD_CAPACITY;
                 ++sender_steps
             ) {
                 const struct micros_thread *sender =
@@ -400,7 +400,7 @@ bool endpoint_has_matchable_work(
                 if (
                     (
                         receiver->ipc_receive_source
-                            == MICROS_ENDPOINT_ANY
+                            == ENDPOINT_ANY
                         || receiver->ipc_receive_source
                             == sender->ipc_outbound_message.source
                     )

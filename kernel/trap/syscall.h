@@ -8,8 +8,8 @@ struct micros_hart;
 struct micros_trap_frame;
 
 enum micros_syscall_return {
-    MICROS_SYSCALL_RETURN_NORMAL = 0,
-    MICROS_SYSCALL_RETURN_CAPTURED,
+    SYSCALL_RETURN_NORMAL = 0,
+    SYSCALL_RETURN_CAPTURED,
 };
 
 struct micros_syscall_context {
@@ -19,7 +19,7 @@ struct micros_syscall_context {
     struct micros_process_handle process;
 };
 
-enum micros_syscall_return micros_syscall_handle_user_ecall(
+enum micros_syscall_return syscall_handle_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 );

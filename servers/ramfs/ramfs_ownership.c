@@ -1,14 +1,14 @@
 #include "servers/ramfs/ramfs_internal.h"
 
-bool ramfs_endpoint_is_valid(micros_endpoint_t endpoint)
+bool ramfs_endpoint_is_valid(endpoint_t endpoint)
 {
-    uint32_t generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+    uint32_t generation = endpoint >> ENDPOINT_SLOT_BITS;
 
     return (
-        endpoint != MICROS_ENDPOINT_NONE
-        && endpoint != MICROS_ENDPOINT_ANY
+        endpoint != ENDPOINT_NONE
+        && endpoint != ENDPOINT_ANY
         && generation != 0
-        && generation <= MICROS_ENDPOINT_GENERATION_MAX
+        && generation <= ENDPOINT_GENERATION_MAX
     );
 }
 

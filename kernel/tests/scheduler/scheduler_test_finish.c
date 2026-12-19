@@ -46,7 +46,7 @@ static bool accumulated_evidence_is_complete(
         || fixture->ecall_count[1] == 0
         || objects->harts[0].current_thread.generation != 0
         || objects->harts[0].accounting_owner
-            != MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            != SCHEDULER_ACCOUNTING_KERNEL
         || objects->harts[0].timer.active
         || (
             micros_scheduler_test_immediate_status
@@ -72,39 +72,39 @@ static bool release_test_process(
     uint64_t released;
 
     if (
-        micros_thread_scheduler_remove(
+        thread_scheduler_remove(
             objects,
             fixture->threads[index]
         ) != KERNEL_OBJECT_OK
-        || micros_user_execution_detach(fixture->threads[index])
-            != MICROS_USER_EXECUTION_OK
-        || micros_thread_release(objects, fixture->threads[index])
+        || user_execution_detach(fixture->threads[index])
+            != USER_EXECUTION_OK
+        || thread_release(objects, fixture->threads[index])
             != KERNEL_OBJECT_OK
-        || micros_ipc_endpoint_close(
+        || ipc_endpoint_close(
             fixture->registry,
             objects,
             fixture->endpoints[index]
-        ) != MICROS_IPC_OK
-        || micros_user_address_space_release_page(
+        ) != IPC_OK
+        || user_address_space_release_page(
             fixture->processes[index],
             TEST_CODE_VIRTUAL_ADDRESS,
             &released
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || released != fixture->code_physical[index]
-        || micros_user_address_space_release_page(
+        || user_address_space_release_page(
             fixture->processes[index],
             TEST_COUNTER_VIRTUAL_ADDRESS,
             &released
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || released != fixture->counter_physical[index]
-        || micros_user_address_space_release_page(
+        || user_address_space_release_page(
             fixture->processes[index],
             TEST_STACK_VIRTUAL_ADDRESS,
             &released
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || released != fixture->stack_physical[index]
-        || micros_user_address_space_destroy(fixture->processes[index])
-            != MICROS_USER_ADDRESS_SPACE_OK
+        || user_address_space_destroy(fixture->processes[index])
+            != USER_ADDRESS_SPACE_OK
         || frame_ownership_runtime_release_process(
             objects,
             fixture->processes[index]
@@ -126,7 +126,7 @@ static bool cleanup_balance_matches(
         || ledger->allocator->free_frame_count != fixture->baseline_free
         || kernel_objects_validate(objects)
             != KERNEL_OBJECT_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
         || frame_ownership_runtime_validate(objects)
             != FRAME_OWNERSHIP_OK
     ) {

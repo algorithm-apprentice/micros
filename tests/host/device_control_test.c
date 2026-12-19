@@ -70,8 +70,8 @@ static bool test_static_driver_mmio_and_dma(void)
     };
     struct micros_process_handle blk_proc = {.slot = 4, .generation = 1};
     struct micros_process_handle app_proc = {.slot = 12, .generation = 1};
-    micros_endpoint_t blk_ep = UINT32_C(0x1004);
-    micros_endpoint_t app_ep = UINT32_C(0x100c);
+    endpoint_t blk_ep = UINT32_C(0x1004);
+    endpoint_t app_ep = UINT32_C(0x100c);
     struct device_slot_snapshot snap;
     struct device_mmio_map_request req;
     size_t slot = 0U;
@@ -99,28 +99,28 @@ static bool test_static_driver_mmio_and_dma(void)
     };
     CHECK(device_core_prepare_mmio_map(
         &state, &app_prof, app_proc, app_ep, &req, &slot, &va
-    ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+    ) == SYSCALL_ABI_UNAUTHORIZED);
     CHECK(device_core_dma_pin_batch(
         &state, &app_prof, app_proc, app_ep, UINT64_C(0x40010000), 2U, pas
-    ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+    ) == SYSCALL_ABI_UNAUTHORIZED);
 
     /* Static driver maps slot 0 -> deterministic first-fit VA == MICROS_DEVICE_MMIO_VA_BASE */
     CHECK(device_core_prepare_mmio_map(
         &state, &blk_prof, blk_proc, blk_ep, &req, &slot, &va
-    ) == MICROS_SYSCALL_ABI_OK);
+    ) == SYSCALL_ABI_OK);
     CHECK(va == DEVICE_MMIO_VA_BASE);
     device_core_commit_mmio_map(&state, slot, blk_proc, blk_ep, va, &req);
 
     /* Exclusive MMIO ownership prevents double-mapping the same physical slot */
     CHECK(device_core_prepare_mmio_map(
         &state, &blk_prof, blk_proc, blk_ep, &req, &slot, &va
-    ) == MICROS_SYSCALL_ABI_STATE);
+    ) == SYSCALL_ABI_STATE);
 
     /* Unregistered PA is rejected with RANGE */
     req.physical_base = UINT64_C(0x10009000);
     CHECK(device_core_prepare_mmio_map(
         &state, &blk_prof, blk_proc, blk_ep, &req, &slot, &va
-    ) == MICROS_SYSCALL_ABI_RANGE);
+    ) == SYSCALL_ABI_RANGE);
 
     /* Leaf classifier accepts exact (proc, va, pa, RWU) and rejects X or wrong PA/proc */
     CHECK(device_core_classify_mmio_leaf(
@@ -145,13 +145,13 @@ static bool test_static_driver_mmio_and_dma(void)
     /* DMA pin (including >4 GiB PA) + duplicate rejection + pin lookup */
     CHECK(device_core_dma_pin_batch(
         &state, &blk_prof, blk_proc, blk_ep, UINT64_C(0x40010000), 2U, pas
-    ) == MICROS_SYSCALL_ABI_OK);
+    ) == SYSCALL_ABI_OK);
     CHECK(device_core_page_is_dma_pinned(&state, blk_proc, UINT64_C(0x40010000)));
     CHECK(device_core_page_is_dma_pinned(&state, blk_proc, UINT64_C(0x40011000)));
     CHECK(!device_core_page_is_dma_pinned(&state, blk_proc, UINT64_C(0x40012000)));
     CHECK(device_core_dma_pin_batch(
         &state, &blk_prof, blk_proc, blk_ep, UINT64_C(0x40011000), 1U, pas
-    ) == MICROS_SYSCALL_ABI_STATE);
+    ) == SYSCALL_ABI_STATE);
 
     /* Detach executes quiesce BEFORE unmap and clears both MMIO and DMA pins */
     device_core_detach_endpoint(&state, blk_ep, &ops);
@@ -177,7 +177,7 @@ static bool test_dynamic_rs_policy_delegation_and_revocation(void)
         .kernel_operations = 0U,
     };
     struct micros_process_handle drv_proc = {.slot = 15, .generation = 3};
-    micros_endpoint_t drv_ep = UINT32_C(0x300f);
+    endpoint_t drv_ep = UINT32_C(0x300f);
     struct device_policy_spec spec = {0};
     struct device_policy_spec queried = {0};
     struct device_mmio_map_request req = {0};
@@ -207,11 +207,11 @@ static bool test_dynamic_rs_policy_delegation_and_revocation(void)
         .quiesce_value = 0U,
         .irq_source = 3U,
     };
-    CHECK(device_core_set_policy(&state, drv_ep, &spec, &ops) == MICROS_SYSCALL_ABI_OK);
+    CHECK(device_core_set_policy(&state, drv_ep, &spec, &ops) == SYSCALL_ABI_OK);
     CHECK(device_core_caller_has_access(&state, &app_prof, drv_ep));
 
     /* Dynamic driver queries its own policy */
-    CHECK(device_core_query_policy(&state, &app_prof, drv_ep, &queried) == MICROS_SYSCALL_ABI_OK);
+    CHECK(device_core_query_policy(&state, &app_prof, drv_ep, &queried) == SYSCALL_ABI_OK);
     CHECK(queried.window_count == 1U && queried.max_dma_pages == 2U);
     CHECK(queried.windows[0].physical_base == UINT64_C(0x10003000));
     CHECK(queried.windows[0].irq_source == 3U);
@@ -226,37 +226,37 @@ static bool test_dynamic_rs_policy_delegation_and_revocation(void)
     };
     CHECK(device_core_prepare_mmio_map(
         &state, &app_prof, drv_proc, drv_ep, &req, &slot, &va
-    ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+    ) == SYSCALL_ABI_UNAUTHORIZED);
 
     req.physical_base = UINT64_C(0x10004000);
     req.quiesce_offset = 0x70U;
     CHECK(device_core_prepare_mmio_map(
         &state, &app_prof, drv_proc, drv_ep, &req, &slot, &va
-    ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+    ) == SYSCALL_ABI_UNAUTHORIZED);
 
     /* Matching quiesce + granted window succeeds */
     req.physical_base = UINT64_C(0x10003000);
     CHECK(device_core_prepare_mmio_map(
         &state, &app_prof, drv_proc, drv_ep, &req, &slot, &va
-    ) == MICROS_SYSCALL_ABI_OK);
+    ) == SYSCALL_ABI_OK);
     device_core_commit_mmio_map(&state, slot, drv_proc, drv_ep, va, &req);
 
     /* DMA budget of 2 pages is strictly enforced */
     CHECK(device_core_dma_pin_batch(
         &state, &app_prof, drv_proc, drv_ep, UINT64_C(0x40020000), 3U, pas
-    ) == MICROS_SYSCALL_ABI_CAPACITY);
+    ) == SYSCALL_ABI_CAPACITY);
     CHECK(device_core_dma_pin_batch(
         &state, &app_prof, drv_proc, drv_ep, UINT64_C(0x40020000), 2U, pas
-    ) == MICROS_SYSCALL_ABI_OK);
+    ) == SYSCALL_ABI_OK);
 
     /* Narrowing max_dma_pages to 1 while 2 are pinned is rejected cleanly */
     spec.max_dma_pages = 1U;
-    CHECK(device_core_set_policy(&state, drv_ep, &spec, &ops) == MICROS_SYSCALL_ABI_STATE);
+    CHECK(device_core_set_policy(&state, drv_ep, &spec, &ops) == SYSCALL_ABI_STATE);
 
     /* Full revocation (window_count=0, max_dma_pages=0) quiesces, unmaps, unpins, removes policy */
     memset(&spec, 0, sizeof(spec));
     spec.version = DEVICE_CONTROL_VERSION;
-    CHECK(device_core_set_policy(&state, drv_ep, &spec, &ops) == MICROS_SYSCALL_ABI_OK);
+    CHECK(device_core_set_policy(&state, drv_ep, &spec, &ops) == SYSCALL_ABI_OK);
     CHECK(log.quiesce_count == 1U && log.unmap_count == 1U && log.quiesce_before_unmap);
     CHECK(state.active_mmio_count == 0U && state.active_dma_pin_count == 0U && state.active_policy_count == 0U);
     CHECK(!device_core_caller_has_access(&state, &app_prof, drv_ep));
@@ -275,7 +275,7 @@ static bool test_dynamic_rs_policy_delegation_and_revocation(void)
         .quiesce_value = 0U,
         .irq_source = 9U,
     };
-    CHECK(device_core_set_policy(&state, drv_ep, &spec, &ops) == MICROS_SYSCALL_ABI_OK);
+    CHECK(device_core_set_policy(&state, drv_ep, &spec, &ops) == SYSCALL_ABI_OK);
     /* Mapping page 1 (0x30001000) with offset 0x14 would write 0x30001014 != 0x30000014 -> rejected! */
     req = (struct device_mmio_map_request){
         .version = DEVICE_CONTROL_VERSION,
@@ -286,12 +286,12 @@ static bool test_dynamic_rs_policy_delegation_and_revocation(void)
     };
     CHECK(device_core_prepare_mmio_map(
         &state, &app_prof, drv_proc, drv_ep, &req, &slot, &va
-    ) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+    ) == SYSCALL_ABI_UNAUTHORIZED);
     /* Mapping page 0 (0x30000000) with offset 0x14 targets exact 0x30000014 -> accepted! */
     req.physical_base = UINT64_C(0x30000000);
     CHECK(device_core_prepare_mmio_map(
         &state, &app_prof, drv_proc, drv_ep, &req, &slot, &va
-    ) == MICROS_SYSCALL_ABI_OK);
+    ) == SYSCALL_ABI_OK);
     return true;
 }
 

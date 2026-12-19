@@ -17,14 +17,14 @@ static _Alignas(4096) struct vfs_service_probe_context probe_context;
 
 void micros_vfs_service_test_report(uint64_t magic);
 
-static bool probe_endpoint_is_canonical(micros_endpoint_t endpoint, size_t expected_slot) {
-    uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+static bool probe_endpoint_is_canonical(endpoint_t endpoint, size_t expected_slot) {
+    uint32_t slot_mask = (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
     uint32_t slot = endpoint & slot_mask;
-    uint32_t generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+    uint32_t generation = endpoint >> ENDPOINT_SLOT_BITS;
 
-    return (endpoint != MICROS_ENDPOINT_NONE && endpoint != MICROS_ENDPOINT_ANY &&
+    return (endpoint != ENDPOINT_NONE && endpoint != ENDPOINT_ANY &&
             slot == expected_slot && generation != 0 &&
-            generation <= MICROS_ENDPOINT_GENERATION_MAX);
+            generation <= ENDPOINT_GENERATION_MAX);
 }
 
 static bool probe_validate_configuration(void) {
@@ -67,20 +67,20 @@ static bool probe_validate_configuration(void) {
     return true;
 }
 
-static bool probe_send_ready(micros_endpoint_t launcher_endpoint) {
-    struct micros_ipc_message message;
+static bool probe_send_ready(endpoint_t launcher_endpoint) {
+    struct ipc_message message;
 
     probe_clear_bytes(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     probe_write_u32_le(&message.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     probe_write_u32_le(&message.payload[4], MICROS_VFS_TEST_APPLICATION_SERVICE_ID);
     probe_write_u32_le(&message.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     probe_write_u32_le(&message.payload[16], micros_bootstrap_service_config.self_endpoint);
-    if (micros_runtime_call(launcher_endpoint, &message) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_call(launcher_endpoint, &message) != SYSCALL_ABI_OK) {
         return false;
     }
     return (message.source == launcher_endpoint &&
-            message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK && message.reply_token == 0 &&
+            message.type == BOOTSTRAP_MESSAGE_READY_ACK && message.reply_token == 0 &&
             probe_read_u32_le(&message.payload[0]) == MICROS_BOOTSTRAP_MANIFEST_VERSION &&
             probe_read_u32_le(&message.payload[4]) == MICROS_VFS_TEST_APPLICATION_SERVICE_ID &&
             probe_read_u32_le(&message.payload[8]) == MICROS_BOOTSTRAP_MANIFEST_VERSION &&
@@ -96,8 +96,8 @@ static void probe_report_failure(uint64_t magic) {
 }
 
 void micros_service_main(void) {
-    micros_endpoint_t launcher_endpoint;
-    micros_endpoint_t vfs_endpoint;
+    endpoint_t launcher_endpoint;
+    endpoint_t vfs_endpoint;
 
     if (probe_initialized_data[0] != VFS_TEST_PROBE_DATA_MAGIC ||
         !probe_validate_configuration()) {

@@ -17,24 +17,24 @@ volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
 static struct ds_test_client blk_ds_client;
-static micros_endpoint_t blk_endpoint;
+static endpoint_t blk_endpoint;
 static uint8_t io_buf[BLK_MAX_TRANSFER_BYTES];
 static volatile uint64_t blk_client_data = UINT64_C(0x424c4b434c490001);
 
 static bool wait_bootstrap_sealed(void)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     for (;;) {
         ds_test_clear(&msg, sizeof(msg));
         if (
-            micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg)
-                != MICROS_SYSCALL_ABI_OK
+            micros_runtime_receive(ENDPOINT_ANY, &msg)
+                != SYSCALL_ABI_OK
         ) {
             return false;
         }
         if (
-            msg.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+            msg.type == IPC_TYPE_KERNEL_NOTIFICATION
             && (
                 ds_test_read_u64(&msg.payload[0])
                 & KERNEL_EVENT_BOOTSTRAP_SEALED
@@ -68,13 +68,13 @@ static bool blk_call_info(
     uint64_t *cache_blks_out
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = BLK_MESSAGE_INFO;
     ds_test_write_u32(&msg.payload[0], BLK_PROTOCOL_VERSION);
     if (
-        micros_runtime_call(blk_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(blk_endpoint, &msg) != SYSCALL_ABI_OK
         || msg.source != blk_endpoint
         || msg.type != BLK_MESSAGE_RESULT
         || (int32_t)ds_test_read_u32(&msg.payload[8]) != BLK_RESULT_OK
@@ -97,13 +97,13 @@ static bool blk_call_stats(
     uint64_t *misses_out
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = BLK_MESSAGE_STATS;
     ds_test_write_u32(&msg.payload[0], BLK_PROTOCOL_VERSION);
     if (
-        micros_runtime_call(blk_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(blk_endpoint, &msg) != SYSCALL_ABI_OK
         || msg.source != blk_endpoint
         || msg.type != BLK_MESSAGE_RESULT
         || (int32_t)ds_test_read_u32(&msg.payload[8]) != BLK_RESULT_OK
@@ -120,13 +120,13 @@ static bool blk_call_stats(
 
 static bool blk_call_flush(uint32_t *flushed_out)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = BLK_MESSAGE_FLUSH;
     ds_test_write_u32(&msg.payload[0], BLK_PROTOCOL_VERSION);
     if (
-        micros_runtime_call(blk_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(blk_endpoint, &msg) != SYSCALL_ABI_OK
         || msg.source != blk_endpoint
         || msg.type != BLK_MESSAGE_RESULT
         || (int32_t)ds_test_read_u32(&msg.payload[8]) != BLK_RESULT_OK
@@ -148,8 +148,8 @@ static bool blk_call_rw(
     int32_t expected_res
 )
 {
-    micros_grant_t g = MICROS_GRANT_NONE;
-    struct micros_ipc_message msg;
+    grant_t g = GRANT_NONE;
+    struct ipc_message msg;
     bool ok;
 
     if (
@@ -159,7 +159,7 @@ static bool blk_call_rw(
             (size_t)sector_count * BLK_SECTOR_SIZE,
             grant_perm,
             &g
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -170,11 +170,11 @@ static bool blk_call_rw(
     ds_test_write_u64(&msg.payload[8], lba);
     ds_test_write_u32(&msg.payload[16], sector_count);
     ds_test_write_u32(&msg.payload[20], g);
-    ok = micros_runtime_call(blk_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(blk_endpoint, &msg) == SYSCALL_ABI_OK
         && msg.source == blk_endpoint
         && msg.type == BLK_MESSAGE_RESULT
         && (int32_t)ds_test_read_u32(&msg.payload[8]) == expected_res;
-    if (micros_runtime_grant_revoke(g) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(g) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -205,7 +205,7 @@ static void run_boot1(void)
                 0,
                 base_lba,
                 8,
-                MICROS_GRANT_PERMISSION_READ,
+                GRANT_PERMISSION_READ,
                 BLK_RESULT_OK
             )
         ) {
@@ -235,7 +235,7 @@ static void run_boot1(void)
             BLK_WRITE_FLAG_FUA,
             14,
             4,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             BLK_RESULT_OK
         )
     ) {
@@ -257,7 +257,7 @@ static void run_boot1(void)
             0,
             BLK_TEST_TAIL_LBA,
             1,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             BLK_RESULT_OK
         )
     ) {
@@ -287,7 +287,7 @@ static void run_boot1(void)
             BLK_WRITE_FLAG_FUA,
             0,
             1,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             BLK_RESULT_OK
         )
     ) {
@@ -318,7 +318,7 @@ static void run_boot2(void)
                 0,
                 base_lba,
                 8,
-                MICROS_GRANT_PERMISSION_WRITE,
+                GRANT_PERMISSION_WRITE,
                 BLK_RESULT_OK
             )
         ) {
@@ -349,7 +349,7 @@ static void run_boot2(void)
             0,
             BLK_TEST_TAIL_LBA,
             1,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             BLK_RESULT_OK
         )
     ) {
@@ -374,7 +374,7 @@ static void run_boot2(void)
             0,
             BLK_TEST_TAIL_LBA,
             1,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             BLK_RESULT_OK
         )
     ) {
@@ -393,7 +393,7 @@ static void run_boot2(void)
             0,
             BLK_TEST_DISK_SECTORS,
             1,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             BLK_RESULT_RANGE
         )
         || !blk_call_rw(
@@ -401,7 +401,7 @@ static void run_boot2(void)
             0,
             0,
             1,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             BLK_RESULT_GRANT
         )
         || !blk_call_rw(
@@ -409,7 +409,7 @@ static void run_boot2(void)
             0,
             0,
             1,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             BLK_RESULT_GRANT
         )
     ) {
@@ -457,20 +457,20 @@ void micros_service_main(void)
             BLK_CONTROL_IDENTIFY,
             (uintptr_t)&dummy_info,
             0, 0, 0, 0, 0,
-            MICROS_SYSCALL_ABI_BLK_CONTROL
-        ) != MICROS_SYSCALL_ABI_ARGUMENT
+            SYSCALL_ABI_BLK_CONTROL
+        ) != SYSCALL_ABI_ARGUMENT
         || micros_runtime_raw_syscall(
             BLK_CONTROL_FLUSH,
             0, 0, 0, 0, 0, 0,
-            MICROS_SYSCALL_ABI_BLK_CONTROL
-        ) != MICROS_SYSCALL_ABI_ARGUMENT
+            SYSCALL_ABI_BLK_CONTROL
+        ) != SYSCALL_ABI_ARGUMENT
         || micros_runtime_raw_syscall(
             DEVICE_CONTROL_QUERY_SLOTS,
             (uintptr_t)&dummy_info,
             sizeof(struct device_slot_snapshot),
             0, 0, 0, 0,
-            MICROS_SYSCALL_ABI_DEVICE_CONTROL
-        ) != MICROS_SYSCALL_ABI_UNAUTHORIZED
+            SYSCALL_ABI_DEVICE_CONTROL
+        ) != SYSCALL_ABI_UNAUTHORIZED
     ) {
         micros_blk_service_test_report(BLK_TEST_FAILURE_AUTH, 1);
         __builtin_trap();
@@ -480,14 +480,14 @@ void micros_service_main(void)
     if (
         !ds_test_retrieve(&blk_ds_client, "service.blk", 0, &ds_rep)
         || ds_rep.result != DS_RESULT_OK
-        || (micros_endpoint_t)ds_rep.scalar_value
+        || (endpoint_t)ds_rep.scalar_value
             != micros_bootstrap_service_config
                 .services[MICROS_BLK_TEST_BLK_SERVICE_ID - 1].endpoint
     ) {
         micros_blk_service_test_report(BLK_TEST_FAILURE_DISCOVERY, 1);
         __builtin_trap();
     }
-    blk_endpoint = (micros_endpoint_t)ds_rep.scalar_value;
+    blk_endpoint = (endpoint_t)ds_rep.scalar_value;
 
     /* Check BLK INFO matches real QEMU VirtIO-blk drive */
     if (
@@ -511,7 +511,7 @@ void micros_service_main(void)
             0,
             0,
             1,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             BLK_RESULT_OK
         )
     ) {

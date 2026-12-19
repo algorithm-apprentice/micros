@@ -72,9 +72,9 @@ bool pm_test_bytes_are_zero(const void *storage, size_t size)
     return true;
 }
 
-struct micros_ipc_message pm_test_exit_request(int32_t exit_code)
+struct ipc_message pm_test_exit_request(int32_t exit_code)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     memset(&message, 0, sizeof(message));
     message.source = UINT32_C(0x00001001);
@@ -85,12 +85,12 @@ struct micros_ipc_message pm_test_exit_request(int32_t exit_code)
     return message;
 }
 
-struct micros_ipc_message pm_test_wait_request(
+struct ipc_message pm_test_wait_request(
     uint32_t flags,
     uint64_t child_pid
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     memset(&message, 0, sizeof(message));
     message.source = UINT32_C(0x00001001);
@@ -102,12 +102,12 @@ struct micros_ipc_message pm_test_wait_request(
     return message;
 }
 
-struct micros_ipc_message pm_test_spawn_request(
+struct ipc_message pm_test_spawn_request(
     uint32_t grant,
     uint32_t request_size
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     memset(&message, 0, sizeof(message));
     message.source = UINT32_C(0x00001001);
@@ -119,13 +119,13 @@ struct micros_ipc_message pm_test_spawn_request(
     return message;
 }
 
-struct micros_ipc_message pm_test_sealed_event(void)
+struct ipc_message pm_test_sealed_event(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     memset(&message, 0, sizeof(message));
-    message.source = MICROS_ENDPOINT_NONE;
-    message.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
+    message.source = ENDPOINT_NONE;
+    message.type = IPC_TYPE_KERNEL_NOTIFICATION;
     pm_test_write_u64_le(
         &message.payload[0],
         KERNEL_EVENT_BOOTSTRAP_SEALED
@@ -136,7 +136,7 @@ struct micros_ipc_message pm_test_sealed_event(void)
 bool pm_test_complete_spawn(
     struct pm_table *table,
     struct pm_process_handle child,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint64_t expected_reply_token
 )
 {
@@ -175,7 +175,7 @@ bool pm_test_initialize_running_init(
     struct pm_process_handle *init
 )
 {
-    struct micros_ipc_message event = pm_test_sealed_event();
+    struct ipc_message event = pm_test_sealed_event();
     uint64_t pid = 0;
 
     memset(table, 0, sizeof(*table));
@@ -386,7 +386,7 @@ bool pm_test_rollback_spawn(
 bool pm_test_spawn_running_child(
     struct pm_table *table,
     struct pm_process_handle parent,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct pm_process_handle *child,
     uint64_t *pid
 )

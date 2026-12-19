@@ -6,7 +6,7 @@
 
 bool vm_file_serve(
     struct micros_vm_service *service, struct vm_file_pending *pending,
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 );
 
 #endif

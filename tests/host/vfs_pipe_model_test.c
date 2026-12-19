@@ -53,7 +53,7 @@ struct expected_reply {
 };
 
 static struct vfs_core_test_context fixture;
-static const micros_endpoint_t second_endpoint = UINT32_C(0x2008);
+static const endpoint_t second_endpoint = UINT32_C(0x2008);
 static struct step trace[MAX_DEPTH];
 /* Process states, writes used, unit positions at head, queue order, unread bytes. */
 static bool visited[PROCESS_STATES][PROCESS_STATES][3][2][2][7];
@@ -107,7 +107,7 @@ static bool model_transfer(struct model *model, unsigned index, struct expected_
 
 static bool result_matches(
     const struct vfs_result_action *action, struct expected_reply reply,
-    unsigned index, micros_grant_t grant
+    unsigned index, grant_t grant
 )
 {
     if (!action->active || action->reply_token != index + 1 || action->result != reply.result
@@ -158,7 +158,7 @@ static bool start(void)
 
 static bool replay(unsigned length, struct model *model)
 {
-    micros_grant_t grants[MAX_DEPTH] = {0};
+    grant_t grants[MAX_DEPTH] = {0};
     uint8_t bytes[VFS_PIPE_BUF];
 
     fixture.state = fixture.snapshot;
@@ -168,7 +168,7 @@ static bool replay(unsigned length, struct model *model)
         const struct step *step = &trace[i];
         unsigned peer = step->process ^ 1U;
         struct process *process = &model->processes[step->process];
-        micros_endpoint_t endpoint = step->process == 0 ? fixture.application_endpoint : second_endpoint;
+        endpoint_t endpoint = step->process == 0 ? fixture.application_endpoint : second_endpoint;
         struct expected_reply reply = {.result = VFS_RESULT_OK};
 
         fixture.fixture.async_reply_count = 0;
@@ -204,7 +204,7 @@ static bool replay(unsigned length, struct model *model)
                 request.count = (step->operation == WRITE_TWO ? 2 : 1) * TEST_UNIT;
                 memset(bytes, (int)(step->process + 1), request.count);
                 request.grant = grants[i] = vfs_test_fixture_add_application_grant(&fixture.fixture,
-                    endpoint, read ? MICROS_GRANT_PERMISSION_WRITE : MICROS_GRANT_PERMISSION_READ,
+                    endpoint, read ? GRANT_PERMISSION_WRITE : GRANT_PERMISSION_READ,
                     read ? NULL : bytes, request.count);
                 model->writes += read ? 0 : 1;
                 /* A new writer cannot overtake an older blocked writer. */

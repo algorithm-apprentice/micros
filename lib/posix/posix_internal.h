@@ -39,7 +39,7 @@ struct micros_posix_pthread_hooks {
     void (*atfork_parent)(void);
     void (*atfork_child)(bool run_handlers);
     int (*sigmask_hook)(int how, const sigset_t *set, sigset_t *oldset, bool deliver);
-    bool (*sig_accept_or_forward)(int signo, const struct micros_signal_frame *frame);
+    bool (*sig_accept_or_forward)(int signo, const struct signal_frame *frame);
     void (*deliver_pending_signals)(void);
     sigset_t (*sigpending_hook)(void);
     int (*sigwait_hook)(
@@ -130,7 +130,7 @@ static inline micros_runtime_result_t micros_posix_futex_wake_retry(
             uaddr, max_wake, flags, woken_out
         );
 
-        if (res != MICROS_SYSCALL_ABI_MEMORY_FAULT) {
+        if (res != SYSCALL_ABI_MEMORY_FAULT) {
             return res;
         }
         if (uaddr != NULL) {
@@ -140,7 +140,7 @@ static inline micros_runtime_result_t micros_posix_futex_wake_retry(
             *(volatile uint32_t *)woken_out = *(volatile uint32_t *)woken_out;
         }
     }
-    return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+    return SYSCALL_ABI_MEMORY_FAULT;
 }
 
 int micros_posix_set_errno(int err);

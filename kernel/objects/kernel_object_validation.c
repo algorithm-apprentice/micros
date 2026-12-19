@@ -10,7 +10,7 @@ static bool stack_range_at(
     uintptr_t *top
 )
 {
-    if (index < MICROS_THREAD_CAPACITY) {
+    if (index < THREAD_CAPACITY) {
         const struct micros_thread *thread = &objects->threads[index];
 
         if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE || !thread->context_attached) {
@@ -20,7 +20,7 @@ static bool stack_range_at(
         *top = thread->kernel_stack_top;
         return true;
     }
-    size_t hart_offset = index - MICROS_THREAD_CAPACITY;
+    size_t hart_offset = index - THREAD_CAPACITY;
     const struct micros_hart *hart = &objects->harts[hart_offset % HART_CAPACITY];
 
     if (hart->slot_state != KERNEL_OBJECT_SLOT_LIVE || !hart->trap_installed) {
@@ -38,7 +38,7 @@ static bool stack_range_at(
 
 static bool stacks_are_disjoint(const struct micros_kernel_objects *objects)
 {
-    const size_t total = MICROS_THREAD_CAPACITY + 2U * HART_CAPACITY;
+    const size_t total = THREAD_CAPACITY + 2U * HART_CAPACITY;
 
     for (size_t i = 0U; i < total; ++i) {
         uintptr_t b0;
@@ -64,11 +64,11 @@ static bool process_slots_match(
     size_t *observed_process_count
 )
 {
-    for (size_t i = 0U; i < MICROS_PROCESS_CAPACITY; ++i) {
+    for (size_t i = 0U; i < PROCESS_CAPACITY; ++i) {
         const struct micros_process *process = &objects->processes[i];
         uint32_t unused_generation;
 
-        if (process->generation > MICROS_PROCESS_GENERATION_MAX) {
+        if (process->generation > PROCESS_GENERATION_MAX) {
             return false;
         }
         switch (process->slot_state) {
@@ -86,12 +86,12 @@ static bool process_slots_match(
                 || process->sole_thread.slot != 0U
                 || process->sole_thread.generation != 0U
                 || process->address_space_root != 0U
-                || process->primary_endpoint != MICROS_PROCESS_ENDPOINT_NONE
+                || process->primary_endpoint != PROCESS_ENDPOINT_NONE
                 || process->privilege_profile != 0U
                 || process->endpoint_lifecycle_consumed
                 || process->exited_thread_cpu_ticks != 0U
                 || process->default_cpu_affinity != 0U
-                || micros_process_next_generation((uint16_t)i, process->generation, &unused_generation)
+                || process_next_generation((uint16_t)i, process->generation, &unused_generation)
                     != expected
             ) {
                 return false;
@@ -116,11 +116,11 @@ static bool process_slots_match(
 
 static bool thread_slots_match(
     const struct micros_kernel_objects *objects,
-    size_t process_thread_counts[MICROS_PROCESS_CAPACITY],
+    size_t process_thread_counts[PROCESS_CAPACITY],
     size_t *observed_thread_count
 )
 {
-    for (size_t i = 0U; i < MICROS_THREAD_CAPACITY; ++i) {
+    for (size_t i = 0U; i < THREAD_CAPACITY; ++i) {
         const struct micros_thread *thread = &objects->threads[i];
         uint32_t unused_generation;
 
@@ -136,7 +136,7 @@ static bool thread_slots_match(
                 (thread->slot_state == KERNEL_OBJECT_SLOT_QUARANTINED
                     && thread->generation == 0U)
                 || !kernel_object_thread_resources_are_clear(thread)
-                || micros_thread_next_generation(thread->generation, &unused_generation) != expected
+                || thread_next_generation(thread->generation, &unused_generation) != expected
             ) {
                 return false;
             }
@@ -145,7 +145,7 @@ static bool thread_slots_match(
         case KERNEL_OBJECT_SLOT_LIVE:
             if (
                 thread->generation == 0U
-                || (thread->runtime_flags & ~MICROS_THREAD_RTS_DEFINED_MASK) != 0U
+                || (thread->runtime_flags & ~THREAD_RTS_DEFINED_MASK) != 0U
                 || !kernel_object_process_handle_is_valid(thread->owner)
                 || objects->processes[thread->owner.slot].slot_state != KERNEL_OBJECT_SLOT_LIVE
                 || objects->processes[thread->owner.slot].generation != thread->owner.generation
@@ -155,7 +155,7 @@ static bool thread_slots_match(
             if (
                 !thread->scheduler_assigned
                 && (
-                    thread->runtime_flags != MICROS_THREAD_RTS_INACTIVE
+                    thread->runtime_flags != THREAD_RTS_INACTIVE
                     || thread->scheduler_preemptible
                     || thread->sched_managed
                     || thread->sched_event_queued
@@ -172,7 +172,7 @@ static bool thread_slots_match(
             if (thread->context_attached) {
                 if (!kernel_object_stack_range_is_valid(
                     thread->kernel_stack_bottom, thread->kernel_stack_top,
-                    MICROS_THREAD_KERNEL_STACK_SIZE
+                    THREAD_KERNEL_STACK_SIZE
                 )) {
                     return false;
                 }
@@ -195,10 +195,10 @@ static bool thread_slots_match(
 
 static bool process_counts_match(
     const struct micros_kernel_objects *objects,
-    const size_t process_thread_counts[MICROS_PROCESS_CAPACITY]
+    const size_t process_thread_counts[PROCESS_CAPACITY]
 )
 {
-    for (size_t i = 0U; i < MICROS_PROCESS_CAPACITY; ++i) {
+    for (size_t i = 0U; i < PROCESS_CAPACITY; ++i) {
         const struct micros_process *process = &objects->processes[i];
 
         if (
@@ -227,7 +227,7 @@ static bool free_hart_is_clear(const struct micros_hart *hart)
         || hart->idle_primary_stack_top != 0U
         || !kernel_object_trap_anchor_is_zero(&hart->trap)
         || hart->current_thread.generation != 0U
-        || hart->accounting_owner != MICROS_SCHEDULER_ACCOUNTING_NONE
+        || hart->accounting_owner != SCHEDULER_ACCOUNTING_NONE
         || hart->accounting_started_at != 0U
         || hart->accounted_thread.generation != 0U
         || hart->kernel_counter_ticks != 0U
@@ -240,7 +240,7 @@ static bool free_hart_is_clear(const struct micros_hart *hart)
     ) {
         return false;
     }
-    for (size_t p = 0U; p < MICROS_SCHEDULER_PRIORITY_COUNT; ++p) {
+    for (size_t p = 0U; p < SCHEDULER_PRIORITY_COUNT; ++p) {
         if (hart->ready_head[p].generation != 0U || hart->ready_tail[p].generation != 0U) {
             return false;
         }
@@ -251,7 +251,7 @@ static bool free_hart_is_clear(const struct micros_hart *hart)
 static bool current_binding_matches(
     const struct micros_kernel_objects *objects,
     const struct micros_hart *hart,
-    bool current_threads[MICROS_THREAD_CAPACITY]
+    bool current_threads[THREAD_CAPACITY]
 )
 {
     if (hart->current_thread.generation != 0U) {
@@ -299,7 +299,7 @@ static bool current_binding_matches(
 
 static bool hart_slots_match(
     const struct micros_kernel_objects *objects,
-    bool current_threads[MICROS_THREAD_CAPACITY],
+    bool current_threads[THREAD_CAPACITY],
     size_t *observed_hart_count
 )
 {
@@ -375,8 +375,8 @@ enum kernel_object_error kernel_objects_validate_base(
     size_t observed_process_count = 0U;
     size_t observed_thread_count = 0U;
     size_t observed_hart_count = 0U;
-    size_t process_thread_counts[MICROS_PROCESS_CAPACITY];
-    bool current_threads[MICROS_THREAD_CAPACITY];
+    size_t process_thread_counts[PROCESS_CAPACITY];
+    bool current_threads[THREAD_CAPACITY];
     enum kernel_object_error error;
 
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
@@ -387,15 +387,15 @@ enum kernel_object_error kernel_objects_validate_base(
     if (error != KERNEL_OBJECT_OK) {
         return error;
     }
-    for (size_t i = 0U; i < MICROS_PROCESS_CAPACITY; ++i) {
+    for (size_t i = 0U; i < PROCESS_CAPACITY; ++i) {
         process_thread_counts[i] = 0U;
     }
-    for (size_t i = 0U; i < MICROS_THREAD_CAPACITY; ++i) {
+    for (size_t i = 0U; i < THREAD_CAPACITY; ++i) {
         current_threads[i] = false;
     }
     if (
         objects->max_threads_per_process == 0U
-        || objects->max_threads_per_process > MICROS_THREAD_CAPACITY
+        || objects->max_threads_per_process > THREAD_CAPACITY
         || objects->max_harts == 0U
         || objects->max_harts > HART_CAPACITY
         || !process_slots_match(objects, &observed_process_count)

@@ -1,7 +1,7 @@
 #include "servers/vm/vm_file.h"
 
 enum vm_file_result vm_file_handle(
-    struct vm_file_pending *pending, micros_endpoint_t vfs, micros_endpoint_t source,
+    struct vm_file_pending *pending, endpoint_t vfs, endpoint_t source,
     const struct vm_file_request *request, const struct vm_file_backend *backend,
     void *context, bool *notify
 )

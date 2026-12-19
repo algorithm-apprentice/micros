@@ -55,9 +55,9 @@ bool pm_control_process_handle_is_valid(
 )
 {
     return (
-        process.slot < MICROS_PROCESS_CAPACITY
+        process.slot < PROCESS_CAPACITY
         && process.generation != 0U
-        && process.generation <= MICROS_PROCESS_GENERATION_MAX
+        && process.generation <= PROCESS_GENERATION_MAX
     );
 }
 
@@ -88,7 +88,7 @@ bool pm_control_thread_handle_is_valid(
     struct micros_thread_handle thread
 )
 {
-    return thread.slot < MICROS_THREAD_CAPACITY && thread.generation != 0U;
+    return thread.slot < THREAD_CAPACITY && thread.generation != 0U;
 }
 
 bool pm_control_thread_handle_is_zero(
@@ -112,9 +112,9 @@ bool pm_control_endpoint_matches_process(
 {
     return (
         pm_control_process_handle_is_valid(process)
-        && endpoint == ((process.generation << MICROS_ENDPOINT_SLOT_BITS) | process.slot)
-        && endpoint != MICROS_ENDPOINT_NONE
-        && endpoint != MICROS_ENDPOINT_ANY
+        && endpoint == ((process.generation << ENDPOINT_SLOT_BITS) | process.slot)
+        && endpoint != ENDPOINT_NONE
+        && endpoint != ENDPOINT_ANY
     );
 }
 
@@ -126,7 +126,7 @@ bool pm_control_process_is_empty(
         process->live_thread_count == 0U
         && pm_control_thread_handle_is_zero(process->sole_thread)
         && process->address_space_root == 0U
-        && process->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+        && process->primary_endpoint == PROCESS_ENDPOINT_NONE
         && process->privilege_profile == 0U
         && !process->endpoint_lifecycle_consumed
     );
@@ -199,7 +199,7 @@ static bool inspect_process_slot(
     ) {
         return false;
     }
-    error = micros_process_next_generation(slot, process->generation, &next);
+    error = process_next_generation(slot, process->generation, &next);
     if (process->slot_state == KERNEL_OBJECT_SLOT_FREE) {
         if (error != KERNEL_OBJECT_OK) {
             return false;
@@ -245,8 +245,8 @@ enum pm_control_error pm_control_reserve_preflight(
     index = (size_t)state->reservation_origin;
     for (
         size_t inspected = 0U;
-        inspected < MICROS_PROCESS_CAPACITY;
-        ++inspected, index = (index + 1U) % MICROS_PROCESS_CAPACITY
+        inspected < PROCESS_CAPACITY;
+        ++inspected, index = (index + 1U) % PROCESS_CAPACITY
     ) {
         uint32_t generation;
 
@@ -256,7 +256,7 @@ enum pm_control_error pm_control_reserve_preflight(
         if (generation == 0U) {
             continue;
         }
-        if (objects->live_process_count >= MICROS_PROCESS_CAPACITY) {
+        if (objects->live_process_count >= PROCESS_CAPACITY) {
             return PM_CONTROL_ERROR_INVARIANT;
         }
         candidate.process.slot = (uint16_t)index;
@@ -287,7 +287,7 @@ void pm_control_reserve_commit_prevalidated(
     process->live_thread_count = 0U;
     process->sole_thread = (struct micros_thread_handle){0U, 0U};
     process->address_space_root = 0U;
-    process->primary_endpoint = MICROS_PROCESS_ENDPOINT_NONE;
+    process->primary_endpoint = PROCESS_ENDPOINT_NONE;
     process->privilege_profile = 0U;
     process->endpoint_lifecycle_consumed = false;
     process->exited_thread_cpu_ticks = 0U;
@@ -296,7 +296,7 @@ void pm_control_reserve_commit_prevalidated(
     state->last_transaction = plan->transaction;
     state->active_transaction = plan->transaction;
     state->reserved_process = plan->process;
-    state->reservation_origin = (plan->process.slot + 1U) % MICROS_PROCESS_CAPACITY;
+    state->reservation_origin = (plan->process.slot + 1U) % PROCESS_CAPACITY;
 }
 
 enum pm_control_error pm_control_abort_preflight(
@@ -336,7 +336,7 @@ enum pm_control_error pm_control_abort_preflight(
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
-    generation_error = micros_process_next_generation(
+    generation_error = process_next_generation(
         state->reserved_process.slot,
         state->reserved_process.generation,
         &unused_generation
@@ -369,7 +369,7 @@ void pm_control_abort_commit_prevalidated(
     process->live_thread_count = 0U;
     process->sole_thread = (struct micros_thread_handle){0U, 0U};
     process->address_space_root = 0U;
-    process->primary_endpoint = MICROS_PROCESS_ENDPOINT_NONE;
+    process->primary_endpoint = PROCESS_ENDPOINT_NONE;
     process->privilege_profile = 0U;
     process->endpoint_lifecycle_consumed = false;
     process->exited_thread_cpu_ticks = 0U;
@@ -449,7 +449,7 @@ void pm_control_activate_commit_prevalidated(
     struct micros_thread_handle *tail =
         &hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY];
 
-    registry->endpoints[plan->process.slot].state = MICROS_ENDPOINT_STATE_ACTIVE;
+    registry->endpoints[plan->process.slot].state = ENDPOINT_STATE_ACTIVE;
     __atomic_store_n(
         &vm->mappings[plan->process.slot].phase,
         VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT,

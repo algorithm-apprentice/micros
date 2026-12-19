@@ -36,19 +36,19 @@ static bool setup_scheduler_objects(
             0x80308000ULL, 0x80309000ULL
         ) == KERNEL_OBJECT_OK
     );
-    EXPECT_TRUE(micros_scheduler_accounting_initialize(&objects, hart, 1000) == KERNEL_OBJECT_OK);
+    EXPECT_TRUE(scheduler_accounting_initialize(&objects, hart, 1000) == KERNEL_OBJECT_OK);
     for (size_t i = 0; i < 4; ++i) {
         uintptr_t sb = (uintptr_t)(0x80400000ULL + i * 0x8000ULL);
-        uintptr_t st = sb + MICROS_THREAD_KERNEL_STACK_SIZE;
+        uintptr_t st = sb + THREAD_KERNEL_STACK_SIZE;
 
-        EXPECT_TRUE(micros_process_create(&objects, &proc) == KERNEL_OBJECT_OK);
-        EXPECT_TRUE(micros_thread_create(&objects, proc, &threads_out[i]) == KERNEL_OBJECT_OK);
+        EXPECT_TRUE(process_create(&objects, &proc) == KERNEL_OBJECT_OK);
+        EXPECT_TRUE(thread_create(&objects, proc, &threads_out[i]) == KERNEL_OBJECT_OK);
         EXPECT_TRUE(
-            micros_thread_attach_execution_context(&objects, threads_out[i], sb, st, &ctx)
+            thread_attach_execution_context(&objects, threads_out[i], sb, st, &ctx)
                 == KERNEL_OBJECT_OK
         );
         EXPECT_TRUE(
-            micros_thread_scheduler_admit(
+            thread_scheduler_admit(
                 &objects, hart, threads_out[i], 7, 100000, true
             ) == KERNEL_OBJECT_OK
         );
@@ -71,9 +71,9 @@ static bool test_ready_count_and_freshness(void)
 
     /* Block 2 threads -> O(1) ready_count immediately drops to 2 and validates cleanly! */
     EXPECT_TRUE(
-        micros_thread_runtime_flags_set(&objects, threads[2], MICROS_THREAD_RTS_NO_QUANTUM)
+        thread_runtime_flags_set(&objects, threads[2], THREAD_RTS_NO_QUANTUM)
             == KERNEL_OBJECT_OK
-        && micros_thread_runtime_flags_set(&objects, threads[3], MICROS_THREAD_RTS_PAGEFAULT)
+        && thread_runtime_flags_set(&objects, threads[3], THREAD_RTS_PAGEFAULT)
             == KERNEL_OBJECT_OK
         && micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK
         && objects.harts[hart.slot].ready_count == 2
@@ -100,7 +100,7 @@ static bool test_ready_count_and_freshness(void)
 
     /* Unblock 1 thread -> immediate freshness update to 3 */
     EXPECT_TRUE(
-        micros_thread_runtime_flags_unset(&objects, threads[2], MICROS_THREAD_RTS_NO_QUANTUM)
+        thread_runtime_flags_unset(&objects, threads[2], THREAD_RTS_NO_QUANTUM)
             == KERNEL_OBJECT_OK
         && micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK
         && load_accounting_snapshot(&load, &objects, 30000, &info)
@@ -164,7 +164,7 @@ static bool test_history_rollover_and_ewma_convergence(void)
     /* Drop load to 0 runnable for 120s -> avg_1m decays well below avg_5m. */
     for (size_t i = 0; i < 4; ++i) {
         EXPECT_TRUE(
-            micros_thread_runtime_flags_set(&objects, threads[i], MICROS_THREAD_RTS_NO_QUANTUM)
+            thread_runtime_flags_set(&objects, threads[i], THREAD_RTS_NO_QUANTUM)
                 == KERNEL_OBJECT_OK
         );
     }

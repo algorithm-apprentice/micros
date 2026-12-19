@@ -17,10 +17,10 @@
     } while (false)
 
 static bool service_dispatches_calls_and_notifications(struct vfs_service_test_context *context) {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         vfs_service_test_request_message(context, VFS_MESSAGE_CLOSE);
     struct vfs_service_reply_action action;
-    micros_grant_t grant;
+    grant_t grant;
     static const uint8_t input[] = "ok\n";
 
     EXPECT_TRUE(vfs_service_test_initialize_fixture(context));
@@ -31,19 +31,19 @@ static bool service_dispatches_calls_and_notifications(struct vfs_service_test_c
                 vfs_service_test_read_i32_le(&action.message.payload[8]) ==
                     VFS_RESULT_DESCRIPTOR);
     grant = vfs_test_fixture_add_application_grant(&context->fixture, context->application_endpoint,
-                                                   MICROS_GRANT_PERMISSION_WRITE, NULL, 8);
+                                                   GRANT_PERMISSION_WRITE, NULL, 8);
     message = vfs_service_test_request_message(context, VFS_MESSAGE_READ);
     vfs_service_test_write_u32_le(&message.payload[8], 0);
     vfs_service_test_write_u32_le(&message.payload[12], grant);
     vfs_service_test_write_u32_le(&message.payload[24], 8);
-    EXPECT_TRUE(grant != MICROS_GRANT_NONE &&
+    EXPECT_TRUE(grant != GRANT_NONE &&
                 vfs_service_handle_message(&context->state, &message, &context->fixture.io,
                                                   &action) == VFS_SERVICE_OK &&
                 !action.active &&
                 vfs_test_fixture_complete_read(&context->fixture, input, sizeof(input) - 1));
     memset(&message, 0, sizeof(message));
     message.source = context->tty_endpoint;
-    message.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
+    message.type = IPC_TYPE_KERNEL_NOTIFICATION;
     vfs_service_test_write_u64_le(&message.payload[0], TTY_EVENT_COMPLETION);
     EXPECT_TRUE(vfs_service_handle_message(&context->state, &message, &context->fixture.io,
                                                   &action) == VFS_SERVICE_OK &&
@@ -60,7 +60,7 @@ static bool service_dispatches_calls_and_notifications(struct vfs_service_test_c
 
 static bool
 service_dispatches_test_drain_only_for_application(struct vfs_service_test_context *context) {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         vfs_service_test_request_message(context, VFS_TEST_MESSAGE_DRAIN);
     struct vfs_service_reply_action action;
 
@@ -99,7 +99,7 @@ static enum vfs_backend_status codec_checked_ramfs_call(
     struct vfs_ramfs_response *response
 ) {
     struct vfs_test_fixture *fixture = opaque;
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (vfs_service_build_ramfs_call(request, &message) != VFS_SERVICE_OK) {
         return VFS_BACKEND_INVARIANT;
@@ -109,11 +109,11 @@ static enum vfs_backend_status codec_checked_ramfs_call(
 
 static bool prepare_pm_control_image(struct vfs_service_test_context *context,
                                      struct pm_control_dispatch_scenario *scenario) {
-    uint8_t spawn_request[MICROS_SPAWN_REQUEST_SIZE_MAX];
+    uint8_t spawn_request[SPAWN_REQUEST_SIZE_MAX];
     uint8_t executable[VFS_TRANSFER_MAX + 1];
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct vfs_service_reply_action action;
-    micros_grant_t grant;
+    grant_t grant;
     size_t request_size;
     size_t index;
     struct micros_vfs_io checked_io;
@@ -129,7 +129,7 @@ static bool prepare_pm_control_image(struct vfs_service_test_context *context,
                                                          executable, sizeof(executable)));
     request_size = vfs_service_test_build_control_spawn_request(spawn_request, "/child");
     grant = vfs_test_fixture_add_application_grant(&context->fixture, context->pm_endpoint,
-                                                   MICROS_GRANT_PERMISSION_READ, spawn_request,
+                                                   GRANT_PERMISSION_READ, spawn_request,
                                                    request_size);
     message = vfs_service_test_pm_control_message(context, VFS_CONTROL_PREPARE_IMAGE);
     vfs_service_test_write_u64_le(&message.payload[8], UINT64_C(0x501));
@@ -137,7 +137,7 @@ static bool prepare_pm_control_image(struct vfs_service_test_context *context,
     vfs_service_test_write_u32_le(&message.payload[24], context->application_endpoint);
     vfs_service_test_write_u32_le(&message.payload[32], grant);
     vfs_service_test_write_u32_le(&message.payload[36], (uint32_t)request_size);
-    EXPECT_TRUE(grant != MICROS_GRANT_NONE &&
+    EXPECT_TRUE(grant != GRANT_NONE &&
                 vfs_service_handle_message(&context->state, &message, &checked_io,
                                                   &action) == VFS_SERVICE_OK &&
                 action.active && action.reply_token == UINT64_C(0x66) &&
@@ -158,7 +158,7 @@ static bool prepare_pm_control_image(struct vfs_service_test_context *context,
 
 static bool prepare_pm_control_descriptors(struct vfs_service_test_context *context,
                                            struct pm_control_dispatch_scenario *scenario) {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct vfs_service_reply_action action;
 
     message = vfs_service_test_pm_control_message(context, VFS_CONTROL_PREPARE_DESCRIPTORS);
@@ -180,7 +180,7 @@ static bool prepare_pm_control_descriptors(struct vfs_service_test_context *cont
 
 static bool commit_and_revert_hidden_process(struct vfs_service_test_context *context,
                                              const struct pm_control_dispatch_scenario *scenario) {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct vfs_service_reply_action action;
 
     message = vfs_service_test_pm_control_message(context, VFS_CONTROL_COMMIT_HIDDEN);
@@ -219,7 +219,7 @@ static bool commit_and_revert_hidden_process(struct vfs_service_test_context *co
 static bool
 abort_descriptors_and_release_image(struct vfs_service_test_context *context,
                                     const struct pm_control_dispatch_scenario *scenario) {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct vfs_service_reply_action action;
 
     message = vfs_service_test_pm_control_message(context, VFS_CONTROL_ABORT_DESCRIPTORS);
@@ -254,7 +254,7 @@ abort_descriptors_and_release_image(struct vfs_service_test_context *context,
 }
 
 static bool reject_invalid_pm_control_messages(struct vfs_service_test_context *context) {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct vfs_service_reply_action action;
 
     message = vfs_service_test_pm_control_message(context, VFS_CONTROL_RELEASE_IMAGE);
@@ -296,7 +296,7 @@ static bool service_dispatches_pm_control(struct vfs_service_test_context *conte
 }
 
 static bool service_process_exists(const struct micros_vfs_state *state,
-                                   micros_endpoint_t endpoint) {
+                                   endpoint_t endpoint) {
     size_t index;
 
     for (index = 0; index < VFS_PROCESS_CAPACITY; ++index) {
@@ -311,7 +311,7 @@ static bool service_process_exists(const struct micros_vfs_state *state,
 static bool service_dispatches_exit_process(struct vfs_service_test_context *context) {
     static struct micros_vfs_state snapshot;
     struct pm_control_dispatch_scenario scenario = {0};
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct vfs_service_reply_action action;
 
     EXPECT_TRUE(prepare_pm_control_image(context, &scenario) &&

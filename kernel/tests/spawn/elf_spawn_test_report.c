@@ -31,11 +31,11 @@ static uint32_t elf_spawn_expected_table_count(void)
 {
     uint32_t total = VM_LOAD_PAGE_TABLE_FRAME_COUNT;
 
-    if (micros_elf_spawn_test_config.images == NULL) {
+    if (elf_spawn_test_config.images == NULL) {
         return 0U;
     }
-    for (size_t i = 0; i < micros_elf_spawn_test_config.image_count; ++i) {
-        const struct micros_bootstrap_image *img = &micros_elf_spawn_test_config.images[i];
+    for (size_t i = 0; i < elf_spawn_test_config.image_count; ++i) {
+        const struct micros_bootstrap_image *img = &elf_spawn_test_config.images[i];
         uint64_t base;
         uint64_t end;
 
@@ -56,7 +56,7 @@ static bool elf_spawn_runtime_idle(const struct micros_elf_spawn_resources *reso
     return resources->kernel.objects.live_process_count == MICROS_ELF_SPAWN_SERVICE_COUNT + 1
         && resources->kernel.objects.live_thread_count == MICROS_ELF_SPAWN_SERVICE_COUNT + 1
         && expected_tables != 0U
-        && expected_tables <= MICROS_ELF_SPAWN_TABLE_CAPACITY
+        && expected_tables <= ELF_SPAWN_TABLE_CAPACITY
         && resources->kernel.table_count == expected_tables
         && resources->kernel.grants.active_count == 0
         && resources->kernel.pm.active_transaction == 0
@@ -89,14 +89,14 @@ static bool elf_spawn_uart_empty(void)
 
 static bool elf_spawn_baseline(
     struct elf_spawn_test_context *context, struct micros_process_handle process,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     if (
         context->phase != ELF_SPAWN_TEST_BASELINE
         || !elf_spawn_capture(&context->baseline)
         || !elf_spawn_runtime_idle(&context->baseline)
-        || context->baseline.services.pm.last_pid != MICROS_ELF_SPAWN_INIT_PID
+        || context->baseline.services.pm.last_pid != ELF_SPAWN_INIT_PID
         || !elf_spawn_test_services_idle(&context->baseline.services, endpoint)
     ) {
         return false;
@@ -114,12 +114,12 @@ static bool elf_spawn_kernel_allocation_history(
     const uint16_t first = MICROS_ELF_SPAWN_SERVICE_COUNT + 1;
 
     if (context->init_process.slot != MICROS_ELF_SPAWN_SERVICE_COUNT
-        || completed == 0 || completed > MICROS_PROCESS_CAPACITY - first
+        || completed == 0 || completed > PROCESS_CAPACITY - first
         || context->baseline.kernel.pm.last_transaction != 1
         || context->current.kernel.pm.last_transaction != (uint64_t)completed + 1) {
         return false;
     }
-    for (uint16_t index = first; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (uint16_t index = first; index < PROCESS_CAPACITY; ++index) {
         const struct micros_process *before = &context->baseline.kernel.objects.processes[index];
         const struct micros_process *after = &context->current.kernel.objects.processes[index];
         const uint32_t expected = index < first + completed ? 1 : 0;
@@ -142,20 +142,20 @@ static bool elf_spawn_rollback(
         && process.generation == context->init_process.generation
         && elf_spawn_capture(&context->current)
         && elf_spawn_runtime_idle(&context->current)
-        && context->current.services.pm.last_pid == MICROS_ELF_SPAWN_FAILED_PID
+        && context->current.services.pm.last_pid == ELF_SPAWN_FAILED_PID
         && context->current.kernel.vm.last_mapping_generation
             == context->baseline.kernel.vm.last_mapping_generation + 1
         && context->current.kernel.pm.last_prepared_token
             == context->baseline.kernel.pm.last_prepared_token
         && elf_spawn_test_services_idle(&context->current.services, context->init_endpoint)
-        && micros_elf_spawn_same_kernel_resources(&context->baseline.kernel, &context->current.kernel)
-        && micros_elf_spawn_same_service_resources(&context->baseline.services, &context->current.services)
+        && elf_spawn_same_kernel_resources(&context->baseline.kernel, &context->current.kernel)
+        && elf_spawn_same_service_resources(&context->baseline.services, &context->current.services)
         && elf_spawn_kernel_allocation_history(context, 1)
     );
 }
 
 static bool elf_spawn_child(
-    struct elf_spawn_test_context *context, micros_endpoint_t endpoint
+    struct elf_spawn_test_context *context, endpoint_t endpoint
 )
 {
     size_t index;
@@ -178,7 +178,7 @@ static bool elf_spawn_child(
             child = record;
         }
     }
-    return child != NULL && child->pid == MICROS_ELF_SPAWN_CHILD_PID
+    return child != NULL && child->pid == ELF_SPAWN_CHILD_PID
         && !child->reaper && child->parent.slot == context->current.services.pm.reaper.slot
         && child->parent.generation == context->current.services.pm.reaper.generation;
 }
@@ -193,10 +193,10 @@ static bool elf_spawn_final(
         && process.generation == context->init_process.generation
         && elf_spawn_capture(&context->current)
         && elf_spawn_runtime_idle(&context->current)
-        && context->current.services.pm.last_pid == MICROS_ELF_SPAWN_CHILD_PID
+        && context->current.services.pm.last_pid == ELF_SPAWN_CHILD_PID
         && elf_spawn_test_services_idle(&context->current.services, context->init_endpoint)
-        && micros_elf_spawn_same_kernel_resources(&context->baseline.kernel, &context->current.kernel)
-        && micros_elf_spawn_same_service_resources(&context->baseline.services, &context->current.services)
+        && elf_spawn_same_kernel_resources(&context->baseline.kernel, &context->current.kernel)
+        && elf_spawn_same_service_resources(&context->baseline.services, &context->current.services)
         && elf_spawn_uart_empty()
     );
 }
@@ -205,32 +205,32 @@ bool elf_spawn_test_process_report(struct micros_hart *hart, struct micros_trap_
 {
     struct elf_spawn_test_context *context = elf_spawn_test_context_get();
     struct micros_process_handle process;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     bool valid = false;
 
     if (!elf_spawn_test_current_process(&process, &endpoint)) {
         elf_spawn_report_failure(hart, frame, "elf-spawn-reporter");
     }
-    if (frame->a0 == MICROS_ELF_SPAWN_REPORT_FAILURE) {
+    if (frame->a0 == ELF_SPAWN_REPORT_FAILURE) {
         elf_spawn_report_failure(hart, frame, "elf-spawn-application-failure");
     }
-    if (frame->a0 == MICROS_ELF_SPAWN_REPORT_CHILD) {
+    if (frame->a0 == ELF_SPAWN_REPORT_CHILD) {
         valid = frame->sepc == micros_elf_spawn_report_addresses[1]
-            && frame->a1 == MICROS_ELF_SPAWN_CHILD_PID && elf_spawn_child(context, endpoint);
+            && frame->a1 == ELF_SPAWN_CHILD_PID && elf_spawn_child(context, endpoint);
         if (valid) {
             context->phase = ELF_SPAWN_TEST_FINAL;
         }
     } else if (frame->sepc == micros_elf_spawn_report_addresses[0]) {
-        if (frame->a0 == MICROS_ELF_SPAWN_REPORT_BASELINE) {
-            valid = frame->a1 == MICROS_ELF_SPAWN_INIT_PID
+        if (frame->a0 == ELF_SPAWN_REPORT_BASELINE) {
+            valid = frame->a1 == ELF_SPAWN_INIT_PID
                 && elf_spawn_baseline(context, process, endpoint);
-        } else if (frame->a0 == MICROS_ELF_SPAWN_REPORT_ROLLBACK) {
-            valid = frame->a1 == MICROS_ELF_SPAWN_FAILED_PID && elf_spawn_rollback(context, process);
+        } else if (frame->a0 == ELF_SPAWN_REPORT_ROLLBACK) {
+            valid = frame->a1 == ELF_SPAWN_FAILED_PID && elf_spawn_rollback(context, process);
             if (valid) {
                 context->phase = ELF_SPAWN_TEST_CHILD;
             }
-        } else if (frame->a0 == MICROS_ELF_SPAWN_REPORT_FINAL) {
-            if (frame->a1 != MICROS_ELF_SPAWN_CHILD_PID || !elf_spawn_final(context, process)) {
+        } else if (frame->a0 == ELF_SPAWN_REPORT_FINAL) {
+            if (frame->a1 != ELF_SPAWN_CHILD_PID || !elf_spawn_final(context, process)) {
                 elf_spawn_report_failure(hart, frame, "elf-spawn-final-resources");
             }
             if (!elf_spawn_kernel_allocation_history(context, 2)) {

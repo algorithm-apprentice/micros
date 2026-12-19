@@ -42,7 +42,7 @@ void micros_obj02_return_begin(
         observer.active || observer.reported || observer.label == UINT64_MAX
         || mode > MICROS_OBJ02_RETURN_IDLE || riscv_irq_is_enabled()
         || (mode == MICROS_OBJ02_RETURN_USER
-            ? outgoing.generation == 0 || outgoing.slot >= MICROS_THREAD_CAPACITY
+            ? outgoing.generation == 0 || outgoing.slot >= THREAD_CAPACITY
             : !exact_null(outgoing))
     ) {
         observer.invalid = true;
@@ -119,7 +119,7 @@ void micros_obj02_return_end(struct micros_thread_handle selected)
         return;
     }
     if ((selected.generation == 0 && !exact_null(selected))
-        || (selected.generation != 0 && selected.slot >= MICROS_THREAD_CAPACITY)) {
+        || (selected.generation != 0 && selected.slot >= THREAD_CAPACITY)) {
         observer.invalid = true;
         return;
     }

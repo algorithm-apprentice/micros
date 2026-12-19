@@ -25,7 +25,7 @@ enum micros_syscall_return micros_vm01_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
-    const struct micros_syscall_arguments *arguments
+    const struct syscall_arguments *arguments
 )
 {
     struct micros_vm01_work_capture *capture = &observer.kernel;
@@ -58,7 +58,7 @@ enum micros_syscall_return micros_vm01_dispatch(
     capture->active = true;
     result = vm_handoff_handle_captured_user_ecall(hart, frame, context, arguments);
     capture->active = false;
-    if (result != MICROS_SYSCALL_RETURN_NORMAL || frame->a0 != MICROS_SYSCALL_ABI_OK
+    if (result != SYSCALL_RETURN_NORMAL || frame->a0 != SYSCALL_ABI_OK
         || riscv_irq_is_enabled()) {
         capture->invalid = true;
     }

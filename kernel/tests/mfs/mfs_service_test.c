@@ -15,13 +15,13 @@ extern const uint64_t micros_mfs_service_test_report_address;
 
 _Noreturn void mfs_service_test_launch(void)
 {
-    micros_bootstrap_runtime_launch(&micros_mfs_test_config);
+    bootstrap_runtime_launch(&micros_mfs_test_config);
 }
 
 void mfs_service_test_handle_trap(struct micros_hart *hart, struct micros_trap_frame *frame)
 {
-    const struct micros_bootstrap_control_state *bootstrap;
-    const struct micros_bootstrap_binding *client;
+    const struct bootstrap_control_state *bootstrap;
+    const struct bootstrap_binding *client;
     const struct micros_kernel_objects *objects;
     const struct micros_grant_registry *grants;
     const struct micros_endpoint_registry *endpoints;
@@ -37,7 +37,7 @@ void mfs_service_test_handle_trap(struct micros_hart *hart, struct micros_trap_f
     if (bootstrap == NULL || objects == NULL) {
         return;
     }
-    client = micros_bootstrap_control_find_binding(bootstrap, MICROS_MFS_TEST_CLIENT);
+    client = bootstrap_control_find_binding(bootstrap, MICROS_MFS_TEST_CLIENT);
     if (client == NULL || hart_current_thread(objects, kernel_object_runtime_boot_hart_handle(),
             &current) != KERNEL_OBJECT_OK || current.slot != client->thread.slot
         || current.generation != client->thread.generation) {
@@ -49,16 +49,16 @@ void mfs_service_test_handle_trap(struct micros_hart *hart, struct micros_trap_f
         uart_write("\n");
         TRAP_PANIC(hart->hardware_id, "mfs-service-test-report", frame);
     }
-    grants = micros_grant_runtime_registry();
-    endpoints = micros_ipc_runtime_registry();
+    grants = grant_runtime_registry();
+    endpoints = ipc_runtime_registry();
     vm = vm_handoff_runtime_state();
     if (grants == NULL || grants->active_count != 0 || endpoints == NULL || vm == NULL
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
-        || micros_privilege_profile_resolve(endpoints, MICROS_PRIVILEGE_PROFILE_MFS, &profile) != MICROS_ENDPOINT_OK
+        || bootstrap->phase != BOOTSTRAP_PHASE_SEALED || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
+        || privilege_profile_resolve(endpoints, MICROS_PRIVILEGE_PROFILE_MFS, &profile) != ENDPOINT_OK
         || profile->kernel_operations != 0 || objects->live_process_count != MFS_TEST_SERVICE_COUNT
-        || micros_bootstrap_runtime_validate() != MICROS_BOOTSTRAP_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
-        || micros_grant_runtime_validate() != MICROS_GRANT_OK) {
+        || bootstrap_runtime_validate() != BOOTSTRAP_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
+        || grant_runtime_validate() != GRANT_OK) {
         TRAP_PANIC(hart->hardware_id, "mfs-service-test-invariants", frame);
     }
     if (frame->a0 == MFS_TEST_DIRTY) {

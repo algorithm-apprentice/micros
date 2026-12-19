@@ -65,5 +65,5 @@ bool ipc_ecall_test_thread_ipc_state_is_clear(
     const struct micros_thread *thread
 )
 {
-    return thread != NULL && micros_thread_ipc_state_is_clear(thread);
+    return thread != NULL && thread_ipc_state_is_clear(thread);
 }

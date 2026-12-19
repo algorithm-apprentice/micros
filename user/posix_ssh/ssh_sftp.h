@@ -1,5 +1,5 @@
-#ifndef MICROS_USER_POSIX_SSH_SFTP_H
-#define MICROS_USER_POSIX_SSH_SFTP_H
+#ifndef USER_POSIX_SSH_SFTP_H
+#define USER_POSIX_SSH_SFTP_H
 
 #include "user/posix_ssh/ssh_proto.h"
 

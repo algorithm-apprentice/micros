@@ -8,7 +8,7 @@
 
 #include "micros/scheduler_core.h"
 
-#define REFERENCE_NONE MICROS_THREAD_CAPACITY
+#define REFERENCE_NONE THREAD_CAPACITY
 
 enum reference_deadlock_result {
     REFERENCE_DEADLOCK_CLEAR = 0,
@@ -19,12 +19,12 @@ enum reference_deadlock_result {
 
 static struct micros_endpoint_registry registry;
 static struct micros_kernel_objects objects;
-static struct micros_process_handle processes[MICROS_PROCESS_CAPACITY];
-static struct micros_thread_handle primary_threads[MICROS_PROCESS_CAPACITY];
-static micros_endpoint_t endpoints[MICROS_PROCESS_CAPACITY];
+static struct micros_process_handle processes[PROCESS_CAPACITY];
+static struct micros_thread_handle primary_threads[PROCESS_CAPACITY];
+static endpoint_t endpoints[PROCESS_CAPACITY];
 static struct micros_hart_handle hart;
 
-bool micros_ipc_deadlock_test_run(void);
+bool ipc_deadlock_test_run(void);
 
 #define EXPECT_TRUE(expression) \
     do { \
@@ -80,16 +80,16 @@ static struct micros_user_context context_pattern(uint64_t base)
     return context;
 }
 
-static struct micros_ipc_message message_pattern(
+static struct ipc_message message_pattern(
     uint32_t type,
     uint8_t payload_seed
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     size_t index;
 
     memset(&message, 0, sizeof(message));
-    message.source = MICROS_ENDPOINT_ANY;
+    message.source = ENDPOINT_ANY;
     message.type = type;
     message.reply_token = UINT64_C(0xfeedfacecafebeef);
     for (index = 0; index < sizeof(message.payload); ++index) {
@@ -122,7 +122,7 @@ static bool setup_endpoints(
 
     if (
         process_count == 0
-        || process_count > MICROS_PROCESS_CAPACITY
+        || process_count > PROCESS_CAPACITY
     ) {
         return false;
     }
@@ -132,11 +132,11 @@ static bool setup_endpoints(
     memset(primary_threads, 0, sizeof(primary_threads));
     memset(endpoints, 0, sizeof(endpoints));
     if (
-        micros_endpoint_registry_initialize(
+        endpoint_registry_initialize(
             &registry,
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || kernel_objects_initialize(
             &objects,
             max_threads_per_process,
@@ -157,25 +157,25 @@ static bool setup_endpoints(
     }
     for (index = 0; index < process_count; ++index) {
         if (
-            micros_process_create(&objects, &processes[index])
+            process_create(&objects, &processes[index])
                 != KERNEL_OBJECT_OK
-            || micros_endpoint_reserve(
+            || endpoint_reserve(
                 &registry,
                 &objects,
                 processes[index],
                 &endpoints[index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_install_profile(
+            ) != ENDPOINT_OK
+            || endpoint_install_profile(
                 &registry,
                 &objects,
                 processes[index],
                 1
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_activate(
+            ) != ENDPOINT_OK
+            || endpoint_activate(
                 &registry,
                 &objects,
                 endpoints[index]
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
         ) {
             return false;
         }
@@ -194,27 +194,27 @@ static bool prepare_thread(
         context_pattern(context_base);
 
     return (
-        micros_thread_create(
+        thread_create(
             &objects,
             processes[process_index],
             thread
         ) == KERNEL_OBJECT_OK
-        && micros_thread_attach_execution_context(
+        && thread_attach_execution_context(
             &objects,
             *thread,
             stack_bottom,
-            stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
+            stack_bottom + THREAD_KERNEL_STACK_SIZE,
             &context
         ) == KERNEL_OBJECT_OK
-        && micros_thread_scheduler_admit(
+        && thread_scheduler_admit(
             &objects,
             hart,
             *thread,
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             100,
             true
         ) == KERNEL_OBJECT_OK
-        && micros_thread_scheduler_hold(&objects, *thread)
+        && thread_scheduler_hold(&objects, *thread)
             == KERNEL_OBJECT_OK
     );
 }
@@ -243,10 +243,10 @@ static bool setup_fixture(
             return false;
         }
     }
-    return micros_endpoint_registry_validate_objects(
+    return endpoint_registry_validate_objects(
         &registry,
         &objects
-    ) == MICROS_ENDPOINT_OK;
+    ) == ENDPOINT_OK;
 }
 
 static bool state_is_unchanged(
@@ -271,18 +271,18 @@ static bool state_is_unchanged(
 static bool expect_send_failure_unchanged(
     enum micros_ipc_error expected,
     struct micros_thread_handle sender,
-    micros_endpoint_t destination
+    endpoint_t destination
 )
 {
     struct micros_endpoint_registry registry_snapshot = registry;
     struct micros_kernel_objects objects_snapshot = objects;
-    struct micros_ipc_message message =
+    struct ipc_message message =
         message_pattern(UINT32_C(0x7001), UINT8_C(0x10));
-    struct micros_ipc_message message_snapshot = message;
+    struct ipc_message message_snapshot = message;
 
     EXPECT_IPC_ERROR(
         expected,
-        micros_ipc_send(
+        ipc_send(
             &registry,
             &objects,
             sender,
@@ -303,18 +303,18 @@ static bool expect_send_failure_unchanged(
 static bool expect_call_failure_unchanged(
     enum micros_ipc_error expected,
     struct micros_thread_handle caller,
-    micros_endpoint_t destination
+    endpoint_t destination
 )
 {
     struct micros_endpoint_registry registry_snapshot = registry;
     struct micros_kernel_objects objects_snapshot = objects;
-    struct micros_ipc_message message =
+    struct ipc_message message =
         message_pattern(UINT32_C(0x7002), UINT8_C(0x20));
-    struct micros_ipc_message message_snapshot = message;
+    struct ipc_message message_snapshot = message;
 
     EXPECT_IPC_ERROR(
         expected,
-        micros_ipc_call(
+        ipc_call(
             &registry,
             &objects,
             caller,
@@ -336,7 +336,7 @@ static bool expect_call_failure_unchanged(
 static bool expect_receive_failure_unchanged(
     enum micros_ipc_error expected,
     struct micros_thread_handle receiver,
-    micros_endpoint_t source
+    endpoint_t source
 )
 {
     struct micros_endpoint_registry registry_snapshot = registry;
@@ -344,7 +344,7 @@ static bool expect_receive_failure_unchanged(
 
     EXPECT_IPC_ERROR(
         expected,
-        micros_ipc_receive(
+        ipc_receive(
             &registry,
             &objects,
             receiver,
@@ -363,26 +363,26 @@ static bool direct_block_send(size_t sender_index, size_t destination_index)
 {
     struct micros_thread *sender =
         &objects.threads[primary_threads[sender_index].slot];
-    struct micros_endpoint_record *destination =
+    struct endpoint_record *destination =
         &registry.endpoints[processes[destination_index].slot];
-    struct micros_ipc_message message =
+    struct ipc_message message =
         message_pattern(
             UINT32_C(0x7100) + (uint32_t)sender_index,
             (uint8_t)sender_index
         );
 
     if (
-        sender->runtime_flags != MICROS_THREAD_RTS_INACTIVE
+        sender->runtime_flags != THREAD_RTS_INACTIVE
         || sender->ready_linked
-        || sender->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
+        || sender->ipc_queue_kind != IPC_QUEUE_NONE
         || !thread_handle_is_zero(destination->sender_head)
     ) {
         return false;
     }
     message.source = endpoints[sender_index];
     message.reply_token = 0;
-    sender->runtime_flags = MICROS_THREAD_RTS_IPC_SEND;
-    sender->ipc_queue_kind = MICROS_IPC_QUEUE_SENDER;
+    sender->runtime_flags = THREAD_RTS_IPC_SEND;
+    sender->ipc_queue_kind = IPC_QUEUE_SENDER;
     sender->ipc_next.slot = 0;
     sender->ipc_next.generation = 0;
     sender->ipc_outbound_message = message;
@@ -408,7 +408,7 @@ static bool clear_staged_request(
     }
     *reply_token = receiver->ipc_inbound_message.reply_token;
     if (
-        micros_thread_scheduler_hold(&objects, receiver_handle)
+        thread_scheduler_hold(&objects, receiver_handle)
             != KERNEL_OBJECT_OK
     ) {
         return false;
@@ -423,11 +423,11 @@ static bool clear_staged_request(
         0,
         sizeof(receiver->ipc_inbound_message)
     );
-    receiver->ipc_staged_result = MICROS_IPC_OK;
-    return micros_endpoint_registry_validate_objects(
+    receiver->ipc_staged_result = IPC_OK;
+    return endpoint_registry_validate_objects(
         &registry,
         &objects
-    ) == MICROS_ENDPOINT_OK;
+    ) == ENDPOINT_OK;
 }
 
 static bool prepare_delivered_call(
@@ -436,26 +436,26 @@ static bool prepare_delivered_call(
     uint64_t *reply_token
 )
 {
-    struct micros_ipc_message request =
+    struct ipc_message request =
         message_pattern(UINT32_C(0x7200), UINT8_C(0x30));
 
     return (
-        micros_ipc_receive(
+        ipc_receive(
             &registry,
             &objects,
             primary_threads[server_index],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x51000000)
                 + server_index * UINT64_C(0x1000)
-        ) == MICROS_IPC_OK
-        && micros_ipc_call(
+        ) == IPC_OK
+        && ipc_call(
             &registry,
             &objects,
             primary_threads[caller_index],
             endpoints[server_index],
             &request,
             (uintptr_t)&request
-) == MICROS_IPC_OK
+) == IPC_OK
         && clear_staged_request(
             primary_threads[server_index],
             reply_token
@@ -466,18 +466,18 @@ static bool prepare_delivered_call(
 static enum reference_deadlock_result reference_deadlock_walk(
     size_t first,
     size_t candidate,
-    const size_t dependencies[MICROS_THREAD_CAPACITY]
+    const size_t dependencies[THREAD_CAPACITY]
 )
 {
-    bool visited[MICROS_THREAD_CAPACITY] = {false};
+    bool visited[THREAD_CAPACITY] = {false};
     size_t current = first;
     size_t steps;
 
-    for (steps = 0; steps < MICROS_THREAD_CAPACITY; ++steps) {
+    for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
         if (current == REFERENCE_NONE) {
             return REFERENCE_DEADLOCK_CLEAR;
         }
-        if (current >= MICROS_THREAD_CAPACITY) {
+        if (current >= THREAD_CAPACITY) {
             return REFERENCE_DEADLOCK_CORRUPT;
         }
         if (current == candidate) {
@@ -496,12 +496,12 @@ static enum reference_deadlock_result reference_deadlock_walk(
 
 static bool test_bounded_reference_model(void)
 {
-    size_t dependencies[MICROS_THREAD_CAPACITY];
+    size_t dependencies[THREAD_CAPACITY];
     size_t length;
     size_t index;
 
-    for (length = 1; length <= MICROS_THREAD_CAPACITY; ++length) {
-        for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (length = 1; length <= THREAD_CAPACITY; ++length) {
+        for (index = 0; index < THREAD_CAPACITY; ++index) {
             dependencies[index] = REFERENCE_NONE;
         }
         for (index = 0; index + 1 < length; ++index) {
@@ -516,8 +516,8 @@ static bool test_bounded_reference_model(void)
         );
     }
 
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
-        dependencies[index] = index + 1 < MICROS_THREAD_CAPACITY
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
+        dependencies[index] = index + 1 < THREAD_CAPACITY
             ? index + 1
             : REFERENCE_NONE;
     }
@@ -528,7 +528,7 @@ static bool test_bounded_reference_model(void)
             dependencies
         ) == REFERENCE_DEADLOCK_CLEAR
     );
-    dependencies[MICROS_THREAD_CAPACITY - 1] = 0;
+    dependencies[THREAD_CAPACITY - 1] = 0;
     EXPECT_TRUE(
         reference_deadlock_walk(
             0,
@@ -555,25 +555,25 @@ static bool test_all_endpoint_chain_lengths(void)
     size_t length;
     size_t index;
 
-    EXPECT_TRUE(setup_fixture(MICROS_PROCESS_CAPACITY, 1));
+    EXPECT_TRUE(setup_fixture(PROCESS_CAPACITY, 1));
     baseline_registry = registry;
     baseline_objects = objects;
 
-    for (length = 1; length <= MICROS_PROCESS_CAPACITY; ++length) {
+    for (length = 1; length <= PROCESS_CAPACITY; ++length) {
         registry = baseline_registry;
         objects = baseline_objects;
         for (index = 0; index + 1 < length; ++index) {
             EXPECT_TRUE(direct_block_send(index, index + 1));
         }
         EXPECT_TRUE(
-            micros_endpoint_registry_validate_objects(
+            endpoint_registry_validate_objects(
                 &registry,
                 &objects
-            ) == MICROS_ENDPOINT_OK
+            ) == ENDPOINT_OK
         );
         EXPECT_TRUE(
             expect_send_failure_unchanged(
-                MICROS_IPC_ERROR_DEADLOCK,
+                IPC_ERROR_DEADLOCK,
                 primary_threads[length - 1],
                 endpoints[0]
             )
@@ -582,22 +582,22 @@ static bool test_all_endpoint_chain_lengths(void)
 
     registry = baseline_registry;
     objects = baseline_objects;
-    for (index = 1; index + 1 < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 1; index + 1 < PROCESS_CAPACITY; ++index) {
         EXPECT_TRUE(direct_block_send(index, index + 1));
     }
     EXPECT_TRUE(
-        micros_endpoint_registry_validate_objects(
+        endpoint_registry_validate_objects(
             &registry,
             &objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     {
-        struct micros_ipc_message message =
+        struct ipc_message message =
             message_pattern(UINT32_C(0x7300), UINT8_C(0x40));
 
         EXPECT_IPC_ERROR(
-            MICROS_IPC_OK,
-            micros_ipc_send(
+            IPC_OK,
+            ipc_send(
                 &registry,
                 &objects,
                 primary_threads[0],
@@ -607,23 +607,23 @@ static bool test_all_endpoint_chain_lengths(void)
         );
     }
     EXPECT_TRUE(
-        micros_endpoint_registry_validate_objects(
+        endpoint_registry_validate_objects(
             &registry,
             &objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
 
 static bool test_receive_and_call_cycles(void)
 {
-    struct micros_ipc_message request =
+    struct ipc_message request =
         message_pattern(UINT32_C(0x7400), UINT8_C(0x50));
 
     EXPECT_TRUE(setup_fixture(2, 1));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &registry,
             &objects,
             primary_threads[0],
@@ -633,7 +633,7 @@ static bool test_receive_and_call_cycles(void)
     );
     EXPECT_TRUE(
         expect_receive_failure_unchanged(
-            MICROS_IPC_ERROR_DEADLOCK,
+            IPC_ERROR_DEADLOCK,
             primary_threads[1],
             endpoints[0]
         )
@@ -641,8 +641,8 @@ static bool test_receive_and_call_cycles(void)
 
     EXPECT_TRUE(setup_fixture(2, 1));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_call(
+        IPC_OK,
+        ipc_call(
             &registry,
             &objects,
             primary_threads[0],
@@ -654,7 +654,7 @@ static bool test_receive_and_call_cycles(void)
     EXPECT_TRUE(registry.last_reply_token == ipc_fixture_next_token(0, primary_threads[0].slot));
     EXPECT_TRUE(
         expect_call_failure_unchanged(
-            MICROS_IPC_ERROR_DEADLOCK,
+            IPC_ERROR_DEADLOCK,
             primary_threads[1],
             endpoints[0]
         )
@@ -664,7 +664,7 @@ static bool test_receive_and_call_cycles(void)
 
 static bool test_dependency_precedence_and_any_termination(void)
 {
-    struct micros_ipc_message request =
+    struct ipc_message request =
         message_pattern(UINT32_C(0x7500), UINT8_C(0x60));
     const struct micros_thread *queued_call;
     uint64_t reply_token;
@@ -673,8 +673,8 @@ static bool test_dependency_precedence_and_any_termination(void)
     EXPECT_TRUE(prepare_delivered_call(2, 3, &reply_token));
     EXPECT_TRUE(reply_token == ipc_fixture_next_token(0, primary_threads[2].slot));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &registry,
             &objects,
             primary_threads[3],
@@ -683,8 +683,8 @@ static bool test_dependency_precedence_and_any_termination(void)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_call(
+        IPC_OK,
+        ipc_call(
             &registry,
             &objects,
             primary_threads[1],
@@ -697,15 +697,15 @@ static bool test_dependency_precedence_and_any_termination(void)
     EXPECT_TRUE(
         (
             queued_call->runtime_flags
-            & MICROS_THREAD_RTS_IPC_MASK
+            & THREAD_RTS_IPC_MASK
         ) == (
-            MICROS_THREAD_RTS_IPC_SEND
-            | MICROS_THREAD_RTS_IPC_REPLY
+            THREAD_RTS_IPC_SEND
+            | THREAD_RTS_IPC_REPLY
         )
     );
     EXPECT_TRUE(
         expect_send_failure_unchanged(
-            MICROS_IPC_ERROR_DEADLOCK,
+            IPC_ERROR_DEADLOCK,
             primary_threads[0],
             endpoints[1]
         )
@@ -713,18 +713,18 @@ static bool test_dependency_precedence_and_any_termination(void)
 
     EXPECT_TRUE(setup_fixture(2, 1));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &registry,
             &objects,
             primary_threads[1],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x53001000)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &registry,
             &objects,
             primary_threads[0],
@@ -733,21 +733,21 @@ static bool test_dependency_precedence_and_any_termination(void)
         )
     );
     EXPECT_TRUE(
-        micros_endpoint_registry_validate_objects(
+        endpoint_registry_validate_objects(
             &registry,
             &objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
 
 static bool test_reply_receive_uses_post_reply_graph(void)
 {
-    struct micros_ipc_message reply =
+    struct ipc_message reply =
         message_pattern(UINT32_C(0x7600), UINT8_C(0x70));
     struct micros_endpoint_registry registry_snapshot;
     struct micros_kernel_objects objects_snapshot;
-    struct micros_ipc_message reply_snapshot;
+    struct ipc_message reply_snapshot;
     const struct micros_thread *caller;
     const struct micros_thread *server;
     uint64_t reply_token;
@@ -755,8 +755,8 @@ static bool test_reply_receive_uses_post_reply_graph(void)
     EXPECT_TRUE(setup_fixture(2, 1));
     EXPECT_TRUE(prepare_delivered_call(0, 1, &reply_token));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_reply_receive(
+        IPC_OK,
+        ipc_reply_receive(
             &registry,
             &objects,
             primary_threads[1],
@@ -773,20 +773,20 @@ static bool test_reply_receive_uses_post_reply_graph(void)
         && caller->ready_linked
         && caller->ipc_reply_token == 0
         && caller->ipc_delivery_pending
-        && server->runtime_flags == MICROS_THREAD_RTS_IPC_RECEIVE
-        && server->ipc_queue_kind == MICROS_IPC_QUEUE_RECEIVER
+        && server->runtime_flags == THREAD_RTS_IPC_RECEIVE
+        && server->ipc_queue_kind == IPC_QUEUE_RECEIVER
         && server->ipc_receive_source == endpoints[0]
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &registry,
             &objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
 
     EXPECT_TRUE(setup_fixture(3, 1));
     EXPECT_TRUE(prepare_delivered_call(0, 1, &reply_token));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &registry,
             &objects,
             primary_threads[2],
@@ -798,8 +798,8 @@ static bool test_reply_receive_uses_post_reply_graph(void)
     objects_snapshot = objects;
     reply_snapshot = reply;
     EXPECT_IPC_ERROR(
-        MICROS_IPC_ERROR_DEADLOCK,
-        micros_ipc_reply_receive(
+        IPC_ERROR_DEADLOCK,
+        ipc_reply_receive(
             &registry,
             &objects,
             primary_threads[1],
@@ -821,7 +821,7 @@ static bool test_reply_receive_uses_post_reply_graph(void)
 
 static bool test_source_only_dependency_is_traversed(void)
 {
-    struct micros_ipc_message request =
+    struct ipc_message request =
         message_pattern(UINT32_C(0x7700), UINT8_C(0x80));
     const struct micros_thread *queued_caller;
     struct micros_thread *exiting;
@@ -829,29 +829,29 @@ static bool test_source_only_dependency_is_traversed(void)
 
     EXPECT_TRUE(
         setup_fixture(4, 1)
-        && micros_ipc_receive(
+        && ipc_receive(
             &registry,
             &objects,
             primary_threads[1],
             endpoints[2],
             UINT64_C(0x55000000)
-        ) == MICROS_IPC_OK
+        ) == IPC_OK
         && prepare_delivered_call(2, 3, &reply_token)
         && reply_token == ipc_fixture_next_token(0, primary_threads[2].slot)
     );
     exiting = &objects.threads[primary_threads[2].slot];
     registry.endpoints[processes[2].slot].state =
-        MICROS_ENDPOINT_STATE_SOURCE_ONLY;
-    exiting->runtime_flags |= MICROS_THREAD_RTS_INACTIVE;
+        ENDPOINT_STATE_SOURCE_ONLY;
+    exiting->runtime_flags |= THREAD_RTS_INACTIVE;
     EXPECT_TRUE(
-        micros_endpoint_registry_validate_objects(
+        endpoint_registry_validate_objects(
             &registry,
             &objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_call(
+        IPC_OK,
+        ipc_call(
             &registry,
             &objects,
             primary_threads[0],
@@ -864,16 +864,16 @@ static bool test_source_only_dependency_is_traversed(void)
     EXPECT_TRUE(
         (
             queued_caller->runtime_flags
-            & MICROS_THREAD_RTS_IPC_MASK
+            & THREAD_RTS_IPC_MASK
         ) == (
-            MICROS_THREAD_RTS_IPC_SEND
-            | MICROS_THREAD_RTS_IPC_REPLY
+            THREAD_RTS_IPC_SEND
+            | THREAD_RTS_IPC_REPLY
         )
         && queued_caller->ipc_send_destination == endpoints[1]
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &registry,
             &objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
@@ -881,7 +881,7 @@ static bool test_source_only_dependency_is_traversed(void)
 static bool test_projection_and_corruption_are_atomic(void)
 {
     struct micros_thread_handle extra_thread;
-    micros_endpoint_t stale_endpoint;
+    endpoint_t stale_endpoint;
 
     EXPECT_TRUE(setup_endpoints(2, 2));
     EXPECT_TRUE(
@@ -894,7 +894,7 @@ static bool test_projection_and_corruption_are_atomic(void)
     );
     EXPECT_TRUE(
         expect_send_failure_unchanged(
-            MICROS_IPC_ERROR_INVARIANT,
+            IPC_ERROR_INVARIANT,
             primary_threads[0],
             endpoints[1]
         )
@@ -911,7 +911,7 @@ static bool test_projection_and_corruption_are_atomic(void)
     );
     EXPECT_TRUE(
         expect_send_failure_unchanged(
-            MICROS_IPC_ERROR_INVARIANT,
+            IPC_ERROR_INVARIANT,
             primary_threads[0],
             endpoints[1]
         )
@@ -921,14 +921,14 @@ static bool test_projection_and_corruption_are_atomic(void)
     EXPECT_TRUE(
         direct_block_send(1, 2)
         && direct_block_send(2, 1)
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &registry,
             &objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     EXPECT_TRUE(
         expect_send_failure_unchanged(
-            MICROS_IPC_ERROR_INVARIANT,
+            IPC_ERROR_INVARIANT,
             primary_threads[0],
             endpoints[1]
         )
@@ -936,54 +936,54 @@ static bool test_projection_and_corruption_are_atomic(void)
 
     EXPECT_TRUE(setup_fixture(2, 1));
     stale_endpoint =
-        endpoints[1] + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS);
+        endpoints[1] + (UINT32_C(1) << ENDPOINT_SLOT_BITS);
     EXPECT_TRUE(
         expect_send_failure_unchanged(
-            MICROS_IPC_ERROR_DEAD_ENDPOINT,
+            IPC_ERROR_DEAD_ENDPOINT,
             primary_threads[0],
             stale_endpoint
         )
     );
     EXPECT_TRUE(setup_fixture(2, 1));
     const struct micros_thread_handle invalid_indices[] = {
-        {0, 0}, {MICROS_THREAD_CAPACITY, 1},
+        {0, 0}, {THREAD_CAPACITY, 1},
         {primary_threads[1].slot, primary_threads[1].generation + 1},
         primary_threads[0],
     };
     for (size_t index = 0; index < sizeof(invalid_indices) / sizeof(invalid_indices[0]); ++index) {
         objects.processes[processes[1].slot].sole_thread = invalid_indices[index];
         EXPECT_TRUE(expect_send_failure_unchanged(
-            MICROS_IPC_ERROR_INVARIANT, primary_threads[0], endpoints[1]
+            IPC_ERROR_INVARIANT, primary_threads[0], endpoints[1]
         ));
     }
     objects.processes[processes[1].slot].sole_thread = primary_threads[1];
     objects.processes[processes[0].slot].sole_thread = primary_threads[1];
     EXPECT_TRUE(expect_send_failure_unchanged(
-        MICROS_IPC_ERROR_INVARIANT, primary_threads[0], endpoints[1]
+        IPC_ERROR_INVARIANT, primary_threads[0], endpoints[1]
     ));
     EXPECT_TRUE(setup_fixture(2, 1));
-    objects.threads[MICROS_THREAD_CAPACITY - 1] = objects.threads[primary_threads[0].slot];
+    objects.threads[THREAD_CAPACITY - 1] = objects.threads[primary_threads[0].slot];
     EXPECT_TRUE(expect_send_failure_unchanged(
-        MICROS_IPC_ERROR_INVARIANT,
-        (struct micros_thread_handle){MICROS_THREAD_CAPACITY - 1, primary_threads[0].generation},
+        IPC_ERROR_INVARIANT,
+        (struct micros_thread_handle){THREAD_CAPACITY - 1, primary_threads[0].generation},
         endpoints[1]
     ));
     EXPECT_TRUE(setup_fixture(2, 1));
     struct micros_thread hidden = objects.threads[primary_threads[1].slot];
-    struct micros_ipc_message message = message_pattern(UINT32_C(0x7004), UINT8_C(0x40));
+    struct ipc_message message = message_pattern(UINT32_C(0x7004), UINT8_C(0x40));
 
-    objects.threads[MICROS_THREAD_CAPACITY - 1] = hidden;
-    EXPECT_TRUE(micros_endpoint_registry_validate_objects(&registry, &objects) == MICROS_ENDPOINT_ERROR_INVARIANT);
+    objects.threads[THREAD_CAPACITY - 1] = hidden;
+    EXPECT_TRUE(endpoint_registry_validate_objects(&registry, &objects) == ENDPOINT_ERROR_INVARIANT);
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_send(&registry, &objects, primary_threads[0], endpoints[1], &message)
+        IPC_OK,
+        ipc_send(&registry, &objects, primary_threads[0], endpoints[1], &message)
     );
-    EXPECT_TRUE(memcmp(&objects.threads[MICROS_THREAD_CAPACITY - 1], &hidden, sizeof(hidden)) == 0);
-    EXPECT_TRUE(micros_endpoint_registry_validate_objects(&registry, &objects) == MICROS_ENDPOINT_ERROR_INVARIANT);
+    EXPECT_TRUE(memcmp(&objects.threads[THREAD_CAPACITY - 1], &hidden, sizeof(hidden)) == 0);
+    EXPECT_TRUE(endpoint_registry_validate_objects(&registry, &objects) == ENDPOINT_ERROR_INVARIANT);
     return true;
 }
 
-bool micros_ipc_deadlock_test_run(void)
+bool ipc_deadlock_test_run(void)
 {
     static const struct {
         const char *name;

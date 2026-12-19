@@ -247,7 +247,7 @@ static bool run_parent(void)
     struct micros_application_vfs_result vfs_result;
     struct micros_application_pm_result child;
     struct micros_application_pm_result reaped;
-    struct micros_spawn_descriptor_action actions[3];
+    struct spawn_descriptor_action actions[3];
     static const char *const stage1_argv[] = {"exectest", "stage1"};
     uint32_t cloexec_r;
     uint32_t cloexec_w;
@@ -287,18 +287,18 @@ static bool run_parent(void)
     }
     motd_fd = vfs_result.descriptor;
 
-    actions[0] = (struct micros_spawn_descriptor_action){
-        .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE,
+    actions[0] = (struct spawn_descriptor_action){
+        .operation = SPAWN_DESCRIPTOR_DUPLICATE,
         .source = (uint16_t)cloexec_w,
         .destination = 3,
     };
-    actions[1] = (struct micros_spawn_descriptor_action){
-        .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE,
+    actions[1] = (struct spawn_descriptor_action){
+        .operation = SPAWN_DESCRIPTOR_DUPLICATE,
         .source = (uint16_t)keep_w,
         .destination = 4,
     };
-    actions[2] = (struct micros_spawn_descriptor_action){
-        .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE,
+    actions[2] = (struct spawn_descriptor_action){
+        .operation = SPAWN_DESCRIPTOR_DUPLICATE,
         .source = (uint16_t)motd_fd,
         .destination = 5,
     };

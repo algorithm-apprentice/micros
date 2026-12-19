@@ -16,21 +16,21 @@ volatile struct micros_bootstrap_service_config
 
 static struct ds_test_client dep_ds_client;
 static uint8_t dep_label_buf[RS_LABEL_BUFFER_SIZE];
-static uint8_t dep_request_buf[MICROS_SPAWN_REQUEST_SIZE_MAX];
-static micros_endpoint_t vm_endpoint;
-static micros_endpoint_t controller_endpoint;
-static micros_endpoint_t sched_endpoint;
-static micros_endpoint_t rs_endpoint;
-static micros_grant_t active_elf_grant = MICROS_GRANT_NONE;
-static micros_grant_t active_req_grant = MICROS_GRANT_NONE;
+static uint8_t dep_request_buf[SPAWN_REQUEST_SIZE_MAX];
+static endpoint_t vm_endpoint;
+static endpoint_t controller_endpoint;
+static endpoint_t sched_endpoint;
+static endpoint_t rs_endpoint;
+static grant_t active_elf_grant = GRANT_NONE;
+static grant_t active_req_grant = GRANT_NONE;
 static uint64_t seen_ds_events;
 static uint64_t seen_rs_events;
 static volatile uint64_t dep_data_magic = UINT64_C(0x5253444550000001);
 
 static bool dep_rs_subscribe_wildcard(void)
 {
-    micros_grant_t lg = MICROS_GRANT_NONE;
-    struct micros_ipc_message msg;
+    grant_t lg = GRANT_NONE;
+    struct ipc_message msg;
     bool ok;
 
     ds_test_clear(dep_label_buf, sizeof(dep_label_buf));
@@ -40,9 +40,9 @@ static bool dep_rs_subscribe_wildcard(void)
             rs_endpoint,
             (uintptr_t)dep_label_buf,
             1,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &lg
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -51,11 +51,11 @@ static bool dep_rs_subscribe_wildcard(void)
     ds_test_write_u32(&msg.payload[0], RS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], lg);
     ds_test_write_u32(&msg.payload[12], 1);
-    ok = micros_runtime_call(rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(rs_endpoint, &msg) == SYSCALL_ABI_OK
         && msg.source == rs_endpoint
         && msg.type == RS_MESSAGE_RESULT
         && (int32_t)ds_test_read_u32(&msg.payload[8]) == RS_RESULT_OK;
-    if (micros_runtime_grant_revoke(lg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(lg) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -64,15 +64,15 @@ static bool dep_rs_subscribe_wildcard(void)
 static bool dep_rs_query(
     const char *label,
     uint8_t *state_out,
-    micros_endpoint_t *ep_out,
+    endpoint_t *ep_out,
     uint32_t *instance_out,
     uint64_t *checkpoint_out,
     uint32_t *dep_count_out
 )
 {
     size_t len = ds_test_strlen(label);
-    micros_grant_t lg = MICROS_GRANT_NONE;
-    struct micros_ipc_message msg;
+    grant_t lg = GRANT_NONE;
+    struct ipc_message msg;
     bool ok;
 
     ds_test_clear(dep_label_buf, sizeof(dep_label_buf));
@@ -82,9 +82,9 @@ static bool dep_rs_query(
             rs_endpoint,
             (uintptr_t)dep_label_buf,
             len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &lg
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -93,33 +93,33 @@ static bool dep_rs_query(
     ds_test_write_u32(&msg.payload[0], RS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], lg);
     ds_test_write_u32(&msg.payload[12], (uint32_t)len);
-    ok = micros_runtime_call(rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(rs_endpoint, &msg) == SYSCALL_ABI_OK
         && msg.source == rs_endpoint
         && msg.type == RS_MESSAGE_RESULT
         && (int32_t)ds_test_read_u32(&msg.payload[8]) == RS_RESULT_OK;
     if (ok) {
         *state_out = msg.payload[12];
-        *ep_out = (micros_endpoint_t)ds_test_read_u32(&msg.payload[16]);
+        *ep_out = (endpoint_t)ds_test_read_u32(&msg.payload[16]);
         *instance_out = ds_test_read_u32(&msg.payload[20]);
         *checkpoint_out = ds_test_read_u64(&msg.payload[24]);
         *dep_count_out = ds_test_read_u32(&msg.payload[32]);
     }
-    if (micros_runtime_grant_revoke(lg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(lg) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
 }
 
-static bool dep_sched_query(micros_endpoint_t target, int32_t *res_out)
+static bool dep_sched_query(endpoint_t target, int32_t *res_out)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = SCHED_MESSAGE_QUERY;
     ds_test_write_u32(&msg.payload[0], SCHED_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], target);
     if (
-        micros_runtime_call(sched_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(sched_endpoint, &msg) != SYSCALL_ABI_OK
         || msg.source != sched_endpoint
         || msg.type != SCHED_MESSAGE_RESULT
     ) {
@@ -139,8 +139,8 @@ static bool dep_prepare_worker_grants(
     size_t req_len = 0;
 
     if (
-        active_elf_grant != MICROS_GRANT_NONE
-        || active_req_grant != MICROS_GRANT_NONE
+        active_elf_grant != GRANT_NONE
+        || active_req_grant != GRANT_NONE
     ) {
         return false;
     }
@@ -157,14 +157,14 @@ static bool dep_prepare_worker_grants(
             NULL,
             0,
             &req_len
-        ) != MICROS_SPAWN_REQUEST_BUILD_OK
+        ) != SPAWN_REQUEST_BUILD_OK
         || micros_runtime_grant_create(
             vm_endpoint,
             (uintptr_t)micros_rs_test_worker_elf,
             micros_rs_test_worker_elf_size,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &active_elf_grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -173,12 +173,12 @@ static bool dep_prepare_worker_grants(
             vm_endpoint,
             (uintptr_t)dep_request_buf,
             req_len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &active_req_grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         (void)micros_runtime_grant_revoke(active_elf_grant);
-        active_elf_grant = MICROS_GRANT_NONE;
+        active_elf_grant = GRANT_NONE;
         return false;
     }
     *elf_arg_out =
@@ -192,30 +192,30 @@ static bool dep_release_worker_grants(void)
 {
     bool ok = true;
 
-    if (active_req_grant != MICROS_GRANT_NONE) {
-        if (micros_runtime_grant_revoke(active_req_grant) != MICROS_SYSCALL_ABI_OK) {
+    if (active_req_grant != GRANT_NONE) {
+        if (micros_runtime_grant_revoke(active_req_grant) != SYSCALL_ABI_OK) {
             ok = false;
         }
-        active_req_grant = MICROS_GRANT_NONE;
+        active_req_grant = GRANT_NONE;
     }
-    if (active_elf_grant != MICROS_GRANT_NONE) {
-        if (micros_runtime_grant_revoke(active_elf_grant) != MICROS_SYSCALL_ABI_OK) {
+    if (active_elf_grant != GRANT_NONE) {
+        if (micros_runtime_grant_revoke(active_elf_grant) != SYSCALL_ABI_OK) {
             ok = false;
         }
-        active_elf_grant = MICROS_GRANT_NONE;
+        active_elf_grant = GRANT_NONE;
     }
     return ok;
 }
 
 static bool dep_handle_verify(
     uint32_t msg_type,
-    micros_endpoint_t ep0,
-    micros_endpoint_t ep1
+    endpoint_t ep0,
+    endpoint_t ep1
 )
 {
     struct ds_test_reply ds_rep;
     uint8_t state = 0;
-    micros_endpoint_t ep = MICROS_ENDPOINT_NONE;
+    endpoint_t ep = ENDPOINT_NONE;
     uint32_t inst = 0;
     uint64_t cp = 0;
     uint32_t dep_count = 0;
@@ -225,7 +225,7 @@ static bool dep_handle_verify(
         /* worker_v1 RUNNING: DS published, SCHED started, RS UP notified, w1 subscribed */
         return ds_test_retrieve(&dep_ds_client, "service.worker", 0, &ds_rep)
             && ds_rep.result == DS_RESULT_OK
-            && (micros_endpoint_t)ds_rep.scalar_value == ep0
+            && (endpoint_t)ds_rep.scalar_value == ep0
             && dep_sched_query(ep0, &sched_res)
             && sched_res == SCHED_RESULT_OK
             && dep_rs_query("worker", &state, &ep, &inst, &cp, &dep_count)
@@ -241,7 +241,7 @@ static bool dep_handle_verify(
         /* worker_v2 RUNNING: stale ep0 invalidated, dead sub purged, squat state.ephemeral for Phase 3 */
         return ds_test_retrieve(&dep_ds_client, "service.worker", 0, &ds_rep)
             && ds_rep.result == DS_RESULT_OK
-            && (micros_endpoint_t)ds_rep.scalar_value == ep1
+            && (endpoint_t)ds_rep.scalar_value == ep1
             && ep1 != ep0
             && dep_sched_query(ep0, &sched_res)
             && sched_res == SCHED_RESULT_NOT_FOUND
@@ -259,7 +259,7 @@ static bool dep_handle_verify(
                 "state.ephemeral",
                 DS_TYPE_U64,
                 DS_FLAG_PUBLIC,
-                MICROS_ENDPOINT_NONE,
+                ENDPOINT_NONE,
                 UINT64_C(0xbad0bad0),
                 NULL,
                 0,
@@ -275,7 +275,7 @@ static bool dep_handle_verify(
             && ds_rep.result == DS_RESULT_NOT_FOUND
             && dep_rs_query("ephemeral", &state, &ep, &inst, &cp, &dep_count)
             && state == RS_STATE_FAILED
-            && ep == MICROS_ENDPOINT_NONE
+            && ep == ENDPOINT_NONE
             && cp == 0
             && (seen_rs_events & RS_EVENT_FAILED) != 0;
     }
@@ -285,7 +285,7 @@ static bool dep_handle_verify(
             && ds_rep.result == DS_RESULT_NOT_FOUND
             && dep_rs_query("worker", &state, &ep, &inst, &cp, &dep_count)
             && state == RS_STATE_STOPPED
-            && ep == MICROS_ENDPOINT_NONE
+            && ep == ENDPOINT_NONE
             && (seen_rs_events & RS_EVENT_DOWN) != 0;
     }
     return false;
@@ -294,8 +294,8 @@ static bool dep_handle_verify(
 void micros_service_main(void)
 {
     struct ds_test_reply ds_rep;
-    struct micros_ipc_message msg;
-    struct micros_ipc_message reply;
+    struct ipc_message msg;
+    struct ipc_message reply;
     uint32_t sub_id = 0;
 
     if (
@@ -337,12 +337,12 @@ void micros_service_main(void)
     for (;;) {
         ds_test_clear(&msg, sizeof(msg));
         if (
-            micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg)
-                != MICROS_SYSCALL_ABI_OK
+            micros_runtime_receive(ENDPOINT_ANY, &msg)
+                != SYSCALL_ABI_OK
         ) {
             __builtin_trap();
         }
-        if (msg.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
+        if (msg.type == IPC_TYPE_KERNEL_NOTIFICATION) {
             uint64_t ev = ds_test_read_u64(&msg.payload[0]);
 
             if (msg.source == dep_ds_client.ds_endpoint) {
@@ -372,10 +372,10 @@ void micros_service_main(void)
             }
             reply.type = RS_TEST_MSG_ACK;
         } else {
-            micros_endpoint_t ep0 =
-                (micros_endpoint_t)ds_test_read_u32(&msg.payload[0]);
-            micros_endpoint_t ep1 =
-                (micros_endpoint_t)ds_test_read_u32(&msg.payload[4]);
+            endpoint_t ep0 =
+                (endpoint_t)ds_test_read_u32(&msg.payload[0]);
+            endpoint_t ep1 =
+                (endpoint_t)ds_test_read_u32(&msg.payload[4]);
 
             if (!dep_handle_verify(msg.type, ep0, ep1)) {
                 __builtin_trap();
@@ -384,7 +384,7 @@ void micros_service_main(void)
         }
         if (
             micros_runtime_reply(msg.reply_token, &reply)
-                != MICROS_SYSCALL_ABI_OK
+                != SYSCALL_ABI_OK
         ) {
             __builtin_trap();
         }

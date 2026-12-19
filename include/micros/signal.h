@@ -1,5 +1,5 @@
-#ifndef MICROS_SIGNAL_H
-#define MICROS_SIGNAL_H
+#ifndef SIGNAL_H
+#define SIGNAL_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -38,23 +38,23 @@ enum {
     MICROS_SIGSYS = 31,
     MICROS_SIGRTMIN = 32,
     MICROS_SIGRTMAX = 63,
-    MICROS_SIGNAL_MIN = 1,
-    MICROS_SIGNAL_MAX = 63,
+    SIGNAL_MIN = 1,
+    SIGNAL_MAX = 63,
 };
 
-#define MICROS_SIGNAL_BIT(signo) (UINT64_C(1) << ((uint32_t)(signo) - 1U))
-#define MICROS_SIGNAL_ALL_MASK UINT64_C(0x7fffffffffffffff)
-#define MICROS_SIGNAL_UNCATCHABLE_MASK \
-    (MICROS_SIGNAL_BIT(MICROS_SIGKILL) | MICROS_SIGNAL_BIT(MICROS_SIGSTOP))
-#define MICROS_SIGNAL_STOP_MASK \
-    (MICROS_SIGNAL_BIT(MICROS_SIGSTOP) | MICROS_SIGNAL_BIT(MICROS_SIGTSTP) \
-     | MICROS_SIGNAL_BIT(MICROS_SIGTTIN) | MICROS_SIGNAL_BIT(MICROS_SIGTTOU))
+#define SIGNAL_BIT(signo) (UINT64_C(1) << ((uint32_t)(signo) - 1U))
+#define SIGNAL_ALL_MASK UINT64_C(0x7fffffffffffffff)
+#define SIGNAL_UNCATCHABLE_MASK \
+    (SIGNAL_BIT(MICROS_SIGKILL) | SIGNAL_BIT(MICROS_SIGSTOP))
+#define SIGNAL_STOP_MASK \
+    (SIGNAL_BIT(MICROS_SIGSTOP) | SIGNAL_BIT(MICROS_SIGTSTP) \
+     | SIGNAL_BIT(MICROS_SIGTTIN) | SIGNAL_BIT(MICROS_SIGTTOU))
 
-enum micros_signal_default_action {
-    MICROS_SIGNAL_DEFAULT_TERMINATE = 0,
-    MICROS_SIGNAL_DEFAULT_IGNORE = 1,
-    MICROS_SIGNAL_DEFAULT_STOP = 2,
-    MICROS_SIGNAL_DEFAULT_CONTINUE = 3,
+enum signal_default_action {
+    SIGNAL_DEFAULT_TERMINATE = 0,
+    SIGNAL_DEFAULT_IGNORE = 1,
+    SIGNAL_DEFAULT_STOP = 2,
+    SIGNAL_DEFAULT_CONTINUE = 3,
 };
 
 enum micros_sigaction_disposition {
@@ -76,8 +76,8 @@ enum micros_sigmask_how {
     MICROS_SIG_SETMASK = 3,
 };
 
-#define MICROS_SIGNAL_FRAME_MAGIC UINT64_C(0x5349474652414d45)
-#define MICROS_SIGNAL_FRAME_VERSION UINT32_C(1)
+#define SIGNAL_FRAME_MAGIC UINT64_C(0x5349474652414d45)
+#define SIGNAL_FRAME_VERSION UINT32_C(1)
 #define MICROS_FAULT_CAUSE_SIGNAL_STACK UINT32_C(0x1000000f)
 #define MICROS_FAULT_CAUSE_SYSCALL_ENTRY UINT32_C(0x10000010)
 #define MICROS_FAULT_CAUSE_SYSCALL_EXIT UINT32_C(0x10000011)
@@ -114,7 +114,7 @@ struct pm_signal_return_result {
     uint64_t reserved[2];
 };
 
-struct micros_signal_frame {
+struct signal_frame {
     uint64_t magic;
     uint32_t version;
     uint32_t signo;
@@ -144,43 +144,43 @@ _Static_assert(
     "PM signal return result offsets changed"
 );
 _Static_assert(
-    sizeof(struct micros_signal_frame) == 320
-        && sizeof(struct micros_signal_frame) % 16 == 0,
+    sizeof(struct signal_frame) == 320
+        && sizeof(struct signal_frame) % 16 == 0,
     "signal frame ABI must be 320 bytes and 16-byte aligned"
 );
 _Static_assert(
-    offsetof(struct micros_signal_frame, magic) == 0
-        && offsetof(struct micros_signal_frame, version) == 8
-        && offsetof(struct micros_signal_frame, signo) == 12
-        && offsetof(struct micros_signal_frame, saved_mask) == 16
-        && offsetof(struct micros_signal_frame, flags) == 24
-        && offsetof(struct micros_signal_frame, saved_context) == 32
-        && offsetof(struct micros_signal_frame, si_code) == 296
-        && offsetof(struct micros_signal_frame, si_pid) == 300
-        && offsetof(struct micros_signal_frame, si_uid) == 304
-        && offsetof(struct micros_signal_frame, reserved) == 308
-        && offsetof(struct micros_signal_frame, si_value) == 312,
+    offsetof(struct signal_frame, magic) == 0
+        && offsetof(struct signal_frame, version) == 8
+        && offsetof(struct signal_frame, signo) == 12
+        && offsetof(struct signal_frame, saved_mask) == 16
+        && offsetof(struct signal_frame, flags) == 24
+        && offsetof(struct signal_frame, saved_context) == 32
+        && offsetof(struct signal_frame, si_code) == 296
+        && offsetof(struct signal_frame, si_pid) == 300
+        && offsetof(struct signal_frame, si_uid) == 304
+        && offsetof(struct signal_frame, reserved) == 308
+        && offsetof(struct signal_frame, si_value) == 312,
     "signal frame offsets changed"
 );
 
-#define micros_signal_is_valid(signo) \
-    ((uint32_t)(signo) >= MICROS_SIGNAL_MIN && (uint32_t)(signo) <= MICROS_SIGNAL_MAX)
+#define signal_is_valid(signo) \
+    ((uint32_t)(signo) >= SIGNAL_MIN && (uint32_t)(signo) <= SIGNAL_MAX)
 
-#define micros_signal_is_uncatchable(signo) \
+#define signal_is_uncatchable(signo) \
     ((uint32_t)(signo) == MICROS_SIGKILL || (uint32_t)(signo) == MICROS_SIGSTOP)
 
-#define micros_signal_default_action(signo) \
+#define signal_default_action(signo) \
     (((uint32_t)(signo) == MICROS_SIGCHLD || (uint32_t)(signo) == MICROS_SIGURG \
       || (uint32_t)(signo) == MICROS_SIGWINCH) \
-         ? MICROS_SIGNAL_DEFAULT_IGNORE \
+         ? SIGNAL_DEFAULT_IGNORE \
          : (((uint32_t)(signo) == MICROS_SIGSTOP || (uint32_t)(signo) == MICROS_SIGTSTP \
              || (uint32_t)(signo) == MICROS_SIGTTIN || (uint32_t)(signo) == MICROS_SIGTTOU) \
-                ? MICROS_SIGNAL_DEFAULT_STOP \
+                ? SIGNAL_DEFAULT_STOP \
                 : ((uint32_t)(signo) == MICROS_SIGCONT \
-                       ? MICROS_SIGNAL_DEFAULT_CONTINUE \
-                       : MICROS_SIGNAL_DEFAULT_TERMINATE)))
+                       ? SIGNAL_DEFAULT_CONTINUE \
+                       : SIGNAL_DEFAULT_TERMINATE)))
 
-#define micros_signal_default_generates_core(signo) \
+#define signal_default_generates_core(signo) \
     ((uint32_t)(signo) == MICROS_SIGQUIT || (uint32_t)(signo) == MICROS_SIGILL \
      || (uint32_t)(signo) == MICROS_SIGTRAP || (uint32_t)(signo) == MICROS_SIGABRT \
      || (uint32_t)(signo) == MICROS_SIGBUS || (uint32_t)(signo) == MICROS_SIGFPE \

@@ -81,18 +81,18 @@ static bool init_harness(struct vfs_perf_harness *h)
     h->objs.threads[0].slot_state = KERNEL_OBJECT_SLOT_LIVE;
     h->objs.threads[0].runtime_flags = 0U;
     h->objs.threads[1].slot_state = KERNEL_OBJECT_SLOT_LIVE;
-    h->objs.threads[1].runtime_flags = MICROS_THREAD_RTS_IPC_RECEIVE;
+    h->objs.threads[1].runtime_flags = THREAD_RTS_IPC_RECEIVE;
 
     perf_initialize(&h->perf, UINT64_C(10000));
-    perf_record_syscall(&h->perf, 0U, MICROS_SYSCALL_ABI_CALL);
-    perf_record_syscall(&h->perf, 1U, MICROS_SYSCALL_ABI_VM_DYNAMIC);
+    perf_record_syscall(&h->perf, 0U, SYSCALL_ABI_CALL);
+    perf_record_syscall(&h->perf, 1U, SYSCALL_ABI_VM_DYNAMIC);
     perf_record_context_switch(&h->perf, 0U);
     perf_record_page_fault(&h->perf, 2U);
     perf_record_tlb_shootdown(&h->perf, 3U);
     perf_record_ext_irq(&h->perf, 0U);
     perf_record_soft_irq(&h->perf, 1U);
     perf_record_timer_tick(&h->perf, 0U, 0U, 20000U, 0x40001000U, 0x40002000U, h->vfs.application_endpoint, 0U, PERF_SAMPLE_USER);
-    perf_record_timer_tick(&h->perf, 1U, 1U, 20100U, 0x80200000U, 0U, MICROS_ENDPOINT_NONE, 0U, PERF_SAMPLE_IDLE);
+    perf_record_timer_tick(&h->perf, 1U, 1U, 20100U, 0x80200000U, 0U, ENDPOINT_NONE, 0U, PERF_SAMPLE_IDLE);
 
     h->vm_stats.version = VM_STATS_VERSION;
     h->vm_stats.size = VM_STATS_SNAPSHOT_SIZE;
@@ -130,25 +130,25 @@ static bool vfs_dispatch(
 
 static bool add_grant(
     struct vfs_perf_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const void *data,
     size_t len,
     uint32_t perm,
-    micros_grant_t *out
+    grant_t *out
 )
 {
-    micros_grant_t g = vfs_test_fixture_add_application_grant(
+    grant_t g = vfs_test_fixture_add_application_grant(
         &h->vfs.fixture, ep, perm, (const uint8_t *)data, len
     );
 
-    CHECK(g != MICROS_GRANT_NONE);
+    CHECK(g != GRANT_NONE);
     *out = g;
     return true;
 }
 
 static bool dispatch_path_req(
     struct vfs_perf_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint32_t msg_type,
     const char *path,
     uint32_t open_flags,
@@ -157,10 +157,10 @@ static bool dispatch_path_req(
 )
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, msg_type);
-    micros_grant_t g = MICROS_GRANT_NONE;
+    grant_t g = GRANT_NONE;
     size_t plen = strlen(path) + 1U;
 
-    CHECK(add_grant(h, ep, path, plen, MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(h, ep, path, plen, GRANT_PERMISSION_READ, &g));
     req.source = ep;
     req.grant = g;
     req.path_length = (uint32_t)plen;
@@ -173,7 +173,7 @@ static bool dispatch_path_req(
 
 static bool read_proc_chunks(
     struct vfs_perf_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const char *path,
     size_t chunk_size,
     char *out,
@@ -190,9 +190,9 @@ static bool read_proc_chunks(
     size_t off = 0U;
 
     for (;;) {
-        micros_grant_t g = MICROS_GRANT_NONE;
+        grant_t g = GRANT_NONE;
 
-        CHECK(add_grant(h, ep, NULL, chunk_size, MICROS_GRANT_PERMISSION_WRITE, &g));
+        CHECK(add_grant(h, ep, NULL, chunk_size, GRANT_PERMISSION_WRITE, &g));
         req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_READ);
         req.source = ep;
         req.descriptor = fd;
@@ -224,21 +224,21 @@ static bool read_proc_chunks(
 
 static bool write_ctl(
     struct vfs_perf_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const char *cmd,
     enum micros_vfs_result expect_res
 )
 {
     struct vfs_request req;
     struct vfs_result_action act;
-    micros_grant_t g = MICROS_GRANT_NONE;
+    grant_t g = GRANT_NONE;
     size_t len = strlen(cmd);
 
     CHECK(dispatch_path_req(h, ep, VFS_MESSAGE_OPEN, "/proc/perf/ctl", VFS_OPEN_WRITE, 0U, &act));
     CHECK(act.result == VFS_RESULT_OK);
     uint32_t fd = act.descriptor;
 
-    CHECK(add_grant(h, ep, cmd, len, MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(h, ep, cmd, len, GRANT_PERMISSION_READ, &g));
     req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_WRITE);
     req.source = ep;
     req.descriptor = fd;
@@ -297,8 +297,8 @@ static bool test_proc_telemetry_security_and_streaming(void)
     struct vfs_request req;
     char text[8192];
     size_t len = 0U;
-    micros_endpoint_t root_ep;
-    micros_endpoint_t user_ep = (micros_endpoint_t)((1U << MICROS_ENDPOINT_SLOT_BITS) | 12U);
+    endpoint_t root_ep;
+    endpoint_t user_ep = (endpoint_t)((1U << ENDPOINT_SLOT_BITS) | 12U);
     enum vfs_trusted_result trusted = VFS_TRUSTED_OK;
 
     CHECK(init_harness(&h));
@@ -370,9 +370,9 @@ static bool test_proc_telemetry_security_and_streaming(void)
           && act.result == VFS_RESULT_OK);
     uint32_t sfd = act.descriptor;
     h.vfs.state.processes[root_slot].euid = 1000U;
-    micros_grant_t g = MICROS_GRANT_NONE;
+    grant_t g = GRANT_NONE;
 
-    CHECK(add_grant(&h, root_ep, NULL, 128U, MICROS_GRANT_PERMISSION_WRITE, &g));
+    CHECK(add_grant(&h, root_ep, NULL, 128U, GRANT_PERMISSION_WRITE, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_READ);
     req.source = root_ep;
     req.descriptor = sfd;
@@ -400,7 +400,7 @@ static bool test_proc_telemetry_security_and_streaming(void)
     CHECK(write_ctl(&h, root_ep, "start period=1 pid=20 mode=user\n", VFS_RESULT_OK));
     CHECK(h.perf.sampler_enabled == 1U && h.perf.sampler_target_endpoint == user_ep);
     CHECK(write_ctl(&h, root_ep, "start period=1 pid=0 mode=all\n", VFS_RESULT_OK));
-    CHECK(h.perf.sampler_target_endpoint == MICROS_ENDPOINT_ANY);
+    CHECK(h.perf.sampler_target_endpoint == ENDPOINT_ANY);
 
     /* Record 50 samples (> MICROS_PERF_DRAIN_MAX=32) across 4 harts */
     for (uint32_t i = 0U; i < 50U; ++i) {
@@ -450,7 +450,7 @@ static bool test_proc_telemetry_security_and_streaming(void)
           && act.result == VFS_RESULT_BUSY);
 
     /* Read 10 bytes mid-line, issue reset via /proc/perf/ctl -> next read returns 0 (EOF) */
-    CHECK(add_grant(&h, root_ep, NULL, 10U, MICROS_GRANT_PERMISSION_WRITE, &g));
+    CHECK(add_grant(&h, root_ep, NULL, 10U, GRANT_PERMISSION_WRITE, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_READ);
     req.source = root_ep;
     req.descriptor = sfd1;
@@ -462,7 +462,7 @@ static bool test_proc_telemetry_security_and_streaming(void)
     CHECK(write_ctl(&h, root_ep, "reset\n", VFS_RESULT_OK));
     perf_record_timer_tick(&h.perf, 0U, 0U, 41000U, 0x40001004U, 0x40002004U, root_ep, 0U, PERF_SAMPLE_USER);
 
-    CHECK(add_grant(&h, root_ep, NULL, 64U, MICROS_GRANT_PERMISSION_WRITE, &g));
+    CHECK(add_grant(&h, root_ep, NULL, 64U, GRANT_PERMISSION_WRITE, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_READ);
     req.source = root_ep;
     req.descriptor = sfd1;
@@ -500,9 +500,9 @@ static bool test_proc_telemetry_security_and_streaming(void)
         &h.vfs.state, root_slot, NULL, (const uint8_t *)"/proc/perf/samples", 19U
     ));
     {
-        micros_grant_t ag = MICROS_GRANT_NONE;
+        grant_t ag = GRANT_NONE;
 
-        CHECK(add_grant(&h, root_ep, "ctl", 4U, MICROS_GRANT_PERMISSION_READ, &ag));
+        CHECK(add_grant(&h, root_ep, "ctl", 4U, GRANT_PERMISSION_READ, &ag));
         req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_ACCESS);
         req.source = root_ep;
         req.grant = ag;
@@ -513,7 +513,7 @@ static bool test_proc_telemetry_security_and_streaming(void)
         CHECK(vfs_dispatch(&h, &req, &act) && act.result == VFS_RESULT_ACCESS);
         CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, ag));
 
-        CHECK(add_grant(&h, root_ep, "samples", 8U, MICROS_GRANT_PERMISSION_READ, &ag));
+        CHECK(add_grant(&h, root_ep, "samples", 8U, GRANT_PERMISSION_READ, &ag));
         req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_ACCESS);
         req.source = root_ep;
         req.grant = ag;

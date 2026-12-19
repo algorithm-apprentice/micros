@@ -47,7 +47,7 @@ struct vfs_virt_path {
     uint8_t kind;
     uint8_t virt_subkind;
     uint16_t special;
-    micros_endpoint_t proc_endpoint;
+    endpoint_t proc_endpoint;
 };
 
 static bool bytes_eq_lit(const uint8_t *buf, size_t len, const char *lit)
@@ -216,7 +216,7 @@ static bool parse_u64_strict(const uint8_t *buf, size_t len, uint64_t *out)
 
 const struct vfs_process_record *vfs_virt_lookup_live_proc_by_endpoint(
     const struct micros_vfs_state *state,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     size_t *slot_out
 )
 {
@@ -225,7 +225,7 @@ const struct vfs_process_record *vfs_virt_lookup_live_proc_by_endpoint(
     if (state == NULL || !vfs_endpoint_is_canonical(ep)) {
         return NULL;
     }
-    slot = (size_t)(ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
+    slot = (size_t)(ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U));
     if (
         slot >= VFS_PROCESS_CAPACITY
         || state->processes[slot].state != VFS_PROCESS_ACTIVE
@@ -266,7 +266,7 @@ bool vfs_virt_find_process_by_pid(
     const struct micros_vfs_state *state,
     size_t caller_slot,
     uint64_t pid,
-    micros_endpoint_t *ep_out
+    endpoint_t *ep_out
 )
 {
     if (state == NULL || pid == 0) {
@@ -343,7 +343,7 @@ static bool resolve_anchor(
     const struct vfs_request *request,
     const uint8_t *path,
     enum virt_walk_state *st_out,
-    micros_endpoint_t *ep_out,
+    endpoint_t *ep_out,
     bool *from_virt_dirfd_out
 )
 {
@@ -440,7 +440,7 @@ static void parse_virtual_path(
 {
     enum virt_walk_state st;
     uint16_t node_id = 0;
-    micros_endpoint_t target_ep = 0;
+    endpoint_t target_ep = 0;
     bool from_virt_dirfd = false;
     size_t len;
     size_t i = 0;
@@ -1556,7 +1556,7 @@ static uint32_t virtual_mode(uint8_t kind, uint8_t subkind, uint16_t special)
 }
 
 static uint64_t virtual_inode(
-    uint8_t kind, uint8_t subkind, uint16_t special, micros_endpoint_t ep
+    uint8_t kind, uint8_t subkind, uint16_t special, endpoint_t ep
 )
 {
     if (kind == VFS_OBJECT_CHARDEV) {
@@ -1575,38 +1575,38 @@ static uint64_t virtual_inode(
         return UINT64_C(0x00001400) + (uint64_t)special;
     }
     if (subkind == VFS_VIRT_SUB_PID_DIR) {
-        uint64_t gen = (uint64_t)(ep >> MICROS_ENDPOINT_SLOT_BITS);
-        uint64_t slot = (uint64_t)(ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
+        uint64_t gen = (uint64_t)(ep >> ENDPOINT_SLOT_BITS);
+        uint64_t slot = (uint64_t)(ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U));
 
         return ((gen != 0 ? gen : UINT64_C(1)) << 32) | (UINT64_C(0x7f000100) + slot);
     }
     if (subkind == VFS_VIRT_SUB_PID_STATUS) {
-        uint64_t gen = (uint64_t)(ep >> MICROS_ENDPOINT_SLOT_BITS);
-        uint64_t slot = (uint64_t)(ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
+        uint64_t gen = (uint64_t)(ep >> ENDPOINT_SLOT_BITS);
+        uint64_t slot = (uint64_t)(ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U));
 
         return ((gen != 0 ? gen : UINT64_C(1)) << 32) | (UINT64_C(0x7f000200) + slot);
     }
     if (subkind == VFS_VIRT_SUB_PID_LIMITS) {
-        uint64_t gen = (uint64_t)(ep >> MICROS_ENDPOINT_SLOT_BITS);
-        uint64_t slot = (uint64_t)(ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
+        uint64_t gen = (uint64_t)(ep >> ENDPOINT_SLOT_BITS);
+        uint64_t slot = (uint64_t)(ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U));
 
         return ((gen != 0 ? gen : UINT64_C(1)) << 32) | (UINT64_C(0x7f000300) + slot);
     }
     if (subkind == VFS_VIRT_SUB_PID_MAPS) {
-        uint64_t gen = (uint64_t)(ep >> MICROS_ENDPOINT_SLOT_BITS);
-        uint64_t slot = (uint64_t)(ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
+        uint64_t gen = (uint64_t)(ep >> ENDPOINT_SLOT_BITS);
+        uint64_t slot = (uint64_t)(ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U));
 
         return ((gen != 0 ? gen : UINT64_C(1)) << 32) | (UINT64_C(0x7f000400) + slot);
     }
     if (subkind == VFS_VIRT_SUB_PID_NS) {
-        uint64_t gen = (uint64_t)(ep >> MICROS_ENDPOINT_SLOT_BITS);
-        uint64_t slot = (uint64_t)(ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
+        uint64_t gen = (uint64_t)(ep >> ENDPOINT_SLOT_BITS);
+        uint64_t slot = (uint64_t)(ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U));
 
         return ((gen != 0 ? gen : UINT64_C(1)) << 32) | (UINT64_C(0x7f000500) + slot);
     }
     if (subkind == VFS_VIRT_SUB_PID_CGROUP) {
-        uint64_t gen = (uint64_t)(ep >> MICROS_ENDPOINT_SLOT_BITS);
-        uint64_t slot = (uint64_t)(ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
+        uint64_t gen = (uint64_t)(ep >> ENDPOINT_SLOT_BITS);
+        uint64_t slot = (uint64_t)(ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U));
 
         return ((gen != 0 ? gen : UINT64_C(1)) << 32) | (UINT64_C(0x7f000600) + slot);
     }
@@ -2094,7 +2094,7 @@ void vfs_virtual_fstat(
 {
     bool is_blk = vfs_blk_open_file_is_blkdev(file);
     uint16_t sp = (file->virt_subkind == VFS_VIRT_SUB_NONE || is_blk) ? file->special : 0;
-    micros_endpoint_t ep = (file->virt_subkind != VFS_VIRT_SUB_NONE && !is_blk)
+    endpoint_t ep = (file->virt_subkind != VFS_VIRT_SUB_NONE && !is_blk)
         ? file->proc_endpoint : 0;
 
     action->mode = virtual_mode(file->kind, file->virt_subkind, sp);
@@ -2241,7 +2241,7 @@ enum micros_vfs_result vfs_virtual_seek(
             break;
         }
         uint16_t sp = file->virt_subkind == VFS_VIRT_SUB_NONE ? file->special : 0;
-        micros_endpoint_t ep = file->virt_subkind != VFS_VIRT_SUB_NONE ? file->proc_endpoint : 0;
+        endpoint_t ep = file->virt_subkind != VFS_VIRT_SUB_NONE ? file->proc_endpoint : 0;
 
         base = (int64_t)vfs_proc_sys_format_file(
             state, process_slot, file->virt_subkind, sp, ep, io,
@@ -2645,7 +2645,7 @@ static enum vfs_core_error handle_virtual_getdents(
 
     if (request->count > 0) {
         if (vfs_validate_application_range(
-                request, io, MICROS_GRANT_PERMISSION_WRITE, &result
+                request, io, GRANT_PERMISSION_WRITE, &result
             ) != VFS_CORE_OK) {
             return VFS_CORE_ERROR_INVARIANT;
         }
@@ -2738,13 +2738,13 @@ static enum vfs_core_error handle_virtual_file_read(
 {
     enum micros_vfs_result result = VFS_RESULT_OK;
     uint16_t sp = open_file->virt_subkind == VFS_VIRT_SUB_NONE ? open_file->special : 0;
-    micros_endpoint_t ep = open_file->virt_subkind != VFS_VIRT_SUB_NONE
+    endpoint_t ep = open_file->virt_subkind != VFS_VIRT_SUB_NONE
         ? open_file->proc_endpoint : 0;
     size_t len;
     size_t copied = 0;
 
     if (vfs_validate_application_range(
-            request, io, MICROS_GRANT_PERMISSION_WRITE, &result
+            request, io, GRANT_PERMISSION_WRITE, &result
         ) != VFS_CORE_OK) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -2935,7 +2935,7 @@ enum vfs_core_error vfs_virtual_transfer(
         return handle_virtual_file_read(state, process_slot, open_file, request, io, action);
     }
     uint32_t perm = request->type == VFS_MESSAGE_READ
-        ? MICROS_GRANT_PERMISSION_WRITE : MICROS_GRANT_PERMISSION_READ;
+        ? GRANT_PERMISSION_WRITE : GRANT_PERMISSION_READ;
 
     if (vfs_validate_application_range(request, io, perm, &result) != VFS_CORE_OK) {
         return VFS_CORE_ERROR_INVARIANT;

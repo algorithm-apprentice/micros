@@ -38,7 +38,7 @@ static bool process_is_empty(const struct micros_process *process)
         && process->sole_thread.slot == 0
         && process->sole_thread.generation == 0
         && process->address_space_root == 0
-        && process->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+        && process->primary_endpoint == PROCESS_ENDPOINT_NONE
         && process->privilege_profile == 0
         && !process->endpoint_lifecycle_consumed
     );
@@ -72,17 +72,17 @@ bool pm_control_runtime_endpoint_slot_is_empty(
     uint16_t slot
 )
 {
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
 
-    if (registry == NULL || grants == NULL || slot >= MICROS_PROCESS_CAPACITY) {
+    if (registry == NULL || grants == NULL || slot >= PROCESS_CAPACITY) {
         return false;
     }
     endpoint = &registry->endpoints[slot];
-    return endpoint->state == MICROS_ENDPOINT_STATE_FREE
+    return endpoint->state == ENDPOINT_STATE_FREE
         && bytes_are_zero((const unsigned char *)endpoint + sizeof(endpoint->state),
                           sizeof(*endpoint) - sizeof(endpoint->state))
-        && grants->participants[slot].endpoint == MICROS_ENDPOINT_NONE
-        && grants->participants[slot].head == MICROS_GRANT_NONE;
+        && grants->participants[slot].endpoint == ENDPOINT_NONE
+        && grants->participants[slot].head == GRANT_NONE;
 }
 
 bool pm_control_runtime_slot_is_empty(
@@ -150,7 +150,7 @@ enum pm_control_error pm_control_runtime_validate_active_mapping(
         || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || !vm_handoff_selected_record_is_valid(vm, handle.slot)
-        || micros_process_resolve(objects, handle, &process) != KERNEL_OBJECT_OK) {
+        || process_resolve(objects, handle, &process) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     record = &vm->mappings[handle.slot];
@@ -182,7 +182,7 @@ static bool frozen_vm_reservation_relation_is_valid(
             vm->load.process,
             state->reserved_process
         )
-        || state->reserved_process.slot >= MICROS_PROCESS_CAPACITY
+        || state->reserved_process.slot >= PROCESS_CAPACITY
     ) {
         return false;
     }
@@ -199,7 +199,7 @@ static bool frozen_vm_reservation_relation_is_valid(
         || process->sole_thread.generation != 0
         || process->address_space_root
             != record->root_physical_address
-        || process->primary_endpoint != MICROS_PROCESS_ENDPOINT_NONE
+        || process->primary_endpoint != PROCESS_ENDPOINT_NONE
         || process->privilege_profile != 0
         || process->endpoint_lifecycle_consumed
         || frame_ownership_count_process(
@@ -350,7 +350,7 @@ static bool loading_vm_reservation_relation_is_valid(
             vm->load.process,
             state->reserved_process
         )
-        || state->reserved_process.slot >= MICROS_PROCESS_CAPACITY
+        || state->reserved_process.slot >= PROCESS_CAPACITY
     ) {
         return false;
     }
@@ -379,7 +379,7 @@ static bool activated_pending_vm_load_relation_is_valid(
         || vm->load.phase != VM_LOAD_PHASE_FROZEN
         || vm->load.process_reservation_token
             != state->last_transaction
-        || vm->load.process.slot >= MICROS_PROCESS_CAPACITY
+        || vm->load.process.slot >= PROCESS_CAPACITY
     ) {
         return false;
     }
@@ -558,7 +558,7 @@ static bool active_vm_load_matches_reservation(
             vm->load.process,
             state->reserved_process
         )
-        || state->reserved_process.slot >= MICROS_PROCESS_CAPACITY
+        || state->reserved_process.slot >= PROCESS_CAPACITY
     ) {
         return false;
     }
@@ -596,7 +596,7 @@ static bool exec_vm_state_relation_is_valid(
         state->exec.phase == PM_CONTROL_EXEC_NONE
         || vm == NULL
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
-        || micros_process_resolve(objects, state->exec.caller, &caller) != KERNEL_OBJECT_OK
+        || process_resolve(objects, state->exec.caller, &caller) != KERNEL_OBJECT_OK
         || !vm_handoff_selected_record_is_valid(vm, state->exec.caller.slot)
     ) {
         return false;
@@ -707,7 +707,7 @@ pm_control_runtime_validate_reservation(
     if (state->active_transaction == 0) {
         if (state->exit.phase != PM_CONTROL_EXIT_NONE) {
             if (
-                micros_process_resolve(
+                process_resolve(
                     objects,
                     state->exit.process,
                     &process
@@ -738,7 +738,7 @@ pm_control_runtime_validate_reservation(
             : PM_CONTROL_ERROR_INVARIANT;
     }
     if (
-        micros_process_resolve(
+        process_resolve(
             objects,
             state->reserved_process,
             &process
@@ -811,7 +811,7 @@ enum pm_control_error pm_control_runtime_validate_vm_reservation(
 
     if (state == NULL || objects == NULL || ownership == NULL || vm == NULL
         || pm_control_state_validate(state) != PM_CONTROL_OK
-        || micros_process_resolve(objects, state->process, &process) != KERNEL_OBJECT_OK
+        || process_resolve(objects, state->process, &process) != KERNEL_OBJECT_OK
         || frame_ownership_validate_metadata(ownership) != FRAME_OWNERSHIP_OK
         || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF) {
@@ -819,7 +819,7 @@ enum pm_control_error pm_control_runtime_validate_vm_reservation(
     }
     if (state->active_transaction == 0) {
         if (state->exit.phase != PM_CONTROL_EXIT_NONE) {
-            return micros_process_resolve(objects, state->exit.process, &process) == KERNEL_OBJECT_OK
+            return process_resolve(objects, state->exit.process, &process) == KERNEL_OBJECT_OK
                 && pm_control_validate_vm_objects(state, objects) == PM_CONTROL_OK
                 && vm_handoff_selected_record_is_valid(vm, state->exit.process.slot)
                 && exit_vm_state_relation_is_valid(state, process, ownership, vm)
@@ -829,7 +829,7 @@ enum pm_control_error pm_control_runtime_validate_vm_reservation(
             || activated_pending_vm_load_relation_is_valid(state, vm)
             ? PM_CONTROL_OK : PM_CONTROL_ERROR_INVARIANT;
     }
-    if (micros_process_resolve(objects, state->reserved_process, &process) != KERNEL_OBJECT_OK) {
+    if (process_resolve(objects, state->reserved_process, &process) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     if (state->exec.phase != PM_CONTROL_EXEC_NONE) {

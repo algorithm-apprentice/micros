@@ -37,7 +37,7 @@ static bool process_has_no_thread(
 {
     size_t index;
 
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         const struct micros_thread *thread = &objects->threads[index];
 
         if (
@@ -65,7 +65,7 @@ static bool bytes_are_zero(const void *storage, size_t size)
 }
 
 struct pm_report_authority {
-    const struct micros_bootstrap_control_state *bootstrap;
+    const struct bootstrap_control_state *bootstrap;
     const struct vm_handoff_state *handoff;
     const struct pm_control_state *control;
     const struct micros_frame_ownership *ownership;
@@ -82,8 +82,8 @@ static struct pm_report_authority acquire_report_authority(void)
     authority.handoff = vm_handoff_runtime_state();
     authority.control = pm_control_runtime_state();
     authority.ownership = frame_ownership_runtime_ledger();
-    authority.registry = micros_ipc_runtime_registry();
-    authority.grants = micros_grant_runtime_registry();
+    authority.registry = ipc_runtime_registry();
+    authority.grants = grant_runtime_registry();
     authority.objects = kernel_object_runtime_registry();
     return authority;
 }
@@ -104,7 +104,7 @@ static bool report_fault_and_authority_are_valid(const struct pm_report_authorit
         || frame->sepc != micros_pm_service_test_report_address
         || frame->a0 != PM_TEST_REPORT_MAGIC
         || frame->a1 != UINT64_C(1)
-        || authority->bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || authority->bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || authority->handoff->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || authority->ownership->phase
             != FRAME_OWNERSHIP_PHASE_HANDED_OFF
@@ -147,12 +147,12 @@ static bool report_execution_resources_are_clear(const struct pm_report_authorit
         || authority->objects->processes[consumed.slot].live_thread_count != 0
         || authority->objects->processes[consumed.slot].address_space_root != 0
         || authority->objects->processes[consumed.slot].primary_endpoint
-            != MICROS_PROCESS_ENDPOINT_NONE
+            != PROCESS_ENDPOINT_NONE
         || authority->objects->processes[consumed.slot].privilege_profile != 0
         || authority->objects->processes[consumed.slot]
             .endpoint_lifecycle_consumed
         || authority->registry->endpoints[consumed.slot].state
-            != MICROS_ENDPOINT_STATE_FREE
+            != ENDPOINT_STATE_FREE
         || !bytes_are_zero(
             (const uint8_t *)&authority->registry->endpoints[consumed.slot]
                 + sizeof(authority->registry->endpoints[consumed.slot].state),
@@ -180,10 +180,10 @@ static bool report_generation_and_frames_are_valid(const struct pm_report_author
             &frame_count
         ) != FRAME_OWNERSHIP_OK
         || frame_count != 0
-        || micros_process_resolve(authority->objects, consumed, &stale)
+        || process_resolve(authority->objects, consumed, &stale)
             != KERNEL_OBJECT_ERROR_STALE
         || stale != NULL
-        || micros_process_next_generation(
+        || process_next_generation(
             consumed.slot,
             consumed.generation,
             &next_generation
@@ -195,8 +195,8 @@ static bool report_generation_and_frames_are_valid(const struct pm_report_author
 static bool report_runtime_and_current_thread_are_valid(const struct pm_report_authority *authority, struct micros_thread_handle *current)
 {
     return !(
-        micros_bootstrap_runtime_validate()
-            != MICROS_BOOTSTRAP_OK
+        bootstrap_runtime_validate()
+            != BOOTSTRAP_OK
         || vm_handoff_runtime_validate(
             authority->bootstrap,
             authority->registry,
@@ -207,7 +207,7 @@ static bool report_runtime_and_current_thread_are_valid(const struct pm_report_a
             authority->registry,
             authority->objects
         ) != PM_CONTROL_OK
-        || micros_grant_runtime_validate() != MICROS_GRANT_OK
+        || grant_runtime_validate() != GRANT_OK
         || hart_current_thread(
             authority->objects,
             kernel_object_runtime_boot_hart_handle(),
@@ -223,10 +223,10 @@ static void validate_report_current_and_readiness(
     struct micros_trap_frame *frame
 )
 {
-    const struct micros_bootstrap_binding *pm;
+    const struct bootstrap_binding *pm;
     size_t index;
 
-    pm = micros_bootstrap_control_find_binding(
+    pm = bootstrap_control_find_binding(
         authority->bootstrap,
         MICROS_PM_TEST_PM_SERVICE_ID
     );
@@ -240,7 +240,7 @@ static void validate_report_current_and_readiness(
     for (index = 0; index < authority->bootstrap->entry_count; ++index) {
         if (
             authority->bootstrap->transitions.entries[index].state
-                != MICROS_BOOTSTRAP_SERVICE_READY
+                != BOOTSTRAP_SERVICE_READY
         ) {
             test_failure(hart, frame, "pm-service-test-readiness");
         }

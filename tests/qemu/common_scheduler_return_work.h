@@ -26,7 +26,7 @@ bool micros_obj02_return_report(void);
 #define MICROS_OBJ02_RETURN_END(selected) micros_obj02_return_end((selected))
 #define MICROS_OBJ02_RETURN_CANCEL() micros_obj02_return_cancel()
 #define MICROS_OBJ02_VALIDATE_CONTEXT(thread, context) \
-    (micros_obj02_return_validation(), micros_user_execution_validate_context((thread), (context)))
+    (micros_obj02_return_validation(), user_execution_validate_context((thread), (context)))
 
 #else
 
@@ -34,7 +34,7 @@ bool micros_obj02_return_report(void);
 #define MICROS_OBJ02_RETURN_END(selected) ((void)0)
 #define MICROS_OBJ02_RETURN_CANCEL() ((void)0)
 #define MICROS_OBJ02_VALIDATE_CONTEXT(thread, context) \
-    micros_user_execution_validate_context((thread), (context))
+    user_execution_validate_context((thread), (context))
 
 #endif
 

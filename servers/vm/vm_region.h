@@ -128,7 +128,7 @@ struct vm_process_dynamic {
 };
 
 struct micros_vm_region_store {
-    struct vm_process_dynamic processes[MICROS_PROCESS_CAPACITY];
+    struct vm_process_dynamic processes[PROCESS_CAPACITY];
     struct vm_region_node regions[VM_REGION_CAPACITY];
     struct vm_phys_block phys_blocks[VM_PHYS_BLOCK_CAPACITY];
     struct vm_resident_page_node pages[VM_RESIDENT_PAGE_CAPACITY];

@@ -72,7 +72,7 @@ uint32_t pm_control_execution_test_process_endpoint(
 )
 {
     return (
-        process.generation << MICROS_ENDPOINT_SLOT_BITS
+        process.generation << ENDPOINT_SLOT_BITS
     ) | process.slot;
 }
 
@@ -275,22 +275,22 @@ static bool initialize_object_and_memory_fixture(
             1,
             1
         ) == KERNEL_OBJECT_OK
-        && micros_process_create_at(
+        && process_create_at(
             &context->objects,
             0,
             &process
         ) == KERNEL_OBJECT_OK
-        && micros_process_create_at(
+        && process_create_at(
             &context->objects,
             1,
             vm_process
         ) == KERNEL_OBJECT_OK
-        && micros_process_create_at(
+        && process_create_at(
             &context->objects,
             2,
             pm_process
         ) == KERNEL_OBJECT_OK
-        && micros_thread_create(
+        && thread_create(
             &context->objects,
             *pm_process,
             pm_thread
@@ -314,11 +314,11 @@ static bool initialize_object_and_memory_fixture(
         && frame_ownership_complete_handoff(
             &context->ownership
         ) == FRAME_OWNERSHIP_OK
-        && micros_endpoint_registry_initialize(
+        && endpoint_registry_initialize(
             &context->endpoints,
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
@@ -333,24 +333,24 @@ static bool initialize_pm_fixture(
     uint32_t endpoint;
 
     EXPECT_TRUE(
-        micros_endpoint_reserve(
+        endpoint_reserve(
             &context->endpoints,
             &context->objects,
             pm_process,
             &endpoint
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
         && endpoint == pm_control_execution_test_process_endpoint(pm_process)
-        && micros_endpoint_install_profile(
+        && endpoint_install_profile(
             &context->endpoints,
             &context->objects,
             pm_process,
             MICROS_PRIVILEGE_PROFILE_PM
-        ) == MICROS_ENDPOINT_OK
-        && micros_endpoint_activate(
+        ) == ENDPOINT_OK
+        && endpoint_activate(
             &context->endpoints,
             &context->objects,
             endpoint
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
         && pm_control_state_prepare(
             &context->control,
             3,
@@ -568,19 +568,19 @@ bool pm_control_execution_test_block_child_in_exit_call(
     if (hart->ready_count > 0) {
         --hart->ready_count;
     }
-    thread->runtime_flags = MICROS_THREAD_RTS_IPC_REPLY;
+    thread->runtime_flags = THREAD_RTS_IPC_REPLY;
     thread->ipc_receive_buffer = MICROS_APPLICATION_STACK_BASE;
     thread->ipc_reply_token = ipc_fixture_next_token(context->endpoints.last_reply_token, thread_handle.slot);
     thread->ipc_reply_callee = context->pm_endpoint;
-    thread->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED;
+    thread->ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
     thread->ipc_request_receiver = (struct micros_thread_handle){0, 0};
     context->endpoints.last_reply_token = thread->ipc_reply_token;
     return (
         kernel_objects_validate(&context->objects)
             == KERNEL_OBJECT_OK
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &context->endpoints,
             &context->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
 }

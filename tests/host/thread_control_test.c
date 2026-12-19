@@ -19,135 +19,135 @@
 
 static int test_decode_all_commands(void)
 {
-    struct micros_syscall_arguments args;
-    struct micros_thread_control_request req;
+    struct syscall_arguments args;
+    struct thread_control_request req;
 
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_THREAD_CONTROL;
+    args.a7 = SYSCALL_ABI_THREAD_CONTROL;
 
     /* CREATE valid & invalid */
-    args.a0 = MICROS_THREAD_CONTROL_CREATE;
+    args.a0 = THREAD_CONTROL_CREATE;
     args.a1 = 0x40001000ULL;
     args.a2 = 0x50010000ULL;
     args.a3 = 0xdeadbeefULL;
     args.a4 = 0x50002000ULL;
     args.a5 = 0x50003000ULL;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
-    CHECK(req.command == MICROS_THREAD_CONTROL_CREATE);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_OK);
+    CHECK(req.command == THREAD_CONTROL_CREATE);
     CHECK(req.entry_pc == args.a1 && req.stack_top == args.a2);
     CHECK(req.arg0 == args.a3 && req.tp_value == args.a4 && req.output_address == args.a5);
 
     args.a2 = 0x50010008ULL; /* unaligned stack */
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
     args.a2 = 0x50010000ULL;
     args.a1 = 0x40001001ULL; /* odd PC */
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
     args.a1 = 0x40001000ULL;
     args.a5 = 0x50003004ULL; /* unaligned token_out */
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
     args.a5 = 0ULL;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_OK);
     args.a6 = 1ULL;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
 
     /* EXIT */
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_THREAD_CONTROL;
-    args.a0 = MICROS_THREAD_CONTROL_EXIT;
+    args.a7 = SYSCALL_ABI_THREAD_CONTROL;
+    args.a0 = THREAD_CONTROL_EXIT;
     args.a1 = 0x50001004ULL;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_OK);
     CHECK(req.clear_tid_address == 0x50001004ULL);
     args.a1 = 0x50001002ULL;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
 
     /* YIELD */
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_THREAD_CONTROL;
-    args.a0 = MICROS_THREAD_CONTROL_YIELD;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
+    args.a7 = SYSCALL_ABI_THREAD_CONTROL;
+    args.a0 = THREAD_CONTROL_YIELD;
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_OK);
     args.a1 = 1ULL;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
 
     /* FUTEX_WAIT */
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_THREAD_CONTROL;
-    args.a0 = MICROS_THREAD_CONTROL_FUTEX_WAIT;
+    args.a7 = SYSCALL_ABI_THREAD_CONTROL;
+    args.a0 = THREAD_CONTROL_FUTEX_WAIT;
     args.a1 = 0x50002000ULL;
     args.a2 = 42ULL;
     args.a3 = 1000000ULL;
     args.a4 = FUTEX_SHARED;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_OK);
     CHECK(req.futex_uaddr == args.a1 && req.futex_expected == 42U);
     CHECK(req.futex_timeout_ns == 1000000ULL && req.futex_flags == FUTEX_SHARED);
     args.a4 = 2ULL; /* unknown flag */
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
     args.a4 = 0ULL;
     args.a2 = UINT64_C(1) << 32; /* > UINT32_MAX */
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
 
     /* FUTEX_WAKE */
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_THREAD_CONTROL;
-    args.a0 = MICROS_THREAD_CONTROL_FUTEX_WAKE;
+    args.a7 = SYSCALL_ABI_THREAD_CONTROL;
+    args.a0 = THREAD_CONTROL_FUTEX_WAKE;
     args.a1 = 0x50002000ULL;
     args.a2 = 1ULL;
     args.a3 = FUTEX_PRIVATE;
     args.a4 = 0x50002010ULL;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_OK);
     CHECK(req.futex_max_wake == 1U && req.output_address == 0x50002010ULL);
     args.a4 = 0x50002012ULL;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
 
     /* SELF, TERMINATE_SIBLINGS, INTERRUPT */
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_THREAD_CONTROL;
-    args.a0 = MICROS_THREAD_CONTROL_SELF;
+    args.a7 = SYSCALL_ABI_THREAD_CONTROL;
+    args.a0 = THREAD_CONTROL_SELF;
     args.a1 = 0x50004000ULL;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_OK);
     args.a1 = 0x50004004ULL;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
 
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_THREAD_CONTROL;
-    args.a0 = MICROS_THREAD_CONTROL_TERMINATE_SIBLINGS;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
+    args.a7 = SYSCALL_ABI_THREAD_CONTROL;
+    args.a0 = THREAD_CONTROL_TERMINATE_SIBLINGS;
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_OK);
 
-    args.a0 = MICROS_THREAD_CONTROL_INTERRUPT;
-    args.a1 = micros_thread_token_encode(3U, 7U);
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
-    CHECK(micros_thread_token_slot(req.target_thread_token) == 3U);
-    CHECK(micros_thread_token_generation(req.target_thread_token) == 7U);
-    args.a1 = (UINT64_C(1) << 48) | micros_thread_token_encode(3U, 7U);
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    args.a0 = THREAD_CONTROL_INTERRUPT;
+    args.a1 = thread_token_encode(3U, 7U);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_OK);
+    CHECK(thread_token_slot(req.target_thread_token) == 3U);
+    CHECK(thread_token_generation(req.target_thread_token) == 7U);
+    args.a1 = (UINT64_C(1) << 48) | thread_token_encode(3U, 7U);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
     args.a1 = 0ULL;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
 
     /* CPUTIME */
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_THREAD_CONTROL;
-    args.a0 = MICROS_THREAD_CONTROL_CPUTIME;
+    args.a7 = SYSCALL_ABI_THREAD_CONTROL;
+    args.a0 = THREAD_CONTROL_CPUTIME;
     args.a1 = 0ULL; /* self */
     args.a2 = 0x50004000ULL;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
-    CHECK(req.command == MICROS_THREAD_CONTROL_CPUTIME);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_OK);
+    CHECK(req.command == THREAD_CONTROL_CPUTIME);
     CHECK(req.target_thread_token == 0ULL && req.output_address == 0x50004000ULL);
-    args.a1 = micros_thread_token_encode(4U, 9U);
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
-    CHECK(micros_thread_token_slot(req.target_thread_token) == 4U);
-    CHECK(micros_thread_token_generation(req.target_thread_token) == 9U);
+    args.a1 = thread_token_encode(4U, 9U);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_OK);
+    CHECK(thread_token_slot(req.target_thread_token) == 4U);
+    CHECK(thread_token_generation(req.target_thread_token) == 9U);
     args.a2 = 0x50004004ULL; /* unaligned */
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
     args.a2 = 0ULL; /* null output */
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
     args.a2 = 0x50004000ULL;
-    args.a1 = (UINT64_C(1) << 48) | micros_thread_token_encode(4U, 9U);
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    args.a1 = (UINT64_C(1) << 48) | thread_token_encode(4U, 9U);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
     args.a1 = 0ULL;
     args.a3 = 1ULL;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
 
     args.a0 = 99ULL;
-    CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
     return 0;
 }
 
@@ -214,8 +214,8 @@ static int test_multithread_process_helpers_and_deadlock(void)
     struct micros_thread_handle collected[8];
     struct micros_thread_handle found;
     struct micros_user_context uctx;
-    micros_endpoint_t app_ep = 0x1001U;
-    micros_endpoint_t srv_ep = 0x1002U;
+    endpoint_t app_ep = 0x1001U;
+    endpoint_t srv_ep = 0x1002U;
     size_t count = 0;
 
     memset(&objects, 0, sizeof(objects));
@@ -223,70 +223,70 @@ static int test_multithread_process_helpers_and_deadlock(void)
     uctx.sepc = 0x40000000ULL;
     uctx.sp = 0x7fffff00ULL;
 
-    CHECK(kernel_objects_initialize(&objects, MICROS_PROCESS_MAX_THREADS, 2U)
+    CHECK(kernel_objects_initialize(&objects, PROCESS_MAX_THREADS, 2U)
         == KERNEL_OBJECT_OK);
     CHECK(hart_register(&objects, 0U, &hart) == KERNEL_OBJECT_OK);
     CHECK(hart_install_trap_stacks(
         &objects, hart, 0x80300000ULL, 0x80300000ULL + MICROS_PRIMARY_TRAP_STACK_MIN_SIZE,
         0x80305000ULL, 0x80305000ULL + MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE
     ) == KERNEL_OBJECT_OK);
-    CHECK(micros_scheduler_accounting_initialize(&objects, hart, 1000ULL)
+    CHECK(scheduler_accounting_initialize(&objects, hart, 1000ULL)
         == KERNEL_OBJECT_OK);
 
-    CHECK(micros_process_create(&objects, &p_app) == KERNEL_OBJECT_OK);
+    CHECK(process_create(&objects, &p_app) == KERNEL_OBJECT_OK);
 
     /* Create 4 threads in p_app */
     for (size_t i = 0; i < 4U; ++i) {
         uintptr_t kbot = 0x80400000ULL + (uintptr_t)i * 0x8000U;
 
-        CHECK(micros_thread_create(&objects, p_app, &th[i]) == KERNEL_OBJECT_OK);
-        CHECK(micros_thread_attach_execution_context(
-            &objects, th[i], kbot, kbot + MICROS_THREAD_KERNEL_STACK_SIZE, &uctx
+        CHECK(thread_create(&objects, p_app, &th[i]) == KERNEL_OBJECT_OK);
+        CHECK(thread_attach_execution_context(
+            &objects, th[i], kbot, kbot + THREAD_KERNEL_STACK_SIZE, &uctx
         ) == KERNEL_OBJECT_OK);
-        CHECK(micros_thread_scheduler_admit(&objects, hart, th[i], 7U, 10000ULL, true)
+        CHECK(thread_scheduler_admit(&objects, hart, th[i], 7U, 10000ULL, true)
             == KERNEL_OBJECT_OK);
     }
 
     CHECK(objects.processes[p_app.slot].live_thread_count == 4U);
     CHECK(objects.processes[p_app.slot].sole_thread.generation == 0U);
-    CHECK(micros_process_collect_live_threads(&objects, p_app, collected, 8U, &count));
+    CHECK(process_collect_live_threads(&objects, p_app, collected, 8U, &count));
     CHECK(count == 4U);
-    CHECK(micros_process_find_first_live_thread(&objects, p_app, &found));
+    CHECK(process_find_first_live_thread(&objects, p_app, &found));
     CHECK(found.slot == th[0].slot && found.generation == th[0].generation);
 
     /* Verify MICROS_THREAD_RTS_FUTEX is accepted by scheduler validation! */
-    CHECK(micros_thread_runtime_flags_set(&objects, th[1], MICROS_THREAD_RTS_FUTEX)
+    CHECK(thread_runtime_flags_set(&objects, th[1], THREAD_RTS_FUTEX)
         == KERNEL_OBJECT_OK);
     CHECK(!objects.threads[th[1].slot].ready_linked);
     CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
-    CHECK(micros_thread_runtime_flags_unset(&objects, th[1], MICROS_THREAD_RTS_FUTEX)
+    CHECK(thread_runtime_flags_unset(&objects, th[1], THREAD_RTS_FUTEX)
         == KERNEL_OBJECT_OK);
     CHECK(objects.threads[th[1].slot].ready_linked);
     CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
 
     /* Mark th[0] blocked in WAIT and th[2] blocked in FORK on srv_ep -> by-type selects exact thread! */
-    CHECK(micros_thread_runtime_flags_set(&objects, th[0], MICROS_THREAD_RTS_INACTIVE)
+    CHECK(thread_runtime_flags_set(&objects, th[0], THREAD_RTS_INACTIVE)
         == KERNEL_OBJECT_OK);
-    objects.threads[th[0].slot].runtime_flags = MICROS_THREAD_RTS_IPC_REPLY;
+    objects.threads[th[0].slot].runtime_flags = THREAD_RTS_IPC_REPLY;
     objects.threads[th[0].slot].ipc_reply_callee = srv_ep;
     objects.threads[th[0].slot].ipc_reply_token = 0x1111ULL;
-    objects.threads[th[0].slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED;
+    objects.threads[th[0].slot].ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
     objects.threads[th[0].slot].ipc_call_type = 10U;
 
-    CHECK(micros_thread_runtime_flags_set(&objects, th[2], MICROS_THREAD_RTS_INACTIVE)
+    CHECK(thread_runtime_flags_set(&objects, th[2], THREAD_RTS_INACTIVE)
         == KERNEL_OBJECT_OK);
-    objects.threads[th[2].slot].runtime_flags = MICROS_THREAD_RTS_IPC_REPLY;
+    objects.threads[th[2].slot].runtime_flags = THREAD_RTS_IPC_REPLY;
     objects.threads[th[2].slot].ipc_reply_callee = srv_ep;
     objects.threads[th[2].slot].ipc_reply_token = 0x1234ULL;
-    objects.threads[th[2].slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED;
+    objects.threads[th[2].slot].ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
     objects.threads[th[2].slot].ipc_call_type = 20U;
 
-    CHECK(micros_process_find_ipc_reply_thread_by_type(&objects, p_app, srv_ep, 20U, &found));
+    CHECK(process_find_ipc_reply_thread_by_type(&objects, p_app, srv_ep, 20U, &found));
     CHECK(found.slot == th[2].slot && found.generation == th[2].generation);
-    CHECK(micros_process_find_ipc_reply_thread_by_type(&objects, p_app, srv_ep, 10U, &found));
+    CHECK(process_find_ipc_reply_thread_by_type(&objects, p_app, srv_ep, 10U, &found));
     CHECK(found.slot == th[0].slot && found.generation == th[0].generation);
-    CHECK(!micros_process_find_ipc_reply_thread_by_type(&objects, p_app, srv_ep, 30U, &found));
-    CHECK(!micros_process_find_ipc_reply_thread(&objects, p_app, app_ep, &found));
+    CHECK(!process_find_ipc_reply_thread_by_type(&objects, p_app, srv_ep, 30U, &found));
+    CHECK(!process_find_ipc_reply_thread(&objects, p_app, app_ep, &found));
     return 0;
 }
 

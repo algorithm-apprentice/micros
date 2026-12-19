@@ -83,7 +83,7 @@ enum smp_quiesce_result {
 struct smp_quiesce_set {
     struct micros_process_handle process;
     bool process_locked;
-    struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+    struct micros_thread_handle threads[PROCESS_MAX_THREADS];
     size_t count;
 };
 

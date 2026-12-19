@@ -98,8 +98,8 @@ void ramfs_model_record_operation(
 static enum ramfs_copy_result model_copy(
     void *context,
     enum ramfs_copy_direction direction,
-    micros_endpoint_t endpoint,
-    micros_grant_t grant,
+    endpoint_t endpoint,
+    grant_t grant,
     uint64_t grant_offset,
     uint8_t *local,
     size_t length

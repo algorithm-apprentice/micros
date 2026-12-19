@@ -24,9 +24,9 @@ bool vm_handoff_test_commit_exit(
     struct vm_handoff_state *state, const struct vm_exit_release_action *action);
 
 struct vm_boot_summary vm_handoff_test_valid_summary(void);
-struct micros_syscall_arguments vm_handoff_test_valid_arguments(void);
+struct syscall_arguments vm_handoff_test_valid_arguments(void);
 
-struct micros_syscall_arguments
+struct syscall_arguments
 vm_handoff_test_valid_tty_mapping_arguments(void);
 
 struct micros_process_handle vm_handoff_test_dynamic_process(void);
@@ -37,11 +37,11 @@ struct vm_load_freeze_plan vm_handoff_test_valid_freeze_plan(
 );
 
 bool vm_handoff_test_decode_preserves_output(
-    struct micros_syscall_arguments arguments
+    struct syscall_arguments arguments
 );
 
 bool vm_handoff_test_tty_mapping_decode_preserves_output(
-    struct micros_syscall_arguments arguments
+    struct syscall_arguments arguments
 );
 
 bool vm_handoff_test_append_page(

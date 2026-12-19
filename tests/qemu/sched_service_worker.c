@@ -9,21 +9,21 @@ volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
 static uint8_t tty_buffer[256];
-static micros_endpoint_t tty_endpoint;
-static micros_endpoint_t sched_endpoint;
-static micros_endpoint_t controller_endpoint;
+static endpoint_t tty_endpoint;
+static endpoint_t sched_endpoint;
+static endpoint_t controller_endpoint;
 static volatile uint64_t worker_data_magic = UINT64_C(0x534348574f524b01);
 
 static bool tty_call(
     uint32_t type,
     uint64_t request_id,
-    micros_grant_t grant,
+    grant_t grant,
     uint64_t count,
     enum micros_tty_result *result_out,
     uint64_t *transferred_out
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = type;
@@ -35,7 +35,7 @@ static bool tty_call(
         ds_test_write_u64(&msg.payload[32], count);
     }
     if (
-        micros_runtime_call(tty_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(tty_endpoint, &msg) != SYSCALL_ABI_OK
         || msg.source != tty_endpoint
         || msg.type != TTY_MESSAGE_RESULT
         || ds_test_read_u32(&msg.payload[0]) != TTY_PROTOCOL_VERSION
@@ -52,14 +52,14 @@ static bool tty_call(
 
 static bool tty_wait_event(uint64_t *events_out)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     if (
-        micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg)
-            != MICROS_SYSCALL_ABI_OK
+        micros_runtime_receive(ENDPOINT_ANY, &msg)
+            != SYSCALL_ABI_OK
         || msg.source != tty_endpoint
-        || msg.type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        || msg.type != IPC_TYPE_KERNEL_NOTIFICATION
         || msg.reply_token != 0
     ) {
         return false;
@@ -72,7 +72,7 @@ static bool write_pass_marker_and_drain(void)
 {
     static const uint8_t marker[] = MICROS_SCHED_TEST_PASS;
     size_t len = sizeof(marker) - 1;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     enum micros_tty_result res;
     uint64_t transferred = 0;
     uint64_t events = 0;
@@ -85,9 +85,9 @@ static bool write_pass_marker_and_drain(void)
             tty_endpoint,
             (uintptr_t)tty_buffer,
             sizeof(tty_buffer),
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -105,7 +105,7 @@ static bool write_pass_marker_and_drain(void)
                 !tty_call(
                     TTY_MESSAGE_COLLECT,
                     1,
-                    MICROS_GRANT_NONE,
+                    GRANT_NONE,
                     0,
                     &res,
                     &transferred
@@ -128,7 +128,7 @@ static bool write_pass_marker_and_drain(void)
             }
         }
     }
-    if (micros_runtime_grant_revoke(grant) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(grant) != SYSCALL_ABI_OK) {
         return false;
     }
     if (!ok) {
@@ -139,7 +139,7 @@ static bool write_pass_marker_and_drain(void)
             !tty_call(
                 TTY_TEST_MESSAGE_DRAIN,
                 2,
-                MICROS_GRANT_NONE,
+                GRANT_NONE,
                 0,
                 &res,
                 &transferred
@@ -163,7 +163,7 @@ static bool write_pass_marker_and_drain(void)
 
 static bool query_self(uint8_t *prio_out, uint64_t *nq_out)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = SCHED_MESSAGE_QUERY;
@@ -173,7 +173,7 @@ static bool query_self(uint8_t *prio_out, uint64_t *nq_out)
         micros_bootstrap_service_config.self_endpoint
     );
     if (
-        micros_runtime_call(sched_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(sched_endpoint, &msg) != SYSCALL_ABI_OK
         || msg.source != sched_endpoint
         || msg.type != SCHED_MESSAGE_RESULT
         || ds_test_read_u32(&msg.payload[0]) != SCHED_PROTOCOL_VERSION
@@ -198,12 +198,12 @@ static void burn_cpu_chunk(uint64_t iterations)
 
 static bool wait_cmd(uint32_t expected_type, uint64_t *token_out)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     if (
         micros_runtime_receive(controller_endpoint, &msg)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || msg.source != controller_endpoint
         || msg.type != expected_type
         || msg.reply_token == 0
@@ -221,18 +221,18 @@ static bool reply_cmd(
     uint64_t arg1
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = type;
     ds_test_write_u64(&msg.payload[0], arg0);
     ds_test_write_u64(&msg.payload[8], arg1);
-    return micros_runtime_reply(token, &msg) == MICROS_SYSCALL_ABI_OK;
+    return micros_runtime_reply(token, &msg) == SYSCALL_ABI_OK;
 }
 
 void micros_service_main(void)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     uint64_t token = 0;
     uint8_t cur_prio = 0;
     uint64_t nq_count = 0;
@@ -269,8 +269,8 @@ void micros_service_main(void)
             0,
             0,
             0,
-            MICROS_SYSCALL_ABI_SCHED_CONTROL
-        ) != MICROS_SYSCALL_ABI_UNAUTHORIZED
+            SYSCALL_ABI_SCHED_CONTROL
+        ) != SYSCALL_ABI_UNAUTHORIZED
     ) {
         __builtin_trap();
     }
@@ -285,7 +285,7 @@ void micros_service_main(void)
     msg.payload[13] = 6;
     ds_test_write_u64(&msg.payload[16], 20000);
     if (
-        micros_runtime_call(sched_endpoint, &msg) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(sched_endpoint, &msg) != SYSCALL_ABI_OK
         || msg.source != sched_endpoint
         || msg.type != SCHED_MESSAGE_RESULT
         || (int32_t)ds_test_read_u32(&msg.payload[8])
@@ -344,6 +344,6 @@ void micros_service_main(void)
 
     for (;;) {
         ds_test_clear(&msg, sizeof(msg));
-        (void)micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg);
+        (void)micros_runtime_receive(ENDPOINT_ANY, &msg);
     }
 }

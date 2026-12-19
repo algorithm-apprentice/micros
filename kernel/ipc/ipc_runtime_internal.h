@@ -4,6 +4,6 @@
 #include "micros/ipc_runtime.h"
 
 struct micros_endpoint_registry *
-micros_ipc_runtime_authoritative_registry(void);
+ipc_runtime_authoritative_registry(void);
 
 #endif

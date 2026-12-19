@@ -6,8 +6,8 @@
 struct micros_hart;
 struct micros_trap_frame;
 
-_Noreturn void micros_elf_spawn_test_launch(void);
-bool micros_elf_spawn_test_handle_trap(
+_Noreturn void elf_spawn_test_launch(void);
+bool elf_spawn_test_handle_trap(
     struct micros_hart *hart, struct micros_trap_frame *frame
 );
 

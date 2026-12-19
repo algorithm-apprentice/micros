@@ -95,25 +95,25 @@ bool vm_core_ranges_overlap(
 bool vm_core_endpoint_is_canonical(uint32_t endpoint)
 {
     uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
     uint32_t slot = endpoint & slot_mask;
-    uint32_t generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+    uint32_t generation = endpoint >> ENDPOINT_SLOT_BITS;
 
     return (
-        endpoint != MICROS_ENDPOINT_NONE
-        && endpoint != MICROS_ENDPOINT_ANY
-        && slot < MICROS_PROCESS_CAPACITY
+        endpoint != ENDPOINT_NONE
+        && endpoint != ENDPOINT_ANY
+        && slot < PROCESS_CAPACITY
         && generation != 0
-        && generation <= MICROS_ENDPOINT_GENERATION_MAX
+        && generation <= ENDPOINT_GENERATION_MAX
     );
 }
 
 bool vm_core_process_is_canonical(struct micros_process_handle process)
 {
     return (
-        process.slot < MICROS_PROCESS_CAPACITY
+        process.slot < PROCESS_CAPACITY
         && process.generation != 0
-        && process.generation <= MICROS_PROCESS_GENERATION_MAX
+        && process.generation <= PROCESS_GENERATION_MAX
     );
 }
 
@@ -166,7 +166,7 @@ bool vm_core_record_header_is_valid(const struct micros_vm_state *state, size_t 
     return record->load_token != 0 && record->semantic_pid != 0
         && vm_load_token_slot(record->load_token) == slot
         && record->process_slot == slot && record->process_generation != 0
-        && record->process_generation <= MICROS_PROCESS_GENERATION_MAX
+        && record->process_generation <= PROCESS_GENERATION_MAX
         && record->entry_count >= VM_PAGE_TABLE_FRAME_COUNT + MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
         && record->entry_count <= VM_MAPPING_ENTRY_CAPACITY
         && record->phase >= VM_MAPPING_RECORD_LOADING

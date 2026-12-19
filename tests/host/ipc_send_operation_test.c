@@ -2,16 +2,16 @@
 
 bool test_authorized_send_blocks_with_snapshot(struct ipc_operation_test_context *fixture)
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         ipc_operation_test_message_pattern(
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT32_C(0x1234),
             UINT64_C(0x1122334455667788),
             UINT8_C(0x20)
         );
-    const struct micros_ipc_message original = message;
-    struct micros_ipc_message expected;
-    const struct micros_endpoint_record *destination;
+    const struct ipc_message original = message;
+    struct ipc_message expected;
+    const struct endpoint_record *destination;
     const struct micros_thread *sender;
 
     EXPECT_TRUE(ipc_operation_test_setup_operation_fixture(fixture));
@@ -20,8 +20,8 @@ bool test_authorized_send_blocks_with_snapshot(struct ipc_operation_test_context
         fixture->endpoints[OPERATION_PROCESS_SOURCE_A]
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_send(
+        IPC_OK,
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[OPERATION_PROCESS_SOURCE_A],
@@ -37,8 +37,8 @@ bool test_authorized_send_blocks_with_snapshot(struct ipc_operation_test_context
     ];
     EXPECT_TRUE(
         memcmp(&message, &original, sizeof(message)) == 0
-        && sender->runtime_flags == MICROS_THREAD_RTS_IPC_SEND
-        && sender->ipc_queue_kind == MICROS_IPC_QUEUE_SENDER
+        && sender->runtime_flags == THREAD_RTS_IPC_SEND
+        && sender->ipc_queue_kind == IPC_QUEUE_SENDER
         && ipc_operation_test_thread_handles_equal(
             destination->sender_head,
             fixture->primary_threads[OPERATION_PROCESS_SOURCE_A]
@@ -60,25 +60,25 @@ bool test_authorized_send_blocks_with_snapshot(struct ipc_operation_test_context
             &expected,
             sizeof(expected)
         ) == 0
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
 
 bool test_authorized_send_matches_first_receiver(struct ipc_operation_test_context *fixture)
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         ipc_operation_test_message_pattern(
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             UINT32_C(0x2234),
             UINT64_C(0x8877665544332211),
             UINT8_C(0x30)
         );
-    struct micros_ipc_message expected;
-    const struct micros_endpoint_record *destination;
+    struct ipc_message expected;
+    const struct endpoint_record *destination;
     const struct micros_thread *unmatched;
     const struct micros_thread *matched;
     const struct micros_thread *sender;
@@ -90,8 +90,8 @@ bool test_authorized_send_matches_first_receiver(struct ipc_operation_test_conte
         fixture->endpoints[OPERATION_PROCESS_SOURCE_A]
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[OPERATION_PROCESS_DESTINATION],
@@ -100,18 +100,18 @@ bool test_authorized_send_matches_first_receiver(struct ipc_operation_test_conte
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->destination_extra_thread,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x40001000)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_send(
+        IPC_OK,
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[OPERATION_PROCESS_SOURCE_A],
@@ -139,7 +139,7 @@ bool test_authorized_send_matches_first_receiver(struct ipc_operation_test_conte
             fixture->primary_threads[OPERATION_PROCESS_DESTINATION]
         )
         && unmatched->runtime_flags
-            == MICROS_THREAD_RTS_IPC_RECEIVE
+            == THREAD_RTS_IPC_RECEIVE
         && unmatched->ipc_receive_source
             == fixture->endpoints[OPERATION_PROCESS_SOURCE_B]
         && matched->runtime_flags == 0
@@ -154,82 +154,82 @@ bool test_authorized_send_matches_first_receiver(struct ipc_operation_test_conte
         && sender->ready_linked
         && destination->sender_head.slot == 0
         && destination->sender_head.generation == 0
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
 
 bool test_send_rejections_are_atomic(struct ipc_operation_test_context *fixture)
 {
-    struct micros_ipc_message message =
+    struct ipc_message message =
         ipc_operation_test_message_pattern(0, UINT32_C(0x3234), 0, UINT8_C(0x40));
-    struct micros_ipc_message kernel_message = message;
-    micros_endpoint_t stale_destination;
+    struct ipc_message kernel_message = message;
+    endpoint_t stale_destination;
 
     EXPECT_TRUE(ipc_operation_test_setup_operation_fixture(fixture));
     stale_destination =
         fixture->endpoints[OPERATION_PROCESS_DESTINATION]
-        + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS);
+        + (UINT32_C(1) << ENDPOINT_SLOT_BITS);
     EXPECT_TRUE(ipc_operation_test_expect_send_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_UNAUTHORIZED,
+        IPC_ERROR_UNAUTHORIZED,
         fixture->primary_threads[OPERATION_PROCESS_NO_SEND],
         fixture->endpoints[OPERATION_PROCESS_DESTINATION],
         &message
     ));
     EXPECT_TRUE(ipc_operation_test_expect_send_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_UNAUTHORIZED,
+        IPC_ERROR_UNAUTHORIZED,
         fixture->primary_threads[OPERATION_PROCESS_ISOLATED_SEND],
         fixture->endpoints[OPERATION_PROCESS_DESTINATION],
         &message
     ));
     EXPECT_TRUE(ipc_operation_test_expect_send_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_STATE,
+        IPC_ERROR_STATE,
         fixture->primary_threads[OPERATION_PROCESS_RESERVED],
         fixture->endpoints[OPERATION_PROCESS_DESTINATION],
         &message
     ));
     EXPECT_TRUE(ipc_operation_test_expect_send_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_STATE,
+        IPC_ERROR_STATE,
         fixture->primary_threads[OPERATION_PROCESS_SOURCE_A],
         fixture->endpoints[OPERATION_PROCESS_RESERVED],
         &message
     ));
     EXPECT_TRUE(ipc_operation_test_expect_send_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_DEAD_ENDPOINT,
+        IPC_ERROR_DEAD_ENDPOINT,
         fixture->primary_threads[OPERATION_PROCESS_SOURCE_A],
         stale_destination,
         &message
     ));
-    kernel_message.type |= MICROS_IPC_TYPE_KERNEL_MASK;
+    kernel_message.type |= IPC_TYPE_KERNEL_MASK;
     EXPECT_TRUE(ipc_operation_test_expect_send_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_ARGUMENT,
+        IPC_ERROR_ARGUMENT,
         fixture->primary_threads[OPERATION_PROCESS_SOURCE_A],
         fixture->endpoints[OPERATION_PROCESS_DESTINATION],
         &kernel_message
     ));
     EXPECT_TRUE(ipc_operation_test_setup_operation_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[OPERATION_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x40002000)
         )
     );
     EXPECT_TRUE(ipc_operation_test_expect_send_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_UNAUTHORIZED,
+        IPC_ERROR_UNAUTHORIZED,
         fixture->primary_threads[OPERATION_PROCESS_NO_SEND],
         fixture->endpoints[OPERATION_PROCESS_DESTINATION],
         &message
@@ -244,7 +244,7 @@ bool test_send_rejections_are_atomic(struct ipc_operation_test_context *fixture)
     );
     EXPECT_TRUE(ipc_operation_test_expect_send_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_STATE,
+        IPC_ERROR_STATE,
         fixture->primary_threads[OPERATION_PROCESS_SOURCE_A],
         fixture->endpoints[OPERATION_PROCESS_DESTINATION],
         &message
@@ -252,10 +252,10 @@ bool test_send_rejections_are_atomic(struct ipc_operation_test_context *fixture)
     EXPECT_TRUE(ipc_operation_test_setup_operation_fixture(fixture));
     fixture->objects.threads[
         fixture->primary_threads[OPERATION_PROCESS_SOURCE_A].slot
-    ].owner.slot = MICROS_PROCESS_CAPACITY;
+    ].owner.slot = PROCESS_CAPACITY;
     EXPECT_TRUE(ipc_operation_test_expect_send_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_INVARIANT,
+        IPC_ERROR_INVARIANT,
         fixture->primary_threads[OPERATION_PROCESS_SOURCE_A],
         fixture->endpoints[OPERATION_PROCESS_DESTINATION],
         &message

@@ -65,11 +65,11 @@ static enum vfs_core_error vnet_try_rotate(
         *rotated_out = false;
     }
     if (io != NULL && io->net_refresh_endpoint != NULL) {
-        micros_endpoint_t new_ep = io->net_refresh_endpoint(io->context, true);
+        endpoint_t new_ep = io->net_refresh_endpoint(io->context, true);
 
         if (
             new_ep != 0U
-            && new_ep != MICROS_ENDPOINT_NONE
+            && new_ep != ENDPOINT_NONE
             && new_ep != state->net_endpoint
         ) {
             if (rotated_out != NULL) {
@@ -109,8 +109,8 @@ static enum vfs_core_error vnet_exchange(
     }
 
     for (int attempt = 0; attempt < max_attempts; ++attempt) {
-        struct micros_ipc_message msg;
-        micros_grant_t grant = MICROS_GRANT_NONE;
+        struct ipc_message msg;
+        grant_t grant = GRANT_NONE;
         enum micros_vfs_result gres = VFS_RESULT_OK;
 
         if (grant_perm != 0U) {
@@ -155,7 +155,7 @@ static enum vfs_core_error vnet_exchange(
 
         bool ok = io->net_call(io->context, &msg);
 
-        if (grant != MICROS_GRANT_NONE) {
+        if (grant != GRANT_NONE) {
             if (ok) {
                 if (vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK) {
                     return VFS_CORE_ERROR_INVARIANT;
@@ -201,7 +201,7 @@ static void vnet_close_handle(
     uint32_t handle
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     if (!vfs_net_is_active(state, io) || handle == 0U) {
         return;
@@ -331,8 +331,8 @@ static enum vfs_core_error vnet_try_accept(
     size_t process_slot,
     struct micros_vfs_socket *sock,
     uint32_t accept_flags,
-    micros_endpoint_t app_ep,
-    micros_grant_t app_grant,
+    endpoint_t app_ep,
+    grant_t app_grant,
     uint64_t app_offset,
     uint32_t app_count,
     const struct micros_vfs_io *io,
@@ -371,7 +371,7 @@ static enum vfs_core_error vnet_try_accept(
             app_grant,
             app_offset,
             sizeof(struct vfs_socket_wire),
-            MICROS_GRANT_PERMISSION_WRITE
+            GRANT_PERMISSION_WRITE
         );
 
         if (vr == VFS_CLIENT_REJECTED) {
@@ -389,7 +389,7 @@ static enum vfs_core_error vnet_try_accept(
         sock->net_handle,
         0U,
         0U,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         sizeof(struct vfs_socket_wire),
         res_out,
         &child_h,
@@ -469,7 +469,7 @@ static enum vfs_core_error vnet_try_send_buf(
         sock->net_handle,
         msg_flags,
         payload_len,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         VFS_SOCKET_WIRE_HEADER_SIZE + payload_len,
         res_out,
         sent_out,
@@ -500,7 +500,7 @@ static enum vfs_core_error vnet_try_recv_buf(
         sock->net_handle,
         msg_flags,
         cap,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         VFS_SOCKET_WIRE_HEADER_SIZE + cap,
         res_out,
         got_out,
@@ -586,7 +586,7 @@ enum vfs_core_error vfs_net_handle_socket(
         }
         err = vnet_exchange(
             state, io, NET_SOCK_BIND, sock->net_handle, 0U, 0U,
-            MICROS_GRANT_PERMISSION_READ, sizeof(struct vfs_socket_wire), &res, &v0, &v1
+            GRANT_PERMISSION_READ, sizeof(struct vfs_socket_wire), &res, &v0, &v1
         );
         state->client_page_owner = VFS_PAGE_FREE;
         if (err != VFS_CORE_OK) return err;
@@ -689,7 +689,7 @@ enum vfs_core_error vfs_net_handle_socket(
         }
         err = vnet_exchange(
             state, io, NET_SOCK_CONNECT, sock->net_handle, nonblock ? 1U : 0U, 0U,
-            MICROS_GRANT_PERMISSION_READ, sizeof(struct vfs_socket_wire), &res, &v0, &v1
+            GRANT_PERMISSION_READ, sizeof(struct vfs_socket_wire), &res, &v0, &v1
         );
         state->client_page_owner = VFS_PAGE_FREE;
         if (err != VFS_CORE_OK) return err;
@@ -732,7 +732,7 @@ enum vfs_core_error vfs_net_handle_socket(
         bool nb = nonblock || (msg_flags & VFS_MSG_DONTWAIT) != 0;
 
         if ((msg_flags & ~VFS_MSG_SEND_MASK) != 0
-            || request->grant == 0 || request->grant == MICROS_GRANT_NONE
+            || request->grant == 0 || request->grant == GRANT_NONE
             || request->count < VFS_SOCKET_WIRE_HEADER_SIZE
             || request->count > VFS_TRANSFER_MAX) {
             vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
@@ -813,7 +813,7 @@ enum vfs_core_error vfs_net_handle_socket(
         if ((request->argument >> 24) != 0U
             || max_fds > VFS_SOCKET_SCM_RIGHTS_MAX
             || (msg_flags & ~VFS_MSG_RECV_MASK) != 0
-            || request->grant == 0 || request->grant == MICROS_GRANT_NONE
+            || request->grant == 0 || request->grant == GRANT_NONE
             || request->count < VFS_SOCKET_WIRE_HEADER_SIZE
             || request->count > VFS_TRANSFER_MAX) {
             vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
@@ -821,7 +821,7 @@ enum vfs_core_error vfs_net_handle_socket(
         }
         if (
             vfs_validate_application_range(
-                request, io, MICROS_GRANT_PERMISSION_WRITE, &val_res
+                request, io, GRANT_PERMISSION_WRITE, &val_res
             ) != VFS_CORE_OK
         ) {
             return VFS_CORE_ERROR_INVARIANT;
@@ -913,7 +913,7 @@ enum vfs_core_error vfs_net_handle_socket(
         state->client_page_owner = VFS_PAGE_SYNCHRONOUS;
         err = vnet_exchange(
             state, io, cmd, sock->net_handle, 0U, 0U,
-            MICROS_GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire), &res, &v0, &v1
+            GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire), &res, &v0, &v1
         );
         if (err != VFS_CORE_OK) {
             state->client_page_owner = VFS_PAGE_FREE;
@@ -983,7 +983,7 @@ enum vfs_core_error vfs_net_handle_socket(
         state->client_page_owner = VFS_PAGE_SYNCHRONOUS;
         err = vnet_exchange(
             state, io, NET_SOCK_GETSOCKOPT, sock->net_handle, level, opt,
-            MICROS_GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire), &res, &v0, &v1
+            GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire), &res, &v0, &v1
         );
         if (err != VFS_CORE_OK) {
             state->client_page_owner = VFS_PAGE_FREE;
@@ -1070,7 +1070,7 @@ enum vfs_core_error vfs_net_handle_socket(
         }
         err = vnet_exchange(
             state, io, NET_SOCK_SETSOCKOPT, sock->net_handle, level, opt,
-            MICROS_GRANT_PERMISSION_READ, sizeof(struct vfs_socket_wire), &res, &v0, &v1
+            GRANT_PERMISSION_READ, sizeof(struct vfs_socket_wire), &res, &v0, &v1
         );
         state->client_page_owner = VFS_PAGE_FREE;
         if (err != VFS_CORE_OK) return err;
@@ -1114,7 +1114,7 @@ enum vfs_core_error vfs_net_handle_rw(
         vfs_validate_application_range(
             request,
             io,
-            is_read ? MICROS_GRANT_PERMISSION_WRITE : MICROS_GRANT_PERMISSION_READ,
+            is_read ? GRANT_PERMISSION_WRITE : GRANT_PERMISSION_READ,
             &val_res
         ) != VFS_CORE_OK
     ) {
@@ -1279,8 +1279,8 @@ void vfs_net_refresh_poll_masks(
     const struct micros_vfs_io *io
 )
 {
-    struct micros_ipc_message msg;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    struct ipc_message msg;
+    grant_t grant = GRANT_NONE;
     enum micros_vfs_result gres = VFS_RESULT_OK;
 
     if (!vfs_net_is_active(state, io) || state->client_page_owner != VFS_PAGE_FREE) {
@@ -1294,7 +1294,7 @@ void vfs_net_refresh_poll_masks(
             state->net_endpoint,
             state->client_page,
             sizeof(struct net_poll_snapshot),
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &grant,
             &gres
         ) != VFS_CORE_OK
@@ -1379,7 +1379,7 @@ static enum vfs_core_error vnet_wake_socket_waiters(
                 (void)vnet_exchange(
                     state, io, NET_SOCK_GETSOCKOPT, sock->net_handle,
                     VFS_SOL_SOCKET, VFS_SO_ERROR,
-                    MICROS_GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire),
+                    GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire),
                     &gopt_res, &v0, &v1
                 );
                 if (sock->net_reset != 0U || gopt_res == VFS_RESULT_CONN_RESET) {
@@ -1513,7 +1513,7 @@ static enum vfs_core_error vnet_wake_socket_waiters(
         if (io->client_validate != NULL) {
             enum vfs_client_result vr = io->client_validate(
                 io->context, w.endpoint, w.grant, w.grant_offset, w.count,
-                MICROS_GRANT_PERMISSION_WRITE
+                GRANT_PERMISSION_WRITE
             );
 
             if (vr == VFS_CLIENT_REJECTED) {
@@ -1697,7 +1697,7 @@ enum vfs_core_error vfs_reset_net_sockets(
 
 enum vfs_core_error vfs_handle_net_endpoint_rotated(
     struct micros_vfs_state *state,
-    micros_endpoint_t new_endpoint,
+    endpoint_t new_endpoint,
     const struct micros_vfs_io *io
 )
 {

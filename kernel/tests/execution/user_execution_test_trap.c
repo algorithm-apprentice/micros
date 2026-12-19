@@ -29,18 +29,18 @@ static bool frame_has_user_origin(
 }
 
 static bool inspect_matches_frame(
-    const struct micros_user_execution_test_context *context,
+    const struct user_execution_test_context *context,
     const struct micros_trap_frame *frame
 )
 {
     struct micros_user_context observed;
 
     return (
-        micros_user_execution_inspect(
+        user_execution_inspect(
             context->test_thread,
             &observed
-        ) == MICROS_USER_EXECUTION_OK
-        && micros_user_execution_test_bytes_equal(
+        ) == USER_EXECUTION_OK
+        && user_execution_test_bytes_equal(
             &observed,
             frame,
             sizeof(observed)
@@ -49,7 +49,7 @@ static bool inspect_matches_frame(
 }
 
 static bool frame_matches_expected_context(
-    const struct micros_user_execution_test_context *context,
+    const struct user_execution_test_context *context,
     const struct micros_trap_frame *frame,
     uint64_t expected_sepc,
     uint64_t expected_a0,
@@ -65,7 +65,7 @@ static bool frame_matches_expected_context(
     ];
     size_t index;
 
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &expected,
         &context->prepared_context,
         sizeof(expected)
@@ -74,7 +74,7 @@ static bool frame_matches_expected_context(
     expected.a0 = expected_a0;
     expected.a7 = expected_a7;
     if (
-        micros_user_execution_test_bytes_equal(
+        user_execution_test_bytes_equal(
             &expected,
             frame,
             sizeof(expected)
@@ -82,12 +82,12 @@ static bool frame_matches_expected_context(
     ) {
         return true;
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         expected_words,
         &expected,
         sizeof(expected_words)
     );
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         observed_words,
         frame,
         sizeof(observed_words)
@@ -115,7 +115,7 @@ static bool frame_matches_expected_context(
 }
 
 static bool current_thread_and_hart_are_valid(
-    const struct micros_user_execution_test_context *context,
+    const struct user_execution_test_context *context,
     struct micros_kernel_objects *objects,
     struct micros_hart_handle hart_handle,
     struct micros_hart *hart
@@ -136,7 +136,7 @@ static bool current_thread_and_hart_are_valid(
 }
 
 static bool trap_stack_is_valid(
-    const struct micros_user_execution_test_context *context,
+    const struct user_execution_test_context *context,
     const struct micros_hart *hart,
     const struct micros_trap_frame *frame
 )
@@ -155,19 +155,19 @@ static bool trap_stack_is_valid(
 }
 
 static bool active_root_is_valid(
-    const struct micros_user_execution_test_context *context,
+    const struct user_execution_test_context *context,
     struct micros_kernel_objects *objects
 )
 {
     const struct micros_process *process;
 
     return (
-        micros_process_resolve(
+        process_resolve(
             objects,
             context->test_process,
             &process
         ) == KERNEL_OBJECT_OK
-        && micros_user_execution_test_read_satp()
+        && user_execution_test_read_satp()
             == (
                 RISCV_SATP_MODE_SV39
                 | (process->address_space_root >> 12)
@@ -176,29 +176,29 @@ static bool active_root_is_valid(
 }
 
 static bool expected_pre_capture_context(
-    const struct micros_user_execution_test_context *context,
+    const struct user_execution_test_context *context,
     uint64_t *expected_sepc,
     uint64_t *expected_a0,
     uint64_t *expected_a7
 )
 {
     switch (context->test_state) {
-    case MICROS_USER_EXECUTION_TEST_KERNEL_FAULT:
-        *expected_sepc = micros_user_execution_test_user_address_of(
+    case USER_EXECUTION_TEST_KERNEL_FAULT:
+        *expected_sepc = user_execution_test_user_address_of(
             micros_user_execution_payload_kernel_fault
         );
         *expected_a0 = context->prepared_context.a0;
         *expected_a7 = context->prepared_context.a7;
         return true;
-    case MICROS_USER_EXECUTION_TEST_FIRST_ECALL:
-        *expected_sepc = micros_user_execution_test_user_address_of(
+    case USER_EXECUTION_TEST_FIRST_ECALL:
+        *expected_sepc = user_execution_test_user_address_of(
             micros_user_execution_payload_first_ecall
         );
         *expected_a0 = context->prepared_context.a0;
         *expected_a7 = 1;
         return true;
-    case MICROS_USER_EXECUTION_TEST_SECOND_ECALL:
-        *expected_sepc = micros_user_execution_test_user_address_of(
+    case USER_EXECUTION_TEST_SECOND_ECALL:
+        *expected_sepc = user_execution_test_user_address_of(
             micros_user_execution_payload_second_ecall
         );
         *expected_a0 = UINT64_C(0x0000000000000abd);
@@ -217,13 +217,13 @@ static void report_pre_capture_failure(const char *reason)
     uart_flush();
 }
 
-bool micros_user_execution_test_pre_capture(
+bool user_execution_test_pre_capture(
     struct micros_hart *hart,
     const struct micros_trap_frame *frame
 )
 {
-    struct micros_user_execution_test_context *context =
-        micros_user_execution_test_context();
+    struct user_execution_test_context *context =
+        user_execution_test_context();
     struct micros_kernel_objects *objects =
         kernel_object_runtime_test_registry();
     struct micros_hart_handle hart_handle =
@@ -287,35 +287,35 @@ static bool invalid_entry_returns_are_rejected(
 {
     struct micros_trap_frame invalid_return;
 
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &invalid_return,
         frame,
         sizeof(invalid_return)
     );
     invalid_return.sepc =
-        micros_user_execution_test_user_address_of(
+        user_execution_test_user_address_of(
             micros_user_execution_payload_resume
         ) + 1;
     if (
-        micros_user_execution_validate_return(
+        user_execution_validate_return(
             hart,
             &invalid_return
-        ) != MICROS_USER_EXECUTION_ERROR_CONTEXT
+        ) != USER_EXECUTION_ERROR_CONTEXT
     ) {
         return false;
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &invalid_return,
         frame,
         sizeof(invalid_return)
     );
     invalid_return.sepc =
-        MICROS_USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS;
+        USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS;
     return (
-        micros_user_execution_validate_return(
+        user_execution_validate_return(
             hart,
             &invalid_return
-        ) == MICROS_USER_EXECUTION_ERROR_MAPPING
+        ) == USER_EXECUTION_ERROR_MAPPING
     );
 }
 
@@ -326,23 +326,23 @@ static bool invalid_stack_returns_are_rejected(
 {
     struct micros_trap_frame invalid_return;
 
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &invalid_return,
         frame,
         sizeof(invalid_return)
     );
     invalid_return.sp =
-        MICROS_USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS
+        USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS
         + SV39_PAGE_SIZE;
     if (
-        micros_user_execution_validate_return(
+        user_execution_validate_return(
             hart,
             &invalid_return
-        ) != MICROS_USER_EXECUTION_ERROR_MAPPING
+        ) != USER_EXECUTION_ERROR_MAPPING
     ) {
         return false;
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &invalid_return,
         frame,
         sizeof(invalid_return)
@@ -350,24 +350,24 @@ static bool invalid_stack_returns_are_rejected(
     invalid_return.sp =
         MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00009000);
     if (
-        micros_user_execution_validate_return(
+        user_execution_validate_return(
             hart,
             &invalid_return
-        ) != MICROS_USER_EXECUTION_ERROR_MAPPING
+        ) != USER_EXECUTION_ERROR_MAPPING
     ) {
         return false;
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &invalid_return,
         frame,
         sizeof(invalid_return)
     );
     --invalid_return.sp;
     return (
-        micros_user_execution_validate_return(
+        user_execution_validate_return(
             hart,
             &invalid_return
-        ) == MICROS_USER_EXECUTION_ERROR_CONTEXT
+        ) == USER_EXECUTION_ERROR_CONTEXT
     );
 }
 
@@ -383,17 +383,17 @@ static bool invalid_status_returns_are_rejected(
         {0, MICROS_RISCV_SSTATUS_SIE},
         {RISCV_SSTATUS_SPIE, 0},
         {0, RISCV_SSTATUS_SPP},
-        {0, MICROS_USER_EXECUTION_TEST_SSTATUS_UBE},
+        {0, USER_EXECUTION_TEST_SSTATUS_UBE},
         {0, UINT64_C(1) << 9},
         {0, UINT64_C(1) << 13},
         {0, UINT64_C(1) << 15},
         {0, MICROS_RISCV_SSTATUS_SUM},
-        {0, MICROS_USER_EXECUTION_TEST_SSTATUS_MXR},
+        {0, USER_EXECUTION_TEST_SSTATUS_MXR},
         {
-            MICROS_USER_EXECUTION_TEST_SSTATUS_UXL_MASK,
+            USER_EXECUTION_TEST_SSTATUS_UXL_MASK,
             UINT64_C(1) << 32,
         },
-        {0, MICROS_USER_EXECUTION_TEST_SSTATUS_SD},
+        {0, USER_EXECUTION_TEST_SSTATUS_SD},
     };
     struct micros_trap_frame invalid_return;
     size_t index;
@@ -404,7 +404,7 @@ static bool invalid_status_returns_are_rejected(
             < sizeof(invalid_statuses) / sizeof(invalid_statuses[0]);
         ++index
     ) {
-        micros_user_execution_test_copy_bytes(
+        user_execution_test_copy_bytes(
             &invalid_return,
             frame,
             sizeof(invalid_return)
@@ -413,55 +413,55 @@ static bool invalid_status_returns_are_rejected(
             ~invalid_statuses[index].clear_mask;
         invalid_return.sstatus |= invalid_statuses[index].set_mask;
         if (
-            micros_user_execution_validate_return(
+            user_execution_validate_return(
                 hart,
                 &invalid_return
-            ) != MICROS_USER_EXECUTION_ERROR_CONTEXT
+            ) != USER_EXECUTION_ERROR_CONTEXT
         ) {
             return false;
         }
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &invalid_return,
         frame,
         sizeof(invalid_return)
     );
     invalid_return.sstatus ^= UINT64_C(1) << 20;
     return (
-        micros_user_execution_validate_return(
+        user_execution_validate_return(
             hart,
             &invalid_return
-        ) == MICROS_USER_EXECUTION_ERROR_CONTEXT
+        ) == USER_EXECUTION_ERROR_CONTEXT
     );
 }
 
-static enum micros_user_execution_test_trap_result
+static enum user_execution_test_trap_result
 handle_kernel_fault(
-    struct micros_user_execution_test_context *context,
+    struct user_execution_test_context *context,
     struct micros_trap_frame *frame
 )
 {
     if (
         !frame_has_user_origin(
             frame,
-            MICROS_USER_EXECUTION_TEST_EXCEPTION_LOAD_PAGE_FAULT,
-            micros_user_execution_test_user_address_of(
+            USER_EXECUTION_TEST_EXCEPTION_LOAD_PAGE_FAULT,
+            user_execution_test_user_address_of(
                 micros_user_execution_payload_kernel_fault
             )
         )
         || frame->stval != KERNEL_VIRTUAL_BASE
     ) {
-        return MICROS_USER_EXECUTION_TEST_TRAP_MISMATCH;
+        return USER_EXECUTION_TEST_TRAP_MISMATCH;
     }
-    frame->sepc = micros_user_execution_test_user_address_of(
+    frame->sepc = user_execution_test_user_address_of(
         micros_user_execution_payload_after_fault
     );
-    context->test_state = MICROS_USER_EXECUTION_TEST_FIRST_ECALL;
-    return MICROS_USER_EXECUTION_TEST_TRAP_USER_RETURN;
+    context->test_state = USER_EXECUTION_TEST_FIRST_ECALL;
+    return USER_EXECUTION_TEST_TRAP_USER_RETURN;
 }
 
-static enum micros_user_execution_test_trap_result handle_first_ecall(
-    struct micros_user_execution_test_context *context,
+static enum user_execution_test_trap_result handle_first_ecall(
+    struct user_execution_test_context *context,
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -469,8 +469,8 @@ static enum micros_user_execution_test_trap_result handle_first_ecall(
     if (
         !frame_has_user_origin(
             frame,
-            MICROS_USER_EXECUTION_TEST_EXCEPTION_USER_ECALL,
-            micros_user_execution_test_user_address_of(
+            USER_EXECUTION_TEST_EXCEPTION_USER_ECALL,
+            user_execution_test_user_address_of(
                 micros_user_execution_payload_first_ecall
             )
         )
@@ -479,18 +479,18 @@ static enum micros_user_execution_test_trap_result handle_first_ecall(
         || !invalid_stack_returns_are_rejected(hart, frame)
         || !invalid_status_returns_are_rejected(hart, frame)
     ) {
-        return MICROS_USER_EXECUTION_TEST_TRAP_MISMATCH;
+        return USER_EXECUTION_TEST_TRAP_MISMATCH;
     }
     frame->a0 = UINT64_C(0x0000000000000abc);
-    frame->sepc = micros_user_execution_test_user_address_of(
+    frame->sepc = user_execution_test_user_address_of(
         micros_user_execution_payload_resume
     );
-    context->test_state = MICROS_USER_EXECUTION_TEST_SECOND_ECALL;
-    return MICROS_USER_EXECUTION_TEST_TRAP_USER_RETURN;
+    context->test_state = USER_EXECUTION_TEST_SECOND_ECALL;
+    return USER_EXECUTION_TEST_TRAP_USER_RETURN;
 }
 
-static enum micros_user_execution_test_trap_result handle_second_ecall(
-    struct micros_user_execution_test_context *context,
+static enum user_execution_test_trap_result handle_second_ecall(
+    struct user_execution_test_context *context,
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -502,67 +502,67 @@ static enum micros_user_execution_test_trap_result handle_second_ecall(
         | RISCV_SSTATUS_SPIE
         | RISCV_SSTATUS_SPP
         | MICROS_RISCV_SSTATUS_SUM
-        | MICROS_USER_EXECUTION_TEST_SSTATUS_UBE
-        | MICROS_USER_EXECUTION_TEST_SSTATUS_VS
-        | MICROS_USER_EXECUTION_TEST_SSTATUS_FS
-        | MICROS_USER_EXECUTION_TEST_SSTATUS_XS
-        | MICROS_USER_EXECUTION_TEST_SSTATUS_MXR
-        | MICROS_USER_EXECUTION_TEST_SSTATUS_SD;
+        | USER_EXECUTION_TEST_SSTATUS_UBE
+        | USER_EXECUTION_TEST_SSTATUS_VS
+        | USER_EXECUTION_TEST_SSTATUS_FS
+        | USER_EXECUTION_TEST_SSTATUS_XS
+        | USER_EXECUTION_TEST_SSTATUS_MXR
+        | USER_EXECUTION_TEST_SSTATUS_SD;
 
     if (
         !frame_has_user_origin(
             frame,
-            MICROS_USER_EXECUTION_TEST_EXCEPTION_USER_ECALL,
-            micros_user_execution_test_user_address_of(
+            USER_EXECUTION_TEST_EXCEPTION_USER_ECALL,
+            user_execution_test_user_address_of(
                 micros_user_execution_payload_second_ecall
             )
         )
         || frame->a7 != 2
         || frame->a0 != UINT64_C(0x0000000000000abd)
         || objects == NULL
-        || micros_scheduler_test_prepare_supervisor_return(
+        || scheduler_test_prepare_supervisor_return(
             hart,
             frame
-        ) != MICROS_SCHEDULER_OK
+        ) != SCHEDULER_OK
     ) {
-        return MICROS_USER_EXECUTION_TEST_TRAP_MISMATCH;
+        return USER_EXECUTION_TEST_TRAP_MISMATCH;
     }
     frame->sp = micros_user_execution_test_saved_state[1];
     frame->sepc =
         (uintptr_t)micros_user_execution_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
     frame->sstatus |= RISCV_SSTATUS_SPP;
-    context->test_state = MICROS_USER_EXECUTION_TEST_SUPERVISOR;
-    return MICROS_USER_EXECUTION_TEST_TRAP_SUPERVISOR_RETURN;
+    context->test_state = USER_EXECUTION_TEST_SUPERVISOR;
+    return USER_EXECUTION_TEST_TRAP_SUPERVISOR_RETURN;
 }
 
-enum micros_user_execution_test_trap_result
-micros_user_execution_handle_test_trap(
+enum user_execution_test_trap_result
+user_execution_handle_test_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
 {
-    struct micros_user_execution_test_context *context =
-        micros_user_execution_test_context();
+    struct user_execution_test_context *context =
+        user_execution_test_context();
 
-    if (context->test_state == MICROS_USER_EXECUTION_TEST_IDLE) {
-        return MICROS_USER_EXECUTION_TEST_TRAP_INACTIVE;
+    if (context->test_state == USER_EXECUTION_TEST_IDLE) {
+        return USER_EXECUTION_TEST_TRAP_INACTIVE;
     }
     if (
         hart == NULL
         || frame == NULL
         || !inspect_matches_frame(context, frame)
     ) {
-        return MICROS_USER_EXECUTION_TEST_TRAP_MISMATCH;
+        return USER_EXECUTION_TEST_TRAP_MISMATCH;
     }
     switch (context->test_state) {
-    case MICROS_USER_EXECUTION_TEST_KERNEL_FAULT:
+    case USER_EXECUTION_TEST_KERNEL_FAULT:
         return handle_kernel_fault(context, frame);
-    case MICROS_USER_EXECUTION_TEST_FIRST_ECALL:
+    case USER_EXECUTION_TEST_FIRST_ECALL:
         return handle_first_ecall(context, hart, frame);
-    case MICROS_USER_EXECUTION_TEST_SECOND_ECALL:
+    case USER_EXECUTION_TEST_SECOND_ECALL:
         return handle_second_ecall(context, hart, frame);
     default:
-        return MICROS_USER_EXECUTION_TEST_TRAP_MISMATCH;
+        return USER_EXECUTION_TEST_TRAP_MISMATCH;
     }
 }

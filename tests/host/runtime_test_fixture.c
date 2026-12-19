@@ -28,7 +28,7 @@ int64_t micros_runtime_raw_syscall(
     uint64_t a7
 )
 {
-    struct micros_ipc_message *output = NULL;
+    struct ipc_message *output = NULL;
 
     capture.arguments[0] = a0;
     capture.arguments[1] = a1;
@@ -44,9 +44,9 @@ int64_t micros_runtime_raw_syscall(
         capture.input_observed = true;
     }
     if (capture.write_argument == RAW_WRITE_A1) {
-        output = (struct micros_ipc_message *)(uintptr_t)a1;
+        output = (struct ipc_message *)(uintptr_t)a1;
     } else if (capture.write_argument == RAW_WRITE_A3) {
-        output = (struct micros_ipc_message *)(uintptr_t)a3;
+        output = (struct ipc_message *)(uintptr_t)a3;
     }
     if (output != NULL) {
         *output = capture.output;
@@ -82,12 +82,12 @@ bool runtime_test_arguments_match(
     );
 }
 
-struct micros_ipc_message runtime_test_message_pattern(
+struct ipc_message runtime_test_message_pattern(
     uint32_t type,
     uint8_t seed
 )
 {
-    struct micros_ipc_message message = {
+    struct ipc_message message = {
         .source = UINT32_C(0xa1a2a3a4),
         .type = type,
         .reply_token = UINT64_C(0xb1b2b3b4b5b6b7b8),

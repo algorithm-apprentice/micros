@@ -37,24 +37,24 @@ static bool validate_handed_off_roots(
         ++process_index
     ) {
         if (
-            micros_user_address_space_validate(
+            user_address_space_validate(
                 fixture->processes[process_index]
-            ) != MICROS_USER_ADDRESS_SPACE_OK
-            || micros_user_address_space_lookup(
+            ) != USER_ADDRESS_SPACE_OK
+            || user_address_space_lookup(
                 fixture->processes[process_index],
                 TEST_DATA_ADDRESS,
                 &fixture->physical_address,
                 &fixture->permissions
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
             || fixture->physical_address
                 != fixture->user_physical[process_index][2]
-            || micros_user_address_space_translate(
+            || user_address_space_translate(
                 fixture->processes[process_index],
                 TEST_DATA_ADDRESS + 7,
                 &fixture->physical_address,
                 &fixture->permissions,
                 &fixture->contiguous
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
             || fixture->physical_address
                 != fixture->user_physical[process_index][2] + 7
             || fixture->contiguous != SV39_PAGE_SIZE - 7
@@ -68,16 +68,16 @@ static bool validate_handed_off_roots(
                 SV39_PERMISSION_READ
                 | SV39_PERMISSION_WRITE
             )
-            || micros_user_address_space_activate(
+            || user_address_space_activate(
                 fixture->processes[process_index]
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
         ) {
             return false;
         }
     }
     if (
-        micros_user_address_space_activate_kernel()
-            != MICROS_USER_ADDRESS_SPACE_OK
+        user_address_space_activate_kernel()
+            != USER_ADDRESS_SPACE_OK
     ) {
         return false;
     }
@@ -96,22 +96,22 @@ static bool verify_resident_ipc_buffers(
         sizeof(fixture->message)
     );
     if (
-        micros_ipc_buffer_snapshot(
+        ipc_buffer_snapshot(
             fixture->processes[HANDOFF_GRANTOR],
             TEST_DATA_ADDRESS + UINT64_C(0x100),
-            MICROS_IPC_BUFFER_READ,
+            IPC_BUFFER_READ,
             &fixture->observed_message
-        ) != MICROS_IPC_BUFFER_OK
+        ) != IPC_BUFFER_OK
         || !handoff_test_bytes_equal(fixture,
             &fixture->observed_message,
             &fixture->message,
             sizeof(fixture->message)
         )
-        || micros_ipc_buffer_write(
+        || ipc_buffer_write(
             fixture->processes[HANDOFF_GRANTEE],
             TEST_DATA_ADDRESS + UINT64_C(0x180),
             &fixture->message
-        ) != MICROS_IPC_BUFFER_OK
+        ) != IPC_BUFFER_OK
         || !handoff_test_virtual_matches(fixture,
             HANDOFF_GRANTEE,
             TEST_DATA_ADDRESS + UINT64_C(0x180),
@@ -128,22 +128,22 @@ static bool verify_resident_ipc_buffers(
         sizeof(fixture->message)
     );
     if (
-        micros_ipc_buffer_snapshot(
+        ipc_buffer_snapshot(
             fixture->processes[HANDOFF_GRANTOR],
             TEST_DATA_SECOND_ADDRESS - 32,
-            MICROS_IPC_BUFFER_READ,
+            IPC_BUFFER_READ,
             &fixture->observed_message
-        ) != MICROS_IPC_BUFFER_OK
+        ) != IPC_BUFFER_OK
         || !handoff_test_bytes_equal(fixture,
             &fixture->observed_message,
             &fixture->message,
             sizeof(fixture->message)
         )
-        || micros_ipc_buffer_write(
+        || ipc_buffer_write(
             fixture->processes[HANDOFF_GRANTEE],
             TEST_DATA_SECOND_ADDRESS - 32,
             &fixture->message
-        ) != MICROS_IPC_BUFFER_OK
+        ) != IPC_BUFFER_OK
         || !handoff_test_virtual_matches(fixture,
             HANDOFF_GRANTEE,
             TEST_DATA_SECOND_ADDRESS - 32,
@@ -179,7 +179,7 @@ static bool verify_cross_page_grants(
             0,
             TEST_DATA_SECOND_ADDRESS - 32,
             128
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || !handoff_test_pattern_matches(fixture,
             HANDOFF_GRANTEE,
             TEST_DATA_SECOND_ADDRESS - 32,
@@ -206,7 +206,7 @@ static bool verify_cross_page_grants(
             16,
             TEST_DATA_SECOND_ADDRESS - 48,
             96
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || !handoff_test_pattern_matches(fixture,
             HANDOFF_GRANTOR,
             TEST_DATA_SECOND_ADDRESS - 48,
@@ -251,7 +251,7 @@ static bool verify_grant_boundaries(
             64,
             TEST_DATA_ADDRESS + UINT64_C(0x300),
             32
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || !handoff_test_pattern_matches(fixture,
             HANDOFF_GRANTEE,
             TEST_DATA_ADDRESS + UINT64_C(0x300),
@@ -294,7 +294,7 @@ static bool verify_grant_boundaries(
             128,
             TEST_DATA_ADDRESS + UINT64_C(0x380),
             32
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || !handoff_test_pattern_matches(fixture,
             HANDOFF_GRANTOR,
             TEST_DATA_SECOND_ADDRESS + UINT64_C(0x40),
@@ -331,7 +331,7 @@ static bool verify_zero_length_grants(
             0,
             0,
             0
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || micros_grant_copy_to(
             fixture->grant_registry,
             fixture->endpoint_registry,
@@ -342,7 +342,7 @@ static bool verify_zero_length_grants(
             0,
             0,
             0
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
     ) {
         return false;
     }
@@ -391,11 +391,11 @@ bool handoff_test_verify_post_handoff_failures(
             fixture->endpoint_registry,
             fixture->grant_registry
         )
-        || micros_ipc_buffer_write(
+        || ipc_buffer_write(
             fixture->processes[HANDOFF_GRANTEE],
             TEST_READ_ONLY_ADDRESS,
             &fixture->message
-        ) != MICROS_IPC_BUFFER_ERROR_MESSAGE_FAULT
+        ) != IPC_BUFFER_ERROR_MESSAGE_FAULT
         || micros_grant_copy_from(
             fixture->grant_registry,
             fixture->endpoint_registry,
@@ -406,7 +406,7 @@ bool handoff_test_verify_post_handoff_failures(
             0,
             TEST_READ_ONLY_ADDRESS,
             64
-        ) != MICROS_GRANT_ERROR_FAULT
+        ) != GRANT_ERROR_FAULT
         || micros_grant_copy_from(
             fixture->grant_registry,
             fixture->endpoint_registry,
@@ -417,7 +417,7 @@ bool handoff_test_verify_post_handoff_failures(
             0,
             TEST_UNMAPPED_ADDRESS,
             64
-        ) != MICROS_GRANT_ERROR_FAULT
+        ) != GRANT_ERROR_FAULT
         || !handoff_test_pattern_matches(fixture,
             HANDOFF_GRANTEE,
             TEST_READ_ONLY_ADDRESS,
@@ -461,7 +461,7 @@ static bool reject_transferable_leaf(
     bool unchanged;
 
     if (riscv_irq_is_enabled() || kernel_report == NULL
-        || micros_user_address_space_active_root() != kernel_report->root_physical_address
+        || user_address_space_active_root() != kernel_report->root_physical_address
         || frame_ownership_lookup(fixture->ledger, fixture->stale_snapshot_frame, &owner)
             != FRAME_OWNERSHIP_OK
         || owner.kind != FRAME_OWNER_FREE) {
@@ -499,14 +499,14 @@ static bool reject_transferable_leaf(
     *selected = 0;
     passed = (
         frame_ownership_runtime_validate(fixture->objects) == FRAME_OWNERSHIP_OK
-        && micros_user_address_space_validate(fixture->processes[HANDOFF_GRANTEE]) == MICROS_USER_ADDRESS_SPACE_OK
+        && user_address_space_validate(fixture->processes[HANDOFF_GRANTEE]) == USER_ADDRESS_SPACE_OK
     );
     if (passed) {
         *selected = replacement;
         passed = (
             frame_ownership_runtime_validate(fixture->objects) == FRAME_OWNERSHIP_OK
-            && micros_user_address_space_validate(fixture->processes[HANDOFF_GRANTEE])
-                == MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+            && user_address_space_validate(fixture->processes[HANDOFF_GRANTEE])
+                == USER_ADDRESS_SPACE_ERROR_OWNERSHIP
         );
     }
     *selected = original;
@@ -516,7 +516,7 @@ static bool reject_transferable_leaf(
         fixture, fixture->ledger, fixture->objects, fixture->endpoint_registry, fixture->grant_registry
     );
     return passed && unchanged && !riscv_irq_is_enabled()
-        && micros_user_address_space_active_root() == kernel_report->root_physical_address;
+        && user_address_space_active_root() == kernel_report->root_physical_address;
 }
 
 static bool reject_corrupt_frame_owners(
@@ -561,9 +561,9 @@ static bool reject_corrupt_frame_owners(
             fixture->endpoint_registry,
             fixture->grant_registry
         )
-        || micros_user_address_space_validate(
+        || user_address_space_validate(
             fixture->processes[HANDOFF_GRANTEE]
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+        ) != USER_ADDRESS_SPACE_ERROR_OWNERSHIP
         || micros_grant_copy_from(
             fixture->grant_registry,
             fixture->endpoint_registry,
@@ -574,7 +574,7 @@ static bool reject_corrupt_frame_owners(
             0,
             TEST_DATA_ADDRESS,
             64
-        ) != MICROS_GRANT_ERROR_INVARIANT
+        ) != GRANT_ERROR_INVARIANT
         || !handoff_test_pattern_matches(fixture,
             HANDOFF_GRANTOR,
             TEST_DATA_SECOND_ADDRESS - 64,
@@ -620,8 +620,8 @@ static bool reject_corrupt_leaf_pte(
     struct micros_address_space_handoff_test_context *fixture
 )
 {
-    enum micros_user_address_space_error diagnostic;
-    enum micros_user_address_space_error translated;
+    enum user_address_space_error diagnostic;
+    enum user_address_space_error translated;
     uint64_t before_satp = selected_handoff_read_satp();
     uint64_t after_satp;
     bool poison_unchanged;
@@ -645,8 +645,8 @@ static bool reject_corrupt_leaf_pte(
     fixture->physical_address = UINT64_C(0xfeedfacefeedface);
     fixture->permissions = UINT32_MAX;
     fixture->contiguous = SIZE_MAX;
-    diagnostic = micros_user_address_space_validate(fixture->processes[HANDOFF_GRANTEE]);
-    translated = micros_user_address_space_translate(
+    diagnostic = user_address_space_validate(fixture->processes[HANDOFF_GRANTEE]);
+    translated = user_address_space_translate(
         fixture->processes[HANDOFF_GRANTEE], TEST_UNMAPPED_ADDRESS,
         &fixture->physical_address, &fixture->permissions, &fixture->contiguous
     );
@@ -669,8 +669,8 @@ static bool reject_corrupt_leaf_pte(
     write_selected_handoff_field(" outputs_unchanged=", outputs_unchanged);
     uart_write("\n");
     uart_flush();
-    return diagnostic == MICROS_USER_ADDRESS_SPACE_ERROR_PTE
-        && translated == MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
+    return diagnostic == USER_ADDRESS_SPACE_ERROR_PTE
+        && translated == USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
         && before_satp == after_satp && poison_unchanged && state_unchanged && outputs_unchanged;
 }
 
@@ -698,30 +698,30 @@ bool handoff_test_verify_mutation_revocation(
             fixture->endpoint_registry,
             fixture->grant_registry
         )
-        || micros_user_address_space_create(
+        || user_address_space_create(
             fixture->processes[HANDOFF_GRANTOR]
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_PHASE
-        || micros_user_address_space_allocate_page(
+        ) != USER_ADDRESS_SPACE_ERROR_PHASE
+        || user_address_space_allocate_page(
             fixture->processes[HANDOFF_GRANTOR],
             TEST_UNMAPPED_ADDRESS,
             SV39_PERMISSION_READ,
             &fixture->physical_address
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_PHASE
+        ) != USER_ADDRESS_SPACE_ERROR_PHASE
         || fixture->physical_address != UINT64_C(0xfeedfacefeedface)
     ) {
         return false;
     }
     fixture->physical_address = UINT64_C(0xfacefeedfacefeed);
     if (
-        micros_user_address_space_release_page(
+        user_address_space_release_page(
             fixture->processes[HANDOFF_GRANTOR],
             TEST_DATA_ADDRESS,
             &fixture->physical_address
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_PHASE
+        ) != USER_ADDRESS_SPACE_ERROR_PHASE
         || fixture->physical_address != UINT64_C(0xfacefeedfacefeed)
-        || micros_user_address_space_destroy(
+        || user_address_space_destroy(
             fixture->processes[HANDOFF_GRANTOR]
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_PHASE
+        ) != USER_ADDRESS_SPACE_ERROR_PHASE
         || !handoff_test_state_matches(fixture,
             fixture->ledger,
             fixture->objects,
@@ -733,13 +733,13 @@ bool handoff_test_verify_mutation_revocation(
     }
 
     if (
-        !micros_user_execution_test_stack_bounds(
+        !user_execution_test_stack_bounds(
             fixture->threads[HANDOFF_GRANTOR],
             &fixture->kernel_stack_bottom,
             &fixture->kernel_stack_top
         )
         || fixture->kernel_stack_top - fixture->kernel_stack_bottom
-            != MICROS_THREAD_KERNEL_STACK_SIZE
+            != THREAD_KERNEL_STACK_SIZE
     ) {
         return false;
     }
@@ -765,10 +765,10 @@ bool handoff_test_verify_mutation_revocation(
             fixture->endpoint_registry,
             fixture->grant_registry
         )
-        || micros_user_execution_prepare(
+        || user_execution_prepare(
             fixture->threads[HANDOFF_GRANTOR],
             &fixture->observed_context
-        ) != MICROS_USER_EXECUTION_ERROR_PHASE
+        ) != USER_EXECUTION_ERROR_PHASE
         || !handoff_test_bytes_equal(fixture,
             &fixture->observed_context,
             &fixture->contexts[HANDOFF_GRANTOR],

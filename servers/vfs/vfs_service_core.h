@@ -32,21 +32,21 @@ enum vfs_control_protocol_status {
 };
 
 struct vfs_service_endpoints {
-    micros_endpoint_t launcher;
-    micros_endpoint_t vm;
-    micros_endpoint_t pm;
-    micros_endpoint_t tty;
-    micros_endpoint_t ramfs;
-    micros_endpoint_t self;
-    micros_endpoint_t net;
-    micros_endpoint_t ds;
-    micros_endpoint_t rs;
+    endpoint_t launcher;
+    endpoint_t vm;
+    endpoint_t pm;
+    endpoint_t tty;
+    endpoint_t ramfs;
+    endpoint_t self;
+    endpoint_t net;
+    endpoint_t ds;
+    endpoint_t rs;
 };
 
 struct vfs_service_reply_action {
     bool active;
     uint64_t reply_token;
-    struct micros_ipc_message message;
+    struct ipc_message message;
 };
 
 bool vfs_service_validate_configuration(
@@ -73,60 +73,60 @@ bool vfs_service_validate_full_os_configuration(
 bool vfs_service_validate_test_configuration(
     const volatile struct micros_bootstrap_service_config *config,
     struct vfs_service_endpoints *endpoints,
-    micros_endpoint_t *application_endpoint
+    endpoint_t *application_endpoint
 );
 #endif
 
 enum vfs_protocol_status vfs_service_decode_request(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct vfs_request *request
 );
 
 enum vfs_control_protocol_status
 vfs_service_decode_pm_control(
-    micros_endpoint_t pm_endpoint,
-    const struct micros_ipc_message *message,
+    endpoint_t pm_endpoint,
+    const struct ipc_message *message,
     struct vfs_control_request *request
 );
 
 enum vfs_service_error vfs_service_build_result(
     const struct vfs_result_action *result,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 
 enum vfs_service_error
 vfs_service_build_pm_control_result(
     const struct vfs_control_result_action *result,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 
 enum vfs_service_error vfs_service_build_ramfs_call(
     const struct vfs_ramfs_request *request,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 
 enum vfs_service_error vfs_service_decode_ramfs_result(
-    micros_endpoint_t ramfs_endpoint,
+    endpoint_t ramfs_endpoint,
     const struct vfs_ramfs_request *request,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct vfs_ramfs_response *response
 );
 
 enum vfs_service_error vfs_service_build_tty_call(
     const struct vfs_tty_request *request,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 
 enum vfs_service_error vfs_service_decode_tty_result(
-    micros_endpoint_t tty_endpoint,
+    endpoint_t tty_endpoint,
     const struct vfs_tty_request *request,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct vfs_tty_response *response
 );
 
 enum vfs_service_error vfs_service_handle_message(
     struct micros_vfs_state *state,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     const struct micros_vfs_io *io,
     struct vfs_service_reply_action *action
 );

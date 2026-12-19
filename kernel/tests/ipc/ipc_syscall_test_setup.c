@@ -19,38 +19,38 @@ bool ipc_syscall_test_prepare_process(
     uintptr_t kernel_stack_top;
 
     if (
-        micros_user_address_space_create(fixture->processes[index])
-            != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        user_address_space_create(fixture->processes[index])
+            != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             fixture->processes[index],
             IPC_SYSCALL_TEST_CODE_VIRTUAL_ADDRESS,
             code_permissions,
             &fixture->code_physical[index]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             fixture->processes[index],
             IPC_SYSCALL_TEST_DATA_VIRTUAL_ADDRESS,
             data_permissions,
             &fixture->data_physical[index][0]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             fixture->processes[index],
             IPC_SYSCALL_TEST_DATA_SECOND_VIRTUAL_ADDRESS,
             data_permissions,
             &fixture->data_physical[index][1]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             fixture->processes[index],
             IPC_SYSCALL_TEST_STACK_VIRTUAL_ADDRESS,
             data_permissions,
             &fixture->stack_physical[index]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_thread_create(
+        ) != USER_ADDRESS_SPACE_OK
+        || thread_create(
             objects,
             fixture->processes[index],
             &fixture->threads[index]
         ) != KERNEL_OBJECT_OK
-        || !micros_user_execution_test_stack_bounds(
+        || !user_execution_test_stack_bounds(
             fixture->threads[index],
             &kernel_stack_bottom,
             &kernel_stack_top
@@ -101,7 +101,7 @@ bool ipc_syscall_test_prepare_process(
             index,
             &context,
             IPC_COMMAND_SERVER_RECEIVE_SEND_ONE,
-            MICROS_ENDPOINT_ANY
+            ENDPOINT_ANY
         );
     } else {
         ipc_syscall_test_arm_send(
@@ -114,10 +114,10 @@ bool ipc_syscall_test_prepare_process(
             UINT8_C(0x60)
         );
     }
-    return micros_user_execution_prepare(
+    return user_execution_prepare(
         fixture->threads[index],
         &context
-    ) == MICROS_USER_EXECUTION_OK;
+    ) == USER_EXECUTION_OK;
 }
 
 bool ipc_syscall_test_cleanup_process(
@@ -129,40 +129,40 @@ bool ipc_syscall_test_cleanup_process(
     uint64_t released;
 
     return (
-        micros_thread_scheduler_remove(
+        thread_scheduler_remove(
             objects,
             fixture->threads[index]
         ) == KERNEL_OBJECT_OK
-        && micros_user_execution_detach(fixture->threads[index])
-            == MICROS_USER_EXECUTION_OK
-        && micros_thread_release(objects, fixture->threads[index])
+        && user_execution_detach(fixture->threads[index])
+            == USER_EXECUTION_OK
+        && thread_release(objects, fixture->threads[index])
             == KERNEL_OBJECT_OK
-        && micros_user_address_space_release_page(
+        && user_address_space_release_page(
             fixture->processes[index],
             IPC_SYSCALL_TEST_CODE_VIRTUAL_ADDRESS,
             &released
-        ) == MICROS_USER_ADDRESS_SPACE_OK
+        ) == USER_ADDRESS_SPACE_OK
         && released == fixture->code_physical[index]
-        && micros_user_address_space_release_page(
+        && user_address_space_release_page(
             fixture->processes[index],
             IPC_SYSCALL_TEST_DATA_VIRTUAL_ADDRESS,
             &released
-        ) == MICROS_USER_ADDRESS_SPACE_OK
+        ) == USER_ADDRESS_SPACE_OK
         && released == fixture->data_physical[index][0]
-        && micros_user_address_space_release_page(
+        && user_address_space_release_page(
             fixture->processes[index],
             IPC_SYSCALL_TEST_DATA_SECOND_VIRTUAL_ADDRESS,
             &released
-        ) == MICROS_USER_ADDRESS_SPACE_OK
+        ) == USER_ADDRESS_SPACE_OK
         && released == fixture->data_physical[index][1]
-        && micros_user_address_space_release_page(
+        && user_address_space_release_page(
             fixture->processes[index],
             IPC_SYSCALL_TEST_STACK_VIRTUAL_ADDRESS,
             &released
-        ) == MICROS_USER_ADDRESS_SPACE_OK
+        ) == USER_ADDRESS_SPACE_OK
         && released == fixture->stack_physical[index]
-        && micros_user_address_space_destroy(fixture->processes[index])
-            == MICROS_USER_ADDRESS_SPACE_OK
+        && user_address_space_destroy(fixture->processes[index])
+            == USER_ADDRESS_SPACE_OK
         && frame_ownership_runtime_release_process(
             objects,
             fixture->processes[index]
@@ -221,14 +221,14 @@ static bool initialize_syscall_fixture_runtime(
     fixture->baseline_threads = state->objects->live_thread_count;
     fixture->baseline_harts = state->objects->registered_hart_count;
     if (
-        micros_ipc_runtime_initialize(
+        ipc_runtime_initialize(
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         return false;
     }
-    fixture->registry = micros_ipc_runtime_authoritative_registry();
+    fixture->registry = ipc_runtime_authoritative_registry();
     state->payload_size =
         (uintptr_t)micros_ipc_syscall_test_payload_end
         - (uintptr_t)micros_ipc_syscall_test_payload_start;
@@ -249,25 +249,25 @@ static bool prepare_syscall_fixture_endpoints(
 {
     for (state->index = 0; state->index < IPC_SYSCALL_PROCESS_COUNT; ++state->index) {
         if (
-            micros_process_create(state->objects, &fixture->processes[state->index])
+            process_create(state->objects, &fixture->processes[state->index])
                 != KERNEL_OBJECT_OK
-            || micros_endpoint_reserve(
+            || endpoint_reserve(
                 fixture->registry,
                 state->objects,
                 fixture->processes[state->index],
                 &fixture->endpoints[state->index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_install_profile(
+            ) != ENDPOINT_OK
+            || endpoint_install_profile(
                 fixture->registry,
                 state->objects,
                 fixture->processes[state->index],
                 (uint8_t)(state->index + 1)
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_activate(
+            ) != ENDPOINT_OK
+            || endpoint_activate(
                 fixture->registry,
                 state->objects,
                 fixture->endpoints[state->index]
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
         ) {
             return false;
         }

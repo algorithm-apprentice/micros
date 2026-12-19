@@ -37,14 +37,14 @@ static struct micros_user_context context_pattern(uint64_t base)
     return context;
 }
 
-struct micros_ipc_message ipc_operation_test_message_pattern(
+struct ipc_message ipc_operation_test_message_pattern(
     uint32_t source,
     uint32_t type,
     uint64_t reply_token,
     uint8_t payload_seed
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     size_t index;
 
     memset(&message, 0, sizeof(message));
@@ -70,24 +70,24 @@ static bool prepare_thread(
         context_pattern(context_base);
 
     return (
-        micros_thread_create(&fixture->objects, owner, thread)
+        thread_create(&fixture->objects, owner, thread)
             == KERNEL_OBJECT_OK
-        && micros_thread_attach_execution_context(
+        && thread_attach_execution_context(
             &fixture->objects,
             *thread,
             stack_bottom,
-            stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
+            stack_bottom + THREAD_KERNEL_STACK_SIZE,
             &context
         ) == KERNEL_OBJECT_OK
-        && micros_thread_scheduler_admit(
+        && thread_scheduler_admit(
             &fixture->objects,
             fixture->hart,
             *thread,
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             100,
             true
         ) == KERNEL_OBJECT_OK
-        && micros_thread_scheduler_hold(&fixture->objects, *thread)
+        && thread_scheduler_hold(&fixture->objects, *thread)
             == KERNEL_OBJECT_OK
     );
 }
@@ -136,11 +136,11 @@ bool ipc_operation_test_setup_operation_fixture(struct ipc_operation_test_contex
     memset(&fixture->registry, 0, sizeof(fixture->registry));
     memset(&fixture->objects, 0, sizeof(fixture->objects));
     if (
-        micros_endpoint_registry_initialize(
+        endpoint_registry_initialize(
             &fixture->registry,
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || kernel_objects_initialize(&fixture->objects, 2, 1)
             != KERNEL_OBJECT_OK
         || hart_register(&fixture->objects, 0, &fixture->hart)
@@ -158,27 +158,27 @@ bool ipc_operation_test_setup_operation_fixture(struct ipc_operation_test_contex
     }
     for (index = 0; index < OPERATION_PROCESS_COUNT; ++index) {
         if (
-            micros_process_create(&fixture->objects, &fixture->processes[index])
+            process_create(&fixture->objects, &fixture->processes[index])
                 != KERNEL_OBJECT_OK
-            || micros_endpoint_reserve(
+            || endpoint_reserve(
                 &fixture->registry,
                 &fixture->objects,
                 fixture->processes[index],
                 &fixture->endpoints[index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_install_profile(
+            ) != ENDPOINT_OK
+            || endpoint_install_profile(
                 &fixture->registry,
                 &fixture->objects,
                 fixture->processes[index],
                 profile_ids[index]
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
             || (
                 index != OPERATION_PROCESS_RESERVED
-                && micros_endpoint_activate(
+                && endpoint_activate(
                     &fixture->registry,
                     &fixture->objects,
                     fixture->endpoints[index]
-                ) != MICROS_ENDPOINT_OK
+                ) != ENDPOINT_OK
             )
         ) {
             return false;
@@ -212,12 +212,12 @@ bool ipc_operation_test_prepare_destination_extra_thread(struct ipc_operation_te
     );
 }
 
-struct micros_ipc_message ipc_operation_test_canonical_message(
-    const struct micros_ipc_message *message,
-    micros_endpoint_t source
+struct ipc_message ipc_operation_test_canonical_message(
+    const struct ipc_message *message,
+    endpoint_t source
 )
 {
-    struct micros_ipc_message canonical = *message;
+    struct ipc_message canonical = *message;
 
     canonical.source = source;
     canonical.reply_token = 0;
@@ -248,8 +248,8 @@ bool ipc_operation_test_expect_send_failure_unchanged(
     struct ipc_operation_test_context *fixture,
     enum micros_ipc_error expected,
     struct micros_thread_handle sender,
-    micros_endpoint_t destination,
-    const struct micros_ipc_message *message
+    endpoint_t destination,
+    const struct ipc_message *message
 )
 {
     struct micros_endpoint_registry registry_snapshot = fixture->registry;
@@ -257,7 +257,7 @@ bool ipc_operation_test_expect_send_failure_unchanged(
 
     EXPECT_IPC_ERROR(
         expected,
-        micros_ipc_send(
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             sender,
@@ -277,7 +277,7 @@ bool ipc_operation_test_expect_receive_failure_unchanged(
     struct ipc_operation_test_context *fixture,
     enum micros_ipc_error expected,
     struct micros_thread_handle receiver,
-    micros_endpoint_t source,
+    endpoint_t source,
     uintptr_t receive_buffer
 )
 {
@@ -286,7 +286,7 @@ bool ipc_operation_test_expect_receive_failure_unchanged(
 
     EXPECT_IPC_ERROR(
         expected,
-        micros_ipc_receive(
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             receiver,
@@ -304,21 +304,21 @@ bool ipc_operation_test_expect_receive_failure_unchanged(
 
 bool ipc_operation_test_make_current_held(struct ipc_operation_test_context *fixture, struct micros_thread_handle thread)
 {
-    struct micros_scheduler_return_plan plan;
+    struct scheduler_return_plan plan;
 
     return (
-        micros_scheduler_accounting_initialize(&fixture->objects, fixture->hart, 100)
+        scheduler_accounting_initialize(&fixture->objects, fixture->hart, 100)
             == KERNEL_OBJECT_OK
-        && micros_thread_runtime_flags_unset(
+        && thread_runtime_flags_unset(
             &fixture->objects,
             thread,
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         ) == KERNEL_OBJECT_OK
         && hart_plan_user_return(&fixture->objects, fixture->hart, &plan)
             == KERNEL_OBJECT_OK
         && hart_commit_user_return(&fixture->objects, &plan)
             == KERNEL_OBJECT_OK
-        && micros_thread_scheduler_hold(&fixture->objects, thread)
+        && thread_scheduler_hold(&fixture->objects, thread)
             == KERNEL_OBJECT_OK
     );
 }

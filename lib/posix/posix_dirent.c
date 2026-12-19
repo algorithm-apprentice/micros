@@ -51,7 +51,7 @@ DIR *fdopendir(int fd)
     int fl;
     DIR *dir;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         errno = EBADF;
         return NULL;
     }
@@ -207,7 +207,7 @@ ssize_t posix_getdents(int fildes, void *buf, size_t nbyte, int flags)
     if (flags != 0) {
         return micros_posix_set_errno(EINVAL);
     }
-    if (fildes < 0 || fildes >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fildes < 0 || fildes >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (nbyte > 0 && buf == NULL) {

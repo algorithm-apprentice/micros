@@ -6,7 +6,7 @@ bool test_runtime_gate_and_spawn(void)
     struct pm_process_handle init;
     struct pm_process_handle child;
     const struct pm_process_record *record;
-    struct micros_ipc_message event = pm_test_sealed_event();
+    struct ipc_message event = pm_test_sealed_event();
     uint64_t pid = 0;
 
     memset(&table, 0, sizeof(table));
@@ -39,7 +39,7 @@ bool test_runtime_gate_and_spawn(void)
         && record->state == PM_PROCESS_SPAWNING
         && record->spawn_stage
             == PM_SPAWN_PM_RECORD_RESERVED
-        && record->endpoint == MICROS_ENDPOINT_NONE
+        && record->endpoint == ENDPOINT_NONE
         && record->load_token == 0
         && record->mapping_generation == 0
         && table.reaper.generation == 0
@@ -232,7 +232,7 @@ bool test_failed_init_is_terminal(void)
 {
     struct pm_table table;
     struct pm_process_handle init;
-    struct micros_ipc_message event = pm_test_sealed_event();
+    struct ipc_message event = pm_test_sealed_event();
     uint32_t released = UINT32_MAX;
     uint64_t pid = 0;
 

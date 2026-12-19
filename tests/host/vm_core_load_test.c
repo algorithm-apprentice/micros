@@ -499,9 +499,9 @@ static bool test_fork_load_abort_and_commit(
     {
         struct vm_load_page_action page_action;
         struct vm_freeze_plan freeze_plan;
-        uint32_t child_ep_a = (UINT32_C(14) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(3);
+        uint32_t child_ep_a = (UINT32_C(14) << ENDPOINT_SLOT_BITS) | UINT32_C(3);
         uint32_t parent_ep = (context->state.mapping_records[2].process_generation
-                              << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(2);
+                              << ENDPOINT_SLOT_BITS) | UINT32_C(2);
 
         EXPECT_TRUE(
             vm_fork_load_prepare(&context->state, UINT64_C(0x7001), 8, parent_token)
@@ -529,7 +529,7 @@ static bool test_fork_load_abort_and_commit(
             /* Frozen fork child predicate accepts exact child and rejects wrong/parent/file-paged. */
             && vm_state_is_frozen_fork_child(&context->state, child_ep_a)
             && !vm_state_is_frozen_fork_child(&context->state, parent_ep)
-            && !vm_state_is_frozen_fork_child(&context->state, child_ep_a + (1U << MICROS_ENDPOINT_SLOT_BITS))
+            && !vm_state_is_frozen_fork_child(&context->state, child_ep_a + (1U << ENDPOINT_SLOT_BITS))
             && vm_load_aborted(&context->state, child_token_a, UINT64_C(0x9001))
                 == VM_CORE_OK
             && !vm_state_is_frozen_fork_child(&context->state, child_ep_a)

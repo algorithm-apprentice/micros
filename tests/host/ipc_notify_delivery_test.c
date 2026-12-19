@@ -2,7 +2,7 @@
 
 bool test_notify_coalesces_and_never_blocks(struct ipc_notify_test_context *fixture)
 {
-    struct micros_endpoint_record *destination;
+    struct endpoint_record *destination;
     struct micros_thread *source;
     struct micros_thread *receiver;
     uint64_t source_bit;
@@ -24,8 +24,8 @@ bool test_notify_coalesces_and_never_blocks(struct ipc_notify_test_context *fixt
         << fixture->processes[NOTIFY_PROCESS_SOURCE_LOW].slot;
 
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_notify(
+        IPC_OK,
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW],
@@ -36,27 +36,27 @@ bool test_notify_coalesces_and_never_blocks(struct ipc_notify_test_context *fixt
     EXPECT_TRUE(
         source->runtime_flags == 0
         && source->ready_linked
-        && source->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
+        && source->ipc_queue_kind == IPC_QUEUE_NONE
         && (
             source->runtime_flags
-            & MICROS_THREAD_RTS_IPC_MASK
+            & THREAD_RTS_IPC_MASK
         ) == 0
         && destination->pending_notification_sources == source_bit
         && destination->pending_events[
             fixture->processes[NOTIFY_PROCESS_SOURCE_LOW].slot
         ] == first_mask
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
         && ipc_notify_test_hold_runnable_thread(
             fixture,
             fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW]
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_notify(
+        IPC_OK,
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW],
@@ -66,7 +66,7 @@ bool test_notify_coalesces_and_never_blocks(struct ipc_notify_test_context *fixt
     );
     EXPECT_TRUE(
         source->runtime_flags == 0
-        && source->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
+        && source->ipc_queue_kind == IPC_QUEUE_NONE
         && destination->pending_notification_sources == source_bit
         && destination->pending_events[
             fixture->processes[NOTIFY_PROCESS_SOURCE_LOW].slot
@@ -77,12 +77,12 @@ bool test_notify_coalesces_and_never_blocks(struct ipc_notify_test_context *fixt
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60000000)
         )
     );
@@ -99,10 +99,10 @@ bool test_notify_coalesces_and_never_blocks(struct ipc_notify_test_context *fixt
         && destination->pending_events[
             fixture->processes[NOTIFY_PROCESS_SOURCE_LOW].slot
         ] == 0
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
 
     return true;
@@ -110,7 +110,7 @@ bool test_notify_coalesces_and_never_blocks(struct ipc_notify_test_context *fixt
 
 bool test_notify_wakes_first_matching_receiver(struct ipc_notify_test_context *fixture)
 {
-    struct micros_endpoint_record *destination;
+    struct endpoint_record *destination;
     struct micros_thread *unmatched;
     struct micros_thread *matched;
     struct micros_thread *later;
@@ -119,8 +119,8 @@ bool test_notify_wakes_first_matching_receiver(struct ipc_notify_test_context *f
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_TRUE(ipc_notify_test_prepare_destination_extra_threads(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
@@ -129,8 +129,8 @@ bool test_notify_wakes_first_matching_receiver(struct ipc_notify_test_context *f
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->destination_extra_threads[0],
@@ -139,18 +139,18 @@ bool test_notify_wakes_first_matching_receiver(struct ipc_notify_test_context *f
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->destination_extra_threads[1],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60003000)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_notify(
+        IPC_OK,
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW],
@@ -181,11 +181,11 @@ bool test_notify_wakes_first_matching_receiver(struct ipc_notify_test_context *f
             fixture->destination_extra_threads[1]
         )
         && unmatched->runtime_flags
-            == MICROS_THREAD_RTS_IPC_RECEIVE
-        && later->runtime_flags == MICROS_THREAD_RTS_IPC_RECEIVE
+            == THREAD_RTS_IPC_RECEIVE
+        && later->runtime_flags == THREAD_RTS_IPC_RECEIVE
         && matched->runtime_flags == 0
         && matched->ready_linked
-        && matched->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
+        && matched->ipc_queue_kind == IPC_QUEUE_NONE
         && matched->ipc_receive_source == 0
         && matched->ipc_delivery_pending
         && ipc_notify_test_notification_message_matches(
@@ -194,23 +194,23 @@ bool test_notify_wakes_first_matching_receiver(struct ipc_notify_test_context *f
             event_mask
         )
         && destination->pending_notification_sources == 0
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
 
 bool test_call_reply_wait_does_not_consume_notification(struct ipc_notify_test_context *fixture)
 {
-    struct micros_ipc_message request = ipc_notify_test_message_pattern(
-        MICROS_ENDPOINT_ANY,
+    struct ipc_message request = ipc_notify_test_message_pattern(
+        ENDPOINT_ANY,
         UINT32_C(0x4101),
         UINT64_C(0xffffffffffffffff),
         UINT8_C(0x40)
     );
-    struct micros_endpoint_record *destination;
+    struct endpoint_record *destination;
     struct micros_thread *caller;
     uint64_t source_bit;
     const uint64_t event_mask = UINT64_C(0x0000000000000040);
@@ -218,18 +218,18 @@ bool test_call_reply_wait_does_not_consume_notification(struct ipc_notify_test_c
 
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SERVER],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60004000)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_call(
+        IPC_OK,
+        ipc_call(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
@@ -242,13 +242,13 @@ bool test_call_reply_wait_does_not_consume_notification(struct ipc_notify_test_c
         fixture->primary_threads[NOTIFY_PROCESS_DESTINATION].slot
     ];
     EXPECT_TRUE(
-        caller->runtime_flags == MICROS_THREAD_RTS_IPC_REPLY
+        caller->runtime_flags == THREAD_RTS_IPC_REPLY
         && caller->ipc_reply_token != 0
         && !caller->ipc_delivery_pending
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_notify(
+        IPC_OK,
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW],
@@ -257,8 +257,8 @@ bool test_call_reply_wait_does_not_consume_notification(struct ipc_notify_test_c
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_inject_kernel_notification(
+        IPC_OK,
+        ipc_inject_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
@@ -271,7 +271,7 @@ bool test_call_reply_wait_does_not_consume_notification(struct ipc_notify_test_c
     source_bit = UINT64_C(1)
         << fixture->processes[NOTIFY_PROCESS_SOURCE_LOW].slot;
     EXPECT_TRUE(
-        caller->runtime_flags == MICROS_THREAD_RTS_IPC_REPLY
+        caller->runtime_flags == THREAD_RTS_IPC_REPLY
         && caller->ipc_reply_token != 0
         && !caller->ipc_delivery_pending
         && destination->pending_notification_sources == source_bit
@@ -279,19 +279,19 @@ bool test_call_reply_wait_does_not_consume_notification(struct ipc_notify_test_c
             fixture->processes[NOTIFY_PROCESS_SOURCE_LOW].slot
         ] == event_mask
         && destination->pending_kernel_events == kernel_mask
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
 
 struct receive_prefers_lowest_notification_before_sender_case {
-    struct micros_ipc_message sent;
-    struct micros_ipc_message delivered;
-    struct micros_ipc_message expected_sent;
-    struct micros_endpoint_record *destination;
+    struct ipc_message sent;
+    struct ipc_message delivered;
+    struct ipc_message expected_sent;
+    struct endpoint_record *destination;
     struct micros_thread *sender;
     uint64_t kernel_mask;
     uint64_t low_mask;
@@ -305,8 +305,8 @@ static bool stage_kernel_endpoint_events_and_sender(
 {
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_inject_kernel_notification(
+        IPC_OK,
+        ipc_inject_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
@@ -314,8 +314,8 @@ static bool stage_kernel_endpoint_events_and_sender(
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_notify(
+        IPC_OK,
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SOURCE_HIGH],
@@ -324,8 +324,8 @@ static bool stage_kernel_endpoint_events_and_sender(
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_notify(
+        IPC_OK,
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW],
@@ -334,8 +334,8 @@ static bool stage_kernel_endpoint_events_and_sender(
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_send(
+        IPC_OK,
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SENDER],
@@ -350,8 +350,8 @@ static bool stage_kernel_endpoint_events_and_sender(
         fixture->primary_threads[NOTIFY_PROCESS_SENDER].slot
     ];
     EXPECT_TRUE(
-        scenario->sender->runtime_flags == MICROS_THREAD_RTS_IPC_SEND
-        && scenario->sender->ipc_queue_kind == MICROS_IPC_QUEUE_SENDER
+        scenario->sender->runtime_flags == THREAD_RTS_IPC_SEND
+        && scenario->sender->ipc_queue_kind == IPC_QUEUE_SENDER
         && ipc_notify_test_thread_handles_equal(
             scenario->destination->sender_head,
             fixture->primary_threads[NOTIFY_PROCESS_SENDER]
@@ -367,12 +367,12 @@ static bool consume_kernel_event_before_endpoint_events(
 )
 {
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60005000)
         )
     );
@@ -384,11 +384,11 @@ static bool consume_kernel_event_before_endpoint_events(
         )
         && ipc_notify_test_notification_message_matches(
             &scenario->delivered,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             scenario->kernel_mask
         )
         && scenario->destination->pending_kernel_events == 0
-        && scenario->sender->runtime_flags == MICROS_THREAD_RTS_IPC_SEND
+        && scenario->sender->runtime_flags == THREAD_RTS_IPC_SEND
         && scenario->destination->pending_events[
             fixture->processes[NOTIFY_PROCESS_SOURCE_LOW].slot
         ] == scenario->low_mask
@@ -405,12 +405,12 @@ static bool consume_lowest_endpoint_event_before_sender(
 )
 {
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60006000)
         )
     );
@@ -425,7 +425,7 @@ static bool consume_lowest_endpoint_event_before_sender(
             fixture->endpoints[NOTIFY_PROCESS_SOURCE_LOW],
             scenario->low_mask
         )
-        && scenario->sender->runtime_flags == MICROS_THREAD_RTS_IPC_SEND
+        && scenario->sender->runtime_flags == THREAD_RTS_IPC_SEND
         && scenario->destination->pending_events[
             fixture->processes[NOTIFY_PROCESS_SOURCE_LOW].slot
         ] == 0
@@ -442,12 +442,12 @@ static bool consume_higher_endpoint_event_before_sender(
 )
 {
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60007000)
         )
     );
@@ -462,7 +462,7 @@ static bool consume_higher_endpoint_event_before_sender(
             fixture->endpoints[NOTIFY_PROCESS_SOURCE_HIGH],
             scenario->high_mask
         )
-        && scenario->sender->runtime_flags == MICROS_THREAD_RTS_IPC_SEND
+        && scenario->sender->runtime_flags == THREAD_RTS_IPC_SEND
         && scenario->destination->pending_notification_sources == 0
     );
     return true;
@@ -474,12 +474,12 @@ static bool consume_sender_after_every_pending_event(
 )
 {
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60008000)
         )
     );
@@ -494,12 +494,12 @@ static bool consume_sender_after_every_pending_event(
         && memcmp(&scenario->delivered, &scenario->expected_sent, sizeof(scenario->delivered)) == 0
         && scenario->sender->runtime_flags == 0
         && scenario->sender->ready_linked
-        && scenario->sender->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
+        && scenario->sender->ipc_queue_kind == IPC_QUEUE_NONE
         && ipc_notify_test_thread_handle_is_zero(scenario->destination->sender_head)
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
@@ -509,7 +509,7 @@ bool test_receive_prefers_lowest_notification_before_sender(struct ipc_notify_te
     struct receive_prefers_lowest_notification_before_sender_case scenario;
 
     scenario.sent = ipc_notify_test_message_pattern(
-        MICROS_ENDPOINT_ANY, UINT32_C(0x4201), UINT64_C(0xffffffffffffffff), UINT8_C(0x50)
+        ENDPOINT_ANY, UINT32_C(0x4201), UINT64_C(0xffffffffffffffff), UINT8_C(0x50)
     );
     scenario.expected_sent = scenario.sent;
     scenario.kernel_mask = UINT64_C(0x0000000000000100);
@@ -525,12 +525,12 @@ bool test_receive_prefers_lowest_notification_before_sender(struct ipc_notify_te
 }
 
 struct reply_receive_prefers_pending_notification_case {
-    struct micros_ipc_message request;
-    struct micros_ipc_message reply;
-    struct micros_ipc_message ordinary;
-    struct micros_ipc_message delivered_request;
-    struct micros_ipc_message expected_reply;
-    struct micros_endpoint_record *server_endpoint;
+    struct ipc_message request;
+    struct ipc_message reply;
+    struct ipc_message ordinary;
+    struct ipc_message delivered_request;
+    struct ipc_message expected_reply;
+    struct endpoint_record *server_endpoint;
     struct micros_thread *caller;
     struct micros_thread *server;
     struct micros_thread *sender;
@@ -546,18 +546,18 @@ static bool prepare_call_pending_events_and_ordinary_sender(
 {
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SERVER],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x6000a000)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_call(
+        IPC_OK,
+        ipc_call(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
@@ -582,8 +582,8 @@ static bool prepare_call_pending_events_and_ordinary_sender(
         && scenario->delivered_request.reply_token == scenario->reply_token
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_notify(
+        IPC_OK,
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW],
@@ -592,8 +592,8 @@ static bool prepare_call_pending_events_and_ordinary_sender(
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_inject_kernel_notification(
+        IPC_OK,
+        ipc_inject_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_SERVER],
@@ -601,8 +601,8 @@ static bool prepare_call_pending_events_and_ordinary_sender(
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_send(
+        IPC_OK,
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SENDER],
@@ -619,14 +619,14 @@ static bool reply_and_receive_kernel_event_before_other_work(
 )
 {
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_reply_receive(
+        IPC_OK,
+        ipc_reply_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SERVER],
             scenario->reply_token,
             &scenario->reply,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x6000b000)
         )
     );
@@ -658,7 +658,7 @@ static bool reply_and_receive_kernel_event_before_other_work(
         && scenario->server->ipc_delivery_pending
         && ipc_notify_test_notification_message_matches(
             &scenario->server->ipc_inbound_message,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             scenario->kernel_mask
         )
         && scenario->server_endpoint->pending_kernel_events == 0
@@ -670,16 +670,16 @@ static bool reply_and_receive_kernel_event_before_other_work(
         && scenario->server_endpoint->pending_events[
             fixture->processes[NOTIFY_PROCESS_SOURCE_LOW].slot
         ] == scenario->event_mask
-        && scenario->sender->runtime_flags == MICROS_THREAD_RTS_IPC_SEND
-        && scenario->sender->ipc_queue_kind == MICROS_IPC_QUEUE_SENDER
+        && scenario->sender->runtime_flags == THREAD_RTS_IPC_SEND
+        && scenario->sender->ipc_queue_kind == IPC_QUEUE_SENDER
         && ipc_notify_test_thread_handles_equal(
             scenario->server_endpoint->sender_head,
             fixture->primary_threads[NOTIFY_PROCESS_SENDER]
         )
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
@@ -692,10 +692,10 @@ bool test_reply_receive_prefers_pending_notification(struct ipc_notify_test_cont
         0, UINT32_C(0x4301), 0, UINT8_C(0x60)
     );
     scenario.reply = ipc_notify_test_message_pattern(
-        MICROS_ENDPOINT_ANY, UINT32_C(0x4302), UINT64_C(0xffffffffffffffff), UINT8_C(0x70)
+        ENDPOINT_ANY, UINT32_C(0x4302), UINT64_C(0xffffffffffffffff), UINT8_C(0x70)
     );
     scenario.ordinary = ipc_notify_test_message_pattern(
-        MICROS_ENDPOINT_ANY, UINT32_C(0x4303), UINT64_C(0xffffffffffffffff), UINT8_C(0x80)
+        ENDPOINT_ANY, UINT32_C(0x4303), UINT64_C(0xffffffffffffffff), UINT8_C(0x80)
     );
     scenario.expected_reply = scenario.reply;
     scenario.event_mask = UINT64_C(0x00000000a5a55a5a);

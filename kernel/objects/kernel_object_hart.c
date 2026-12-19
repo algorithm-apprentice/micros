@@ -62,7 +62,7 @@ enum kernel_object_error hart_register(
         if (hart->slot_state != KERNEL_OBJECT_SLOT_FREE) {
             continue;
         }
-        error = micros_thread_next_generation(hart->generation, &generation);
+        error = thread_next_generation(hart->generation, &generation);
         if (error != KERNEL_OBJECT_OK) {
             return KERNEL_OBJECT_ERROR_INVARIANT;
         }
@@ -140,7 +140,7 @@ static bool hart_stacks_avoid_existing(
             return false;
         }
     }
-    for (size_t i = 0U; i < MICROS_THREAD_CAPACITY; ++i) {
+    for (size_t i = 0U; i < THREAD_CAPACITY; ++i) {
         const struct micros_thread *thread = &objects->threads[i];
 
         if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE || !thread->context_attached) {

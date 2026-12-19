@@ -46,7 +46,7 @@ struct process_image {
 struct user_runtime_test_context {
     struct micros_process_handle processes[USER_RUNTIME_PROCESS_COUNT];
     struct micros_thread_handle threads[USER_RUNTIME_PROCESS_COUNT];
-    micros_endpoint_t endpoints[USER_RUNTIME_PROCESS_COUNT];
+    endpoint_t endpoints[USER_RUNTIME_PROCESS_COUNT];
     struct process_image images[USER_RUNTIME_PROCESS_COUNT];
     unsigned char writable_snapshots[
         USER_RUNTIME_PROCESS_COUNT

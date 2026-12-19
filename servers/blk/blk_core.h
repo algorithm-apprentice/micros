@@ -40,15 +40,15 @@ struct blk_backend {
     void *context;
     bool (*copy_from_caller)(
         void *context,
-        micros_endpoint_t caller,
-        micros_grant_t grant,
+        endpoint_t caller,
+        grant_t grant,
         uint8_t *dst,
         size_t length
     );
     bool (*copy_to_caller)(
         void *context,
-        micros_endpoint_t caller,
-        micros_grant_t grant,
+        endpoint_t caller,
+        grant_t grant,
         const uint8_t *src,
         size_t length
     );
@@ -75,8 +75,8 @@ bool blk_state_initialize(
 void blk_handle_request(
     struct micros_blk_state *state,
     const struct blk_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 );
 
 #endif

@@ -44,8 +44,8 @@ enum model_grant_mode {
     MODEL_GRANT_REJECT_TRANSFER,
 };
 
-extern const micros_endpoint_t tty_model_tty_endpoint;
-extern const micros_endpoint_t tty_model_vfs_endpoint;
+extern const endpoint_t tty_model_tty_endpoint;
+extern const endpoint_t tty_model_vfs_endpoint;
 
 struct model_input_entry {
     uint8_t byte;
@@ -144,7 +144,7 @@ struct tty_model {
         } \
     } while (false)
 
-struct micros_ipc_message tty_model_identity_request(
+struct ipc_message tty_model_identity_request(
     struct tty_model *model,
     uint32_t type,
     uint64_t request_id
@@ -186,8 +186,8 @@ bool tty_model_commit_reply(
 enum tty_service_copy_result tty_model_copy_grant(
     void *context,
     enum tty_service_copy_direction direction,
-    micros_endpoint_t endpoint,
-    micros_grant_t grant,
+    endpoint_t endpoint,
+    grant_t grant,
     uint64_t offset,
     uint8_t *local,
     size_t length
@@ -272,11 +272,11 @@ bool tty_model_reference_progress_write(
     struct model_reference *reference
 );
 
-struct micros_ipc_message tty_model_submit_request(
+struct ipc_message tty_model_submit_request(
     struct tty_model *model,
     uint32_t type,
     uint64_t request_id,
-    micros_grant_t grant,
+    grant_t grant,
     uint64_t count
 );
 

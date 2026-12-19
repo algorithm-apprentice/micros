@@ -19,12 +19,12 @@ bool grant_syscall_test_release_address_space(
         uint64_t released = 0;
 
         if (
-            micros_user_address_space_release_page(
+            user_address_space_release_page(
                 fixture->processes[actor],
                 TEST_CODE_ADDRESS
                     + page_index * SV39_PAGE_SIZE,
                 &released
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
             || released != fixture->user_physical[actor][page_index]
         ) {
             return false;
@@ -32,8 +32,8 @@ bool grant_syscall_test_release_address_space(
         fixture->user_physical[actor][page_index] = 0;
     }
     if (
-        micros_user_address_space_destroy(fixture->processes[actor])
-            != MICROS_USER_ADDRESS_SPACE_OK
+        user_address_space_destroy(fixture->processes[actor])
+            != USER_ADDRESS_SPACE_OK
     ) {
         return false;
     }
@@ -52,11 +52,11 @@ bool grant_syscall_test_release_thread(
         return true;
     }
     if (
-        micros_thread_scheduler_remove(objects, fixture->threads[actor])
+        thread_scheduler_remove(objects, fixture->threads[actor])
             != KERNEL_OBJECT_OK
-        || micros_user_execution_detach(fixture->threads[actor])
-            != MICROS_USER_EXECUTION_OK
-        || micros_thread_release(objects, fixture->threads[actor])
+        || user_execution_detach(fixture->threads[actor])
+            != USER_EXECUTION_OK
+        || thread_release(objects, fixture->threads[actor])
             != KERNEL_OBJECT_OK
     ) {
         return false;
@@ -71,25 +71,25 @@ bool grant_syscall_test_close_endpoint(
     size_t actor
 )
 {
-    struct micros_grant_cancel_plan plan;
+    struct grant_cancel_plan plan;
 
     return (
-        micros_grant_prepare_endpoint_cancel(
+        grant_prepare_endpoint_cancel(
             fixture->grant_registry,
             fixture->endpoint_registry,
             objects,
             fixture->endpoints[actor],
             &plan
-        ) == MICROS_GRANT_OK
-        && micros_ipc_endpoint_close(
+        ) == GRANT_OK
+        && ipc_endpoint_close(
             fixture->endpoint_registry,
             objects,
             fixture->endpoints[actor]
-        ) == MICROS_IPC_OK
-        && micros_grant_commit_endpoint_cancel(
+        ) == IPC_OK
+        && grant_commit_endpoint_cancel(
             fixture->grant_registry,
             &plan
-        ) == MICROS_GRANT_OK
+        ) == GRANT_OK
     );
 }
 
@@ -100,7 +100,7 @@ bool grant_syscall_test_reuse_grantor(
     struct micros_kernel_objects *objects =
         kernel_object_runtime_test_registry();
     struct micros_process_handle replacement;
-    micros_endpoint_t replacement_endpoint;
+    endpoint_t replacement_endpoint;
     uint32_t old_generation =
         fixture->processes[GRANT_SYSCALL_GRANTOR].generation;
     uint16_t old_slot = fixture->processes[GRANT_SYSCALL_GRANTOR].slot;
@@ -119,27 +119,27 @@ bool grant_syscall_test_reuse_grantor(
             objects,
             fixture->processes[GRANT_SYSCALL_GRANTOR]
         ) != KERNEL_OBJECT_OK
-        || micros_process_create(objects, &replacement)
+        || process_create(objects, &replacement)
             != KERNEL_OBJECT_OK
         || replacement.slot != old_slot
         || replacement.generation != old_generation + 1
-        || micros_endpoint_reserve(
+        || endpoint_reserve(
             fixture->endpoint_registry,
             objects,
             replacement,
             &replacement_endpoint
-        ) != MICROS_ENDPOINT_OK
-        || micros_endpoint_install_profile(
+        ) != ENDPOINT_OK
+        || endpoint_install_profile(
             fixture->endpoint_registry,
             objects,
             replacement,
             1
-        ) != MICROS_ENDPOINT_OK
-        || micros_endpoint_activate(
+        ) != ENDPOINT_OK
+        || endpoint_activate(
             fixture->endpoint_registry,
             objects,
             replacement_endpoint
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || replacement_endpoint == fixture->old_grantor_endpoint
     ) {
         return false;
@@ -148,8 +148,8 @@ bool grant_syscall_test_reuse_grantor(
     fixture->endpoints[GRANT_SYSCALL_GRANTOR] = replacement_endpoint;
     return (
         fixture->grant_registry->active_count == 0
-        && micros_grant_runtime_validate() == MICROS_GRANT_OK
-        && micros_ipc_runtime_validate() == MICROS_ENDPOINT_OK
+        && grant_runtime_validate() == GRANT_OK
+        && ipc_runtime_validate() == ENDPOINT_OK
         && kernel_objects_validate(objects)
             == KERNEL_OBJECT_OK
         && frame_ownership_runtime_validate(objects)
@@ -178,8 +178,8 @@ bool grant_syscall_test_prepare_process(
     size_t page_index;
 
     if (
-        micros_user_address_space_create(fixture->processes[actor])
-            != MICROS_USER_ADDRESS_SPACE_OK
+        user_address_space_create(fixture->processes[actor])
+            != USER_ADDRESS_SPACE_OK
     ) {
         return false;
     }
@@ -190,13 +190,13 @@ bool grant_syscall_test_prepare_process(
         ++page_index
     ) {
         if (
-            micros_user_address_space_allocate_page(
+            user_address_space_allocate_page(
                 fixture->processes[actor],
                 TEST_CODE_ADDRESS
                     + page_index * SV39_PAGE_SIZE,
                 page_permissions[page_index],
                 &fixture->user_physical[actor][page_index]
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
         ) {
             return false;
         }
@@ -209,7 +209,7 @@ bool grant_syscall_test_prepare_process(
         );
     }
     if (
-        micros_thread_create(
+        thread_create(
             objects,
             fixture->processes[actor],
             &fixture->threads[actor]
@@ -231,8 +231,8 @@ bool grant_syscall_test_prepare_process(
         grant_syscall_test_user_address_of(micros_grant_syscall_payload_spin);
     context.sp = TEST_STACK_ADDRESS + SV39_PAGE_SIZE;
     context.sstatus = 0;
-    return micros_user_execution_prepare(fixture->threads[actor], &context)
-        == MICROS_USER_EXECUTION_OK;
+    return user_execution_prepare(fixture->threads[actor], &context)
+        == USER_EXECUTION_OK;
 }
 
 bool grant_syscall_test_endpoint_registry_is_empty(
@@ -241,10 +241,10 @@ bool grant_syscall_test_endpoint_registry_is_empty(
 {
     size_t index;
 
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         if (
             fixture->endpoint_registry->endpoints[index].state
-                != MICROS_ENDPOINT_STATE_FREE
+                != ENDPOINT_STATE_FREE
         ) {
             return false;
         }
@@ -274,7 +274,7 @@ bool grant_syscall_test_scheduler_is_at_idle_baseline(
     }
     for (
         priority = 0;
-        priority < MICROS_SCHEDULER_PRIORITY_COUNT;
+        priority < SCHEDULER_PRIORITY_COUNT;
         ++priority
     ) {
         if (

@@ -82,35 +82,35 @@ size_t spawn_abi_test_build_spawn_request(
     uint16_t argument_count,
     const struct test_string *environment,
     uint16_t environment_count,
-    const struct micros_spawn_descriptor_action *actions,
+    const struct spawn_descriptor_action *actions,
     uint16_t action_count
 )
 {
-    size_t cursor = MICROS_SPAWN_REQUEST_HEADER_SIZE;
+    size_t cursor = SPAWN_REQUEST_HEADER_SIZE;
     size_t index;
 
     memset(context->request_bytes, 0, sizeof(context->request_bytes));
-    spawn_abi_test_write_u32_le(&context->request_bytes[0], MICROS_SPAWN_REQUEST_VERSION);
+    spawn_abi_test_write_u32_le(&context->request_bytes[0], SPAWN_REQUEST_VERSION);
     spawn_abi_test_write_u32_le(
         &context->request_bytes[4],
-        MICROS_SPAWN_REQUEST_HEADER_SIZE
+        SPAWN_REQUEST_HEADER_SIZE
     );
     spawn_abi_test_write_u16_le(
-        &context->request_bytes[MICROS_SPAWN_ARGUMENT_COUNT_OFFSET],
+        &context->request_bytes[SPAWN_ARGUMENT_COUNT_OFFSET],
         argument_count
     );
     spawn_abi_test_write_u16_le(
-        &context->request_bytes[MICROS_SPAWN_ENVIRONMENT_COUNT_OFFSET],
+        &context->request_bytes[SPAWN_ENVIRONMENT_COUNT_OFFSET],
         environment_count
     );
     spawn_abi_test_write_u16_le(
-        &context->request_bytes[MICROS_SPAWN_DESCRIPTOR_ACTION_COUNT_OFFSET],
+        &context->request_bytes[SPAWN_DESCRIPTOR_ACTION_COUNT_OFFSET],
         action_count
     );
 
     spawn_abi_test_write_string_reference(
         context->request_bytes,
-        MICROS_SPAWN_PATH_REFERENCE_OFFSET,
+        SPAWN_PATH_REFERENCE_OFFSET,
         cursor,
         path->size
     );
@@ -120,8 +120,8 @@ size_t spawn_abi_test_build_spawn_request(
     for (index = 0; index < argument_count; ++index) {
         spawn_abi_test_write_string_reference(
             context->request_bytes,
-            MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET
-                + index * MICROS_SPAWN_STRING_REFERENCE_SIZE,
+            SPAWN_ARGUMENT_REFERENCES_OFFSET
+                + index * SPAWN_STRING_REFERENCE_SIZE,
             cursor,
             arguments[index].size
         );
@@ -135,8 +135,8 @@ size_t spawn_abi_test_build_spawn_request(
     for (index = 0; index < environment_count; ++index) {
         spawn_abi_test_write_string_reference(
             context->request_bytes,
-            MICROS_SPAWN_ENVIRONMENT_REFERENCES_OFFSET
-                + index * MICROS_SPAWN_STRING_REFERENCE_SIZE,
+            SPAWN_ENVIRONMENT_REFERENCES_OFFSET
+                + index * SPAWN_STRING_REFERENCE_SIZE,
             cursor,
             environment[index].size
         );
@@ -148,8 +148,8 @@ size_t spawn_abi_test_build_spawn_request(
         cursor += environment[index].size;
     }
     for (index = 0; index < action_count; ++index) {
-        size_t offset = MICROS_SPAWN_DESCRIPTOR_ACTIONS_OFFSET
-            + index * MICROS_SPAWN_DESCRIPTOR_ACTION_SIZE;
+        size_t offset = SPAWN_DESCRIPTOR_ACTIONS_OFFSET
+            + index * SPAWN_DESCRIPTOR_ACTION_SIZE;
 
         spawn_abi_test_write_u16_le(&context->request_bytes[offset], actions[index].source);
         spawn_abi_test_write_u16_le(

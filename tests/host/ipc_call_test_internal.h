@@ -22,7 +22,7 @@ struct ipc_call_test_context {
     struct micros_process_handle processes[CALL_PROCESS_COUNT];
     struct micros_thread_handle primary_threads[CALL_PROCESS_COUNT];
     struct micros_thread_handle client_extra_thread;
-    micros_endpoint_t endpoints[CALL_PROCESS_COUNT];
+    endpoint_t endpoints[CALL_PROCESS_COUNT];
     struct micros_hart_handle hart;
 };
 
@@ -57,22 +57,22 @@ struct ipc_call_test_context {
     } while (false)
 
 struct ipc_call_test_context *ipc_call_test_context_get(void);
-bool micros_ipc_call_test_run(void);
+bool ipc_call_test_run(void);
 bool ipc_call_test_thread_handle_is_zero(struct micros_thread_handle handle);
 bool ipc_call_test_thread_handles_equal(
     struct micros_thread_handle left,
     struct micros_thread_handle right
 );
 bool ipc_call_test_bytes_are_zero(const void *storage, size_t size);
-struct micros_ipc_message ipc_call_test_message_pattern(
+struct ipc_message ipc_call_test_message_pattern(
     uint32_t source,
     uint32_t type,
     uint64_t reply_token,
     uint8_t payload_seed
 );
-struct micros_ipc_message ipc_call_test_canonical_request(
-    const struct micros_ipc_message *message,
-    micros_endpoint_t source,
+struct ipc_message ipc_call_test_canonical_request(
+    const struct ipc_message *message,
+    endpoint_t source,
     uint64_t reply_token
 );
 bool ipc_call_test_setup_call_fixture(struct ipc_call_test_context *fixture);
@@ -85,8 +85,8 @@ bool ipc_call_test_expect_call_failure_unchanged(
     struct ipc_call_test_context *fixture,
     enum micros_ipc_error expected,
     struct micros_thread_handle caller,
-    micros_endpoint_t destination,
-    struct micros_ipc_message *message
+    endpoint_t destination,
+    struct ipc_message *message
 );
 bool ipc_call_test_make_current_held(struct ipc_call_test_context *fixture, struct micros_thread_handle thread);
 bool test_call_delivers_to_waiting_receiver(struct ipc_call_test_context *fixture);

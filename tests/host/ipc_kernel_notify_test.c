@@ -2,9 +2,9 @@
 
 bool test_kernel_notify_coalesces_and_any_receives(struct ipc_notify_test_context *fixture)
 {
-    struct micros_endpoint_record *destination;
+    struct endpoint_record *destination;
     struct micros_thread *receiver;
-    uint64_t zero_events[MICROS_PROCESS_CAPACITY] = {0};
+    uint64_t zero_events[PROCESS_CAPACITY] = {0};
     const uint64_t first_mask = UINT64_C(0x0000000000000015);
     const uint64_t second_mask = UINT64_C(0x800000000000002a);
     const uint64_t combined_mask = first_mask | second_mask;
@@ -18,8 +18,8 @@ bool test_kernel_notify_coalesces_and_any_receives(struct ipc_notify_test_contex
     ];
 
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_inject_kernel_notification(
+        IPC_OK,
+        ipc_inject_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
@@ -27,8 +27,8 @@ bool test_kernel_notify_coalesces_and_any_receives(struct ipc_notify_test_contex
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_inject_kernel_notification(
+        IPC_OK,
+        ipc_inject_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
@@ -43,18 +43,18 @@ bool test_kernel_notify_coalesces_and_any_receives(struct ipc_notify_test_contex
             zero_events,
             sizeof(destination->pending_events)
         ) == 0
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x6000e000)
         )
     );
@@ -65,13 +65,13 @@ bool test_kernel_notify_coalesces_and_any_receives(struct ipc_notify_test_contex
         && receiver->ipc_delivery_pending
         && ipc_notify_test_notification_message_matches(
             &receiver->ipc_inbound_message,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             combined_mask
         )
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
 
     return true;
@@ -79,24 +79,24 @@ bool test_kernel_notify_coalesces_and_any_receives(struct ipc_notify_test_contex
 
 bool test_kernel_notify_wakes_only_any_receiver(struct ipc_notify_test_context *fixture)
 {
-    struct micros_endpoint_record *destination;
+    struct endpoint_record *destination;
     struct micros_thread *receiver;
     const uint64_t event_mask = UINT64_C(0x0000000000000080);
 
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x6000f000)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_inject_kernel_notification(
+        IPC_OK,
+        ipc_inject_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
@@ -118,15 +118,15 @@ bool test_kernel_notify_wakes_only_any_receiver(struct ipc_notify_test_context *
         && receiver->ipc_delivery_pending
         && ipc_notify_test_notification_message_matches(
             &receiver->ipc_inbound_message,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             event_mask
         )
     );
 
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_inject_kernel_notification(
+        IPC_OK,
+        ipc_inject_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
@@ -134,8 +134,8 @@ bool test_kernel_notify_wakes_only_any_receiver(struct ipc_notify_test_context *
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
@@ -159,23 +159,23 @@ bool test_kernel_notify_wakes_only_any_receiver(struct ipc_notify_test_context *
             destination->receiver_tail,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION]
         )
-        && receiver->runtime_flags == MICROS_THREAD_RTS_IPC_RECEIVE
+        && receiver->runtime_flags == THREAD_RTS_IPC_RECEIVE
         && !receiver->ipc_delivery_pending
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
 
 struct kernel_notify_prepare_commit_is_retained_case {
-    struct micros_ipc_kernel_notification_plan plan;
-    struct micros_ipc_kernel_notification_plan sentinel;
-    struct micros_ipc_kernel_notification_plan zero_plan;
+    struct ipc_kernel_notification_plan plan;
+    struct ipc_kernel_notification_plan sentinel;
+    struct ipc_kernel_notification_plan zero_plan;
     struct micros_endpoint_registry registry_snapshot;
     struct micros_kernel_objects objects_snapshot;
-    struct micros_endpoint_record *destination;
+    struct endpoint_record *destination;
     struct micros_thread *receiver;
     uint64_t event_mask;
 };
@@ -191,8 +191,8 @@ static bool check_prepared_coalescing_plan_and_commit(
     scenario->registry_snapshot = fixture->registry;
     scenario->objects_snapshot = fixture->objects;
     EXPECT_IPC_ERROR(
-        MICROS_IPC_ERROR_ARGUMENT,
-        micros_ipc_prepare_kernel_notification(
+        IPC_ERROR_ARGUMENT,
+        ipc_prepare_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
@@ -211,8 +211,8 @@ static bool check_prepared_coalescing_plan_and_commit(
 
     scenario->plan = scenario->sentinel;
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_prepare_kernel_notification(
+        IPC_OK,
+        ipc_prepare_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
@@ -229,7 +229,7 @@ static bool check_prepared_coalescing_plan_and_commit(
             &scenario->objects_snapshot
         )
     );
-    micros_ipc_commit_kernel_notification_prevalidated(
+    ipc_commit_kernel_notification_prevalidated(
         &fixture->registry,
         &fixture->objects,
         &scenario->plan
@@ -240,10 +240,10 @@ static bool check_prepared_coalescing_plan_and_commit(
     EXPECT_TRUE(
         memcmp(&scenario->plan, &scenario->zero_plan, sizeof(scenario->plan)) == 0
         && scenario->destination->pending_kernel_events == scenario->event_mask
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
 
     return true;
@@ -256,12 +256,12 @@ static bool check_prepared_receiver_plan_and_commit(
 {
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60010800)
         )
     );
@@ -269,8 +269,8 @@ static bool check_prepared_receiver_plan_and_commit(
     scenario->objects_snapshot = fixture->objects;
     scenario->plan = scenario->sentinel;
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_prepare_kernel_notification(
+        IPC_OK,
+        ipc_prepare_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
@@ -287,7 +287,7 @@ static bool check_prepared_receiver_plan_and_commit(
             &scenario->objects_snapshot
         )
     );
-    micros_ipc_commit_kernel_notification_prevalidated(
+    ipc_commit_kernel_notification_prevalidated(
         &fixture->registry,
         &fixture->objects,
         &scenario->plan
@@ -305,18 +305,18 @@ static bool check_prepared_receiver_plan_and_commit(
         && ipc_notify_test_thread_handle_is_zero(scenario->destination->receiver_tail)
         && scenario->receiver->runtime_flags == 0
         && scenario->receiver->ready_linked
-        && scenario->receiver->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
+        && scenario->receiver->ipc_queue_kind == IPC_QUEUE_NONE
         && scenario->receiver->ipc_receive_source == 0
         && scenario->receiver->ipc_delivery_pending
         && ipc_notify_test_notification_message_matches(
             &scenario->receiver->ipc_inbound_message,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             scenario->event_mask
         )
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
 
     return true;
@@ -329,12 +329,12 @@ static bool reject_prepared_notification_current_receiver(
 {
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60011000)
         )
     );
@@ -348,8 +348,8 @@ static bool reject_prepared_notification_current_receiver(
     scenario->objects_snapshot = fixture->objects;
     scenario->plan = scenario->sentinel;
     EXPECT_IPC_ERROR(
-        MICROS_IPC_ERROR_STATE,
-        micros_ipc_prepare_kernel_notification(
+        IPC_ERROR_STATE,
+        ipc_prepare_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
@@ -372,7 +372,7 @@ bool test_kernel_notify_prepare_commit_is_retained(struct ipc_notify_test_contex
 {
     struct kernel_notify_prepare_commit_is_retained_case scenario;
 
-    scenario.zero_plan = (struct micros_ipc_kernel_notification_plan){0};
+    scenario.zero_plan = (struct ipc_kernel_notification_plan){0};
     scenario.event_mask = UINT64_C(0x0000000000000400);
     return (
         check_prepared_coalescing_plan_and_commit(fixture, &scenario)
@@ -383,51 +383,51 @@ bool test_kernel_notify_prepare_commit_is_retained(struct ipc_notify_test_contex
 
 bool test_kernel_notify_rejections_are_atomic(struct ipc_notify_test_context *fixture)
 {
-    micros_endpoint_t stale_destination;
+    endpoint_t stale_destination;
 
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     stale_destination =
         fixture->endpoints[NOTIFY_PROCESS_DESTINATION]
-        + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS);
+        + (UINT32_C(1) << ENDPOINT_SLOT_BITS);
     EXPECT_TRUE(ipc_notify_test_expect_kernel_notify_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_ARGUMENT,
+        IPC_ERROR_ARGUMENT,
         fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
         0
     ));
     EXPECT_TRUE(ipc_notify_test_expect_kernel_notify_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_ARGUMENT,
-        MICROS_ENDPOINT_NONE,
+        IPC_ERROR_ARGUMENT,
+        ENDPOINT_NONE,
         1
     ));
     EXPECT_TRUE(ipc_notify_test_expect_kernel_notify_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_ARGUMENT,
-        MICROS_ENDPOINT_ANY,
+        IPC_ERROR_ARGUMENT,
+        ENDPOINT_ANY,
         1
     ));
     EXPECT_TRUE(ipc_notify_test_expect_kernel_notify_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_STATE,
+        IPC_ERROR_STATE,
         fixture->endpoints[NOTIFY_PROCESS_RESERVED],
         1
     ));
     EXPECT_TRUE(ipc_notify_test_expect_kernel_notify_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_DEAD_ENDPOINT,
+        IPC_ERROR_DEAD_ENDPOINT,
         stale_destination,
         1
     ));
 
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60011000)
         )
     );
@@ -438,7 +438,7 @@ bool test_kernel_notify_rejections_are_atomic(struct ipc_notify_test_context *fi
         )
         && ipc_notify_test_expect_kernel_notify_failure_unchanged(
             fixture,
-            MICROS_IPC_ERROR_STATE,
+            IPC_ERROR_STATE,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
             UINT64_C(0x100)
         )
@@ -460,18 +460,18 @@ static bool check_staged_kernel_event_shape_and_close(
 {
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60012000)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_inject_kernel_notification(
+        IPC_OK,
+        ipc_inject_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
@@ -485,8 +485,8 @@ static bool check_staged_kernel_event_shape_and_close(
     scenario->objects_snapshot = fixture->objects;
     scenario->receiver->ipc_inbound_message.type = UINT32_C(0x2001);
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_ERROR_INVARIANT,
-        micros_endpoint_registry_validate_objects(
+        ENDPOINT_ERROR_INVARIANT,
+        endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
         )
@@ -502,8 +502,8 @@ static bool check_staged_kernel_event_shape_and_close(
     scenario->registry_snapshot = fixture->registry;
     scenario->objects_snapshot = fixture->objects;
     EXPECT_IPC_ERROR(
-        MICROS_IPC_ERROR_STATE,
-        micros_ipc_endpoint_close(
+        IPC_ERROR_STATE,
+        ipc_endpoint_close(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION]
@@ -522,8 +522,8 @@ static bool check_staged_kernel_event_shape_and_close(
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_endpoint_close(
+        IPC_OK,
+        ipc_endpoint_close(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION]
@@ -540,8 +540,8 @@ static bool close_pending_kernel_event_without_delivery(
 {
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_inject_kernel_notification(
+        IPC_OK,
+        ipc_inject_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
@@ -549,8 +549,8 @@ static bool close_pending_kernel_event_without_delivery(
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_endpoint_close(
+        IPC_OK,
+        ipc_endpoint_close(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION]
@@ -559,7 +559,7 @@ static bool close_pending_kernel_event_without_delivery(
     EXPECT_TRUE(
         fixture->registry.endpoints[
             fixture->processes[NOTIFY_PROCESS_DESTINATION].slot
-        ].state == MICROS_ENDPOINT_STATE_FREE
+        ].state == ENDPOINT_STATE_FREE
         && fixture->registry.endpoints[
             fixture->processes[NOTIFY_PROCESS_DESTINATION].slot
         ].pending_kernel_events == 0
@@ -578,8 +578,8 @@ static bool reject_kernel_events_in_reserved_or_matchable_endpoint(
         fixture->processes[NOTIFY_PROCESS_RESERVED].slot
     ].pending_kernel_events = scenario->event_mask;
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_ERROR_INVARIANT,
-        micros_endpoint_registry_validate_objects(
+        ENDPOINT_ERROR_INVARIANT,
+        endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
         )
@@ -587,12 +587,12 @@ static bool reject_kernel_events_in_reserved_or_matchable_endpoint(
 
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60013000)
         )
     );
@@ -600,8 +600,8 @@ static bool reject_kernel_events_in_reserved_or_matchable_endpoint(
         fixture->processes[NOTIFY_PROCESS_DESTINATION].slot
     ].pending_kernel_events = scenario->event_mask;
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_ERROR_INVARIANT,
-        micros_endpoint_registry_validate_objects(
+        ENDPOINT_ERROR_INVARIANT,
+        endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
         )
@@ -627,28 +627,28 @@ bool test_staged_kernel_notification_is_detected(struct ipc_notify_test_context 
 
     EXPECT_TRUE(
         ipc_notify_test_setup_notify_fixture(fixture)
-        && micros_thread_resolve(
+        && thread_resolve(
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
             &destination
         ) == KERNEL_OBJECT_OK
-        && !micros_ipc_thread_has_staged_kernel_notification(
+        && !ipc_thread_has_staged_kernel_notification(
             destination
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x6100a000)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_inject_kernel_notification(
+        IPC_OK,
+        ipc_inject_kernel_notification(
             &fixture->registry,
             &fixture->objects,
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
@@ -656,12 +656,12 @@ bool test_staged_kernel_notification_is_detected(struct ipc_notify_test_context 
         )
     );
     EXPECT_TRUE(
-        micros_thread_resolve(
+        thread_resolve(
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
             &destination
         ) == KERNEL_OBJECT_OK
-        && micros_ipc_thread_has_staged_kernel_notification(
+        && ipc_thread_has_staged_kernel_notification(
             destination
         )
     );

@@ -4,23 +4,23 @@
 #include "micros/rs.h"
 #include "servers/rs/rs_core.h"
 
-#define SVC_TEST_PM_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(2))
-#define SVC_TEST_VM_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(1))
-#define SVC_TEST_TTY_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(3))
-#define SVC_TEST_BLK_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(4))
-#define SVC_TEST_VFS_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(5))
-#define SVC_TEST_MFS_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(6))
-#define SVC_TEST_NET_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
-#define SVC_TEST_SCHED_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(9))
-#define SVC_TEST_RS_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(10))
-#define SVC_TEST_INIT_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(12))
-#define SVC_TEST_ADMIN_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(13))
-#define SVC_TEST_USER_EP ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(14))
+#define SVC_TEST_PM_EP ((UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(2))
+#define SVC_TEST_VM_EP ((UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(1))
+#define SVC_TEST_TTY_EP ((UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(3))
+#define SVC_TEST_BLK_EP ((UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(4))
+#define SVC_TEST_VFS_EP ((UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(5))
+#define SVC_TEST_MFS_EP ((UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(6))
+#define SVC_TEST_NET_EP ((UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(7))
+#define SVC_TEST_SCHED_EP ((UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(9))
+#define SVC_TEST_RS_EP ((UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(10))
+#define SVC_TEST_INIT_EP ((UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(12))
+#define SVC_TEST_ADMIN_EP ((UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(13))
+#define SVC_TEST_USER_EP ((UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(14))
 
 struct svc_grant_entry {
     bool active;
-    micros_grant_t id;
-    micros_endpoint_t target;
+    grant_t id;
+    endpoint_t target;
     uintptr_t address;
     size_t length;
 };
@@ -32,24 +32,24 @@ struct svc_test_env {
     struct micros_rs_backend rs_backend;
     uint64_t next_tx;
     uint32_t next_gen;
-    micros_grant_t next_grant;
+    grant_t next_grant;
     struct svc_grant_entry grants[16];
     uint8_t caller_buf[1024];
     size_t caller_len;
-    micros_endpoint_t ds_web_endpoint;
+    endpoint_t ds_web_endpoint;
     bool ds_web_published;
-    micros_endpoint_t ds_blk_endpoint;
+    endpoint_t ds_blk_endpoint;
     bool ds_blk_published;
-    micros_endpoint_t ds_tty_endpoint;
+    endpoint_t ds_tty_endpoint;
     bool ds_tty_published;
-    micros_endpoint_t ds_mfs_endpoint;
+    endpoint_t ds_mfs_endpoint;
     bool ds_mfs_published;
-    micros_endpoint_t ds_net_endpoint;
+    endpoint_t ds_net_endpoint;
     bool ds_net_published;
-    micros_endpoint_t ds_sched_endpoint;
+    endpoint_t ds_sched_endpoint;
     bool ds_sched_published;
     uint32_t vm_update_blk_calls;
-    micros_endpoint_t vm_last_blk_endpoint;
+    endpoint_t vm_last_blk_endpoint;
     uint32_t core_reincarnate_calls;
     uint32_t rs_shutdown_calls;
     uint32_t system_shutdown_calls;
@@ -57,7 +57,7 @@ struct svc_test_env {
     bool fail_next_ds_publish;
     bool defer_next_kill;
     uint32_t vfs_sync_count;
-    micros_endpoint_t last_sync_ep;
+    endpoint_t last_sync_ep;
     uint32_t last_sync_flags;
     uint64_t last_sync_pgid;
     uint64_t last_sync_sid;
@@ -90,7 +90,7 @@ static void wr_u64(uint8_t *b, uint64_t v)
 }
 
 static bool rs_copy_label_cb(
-    void *ctx, micros_endpoint_t caller, micros_grant_t grant, uint8_t *dst, size_t len
+    void *ctx, endpoint_t caller, grant_t grant, uint8_t *dst, size_t len
 )
 {
     struct svc_test_env *env = ctx;
@@ -105,8 +105,8 @@ static bool rs_copy_label_cb(
 }
 
 static bool rs_ds_pub_ep_cb(
-    void *ctx, const char *key, size_t key_len, micros_endpoint_t owner,
-    micros_endpoint_t value, bool replace_owner
+    void *ctx, const char *key, size_t key_len, endpoint_t owner,
+    endpoint_t value, bool replace_owner
 )
 {
     struct svc_test_env *env = ctx;
@@ -154,7 +154,7 @@ static bool rs_ds_unpub_cb(void *ctx, const char *key, size_t key_len)
     return true;
 }
 
-static bool rs_ds_purge_cb(void *ctx, micros_endpoint_t owner)
+static bool rs_ds_purge_cb(void *ctx, endpoint_t owner)
 {
     struct svc_test_env *env = ctx;
     if (env->ds_web_published && env->ds_web_endpoint == owner) {
@@ -173,19 +173,19 @@ static bool rs_ds_purge_cb(void *ctx, micros_endpoint_t owner)
 }
 
 static micros_runtime_result_t mock_reincarnate_core(
-    void *ctx, micros_endpoint_t old_ep, struct pm_reincarnate_result *res
+    void *ctx, endpoint_t old_ep, struct pm_reincarnate_result *res
 )
 {
     struct svc_test_env *env = ctx;
-    uint32_t slot = old_ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
-    uint32_t gen = (old_ep >> MICROS_ENDPOINT_SLOT_BITS) + 1U;
+    uint32_t slot = old_ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
+    uint32_t gen = (old_ep >> ENDPOINT_SLOT_BITS) + 1U;
 
     ++env->core_reincarnate_calls;
     memset(res, 0, sizeof(*res));
     res->version = PM_REINCARNATE_RESULT_VERSION;
     res->size = PM_REINCARNATE_RESULT_SIZE;
-    res->endpoint = (gen << MICROS_ENDPOINT_SLOT_BITS) | slot;
-    return MICROS_SYSCALL_ABI_OK;
+    res->endpoint = (gen << ENDPOINT_SLOT_BITS) | slot;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_reserve(void *ctx, struct pm_reservation_result *res)
@@ -195,14 +195,14 @@ static micros_runtime_result_t mock_reserve(void *ctx, struct pm_reservation_res
     res->version = PM_RESERVATION_VERSION;
     res->size = PM_RESERVATION_SIZE;
     res->transaction = ++env->next_tx;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_abort(void *ctx, uint64_t tx)
 {
     (void)ctx;
     (void)tx;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_prepare_exec(
@@ -219,8 +219,8 @@ static micros_runtime_result_t mock_prepare_exec(
     res->size = PM_PREPARED_SIZE;
     res->prepared_token = ++env->next_tx;
     ++env->next_gen;
-    res->endpoint = (env->next_gen << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(16);
-    return MICROS_SYSCALL_ABI_OK;
+    res->endpoint = (env->next_gen << ENDPOINT_SLOT_BITS) | UINT32_C(16);
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_abort_prep(
@@ -232,7 +232,7 @@ static micros_runtime_result_t mock_abort_prep(
     (void)l;
     (void)g;
     (void)p;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_activate(
@@ -244,11 +244,11 @@ static micros_runtime_result_t mock_activate(
     (void)l;
     (void)g;
     (void)p;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_exit_begin(
-    void *ctx, micros_endpoint_t ep, struct pm_exit_begin_result *res
+    void *ctx, endpoint_t ep, struct pm_exit_begin_result *res
 )
 {
     struct svc_test_env *env = ctx;
@@ -257,34 +257,34 @@ static micros_runtime_result_t mock_exit_begin(
     res->version = PM_EXIT_BEGIN_VERSION;
     res->size = PM_EXIT_BEGIN_SIZE;
     res->exit_token = ++env->next_tx;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_kill_begin(
-    void *ctx, micros_endpoint_t ep, struct pm_exit_begin_result *res
+    void *ctx, endpoint_t ep, struct pm_exit_begin_result *res
 )
 {
     struct svc_test_env *env = ctx;
 
     if (env->defer_next_kill) {
         env->defer_next_kill = false;
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     return mock_exit_begin(ctx, ep, res);
 }
 
 static micros_runtime_result_t mock_signal_stop(
-    void *ctx, micros_endpoint_t ep, bool stop
+    void *ctx, endpoint_t ep, bool stop
 )
 {
     (void)ctx;
     (void)ep;
     (void)stop;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_clock_read(
-    void *ctx, micros_endpoint_t ep, struct pm_clock_info *res
+    void *ctx, endpoint_t ep, struct pm_clock_info *res
 )
 {
     struct svc_test_env *env = ctx;
@@ -293,34 +293,34 @@ static micros_runtime_result_t mock_clock_read(
     res->version = PM_CLOCK_INFO_VERSION;
     res->size = PM_CLOCK_INFO_SIZE;
     res->monotonic_ns = env->now_mono_ns;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_timer_arm(void *ctx, uint64_t deadline_ns)
 {
     (void)ctx;
     (void)deadline_ns;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static micros_runtime_result_t mock_exit_detach(void *ctx, uint64_t tok, micros_endpoint_t ep)
+static micros_runtime_result_t mock_exit_detach(void *ctx, uint64_t tok, endpoint_t ep)
 {
     (void)ctx;
     (void)tok;
     (void)ep;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_release(void *ctx, uint64_t tok)
 {
     (void)ctx;
     (void)tok;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_grant_create(
-    void *ctx, micros_endpoint_t target, uintptr_t addr, size_t len, uint32_t perms,
-    micros_grant_t *out
+    void *ctx, endpoint_t target, uintptr_t addr, size_t len, uint32_t perms,
+    grant_t *out
 )
 {
     struct svc_test_env *env = ctx;
@@ -333,46 +333,46 @@ static micros_runtime_result_t mock_grant_create(
             env->grants[i].address = addr;
             env->grants[i].length = len;
             *out = env->grants[i].id;
-            return MICROS_SYSCALL_ABI_OK;
+            return SYSCALL_ABI_OK;
         }
     }
-    return MICROS_SYSCALL_ABI_CAPACITY;
+    return SYSCALL_ABI_CAPACITY;
 }
 
-static micros_runtime_result_t mock_grant_revoke(void *ctx, micros_grant_t g)
+static micros_runtime_result_t mock_grant_revoke(void *ctx, grant_t g)
 {
     struct svc_test_env *env = ctx;
     for (size_t i = 0; i < 16; ++i) {
         if (env->grants[i].active && env->grants[i].id == g) {
             env->grants[i].active = false;
-            return MICROS_SYSCALL_ABI_OK;
+            return SYSCALL_ABI_OK;
         }
     }
-    return MICROS_SYSCALL_ABI_STALE_GRANT;
+    return SYSCALL_ABI_STALE_GRANT;
 }
 
 static micros_runtime_result_t mock_grant_copy_from(
-    void *ctx, micros_endpoint_t source, micros_grant_t grant, size_t off, uintptr_t dst, size_t len
+    void *ctx, endpoint_t source, grant_t grant, size_t off, uintptr_t dst, size_t len
 )
 {
     struct svc_test_env *env = ctx;
     (void)source;
     if (grant != 99U || off + len > env->caller_len) {
-        return MICROS_SYSCALL_ABI_STALE_GRANT;
+        return SYSCALL_ABI_STALE_GRANT;
     }
     memcpy((void *)dst, env->caller_buf + off, len);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_call(
-    void *ctx, micros_endpoint_t target, struct micros_ipc_message *msg
+    void *ctx, endpoint_t target, struct ipc_message *msg
 )
 {
     struct svc_test_env *env = ctx;
 
     if (target == SVC_TEST_RS_EP) {
-        struct micros_ipc_message req = *msg;
-        struct micros_ipc_message rep;
+        struct ipc_message req = *msg;
+        struct ipc_message rep;
 
         req.source = SVC_TEST_PM_EP;
         if (req.type == RS_MESSAGE_SHUTDOWN) {
@@ -382,11 +382,11 @@ static micros_runtime_result_t mock_call(
         rep.source = SVC_TEST_RS_EP;
         rep.reply_token = 0;
         *msg = rep;
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
     if (target == SVC_TEST_VFS_EP) {
         uint32_t cmd = rd_u32(&msg->payload[4]);
-        struct micros_ipc_message rep;
+        struct ipc_message rep;
 
         memset(&rep, 0, sizeof(rep));
         rep.source = SVC_TEST_VFS_EP;
@@ -413,7 +413,7 @@ static micros_runtime_result_t mock_call(
             uint64_t arg1 = rd_u64(&msg->payload[16]);
 
             ++env->vfs_sync_count;
-            env->last_sync_ep = (micros_endpoint_t)(arg1 & UINT32_MAX);
+            env->last_sync_ep = (endpoint_t)(arg1 & UINT32_MAX);
             env->last_sync_flags = (uint32_t)(arg1 >> 32);
             env->last_sync_pgid = rd_u64(&msg->payload[24]);
             env->last_sync_sid = rd_u64(&msg->payload[32]);
@@ -422,11 +422,11 @@ static micros_runtime_result_t mock_call(
             wr_u32(&rep.payload[8], (uint32_t)(int32_t)VFS_CONTROL_RESULT_OK);
         }
         *msg = rep;
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
     if (target == SVC_TEST_VM_EP) {
         uint32_t cmd = rd_u32(&msg->payload[4]);
-        struct micros_ipc_message rep;
+        struct ipc_message rep;
 
         memset(&rep, 0, sizeof(rep));
         rep.source = SVC_TEST_VM_EP;
@@ -436,16 +436,16 @@ static micros_runtime_result_t mock_call(
         wr_u32(&rep.payload[8], (uint32_t)(int32_t)VM_CONTROL_RESULT_OK);
         if (cmd == VM_CONTROL_UPDATE_BLK) {
             ++env->vm_update_blk_calls;
-            env->vm_last_blk_endpoint = (micros_endpoint_t)rd_u64(&msg->payload[8]);
+            env->vm_last_blk_endpoint = (endpoint_t)rd_u64(&msg->payload[8]);
         } else if (cmd == VM_CONTROL_LOAD) {
             struct micros_spawn_request dec;
             struct micros_spawn_stack_layout lay;
             uint32_t req_sz = (uint32_t)(rd_u64(&msg->payload[32]) >> 32);
 
-            if (micros_spawn_request_decode(env->coordinator.request_bytes, req_sz, &dec)
-                != MICROS_SPAWN_REQUEST_OK
-                || micros_spawn_stack_layout_plan(&dec, &lay) != MICROS_SPAWN_STACK_LAYOUT_OK) {
-                return MICROS_SYSCALL_ABI_STATE;
+            if (spawn_request_decode(env->coordinator.request_bytes, req_sz, &dec)
+                != SPAWN_REQUEST_OK
+                || spawn_stack_layout_plan(&dec, &lay) != SPAWN_STACK_LAYOUT_OK) {
+                return SYSCALL_ABI_STATE;
             }
             wr_u64(&rep.payload[16], ++env->next_tx);
             wr_u64(&rep.payload[24], ++env->next_tx);
@@ -453,19 +453,19 @@ static micros_runtime_result_t mock_call(
             wr_u64(&rep.payload[40], MICROS_APPLICATION_STACK_TOP - lay.occupied_size);
         }
         *msg = rep;
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
-    return MICROS_SYSCALL_ABI_ARGUMENT;
+    return SYSCALL_ABI_ARGUMENT;
 }
 
 static micros_runtime_result_t mock_reply(
-    void *ctx, uint64_t tok, const struct micros_ipc_message *msg
+    void *ctx, uint64_t tok, const struct ipc_message *msg
 )
 {
     (void)ctx;
     (void)tok;
     (void)msg;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t mock_sys_shutdown(void *ctx, uint32_t mode)
@@ -473,7 +473,7 @@ static micros_runtime_result_t mock_sys_shutdown(void *ctx, uint32_t mode)
     struct svc_test_env *env = ctx;
     (void)mode;
     ++env->system_shutdown_calls;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static size_t build_up_payload(uint8_t *buf, size_t cap, const char *label, const char *path)
@@ -537,15 +537,15 @@ bool test_coordinator_service_supervision(void)
         .system_shutdown = mock_sys_shutdown,
         .reincarnate_core_service = mock_reincarnate_core,
     };
-    struct micros_ipc_message sealed;
+    struct ipc_message sealed;
     struct pm_process_handle init_h, admin_h, user_h;
     struct pm_command_name cmd = {.length = 4, .bytes = "init"};
     uint64_t pid = 0;
     uint64_t tok = 0;
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     struct pm_coordinator_response resp;
     uint64_t pid1, pid2, pid3, pid4;
-    micros_endpoint_t ep1, ep2, ep3;
+    endpoint_t ep1, ep2, ep3;
 
     memset(&env, 0, sizeof(env));
     env.next_tx = 100;
@@ -564,8 +564,8 @@ bool test_coordinator_service_supervision(void)
     );
 
     memset(&sealed, 0, sizeof(sealed));
-    sealed.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
-    sealed.source = MICROS_ENDPOINT_NONE;
+    sealed.type = IPC_TYPE_KERNEL_NOTIFICATION;
+    sealed.source = ENDPOINT_NONE;
     wr_u64(sealed.payload, KERNEL_EVENT_BOOTSTRAP_SEALED);
     COORDINATOR_EXPECT(pm_enable_runtime(&env.table, &sealed) == PM_MODEL_OK);
 
@@ -863,7 +863,7 @@ bool test_coordinator_service_supervision(void)
     {
         /* Complete the deferred kill on the rolled-back child via public fault exit and verify clean re-UP. */
         struct pm_process_handle rolled = env.coordinator.supervised[0].current_process;
-        micros_endpoint_t rolled_ep = env.table.records[rolled.slot].endpoint;
+        endpoint_t rolled_ep = env.table.records[rolled.slot].endpoint;
 
         COORDINATOR_EXPECT(
             env.coordinator.supervised[0].in_use
@@ -1028,9 +1028,9 @@ bool test_coordinator_service_supervision(void)
         ) == PM_COORDINATOR_OK
         && env.core_reincarnate_calls == 1U
         && env.vm_update_blk_calls == 1U
-        && env.vm_last_blk_endpoint == ((UINT32_C(2) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(4))
+        && env.vm_last_blk_endpoint == ((UINT32_C(2) << ENDPOINT_SLOT_BITS) | UINT32_C(4))
         && env.ds_blk_published
-        && env.ds_blk_endpoint == ((UINT32_C(2) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(4))
+        && env.ds_blk_endpoint == ((UINT32_C(2) << ENDPOINT_SLOT_BITS) | UINT32_C(4))
     );
     /* Core service hardware Sv39 page fault triggers automatic RS reincarnation + DS rotation. */
     COORDINATOR_EXPECT(
@@ -1039,7 +1039,7 @@ bool test_coordinator_service_supervision(void)
         ) == PM_COORDINATOR_OK
         && env.core_reincarnate_calls == 2U
         && env.ds_net_published
-        && env.ds_net_endpoint == ((UINT32_C(2) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
+        && env.ds_net_endpoint == ((UINT32_C(2) << ENDPOINT_SLOT_BITS) | UINT32_C(7))
     );
     /* Core service DOWN is refused with ACCESS. */
     memcpy(env.caller_buf, "net", 3);
@@ -1066,8 +1066,8 @@ bool test_coordinator_service_supervision(void)
         && resp.message.payload[24] == RS_STATE_RUNNING
         && resp.message.payload[25] == 2U
         && rd_u32(&resp.message.payload[32])
-            == ((UINT32_C(3) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
-        && env.ds_net_endpoint == ((UINT32_C(3) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
+            == ((UINT32_C(3) << ENDPOINT_SLOT_BITS) | UINT32_C(7))
+        && env.ds_net_endpoint == ((UINT32_C(3) << ENDPOINT_SLOT_BITS) | UINT32_C(7))
     );
     /* Reach max_restarts = 4 (restarts=3/4, then 4/4); manual OP_RESTART beyond budget is
      * refused with STATE without tripping RS to FAILED while the core service stays live. */
@@ -1082,7 +1082,7 @@ bool test_coordinator_service_supervision(void)
             == PM_COORDINATOR_OK
         && (int32_t)rd_u32(&resp.message.payload[8]) == PM_RESULT_OK
         && resp.message.payload[25] == 4U
-        && env.ds_net_endpoint == ((UINT32_C(5) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
+        && env.ds_net_endpoint == ((UINT32_C(5) << ENDPOINT_SLOT_BITS) | UINT32_C(7))
     );
     {
         uint32_t calls_before = env.core_reincarnate_calls;
@@ -1093,13 +1093,13 @@ bool test_coordinator_service_supervision(void)
             && (int32_t)rd_u32(&resp.message.payload[8]) == PM_RESULT_STATE
             && env.core_reincarnate_calls == calls_before
             && env.ds_net_published
-            && env.ds_net_endpoint == ((UINT32_C(5) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
+            && env.ds_net_endpoint == ((UINT32_C(5) << ENDPOINT_SLOT_BITS) | UINT32_C(7))
         );
         /* A genuine 5th hardware fault trips RS to FAILED cleanly without calling reincarnate. */
         COORDINATOR_EXPECT(
             pm_coordinator_fault_exit(
                 &env.coordinator, &backend, &env,
-                ((UINT32_C(5) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7)), 15
+                ((UINT32_C(5) << ENDPOINT_SLOT_BITS) | UINT32_C(7)), 15
             ) == PM_COORDINATOR_OK
             && env.core_reincarnate_calls == calls_before
             && !env.ds_net_published
@@ -1118,7 +1118,7 @@ bool test_coordinator_service_supervision(void)
             &env.coordinator, &backend, &env, SVC_TEST_SCHED_EP, 15
         ) == PM_COORDINATOR_OK
         && env.ds_sched_published
-        && env.ds_sched_endpoint == ((UINT32_C(2) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(9))
+        && env.ds_sched_endpoint == ((UINT32_C(2) << ENDPOINT_SLOT_BITS) | UINT32_C(9))
     );
 
     /* 7. Re-UP then immediate SHUTDOWN notifies RS SHUTDOWN without triggering restart storm */

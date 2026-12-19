@@ -48,7 +48,7 @@ static bool vm_server_find_free_frame(uint64_t *physical_address)
 
 _Noreturn void vm_server_run_scratch_preemption(struct vm_server_context *context)
 {
-    struct micros_ipc_message request;
+    struct ipc_message request;
     volatile uint64_t *scratch =
         (volatile uint64_t *)(uintptr_t)
             VM_SCRATCH_VIRTUAL_ADDRESS;
@@ -66,9 +66,9 @@ _Noreturn void vm_server_run_scratch_preemption(struct vm_server_context *contex
     if (
         driver_index < 0
         || micros_runtime_receive(
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             &request
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || request.source
             != micros_bootstrap_service_config.services[driver_index]
                 .endpoint
@@ -93,8 +93,8 @@ _Noreturn void vm_server_run_scratch_preemption(struct vm_server_context *contex
             0,
             0,
             0,
-            MICROS_SYSCALL_ABI_VM_HANDOFF
-        ) != MICROS_SYSCALL_ABI_OK
+            SYSCALL_ABI_VM_HANDOFF
+        ) != SYSCALL_ABI_OK
         || context->scratch_begin_result.version
             != VM_LOAD_BEGIN_RESULT_VERSION
         || context->scratch_begin_result.size
@@ -108,15 +108,15 @@ _Noreturn void vm_server_run_scratch_preemption(struct vm_server_context *contex
         || micros_runtime_raw_syscall(
             VM_SCRATCH_MAP,
             context->scratch_begin_result.load_token,
-            MICROS_USER_IMAGE_BASE,
+            USER_IMAGE_BASE,
             physical_address,
             SV39_PERMISSION_USER
                 | SV39_PERMISSION_READ
                 | SV39_PERMISSION_EXECUTE,
             VM_SCRATCH_VIRTUAL_ADDRESS,
             0,
-            MICROS_SYSCALL_ABI_VM_HANDOFF
-        ) != MICROS_SYSCALL_ABI_OK
+            SYSCALL_ABI_VM_HANDOFF
+        ) != SYSCALL_ABI_OK
     ) {
         __builtin_trap();
     }
@@ -129,13 +129,13 @@ _Noreturn void vm_server_run_scratch_preemption(struct vm_server_context *contex
         || micros_runtime_raw_syscall(
             VM_SCRATCH_COMMIT,
             context->scratch_begin_result.load_token,
-            MICROS_USER_IMAGE_BASE,
+            USER_IMAGE_BASE,
             physical_address,
             VM_SCRATCH_VIRTUAL_ADDRESS,
             0,
             0,
-            MICROS_SYSCALL_ABI_VM_HANDOFF
-        ) != MICROS_SYSCALL_ABI_OK
+            SYSCALL_ABI_VM_HANDOFF
+        ) != SYSCALL_ABI_OK
     ) {
         __builtin_trap();
     }

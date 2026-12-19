@@ -78,8 +78,8 @@ uint64_t probe_read_u64_le(const uint8_t *bytes) {
     return value;
 }
 
-static bool probe_vfs_result_matches(const struct micros_ipc_message *message,
-                                     micros_endpoint_t vfs_endpoint, uint32_t request_type,
+static bool probe_vfs_result_matches(const struct ipc_message *message,
+                                     endpoint_t vfs_endpoint, uint32_t request_type,
                                      struct probe_vfs_result *result) {
     int32_t result_code;
 
@@ -116,27 +116,27 @@ static bool probe_vfs_result_matches(const struct micros_ipc_message *message,
             result->position == 0);
 }
 
-bool probe_call_vfs(micros_endpoint_t vfs_endpoint, struct micros_ipc_message *message,
+bool probe_call_vfs(endpoint_t vfs_endpoint, struct ipc_message *message,
                     uint32_t request_type,
                     struct probe_vfs_result *result) {
-    return (micros_runtime_call(vfs_endpoint, message) == MICROS_SYSCALL_ABI_OK &&
+    return (micros_runtime_call(vfs_endpoint, message) == SYSCALL_ABI_OK &&
             probe_vfs_result_matches(message, vfs_endpoint, request_type, result));
 }
 
 static bool probe_create_grant(struct vfs_service_probe_context *context,
-                               micros_endpoint_t vfs_endpoint, size_t length,
-                               uint32_t permissions, micros_grant_t *grant) {
+                               endpoint_t vfs_endpoint, size_t length,
+                               uint32_t permissions, grant_t *grant) {
     return (length > 0 && length <= sizeof(context->buffer) &&
             micros_runtime_grant_create(vfs_endpoint, (uintptr_t)context->buffer, length,
-                                        permissions, grant) == MICROS_SYSCALL_ABI_OK &&
-            *grant != MICROS_GRANT_NONE);
+                                        permissions, grant) == SYSCALL_ABI_OK &&
+            *grant != GRANT_NONE);
 }
 
-bool probe_open(struct vfs_service_probe_context *context, micros_endpoint_t vfs_endpoint,
+bool probe_open(struct vfs_service_probe_context *context, endpoint_t vfs_endpoint,
                 const char *path, uint32_t open_flags, uint32_t mode,
                 struct probe_vfs_result *result) {
-    struct micros_ipc_message message;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    struct ipc_message message;
+    grant_t grant = GRANT_NONE;
     size_t path_length = probe_string_size(path) + 1;
     bool call_ok;
     bool revoke_ok;
@@ -146,7 +146,7 @@ bool probe_open(struct vfs_service_probe_context *context, micros_endpoint_t vfs
     }
     probe_clear_bytes(context->buffer, sizeof(context->buffer));
     probe_copy_bytes(context->buffer, (const uint8_t *)path, path_length);
-    if (!probe_create_grant(context, vfs_endpoint, path_length, MICROS_GRANT_PERMISSION_READ,
+    if (!probe_create_grant(context, vfs_endpoint, path_length, GRANT_PERMISSION_READ,
                             &grant)) {
         return false;
     }
@@ -159,15 +159,15 @@ bool probe_open(struct vfs_service_probe_context *context, micros_endpoint_t vfs
     probe_write_u32_le(&message.payload[24], open_flags);
     probe_write_u32_le(&message.payload[28], mode);
     call_ok = probe_call_vfs(vfs_endpoint, &message, VFS_MESSAGE_OPEN, result);
-    revoke_ok = (micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK);
+    revoke_ok = (micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK);
     return call_ok && revoke_ok;
 }
 
-bool probe_path_call(struct vfs_service_probe_context *context, micros_endpoint_t vfs_endpoint,
+bool probe_path_call(struct vfs_service_probe_context *context, endpoint_t vfs_endpoint,
                      uint32_t type, const char *path, uint32_t mode,
                      struct probe_vfs_result *result) {
-    struct micros_ipc_message message;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    struct ipc_message message;
+    grant_t grant = GRANT_NONE;
     size_t path_length = probe_string_size(path) + 1;
     bool call_ok;
     bool revoke_ok;
@@ -177,7 +177,7 @@ bool probe_path_call(struct vfs_service_probe_context *context, micros_endpoint_
     }
     probe_clear_bytes(context->buffer, sizeof(context->buffer));
     probe_copy_bytes(context->buffer, (const uint8_t *)path, path_length);
-    if (!probe_create_grant(context, vfs_endpoint, path_length, MICROS_GRANT_PERMISSION_READ,
+    if (!probe_create_grant(context, vfs_endpoint, path_length, GRANT_PERMISSION_READ,
                             &grant)) {
         return false;
     }
@@ -191,12 +191,12 @@ bool probe_path_call(struct vfs_service_probe_context *context, micros_endpoint_
         probe_write_u32_le(&message.payload[24], mode);
     }
     call_ok = probe_call_vfs(vfs_endpoint, &message, type, result);
-    revoke_ok = (micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK);
+    revoke_ok = (micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK);
     return call_ok && revoke_ok;
 }
 
-bool probe_close(micros_endpoint_t vfs_endpoint, uint32_t descriptor) {
-    struct micros_ipc_message message;
+bool probe_close(endpoint_t vfs_endpoint, uint32_t descriptor) {
+    struct ipc_message message;
     struct probe_vfs_result result;
 
     probe_clear_bytes(&message, sizeof(message));
@@ -208,17 +208,17 @@ bool probe_close(micros_endpoint_t vfs_endpoint, uint32_t descriptor) {
             result.transferred_count == 0 && result.position == 0);
 }
 
-bool probe_transfer(struct vfs_service_probe_context *context, micros_endpoint_t vfs_endpoint,
+bool probe_transfer(struct vfs_service_probe_context *context, endpoint_t vfs_endpoint,
                     uint32_t type, uint32_t descriptor, uint32_t count,
                     struct probe_vfs_result *result) {
-    struct micros_ipc_message message;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    struct ipc_message message;
+    grant_t grant = GRANT_NONE;
     uint32_t permissions;
     bool call_ok;
     bool revoke_ok;
 
-    permissions = type == VFS_MESSAGE_WRITE ? MICROS_GRANT_PERMISSION_READ
-                                                   : MICROS_GRANT_PERMISSION_WRITE;
+    permissions = type == VFS_MESSAGE_WRITE ? GRANT_PERMISSION_READ
+                                                   : GRANT_PERMISSION_WRITE;
     if (!probe_create_grant(context, vfs_endpoint, count, permissions, &grant)) {
         return false;
     }
@@ -230,11 +230,11 @@ bool probe_transfer(struct vfs_service_probe_context *context, micros_endpoint_t
     probe_write_u64_le(&message.payload[16], 0);
     probe_write_u32_le(&message.payload[24], count);
     call_ok = probe_call_vfs(vfs_endpoint, &message, type, result);
-    revoke_ok = (micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK);
+    revoke_ok = (micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK);
     return call_ok && revoke_ok;
 }
 
-bool probe_write(struct vfs_service_probe_context *context, micros_endpoint_t vfs_endpoint,
+bool probe_write(struct vfs_service_probe_context *context, endpoint_t vfs_endpoint,
                  uint32_t descriptor, const uint8_t *bytes, size_t size) {
     struct probe_vfs_result result;
 
@@ -250,7 +250,7 @@ bool probe_write(struct vfs_service_probe_context *context, micros_endpoint_t vf
         result.transferred_count == size && result.position == 0);
 }
 
-bool probe_read_exact(struct vfs_service_probe_context *context, micros_endpoint_t vfs_endpoint,
+bool probe_read_exact(struct vfs_service_probe_context *context, endpoint_t vfs_endpoint,
                       uint32_t descriptor, const uint8_t *expected, size_t expected_size,
                       bool require_eof) {
     struct probe_vfs_result result;

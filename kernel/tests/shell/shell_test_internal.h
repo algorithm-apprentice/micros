@@ -14,7 +14,7 @@ enum init_shell_test_phase {
 struct init_shell_test_context {
     enum init_shell_test_phase phase;
     struct micros_process_handle init_process;
-    micros_endpoint_t init_endpoint;
+    endpoint_t init_endpoint;
 #if defined(MICROS_BUILD_MFS_ROOT) && !defined(MICROS_BUILD_FULL_OS)
     bool file_leaves_checked;
 #endif
@@ -32,18 +32,18 @@ bool init_shell_test_read_process(
 );
 bool init_shell_test_current_process(
     struct micros_process_handle *process,
-    micros_endpoint_t *endpoint
+    endpoint_t *endpoint
 );
 bool init_shell_test_runtime_valid(void);
 bool init_shell_test_capture_kernel(
-    struct micros_elf_spawn_kernel_resources *snapshot
+    struct elf_spawn_kernel_resources *snapshot
 );
 bool init_shell_test_capture_services(
-    struct micros_elf_spawn_service_resources *snapshot
+    struct elf_spawn_service_resources *snapshot
 );
 bool init_shell_test_services_idle(
-    const struct micros_elf_spawn_service_resources *snapshot,
-    micros_endpoint_t init_endpoint
+    const struct elf_spawn_service_resources *snapshot,
+    endpoint_t init_endpoint
 );
 bool init_shell_test_process_report(
     struct micros_hart *hart,

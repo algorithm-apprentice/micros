@@ -63,7 +63,7 @@ static bool project_hart_queues(
 
     for (
         priority = 0;
-        priority < MICROS_SCHEDULER_PRIORITY_COUNT;
+        priority < SCHEDULER_PRIORITY_COUNT;
         ++priority
     ) {
         struct micros_thread_handle cursor =

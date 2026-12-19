@@ -5,23 +5,23 @@ static bool prepare_initial_accounting_fixture(struct scheduler_host_fixture *fi
     EXPECT_TRUE(scheduler_host_setup_fixture(fixture));
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 7, 100, true
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[1], 3, 100, true
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_hold(&fixture->objects, fixture->threads[1])
+        thread_scheduler_hold(&fixture->objects, fixture->threads[1])
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_accounting_initialize(
+        scheduler_accounting_initialize(
             &fixture->objects, fixture->harts[0], 100
         )
     );
@@ -33,22 +33,22 @@ static bool reject_thread_owned_mutations(struct scheduler_host_fixture *fixture
     EXPECT_TRUE(fixture->objects.harts[fixture->harts[0].slot].kernel_counter_ticks == 20);
     EXPECT_UNCHANGED(
         KERNEL_OBJECT_ERROR_STATE,
-        micros_thread_scheduler_hold(&fixture->objects, fixture->threads[0])
+        thread_scheduler_hold(&fixture->objects, fixture->threads[0])
     );
     EXPECT_UNCHANGED(
         KERNEL_OBJECT_ERROR_STATE,
-        micros_thread_runtime_flags_set(
+        thread_runtime_flags_set(
             &fixture->objects,
             fixture->threads[0],
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         )
     );
     EXPECT_UNCHANGED(
         KERNEL_OBJECT_ERROR_STATE,
-        micros_thread_runtime_flags_unset(
+        thread_runtime_flags_unset(
             &fixture->objects,
             fixture->threads[1],
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         )
     );
     return true;
@@ -58,7 +58,7 @@ static bool account_thread_intervals(struct scheduler_host_fixture *fixture)
 {
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_account_user_trap(
+        scheduler_account_user_trap(
             &fixture->objects, fixture->harts[0], 170
         )
     );
@@ -68,12 +68,12 @@ static bool account_thread_intervals(struct scheduler_host_fixture *fixture)
         && fixture->objects.threads[fixture->threads[0].slot].sys_counter_ticks == 20
         && fixture->objects.threads[fixture->threads[0].slot].involuntary_switches == 0
         && fixture->objects.harts[fixture->harts[0].slot].accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            == SCHEDULER_ACCOUNTING_KERNEL
         && fixture->objects.harts[fixture->harts[0].slot].kernel_counter_ticks == 20
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_account_enter_thread(
+        scheduler_account_enter_thread(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 200
         )
     );
@@ -83,7 +83,7 @@ static bool account_thread_intervals(struct scheduler_host_fixture *fixture)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_account_user_trap(
+        scheduler_account_user_trap(
             &fixture->objects, fixture->harts[0], 300
         )
     );
@@ -99,21 +99,21 @@ static bool account_idle_interval(struct scheduler_host_fixture *fixture)
 {
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_account_enter_idle(
+        scheduler_account_enter_idle(
             &fixture->objects, fixture->harts[0], 330
         )
     );
     EXPECT_TRUE(fixture->objects.harts[fixture->harts[0].slot].kernel_counter_ticks == 80);
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_account_idle_trap(
+        scheduler_account_idle_trap(
             &fixture->objects, fixture->harts[0], 380
         )
     );
     EXPECT_TRUE(
         fixture->objects.harts[fixture->harts[0].slot].idle_counter_ticks == 50
         && fixture->objects.harts[fixture->harts[0].slot].accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            == SCHEDULER_ACCOUNTING_KERNEL
     );
     return true;
 }
@@ -123,13 +123,13 @@ static bool prepare_counter_wrap_fixture(struct scheduler_host_fixture *fixture)
     EXPECT_TRUE(scheduler_host_setup_fixture(fixture));
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 7, 30, true
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_accounting_initialize(
+        scheduler_accounting_initialize(
             &fixture->objects,
             fixture->harts[0],
             UINT64_MAX - UINT64_C(29)
@@ -142,7 +142,7 @@ static bool account_counter_wrap_interval(struct scheduler_host_fixture *fixture
 {
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_account_enter_thread(
+        scheduler_account_enter_thread(
             &fixture->objects,
             fixture->harts[0],
             fixture->threads[0],
@@ -151,7 +151,7 @@ static bool account_counter_wrap_interval(struct scheduler_host_fixture *fixture
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_account_user_trap(
+        scheduler_account_user_trap(
             &fixture->objects, fixture->harts[0], 10
         )
     );
@@ -166,8 +166,8 @@ bool scheduler_host_test_accounting_owners_are_separate(void)
 {
     struct scheduler_host_fixture *fixture =
         scheduler_host_fixture();
-    struct micros_scheduler_return_plan plan;
-    struct micros_scheduler_return_plan rejected_plan;
+    struct scheduler_return_plan plan;
+    struct scheduler_return_plan rejected_plan;
 
     if (!prepare_initial_accounting_fixture(fixture)) {
         return false;
@@ -183,7 +183,7 @@ bool scheduler_host_test_accounting_owners_are_separate(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_account_enter_thread(
+        scheduler_account_enter_thread(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 120
         )
     );
@@ -207,7 +207,7 @@ bool scheduler_host_test_accounting_owners_are_separate(void)
 
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_hold(&fixture->objects, fixture->threads[0])
+        thread_scheduler_hold(&fixture->objects, fixture->threads[0])
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
@@ -244,19 +244,19 @@ bool scheduler_host_test_trap_accounting_uses_minimal_route(void)
 {
     struct scheduler_host_fixture *fixture =
         scheduler_host_fixture();
-    struct micros_scheduler_return_plan plan;
+    struct scheduler_return_plan plan;
     uint32_t unrelated_flags;
 
     EXPECT_TRUE(scheduler_host_setup_fixture(fixture));
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 7, 100, true
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_accounting_initialize(
+        scheduler_accounting_initialize(
             &fixture->objects, fixture->harts[0], 100
         )
     );
@@ -270,7 +270,7 @@ bool scheduler_host_test_trap_accounting_uses_minimal_route(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_account_enter_thread(
+        scheduler_account_enter_thread(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 120
         )
     );
@@ -285,14 +285,14 @@ bool scheduler_host_test_trap_accounting_uses_minimal_route(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_account_user_trap(
+        scheduler_account_user_trap(
             &fixture->objects, fixture->harts[0], 170
         )
     );
     EXPECT_TRUE(
         fixture->objects.threads[fixture->threads[0].slot].remaining_counter_ticks == 50
         && fixture->objects.harts[fixture->harts[0].slot].accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            == SCHEDULER_ACCOUNTING_KERNEL
     );
     fixture->objects.threads[fixture->threads[1].slot].runtime_flags =
         unrelated_flags;
@@ -303,7 +303,7 @@ bool scheduler_host_test_trap_accounting_uses_minimal_route(void)
 
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_hold(&fixture->objects, fixture->threads[0])
+        thread_scheduler_hold(&fixture->objects, fixture->threads[0])
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
@@ -315,7 +315,7 @@ bool scheduler_host_test_trap_accounting_uses_minimal_route(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_account_enter_idle(
+        scheduler_account_enter_idle(
             &fixture->objects, fixture->harts[0], 200
         )
     );
@@ -327,14 +327,14 @@ bool scheduler_host_test_trap_accounting_uses_minimal_route(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_account_idle_trap(
+        scheduler_account_idle_trap(
             &fixture->objects, fixture->harts[0], 230
         )
     );
     EXPECT_TRUE(
         fixture->objects.harts[fixture->harts[0].slot].idle_counter_ticks == 30
         && fixture->objects.harts[fixture->harts[0].slot].accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            == SCHEDULER_ACCOUNTING_KERNEL
     );
     fixture->objects.threads[fixture->threads[1].slot].runtime_flags =
         unrelated_flags;

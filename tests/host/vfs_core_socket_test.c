@@ -12,9 +12,9 @@
         } \
     } while (false)
 
-static micros_endpoint_t make_ep(uint32_t slot, uint32_t gen)
+static endpoint_t make_ep(uint32_t slot, uint32_t gen)
 {
-    return (micros_endpoint_t)((gen << MICROS_ENDPOINT_SLOT_BITS) | slot);
+    return (endpoint_t)((gen << ENDPOINT_SLOT_BITS) | slot);
 }
 
 static uint16_t hton16(uint16_t v)
@@ -42,7 +42,7 @@ static bool dispatch(
 
 static bool close_fd(
     struct vfs_core_test_context *ctx,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint32_t fd
 )
 {
@@ -56,7 +56,7 @@ static bool close_fd(
 
 static bool sock_create(
     struct vfs_core_test_context *ctx,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint32_t domain,
     uint32_t type_flags,
     uint32_t proto,
@@ -82,7 +82,7 @@ static bool sock_create(
 
 static bool sock_pair(
     struct vfs_core_test_context *ctx,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint32_t type_flags,
     uint32_t *fd0,
     uint32_t *fd1
@@ -105,7 +105,7 @@ static bool sock_pair(
 
 static bool sock_wire_in(
     struct vfs_core_test_context *ctx,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint32_t fd,
     enum vfs_socket_command cmd,
     uint32_t arg,
@@ -113,7 +113,7 @@ static bool sock_wire_in(
     const uint8_t *payload,
     uint32_t payload_len,
     struct vfs_result_action *act,
-    micros_grant_t *parked_grant
+    grant_t *parked_grant
 )
 {
     static uint8_t buf[VFS_TRANSFER_MAX];
@@ -130,7 +130,7 @@ static bool sock_wire_in(
     req.argument = arg;
     req.count = total;
     req.grant = vfs_test_fixture_add_application_grant(
-        &ctx->fixture, ep, MICROS_GRANT_PERMISSION_READ, buf, total
+        &ctx->fixture, ep, GRANT_PERMISSION_READ, buf, total
     );
     if (!dispatch(ctx, &req, act)) {
         return false;
@@ -146,14 +146,14 @@ static bool sock_wire_in(
 
 static bool sock_wire_out(
     struct vfs_core_test_context *ctx,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint32_t fd,
     enum vfs_socket_command cmd,
     uint32_t arg,
     uint32_t payload_cap,
     uint8_t *out_buf,
     struct vfs_result_action *act,
-    micros_grant_t *parked_grant
+    grant_t *parked_grant
 )
 {
     uint32_t total = VFS_SOCKET_WIRE_HEADER_SIZE + payload_cap;
@@ -166,7 +166,7 @@ static bool sock_wire_out(
     req.argument = arg;
     req.count = total;
     req.grant = vfs_test_fixture_add_application_grant(
-        &ctx->fixture, ep, MICROS_GRANT_PERMISSION_WRITE, out_buf, total
+        &ctx->fixture, ep, GRANT_PERMISSION_WRITE, out_buf, total
     );
     if (!dispatch(ctx, &req, act)) {
         return false;
@@ -184,8 +184,8 @@ static bool sock_wire_out(
 static bool sock_unix_stream_and_scm_rights(struct vfs_core_test_context *ctx)
 {
     CHECK(vfs_core_test_initialize_full(ctx));
-    micros_endpoint_t p1 = ctx->application_endpoint;
-    micros_endpoint_t p2 = make_ep(9, 1);
+    endpoint_t p1 = ctx->application_endpoint;
+    endpoint_t p2 = make_ep(9, 1);
     enum vfs_trusted_result trusted;
 
     CHECK(vfs_attach_console(&ctx->state, p2, 0, &trusted) == VFS_CORE_OK
@@ -339,7 +339,7 @@ static bool sock_unix_stream_and_scm_rights(struct vfs_core_test_context *ctx)
         lreq.argument = 4;
         CHECK(dispatch(ctx, &lreq, &act) && act.result == VFS_RESULT_OK);
     }
-    micros_grant_t accept_grant = MICROS_GRANT_NONE;
+    grant_t accept_grant = GRANT_NONE;
     CHECK(sock_wire_out(ctx, p1, srv, VFS_SOCKET_ACCEPT, VFS_SOCK_FLAG_CLOEXEC,
                         0, rbuf, &act, &accept_grant) && !act.active);
     ctx->fixture.async_reply_count = 0;
@@ -375,8 +375,8 @@ static bool sock_unix_stream_and_scm_rights(struct vfs_core_test_context *ctx)
 static bool sock_inet_tcp_udp_poll_and_eintr(struct vfs_core_test_context *ctx)
 {
     CHECK(vfs_core_test_initialize_full(ctx));
-    micros_endpoint_t p1 = ctx->application_endpoint;
-    micros_endpoint_t p2 = make_ep(10, 1);
+    endpoint_t p1 = ctx->application_endpoint;
+    endpoint_t p2 = make_ep(10, 1);
     enum vfs_trusted_result trusted;
 
     CHECK(vfs_attach_console(&ctx->state, p2, 0, &trusted) == VFS_CORE_OK
@@ -471,7 +471,7 @@ static bool sock_inet_tcp_udp_poll_and_eintr(struct vfs_core_test_context *ctx)
           && act.active && act.result == VFS_RESULT_OK && act.transferred_count == sizeof(full));
 
     /* Next send blocks! */
-    micros_grant_t tx_grant = MICROS_GRANT_NONE;
+    grant_t tx_grant = GRANT_NONE;
     w.data_len = 5;
     CHECK(sock_wire_in(ctx, p2, cli, VFS_SOCKET_SEND, 0, &w, (const uint8_t *)"hello", 5,
                        &act, &tx_grant) && !act.active);
@@ -500,7 +500,7 @@ static bool sock_inet_tcp_udp_poll_and_eintr(struct vfs_core_test_context *ctx)
           && act.result == VFS_RESULT_OK);
 
     /* Test EINTR cancelling blocked RECV */
-    micros_grant_t rx_grant = MICROS_GRANT_NONE;
+    grant_t rx_grant = GRANT_NONE;
     CHECK(sock_wire_out(ctx, p2, cli, VFS_SOCKET_RECV, 0, 16, rbuf, &act, &rx_grant)
           && !act.active);
     ctx->fixture.async_reply_count = 0;
@@ -568,7 +568,7 @@ static bool sock_randomized_model(struct vfs_core_test_context *ctx)
     const uint64_t seed = UINT64_C(0x50c8e70123456789);
     uint64_t rng = seed;
     enum vfs_trusted_result trusted;
-    micros_endpoint_t procs[2];
+    endpoint_t procs[2];
     uint32_t open_fds[2][8];
     size_t open_cnt[2] = {0, 0};
     uint8_t rbuf[512];
@@ -581,7 +581,7 @@ static bool sock_randomized_model(struct vfs_core_test_context *ctx)
 
     for (unsigned step = 0; step < 1000; ++step) {
         size_t pi = (size_t)(model_rng_next(&rng) & 1U);
-        micros_endpoint_t ep = procs[pi];
+        endpoint_t ep = procs[pi];
         unsigned op = (unsigned)(model_rng_next(&rng) % 10U);
         struct vfs_result_action act = {0};
 
@@ -697,8 +697,8 @@ static bool sock_review_regressions(struct vfs_core_test_context *ctx)
     struct vfs_socket_wire w = {0};
 
     CHECK(vfs_core_test_initialize_full(ctx));
-    micros_endpoint_t ep1 = ctx->application_endpoint;
-    micros_endpoint_t ep2 = make_ep(11, 2);
+    endpoint_t ep1 = ctx->application_endpoint;
+    endpoint_t ep2 = make_ep(11, 2);
 
     CHECK(vfs_attach_console(&ctx->state, ep2, 0, &trusted) == VFS_CORE_OK
           && trusted == VFS_TRUSTED_OK);
@@ -774,7 +774,7 @@ static bool sock_review_regressions(struct vfs_core_test_context *ctx)
     ureq.source = ep1;
     ureq.path_length = 8;
     ureq.grant = vfs_test_fixture_add_application_grant(
-        &ctx->fixture, ep1, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"/cyc.sk", 8
+        &ctx->fixture, ep1, GRANT_PERMISSION_READ, (const uint8_t *)"/cyc.sk", 8
     );
     CHECK(dispatch(ctx, &ureq, &act) && act.active && act.result == VFS_RESULT_OK);
     CHECK(vfs_test_fixture_revoke_application_grant(&ctx->fixture, ureq.grant));
@@ -806,7 +806,7 @@ static bool sock_review_regressions(struct vfs_core_test_context *ctx)
     ureq.source = ep1;
     ureq.path_length = 8;
     ureq.grant = vfs_test_fixture_add_application_grant(
-        &ctx->fixture, ep1, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"/slf.dg", 8
+        &ctx->fixture, ep1, GRANT_PERMISSION_READ, (const uint8_t *)"/slf.dg", 8
     );
     CHECK(dispatch(ctx, &ureq, &act) && act.active && act.result == VFS_RESULT_OK);
     CHECK(vfs_test_fixture_revoke_application_grant(&ctx->fixture, ureq.grant));
@@ -912,7 +912,7 @@ static bool sock_review_regressions(struct vfs_core_test_context *ctx)
         sreq.count = VFS_SOCKET_WIRE_HEADER_SIZE + 4;
         /* Grant covers ONLY the 192-byte header, NOT the 4-byte payload! */
         sreq.grant = vfs_test_fixture_add_application_grant(
-            &ctx->fixture, ep1, MICROS_GRANT_PERMISSION_READ,
+            &ctx->fixture, ep1, GRANT_PERMISSION_READ,
             (const uint8_t *)&w, VFS_SOCKET_WIRE_HEADER_SIZE
         );
         CHECK(dispatch(ctx, &sreq, &act) && act.active && act.result == VFS_RESULT_GRANT);

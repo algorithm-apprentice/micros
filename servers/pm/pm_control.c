@@ -12,7 +12,7 @@ micros_runtime_result_t pm_control_reserve(
 )
 {
     if (result == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_RESERVE,
@@ -22,14 +22,14 @@ micros_runtime_result_t pm_control_reserve(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
 micros_runtime_result_t pm_control_abort(uint64_t transaction)
 {
     if (transaction == 0) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_ABORT_RESERVED,
@@ -39,7 +39,7 @@ micros_runtime_result_t pm_control_abort(uint64_t transaction)
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -56,7 +56,7 @@ micros_runtime_result_t pm_control_prepare_execution(
         || mapping_generation == 0
         || result == NULL
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_PREPARE_EXECUTION,
@@ -66,7 +66,7 @@ micros_runtime_result_t pm_control_prepare_execution(
         (uint64_t)(uintptr_t)result,
         PM_PREPARED_SIZE,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -83,7 +83,7 @@ micros_runtime_result_t pm_control_abort_prepared(
         || mapping_generation == 0
         || prepared_token == 0
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_ABORT_PREPARED,
@@ -93,7 +93,7 @@ micros_runtime_result_t pm_control_abort_prepared(
         prepared_token,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -110,7 +110,7 @@ micros_runtime_result_t pm_control_activate(
         || mapping_generation == 0
         || prepared_token == 0
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_ACTIVATE,
@@ -120,7 +120,7 @@ micros_runtime_result_t pm_control_activate(
         prepared_token,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -130,11 +130,11 @@ micros_runtime_result_t pm_control_exit_begin(
 )
 {
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
         || result == NULL
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_EXIT_BEGIN,
@@ -144,7 +144,7 @@ micros_runtime_result_t pm_control_exit_begin(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -155,10 +155,10 @@ micros_runtime_result_t pm_control_exit_detach(
 {
     if (
         exit_token == 0
-        || endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
+        || endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_EXIT_DETACH,
@@ -168,7 +168,7 @@ micros_runtime_result_t pm_control_exit_detach(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -177,7 +177,7 @@ micros_runtime_result_t pm_control_release_exited_process(
 )
 {
     if (exit_token == 0) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_RELEASE_EXITED_PROCESS,
@@ -187,7 +187,7 @@ micros_runtime_result_t pm_control_release_exited_process(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -196,7 +196,7 @@ micros_runtime_result_t pm_control_fault_dequeue(
 )
 {
     if (info == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_FAULT_DEQUEUE,
@@ -206,7 +206,7 @@ micros_runtime_result_t pm_control_fault_dequeue(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -218,13 +218,13 @@ micros_runtime_result_t pm_control_exec_begin(
 )
 {
     if (
-        caller_endpoint == MICROS_ENDPOINT_NONE
-        || caller_endpoint == MICROS_ENDPOINT_ANY
+        caller_endpoint == ENDPOINT_NONE
+        || caller_endpoint == ENDPOINT_ANY
         || reservation_token == 0
         || staging_load_token == 0
         || staging_mapping_generation == 0
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_EXEC_BEGIN,
@@ -234,7 +234,7 @@ micros_runtime_result_t pm_control_exec_begin(
         staging_mapping_generation,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -247,13 +247,13 @@ micros_runtime_result_t pm_control_exec_finish(
 )
 {
     if (
-        caller_endpoint == MICROS_ENDPOINT_NONE
-        || caller_endpoint == MICROS_ENDPOINT_ANY
+        caller_endpoint == ENDPOINT_NONE
+        || caller_endpoint == ENDPOINT_ANY
         || reservation_token == 0
         || final_load_token == 0
         || staging_mapping_generation == 0
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_EXEC_FINISH,
@@ -263,7 +263,7 @@ micros_runtime_result_t pm_control_exec_finish(
         staging_mapping_generation,
         stop_on_entry ? 1U : 0U,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -280,12 +280,12 @@ micros_runtime_result_t pm_control_prepare_fork(
         transaction == 0
         || load_token == 0
         || mapping_generation == 0
-        || parent_endpoint == MICROS_ENDPOINT_NONE
-        || parent_endpoint == MICROS_ENDPOINT_ANY
+        || parent_endpoint == ENDPOINT_NONE
+        || parent_endpoint == ENDPOINT_ANY
         || child_pid == 0
         || result == NULL
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_PREPARE_FORK,
@@ -295,7 +295,7 @@ micros_runtime_result_t pm_control_prepare_fork(
         parent_endpoint,
         child_pid,
         (uint64_t)(uintptr_t)result,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -305,11 +305,11 @@ micros_runtime_result_t pm_control_signal_stage(
 )
 {
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
         || delivery == NULL
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_SIGNAL_STAGE,
@@ -323,7 +323,7 @@ micros_runtime_result_t pm_control_signal_stage(
         delivery->restorer_pc,
         delivery->saved_mask,
         delivery->si_value,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -334,12 +334,12 @@ micros_runtime_result_t pm_control_signal_return(
 )
 {
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
         || frame_sp == 0
         || result == NULL
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_SIGNAL_RETURN,
@@ -349,7 +349,7 @@ micros_runtime_result_t pm_control_signal_return(
         PM_SIGNAL_RETURN_SIZE,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -358,8 +358,8 @@ micros_runtime_result_t pm_control_signal_stop(
     bool stop
 )
 {
-    if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+    if (endpoint == ENDPOINT_NONE || endpoint == ENDPOINT_ANY) {
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_SIGNAL_STOP,
@@ -369,7 +369,7 @@ micros_runtime_result_t pm_control_signal_stop(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -379,11 +379,11 @@ micros_runtime_result_t pm_control_kill_begin(
 )
 {
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
         || result == NULL
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_KILL_BEGIN,
@@ -393,7 +393,7 @@ micros_runtime_result_t pm_control_kill_begin(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -403,11 +403,11 @@ micros_runtime_result_t pm_control_clock_read(
 )
 {
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
         || result == NULL
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_CLOCK_READ,
@@ -417,7 +417,7 @@ micros_runtime_result_t pm_control_clock_read(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -431,7 +431,7 @@ micros_runtime_result_t pm_control_timer_arm(uint64_t deadline_ns)
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -441,11 +441,11 @@ micros_runtime_result_t pm_control_rusage_read(
 )
 {
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
         || result == NULL
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_RUSAGE_READ,
@@ -455,7 +455,7 @@ micros_runtime_result_t pm_control_rusage_read(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -466,11 +466,11 @@ micros_runtime_result_t pm_control_trace_regs(
 )
 {
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
         || context == NULL
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_TRACE_REGS,
@@ -480,7 +480,7 @@ micros_runtime_result_t pm_control_trace_regs(
         sizeof(*context),
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -493,15 +493,15 @@ micros_runtime_result_t pm_control_trace_mem(
 )
 {
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
         || mode > PM_TRACE_MEM_WRITE_TEXT
         || target_va == 0
         || buffer == NULL
         || length == 0
         || length > PM_TRACE_MEM_MAX
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_TRACE_MEM,
@@ -511,14 +511,14 @@ micros_runtime_result_t pm_control_trace_mem(
         (uint64_t)(uintptr_t)buffer,
         length,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
 micros_runtime_result_t pm_control_trace_resume(uint32_t endpoint)
 {
-    if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+    if (endpoint == ENDPOINT_NONE || endpoint == ENDPOINT_ANY) {
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_TRACE_RESUME,
@@ -528,7 +528,7 @@ micros_runtime_result_t pm_control_trace_resume(uint32_t endpoint)
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -537,8 +537,8 @@ micros_runtime_result_t pm_control_trace_syscall(
     bool enable
 )
 {
-    if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+    if (endpoint == ENDPOINT_NONE || endpoint == ENDPOINT_ANY) {
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_TRACE_SYSCALL,
@@ -548,7 +548,7 @@ micros_runtime_result_t pm_control_trace_syscall(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -559,7 +559,7 @@ micros_runtime_result_t pm_control_shutdown(uint32_t mode)
         && mode != PM_SHUTDOWN_REBOOT
         && mode != PM_SHUTDOWN_HALT
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_SHUTDOWN,
@@ -569,7 +569,7 @@ micros_runtime_result_t pm_control_shutdown(uint32_t mode)
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -578,7 +578,7 @@ micros_runtime_result_t pm_control_query_load(
 )
 {
     if (info_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_QUERY_LOAD,
@@ -588,7 +588,7 @@ micros_runtime_result_t pm_control_query_load(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -597,7 +597,7 @@ micros_runtime_result_t pm_control_system_snapshot(
 )
 {
     if (snapshot_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_SYSTEM_SNAPSHOT,
@@ -607,7 +607,7 @@ micros_runtime_result_t pm_control_system_snapshot(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -616,8 +616,8 @@ micros_runtime_result_t pm_control_set_priority(
     uint8_t priority
 )
 {
-    if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+    if (endpoint == ENDPOINT_NONE || endpoint == ENDPOINT_ANY) {
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_SET_PRIORITY,
@@ -627,7 +627,7 @@ micros_runtime_result_t pm_control_set_priority(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -636,8 +636,8 @@ micros_runtime_result_t pm_control_set_affinity(
     uint64_t cpu_mask
 )
 {
-    if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY || cpu_mask == 0U) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+    if (endpoint == ENDPOINT_NONE || endpoint == ENDPOINT_ANY || cpu_mask == 0U) {
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_SET_AFFINITY,
@@ -647,7 +647,7 @@ micros_runtime_result_t pm_control_set_affinity(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -655,8 +655,8 @@ micros_runtime_result_t pm_control_get_affinity(
     uint32_t endpoint
 )
 {
-    if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+    if (endpoint == ENDPOINT_NONE || endpoint == ENDPOINT_ANY) {
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_GET_AFFINITY,
@@ -666,7 +666,7 @@ micros_runtime_result_t pm_control_get_affinity(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }
 
@@ -676,11 +676,11 @@ micros_runtime_result_t pm_control_service_reincarnate(
 )
 {
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
         || result == NULL
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return micros_runtime_raw_syscall(
         PM_CONTROL_SERVICE_REINCARNATE,
@@ -690,6 +690,6 @@ micros_runtime_result_t pm_control_service_reincarnate(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_PM_CONTROL
+        SYSCALL_ABI_PM_CONTROL
     );
 }

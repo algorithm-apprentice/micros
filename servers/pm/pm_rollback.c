@@ -34,7 +34,7 @@ static void populate_rollback_action(
     );
     action->expected_stage = record->spawn_stage;
     action->parent_lost = record->spawn.rollback_parent_lost;
-    action->endpoint = MICROS_ENDPOINT_NONE;
+    action->endpoint = ENDPOINT_NONE;
 
     switch (action->resource) {
     case PM_ROLLBACK_PM_VFS_COMMIT:
@@ -75,7 +75,7 @@ static void populate_completed_rollback(
     action->reply_token = (
         parent_lost ? 0 : parent_reply_token
     );
-    action->endpoint = MICROS_ENDPOINT_NONE;
+    action->endpoint = ENDPOINT_NONE;
 }
 
 enum pm_model_error pm_spawn_rollback_begin(
@@ -146,7 +146,7 @@ enum pm_model_error pm_spawn_rollback_ack(
     enum pm_spawn_rollback_resource resource,
     uint64_t token,
     uint64_t secondary_token,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct pm_spawn_rollback_action *action
 )
 {
@@ -205,7 +205,7 @@ enum pm_model_error pm_spawn_rollback_ack(
         break;
     case PM_ROLLBACK_KERNEL_EXECUTION:
         record->spawn.kernel_prepared_token = 0;
-        record->spawn.prepared_endpoint = MICROS_ENDPOINT_NONE;
+        record->spawn.prepared_endpoint = ENDPOINT_NONE;
         record->spawn_stage
             = PM_SPAWN_VFS_DESCRIPTORS_PREPARED;
         break;

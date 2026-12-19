@@ -27,11 +27,11 @@ _Static_assert(sizeof(release_selection.bitmap) * 8 == FRAME_ALLOCATOR_MAX_MANAG
                "release bitmap must cover every managed frame");
 
 static void clear_scratch_bitmap(uint64_t *bitmap, size_t word_count) {
-    micros_user_address_space_clear_bitmap(bitmap, word_count);
+    user_address_space_clear_bitmap(bitmap, word_count);
 }
 
 #ifdef MICROS_BUILD_USER_ADDRESS_SPACE_TEST
-void micros_user_address_space_test_set_allocation_limit(
+void user_address_space_test_set_allocation_limit(
     size_t successful_allocations
 )
 {
@@ -40,57 +40,57 @@ void micros_user_address_space_test_set_allocation_limit(
 }
 #endif
 
-uintptr_t micros_user_address_space_runtime_lock(void) {
+uintptr_t user_address_space_runtime_lock(void) {
     return riscv_irq_save();
 }
 
-void micros_user_address_space_runtime_unlock(uintptr_t saved_status) {
+void user_address_space_runtime_unlock(uintptr_t saved_status) {
     riscv_irq_restore(saved_status);
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_map_object_error(enum kernel_object_error error) {
+enum user_address_space_error
+user_address_space_map_object_error(enum kernel_object_error error) {
     switch (error) {
     case KERNEL_OBJECT_OK:
-        return MICROS_USER_ADDRESS_SPACE_OK;
+        return USER_ADDRESS_SPACE_OK;
     case KERNEL_OBJECT_ERROR_ARGUMENT:
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+        return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     case KERNEL_OBJECT_ERROR_NOT_INITIALIZED:
-        return MICROS_USER_ADDRESS_SPACE_ERROR_NOT_INITIALIZED;
+        return USER_ADDRESS_SPACE_ERROR_NOT_INITIALIZED;
     case KERNEL_OBJECT_ERROR_STALE:
-        return MICROS_USER_ADDRESS_SPACE_ERROR_STALE;
+        return USER_ADDRESS_SPACE_ERROR_STALE;
     case KERNEL_OBJECT_ERROR_STATE:
-        return MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
+        return USER_ADDRESS_SPACE_ERROR_STATE;
     default:
-        return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+        return USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_map_ownership_error(enum frame_ownership_error error) {
+enum user_address_space_error
+user_address_space_map_ownership_error(enum frame_ownership_error error) {
     switch (error) {
     case FRAME_OWNERSHIP_OK:
-        return MICROS_USER_ADDRESS_SPACE_OK;
+        return USER_ADDRESS_SPACE_OK;
     case FRAME_OWNERSHIP_ERROR_ARGUMENT:
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+        return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     case FRAME_OWNERSHIP_ERROR_NOT_INITIALIZED:
-        return MICROS_USER_ADDRESS_SPACE_ERROR_NOT_INITIALIZED;
+        return USER_ADDRESS_SPACE_ERROR_NOT_INITIALIZED;
     case FRAME_OWNERSHIP_ERROR_PHASE:
-        return MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
+        return USER_ADDRESS_SPACE_ERROR_PHASE;
     case FRAME_OWNERSHIP_ERROR_EXHAUSTED:
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ALLOCATION;
+        return USER_ADDRESS_SPACE_ERROR_ALLOCATION;
     case FRAME_OWNERSHIP_ERROR_WRONG_OWNER:
     case FRAME_OWNERSHIP_ERROR_OWNER:
     case FRAME_OWNERSHIP_ERROR_NOT_ALLOCATED:
     case FRAME_OWNERSHIP_ERROR_TRANSITION:
-        return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
+        return USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
     default:
-        return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+        return USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_allocate_owned_frame(
+enum user_address_space_error
+user_address_space_allocate_owned_frame(
     struct frame_owner owner,
     uint64_t *physical_address
 )
@@ -99,7 +99,7 @@ micros_user_address_space_allocate_owned_frame(
 
 #ifdef MICROS_BUILD_USER_ADDRESS_SPACE_TEST
     if (test_successful_allocations >= test_fail_after_allocations) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ALLOCATION;
+        return USER_ADDRESS_SPACE_ERROR_ALLOCATION;
     }
 #endif
     error = frame_ownership_runtime_allocate(
@@ -107,134 +107,134 @@ micros_user_address_space_allocate_owned_frame(
         physical_address
     );
     if (error != FRAME_OWNERSHIP_OK) {
-        return micros_user_address_space_map_ownership_error(error);
+        return user_address_space_map_ownership_error(error);
     }
 #ifdef MICROS_BUILD_USER_ADDRESS_SPACE_TEST
     ++test_successful_allocations;
 #endif
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-enum micros_user_address_space_error micros_user_address_space_runtime_require_bootstrap(
-    struct micros_user_address_space_runtime_view *view) {
+enum user_address_space_error user_address_space_runtime_require_bootstrap(
+    struct user_address_space_runtime_view *view) {
     const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
     const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
     const struct kernel_address_space_report *kernel_report =
         kernel_address_space_report();
 
     if (view == NULL) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+        return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     if (ledger == NULL || objects == NULL || kernel_report == NULL) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_NOT_INITIALIZED;
+        return USER_ADDRESS_SPACE_ERROR_NOT_INITIALIZED;
     }
     if (ledger->phase != FRAME_OWNERSHIP_PHASE_BOOTSTRAP) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
+        return USER_ADDRESS_SPACE_ERROR_PHASE;
     }
-    *view = (struct micros_user_address_space_runtime_view){
+    *view = (struct user_address_space_runtime_view){
         .ledger = ledger,
         .objects = objects,
         .kernel_report = kernel_report,
         .ownership_phase = ledger->phase,
     };
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-enum micros_user_address_space_error micros_user_address_space_runtime_require_read(
-    struct micros_user_address_space_runtime_view *view) {
+enum user_address_space_error user_address_space_runtime_require_read(
+    struct user_address_space_runtime_view *view) {
     const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
     const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
     const struct kernel_address_space_report *kernel_report =
         kernel_address_space_report();
     if (view == NULL) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+        return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     if (ledger == NULL || objects == NULL || kernel_report == NULL) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_NOT_INITIALIZED;
+        return USER_ADDRESS_SPACE_ERROR_NOT_INITIALIZED;
     }
     if (ledger->phase != FRAME_OWNERSHIP_PHASE_BOOTSTRAP &&
         ledger->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
+        return USER_ADDRESS_SPACE_ERROR_PHASE;
     }
-    *view = (struct micros_user_address_space_runtime_view){
+    *view = (struct user_address_space_runtime_view){
         .ledger = ledger,
         .objects = objects,
         .kernel_report = kernel_report,
         .ownership_phase = ledger->phase,
     };
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-enum micros_user_address_space_error micros_user_address_space_runtime_resolve_process(
-    struct micros_user_address_space_runtime_view *view, struct micros_process_handle process,
+enum user_address_space_error user_address_space_runtime_resolve_process(
+    struct user_address_space_runtime_view *view, struct micros_process_handle process,
     bool require_root, const struct micros_process **resolved) {
     const struct micros_process *observed;
-    enum micros_user_address_space_error error;
+    enum user_address_space_error error;
 
     if (view == NULL || view->objects == NULL || resolved == NULL) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+        return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
-    error = micros_user_address_space_map_object_error(
-        micros_process_resolve(view->objects, process, &observed));
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    error = user_address_space_map_object_error(
+        process_resolve(view->objects, process, &observed));
+    if (error != USER_ADDRESS_SPACE_OK) {
         return error;
     }
     if (require_root && observed->address_space_root == 0) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
+        return USER_ADDRESS_SPACE_ERROR_STATE;
     }
     view->process = observed;
     view->process_handle = process;
     view->process_root = observed->address_space_root;
     *resolved = observed;
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-static enum micros_user_address_space_error scratch_request_error(
-    const struct micros_user_address_space_runtime_view *view,
-    struct micros_user_address_space_scratch_lease *lease
+static enum user_address_space_error scratch_request_error(
+    const struct user_address_space_runtime_view *view,
+    struct user_address_space_scratch_lease *lease
 )
 {
     if (view == NULL || lease == NULL || view->ledger == NULL) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+        return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
-    if (scratch_mode != MICROS_USER_ADDRESS_SPACE_SCRATCH_IDLE
-        && scratch_mode != MICROS_USER_ADDRESS_SPACE_SCRATCH_FULL
-        && scratch_mode != MICROS_USER_ADDRESS_SPACE_SCRATCH_SELECTED) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+    if (scratch_mode != USER_ADDRESS_SPACE_SCRATCH_IDLE
+        && scratch_mode != USER_ADDRESS_SPACE_SCRATCH_FULL
+        && scratch_mode != USER_ADDRESS_SPACE_SCRATCH_SELECTED) {
+        return USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
-    if (scratch_mode != MICROS_USER_ADDRESS_SPACE_SCRATCH_IDLE) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_BUSY;
+    if (scratch_mode != USER_ADDRESS_SPACE_SCRATCH_IDLE) {
+        return USER_ADDRESS_SPACE_ERROR_BUSY;
     }
     if (riscv_irq_is_enabled() || view->ledger->managed_frame_count == 0 ||
         view->ledger->managed_frame_count > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+        return USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
     if (reachable_selection.word_count != 0 || reachable_selection.frame_count != 0
         || release_selection.word_count != 0 || release_selection.frame_count != 0) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+        return USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_acquire_scratch(const struct micros_user_address_space_runtime_view *view,
-                                          struct micros_user_address_space_scratch_lease *lease) {
+enum user_address_space_error
+user_address_space_acquire_scratch(const struct user_address_space_runtime_view *view,
+                                          struct user_address_space_scratch_lease *lease) {
     size_t word_count;
-    enum micros_user_address_space_error error;
+    enum user_address_space_error error;
 
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     error = scratch_request_error(view, lease);
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         smp_domain_lock_release(LOCK_DOMAIN_MM);
         return error;
     }
     word_count = (size_t)((view->ledger->managed_frame_count + 63) / 64);
-    scratch_mode = MICROS_USER_ADDRESS_SPACE_SCRATCH_FULL;
+    scratch_mode = USER_ADDRESS_SPACE_SCRATCH_FULL;
     clear_scratch_bitmap(reachable_selection.bitmap, word_count);
     clear_scratch_bitmap(release_selection.bitmap, word_count);
-    *lease = (struct micros_user_address_space_scratch_lease){
+    *lease = (struct user_address_space_scratch_lease){
         .active = true,
-        .mode = MICROS_USER_ADDRESS_SPACE_SCRATCH_FULL,
+        .mode = USER_ADDRESS_SPACE_SCRATCH_FULL,
         .frame_count = view->ledger->managed_frame_count,
         .word_count = word_count,
         .reachable_bitmap = reachable_selection.bitmap,
@@ -242,29 +242,29 @@ micros_user_address_space_acquire_scratch(const struct micros_user_address_space
         .reachable_selection = NULL,
         .release_selection = NULL,
     };
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_acquire_selected_scratch(
-    const struct micros_user_address_space_runtime_view *view,
-    struct micros_user_address_space_scratch_lease *lease
+enum user_address_space_error
+user_address_space_acquire_selected_scratch(
+    const struct user_address_space_runtime_view *view,
+    struct user_address_space_scratch_lease *lease
 )
 {
     size_t word_count;
-    enum micros_user_address_space_error error;
+    enum user_address_space_error error;
 
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     error = scratch_request_error(view, lease);
-    if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (error != USER_ADDRESS_SPACE_OK) {
         smp_domain_lock_release(LOCK_DOMAIN_MM);
         return error;
     }
     word_count = (size_t)((view->ledger->managed_frame_count + 63) / 64);
-    scratch_mode = MICROS_USER_ADDRESS_SPACE_SCRATCH_SELECTED;
-    *lease = (struct micros_user_address_space_scratch_lease){
+    scratch_mode = USER_ADDRESS_SPACE_SCRATCH_SELECTED;
+    *lease = (struct user_address_space_scratch_lease){
         .active = true,
-        .mode = MICROS_USER_ADDRESS_SPACE_SCRATCH_SELECTED,
+        .mode = USER_ADDRESS_SPACE_SCRATCH_SELECTED,
         .frame_count = view->ledger->managed_frame_count,
         .word_count = word_count,
         .reachable_bitmap = reachable_selection.bitmap,
@@ -272,55 +272,55 @@ micros_user_address_space_acquire_selected_scratch(
         .reachable_selection = &reachable_selection,
         .release_selection = &release_selection,
     };
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-void micros_user_address_space_release_scratch(
-    struct micros_user_address_space_scratch_lease *lease) {
+void user_address_space_release_scratch(
+    struct user_address_space_scratch_lease *lease) {
     const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
 
     if (lease == NULL || !lease->active || ledger == NULL || riscv_irq_is_enabled()
-        || (scratch_mode != MICROS_USER_ADDRESS_SPACE_SCRATCH_FULL
-            && scratch_mode != MICROS_USER_ADDRESS_SPACE_SCRATCH_SELECTED)
+        || (scratch_mode != USER_ADDRESS_SPACE_SCRATCH_FULL
+            && scratch_mode != USER_ADDRESS_SPACE_SCRATCH_SELECTED)
         || lease->mode != scratch_mode
         || lease->reachable_bitmap != reachable_selection.bitmap
         || lease->release_bitmap != release_selection.bitmap
         || lease->frame_count == 0 || lease->frame_count > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
         || lease->frame_count != ledger->managed_frame_count
         || lease->word_count != (size_t)((lease->frame_count + 63) / 64)) {
-        micros_user_address_space_panic_invariant("user-address-space-scratch-release");
+        user_address_space_panic_invariant("user-address-space-scratch-release");
     }
-    if (scratch_mode == MICROS_USER_ADDRESS_SPACE_SCRATCH_SELECTED) {
+    if (scratch_mode == USER_ADDRESS_SPACE_SCRATCH_SELECTED) {
         if (lease->reachable_selection != &reachable_selection || lease->release_selection != &release_selection
             || frame_ownership_check_selection(&reachable_selection, lease->frame_count) != FRAME_OWNERSHIP_OK
             || frame_ownership_check_selection(&release_selection, lease->frame_count) != FRAME_OWNERSHIP_OK) {
-            micros_user_address_space_panic_invariant("user-address-space-scratch-release");
+            user_address_space_panic_invariant("user-address-space-scratch-release");
         }
         if (!frame_selection_clear(&reachable_selection) || !frame_selection_clear(&release_selection)) {
-            micros_user_address_space_panic_invariant("user-address-space-scratch-release");
+            user_address_space_panic_invariant("user-address-space-scratch-release");
         }
     } else {
         if (lease->reachable_selection != NULL || lease->release_selection != NULL
             || reachable_selection.word_count != 0 || reachable_selection.frame_count != 0
             || release_selection.word_count != 0 || release_selection.frame_count != 0) {
-            micros_user_address_space_panic_invariant("user-address-space-scratch-release");
+            user_address_space_panic_invariant("user-address-space-scratch-release");
         }
         clear_scratch_bitmap(reachable_selection.bitmap, lease->word_count);
         clear_scratch_bitmap(release_selection.bitmap, lease->word_count);
     }
     lease->active = false;
-    lease->mode = MICROS_USER_ADDRESS_SPACE_SCRATCH_IDLE;
+    lease->mode = USER_ADDRESS_SPACE_SCRATCH_IDLE;
     lease->frame_count = 0;
     lease->word_count = 0;
     lease->reachable_bitmap = NULL;
     lease->release_bitmap = NULL;
     lease->reachable_selection = NULL;
     lease->release_selection = NULL;
-    scratch_mode = MICROS_USER_ADDRESS_SPACE_SCRATCH_IDLE;
+    scratch_mode = USER_ADDRESS_SPACE_SCRATCH_IDLE;
     smp_domain_lock_release(LOCK_DOMAIN_MM);
 }
 
-bool micros_user_address_space_process_handles_equal(struct micros_process_handle left,
+bool user_address_space_process_handles_equal(struct micros_process_handle left,
                                                      struct micros_process_handle right) {
     return (left.slot == right.slot && left.generation == right.generation);
 }
@@ -332,11 +332,11 @@ static uint64_t read_satp(void) {
     return satp;
 }
 
-uint64_t micros_user_address_space_expected_satp(uint64_t root) {
+uint64_t user_address_space_expected_satp(uint64_t root) {
     return RISCV_SATP_MODE_SV39 | (root >> 12);
 }
 
-uint64_t micros_user_address_space_active_root(void) {
+uint64_t user_address_space_active_root(void) {
     const uint64_t ppn_mask = (UINT64_C(1) << 44) - UINT64_C(1);
     uint64_t satp = read_satp();
 
@@ -346,7 +346,7 @@ uint64_t micros_user_address_space_active_root(void) {
     return (satp & ppn_mask) << 12;
 }
 
-_Noreturn void micros_user_address_space_panic_invariant(const char *reason) {
+_Noreturn void user_address_space_panic_invariant(const char *reason) {
     struct micros_hart *hart = kernel_object_runtime_current_hart();
     uintptr_t hart_id = hart == NULL ? 0 : hart->hardware_id;
 
@@ -355,10 +355,10 @@ _Noreturn void micros_user_address_space_panic_invariant(const char *reason) {
 
 /* ---- Page table & managed-range primitives ---- */
 
-_Static_assert(sizeof(struct micros_user_address_space_page_table) == SV39_PAGE_SIZE,
+_Static_assert(sizeof(struct user_address_space_page_table) == SV39_PAGE_SIZE,
                "user page tables must occupy one base page");
 
-bool micros_user_address_space_bytes_equal(
+bool user_address_space_bytes_equal(
     const void *left,
     const void *right,
     size_t size
@@ -396,7 +396,7 @@ bool micros_user_address_space_bytes_equal(
     return true;
 }
 
-void micros_user_address_space_clear_page(uint64_t physical_address)
+void user_address_space_clear_page(uint64_t physical_address)
 {
     uint64_t *words = (uint64_t *)micros_phys_to_virt(physical_address);
 
@@ -405,22 +405,22 @@ void micros_user_address_space_clear_page(uint64_t physical_address)
     }
 }
 
-bool micros_user_address_space_user_page_is_valid(uint64_t virtual_address)
+bool user_address_space_user_page_is_valid(uint64_t virtual_address)
 {
     return (virtual_address >= MICROS_USER_VIRTUAL_BASE
-            && virtual_address < MICROS_USER_VIRTUAL_END
+            && virtual_address < USER_VIRTUAL_END
             && (virtual_address & (SV39_PAGE_SIZE - 1U)) == 0U
             && sv39_virtual_address_is_canonical(virtual_address));
 }
 
-bool micros_user_address_space_user_byte_address_is_valid(uint64_t virtual_address)
+bool user_address_space_user_byte_address_is_valid(uint64_t virtual_address)
 {
     return (virtual_address >= MICROS_USER_VIRTUAL_BASE
-            && virtual_address < MICROS_USER_VIRTUAL_END
+            && virtual_address < USER_VIRTUAL_END
             && sv39_virtual_address_is_canonical(virtual_address));
 }
 
-bool micros_user_address_space_permissions_are_valid(uint32_t permissions)
+bool user_address_space_permissions_are_valid(uint32_t permissions)
 {
     const uint32_t allowed =
         SV39_PERMISSION_READ | SV39_PERMISSION_WRITE | SV39_PERMISSION_EXECUTE;
@@ -432,7 +432,7 @@ bool micros_user_address_space_permissions_are_valid(uint32_t permissions)
                 != (SV39_PERMISSION_WRITE | SV39_PERMISSION_EXECUTE)));
 }
 
-bool micros_user_address_space_frame_index(
+bool user_address_space_frame_index(
     const struct micros_frame_ownership *ledger,
     uint64_t physical_address,
     uint64_t *frame_index
@@ -479,7 +479,7 @@ bool micros_user_address_space_frame_index(
     return false;
 }
 
-bool micros_user_address_space_physical_address(
+bool user_address_space_physical_address(
     const struct micros_frame_ownership *ledger,
     uint64_t frame_index,
     uint64_t *physical_address
@@ -525,17 +525,17 @@ bool micros_user_address_space_physical_address(
     return false;
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_decode_pte(uint64_t pte, struct sv39_decoded_pte *decoded)
+enum user_address_space_error
+user_address_space_decode_pte(uint64_t pte, struct sv39_decoded_pte *decoded)
 {
     if (sv39_decode_pte(pte, decoded) != SV39_OK) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
+        return USER_ADDRESS_SPACE_ERROR_PTE;
     }
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-enum micros_user_address_space_error micros_user_address_space_read_page_indices(
-    uint64_t virtual_address, struct micros_user_address_space_page_indices *indices
+enum user_address_space_error user_address_space_read_page_indices(
+    uint64_t virtual_address, struct user_address_space_page_indices *indices
 )
 {
     if (indices == NULL
@@ -543,19 +543,19 @@ enum micros_user_address_space_error micros_user_address_space_read_page_indices
         || indices->root >= SV39_USER_ROOT_SLOT_COUNT
         || sv39_vpn_index(virtual_address, 1, &indices->middle) != SV39_OK
         || sv39_vpn_index(virtual_address, 0, &indices->leaf) != SV39_OK) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_RANGE;
+        return USER_ADDRESS_SPACE_ERROR_RANGE;
     }
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-void micros_user_address_space_clear_bitmap(uint64_t *bitmap, size_t word_count)
+void user_address_space_clear_bitmap(uint64_t *bitmap, size_t word_count)
 {
     for (size_t index = 0U; index < word_count; ++index) {
         bitmap[index] = 0U;
     }
 }
 
-bool micros_user_address_space_bitmap_contains(
+bool user_address_space_bitmap_contains(
     const uint64_t *bitmap, size_t word_count, uint64_t frame_index
 )
 {
@@ -565,7 +565,7 @@ bool micros_user_address_space_bitmap_contains(
             && (bitmap[word_index] & (UINT64_C(1) << (frame_index % 64U))) != 0U);
 }
 
-bool micros_user_address_space_bitmap_add(
+bool user_address_space_bitmap_add(
     uint64_t *bitmap, size_t word_count, uint64_t frame_index
 )
 {
@@ -578,18 +578,18 @@ bool micros_user_address_space_bitmap_add(
     return true;
 }
 
-enum micros_user_address_space_error micros_user_address_space_require_idle(
-    const struct micros_user_address_space_runtime_view *view)
+enum user_address_space_error user_address_space_require_idle(
+    const struct user_address_space_runtime_view *view)
 {
     if (view == NULL || view->ledger == NULL) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+        return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
-    if (scratch_mode != MICROS_USER_ADDRESS_SPACE_SCRATCH_IDLE) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_BUSY;
+    if (scratch_mode != USER_ADDRESS_SPACE_SCRATCH_IDLE) {
+        return USER_ADDRESS_SPACE_ERROR_BUSY;
     }
     if (riscv_irq_is_enabled() || view->ledger->managed_frame_count == 0
         || view->ledger->managed_frame_count > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+        return USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }

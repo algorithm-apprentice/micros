@@ -296,7 +296,7 @@ bool frame_ownership_test_validator_rejects_independent_corruption(
         frame_ownership_validate(&context->ownership)
     );
     context->ownership.owners[frame_index].reserved = 0;
-    context->ownership.owners[frame_index].slot = MICROS_PROCESS_CAPACITY;
+    context->ownership.owners[frame_index].slot = PROCESS_CAPACITY;
     EXPECT_ERROR(
         FRAME_OWNERSHIP_ERROR_INVARIANT,
         frame_ownership_validate(&context->ownership)
@@ -308,7 +308,7 @@ bool frame_ownership_test_validator_rejects_independent_corruption(
         frame_ownership_validate(&context->ownership)
     );
     context->ownership.owners[frame_index].generation =
-        MICROS_PROCESS_GENERATION_MAX + UINT32_C(1);
+        PROCESS_GENERATION_MAX + UINT32_C(1);
     EXPECT_ERROR(
         FRAME_OWNERSHIP_ERROR_INVARIANT,
         frame_ownership_validate(&context->ownership)

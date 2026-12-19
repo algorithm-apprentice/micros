@@ -46,9 +46,9 @@ struct vm_handoff_syscall_test_context {
     struct micros_thread_handle foreign_thread;
     struct micros_process_handle tty_process;
     struct micros_process_handle child_process;
-    micros_endpoint_t launcher_endpoint;
-    micros_endpoint_t vm_endpoint;
-    micros_endpoint_t tty_endpoint;
+    endpoint_t launcher_endpoint;
+    endpoint_t vm_endpoint;
+    endpoint_t tty_endpoint;
     struct micros_kernel_objects objects;
     struct micros_endpoint_registry registry;
     struct micros_process vm_process_record;
@@ -57,9 +57,9 @@ struct vm_handoff_syscall_test_context {
     struct micros_thread vm_thread_record;
     struct micros_thread launcher_thread_record;
     struct micros_thread foreign_thread_record;
-    struct micros_endpoint_record launcher_endpoint_record;
-    struct micros_endpoint_record vm_endpoint_record;
-    struct micros_bootstrap_control_state bootstrap;
+    struct endpoint_record launcher_endpoint_record;
+    struct endpoint_record vm_endpoint_record;
+    struct bootstrap_control_state bootstrap;
     struct vm_handoff_state vm_state;
     struct pm_control_state pm_state;
     struct micros_tty_handoff_runtime_state tty_state;
@@ -78,8 +78,8 @@ struct vm_handoff_syscall_test_context {
     bool mutate_freeze_input;
     bool abort_has_scratch;
     enum frame_ownership_error claim_preflight_error;
-    enum micros_user_address_space_error scratch_mapping_error;
-    enum micros_bootstrap_diagnostic_reason failure_reason;
+    enum user_address_space_error scratch_mapping_error;
+    enum bootstrap_diagnostic_reason failure_reason;
 };
 
 struct vm_handoff_syscall_test_context *
@@ -104,35 +104,35 @@ void vm_handoff_syscall_test_reset(
     struct vm_handoff_syscall_test_context *fixture
 );
 
-struct micros_syscall_arguments
+struct syscall_arguments
 vm_handoff_syscall_test_mapping_arguments(
     struct vm_handoff_syscall_test_context *fixture
 );
 
-struct micros_syscall_arguments
+struct syscall_arguments
 vm_handoff_syscall_test_load_begin_arguments(void);
 
 bool vm_handoff_syscall_test_invoke_vm_command(
     struct vm_handoff_syscall_test_context *fixture,
-    const struct micros_syscall_arguments *arguments,
+    const struct syscall_arguments *arguments,
     struct micros_trap_frame *frame
 );
 
 bool vm_handoff_syscall_test_invoke_vm_command_panics(
     struct vm_handoff_syscall_test_context *fixture,
-    const struct micros_syscall_arguments *arguments,
+    const struct syscall_arguments *arguments,
     struct micros_trap_frame *frame
 );
 
-struct micros_syscall_arguments
+struct syscall_arguments
 vm_handoff_syscall_test_scratch_map_arguments(
     uint64_t load_token,
     size_t page_index
 );
 
-struct micros_syscall_arguments
+struct syscall_arguments
 vm_handoff_syscall_test_scratch_commit_arguments(
-    const struct micros_syscall_arguments *map
+    const struct syscall_arguments *map
 );
 
 bool vm_handoff_syscall_test_begin_load(

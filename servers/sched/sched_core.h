@@ -19,7 +19,7 @@ struct sched_slot {
     uint8_t max_priority;
     uint8_t current_priority;
     uint8_t reserved0;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint16_t active_pos;
     uint16_t reserved1;
     uint64_t quantum_ticks;
@@ -30,19 +30,19 @@ struct sched_slot {
 struct micros_sched_state {
     bool initialized;
     uint8_t reserved0[3];
-    micros_endpoint_t self_endpoint;
-    micros_endpoint_t controller_endpoint;
+    endpoint_t self_endpoint;
+    endpoint_t controller_endpoint;
     uint16_t active_count;
     uint16_t reserved1;
-    uint16_t active_slots[MICROS_PROCESS_CAPACITY];
-    struct sched_slot slots[MICROS_PROCESS_CAPACITY];
+    uint16_t active_slots[PROCESS_CAPACITY];
+    struct sched_slot slots[PROCESS_CAPACITY];
 };
 
 struct sched_backend {
     void *context;
     int64_t (*set_policy)(
         void *context,
-        micros_endpoint_t target_endpoint,
+        endpoint_t target_endpoint,
         uint8_t priority,
         uint64_t quantum_ticks,
         uint32_t flags
@@ -53,8 +53,8 @@ struct sched_backend {
     );
     int64_t (*grant_copy_to)(
         void *context,
-        micros_endpoint_t grantor,
-        micros_grant_t grant,
+        endpoint_t grantor,
+        grant_t grant,
         const void *src,
         size_t size
     );
@@ -67,7 +67,7 @@ struct sched_backend {
         uint32_t op,
         uint32_t period_ticks,
         uint32_t flags,
-        micros_endpoint_t target_endpoint
+        endpoint_t target_endpoint
     );
     int64_t (*perf_drain)(
         void *context,
@@ -82,15 +82,15 @@ struct sched_backend {
 
 bool sched_state_initialize(
     struct micros_sched_state *state,
-    micros_endpoint_t self_endpoint,
-    micros_endpoint_t controller_endpoint
+    endpoint_t self_endpoint,
+    endpoint_t controller_endpoint
 );
 
 void sched_handle_request(
     struct micros_sched_state *state,
     const struct sched_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 );
 
 void sched_handle_no_quantum(

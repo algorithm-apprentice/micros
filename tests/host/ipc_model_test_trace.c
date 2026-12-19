@@ -94,15 +94,15 @@ void ipc_model_dump_state(struct ipc_model_test_context *fixture, const struct m
         (unsigned long long)model->last_reply_token,
         (unsigned long long)fixture->registry.last_reply_token
     );
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         const struct model_endpoint *expected =
             &model->endpoints[index];
-        const struct micros_endpoint_record *actual =
+        const struct endpoint_record *actual =
             &fixture->registry.endpoints[index];
 
         if (
-            expected->state == MICROS_ENDPOINT_STATE_FREE
-            && actual->state == MICROS_ENDPOINT_STATE_FREE
+            expected->state == ENDPOINT_STATE_FREE
+            && actual->state == ENDPOINT_STATE_FREE
             && expected->pending_notification_sources == 0
             && actual->pending_notification_sources == 0
             && expected->pending_kernel_events == 0
@@ -136,7 +136,7 @@ void ipc_model_dump_state(struct ipc_model_test_context *fixture, const struct m
             (unsigned long long)actual->pending_kernel_events
         );
     }
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         const struct model_thread *expected = &model->threads[index];
         const struct micros_thread *actual = &fixture->objects.threads[index];
 

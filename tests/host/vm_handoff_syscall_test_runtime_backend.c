@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-const struct micros_bootstrap_control_state *
+const struct bootstrap_control_state *
 micros_bootstrap_runtime_state(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -16,8 +16,8 @@ micros_bootstrap_runtime_state(void)
     return &fixture->bootstrap;
 }
 
-struct micros_bootstrap_control_state *
-micros_bootstrap_runtime_authoritative_state(void)
+struct bootstrap_control_state *
+bootstrap_runtime_authoritative_state(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
@@ -27,31 +27,31 @@ micros_bootstrap_runtime_authoritative_state(void)
     return &fixture->bootstrap;
 }
 
-enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
+enum bootstrap_error bootstrap_runtime_validate(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
 
     (void)fixture;
 
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
-enum micros_bootstrap_error
-micros_bootstrap_runtime_validate_vm_prepared(void)
+enum bootstrap_error
+bootstrap_runtime_validate_vm_prepared(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
 
     (void)fixture;
 
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
-_Noreturn void micros_bootstrap_runtime_fail(
-    enum micros_bootstrap_diagnostic_reason reason,
+_Noreturn void bootstrap_runtime_fail(
+    enum bootstrap_diagnostic_reason reason,
     uint32_t service_id,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint64_t detail
 )
 {
@@ -70,9 +70,9 @@ _Noreturn void micros_bootstrap_runtime_fail(
     abort();
 }
 
-const struct micros_bootstrap_binding *
-micros_bootstrap_control_find_binding(
-    const struct micros_bootstrap_control_state *state,
+const struct bootstrap_binding *
+bootstrap_control_find_binding(
+    const struct bootstrap_control_state *state,
     uint32_t service_id
 )
 {
@@ -81,7 +81,7 @@ micros_bootstrap_control_find_binding(
 
     (void)fixture;
 
-    return micros_bootstrap_control_find_binding_bounded(
+    return bootstrap_control_find_binding_bounded(
         state,
         service_id
     );
@@ -110,7 +110,7 @@ vm_handoff_runtime_state(void)
 }
 
 enum vm_handoff_error vm_handoff_runtime_validate(
-    const struct micros_bootstrap_control_state *state,
+    const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
 )
@@ -157,7 +157,7 @@ void pm_control_exec_mark_swapped_prevalidated(
 }
 
 enum vm_handoff_error vm_handoff_runtime_validate_command(
-    const struct micros_bootstrap_control_state *state,
+    const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
 )
@@ -194,7 +194,7 @@ enum pm_control_error pm_control_state_validate(
 }
 
 enum pm_control_error pm_control_runtime_validate(
-    const struct micros_bootstrap_control_state *state,
+    const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
 )
@@ -213,7 +213,7 @@ enum pm_control_error pm_control_runtime_validate(
 }
 
 struct micros_endpoint_registry *
-micros_ipc_runtime_authoritative_registry(void)
+ipc_runtime_authoritative_registry(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
@@ -224,7 +224,7 @@ micros_ipc_runtime_authoritative_registry(void)
 }
 
 enum pm_control_error pm_control_runtime_validate_vm_command(
-    const struct micros_bootstrap_control_state *state,
+    const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
 )
@@ -243,7 +243,7 @@ frame_ownership_runtime_ledger(void)
     return &fixture->ownership;
 }
 
-enum kernel_object_error micros_process_resolve(
+enum kernel_object_error process_resolve(
     const struct micros_kernel_objects *kernel_objects,
     struct micros_process_handle handle,
     const struct micros_process **process
@@ -272,7 +272,7 @@ enum kernel_object_error micros_process_resolve(
     return KERNEL_OBJECT_ERROR_STALE;
 }
 
-enum kernel_object_error micros_thread_resolve(
+enum kernel_object_error thread_resolve(
     const struct micros_kernel_objects *kernel_objects,
     struct micros_thread_handle handle,
     const struct micros_thread **thread
@@ -301,7 +301,7 @@ enum kernel_object_error micros_thread_resolve(
     return KERNEL_OBJECT_ERROR_STALE;
 }
 
-bool micros_thread_ipc_state_is_clear(
+bool thread_ipc_state_is_clear(
     const struct micros_thread *thread
 )
 {
@@ -312,7 +312,7 @@ bool micros_thread_ipc_state_is_clear(
 
     return (
         thread != NULL
-        && thread->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
+        && thread->ipc_queue_kind == IPC_QUEUE_NONE
         && thread->ipc_next.slot == 0
         && thread->ipc_next.generation == 0
         && vm_handoff_syscall_test_bytes_are_zero(
@@ -327,16 +327,16 @@ bool micros_thread_ipc_state_is_clear(
             &thread->ipc_inbound_message,
             sizeof(thread->ipc_inbound_message)
         )
-        && thread->ipc_staged_result == MICROS_IPC_OK
+        && thread->ipc_staged_result == IPC_OK
         && thread->ipc_reply_token == 0
         && thread->ipc_reply_callee == 0
-        && thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_NONE
+        && thread->ipc_reply_phase == IPC_REPLY_PHASE_NONE
         && thread->ipc_request_receiver.slot == 0
         && thread->ipc_request_receiver.generation == 0
     );
 }
 
-bool micros_ipc_thread_has_staged_kernel_notification(
+bool ipc_thread_has_staged_kernel_notification(
     const struct micros_thread *thread
 )
 {
@@ -348,19 +348,19 @@ bool micros_ipc_thread_has_staged_kernel_notification(
     return (
         thread != NULL
         && thread->ipc_delivery_pending
-        && thread->ipc_staged_result == MICROS_IPC_OK
+        && thread->ipc_staged_result == IPC_OK
         && thread->ipc_inbound_message.source
-            == MICROS_ENDPOINT_NONE
+            == ENDPOINT_NONE
         && thread->ipc_inbound_message.type
-            == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+            == IPC_TYPE_KERNEL_NOTIFICATION
     );
 }
 
-enum micros_endpoint_error micros_endpoint_resolve_active(
+enum micros_endpoint_error endpoint_resolve_active(
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects,
-    micros_endpoint_t endpoint,
-    const struct micros_endpoint_record **record
+    endpoint_t endpoint,
+    const struct endpoint_record **record
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -373,20 +373,20 @@ enum micros_endpoint_error micros_endpoint_resolve_active(
         || kernel_objects != &fixture->objects
         || record == NULL
     ) {
-        return MICROS_ENDPOINT_ERROR_STALE;
+        return ENDPOINT_ERROR_STALE;
     }
     if (endpoint == fixture->vm_endpoint) {
         *record = &fixture->vm_endpoint_record;
     } else if (endpoint == fixture->launcher_endpoint) {
         *record = &fixture->launcher_endpoint_record;
     } else {
-        return MICROS_ENDPOINT_ERROR_STALE;
+        return ENDPOINT_ERROR_STALE;
     }
-    return MICROS_ENDPOINT_OK;
+    return ENDPOINT_OK;
 }
 
 enum micros_endpoint_error
-micros_privilege_profile_allows_kernel_operation(
+privilege_profile_allows_kernel_operation(
     const struct micros_endpoint_registry *endpoint_registry,
     uint8_t profile_id,
     uint8_t operation
@@ -401,7 +401,7 @@ micros_privilege_profile_allows_kernel_operation(
         endpoint_registry == &fixture->registry
         && profile_id == TEST_VM_PROFILE_ID
         && operation == 1
-    ) ? MICROS_ENDPOINT_OK : MICROS_ENDPOINT_ERROR_UNAUTHORIZED;
+    ) ? ENDPOINT_OK : ENDPOINT_ERROR_UNAUTHORIZED;
 }
 
 #include "kernel/smp/smp_runtime.h"

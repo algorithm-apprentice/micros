@@ -31,14 +31,14 @@ static struct micros_user_context context_pattern(uint64_t base)
     return context;
 }
 
-struct micros_ipc_message ipc_reply_test_message_pattern(
+struct ipc_message ipc_reply_test_message_pattern(
     uint32_t source,
     uint32_t type,
     uint64_t reply_token,
     uint8_t payload_seed
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     size_t index;
 
     memset(&message, 0, sizeof(message));
@@ -52,12 +52,12 @@ struct micros_ipc_message ipc_reply_test_message_pattern(
     return message;
 }
 
-struct micros_ipc_message ipc_reply_test_canonical_reply(
-    const struct micros_ipc_message *message,
-    micros_endpoint_t source
+struct ipc_message ipc_reply_test_canonical_reply(
+    const struct ipc_message *message,
+    endpoint_t source
 )
 {
-    struct micros_ipc_message canonical = *message;
+    struct ipc_message canonical = *message;
 
     canonical.source = source;
     canonical.reply_token = 0;
@@ -76,24 +76,24 @@ static bool prepare_thread(
         context_pattern(context_base);
 
     return (
-        micros_thread_create(&fixture->objects, owner, thread)
+        thread_create(&fixture->objects, owner, thread)
             == KERNEL_OBJECT_OK
-        && micros_thread_attach_execution_context(
+        && thread_attach_execution_context(
             &fixture->objects,
             *thread,
             stack_bottom,
-            stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
+            stack_bottom + THREAD_KERNEL_STACK_SIZE,
             &context
         ) == KERNEL_OBJECT_OK
-        && micros_thread_scheduler_admit(
+        && thread_scheduler_admit(
             &fixture->objects,
             fixture->hart,
             *thread,
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             100,
             true
         ) == KERNEL_OBJECT_OK
-        && micros_thread_scheduler_hold(&fixture->objects, *thread)
+        && thread_scheduler_hold(&fixture->objects, *thread)
             == KERNEL_OBJECT_OK
     );
 }
@@ -107,27 +107,27 @@ static bool prepare_reply_processes(
 
     for (index = 0; index < REPLY_PROCESS_COUNT; ++index) {
         if (
-            micros_process_create(&fixture->objects, &fixture->processes[index])
+            process_create(&fixture->objects, &fixture->processes[index])
                 != KERNEL_OBJECT_OK
-            || micros_endpoint_reserve(
+            || endpoint_reserve(
                 &fixture->registry,
                 &fixture->objects,
                 fixture->processes[index],
                 &fixture->endpoints[index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_install_profile(
+            ) != ENDPOINT_OK
+            || endpoint_install_profile(
                 &fixture->registry,
                 &fixture->objects,
                 fixture->processes[index],
                 profile_ids[index]
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
             || (
                 index != REPLY_PROCESS_RESERVED_SERVER
-                && micros_endpoint_activate(
+                && endpoint_activate(
                     &fixture->registry,
                     &fixture->objects,
                     fixture->endpoints[index]
-                ) != MICROS_ENDPOINT_OK
+                ) != ENDPOINT_OK
             )
         ) {
             return false;
@@ -162,10 +162,10 @@ static bool prepare_reply_threads(struct ipc_reply_test_context *fixture)
             UINT64_C(0x13000000),
             &fixture->client_extra_thread
         )
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
 }
 
@@ -224,11 +224,11 @@ bool ipc_reply_test_setup_reply_fixture(struct ipc_reply_test_context *fixture)
     memset(&fixture->registry, 0, sizeof(fixture->registry));
     memset(&fixture->objects, 0, sizeof(fixture->objects));
     if (
-        micros_endpoint_registry_initialize(
+        endpoint_registry_initialize(
             &fixture->registry,
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || kernel_objects_initialize(&fixture->objects, 2, 1)
             != KERNEL_OBJECT_OK
         || hart_register(&fixture->objects, 0, &fixture->hart)
@@ -264,7 +264,7 @@ bool ipc_reply_test_prepare_server_extra_thread(struct ipc_reply_test_context *f
 bool ipc_reply_test_clear_staged_request(
     struct ipc_reply_test_context *fixture,
     struct micros_thread_handle receiver_handle,
-    struct micros_ipc_message *delivered
+    struct ipc_message *delivered
 )
 {
     struct micros_thread *receiver =
@@ -280,7 +280,7 @@ bool ipc_reply_test_clear_staged_request(
         *delivered = receiver->ipc_inbound_message;
     }
     if (
-        micros_thread_scheduler_hold(&fixture->objects, receiver_handle)
+        thread_scheduler_hold(&fixture->objects, receiver_handle)
             != KERNEL_OBJECT_OK
     ) {
         return false;
@@ -295,18 +295,18 @@ bool ipc_reply_test_clear_staged_request(
         0,
         sizeof(receiver->ipc_inbound_message)
     );
-    receiver->ipc_staged_result = MICROS_IPC_OK;
-    return micros_endpoint_registry_validate_objects(
+    receiver->ipc_staged_result = IPC_OK;
+    return endpoint_registry_validate_objects(
         &fixture->registry,
         &fixture->objects
-    ) == MICROS_ENDPOINT_OK;
+    ) == ENDPOINT_OK;
 }
 
 bool ipc_reply_test_stage_delivered_call(
     struct ipc_reply_test_context *fixture,
     struct micros_thread_handle caller,
     size_t server_index,
-    struct micros_ipc_message *request,
+    struct ipc_message *request,
     uintptr_t receive_buffer,
     uint64_t *reply_token
 )
@@ -316,30 +316,30 @@ bool ipc_reply_test_stage_delivered_call(
 
     if (
         reply_token == NULL
-        || micros_ipc_receiver_enqueue(
+        || ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[server_index],
             fixture->endpoints[REPLY_PROCESS_CLIENT],
             receive_buffer
-        ) != MICROS_IPC_OK
-        || micros_ipc_call(
+        ) != IPC_OK
+        || ipc_call(
             &fixture->registry,
             &fixture->objects,
             caller,
             fixture->endpoints[server_index],
             request,
             (uintptr_t)request
-) != MICROS_IPC_OK
+) != IPC_OK
         || !receiver->ipc_delivery_pending
         || receiver->ipc_receive_buffer != receive_buffer
         || receiver->ipc_inbound_message.source
             != fixture->endpoints[REPLY_PROCESS_CLIENT]
         || receiver->ipc_inbound_message.reply_token == 0
-        || micros_endpoint_registry_validate_objects(
+        || endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         return false;
     }
@@ -351,12 +351,12 @@ bool ipc_reply_test_prepare_delivered_call(
     struct ipc_reply_test_context *fixture,
     struct micros_thread_handle caller,
     size_t server_index,
-    struct micros_ipc_message *request,
+    struct ipc_message *request,
     uintptr_t receive_buffer,
     uint64_t *reply_token
 )
 {
-    struct micros_ipc_message delivered;
+    struct ipc_message delivered;
 
     if (
         !ipc_reply_test_stage_delivered_call(
@@ -405,12 +405,12 @@ bool ipc_reply_test_expect_reply_failure_unchanged(
     enum micros_ipc_error expected,
     struct micros_thread_handle replier,
     uint64_t reply_token,
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 )
 {
     struct micros_endpoint_registry registry_snapshot = fixture->registry;
     struct micros_kernel_objects objects_snapshot = fixture->objects;
-    struct micros_ipc_message message_snapshot = *message;
+    struct ipc_message message_snapshot = *message;
 
     EXPECT_IPC_ERROR(
         expected,
@@ -438,18 +438,18 @@ bool ipc_reply_test_expect_reply_receive_failure_unchanged(
     enum micros_ipc_error expected,
     struct micros_thread_handle replier,
     uint64_t reply_token,
-    const struct micros_ipc_message *reply_message,
-    micros_endpoint_t source,
+    const struct ipc_message *reply_message,
+    endpoint_t source,
     uintptr_t receive_buffer
 )
 {
     struct micros_endpoint_registry registry_snapshot = fixture->registry;
     struct micros_kernel_objects objects_snapshot = fixture->objects;
-    struct micros_ipc_message message_snapshot = *reply_message;
+    struct ipc_message message_snapshot = *reply_message;
 
     EXPECT_IPC_ERROR(
         expected,
-        micros_ipc_reply_receive(
+        ipc_reply_receive(
             &fixture->registry,
             &fixture->objects,
             replier,
@@ -478,17 +478,17 @@ bool ipc_reply_test_expect_send_failure_unchanged(
     struct ipc_reply_test_context *fixture,
     enum micros_ipc_error expected,
     struct micros_thread_handle sender,
-    micros_endpoint_t destination,
-    const struct micros_ipc_message *message
+    endpoint_t destination,
+    const struct ipc_message *message
 )
 {
     struct micros_endpoint_registry registry_snapshot = fixture->registry;
     struct micros_kernel_objects objects_snapshot = fixture->objects;
-    struct micros_ipc_message message_snapshot = *message;
+    struct ipc_message message_snapshot = *message;
 
     EXPECT_IPC_ERROR(
         expected,
-        micros_ipc_send(
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             sender,
@@ -512,58 +512,58 @@ bool ipc_reply_test_make_reply_wait_current(
     struct micros_thread_handle caller_handle
 )
 {
-    struct micros_scheduler_return_plan plan;
+    struct scheduler_return_plan plan;
     struct micros_thread *caller =
         &fixture->objects.threads[caller_handle.slot];
     uintptr_t reply_buffer = caller->ipc_receive_buffer;
     uint64_t reply_token = caller->ipc_reply_token;
-    micros_endpoint_t reply_callee = caller->ipc_reply_callee;
+    endpoint_t reply_callee = caller->ipc_reply_callee;
     uint32_t reply_phase = caller->ipc_reply_phase;
     uint32_t call_type = caller->ipc_call_type;
     struct micros_thread_handle request_receiver = caller->ipc_request_receiver;
 
-    caller->runtime_flags = MICROS_THREAD_RTS_INACTIVE;
+    caller->runtime_flags = THREAD_RTS_INACTIVE;
     caller->ipc_receive_buffer = 0;
     caller->ipc_reply_token = 0;
     caller->ipc_reply_callee = 0;
-    caller->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_NONE;
+    caller->ipc_reply_phase = IPC_REPLY_PHASE_NONE;
     caller->ipc_call_type = 0;
     caller->ipc_request_receiver = (struct micros_thread_handle){0, 0};
     if (
-        micros_endpoint_registry_validate_objects(
+        endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) != MICROS_ENDPOINT_OK
-        || micros_scheduler_accounting_initialize(
+        ) != ENDPOINT_OK
+        || scheduler_accounting_initialize(
             &fixture->objects,
             fixture->hart,
             100
         ) != KERNEL_OBJECT_OK
-        || micros_thread_runtime_flags_unset(
+        || thread_runtime_flags_unset(
             &fixture->objects,
             caller_handle,
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         ) != KERNEL_OBJECT_OK
         || hart_plan_user_return(&fixture->objects, fixture->hart, &plan)
             != KERNEL_OBJECT_OK
         || hart_commit_user_return(&fixture->objects, &plan)
             != KERNEL_OBJECT_OK
-        || micros_thread_scheduler_hold(&fixture->objects, caller_handle)
+        || thread_scheduler_hold(&fixture->objects, caller_handle)
             != KERNEL_OBJECT_OK
     ) {
         return false;
     }
-    caller->runtime_flags = MICROS_THREAD_RTS_IPC_REPLY;
+    caller->runtime_flags = THREAD_RTS_IPC_REPLY;
     caller->ipc_receive_buffer = reply_buffer;
     caller->ipc_reply_token = reply_token;
     caller->ipc_reply_callee = reply_callee;
     caller->ipc_reply_phase = reply_phase;
     caller->ipc_call_type = call_type;
     caller->ipc_request_receiver = request_receiver;
-    return micros_endpoint_registry_validate_objects(
+    return endpoint_registry_validate_objects(
         &fixture->registry,
         &fixture->objects
-    ) == MICROS_ENDPOINT_OK;
+    ) == ENDPOINT_OK;
 }
 
 bool ipc_reply_test_make_single_queued_sender_current(
@@ -572,30 +572,30 @@ bool ipc_reply_test_make_single_queued_sender_current(
     size_t destination_index
 )
 {
-    struct micros_scheduler_return_plan plan;
-    struct micros_endpoint_record *destination =
+    struct scheduler_return_plan plan;
+    struct endpoint_record *destination =
         &fixture->registry.endpoints[fixture->processes[destination_index].slot];
     struct micros_thread *sender =
         &fixture->objects.threads[sender_handle.slot];
-    struct micros_ipc_message outbound =
+    struct ipc_message outbound =
         sender->ipc_outbound_message;
-    micros_endpoint_t send_destination =
+    endpoint_t send_destination =
         sender->ipc_send_destination;
 
     if (
         destination->sender_head.slot != sender_handle.slot
         || destination->sender_head.generation
             != sender_handle.generation
-        || sender->runtime_flags != MICROS_THREAD_RTS_IPC_SEND
-        || sender->ipc_queue_kind != MICROS_IPC_QUEUE_SENDER
+        || sender->runtime_flags != THREAD_RTS_IPC_SEND
+        || sender->ipc_queue_kind != IPC_QUEUE_SENDER
         || !ipc_reply_test_thread_handle_is_zero(sender->ipc_next)
     ) {
         return false;
     }
     destination->sender_head.slot = 0;
     destination->sender_head.generation = 0;
-    sender->runtime_flags = MICROS_THREAD_RTS_INACTIVE;
-    sender->ipc_queue_kind = MICROS_IPC_QUEUE_NONE;
+    sender->runtime_flags = THREAD_RTS_INACTIVE;
+    sender->ipc_queue_kind = IPC_QUEUE_NONE;
     memset(
         &sender->ipc_outbound_message,
         0,
@@ -603,36 +603,36 @@ bool ipc_reply_test_make_single_queued_sender_current(
     );
     sender->ipc_send_destination = 0;
     if (
-        micros_endpoint_registry_validate_objects(
+        endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) != MICROS_ENDPOINT_OK
-        || micros_scheduler_accounting_initialize(
+        ) != ENDPOINT_OK
+        || scheduler_accounting_initialize(
             &fixture->objects,
             fixture->hart,
             100
         ) != KERNEL_OBJECT_OK
-        || micros_thread_runtime_flags_unset(
+        || thread_runtime_flags_unset(
             &fixture->objects,
             sender_handle,
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         ) != KERNEL_OBJECT_OK
         || hart_plan_user_return(&fixture->objects, fixture->hart, &plan)
             != KERNEL_OBJECT_OK
         || hart_commit_user_return(&fixture->objects, &plan)
             != KERNEL_OBJECT_OK
-        || micros_thread_scheduler_hold(&fixture->objects, sender_handle)
+        || thread_scheduler_hold(&fixture->objects, sender_handle)
             != KERNEL_OBJECT_OK
     ) {
         return false;
     }
-    sender->runtime_flags = MICROS_THREAD_RTS_IPC_SEND;
-    sender->ipc_queue_kind = MICROS_IPC_QUEUE_SENDER;
+    sender->runtime_flags = THREAD_RTS_IPC_SEND;
+    sender->ipc_queue_kind = IPC_QUEUE_SENDER;
     sender->ipc_outbound_message = outbound;
     sender->ipc_send_destination = send_destination;
     destination->sender_head = sender_handle;
-    return micros_endpoint_registry_validate_objects(
+    return endpoint_registry_validate_objects(
         &fixture->registry,
         &fixture->objects
-    ) == MICROS_ENDPOINT_OK;
+    ) == ENDPOINT_OK;
 }

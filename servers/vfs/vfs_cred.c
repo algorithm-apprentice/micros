@@ -779,7 +779,7 @@ enum vfs_core_error vfs_cred_handle_utimens(
             || request->mode != 0 || request->target_descriptor != 0 || request->command != 0
             || request->argument != 0 || request->seek_offset != 0
             || request->atime_ns != 0 || request->mtime_ns != 0
-            || request->grant == 0 || request->grant == MICROS_GRANT_NONE
+            || request->grant == 0 || request->grant == GRANT_NONE
             || request->path_length < 2
             || request->path_length > VFS_PATH_MAX - sizeof(struct vfs_utimens)
             || UINT64_MAX - request->grant_offset
@@ -1079,7 +1079,7 @@ enum vfs_core_error vfs_cred_handle_sync(
     uint32_t sub_op = (uint32_t)(request->lifecycle_token & UINT64_C(0xff));
     uint32_t ngroups = (uint32_t)((request->lifecycle_token >> 8) & UINT64_C(0xff));
     uint32_t reserved = (uint32_t)((request->lifecycle_token >> 16) & UINT64_C(0xffff));
-    micros_endpoint_t ep = (micros_endpoint_t)(request->lifecycle_token >> 32);
+    endpoint_t ep = (endpoint_t)(request->lifecycle_token >> 32);
     size_t slot;
 
     if (
@@ -1187,7 +1187,7 @@ enum vfs_core_error vfs_cred_handle_sync_rlimit(
 )
 {
     uint32_t resource = (uint32_t)(request->lifecycle_token & UINT64_C(0xffffffff));
-    micros_endpoint_t ep = (micros_endpoint_t)(request->lifecycle_token >> 32);
+    endpoint_t ep = (endpoint_t)(request->lifecycle_token >> 32);
     uint64_t cur = request->semantic_pid;
     uint64_t max = request->image_token;
     size_t slot;

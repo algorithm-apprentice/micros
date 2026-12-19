@@ -72,17 +72,17 @@ static uint64_t read_u64_le(const uint8_t *p)
 
 static bool send_ready(void)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    msg.type = BOOTSTRAP_MESSAGE_READY;
     write_u32_le(&msg.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(&msg.payload[4], MICROS_IRQ_TEST_BLK_SERVICE_ID);
     write_u32_le(&msg.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(&msg.payload[16], micros_bootstrap_service_config.self_endpoint);
     return micros_runtime_call(micros_bootstrap_service_config.launcher_endpoint, &msg)
-        == MICROS_SYSCALL_ABI_OK
-        && msg.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK;
+        == SYSCALL_ABI_OK
+        && msg.type == BOOTSTRAP_MESSAGE_READY_ACK;
 }
 
 static bool probe_blk_device(void)
@@ -90,7 +90,7 @@ static bool probe_blk_device(void)
     struct device_slot_snapshot snap;
 
     clear_bytes(&snap, sizeof(snap));
-    if (micros_runtime_device_query_slots(&snap) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_device_query_slots(&snap) != SYSCALL_ABI_OK) {
         return false;
     }
     for (uint32_t rev = snap.slot_count; rev > 0U; --rev) {
@@ -113,7 +113,7 @@ static bool probe_blk_device(void)
         req.physical_base = entry->physical_base;
         req.length = entry->length;
         req.quiesce_offset = DEVICE_QUIESCE_NONE;
-        if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK) {
             continue;
         }
         magic = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_MAGIC_VALUE);
@@ -131,7 +131,7 @@ static bool probe_blk_device(void)
         req.quiesce_offset = VIRTIO_MMIO_REG_STATUS;
         req.quiesce_value = 0U;
         va = 0U;
-        if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK) {
             continue;
         }
         blk_dma = (struct virtio_blk_dma *)virtio_align_page(blk_dma_raw);
@@ -141,7 +141,7 @@ static bool probe_blk_device(void)
         if (
             micros_runtime_device_dma_pin(
                 blk_dma_region.va_base, blk_dma_region.page_count, blk_dma_region.pas
-            ) != MICROS_SYSCALL_ABI_OK
+            ) != SYSCALL_ABI_OK
         ) {
             (void)micros_runtime_device_mmio_unmap(va);
             return false;
@@ -189,30 +189,30 @@ static int32_t handle_init(void)
     /* Negative authority & argument checks on IRQ_CONTROL */
     if (micros_runtime_irq_register(9U, IRQ_FLAG_SHARED,
                                     IRQ_TEST_BLK_NOTIFY_BIT, &bad_hook)
-            != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
+            != SYSCALL_ABI_UNAUTHORIZED) {
         return -105;
     }
     if (micros_runtime_irq_register(MICROS_TTY_UART_IRQ_SOURCE, IRQ_FLAG_SHARED,
                                     IRQ_TEST_BLK_NOTIFY_BIT, &bad_hook)
-            != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
+            != SYSCALL_ABI_UNAUTHORIZED) {
         return -106;
     }
     if (micros_runtime_irq_register(blk_irq_source,
                                     IRQ_FLAG_SHARED | IRQ_FLAG_EXCLUSIVE,
                                     IRQ_TEST_BLK_NOTIFY_BIT, &bad_hook)
-            != MICROS_SYSCALL_ABI_ARGUMENT) {
+            != SYSCALL_ABI_ARGUMENT) {
         return -107;
     }
     if (micros_runtime_irq_register(blk_irq_source, IRQ_FLAG_SHARED,
                                     UINT64_C(1) << 3, &bad_hook)
-            != MICROS_SYSCALL_ABI_ARGUMENT) {
+            != SYSCALL_ABI_ARGUMENT) {
         return -108;
     }
 
     /* Register shared hook on real VirtIO-MMIO PLIC source */
     if (micros_runtime_irq_register(blk_irq_source, IRQ_FLAG_SHARED,
                                     IRQ_TEST_BLK_NOTIFY_BIT, &blk_hook)
-            != MICROS_SYSCALL_ABI_OK || blk_hook == IRQ_HOOK_NONE) {
+            != SYSCALL_ABI_OK || blk_hook == IRQ_HOOK_NONE) {
         return -109;
     }
     return 0;
@@ -249,11 +249,11 @@ static int32_t handle_drain_reenable(uint64_t lba)
             return -303;
         }
     }
-    if (micros_runtime_irq_reenable(blk_hook) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_irq_reenable(blk_hook) != SYSCALL_ABI_OK) {
         return -304;
     }
     /* Double reenable must fail with STATE */
-    if (micros_runtime_irq_reenable(blk_hook) != MICROS_SYSCALL_ABI_STATE) {
+    if (micros_runtime_irq_reenable(blk_hook) != SYSCALL_ABI_STATE) {
         return -305;
     }
     return 0;
@@ -261,19 +261,19 @@ static int32_t handle_drain_reenable(uint64_t lba)
 
 static int32_t handle_teardown(void)
 {
-    if (micros_runtime_irq_mask(blk_hook) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_irq_mask(blk_hook) != SYSCALL_ABI_OK) {
         return -401;
     }
-    if (micros_runtime_irq_mask(blk_hook) != MICROS_SYSCALL_ABI_STATE) {
+    if (micros_runtime_irq_mask(blk_hook) != SYSCALL_ABI_STATE) {
         return -402;
     }
-    if (micros_runtime_irq_reenable(blk_hook) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_irq_reenable(blk_hook) != SYSCALL_ABI_OK) {
         return -403;
     }
-    if (micros_runtime_irq_unregister(blk_hook) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_irq_unregister(blk_hook) != SYSCALL_ABI_OK) {
         return -404;
     }
-    if (micros_runtime_irq_unregister(blk_hook) != MICROS_SYSCALL_ABI_STATE) {
+    if (micros_runtime_irq_unregister(blk_hook) != SYSCALL_ABI_STATE) {
         return -405;
     }
     return 0;
@@ -285,15 +285,15 @@ void micros_service_main(void)
         __builtin_trap();
     }
     for (;;) {
-        struct micros_ipc_message req;
-        struct micros_ipc_message rep;
+        struct ipc_message req;
+        struct ipc_message rep;
         int32_t rc = -999;
 
         clear_bytes(&req, sizeof(req));
-        if (micros_runtime_receive(MICROS_ENDPOINT_ANY, &req) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_receive(ENDPOINT_ANY, &req) != SYSCALL_ABI_OK) {
             __builtin_trap();
         }
-        if (req.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
+        if (req.type == IPC_TYPE_KERNEL_NOTIFICATION) {
             uint64_t ev = read_u64_le(&req.payload[0]);
 
             if ((ev & IRQ_TEST_BLK_NOTIFY_BIT) != 0) {
@@ -317,7 +317,7 @@ void micros_service_main(void)
             rc = handle_teardown();
         }
         write_u32_le(&rep.payload[0], (uint32_t)rc);
-        if (micros_runtime_reply(req.reply_token, &rep) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_reply(req.reply_token, &rep) != SYSCALL_ABI_OK) {
             __builtin_trap();
         }
     }

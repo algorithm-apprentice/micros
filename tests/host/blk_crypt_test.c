@@ -347,7 +347,7 @@ static bool vfs_step_ok(
 
 static bool vfs_call_blkctl(
     struct vfs_core_test_context *ctx,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     struct micros_blkctl_wire *wire,
     enum micros_vfs_result expect
 )
@@ -356,7 +356,7 @@ static bool vfs_call_blkctl(
 
     req.source = ep;
     req.grant = vfs_test_fixture_add_application_grant(
-        &ctx->fixture, ep, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+        &ctx->fixture, ep, GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE,
         (const uint8_t *)wire, sizeof(*wire)
     );
     req.grant_offset = 0U;
@@ -372,7 +372,7 @@ static bool vfs_call_blkctl(
 
 static bool vfs_call_mount(
     struct vfs_core_test_context *ctx,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const char *src,
     const char *tgt,
     const char *fstype,
@@ -400,7 +400,7 @@ static bool vfs_call_mount(
 
     req.source = ep;
     req.grant = vfs_test_fixture_add_application_grant(
-        &ctx->fixture, ep, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&wire, sizeof(wire)
+        &ctx->fixture, ep, GRANT_PERMISSION_READ, (const uint8_t *)&wire, sizeof(wire)
     );
     req.grant_offset = 0U;
     req.path_length = sizeof(wire);
@@ -412,7 +412,7 @@ static bool vfs_call_mount(
 
 static bool vfs_fd_write_at(
     struct vfs_core_test_context *ctx,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint32_t fd,
     uint64_t pos,
     const void *data,
@@ -429,7 +429,7 @@ static bool vfs_fd_write_at(
     req.seek_offset = (int64_t)pos;
     req.count = len;
     req.grant = vfs_test_fixture_add_application_grant(
-        &ctx->fixture, ep, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)data, len
+        &ctx->fixture, ep, GRANT_PERMISSION_READ, (const uint8_t *)data, len
     );
     req.grant_offset = 0U;
     CHECK(vfs_step_ok(ctx, &req));
@@ -440,7 +440,7 @@ static bool vfs_fd_write_at(
 
 static bool vfs_fd_read_at(
     struct vfs_core_test_context *ctx,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint32_t fd,
     uint64_t pos,
     void *data,
@@ -457,7 +457,7 @@ static bool vfs_fd_read_at(
     req.seek_offset = (int64_t)pos;
     req.count = len;
     req.grant = vfs_test_fixture_add_application_grant(
-        &ctx->fixture, ep, MICROS_GRANT_PERMISSION_WRITE, NULL, len
+        &ctx->fixture, ep, GRANT_PERMISSION_WRITE, NULL, len
     );
     req.grant_offset = 0U;
     CHECK(vfs_step_ok(ctx, &req));
@@ -472,7 +472,7 @@ static bool vfs_fd_read_at(
 /* Build a minimal clean MFS v2 image of `total_blocks` blocks directly via a VFS FD! */
 static bool format_mfs_v2_on_fd(
     struct vfs_core_test_context *ctx,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint32_t fd,
     uint32_t total_blocks
 )
@@ -553,7 +553,7 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
     static struct vfs_core_test_context ctx;
 
     CHECK(vfs_core_test_initialize_full(&ctx));
-    micros_endpoint_t ep = ctx.application_endpoint;
+    endpoint_t ep = ctx.application_endpoint;
 
     /* Create mountpoint /mnt and two 256 KiB (64-block) backing files: /disk.img & /vault.img. */
     struct vfs_request req = vfs_core_test_path_request(
@@ -794,7 +794,7 @@ static bool test_vfs_loop_crypt_and_mfs_mount(void)
 
 static bool vfs_call_rename(
     struct vfs_core_test_context *ctx,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const char *oldp,
     const char *newp,
     enum micros_vfs_result expect
@@ -810,7 +810,7 @@ static bool vfs_call_rename(
 
     req.source = ep;
     req.grant = vfs_test_fixture_add_application_grant(
-        &ctx->fixture, ep, MICROS_GRANT_PERMISSION_READ, buf, olen + nlen
+        &ctx->fixture, ep, GRANT_PERMISSION_READ, buf, olen + nlen
     );
     req.grant_offset = 0U;
     req.path_length = olen;
@@ -823,7 +823,7 @@ static bool vfs_call_rename(
 
 static bool vfs_call_statvfs(
     struct vfs_core_test_context *ctx,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const char *path,
     struct vfs_statvfs *out
 )
@@ -837,7 +837,7 @@ static bool vfs_call_statvfs(
 
     req.source = ep;
     req.grant = vfs_test_fixture_add_application_grant(
-        &ctx->fixture, ep, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+        &ctx->fixture, ep, GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE,
         buf, sizeof(*out) > plen ? sizeof(*out) : plen
     );
     req.grant_offset = 0U;
@@ -873,7 +873,7 @@ static bool test_review_regressions(void)
 
     static struct vfs_core_test_context ctx;
     CHECK(vfs_core_test_initialize_full(&ctx));
-    micros_endpoint_t ep = ctx.application_endpoint;
+    endpoint_t ep = ctx.application_endpoint;
 
     struct vfs_request req = vfs_core_test_path_request(
         &ctx, VFS_MESSAGE_MKDIR, "/mnt", 0U, 0755U
@@ -914,7 +914,7 @@ static bool test_review_regressions(void)
         req = vfs_core_test_request(&ctx, VFS_MESSAGE_BLKCTL);
         req.source = ep;
         req.grant = vfs_test_fixture_add_application_grant(
-            &ctx.fixture, ep, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&w, sizeof(w)
+            &ctx.fixture, ep, GRANT_PERMISSION_READ, (const uint8_t *)&w, sizeof(w)
         );
         req.grant_offset = 0U;
         req.path_length = sizeof(w);
@@ -1157,7 +1157,7 @@ static bool test_review_regressions(void)
         uv.source = ep;
         uv.mode = MICROS_UNVEIL_READ;
         uv.grant = vfs_test_fixture_add_application_grant(
-            &ctx.fixture, ep, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"/cr.img", 8U
+            &ctx.fixture, ep, GRANT_PERMISSION_READ, (const uint8_t *)"/cr.img", 8U
         );
         uv.path_length = 8U;
         CHECK(vfs_step_ok(&ctx, &uv) && g_act.result == VFS_RESULT_OK);

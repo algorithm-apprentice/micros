@@ -18,17 +18,17 @@ static uint64_t file_wire_serial(const uint8_t *bytes)
     return (uint64_t)file_wire_read32(bytes + 8) | (uint64_t)file_wire_read32(bytes + 12) << 32;
 }
 
-static void file_wire_header(struct micros_ipc_message *message, uint32_t type,
+static void file_wire_header(struct ipc_message *message, uint32_t type,
                              enum vm_file_command command, uint64_t serial)
 {
-    *message = (struct micros_ipc_message){.type = type};
+    *message = (struct ipc_message){.type = type};
     file_wire_write32(message->payload, 1);
     file_wire_write32(message->payload + 4, command);
     file_wire_write32(message->payload + 8, (uint32_t)serial);
     file_wire_write32(message->payload + 12, (uint32_t)(serial >> 32));
 }
 
-static bool file_wire_zero_tail(const struct micros_ipc_message *message, size_t offset)
+static bool file_wire_zero_tail(const struct ipc_message *message, size_t offset)
 {
     for (; offset < sizeof(message->payload); ++offset) {
         if (message->payload[offset] != 0) {
@@ -38,15 +38,15 @@ static bool file_wire_zero_tail(const struct micros_ipc_message *message, size_t
     return true;
 }
 
-static bool file_wire_application_is_valid(micros_endpoint_t endpoint)
+static bool file_wire_application_is_valid(endpoint_t endpoint)
 {
-    const uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+    const uint32_t slot_mask = (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
 
-    return (endpoint & slot_mask) < MICROS_PROCESS_CAPACITY && (endpoint >> MICROS_ENDPOINT_SLOT_BITS) != 0;
+    return (endpoint & slot_mask) < PROCESS_CAPACITY && (endpoint >> ENDPOINT_SLOT_BITS) != 0;
 }
 
 void vm_file_encode_request(
-    struct micros_ipc_message *message, const struct vm_file_request *request
+    struct ipc_message *message, const struct vm_file_request *request
 )
 {
     file_wire_header(message, VM_FILE_MESSAGE_CONTROL, request->command, request->serial);
@@ -56,7 +56,7 @@ void vm_file_encode_request(
 }
 
 bool vm_file_decode_request(
-    const struct micros_ipc_message *message, struct vm_file_request *request
+    const struct ipc_message *message, struct vm_file_request *request
 )
 {
     const uint8_t *bytes = message->payload;
@@ -81,7 +81,7 @@ bool vm_file_decode_request(
         break;
     case VM_FILE_COMPLETE:
         if (decoded.serial == 0 || (decoded.result == VM_FILE_OK
-            ? decoded.grant == 0 || decoded.grant == MICROS_GRANT_NONE
+            ? decoded.grant == 0 || decoded.grant == GRANT_NONE
             : decoded.grant != 0 || (decoded.result != VM_FILE_NO_SPACE
                 && decoded.result != VM_FILE_IO))) {
             return false;
@@ -101,7 +101,7 @@ bool vm_file_decode_request(
 }
 
 void vm_file_encode_result(
-    struct micros_ipc_message *message, enum vm_file_command command,
+    struct ipc_message *message, enum vm_file_command command,
     uint64_t serial, enum vm_file_result result
 )
 {
@@ -110,7 +110,7 @@ void vm_file_encode_result(
 }
 
 bool vm_file_decode_result(
-    const struct micros_ipc_message *message, micros_endpoint_t source,
+    const struct ipc_message *message, endpoint_t source,
     const struct vm_file_request *request, enum vm_file_result *result
 )
 {

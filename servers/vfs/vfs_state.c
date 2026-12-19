@@ -51,27 +51,27 @@ bool vfs_bytes_are_zero(const void *storage, size_t size)
     return true;
 }
 
-size_t vfs_endpoint_slot(micros_endpoint_t endpoint)
+size_t vfs_endpoint_slot(endpoint_t endpoint)
 {
     uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
 
     return (size_t)(endpoint & slot_mask);
 }
 
-bool vfs_endpoint_is_canonical(micros_endpoint_t endpoint)
+bool vfs_endpoint_is_canonical(endpoint_t endpoint)
 {
     uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
     uint32_t slot = endpoint & slot_mask;
-    uint32_t generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+    uint32_t generation = endpoint >> ENDPOINT_SLOT_BITS;
 
     return (
-        endpoint != MICROS_ENDPOINT_NONE
-        && endpoint != MICROS_ENDPOINT_ANY
-        && slot < MICROS_PROCESS_CAPACITY
+        endpoint != ENDPOINT_NONE
+        && endpoint != ENDPOINT_ANY
+        && slot < PROCESS_CAPACITY
         && generation != 0
-        && generation <= MICROS_ENDPOINT_GENERATION_MAX
+        && generation <= ENDPOINT_GENERATION_MAX
     );
 }
 
@@ -155,11 +155,11 @@ bool vfs_state_header_is_valid(const struct micros_vfs_state *state)
             }
         } else if (
             state->spawn.descriptor_action_count
-                > MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY
+                > SPAWN_DESCRIPTOR_ACTION_CAPACITY
             || (state->spawn.trusted_init
                 && state->spawn.descriptor_action_count != 0)
-            || state->spawn.request_size < MICROS_SPAWN_REQUEST_SIZE_MIN
-            || state->spawn.request_size > MICROS_SPAWN_REQUEST_SIZE_MAX
+            || state->spawn.request_size < SPAWN_REQUEST_SIZE_MIN
+            || state->spawn.request_size > SPAWN_REQUEST_SIZE_MAX
             || state->spawn.executable_size == 0
             || state->spawn.executable_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
             || !vfs_reference_is_valid(
@@ -475,7 +475,7 @@ static enum vfs_core_error validate_processes(
                 || (job->is_ttou
                     ? ((job->type != VFS_MESSAGE_WRITE || job->count == 0
                         || job->count > VFS_TRANSFER_MAX
-                        || job->grant == 0 || job->grant == MICROS_GRANT_NONE
+                        || job->grant == 0 || job->grant == GRANT_NONE
                         || job->count > UINT64_MAX - job->grant_offset)
                        && job->type != VFS_MESSAGE_TTY_IOCTL)
                     : (job->type != 0 && job->type != VFS_MESSAGE_READ))) {
@@ -972,8 +972,8 @@ static enum vfs_core_error validate_pending_shape(
         return (
             pending->reply_token != 0
             && pending->request_id != 0
-            && pending->application_grant == MICROS_GRANT_NONE
-            && pending->tty_grant == MICROS_GRANT_NONE
+            && pending->application_grant == GRANT_NONE
+            && pending->tty_grant == GRANT_NONE
             && pending->process_slot == 0
             && pending->descriptor == 0
             && pending->open_file == 0
@@ -1074,8 +1074,8 @@ static enum vfs_core_error validate_pending_resources(
     switch (pending->state) {
     case VFS_PENDING_TTY_READ_WAIT_COMPLETION:
         if (
-            pending->application_grant == MICROS_GRANT_NONE
-            || pending->tty_grant == MICROS_GRANT_NONE
+            pending->application_grant == GRANT_NONE
+            || pending->tty_grant == GRANT_NONE
             || (
                 open_file->access & VFS_ACCESS_READ
             ) == 0
@@ -1093,8 +1093,8 @@ static enum vfs_core_error validate_pending_resources(
         return VFS_CORE_OK;
     case VFS_PENDING_TTY_WRITE_WAIT_COMPLETION:
         if (
-            pending->application_grant != MICROS_GRANT_NONE
-            || pending->tty_grant == MICROS_GRANT_NONE
+            pending->application_grant != GRANT_NONE
+            || pending->tty_grant == GRANT_NONE
             || (
                 open_file->access & VFS_ACCESS_WRITE
             ) == 0
@@ -1238,7 +1238,7 @@ validate_public_spawn_descriptors(
         descriptor < decoded->descriptor_action_count;
         ++descriptor
     ) {
-        const struct micros_spawn_descriptor_action *item =
+        const struct spawn_descriptor_action *item =
             &decoded->descriptor_actions[descriptor];
         uint16_t reference = parent->descriptors[item->source];
 
@@ -1402,20 +1402,20 @@ static enum vfs_core_error validate_spawn_stage_metadata(
         || spawn->image_token == 0
         || spawn->image_token != state->last_image_token
         || spawn->semantic_pid == 0
-        || spawn->request_size < MICROS_SPAWN_REQUEST_SIZE_MIN
-        || spawn->request_size > MICROS_SPAWN_REQUEST_SIZE_MAX
+        || spawn->request_size < SPAWN_REQUEST_SIZE_MIN
+        || spawn->request_size > SPAWN_REQUEST_SIZE_MAX
         || spawn->executable_size == 0
         || spawn->executable_size
             > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
-        || micros_spawn_request_decode(
+        || spawn_request_decode(
             state->spawn_request_bytes,
             spawn->request_size,
             decoded
-        ) != MICROS_SPAWN_REQUEST_OK
-        || micros_spawn_stack_layout_plan(
+        ) != SPAWN_REQUEST_OK
+        || spawn_stack_layout_plan(
             decoded,
             &stack_layout
-        ) != MICROS_SPAWN_STACK_LAYOUT_OK
+        ) != SPAWN_STACK_LAYOUT_OK
         || spawn->descriptor_action_count
             != decoded->descriptor_action_count
         || (
@@ -1427,7 +1427,7 @@ static enum vfs_core_error validate_spawn_stage_metadata(
     }
     for (
         size_t index = 0;
-        index < MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY;
+        index < SPAWN_DESCRIPTOR_ACTION_CAPACITY;
         ++index
     ) {
         if (index < decoded->descriptor_action_count) {
@@ -1470,13 +1470,13 @@ static enum vfs_core_error validate_spawn_image_ownership(
             VFS_VNODE_CAPACITY
         )
         || spawn->executable_grant == 0
-        || spawn->executable_grant == MICROS_GRANT_NONE
+        || spawn->executable_grant == GRANT_NONE
         || spawn->request_grant == 0
-        || spawn->request_grant == MICROS_GRANT_NONE
+        || spawn->request_grant == GRANT_NONE
         || spawn->request_grant == spawn->executable_grant
         || (
             state->pending.tty_grant != 0
-            && state->pending.tty_grant != MICROS_GRANT_NONE
+            && state->pending.tty_grant != GRANT_NONE
             && (
                 spawn->executable_grant
                     == state->pending.tty_grant
@@ -1590,11 +1590,11 @@ static enum vfs_core_error validate_spawn(
 
 enum vfs_core_error vfs_state_initialize(
     struct micros_vfs_state *state,
-    micros_endpoint_t self_endpoint,
-    micros_endpoint_t vm_endpoint,
-    micros_endpoint_t pm_endpoint,
-    micros_endpoint_t ramfs_endpoint,
-    micros_endpoint_t tty_endpoint
+    endpoint_t self_endpoint,
+    endpoint_t vm_endpoint,
+    endpoint_t pm_endpoint,
+    endpoint_t ramfs_endpoint,
+    endpoint_t tty_endpoint
 )
 {
     if (
