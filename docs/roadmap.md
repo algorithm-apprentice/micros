@@ -13,20 +13,26 @@ ordering, and the milestone exit criteria below control completion.
 
 ## Current status
 
-Milestones 0 through 18 are **complete** and verified by `119` host ASan/UBSan
-CTests (`113` fast + `6` slow), `tools/check_docs.py` (`265` ADRs),
-`tools/check_posix_conformance.py` (`35` pure-POSIX targets), hosted Ubuntu
-24.04 Linux GitHub Actions CI, and RISC-V64 QEMU gates across `virt` and
-`sifive_u` from the single-hart v0.1 shell baseline (`test-qemu-shell`,
-`test-qemu-shell-sifive-u`) through multi-GiB SMP and flat `booti` `Image` boot
-across standard and relocated physical DRAM bases (`test-qemu-smp`,
-`test-qemu-smp-sifive-u`, `test-qemu-board-image` at `0x80200000`, `0x90200000`,
-and `0x100200000`) to the two-boot 4-hart 11-service persistent full-POSIX OS
-(`test-qemu-os-full-{core,net,toolchain}`, `-m 256M`, `32 MiB` MFS v2 root disk,
-5 pure user-space VirtIO devices, dynamic `RS`-spawned `/sbin/virtio-rngd`, and
-live 5-service core fault recovery). All `28/28` staged omissions
-(`SOM-01`..`SOM-28`) and all `80/80` audited MINIX baseline runtime findings
-are closed. Remaining v2.0 platform and architecture work follows
+Milestones 0 through 18 plus [ADR-0266](adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)
+(Phases S0-S4c across `kernel/` and `servers/`) are **complete** and verified
+by `119` host ASan/UBSan CTests (`113` fast + `6` slow), `tools/check_docs.py`
+(`267` ADRs), `tools/check_posix_conformance.py` (`35` pure-POSIX targets),
+hosted Ubuntu 24.04 Linux GitHub Actions CI, and RISC-V64 QEMU gates across
+`virt` and `sifive_u` from the single-hart v0.1 shell baseline
+(`test-qemu-shell`, `test-qemu-shell-sifive-u`) through multi-GiB SMP and flat
+`booti` `Image` boot across standard and relocated physical DRAM bases
+(`test-qemu-smp`, `test-qemu-smp-sifive-u`, `test-qemu-board-image` at
+`0x80200000`, `0x90200000`, and `0x100200000`) to the two-boot 4-hart
+11-service persistent full-POSIX OS (`test-qemu-os-full-{core,net,toolchain}`,
+`-m 256M`, `32 MiB` MFS v2 root disk, 5 pure user-space VirtIO devices, dynamic
+`RS`-spawned `/sbin/virtio-rngd`, and live 5-service core fault recovery). All
+`28/28` staged omissions (`SOM-01`..`SOM-28`) and all `80/80` audited MINIX
+baseline runtime findings are closed. Under
+[ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md),
+active v2.0 engineering focuses strictly on `kernel/`, `servers/`, and
+user-space hardware drivers while freezing self-authored `user/posix_*`
+expansion and transitioning userland to **NetBSD** + upstream Clang/LLD via the
+revised sequence `M20 -> M19 -> M21` in
 [v2.0 master plan (Milestones 16-21)](#v20-master-plan-milestones-16-21).
 
 Detailed per-PR history and interface specs remain in Git history and the
@@ -673,25 +679,36 @@ structural ceilings that cannot be solved greedily in isolation:
    reincarnation limited to `NET` and `SCHED`;
 4. zero non-VirtIO physical storage/NIC drivers (`sifive,spi0` SD/MMC,
    `cdns,macb` GEM Ethernet, `PCIe ECAM` + `NVMe`) and root `/` fixed to
-   `1024`-inode `MFS`;
+   `1024`-inode `MFS` with `60`-byte `VFS_NAME_MAX`;
 5. remaining Big Kernel Lock serialization on blocking IPC, VM/PM/device
    syscalls, faults, and external interrupts, single-hart PLIC routing, and
    single-in-flight `VFS` (`MICROS_VFS_PENDING_OPERATION_CAPACITY = 1`);
-6. private `"C17O"` object format, stack-oriented `/bin/c17` codegen without
-   register allocation, missing DWARF `.debug_info` variable inspection in
-   `/bin/mdb`, and only one natively built upstream C project (`zlib 1.3.1`).
+6. `102,556` LOC of custom self-authored `user/` suites (including private
+   `/bin/c17` and `/bin/mdb`) with no standard Clang/LLD cross-compile
+   `--sysroot` or external BSD userland integration, diverging from the MINIX 3
+   model of focusing on the microkernel/servers and reusing **NetBSD** userland
+   ([ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md)).
 
-Dependency order is fixed by coupling (`M16 -> M17 -> M18 -> {M19, M20, M21}`):
+Dependency order is fixed by coupling
+(`M16 -> M17 -> M18 -> ADR-0266 -> M20 -> M19 -> M21`):
 engineering velocity and CI sharding (`M16`) first; higher-half relocatable
-kernel and expanded VM memory pool (`M17`) before large self-hosted builds or
-arbitrary `DRAM_BASE` boards; generic user-space MMIO/DMA driver primitives and
-dynamic `RS`-spawned drivers (`M18`) before adding new physical bus/device
-drivers (`M19`) or removing the remaining BKL (`M20`), so every new driver is
-born pure user-space and fault-isolated while the kernel TCB shrinks.
+kernel and expanded VM memory pool (`M17`) before large workloads or arbitrary
+`DRAM_BASE` boards; generic user-space MMIO/DMA driver primitives and dynamic
+`RS`-spawned drivers (`M18`) plus Parse-Don't-Validate simplification
+([ADR-0266](adr/0266-parse-dont-validate-and-defensive-bloat-removal.md))
+before removing the remaining BKL and making `VFS` asynchronous (`M20`), so
+every new physical hardware driver in `M19` is born BKL-free with per-hart
+PLIC IRQ routing and async `VFS`; lifting `MFS`'s `1024`-inode / `60`-byte-name
+root ceiling via native `ext2` root (`M19`) before booting unmodified NetBSD
+userland and retiring duplicated self-authored `user/posix_*` suites (`M21`).
 
-Explicit v2.0 non-goals: Linux ABI/binary compatibility, copying Linux/BSD/MINIX
-source, breaking the locked `RV64IMAC` LP64 soft-float ABI ([ADR-0259](adr/0259-lock-rv64imac-lp64-soft-float-abi.md)),
-or weakening zero-leak resource-baseline gates.
+Explicit v2.0 non-goals: Linux ABI/binary compatibility, copying MINIX/Linux/BSD
+source into `kernel/` or `servers/`, further feature expansion of custom
+`/bin/c17` or `/bin/mdb`, breaking the locked `RV64IMAC` LP64 soft-float ABI
+([ADR-0259](adr/0259-lock-rv64imac-lp64-soft-float-abi.md)), or weakening
+zero-leak resource-baseline gates. Segregated third-party NetBSD userland and
+upstream C ecosystem builds are explicitly authorized under
+[ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md).
 
 ### Milestone 16: engineering foundation, build/VFS modularity, and parallel CI sharding
 
@@ -788,29 +805,9 @@ Status: **Complete** ([ADR-0265](adr/0265-userspace-mmio-dma-drivers-dynamic-rs-
   `SCHED` in turn and verifies transparent recovery with zero data corruption
   or leaked frames/grants.
 
-### Milestone 19: physical-board buses, native I/O drivers, and `ext2` root boot
-
-Status: **Planned**.
-
-#### Deliverables
-
-- User-space `PCIe ECAM` bus enumerator (`pci-host-ecam-generic`, BAR
-  allocation, INTx/MSI routing) and user-space **NVMe** block driver verified
-  on QEMU `virt -device nvme`;
-- User-space SiFive FU540/FU740 **`sifive,spi0` SD/MMC** block driver and
-  **`cdns,macb` / Cadence GEM** Gigabit Ethernet driver verified on QEMU
-  `sifive_u` (booting the full persistent OS on `sifive_u` with zero VirtIO);
-- Native `ext2` root filesystem boot (`root=ext2`) interoperable with Linux
-  `mkfs.ext2`, `e2fsck`, and `debugfs`.
-
-#### Exit criteria
-
-- Persistent full-OS boots and passes two-boot durability on both QEMU
-  `virt` (PCIe NVMe + `ext2` root) and QEMU `sifive_u` (SPI-SD + Cadence GEM).
-
 ### Milestone 20: BKL-free SMP microkernel, per-hart PLIC routing, and async VFS concurrency
 
-Status: **Planned**.
+Status: **Planned (Next per [ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md))**.
 
 #### Deliverables
 
@@ -826,30 +823,59 @@ Status: **Planned**.
 
 - Zero BKL acquisitions on runtime paths (`/proc/lockstat` zero order
   violations);
-- 4-hart parallel I/O and compilation benchmarks demonstrate measurable
-  multi-hart speedup over 1-hart baseline with zero leaks.
+- 4-hart parallel I/O and workload benchmarks demonstrate measurable multi-hart
+  speedup over 1-hart baseline with zero leaks (`resources=baseline`).
 
-### Milestone 21: industrial RISC-V toolchain, DWARF variable debugging, and heavyweight C ecosystem
+### Milestone 19: physical-board buses, native I/O drivers, and `ext2` root boot
 
-Status: **Planned**.
+Status: **Planned (after Milestone 20 per [ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md))**.
 
 #### Deliverables
 
-- Replace private `"C17O"` objects in `/bin/c17` with standard RISC-V ELF64
-  `ET_REL` (`.o`) files interoperable with Clang/LLD/`readelf`/`objdump`/`ar`;
-- Linear-scan register allocation (`-O2`) and C17 `<stdatomic.h>` / `_Atomic`
-  in `/bin/c17`;
-- DWARF `.debug_info` / `.debug_abbrev` emission and `/bin/mdb` local variable
-  and struct inspection (`print`, `info locals`);
-- Unmodified native on-target build and test suites of **Lua 5.4** and
-  **SQLite 3** (plus `zlib 1.3.1`) inside 4-hart QEMU.
+- Native `ext2` root filesystem boot (`root=ext2`) interoperable with Linux
+  `mkfs.ext2`, `e2fsck`, and `debugfs`, plus lifting `MICROS_VFS_NAME_MAX`
+  from `60` to POSIX `255` bytes to host full NetBSD root trees;
+- User-space `PCIe ECAM` bus enumerator (`pci-host-ecam-generic`, BAR
+  allocation, INTx/MSI routing) and user-space **NVMe** block driver verified
+  on QEMU `virt -device nvme`;
+- User-space SiFive FU540/FU740 **`sifive,spi0` SD/MMC** block driver and
+  **`cdns,macb` / Cadence GEM** Gigabit Ethernet driver verified on QEMU
+  `sifive_u` (booting the full persistent OS on `sifive_u` with zero VirtIO).
 
 #### Exit criteria
 
-- `/bin/c17` emits standard ELF64 `.o` archives linkable across toolchains;
-- `/bin/mdb` inspects local variables and structs on ASLR PIE binaries;
-- Unmodified upstream `zlib 1.3.1`, `Lua 5.4`, and `SQLite 3` compile and pass
-  their test suites natively inside 4-hart QEMU.
+- Persistent full-OS boots and passes two-boot durability on both QEMU
+  `virt` (PCIe NVMe + `ext2` root) and QEMU `sifive_u` (SPI-SD + Cadence GEM).
+
+### Milestone 21: Clang/LLD RV64 sysroot, NetBSD userland reuse, and self-authored userland retirement
+
+Status: **Planned ([ADR-0267](adr/0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md))**.
+
+#### Deliverables
+
+- Standard installable **Clang/LLD RV64 `--sysroot`** (`include/posix/` +
+  `lib/posix/` + `/lib/crt0.elf` + `/lib/ld.so` + minimal BSD compatibility
+  headers `<sys/cdefs.h>`, `<sys/queue.h>`, `<err.h>`, `<fts.h>`, and helpers
+  `strlcpy`/`strlcat`/`asprintf`/`getprogname`) locked to `RV64IMAC` `LP64`
+  soft-float ([ADR-0259](adr/0259-lock-rv64imac-lp64-soft-float-abi.md));
+- Reproducible, provenance-isolated external build recipes cross-compiling
+  unmodified **NetBSD userland** (`sh`, core utilities, `bmake`) plus
+  unmodified upstream **zlib 1.3.1**, **Lua 5.4**, and **SQLite 3** with
+  upstream Clang/LLD onto a native `ext2` root image;
+- Automated 4-hart QEMU end-to-end boot and verification of the NetBSD
+  userland root image with zero resource leaks (`resources=baseline`);
+- Staged retirement of duplicated frozen `user/posix_*` suites (including
+  `user/posix_c17` and `user/posix_dbg_utils`) once NetBSD userland gates cover
+  all kernel/server regression assertions, plus Phase-2 evaluation of NetBSD
+  `libc` over thin `PM`/`VFS`/`VM` IPC stubs.
+
+#### Exit criteria
+
+- Standard upstream Clang/LLD cross-compiles unmodified NetBSD userland and
+  upstream `zlib 1.3.1`, `Lua 5.4`, and `SQLite 3` against `micros`'s
+  `--sysroot`;
+- 4-hart QEMU boots the `ext2` NetBSD userland root image cleanly, passes
+  upstream test suites, and exits with `resources=baseline`.
 
 ## Further platform milestones
 

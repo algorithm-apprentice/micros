@@ -282,3 +282,4 @@ to make the project appear more consistent than it was.
 | [0264](0264-higher-half-relocatable-sv39-kernel-and-large-vm-pool.md) | Higher-half relocatable Sv39 kernel, full 256 GiB user virtual space, and large-memory VM pool | Accepted |
 | [0265](0265-userspace-mmio-dma-drivers-dynamic-rs-and-full-recovery.md) | Pure user-space MMIO/DMA drivers (`DEVICE_CONTROL`), 256-slot grants, dynamic `RS` drivers, and full 5-service core recovery | Accepted |
 | [0266](0266-parse-dont-validate-and-defensive-bloat-removal.md) | Parse, don't validate boundary discipline and defensive-bloat removal across `kernel/` and `servers/` | Accepted |
+| [0267](0267-kernel-and-servers-focus-and-netbsd-userland-reuse.md) | MINIX-style kernel/servers focus, userland freeze, and NetBSD userland ecosystem reuse | Accepted |
