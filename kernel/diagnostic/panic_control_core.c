@@ -2,7 +2,7 @@
 
 #include <stddef.h>
 
-enum panic_enter_result panic_control_enter(struct micros_panic_control *control)
+enum panic_enter_result panic_control_enter(struct panic_control *control)
 {
     if (control == NULL) {
         return PANIC_ENTRY_INVARIANT;
@@ -17,7 +17,7 @@ enum panic_enter_result panic_control_enter(struct micros_panic_control *control
     return PANIC_ENTRY_INVARIANT;
 }
 
-enum panic_reset_result panic_control_request_reset(struct micros_panic_control *control)
+enum panic_reset_result panic_control_request_reset(struct panic_control *control)
 {
     if (control == NULL) {
         return PANIC_RESET_INVARIANT;

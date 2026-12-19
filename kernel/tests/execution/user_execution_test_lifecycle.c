@@ -20,7 +20,7 @@ static bool release_completed_thread(
         && observed.a7 == 2
         && observed.sepc
             == user_execution_test_user_address_of(
-                micros_user_execution_payload_second_ecall
+                user_execution_payload_second_ecall
             )
         && thread_scheduler_remove(
             objects,

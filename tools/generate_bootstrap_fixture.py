@@ -206,7 +206,7 @@ def _render_image(descriptor, image_id, indent="    "):
         f"{indent}    .version = MICROS_BOOTSTRAP_IMAGE_VERSION,",
         f"{indent}    .image_id = {image_id},",
         f"{indent}    .entry = UINT64_C(0x{image.header.entry:016x}),",
-        f"{indent}    .segment_count = MICROS_BOOTSTRAP_IMAGE_SEGMENT_COUNT,",
+        f"{indent}    .segment_count = BOOTSTRAP_IMAGE_SEGMENT_COUNT,",
         f"{indent}    .segments = {{",
     ]
     for index, program in enumerate(descriptor["loads"]):
@@ -266,9 +266,9 @@ def render_fixture(launcher_image, probe_image):
     output.extend(_render_segment_bytes(probe))
     output.extend(
         (
-            "const struct micros_bootstrap_image",
-            "    micros_bootstrap_test_images[",
-            "        MICROS_BOOTSTRAP_TEST_SERVICE_COUNT",
+            "const struct bootstrap_image",
+            "    bootstrap_test_images[",
+            "        BOOTSTRAP_TEST_SERVICE_COUNT",
             "    ] = {",
         )
     )
@@ -280,21 +280,21 @@ def render_fixture(launcher_image, probe_image):
             "};",
             "",
             "const struct micros_bootstrap_manifest",
-            "    micros_bootstrap_test_manifest = {",
+            "    bootstrap_test_manifest = {",
             "        .header = {",
             "            .magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC,",
             "            .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,",
             "            .header_size = MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE,",
             "            .entry_size = MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
             "            .entry_capacity = MICROS_BOOTSTRAP_SERVICE_CAPACITY,",
-            "            .entry_count = MICROS_BOOTSTRAP_TEST_SERVICE_COUNT,",
+            "            .entry_count = BOOTSTRAP_TEST_SERVICE_COUNT,",
             f"            .total_user_page_limit = {total_limit},",
             "            .manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE,",
             "        },",
             "        .entries = {",
             "            {",
             "                .service_id = "
-            "MICROS_BOOTSTRAP_TEST_LAST_SERVICE_ID,",
+            "BOOTSTRAP_TEST_LAST_SERVICE_ID,",
             "                .image_id = 103,",
             "                .process_slot = 2,",
             "                .stack_page_count = 1,",
@@ -308,7 +308,7 @@ def render_fixture(launcher_image, probe_image):
             "            },",
             "            {",
             "                .service_id = "
-            "MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID,",
+            "BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID,",
             "                .image_id = 101,",
             "                .process_slot = 0,",
             "                .stack_page_count = 1,",
@@ -320,7 +320,7 @@ def render_fixture(launcher_image, probe_image):
             "            },",
             "            {",
             "                .service_id = "
-            "MICROS_BOOTSTRAP_TEST_FIRST_SERVICE_ID,",
+            "BOOTSTRAP_TEST_FIRST_SERVICE_ID,",
             "                .image_id = 102,",
             "                .process_slot = 1,",
             "                .stack_page_count = 1,",
@@ -335,7 +335,7 @@ def render_fixture(launcher_image, probe_image):
             "        },",
             "    };",
             "",
-            "const uint64_t micros_bootstrap_test_probe_report_address =",
+            "const uint64_t bootstrap_test_probe_report_address =",
             "    UINT64_C("
             f"0x{probe['symbols']['micros_bootstrap_probe_report'].value:016x}"
             ");",

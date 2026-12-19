@@ -20,8 +20,8 @@ struct test_region {
     uint64_t after;
 };
 
-extern volatile struct micros_user_runtime_test_config
-    micros_user_runtime_test_config;
+extern volatile struct user_runtime_test_config
+    user_runtime_test_config;
 extern const volatile uint64_t micros_user_runtime_test_rodata;
 extern volatile uint64_t user_runtime_test_data_sentinel;
 extern volatile struct test_region user_runtime_test_read_region;

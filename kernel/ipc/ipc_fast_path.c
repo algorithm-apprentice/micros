@@ -565,7 +565,7 @@ bool ipc_try_bkl_free_ecall(
     ) {
         return false;
     }
-    bootstrap = micros_bootstrap_runtime_state();
+    bootstrap = bootstrap_runtime_state();
     vm = vm_handoff_runtime_state();
     ledger = frame_ownership_runtime_ledger();
     objects = kernel_object_runtime_authoritative_registry();

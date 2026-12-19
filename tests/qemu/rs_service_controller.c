@@ -447,26 +447,26 @@ void micros_service_main(void)
     if (
         ctrl_data_magic != UINT64_C(0x52534354524c0001)
         || micros_bootstrap_service_config.service_id
-            != MICROS_RS_TEST_CONTROLLER_SERVICE_ID
+            != RS_TEST_CONTROLLER_SERVICE_ID
         || micros_bootstrap_service_config.service_count
-            != MICROS_RS_TEST_SERVICE_COUNT
+            != RS_TEST_SERVICE_COUNT
     ) {
         micros_rs_service_test_report(RS_TEST_FAILURE_CONFIG, 1);
         __builtin_trap();
     }
     vm_endpoint = micros_bootstrap_service_config
-        .services[MICROS_RS_TEST_VM_SERVICE_ID - 1].endpoint;
+        .services[RS_TEST_VM_SERVICE_ID - 1].endpoint;
     ds_endpoint = micros_bootstrap_service_config
-        .services[MICROS_RS_TEST_DS_SERVICE_ID - 1].endpoint;
+        .services[RS_TEST_DS_SERVICE_ID - 1].endpoint;
     sched_endpoint = micros_bootstrap_service_config
-        .services[MICROS_RS_TEST_SCHED_SERVICE_ID - 1].endpoint;
+        .services[RS_TEST_SCHED_SERVICE_ID - 1].endpoint;
     dep_endpoint = micros_bootstrap_service_config
-        .services[MICROS_RS_TEST_DEPENDENCY_SERVICE_ID - 1].endpoint;
+        .services[RS_TEST_DEPENDENCY_SERVICE_ID - 1].endpoint;
     rs_endpoint = micros_bootstrap_service_config
-        .services[MICROS_RS_TEST_RS_SERVICE_ID - 1].endpoint;
+        .services[RS_TEST_RS_SERVICE_ID - 1].endpoint;
     ctrl_ds_client.ds_endpoint = ds_endpoint;
 
-    if (!ds_test_send_ready(MICROS_RS_TEST_CONTROLLER_SERVICE_ID)) {
+    if (!ds_test_send_ready(RS_TEST_CONTROLLER_SERVICE_ID)) {
         micros_rs_service_test_report(RS_TEST_FAILURE_READY, 1);
         __builtin_trap();
     }

@@ -80,7 +80,7 @@ struct vm_handoff_syscall_authorities {
 static void require_current_vm_thread(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context
+    const struct syscall_context *context
 )
 {
     const struct micros_thread *current_thread;
@@ -106,7 +106,7 @@ static void require_current_vm_thread(
 static bool acquire_vm_authorities(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     struct vm_handoff_syscall_authorities *authorities
 )
 {
@@ -146,10 +146,10 @@ static bool acquire_vm_authorities(
     return true;
 }
 
-static enum micros_syscall_return dispatch_boot_command(
+static enum syscall_return dispatch_boot_command(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     uint32_t command,
     const union vm_decoded_request *request,
     const struct vm_handoff_syscall_authorities *authorities
@@ -180,7 +180,7 @@ static enum micros_syscall_return dispatch_boot_command(
 static void require_post_handoff_runtime(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     struct vm_handoff_syscall_authorities *authorities
 )
 {
@@ -206,10 +206,10 @@ static void require_post_handoff_runtime(
     }
 }
 
-static enum micros_syscall_return dispatch_dynamic_command(
+static enum syscall_return dispatch_dynamic_command(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     uint32_t command,
     const union vm_decoded_request *request,
     const struct vm_handoff_syscall_authorities *authorities
@@ -297,11 +297,11 @@ static enum micros_syscall_return dispatch_dynamic_command(
     }
 }
 
-enum micros_syscall_return
+enum syscall_return
 vm_handoff_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
@@ -354,7 +354,7 @@ vm_handoff_handle_captured_user_ecall(
         command == VM_HANDOFF_READY
         || command == VM_HANDOFF_MAP_TTY_UART
     ) {
-        enum micros_syscall_return res = dispatch_boot_command(
+        enum syscall_return res = dispatch_boot_command(
             hart,
             frame,
             context,
@@ -378,7 +378,7 @@ vm_handoff_handle_captured_user_ecall(
     }
     require_post_handoff_runtime(hart, frame, context, &authorities);
     {
-        enum micros_syscall_return res = dispatch_dynamic_command(
+        enum syscall_return res = dispatch_dynamic_command(
             hart,
             frame,
             context,

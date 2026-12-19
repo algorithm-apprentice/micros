@@ -43,7 +43,7 @@ static bool file_page_target_is_stopped(
 }
 
 static enum syscall_abi_result file_page_transition(
-    const struct micros_syscall_context *context, const struct syscall_arguments *args,
+    const struct syscall_context *context, const struct syscall_arguments *args,
     struct vm_handoff_state *vm, const struct micros_endpoint_registry *registry,
     endpoint_t vfs, endpoint_t pm
 )
@@ -186,12 +186,12 @@ out:
     return result;
 }
 
-enum micros_syscall_return vm_file_syscall_handle(
+enum syscall_return vm_file_syscall_handle(
     struct micros_hart *hart, struct micros_trap_frame *frame,
-    const struct syscall_arguments *args, const struct micros_syscall_context *context
+    const struct syscall_arguments *args, const struct syscall_context *context
 )
 {
-    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
     const struct micros_endpoint_registry *registry = ipc_runtime_registry();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
     const struct bootstrap_binding *vfs;

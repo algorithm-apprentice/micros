@@ -61,10 +61,10 @@ _start_entry:
      *   - VPN2 256..447 (0xffffffc000000000, 192 GiB): 1 GiB RW/NX physmap leaves
      *   - VPN2 [slot_start..slot_end]: temporary 1 GiB RWX identity trampoline for P
      */
-    la t4, micros_early_boot_l2         /* t4 = physical PA of early L2 root */
+    la t4, early_boot_l2         /* t4 = physical PA of early L2 root */
     la t0, micros_early_boot_root_pa
     sd t4, 0(t0)
-    la t5, micros_early_boot_l1         /* t5 = physical PA of early L1 kernel table */
+    la t5, early_boot_l1         /* t5 = physical PA of early L1 kernel table */
 
     /* Populate early L1 kernel image table (2 MiB leaves). */
     li t0, 0                            /* byte offset within kernel image */
@@ -141,7 +141,7 @@ _start_entry:
 
 _start_high:
     /* Immediately remove temporary lower-half identity mappings. */
-    la t4, micros_early_boot_l2         /* higher-half VA */
+    la t4, early_boot_l2         /* higher-half VA */
     mv t0, s4
 9:
     bgtu t0, s5, 10f
@@ -167,7 +167,7 @@ _start_high:
 .globl micros_early_boot_identity_enable
 .type micros_early_boot_identity_enable, @function
 micros_early_boot_identity_enable:
-    la t4, micros_early_boot_l2
+    la t4, early_boot_l2
     la t0, micros_kernel_phys_base
     ld t1, 0(t0)                        /* P */
     la t2, __kernel_start
@@ -195,7 +195,7 @@ micros_early_boot_identity_enable:
 .globl micros_early_boot_identity_disable
 .type micros_early_boot_identity_disable, @function
 micros_early_boot_identity_disable:
-    la t4, micros_early_boot_l2
+    la t4, early_boot_l2
     la t0, micros_kernel_phys_base
     ld t1, 0(t0)
     la t2, __kernel_start
@@ -219,14 +219,14 @@ micros_early_boot_identity_disable:
 .size micros_early_boot_identity_disable, . - micros_early_boot_identity_disable
 
 .balign 4
-.globl micros_secondary_hart_entry
-.type micros_secondary_hart_entry, @function
-micros_secondary_hart_entry:
+.globl secondary_hart_entry
+.type secondary_hart_entry, @function
+secondary_hart_entry:
     /*
      * OpenSBI HSM entry (satp = Bare, PC = physical P + offset):
      *   a0 = hart_id, a1 = higher-half struct micros_hart *.
      * Pivot through micros_early_boot_root_pa to higher half without using a stack,
-     * then switch immediately to the final W^X micros_smp_kernel_root_pa.
+     * then switch immediately to the final W^X smp_kernel_root_pa.
      */
     csrci sstatus, 2
     mv s0, a0
@@ -252,25 +252,25 @@ micros_secondary_hart_entry:
 
 .Lsecondary_high:
     ld sp, 0(s1)
-    la t0, micros_smp_kernel_root_pa
+    la t0, smp_kernel_root_pa
     ld a0, 0(t0)
-    call micros_riscv_activate_sv39
+    call riscv_activate_sv39
     mv a0, s0
     mv a1, s1
-    call micros_smp_secondary_main
+    call smp_secondary_main
 1:
     wfi
     j 1b
-.size micros_secondary_hart_entry, . - micros_secondary_hart_entry
+.size secondary_hart_entry, . - secondary_hart_entry
 
 .section .bss, "aw", @nobits
 .balign 4096
-.globl micros_early_boot_l2
-micros_early_boot_l2:
+.globl early_boot_l2
+early_boot_l2:
     .skip 4096
 .balign 4096
-.globl micros_early_boot_l1
-micros_early_boot_l1:
+.globl early_boot_l1
+early_boot_l1:
     .skip 4096
 
 .section .stack, "aw", @nobits

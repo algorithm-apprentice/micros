@@ -76,7 +76,7 @@ uint64_t grant_syscall_test_user_address_of(const unsigned char *symbol)
     return TEST_CODE_ADDRESS
         + (
             (uintptr_t)symbol
-            - (uintptr_t)micros_grant_syscall_payload_start
+            - (uintptr_t)grant_syscall_payload_start
         );
 }
 
@@ -738,7 +738,7 @@ void grant_syscall_test_arm_raw(
     uint64_t expected_result,
     bool token_result,
     bool preserve_state,
-    enum micros_syscall_return expected_return
+    enum syscall_return expected_return
 )
 {
     struct grant_syscall_script *script = &fixture->scripts[actor];
@@ -759,7 +759,7 @@ void grant_syscall_test_arm_raw(
     context->a6 = a6;
     context->a7 = operation;
     context->sepc =
-        grant_syscall_test_user_address_of(micros_grant_syscall_payload_ecall);
+        grant_syscall_test_user_address_of(grant_syscall_payload_ecall);
 }
 
 void grant_syscall_test_arm_control(struct micros_user_context *context)
@@ -767,5 +767,5 @@ void grant_syscall_test_arm_control(struct micros_user_context *context)
     context->a0 = TEST_CONTROL_MAGIC;
     context->a7 = UINT64_MAX;
     context->sepc =
-        grant_syscall_test_user_address_of(micros_grant_syscall_payload_ecall);
+        grant_syscall_test_user_address_of(grant_syscall_payload_ecall);
 }

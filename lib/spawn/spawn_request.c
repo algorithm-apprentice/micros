@@ -280,7 +280,7 @@ enum spawn_request_error spawn_request_decode(
     struct spawn_request *request
 )
 {
-    MICROS_VM01_WORK_HIT("vm01-request-decode", MICROS_WORK_OWNER_LIB_SPAWN,
+    VM01_WORK_HIT("vm01-request-decode", MICROS_WORK_OWNER_LIB_SPAWN,
                         MICROS_WORK_KIND_INDEX_PROBE, 1);
     struct spawn_request decoded = {0};
 

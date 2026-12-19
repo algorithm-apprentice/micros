@@ -8,7 +8,7 @@
 #include "micros/bootstrap_control.h"
 
 union vm_handoff_decoded_request {
-    struct micros_vm_handoff_request ready;
+    struct vm_handoff_request ready;
     struct vm_tty_mapping_request tty_mapping;
     struct vm_load_begin_request load_begin;
     struct vm_scratch_map_request scratch_map;
@@ -99,9 +99,9 @@ bool syscall_decode_controls(
 {
     struct bootstrap_control_request bootstrap_request;
     union vm_handoff_decoded_request vm_handoff_request;
-    struct micros_pm_control_request pm_control_request;
-    struct micros_tty_control_request tty_control_request;
-    struct micros_sched_control_request sched_control_request;
+    struct pm_control_request pm_control_request;
+    struct tty_control_request tty_control_request;
+    struct sched_control_request sched_control_request;
 
     if (
         arguments->a7 == SYSCALL_ABI_BOOTSTRAP_CONTROL

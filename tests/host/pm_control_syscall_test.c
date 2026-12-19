@@ -26,7 +26,7 @@ struct authority_fixture {
     struct pm_control_state state;
     struct bootstrap_binding binding;
     struct bootstrap_manifest_entry entry;
-    struct micros_syscall_context context;
+    struct syscall_context context;
     struct micros_process process;
     struct micros_thread thread;
     struct endpoint_record endpoint;
@@ -201,7 +201,7 @@ struct authority_resolution_fixture {
     struct pm_control_state state;
     struct bootstrap_control_state bootstrap;
     struct micros_endpoint_registry registry;
-    struct micros_syscall_context context;
+    struct syscall_context context;
     struct micros_process_handle foreign_process;
     struct micros_thread_handle foreign_thread;
 };

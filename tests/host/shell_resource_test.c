@@ -45,7 +45,7 @@ static bool test_empty_head_normalization(void)
             &baseline,
             &current
         )
-        && micros_shell_same_service_resources(
+        && shell_same_service_resources(
             &baseline,
             &current
         )
@@ -59,7 +59,7 @@ static bool test_live_tty_state_is_not_hidden(void)
     current.tty.terminal.ldisc.input_head = 1;
     current.tty.terminal.ldisc.input[0].byte = 'x';
     EXPECT_TRUE(
-        !micros_shell_same_service_resources(
+        !shell_same_service_resources(
             &baseline,
             &current
         )
@@ -68,7 +68,7 @@ static bool test_live_tty_state_is_not_hidden(void)
     reset_resources();
     current.uart.raw_count = 1;
     EXPECT_TRUE(
-        !micros_shell_same_service_resources(
+        !shell_same_service_resources(
             &baseline,
             &current
         )
@@ -77,7 +77,7 @@ static bool test_live_tty_state_is_not_hidden(void)
     reset_resources();
     current.uart.output_count = 1;
     EXPECT_TRUE(
-        !micros_shell_same_service_resources(
+        !shell_same_service_resources(
             &baseline,
             &current
         )
@@ -86,7 +86,7 @@ static bool test_live_tty_state_is_not_hidden(void)
     reset_resources();
     current.tty.terminal.ldisc.input_head = TTY_INPUT_CAPACITY;
     EXPECT_TRUE(
-        !micros_shell_same_service_resources(
+        !shell_same_service_resources(
             &baseline,
             &current
         )
@@ -96,7 +96,7 @@ static bool test_live_tty_state_is_not_hidden(void)
     current.tty.pending_read.active = true;
     current.tty.pending_read.request_id = 1;
     EXPECT_TRUE(
-        !micros_shell_same_service_resources(
+        !shell_same_service_resources(
             &baseline,
             &current
         )
@@ -106,7 +106,7 @@ static bool test_live_tty_state_is_not_hidden(void)
     current.tty.pending_write.active = true;
     current.tty.pending_write.request_id = 1;
     EXPECT_TRUE(
-        !micros_shell_same_service_resources(
+        !shell_same_service_resources(
             &baseline,
             &current
         )

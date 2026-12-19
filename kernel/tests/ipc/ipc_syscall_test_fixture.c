@@ -1,8 +1,8 @@
 #include "kernel/tests/ipc/ipc_syscall_test_internal.h"
 
-uintptr_t micros_ipc_syscall_test_saved_sp;
-uintptr_t micros_ipc_syscall_test_saved_gp;
-uintptr_t micros_ipc_syscall_test_saved_tp;
+uintptr_t ipc_syscall_test_saved_sp;
+uintptr_t ipc_syscall_test_saved_gp;
+uintptr_t ipc_syscall_test_saved_tp;
 static struct ipc_syscall_test_context test_context;
 
 const size_t ipc_syscall_test_scenario_threads[21] = {
@@ -141,7 +141,7 @@ uint64_t ipc_syscall_test_user_address_of(const unsigned char *symbol)
     return IPC_SYSCALL_TEST_CODE_VIRTUAL_ADDRESS
         + (
             (uintptr_t)symbol
-            - (uintptr_t)micros_ipc_syscall_test_payload_start
+            - (uintptr_t)ipc_syscall_test_payload_start
         );
 }
 

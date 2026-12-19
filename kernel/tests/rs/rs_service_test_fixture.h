@@ -8,9 +8,9 @@
 #include "tests/qemu/rs_service_protocol.h"
 
 extern const struct micros_bootstrap_manifest
-    micros_rs_service_test_manifest;
-extern const struct micros_bootstrap_image
-    micros_rs_service_test_images[MICROS_RS_TEST_SERVICE_COUNT];
-extern const uint64_t micros_rs_service_test_report_address;
+    rs_service_test_manifest;
+extern const struct bootstrap_image
+    rs_service_test_images[RS_TEST_SERVICE_COUNT];
+extern const uint64_t rs_service_test_report_address;
 
 #endif

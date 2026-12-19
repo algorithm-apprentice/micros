@@ -35,7 +35,7 @@ void smp_lock_table_init(struct smp_lock_table *table)
         return;
     }
     for (uint32_t d = 0U; d < LOCK_DOMAIN_COUNT; ++d) {
-        micros_ticket_lock_init(&table->slots[d].ticket);
+        ticket_lock_init(&table->slots[d].ticket);
         table->slots[d].owner_hart = -1;
         table->slots[d].rank = smp_lock_domain_rank(d);
         __atomic_store_n(&table->slots[d].acquisitions, 0U, __ATOMIC_RELAXED);
@@ -132,7 +132,7 @@ bool smp_lock_acquire(
     }
     if (slot->owner_hart != -1) {
         (void)__atomic_fetch_add(&table->order_violations, 1U, __ATOMIC_RELAXED);
-        micros_ticket_lock_release(&slot->ticket);
+        ticket_lock_release(&slot->ticket);
         return false;
     }
     slot->owner_hart = (int32_t)hart_slot;
@@ -175,11 +175,11 @@ bool smp_lock_release(
         return false;
     }
     slot->owner_hart = -1;
-    micros_ticket_lock_release(&slot->ticket);
+    ticket_lock_release(&slot->ticket);
     return true;
 }
 
-struct micros_ticket_lock *smp_lock_prepare_exit(
+struct ticket_lock *smp_lock_prepare_exit(
     struct smp_lock_table *table,
     size_t hart_slot,
     uint32_t domain

@@ -8,8 +8,8 @@
 #include "micros/kernel_object_runtime.h"
 #include "micros/sv39.h"
 
-volatile uint64_t micros_scheduler_test_idle_bypass_once;
-volatile uint64_t micros_scheduler_test_idle_bypass_observed;
+volatile uint64_t scheduler_test_idle_bypass_once;
+volatile uint64_t scheduler_test_idle_bypass_observed;
 
 _Noreturn void scheduler_runtime_run_self_test(void)
 {
@@ -58,8 +58,8 @@ _Noreturn void scheduler_runtime_run_self_test(void)
     fixture->baseline_owned = ledger->owned_frame_count;
     fixture->baseline_free = ledger->allocator->free_frame_count;
     payload_size =
-        (uintptr_t)micros_scheduler_payload_end
-        - (uintptr_t)micros_scheduler_payload_start;
+        (uintptr_t)scheduler_payload_end
+        - (uintptr_t)scheduler_payload_start;
     if (payload_size == 0 || payload_size > SV39_PAGE_SIZE) {
         goto failure;
     }
@@ -88,7 +88,7 @@ _Noreturn void scheduler_runtime_run_self_test(void)
     }
 
     (void)saved_status;
-    micros_scheduler_test_enter();
+    scheduler_test_enter();
     scheduler_test_finish_test(fixture);
 
 failure:
@@ -104,7 +104,7 @@ failure:
     }
 }
 
-void micros_scheduler_test_start_production(void)
+void scheduler_test_start_production(void)
 {
     enum micros_scheduler_error error = scheduler_start();
 

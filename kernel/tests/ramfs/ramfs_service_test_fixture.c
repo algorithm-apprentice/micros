@@ -101,7 +101,7 @@ static const struct micros_privilege_profile profiles[] = {
 static const struct micros_bootstrap_expected_service
     expected_services[] = {
         {
-            .service_id = MICROS_RAMFS_TEST_LAUNCHER_SERVICE_ID,
+            .service_id = RAMFS_TEST_LAUNCHER_SERVICE_ID,
             .image_id = 101,
             .process_slot = 0,
             .profile_id =
@@ -112,7 +112,7 @@ static const struct micros_bootstrap_expected_service
             .role_flags = MICROS_BOOTSTRAP_ROLE_CONTROLLER,
         },
         {
-            .service_id = MICROS_RAMFS_TEST_VM_SERVICE_ID,
+            .service_id = RAMFS_TEST_VM_SERVICE_ID,
             .image_id = 102,
             .process_slot = 1,
             .profile_id = MICROS_PRIVILEGE_PROFILE_VM,
@@ -125,7 +125,7 @@ static const struct micros_bootstrap_expected_service
             .role_flags = MICROS_BOOTSTRAP_ROLE_VM,
         },
         {
-            .service_id = MICROS_RAMFS_TEST_PM_SERVICE_ID,
+            .service_id = RAMFS_TEST_PM_SERVICE_ID,
             .image_id = 103,
             .process_slot = 2,
             .profile_id = MICROS_PRIVILEGE_PROFILE_PM,
@@ -133,7 +133,7 @@ static const struct micros_bootstrap_expected_service
             .profile_name = "PM",
             .prerequisites =
                 UINT64_C(1)
-                << (MICROS_RAMFS_TEST_VM_SERVICE_ID - 1),
+                << (RAMFS_TEST_VM_SERVICE_ID - 1),
             .call_targets =
                 UINT32_C(1)
                     << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
@@ -142,7 +142,7 @@ static const struct micros_bootstrap_expected_service
             .role_flags = MICROS_BOOTSTRAP_ROLE_PM,
         },
         {
-            .service_id = MICROS_RAMFS_TEST_TTY_SERVICE_ID,
+            .service_id = RAMFS_TEST_TTY_SERVICE_ID,
             .image_id = 104,
             .process_slot = 3,
             .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
@@ -150,7 +150,7 @@ static const struct micros_bootstrap_expected_service
             .profile_name = "TTY",
             .prerequisites =
                 UINT64_C(1)
-                << (MICROS_RAMFS_TEST_PM_SERVICE_ID - 1),
+                << (RAMFS_TEST_PM_SERVICE_ID - 1),
             .call_targets =
                 UINT32_C(1)
                 << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
@@ -160,7 +160,7 @@ static const struct micros_bootstrap_expected_service
             .device_length = MICROS_TTY_UART_MAPPED_LENGTH,
         },
         {
-            .service_id = MICROS_RAMFS_TEST_RAMFS_SERVICE_ID,
+            .service_id = RAMFS_TEST_RAMFS_SERVICE_ID,
             .image_id = 105,
             .process_slot = 4,
             .profile_id = MICROS_PRIVILEGE_PROFILE_RAMFS,
@@ -168,13 +168,13 @@ static const struct micros_bootstrap_expected_service
             .profile_name = "RAMFS",
             .prerequisites =
                 UINT64_C(1)
-                << (MICROS_RAMFS_TEST_TTY_SERVICE_ID - 1),
+                << (RAMFS_TEST_TTY_SERVICE_ID - 1),
             .call_targets =
                 UINT32_C(1)
                 << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
         },
         {
-            .service_id = MICROS_RAMFS_TEST_VFS_SERVICE_ID,
+            .service_id = RAMFS_TEST_VFS_SERVICE_ID,
             .image_id = 106,
             .process_slot = 5,
             .profile_id = MICROS_PRIVILEGE_PROFILE_VFS,
@@ -182,7 +182,7 @@ static const struct micros_bootstrap_expected_service
             .profile_name = "VFS",
             .prerequisites =
                 UINT64_C(1)
-                << (MICROS_RAMFS_TEST_RAMFS_SERVICE_ID - 1),
+                << (RAMFS_TEST_RAMFS_SERVICE_ID - 1),
             .call_targets =
                 (
                     UINT32_C(1)
@@ -195,52 +195,52 @@ static const struct micros_bootstrap_expected_service
         },
     };
 
-static const struct micros_bootstrap_scheduler_policy policies[] = {
+static const struct bootstrap_scheduler_policy policies[] = {
     {
-        .service_id = MICROS_RAMFS_TEST_LAUNCHER_SERVICE_ID,
+        .service_id = RAMFS_TEST_LAUNCHER_SERVICE_ID,
         .priority = 4,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_RAMFS_TEST_VM_SERVICE_ID,
+        .service_id = RAMFS_TEST_VM_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_RAMFS_TEST_PM_SERVICE_ID,
+        .service_id = RAMFS_TEST_PM_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_RAMFS_TEST_TTY_SERVICE_ID,
+        .service_id = RAMFS_TEST_TTY_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_RAMFS_TEST_RAMFS_SERVICE_ID,
+        .service_id = RAMFS_TEST_RAMFS_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_RAMFS_TEST_VFS_SERVICE_ID,
+        .service_id = RAMFS_TEST_VFS_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
 };
 
-const struct micros_bootstrap_runtime_config ramfs_test_runtime_config = {
-    .manifest = &micros_ramfs_service_test_manifest,
+const struct bootstrap_runtime_config ramfs_test_runtime_config = {
+    .manifest = &ramfs_service_test_manifest,
     .expected_services = expected_services,
     .expected_service_count =
         sizeof(expected_services) / sizeof(expected_services[0]),
-    .images = micros_ramfs_service_test_images,
-    .image_count = MICROS_RAMFS_TEST_SERVICE_COUNT,
+    .images = ramfs_service_test_images,
+    .image_count = RAMFS_TEST_SERVICE_COUNT,
     .profiles = profiles,
     .profile_count = sizeof(profiles) / sizeof(profiles[0]),
     .policies = policies,

@@ -78,7 +78,7 @@ static struct pm_report_authority acquire_report_authority(void)
 {
     struct pm_report_authority authority;
 
-    authority.bootstrap = micros_bootstrap_runtime_state();
+    authority.bootstrap = bootstrap_runtime_state();
     authority.handoff = vm_handoff_runtime_state();
     authority.control = pm_control_runtime_state();
     authority.ownership = frame_ownership_runtime_ledger();
@@ -101,7 +101,7 @@ static bool report_fault_and_authority_are_valid(const struct pm_report_authorit
         || authority->grants == NULL
         || authority->objects == NULL
         || frame->scause != MICROS_TEST_EXCEPTION_BREAKPOINT
-        || frame->sepc != micros_pm_service_test_report_address
+        || frame->sepc != pm_service_test_report_address
         || frame->a0 != PM_TEST_REPORT_MAGIC
         || frame->a1 != UINT64_C(1)
         || authority->bootstrap->phase != BOOTSTRAP_PHASE_SEALED
@@ -138,8 +138,8 @@ static bool report_transactions_are_clear(const struct pm_report_authority *auth
 static bool report_execution_resources_are_clear(const struct pm_report_authority *authority, struct micros_process_handle consumed)
 {
     return !(
-        authority->objects->live_process_count != MICROS_PM_TEST_SERVICE_COUNT
-        || authority->objects->live_thread_count != MICROS_PM_TEST_SERVICE_COUNT
+        authority->objects->live_process_count != PM_TEST_SERVICE_COUNT
+        || authority->objects->live_thread_count != PM_TEST_SERVICE_COUNT
         || authority->objects->processes[consumed.slot].slot_state
             != KERNEL_OBJECT_SLOT_FREE
         || authority->objects->processes[consumed.slot].generation
@@ -159,9 +159,9 @@ static bool report_execution_resources_are_clear(const struct pm_report_authorit
             sizeof(authority->registry->endpoints[consumed.slot])
                 - sizeof(authority->registry->endpoints[consumed.slot].state)
         )
-        || authority->objects->threads[MICROS_PM_TEST_SERVICE_COUNT].slot_state
+        || authority->objects->threads[PM_TEST_SERVICE_COUNT].slot_state
             != KERNEL_OBJECT_SLOT_FREE
-        || authority->objects->threads[MICROS_PM_TEST_SERVICE_COUNT].generation != 2
+        || authority->objects->threads[PM_TEST_SERVICE_COUNT].generation != 2
         || !process_has_no_thread(authority->objects, consumed)
     );
 }
@@ -228,7 +228,7 @@ static void validate_report_current_and_readiness(
 
     pm = bootstrap_control_find_binding(
         authority->bootstrap,
-        MICROS_PM_TEST_PM_SERVICE_ID
+        PM_TEST_PM_SERVICE_ID
     );
     if (
         pm == NULL

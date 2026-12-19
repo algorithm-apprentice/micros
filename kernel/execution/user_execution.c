@@ -18,7 +18,7 @@
 extern const unsigned char __thread_kernel_stacks_start[];
 extern const unsigned char __thread_kernel_stacks_end[];
 
-_Noreturn void micros_riscv_enter_user(
+_Noreturn void riscv_enter_user(
     const struct micros_user_context *context
 );
 

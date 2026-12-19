@@ -99,20 +99,20 @@ extern const uint32_t TEST_EXTERNAL_ATTEMPTS;
 extern const uintptr_t TEST_UART_INTERRUPT_ENABLE;
 extern const uint8_t TEST_UART_INTERRUPT_TX_EMPTY;
 
-extern const unsigned char micros_scheduler_payload_start[];
-extern const unsigned char micros_scheduler_payload_ecall[];
-extern const unsigned char micros_scheduler_payload_loop[];
-extern const unsigned char micros_scheduler_payload_end[];
-extern const unsigned char micros_scheduler_test_supervisor_resume[];
-extern const uint64_t micros_scheduler_test_saved_state[17];
-extern const uint64_t micros_scheduler_test_restored_state[17];
-extern const uint64_t micros_scheduler_test_immediate_status;
-extern volatile uint64_t micros_scheduler_test_idle_bypass_once;
-extern volatile uint64_t micros_scheduler_test_idle_bypass_observed;
+extern const unsigned char scheduler_payload_start[];
+extern const unsigned char scheduler_payload_ecall[];
+extern const unsigned char scheduler_payload_loop[];
+extern const unsigned char scheduler_payload_end[];
+extern const unsigned char scheduler_test_supervisor_resume[];
+extern const uint64_t scheduler_test_saved_state[17];
+extern const uint64_t scheduler_test_restored_state[17];
+extern const uint64_t scheduler_test_immediate_status;
+extern volatile uint64_t scheduler_test_idle_bypass_once;
+extern volatile uint64_t scheduler_test_idle_bypass_observed;
 
 struct scheduler_test_context *scheduler_test_state(void);
-void micros_scheduler_test_enter(void);
-void micros_scheduler_test_start_production(void);
+void scheduler_test_enter(void);
+void scheduler_test_start_production(void);
 
 bool scheduler_test_reserve_process(
     struct scheduler_test_context *fixture,

@@ -22,7 +22,7 @@
 bool vm_handoff_test_test_decodes_exact_shape(void)
 {
     struct syscall_arguments arguments = vm_handoff_test_valid_arguments();
-    struct micros_vm_handoff_request request;
+    struct vm_handoff_request request;
     uint32_t command = 0;
     size_t index;
 

@@ -21,7 +21,7 @@ static const struct micros_bootstrap_expected_service
     expected_services[] = {
         {
             .service_id =
-                MICROS_VM_HANDOFF_TEST_LAUNCHER_SERVICE_ID,
+                VM_HANDOFF_TEST_LAUNCHER_SERVICE_ID,
             .image_id = 101,
             .process_slot = 0,
             .profile_id = 1,
@@ -30,7 +30,7 @@ static const struct micros_bootstrap_expected_service
             .role_flags = MICROS_BOOTSTRAP_ROLE_CONTROLLER,
         },
         {
-            .service_id = MICROS_VM_HANDOFF_TEST_VM_SERVICE_ID,
+            .service_id = VM_HANDOFF_TEST_VM_SERVICE_ID,
             .image_id = 102,
             .process_slot = 1,
             .profile_id = 2,
@@ -41,7 +41,7 @@ static const struct micros_bootstrap_expected_service
             .role_flags = MICROS_BOOTSTRAP_ROLE_VM,
         },
         {
-            .service_id = MICROS_VM_HANDOFF_TEST_PROBE_SERVICE_ID,
+            .service_id = VM_HANDOFF_TEST_PROBE_SERVICE_ID,
             .image_id = 103,
             .process_slot = 2,
             .profile_id = 3,
@@ -84,36 +84,36 @@ static const struct micros_privilege_profile profiles[] = {
     },
 };
 
-static const struct micros_bootstrap_scheduler_policy policies[] = {
+static const struct bootstrap_scheduler_policy policies[] = {
     {
-        .service_id = MICROS_VM_HANDOFF_TEST_LAUNCHER_SERVICE_ID,
+        .service_id = VM_HANDOFF_TEST_LAUNCHER_SERVICE_ID,
         .priority = 4,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_VM_HANDOFF_TEST_VM_SERVICE_ID,
+        .service_id = VM_HANDOFF_TEST_VM_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
-        .service_id = MICROS_VM_HANDOFF_TEST_PROBE_SERVICE_ID,
+        .service_id = VM_HANDOFF_TEST_PROBE_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
 };
 
-static const struct micros_bootstrap_runtime_config runtime_config = {
-    .manifest = &micros_vm_handoff_test_manifest,
+static const struct bootstrap_runtime_config runtime_config = {
+    .manifest = &vm_handoff_test_manifest,
     .expected_services = expected_services,
     .expected_service_count =
         sizeof(expected_services) / sizeof(expected_services[0]),
-    .images = micros_vm_handoff_test_images,
+    .images = vm_handoff_test_images,
     .image_count =
-        sizeof(micros_vm_handoff_test_images)
-            / sizeof(micros_vm_handoff_test_images[0]),
+        sizeof(vm_handoff_test_images)
+            / sizeof(vm_handoff_test_images[0]),
     .profiles = profiles,
     .profile_count = sizeof(profiles) / sizeof(profiles[0]),
     .policies = policies,
@@ -153,7 +153,7 @@ _Noreturn void vm_handoff_test_handle_trap(
 )
 {
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     const struct vm_handoff_state *handoff =
         vm_handoff_runtime_state();
     const struct micros_frame_ownership *ownership =
@@ -180,7 +180,7 @@ _Noreturn void vm_handoff_test_handle_trap(
         || grants == NULL
         || objects == NULL
         || frame->scause != MICROS_TEST_EXCEPTION_BREAKPOINT
-        || frame->sepc != micros_vm_handoff_test_report_address
+        || frame->sepc != vm_handoff_test_report_address
         || frame->a0 != VM_HANDOFF_TEST_REPORT_MAGIC
         || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || handoff->phase != VM_HANDOFF_PHASE_HANDED_OFF
@@ -214,7 +214,7 @@ _Noreturn void vm_handoff_test_handle_trap(
     }
     probe = bootstrap_control_find_binding(
         bootstrap,
-        MICROS_VM_HANDOFF_TEST_PROBE_SERVICE_ID
+        VM_HANDOFF_TEST_PROBE_SERVICE_ID
     );
     if (
         probe == NULL

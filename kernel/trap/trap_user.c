@@ -63,7 +63,7 @@ static bool trap_route_user_faults(
     if (
         !user_timer
         && !user_external
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
     ) {
         (void)trap_handle_vm_self_fault(hart, frame, cause_code);
         if (vm_dynamic_handle_user_page_fault(hart, frame, cause_code)) {
@@ -98,7 +98,7 @@ static bool trap_route_user_ecalls(
     && !defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST)
     if (
         !user_timer
-        && cause_code == MICROS_EXCEPTION_USER_ECALL
+        && cause_code == EXCEPTION_USER_ECALL
     ) {
         trap_handle_user_ecall(hart, frame);
         return true;
@@ -198,7 +198,7 @@ void trap_handle_user_trap(
     if (
         !user_timer
         && !user_external
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
         && vm_dynamic_handle_user_exception(hart, frame, cause_code)
     ) {
         return;

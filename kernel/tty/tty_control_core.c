@@ -8,10 +8,10 @@
 
 enum syscall_abi_result tty_control_decode(
     const struct syscall_arguments *arguments,
-    struct micros_tty_control_request *request
+    struct tty_control_request *request
 )
 {
-    struct micros_tty_control_request candidate;
+    struct tty_control_request candidate;
 
     if (
         arguments == NULL
@@ -74,7 +74,7 @@ enum syscall_abi_result tty_control_decode(
 }
 
 bool tty_control_commit_tuple_matches(
-    const struct micros_tty_control_request *request,
+    const struct tty_control_request *request,
     uint32_t service_id,
     endpoint_t endpoint
 )
@@ -92,7 +92,7 @@ bool tty_control_commit_tuple_matches(
 }
 
 bool tty_control_complete_tuple_matches(
-    const struct micros_tty_control_request *request
+    const struct tty_control_request *request
 )
 {
     return (

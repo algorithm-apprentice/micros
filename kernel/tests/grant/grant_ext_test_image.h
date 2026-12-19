@@ -5,9 +5,9 @@
 
 #include "kernel/boot/bootstrap_image.h"
 
-extern const struct micros_bootstrap_image micros_grant_ext_probe_image;
-extern const uint64_t micros_grant_ext_config_address;
-extern const uint64_t micros_grant_ext_close_address;
-extern const uint64_t micros_grant_ext_report_address;
+extern const struct bootstrap_image grant_ext_probe_image;
+extern const uint64_t grant_ext_config_address;
+extern const uint64_t grant_ext_close_address;
+extern const uint64_t grant_ext_report_address;
 
 #endif

@@ -34,7 +34,7 @@ struct vm_scratch_preemption_test_context {
     struct micros_process_handle scratch_process;
 };
 
-extern const struct micros_bootstrap_runtime_config
+extern const struct bootstrap_runtime_config
     vm_scratch_test_runtime_config;
 struct vm_scratch_preemption_test_context *vm_scratch_test_context_get(void);
 _Noreturn void vm_scratch_test_failure(

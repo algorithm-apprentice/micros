@@ -33,7 +33,7 @@ static bool peer_hold_trap_matches(
     return (
         context->test_phase == SCRATCH_PREEMPTION_WAITING_PEER_HOLD
         && frame->scause == MICROS_TEST_EXCEPTION_BREAKPOINT
-        && frame->sepc == micros_vm_scratch_preemption_peer_hold_trap_address
+        && frame->sepc == vm_scratch_preemption_peer_hold_trap_address
         && frame->a0 == VM_SCRATCH_PREEMPTION_PEER_HOLD_MAGIC
         && vm_scratch_test_current_is(hart, authority->peer)
         && authority->bootstrap->phase == BOOTSTRAP_PHASE_SEALED
@@ -64,7 +64,7 @@ static bool vm_hook_trap_matches(
     return (
         context->test_phase == SCRATCH_PREEMPTION_PEER_HELD
         && frame->scause == MICROS_TEST_EXCEPTION_BREAKPOINT
-        && frame->sepc == micros_vm_scratch_preemption_vm_hook_trap_address
+        && frame->sepc == vm_scratch_preemption_vm_hook_trap_address
         && frame->a0 == VM_SCRATCH_PREEMPTION_VM_HOOK_MAGIC
         && vm_scratch_test_current_is(hart, authority->vm)
         && vm_scratch_test_runtime_is_valid(
@@ -95,7 +95,7 @@ static bool peer_run_trap_matches(
     return (
         context->test_phase == SCRATCH_PREEMPTION_PEER_PREEMPTED
         && frame->scause == MICROS_TEST_EXCEPTION_BREAKPOINT
-        && frame->sepc == micros_vm_scratch_preemption_peer_run_trap_address
+        && frame->sepc == vm_scratch_preemption_peer_run_trap_address
         && frame->a0 == VM_SCRATCH_PREEMPTION_PEER_RUN_MAGIC
         && vm_scratch_test_current_is(hart, authority->peer)
         && vm_scratch_test_read_satp()
@@ -120,7 +120,7 @@ static enum vm_scratch_preemption_test_trap_result hold_peer(
     struct micros_trap_frame *frame
 )
 {
-    frame->sepc = micros_vm_scratch_preemption_peer_hold_resume_address;
+    frame->sepc = vm_scratch_preemption_peer_hold_resume_address;
     if (
         thread_scheduler_hold(authority->objects, authority->peer->thread)
             != KERNEL_OBJECT_OK
@@ -140,7 +140,7 @@ static enum vm_scratch_preemption_test_trap_result arm_vm_preemption(
     context->scratch_physical_address = authority->handoff->load.scratch.physical_address;
     context->scratch_load_token = authority->handoff->load.load_token;
     context->scratch_process = authority->handoff->load.process;
-    frame->sepc = micros_vm_scratch_preemption_vm_hook_spin_address;
+    frame->sepc = vm_scratch_preemption_vm_hook_spin_address;
     if (
         thread_runtime_flags_unset(
             authority->objects, authority->peer->thread, THREAD_RTS_INACTIVE
@@ -163,7 +163,7 @@ vm_scratch_preemption_test_handle_trap(
     struct vm_scratch_preemption_test_context *context = vm_scratch_test_context_get();
     struct scratch_trap_authority authority;
 
-    authority.bootstrap = micros_bootstrap_runtime_state();
+    authority.bootstrap = bootstrap_runtime_state();
     authority.handoff = vm_handoff_runtime_state();
     authority.control = pm_control_runtime_state();
     authority.registry = ipc_runtime_registry();
@@ -175,10 +175,10 @@ vm_scratch_preemption_test_handle_trap(
         return VM_SCRATCH_PREEMPTION_TEST_TRAP_MISMATCH;
     }
     authority.vm = bootstrap_control_find_binding(
-        authority.bootstrap, MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
+        authority.bootstrap, VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
     );
     authority.peer = bootstrap_control_find_binding(
-        authority.bootstrap, MICROS_VM_SCRATCH_PREEMPTION_PM_SERVICE_ID
+        authority.bootstrap, VM_SCRATCH_PREEMPTION_PM_SERVICE_ID
     );
     if (authority.vm == NULL || authority.peer == NULL) {
         return VM_SCRATCH_PREEMPTION_TEST_TRAP_MISMATCH;
@@ -190,14 +190,14 @@ vm_scratch_preemption_test_handle_trap(
         return arm_vm_preemption(context, &authority, frame);
     }
     if (peer_run_trap_matches(context, &authority, hart, frame)) {
-        frame->sepc = micros_vm_scratch_preemption_peer_run_resume_address;
+        frame->sepc = vm_scratch_preemption_peer_run_resume_address;
         context->test_phase = SCRATCH_PREEMPTION_WAITING_VM_REACTIVATION;
         return VM_SCRATCH_PREEMPTION_TEST_TRAP_USER_RETURN;
     }
     if (
         context->test_phase == SCRATCH_PREEMPTION_WAITING_STALE_FAULT
         && frame->scause == MICROS_TEST_EXCEPTION_LOAD_PAGE_FAULT
-        && frame->sepc == micros_vm_scratch_preemption_stale_load_fault_address
+        && frame->sepc == vm_scratch_preemption_stale_load_fault_address
     ) {
         vm_scratch_test_report_success(context, hart, frame);
     }

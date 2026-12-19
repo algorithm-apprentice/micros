@@ -140,9 +140,9 @@ def _render_images(
         )
     output.extend(
         (
-            "const struct micros_bootstrap_image",
-            "    micros_ramfs_service_test_images[",
-            "        MICROS_RAMFS_TEST_SERVICE_COUNT",
+            "const struct bootstrap_image",
+            "    ramfs_service_test_images[",
+            "        RAMFS_TEST_SERVICE_COUNT",
             "    ] = {",
         )
     )
@@ -157,7 +157,7 @@ def _render_vfs_entry(vfs_limit):
     return (
         "            {",
         "                .service_id = "
-        "MICROS_RAMFS_TEST_VFS_SERVICE_ID,",
+        "RAMFS_TEST_VFS_SERVICE_ID,",
         "                .image_id = 106,",
         "                .process_slot = 5,",
         "                .stack_page_count = 1,",
@@ -166,7 +166,7 @@ def _render_vfs_entry(vfs_limit):
         '                .profile_name = "VFS",',
         "                .prerequisites = "
         "UINT64_C(1) << "
-        "(MICROS_RAMFS_TEST_RAMFS_SERVICE_ID - 1),",
+        "(RAMFS_TEST_RAMFS_SERVICE_ID - 1),",
         "                .ready_timeout_counter_ticks = "
         "MICROS_RAMFS_TEST_READY_TIMEOUT,",
         f"                .user_page_limit = {vfs_limit},",
@@ -177,7 +177,7 @@ def _render_launcher_entry(launcher_limit):
     return (
         "            {",
         "                .service_id = "
-        "MICROS_RAMFS_TEST_LAUNCHER_SERVICE_ID,",
+        "RAMFS_TEST_LAUNCHER_SERVICE_ID,",
         "                .image_id = 101,",
         "                .process_slot = 0,",
         "                .stack_page_count = 1,",
@@ -195,7 +195,7 @@ def _render_ramfs_entry():
     return (
         "            {",
         "                .service_id = "
-        "MICROS_RAMFS_TEST_RAMFS_SERVICE_ID,",
+        "RAMFS_TEST_RAMFS_SERVICE_ID,",
         "                .image_id = 105,",
         "                .process_slot = 4,",
         "                .stack_page_count = 1,",
@@ -204,7 +204,7 @@ def _render_ramfs_entry():
         '                .profile_name = "RAMFS",',
         "                .prerequisites = "
         "UINT64_C(1) << "
-        "(MICROS_RAMFS_TEST_TTY_SERVICE_ID - 1),",
+        "(RAMFS_TEST_TTY_SERVICE_ID - 1),",
         "                .ready_timeout_counter_ticks = "
         "MICROS_RAMFS_TEST_READY_TIMEOUT,",
         "                .user_page_limit = "
@@ -216,7 +216,7 @@ def _render_tty_entry(tty_limit):
     return (
         "            {",
         "                .service_id = "
-        "MICROS_RAMFS_TEST_TTY_SERVICE_ID,",
+        "RAMFS_TEST_TTY_SERVICE_ID,",
         "                .image_id = 104,",
         "                .process_slot = 3,",
         "                .stack_page_count = 1,",
@@ -225,7 +225,7 @@ def _render_tty_entry(tty_limit):
         '                .profile_name = "TTY",',
         "                .prerequisites = "
         "UINT64_C(1) << "
-        "(MICROS_RAMFS_TEST_PM_SERVICE_ID - 1),",
+        "(RAMFS_TEST_PM_SERVICE_ID - 1),",
         "                .ready_timeout_counter_ticks = "
         "MICROS_RAMFS_TEST_READY_TIMEOUT,",
         f"                .user_page_limit = {tty_limit},",
@@ -244,7 +244,7 @@ def _render_pm_entry(pm_limit):
     return (
         "            {",
         "                .service_id = "
-        "MICROS_RAMFS_TEST_PM_SERVICE_ID,",
+        "RAMFS_TEST_PM_SERVICE_ID,",
         "                .image_id = 103,",
         "                .process_slot = 2,",
         "                .stack_page_count = 1,",
@@ -253,7 +253,7 @@ def _render_pm_entry(pm_limit):
         '                .profile_name = "PM",',
         "                .prerequisites = "
         "UINT64_C(1) << "
-        "(MICROS_RAMFS_TEST_VM_SERVICE_ID - 1),",
+        "(RAMFS_TEST_VM_SERVICE_ID - 1),",
         "                .ready_timeout_counter_ticks = "
         "MICROS_RAMFS_TEST_READY_TIMEOUT,",
         f"                .user_page_limit = {pm_limit},",
@@ -265,7 +265,7 @@ def _render_vm_entry(vm_limit):
     return (
         "            {",
         "                .service_id = "
-        "MICROS_RAMFS_TEST_VM_SERVICE_ID,",
+        "RAMFS_TEST_VM_SERVICE_ID,",
         "                .image_id = 102,",
         "                .process_slot = 1,",
         "                .stack_page_count = 1,",
@@ -282,7 +282,7 @@ def _render_vm_entry(vm_limit):
 
 def _render_report(vfs):
     return (
-        "const uint64_t micros_ramfs_service_test_report_address =",
+        "const uint64_t ramfs_service_test_report_address =",
         "    UINT64_C("
         f"0x{vfs['symbols'][REPORT_SYMBOL].value:016x}"
         ");",
@@ -302,14 +302,14 @@ def _render_manifest(
         "};",
         "",
         "const struct micros_bootstrap_manifest",
-        "    micros_ramfs_service_test_manifest = {",
+        "    ramfs_service_test_manifest = {",
         "        .header = {",
         "            .magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC,",
         "            .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,",
         "            .header_size = MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE,",
         "            .entry_size = MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
         "            .entry_capacity = MICROS_BOOTSTRAP_SERVICE_CAPACITY,",
-        "            .entry_count = MICROS_RAMFS_TEST_SERVICE_COUNT,",
+        "            .entry_count = RAMFS_TEST_SERVICE_COUNT,",
         f"            .total_user_page_limit = {total_limit},",
         "            .manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE,",
         "        },",

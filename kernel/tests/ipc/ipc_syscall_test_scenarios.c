@@ -480,7 +480,7 @@ static bool transition_server_wake_peer(
         fixture->threads[IPC_SYSCALL_PEER].slot
     ].user_context.sepc =
         ipc_syscall_test_user_address_of(
-            micros_ipc_syscall_test_payload_spin
+            ipc_syscall_test_payload_spin
         );
     ipc_syscall_test_arm_receive(
         fixture,
@@ -608,7 +608,7 @@ static bool transition_client_error_fault(
         (uint64_t)(int64_t)IPC_ABI_DEAD_ENDPOINT;
     fixture->timer_expected_context.sepc =
         ipc_syscall_test_user_address_of(
-            micros_ipc_syscall_test_payload_spin
+            ipc_syscall_test_payload_spin
         );
     frame->sepc = fixture->timer_expected_context.sepc;
     if (

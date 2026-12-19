@@ -36,13 +36,13 @@ static uint64_t user_runtime_service_client_raw_send(
         UINT8_C(0x10)
     );
     role->probe_result = micros_user_runtime_test_raw_send_probe(
-        micros_user_runtime_test_config.server_endpoint,
+        user_runtime_test_config.server_endpoint,
         &role->message
     );
     if (role->probe_result != 0) {
         return UINT64_C(0x2100) + role->probe_result;
     }
-    micros_user_runtime_test_config.status |=
+    user_runtime_test_config.status |=
         USER_RUNTIME_TEST_STATUS_REGISTERS;
     return user_runtime_service_client_calls(role, read_expected);
 }
@@ -59,14 +59,14 @@ static uint64_t user_runtime_service_client_calls(
     );
     if (
         micros_runtime_call(
-            micros_user_runtime_test_config.server_endpoint,
+            user_runtime_test_config.server_endpoint,
             &role->message
         ) != SYSCALL_ABI_OK
         || role->canary_before != USER_RUNTIME_TEST_CANARY_BEFORE
         || role->canary_after != USER_RUNTIME_TEST_CANARY_AFTER
         || !user_runtime_service_message_matches(
             &role->message,
-            micros_user_runtime_test_config.server_endpoint,
+            user_runtime_test_config.server_endpoint,
             USER_RUNTIME_TEST_MESSAGE_CALL_ONE_REPLY,
             UINT8_C(0x30),
             false
@@ -81,12 +81,12 @@ static uint64_t user_runtime_service_client_calls(
     );
     if (
         micros_runtime_call(
-            micros_user_runtime_test_config.server_endpoint,
+            user_runtime_test_config.server_endpoint,
             &role->message
         ) != SYSCALL_ABI_OK
         || !user_runtime_service_message_matches(
             &role->message,
-            micros_user_runtime_test_config.server_endpoint,
+            user_runtime_test_config.server_endpoint,
             USER_RUNTIME_TEST_MESSAGE_CALL_TWO_REPLY,
             UINT8_C(0x50),
             false
@@ -94,7 +94,7 @@ static uint64_t user_runtime_service_client_calls(
     ) {
         return UINT64_C(0x203);
     }
-    micros_user_runtime_test_config.status |=
+    user_runtime_test_config.status |=
         USER_RUNTIME_TEST_STATUS_IPC;
     return user_runtime_service_client_grants(role, read_expected);
 }
@@ -113,14 +113,14 @@ static uint64_t user_runtime_service_client_grants(
     }
     if (
         micros_runtime_grant_create(
-            micros_user_runtime_test_config.server_endpoint,
+            user_runtime_test_config.server_endpoint,
             (uintptr_t)user_runtime_test_read_region.bytes,
             TEST_TRANSFER_SIZE,
             GRANT_PERMISSION_READ,
             &role->read_grant
         ) != SYSCALL_ABI_OK
         || micros_runtime_grant_create(
-            micros_user_runtime_test_config.server_endpoint,
+            user_runtime_test_config.server_endpoint,
             (uintptr_t)user_runtime_test_write_region.bytes,
             TEST_TRANSFER_SIZE,
             GRANT_PERMISSION_WRITE,
@@ -138,16 +138,16 @@ static uint64_t user_runtime_service_client_grants(
     user_runtime_service_put_u32(role->message.payload + 4, role->write_grant);
     if (
         micros_runtime_send(
-            micros_user_runtime_test_config.server_endpoint,
+            user_runtime_test_config.server_endpoint,
             &role->message
         ) != SYSCALL_ABI_OK
         || micros_runtime_receive(
-            micros_user_runtime_test_config.server_endpoint,
+            user_runtime_test_config.server_endpoint,
             &role->message
         ) != SYSCALL_ABI_OK
         || !user_runtime_service_message_matches(
             &role->message,
-            micros_user_runtime_test_config.server_endpoint,
+            user_runtime_test_config.server_endpoint,
             USER_RUNTIME_TEST_MESSAGE_COPY_DONE,
             UINT8_C(0x70),
             false
@@ -195,16 +195,16 @@ static uint64_t user_runtime_service_client_revoke_stale(
     user_runtime_service_put_u32(role->message.payload, role->read_grant);
     if (
         micros_runtime_send(
-            micros_user_runtime_test_config.server_endpoint,
+            user_runtime_test_config.server_endpoint,
             &role->message
         ) != SYSCALL_ABI_OK
         || micros_runtime_receive(
-            micros_user_runtime_test_config.server_endpoint,
+            user_runtime_test_config.server_endpoint,
             &role->message
         ) != SYSCALL_ABI_OK
         || !user_runtime_service_message_matches(
             &role->message,
-            micros_user_runtime_test_config.server_endpoint,
+            user_runtime_test_config.server_endpoint,
             USER_RUNTIME_TEST_MESSAGE_STALE_DONE,
             UINT8_C(0x90),
             false
@@ -219,7 +219,7 @@ static uint64_t user_runtime_service_client_complete(
     struct user_runtime_client_context *role
 )
 {
-    micros_user_runtime_test_config.status |=
+    user_runtime_test_config.status |=
         USER_RUNTIME_TEST_STATUS_GRANTS
         | USER_RUNTIME_TEST_STATUS_COMPLETE;
     user_runtime_service_fill_message(
@@ -229,7 +229,7 @@ static uint64_t user_runtime_service_client_complete(
     );
     if (
         micros_runtime_send(
-            micros_user_runtime_test_config.server_endpoint,
+            user_runtime_test_config.server_endpoint,
             &role->message
         ) != SYSCALL_ABI_OK
     ) {

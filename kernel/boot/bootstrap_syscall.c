@@ -45,7 +45,7 @@ _Noreturn void bootstrap_syscall_fail_active_bootstrap(
 )
 {
     const struct bootstrap_control_state *state =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
 
     if (
         state != NULL
@@ -60,7 +60,7 @@ _Noreturn void bootstrap_syscall_fail_active_bootstrap(
     panic_bootstrap_syscall(hart, frame, "bootstrap-invariant");
 }
 
-enum micros_syscall_return bootstrap_syscall_return_result(
+enum syscall_return bootstrap_syscall_return_result(
     struct micros_trap_frame *frame,
     enum syscall_abi_result result
 )
@@ -119,7 +119,7 @@ static bool controller_is_authorized(
     const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const struct micros_syscall_context *context
+    const struct syscall_context *context
 )
 {
     const struct micros_process *process;
@@ -163,8 +163,8 @@ bool bootstrap_syscall_role_gate_ready(
     }
     entry = &state->manifest.entries[binding->manifest_index];
     if ((entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U) {
-        const struct micros_tty_handoff_runtime_state *tty =
-            micros_tty_handoff_runtime_state();
+        const struct tty_handoff_runtime_state *tty =
+            tty_handoff_runtime_state();
 
         return (
             !release
@@ -206,7 +206,7 @@ bool bootstrap_syscall_root_is_owned(
 static enum bootstrap_error prepare_ready_plan(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *registry,
@@ -271,7 +271,7 @@ static enum bootstrap_error prepare_ready_plan(
 static enum micros_ipc_error reply_ready_with_guard(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct micros_endpoint_registry *registry,
     const struct bootstrap_ready_plan *plan,
@@ -309,10 +309,10 @@ static enum micros_ipc_error reply_ready_with_guard(
     return ipc_error;
 }
 
-static enum micros_syscall_return handle_accept_ready(
+static enum syscall_return handle_accept_ready(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct bootstrap_control_state *state,
     struct micros_endpoint_registry *registry
@@ -326,7 +326,7 @@ static enum micros_syscall_return handle_accept_ready(
     enum micros_ipc_error ipc_error;
     bool tty_ready_active = false;
     uint64_t now = riscv_read_time();
-    uint64_t rq_mask = micros_smp_online_slot_mask();
+    uint64_t rq_mask = smp_online_slot_mask();
     bool gate_ready;
 
     (void)micros_runtime_memset(&guard, 0, sizeof(guard));
@@ -389,10 +389,10 @@ static enum micros_syscall_return handle_accept_ready(
 
 /* ---- COMPLETE handler ---- */
 
-static enum micros_syscall_return handle_complete(
+static enum syscall_return handle_complete(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     struct bootstrap_control_state *state,
     struct micros_endpoint_registry *registry,
     const struct micros_grant_registry *grants
@@ -402,7 +402,7 @@ static enum micros_syscall_return handle_complete(
     struct scheduler_current_ipc_guard guard;
     const struct bootstrap_binding *controller;
     enum bootstrap_error error;
-    uint64_t rq_mask = micros_smp_online_slot_mask();
+    uint64_t rq_mask = smp_online_slot_mask();
 
     (void)micros_runtime_memset(&guard, 0, sizeof(guard));
     smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
@@ -642,7 +642,7 @@ static enum bootstrap_error validate_failure_request(
     return BOOTSTRAP_ERROR_ARGUMENT;
 }
 
-static enum micros_syscall_return handle_failure(
+static enum syscall_return handle_failure(
     struct micros_trap_frame *frame,
     const struct bootstrap_control_request *request,
     const struct bootstrap_control_state *state
@@ -687,7 +687,7 @@ static void require_selected_context(
 static void preflight_selected_runtime(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *registry
@@ -741,7 +741,7 @@ static void preflight_selected_runtime(
 static enum syscall_abi_result preflight_runtime(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct bootstrap_control_state **state,
     struct micros_endpoint_registry **registry,
@@ -788,10 +788,10 @@ static enum syscall_abi_result preflight_runtime(
     return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_return dispatch_command(
+static enum syscall_return dispatch_command(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct bootstrap_control_state *state,
     struct micros_endpoint_registry *registry,
@@ -819,11 +819,11 @@ static enum micros_syscall_return dispatch_command(
     );
 }
 
-enum micros_syscall_return
+enum syscall_return
 bootstrap_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
@@ -855,7 +855,7 @@ bootstrap_handle_captured_user_ecall(
         return bootstrap_syscall_return_result(frame, result);
     }
     {
-        enum micros_syscall_return ret =
+        enum syscall_return ret =
             dispatch_command(hart, frame, context, &request, state, registry, grants);
 
         smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);

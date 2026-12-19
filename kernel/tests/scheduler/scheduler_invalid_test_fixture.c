@@ -78,7 +78,7 @@ bool scheduler_invalid_test_prepare_image(
 
     scheduler_invalid_test_copy_bytes(
         micros_phys_to_virt(fixture->code_physical[index]),
-        micros_scheduler_payload_start,
+        scheduler_payload_start,
         payload_size
     );
     scheduler_invalid_test_fill_context_pattern(

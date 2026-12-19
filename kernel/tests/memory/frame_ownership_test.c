@@ -8,12 +8,12 @@ bool frame_ownership_runtime_run_self_test(void);
 
 bool frame_ownership_runtime_run_self_test(void)
 {
-    struct micros_frame_ownership_test_context *context;
+    struct frame_ownership_test_context *context;
     uintptr_t saved_status;
     bool passed;
 
     saved_status = riscv_irq_save();
-    context = micros_frame_ownership_test_context();
+    context = frame_ownership_test_context();
     passed = (
         frame_ownership_test_prepare_runtime_baseline(context)
         && frame_ownership_test_prepare_process_generations(context)

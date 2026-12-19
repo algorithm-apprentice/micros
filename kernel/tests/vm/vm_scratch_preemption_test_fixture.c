@@ -11,7 +11,7 @@ static const struct micros_bootstrap_expected_service
     expected_services[] = {
         {
             .service_id =
-                MICROS_VM_SCRATCH_PREEMPTION_LAUNCHER_SERVICE_ID,
+                VM_SCRATCH_PREEMPTION_LAUNCHER_SERVICE_ID,
             .image_id = 101,
             .process_slot = 0,
             .profile_id =
@@ -22,7 +22,7 @@ static const struct micros_bootstrap_expected_service
         },
         {
             .service_id =
-                MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID,
+                VM_SCRATCH_PREEMPTION_VM_SERVICE_ID,
             .image_id = 102,
             .process_slot = 1,
             .profile_id = MICROS_PRIVILEGE_PROFILE_VM,
@@ -36,7 +36,7 @@ static const struct micros_bootstrap_expected_service
         },
         {
             .service_id =
-                MICROS_VM_SCRATCH_PREEMPTION_PM_SERVICE_ID,
+                VM_SCRATCH_PREEMPTION_PM_SERVICE_ID,
             .image_id = 103,
             .process_slot = 2,
             .profile_id = MICROS_PRIVILEGE_PROFILE_PM,
@@ -45,7 +45,7 @@ static const struct micros_bootstrap_expected_service
             .prerequisites =
                 UINT64_C(1)
                 << (
-                    MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
+                    VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
                     - 1
                 ),
             .call_targets =
@@ -57,17 +57,17 @@ static const struct micros_bootstrap_expected_service
         },
         {
             .service_id =
-                MICROS_VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID,
+                VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID,
             .image_id = 104,
             .process_slot = 3,
             .profile_id =
-                MICROS_VM_SCRATCH_PREEMPTION_DRIVER_PROFILE_ID,
+                VM_SCRATCH_PREEMPTION_DRIVER_PROFILE_ID,
             .service_name = "vm-scratch-driver",
             .profile_name = "VM_SCRATCH_DRIVER",
             .prerequisites =
                 UINT64_C(1)
                 << (
-                    MICROS_VM_SCRATCH_PREEMPTION_PM_SERVICE_ID
+                    VM_SCRATCH_PREEMPTION_PM_SERVICE_ID
                     - 1
                 ),
             .call_targets =
@@ -176,7 +176,7 @@ static const struct micros_privilege_profile profiles[] = {
             ),
     },
     {
-        .id = MICROS_VM_SCRATCH_PREEMPTION_DRIVER_PROFILE_ID,
+        .id = VM_SCRATCH_PREEMPTION_DRIVER_PROFILE_ID,
         .name = "VM_SCRATCH_DRIVER",
         .operations =
             MICROS_PRIVILEGE_OPERATION_RECEIVE
@@ -193,46 +193,46 @@ static const struct micros_privilege_profile profiles[] = {
     },
 };
 
-static const struct micros_bootstrap_scheduler_policy policies[] = {
+static const struct bootstrap_scheduler_policy policies[] = {
     {
         .service_id =
-            MICROS_VM_SCRATCH_PREEMPTION_LAUNCHER_SERVICE_ID,
+            VM_SCRATCH_PREEMPTION_LAUNCHER_SERVICE_ID,
         .priority = 4,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
         .service_id =
-            MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID,
+            VM_SCRATCH_PREEMPTION_VM_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
         .service_id =
-            MICROS_VM_SCRATCH_PREEMPTION_PM_SERVICE_ID,
+            VM_SCRATCH_PREEMPTION_PM_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
     {
         .service_id =
-            MICROS_VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID,
+            VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID,
         .priority = 8,
         .preemptible = true,
         .quantum_counter_ticks = UINT64_C(0x00000000000f4240),
     },
 };
 
-const struct micros_bootstrap_runtime_config vm_scratch_test_runtime_config = {
-    .manifest = &micros_vm_scratch_preemption_test_manifest,
+const struct bootstrap_runtime_config vm_scratch_test_runtime_config = {
+    .manifest = &vm_scratch_preemption_test_manifest,
     .expected_services = expected_services,
     .expected_service_count =
         sizeof(expected_services) / sizeof(expected_services[0]),
-    .images = micros_vm_scratch_preemption_test_images,
+    .images = vm_scratch_preemption_test_images,
     .image_count =
-        sizeof(micros_vm_scratch_preemption_test_images)
-            / sizeof(micros_vm_scratch_preemption_test_images[0]),
+        sizeof(vm_scratch_preemption_test_images)
+            / sizeof(vm_scratch_preemption_test_images[0]),
     .profiles = profiles,
     .profile_count = sizeof(profiles) / sizeof(profiles[0]),
     .policies = policies,

@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-struct micros_tty_handoff_runtime_state *
+struct tty_handoff_runtime_state *
 tty_handoff_runtime_authoritative_state(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -68,7 +68,7 @@ void tty_handoff_runtime_commit_mapped_prevalidated(
     fixture->operation_stage = 5;
 }
 
-enum tty_handoff_error micros_tty_handoff_runtime_validate(
+enum tty_handoff_error tty_handoff_runtime_validate(
     const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
@@ -89,7 +89,7 @@ enum tty_handoff_error micros_tty_handoff_runtime_validate(
       : TTY_HANDOFF_ERROR_INVARIANT;
 }
 
-bool plic_validate(enum micros_plic_phase expected_phase)
+bool plic_validate(enum plic_phase expected_phase)
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();

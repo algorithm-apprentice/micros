@@ -19,7 +19,7 @@
      | (UINT32_C(1) << MICROS_WORK_OWNER_LIB_SPAWN) \
      | (UINT32_C(1) << MICROS_WORK_OWNER_VM_SERVICE))
 
-struct micros_vm01_work_capture {
+struct vm01_work_capture {
     struct micros_test_work_snapshot work;
     uint64_t commands[7];
     uint64_t attempts;
@@ -30,21 +30,21 @@ struct micros_vm01_work_capture {
     uint32_t invalid;
 };
 
-_Static_assert(sizeof(struct micros_vm01_work_capture) <= 4096,
+_Static_assert(sizeof(struct vm01_work_capture) <= 4096,
                "VM work capture plus the existing collector fits two pages");
 
 bool micros_vm01_work_active(void);
 bool micros_vm01_service_begin(uint32_t command);
 bool micros_vm01_service_finish(uint32_t command);
 
-#define MICROS_VM01_WORK_HIT(site, owner, kind, units) \
+#define VM01_WORK_HIT(site, owner, kind, units) \
     do { \
         if (micros_vm01_work_active()) { \
             MICROS_TEST_WORK_HIT(site, owner, kind, units); \
         } \
     } while (false)
 #else
-#define MICROS_VM01_WORK_HIT(site, owner, kind, units) ((void)0)
+#define VM01_WORK_HIT(site, owner, kind, units) ((void)0)
 #endif
 
 #endif

@@ -34,7 +34,7 @@ bool vm_scratch_preemption_test_after_user_timer(
 bool vm_scratch_preemption_test_after_syscall_return(
     const struct micros_hart *hart,
     const struct micros_trap_frame *frame,
-    enum micros_syscall_return syscall_return
+    enum syscall_return syscall_return
 );
 
 #endif

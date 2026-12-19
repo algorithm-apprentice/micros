@@ -491,7 +491,7 @@ user_address_space_activate(struct micros_process_handle process)
         user_address_space_prepare_activation(process, &root);
 
     if (error == USER_ADDRESS_SPACE_OK) {
-        observed_satp = micros_riscv_activate_sv39(root);
+        observed_satp = riscv_activate_sv39(root);
         if (observed_satp != user_address_space_expected_satp(root)) {
             error = USER_ADDRESS_SPACE_ERROR_SATP;
         }
@@ -512,7 +512,7 @@ user_address_space_activate_kernel(void)
         return USER_ADDRESS_SPACE_ERROR_NOT_INITIALIZED;
     }
     saved_status = user_address_space_runtime_lock();
-    observed_satp = micros_riscv_activate_sv39(kernel_report->root_physical_address);
+    observed_satp = riscv_activate_sv39(kernel_report->root_physical_address);
     user_address_space_runtime_unlock(saved_status);
     if (observed_satp != user_address_space_expected_satp(kernel_report->root_physical_address)) {
         return USER_ADDRESS_SPACE_ERROR_SATP;

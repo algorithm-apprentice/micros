@@ -199,7 +199,7 @@ void micros_service_main(void)
 
     REQUIRE(data_witness == MFS_MAGIC
         && micros_bootstrap_service_config.service_count == MFS_TEST_SERVICE_COUNT
-        && ds_test_send_ready(MICROS_MFS_TEST_CLIENT), 1);
+        && ds_test_send_ready(MFS_TEST_CLIENT), 1);
     do {
         REQUIRE(micros_runtime_receive(ENDPOINT_ANY, &request) == SYSCALL_ABI_OK, 2);
     } while (request.type != IPC_TYPE_KERNEL_NOTIFICATION

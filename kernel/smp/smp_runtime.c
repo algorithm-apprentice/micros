@@ -17,9 +17,9 @@
 #include "micros/panic.h"
 #include "micros/sv39.h"
 
-extern void micros_secondary_hart_entry(void);
-extern void micros_riscv_trap_install(struct micros_hart *hart);
-extern _Noreturn void micros_riscv_exit_user_trap(
+extern void secondary_hart_entry(void);
+extern void riscv_trap_install(struct micros_hart *hart);
+extern _Noreturn void riscv_exit_user_trap(
     struct micros_hart *hart,
     const struct micros_user_context *context,
     uint32_t *old_stack_busy,
@@ -27,7 +27,7 @@ extern _Noreturn void micros_riscv_exit_user_trap(
 );
 extern void scheduler_secondary_hart_prepare(struct micros_hart *hart);
 
-uint64_t micros_smp_kernel_root_pa;
+uint64_t smp_kernel_root_pa;
 
 static _Alignas(4096) unsigned char
     smp_secondary_primary_stacks[HART_CAPACITY - 1]
@@ -37,8 +37,8 @@ static _Alignas(4096) unsigned char
                                   [MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE];
 static struct micros_user_context smp_return_contexts[HART_CAPACITY];
 
-static volatile uint64_t smp_online_hart_id_mask;
-static volatile uint64_t smp_online_slot_mask;
+static volatile uint64_t g_smp_online_hart_id_mask;
+static volatile uint64_t g_smp_online_slot_mask;
 static volatile size_t smp_online_count = 1U;
 static volatile uint32_t smp_scheduler_ready;
 #define SMP_NO_STACK_SLOT UINT16_MAX
@@ -97,7 +97,7 @@ void smp_initialize(
     struct micros_hart_handle boot_handle =
         kernel_object_runtime_boot_hart_handle();
 
-    micros_smp_kernel_root_pa = kernel_root_pa;
+    smp_kernel_root_pa = kernel_root_pa;
     smp_lock_table_init(smp_lock_table_global());
     __atomic_store_n(&smp_quiesce_active_count, 0U, __ATOMIC_RELAXED);
     for (size_t i = 0; i < THREAD_CAPACITY; ++i) {
@@ -113,9 +113,9 @@ void smp_initialize(
     smp_scheduler_ready = 0U;
     smp_active = false;
     smp_online_count = 1U;
-    smp_online_hart_id_mask =
+    g_smp_online_hart_id_mask =
         (boot_hart_id < 64U) ? (UINT64_C(1) << (unsigned int)boot_hart_id) : 0U;
-    smp_online_slot_mask =
+    g_smp_online_slot_mask =
         (boot_handle.slot < HART_CAPACITY)
             ? (UINT64_C(1) << boot_handle.slot)
             : UINT64_C(1);
@@ -153,7 +153,7 @@ void smp_initialize(
         MICROS_PANIC(boot_hart_id, "smp-expand-harts");
     }
 
-    expected_slot_mask = smp_online_slot_mask;
+    expected_slot_mask = g_smp_online_slot_mask;
     micros_early_boot_identity_enable();
     for (size_t i = 0; i < secondary_count; ++i) {
         struct micros_hart_handle sec_handle = {0, 0};
@@ -183,7 +183,7 @@ void smp_initialize(
         if (
             sbi_hart_start(
                 secondary_ids[i],
-                (uintptr_t)kernel_virt_to_phys((const void *)micros_secondary_hart_entry),
+                (uintptr_t)kernel_virt_to_phys((const void *)secondary_hart_entry),
                 (uintptr_t)sec_hart
             ) != 0
         ) {
@@ -198,7 +198,7 @@ void smp_initialize(
             riscv_read_time() + platform_ns_to_ticks_ceil(UINT64_C(5000000000));
 
         while (
-            __atomic_load_n(&smp_online_slot_mask, __ATOMIC_ACQUIRE)
+            __atomic_load_n(&g_smp_online_slot_mask, __ATOMIC_ACQUIRE)
                 != expected_slot_mask
         ) {
             if (riscv_read_time() >= deadline) {
@@ -218,7 +218,7 @@ void smp_initialize(
 
         if (
             plic_hart >= 64U
-            || (__atomic_load_n(&smp_online_hart_id_mask, __ATOMIC_ACQUIRE)
+            || (__atomic_load_n(&g_smp_online_hart_id_mask, __ATOMIC_ACQUIRE)
                 & (UINT64_C(1) << (unsigned int)plic_hart)) == 0U
         ) {
             MICROS_PANIC(boot_hart_id, "smp-plic-hart-missing");
@@ -262,14 +262,14 @@ size_t smp_online_hart_count(void)
     return __atomic_load_n(&smp_online_count, __ATOMIC_ACQUIRE);
 }
 
-uint64_t micros_smp_online_slot_mask(void)
+uint64_t smp_online_slot_mask(void)
 {
-    return __atomic_load_n(&smp_online_slot_mask, __ATOMIC_ACQUIRE);
+    return __atomic_load_n(&g_smp_online_slot_mask, __ATOMIC_ACQUIRE);
 }
 
-uint64_t micros_smp_online_hart_id_mask(void)
+uint64_t smp_online_hart_id_mask(void)
 {
-    return __atomic_load_n(&smp_online_hart_id_mask, __ATOMIC_ACQUIRE);
+    return __atomic_load_n(&g_smp_online_hart_id_mask, __ATOMIC_ACQUIRE);
 }
 
 void smp_kernel_lock_acquire(void)
@@ -301,7 +301,7 @@ void smp_kernel_lock_release(void)
     }
 }
 
-void micros_smp_kernel_lock_release_if_held(void)
+void smp_kernel_lock_release_if_held(void)
 {
     if (smp_is_active()) {
         size_t slot = current_hart_slot();
@@ -317,10 +317,10 @@ void micros_smp_kernel_lock_release_if_held(void)
     }
 }
 
-struct micros_ticket_lock *smp_kernel_lock_prepare_exit(void)
+struct ticket_lock *smp_kernel_lock_prepare_exit(void)
 {
     size_t slot;
-    struct micros_ticket_lock *lock;
+    struct ticket_lock *lock;
 
     if (!smp_is_active()) {
         return NULL;
@@ -508,7 +508,7 @@ _Noreturn void smp_exit_to_user_unlocked(
     if (private_ctx != context) {
         scheduler_runtime_copy_user_context(private_ctx, context);
     }
-    micros_riscv_exit_user_trap(hart, private_ctx, old_busy, new_busy);
+    riscv_exit_user_trap(hart, private_ctx, old_busy, new_busy);
 }
 
 void smp_send_reschedule_ipi_to_slot(size_t target_slot)
@@ -550,7 +550,7 @@ void smp_kick_idle_hart(const struct micros_hart *exclude_hart)
     if (
         smp_select_idle_hart(
             objects,
-            micros_smp_online_slot_mask(),
+            smp_online_slot_mask(),
             exclude_slot,
             &target_slot
         )
@@ -571,7 +571,7 @@ void smp_kick_all_other_harts(const struct micros_hart *exclude_hart)
         exclude_hart = kernel_object_runtime_current_hart();
     }
     self_id = exclude_hart != NULL ? exclude_hart->hardware_id : 0U;
-    mask = smp_other_harts_mask(micros_smp_online_hart_id_mask(), self_id);
+    mask = smp_other_harts_mask(smp_online_hart_id_mask(), self_id);
     if (mask != 0U) {
         (void)sbi_send_ipi(mask, 0U);
     }
@@ -621,7 +621,7 @@ void smp_notify_runnable_thread(
         {
             size_t idle_slot = 0U;
             if (smp_select_idle_hart_for_mask(
-                    objects, micros_smp_online_slot_mask(),
+                    objects, smp_online_slot_mask(),
                     thread->cpu_affinity_mask, self_slot, &idle_slot
                 )) {
                 smp_send_reschedule_ipi_to_slot(idle_slot);
@@ -633,7 +633,7 @@ void smp_notify_runnable_thread(
     {
         size_t idle_slot = 0U;
         if (smp_select_idle_hart_for_mask(
-                objects, micros_smp_online_slot_mask(),
+                objects, smp_online_slot_mask(),
                 thread->cpu_affinity_mask, self_slot, &idle_slot
             )) {
             smp_send_reschedule_ipi_to_slot(idle_slot);
@@ -655,7 +655,7 @@ void smp_dispatch_pending_work(
         return;
     }
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
-    online_slots = micros_smp_online_slot_mask();
+    online_slots = smp_online_slot_mask();
     self_slot = current_hart != NULL ? slot_for_hart(current_hart) : current_hart_slot();
 
     for (size_t slot = 0; slot < HART_CAPACITY; ++slot) {
@@ -735,7 +735,7 @@ static void smp_tlb_shootdown_all_inner(void)
     }
     self = kernel_object_runtime_current_hart();
     other_mask = smp_other_harts_mask(
-        micros_smp_online_hart_id_mask(),
+        smp_online_hart_id_mask(),
         self != NULL ? self->hardware_id : 0U
     );
     if (other_mask != 0U) {
@@ -754,7 +754,7 @@ static void smp_tlb_shootdown_page_inner(uint64_t virtual_address)
     }
     self = kernel_object_runtime_current_hart();
     other_mask = smp_other_harts_mask(
-        micros_smp_online_hart_id_mask(),
+        smp_online_hart_id_mask(),
         self != NULL ? self->hardware_id : 0U
     );
     if (other_mask != 0U) {
@@ -778,7 +778,7 @@ static void smp_icache_shootdown_all_inner(void)
     }
     self = kernel_object_runtime_current_hart();
     other_mask = smp_other_harts_mask(
-        micros_smp_online_hart_id_mask(),
+        smp_online_hart_id_mask(),
         self != NULL ? self->hardware_id : 0U
     );
     if (other_mask != 0U) {
@@ -818,13 +818,13 @@ void smp_icache_shootdown_all(void)
 
 void riscv_publish_page_table_mm_locked(void)
 {
-    micros_riscv_local_sfence_vma();
+    riscv_local_sfence_vma();
     smp_tlb_shootdown_all_inner();
 }
 
 void riscv_publish_page_table_address_mm_locked(uint64_t virtual_address)
 {
-    micros_riscv_local_sfence_vma_address(virtual_address);
+    riscv_local_sfence_vma_address(virtual_address);
     smp_tlb_shootdown_page_inner(virtual_address);
 }
 
@@ -836,13 +836,13 @@ void riscv_publish_instructions_mm_locked(void)
 
 void riscv_publish_page_table(void)
 {
-    micros_riscv_local_sfence_vma();
+    riscv_local_sfence_vma();
     smp_tlb_shootdown_all();
 }
 
 void riscv_publish_page_table_address(uint64_t virtual_address)
 {
-    micros_riscv_local_sfence_vma_address(virtual_address);
+    riscv_local_sfence_vma_address(virtual_address);
     smp_tlb_shootdown_page(virtual_address);
 }
 
@@ -1366,7 +1366,7 @@ struct micros_hart_handle smp_select_target_hart_for_mask(
     if (!smp_is_active() || objects == NULL) {
         return fallback;
     }
-    online_slots = micros_smp_online_slot_mask();
+    online_slots = smp_online_slot_mask();
     eff_mask = smp_affinity_effective_mask(affinity_mask, online_slots);
     if (smp_select_idle_hart_for_mask(objects, online_slots, eff_mask, current_slot, &idle_slot)
         && idle_slot < HART_CAPACITY
@@ -1497,7 +1497,7 @@ bool smp_set_thread_affinity(
     uint64_t *effective_mask_out
 )
 {
-    uint64_t online_slots = micros_smp_online_slot_mask();
+    uint64_t online_slots = smp_online_slot_mask();
     uint64_t stored_mask = 0U;
     uint64_t eff_mask = 0U;
     struct micros_thread *thread;
@@ -1575,7 +1575,7 @@ bool smp_set_process_affinity(
     uint64_t *effective_mask_out
 )
 {
-    uint64_t online_slots = micros_smp_online_slot_mask();
+    uint64_t online_slots = smp_online_slot_mask();
     uint64_t stored_mask = 0U;
     uint64_t eff_mask = 0U;
     struct micros_process *process;
@@ -1656,7 +1656,7 @@ bool smp_try_steal_for_hart(
             }
         }
     }
-    uint64_t online_mask = micros_smp_online_slot_mask();
+    uint64_t online_mask = smp_online_slot_mask();
 
     for (size_t slot = 0U; slot < HART_CAPACITY; ++slot) {
         const struct micros_hart *victim;
@@ -1701,26 +1701,26 @@ void smp_sync_local_external_interrupt_enable(void)
     }
 }
 
-_Noreturn void micros_smp_secondary_main(
+_Noreturn void smp_secondary_main(
     uintptr_t hart_id,
     struct micros_hart *hart
 )
 {
     struct micros_hart_handle handle;
 
-    micros_riscv_trap_install(hart);
+    riscv_trap_install(hart);
     riscv_software_interrupt_enable();
     handle = kernel_object_runtime_hart_handle(hart);
     if (hart_id < 64U) {
         (void)__atomic_fetch_or(
-            &smp_online_hart_id_mask,
+            &g_smp_online_hart_id_mask,
             UINT64_C(1) << (unsigned int)hart_id,
             __ATOMIC_RELAXED
         );
     }
     (void)__atomic_fetch_add(&smp_online_count, 1U, __ATOMIC_RELAXED);
     (void)__atomic_fetch_or(
-        &smp_online_slot_mask,
+        &g_smp_online_slot_mask,
         UINT64_C(1) << handle.slot,
         __ATOMIC_RELEASE
     );
@@ -1730,5 +1730,5 @@ _Noreturn void micros_smp_secondary_main(
 
     smp_sync_local_external_interrupt_enable();
     scheduler_secondary_hart_prepare(hart);
-    micros_scheduler_idle_pivot(hart);
+    scheduler_idle_pivot(hart);
 }

@@ -23,7 +23,7 @@ bool grant_syscall_test_before_ecall(
 bool grant_syscall_test_after_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_syscall_return syscall_return
+    enum syscall_return syscall_return
 );
 
 bool grant_syscall_test_after_return(
@@ -37,7 +37,7 @@ grant_syscall_test_handle_control_trap(
     struct micros_trap_frame *frame
 );
 
-_Noreturn void micros_grant_syscall_test_finish(void);
+_Noreturn void grant_syscall_test_finish(void);
 _Noreturn void grant_syscall_runtime_run_self_test(void);
 
 #endif

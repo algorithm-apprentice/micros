@@ -102,7 +102,7 @@ _Noreturn void bootstrap_runtime_panic_runtime(const char *reason)
 }
 
 const struct bootstrap_control_state *
-micros_bootstrap_runtime_state(void)
+bootstrap_runtime_state(void)
 {
     return runtime_context.bootstrap_state.phase == BOOTSTRAP_PHASE_UNINITIALIZED
         ? NULL
@@ -134,14 +134,14 @@ enum bootstrap_error bootstrap_runtime_validate(void)
     MICROS_TEST_WORK_HIT("boot02-runtime", MICROS_WORK_OWNER_KERNEL_BOOT,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    MICROS_VM01_WORK_HIT("vm01-bootstrap-runtime", MICROS_WORK_OWNER_KERNEL_BOOT,
+    VM01_WORK_HIT("vm01-bootstrap-runtime", MICROS_WORK_OWNER_KERNEL_BOOT,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     struct micros_kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry =
         ipc_runtime_authoritative_registry();
-    const struct micros_tty_handoff_runtime_state *tty =
-        micros_tty_handoff_runtime_state();
+    const struct tty_handoff_runtime_state *tty =
+        tty_handoff_runtime_state();
     const struct bootstrap_runtime_context *runtime =
         bootstrap_runtime_context();
 
@@ -157,8 +157,8 @@ enum bootstrap_error bootstrap_runtime_validate(void)
         || grant_runtime_validate() != GRANT_OK
         || (
             runtime->bootstrap_state.plan.console_service_id == 0U
-                ? micros_tty_handoff_runtime_state() != NULL
-                : micros_tty_handoff_runtime_validate(
+                ? tty_handoff_runtime_state() != NULL
+                : tty_handoff_runtime_validate(
                     &runtime->bootstrap_state, registry, objects
                 ) != TTY_HANDOFF_OK
         )
@@ -236,9 +236,9 @@ static struct micros_bootstrap_expected_service
     platform_bound_expected[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
 static struct micros_privilege_profile
     platform_bound_profiles[MICROS_PRIVILEGE_PROFILE_CAPACITY];
-static struct micros_bootstrap_scheduler_policy
+static struct bootstrap_scheduler_policy
     platform_bound_policies[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
-static struct micros_bootstrap_runtime_config platform_bound_config;
+static struct bootstrap_runtime_config platform_bound_config;
 
 static uint64_t scale_10mhz_ticks(uint64_t ticks_at_10mhz)
 {
@@ -257,8 +257,8 @@ static uint64_t scale_10mhz_ticks(uint64_t ticks_at_10mhz)
     return scaled != 0U ? scaled : 1U;
 }
 
-static const struct micros_bootstrap_runtime_config *bind_launch_config(
-    const struct micros_bootstrap_runtime_config *config
+static const struct bootstrap_runtime_config *bind_launch_config(
+    const struct bootstrap_runtime_config *config
 )
 {
     uint64_t uart_base;
@@ -366,7 +366,7 @@ static const struct micros_bootstrap_runtime_config *bind_launch_config(
 }
 
 enum bootstrap_error bootstrap_runtime_prepare(
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 )
 {
     struct bootstrap_runtime_context *runtime;
@@ -558,7 +558,7 @@ bootstrap_runtime_publish_controller(void)
 }
 
 _Noreturn void bootstrap_runtime_launch(
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 )
 {
     uintptr_t saved_status = riscv_irq_save();

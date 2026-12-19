@@ -111,7 +111,7 @@ bool trap_test_hooks_scratch_fault(
     if (
         !user_timer
         && !user_external
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
     ) {
         enum vm_scratch_preemption_test_trap_result
             result =
@@ -163,7 +163,7 @@ bool trap_test_hooks_ramfs_fault(
     if (
         !user_timer
         && !user_external
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
     ) {
         enum ramfs_service_test_trap_result result =
             ramfs_service_test_handle_trap(hart, frame);
@@ -206,7 +206,7 @@ void trap_test_hooks_vfs_fault(
     if (
         !user_timer
         && !user_external
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
     ) {
         (void)vfs_service_test_handle_trap(hart, frame);
     }
@@ -227,7 +227,7 @@ bool trap_test_hooks_user_faults(
 {
 #ifdef MICROS_BUILD_ELF_SPAWN_TEST
     if (
-        !user_timer && cause_code != MICROS_EXCEPTION_USER_ECALL
+        !user_timer && cause_code != EXCEPTION_USER_ECALL
         && elf_spawn_test_handle_trap(hart, frame)
     ) {
         if (
@@ -241,8 +241,8 @@ bool trap_test_hooks_user_faults(
 #endif
 #ifdef MICROS_BUILD_SHELL_TEST
     if (
-        !user_timer && cause_code != MICROS_EXCEPTION_USER_ECALL
-        && micros_init_shell_test_handle_trap(hart, frame)
+        !user_timer && cause_code != EXCEPTION_USER_ECALL
+        && init_shell_test_handle_trap(hart, frame)
     ) {
         if (
             scheduler_select_user_return(hart, frame)
@@ -256,7 +256,7 @@ bool trap_test_hooks_user_faults(
 #ifdef MICROS_BUILD_BOOTSTRAP_LAUNCHER_TEST
     if (
         !user_timer
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
     ) {
         bootstrap_test_handle_trap(hart, frame);
     }
@@ -264,7 +264,7 @@ bool trap_test_hooks_user_faults(
 #ifdef MICROS_BUILD_VM_HANDOFF_TEST
     if (
         !user_timer
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
     ) {
         vm_handoff_test_handle_trap(hart, frame);
     }
@@ -272,7 +272,7 @@ bool trap_test_hooks_user_faults(
 #ifdef MICROS_BUILD_PM_SERVICE_TEST
     if (
         !user_timer
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
     ) {
         pm_service_test_handle_trap(hart, frame);
     }
@@ -280,7 +280,7 @@ bool trap_test_hooks_user_faults(
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
     if (
         !user_timer
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
     ) {
         tty_service_test_handle_trap(hart, frame);
     }
@@ -288,7 +288,7 @@ bool trap_test_hooks_user_faults(
 #ifdef MICROS_BUILD_DS_SERVICE_TEST
     if (
         !user_timer
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
     ) {
         ds_service_test_handle_trap(hart, frame);
     }
@@ -296,7 +296,7 @@ bool trap_test_hooks_user_faults(
 #ifdef MICROS_BUILD_SCHED_SERVICE_TEST
     if (
         !user_timer
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
     ) {
         sched_service_test_handle_trap(hart, frame);
     }
@@ -304,7 +304,7 @@ bool trap_test_hooks_user_faults(
 #ifdef MICROS_BUILD_RS_SERVICE_TEST
     if (
         !user_timer
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
     ) {
         rs_service_test_handle_trap(hart, frame);
     }
@@ -312,7 +312,7 @@ bool trap_test_hooks_user_faults(
 #ifdef MICROS_BUILD_BLK_SERVICE_TEST
     if (
         !user_timer
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
     ) {
         blk_service_test_handle_trap(hart, frame);
     }
@@ -320,7 +320,7 @@ bool trap_test_hooks_user_faults(
 #ifdef MICROS_BUILD_IRQ_ROUTING_TEST
     if (
         !user_timer
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
     ) {
         irq_routing_test_handle_trap(hart, frame);
     }
@@ -328,7 +328,7 @@ bool trap_test_hooks_user_faults(
 #ifdef MICROS_BUILD_IPC_ASYNC_TEST
     if (
         !user_timer
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
         && ipc_async_test_handle_trap(hart, frame)
     ) {
         return true;
@@ -337,7 +337,7 @@ bool trap_test_hooks_user_faults(
 #ifdef MICROS_BUILD_IPC_FILTER_TEST
     if (
         !user_timer
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
         && ipc_filter_test_handle_trap(hart, frame)
     ) {
         return true;
@@ -346,21 +346,21 @@ bool trap_test_hooks_user_faults(
 #ifdef MICROS_BUILD_GRANT_EXT_TEST
     if (
         !user_timer
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
         && grant_ext_test_handle_trap(hart, frame)
     ) {
         return true;
     }
 #endif
 #ifdef MICROS_BUILD_MFS_SERVICE_TEST
-    if (!user_timer && cause_code != MICROS_EXCEPTION_USER_ECALL) {
+    if (!user_timer && cause_code != EXCEPTION_USER_ECALL) {
         mfs_service_test_handle_trap(hart, frame);
     }
 #endif
 #ifdef MICROS_BUILD_USER_RUNTIME_TEST
     if (
         !user_timer
-        && cause_code != MICROS_EXCEPTION_USER_ECALL
+        && cause_code != EXCEPTION_USER_ECALL
     ) {
         enum user_runtime_test_trap_result result =
             user_runtime_test_handle_trap(hart, frame);
@@ -411,7 +411,7 @@ bool trap_test_hooks_control_ecall(
 #ifdef MICROS_BUILD_IPC_ECALL_CORE_TEST
     if (
         !user_timer
-        && cause_code == MICROS_EXCEPTION_USER_ECALL
+        && cause_code == EXCEPTION_USER_ECALL
         && frame->a7 == UINT64_MAX
     ) {
         if (
@@ -432,7 +432,7 @@ bool trap_test_hooks_control_ecall(
 #ifdef MICROS_BUILD_GRANT_SYSCALL_TEST
     if (
         !user_timer
-        && cause_code == MICROS_EXCEPTION_USER_ECALL
+        && cause_code == EXCEPTION_USER_ECALL
         && frame->a7 == UINT64_MAX
     ) {
         enum grant_syscall_test_control_result result =
@@ -472,28 +472,28 @@ bool trap_test_hooks_address_space_handoff(
 {
 #ifdef MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST
     if (!user_timer) {
-        if (cause_code == MICROS_EXCEPTION_USER_ECALL) {
+        if (cause_code == EXCEPTION_USER_ECALL) {
             if (frame->a7 == UINT64_MAX) {
-                enum micros_address_space_handoff_test_trap_result
+                enum address_space_handoff_test_trap_result
                     result =
-                        micros_address_space_handoff_test_handle_trap(
+                        address_space_handoff_test_handle_trap(
                             hart,
                             frame
                         );
 
                 if (
                     result
-                        == MICROS_ADDRESS_SPACE_HANDOFF_TEST_TRAP_USER_RETURN
+                        == ADDRESS_SPACE_HANDOFF_TEST_TRAP_USER_RETURN
                     || result
-                        == MICROS_ADDRESS_SPACE_HANDOFF_TEST_TRAP_SUPERVISOR_RETURN
+                        == ADDRESS_SPACE_HANDOFF_TEST_TRAP_SUPERVISOR_RETURN
                 ) {
                     return true;
                 }
             } else {
-                enum micros_syscall_return syscall_return;
+                enum syscall_return syscall_return;
 
                 if (
-                    !micros_address_space_handoff_test_before_ecall(
+                    !address_space_handoff_test_before_ecall(
                         hart,
                         frame
                     )
@@ -507,7 +507,7 @@ bool trap_test_hooks_address_space_handoff(
                 syscall_return =
                     syscall_handle_user_ecall(hart, frame);
                 if (
-                    !micros_address_space_handoff_test_after_dispatch(
+                    !address_space_handoff_test_after_dispatch(
                         hart,
                         frame,
                         syscall_return
@@ -540,7 +540,7 @@ bool trap_test_hooks_address_space_handoff(
                     );
                 }
                 if (
-                    !micros_address_space_handoff_test_after_return(
+                    !address_space_handoff_test_after_return(
                         hart,
                         frame
                     )
@@ -697,7 +697,7 @@ void trap_test_hooks_before_ecall(
 void trap_test_hooks_after_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_syscall_return syscall_return
+    enum syscall_return syscall_return
 )
 {
 #ifdef MICROS_BUILD_USER_RUNTIME_TEST
@@ -753,7 +753,7 @@ void trap_test_hooks_after_dispatch(
 void trap_test_hooks_after_syscall_return(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_syscall_return syscall_return
+    enum syscall_return syscall_return
 )
 {
 #ifdef MICROS_BUILD_VM_SCRATCH_PREEMPTION_TEST

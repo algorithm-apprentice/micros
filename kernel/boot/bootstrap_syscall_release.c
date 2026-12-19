@@ -93,7 +93,7 @@ static enum syscall_abi_result prepare_console_begin_identity(
     const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const struct micros_tty_handoff_runtime_state **tty_result,
+    const struct tty_handoff_runtime_state **tty_result,
     const struct bootstrap_manifest_entry **entry_result,
     const struct bootstrap_binding **vm_binding_result,
     uint64_t *now
@@ -103,8 +103,8 @@ static enum syscall_abi_result prepare_console_begin_identity(
         frame_ownership_runtime_ledger();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();
-    const struct micros_tty_handoff_runtime_state *tty =
-        micros_tty_handoff_runtime_state();
+    const struct tty_handoff_runtime_state *tty =
+        tty_handoff_runtime_state();
     const struct bootstrap_binding *tty_binding;
     const struct bootstrap_binding *vm_binding;
     const struct bootstrap_manifest_entry *tty_entry;
@@ -200,7 +200,7 @@ static enum syscall_abi_result prepare_console_begin_identity(
 static void validate_console_begin_runtime(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *registry
@@ -236,7 +236,7 @@ prepare_console_begin_mapping_deadline(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct bootstrap_control_request *request,
-    const struct micros_tty_handoff_runtime_state *tty,
+    const struct tty_handoff_runtime_state *tty,
     const struct bootstrap_manifest_entry *tty_entry,
     uint64_t now,
     struct tty_handoff *begin
@@ -293,7 +293,7 @@ prepare_console_begin_mapping_deadline(
 static void prepare_console_begin_notification(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     const struct micros_endpoint_registry *registry,
     const struct bootstrap_binding *vm_binding,
@@ -338,10 +338,10 @@ static void prepare_console_begin_notification(
     }
 }
 
-enum micros_syscall_return bootstrap_syscall_handle_console_begin(
+enum syscall_return bootstrap_syscall_handle_console_begin(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct bootstrap_control_state *state,
     struct micros_endpoint_registry *registry
@@ -349,7 +349,7 @@ enum micros_syscall_return bootstrap_syscall_handle_console_begin(
 {
     struct ipc_kernel_notification_plan notification;
     struct tty_handoff begin;
-    const struct micros_tty_handoff_runtime_state *tty;
+    const struct tty_handoff_runtime_state *tty;
     const struct bootstrap_manifest_entry *tty_entry;
     const struct bootstrap_binding *vm_binding;
     enum syscall_abi_result result;
@@ -391,7 +391,7 @@ enum micros_syscall_return bootstrap_syscall_handle_console_begin(
         return bootstrap_syscall_return_result(frame, result);
     }
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
@@ -438,7 +438,7 @@ enum micros_syscall_return bootstrap_syscall_handle_console_begin(
     );
 }
 
-static enum micros_syscall_return finish_release(
+static enum syscall_return finish_release(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     uint32_t service_id,
@@ -465,10 +465,10 @@ static enum micros_syscall_return finish_release(
     );
 }
 
-enum micros_syscall_return bootstrap_syscall_handle_release(
+enum syscall_return bootstrap_syscall_handle_release(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct bootstrap_control_state *state,
     struct micros_endpoint_registry *registry
@@ -483,7 +483,7 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
         binding == NULL
             ? NULL
             : &state->manifest.entries[binding->manifest_index];
-    const struct micros_tty_handoff_runtime_state *tty;
+    const struct tty_handoff_runtime_state *tty;
     struct tty_handoff released;
     enum bootstrap_error error;
     enum tty_handoff_error tty_error;
@@ -505,7 +505,7 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
             request->service_id,
             true
         );
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
@@ -521,9 +521,9 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
     } else {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
-        tty = micros_tty_handoff_runtime_state();
+        tty = tty_handoff_runtime_state();
         tty_error =
             tty_handoff_runtime_prepare_release(&released);
         if (tty_error == TTY_HANDOFF_ERROR_STATE) {

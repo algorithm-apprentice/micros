@@ -78,7 +78,7 @@ bool ipc_syscall_test_prepare_process(
         UINT64_C(0x1000) + index * UINT64_C(0x1000)
     );
     context.sepc =
-        ipc_syscall_test_user_address_of(micros_ipc_syscall_test_payload_ecall);
+        ipc_syscall_test_user_address_of(ipc_syscall_test_payload_ecall);
     context.sp =
         IPC_SYSCALL_TEST_STACK_VIRTUAL_ADDRESS + SV39_PAGE_SIZE;
     context.a4 = UINT64_C(0x4400) + index;
@@ -230,8 +230,8 @@ static bool initialize_syscall_fixture_runtime(
     }
     fixture->registry = ipc_runtime_authoritative_registry();
     state->payload_size =
-        (uintptr_t)micros_ipc_syscall_test_payload_end
-        - (uintptr_t)micros_ipc_syscall_test_payload_start;
+        (uintptr_t)ipc_syscall_test_payload_end
+        - (uintptr_t)ipc_syscall_test_payload_start;
     if (
         fixture->registry == NULL
         || state->payload_size == 0
@@ -286,7 +286,7 @@ static bool prepare_syscall_fixture_execution(
                 fixture,
                 state->objects,
                 state->index,
-                micros_ipc_syscall_test_payload_start,
+                ipc_syscall_test_payload_start,
                 state->payload_size
             )
         ) {

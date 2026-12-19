@@ -5,7 +5,7 @@
 #include "lib/runtime/memory.h"
 
 enum uart_console_error uart_console_validate(
-    const struct micros_uart_console_state *state
+    const struct uart_console_state *state
 )
 {
     if (state == NULL) {
@@ -27,7 +27,7 @@ enum uart_console_error uart_console_validate(
 }
 
 enum uart_console_error uart_console_initialize(
-    struct micros_uart_console_state *state
+    struct uart_console_state *state
 )
 {
     if (state == NULL) {
@@ -40,7 +40,7 @@ enum uart_console_error uart_console_initialize(
 }
 
 enum uart_console_error uart_console_preflight_begin(
-    const struct micros_uart_console_state *state
+    const struct uart_console_state *state
 )
 {
     enum uart_console_error error = uart_console_validate(state);
@@ -54,7 +54,7 @@ enum uart_console_error uart_console_preflight_begin(
 }
 
 enum uart_console_error uart_console_quiesce(
-    struct micros_uart_console_state *state
+    struct uart_console_state *state
 )
 {
     enum uart_console_error error = uart_console_preflight_begin(state);
@@ -67,7 +67,7 @@ enum uart_console_error uart_console_quiesce(
 }
 
 enum uart_console_error uart_console_commit_handoff(
-    struct micros_uart_console_state *state
+    struct uart_console_state *state
 )
 {
     enum uart_console_error error = uart_console_validate(state);
@@ -83,7 +83,7 @@ enum uart_console_error uart_console_commit_handoff(
 }
 
 enum uart_console_error uart_console_panic(
-    struct micros_uart_console_state *state
+    struct uart_console_state *state
 )
 {
     if (state == NULL) {
@@ -98,7 +98,7 @@ enum uart_console_error uart_console_panic(
 }
 
 bool uart_console_output_allowed(
-    const struct micros_uart_console_state *state
+    const struct uart_console_state *state
 )
 {
     return state != NULL && state->owner != UART_CONSOLE_OWNER_TTY;

@@ -13,18 +13,18 @@ static struct bootstrap_control_catalog_context catalog;
 
 static void initialize_catalog(
     struct bootstrap_control_catalog_context *context,
-    struct micros_bootstrap_image images[2]
+    struct bootstrap_image images[2]
 )
 {
     memset(context->text, 0x11, sizeof(context->text));
     memset(context->rodata, 0x22, sizeof(context->rodata));
     memset(context->data, 0, sizeof(context->data));
     memset(images, 0, 2 * sizeof(images[0]));
-    images[0] = (struct micros_bootstrap_image){
+    images[0] = (struct bootstrap_image){
         .version = MICROS_BOOTSTRAP_IMAGE_VERSION,
         .image_id = 101,
         .entry = USER_IMAGE_BASE,
-        .segment_count = MICROS_BOOTSTRAP_IMAGE_SEGMENT_COUNT,
+        .segment_count = BOOTSTRAP_IMAGE_SEGMENT_COUNT,
         .segments = {
             {
                 .virtual_address = USER_IMAGE_BASE,
@@ -69,7 +69,7 @@ static void initialize_catalog(
 }
 
 static bool accept_catalog_metadata(
-    struct micros_bootstrap_image images[2],
+    struct bootstrap_image images[2],
     struct bootstrap_image_info infos[2]
 )
 {
@@ -114,7 +114,7 @@ static bool accept_catalog_metadata(
 
 static bool reject_malformed_catalogs(
     struct bootstrap_control_catalog_context *context,
-    struct micros_bootstrap_image images[2],
+    struct bootstrap_image images[2],
     struct bootstrap_image_info infos[2],
     struct bootstrap_image_info sentinel[2]
 )
@@ -193,7 +193,7 @@ static bool reject_malformed_catalogs(
 
 bool test_image_catalog(void)
 {
-    struct micros_bootstrap_image images[2];
+    struct bootstrap_image images[2];
     struct bootstrap_image_info infos[2];
     struct bootstrap_image_info sentinel[2];
 

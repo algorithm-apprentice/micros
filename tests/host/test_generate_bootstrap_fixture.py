@@ -38,10 +38,10 @@ class BootstrapFixtureGeneratorTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            "93f0c29a8e0e81447b9628dfe1e0f5f0550949a20691fa3d7b9bc0ca40640bfb",
+            "65ed8a54f5d3d454b805cdedd19cfe084df54ebd83fedc3ab9cb4d582b2e03a0",
             hashlib.sha256(output.encode("utf-8")).hexdigest(),
         )
-        self.assertIn("micros_bootstrap_test_images", output)
+        self.assertIn("bootstrap_test_images", output)
         self.assertIn(".image_id = 101", output)
         self.assertIn(".image_id = 103", output)
         self.assertIn(
@@ -52,10 +52,10 @@ class BootstrapFixtureGeneratorTest(unittest.TestCase):
             ".vm_boot_info_size = UINT32_C(0x00000000)",
             output,
         )
-        self.assertIn("micros_bootstrap_test_manifest", output)
+        self.assertIn("bootstrap_test_manifest", output)
         self.assertLess(
-            output.index("MICROS_BOOTSTRAP_TEST_LAST_SERVICE_ID"),
-            output.index("MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID"),
+            output.index("BOOTSTRAP_TEST_LAST_SERVICE_ID"),
+            output.index("BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID"),
         )
         self.assertIn(".total_user_page_limit = 13", output)
 

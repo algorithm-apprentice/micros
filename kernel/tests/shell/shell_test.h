@@ -6,7 +6,7 @@
 #include "micros/kernel_objects.h"
 #include "micros/trap.h"
 
-bool micros_init_shell_test_handle_trap(
+bool init_shell_test_handle_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 );

@@ -85,13 +85,13 @@ class RamfsServiceFixtureGeneratorTest(unittest.TestCase):
     def test_renders_six_service_topology_and_ramfs_budget(self):
         output = self.render()
 
-        self.assertIn("micros_ramfs_service_test_images", output)
+        self.assertIn("ramfs_service_test_images", output)
         self.assertIn(
-            ".entry_count = MICROS_RAMFS_TEST_SERVICE_COUNT",
+            ".entry_count = RAMFS_TEST_SERVICE_COUNT",
             output,
         )
         self.assertIn(
-            ".service_id = MICROS_RAMFS_TEST_RAMFS_SERVICE_ID",
+            ".service_id = RAMFS_TEST_RAMFS_SERVICE_ID",
             output,
         )
         self.assertIn(".image_id = 105", output)
@@ -101,7 +101,7 @@ class RamfsServiceFixtureGeneratorTest(unittest.TestCase):
             output,
         )
         self.assertIn(
-            ".service_id = MICROS_RAMFS_TEST_VFS_SERVICE_ID",
+            ".service_id = RAMFS_TEST_VFS_SERVICE_ID",
             output,
         )
         self.assertIn(".image_id = 106", output)

@@ -194,21 +194,21 @@ void micros_service_main(void)
     if (
         controller_data_magic != UINT64_C(0x44534354524c0001)
         || micros_bootstrap_service_config.service_id
-            != MICROS_DS_TEST_CONTROLLER_SERVICE_ID
+            != DS_TEST_CONTROLLER_SERVICE_ID
         || micros_bootstrap_service_config.service_count
-            != MICROS_DS_TEST_SERVICE_COUNT
+            != DS_TEST_SERVICE_COUNT
     ) {
         micros_ds_service_test_report(DS_TEST_FAILURE_CONFIG, 1);
         __builtin_trap();
     }
     tty_endpoint = micros_bootstrap_service_config
-        .services[MICROS_DS_TEST_TTY_SERVICE_ID - 1].endpoint;
+        .services[DS_TEST_TTY_SERVICE_ID - 1].endpoint;
     controller_client.ds_endpoint = micros_bootstrap_service_config
-        .services[MICROS_DS_TEST_DS_SERVICE_ID - 1].endpoint;
+        .services[DS_TEST_DS_SERVICE_ID - 1].endpoint;
     subscriber_endpoint = micros_bootstrap_service_config
-        .services[MICROS_DS_TEST_SUBSCRIBER_SERVICE_ID - 1].endpoint;
+        .services[DS_TEST_SUBSCRIBER_SERVICE_ID - 1].endpoint;
 
-    if (!ds_test_send_ready(MICROS_DS_TEST_CONTROLLER_SERVICE_ID)) {
+    if (!ds_test_send_ready(DS_TEST_CONTROLLER_SERVICE_ID)) {
         micros_ds_service_test_report(DS_TEST_FAILURE_READY, 1);
         __builtin_trap();
     }

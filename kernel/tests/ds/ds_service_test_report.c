@@ -54,11 +54,11 @@ void ds_service_test_handle_trap(
 )
 {
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();
-    const struct micros_tty_handoff_runtime_state *tty =
-        micros_tty_handoff_runtime_state();
+    const struct tty_handoff_runtime_state *tty =
+        tty_handoff_runtime_state();
     const struct micros_endpoint_registry *registry =
         ipc_runtime_registry();
     const struct micros_grant_registry *grants =
@@ -73,7 +73,7 @@ void ds_service_test_handle_trap(
         hart == NULL
         || frame == NULL
         || frame->scause != DS_TEST_EXCEPTION_BREAKPOINT
-        || frame->sepc != micros_ds_service_test_report_address
+        || frame->sepc != ds_service_test_report_address
         || bootstrap == NULL
         || objects == NULL
     ) {
@@ -81,7 +81,7 @@ void ds_service_test_handle_trap(
     }
     controller = bootstrap_control_find_binding(
         bootstrap,
-        MICROS_DS_TEST_CONTROLLER_SERVICE_ID
+        DS_TEST_CONTROLLER_SERVICE_ID
     );
     if (
         controller == NULL
@@ -109,7 +109,7 @@ void ds_service_test_handle_trap(
         || tty->handoff.route_phase != TTY_ROUTE_IDLE
         || tty->handoff.claimed_source != 0
         || tty->handoff.deadline_armed
-        || tty->service_id != MICROS_DS_TEST_TTY_SERVICE_ID
+        || tty->service_id != DS_TEST_TTY_SERVICE_ID
         || !uart_console_handoff_is_active()
         || !riscv_external_interrupt_is_enabled()
         || !plic_validate(PLIC_ENABLED)
@@ -117,7 +117,7 @@ void ds_service_test_handle_trap(
         || bootstrap_runtime_validate() != BOOTSTRAP_OK
         || vm_handoff_runtime_validate(bootstrap, registry, objects)
             != VM_HANDOFF_OK
-        || micros_tty_handoff_runtime_validate(bootstrap, registry, objects)
+        || tty_handoff_runtime_validate(bootstrap, registry, objects)
             != TTY_HANDOFF_OK
         || user_address_space_validate_tty_uart_mapping(
             tty->process,

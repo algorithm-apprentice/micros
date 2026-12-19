@@ -30,7 +30,7 @@ bool ipc_syscall_test_before_ecall(
         || ipc_syscall_test_scenario_commands[fixture->scenario_phase] != script->command
         || frame->sepc
             != ipc_syscall_test_user_address_of(
-                micros_ipc_syscall_test_payload_ecall
+                ipc_syscall_test_payload_ecall
             )
     ) {
         return ipc_syscall_test_test_mismatch(
@@ -113,7 +113,7 @@ static bool validate_return(
     expected.a0 = script->expected_result;
     expected.sepc =
         ipc_syscall_test_user_address_of(
-            micros_ipc_syscall_test_payload_after_ecall
+            ipc_syscall_test_payload_after_ecall
         );
 
     return (
@@ -223,10 +223,10 @@ static bool prepare_supervisor_exit(
     struct micros_kernel_objects *objects =
         kernel_object_runtime_test_registry();
     const uint64_t control_mask =
-        MICROS_RISCV_SSTATUS_SIE
+        RISCV_SSTATUS_SIE
         | RISCV_SSTATUS_SPIE
         | RISCV_SSTATUS_SPP
-        | MICROS_RISCV_SSTATUS_SUM
+        | RISCV_SSTATUS_SUM
         | IPC_SYSCALL_TEST_SSTATUS_UBE
         | IPC_SYSCALL_TEST_SSTATUS_VS
         | IPC_SYSCALL_TEST_SSTATUS_FS
@@ -248,9 +248,9 @@ static bool prepare_supervisor_exit(
     ) {
         return false;
     }
-    frame->sp = micros_ipc_syscall_test_saved_sp;
+    frame->sp = ipc_syscall_test_saved_sp;
     frame->sepc =
-        (uintptr_t)micros_ipc_syscall_test_supervisor_resume;
+        (uintptr_t)ipc_syscall_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
     frame->sstatus |= RISCV_SSTATUS_SPP;
     return true;
@@ -325,7 +325,7 @@ bool ipc_syscall_test_after_timer_return(
     peer_expected.a0 = IPC_ABI_OK;
     peer_expected.sepc =
         ipc_syscall_test_user_address_of(
-            micros_ipc_syscall_test_payload_spin
+            ipc_syscall_test_payload_spin
         );
     if (
         !client->ipc_delivery_pending

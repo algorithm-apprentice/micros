@@ -96,7 +96,7 @@ enum vm_handoff_error vm_handoff_state_prepare(
 
 bool vm_handoff_summary_matches(
     const struct vm_handoff_state *state,
-    const struct micros_vm_handoff_request *request
+    const struct vm_handoff_request *request
 )
 {
     return (
@@ -106,7 +106,7 @@ bool vm_handoff_summary_matches(
             state, _Alignof(struct vm_handoff_state)
         )
         && vm_handoff_pointer_is_aligned(
-            request, _Alignof(struct micros_vm_handoff_request)
+            request, _Alignof(struct vm_handoff_request)
         )
         && vm_handoff_state_validate(state) == VM_HANDOFF_OK
         && request->command == VM_HANDOFF_READY

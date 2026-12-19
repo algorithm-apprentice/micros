@@ -33,8 +33,8 @@ static const uint64_t TEST_RECEIVE_OFFSET = UINT64_C(0x100);
 static const uint64_t TEST_TIMER_INTERVAL =
     UINT64_C(0x0000000010000000);
 
-extern const unsigned char micros_ipc_syscall_panic_payload_start[];
-extern const unsigned char micros_ipc_syscall_panic_payload_end[];
+extern const unsigned char ipc_syscall_panic_payload_start[];
+extern const unsigned char ipc_syscall_panic_payload_end[];
 
 static struct micros_process_handle processes[IPC_PANIC_PROCESS_COUNT];
 static struct micros_thread_handle threads[IPC_PANIC_PROCESS_COUNT];
@@ -69,7 +69,7 @@ static void copy_bytes(void *destination, const void *source, size_t size)
 bool ipc_syscall_panic_test_before_return(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_syscall_return syscall_return
+    enum syscall_return syscall_return
 )
 {
     uint64_t released;
@@ -240,8 +240,8 @@ _Noreturn void ipc_syscall_panic_runtime_run_self_test(void)
     ledger = frame_ownership_runtime_ledger();
     objects = kernel_object_runtime_test_registry();
     payload_size =
-        (uintptr_t)micros_ipc_syscall_panic_payload_end
-        - (uintptr_t)micros_ipc_syscall_panic_payload_start;
+        (uintptr_t)ipc_syscall_panic_payload_end
+        - (uintptr_t)ipc_syscall_panic_payload_start;
     if (
         ledger == NULL
         || objects == NULL
@@ -264,7 +264,7 @@ _Noreturn void ipc_syscall_panic_runtime_run_self_test(void)
                 objects,
                 index,
                 (uint8_t)(index + 1),
-                micros_ipc_syscall_panic_payload_start,
+                ipc_syscall_panic_payload_start,
                 payload_size
             )
         ) {

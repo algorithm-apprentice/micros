@@ -12,7 +12,7 @@
 #include "tests/qemu/ipc_filter_protocol.h"
 
 volatile struct micros_bootstrap_service_config micros_bootstrap_service_config;
-volatile struct micros_ipc_filter_test_config micros_ipc_filter_test_config;
+volatile struct ipc_filter_test_config ipc_filter_test_config;
 static volatile uint64_t ipc_filter_probe_data_magic = UINT64_C(0x46494c5450524f42);
 
 extern void micros_ipc_filter_test_close_peer(uint64_t magic);
@@ -69,7 +69,7 @@ static void set_async_entry(
 
 static _Noreturn void run_unpriv(void)
 {
-    endpoint_t rs_ep = micros_ipc_filter_test_config.rs_endpoint;
+    endpoint_t rs_ep = ipc_filter_test_config.rs_endpoint;
     struct ipc_filter_element el;
     struct ipc_filter_status st;
     struct ipc_message msg;
@@ -104,8 +104,8 @@ static _Noreturn void run_unpriv(void)
 
 static _Noreturn void run_noise(void)
 {
-    endpoint_t rs_ep = micros_ipc_filter_test_config.rs_endpoint;
-    endpoint_t peer_ep = micros_ipc_filter_test_config.peer_endpoint;
+    endpoint_t rs_ep = ipc_filter_test_config.rs_endpoint;
+    endpoint_t peer_ep = ipc_filter_test_config.peer_endpoint;
     struct ipc_async_entry batch[2];
     struct ipc_message msg;
     struct ipc_message rep;
@@ -170,8 +170,8 @@ static _Noreturn void run_noise(void)
 
 static _Noreturn void run_peer(void)
 {
-    endpoint_t rs_ep = micros_ipc_filter_test_config.rs_endpoint;
-    endpoint_t noise_ep = micros_ipc_filter_test_config.noise_endpoint;
+    endpoint_t rs_ep = ipc_filter_test_config.rs_endpoint;
+    endpoint_t noise_ep = ipc_filter_test_config.noise_endpoint;
     struct ipc_async_entry batch[1];
     struct ipc_filter_element el;
     struct ipc_message msg;
@@ -257,9 +257,9 @@ static _Noreturn void run_peer(void)
 
 static _Noreturn void run_rs(void)
 {
-    endpoint_t peer_ep = micros_ipc_filter_test_config.peer_endpoint;
-    endpoint_t noise_ep = micros_ipc_filter_test_config.noise_endpoint;
-    endpoint_t unpriv_ep = micros_ipc_filter_test_config.unpriv_endpoint;
+    endpoint_t peer_ep = ipc_filter_test_config.peer_endpoint;
+    endpoint_t noise_ep = ipc_filter_test_config.noise_endpoint;
+    endpoint_t unpriv_ep = ipc_filter_test_config.unpriv_endpoint;
     struct ipc_filter_element els[2];
     struct ipc_filter_status st;
     struct ipc_message msg;
@@ -527,7 +527,7 @@ void micros_service_main(void)
         || micros_bootstrap_service_config.version != 0) {
         fail(998, ipc_filter_probe_data_magic);
     }
-    switch (micros_ipc_filter_test_config.role) {
+    switch (ipc_filter_test_config.role) {
     case IPC_FILTER_ACTOR_RS:
         run_rs();
     case IPC_FILTER_ACTOR_PEER:
@@ -537,6 +537,6 @@ void micros_service_main(void)
     case IPC_FILTER_ACTOR_UNPRIV:
         run_unpriv();
     default:
-        fail(999, micros_ipc_filter_test_config.role);
+        fail(999, ipc_filter_test_config.role);
     }
 }

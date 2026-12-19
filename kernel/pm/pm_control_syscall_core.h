@@ -52,14 +52,14 @@ typedef enum pm_control_output_error
 
 bool pm_control_syscall_phase_is_ready(
     enum micros_bootstrap_phase bootstrap_phase,
-    enum micros_vm_handoff_phase vm_handoff_phase,
+    enum vm_handoff_phase vm_handoff_phase,
     enum frame_ownership_phase ownership_phase
 );
 
 enum pm_control_authority_result
 pm_control_syscall_caller_classify(
     const struct pm_control_state *state,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct micros_process *caller_process,
     const struct micros_thread *caller_thread
 );
@@ -71,7 +71,7 @@ pm_control_syscall_authority_classify(
     uint32_t planned_pm_service_id,
     const struct bootstrap_binding *binding,
     const struct bootstrap_manifest_entry *entry,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct micros_process *caller_process,
     const struct micros_thread *caller_thread,
     const struct endpoint_record *endpoint,
@@ -84,7 +84,7 @@ pm_control_syscall_authority_resolve(
     const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const struct micros_syscall_context *context
+    const struct syscall_context *context
 );
 
 enum pm_control_output_error

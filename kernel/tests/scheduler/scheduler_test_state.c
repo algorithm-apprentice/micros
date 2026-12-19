@@ -121,7 +121,7 @@ uint64_t scheduler_test_user_address_of(const unsigned char *symbol)
     return TEST_CODE_VIRTUAL_ADDRESS
         + (
             (uintptr_t)symbol
-            - (uintptr_t)micros_scheduler_payload_start
+            - (uintptr_t)scheduler_payload_start
         );
 }
 

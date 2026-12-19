@@ -176,7 +176,7 @@ bool scheduler_try_bkl_free_timer_tick(
         || smp_thread_is_quiesced(cur)
         || smp_process_is_quiesced(thread->owner)
         || !smp_affinity_allows_slot(
-            thread->cpu_affinity_mask, micros_smp_online_slot_mask(), hart_slot
+            thread->cpu_affinity_mask, smp_online_slot_mask(), hart_slot
         )
     ) {
         smp_rq_unlock(hart_slot);

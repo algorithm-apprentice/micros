@@ -107,7 +107,7 @@ uint64_t user_execution_test_user_address_of(
         USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS
         + (
             (uintptr_t)payload_symbol
-            - (uintptr_t)micros_user_execution_payload_start
+            - (uintptr_t)user_execution_payload_start
         )
     );
 }
@@ -271,10 +271,10 @@ bool user_execution_test_context_has_valid_status(
 )
 {
     const uint64_t control_mask =
-        MICROS_RISCV_SSTATUS_SIE
+        RISCV_SSTATUS_SIE
         | RISCV_SSTATUS_SPIE
         | RISCV_SSTATUS_SPP
-        | MICROS_RISCV_SSTATUS_SUM
+        | RISCV_SSTATUS_SUM
         | USER_EXECUTION_TEST_SSTATUS_UBE
         | USER_EXECUTION_TEST_SSTATUS_VS
         | USER_EXECUTION_TEST_SSTATUS_FS

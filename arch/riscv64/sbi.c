@@ -159,7 +159,7 @@ intptr_t sbi_system_reset(uint32_t reset_type, uint32_t reset_reason)
         panic_halt();
     }
 #ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
-    micros_terminal_test_reset(reset_type, reset_reason);
+    terminal_test_reset(reset_type, reset_reason);
 #endif
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
     panic_trace_test_reset(reset_type, reset_reason);

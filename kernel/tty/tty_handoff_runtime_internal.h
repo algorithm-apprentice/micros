@@ -4,7 +4,7 @@
 #include "kernel/tty/tty_handoff_runtime.h"
 
 struct tty_handoff_context {
-    struct micros_tty_handoff_runtime_state tty_handoff_state;
+    struct tty_handoff_runtime_state tty_handoff_state;
     const struct bootstrap_control_state *tty_bootstrap_state;
 };
 
@@ -16,7 +16,7 @@ bool tty_handoff_endpoint_matches_process(
 );
 
 bool tty_handoff_identity_is_valid(
-    const struct micros_tty_handoff_runtime_state *state
+    const struct tty_handoff_runtime_state *state
 );
 
 const struct bootstrap_binding *tty_handoff_matching_binding(

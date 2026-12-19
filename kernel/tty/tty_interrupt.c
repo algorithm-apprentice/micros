@@ -23,11 +23,11 @@
 static _Noreturn void fail_tty_interrupt(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_tty_handoff_runtime_state *state
+    const struct tty_handoff_runtime_state *state
 )
 {
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
 
     if (
         state != NULL
@@ -51,7 +51,7 @@ enum tty_interrupt_result tty_interrupt_dispatch_claimed(
     uint32_t source
 )
 {
-    struct micros_tty_handoff_runtime_state *state;
+    struct tty_handoff_runtime_state *state;
     struct micros_endpoint_registry *registry;
     struct micros_kernel_objects *objects;
     struct tty_handoff claimed_handoff;
@@ -77,7 +77,7 @@ enum tty_interrupt_result tty_interrupt_dispatch_claimed(
 #endif
     registry = ipc_runtime_authoritative_registry();
     objects = kernel_object_runtime_authoritative_registry();
-    rq_mask = micros_smp_online_slot_mask();
+    rq_mask = smp_online_slot_mask();
 
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     smp_rq_lock_mask(rq_mask);

@@ -56,11 +56,11 @@ void sched_service_test_handle_trap(
 )
 {
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();
-    const struct micros_tty_handoff_runtime_state *tty =
-        micros_tty_handoff_runtime_state();
+    const struct tty_handoff_runtime_state *tty =
+        tty_handoff_runtime_state();
     const struct micros_endpoint_registry *registry =
         ipc_runtime_registry();
     const struct micros_grant_registry *grants =
@@ -77,7 +77,7 @@ void sched_service_test_handle_trap(
         hart == NULL
         || frame == NULL
         || frame->scause != SCHED_TEST_EXCEPTION_BREAKPOINT
-        || frame->sepc != micros_sched_service_test_report_address
+        || frame->sepc != sched_service_test_report_address
         || bootstrap == NULL
         || objects == NULL
     ) {
@@ -85,11 +85,11 @@ void sched_service_test_handle_trap(
     }
     controller = bootstrap_control_find_binding(
         bootstrap,
-        MICROS_SCHED_TEST_CONTROLLER_SERVICE_ID
+        SCHED_TEST_CONTROLLER_SERVICE_ID
     );
     worker = bootstrap_control_find_binding(
         bootstrap,
-        MICROS_SCHED_TEST_WORKER_SERVICE_ID
+        SCHED_TEST_WORKER_SERVICE_ID
     );
     if (
         controller == NULL
@@ -130,11 +130,11 @@ void sched_service_test_handle_trap(
         || tty->handoff.route_phase != TTY_ROUTE_IDLE
         || tty->handoff.claimed_source != 0
         || tty->handoff.deadline_armed
-        || tty->service_id != MICROS_SCHED_TEST_TTY_SERVICE_ID
+        || tty->service_id != SCHED_TEST_TTY_SERVICE_ID
         || !uart_console_handoff_is_active()
         || !riscv_external_interrupt_is_enabled()
         || !plic_validate(PLIC_ENABLED)
-        || micros_tty_handoff_runtime_validate(bootstrap, registry, objects)
+        || tty_handoff_runtime_validate(bootstrap, registry, objects)
             != TTY_HANDOFF_OK
         || user_address_space_validate_tty_uart_mapping(
             tty->process,

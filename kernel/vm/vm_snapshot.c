@@ -229,7 +229,7 @@ enum bootstrap_error vm_snapshot_prepare(
     const struct micros_bootstrap_manifest *manifest,
     const struct bootstrap_binding *bindings,
     size_t binding_count,
-    const struct micros_bootstrap_image *image,
+    const struct bootstrap_image *image,
     struct vm_snapshot_result *result
 )
 {

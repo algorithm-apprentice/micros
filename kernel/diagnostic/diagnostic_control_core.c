@@ -36,7 +36,7 @@ static bool translated_pages_valid(const uint64_t pages[3])
 }
 
 enum diagnostic_control_result diagnostic_register(
-    struct micros_diagnostic_reader *reader,
+    struct diagnostic_reader *reader,
     struct micros_process_handle process,
     uint64_t virtual_base,
     uint64_t length
@@ -90,8 +90,8 @@ enum diagnostic_control_result diagnostic_register(
 }
 
 enum diagnostic_control_result diagnostic_prepare_read(
-    const struct micros_diagnostic_reader *reader,
-    const struct micros_diagnostic_history *history,
+    const struct diagnostic_reader *reader,
+    const struct diagnostic_history *history,
     uint32_t previous,
     struct diagnostic_span *span
 )
@@ -105,7 +105,7 @@ enum diagnostic_control_result diagnostic_prepare_read(
 }
 
 static void copy_to_snapshot(
-    const struct micros_diagnostic_reader *reader,
+    const struct diagnostic_reader *reader,
     uint32_t offset,
     const uint8_t *bytes,
     uint32_t length
@@ -139,8 +139,8 @@ static void write_u32_le(uint8_t *bytes, uint32_t value)
 }
 
 void diagnostic_copy(
-    const struct micros_diagnostic_reader *reader,
-    const struct micros_diagnostic_history *history,
+    const struct diagnostic_reader *reader,
+    const struct diagnostic_history *history,
     const struct diagnostic_span *span
 )
 {
@@ -161,8 +161,8 @@ void diagnostic_copy(
 }
 
 enum diagnostic_control_result diagnostic_read(
-    const struct micros_diagnostic_reader *reader,
-    const struct micros_diagnostic_history *history,
+    const struct diagnostic_reader *reader,
+    const struct diagnostic_history *history,
     uint32_t previous
 )
 {

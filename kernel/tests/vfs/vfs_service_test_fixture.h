@@ -8,11 +8,11 @@
 #include "tests/qemu/vfs_service_protocol.h"
 
 extern const struct micros_bootstrap_manifest
-    micros_vfs_service_test_manifest;
-extern const struct micros_bootstrap_image
-    micros_vfs_service_test_images[
-        MICROS_VFS_TEST_SERVICE_COUNT
+    vfs_service_test_manifest;
+extern const struct bootstrap_image
+    vfs_service_test_images[
+        VFS_TEST_SERVICE_COUNT
     ];
-extern const uint64_t micros_vfs_service_test_report_address;
+extern const uint64_t vfs_service_test_report_address;
 
 #endif

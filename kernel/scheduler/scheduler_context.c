@@ -129,7 +129,7 @@ enum micros_scheduler_error scheduler_runtime_load_selected_context(
             thread,
             &runtime->selected_context[slot]
         ) == USER_EXECUTION_OK
-        && MICROS_OBJ02_VALIDATE_CONTEXT(
+        && OBJ02_VALIDATE_CONTEXT(
             thread,
             &runtime->selected_context[slot]
         ) == USER_EXECUTION_OK
@@ -171,7 +171,7 @@ void scheduler_runtime_activate_prevalidated_root(
 )
 {
     if (
-        micros_riscv_activate_sv39(root)
+        riscv_activate_sv39(root)
             == (RISCV_SATP_MODE_SV39 | (root >> 12))
     ) {
         return;

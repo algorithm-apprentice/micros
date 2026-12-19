@@ -3,10 +3,10 @@
 #include "arch/riscv64/interrupt.h"
 #include "arch/riscv64/platform.h"
 
-bool micros_address_space_handoff_runtime_run_self_test(void)
+bool address_space_handoff_runtime_run_self_test(void)
 {
-    struct micros_address_space_handoff_test_context *fixture =
-        micros_address_space_handoff_test_context();
+    struct address_space_handoff_test_context *fixture =
+        address_space_handoff_test_context();
     bool passed;
 
     fixture->saved_status = riscv_irq_save();

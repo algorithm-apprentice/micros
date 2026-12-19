@@ -111,12 +111,12 @@ static uint32_t segment_sv39_permissions(uint32_t flags)
 static bool load_actor_image(size_t actor)
 {
     struct micros_process_handle proc = test_state.processes[actor];
-    const struct micros_bootstrap_image *img = &micros_ipc_async_probe_image;
+    const struct bootstrap_image *img = &ipc_async_probe_image;
     uint64_t stack_va = USER_VIRTUAL_END - SV39_PAGE_SIZE;
     uint64_t pa = 0;
     uint32_t perms = 0;
     size_t contig = 0;
-    struct micros_ipc_async_test_config cfg;
+    struct ipc_async_test_config cfg;
 
     if (user_address_space_create(proc) != USER_ADDRESS_SPACE_OK) {
         return false;
@@ -156,7 +156,7 @@ static bool load_actor_image(size_t actor)
     }
     zero_bytes(micros_phys_to_virt(pa), SV39_PAGE_SIZE);
 
-    cfg = (struct micros_ipc_async_test_config){
+    cfg = (struct ipc_async_test_config){
         .role = (uint32_t)actor,
         .self_endpoint = test_state.endpoints[actor],
         .sender_endpoint = test_state.endpoints[IPC_ASYNC_ACTOR_SENDER],
@@ -165,7 +165,7 @@ static bool load_actor_image(size_t actor)
         .ephemeral_endpoint = test_state.endpoints[IPC_ASYNC_ACTOR_EPHEMERAL],
     };
     if (user_address_space_translate(
-            proc, micros_ipc_async_config_address, &pa, &perms, &contig
+            proc, ipc_async_config_address, &pa, &perms, &contig
         ) != USER_ADDRESS_SPACE_OK
         || contig < sizeof(cfg)
         || (perms & SV39_PERMISSION_WRITE) == 0) {
@@ -221,7 +221,7 @@ _Noreturn void ipc_async_test_run(uint64_t hart_id)
         }
         zero_bytes(&ctx, sizeof(ctx));
         ctx.sp = USER_VIRTUAL_END;
-        ctx.sepc = micros_ipc_async_probe_image.entry;
+        ctx.sepc = ipc_async_probe_image.entry;
         if (user_execution_prepare(test_state.threads[i], &ctx)
                 != USER_EXECUTION_OK) {
             MICROS_PANIC(hart_id, "ipc-async-test-exec-prep");
@@ -285,7 +285,7 @@ static _Noreturn void finish_and_cleanup_on_boot_stack(void)
     if (kernel_as == NULL) {
         MICROS_PANIC(test_state.hart_id, "ipc-async-test-kernel-as");
     }
-    (void)micros_riscv_activate_sv39(kernel_as->root_physical_address);
+    (void)riscv_activate_sv39(kernel_as->root_physical_address);
 
     if (scheduler_begin_current_ipc(
             objects, kernel_object_runtime_boot_hart_handle(), &guard
@@ -362,7 +362,7 @@ bool ipc_async_test_handle_trap(
         || frame->scause != IPC_ASYNC_TEST_BREAKPOINT) {
         return false;
     }
-    if (frame->sepc == micros_ipc_async_close_address
+    if (frame->sepc == ipc_async_close_address
         && frame->a0 == IPC_ASYNC_TEST_CLOSE_MAGIC) {
         size_t eph = IPC_ASYNC_ACTOR_EPHEMERAL;
 
@@ -386,7 +386,7 @@ bool ipc_async_test_handle_trap(
         }
         return true;
     }
-    if (frame->sepc != micros_ipc_async_report_address) {
+    if (frame->sepc != ipc_async_report_address) {
         return false;
     }
     if (frame->a0 != IPC_ASYNC_TEST_PASS_MAGIC || frame->a1 != 0) {

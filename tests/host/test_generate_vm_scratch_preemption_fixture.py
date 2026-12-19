@@ -47,11 +47,11 @@ class VmScratchPreemptionFixtureGeneratorTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            "bb93927c9a18f0d37fe76a86f0bd70737be917477b3b0dc1b8df934c65edfd8c",
+            "ae32d2f5f8334be88ff03bed85fddc7b0b6abc6d45204642f014e0f17b3f1fb4",
             hashlib.sha256(output.encode("utf-8")).hexdigest(),
         )
         self.assertIn(
-            "micros_vm_scratch_preemption_test_images",
+            "vm_scratch_preemption_test_images",
             output,
         )
         self.assertIn("MICROS_BOOTSTRAP_ROLE_PM", output)

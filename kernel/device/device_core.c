@@ -576,7 +576,7 @@ enum syscall_abi_result device_core_prepare_mmio_map(
         return SYSCALL_ABI_CAPACITY;
     }
 
-    /* Deterministic first-fit VA inside [MICROS_DEVICE_MMIO_VA_BASE, MICROS_DEVICE_MMIO_VA_END). */
+    /* Deterministic first-fit VA inside [DEVICE_MMIO_VA_BASE, DEVICE_MMIO_VA_END). */
     candidate_va = DEVICE_MMIO_VA_BASE;
     while (candidate_va <= DEVICE_MMIO_VA_END - req->length) {
         bool clash = false;

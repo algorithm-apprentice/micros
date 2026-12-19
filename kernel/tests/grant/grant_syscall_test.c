@@ -1,8 +1,8 @@
 #include "kernel/tests/grant/grant_syscall_test_internal.h"
 #include "micros/stack_observation.h"
-uintptr_t micros_grant_syscall_test_saved_sp;
-uintptr_t micros_grant_syscall_test_saved_gp;
-uintptr_t micros_grant_syscall_test_saved_tp;
+uintptr_t grant_syscall_test_saved_sp;
+uintptr_t grant_syscall_test_saved_gp;
+uintptr_t grant_syscall_test_saved_tp;
 
 static bool grant_syscall_test_prepare_actors(
     struct grant_syscall_test_fixture *fixture,
@@ -40,7 +40,7 @@ static bool grant_syscall_test_prepare_actors(
                 fixture,
                 objects,
                 *actor,
-                micros_grant_syscall_payload_start,
+                grant_syscall_payload_start,
                 payload_size
             )
         ) {
@@ -106,8 +106,8 @@ _Noreturn void grant_syscall_runtime_run_self_test(void)
         goto failure;
     }
     payload_size =
-        (uintptr_t)micros_grant_syscall_payload_end
-        - (uintptr_t)micros_grant_syscall_payload_start;
+        (uintptr_t)grant_syscall_payload_end
+        - (uintptr_t)grant_syscall_payload_start;
     if (
         payload_size == 0
         || payload_size > SV39_PAGE_SIZE
@@ -144,9 +144,9 @@ _Noreturn void grant_syscall_runtime_run_self_test(void)
         "mv %0, sp\n"
         "mv %1, gp\n"
         "mv %2, tp"
-        : "=r"(micros_grant_syscall_test_saved_sp),
-          "=r"(micros_grant_syscall_test_saved_gp),
-          "=r"(micros_grant_syscall_test_saved_tp)
+        : "=r"(grant_syscall_test_saved_sp),
+          "=r"(grant_syscall_test_saved_gp),
+          "=r"(grant_syscall_test_saved_tp)
     );
     (void)saved_status;
     scheduler_test_enter_without_timer(
@@ -213,7 +213,7 @@ static bool grant_syscall_test_release_all_resources(
     return true;
 }
 
-_Noreturn void micros_grant_syscall_test_finish(void)
+_Noreturn void grant_syscall_test_finish(void)
 {
     struct grant_syscall_test_fixture *fixture = grant_syscall_test_context();
 

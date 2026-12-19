@@ -272,7 +272,7 @@ bool bootstrap_launcher_validate_manifest(
     }
     if (
         validation.controller_id
-            != MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
+            != BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
         || validation.vm_count > 1
         || validation.console_count > 1
         || validation.total_pages != manifest->header.total_user_page_limit
@@ -295,7 +295,7 @@ bool bootstrap_launcher_validate_configuration(
         || micros_bootstrap_service_config.manifest_version
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
-            != MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
+            != BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
         || micros_bootstrap_service_config.self_endpoint
             == ENDPOINT_NONE
         || micros_bootstrap_service_config.launcher_endpoint
@@ -339,7 +339,7 @@ bool bootstrap_launcher_validate_configuration(
             ) < 0
             || (
                 service->service_id
-                    == MICROS_BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
+                    == BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID
                 && (
                     service->endpoint
                         != micros_bootstrap_service_config.self_endpoint

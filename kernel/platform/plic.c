@@ -7,7 +7,7 @@
 #include "arch/riscv64/platform.h"
 #include "micros/kernel_memory_map.h"
 
-static struct micros_plic_controller plic_controller;
+static struct plic_controller plic_controller;
 static bool plic_initialized;
 static bool plic_any_enabled_atomic;
 
@@ -264,7 +264,7 @@ bool plic_claim_on_hart(uint64_t hart_id, uint32_t *source)
     return error == PLIC_OK;
 }
 
-bool micros_plic_complete(uint32_t source)
+bool plic_complete(uint32_t source)
 {
     enum plic_error error;
 
@@ -347,7 +347,7 @@ uint64_t plic_hart_claimed_count(uint64_t hart_id)
     return plic_controller_context_claimed_count(&plic_controller, ctx_index);
 }
 
-bool plic_validate(enum micros_plic_phase expected_phase)
+bool plic_validate(enum plic_phase expected_phase)
 {
     return (
         plic_controller_validate(&plic_controller)

@@ -12,9 +12,9 @@
 #include "micros/grant_runtime.h"
 #include "micros/pm.h"
 
-static enum micros_syscall_return handle_exec_begin(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_exec_begin(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_exec_begin_plan begin;
@@ -133,7 +133,7 @@ static enum micros_syscall_return handle_exec_begin(
         }
     }
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
         bool cancel_ok;
 
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
@@ -211,9 +211,9 @@ static enum micros_syscall_return handle_exec_begin(
     );
 }
 
-static enum micros_syscall_return handle_exec_finish(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_exec_finish(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_exec_finish_plan finish;
@@ -222,7 +222,7 @@ static enum micros_syscall_return handle_exec_finish(
     enum pm_control_error control_error;
 
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
         bool finish_ok;
 
         smp_domain_lock_acquire(LOCK_DOMAIN_MM);
@@ -304,9 +304,9 @@ static enum micros_syscall_return handle_exec_finish(
     );
 }
 
-enum micros_syscall_return pm_control_syscall_handle_exec(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+enum syscall_return pm_control_syscall_handle_exec(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     if (request->command == PM_CONTROL_EXEC_BEGIN) {

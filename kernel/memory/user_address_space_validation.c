@@ -1183,7 +1183,7 @@ enum user_address_space_error user_address_space_validate_all_process_roots_lock
     const struct user_address_space_scratch_lease *lease
 )
 {
-    MICROS_VM01_WORK_HIT("vm01-root-enumeration", MICROS_WORK_OWNER_KERNEL_MEMORY,
+    VM01_WORK_HIT("vm01-root-enumeration", MICROS_WORK_OWNER_KERNEL_MEMORY,
                         MICROS_WORK_KIND_RECORD_VISIT, 1);
     struct micros_process_handle process;
     size_t cursor = 0;
@@ -1406,7 +1406,7 @@ enum user_address_space_error user_address_space_validate_vm_table_plan_locked(
     const struct user_address_space_vm_table_plan *plan
 )
 {
-    MICROS_VM01_WORK_HIT("vm01-memory-root", MICROS_WORK_OWNER_KERNEL_MEMORY,
+    VM01_WORK_HIT("vm01-memory-root", MICROS_WORK_OWNER_KERNEL_MEMORY,
                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     const struct micros_process *resolved;
     enum user_address_space_error error;

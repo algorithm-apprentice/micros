@@ -16,11 +16,11 @@
 
 struct guarded_control {
     uint32_t before;
-    struct micros_panic_control control;
+    struct panic_control control;
     uint32_t after;
 };
 
-_Static_assert(sizeof(struct micros_panic_control) == 4, "terminal ownership is one phase");
+_Static_assert(sizeof(struct panic_control) == 4, "terminal ownership is one phase");
 
 static bool entry_transitions(void)
 {
@@ -84,8 +84,8 @@ static bool reset_transitions(void)
 
 static bool first_entry_and_returned_reset_never_reopen_ownership(void)
 {
-    struct micros_panic_control reporter = {0};
-    struct micros_panic_control direct_failure = {0};
+    struct panic_control reporter = {0};
+    struct panic_control direct_failure = {0};
     unsigned index;
 
     REQUIRE(panic_control_enter(&reporter) == PANIC_FIRST);

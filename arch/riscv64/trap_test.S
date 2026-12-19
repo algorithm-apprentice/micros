@@ -1,10 +1,10 @@
 #include "arch/riscv64/trap_context.h"
 
 .section .text, "ax", @progbits
-.globl micros_trap_test_trigger
-.type micros_trap_test_trigger, @function
-micros_trap_test_trigger:
-    la t0, micros_trap_test_caller_state
+.globl trap_test_trigger
+.type trap_test_trigger, @function
+trap_test_trigger:
+    la t0, trap_test_caller_state
     sd ra, 0(t0)
     sd sp, 8(t0)
     sd gp, 16(t0)
@@ -53,18 +53,18 @@ micros_trap_test_trigger:
     li t4, 0x11d
     li t5, 0x11e
     li t6, 0x11f
-    li t0, MICROS_RISCV_SSTATUS_SUM
+    li t0, RISCV_SSTATUS_SUM
     csrs sstatus, t0
     li t0, 0x105
-    la sp, micros_trap_test_entry_stack_top
+    la sp, trap_test_entry_stack_top
 
-.globl micros_trap_test_fault
-micros_trap_test_fault:
+.globl trap_test_fault
+trap_test_fault:
     .4byte 0xc0001073
     .4byte 0xc0001073
 
-.globl micros_trap_test_resume
-micros_trap_test_resume:
+.globl trap_test_resume
+trap_test_resume:
     sd ra, -256(sp)
     sd sp, -248(sp)
     sd gp, -240(sp)
@@ -99,7 +99,7 @@ micros_trap_test_resume:
     csrr t0, sstatus
     sd t0, -8(sp)
 
-    la t0, micros_trap_test_caller_state
+    la t0, trap_test_caller_state
     ld t1, 128(t0)
     csrw sstatus, t1
     ld ra, 0(t0)
@@ -119,66 +119,66 @@ micros_trap_test_resume:
     ld s11, 120(t0)
     ld sp, 8(t0)
     ret
-.size micros_trap_test_trigger, . - micros_trap_test_trigger
+.size trap_test_trigger, . - trap_test_trigger
 
-.globl micros_trap_sum_restore_test_trigger
-.type micros_trap_sum_restore_test_trigger, @function
-micros_trap_sum_restore_test_trigger:
-    la t0, micros_trap_sum_restore_caller_state
+.globl trap_sum_restore_test_trigger
+.type trap_sum_restore_test_trigger, @function
+trap_sum_restore_test_trigger:
+    la t0, trap_sum_restore_caller_state
     sd ra, 0(t0)
     csrr t1, sstatus
     sd t1, 8(t0)
-    li t1, MICROS_RISCV_SSTATUS_SUM
+    li t1, RISCV_SSTATUS_SUM
     csrc sstatus, t1
-.globl micros_trap_sum_restore_test_fault
-micros_trap_sum_restore_test_fault:
+.globl trap_sum_restore_test_fault
+trap_sum_restore_test_fault:
     .4byte 0xc0001073
-.globl micros_trap_sum_restore_test_resume
-micros_trap_sum_restore_test_resume:
+.globl trap_sum_restore_test_resume
+trap_sum_restore_test_resume:
     csrr t1, sstatus
-    la t0, micros_trap_sum_restore_observed_status
+    la t0, trap_sum_restore_observed_status
     sd t1, 0(t0)
-    la t0, micros_trap_sum_restore_caller_state
+    la t0, trap_sum_restore_caller_state
     ld t1, 8(t0)
     csrw sstatus, t1
     ld ra, 0(t0)
     ret
-.size micros_trap_sum_restore_test_trigger, . - micros_trap_sum_restore_test_trigger
+.size trap_sum_restore_test_trigger, . - trap_sum_restore_test_trigger
 
-.globl micros_trap_panic_test_trigger
-.type micros_trap_panic_test_trigger, @function
-micros_trap_panic_test_trigger:
+.globl trap_panic_test_trigger
+.type trap_panic_test_trigger, @function
+trap_panic_test_trigger:
 .globl micros_trap_panic_test_fault
 micros_trap_panic_test_fault:
     .4byte 0xc0001073
     ret
-.size micros_trap_panic_test_trigger, . - micros_trap_panic_test_trigger
+.size trap_panic_test_trigger, . - trap_panic_test_trigger
 
 .section .bss.trap_test, "aw", @nobits
 .balign 16
-.globl micros_trap_test_caller_state
-micros_trap_test_caller_state:
+.globl trap_test_caller_state
+trap_test_caller_state:
     .skip 136
 
 .balign 16
-.globl micros_trap_sum_restore_caller_state
-micros_trap_sum_restore_caller_state:
+.globl trap_sum_restore_caller_state
+trap_sum_restore_caller_state:
     .skip 16
 
-.globl micros_trap_sum_restore_observed_status
-micros_trap_sum_restore_observed_status:
+.globl trap_sum_restore_observed_status
+trap_sum_restore_observed_status:
     .skip 8
 
 .balign 16
-.globl micros_trap_test_entry_stack_bottom
-micros_trap_test_entry_stack_bottom:
+.globl trap_test_entry_stack_bottom
+trap_test_entry_stack_bottom:
     .skip 256
-.globl micros_trap_test_entry_stack_top
-micros_trap_test_entry_stack_top:
+.globl trap_test_entry_stack_top
+trap_test_entry_stack_top:
 
 .balign 16
-.globl micros_trap_test_snapshot
-micros_trap_test_snapshot:
+.globl trap_test_snapshot
+trap_test_snapshot:
     .skip 256
-.globl micros_trap_test_return_sp
-micros_trap_test_return_sp:
+.globl trap_test_return_sp
+trap_test_return_sp:

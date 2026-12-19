@@ -28,10 +28,10 @@ bool user_runtime_test_before_ecall(
 bool user_runtime_test_after_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_syscall_return syscall_return
+    enum syscall_return syscall_return
 );
 
-_Noreturn void micros_user_runtime_test_finish(void);
+_Noreturn void user_runtime_test_finish(void);
 _Noreturn void user_runtime_runtime_run_self_test(void);
 
 #endif

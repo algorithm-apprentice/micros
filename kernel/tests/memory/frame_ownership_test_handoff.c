@@ -1,7 +1,7 @@
 #include "kernel/tests/memory/frame_ownership_test_internal.h"
 
 bool frame_ownership_test_verify_handoff_rejections(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     size_t kind;
@@ -42,7 +42,7 @@ bool frame_ownership_test_verify_handoff_rejections(
 }
 
 bool frame_ownership_test_commit_handoff(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     if (
@@ -87,7 +87,7 @@ bool frame_ownership_test_commit_handoff(
 }
 
 static bool handoff_frame_owners_are_exact(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     return (
@@ -96,7 +96,7 @@ static bool handoff_frame_owners_are_exact(
             context->replacement_table_frame,
             &context->observed
         ) == FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_test_owners_equal(
+        && frame_ownership_test_owners_equal(
             context->observed,
             context->replacement_table
         )
@@ -105,7 +105,7 @@ static bool handoff_frame_owners_are_exact(
             context->second_table_frame,
             &context->observed
         ) == FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_test_owners_equal(
+        && frame_ownership_test_owners_equal(
             context->observed,
             context->second_table
         )
@@ -114,7 +114,7 @@ static bool handoff_frame_owners_are_exact(
             context->replacement_user_frame,
             &context->observed
         ) == FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_test_owners_equal(
+        && frame_ownership_test_owners_equal(
             context->observed,
             (struct frame_owner){
                 context->replacement_process.generation,
@@ -128,7 +128,7 @@ static bool handoff_frame_owners_are_exact(
             context->second_user_frame,
             &context->observed
         ) == FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_test_owners_equal(
+        && frame_ownership_test_owners_equal(
             context->observed,
             (struct frame_owner){
                 0,
@@ -141,7 +141,7 @@ static bool handoff_frame_owners_are_exact(
 }
 
 bool frame_ownership_test_verify_handoff_state(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     return (
@@ -180,7 +180,7 @@ bool frame_ownership_test_verify_handoff_state(
 }
 
 static bool sealed_frame_mutations_are_rejected(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     context->unchanged = UINT64_C(0xfeedfacefeedface);
@@ -223,7 +223,7 @@ static bool sealed_frame_mutations_are_rejected(
 }
 
 static bool sealed_handoff_and_process_release_are_rejected(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     if (
@@ -262,7 +262,7 @@ static bool sealed_handoff_and_process_release_are_rejected(
 }
 
 bool frame_ownership_test_verify_sealed_rejections(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     return (
@@ -272,7 +272,7 @@ bool frame_ownership_test_verify_sealed_rejections(
 }
 
 bool frame_ownership_test_verify_final_state(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     return (

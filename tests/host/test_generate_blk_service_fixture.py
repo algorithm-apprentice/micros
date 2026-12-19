@@ -36,11 +36,11 @@ class BlkServiceFixtureGeneratorTest(unittest.TestCase):
     def test_renders_five_service_topology_and_blk_budget(self):
         output = generate_blk_service_fixture.render_fixture(self._images())
 
-        self.assertIn("micros_blk_service_test_images", output)
-        self.assertIn(".entry_count = MICROS_BLK_TEST_SERVICE_COUNT", output)
+        self.assertIn("blk_service_test_images", output)
+        self.assertIn(".entry_count = BLK_TEST_SERVICE_COUNT", output)
         self.assertIn(".profile_id = MICROS_PRIVILEGE_PROFILE_DS", output)
         self.assertIn(".profile_id = MICROS_PRIVILEGE_PROFILE_BLK", output)
-        self.assertIn("micros_blk_service_test_report_address", output)
+        self.assertIn("blk_service_test_report_address", output)
 
     def test_rejects_missing_report_symbol(self):
         with self.assertRaises(check_user_elf.ElfFormatError):

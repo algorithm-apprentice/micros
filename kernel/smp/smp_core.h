@@ -7,16 +7,16 @@
 
 #include "micros/kernel_objects.h"
 
-struct micros_ticket_lock {
+struct ticket_lock {
     uint32_t next_ticket;
     uint32_t serving_ticket;
 };
 
-void micros_ticket_lock_init(struct micros_ticket_lock *lock);
-void micros_ticket_lock_acquire(struct micros_ticket_lock *lock);
-bool micros_ticket_lock_try_acquire(struct micros_ticket_lock *lock);
-void micros_ticket_lock_release(struct micros_ticket_lock *lock);
-bool micros_ticket_lock_is_locked(const struct micros_ticket_lock *lock);
+void ticket_lock_init(struct ticket_lock *lock);
+void ticket_lock_acquire(struct ticket_lock *lock);
+bool ticket_lock_try_acquire(struct ticket_lock *lock);
+void ticket_lock_release(struct ticket_lock *lock);
+bool ticket_lock_is_locked(const struct ticket_lock *lock);
 
 uint64_t smp_other_harts_mask(
     uint64_t online_hart_id_mask,

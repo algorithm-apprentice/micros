@@ -302,7 +302,7 @@ bool bootstrap_runtime_teardown_faulted_core_service(
 
     /* Close old_endpoint immediately under GRANT -> IPC -> RQ to wake blocked callers (VFS/RS)
      * with DEAD_ENDPOINT and prevent cross-service PM -> VFS -> NET/SCHED -> PM deadlocks. */
-    rq_mask = micros_smp_online_slot_mask();
+    rq_mask = smp_online_slot_mask();
     smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     smp_rq_lock_mask(rq_mask);
@@ -517,7 +517,7 @@ enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
         return SYSCALL_ABI_STATE;
     }
 
-    rq_mask = micros_smp_online_slot_mask();
+    rq_mask = smp_online_slot_mask();
     qset.count = 0U;
     qset.process_locked = false;
 

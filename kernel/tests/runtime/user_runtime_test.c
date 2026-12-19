@@ -8,9 +8,9 @@
 static const uint64_t USER_RUNTIME_TIMER_INTERVAL =
     UINT64_C(0x000000003b9aca00);
 
-uintptr_t micros_user_runtime_test_saved_sp;
-uintptr_t micros_user_runtime_test_saved_gp;
-uintptr_t micros_user_runtime_test_saved_tp;
+uintptr_t user_runtime_test_saved_sp;
+uintptr_t user_runtime_test_saved_gp;
+uintptr_t user_runtime_test_saved_tp;
 
 _Noreturn void user_runtime_runtime_run_self_test(void)
 {
@@ -84,9 +84,9 @@ _Noreturn void user_runtime_runtime_run_self_test(void)
         "mv %0, sp\n"
         "mv %1, gp\n"
         "mv %2, tp"
-        : "=r"(micros_user_runtime_test_saved_sp),
-          "=r"(micros_user_runtime_test_saved_gp),
-          "=r"(micros_user_runtime_test_saved_tp)
+        : "=r"(user_runtime_test_saved_sp),
+          "=r"(user_runtime_test_saved_gp),
+          "=r"(user_runtime_test_saved_tp)
     );
     (void)saved_status;
     (void)scheduler_start();

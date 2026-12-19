@@ -23,7 +23,7 @@ enum tty_handoff_error tty_handoff_runtime_prepare(
     const struct bootstrap_manifest_entry *entry
 )
 {
-    struct micros_tty_handoff_runtime_state candidate;
+    struct tty_handoff_runtime_state candidate;
 
     if (binding == NULL || entry == NULL) {
         return TTY_HANDOFF_ERROR_ARGUMENT;
@@ -98,14 +98,14 @@ enum tty_handoff_error tty_handoff_runtime_reset(void)
     return TTY_HANDOFF_OK;
 }
 
-const struct micros_tty_handoff_runtime_state *micros_tty_handoff_runtime_state(void)
+const struct tty_handoff_runtime_state *tty_handoff_runtime_state(void)
 {
     return context_state.tty_handoff_state.service_id == 0U
         ? NULL
         : &context_state.tty_handoff_state;
 }
 
-struct micros_tty_handoff_runtime_state *tty_handoff_runtime_authoritative_state(void)
+struct tty_handoff_runtime_state *tty_handoff_runtime_authoritative_state(void)
 {
     return context_state.tty_handoff_state.service_id == 0U
         ? NULL
@@ -349,7 +349,7 @@ tty_handoff_runtime_inspect_device_binding(
     struct tty_device_authority *binding
 )
 {
-    const struct micros_tty_handoff_runtime_state *state = &context_state.tty_handoff_state;
+    const struct tty_handoff_runtime_state *state = &context_state.tty_handoff_state;
     bool active;
 
     (void)objects;
@@ -373,7 +373,7 @@ tty_handoff_runtime_inspect_device_binding(
 
 void tty_handoff_runtime_prepare_reincarnate(void)
 {
-    struct micros_tty_handoff_runtime_state *state = &context_state.tty_handoff_state;
+    struct tty_handoff_runtime_state *state = &context_state.tty_handoff_state;
 
     if (state->service_id == 0U) {
         return;
@@ -383,7 +383,7 @@ void tty_handoff_runtime_prepare_reincarnate(void)
         state->handoff.route_phase == TTY_ROUTE_IN_SERVICE
         && state->handoff.claimed_source != 0U
     ) {
-        (void)micros_plic_complete(state->handoff.claimed_source);
+        (void)plic_complete(state->handoff.claimed_source);
     }
     if (
         state->handoff.route_phase == TTY_ROUTE_IDLE
@@ -408,7 +408,7 @@ void tty_handoff_runtime_rotate_identity(
     endpoint_t endpoint
 )
 {
-    struct micros_tty_handoff_runtime_state *state = &context_state.tty_handoff_state;
+    struct tty_handoff_runtime_state *state = &context_state.tty_handoff_state;
 
     if (state->service_id == 0U) {
         return;

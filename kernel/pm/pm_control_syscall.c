@@ -73,7 +73,7 @@ static enum pm_control_output_error translate_output(
 }
 
 _Noreturn void pm_control_syscall_panic(
-    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct pm_control_syscall_runtime *runtime,
     const char *reason
 )
 {
@@ -84,8 +84,8 @@ _Noreturn void pm_control_syscall_panic(
     );
 }
 
-enum micros_syscall_return pm_control_syscall_return_result(
-    const struct micros_pm_control_syscall_runtime *runtime,
+enum syscall_return pm_control_syscall_return_result(
+    const struct pm_control_syscall_runtime *runtime,
     enum syscall_abi_result result
 )
 {
@@ -94,7 +94,7 @@ enum micros_syscall_return pm_control_syscall_return_result(
 }
 
 _Noreturn void pm_control_syscall_fail(
-    const struct micros_pm_control_syscall_runtime *runtime
+    const struct pm_control_syscall_runtime *runtime
 )
 {
     if (
@@ -113,7 +113,7 @@ _Noreturn void pm_control_syscall_fail(
 }
 
 enum pm_control_output_error pm_control_syscall_prepare_output(
-    const struct micros_pm_control_syscall_runtime *runtime,
+    const struct pm_control_syscall_runtime *runtime,
     uint64_t user_address,
     struct pm_control_output_plan *plan
 )
@@ -126,9 +126,9 @@ enum pm_control_output_error pm_control_syscall_prepare_output(
     );
 }
 
-static enum micros_syscall_return handle_reserve(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_reserve(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_reserve_plan reserve;
@@ -181,9 +181,9 @@ static enum micros_syscall_return handle_reserve(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return handle_abort_reserved(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_abort_reserved(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_abort_plan abort;
@@ -223,14 +223,14 @@ static enum micros_syscall_return handle_abort_reserved(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return handle_activation(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_activation(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_activate_plan activate;
     enum pm_control_error control_error;
-    uint64_t rq_mask = micros_smp_online_slot_mask();
+    uint64_t rq_mask = smp_online_slot_mask();
 
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
@@ -271,9 +271,9 @@ static enum micros_syscall_return handle_activation(
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
-static enum micros_syscall_return dispatch_command(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return dispatch_command(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     switch (request->command) {
@@ -320,15 +320,15 @@ static enum micros_syscall_return dispatch_command(
     }
 }
 
-enum micros_syscall_return pm_control_handle_captured_user_ecall(
+enum syscall_return pm_control_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
-    struct micros_pm_control_request request;
-    struct micros_pm_control_syscall_runtime runtime;
+    struct pm_control_request request;
+    struct pm_control_syscall_runtime runtime;
     enum pm_control_authority_result authority;
 
     runtime.hart = hart;
@@ -377,7 +377,7 @@ enum micros_syscall_return pm_control_handle_captured_user_ecall(
         return pm_control_syscall_return_result(&runtime, SYSCALL_ABI_STATE);
     }
     {
-        enum micros_syscall_return ret = dispatch_command(&runtime, &request);
+        enum syscall_return ret = dispatch_command(&runtime, &request);
 
         smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return ret;

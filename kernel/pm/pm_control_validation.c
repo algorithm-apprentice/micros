@@ -23,14 +23,14 @@
 #define PM_USER_SSTATUS_SD (UINT64_C(1) << 63)
 #define PM_USER_SSTATUS_CONTROL_MASK \
     ( \
-        MICROS_RISCV_SSTATUS_SIE \
+        RISCV_SSTATUS_SIE \
         | RISCV_SSTATUS_SPIE \
         | RISCV_SSTATUS_SPP \
         | PM_USER_SSTATUS_UBE \
         | PM_USER_SSTATUS_VS \
         | PM_USER_SSTATUS_FS \
         | PM_USER_SSTATUS_XS \
-        | MICROS_RISCV_SSTATUS_SUM \
+        | RISCV_SSTATUS_SUM \
         | PM_USER_SSTATUS_MXR \
     )
 

@@ -15,10 +15,10 @@ bool ipc_ecall_core_test_finish_trap(
             fixture->data_physical + IPC_ECALL_TEST_CONTROL_OFFSET
         );
     const uint64_t control_mask =
-        MICROS_RISCV_SSTATUS_SIE
+        RISCV_SSTATUS_SIE
         | RISCV_SSTATUS_SPIE
         | RISCV_SSTATUS_SPP
-        | MICROS_RISCV_SSTATUS_SUM
+        | RISCV_SSTATUS_SUM
         | IPC_ECALL_TEST_SSTATUS_UBE
         | IPC_ECALL_TEST_SSTATUS_VS
         | IPC_ECALL_TEST_SSTATUS_FS
@@ -38,7 +38,7 @@ bool ipc_ecall_core_test_finish_trap(
         || frame->a7 != UINT64_MAX
         || frame->sepc
             != ipc_ecall_test_user_address_of(
-                micros_ipc_ecall_test_payload_done
+                ipc_ecall_test_payload_done
             )
     ) {
         return false;
@@ -61,9 +61,9 @@ bool ipc_ecall_core_test_finish_trap(
     ) {
         return false;
     }
-    frame->sp = micros_ipc_ecall_test_saved_sp;
+    frame->sp = ipc_ecall_test_saved_sp;
     frame->sepc =
-        (uintptr_t)micros_ipc_ecall_test_supervisor_resume;
+        (uintptr_t)ipc_ecall_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
     frame->sstatus |= RISCV_SSTATUS_SPP;
     return true;
@@ -132,7 +132,7 @@ static bool release_ecall_client_image_and_process(
     return true;
 }
 
-_Noreturn void micros_ipc_ecall_core_test_finish(void)
+_Noreturn void ipc_ecall_core_test_finish(void)
 {
     struct ipc_ecall_test_context *fixture = ipc_ecall_test_context_get();
     const struct micros_frame_ownership *ledger =

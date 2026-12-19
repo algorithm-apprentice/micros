@@ -47,7 +47,7 @@ preflight_selected_completion(
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return clear ? SCHEDULER_COMPLETION_OK : SCHEDULER_COMPLETION_INVARIANT;
     }
-    MICROS_IPC01_COMPLETION_BEGIN(selected);
+    IPC01_COMPLETION_BEGIN(selected);
     registry = ipc_runtime_registry();
     if (
         registry == NULL
@@ -61,7 +61,7 @@ preflight_selected_completion(
         )
     ) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
-        MICROS_IPC01_COMPLETION_END(false, 0, 0, 0);
+        IPC01_COMPLETION_END(false, 0, 0, 0);
         return SCHEDULER_COMPLETION_INVARIANT;
     }
     completion->pending = true;
@@ -77,7 +77,7 @@ preflight_selected_completion(
     );
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     if (completion->receive_buffer == 0) {
-        MICROS_IPC01_COMPLETION_END(true, completion->abi_result, 0, completion->message.reply_token);
+        IPC01_COMPLETION_END(true, completion->abi_result, 0, completion->message.reply_token);
         return SCHEDULER_COMPLETION_OK;
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
@@ -88,10 +88,10 @@ preflight_selected_completion(
     );
     smp_domain_lock_release(LOCK_DOMAIN_MM);
     if (buffer_error == IPC_BUFFER_ERROR_MESSAGE_FAULT) {
-        MICROS_IPC01_COMPLETION_END(false, 0, 0, 0);
+        IPC01_COMPLETION_END(false, 0, 0, 0);
         return SCHEDULER_COMPLETION_INVALID_BUFFER;
     }
-    MICROS_IPC01_COMPLETION_END(
+    IPC01_COMPLETION_END(
         buffer_error == IPC_BUFFER_OK, completion->abi_result,
         buffer_error == IPC_BUFFER_OK ? completion->buffer_plan.chunk_count : 0U,
         completion->message.reply_token
@@ -266,7 +266,7 @@ bool scheduler_runtime_preflight_completion(
                     selected,
                     fault_va,
                     user_sepc,
-                    MICROS_EXCEPTION_STORE_PAGE_FAULT
+                    EXCEPTION_STORE_PAGE_FAULT
                 )
             ) {
                 return false;
@@ -281,7 +281,7 @@ bool scheduler_runtime_preflight_completion(
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             if (
                 vm_dynamic_enqueue_pm_fault(
-                    owner, selected, MICROS_EXCEPTION_STORE_PAGE_FAULT
+                    owner, selected, EXCEPTION_STORE_PAGE_FAULT
                 )
             ) {
                 return false;

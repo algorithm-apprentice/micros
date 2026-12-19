@@ -10,17 +10,17 @@ static uint64_t startup_checks(void)
     __asm__ volatile("mv %0, gp" : "=r"(global_pointer));
     __asm__ volatile("mv %0, tp" : "=r"(thread_pointer));
     if (
-        micros_user_runtime_test_config.version
+        user_runtime_test_config.version
             != USER_RUNTIME_TEST_VERSION
-        || micros_user_runtime_test_config.role
+        || user_runtime_test_config.role
             < USER_RUNTIME_TEST_ROLE_CLIENT
-        || micros_user_runtime_test_config.role
+        || user_runtime_test_config.role
             > USER_RUNTIME_TEST_ROLE_PEER
-        || micros_user_runtime_test_config.client_endpoint
+        || user_runtime_test_config.client_endpoint
             == ENDPOINT_NONE
-        || micros_user_runtime_test_config.server_endpoint
+        || user_runtime_test_config.server_endpoint
             == ENDPOINT_NONE
-        || micros_user_runtime_test_config.peer_endpoint
+        || user_runtime_test_config.peer_endpoint
             == ENDPOINT_NONE
         || global_pointer != 0
         || thread_pointer != 0
@@ -59,7 +59,7 @@ void micros_service_main(void)
 
     if (
         failure == 0
-        && micros_user_runtime_test_config.role
+        && user_runtime_test_config.role
             == USER_RUNTIME_TEST_ROLE_SERVER
     ) {
         micros_user_runtime_test_probe_rodata(
@@ -68,11 +68,11 @@ void micros_service_main(void)
         );
     }
     if (failure == 0) {
-        micros_user_runtime_test_config.status |=
+        user_runtime_test_config.status |=
             USER_RUNTIME_TEST_STATUS_STARTUP
             | USER_RUNTIME_TEST_STATUS_STACK
             | USER_RUNTIME_TEST_STATUS_MEMORY;
-        switch (micros_user_runtime_test_config.role) {
+        switch (user_runtime_test_config.role) {
         case USER_RUNTIME_TEST_ROLE_CLIENT:
             failure = user_runtime_service_run_client();
             break;
@@ -87,5 +87,5 @@ void micros_service_main(void)
             break;
         }
     }
-    micros_user_runtime_test_config.failure = failure;
+    user_runtime_test_config.failure = failure;
 }

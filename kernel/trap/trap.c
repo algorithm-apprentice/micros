@@ -16,9 +16,9 @@ extern unsigned char __trap_stack_bottom[];
 extern unsigned char __trap_stack_top[];
 extern unsigned char __trap_emergency_stack_bottom[];
 extern unsigned char __trap_emergency_stack_top[];
-extern unsigned char micros_trap_entry[];
+extern unsigned char trap_entry[];
 
-void micros_riscv_trap_install(struct micros_hart *hart);
+void riscv_trap_install(struct micros_hart *hart);
 
 bool trap_install(void)
 {
@@ -38,11 +38,11 @@ bool trap_install(void)
     if (hart == NULL) {
         return false;
     }
-    micros_riscv_trap_install(hart);
+    riscv_trap_install(hart);
     return (
         trap_read_sscratch() == (uintptr_t)hart
         && trap_read_tp() == (uintptr_t)hart
-        && trap_read_stvec() == (uintptr_t)micros_trap_entry
+        && trap_read_stvec() == (uintptr_t)trap_entry
     );
 }
 
@@ -64,7 +64,7 @@ void micros_trap_dispatch(struct micros_trap_frame *frame)
             frame
         );
     }
-    cause_code = frame->scause & MICROS_SCAUSE_CODE_MASK;
+    cause_code = frame->scause & SCAUSE_CODE_MASK;
     interrupt_route = trap_interrupt_route_classify(
         (frame->sstatus & RISCV_SSTATUS_SPP) != 0,
         frame->scause
@@ -72,7 +72,7 @@ void micros_trap_dispatch(struct micros_trap_frame *frame)
     if (smp_is_active() && (frame->sstatus & RISCV_SSTATUS_SPP) == 0) {
         if (
             interrupt_route == TRAP_INTERRUPT_NONE
-            && cause_code == MICROS_EXCEPTION_USER_ECALL
+            && cause_code == EXCEPTION_USER_ECALL
             && (
                 thread_control_try_bkl_free_ecall(hart, frame)
                 || grant_try_bkl_free_ecall(hart, frame)
@@ -153,9 +153,9 @@ _Noreturn void micros_trap_nested_panic(
         || outer_frame->tp != poison_tp
         || (
             outer_frame->sstatus
-            & MICROS_RISCV_SSTATUS_SUM
+            & RISCV_SSTATUS_SUM
         ) == 0
-        || (trap_read_sstatus() & MICROS_RISCV_SSTATUS_SUM) != 0
+        || (trap_read_sstatus() & RISCV_SSTATUS_SUM) != 0
         || stack_probe < resolved->trap.emergency_stack_bottom
         || stack_probe >= resolved->trap.emergency_stack_top
         || trap_read_sscratch() != 0

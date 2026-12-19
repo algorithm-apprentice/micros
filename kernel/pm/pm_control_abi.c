@@ -6,7 +6,7 @@
 
 static enum syscall_abi_result decode_reservation_command(
     const struct syscall_arguments *arguments,
-    struct micros_pm_control_request *candidate
+    struct pm_control_request *candidate
 )
 {
     if (arguments->a0 == PM_CONTROL_RESERVE) {
@@ -41,7 +41,7 @@ static enum syscall_abi_result decode_reservation_command(
 
 static enum syscall_abi_result decode_execution_command(
     const struct syscall_arguments *arguments,
-    struct micros_pm_control_request *candidate
+    struct pm_control_request *candidate
 )
 {
     if (arguments->a0 == PM_CONTROL_PREPARE_EXECUTION) {
@@ -90,7 +90,7 @@ static enum syscall_abi_result decode_execution_command(
 
 static enum syscall_abi_result decode_exit_command(
     const struct syscall_arguments *arguments,
-    struct micros_pm_control_request *candidate
+    struct pm_control_request *candidate
 )
 {
     if (arguments->a0 == PM_CONTROL_EXIT_BEGIN) {
@@ -155,7 +155,7 @@ static enum syscall_abi_result decode_exit_command(
 
 static enum syscall_abi_result decode_exec_command(
     const struct syscall_arguments *arguments,
-    struct micros_pm_control_request *candidate
+    struct pm_control_request *candidate
 )
 {
     bool is_finish = arguments->a0 == PM_CONTROL_EXEC_FINISH;
@@ -185,7 +185,7 @@ static enum syscall_abi_result decode_exec_command(
 
 static enum syscall_abi_result decode_signal_command(
     const struct syscall_arguments *arguments,
-    struct micros_pm_control_request *candidate
+    struct pm_control_request *candidate
 )
 {
     if (
@@ -268,7 +268,7 @@ static enum syscall_abi_result decode_signal_command(
 
 static enum syscall_abi_result decode_timer_command(
     const struct syscall_arguments *arguments,
-    struct micros_pm_control_request *candidate
+    struct pm_control_request *candidate
 )
 {
     candidate->command = (uint32_t)arguments->a0;
@@ -305,7 +305,7 @@ static enum syscall_abi_result decode_timer_command(
 
 static enum syscall_abi_result decode_trace_command(
     const struct syscall_arguments *arguments,
-    struct micros_pm_control_request *candidate
+    struct pm_control_request *candidate
 )
 {
     if (
@@ -390,10 +390,10 @@ static enum syscall_abi_result decode_trace_command(
 
 enum syscall_abi_result pm_control_decode(
     const struct syscall_arguments *arguments,
-    struct micros_pm_control_request *request
+    struct pm_control_request *request
 )
 {
-    struct micros_pm_control_request candidate;
+    struct pm_control_request candidate;
     enum syscall_abi_result result;
 
     if (
@@ -405,7 +405,7 @@ enum syscall_abi_result pm_control_decode(
         )
         || !pm_control_pointer_is_aligned(
             request,
-            _Alignof(struct micros_pm_control_request)
+            _Alignof(struct pm_control_request)
         )
     ) {
         return SYSCALL_ABI_ARGUMENT;

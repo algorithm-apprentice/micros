@@ -7,10 +7,10 @@
 #include "micros/bootstrap.h"
 #include "tests/qemu/irq_routing_protocol.h"
 
-extern const struct micros_bootstrap_image
-    micros_irq_routing_test_images[MICROS_IRQ_TEST_SERVICE_COUNT];
+extern const struct bootstrap_image
+    irq_routing_test_images[IRQ_TEST_SERVICE_COUNT];
 extern const struct micros_bootstrap_manifest
-    micros_irq_routing_test_manifest;
-extern const uint64_t micros_irq_routing_test_report_address;
+    irq_routing_test_manifest;
+extern const uint64_t irq_routing_test_report_address;
 
 #endif

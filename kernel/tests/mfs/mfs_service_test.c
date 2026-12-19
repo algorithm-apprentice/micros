@@ -10,12 +10,12 @@
 #include "micros/panic.h"
 #include "tests/qemu/mfs_service_protocol.h"
 
-extern const struct micros_bootstrap_runtime_config micros_mfs_test_config;
-extern const uint64_t micros_mfs_service_test_report_address;
+extern const struct bootstrap_runtime_config mfs_test_config;
+extern const uint64_t mfs_service_test_report_address;
 
 _Noreturn void mfs_service_test_launch(void)
 {
-    bootstrap_runtime_launch(&micros_mfs_test_config);
+    bootstrap_runtime_launch(&mfs_test_config);
 }
 
 void mfs_service_test_handle_trap(struct micros_hart *hart, struct micros_trap_frame *frame)
@@ -29,15 +29,15 @@ void mfs_service_test_handle_trap(struct micros_hart *hart, struct micros_trap_f
     const struct vm_handoff_state *vm;
     struct micros_thread_handle current;
 
-    if (frame->scause != 3 || frame->sepc != micros_mfs_service_test_report_address) {
+    if (frame->scause != 3 || frame->sepc != mfs_service_test_report_address) {
         return;
     }
-    bootstrap = micros_bootstrap_runtime_state();
+    bootstrap = bootstrap_runtime_state();
     objects = kernel_object_runtime_registry();
     if (bootstrap == NULL || objects == NULL) {
         return;
     }
-    client = bootstrap_control_find_binding(bootstrap, MICROS_MFS_TEST_CLIENT);
+    client = bootstrap_control_find_binding(bootstrap, MFS_TEST_CLIENT);
     if (client == NULL || hart_current_thread(objects, kernel_object_runtime_boot_hart_handle(),
             &current) != KERNEL_OBJECT_OK || current.slot != client->thread.slot
         || current.generation != client->thread.generation) {

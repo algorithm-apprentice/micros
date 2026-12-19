@@ -52,7 +52,7 @@ static struct platform_uart active_uart = {
     .clock_frequency = 0U,
 };
 
-static struct micros_uart_console_state uart_console_state = {
+static struct uart_console_state uart_console_state = {
     .initialization_magic =
         UART_CONSOLE_INITIALIZATION_MAGIC,
     .owner = UART_CONSOLE_OWNER_EARLY,
@@ -148,7 +148,7 @@ static void uart_write_character(char character)
     } else {
         while (MICROS_TEST_WORK_COMPARE(
             "terminal-thre-poll", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC,
-            (MICROS_TERMINAL_TEST_LSR(
+            (TERMINAL_TEST_LSR(
                  PANIC_TRACE_TEST_LSR((uint8_t)uart_ns_read(UART_LSR)), false
              ) & UART_LSR_THR_EMPTY) == 0
         )) {
@@ -162,7 +162,7 @@ static void uart_write_character(char character)
     panic_trace_test_thr();
 #endif
 #ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
-    micros_terminal_test_thr();
+    terminal_test_thr();
 #endif
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
     diagnostic_test_observe_thr();
@@ -319,7 +319,7 @@ bool uart_panic_seize(void)
     panic_trace_test_seizure();
 #endif
 #ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
-    micros_terminal_test_seizure();
+    terminal_test_seizure();
 #endif
     (void)riscv_irq_save();
     riscv_external_interrupt_disable();
@@ -375,7 +375,7 @@ void uart_flush(void)
     }
     while (MICROS_TEST_WORK_COMPARE(
         "terminal-temt-poll", MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC,
-        (MICROS_TERMINAL_TEST_LSR((uint8_t)uart_ns_read(UART_LSR), true)
+        (TERMINAL_TEST_LSR((uint8_t)uart_ns_read(UART_LSR), true)
             & UART_LSR_TRANSMITTER_EMPTY) == 0
     )) {
         if (++failed == UINT32_C(100000)) {
@@ -443,7 +443,7 @@ bool uart_console_handoff_is_quiesced(void)
 }
 
 #ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
-void micros_terminal_test_corrupt_console(void)
+void terminal_test_corrupt_console(void)
 {
     uart_console_state.initialization_magic ^= UINT64_C(1);
 }

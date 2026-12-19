@@ -48,7 +48,7 @@ static const uint32_t page_permissions[HANDOFF_PAGE_COUNT] = {
 };
 
 bool handoff_test_setup_runtime(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = 1;
@@ -81,7 +81,7 @@ bool handoff_test_setup_runtime(
     return true;
 }
 static bool create_reserved_processes(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     size_t process_index;
@@ -104,7 +104,7 @@ static bool create_reserved_processes(
 }
 
 static bool create_live_processes(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     size_t process_index;
@@ -181,7 +181,7 @@ static bool create_live_processes(
 }
 
 static bool prepare_tty_bootstrap_fixture(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     if (
@@ -272,7 +272,7 @@ static bool prepare_tty_bootstrap_fixture(
 }
 
 static bool create_empty_process(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     if (
@@ -289,7 +289,7 @@ static bool create_empty_process(
 }
 
 bool handoff_test_setup_processes(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = 2;
@@ -302,14 +302,14 @@ bool handoff_test_setup_processes(
     );
 }
 bool handoff_test_setup_execution_and_grants(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     size_t process_index;
     fixture->failure_stage = 3;
     fixture->payload_size =
-        (uintptr_t)micros_address_space_handoff_payload_end
-        - (uintptr_t)micros_address_space_handoff_payload_start;
+        (uintptr_t)address_space_handoff_payload_end
+        - (uintptr_t)address_space_handoff_payload_start;
     if (fixture->payload_size == 0 || fixture->payload_size > SV39_PAGE_SIZE) {
         return false;
     }
@@ -321,7 +321,7 @@ bool handoff_test_setup_execution_and_grants(
         handoff_test_prepare_context(fixture, &fixture->contexts[process_index], process_index);
         handoff_test_copy_bytes(fixture,
             micros_phys_to_virt(fixture->user_physical[process_index][0]),
-            micros_address_space_handoff_payload_start,
+            address_space_handoff_payload_start,
             fixture->payload_size
         );
         if (

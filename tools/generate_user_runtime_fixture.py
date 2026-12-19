@@ -12,7 +12,7 @@ from tools import check_user_elf
 
 
 FIXTURE_SYMBOLS = (
-    "micros_user_runtime_test_config",
+    "user_runtime_test_config",
     "micros_user_runtime_test_rodata",
     "micros_user_runtime_test_rodata_fault",
     "micros_user_runtime_test_rodata_resume",
@@ -81,8 +81,8 @@ def _validated_fixture_inputs(image):
         return matches[0]
 
     config_load = containing_load(
-        "micros_user_runtime_test_config",
-        symbols["micros_user_runtime_test_config"].size,
+        "user_runtime_test_config",
+        symbols["user_runtime_test_config"].size,
     )
     rodata_load = containing_load("micros_user_runtime_test_rodata", 8)
     text_symbols = (
@@ -129,8 +129,8 @@ def _append_segment_bytes(output, image, loads):
 def _append_image_record(output, image, symbols, loads):
     output.extend(
         (
-            "const struct micros_user_runtime_image",
-            "    micros_user_runtime_test_image = {",
+            "const struct user_runtime_image",
+            "    user_runtime_test_image = {",
             f"        .entry = UINT64_C(0x{image.header.entry:016x}),",
             f"        .segment_count = {len(loads)},",
             "        .segments = {",
@@ -150,7 +150,7 @@ def _append_image_record(output, image, symbols, loads):
             )
         )
     symbol_fields = (
-        ("config_address", "micros_user_runtime_test_config"),
+        ("config_address", "user_runtime_test_config"),
         ("rodata_address", "micros_user_runtime_test_rodata"),
         (
             "rodata_fault_address",

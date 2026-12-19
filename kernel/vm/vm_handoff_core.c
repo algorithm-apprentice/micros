@@ -880,7 +880,7 @@ enum vm_handoff_error vm_handoff_validate_selected(
     const struct vm_handoff_state *state
 )
 {
-    MICROS_VM01_WORK_HIT("vm01-kernel-selected", MICROS_WORK_OWNER_KERNEL_VM,
+    VM01_WORK_HIT("vm01-kernel-selected", MICROS_WORK_OWNER_KERNEL_VM,
                         MICROS_WORK_KIND_INDEX_PROBE, 1);
     const struct vm_kernel_mapping_record *record;
 
@@ -1031,7 +1031,7 @@ enum vm_handoff_error vm_handoff_state_validate(
     MICROS_TEST_WORK_HIT("boot02-vm-state", MICROS_WORK_OWNER_KERNEL_VM,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    MICROS_VM01_WORK_HIT("vm01-kernel-state", MICROS_WORK_OWNER_KERNEL_VM,
+    VM01_WORK_HIT("vm01-kernel-state", MICROS_WORK_OWNER_KERNEL_VM,
                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     size_t loading_slot;
     size_t frozen_slot;

@@ -55,7 +55,7 @@ _Noreturn void vm_server_run_scratch_preemption(struct vm_server_context *contex
     uint64_t transaction;
     uint64_t physical_address = 0;
     int driver_index = vm_server_find_service(
-        MICROS_VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID
+        VM_SCRATCH_PREEMPTION_DRIVER_SERVICE_ID
     );
 
     vm_server_clear_bytes(&request, sizeof(request));
@@ -121,7 +121,7 @@ _Noreturn void vm_server_run_scratch_preemption(struct vm_server_context *contex
         __builtin_trap();
     }
     *scratch = VM_SCRATCH_PREEMPTION_SENTINEL;
-    micros_vm_scratch_preemption_vm_hook(
+    vm_scratch_preemption_vm_hook(
         VM_SCRATCH_PREEMPTION_VM_HOOK_MAGIC
     );
     if (
@@ -139,7 +139,7 @@ _Noreturn void vm_server_run_scratch_preemption(struct vm_server_context *contex
     ) {
         __builtin_trap();
     }
-    micros_vm_scratch_preemption_stale_load(
+    vm_scratch_preemption_stale_load(
         VM_SCRATCH_VIRTUAL_ADDRESS
     );
 }

@@ -7,10 +7,10 @@
 
 #include "micros/sv39.h"
 
-enum micros_syscall_return vm_handoff_syscall_handle_load_begin(
+enum syscall_return vm_handoff_syscall_handle_load_begin(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     struct vm_handoff_state *state,
     const struct pm_control_state *pm,
     const struct vm_load_begin_request *request
@@ -97,7 +97,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_begin(
     return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_OK);
 }
 
-enum micros_syscall_return vm_handoff_syscall_handle_load_commit(
+enum syscall_return vm_handoff_syscall_handle_load_commit(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     struct vm_handoff_state *state,
@@ -129,7 +129,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_commit(
     return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_OK);
 }
 
-enum micros_syscall_return vm_handoff_syscall_handle_scratch_map(
+enum syscall_return vm_handoff_syscall_handle_scratch_map(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     struct vm_handoff_state *state,
@@ -190,7 +190,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_scratch_map(
     return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_OK);
 }
 
-enum micros_syscall_return vm_handoff_syscall_handle_scratch_commit(
+enum syscall_return vm_handoff_syscall_handle_scratch_commit(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     struct vm_handoff_state *state,

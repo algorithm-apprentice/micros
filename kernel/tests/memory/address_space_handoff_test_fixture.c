@@ -25,16 +25,16 @@
 #include "micros/user_address_space.h"
 #include "micros/user_execution.h"
 
-static struct micros_address_space_handoff_test_context test_context;
+static struct address_space_handoff_test_context test_context;
 
-struct micros_address_space_handoff_test_context *
-micros_address_space_handoff_test_context(void)
+struct address_space_handoff_test_context *
+address_space_handoff_test_context(void)
 {
     return &test_context;
 }
 
 void handoff_test_copy_bytes(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     void *destination, const void *source, size_t size
 )
 {
@@ -50,7 +50,7 @@ void handoff_test_copy_bytes(
 }
 
 bool handoff_test_bytes_equal(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     const void *left,
     const void *right,
     size_t size
@@ -71,7 +71,7 @@ bool handoff_test_bytes_equal(
 }
 
 void handoff_test_fill_bytes(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     void *storage, unsigned char value, size_t size
 )
 {
@@ -86,7 +86,7 @@ void handoff_test_fill_bytes(
 }
 
 uint64_t handoff_test_physical_for(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t process_index,
     uint64_t virtual_address
 )
@@ -112,7 +112,7 @@ uint64_t handoff_test_physical_for(
 }
 
 void handoff_test_write_pattern(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t process_index,
     uint64_t virtual_address,
     size_t length,
@@ -130,7 +130,7 @@ void handoff_test_write_pattern(
 }
 
 bool handoff_test_pattern_matches(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t process_index,
     uint64_t virtual_address,
     size_t length,
@@ -153,7 +153,7 @@ bool handoff_test_pattern_matches(
 }
 
 void handoff_test_write_virtual(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t process_index,
     uint64_t virtual_address,
     const void *source,
@@ -172,7 +172,7 @@ void handoff_test_write_virtual(
 }
 
 bool handoff_test_virtual_matches(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     size_t process_index,
     uint64_t virtual_address,
     const void *expected,
@@ -196,7 +196,7 @@ bool handoff_test_virtual_matches(
 }
 
 bool handoff_test_frame_index_for_physical(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     const struct micros_frame_ownership *ledger,
     uint64_t physical_address,
     uint64_t *frame_index
@@ -233,7 +233,7 @@ bool handoff_test_frame_index_for_physical(
 }
 
 uint64_t *handoff_test_leaf_pte_for(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     const struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     uint64_t virtual_address
@@ -292,7 +292,7 @@ uint64_t *handoff_test_leaf_pte_for(
 }
 
 void handoff_test_prepare_context(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     struct micros_user_context *context,
     size_t process_index
 )
@@ -313,8 +313,8 @@ void handoff_test_prepare_context(
     handoff_test_copy_bytes(fixture, context, words, sizeof(*context));
     context->sepc = TEST_CODE_ADDRESS
         + (
-            (uintptr_t)micros_address_space_handoff_payload_spin
-            - (uintptr_t)micros_address_space_handoff_payload_start
+            (uintptr_t)address_space_handoff_payload_spin
+            - (uintptr_t)address_space_handoff_payload_start
         );
     context->sp = TEST_STACK_ADDRESS + SV39_PAGE_SIZE;
     context->sstatus = 0;
@@ -329,7 +329,7 @@ static uint64_t handoff_test_read_satp(void)
 }
 
 uint64_t handoff_test_user_address_of(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     const unsigned char *symbol
 )
 {
@@ -338,7 +338,7 @@ uint64_t handoff_test_user_address_of(
     return TEST_CODE_ADDRESS
         + (
             (uintptr_t)symbol
-            - (uintptr_t)micros_address_space_handoff_payload_start
+            - (uintptr_t)address_space_handoff_payload_start
         );
 }
 
@@ -353,7 +353,7 @@ uint64_t handoff_test_abi_result(int64_t result)
 }
 
 size_t handoff_test_current_actor(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     const struct micros_hart *hart
 )
 {
@@ -379,7 +379,7 @@ size_t handoff_test_current_actor(
 }
 
 bool handoff_test_scheduler_state_valid(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     const struct micros_hart *hart,
     size_t actor,
     bool after_return
@@ -434,7 +434,7 @@ bool handoff_test_scheduler_state_valid(
 }
 
 bool handoff_test_syscall_mismatch(
-    struct micros_address_space_handoff_test_context *fixture,
+    struct address_space_handoff_test_context *fixture,
     uint64_t stage,
     size_t actor,
     enum handoff_syscall_command command,

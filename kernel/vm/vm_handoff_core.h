@@ -14,13 +14,13 @@
 
 struct micros_frame_ownership;
 
-enum micros_vm_handoff_phase {
+enum vm_handoff_phase {
     VM_HANDOFF_PHASE_UNINITIALIZED = 0,
     VM_HANDOFF_PHASE_PREPARED,
     VM_HANDOFF_PHASE_HANDED_OFF,
 };
 
-struct micros_vm_handoff_request {
+struct vm_handoff_request {
     uint32_t command;
     uint32_t version;
     uint16_t managed_range_count;
@@ -251,7 +251,7 @@ struct vm_fault_record {
 
 struct vm_handoff_state {
     uint64_t initialization_magic;
-    enum micros_vm_handoff_phase phase;
+    enum vm_handoff_phase phase;
     uint32_t service_id;
     uint32_t endpoint;
     uint32_t image_id;
@@ -297,7 +297,7 @@ enum vm_self_fault_action {
 
 enum syscall_abi_result vm_handoff_decode(
     const struct syscall_arguments *arguments,
-    struct micros_vm_handoff_request *request
+    struct vm_handoff_request *request
 );
 
 enum syscall_abi_result vm_handoff_decode_command(
@@ -381,7 +381,7 @@ enum vm_handoff_error vm_handoff_state_validate(
 
 bool vm_handoff_summary_matches(
     const struct vm_handoff_state *state,
-    const struct micros_vm_handoff_request *request
+    const struct vm_handoff_request *request
 );
 
 void vm_handoff_commit_prevalidated(

@@ -264,13 +264,13 @@ static bool init_shell_live_roots_valid(
 bool init_shell_test_runtime_valid(void)
 {
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     const struct micros_kernel_objects *objects =
         kernel_object_runtime_registry();
     const struct micros_endpoint_registry *endpoints =
         ipc_runtime_registry();
-    const struct micros_tty_handoff_runtime_state *tty =
-        micros_tty_handoff_runtime_state();
+    const struct tty_handoff_runtime_state *tty =
+        tty_handoff_runtime_state();
     size_t index;
 
     if (
@@ -299,7 +299,7 @@ bool init_shell_test_runtime_valid(void)
             endpoints,
             objects
         ) != PM_CONTROL_OK
-        || micros_tty_handoff_runtime_validate(
+        || tty_handoff_runtime_validate(
             bootstrap,
             endpoints,
             objects

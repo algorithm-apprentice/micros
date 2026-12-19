@@ -27,10 +27,10 @@ static bool vm_handoff_command_is_known(uint32_t command)
 
 enum syscall_abi_result vm_handoff_decode(
     const struct syscall_arguments *arguments,
-    struct micros_vm_handoff_request *request
+    struct vm_handoff_request *request
 )
 {
-    struct micros_vm_handoff_request candidate;
+    struct vm_handoff_request candidate;
     uint32_t packed_counts;
     uint32_t command;
 
@@ -43,7 +43,7 @@ enum syscall_abi_result vm_handoff_decode(
         )
         || !vm_handoff_pointer_is_aligned(
             request,
-            _Alignof(struct micros_vm_handoff_request)
+            _Alignof(struct vm_handoff_request)
         )
     ) {
         return SYSCALL_ABI_ARGUMENT;

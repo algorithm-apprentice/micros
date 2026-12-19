@@ -17,7 +17,7 @@
 #include "micros/scheduler.h"
 #endif
 
-static struct micros_irq_router irq_router;
+static struct irq_router irq_router;
 static bool irq_runtime_initialized;
 static uint32_t irq_affinity_rr_cursor;
 
@@ -48,7 +48,7 @@ static bool rt_plic_unmask(void *ctx, uint32_t source)
 static bool rt_plic_complete(void *ctx, uint32_t source)
 {
     (void)ctx;
-    return micros_plic_complete(source);
+    return plic_complete(source);
 }
 
 static void rt_sync_external_enable(void *ctx)
@@ -81,7 +81,7 @@ static bool rt_notify_endpoint(
         return false;
     }
     {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
@@ -103,13 +103,13 @@ static bool rt_notify_endpoint(
 
 static bool rt_source_reserved_by_tty(void *ctx, uint32_t source)
 {
-    const struct micros_tty_handoff_runtime_state *tty;
+    const struct tty_handoff_runtime_state *tty;
 
     (void)ctx;
     if (source != platform_uart_irq_source()) {
         return false;
     }
-    tty = micros_tty_handoff_runtime_state();
+    tty = tty_handoff_runtime_state();
     return tty != NULL
         && tty->service_id == TTY_SERVICE_ID
         && tty->handoff.console_phase != TTY_CONSOLE_PANIC;
@@ -121,7 +121,7 @@ static bool rt_hart_is_online(uint64_t hart_id)
         return hart_id == platform_plic_target_hart_id();
     }
     return hart_id < 64U
-        && (micros_smp_online_hart_id_mask() & (UINT64_C(1) << (unsigned int)hart_id)) != 0U;
+        && (smp_online_hart_id_mask() & (UINT64_C(1) << (unsigned int)hart_id)) != 0U;
 }
 
 static bool rt_plic_set_affinity(
@@ -203,7 +203,7 @@ void irq_runtime_initialize(void)
     irq_runtime_initialized = true;
 }
 
-struct micros_irq_router *irq_runtime_router(void)
+struct irq_router *irq_runtime_router(void)
 {
     return irq_runtime_initialized ? &irq_router : NULL;
 }

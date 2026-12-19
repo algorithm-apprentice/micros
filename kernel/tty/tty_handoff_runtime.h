@@ -4,7 +4,7 @@
 #include "kernel/boot/bootstrap_control_internal.h"
 #include "kernel/tty/tty_handoff_core.h"
 
-struct micros_tty_handoff_runtime_state {
+struct tty_handoff_runtime_state {
     uint32_t service_id;
     endpoint_t endpoint;
     uint32_t image_id;
@@ -40,10 +40,10 @@ void tty_handoff_runtime_rotate_identity(
     endpoint_t endpoint
 );
 
-const struct micros_tty_handoff_runtime_state *
-micros_tty_handoff_runtime_state(void);
+const struct tty_handoff_runtime_state *
+tty_handoff_runtime_state(void);
 
-struct micros_tty_handoff_runtime_state *
+struct tty_handoff_runtime_state *
 tty_handoff_runtime_authoritative_state(void);
 
 enum tty_handoff_error tty_handoff_runtime_begin(
@@ -139,7 +139,7 @@ tty_handoff_runtime_device_authority(
     struct tty_device_authority *authority
 );
 
-enum tty_handoff_error micros_tty_handoff_runtime_validate(
+enum tty_handoff_error tty_handoff_runtime_validate(
     const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects

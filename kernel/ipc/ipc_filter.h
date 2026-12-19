@@ -78,7 +78,7 @@ bool ipc_filter_allows(
     uint32_t message_type
 );
 
-/* Endpoint validator callback matching micros_endpoint_message_filter_fn. */
+/* Endpoint validator callback matching endpoint_message_filter_fn. */
 bool ipc_filter_endpoint_predicate(
     const void *context,
     uint16_t receiver_slot,

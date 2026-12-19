@@ -1,6 +1,6 @@
 #include "kernel/tests/memory/frame_ownership_test_internal.h"
 
-static struct micros_frame_ownership_test_context test_context;
+static struct frame_ownership_test_context test_context;
 
 void frame_ownership_test_copy_bytes(
     void *destination,
@@ -35,14 +35,14 @@ bool frame_ownership_test_bytes_equal(
     return true;
 }
 
-struct micros_frame_ownership_test_context *
-micros_frame_ownership_test_context(void)
+struct frame_ownership_test_context *
+frame_ownership_test_context(void)
 {
     return &test_context;
 }
 
 bool frame_ownership_test_snapshot_runtime_state(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     if (
@@ -72,7 +72,7 @@ bool frame_ownership_test_snapshot_runtime_state(
 }
 
 bool frame_ownership_test_runtime_state_matches_snapshot(
-    const struct micros_frame_ownership_test_context *context
+    const struct frame_ownership_test_context *context
 )
 {
     return (
@@ -98,7 +98,7 @@ bool frame_ownership_test_runtime_state_matches_snapshot(
     );
 }
 
-bool micros_frame_ownership_test_owners_equal(
+bool frame_ownership_test_owners_equal(
     struct frame_owner left,
     struct frame_owner right
 )
@@ -167,7 +167,7 @@ bool frame_ownership_test_frame_state_matches(
         ledger == NULL
         || expected_counts == NULL
         || frame_index >= ledger->managed_frame_count
-        || !micros_frame_ownership_test_owners_equal(
+        || !frame_ownership_test_owners_equal(
             ledger->owners[frame_index],
             expected_owner
         )

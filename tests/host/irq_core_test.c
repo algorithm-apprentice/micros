@@ -21,8 +21,8 @@
 struct irq_test_env {
     struct micros_kernel_objects objects;
     struct micros_endpoint_registry registry;
-    struct micros_irq_router router;
-    struct micros_plic_controller plic;
+    struct irq_router router;
+    struct plic_controller plic;
     uint32_t plic_priorities[32];
     uint32_t plic_enable;
     uint32_t plic_threshold;
@@ -815,8 +815,8 @@ static bool test_randomized_irq_model(void)
 struct irq_smp_env {
     struct micros_kernel_objects objects;
     struct micros_endpoint_registry registry;
-    struct micros_irq_router router;
-    struct micros_plic_controller plic;
+    struct irq_router router;
+    struct plic_controller plic;
     uint32_t plic_priorities[32];
     uint32_t plic_enable[4][1];
     uint32_t plic_threshold[4];

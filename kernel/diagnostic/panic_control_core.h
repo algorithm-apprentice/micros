@@ -21,11 +21,11 @@ enum panic_reset_result {
     PANIC_RESET_INVARIANT = 2,
 };
 
-struct micros_panic_control {
+struct panic_control {
     uint32_t phase;
 };
 
-enum panic_enter_result panic_control_enter(struct micros_panic_control *control);
-enum panic_reset_result panic_control_request_reset(struct micros_panic_control *control);
+enum panic_enter_result panic_control_enter(struct panic_control *control);
+enum panic_reset_result panic_control_request_reset(struct panic_control *control);
 
 #endif

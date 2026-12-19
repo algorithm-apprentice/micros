@@ -9,7 +9,7 @@
 #include "micros/kernel_object_runtime.h"
 #include "micros/frame_ownership_runtime.h"
 
-struct micros_frame_ownership_test_context {
+struct frame_ownership_test_context {
     struct micros_frame_ownership ownership_state_snapshot;
     struct micros_frame_allocator allocator_state_snapshot;
     struct micros_kernel_objects object_state_snapshot;
@@ -44,8 +44,8 @@ struct micros_frame_ownership_test_context {
     uint64_t unchanged;
 };
 
-struct micros_frame_ownership_test_context *
-micros_frame_ownership_test_context(void);
+struct frame_ownership_test_context *
+frame_ownership_test_context(void);
 
 void frame_ownership_test_copy_bytes(
     void *destination,
@@ -60,14 +60,14 @@ bool frame_ownership_test_bytes_equal(
 );
 
 bool frame_ownership_test_snapshot_runtime_state(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 );
 
 bool frame_ownership_test_runtime_state_matches_snapshot(
-    const struct micros_frame_ownership_test_context *context
+    const struct frame_ownership_test_context *context
 );
 
-bool micros_frame_ownership_test_owners_equal(
+bool frame_ownership_test_owners_equal(
     struct frame_owner left,
     struct frame_owner right
 );
@@ -88,51 +88,51 @@ bool frame_ownership_test_frame_state_matches(
 );
 
 bool frame_ownership_test_prepare_runtime_baseline(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 );
 
 bool frame_ownership_test_prepare_process_generations(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 );
 
 bool frame_ownership_test_prepare_owner_records(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 );
 
 bool frame_ownership_test_allocate_owned_frames(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 );
 
 bool frame_ownership_test_verify_bootstrap_rejections(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 );
 
 bool frame_ownership_test_verify_owner_lookups(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 );
 
 bool frame_ownership_test_verify_registry_mismatch_rejections(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 );
 
 bool frame_ownership_test_verify_handoff_rejections(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 );
 
 bool frame_ownership_test_commit_handoff(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 );
 
 bool frame_ownership_test_verify_handoff_state(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 );
 
 bool frame_ownership_test_verify_sealed_rejections(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 );
 
 bool frame_ownership_test_verify_final_state(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 );
 
 #endif

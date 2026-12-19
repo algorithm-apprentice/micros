@@ -4,7 +4,7 @@
 #include "arch/riscv64/platform.h"
 #include "kernel/diagnostic/panic_control_core.h"
 
-static struct micros_panic_control panic_control;
+static struct panic_control panic_control;
 static uintptr_t panic_owner_token;
 
 bool panic_claim_first(void)

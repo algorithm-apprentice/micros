@@ -9,7 +9,7 @@
 #include "kernel/tests/execution/user_execution_test_internal.h"
 #include "micros/scheduler.h"
 
-_Noreturn void micros_user_execution_test_enter_production(
+_Noreturn void user_execution_test_enter_production(
     uint64_t thread_slot,
     uint64_t thread_generation
 )
@@ -30,12 +30,12 @@ static bool supervisor_return_is_valid(
         context->test_state
             == USER_EXECUTION_TEST_SUPERVISOR
         && (
-            micros_user_execution_test_immediate_status
-            & MICROS_RISCV_SSTATUS_SIE
+            user_execution_test_immediate_status
+            & RISCV_SSTATUS_SIE
         ) == 0
         && user_execution_test_bytes_equal(
-            micros_user_execution_test_saved_state,
-            micros_user_execution_test_restored_state,
+            user_execution_test_saved_state,
+            user_execution_test_restored_state,
             sizeof(uint64_t) * 17
         )
     );
@@ -102,7 +102,7 @@ _Noreturn void user_execution_runtime_run_self_test(void)
         fail_setup(saved_status);
     }
     context->test_state = USER_EXECUTION_TEST_KERNEL_FAULT;
-    micros_user_execution_test_enter(
+    user_execution_test_enter(
         context->test_thread.slot,
         context->test_thread.generation
     );

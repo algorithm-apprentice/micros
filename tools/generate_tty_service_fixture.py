@@ -25,7 +25,7 @@ def _append_tty_manifest(
             "};",
             "",
             "const struct micros_bootstrap_manifest",
-            "    micros_tty_service_test_manifest = {",
+            "    tty_service_test_manifest = {",
             "        .header = {",
             "            .magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC,",
             "            .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,",
@@ -33,14 +33,14 @@ def _append_tty_manifest(
             "            .entry_size = MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
             "            .entry_capacity = MICROS_BOOTSTRAP_SERVICE_CAPACITY,",
             "            .entry_count = "
-            "MICROS_TTY_HANDOFF_TEST_SERVICE_COUNT,",
+            "TTY_HANDOFF_TEST_SERVICE_COUNT,",
             f"            .total_user_page_limit = {total_limit},",
             "            .manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE,",
             "        },",
             "        .entries = {",
             "            {",
             "                .service_id = "
-            "MICROS_TTY_HANDOFF_TEST_VFS_SERVICE_ID,",
+            "TTY_HANDOFF_TEST_VFS_SERVICE_ID,",
             "                .image_id = 105,",
             "                .process_slot = 4,",
             "                .stack_page_count = 1,",
@@ -49,14 +49,14 @@ def _append_tty_manifest(
             '                .profile_name = "VFS",',
             "                .prerequisites = "
             "UINT64_C(1) << "
-            "(MICROS_TTY_HANDOFF_TEST_TTY_SERVICE_ID - 1),",
+            "(TTY_HANDOFF_TEST_TTY_SERVICE_ID - 1),",
             "                .ready_timeout_counter_ticks = "
             "MICROS_TTY_HANDOFF_TEST_READY_TIMEOUT,",
             f"                .user_page_limit = {vfs_limit},",
             "            },",
             "            {",
             "                .service_id = "
-            "MICROS_TTY_HANDOFF_TEST_LAUNCHER_SERVICE_ID,",
+            "TTY_HANDOFF_TEST_LAUNCHER_SERVICE_ID,",
             "                .image_id = 101,",
             "                .process_slot = 0,",
             "                .stack_page_count = 1,",
@@ -70,7 +70,7 @@ def _append_tty_manifest(
             "            },",
             "            {",
             "                .service_id = "
-            "MICROS_TTY_HANDOFF_TEST_TTY_SERVICE_ID,",
+            "TTY_HANDOFF_TEST_TTY_SERVICE_ID,",
             "                .image_id = 104,",
             "                .process_slot = 3,",
             "                .stack_page_count = 1,",
@@ -79,7 +79,7 @@ def _append_tty_manifest(
             '                .profile_name = "TTY",',
             "                .prerequisites = "
             "UINT64_C(1) << "
-            "(MICROS_TTY_HANDOFF_TEST_PM_SERVICE_ID - 1),",
+            "(TTY_HANDOFF_TEST_PM_SERVICE_ID - 1),",
             "                .ready_timeout_counter_ticks = "
             "MICROS_TTY_HANDOFF_TEST_READY_TIMEOUT,",
             f"                .user_page_limit = {tty_limit},",
@@ -94,7 +94,7 @@ def _append_tty_manifest(
             "            },",
             "            {",
             "                .service_id = "
-            "MICROS_TTY_HANDOFF_TEST_PM_SERVICE_ID,",
+            "TTY_HANDOFF_TEST_PM_SERVICE_ID,",
             "                .image_id = 103,",
             "                .process_slot = 2,",
             "                .stack_page_count = 1,",
@@ -103,7 +103,7 @@ def _append_tty_manifest(
             '                .profile_name = "PM",',
             "                .prerequisites = "
             "UINT64_C(1) << "
-            "(MICROS_TTY_HANDOFF_TEST_VM_SERVICE_ID - 1),",
+            "(TTY_HANDOFF_TEST_VM_SERVICE_ID - 1),",
             "                .ready_timeout_counter_ticks = "
             "MICROS_TTY_HANDOFF_TEST_READY_TIMEOUT,",
             f"                .user_page_limit = {pm_limit},",
@@ -111,7 +111,7 @@ def _append_tty_manifest(
             "            },",
             "            {",
             "                .service_id = "
-            "MICROS_TTY_HANDOFF_TEST_VM_SERVICE_ID,",
+            "TTY_HANDOFF_TEST_VM_SERVICE_ID,",
             "                .image_id = 102,",
             "                .process_slot = 1,",
             "                .stack_page_count = 1,",
@@ -127,7 +127,7 @@ def _append_tty_manifest(
             "        },",
             "    };",
             "",
-            "const uint64_t micros_tty_service_test_report_address =",
+            "const uint64_t tty_service_test_report_address =",
             "    UINT64_C("
             f"0x{vfs['symbols'][REPORT_SYMBOL].value:016x}"
             ");",
@@ -205,9 +205,9 @@ def render_fixture(
         )
     output.extend(
         (
-            "const struct micros_bootstrap_image",
-            "    micros_tty_service_test_images[",
-            "        MICROS_TTY_HANDOFF_TEST_SERVICE_COUNT",
+            "const struct bootstrap_image",
+            "    tty_service_test_images[",
+            "        TTY_HANDOFF_TEST_SERVICE_COUNT",
             "    ] = {",
         )
     )

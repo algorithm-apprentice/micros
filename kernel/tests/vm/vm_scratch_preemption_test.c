@@ -27,13 +27,13 @@ bool vm_scratch_preemption_test_before_user_timer(
     struct vm_scratch_preemption_test_context *context =
         vm_scratch_test_context_get();
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     const struct bootstrap_binding *vm =
         bootstrap == NULL
             ? NULL
             : bootstrap_control_find_binding(
                 bootstrap,
-                MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
+                VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
             );
 
     if (context->test_phase != SCRATCH_PREEMPTION_WAITING_TIMER) {
@@ -43,13 +43,13 @@ bool vm_scratch_preemption_test_before_user_timer(
         !vm_scratch_test_current_is(hart, vm)
         || frame == NULL
         || frame->sepc
-            != micros_vm_scratch_preemption_vm_hook_spin_address
+            != vm_scratch_preemption_vm_hook_spin_address
         || context->timer_observed
     ) {
         return false;
     }
     frame->sepc =
-        micros_vm_scratch_preemption_vm_hook_resume_address;
+        vm_scratch_preemption_vm_hook_resume_address;
     context->timer_observed = true;
     return true;
 }
@@ -62,7 +62,7 @@ bool vm_scratch_preemption_test_after_user_timer(
     struct vm_scratch_preemption_test_context *context =
         vm_scratch_test_context_get();
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     const struct micros_kernel_objects *objects =
         kernel_object_runtime_registry();
     const struct bootstrap_binding *peer =
@@ -70,7 +70,7 @@ bool vm_scratch_preemption_test_after_user_timer(
             ? NULL
             : bootstrap_control_find_binding(
                 bootstrap,
-                MICROS_VM_SCRATCH_PREEMPTION_PM_SERVICE_ID
+                VM_SCRATCH_PREEMPTION_PM_SERVICE_ID
             );
 
     if (context->test_phase != SCRATCH_PREEMPTION_WAITING_TIMER) {
@@ -83,7 +83,7 @@ bool vm_scratch_preemption_test_after_user_timer(
         || objects == NULL
         || !vm_scratch_test_current_is(hart, peer)
         || frame->sepc
-            != micros_vm_scratch_preemption_peer_hold_resume_address
+            != vm_scratch_preemption_peer_hold_resume_address
         || vm_scratch_test_read_satp()
             != vm_scratch_test_expected_satp(
                 objects->processes[peer->process.slot]
@@ -99,13 +99,13 @@ bool vm_scratch_preemption_test_after_user_timer(
 bool vm_scratch_preemption_test_after_syscall_return(
     const struct micros_hart *hart,
     const struct micros_trap_frame *frame,
-    enum micros_syscall_return syscall_return
+    enum syscall_return syscall_return
 )
 {
     struct vm_scratch_preemption_test_context *context =
         vm_scratch_test_context_get();
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     const struct vm_handoff_state *handoff =
         vm_handoff_runtime_state();
     const struct micros_kernel_objects *objects =
@@ -115,7 +115,7 @@ bool vm_scratch_preemption_test_after_syscall_return(
             ? NULL
             : bootstrap_control_find_binding(
                 bootstrap,
-                MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
+                VM_SCRATCH_PREEMPTION_VM_SERVICE_ID
             );
     const struct vm_kernel_mapping_record *record;
 

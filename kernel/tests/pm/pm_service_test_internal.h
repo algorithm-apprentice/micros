@@ -5,6 +5,6 @@
 #include "kernel/tests/pm/pm_service_test.h"
 #include "kernel/tests/pm/pm_service_test_fixture.h"
 
-extern const struct micros_bootstrap_runtime_config pm_service_test_runtime_config;
+extern const struct bootstrap_runtime_config pm_service_test_runtime_config;
 
 #endif

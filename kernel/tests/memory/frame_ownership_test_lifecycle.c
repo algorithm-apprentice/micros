@@ -1,7 +1,7 @@
 #include "kernel/tests/memory/frame_ownership_test_internal.h"
 
 bool frame_ownership_test_prepare_runtime_baseline(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     context->objects = kernel_object_runtime_test_registry();
@@ -30,7 +30,7 @@ bool frame_ownership_test_prepare_runtime_baseline(
 }
 
 bool frame_ownership_test_prepare_process_generations(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     if (
@@ -97,7 +97,7 @@ bool frame_ownership_test_prepare_process_generations(
 }
 
 bool frame_ownership_test_prepare_owner_records(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     return (
@@ -130,7 +130,7 @@ bool frame_ownership_test_prepare_owner_records(
 }
 
 bool frame_ownership_test_allocate_owned_frames(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     if (
@@ -178,7 +178,7 @@ bool frame_ownership_test_allocate_owned_frames(
 }
 
 bool frame_ownership_test_verify_bootstrap_rejections(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     return (
@@ -202,7 +202,7 @@ bool frame_ownership_test_verify_bootstrap_rejections(
 }
 
 bool frame_ownership_test_verify_owner_lookups(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     return (
@@ -211,7 +211,7 @@ bool frame_ownership_test_verify_owner_lookups(
             context->replacement_table_frame,
             &context->observed
         ) == FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_test_owners_equal(
+        && frame_ownership_test_owners_equal(
             context->observed,
             context->replacement_table
         )
@@ -220,7 +220,7 @@ bool frame_ownership_test_verify_owner_lookups(
             context->replacement_user_frame,
             &context->observed
         ) == FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_test_owners_equal(
+        && frame_ownership_test_owners_equal(
             context->observed,
             context->replacement_user
         )
@@ -229,7 +229,7 @@ bool frame_ownership_test_verify_owner_lookups(
             context->second_table_frame,
             &context->observed
         ) == FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_test_owners_equal(
+        && frame_ownership_test_owners_equal(
             context->observed,
             context->second_table
         )
@@ -238,7 +238,7 @@ bool frame_ownership_test_verify_owner_lookups(
             context->second_user_frame,
             &context->observed
         ) == FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_test_owners_equal(
+        && frame_ownership_test_owners_equal(
             context->observed,
             context->second_user
         )
@@ -246,7 +246,7 @@ bool frame_ownership_test_verify_owner_lookups(
 }
 
 static bool substitute_objects_match_snapshot(
-    const struct micros_frame_ownership_test_context *context
+    const struct frame_ownership_test_context *context
 )
 {
     return frame_ownership_test_bytes_equal(
@@ -257,7 +257,7 @@ static bool substitute_objects_match_snapshot(
 }
 
 bool frame_ownership_test_verify_registry_mismatch_rejections(
-    struct micros_frame_ownership_test_context *context
+    struct frame_ownership_test_context *context
 )
 {
     frame_ownership_test_copy_bytes(

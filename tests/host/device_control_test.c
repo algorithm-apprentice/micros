@@ -104,7 +104,7 @@ static bool test_static_driver_mmio_and_dma(void)
         &state, &app_prof, app_proc, app_ep, UINT64_C(0x40010000), 2U, pas
     ) == SYSCALL_ABI_UNAUTHORIZED);
 
-    /* Static driver maps slot 0 -> deterministic first-fit VA == MICROS_DEVICE_MMIO_VA_BASE */
+    /* Static driver maps slot 0 -> deterministic first-fit VA == DEVICE_MMIO_VA_BASE */
     CHECK(device_core_prepare_mmio_map(
         &state, &blk_prof, blk_proc, blk_ep, &req, &slot, &va
     ) == SYSCALL_ABI_OK);

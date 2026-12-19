@@ -233,7 +233,7 @@ static bool check_child_mapping(void)
         || reply.result != VFS_RESULT_OK) {
         return false;
     }
-    micros_init_shell_report(MICROS_INIT_SHELL_REPORT_FILE_CHILD, micros_application_pid);
+    micros_init_shell_report(INIT_SHELL_REPORT_FILE_CHILD, micros_application_pid);
     return true;
 }
 

@@ -151,8 +151,8 @@ bool user_execution_test_install_payload(
         return false;
     }
     payload_size =
-        (uintptr_t)micros_user_execution_payload_end
-        - (uintptr_t)micros_user_execution_payload_start;
+        (uintptr_t)user_execution_payload_end
+        - (uintptr_t)user_execution_payload_start;
     if (
         payload_size == 0
         || payload_size > SV39_PAGE_SIZE
@@ -161,12 +161,12 @@ bool user_execution_test_install_payload(
     }
     user_execution_test_copy_bytes(
         micros_phys_to_virt(context->code_physical_address),
-        micros_user_execution_payload_start,
+        user_execution_payload_start,
         payload_size
     );
     user_execution_test_copy_bytes(
         micros_phys_to_virt(context->second_code_physical_address),
-        micros_user_execution_payload_start,
+        user_execution_payload_start,
         payload_size
     );
     __asm__ volatile("fence.i" : : : "memory");

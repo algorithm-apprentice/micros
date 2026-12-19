@@ -431,17 +431,17 @@ void micros_service_main(void)
     if (
         blk_client_data != UINT64_C(0x424c4b434c490001)
         || micros_bootstrap_service_config.service_id
-            != MICROS_BLK_TEST_CLIENT_SERVICE_ID
+            != BLK_TEST_CLIENT_SERVICE_ID
         || micros_bootstrap_service_config.service_count
-            != MICROS_BLK_TEST_SERVICE_COUNT
+            != BLK_TEST_SERVICE_COUNT
     ) {
         micros_blk_service_test_report(BLK_TEST_FAILURE_CONFIG, 1);
         __builtin_trap();
     }
     blk_ds_client.ds_endpoint = micros_bootstrap_service_config
-        .services[MICROS_BLK_TEST_DS_SERVICE_ID - 1].endpoint;
+        .services[BLK_TEST_DS_SERVICE_ID - 1].endpoint;
 
-    if (!ds_test_send_ready(MICROS_BLK_TEST_CLIENT_SERVICE_ID)) {
+    if (!ds_test_send_ready(BLK_TEST_CLIENT_SERVICE_ID)) {
         micros_blk_service_test_report(BLK_TEST_FAILURE_READY, 1);
         __builtin_trap();
     }
@@ -482,7 +482,7 @@ void micros_service_main(void)
         || ds_rep.result != DS_RESULT_OK
         || (endpoint_t)ds_rep.scalar_value
             != micros_bootstrap_service_config
-                .services[MICROS_BLK_TEST_BLK_SERVICE_ID - 1].endpoint
+                .services[BLK_TEST_BLK_SERVICE_ID - 1].endpoint
     ) {
         micros_blk_service_test_report(BLK_TEST_FAILURE_DISCOVERY, 1);
         __builtin_trap();

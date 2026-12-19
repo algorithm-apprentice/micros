@@ -137,22 +137,22 @@ bool vfs_validate_configuration(
         || micros_bootstrap_service_config.manifest_version
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
-            != MICROS_RAMFS_TEST_VFS_SERVICE_ID
+            != RAMFS_TEST_VFS_SERVICE_ID
         || micros_bootstrap_service_config.service_count
-            != MICROS_RAMFS_TEST_SERVICE_COUNT
+            != RAMFS_TEST_SERVICE_COUNT
         || micros_bootstrap_service_config.self_endpoint
             != micros_bootstrap_service_config.services[
-                MICROS_RAMFS_TEST_VFS_SERVICE_ID - 1
+                RAMFS_TEST_VFS_SERVICE_ID - 1
             ].endpoint
         || micros_bootstrap_service_config.launcher_endpoint
             != micros_bootstrap_service_config.services[
-                MICROS_RAMFS_TEST_LAUNCHER_SERVICE_ID - 1
+                RAMFS_TEST_LAUNCHER_SERVICE_ID - 1
             ].endpoint
         || micros_bootstrap_service_config.manifest_view_address != 0
     ) {
         return false;
     }
-    for (index = 0; index < MICROS_RAMFS_TEST_SERVICE_COUNT; ++index) {
+    for (index = 0; index < RAMFS_TEST_SERVICE_COUNT; ++index) {
         if (
             micros_bootstrap_service_config.services[index].service_id
                 != index + 1
@@ -183,10 +183,10 @@ bool vfs_validate_configuration(
         }
     }
     fixture->vfs_tty_endpoint = micros_bootstrap_service_config.services[
-        MICROS_RAMFS_TEST_TTY_SERVICE_ID - 1
+        RAMFS_TEST_TTY_SERVICE_ID - 1
     ].endpoint;
     fixture->vfs_ramfs_endpoint = micros_bootstrap_service_config.services[
-        MICROS_RAMFS_TEST_RAMFS_SERVICE_ID - 1
+        RAMFS_TEST_RAMFS_SERVICE_ID - 1
     ].endpoint;
     return true;
 }
@@ -203,7 +203,7 @@ bool vfs_send_ready(void)
     );
     vfs_write_u32_le(
         &message.payload[4],
-        MICROS_RAMFS_TEST_VFS_SERVICE_ID
+        RAMFS_TEST_VFS_SERVICE_ID
     );
     vfs_write_u32_le(
         &message.payload[8],
@@ -229,7 +229,7 @@ bool vfs_send_ready(void)
         && vfs_read_u32_le(&message.payload[0])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
         && vfs_read_u32_le(&message.payload[4])
-            == MICROS_RAMFS_TEST_VFS_SERVICE_ID
+            == RAMFS_TEST_VFS_SERVICE_ID
         && vfs_read_u32_le(&message.payload[8])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
         && vfs_read_u32_le(&message.payload[12]) == 0

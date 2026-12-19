@@ -26,14 +26,14 @@
 
 #define USER_SSTATUS_CONTROL_MASK \
     ( \
-        MICROS_RISCV_SSTATUS_SIE \
+        RISCV_SSTATUS_SIE \
         | RISCV_SSTATUS_SPIE \
         | RISCV_SSTATUS_SPP \
         | USER_SSTATUS_UBE \
         | USER_SSTATUS_VS \
         | USER_SSTATUS_FS \
         | USER_SSTATUS_XS \
-        | MICROS_RISCV_SSTATUS_SUM \
+        | RISCV_SSTATUS_SUM \
         | USER_SSTATUS_MXR \
     )
 

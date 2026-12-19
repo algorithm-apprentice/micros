@@ -41,7 +41,7 @@ static bool user_runtime_test_configurations_complete(
     size_t actor;
 
     for (actor = 0; actor < USER_RUNTIME_PROCESS_COUNT; ++actor) {
-        struct micros_user_runtime_test_config config;
+        struct user_runtime_test_config config;
 
         if (
             !user_runtime_test_read_configuration(runtime, actor, &config)
@@ -230,7 +230,7 @@ static bool user_runtime_test_scheduler_is_idle(
     return true;
 }
 
-_Noreturn void micros_user_runtime_test_finish(void)
+_Noreturn void user_runtime_test_finish(void)
 {
     struct user_runtime_test_context *runtime = user_runtime_test_state();
     const struct micros_frame_ownership *ledger =

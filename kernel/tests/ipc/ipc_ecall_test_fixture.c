@@ -21,9 +21,9 @@ const uint8_t ipc_ecall_test_profile_ids[IPC_ECALL_PROCESS_COUNT] = {
     2,
 };
 
-uintptr_t micros_ipc_ecall_test_saved_sp;
-uintptr_t micros_ipc_ecall_test_saved_gp;
-uintptr_t micros_ipc_ecall_test_saved_tp;
+uintptr_t ipc_ecall_test_saved_sp;
+uintptr_t ipc_ecall_test_saved_gp;
+uintptr_t ipc_ecall_test_saved_tp;
 static struct ipc_ecall_test_context test_context;
 
 struct ipc_ecall_test_context *ipc_ecall_test_context_get(void)
@@ -57,7 +57,7 @@ uint64_t ipc_ecall_test_user_address_of(const unsigned char *symbol)
     return IPC_ECALL_TEST_CODE_VIRTUAL_ADDRESS
         + (
             (uintptr_t)symbol
-            - (uintptr_t)micros_ipc_ecall_test_payload_start
+            - (uintptr_t)ipc_ecall_test_payload_start
         );
 }
 

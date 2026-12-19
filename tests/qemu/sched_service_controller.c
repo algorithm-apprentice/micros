@@ -139,21 +139,21 @@ void micros_service_main(void)
     if (
         controller_data_magic != UINT64_C(0x5343484354524c01)
         || micros_bootstrap_service_config.service_id
-            != MICROS_SCHED_TEST_CONTROLLER_SERVICE_ID
+            != SCHED_TEST_CONTROLLER_SERVICE_ID
         || micros_bootstrap_service_config.service_count
-            != MICROS_SCHED_TEST_SERVICE_COUNT
+            != SCHED_TEST_SERVICE_COUNT
     ) {
         micros_sched_service_test_report(SCHED_TEST_FAILURE_CONFIG, 1);
         __builtin_trap();
     }
     controller_ds_client.ds_endpoint = micros_bootstrap_service_config
-        .services[MICROS_SCHED_TEST_DS_SERVICE_ID - 1].endpoint;
+        .services[SCHED_TEST_DS_SERVICE_ID - 1].endpoint;
     sched_endpoint = micros_bootstrap_service_config
-        .services[MICROS_SCHED_TEST_SCHED_SERVICE_ID - 1].endpoint;
+        .services[SCHED_TEST_SCHED_SERVICE_ID - 1].endpoint;
     worker_endpoint = micros_bootstrap_service_config
-        .services[MICROS_SCHED_TEST_WORKER_SERVICE_ID - 1].endpoint;
+        .services[SCHED_TEST_WORKER_SERVICE_ID - 1].endpoint;
 
-    if (!ds_test_send_ready(MICROS_SCHED_TEST_CONTROLLER_SERVICE_ID)) {
+    if (!ds_test_send_ready(SCHED_TEST_CONTROLLER_SERVICE_ID)) {
         micros_sched_service_test_report(SCHED_TEST_FAILURE_READY, 1);
         __builtin_trap();
     }

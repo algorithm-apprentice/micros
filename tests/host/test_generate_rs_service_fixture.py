@@ -38,12 +38,12 @@ class RsServiceFixtureGeneratorTest(unittest.TestCase):
     def test_renders_seven_service_topology_and_rs_budget(self):
         output = generate_rs_service_fixture.render_fixture(self._images())
 
-        self.assertIn("micros_rs_service_test_images", output)
-        self.assertIn(".entry_count = MICROS_RS_TEST_SERVICE_COUNT", output)
+        self.assertIn("rs_service_test_images", output)
+        self.assertIn(".entry_count = RS_TEST_SERVICE_COUNT", output)
         self.assertIn(".profile_id = MICROS_PRIVILEGE_PROFILE_DS", output)
         self.assertIn(".profile_id = MICROS_PRIVILEGE_PROFILE_SCHED", output)
         self.assertIn(".profile_id = MICROS_PRIVILEGE_PROFILE_RS", output)
-        self.assertIn("micros_rs_service_test_report_address", output)
+        self.assertIn("rs_service_test_report_address", output)
 
     def test_renders_embedded_worker_bytes(self):
         output = generate_rs_service_fixture.render_embedded_worker(b"\x7fELF")

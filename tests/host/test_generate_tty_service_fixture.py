@@ -30,9 +30,9 @@ class TtyServiceFixtureGeneratorTest(unittest.TestCase):
             bootstrap_image(), vfs_image(),
         ).encode("utf-8")
 
-        self.assertEqual(271778, len(output))
+        self.assertEqual(271645, len(output))
         self.assertEqual(
-            "4bf33171787fa63cca3181e91f5d0d03a405339a0949cfdc3d1fe725293ff9a7",
+            "47a2bac5870a63fa0eab7f65dbda6c5e52991f3f79c41992a61e1795b13162df",
             hashlib.sha256(output).hexdigest(),
         )
 
@@ -90,7 +90,7 @@ class TtyServiceFixtureGeneratorTest(unittest.TestCase):
             vfs_image(),
         )
 
-        self.assertIn("micros_tty_service_test_images", output)
+        self.assertIn("tty_service_test_images", output)
         self.assertIn("MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER", output)
         self.assertIn("MICROS_TTY_UART_PHYSICAL_BASE", output)
         self.assertIn('                .service_name = "tty",', output)

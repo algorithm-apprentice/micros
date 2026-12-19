@@ -14,7 +14,7 @@ from tools import generate_bootstrap_fixture
 
 
 REQUIRED_SYMBOLS = (
-    "micros_ipc_async_test_config",
+    "ipc_async_test_config",
     "micros_ipc_async_test_close_ephemeral",
     "micros_ipc_async_test_report",
 )
@@ -33,7 +33,7 @@ def render_fixture(elf_bytes: bytes) -> str:
         "",
     ]
     out.extend(generate_bootstrap_fixture._render_segment_bytes(desc))
-    out.append("const struct micros_bootstrap_image micros_ipc_async_probe_image =")
+    out.append("const struct bootstrap_image ipc_async_probe_image =")
     img_lines = generate_bootstrap_fixture._render_image(desc, 1)
     # Strip trailing comma from array element rendering
     if img_lines[-1].endswith(","):
@@ -42,11 +42,11 @@ def render_fixture(elf_bytes: bytes) -> str:
     out.extend(
         (
             "",
-            "const uint64_t micros_ipc_async_config_address =",
-            f"    UINT64_C(0x{symbols['micros_ipc_async_test_config'].value:016x});",
-            "const uint64_t micros_ipc_async_close_address =",
+            "const uint64_t ipc_async_config_address =",
+            f"    UINT64_C(0x{symbols['ipc_async_test_config'].value:016x});",
+            "const uint64_t ipc_async_close_address =",
             f"    UINT64_C(0x{symbols['micros_ipc_async_test_close_ephemeral'].value:016x});",
-            "const uint64_t micros_ipc_async_report_address =",
+            "const uint64_t ipc_async_report_address =",
             f"    UINT64_C(0x{symbols['micros_ipc_async_test_report'].value:016x});",
             "",
         )

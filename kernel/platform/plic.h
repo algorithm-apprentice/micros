@@ -27,7 +27,7 @@ bool plic_unmask_source(uint32_t source);
 bool plic_has_enabled_sources(void);
 bool plic_claim(uint32_t *source);
 bool plic_claim_on_hart(uint64_t hart_id, uint32_t *source);
-bool micros_plic_complete(uint32_t source);
+bool plic_complete(uint32_t source);
 bool plic_set_source_affinity_hart(
     uint32_t source,
     uint64_t hart_id,
@@ -39,7 +39,7 @@ bool plic_get_source_affinity_hart(
     uint32_t *plic_context_out
 );
 uint64_t plic_hart_claimed_count(uint64_t hart_id);
-bool plic_validate(enum micros_plic_phase expected_phase);
+bool plic_validate(enum plic_phase expected_phase);
 bool plic_runtime_run_self_test(void);
 
 #endif

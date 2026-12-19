@@ -38,14 +38,14 @@ class DsServiceFixtureGeneratorTest(unittest.TestCase):
     def test_renders_seven_service_topology_and_ds_budget(self):
         output = generate_ds_service_fixture.render_fixture(self._images())
 
-        self.assertIn("micros_ds_service_test_images", output)
-        self.assertIn(".entry_count = MICROS_DS_TEST_SERVICE_COUNT", output)
+        self.assertIn("ds_service_test_images", output)
+        self.assertIn(".entry_count = DS_TEST_SERVICE_COUNT", output)
         self.assertIn(".profile_id = MICROS_PRIVILEGE_PROFILE_DS", output)
         self.assertIn(
-            ".profile_id = MICROS_DS_TEST_SUBSCRIBER_PROFILE_ID",
+            ".profile_id = DS_TEST_SUBSCRIBER_PROFILE_ID",
             output,
         )
-        self.assertIn("micros_ds_service_test_report_address", output)
+        self.assertIn("ds_service_test_report_address", output)
 
     def test_rejects_missing_report_symbol(self):
         with self.assertRaises(check_user_elf.ElfFormatError):

@@ -80,7 +80,7 @@ static enum micros_scheduler_error capture_outgoing_custody(
             (const struct micros_user_context *)frame
         );
         if (
-            MICROS_OBJ02_VALIDATE_CONTEXT(current, &outgoing->context)
+            OBJ02_VALIDATE_CONTEXT(current, &outgoing->context)
                 != USER_EXECUTION_OK
         ) {
             panic_invalid_context(hart, frame, true);
@@ -138,7 +138,7 @@ static _Noreturn void finish_idle_return_unlocked(
         frame
     );
     perf_runtime_record_idle_enter(hart);
-    micros_scheduler_idle_pivot(hart);
+    scheduler_idle_pivot(hart);
 }
 
 static _Noreturn void detach_quiesced_and_idle(
@@ -312,7 +312,7 @@ bool scheduler_runtime_deliver_staged_signal(
                     selected,
                     current,
                     selected_ctx->sepc,
-                    MICROS_EXCEPTION_STORE_PAGE_FAULT
+                    EXCEPTION_STORE_PAGE_FAULT
                 )
             ) {
                 return false;
@@ -371,15 +371,15 @@ static enum micros_scheduler_error select_user_return(
     ) {
         return SCHEDULER_ERROR_STATE;
     }
-    MICROS_OBJ02_RETURN_BEGIN(
-        store_outgoing ? MICROS_OBJ02_RETURN_USER : MICROS_OBJ02_RETURN_CAPTURED,
+    OBJ02_RETURN_BEGIN(
+        store_outgoing ? OBJ02_RETURN_USER : OBJ02_RETURN_CAPTURED,
         hart->current_thread
     );
     scheduler_error = capture_outgoing_custody(
         objects, hart_handle, hart, frame, store_outgoing, &outgoing
     );
     if (scheduler_error != SCHEDULER_OK) {
-        MICROS_OBJ02_RETURN_CANCEL();
+        OBJ02_RETURN_CANCEL();
         return scheduler_error;
     }
     if (
@@ -387,7 +387,7 @@ static enum micros_scheduler_error select_user_return(
         && outgoing.thread.generation != 0U
         && smp_thread_is_quiesced(outgoing.thread)
     ) {
-        MICROS_OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
+        OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
         scheduler_error = prepare_timer_accounting(runtime, hart, &accounting);
         if (scheduler_error != SCHEDULER_OK) {
             return scheduler_error;
@@ -402,7 +402,7 @@ static enum micros_scheduler_error select_user_return(
         && outgoing.thread.generation != 0U
         && !smp_affinity_allows_slot(
             objects->threads[outgoing.thread.slot].cpu_affinity_mask,
-            micros_smp_online_slot_mask(),
+            smp_online_slot_mask(),
             hart_slot
         )
     ) {
@@ -478,7 +478,7 @@ static enum micros_scheduler_error select_user_return(
         );
         if (error != KERNEL_OBJECT_OK) {
             smp_rq_unlock(hart_slot);
-            MICROS_OBJ02_RETURN_CANCEL();
+            OBJ02_RETURN_CANCEL();
             return scheduler_runtime_map_object_error(error);
         }
         if (plan.action == SCHEDULER_RETURN_ENTER_IDLE) {
@@ -497,7 +497,7 @@ static enum micros_scheduler_error select_user_return(
                 __ATOMIC_SEQ_CST
             );
             smp_rq_unlock(hart_slot);
-            MICROS_OBJ02_RETURN_END(plan.selected);
+            OBJ02_RETURN_END(plan.selected);
             if (hart == kernel_object_runtime_boot_hart()) {
                 load_accounting_on_tick(
                     load_accounting_runtime_state(), objects, riscv_read_time()
@@ -511,7 +511,7 @@ static enum micros_scheduler_error select_user_return(
             && smp_thread_is_quiesced(plan.selected)
         ) {
             smp_rq_unlock(hart_slot);
-            MICROS_OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
+            OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
             scheduler_error = prepare_timer_accounting(runtime, hart, &accounting);
             if (scheduler_error != SCHEDULER_OK) {
                 return scheduler_error;
@@ -523,7 +523,7 @@ static enum micros_scheduler_error select_user_return(
             && plan.selected.slot < THREAD_CAPACITY
             && !smp_affinity_allows_slot(
                 objects->threads[plan.selected.slot].cpu_affinity_mask,
-                micros_smp_online_slot_mask(),
+                smp_online_slot_mask(),
                 hart_slot
             )
         ) {
@@ -636,7 +636,7 @@ static enum micros_scheduler_error select_user_return(
                 &objects->threads[plan.selected.slot].user_context,
                 &runtime->selected_context[hart_slot]
             );
-            MICROS_OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
+            OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
             scheduler_error = prepare_timer_accounting(runtime, hart, &accounting);
             if (scheduler_error != SCHEDULER_OK) {
                 return scheduler_error;
@@ -645,7 +645,7 @@ static enum micros_scheduler_error select_user_return(
         }
         break;
     }
-    MICROS_OBJ02_RETURN_END(plan.selected);
+    OBJ02_RETURN_END(plan.selected);
     scheduler_error = prepare_timer_accounting(runtime, hart, &accounting);
     if (scheduler_error != SCHEDULER_OK) {
         return scheduler_error;

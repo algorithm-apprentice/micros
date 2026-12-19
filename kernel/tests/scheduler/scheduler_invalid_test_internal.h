@@ -30,13 +30,13 @@ extern const uint64_t TEST_COUNTER_VIRTUAL_ADDRESS;
 extern const uint64_t TEST_STACK_VIRTUAL_ADDRESS;
 extern const uint64_t TEST_TIMER_INTERVAL;
 extern const uint64_t TEST_QUANTUM;
-extern const unsigned char micros_scheduler_payload_start[];
-extern const unsigned char micros_scheduler_payload_ecall[];
-extern const unsigned char micros_scheduler_payload_end[];
+extern const unsigned char scheduler_payload_start[];
+extern const unsigned char scheduler_payload_ecall[];
+extern const unsigned char scheduler_payload_end[];
 
 struct scheduler_invalid_test_context *scheduler_invalid_test_state(void);
-void micros_scheduler_test_enter(void);
-void micros_scheduler_test_start_production(void);
+void scheduler_test_enter(void);
+void scheduler_test_start_production(void);
 
 bool scheduler_invalid_test_preflight_payload(
     const struct micros_kernel_objects *objects,

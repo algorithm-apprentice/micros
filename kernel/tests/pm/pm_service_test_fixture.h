@@ -5,9 +5,9 @@
 #include "tests/qemu/pm_service_protocol.h"
 
 extern const struct micros_bootstrap_manifest
-    micros_pm_service_test_manifest;
-extern const struct micros_bootstrap_image
-    micros_pm_service_test_images[MICROS_PM_TEST_SERVICE_COUNT];
-extern const uint64_t micros_pm_service_test_report_address;
+    pm_service_test_manifest;
+extern const struct bootstrap_image
+    pm_service_test_images[PM_TEST_SERVICE_COUNT];
+extern const uint64_t pm_service_test_report_address;
 
 #endif

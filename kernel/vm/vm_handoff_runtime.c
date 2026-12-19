@@ -42,7 +42,7 @@ static bool thread_handles_equal(
 enum vm_handoff_error vm_handoff_runtime_prepare(
     const struct bootstrap_binding *binding,
     const struct bootstrap_manifest_entry *entry,
-    const struct micros_bootstrap_image *image,
+    const struct bootstrap_image *image,
     const struct vm_snapshot_result *snapshot
 )
 {
@@ -114,7 +114,7 @@ enum vm_handoff_error vm_handoff_runtime_validate(
     MICROS_TEST_WORK_HIT("boot02-vm-runtime", MICROS_WORK_OWNER_KERNEL_VM,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    MICROS_VM01_WORK_HIT("vm01-kernel-runtime", MICROS_WORK_OWNER_KERNEL_VM,
+    VM01_WORK_HIT("vm01-kernel-runtime", MICROS_WORK_OWNER_KERNEL_VM,
                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     const struct bootstrap_binding *binding;
     const struct bootstrap_manifest_entry *entry;
@@ -212,7 +212,7 @@ enum vm_handoff_error vm_handoff_runtime_validate_command(
     const struct micros_kernel_objects *objects
 )
 {
-    MICROS_VM01_WORK_HIT("vm01-command-selected", MICROS_WORK_OWNER_KERNEL_VM,
+    VM01_WORK_HIT("vm01-command-selected", MICROS_WORK_OWNER_KERNEL_VM,
                         MICROS_WORK_KIND_INDEX_PROBE, 1);
     const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
     struct bootstrap_service_selection selected;

@@ -117,8 +117,8 @@ static bool tty_handoff_test_ready_preserves_retained_route(void)
 
 static bool tty_handoff_test_uart_console_ownership(void)
 {
-    struct micros_uart_console_state state;
-    struct micros_uart_console_state snapshot;
+    struct uart_console_state state;
+    struct uart_console_state snapshot;
 
     EXPECT_TRUE(
         uart_console_initialize(&state)

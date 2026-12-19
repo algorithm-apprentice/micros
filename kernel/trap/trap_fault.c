@@ -17,7 +17,7 @@ void trap_fail_active_bootstrap_service_trap(
 )
 {
     const struct bootstrap_control_state *state =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     struct micros_thread_handle current;
     size_t index;
 
@@ -65,9 +65,9 @@ void trap_fail_active_bootstrap_service_trap(
 void trap_record_tty_owner_failure(void)
 {
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
-    const struct micros_tty_handoff_runtime_state *state =
-        micros_tty_handoff_runtime_state();
+        bootstrap_runtime_state();
+    const struct tty_handoff_runtime_state *state =
+        tty_handoff_runtime_state();
 
     if (
         bootstrap != NULL
@@ -96,11 +96,11 @@ static bool trap_vm_fault_is_current(
     if (
         handoff == NULL
         || objects == NULL
-        || (frame->scause & MICROS_SCAUSE_INTERRUPT) != 0
+        || (frame->scause & SCAUSE_INTERRUPT) != 0
         || (
-            cause_code != MICROS_EXCEPTION_INSTRUCTION_PAGE_FAULT
-            && cause_code != MICROS_EXCEPTION_LOAD_PAGE_FAULT
-            && cause_code != MICROS_EXCEPTION_STORE_PAGE_FAULT
+            cause_code != EXCEPTION_INSTRUCTION_PAGE_FAULT
+            && cause_code != EXCEPTION_LOAD_PAGE_FAULT
+            && cause_code != EXCEPTION_STORE_PAGE_FAULT
         )
         || hart_current_thread(
             objects,
@@ -267,7 +267,7 @@ bool trap_handle_vm_self_fault(
     const struct vm_handoff_state *handoff =
         vm_handoff_runtime_state();
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     const struct micros_frame_ownership *ownership =
         frame_ownership_runtime_ledger();
     const struct micros_endpoint_registry *registry =

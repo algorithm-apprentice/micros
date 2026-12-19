@@ -18,11 +18,11 @@ struct elf_spawn_test_context {
     enum elf_spawn_test_phase phase;
     struct micros_process_handle init_process;
     endpoint_t init_endpoint;
-    struct micros_elf_spawn_resources baseline;
-    struct micros_elf_spawn_resources current;
+    struct elf_spawn_resources baseline;
+    struct elf_spawn_resources current;
 };
 
-extern const struct micros_bootstrap_runtime_config elf_spawn_test_config;
+extern const struct bootstrap_runtime_config elf_spawn_test_config;
 
 struct elf_spawn_test_context *elf_spawn_test_context_get(void);
 bool elf_spawn_test_read_process(
@@ -34,7 +34,7 @@ bool elf_spawn_test_runtime_valid(void);
 bool elf_spawn_test_capture_kernel(struct elf_spawn_kernel_resources *snapshot);
 bool elf_spawn_test_capture_services(struct elf_spawn_service_resources *snapshot);
 #if defined(MICROS_TEST_VM_COMMAND_COUNTS)
-bool elf_spawn_test_read_vm_work(struct micros_vm01_work_capture *capture);
+bool elf_spawn_test_read_vm_work(struct vm01_work_capture *capture);
 #endif
 bool elf_spawn_test_services_idle(const struct elf_spawn_service_resources *snapshot,
                                    endpoint_t init_endpoint);

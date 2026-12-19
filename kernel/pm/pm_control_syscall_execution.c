@@ -8,9 +8,9 @@
 #include "micros/pm.h"
 #include "micros/user_execution.h"
 
-static enum micros_syscall_return handle_prepare_execution(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_prepare_execution(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_prepare_plan prepare;
@@ -136,9 +136,9 @@ static enum micros_syscall_return handle_prepare_execution(
     );
 }
 
-static enum micros_syscall_return handle_abort_prepared(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_abort_prepared(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_abort_prepared_plan abort;
@@ -189,9 +189,9 @@ static enum micros_syscall_return handle_abort_prepared(
     );
 }
 
-static enum micros_syscall_return handle_prepare_fork(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+static enum syscall_return handle_prepare_fork(
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     struct pm_control_prepare_plan prepare;
@@ -367,10 +367,10 @@ static enum micros_syscall_return handle_prepare_fork(
     );
 }
 
-enum micros_syscall_return
+enum syscall_return
 pm_control_syscall_handle_execution(
-    const struct micros_pm_control_syscall_runtime *runtime,
-    const struct micros_pm_control_request *request
+    const struct pm_control_syscall_runtime *runtime,
+    const struct pm_control_request *request
 )
 {
     if (request->command == PM_CONTROL_PREPARE_EXECUTION) {

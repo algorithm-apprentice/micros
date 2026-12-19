@@ -121,7 +121,7 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
     },
 };
 
-static const struct micros_bootstrap_scheduler_policy policies[] = {
+static const struct bootstrap_scheduler_policy policies[] = {
     {1, 4, true, 0, UINT64_C(1000000)},
     {2, 8, true, 0, UINT64_C(1000000)},
     {3, 8, true, 0, UINT64_C(1000000)},
@@ -130,15 +130,15 @@ static const struct micros_bootstrap_scheduler_policy policies[] = {
     {6, 8, true, 0, UINT64_C(1000000)},
 };
 
-const struct micros_bootstrap_runtime_config elf_spawn_test_config = {
-    .manifest = &micros_elf_spawn_test_manifest,
+const struct bootstrap_runtime_config elf_spawn_test_config = {
+    .manifest = &elf_spawn_test_manifest,
     .expected_services = expected_services,
-    .expected_service_count = MICROS_ELF_SPAWN_SERVICE_COUNT,
-    .images = micros_elf_spawn_test_images,
-    .image_count = MICROS_ELF_SPAWN_SERVICE_COUNT,
+    .expected_service_count = ELF_SPAWN_SERVICE_COUNT,
+    .images = elf_spawn_test_images,
+    .image_count = ELF_SPAWN_SERVICE_COUNT,
     .profiles = profiles,
     .profile_count = sizeof(profiles) / sizeof(profiles[0]),
     .policies = policies,
-    .policy_count = MICROS_ELF_SPAWN_SERVICE_COUNT,
+    .policy_count = ELF_SPAWN_SERVICE_COUNT,
     .scheduler_preemption_interval = UINT64_C(100000),
 };

@@ -108,7 +108,7 @@ struct grant_syscall_script {
     bool token_result;
     bool preserve_state;
     enum grant_syscall_command command;
-    enum micros_syscall_return expected_return;
+    enum syscall_return expected_return;
     uint64_t expected_result;
     struct micros_user_context captured;
 };
@@ -169,18 +169,18 @@ extern const uint64_t TEST_READ_ONLY_ADDRESS;
 extern const uint64_t TEST_UNMAPPED_ADDRESS;
 extern const uint64_t TEST_CONTROL_MAGIC;
 
-extern const unsigned char micros_grant_syscall_payload_start[];
-extern const unsigned char micros_grant_syscall_payload_ecall[];
-extern const unsigned char micros_grant_syscall_payload_after_ecall[];
-extern const unsigned char micros_grant_syscall_payload_spin[];
-extern const unsigned char micros_grant_syscall_payload_end[];
-extern const unsigned char micros_grant_syscall_test_supervisor_resume[];
+extern const unsigned char grant_syscall_payload_start[];
+extern const unsigned char grant_syscall_payload_ecall[];
+extern const unsigned char grant_syscall_payload_after_ecall[];
+extern const unsigned char grant_syscall_payload_spin[];
+extern const unsigned char grant_syscall_payload_end[];
+extern const unsigned char grant_syscall_test_supervisor_resume[];
 
 struct grant_syscall_test_fixture *grant_syscall_test_context(void);
 
-extern uintptr_t micros_grant_syscall_test_saved_sp;
-extern uintptr_t micros_grant_syscall_test_saved_gp;
-extern uintptr_t micros_grant_syscall_test_saved_tp;
+extern uintptr_t grant_syscall_test_saved_sp;
+extern uintptr_t grant_syscall_test_saved_gp;
+extern uintptr_t grant_syscall_test_saved_tp;
 
 void grant_syscall_test_copy_bytes(void *destination, const void *source, size_t size);
 
@@ -278,7 +278,7 @@ void grant_syscall_test_arm_raw(
     uint64_t expected_result,
     bool token_result,
     bool preserve_state,
-    enum micros_syscall_return expected_return
+    enum syscall_return expected_return
 );
 
 void grant_syscall_test_arm_control(struct micros_user_context *context);

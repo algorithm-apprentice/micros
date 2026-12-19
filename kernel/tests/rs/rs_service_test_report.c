@@ -25,7 +25,7 @@ void rs_service_test_handle_trap(
 )
 {
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();
     const struct micros_endpoint_registry *registry =
@@ -43,7 +43,7 @@ void rs_service_test_handle_trap(
         hart == NULL
         || frame == NULL
         || frame->scause != RS_TEST_EXCEPTION_BREAKPOINT
-        || frame->sepc != micros_rs_service_test_report_address
+        || frame->sepc != rs_service_test_report_address
         || bootstrap == NULL
         || objects == NULL
     ) {
@@ -51,7 +51,7 @@ void rs_service_test_handle_trap(
     }
     controller = bootstrap_control_find_binding(
         bootstrap,
-        MICROS_RS_TEST_CONTROLLER_SERVICE_ID
+        RS_TEST_CONTROLLER_SERVICE_ID
     );
     if (
         controller == NULL
@@ -89,7 +89,7 @@ void rs_service_test_handle_trap(
             &rs_profile
         ) != ENDPOINT_OK
         || rs_profile->kernel_operations != 0
-        || objects->live_process_count != MICROS_RS_TEST_SERVICE_COUNT
+        || objects->live_process_count != RS_TEST_SERVICE_COUNT
         || grants->active_count != 0
         || bootstrap_runtime_validate() != BOOTSTRAP_OK
         || vm_handoff_runtime_validate(bootstrap, registry, objects)
@@ -117,7 +117,7 @@ void rs_service_test_handle_trap(
     {
         size_t reaped_workers = 0;
 
-        for (index = MICROS_RS_TEST_SERVICE_COUNT; index < PROCESS_CAPACITY; ++index) {
+        for (index = RS_TEST_SERVICE_COUNT; index < PROCESS_CAPACITY; ++index) {
             if (
                 objects->processes[index].slot_state == KERNEL_OBJECT_SLOT_FREE
                 && objects->processes[index].generation >= 1

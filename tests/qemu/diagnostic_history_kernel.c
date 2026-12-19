@@ -41,8 +41,8 @@ void diagnostic_test_observe_thr(void)
 
 static bool buffered_without_kernel_output(void)
 {
-    const struct micros_tty_handoff_runtime_state *state =
-        micros_tty_handoff_runtime_state();
+    const struct tty_handoff_runtime_state *state =
+        tty_handoff_runtime_state();
 
     return (
         state != NULL
@@ -70,8 +70,8 @@ void diagnostic_test_registered(uint32_t cursor)
 
 bool diagnostic_test_before_read(uint32_t cursor)
 {
-    const struct micros_tty_handoff_runtime_state *state =
-        micros_tty_handoff_runtime_state();
+    const struct tty_handoff_runtime_state *state =
+        tty_handoff_runtime_state();
     char text[2] = {0, 0};
     unsigned index;
 

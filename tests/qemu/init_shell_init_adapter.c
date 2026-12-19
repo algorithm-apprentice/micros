@@ -46,7 +46,7 @@ void micros_init_checkpoint_baseline(
     enum micros_vfs_result result;
 
     micros_init_shell_report(
-        MICROS_INIT_SHELL_REPORT_BASELINE,
+        INIT_SHELL_REPORT_BASELINE,
         micros_application_pid
     );
     if (
@@ -60,7 +60,7 @@ void micros_init_checkpoint_baseline(
         || result != VFS_RESULT_OK
     ) {
         micros_init_shell_report(
-            MICROS_INIT_SHELL_REPORT_FAILURE,
+            INIT_SHELL_REPORT_FAILURE,
             1
         );
         __builtin_trap();
@@ -96,13 +96,13 @@ void micros_init_checkpoint_reaped(
         || !init_shell_bytes_zero(&message.payload[12], 36)
     ) {
         micros_init_shell_report(
-            MICROS_INIT_SHELL_REPORT_FAILURE,
+            INIT_SHELL_REPORT_FAILURE,
             2
         );
         __builtin_trap();
     }
     micros_init_shell_report(
-        MICROS_INIT_SHELL_REPORT_FINAL,
+        INIT_SHELL_REPORT_FINAL,
         micros_application_pid
     );
     __builtin_trap();

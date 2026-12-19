@@ -25,7 +25,7 @@
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
 
-static struct micros_sched_control_state sched_control_state;
+static struct sched_control_state sched_control_state;
 static bool pending_user_timer_tick;
 static union {
     struct perf_snapshot snap;
@@ -71,7 +71,7 @@ void sched_control_runtime_force_detach_endpoint(
     ) {
         return;
     }
-    rq_mask = micros_smp_online_slot_mask();
+    rq_mask = smp_online_slot_mask();
     smp_rq_lock_mask(rq_mask);
     (void)sched_control_detach(
         &sched_control_state,
@@ -205,7 +205,7 @@ void sched_control_check_thread_quantum(
         smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return;
     }
-    uint64_t rq_mask = micros_smp_online_slot_mask();
+    uint64_t rq_mask = smp_online_slot_mask();
 
     if (
         !sched_control_prepare_thread_quantum(
@@ -309,7 +309,7 @@ void sched_control_runtime_timer_tick(void)
         smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return;
     }
-    rq_mask = micros_smp_online_slot_mask();
+    rq_mask = smp_online_slot_mask();
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     smp_rq_lock_mask(rq_mask);
     if (
@@ -345,10 +345,10 @@ void sched_control_runtime_timer_tick(void)
     smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
 }
 
-enum micros_syscall_return sched_control_handle_captured_user_ecall(
+enum syscall_return sched_control_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_context *context,
+    const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
@@ -356,7 +356,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
         kernel_object_runtime_authoritative_registry();
     const struct micros_endpoint_registry *registry =
         ipc_runtime_registry();
-    struct micros_sched_control_request request;
+    struct sched_control_request request;
     enum syscall_abi_result result;
 
     (void)hart;
@@ -397,7 +397,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
     }
     case SCHED_CONTROL_SET_POLICY: {
         const struct bootstrap_control_state *bootstrap =
-            micros_bootstrap_runtime_state();
+            bootstrap_runtime_state();
         struct smp_quiesce_set qset;
         enum smp_quiesce_result qres = SMP_QUIESCE_NOT_NEEDED;
 
@@ -433,7 +433,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
             }
         }
         {
-            uint64_t rq_mask = micros_smp_online_slot_mask();
+            uint64_t rq_mask = smp_online_slot_mask();
 
             smp_rq_lock_mask(rq_mask);
             result = sched_control_set_policy(
@@ -482,7 +482,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
         break;
     }
     case SCHED_CONTROL_DETACH: {
-        uint64_t rq_mask = micros_smp_online_slot_mask();
+        uint64_t rq_mask = smp_online_slot_mask();
 
         smp_rq_lock_mask(rq_mask);
         result = sched_control_detach(
@@ -500,7 +500,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
     }
     case SCHED_CONTROL_QUERY_LOAD: {
         const struct bootstrap_control_state *bootstrap =
-            micros_bootstrap_runtime_state();
+            bootstrap_runtime_state();
         struct micros_load_info info;
 
         result = sched_control_authorize_load_query(
@@ -548,7 +548,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
     }
     case SCHED_CONTROL_PERF_QUERY: {
         const struct bootstrap_control_state *bootstrap =
-            micros_bootstrap_runtime_state();
+            bootstrap_runtime_state();
 
         result = sched_control_authorize_load_query(
             objects,
@@ -570,7 +570,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
 
             smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
             ok = perf_snapshot(
-                micros_perf_runtime_state(),
+                perf_runtime_state(),
                 objects,
                 riscv_read_time(),
                 &sched_perf_scratch.snap
@@ -591,7 +591,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
     }
     case SCHED_CONTROL_LOCKSTAT: {
         const struct bootstrap_control_state *bootstrap =
-            micros_bootstrap_runtime_state();
+            bootstrap_runtime_state();
 
         result = sched_control_authorize_load_query(
             objects,
@@ -623,7 +623,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
     }
     case SCHED_CONTROL_PERF_CONTROL: {
         const struct bootstrap_control_state *bootstrap =
-            micros_bootstrap_runtime_state();
+            bootstrap_runtime_state();
         struct perf_control_req perf_req = {
             .version = PERF_VERSION,
             .op = request.perf_op,
@@ -652,7 +652,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
             bool ok;
 
             smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
-            ok = micros_perf_control(micros_perf_runtime_state(), &perf_req);
+            ok = perf_control(perf_runtime_state(), &perf_req);
             smp_domain_lock_release(LOCK_DOMAIN_PERF);
             result = ok ? SYSCALL_ABI_OK : SYSCALL_ABI_ARGUMENT;
         }
@@ -660,7 +660,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
     }
     case SCHED_CONTROL_PERF_DRAIN: {
         const struct bootstrap_control_state *bootstrap =
-            micros_bootstrap_runtime_state();
+            bootstrap_runtime_state();
 
         result = sched_control_authorize_load_query(
             objects,
@@ -682,7 +682,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
 
             smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
             ok = perf_drain_peek(
-                micros_perf_runtime_state(),
+                perf_runtime_state(),
                 request.perf_max_samples,
                 &sched_perf_scratch.batch
             );
@@ -703,7 +703,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
 
             smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
             committed = perf_drain_commit(
-                micros_perf_runtime_state(),
+                perf_runtime_state(),
                 sched_perf_scratch.batch.count
             );
             smp_domain_lock_release(LOCK_DOMAIN_PERF);

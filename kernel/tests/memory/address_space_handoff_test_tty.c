@@ -26,7 +26,7 @@
 #include "micros/user_execution.h"
 
 static bool verify_tty_stage_1101(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = UINT64_C(0x1101);
@@ -79,7 +79,7 @@ static bool verify_tty_stage_1101(
 }
 
 static bool verify_tty_stage_1102(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = UINT64_C(0x1102);
@@ -110,7 +110,7 @@ static bool verify_tty_stage_1102(
 }
 
 static bool verify_tty_stage_1103(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = UINT64_C(0x1103);
@@ -163,7 +163,7 @@ static bool verify_tty_stage_1103(
 }
 
 static bool verify_tty_stage_1104(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = UINT64_C(0x1104);
@@ -193,7 +193,7 @@ static bool verify_tty_stage_1104(
 }
 
 static bool verify_tty_stage_1105(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = UINT64_C(0x1105);
@@ -216,7 +216,7 @@ static bool verify_tty_stage_1105(
 }
 
 static bool verify_tty_stage_1106(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = UINT64_C(0x1106);
@@ -242,7 +242,7 @@ static bool verify_tty_stage_1106(
 }
 
 static bool verify_tty_stage_1107(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = UINT64_C(0x1107);
@@ -274,7 +274,7 @@ static bool verify_tty_stage_1107(
 }
 
 static bool verify_tty_stage_1108(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = UINT64_C(0x1108);
@@ -300,7 +300,7 @@ static bool verify_tty_stage_1108(
 }
 
 static bool verify_tty_stage_1109(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = UINT64_C(0x1109);
@@ -387,7 +387,7 @@ static bool verify_tty_stage_1109(
 }
 
 static bool verify_tty_stage_1110(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = UINT64_C(0x1110);
@@ -428,7 +428,7 @@ static bool verify_tty_stage_1110(
     fixture->tty_bootstrap.transitions.entries[0].ready_deadline =
         fixture->tty_runtime->handoff.deadline;
     if (
-        micros_tty_handoff_runtime_validate(
+        tty_handoff_runtime_validate(
             &fixture->tty_bootstrap,
             fixture->endpoint_registry,
             fixture->objects
@@ -483,7 +483,7 @@ static bool verify_tty_stage_1110(
 }
 
 static bool verify_tty_stage_1111(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = UINT64_C(0x1111);
@@ -595,7 +595,7 @@ static bool verify_tty_stage_1111(
 }
 
 bool handoff_test_verify_tty_mapping(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = 11;

@@ -20,11 +20,11 @@ bool user_runtime_test_preflight(
     if (
         ledger == NULL
         || objects == NULL
-        || micros_user_runtime_test_image.entry
+        || user_runtime_test_image.entry
             != USER_IMAGE_BASE
-        || micros_user_runtime_test_image.segment_count
+        || user_runtime_test_image.segment_count
             != USER_RUNTIME_IMAGE_SEGMENT_COUNT
-        || micros_user_runtime_test_image.image_end
+        || user_runtime_test_image.image_end
             > USER_STACK_TOP - SV39_PAGE_SIZE
     ) {
         return false;
@@ -158,7 +158,7 @@ static bool user_runtime_test_prepare_process(
     context.a0 = UINT64_C(0x7777777777777777) + actor;
     context.a7 = UINT64_C(0x7888888888888888) + actor;
     context.sstatus = 0;
-    context.sepc = micros_user_runtime_test_image.entry;
+    context.sepc = user_runtime_test_image.entry;
     return (
         user_execution_prepare(runtime->threads[actor], &context)
             == USER_EXECUTION_OK

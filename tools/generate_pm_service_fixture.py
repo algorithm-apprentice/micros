@@ -67,9 +67,9 @@ def _render_images(descriptors):
         )
     output.extend(
         (
-            "const struct micros_bootstrap_image",
-            "    micros_pm_service_test_images[",
-            "        MICROS_PM_TEST_SERVICE_COUNT",
+            "const struct bootstrap_image",
+            "    pm_service_test_images[",
+            "        PM_TEST_SERVICE_COUNT",
             "    ] = {",
         )
     )
@@ -86,38 +86,38 @@ def _render_manifest(limits):
     total_limit = launcher_limit + vm_limit + pm_limit + probe_limit
     return [
         "const struct micros_bootstrap_manifest",
-        "    micros_pm_service_test_manifest = {",
+        "    pm_service_test_manifest = {",
         "        .header = {",
         "            .magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC,",
         "            .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,",
         "            .header_size = MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE,",
         "            .entry_size = MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
         "            .entry_capacity = MICROS_BOOTSTRAP_SERVICE_CAPACITY,",
-        "            .entry_count = MICROS_PM_TEST_SERVICE_COUNT,",
+        "            .entry_count = PM_TEST_SERVICE_COUNT,",
         f"            .total_user_page_limit = {total_limit},",
         "            .manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE,",
         "        },",
         "        .entries = {",
         "            {",
         "                .service_id = "
-        "MICROS_PM_TEST_PROBE_SERVICE_ID,",
+        "PM_TEST_PROBE_SERVICE_ID,",
         "                .image_id = 104,",
         "                .process_slot = 3,",
         "                .stack_page_count = 1,",
         "                .profile_id = "
-        "MICROS_PM_TEST_PROBE_PROFILE_ID,",
+        "PM_TEST_PROBE_PROFILE_ID,",
         '                .service_name = "pm-test-probe",',
         '                .profile_name = "PM_TEST_PROBE",',
         "                .prerequisites = "
         "UINT64_C(1) << "
-        "(MICROS_PM_TEST_PM_SERVICE_ID - 1),",
+        "(PM_TEST_PM_SERVICE_ID - 1),",
         "                .ready_timeout_counter_ticks = "
         "MICROS_PM_TEST_READY_TIMEOUT,",
         f"                .user_page_limit = {probe_limit},",
         "            },",
         "            {",
         "                .service_id = "
-        "MICROS_PM_TEST_LAUNCHER_SERVICE_ID,",
+        "PM_TEST_LAUNCHER_SERVICE_ID,",
         "                .image_id = 101,",
         "                .process_slot = 0,",
         "                .stack_page_count = 1,",
@@ -131,7 +131,7 @@ def _render_manifest(limits):
         "            },",
         "            {",
         "                .service_id = "
-        "MICROS_PM_TEST_PM_SERVICE_ID,",
+        "PM_TEST_PM_SERVICE_ID,",
         "                .image_id = 103,",
         "                .process_slot = 2,",
         "                .stack_page_count = 1,",
@@ -140,7 +140,7 @@ def _render_manifest(limits):
         '                .profile_name = "PM",',
         "                .prerequisites = "
         "UINT64_C(1) << "
-        "(MICROS_PM_TEST_VM_SERVICE_ID - 1),",
+        "(PM_TEST_VM_SERVICE_ID - 1),",
         "                .ready_timeout_counter_ticks = "
         "MICROS_PM_TEST_READY_TIMEOUT,",
         f"                .user_page_limit = {pm_limit},",
@@ -148,7 +148,7 @@ def _render_manifest(limits):
         "            },",
         "            {",
         "                .service_id = "
-        "MICROS_PM_TEST_VM_SERVICE_ID,",
+        "PM_TEST_VM_SERVICE_ID,",
         "                .image_id = 102,",
         "                .process_slot = 1,",
         "                .stack_page_count = 1,",
@@ -169,7 +169,7 @@ def _render_manifest(limits):
 
 def _render_report_address(pm):
     return [
-        "const uint64_t micros_pm_service_test_report_address =",
+        "const uint64_t pm_service_test_report_address =",
         "    UINT64_C("
         f"0x{pm['symbols'][REPORT_SYMBOL].value:016x}"
         ");",

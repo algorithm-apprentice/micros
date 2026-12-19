@@ -48,7 +48,7 @@ enum user_runtime_test_status {
     USER_RUNTIME_TEST_STATUS_COMPLETE = UINT64_C(1) << 6,
 };
 
-struct micros_user_runtime_test_config {
+struct user_runtime_test_config {
     uint64_t version;
     uint64_t role;
     endpoint_t client_endpoint;
@@ -60,7 +60,7 @@ struct micros_user_runtime_test_config {
 };
 
 _Static_assert(
-    sizeof(struct micros_user_runtime_test_config) == 48,
+    sizeof(struct user_runtime_test_config) == 48,
     "user runtime test configuration layout changed"
 );
 

@@ -106,16 +106,16 @@ static bool elf_spawn_test_live_roots_valid(const struct micros_kernel_objects *
 
 bool elf_spawn_test_runtime_valid(void)
 {
-    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
     const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
     const struct micros_endpoint_registry *endpoints = ipc_runtime_registry();
-    const struct micros_tty_handoff_runtime_state *tty = micros_tty_handoff_runtime_state();
+    const struct tty_handoff_runtime_state *tty = tty_handoff_runtime_state();
     size_t index;
 
     if (
         bootstrap == NULL || objects == NULL || endpoints == NULL || tty == NULL
         || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
-        || bootstrap->entry_count != MICROS_ELF_SPAWN_SERVICE_COUNT
+        || bootstrap->entry_count != ELF_SPAWN_SERVICE_COUNT
         || bootstrap_runtime_validate() != BOOTSTRAP_OK
         || kernel_object_runtime_validate() != KERNEL_OBJECT_OK
         || ipc_runtime_validate() != ENDPOINT_OK
@@ -123,7 +123,7 @@ bool elf_spawn_test_runtime_valid(void)
         || frame_ownership_runtime_validate(objects) != FRAME_OWNERSHIP_OK
         || vm_handoff_runtime_validate(bootstrap, endpoints, objects) != VM_HANDOFF_OK
         || pm_control_runtime_validate(bootstrap, endpoints, objects) != PM_CONTROL_OK
-        || micros_tty_handoff_runtime_validate(bootstrap, endpoints, objects) != TTY_HANDOFF_OK
+        || tty_handoff_runtime_validate(bootstrap, endpoints, objects) != TTY_HANDOFF_OK
         || tty->handoff.console_phase != TTY_CONSOLE_OWNED
         || tty->handoff.route_phase != TTY_ROUTE_IDLE
         || tty->handoff.claimed_source != 0 || tty->handoff.deadline_armed

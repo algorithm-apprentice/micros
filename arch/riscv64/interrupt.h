@@ -69,7 +69,7 @@ static inline uintptr_t riscv_irq_save(void)
 
 static inline void riscv_irq_restore(uintptr_t status)
 {
-    if ((status & MICROS_RISCV_SSTATUS_SIE) != 0) {
+    if ((status & RISCV_SSTATUS_SIE) != 0) {
         __asm__ volatile("csrsi sstatus, 2" : : : "memory");
     } else {
         __asm__ volatile("csrci sstatus, 2" : : : "memory");
@@ -81,7 +81,7 @@ static inline bool riscv_irq_is_enabled(void)
     uintptr_t status;
 
     __asm__ volatile("csrr %0, sstatus" : "=r"(status));
-    return (status & MICROS_RISCV_SSTATUS_SIE) != 0;
+    return (status & RISCV_SSTATUS_SIE) != 0;
 }
 
 static inline void riscv_timer_interrupt_enable(void)

@@ -22,7 +22,7 @@ void ipc_syscall_test_arm_command(
     context->a3 = a3;
     context->a7 = operation;
     context->sepc =
-        ipc_syscall_test_user_address_of(micros_ipc_syscall_test_payload_ecall);
+        ipc_syscall_test_user_address_of(ipc_syscall_test_payload_ecall);
 }
 
 void ipc_syscall_test_arm_send(

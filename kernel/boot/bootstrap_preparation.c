@@ -17,8 +17,8 @@
 #include "micros/user_address_space.h"
 #include "micros/user_execution.h"
 
-static const struct micros_bootstrap_image *find_image(
-    const struct micros_bootstrap_runtime_config *config,
+static const struct bootstrap_image *find_image(
+    const struct bootstrap_runtime_config *config,
     uint32_t image_id
 )
 {
@@ -32,8 +32,8 @@ static const struct micros_bootstrap_image *find_image(
     return NULL;
 }
 
-static const struct micros_bootstrap_scheduler_policy *find_policy(
-    const struct micros_bootstrap_runtime_config *config,
+static const struct bootstrap_scheduler_policy *find_policy(
+    const struct bootstrap_runtime_config *config,
     uint32_t service_id
 )
 {
@@ -48,7 +48,7 @@ static const struct micros_bootstrap_scheduler_policy *find_policy(
 }
 
 static enum bootstrap_error validate_policies(
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 )
 {
     size_t index;
@@ -60,7 +60,7 @@ static enum bootstrap_error validate_policies(
         return BOOTSTRAP_ERROR_ARGUMENT;
     }
     for (index = 0; index < config->policy_count; ++index) {
-        const struct micros_bootstrap_scheduler_policy *policy =
+        const struct bootstrap_scheduler_policy *policy =
             &config->policies[index];
         size_t other;
 
@@ -107,7 +107,7 @@ static enum bootstrap_error validate_policies(
 
 enum bootstrap_error bootstrap_preparation_validate_configuration(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config,
+    const struct bootstrap_runtime_config *config,
     const struct micros_frame_allocator *allocator
 )
 {
@@ -156,7 +156,7 @@ enum bootstrap_error bootstrap_preparation_validate_configuration(
 
 enum bootstrap_error bootstrap_preparation_initialize_mechanisms(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config,
+    const struct bootstrap_runtime_config *config,
     const struct micros_frame_allocator *allocator
 )
 {
@@ -207,7 +207,7 @@ enum bootstrap_error bootstrap_preparation_initialize_mechanisms(
 
 static bool prepare_threads(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 )
 {
     size_t index;
@@ -217,7 +217,7 @@ static bool prepare_threads(
         index < config->manifest->header.entry_count;
         ++index
     ) {
-        const struct micros_bootstrap_scheduler_policy *policy =
+        const struct bootstrap_scheduler_policy *policy =
             find_policy(
                 config,
                 config->manifest->entries[index].service_id
@@ -306,7 +306,7 @@ static bool prepare_record_resources(
 
 static enum bootstrap_error prepare_service_record(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config,
+    const struct bootstrap_runtime_config *config,
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,
     uint16_t manifest_index
@@ -371,7 +371,7 @@ static enum bootstrap_error prepare_service_record(
 
 static enum bootstrap_error validate_prepared_services(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config,
+    const struct bootstrap_runtime_config *config,
     const struct micros_kernel_objects *objects
 )
 {
@@ -411,7 +411,7 @@ static enum bootstrap_error validate_prepared_services(
 
 enum bootstrap_error bootstrap_preparation_prepare_services(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 )
 {
     struct micros_kernel_objects *objects =
@@ -492,12 +492,12 @@ enum bootstrap_error bootstrap_preparation_prepare_services(
 
 static enum bootstrap_error prepare_vm_snapshot(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 )
 {
     struct vm_snapshot_result candidate;
     const struct bootstrap_binding *vm_binding;
-    const struct micros_bootstrap_image *vm_image;
+    const struct bootstrap_image *vm_image;
     enum bootstrap_error error;
     size_t vm_index;
 
@@ -548,7 +548,7 @@ static enum bootstrap_error prepare_vm_snapshot(
 
 static enum bootstrap_error prepare_pm_control(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 )
 {
     size_t index;
@@ -575,7 +575,7 @@ static enum bootstrap_error prepare_pm_control(
 
 static enum bootstrap_error prepare_tty_handoff(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 )
 {
     size_t index;
@@ -605,7 +605,7 @@ static enum bootstrap_error prepare_tty_handoff(
 
 enum bootstrap_error bootstrap_preparation_prepare_roles(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 )
 {
     enum bootstrap_error error = prepare_vm_snapshot(runtime, config);
@@ -658,7 +658,7 @@ enum bootstrap_error bootstrap_preparation_prepare_roles(
 
 enum bootstrap_error bootstrap_preparation_prepare_control_state(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 )
 {
     enum bootstrap_error error;

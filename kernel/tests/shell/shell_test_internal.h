@@ -18,8 +18,8 @@ struct init_shell_test_context {
 #if defined(MICROS_BUILD_MFS_ROOT) && !defined(MICROS_BUILD_FULL_OS)
     bool file_leaves_checked;
 #endif
-    struct micros_elf_spawn_resources baseline;
-    struct micros_elf_spawn_resources current;
+    struct elf_spawn_resources baseline;
+    struct elf_spawn_resources current;
 };
 
 struct init_shell_test_context *init_shell_test_context_get(void);

@@ -229,7 +229,7 @@ bool scheduler_test_user_registers_match(
     );
     expected.sepc = frame->sepc;
     expected.s1 = (
-        frame->sepc < scheduler_test_user_address_of(micros_scheduler_payload_loop)
+        frame->sepc < scheduler_test_user_address_of(scheduler_payload_loop)
     ) ? 0 : 1;
     if (
         !scheduler_test_bytes_equal(&observed, &expected, sizeof(expected))

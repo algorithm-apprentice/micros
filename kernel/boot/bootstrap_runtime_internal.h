@@ -18,7 +18,7 @@ struct preparation_record {
     struct micros_process_handle process;
     struct micros_thread_handle thread;
     endpoint_t endpoint;
-    const struct micros_bootstrap_image *image;
+    const struct bootstrap_image *image;
     const struct bootstrap_manifest_entry *entry;
 };
 
@@ -78,25 +78,25 @@ void bootstrap_preparation_rollback_preparation(
 );
 enum bootstrap_error bootstrap_preparation_validate_configuration(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config,
+    const struct bootstrap_runtime_config *config,
     const struct micros_frame_allocator *allocator
 );
 enum bootstrap_error bootstrap_preparation_initialize_mechanisms(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config,
+    const struct bootstrap_runtime_config *config,
     const struct micros_frame_allocator *allocator
 );
 enum bootstrap_error bootstrap_preparation_prepare_services(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 );
 enum bootstrap_error bootstrap_preparation_prepare_roles(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 );
 enum bootstrap_error bootstrap_preparation_prepare_control_state(
     struct bootstrap_runtime_context *runtime,
-    const struct micros_bootstrap_runtime_config *config
+    const struct bootstrap_runtime_config *config
 );
 
 bool bootstrap_preparation_allocate_image(

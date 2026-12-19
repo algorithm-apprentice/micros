@@ -47,7 +47,7 @@ void irq_routing_test_handle_trap(
 )
 {
     const struct bootstrap_control_state *bootstrap =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();
     const struct micros_endpoint_registry *registry =
@@ -56,7 +56,7 @@ void irq_routing_test_handle_trap(
         grant_runtime_registry();
     const struct micros_kernel_objects *objects =
         kernel_object_runtime_registry();
-    const struct micros_irq_router *router = irq_runtime_router();
+    const struct irq_router *router = irq_runtime_router();
     const struct bootstrap_binding *client;
     struct micros_thread_handle current;
 
@@ -64,14 +64,14 @@ void irq_routing_test_handle_trap(
         hart == NULL
         || frame == NULL
         || frame->scause != IRQ_TEST_EXCEPTION_BREAKPOINT
-        || frame->sepc != micros_irq_routing_test_report_address
+        || frame->sepc != irq_routing_test_report_address
         || bootstrap == NULL
         || objects == NULL
     ) {
         return;
     }
     client = bootstrap_control_find_binding(
-        bootstrap, MICROS_IRQ_TEST_CLIENT_SERVICE_ID
+        bootstrap, IRQ_TEST_CLIENT_SERVICE_ID
     );
     if (
         client == NULL
@@ -104,7 +104,7 @@ void irq_routing_test_handle_trap(
         || router == NULL
         || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
-        || objects->live_process_count != MICROS_IRQ_TEST_SERVICE_COUNT
+        || objects->live_process_count != IRQ_TEST_SERVICE_COUNT
         || grants->active_count != 0
         || router->active_hook_count != 0
         || !irq_router_validate(router)
@@ -114,7 +114,7 @@ void irq_routing_test_handle_trap(
         || bootstrap_runtime_validate() != BOOTSTRAP_OK
         || vm_handoff_runtime_validate(bootstrap, registry, objects)
             != VM_HANDOFF_OK
-        || micros_tty_handoff_runtime_validate(bootstrap, registry, objects)
+        || tty_handoff_runtime_validate(bootstrap, registry, objects)
             != TTY_HANDOFF_OK
         || micros_scheduler_core_validate(objects) != KERNEL_OBJECT_OK
         || ipc_runtime_validate() != ENDPOINT_OK

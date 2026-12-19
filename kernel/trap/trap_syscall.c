@@ -14,7 +14,7 @@ static _Noreturn void trap_fail_syscall_return(
 )
 {
     const struct bootstrap_control_state *state =
-        micros_bootstrap_runtime_state();
+        bootstrap_runtime_state();
 
     if (
         frame->a7
@@ -57,7 +57,7 @@ void trap_handle_user_ecall(
 
     perf_runtime_record_syscall(hart, frame->a7);
     trap_test_hooks_before_ecall(hart, frame);
-    enum micros_syscall_return syscall_return =
+    enum syscall_return syscall_return =
         syscall_handle_user_ecall(hart, frame);
 
     trap_test_hooks_after_dispatch(hart, frame, syscall_return);

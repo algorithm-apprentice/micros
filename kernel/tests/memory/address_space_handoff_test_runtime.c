@@ -26,7 +26,7 @@
 #include "micros/user_execution.h"
 
 static bool validate_handed_off_roots(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     size_t process_index;
@@ -86,7 +86,7 @@ static bool validate_handed_off_roots(
 }
 
 static bool verify_resident_ipc_buffers(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     handoff_test_write_virtual(fixture,
@@ -159,7 +159,7 @@ static bool verify_resident_ipc_buffers(
 }
 
 static bool verify_cross_page_grants(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     handoff_test_write_pattern(fixture,
@@ -221,7 +221,7 @@ static bool verify_cross_page_grants(
 }
 
 static bool verify_grant_boundaries(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
 
@@ -317,7 +317,7 @@ static bool verify_grant_boundaries(
 }
 
 static bool verify_zero_length_grants(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     if (
@@ -354,7 +354,7 @@ static bool verify_zero_length_grants(
 }
 
 bool handoff_test_verify_post_handoff_runtime(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = 6;
@@ -368,7 +368,7 @@ bool handoff_test_verify_post_handoff_runtime(
 }
 
 bool handoff_test_verify_post_handoff_failures(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = 7;
@@ -444,7 +444,7 @@ bool handoff_test_verify_post_handoff_failures(
     return true;
 }
 static bool reject_transferable_leaf(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     const struct kernel_address_space_report *kernel_report =
@@ -520,7 +520,7 @@ static bool reject_transferable_leaf(
 }
 
 static bool reject_corrupt_frame_owners(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
 
@@ -617,7 +617,7 @@ static void write_selected_handoff_field(const char *name, uint64_t value)
 }
 
 static bool reject_corrupt_leaf_pte(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     enum user_address_space_error diagnostic;
@@ -675,7 +675,7 @@ static bool reject_corrupt_leaf_pte(
 }
 
 bool handoff_test_verify_corruption_rejection(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = 8;
@@ -686,7 +686,7 @@ bool handoff_test_verify_corruption_rejection(
 }
 
 bool handoff_test_verify_mutation_revocation(
-    struct micros_address_space_handoff_test_context *fixture
+    struct address_space_handoff_test_context *fixture
 )
 {
     fixture->failure_stage = 9;

@@ -34,7 +34,7 @@ void user_runtime_test_report_actor(
     size_t actor
 )
 {
-    struct micros_user_runtime_test_config config;
+    struct user_runtime_test_config config;
 
     if (user_runtime_test_read_configuration(runtime, actor, &config)) {
         uart_write("MICROS_USER_RUNTIME_STATE actor=");

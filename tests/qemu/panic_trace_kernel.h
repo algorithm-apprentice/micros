@@ -57,13 +57,13 @@ _Static_assert(offsetof(struct micros_panic_trace_test_observation, trace_sstatu
 _Static_assert(offsetof(struct micros_panic_trace_test_observation, reset_type) == 176, "trace reset offset mismatch");
 _Static_assert(offsetof(struct micros_panic_trace_test_observation, reserved1) == 184, "trace reserved offset mismatch");
 
-extern volatile uint32_t micros_panic_trace_test_scenario;
+extern volatile uint32_t panic_trace_test_scenario;
 extern volatile struct micros_panic_trace_test_observation micros_panic_trace_test_observation;
 extern struct micros_test_work_snapshot panic_trace_test_work_snapshot;
 extern unsigned char panic_trace_test_history[12012];
 
 void micros_panic_trace_test_armed(void);
-void micros_panic_trace_test_started(void);
+void panic_trace_test_started(void);
 _Noreturn void micros_panic_trace_test_error(void);
 _Noreturn void panic_trace_test_run(uintptr_t hart_id);
 _Noreturn void micros_panic_trace_test_synthetic(uint32_t scenario);

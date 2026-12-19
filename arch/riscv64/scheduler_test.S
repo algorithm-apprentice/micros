@@ -1,28 +1,28 @@
 .section .text.scheduler_payload, "ax", @progbits
 .balign 4
-.globl micros_scheduler_payload_start
-micros_scheduler_payload_start:
-    bnez s1, micros_scheduler_payload_loop
-.globl micros_scheduler_payload_ecall
-micros_scheduler_payload_ecall:
+.globl scheduler_payload_start
+scheduler_payload_start:
+    bnez s1, scheduler_payload_loop
+.globl scheduler_payload_ecall
+scheduler_payload_ecall:
     ecall
     li s1, 1
-.globl micros_scheduler_payload_loop
-micros_scheduler_payload_loop:
+.globl scheduler_payload_loop
+scheduler_payload_loop:
     amoadd.d zero, t1, (s0)
 #ifdef MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST
     li sp, 1
 #endif
-    j micros_scheduler_payload_loop
-.globl micros_scheduler_payload_end
-micros_scheduler_payload_end:
+    j scheduler_payload_loop
+.globl scheduler_payload_end
+scheduler_payload_end:
 
 .section .text, "ax", @progbits
 .balign 4
-.globl micros_scheduler_test_enter
-.type micros_scheduler_test_enter, @function
-micros_scheduler_test_enter:
-    la t0, micros_scheduler_test_saved_state
+.globl scheduler_test_enter
+.type scheduler_test_enter, @function
+scheduler_test_enter:
+    la t0, scheduler_test_saved_state
     sd ra, 0(t0)
     sd sp, 8(t0)
     sd gp, 16(t0)
@@ -41,19 +41,19 @@ micros_scheduler_test_enter:
     sd s11, 120(t0)
     csrr t1, sstatus
     sd t1, 128(t0)
-    call micros_scheduler_test_start_production
+    call scheduler_test_start_production
 1:
     wfi
     j 1b
-.size micros_scheduler_test_enter, . - micros_scheduler_test_enter
+.size scheduler_test_enter, . - scheduler_test_enter
 
-.globl micros_scheduler_test_supervisor_resume
-.type micros_scheduler_test_supervisor_resume, @function
-micros_scheduler_test_supervisor_resume:
+.globl scheduler_test_supervisor_resume
+.type scheduler_test_supervisor_resume, @function
+scheduler_test_supervisor_resume:
     csrr t1, sstatus
-    la t0, micros_scheduler_test_immediate_status
+    la t0, scheduler_test_immediate_status
     sd t1, 0(t0)
-    la t0, micros_scheduler_test_saved_state
+    la t0, scheduler_test_saved_state
     ld ra, 0(t0)
     ld gp, 16(t0)
     ld tp, 24(t0)
@@ -72,7 +72,7 @@ micros_scheduler_test_supervisor_resume:
     ld t1, 128(t0)
     csrw sstatus, t1
     ld sp, 8(t0)
-    la t0, micros_scheduler_test_restored_state
+    la t0, scheduler_test_restored_state
     sd ra, 0(t0)
     sd sp, 8(t0)
     sd gp, 16(t0)
@@ -92,16 +92,16 @@ micros_scheduler_test_supervisor_resume:
     csrr t1, sstatus
     sd t1, 128(t0)
     ret
-.size micros_scheduler_test_supervisor_resume, . - micros_scheduler_test_supervisor_resume
+.size scheduler_test_supervisor_resume, . - scheduler_test_supervisor_resume
 
 .section .bss.scheduler_test, "aw", @nobits
 .balign 16
-.globl micros_scheduler_test_saved_state
-micros_scheduler_test_saved_state:
+.globl scheduler_test_saved_state
+scheduler_test_saved_state:
     .skip 136
-.globl micros_scheduler_test_restored_state
-micros_scheduler_test_restored_state:
+.globl scheduler_test_restored_state
+scheduler_test_restored_state:
     .skip 136
-.globl micros_scheduler_test_immediate_status
-micros_scheduler_test_immediate_status:
+.globl scheduler_test_immediate_status
+scheduler_test_immediate_status:
     .skip 8

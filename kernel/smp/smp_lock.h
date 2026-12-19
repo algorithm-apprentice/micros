@@ -9,7 +9,7 @@
 #include "micros/lockstat.h"
 
 struct smp_lock_slot {
-    _Alignas(64) struct micros_ticket_lock ticket;
+    _Alignas(64) struct ticket_lock ticket;
     int32_t owner_hart;
     uint32_t rank;
     uint64_t acquisitions;
@@ -57,7 +57,7 @@ bool smp_lock_release(
     uint32_t domain
 );
 
-struct micros_ticket_lock *smp_lock_prepare_exit(
+struct ticket_lock *smp_lock_prepare_exit(
     struct smp_lock_table *table,
     size_t hart_slot,
     uint32_t domain

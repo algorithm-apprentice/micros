@@ -22,7 +22,7 @@ bool micros_test_external_interrupt_is_enabled(void)
 }
 
 const struct bootstrap_control_state *
-micros_bootstrap_runtime_state(void)
+bootstrap_runtime_state(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
@@ -70,15 +70,15 @@ kernel_object_runtime_registry(void)
     return &fixture->objects;
 }
 
-const struct micros_tty_handoff_runtime_state *
-micros_tty_handoff_runtime_state(void)
+const struct tty_handoff_runtime_state *
+tty_handoff_runtime_state(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
     return &fixture->tty_state;
 }
 
-struct micros_tty_handoff_runtime_state *
+struct tty_handoff_runtime_state *
 tty_handoff_runtime_authoritative_state(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
@@ -88,11 +88,11 @@ tty_handoff_runtime_authoritative_state(void)
 
 enum tty_control_authority_result
 tty_control_syscall_authority_resolve(
-    const struct micros_tty_handoff_runtime_state *state,
+    const struct tty_handoff_runtime_state *state,
     const struct bootstrap_control_state *control,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects,
-    const struct micros_syscall_context *context
+    const struct syscall_context *context
 )
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
@@ -108,7 +108,7 @@ tty_control_syscall_authority_resolve(
       : TTY_CONTROL_AUTHORITY_INVARIANT;
 }
 
-enum tty_handoff_error micros_tty_handoff_runtime_validate(
+enum tty_handoff_error tty_handoff_runtime_validate(
     const struct bootstrap_control_state *control,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
@@ -128,7 +128,7 @@ enum tty_handoff_error micros_tty_handoff_runtime_validate(
       : TTY_HANDOFF_ERROR_INVARIANT;
 }
 
-bool plic_validate(enum micros_plic_phase expected_phase)
+bool plic_validate(enum plic_phase expected_phase)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 

@@ -589,7 +589,7 @@ kernel_address_space_initialize(void)
 
     expected_satp = RISCV_SATP_MODE_SV39
         | (kernel_address_space.root_physical_address >> 12);
-    observed_satp = micros_riscv_activate_sv39(
+    observed_satp = riscv_activate_sv39(
         kernel_address_space.root_physical_address
     );
     if (observed_satp != expected_satp) {

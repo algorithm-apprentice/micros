@@ -116,11 +116,11 @@ _Noreturn void scheduler_runtime_run_self_test(void);
 _Noreturn void scheduler_invalid_runtime_run_self_test(void);
 #endif
 #ifdef MICROS_BUILD_NESTED_TRAP_TEST
-void micros_nested_trap_test_trigger(void);
+void nested_trap_test_trigger(void);
 extern unsigned char
-    micros_nested_trap_test_emergency_stack_bottom[];
+    nested_trap_test_emergency_stack_bottom[];
 extern unsigned char
-    micros_nested_trap_test_emergency_stack_top[];
+    nested_trap_test_emergency_stack_top[];
 #endif
 #include "tests/qemu/terminal_failure_kernel.h"
 void boot_test_foundation(const struct boot_context *boot)
@@ -235,7 +235,7 @@ void boot_test_address_spaces(const struct boot_context *boot)
 #endif
 
 #ifdef MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST
-    if (!micros_address_space_handoff_runtime_run_self_test()) {
+    if (!address_space_handoff_runtime_run_self_test()) {
         MICROS_PANIC(boot->hart_id, "address-space-handoff-test");
     }
     uart_write(
@@ -446,18 +446,18 @@ void boot_test_nested_trap(const struct boot_context *boot)
     if (
         !kernel_object_runtime_set_test_emergency_stack(
             (uintptr_t)
-                micros_nested_trap_test_emergency_stack_bottom,
+                nested_trap_test_emergency_stack_bottom,
             (uintptr_t)
-                micros_nested_trap_test_emergency_stack_top
+                nested_trap_test_emergency_stack_top
         )
     ) {
         MICROS_PANIC(boot->hart_id, "nested-trap-test-stack");
     }
-    micros_nested_trap_test_trigger();
+    nested_trap_test_trigger();
     MICROS_PANIC(boot->hart_id, "nested-trap-test-returned");
 #endif
 #ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
-    micros_terminal_test_run(boot->hart_id);
+    terminal_test_run(boot->hart_id);
 #endif
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
     panic_trace_test_run(boot->hart_id);

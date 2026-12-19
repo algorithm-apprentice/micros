@@ -13,7 +13,7 @@ enum {
     IPC_ASYNC_ACTOR_COUNT = 4,
 };
 
-struct micros_ipc_async_test_config {
+struct ipc_async_test_config {
     uint32_t role;
     endpoint_t self_endpoint;
     endpoint_t sender_endpoint;

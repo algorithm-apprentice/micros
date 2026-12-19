@@ -33,7 +33,7 @@ static uint32_t words_for_source_count(uint32_t source_count)
 }
 
 static bool source_is_valid(
-    const struct micros_plic_controller *controller,
+    const struct plic_controller *controller,
     uint32_t source
 )
 {
@@ -276,7 +276,7 @@ static bool registers_are_valid(
 }
 
 static bool controller_shape_is_valid(
-    const struct micros_plic_controller *controller
+    const struct plic_controller *controller
 )
 {
     return (
@@ -293,7 +293,7 @@ static bool controller_shape_is_valid(
 }
 
 static void write_context_enable_word(
-    struct micros_plic_controller *controller,
+    struct plic_controller *controller,
     uint32_t context_index,
     uint32_t word_index
 )
@@ -344,7 +344,7 @@ static void copy_plic_registers(
 }
 
 enum plic_error plic_controller_initialize(
-    struct micros_plic_controller *controller,
+    struct plic_controller *controller,
     const struct plic_registers *registers
 )
 {
@@ -418,7 +418,7 @@ enum plic_error plic_controller_initialize(
 }
 
 enum plic_error plic_controller_validate(
-    const struct micros_plic_controller *controller
+    const struct plic_controller *controller
 )
 {
     uint32_t expected_tty_priority;
@@ -550,7 +550,7 @@ enum plic_error plic_controller_validate(
 }
 
 enum plic_error plic_controller_prepare_tty(
-    struct micros_plic_controller *controller
+    struct plic_controller *controller
 )
 {
     if (plic_controller_validate(controller) != PLIC_OK) {
@@ -572,7 +572,7 @@ enum plic_error plic_controller_prepare_tty(
 }
 
 enum plic_error plic_controller_prepare_tty_enable(
-    const struct micros_plic_controller *controller,
+    const struct plic_controller *controller,
     struct plic_tty_enable_plan *plan
 )
 {
@@ -598,7 +598,7 @@ enum plic_error plic_controller_prepare_tty_enable(
 }
 
 void plic_controller_commit_tty_prepare_prevalidated(
-    struct micros_plic_controller *controller,
+    struct plic_controller *controller,
     const struct plic_tty_enable_plan *plan
 )
 {
@@ -609,7 +609,7 @@ void plic_controller_commit_tty_prepare_prevalidated(
 }
 
 void plic_controller_commit_tty_enable_prevalidated(
-    struct micros_plic_controller *controller,
+    struct plic_controller *controller,
     struct plic_tty_enable_plan *plan
 )
 {
@@ -622,7 +622,7 @@ void plic_controller_commit_tty_enable_prevalidated(
 }
 
 enum plic_error plic_controller_enable_tty(
-    struct micros_plic_controller *controller
+    struct plic_controller *controller
 )
 {
     uint32_t tty_ctx;
@@ -644,7 +644,7 @@ enum plic_error plic_controller_enable_tty(
 }
 
 enum plic_error plic_controller_disable_tty(
-    struct micros_plic_controller *controller
+    struct plic_controller *controller
 )
 {
     uint32_t tty_ctx;
@@ -672,7 +672,7 @@ enum plic_error plic_controller_disable_tty(
 }
 
 enum plic_error plic_controller_panic_disable(
-    struct micros_plic_controller *controller
+    struct plic_controller *controller
 )
 {
     if (!controller_shape_is_valid(controller)) {
@@ -707,7 +707,7 @@ enum plic_error plic_controller_panic_disable(
 }
 
 enum plic_error plic_controller_configure_source(
-    struct micros_plic_controller *controller,
+    struct plic_controller *controller,
     uint32_t source,
     bool enable
 )
@@ -744,7 +744,7 @@ enum plic_error plic_controller_configure_source(
 }
 
 enum plic_error plic_controller_unconfigure_source(
-    struct micros_plic_controller *controller,
+    struct plic_controller *controller,
     uint32_t source
 )
 {
@@ -775,7 +775,7 @@ enum plic_error plic_controller_unconfigure_source(
 }
 
 enum plic_error plic_controller_mask_source(
-    struct micros_plic_controller *controller,
+    struct plic_controller *controller,
     uint32_t source
 )
 {
@@ -803,7 +803,7 @@ enum plic_error plic_controller_mask_source(
 }
 
 enum plic_error plic_controller_unmask_source(
-    struct micros_plic_controller *controller,
+    struct plic_controller *controller,
     uint32_t source
 )
 {
@@ -831,7 +831,7 @@ enum plic_error plic_controller_unmask_source(
 }
 
 bool plic_controller_has_enabled_sources(
-    const struct micros_plic_controller *controller
+    const struct plic_controller *controller
 )
 {
     return controller != NULL
@@ -845,7 +845,7 @@ bool plic_controller_has_enabled_sources(
 }
 
 bool plic_controller_has_enabled_sources_for_context(
-    const struct micros_plic_controller *controller,
+    const struct plic_controller *controller,
     uint32_t context_index
 )
 {
@@ -860,7 +860,7 @@ bool plic_controller_has_enabled_sources_for_context(
 }
 
 bool plic_controller_find_context_by_hart_id(
-    const struct micros_plic_controller *controller,
+    const struct plic_controller *controller,
     uint64_t hart_id,
     uint32_t *context_index_out
 )
@@ -882,7 +882,7 @@ bool plic_controller_find_context_by_hart_id(
 }
 
 enum plic_error plic_controller_set_source_affinity(
-    struct micros_plic_controller *controller,
+    struct plic_controller *controller,
     uint32_t source,
     uint32_t target_context_index
 )
@@ -918,7 +918,7 @@ enum plic_error plic_controller_set_source_affinity(
 }
 
 enum plic_error plic_controller_source_target_context(
-    const struct micros_plic_controller *controller,
+    const struct plic_controller *controller,
     uint32_t source,
     uint32_t *target_context_index_out
 )
@@ -935,7 +935,7 @@ enum plic_error plic_controller_source_target_context(
 }
 
 enum plic_error plic_controller_claim_on_context(
-    struct micros_plic_controller *controller,
+    struct plic_controller *controller,
     uint32_t context_index,
     uint32_t *source
 )
@@ -967,7 +967,7 @@ enum plic_error plic_controller_claim_on_context(
 }
 
 enum plic_error plic_controller_claim(
-    struct micros_plic_controller *controller,
+    struct plic_controller *controller,
     uint32_t *source
 )
 {
@@ -975,7 +975,7 @@ enum plic_error plic_controller_claim(
 }
 
 enum plic_error plic_controller_complete(
-    struct micros_plic_controller *controller,
+    struct plic_controller *controller,
     uint32_t source
 )
 {
@@ -1039,7 +1039,7 @@ enum plic_error plic_controller_complete(
 }
 
 uint64_t plic_controller_context_claimed_count(
-    const struct micros_plic_controller *controller,
+    const struct plic_controller *controller,
     uint32_t context_index
 )
 {

@@ -14,8 +14,8 @@ bool elf_spawn_test_handle_trap(
     if (
         hart == NULL || frame == NULL || frame->scause != 3
         || (
-            frame->sepc != micros_elf_spawn_report_addresses[0]
-            && frame->sepc != micros_elf_spawn_report_addresses[1]
+            frame->sepc != elf_spawn_report_addresses[0]
+            && frame->sepc != elf_spawn_report_addresses[1]
         )
     ) {
         return false;

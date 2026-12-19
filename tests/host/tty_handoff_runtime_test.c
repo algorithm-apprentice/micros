@@ -7,7 +7,7 @@ struct tty_handoff_runtime_case {
     struct bootstrap_runtime_entry *transition;
     struct micros_endpoint_registry registry;
     struct micros_kernel_objects objects;
-    struct micros_syscall_context context;
+    struct syscall_context context;
     struct tty_handoff mapped;
     struct tty_handoff begin;
     struct tty_handoff released;
@@ -17,8 +17,8 @@ struct tty_handoff_runtime_case {
     struct tty_handoff ready;
     struct tty_device_authority authority;
     struct tty_device_authority authority_sentinel;
-    struct micros_tty_handoff_runtime_state unexpected_state;
-    struct micros_tty_handoff_runtime_state *runtime;
+    struct tty_handoff_runtime_state unexpected_state;
+    struct tty_handoff_runtime_state *runtime;
 };
 
 static void tty_handoff_test_seed_runtime_records(
@@ -127,7 +127,7 @@ static bool tty_handoff_test_check_initial_runtime_authority(
             == TTY_HANDOFF_OK
         && tty_handoff_runtime_bind_bootstrap(&work->bootstrap)
             == TTY_HANDOFF_OK
-        && micros_tty_handoff_runtime_validate(
+        && tty_handoff_runtime_validate(
             &work->bootstrap,
             &work->registry,
             &work->objects
@@ -141,7 +141,7 @@ static bool tty_handoff_test_check_initial_runtime_authority(
     fixture->runtime_process.privilege_profile =
         MICROS_PRIVILEGE_PROFILE_TTY;
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_validate(
+        tty_handoff_runtime_validate(
             &work->bootstrap,
             &work->registry,
             &work->objects
@@ -185,7 +185,7 @@ static bool tty_handoff_test_begin_and_map_runtime(
     EXPECT_TRUE(
         work->runtime->handoff.console_phase
             == TTY_CONSOLE_MAP_REQUESTED
-        && micros_tty_handoff_runtime_validate(
+        && tty_handoff_runtime_validate(
             &work->bootstrap,
             &work->registry,
             &work->objects
@@ -195,7 +195,7 @@ static bool tty_handoff_test_begin_and_map_runtime(
     );
     tty_handoff_runtime_commit_mapped_prevalidated(&work->mapped);
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_validate(
+        tty_handoff_runtime_validate(
             &work->bootstrap,
             &work->registry,
             &work->objects
@@ -260,7 +260,7 @@ static bool tty_handoff_test_release_and_commit_runtime(
         work->binding->scheduler_quantum_counter_ticks;
     tty_handoff_runtime_commit_release_prevalidated(&work->released);
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_validate(
+        tty_handoff_runtime_validate(
             &work->bootstrap,
             &work->registry,
             &work->objects
@@ -298,12 +298,12 @@ static bool tty_handoff_test_claim_and_ready_runtime(
     );
     tty_handoff_runtime_commit_claim_prevalidated(&work->claimed);
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
+        tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
             == TTY_HANDOFF_OK
     );
     ++work->transition->ready_deadline;
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
+        tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
             == TTY_HANDOFF_ERROR_INVARIANT
     );
     --work->transition->ready_deadline;
@@ -337,17 +337,17 @@ static bool tty_handoff_test_claim_and_ready_runtime(
     work->transition->ready_deadline = 0;
     tty_handoff_runtime_commit_ready_prevalidated(&work->ready);
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
+        tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
             == TTY_HANDOFF_OK
     );
     work->bootstrap.phase = BOOTSTRAP_PHASE_SEALED;
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
+        tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
             == TTY_HANDOFF_OK
     );
     work->binding->endpoint ^= UINT32_C(0x1000);
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
+        tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
             == TTY_HANDOFF_ERROR_INVARIANT
     );
     work->binding->endpoint ^= UINT32_C(0x1000);
@@ -360,7 +360,7 @@ static bool tty_handoff_test_complete_and_panic_runtime(
 )
 {
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_validate(
+        tty_handoff_runtime_validate(
             &work->bootstrap,
             &work->registry,
             &work->objects
@@ -378,7 +378,7 @@ static bool tty_handoff_test_complete_and_panic_runtime(
         &work->completed
     );
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_validate(
+        tty_handoff_runtime_validate(
             &work->bootstrap,
             &work->registry,
             &work->objects
@@ -388,7 +388,7 @@ static bool tty_handoff_test_complete_and_panic_runtime(
         BOOTSTRAP_ENDPOINT_SOURCE_ONLY;
     fixture->runtime_endpoint.state = ENDPOINT_STATE_SOURCE_ONLY;
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_validate(
+        tty_handoff_runtime_validate(
             &work->bootstrap,
             &work->registry,
             &work->objects
@@ -432,12 +432,12 @@ bool tty_handoff_test_runtime_lifecycle_validation(void)
     work.transition = &work.bootstrap.transitions.entries[0];
     work.registry = (struct micros_endpoint_registry){0};
     work.objects = (struct micros_kernel_objects){0};
-    work.context = (struct micros_syscall_context){
+    work.context = (struct syscall_context){
         .objects = &work.objects,
         .current = thread,
         .process = process,
     };
-    work.unexpected_state = (struct micros_tty_handoff_runtime_state){
+    work.unexpected_state = (struct tty_handoff_runtime_state){
         .process = {4, 7},
         .thread = {6, 9},
     };

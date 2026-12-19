@@ -16,7 +16,7 @@ struct user_runtime_image_segment {
     const unsigned char *file_bytes;
 };
 
-struct micros_user_runtime_image {
+struct user_runtime_image {
     uint64_t entry;
     size_t segment_count;
     struct user_runtime_image_segment
@@ -33,7 +33,7 @@ struct micros_user_runtime_image {
     uint64_t image_end;
 };
 
-extern const struct micros_user_runtime_image
-    micros_user_runtime_test_image;
+extern const struct user_runtime_image
+    user_runtime_test_image;
 
 #endif

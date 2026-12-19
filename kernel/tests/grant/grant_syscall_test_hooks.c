@@ -28,7 +28,7 @@ bool grant_syscall_test_before_ecall(
         || script->awaiting
         || frame->sepc
             != grant_syscall_test_user_address_of(
-                micros_grant_syscall_payload_ecall
+                grant_syscall_payload_ecall
             )
     ) {
         return grant_syscall_test_test_mismatch(2, actor, script->command, frame);
@@ -58,7 +58,7 @@ bool grant_syscall_test_before_ecall(
 bool grant_syscall_test_after_dispatch(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_syscall_return syscall_return
+    enum syscall_return syscall_return
 )
 {
     struct grant_syscall_test_fixture *fixture = grant_syscall_test_context();
@@ -142,7 +142,7 @@ bool grant_syscall_test_after_return(
     }
     expected.sepc =
         grant_syscall_test_user_address_of(
-            micros_grant_syscall_payload_after_ecall
+            grant_syscall_payload_after_ecall
         );
     if (!grant_syscall_test_bytes_equal(frame, &expected, sizeof(expected))) {
         return grant_syscall_test_test_mismatch(5, actor, script->command, frame);
@@ -267,10 +267,10 @@ grant_syscall_test_handle_control_trap(
     size_t actor = grant_syscall_test_current_actor(fixture, hart);
     struct micros_user_context expected;
     const uint64_t control_mask =
-        MICROS_RISCV_SSTATUS_SIE
+        RISCV_SSTATUS_SIE
         | RISCV_SSTATUS_SPIE
         | RISCV_SSTATUS_SPP
-        | MICROS_RISCV_SSTATUS_SUM
+        | RISCV_SSTATUS_SUM
         | TEST_SSTATUS_UBE
         | TEST_SSTATUS_VS
         | TEST_SSTATUS_FS
@@ -287,7 +287,7 @@ grant_syscall_test_handle_control_trap(
         || frame->a7 != UINT64_MAX
         || frame->sepc
             != grant_syscall_test_user_address_of(
-                micros_grant_syscall_payload_ecall
+                grant_syscall_payload_ecall
             )
         || fixture->control_action == GRANT_CONTROL_NONE
     ) {
@@ -308,9 +308,9 @@ grant_syscall_test_handle_control_trap(
     ) {
         return GRANT_SYSCALL_TEST_CONTROL_MISMATCH;
     }
-    frame->sp = micros_grant_syscall_test_saved_sp;
+    frame->sp = grant_syscall_test_saved_sp;
     frame->sepc =
-        (uintptr_t)micros_grant_syscall_test_supervisor_resume;
+        (uintptr_t)grant_syscall_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
     frame->sstatus |= RISCV_SSTATUS_SPP;
     fixture->control_action = GRANT_CONTROL_NONE;

@@ -244,8 +244,8 @@ bool vm_handoff_test_decode_preserves_output(
     struct syscall_arguments arguments
 )
 {
-    struct micros_vm_handoff_request request;
-    struct micros_vm_handoff_request sentinel;
+    struct vm_handoff_request request;
+    struct vm_handoff_request sentinel;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     request = sentinel;

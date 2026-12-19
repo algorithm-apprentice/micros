@@ -146,7 +146,7 @@ static _Noreturn void init_shell_report_failure(
 }
 
 static bool init_shell_capture(
-    struct micros_elf_spawn_resources *resources
+    struct elf_spawn_resources *resources
 )
 {
     return init_shell_test_runtime_valid()
@@ -159,7 +159,7 @@ static uint32_t init_shell_expected_table_count(void)
     uint32_t total = VM_LOAD_PAGE_TABLE_FRAME_COUNT;
 
     for (size_t i = 0; i < MICROS_INIT_SHELL_SERVICE_COUNT; ++i) {
-        const struct micros_bootstrap_image *img = &micros_init_shell_boot_images[i];
+        const struct bootstrap_image *img = &init_shell_boot_images[i];
         uint64_t base;
         uint64_t end;
 
@@ -174,7 +174,7 @@ static uint32_t init_shell_expected_table_count(void)
 }
 
 static bool init_shell_runtime_idle(
-    const struct micros_elf_spawn_resources *resources
+    const struct elf_spawn_resources *resources
 )
 {
     uint32_t expected_tables = init_shell_expected_table_count();
@@ -253,7 +253,7 @@ static bool init_shell_final(
 #ifdef MICROS_BUILD_FULL_OS
         && context->current.services.pm.last_pid > context->baseline.services.pm.last_pid
 #else
-        && context->current.services.pm.last_pid == MICROS_INIT_SHELL_FINAL_PID
+        && context->current.services.pm.last_pid == INIT_SHELL_FINAL_PID
 #endif
         && init_shell_test_services_idle(
             &context->current.services,
@@ -263,7 +263,7 @@ static bool init_shell_final(
             &context->baseline.kernel,
             &context->current.kernel
         )
-        && micros_shell_same_service_resources(
+        && shell_same_service_resources(
             &context->baseline.services,
             &context->current.services
         )
@@ -275,10 +275,10 @@ static _Noreturn void init_shell_finish(
     struct micros_trap_frame *frame
 )
 {
-    const struct micros_tty_handoff_runtime_state *tty;
+    const struct tty_handoff_runtime_state *tty;
 
     panic_seize();
-    tty = micros_tty_handoff_runtime_state();
+    tty = tty_handoff_runtime_state();
     if (
         tty == NULL
         || tty->handoff.console_phase != TTY_CONSOLE_PANIC
@@ -294,9 +294,9 @@ static _Noreturn void init_shell_finish(
             frame
         );
     }
-    uart_write(MICROS_INIT_SHELL_PASS);
+    uart_write(INIT_SHELL_PASS);
 #if defined(MICROS_BUILD_MFS_ROOT) && !defined(MICROS_BUILD_FULL_OS)
-    uart_write(MICROS_INIT_SHELL_FILE_PAGES_PASS);
+    uart_write(INIT_SHELL_FILE_PAGES_PASS);
 #endif
     uart_flush();
     (void)sbi_system_reset(
@@ -331,7 +331,7 @@ bool init_shell_test_process_report(
             "shell-test-reporter"
         );
     }
-    if (frame->a0 == MICROS_INIT_SHELL_REPORT_FAILURE) {
+    if (frame->a0 == INIT_SHELL_REPORT_FAILURE) {
         init_shell_report_failure(
             hart,
             frame,
@@ -345,7 +345,7 @@ bool init_shell_test_process_report(
             "shell-test-reporter"
         );
     }
-    if (frame->a0 == MICROS_INIT_SHELL_REPORT_BASELINE) {
+    if (frame->a0 == INIT_SHELL_REPORT_BASELINE) {
         bool baseline_ok = false;
 
         for (unsigned attempt = 0U; attempt < 32U; ++attempt) {
@@ -375,7 +375,7 @@ bool init_shell_test_process_report(
         frame->sepc += 4;
         return true;
     }
-    if (frame->a0 == MICROS_INIT_SHELL_REPORT_FINAL) {
+    if (frame->a0 == INIT_SHELL_REPORT_FINAL) {
         bool final_ok = false;
 
         for (unsigned attempt = 0U; attempt < 32U; ++attempt) {

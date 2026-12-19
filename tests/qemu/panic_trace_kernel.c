@@ -11,7 +11,7 @@
 #include "micros/panic.h"
 #include "micros/scheduler_core.h"
 
-volatile uint32_t micros_panic_trace_test_scenario;
+volatile uint32_t panic_trace_test_scenario;
 volatile struct micros_panic_trace_test_observation micros_panic_trace_test_observation;
 struct micros_test_work_snapshot panic_trace_test_work_snapshot;
 _Alignas(4) unsigned char panic_trace_test_history[12012];
@@ -27,13 +27,13 @@ static uint64_t physical_writes;
 static bool corruption_injected;
 static bool recursion_injected;
 
-extern unsigned char micros_thread_kernel_stacks[];
-extern unsigned char micros_thread_kernel_stacks_end[];
+extern unsigned char thread_kernel_stacks[];
+extern unsigned char thread_kernel_stacks_end[];
 #ifdef MICROS_TEST_PANIC_TRACE_COUNTS
-extern const unsigned char micros_panic_trace_test_load_fault[];
+extern const unsigned char panic_trace_test_load_fault[];
 #endif
 
-_Static_assert(sizeof(struct micros_diagnostic_history) == 12012, "trace fixture history size mismatch");
+_Static_assert(sizeof(struct diagnostic_history) == 12012, "trace fixture history size mismatch");
 _Static_assert(sizeof(struct micros_test_work_snapshot) == 3056, "trace fixture work size mismatch");
 
 static bool active(void)
@@ -55,13 +55,13 @@ static void prepare_thread_stack(void)
     struct micros_process_handle first_process;
     struct micros_process_handle second_process;
     struct micros_thread_handle first_thread;
-    uintptr_t bottom = (uintptr_t)micros_thread_kernel_stacks;
+    uintptr_t bottom = (uintptr_t)thread_kernel_stacks;
     struct micros_hart_handle owner = kernel_object_runtime_boot_hart_handle();
-    volatile unsigned char *storage = micros_thread_kernel_stacks;
+    volatile unsigned char *storage = thread_kernel_stacks;
     size_t index;
 
     require(
-        (uintptr_t)micros_thread_kernel_stacks_end - bottom
+        (uintptr_t)thread_kernel_stacks_end - bottom
             == THREAD_CAPACITY * THREAD_KERNEL_STACK_SIZE
     );
     require(process_create(objects, &first_process) == KERNEL_OBJECT_OK);
@@ -114,7 +114,7 @@ static _Noreturn void trace_chain_three(void)
 _Noreturn void panic_trace_test_run(uintptr_t hart_id)
 {
     const unsigned char *history = (const unsigned char *)diagnostic_history_state();
-    uint32_t scenario = micros_panic_trace_test_scenario;
+    uint32_t scenario = panic_trace_test_scenario;
     size_t index;
 
     (void)riscv_irq_save();
@@ -146,7 +146,7 @@ _Noreturn void panic_trace_test_run(uintptr_t hart_id)
         micros_panic_trace_test_error();
     }
     if (scenario == 3 || scenario == 4 || scenario == 5 || scenario == 13 || scenario == 14) {
-        micros_panic_trace_test_trap(hart->trap.primary_stack_top - MICROS_TRAP_CONTEXT_SIZE);
+        micros_panic_trace_test_trap(hart->trap.primary_stack_top - TRAP_CONTEXT_SIZE);
     }
     if (scenario >= 6 && scenario <= 12) {
         micros_panic_trace_test_synthetic(scenario);
@@ -212,7 +212,7 @@ void panic_trace_test_after_core(void)
         ++hart->current_thread.generation;
         corruption_injected = true;
     } else if (scenario == 14) {
-        uintptr_t bottom = (uintptr_t)micros_thread_kernel_stacks;
+        uintptr_t bottom = (uintptr_t)thread_kernel_stacks;
 
         objects->threads[selected_thread.slot].kernel_stack_bottom = bottom;
         objects->threads[selected_thread.slot].kernel_stack_top = bottom + THREAD_KERNEL_STACK_SIZE;
@@ -320,7 +320,7 @@ void panic_trace_test_reset(uint32_t type, uint32_t reason)
         __asm__ volatile("csrr %0, stval" : "=r"(fault_address));
         __asm__ volatile("csrr %0, sepc" : "=r"(fault_pc));
         require(cause == 13 && fault_address == 0);
-        require(fault_pc == (uintptr_t)micros_panic_trace_test_load_fault);
+        require(fault_pc == (uintptr_t)panic_trace_test_load_fault);
     }
 #endif
     if (

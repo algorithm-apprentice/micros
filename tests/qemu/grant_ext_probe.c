@@ -14,7 +14,7 @@
 #define UNMAPPED_TEST_VA UINT64_C(0x50000000)
 
 volatile struct micros_bootstrap_service_config micros_bootstrap_service_config;
-volatile struct micros_grant_ext_test_config micros_grant_ext_test_config;
+volatile struct grant_ext_test_config grant_ext_test_config;
 static volatile uint64_t probe_data_magic = UINT64_C(0x4752455850524f42);
 
 static uint8_t actor_buf[512];
@@ -81,9 +81,9 @@ static void pack_msg(
 /* Actor 0: OWNER (priority 7, profile NORMAL) — coordinates all phases! */
 static _Noreturn void run_owner(void)
 {
-    endpoint_t del_ep = micros_grant_ext_test_config.delegator_endpoint;
-    endpoint_t tru_ep = micros_grant_ext_test_config.trusted_endpoint;
-    endpoint_t wrk_ep = micros_grant_ext_test_config.worker_endpoint;
+    endpoint_t del_ep = grant_ext_test_config.delegator_endpoint;
+    endpoint_t tru_ep = grant_ext_test_config.trusted_endpoint;
+    endpoint_t wrk_ep = grant_ext_test_config.worker_endpoint;
     grant_t g_direct = GRANT_NONE;
     grant_ext_t g_clean = 0;
     grant_ext_t g_try_unmapped = 0;
@@ -245,9 +245,9 @@ static _Noreturn void run_owner(void)
 /* Actor 1: DELEGATOR (priority 8, profile NORMAL) */
 static _Noreturn void run_delegator(void)
 {
-    endpoint_t own_ep = micros_grant_ext_test_config.owner_endpoint;
-    endpoint_t tru_ep = micros_grant_ext_test_config.trusted_endpoint;
-    endpoint_t wrk_ep = micros_grant_ext_test_config.worker_endpoint;
+    endpoint_t own_ep = grant_ext_test_config.owner_endpoint;
+    endpoint_t tru_ep = grant_ext_test_config.trusted_endpoint;
+    endpoint_t wrk_ep = grant_ext_test_config.worker_endpoint;
     struct ipc_message msg;
     struct ipc_message rep;
     struct grant_ext_create desc;
@@ -392,9 +392,9 @@ static _Noreturn void run_delegator(void)
 /* Actor 2: TRUSTED (priority 9, profile TRUSTED = GRANT_MAGIC | GRANT_WILDCARD) */
 static _Noreturn void run_trusted(void)
 {
-    endpoint_t own_ep = micros_grant_ext_test_config.owner_endpoint;
-    endpoint_t del_ep = micros_grant_ext_test_config.delegator_endpoint;
-    endpoint_t wrk_ep = micros_grant_ext_test_config.worker_endpoint;
+    endpoint_t own_ep = grant_ext_test_config.owner_endpoint;
+    endpoint_t del_ep = grant_ext_test_config.delegator_endpoint;
+    endpoint_t wrk_ep = grant_ext_test_config.worker_endpoint;
     struct ipc_message msg;
     struct ipc_message rep;
     struct grant_ext_create desc;
@@ -483,9 +483,9 @@ static _Noreturn void run_trusted(void)
 /* Actor 3: WORKER (priority 10, profile NORMAL) */
 static _Noreturn void run_worker(void)
 {
-    endpoint_t own_ep = micros_grant_ext_test_config.owner_endpoint;
-    endpoint_t del_ep = micros_grant_ext_test_config.delegator_endpoint;
-    endpoint_t tru_ep = micros_grant_ext_test_config.trusted_endpoint;
+    endpoint_t own_ep = grant_ext_test_config.owner_endpoint;
+    endpoint_t del_ep = grant_ext_test_config.delegator_endpoint;
+    endpoint_t tru_ep = grant_ext_test_config.trusted_endpoint;
     struct ipc_message msg;
     struct ipc_message rep;
     grant_ext_t g_clean;
@@ -701,7 +701,7 @@ void micros_service_main(void)
         || micros_bootstrap_service_config.version != 0) {
         fail(998, probe_data_magic);
     }
-    switch (micros_grant_ext_test_config.role) {
+    switch (grant_ext_test_config.role) {
     case GRANT_EXT_ACTOR_OWNER:
         run_owner();
     case GRANT_EXT_ACTOR_DELEGATOR:
@@ -711,6 +711,6 @@ void micros_service_main(void)
     case GRANT_EXT_ACTOR_WORKER:
         run_worker();
     default:
-        fail(999, micros_grant_ext_test_config.role);
+        fail(999, grant_ext_test_config.role);
     }
 }
