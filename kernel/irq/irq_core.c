@@ -191,6 +191,9 @@ static bool irq_reconcile_source_after_change(
             }
             src->phase = MICROS_IRQ_SOURCE_UNROUTED;
             src->exclusive = 0;
+            src->affinity_explicit = 0;
+            src->claimed_once = 0;
+            src->last_claimed_hart_id = 0;
         } else if (any_enabled) {
             if (!ops->plic_unmask(ops->context, source)
                 || !ops->plic_complete(ops->context, source)) {
@@ -216,6 +219,9 @@ static bool irq_reconcile_source_after_change(
             }
             src->phase = MICROS_IRQ_SOURCE_UNROUTED;
             src->exclusive = 0;
+            src->affinity_explicit = 0;
+            src->claimed_once = 0;
+            src->last_claimed_hart_id = 0;
             ops->sync_external_enable(ops->context);
         }
         return true;
@@ -423,7 +429,8 @@ bool micros_irq_router_validate(const struct micros_irq_router *router)
         uint32_t awaiting = 0;
         uint32_t enabled = 0;
 
-        if (src->reserved != 0 || src->route_count > MICROS_IRQ_SHARED_LIMIT
+        if (src->affinity_explicit > 1U || src->claimed_once > 1U
+            || src->route_count > MICROS_IRQ_SHARED_LIMIT
             || src->exclusive > 1U) {
             return false;
         }
@@ -600,6 +607,20 @@ enum micros_syscall_abi_result micros_irq_router_register(
 
     start_masked = (flags & MICROS_IRQ_FLAG_START_MASKED) != 0;
     if (src->route_count == 0) {
+        if (
+            src->affinity_explicit == 0U
+            && ops->select_default_hart != NULL
+            && ops->plic_set_affinity != NULL
+        ) {
+            uint64_t default_hart = 0U;
+
+            if (
+                !ops->select_default_hart(ops->context, source, &default_hart)
+                || !ops->plic_set_affinity(ops->context, source, default_hart, NULL)
+            ) {
+                return MICROS_SYSCALL_ABI_STATE;
+            }
+        }
         if (!ops->plic_configure(ops->context, source, !start_masked)) {
             return MICROS_SYSCALL_ABI_STATE;
         }
@@ -871,11 +892,123 @@ enum micros_syscall_abi_result micros_irq_router_query(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-enum micros_irq_dispatch_result micros_irq_router_dispatch_claimed(
+enum micros_syscall_abi_result micros_irq_router_set_affinity(
+    struct micros_irq_router *router,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    struct micros_process_handle caller_process,
+    micros_endpoint_t caller_endpoint,
+    uint32_t source,
+    uint64_t target_hart_id,
+    const struct micros_irq_ops *ops
+)
+{
+    const struct micros_privilege_profile *profile = NULL;
+    struct micros_irq_source_state *src;
+    uint64_t resolved_hart = target_hart_id;
+    bool explicit_pin = true;
+
+    if (
+        router == NULL
+        || router->magic != MICROS_IRQ_ROUTER_MAGIC
+        || !irq_ops_valid(ops)
+        || ops->plic_set_affinity == NULL
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (!irq_source_is_valid(source)) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    if (!irq_resolve_caller_profile(registry, objects, caller_process, &profile)) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (
+        (profile->kernel_operations & MICROS_KERNEL_OPERATION_IRQ_POLICY) == 0
+        && !irq_caller_authorized_for_source(
+            router, profile, caller_process, caller_endpoint, source
+        )
+    ) {
+        return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+    }
+    if (ops->source_reserved_by_tty != NULL
+        && ops->source_reserved_by_tty(ops->context, source)) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (target_hart_id == MICROS_IRQ_AFFINITY_AUTO) {
+        if (ops->select_default_hart == NULL
+            || !ops->select_default_hart(ops->context, source, &resolved_hart)) {
+            return MICROS_SYSCALL_ABI_STATE;
+        }
+        explicit_pin = false;
+    }
+    if (!ops->plic_set_affinity(ops->context, source, resolved_hart, NULL)) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    src = &router->sources[source];
+    src->affinity_explicit = explicit_pin ? 1U : 0U;
+    ops->sync_external_enable(ops->context);
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+enum micros_syscall_abi_result micros_irq_router_get_affinity(
+    const struct micros_irq_router *router,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    struct micros_process_handle caller_process,
+    micros_endpoint_t caller_endpoint,
+    uint32_t source,
+    const struct micros_irq_ops *ops,
+    struct micros_irq_affinity_info *info_out
+)
+{
+    const struct micros_privilege_profile *profile = NULL;
+    const struct micros_irq_source_state *src;
+    uint64_t target_hart = 0U;
+    uint32_t target_ctx = 0U;
+
+    if (
+        router == NULL
+        || router->magic != MICROS_IRQ_ROUTER_MAGIC
+        || !irq_ops_valid(ops)
+        || ops->plic_get_affinity == NULL
+    ) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (!irq_source_is_valid(source) || info_out == NULL) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    if (!irq_resolve_caller_profile(registry, objects, caller_process, &profile)) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    if (
+        (profile->kernel_operations & MICROS_KERNEL_OPERATION_IRQ_POLICY) == 0
+        && !irq_caller_authorized_for_source(
+            router, profile, caller_process, caller_endpoint, source
+        )
+    ) {
+        return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+    }
+    if (!ops->plic_get_affinity(ops->context, source, &target_hart, &target_ctx)) {
+        return MICROS_SYSCALL_ABI_STATE;
+    }
+    src = &router->sources[source];
+    info_out->version = MICROS_IRQ_ABI_VERSION;
+    info_out->source = source;
+    info_out->target_plic_context = target_ctx;
+    info_out->flags =
+        (src->claimed_once != 0U ? MICROS_IRQ_AFFINITY_FLAG_CLAIMED : 0U)
+        | (src->affinity_explicit != 0U ? MICROS_IRQ_AFFINITY_FLAG_EXPLICIT : 0U);
+    info_out->target_hart_id = target_hart;
+    info_out->last_claimed_hart_id = src->last_claimed_hart_id;
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+enum micros_irq_dispatch_result micros_irq_router_dispatch_claimed_on_hart(
     struct micros_irq_router *router,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     uint32_t source,
+    uint64_t claimed_hart_id,
     const struct micros_irq_ops *ops
 )
 {
@@ -908,6 +1041,8 @@ enum micros_irq_dispatch_result micros_irq_router_dispatch_claimed(
     src->phase = MICROS_IRQ_SOURCE_IN_SERVICE;
     ++src->claim_generation;
     src->pending_acks = 0;
+    src->claimed_once = 1U;
+    src->last_claimed_hart_id = claimed_hart_id;
 
     cur = src->head_route;
     while (cur != 0) {
@@ -943,6 +1078,19 @@ enum micros_irq_dispatch_result micros_irq_router_dispatch_claimed(
         ops->sync_external_enable(ops->context);
     }
     return MICROS_IRQ_DISPATCH_HANDLED;
+}
+
+enum micros_irq_dispatch_result micros_irq_router_dispatch_claimed(
+    struct micros_irq_router *router,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    uint32_t source,
+    const struct micros_irq_ops *ops
+)
+{
+    return micros_irq_router_dispatch_claimed_on_hart(
+        router, registry, objects, source, 0U, ops
+    );
 }
 
 bool micros_irq_router_detach_endpoint(
@@ -1012,6 +1160,9 @@ void micros_irq_router_panic_disable(struct micros_irq_router *router)
         src->phase = MICROS_IRQ_SOURCE_UNROUTED;
         src->exclusive = 0;
         src->pending_acks = 0;
+        src->affinity_explicit = 0;
+        src->claimed_once = 0;
+        src->last_claimed_hart_id = 0;
     }
     for (size_t p = 0; p < MICROS_PROCESS_CAPACITY; ++p) {
         router->policies[p].endpoint = MICROS_ENDPOINT_NONE;

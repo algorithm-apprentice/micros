@@ -20,15 +20,35 @@ bool micros_plic_initialize(void)
     uint32_t tty_source = micros_platform_uart_irq_source();
     uint64_t prio_base = micros_platform_plic_priority_page_base();
     uint64_t ctx_base = micros_platform_plic_context_page_base();
-    const struct micros_plic_registers registers = {
-        .priority = plic_register((uintptr_t)(prio_base + (uint64_t)tty_source * 4U)),
-        .priority_base = plic_register((uintptr_t)prio_base),
-        .enable = plic_register((uintptr_t)micros_platform_plic_enable_word_base()),
-        .threshold = plic_register((uintptr_t)ctx_base),
-        .claim_complete = plic_register((uintptr_t)(ctx_base + 4U)),
-        .tty_source = tty_source,
-        .source_count = micros_platform_plic_source_count(),
-    };
+    size_t hart_count = micros_platform_plic_hart_count();
+    struct micros_plic_context_registers contexts[MICROS_PLIC_MAX_CONTEXTS];
+    struct micros_plic_registers registers;
+
+    if (hart_count == 0U || hart_count > MICROS_PLIC_MAX_CONTEXTS) {
+        return false;
+    }
+    for (size_t i = 0U; i < hart_count; ++i) {
+        const struct micros_platform_plic_hart_context *hc =
+            micros_platform_plic_hart_context(i);
+
+        contexts[i].hart_id = hc->hart_id;
+        contexts[i].context_id = hc->supervisor_context;
+        contexts[i].reserved = 0U;
+        contexts[i].enable = plic_register((uintptr_t)hc->enable_word_base);
+        contexts[i].threshold = plic_register((uintptr_t)hc->context_page_base);
+        contexts[i].claim_complete = plic_register((uintptr_t)(hc->context_page_base + 4U));
+    }
+    registers.priority = plic_register((uintptr_t)(prio_base + (uint64_t)tty_source * 4U));
+    registers.priority_base = plic_register((uintptr_t)prio_base);
+    registers.enable = plic_register((uintptr_t)micros_platform_plic_enable_word_base());
+    registers.threshold = plic_register((uintptr_t)ctx_base);
+    registers.claim_complete = plic_register((uintptr_t)(ctx_base + 4U));
+    registers.tty_source = tty_source;
+    registers.source_count = micros_platform_plic_source_count();
+    registers.context_count = (uint32_t)hart_count;
+    registers.boot_hart_id = contexts[0].hart_id;
+    registers.boot_context_id = contexts[0].context_id;
+    registers.contexts = contexts;
 
     if (
         micros_plic_controller_initialize(
@@ -211,6 +231,22 @@ bool micros_plic_claim(uint32_t *source)
     return error == MICROS_PLIC_OK;
 }
 
+bool micros_plic_claim_on_hart(uint64_t hart_id, uint32_t *source)
+{
+    uint32_t ctx_index = 0U;
+    enum micros_plic_error error;
+
+    if (!plic_initialized || !micros_plic_controller_find_context_by_hart_id(
+            &plic_controller, hart_id, &ctx_index
+        )) {
+        return false;
+    }
+    riscv_mmio_fence();
+    error = micros_plic_controller_claim_on_context(&plic_controller, ctx_index, source);
+    riscv_mmio_fence();
+    return error == MICROS_PLIC_OK;
+}
+
 bool micros_plic_complete(uint32_t source)
 {
     enum micros_plic_error error;
@@ -222,6 +258,76 @@ bool micros_plic_complete(uint32_t source)
     );
     riscv_mmio_fence();
     return error == MICROS_PLIC_OK;
+}
+
+bool micros_plic_set_source_affinity_hart(
+    uint32_t source,
+    uint64_t hart_id,
+    uint32_t *plic_context_out
+)
+{
+    uint32_t ctx_index = 0U;
+
+    if (
+        !plic_initialized
+        || !micros_plic_controller_find_context_by_hart_id(
+            &plic_controller, hart_id, &ctx_index
+        )
+    ) {
+        return false;
+    }
+    riscv_mmio_fence();
+    if (
+        micros_plic_controller_set_source_affinity(&plic_controller, source, ctx_index)
+            != MICROS_PLIC_OK
+    ) {
+        return false;
+    }
+    riscv_mmio_fence();
+    if (plic_context_out != NULL) {
+        *plic_context_out = plic_controller.contexts[ctx_index].context_id;
+    }
+    return micros_plic_controller_validate(&plic_controller) == MICROS_PLIC_OK;
+}
+
+bool micros_plic_get_source_affinity_hart(
+    uint32_t source,
+    uint64_t *hart_id_out,
+    uint32_t *plic_context_out
+)
+{
+    uint32_t ctx_index = 0U;
+
+    if (
+        !plic_initialized
+        || micros_plic_controller_source_target_context(&plic_controller, source, &ctx_index)
+            != MICROS_PLIC_OK
+        || ctx_index >= plic_controller.context_count
+    ) {
+        return false;
+    }
+    if (hart_id_out != NULL) {
+        *hart_id_out = plic_controller.contexts[ctx_index].hart_id;
+    }
+    if (plic_context_out != NULL) {
+        *plic_context_out = plic_controller.contexts[ctx_index].context_id;
+    }
+    return true;
+}
+
+uint64_t micros_plic_hart_claimed_count(uint64_t hart_id)
+{
+    uint32_t ctx_index = 0U;
+
+    if (
+        !plic_initialized
+        || !micros_plic_controller_find_context_by_hart_id(
+            &plic_controller, hart_id, &ctx_index
+        )
+    ) {
+        return 0U;
+    }
+    return micros_plic_controller_context_claimed_count(&plic_controller, ctx_index);
 }
 
 bool micros_plic_validate(enum micros_plic_phase expected_phase)

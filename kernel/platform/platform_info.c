@@ -46,6 +46,19 @@ static struct micros_platform_info active_platform = {
         .supervisor_context = 1U,
         .source_count = 31U,
         .target_hart_id = 0U,
+        .hart_count = 1U,
+        .harts = {
+            {
+                .hart_id = 0U,
+                .supervisor_context = 1U,
+                .reserved = 0U,
+                .enable_word_base =
+                    VIRT_DEFAULT_PLIC_BASE + PLIC_ENABLE_OFFSET + PLIC_ENABLE_CONTEXT_STRIDE,
+                .enable_page_base = VIRT_DEFAULT_PLIC_BASE + PLIC_ENABLE_OFFSET,
+                .context_page_base =
+                    VIRT_DEFAULT_PLIC_BASE + PLIC_CONTEXT_OFFSET + PLIC_CONTEXT_STRIDE,
+            },
+        },
     },
     .virtio_slot_count = VIRT_DEFAULT_VIRTIO_SLOTS,
     .virtio_slots = {
@@ -128,6 +141,19 @@ void micros_platform_info_reset_defaults(void)
             .supervisor_context = 1U,
             .source_count = 31U,
             .target_hart_id = 0U,
+            .hart_count = 1U,
+            .harts = {
+                {
+                    .hart_id = 0U,
+                    .supervisor_context = 1U,
+                    .reserved = 0U,
+                    .enable_word_base =
+                        VIRT_DEFAULT_PLIC_BASE + PLIC_ENABLE_OFFSET + PLIC_ENABLE_CONTEXT_STRIDE,
+                    .enable_page_base = VIRT_DEFAULT_PLIC_BASE + PLIC_ENABLE_OFFSET,
+                    .context_page_base =
+                        VIRT_DEFAULT_PLIC_BASE + PLIC_CONTEXT_OFFSET + PLIC_CONTEXT_STRIDE,
+                },
+            },
         },
         .virtio_slot_count = VIRT_DEFAULT_VIRTIO_SLOTS,
         .virtio_slots = {
@@ -180,7 +206,7 @@ bool micros_platform_info_apply_fdt(
     uintptr_t boot_hart_id
 )
 {
-    struct micros_platform_info candidate;
+    static struct micros_platform_info candidate;
     int32_t plic_ctx = -1;
     uint64_t uart_page_base;
     uint32_t uart_page_offset;
@@ -237,9 +263,12 @@ bool micros_platform_info_apply_fdt(
         return false;
     }
 
+    size_t boot_cpu_index = fdt->cpu_count;
+
     for (size_t i = 0; i < fdt->cpu_count; ++i) {
         if (fdt->cpu_hart_ids[i] == (uint64_t)boot_hart_id) {
             plic_ctx = fdt->plic.hart_s_contexts[i];
+            boot_cpu_index = i;
             break;
         }
     }
@@ -253,7 +282,8 @@ bool micros_platform_info_apply_fdt(
     context_offset = (uint64_t)PLIC_CONTEXT_OFFSET
         + (uint64_t)(uint32_t)plic_ctx * (uint64_t)PLIC_CONTEXT_STRIDE;
     if (
-        enable_offset + (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE > fdt->plic.size
+        enable_offset + (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE > (uint64_t)PLIC_CONTEXT_OFFSET
+        || enable_offset + (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE > fdt->plic.size
         || context_offset + (uint64_t)PLIC_CONTEXT_STRIDE > fdt->plic.size
     ) {
         return false;
@@ -290,6 +320,71 @@ bool micros_platform_info_apply_fdt(
     candidate.plic.supervisor_context = (uint32_t)plic_ctx;
     candidate.plic.source_count = source_count;
     candidate.plic.target_hart_id = (uint64_t)boot_hart_id;
+    candidate.plic.hart_count = 1U;
+    candidate.plic.harts[0].hart_id = (uint64_t)boot_hart_id;
+    candidate.plic.harts[0].supervisor_context = (uint32_t)plic_ctx;
+    candidate.plic.harts[0].reserved = 0U;
+    candidate.plic.harts[0].enable_word_base = candidate.plic.enable_word_base;
+    candidate.plic.harts[0].enable_page_base = candidate.plic.enable_page_base;
+    candidate.plic.harts[0].context_page_base = candidate.plic.context_page_base;
+    for (size_t i = 0U; i < fdt->cpu_count; ++i) {
+        int32_t s_ctx = fdt->plic.hart_s_contexts[i];
+        uint64_t hid = fdt->cpu_hart_ids[i];
+        uint64_t h_en_off;
+        uint64_t h_ctx_off;
+
+        if (i == boot_cpu_index) {
+            continue;
+        }
+        if (hid == (uint64_t)boot_hart_id) {
+            return false;
+        }
+        if (s_ctx < 0) {
+            continue;
+        }
+        if (candidate.plic.hart_count >= MICROS_FDT_MAX_CPUS) {
+            return false;
+        }
+        for (size_t prev = 0U; prev < candidate.plic.hart_count; ++prev) {
+            if (
+                candidate.plic.harts[prev].hart_id == hid
+                || candidate.plic.harts[prev].supervisor_context == (uint32_t)s_ctx
+            ) {
+                return false;
+            }
+        }
+        h_en_off = (uint64_t)PLIC_ENABLE_OFFSET
+            + (uint64_t)(uint32_t)s_ctx * (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE;
+        h_ctx_off = (uint64_t)PLIC_CONTEXT_OFFSET
+            + (uint64_t)(uint32_t)s_ctx * (uint64_t)PLIC_CONTEXT_STRIDE;
+        if (
+            h_en_off + (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE > (uint64_t)PLIC_CONTEXT_OFFSET
+            || h_en_off + (uint64_t)PLIC_ENABLE_CONTEXT_STRIDE > fdt->plic.size
+            || h_ctx_off + (uint64_t)PLIC_CONTEXT_STRIDE > fdt->plic.size
+        ) {
+            return false;
+        }
+        {
+            uint64_t h_en_word = fdt->plic.base + h_en_off;
+            uint64_t h_en_page = h_en_word & ~(uint64_t)(MICROS_SV39_PAGE_SIZE - 1U);
+            uint64_t h_ctx_page = fdt->plic.base + h_ctx_off;
+            size_t slot = candidate.plic.hart_count;
+
+            if (
+                !sv39_identity_range_valid(h_en_page, MICROS_SV39_PAGE_SIZE)
+                || !sv39_identity_range_valid(h_ctx_page, MICROS_SV39_PAGE_SIZE)
+            ) {
+                return false;
+            }
+            candidate.plic.harts[slot].hart_id = hid;
+            candidate.plic.harts[slot].supervisor_context = (uint32_t)s_ctx;
+            candidate.plic.harts[slot].reserved = 0U;
+            candidate.plic.harts[slot].enable_word_base = h_en_word;
+            candidate.plic.harts[slot].enable_page_base = h_en_page;
+            candidate.plic.harts[slot].context_page_base = h_ctx_page;
+            candidate.plic.hart_count = slot + 1U;
+        }
+    }
 
     candidate.virtio_slot_count = 0U;
     candidate.virtio_irq_mask = 0U;
@@ -427,6 +522,31 @@ uint32_t micros_platform_plic_source_count(void)
 uint64_t micros_platform_plic_target_hart_id(void)
 {
     return active_platform.plic.target_hart_id;
+}
+
+size_t micros_platform_plic_hart_count(void)
+{
+    return active_platform.plic.hart_count;
+}
+
+const struct micros_platform_plic_hart_context *micros_platform_plic_hart_context(
+    size_t index
+)
+{
+    if (index >= active_platform.plic.hart_count) {
+        return NULL;
+    }
+    return &active_platform.plic.harts[index];
+}
+
+size_t micros_platform_plic_hart_index_for_hart_id(uint64_t hart_id)
+{
+    for (size_t i = 0U; i < active_platform.plic.hart_count; ++i) {
+        if (active_platform.plic.harts[i].hart_id == hart_id) {
+            return i;
+        }
+    }
+    return SIZE_MAX;
 }
 
 size_t micros_platform_virtio_slot_count(void)

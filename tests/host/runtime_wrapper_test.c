@@ -541,6 +541,44 @@ bool test_irq_wrappers(void)
             MICROS_SYSCALL_ABI_IRQ_CONTROL
         )
     );
+
+    {
+        struct micros_irq_affinity_info aff = {0};
+
+        runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+        EXPECT_TRUE(
+            micros_runtime_irq_get_affinity(5U, NULL) == MICROS_SYSCALL_ABI_ARGUMENT
+            && runtime_test_capture()->calls == 0
+        );
+        runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+        EXPECT_TRUE(
+            micros_runtime_irq_set_affinity(5U, 2U) == MICROS_SYSCALL_ABI_OK
+            && runtime_test_arguments_match(
+                MICROS_IRQ_CONTROL_SET_AFFINITY,
+                5U,
+                2U,
+                0,
+                0,
+                0,
+                0,
+                MICROS_SYSCALL_ABI_IRQ_CONTROL
+            )
+        );
+        runtime_test_reset_capture(MICROS_SYSCALL_ABI_OK);
+        EXPECT_TRUE(
+            micros_runtime_irq_get_affinity(5U, &aff) == MICROS_SYSCALL_ABI_OK
+            && runtime_test_arguments_match(
+                MICROS_IRQ_CONTROL_GET_AFFINITY,
+                5U,
+                (uint64_t)(uintptr_t)&aff,
+                0,
+                0,
+                0,
+                0,
+                MICROS_SYSCALL_ABI_IRQ_CONTROL
+            )
+        );
+    }
     return true;
 }
 

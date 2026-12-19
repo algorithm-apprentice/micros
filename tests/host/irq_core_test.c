@@ -812,9 +812,365 @@ static bool test_randomized_irq_model(void)
     return true;
 }
 
+struct irq_smp_env {
+    struct micros_kernel_objects objects;
+    struct micros_endpoint_registry registry;
+    struct micros_irq_router router;
+    struct micros_plic_controller plic;
+    uint32_t plic_priorities[32];
+    uint32_t plic_enable[4][1];
+    uint32_t plic_threshold[4];
+    uint32_t plic_claim_complete[4];
+    uint32_t rr_cursor;
+    uint32_t online_mask;
+    uint32_t complete_on_ctx[4];
+    uint64_t notified_mask[MICROS_PROCESS_CAPACITY];
+    struct micros_irq_ops ops;
+};
+
+static bool smp_plic_configure(void *ctx, uint32_t source, bool enable)
+{
+    struct irq_smp_env *env = ctx;
+
+    return micros_plic_controller_configure_source(&env->plic, source, enable) == MICROS_PLIC_OK;
+}
+
+static bool smp_plic_unconfigure(void *ctx, uint32_t source)
+{
+    struct irq_smp_env *env = ctx;
+
+    return micros_plic_controller_unconfigure_source(&env->plic, source) == MICROS_PLIC_OK;
+}
+
+static bool smp_plic_mask(void *ctx, uint32_t source)
+{
+    struct irq_smp_env *env = ctx;
+
+    return micros_plic_controller_mask_source(&env->plic, source) == MICROS_PLIC_OK;
+}
+
+static bool smp_plic_unmask(void *ctx, uint32_t source)
+{
+    struct irq_smp_env *env = ctx;
+
+    return micros_plic_controller_unmask_source(&env->plic, source) == MICROS_PLIC_OK;
+}
+
+static bool smp_plic_complete(void *ctx, uint32_t source)
+{
+    struct irq_smp_env *env = ctx;
+    uint32_t claimed_ctx = env->plic.source_claimed_context[source];
+    uint32_t target_ctx = env->plic.source_target_context[source];
+    uint32_t expect_ctx = claimed_ctx < env->plic.context_count ? claimed_ctx : target_ctx;
+
+    if (micros_plic_controller_complete(&env->plic, source) != MICROS_PLIC_OK) {
+        return false;
+    }
+    if (expect_ctx < 4U) {
+        ++env->complete_on_ctx[expect_ctx];
+    }
+    return true;
+}
+
+static void smp_sync_external_enable(void *ctx)
+{
+    (void)ctx;
+}
+
+static bool smp_notify_endpoint(void *ctx, micros_endpoint_t ep, uint64_t mask)
+{
+    struct irq_smp_env *env = ctx;
+    const struct micros_endpoint_record *rec = NULL;
+
+    if (micros_endpoint_resolve_active(&env->registry, &env->objects, ep, &rec)
+            != MICROS_ENDPOINT_OK
+        || rec == NULL) {
+        return false;
+    }
+    env->notified_mask[rec->owner.slot] |= mask;
+    return true;
+}
+
+static bool smp_source_reserved_by_tty(void *ctx, uint32_t source)
+{
+    (void)ctx;
+    return source == MICROS_TTY_UART_IRQ_SOURCE;
+}
+
+static bool smp_plic_set_affinity(
+    void *ctx,
+    uint32_t source,
+    uint64_t target_hart_id,
+    uint32_t *plic_ctx_out
+)
+{
+    struct irq_smp_env *env = ctx;
+    uint32_t cidx = 0U;
+
+    if (target_hart_id >= 32U || (env->online_mask & (UINT32_C(1) << target_hart_id)) == 0U) {
+        return false;
+    }
+    if (!micros_plic_controller_find_context_by_hart_id(&env->plic, target_hart_id, &cidx)) {
+        return false;
+    }
+    if (micros_plic_controller_set_source_affinity(&env->plic, source, cidx) != MICROS_PLIC_OK) {
+        return false;
+    }
+    if (plic_ctx_out != NULL) {
+        *plic_ctx_out = env->plic.contexts[cidx].context_id;
+    }
+    return true;
+}
+
+static bool smp_plic_get_affinity(
+    void *ctx,
+    uint32_t source,
+    uint64_t *target_hart_id_out,
+    uint32_t *plic_ctx_out
+)
+{
+    struct irq_smp_env *env = ctx;
+    uint32_t cidx = 0U;
+
+    if (micros_plic_controller_source_target_context(&env->plic, source, &cidx) != MICROS_PLIC_OK) {
+        return false;
+    }
+    if (target_hart_id_out != NULL) {
+        *target_hart_id_out = env->plic.contexts[cidx].hart_id;
+    }
+    if (plic_ctx_out != NULL) {
+        *plic_ctx_out = env->plic.contexts[cidx].context_id;
+    }
+    return true;
+}
+
+static bool smp_select_default_hart(void *ctx, uint32_t source, uint64_t *hart_id_out)
+{
+    struct irq_smp_env *env = ctx;
+    uint32_t non_boot = env->plic.context_count > 1U ? env->plic.context_count - 1U : 0U;
+
+    (void)source;
+    if (non_boot == 0U) {
+        *hart_id_out = env->plic.contexts[0].hart_id;
+        return true;
+    }
+    for (uint32_t attempt = 0U; attempt < non_boot; ++attempt) {
+        uint32_t idx = 1U + ((env->rr_cursor + attempt) % non_boot);
+        uint64_t hid = env->plic.contexts[idx].hart_id;
+
+        if (hid < 32U && (env->online_mask & (UINT32_C(1) << hid)) != 0U) {
+            env->rr_cursor = (idx) % non_boot;
+            *hart_id_out = hid;
+            return true;
+        }
+    }
+    *hart_id_out = env->plic.contexts[0].hart_id;
+    return true;
+}
+
+static bool test_per_hart_affinity_and_in_service_migration(void)
+{
+    struct irq_smp_env env;
+    struct micros_privilege_profile profiles[4];
+    struct micros_process_handle procs[4];
+    micros_endpoint_t eps[4];
+    struct micros_hart_handle hart;
+    struct micros_plic_context_registers ctxs[4];
+    struct micros_plic_registers regs;
+    micros_irq_hook_t h1 = MICROS_IRQ_HOOK_NONE;
+    micros_irq_hook_t h2 = MICROS_IRQ_HOOK_NONE;
+    struct micros_irq_affinity_info aff;
+    uint32_t claimed = 0U;
+
+    memset(&env, 0, sizeof(env));
+    memset(profiles, 0, sizeof(profiles));
+    env.online_mask = 0x0fU; /* harts 0, 1, 2, 3 online */
+    CHECK(micros_kernel_objects_initialize(&env.objects, 1, 4) == MICROS_KERNEL_OBJECT_OK);
+    CHECK(micros_hart_register(&env.objects, 1U, &hart) == MICROS_KERNEL_OBJECT_OK);
+    profiles[0].id = 1;
+    strcpy(profiles[0].name, "RS");
+    profiles[0].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL;
+    profiles[0].kernel_operations = MICROS_KERNEL_OPERATION_IRQ_POLICY;
+    profiles[1].id = 2;
+    strcpy(profiles[1].name, "NET");
+    profiles[1].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL;
+    profiles[1].irq_mask = MICROS_IRQ_VIRTIO_MASK;
+    profiles[1].kernel_operations = MICROS_KERNEL_OPERATION_IRQ_CONTROL;
+    profiles[2].id = 3;
+    strcpy(profiles[2].name, "BLK");
+    profiles[2].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL;
+    profiles[2].irq_mask = MICROS_IRQ_VIRTIO_MASK;
+    profiles[2].kernel_operations = MICROS_KERNEL_OPERATION_IRQ_CONTROL;
+    profiles[3].id = 4;
+    strcpy(profiles[3].name, "APP");
+    profiles[3].operations = MICROS_PRIVILEGE_OPERATION_CALL;
+    CHECK(micros_endpoint_registry_initialize(&env.registry, profiles, 4) == MICROS_ENDPOINT_OK);
+    for (size_t i = 0; i < 4; ++i) {
+        CHECK(micros_process_create(&env.objects, &procs[i]) == MICROS_KERNEL_OBJECT_OK);
+        CHECK(micros_endpoint_reserve(&env.registry, &env.objects, procs[i], &eps[i])
+              == MICROS_ENDPOINT_OK);
+        CHECK(micros_endpoint_install_profile(&env.registry, &env.objects, procs[i], profiles[i].id)
+              == MICROS_ENDPOINT_OK);
+        CHECK(micros_endpoint_activate(&env.registry, &env.objects, eps[i])
+              == MICROS_ENDPOINT_OK);
+    }
+    ctxs[0] = (struct micros_plic_context_registers){
+        .hart_id = 1U, .context_id = 3U,
+        .enable = env.plic_enable[0], .threshold = &env.plic_threshold[0],
+        .claim_complete = &env.plic_claim_complete[0],
+    };
+    ctxs[1] = (struct micros_plic_context_registers){
+        .hart_id = 0U, .context_id = 1U,
+        .enable = env.plic_enable[1], .threshold = &env.plic_threshold[1],
+        .claim_complete = &env.plic_claim_complete[1],
+    };
+    ctxs[2] = (struct micros_plic_context_registers){
+        .hart_id = 2U, .context_id = 5U,
+        .enable = env.plic_enable[2], .threshold = &env.plic_threshold[2],
+        .claim_complete = &env.plic_claim_complete[2],
+    };
+    ctxs[3] = (struct micros_plic_context_registers){
+        .hart_id = 3U, .context_id = 7U,
+        .enable = env.plic_enable[3], .threshold = &env.plic_threshold[3],
+        .claim_complete = &env.plic_claim_complete[3],
+    };
+    regs = (struct micros_plic_registers){
+        .priority = &env.plic_priorities[MICROS_TTY_UART_IRQ_SOURCE],
+        .priority_base = env.plic_priorities,
+        .enable = env.plic_enable[0],
+        .threshold = &env.plic_threshold[0],
+        .claim_complete = &env.plic_claim_complete[0],
+        .tty_source = MICROS_TTY_UART_IRQ_SOURCE,
+        .source_count = 31U,
+        .context_count = 4U,
+        .boot_hart_id = 1U,
+        .boot_context_id = 3U,
+        .contexts = ctxs,
+    };
+    CHECK(micros_plic_controller_initialize(&env.plic, &regs) == MICROS_PLIC_OK);
+    micros_irq_router_initialize(&env.router);
+    env.ops = (struct micros_irq_ops){
+        .context = &env,
+        .plic_configure = smp_plic_configure,
+        .plic_unconfigure = smp_plic_unconfigure,
+        .plic_mask = smp_plic_mask,
+        .plic_unmask = smp_plic_unmask,
+        .plic_complete = smp_plic_complete,
+        .sync_external_enable = smp_sync_external_enable,
+        .notify_endpoint = smp_notify_endpoint,
+        .source_reserved_by_tty = smp_source_reserved_by_tty,
+        .plic_set_affinity = smp_plic_set_affinity,
+        .plic_get_affinity = smp_plic_get_affinity,
+        .select_default_hart = smp_select_default_hart,
+    };
+
+    /* Register two dynamic sources: they spread across non-boot harts 0 (ctx 1) and 2 (ctx 5). */
+    CHECK(micros_irq_router_register(
+              &env.router, &env.registry, &env.objects, procs[1], eps[1],
+              2U, MICROS_IRQ_FLAG_EXCLUSIVE, UINT64_C(1) << 16, &env.ops, &h1)
+          == MICROS_SYSCALL_ABI_OK);
+    CHECK(micros_irq_router_register(
+              &env.router, &env.registry, &env.objects, procs[2], eps[2],
+              3U, MICROS_IRQ_FLAG_EXCLUSIVE, UINT64_C(1) << 17, &env.ops, &h2)
+          == MICROS_SYSCALL_ABI_OK);
+    CHECK(env.plic_enable[1][0] == (UINT32_C(1) << 2)
+          && env.plic_enable[2][0] == (UINT32_C(1) << 3)
+          && env.plic_enable[0][0] == 0U);
+
+    CHECK(micros_irq_router_get_affinity(
+              &env.router, &env.registry, &env.objects, procs[1], eps[1],
+              2U, &env.ops, &aff) == MICROS_SYSCALL_ABI_OK
+          && aff.version == MICROS_IRQ_ABI_VERSION
+          && aff.source == 2U
+          && aff.target_hart_id == 0U
+          && aff.target_plic_context == 1U
+          && aff.flags == 0U);
+
+    /* Unauthorized application cannot set or query affinity. */
+    CHECK(micros_irq_router_set_affinity(
+              &env.router, &env.registry, &env.objects, procs[3], eps[3],
+              2U, 3U, &env.ops) == MICROS_SYSCALL_ABI_UNAUTHORIZED);
+    /* Offline hart ID is rejected with ARGUMENT; TTY-reserved source is rejected with STATE. */
+    CHECK(micros_irq_router_set_affinity(
+              &env.router, &env.registry, &env.objects, procs[0], eps[0],
+              2U, 7U, &env.ops) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(micros_irq_router_set_affinity(
+              &env.router, &env.registry, &env.objects, procs[0], eps[0],
+              MICROS_TTY_UART_IRQ_SOURCE, 3U, &env.ops) == MICROS_SYSCALL_ABI_STATE);
+
+    /* Claim source 2 on hart 0 (ctx 1), dispatch, migrate to hart 3 (ctx 7) while IN_SERVICE. */
+    env.plic_claim_complete[1] = 2U;
+    CHECK(micros_plic_controller_claim_on_context(&env.plic, 1U, &claimed) == MICROS_PLIC_OK
+          && claimed == 2U);
+    CHECK(micros_irq_router_dispatch_claimed_on_hart(
+              &env.router, &env.registry, &env.objects, 2U, 0U, &env.ops)
+          == MICROS_IRQ_DISPATCH_HANDLED);
+    CHECK(micros_irq_router_set_affinity(
+              &env.router, &env.registry, &env.objects, procs[0], eps[0],
+              2U, 3U, &env.ops) == MICROS_SYSCALL_ABI_OK);
+    CHECK(micros_irq_router_get_affinity(
+              &env.router, &env.registry, &env.objects, procs[0], eps[0],
+              2U, &env.ops, &aff) == MICROS_SYSCALL_ABI_OK
+          && aff.target_hart_id == 3U
+          && aff.target_plic_context == 7U
+          && aff.last_claimed_hart_id == 0U
+          && aff.flags == (MICROS_IRQ_AFFINITY_FLAG_CLAIMED | MICROS_IRQ_AFFINITY_FLAG_EXPLICIT));
+
+    /* Reenable completes on claiming context 1 and re-arms on new target context 3! */
+    CHECK(micros_irq_router_reenable(&env.router, procs[1], eps[1], h1, &env.ops)
+          == MICROS_SYSCALL_ABI_OK
+          && env.complete_on_ctx[1] == 1U
+          && env.plic_enable[1][0] == 0U
+          && env.plic_enable[3][0] == (UINT32_C(1) << 2)
+          && micros_plic_controller_validate(&env.plic) == MICROS_PLIC_OK);
+
+    /* AUTO affinity clears EXPLICIT and selects an online hart cleanly. */
+    CHECK(micros_irq_router_set_affinity(
+              &env.router, &env.registry, &env.objects, procs[0], eps[0],
+              2U, MICROS_IRQ_AFFINITY_AUTO, &env.ops) == MICROS_SYSCALL_ABI_OK);
+    CHECK(micros_irq_router_get_affinity(
+              &env.router, &env.registry, &env.objects, procs[0], eps[0],
+              2U, &env.ops, &aff) == MICROS_SYSCALL_ABI_OK
+          && (aff.flags & MICROS_IRQ_AFFINITY_FLAG_EXPLICIT) == 0U);
+
+    /* Unregister clears routes and resets affinity cleanly. */
+    CHECK(micros_irq_router_unregister(&env.router, procs[1], eps[1], h1, &env.ops)
+          == MICROS_SYSCALL_ABI_OK);
+    CHECK(micros_irq_router_unregister(&env.router, procs[2], eps[2], h2, &env.ops)
+          == MICROS_SYSCALL_ABI_OK);
+
+    /* Pre-pinning an UNROUTED source before REGISTER preserves explicit affinity. */
+    CHECK(micros_irq_router_set_affinity(
+              &env.router, &env.registry, &env.objects, procs[0], eps[0],
+              4U, 3U, &env.ops) == MICROS_SYSCALL_ABI_OK);
+    CHECK(micros_irq_router_register(
+              &env.router, &env.registry, &env.objects, procs[1], eps[1],
+              4U, MICROS_IRQ_FLAG_EXCLUSIVE, UINT64_C(1) << 18, &env.ops, &h1)
+          == MICROS_SYSCALL_ABI_OK);
+    CHECK(env.plic_enable[3][0] == (UINT32_C(1) << 4)
+          && micros_irq_router_get_affinity(
+                 &env.router, &env.registry, &env.objects, procs[0], eps[0],
+                 4U, &env.ops, &aff) == MICROS_SYSCALL_ABI_OK
+          && aff.target_hart_id == 3U
+          && (aff.flags & MICROS_IRQ_AFFINITY_FLAG_EXPLICIT) != 0U);
+    CHECK(micros_irq_router_unregister(&env.router, procs[1], eps[1], h1, &env.ops)
+          == MICROS_SYSCALL_ABI_OK);
+
+    CHECK(env.router.active_hook_count == 0
+          && env.plic_enable[0][0] == 0U && env.plic_enable[1][0] == 0U
+          && env.plic_enable[2][0] == 0U && env.plic_enable[3][0] == 0U
+          && micros_irq_router_validate(&env.router)
+          && micros_plic_controller_validate(&env.plic) == MICROS_PLIC_OK);
+    return true;
+}
+
 int main(void)
 {
-    if (!test_shared_and_exclusive_lifecycle() || !test_randomized_irq_model()) {
+    if (
+        !test_shared_and_exclusive_lifecycle()
+        || !test_randomized_irq_model()
+        || !test_per_hart_affinity_and_in_service_migration()
+    ) {
         return 1;
     }
     return 0;

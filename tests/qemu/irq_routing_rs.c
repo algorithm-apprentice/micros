@@ -42,6 +42,16 @@ static uint32_t read_u32_le(const uint8_t *p)
         | ((uint32_t)p[3] << 24);
 }
 
+static uint64_t read_u64_le(const uint8_t *p)
+{
+    uint64_t v = 0;
+
+    for (size_t i = 0; i < 8; ++i) {
+        v |= (uint64_t)p[i] << (i * 8);
+    }
+    return v;
+}
+
 static bool send_ready(void)
 {
     struct micros_ipc_message msg;
@@ -107,6 +117,21 @@ void micros_service_main(void)
             } else {
                 copy_bytes(&rep.payload[0], &fwd.payload[0], 16);
             }
+        } else if (req.type == MICROS_IRQ_MSG_RS_SET_AFFINITY) {
+            uint32_t source = read_u32_le(&req.payload[0]);
+            uint64_t target_hart = read_u64_le(&req.payload[8]);
+            micros_runtime_result_t r = micros_runtime_irq_set_affinity(source, target_hart);
+
+            write_u32_le(&rep.payload[0], (uint32_t)(int32_t)r);
+        } else if (req.type == MICROS_IRQ_MSG_RS_GET_AFFINITY) {
+            uint32_t source = read_u32_le(&req.payload[0]);
+            struct micros_irq_affinity_info info;
+            micros_runtime_result_t r;
+
+            clear_bytes(&info, sizeof(info));
+            r = micros_runtime_irq_get_affinity(source, &info);
+            write_u32_le(&rep.payload[0], (uint32_t)(int32_t)r);
+            copy_bytes(&rep.payload[8], (const uint8_t *)&info, sizeof(info));
         } else {
             write_u32_le(&rep.payload[0], (uint32_t)(int32_t)-799);
         }

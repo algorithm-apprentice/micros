@@ -419,6 +419,18 @@ bool test_platform_parses_sifive_u_topology(void)
     EXPECT_TRUE(info->sv39_hart_ids[0] == 1U);
     EXPECT_TRUE(info->sv39_hart_ids[1] == 2U);
     EXPECT_TRUE(info->sv39_hart_ids[2] == 3U);
+    EXPECT_TRUE(micros_platform_plic_hart_count() == 3U);
+    EXPECT_TRUE(micros_platform_plic_hart_context(0U)->hart_id == 1U);
+    EXPECT_TRUE(micros_platform_plic_hart_context(0U)->supervisor_context == 2U);
+    EXPECT_TRUE(micros_platform_plic_hart_context(1U)->hart_id == 2U);
+    EXPECT_TRUE(micros_platform_plic_hart_context(1U)->supervisor_context == 4U);
+    EXPECT_TRUE(micros_platform_plic_hart_context(1U)->context_page_base == UINT64_C(0x0c204000));
+    EXPECT_TRUE(micros_platform_plic_hart_context(2U)->hart_id == 3U);
+    EXPECT_TRUE(micros_platform_plic_hart_context(2U)->supervisor_context == 6U);
+    EXPECT_TRUE(micros_platform_plic_hart_context(2U)->context_page_base == UINT64_C(0x0c206000));
+    EXPECT_TRUE(micros_platform_plic_hart_index_for_hart_id(1U) == 0U);
+    EXPECT_TRUE(micros_platform_plic_hart_index_for_hart_id(3U) == 2U);
+    EXPECT_TRUE(micros_platform_plic_hart_index_for_hart_id(0U) == SIZE_MAX);
     EXPECT_TRUE(micros_platform_ticks_to_ns(1000U) == UINT64_C(1000000));
     EXPECT_TRUE(micros_platform_ns_to_ticks_ceil(1001U) == 2U);
     EXPECT_TRUE(micros_platform_ns_to_ticks_ceil(1000U) == 1U);
@@ -676,8 +688,51 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
         EXPECT_TRUE(micros_platform_uart_irq_source() == 186U);
         EXPECT_TRUE(micros_platform_plic_source_count() == 255U);
         EXPECT_TRUE(micros_platform_info()->plic.supervisor_context == 31U);
+        EXPECT_TRUE(micros_platform_plic_hart_count() == 16U);
+        EXPECT_TRUE(micros_platform_plic_hart_context(0U)->hart_id == 15U);
+        EXPECT_TRUE(micros_platform_plic_hart_context(0U)->supervisor_context == 31U);
+        EXPECT_TRUE(micros_platform_plic_hart_index_for_hart_id(15U) == 0U);
+        EXPECT_TRUE(micros_platform_plic_hart_index_for_hart_id(0U) == 1U);
+        EXPECT_TRUE(micros_platform_plic_hart_context(1U)->supervisor_context == 1U);
+
+        /* Duplicate S-mode PLIC context across two harts must be rejected. */
+        {
+            struct micros_fdt_platform_info dup = p2;
+
+            dup.plic.hart_s_contexts[0] = dup.plic.hart_s_contexts[1];
+            EXPECT_TRUE(!micros_platform_info_apply_fdt(&dup, 15U));
+        }
+        /* Duplicate boot_hart_id must be rejected even if its s_ctx is distinct or -1. */
+        {
+            struct micros_fdt_platform_info dup_boot = p2;
+
+            dup_boot.cpu_hart_ids[0] = 15U;
+            dup_boot.plic.hart_s_contexts[0] = -1;
+            EXPECT_TRUE(!micros_platform_info_apply_fdt(&dup_boot, 15U));
+        }
+        /* Out-of-spec context ID whose enable offset aliases PLIC_CONTEXT_OFFSET must be rejected. */
+        {
+            struct micros_fdt_platform_info huge_ctx = p2;
+
+            huge_ctx.plic.size = UINT64_C(0x05000000);
+            huge_ctx.plic.hart_s_contexts[0] = 16320;
+            EXPECT_TRUE(!micros_platform_info_apply_fdt(&huge_ctx, 15U));
+        }
+        /* Context >= 32 spans a distinct second enable page cleanly. */
+        {
+            struct micros_fdt_platform_info two_en = p2;
+
+            two_en.plic.hart_s_contexts[0] = 33;
+            EXPECT_TRUE(micros_platform_info_apply_fdt(&two_en, 15U));
+            EXPECT_TRUE(micros_platform_plic_hart_context(0U)->enable_page_base
+                        == UINT64_C(0x0c002000));
+            EXPECT_TRUE(micros_platform_plic_hart_context(1U)->enable_page_base
+                        == UINT64_C(0x0c003000));
+        }
     }
 
     micros_platform_info_reset_defaults();
+    EXPECT_TRUE(micros_platform_plic_hart_count() == 1U);
+    EXPECT_TRUE(micros_platform_plic_hart_context(0U)->hart_id == 0U);
     return true;
 }

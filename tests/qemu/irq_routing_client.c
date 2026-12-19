@@ -134,6 +134,43 @@ static bool rs_query(
     return true;
 }
 
+static int32_t rs_set_affinity(
+    micros_endpoint_t rs_ep,
+    uint32_t source,
+    uint64_t target_hart
+)
+{
+    struct micros_ipc_message msg;
+
+    clear_bytes(&msg, sizeof(msg));
+    msg.type = MICROS_IRQ_MSG_RS_SET_AFFINITY;
+    write_u32_le(&msg.payload[0], source);
+    write_u64_le(&msg.payload[8], target_hart);
+    if (micros_runtime_call(rs_ep, &msg) != MICROS_SYSCALL_ABI_OK) {
+        return -802;
+    }
+    return (int32_t)read_u32_le(&msg.payload[0]);
+}
+
+static bool rs_get_affinity(
+    micros_endpoint_t rs_ep,
+    uint32_t source,
+    struct micros_irq_affinity_info *info_out
+)
+{
+    struct micros_ipc_message msg;
+
+    clear_bytes(&msg, sizeof(msg));
+    msg.type = MICROS_IRQ_MSG_RS_GET_AFFINITY;
+    write_u32_le(&msg.payload[0], source);
+    if (micros_runtime_call(rs_ep, &msg) != MICROS_SYSCALL_ABI_OK
+        || (int32_t)read_u32_le(&msg.payload[0]) != MICROS_SYSCALL_ABI_OK) {
+        return false;
+    }
+    copy_bytes((uint8_t *)info_out, &msg.payload[8], sizeof(*info_out));
+    return true;
+}
+
 static int32_t rs_peer_cmd(
     micros_endpoint_t rs_ep,
     uint32_t peer_msg_type,
@@ -384,6 +421,27 @@ void micros_service_main(void)
         || info.pending_acks != 0U
         || (info.flags & MICROS_IRQ_INFO_FLAG_PLIC_ENABLED) == 0) {
         fail(36, info.phase);
+    }
+    /* Verify per-hart PLIC affinity query/set and offline-hart rejection after real claim #1. */
+    {
+        struct micros_irq_affinity_info aff;
+
+        clear_bytes(&aff, sizeof(aff));
+        if (!rs_get_affinity(rs_ep, irq_source, &aff)
+            || aff.version != MICROS_IRQ_ABI_VERSION
+            || aff.source != irq_source
+            || (aff.flags & MICROS_IRQ_AFFINITY_FLAG_CLAIMED) == 0U
+            || aff.last_claimed_hart_id != aff.target_hart_id) {
+            fail(37, aff.flags);
+        }
+        if (rs_set_affinity(rs_ep, irq_source, 63U) != MICROS_SYSCALL_ABI_ARGUMENT) {
+            fail(38, 63U);
+        }
+        if (rs_set_affinity(rs_ep, irq_source, aff.target_hart_id) != MICROS_SYSCALL_ABI_OK
+            || rs_set_affinity(rs_ep, irq_source, MICROS_IRQ_AFFINITY_AUTO)
+                != MICROS_SYSCALL_ABI_OK) {
+            fail(39, aff.target_hart_id);
+        }
     }
 
     /* Phase 4: Live UART0 PLIC source 10 coexistence while VirtIO source is ARMED. */
