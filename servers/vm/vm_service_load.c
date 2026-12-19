@@ -41,9 +41,10 @@ static enum micros_vm_service_error service_bind_load(
     void *context
 )
 {
-    struct micros_vm_load_begin_result result = {0};
+    struct micros_vm_load_begin_result result;
     struct micros_process_handle process;
 
+    vm_service_clear_bytes(&result, sizeof(result));
     if (
         backend->load_begin(context, state->transaction.process_reservation_token, &result)
             != MICROS_SYSCALL_ABI_OK
@@ -100,9 +101,10 @@ static enum micros_vm_service_error service_fill_pages(
         }
         scratch = backend->scratch_page(context);
         if (
-            micros_vm_load_fill_scratch(state, page.page_index, image_bytes, page.file_size,
-                                       scratch, MICROS_APPLICATION_STACK_PAGE_SIZE)
-                != MICROS_VM_CORE_OK
+            micros_vm_load_fill_scratch(
+                state, page.page_index, image_bytes, page.file_size,
+                scratch, MICROS_APPLICATION_STACK_PAGE_SIZE
+            ) != MICROS_VM_CORE_OK
             || backend->scratch_commit(context, state->transaction.load_token, &page)
                 != MICROS_SYSCALL_ABI_OK
             || micros_vm_load_scratch_committed(state, page.page_index) != MICROS_VM_CORE_OK
@@ -122,10 +124,12 @@ static enum micros_vm_service_error service_freeze_load(
 )
 {
     struct micros_vm_freeze_plan plan;
-    struct micros_vm_load_freeze_plan input = {0};
-    struct micros_vm_load_freeze_result output = {0};
+    struct micros_vm_load_freeze_plan input;
+    struct micros_vm_load_freeze_result output;
     size_t index;
 
+    vm_service_clear_bytes(&input, sizeof(input));
+    vm_service_clear_bytes(&output, sizeof(output));
     if (micros_vm_load_freeze_plan(state, &plan) != MICROS_VM_CORE_OK) {
         return MICROS_VM_SERVICE_ERROR_INVARIANT;
     }
@@ -192,10 +196,12 @@ static enum micros_vm_service_error service_fork_static(
     uint64_t parent_load_token = request->arguments[2];
     micros_endpoint_t parent_endpoint = (micros_endpoint_t)request->arguments[3];
     size_t parent_slot = micros_vm_load_token_slot(parent_load_token);
-    struct micros_vm_fork_clone_plan clone_plan = {0};
-    struct micros_vm_load_freeze_result freeze_output = {0};
+    struct micros_vm_fork_clone_plan clone_plan;
+    struct micros_vm_load_freeze_result freeze_output;
     enum micros_vm_service_error error;
 
+    vm_service_clear_bytes(&clone_plan, sizeof(clone_plan));
+    vm_service_clear_bytes(&freeze_output, sizeof(freeze_output));
     if (
         state->phase != MICROS_VM_LOADER_IDLE
         || parent_slot >= MICROS_VM_MAPPING_RECORD_CAPACITY
@@ -282,13 +288,15 @@ enum micros_vm_service_error vm_service_load(
     }
     error = service_prepare_result(
         request->command == MICROS_VM_CONTROL_EXEC_LOAD
-            ? micros_vm_exec_load_prepare(state, request->arguments[0], request->arguments[1],
-                                          request->arguments[4],
-                                          state->executable_header, header_size, executable_size,
-                                          state->request_bytes, request_size, &values)
-            : micros_vm_load_prepare(state, request->arguments[0], request->arguments[1],
-                                     state->executable_header, header_size, executable_size,
-                                     state->request_bytes, request_size, &values),
+            ? micros_vm_exec_load_prepare(
+                state, request->arguments[0], request->arguments[1],
+                request->arguments[4],
+                state->executable_header, header_size, executable_size,
+                state->request_bytes, request_size, &values)
+            : micros_vm_load_prepare(
+                state, request->arguments[0], request->arguments[1],
+                state->executable_header, header_size, executable_size,
+                state->request_bytes, request_size, &values),
         result
     );
     if (error != MICROS_VM_SERVICE_OK || *result != MICROS_VM_CONTROL_RESULT_OK) {

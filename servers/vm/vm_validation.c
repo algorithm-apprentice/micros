@@ -1031,10 +1031,11 @@ enum micros_vm_core_error vm_core_validate_state(
 {
     MICROS_VM01_WORK_HIT("vm01-service-state", MICROS_WORK_OWNER_VM_SERVICE,
                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
-    struct vm_validation_counts counts = {
-        .loading_slot = MICROS_VM_MAPPING_RECORD_CAPACITY,
-        .frozen_slot = MICROS_VM_MAPPING_RECORD_CAPACITY,
-    };
+    struct vm_validation_counts counts;
+
+    vm_core_zero_bytes(&counts, sizeof(counts));
+    counts.loading_slot = MICROS_VM_MAPPING_RECORD_CAPACITY;
+    counts.frozen_slot = MICROS_VM_MAPPING_RECORD_CAPACITY;
 
     if (state == NULL) {
         return MICROS_VM_CORE_ERROR_ARGUMENT;
@@ -1385,15 +1386,4 @@ enum micros_vm_core_error vm_core_validate_selected_state(const struct micros_vm
         }
     }
     return MICROS_VM_CORE_OK;
-}
-
-enum micros_vm_core_error vm_core_validate_selected_load_plan(const struct micros_vm_state *state)
-{
-    enum micros_vm_core_error error = vm_core_validate_selected_state(state);
-
-    if (error != MICROS_VM_CORE_OK) {
-        return error;
-    }
-    return state->phase != MICROS_VM_LOADER_LOADING || retained_load_set_is_valid(state)
-        ? MICROS_VM_CORE_OK : MICROS_VM_CORE_ERROR_INVARIANT;
 }

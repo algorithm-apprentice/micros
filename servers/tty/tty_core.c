@@ -203,7 +203,7 @@ enum micros_tty_protocol_status micros_tty_decode_request(
     } else if (has_count_only) {
         decoded.count = read_u64_le(&message->payload[32]);
     }
-    *request = decoded;
+    (void)micros_runtime_memcpy(request, &decoded, sizeof(*request));
     return MICROS_TTY_PROTOCOL_OK;
 }
 
@@ -259,7 +259,7 @@ enum micros_tty_core_error micros_tty_build_result(
     write_u32_le(&built.payload[8], (uint32_t)(int32_t)result);
     write_u64_le(&built.payload[16], request_id);
     write_u64_le(&built.payload[24], transferred_count);
-    *message = built;
+    (void)micros_runtime_memcpy(message, &built, sizeof(*message));
     return MICROS_TTY_CORE_OK;
 }
 

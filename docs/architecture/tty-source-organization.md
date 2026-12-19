@@ -94,11 +94,8 @@ added. Other TTY/core/driver/control/trap/service modules remain unchanged.
 | `kernel/tty_handoff_runtime_validate.c` | Original identity, manifest/live binding, complete validation, readiness and device authority. |
 | `kernel/tty_handoff_runtime_transitions.c` | Original candidate prepare and bounded prevalidated commit functions. |
 | `kernel/uart_console_test.c` | Real UART/PLIC scenario with original root reporting and ordered mechanism phases. |
-| `servers/tty/tty_service_core.c` | Service initialization, ownership commit and decoded call dispatch. |
-| `servers/tty/tty_service_validate.c` | Complete service/request/completion shape and ownership invariant. |
-| `servers/tty/tty_service_read.c` | Pending-read submission, stage/copy/commit and read-completion publication. |
-| `servers/tty/tty_service_write.c` | Busy/retry distinction, grant preflight/copy and resident write/completion publication. |
-| `servers/tty/tty_service_request.c` | Shared byte/reply/copy/submit primitives, exact cancellation/collection and reply-commit ownership. |
+| `servers/tty/tty_service_core.c` | Service initialization, ownership commit, validation, shared reply/copy/submit/cancel/collect/reply-commit primitives, and decoded call dispatch (consolidated under ADR-0266 Phase S4a). |
+| `servers/tty/tty_service_read.c` | Pending-read and pending-write submission, grant preflight/copy, stage/copy/commit, and completion publication (consolidated under ADR-0266 Phase S4a). |
 | `tests/host/tty_model_test.c` | Actual automatic model root, scripted/random dispatch, request-ID selection, final drain and report. |
 | `tests/host/tty_model_common.c` | Original readonly peer constants, failure/trace, byte codec and xorshift primitives. |
 | `tests/host/tty_model_reference.c` | Independent canonical input, echo, output and write-retry reference transitions. |
@@ -192,11 +189,8 @@ micros_tty_handoff_runtime_commit_ready_prevalidated
 
 | Owner | Originals |
 | --- | --- |
-| Root | `micros_tty_service_initialize`, `micros_tty_service_commit_ownership`, `micros_tty_service_handle_call`. |
-| Validation | `endpoint_is_valid`, `request_is_clear`, `completion_is_clear`, `completion_is_valid`, `micros_tty_service_validate`. |
-| Read | `publish_read_completion`, `micros_tty_service_complete_read`, `handle_submit_read`. |
-| Write | `handle_submit_write`. |
-| Request | `clear_bytes`, `prepare_reply`, `prepare_protocol_reply`, `copy_grant`, `validate_submit`, `handle_cancel`, `handle_collect`, `micros_tty_service_commit_reply`. |
+| `tty_service_core.c` | `micros_tty_service_initialize`, `micros_tty_service_commit_ownership`, `micros_tty_service_handle_call`, `endpoint_is_valid`, `request_is_clear`, `completion_is_clear`, `completion_is_valid`, `micros_tty_service_validate`, `clear_bytes`, `prepare_reply`, `prepare_protocol_reply`, `copy_grant`, `validate_submit`, `handle_cancel`, `handle_collect`, `micros_tty_service_commit_reply`. |
+| `tty_service_read.c` | `publish_read_completion`, `micros_tty_service_complete_read`, `handle_submit_read`, `handle_submit_write`, `micros_tty_service_complete_write`. |
 
 ### Mixed model: 38 originals
 
@@ -254,7 +248,7 @@ declarations:
 | Family | Exact original helpers |
 | --- | --- |
 | Runtime: five | `clear_bytes`, `copy_bytes`, `endpoint_matches_process`, `identity_is_valid`, `binding_identity_matches`. |
-| Service: ten | `clear_bytes`, `copy_grant`, `endpoint_is_valid`, `handle_cancel`, `handle_collect`, `handle_submit_read`, `handle_submit_write`, `prepare_protocol_reply`, `prepare_reply`, `validate_submit`. |
+| Service (`tty_service_internal.h`) | `tty_service_request_clear_bytes`, `tty_service_copy_grant`, `tty_service_io_is_valid`, `tty_service_complete_read_prevalidated`, `tty_service_complete_write_prevalidated`, `tty_service_handle_submit_read`, `tty_service_start_read_timeout`, `tty_service_handle_submit_write`, `tty_service_prepare_reply`, `tty_service_validate_submit` (after ADR-0266 Phase S4a consolidation). |
 | Model: twenty-nine | `identity_request`, `model_bus_read`, `model_bus_write`, `model_cancel`, `model_check_reply`, `model_collect`, `model_commit_reply`, `model_copy_grant`, `model_failure`, `model_input_irq`, `model_malformed_submit`, `model_random`, `model_record`, `model_submit_read`, `model_submit_write`, `model_transmit_irq`, `model_validate`, `read_u32_le`, `read_u64_le`, `reference_consume_input`, `reference_first_line_length`, `reference_output_pending`, `reference_output_take`, `reference_receive_byte`, `reference_write_accept`, `reference_write_arm_retry`, `submit_request`, `write_u32_le`, `write_u64_le`. |
 | Handoff: two | `test_device_leaf_classification`, `test_runtime_lifecycle_validation`. |
 | Captured control: four | `commit_arguments`, `complete_arguments`, `invoke`, `reset_fixture`. |
@@ -276,10 +270,8 @@ runtime validation -> state leaf
 runtime transitions -> state leaf
 runtime root -> state leaf, validation, existing transition public contract
 
-service validation -> no request/read/write/facade helper
-service request -> validation
-service read/write -> request, validation
-service facade -> request, validation, read, write
+service core (`tty_service_core.c`) -> validation, reply/copy/cancel/collect/commit primitives, call dispatch -> service read/write (`tty_service_read.c`)
+service read/write (`tty_service_read.c`) -> service core shared primitives (`tty_service_internal.h`)
 
 model common -> no other model owner
 model reference -> no operation/protocol/I/O/root/validation owner
@@ -396,7 +388,7 @@ exception boundary and failure prefix. No change to shared ELF rendering.
 | Ordered set | Exact owners | Existing consumer operands |
 | --- | --- | --- |
 | `MICROS_TTY_HANDOFF_RUNTIME_SOURCES` | Runtime root, state, validation, transitions. | `micros`, `tty_test`: two. |
-| `MICROS_TTY_SERVICE_CORE_SOURCES` | Service root, validation, read, write, request. | `tty_service_test`, `tty_model_test`, `micros_add_bootstrap_user(micros_tty_service ...)`: three. |
+| `MICROS_TTY_SERVICE_CORE_SOURCES` | Service core (`tty_service_core.c`) and read/write data path (`tty_service_read.c`). | `tty_service_test`, `tty_model_test`, `micros_add_bootstrap_user(micros_tty_service ...)`: three. |
 | `MICROS_TTY_MODEL_TEST_SOURCES` | Model root, common, reference, I/O, protocol, operations, validation. | `tty_model_test`: one. |
 | `MICROS_TTY_HANDOFF_HOST_TEST_SOURCES` | Handoff root, fixture, device, runtime. | `tty_test`: one. |
 | `MICROS_TTY_CONTROL_SYSCALL_HOST_TEST_SOURCES` | Control root, fixture, observation, controller. | `tty_control_syscall_test`: one. |

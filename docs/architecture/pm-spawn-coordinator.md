@@ -51,10 +51,8 @@ The responsibility owners are:
 | `servers/pm/pm_coordinator.h` | Supported portable coordinator and transport contract |
 | `servers/pm/pm_coordinator_internal.h` | Narrow declarations-only coordinator helpers |
 | `servers/pm/pm_service_backend.c` | Real runtime grants, IPC, and existing PM-control wrappers |
-| `servers/vm/vm_service_core.c` | Borrowed VM state/bindings and ordinary PM control dispatch |
-| `servers/vm/vm_service_protocol.c` | Independent server-side command and result word validation |
+| `servers/vm/vm_service_core.c` | Borrowed VM state/bindings, server-side command/result codec, ordinary PM control dispatch, and exact abort, post-activation commit, and exit-release acknowledgments (consolidated under ADR-0266 Phase S4a) |
 | `servers/vm/vm_service_load.c` | Grant snapshots and real scratch/freeze load execution |
-| `servers/vm/vm_service_release.c` | Exact abort, post-activation commit, and exit-release acknowledgments |
 | `servers/vm/vm_service_backend.c` | Existing operation-12 raw register layouts and checked runtime grant copy |
 | `servers/vm/vm_service_core.h` | Supported bounded service/backend contract |
 | `servers/vm/vm_service_internal.h` | Declarations-only service helper contract |

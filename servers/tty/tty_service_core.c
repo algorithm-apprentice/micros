@@ -1,7 +1,440 @@
 #include "tty_service_internal.h"
+#include "lib/runtime/memory.h"
 
 #include <stddef.h>
 #include <stdint.h>
+
+/* ---- Shared request, reply, and validation helpers ---- */
+
+static bool tty_service_endpoint_is_valid(micros_endpoint_t endpoint)
+{
+    return (endpoint != MICROS_ENDPOINT_NONE && endpoint != MICROS_ENDPOINT_ANY);
+}
+
+static bool tty_service_request_is_clear(
+    const struct micros_tty_service_request *request
+)
+{
+    return (
+        !request->active
+        && !request->nonblocking
+        && request->request_id == 0U
+        && request->grant == 0U
+        && request->grant_offset == 0U
+        && request->count == 0U
+        && request->deadline == 0U
+        && request->admitted_at == 0U
+        && request->interval == 0U
+    );
+}
+
+static bool tty_service_completion_is_clear(
+    const struct micros_tty_service_completion *completion
+)
+{
+    return (
+        !completion->active
+        && completion->result == MICROS_TTY_RESULT_OK
+        && completion->read_timing == 0U
+        && completion->request_id == 0U
+        && completion->transferred_count == 0U
+        && completion->deadline == 0U
+    );
+}
+
+static bool tty_service_completion_is_valid(
+    const struct micros_tty_service_completion *completion
+)
+{
+    if (!completion->active) {
+        return tty_service_completion_is_clear(completion);
+    }
+    if (completion->request_id == 0U) {
+        return false;
+    }
+    return (
+        (completion->result == MICROS_TTY_RESULT_OK
+         && completion->transferred_count <= MICROS_TTY_TRANSFER_MAX)
+        || (completion->result == MICROS_TTY_RESULT_GRANT && completion->transferred_count == 0U)
+        || (completion->result == MICROS_TTY_RESULT_TIMED_WAIT
+            && completion->transferred_count == 0U
+            && completion->read_timing != 0U
+            && completion->read_timing <= UINT8_MAX)
+    );
+}
+
+static bool tty_service_write_request_is_valid(
+    const struct micros_tty_service_write_request *request
+)
+{
+    if (!request->active) {
+        return request->request_id == 0U && request->grant == 0U && request->grant_offset == 0U
+            && request->count == 0U && request->consumed == 0U;
+    }
+    return request->request_id != 0U && request->grant != MICROS_GRANT_NONE
+        && request->count != 0U && request->count <= MICROS_TTY_WRITE_CAPACITY
+        && request->consumed < request->count
+        && request->count <= UINT64_MAX - request->grant_offset;
+}
+
+static bool tty_service_request_id_is_used(
+    const struct micros_tty_service_state *state,
+    uint64_t request_id
+)
+{
+    return (state->pending_read.active && state->pending_read.request_id == request_id)
+        || (state->pending_write.active && state->pending_write.request_id == request_id)
+        || (state->read_completion.active && state->read_completion.request_id == request_id)
+        || (state->write_completion.active && state->write_completion.request_id == request_id);
+}
+
+bool tty_service_io_is_valid(
+    const struct micros_tty_service_state *state,
+    const struct micros_tty_service_io *io
+)
+{
+    return state != NULL && io != NULL && io->copy != NULL && io->uart != NULL && io->bus != NULL
+        && io->bus->read != NULL && io->bus->write != NULL
+        && micros_tty_uart_validate_metadata(io->uart, &state->terminal) == MICROS_TTY_UART_OK;
+}
+
+enum micros_tty_service_error micros_tty_service_validate_metadata(
+    const struct micros_tty_service_state *state
+)
+{
+    uint64_t read_id;
+    uint64_t write_id;
+
+    if (state == NULL) {
+        return MICROS_TTY_SERVICE_ERROR_ARGUMENT;
+    }
+    if (
+        state->initialization_magic != MICROS_TTY_SERVICE_INITIALIZATION_MAGIC
+        || !tty_service_endpoint_is_valid(state->self_endpoint)
+        || state->vfs_endpoint == MICROS_ENDPOINT_ANY
+        || micros_tty_state_validate_metadata(&state->terminal) != MICROS_TTY_CORE_OK
+        || (
+            state->pending_read.active
+            && (
+                state->pending_read.request_id == 0U
+                || state->pending_read.grant == MICROS_GRANT_NONE
+                || state->pending_read.count == 0U
+                || (state->pending_read.deadline != 0U && !state->pending_read.nonblocking)
+                || (state->pending_read.deadline == 0U && state->pending_read.interval != 0U)
+                || state->pending_read.count > MICROS_TTY_TRANSFER_MAX
+                || UINT64_MAX - state->pending_read.grant_offset < state->pending_read.count
+            )
+        )
+        || (!state->pending_read.active && !tty_service_request_is_clear(&state->pending_read))
+        || !tty_service_completion_is_valid(&state->read_completion)
+        || !tty_service_completion_is_valid(&state->write_completion)
+        || state->write_completion.read_timing != 0U
+        || state->write_completion.deadline != 0U
+        || state->write_completion.result == MICROS_TTY_RESULT_TIMED_WAIT
+        || (state->write_completion.active && state->write_completion.result == MICROS_TTY_RESULT_OK
+            && state->write_completion.transferred_count == 0U)
+        || (state->read_completion.read_timing != 0U && state->read_completion.deadline == 0U)
+        || (state->read_completion.deadline != 0U && state->read_completion.read_timing == 0U
+            && (state->read_completion.result != MICROS_TTY_RESULT_OK
+                || state->read_completion.transferred_count == 0U))
+        || (state->read_completion.read_timing != 0U
+            && state->read_completion.result != MICROS_TTY_RESULT_TIMED_WAIT
+            && (state->read_completion.result != MICROS_TTY_RESULT_OK
+                || state->read_completion.transferred_count == 0U
+                || (state->read_completion.read_timing & 0xffU) == 0U
+                || (state->read_completion.read_timing >> 8)
+                    <= state->read_completion.transferred_count))
+        || !tty_service_write_request_is_valid(&state->pending_write)
+        || (state->pending_read.active && state->read_completion.active)
+        || state->terminal.read_staging_length != 0U
+        || state->terminal.read_staging_eof
+        || (state->pending_write.active && state->write_completion.active)
+        || (
+            state->vfs_endpoint == MICROS_ENDPOINT_NONE
+            && (state->pending_read.active || state->pending_write.active
+                || state->read_completion.active || state->write_completion.active)
+        )
+        || (
+            !state->owned
+            && (state->pending_read.active || state->pending_write.active
+                || state->read_completion.active || state->write_completion.active)
+        )
+    ) {
+        return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+    }
+    read_id = state->pending_read.active
+        ? state->pending_read.request_id : state->read_completion.request_id;
+    write_id = state->pending_write.active
+        ? state->pending_write.request_id : state->write_completion.request_id;
+    if (read_id != 0U && read_id == write_id) {
+        return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+    }
+    return MICROS_TTY_SERVICE_OK;
+}
+
+enum micros_tty_service_error micros_tty_service_validate(
+    const struct micros_tty_service_state *state
+)
+{
+    enum micros_tty_service_error error = micros_tty_service_validate_metadata(state);
+
+    if (error != MICROS_TTY_SERVICE_OK) {
+        return error;
+    }
+    return micros_tty_state_validate(&state->terminal) == MICROS_TTY_CORE_OK
+        ? MICROS_TTY_SERVICE_OK
+        : MICROS_TTY_SERVICE_ERROR_INVARIANT;
+}
+
+void tty_service_request_clear_bytes(void *storage, size_t size)
+{
+    (void)micros_runtime_memset(storage, 0, size);
+}
+
+enum micros_tty_service_error tty_service_prepare_reply(
+    uint64_t reply_token,
+    uint32_t request_type,
+    enum micros_tty_result result,
+    uint64_t request_id,
+    uint64_t transferred_count,
+    struct micros_tty_service_reply_action *action
+)
+{
+    struct micros_tty_service_reply_action candidate;
+
+    tty_service_request_clear_bytes(&candidate, sizeof(candidate));
+    if (
+        reply_token == 0U
+        || micros_tty_build_result(
+            request_type, result, request_id, transferred_count, &candidate.message
+        ) != MICROS_TTY_CORE_OK
+    ) {
+        return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+    }
+    candidate.active = true;
+    candidate.reply_token = reply_token;
+    (void)micros_runtime_memcpy(action, &candidate, sizeof(*action));
+    return MICROS_TTY_SERVICE_OK;
+}
+
+static enum micros_tty_service_error tty_service_prepare_protocol_reply(
+    const struct micros_ipc_message *message,
+    enum micros_tty_protocol_status status,
+    struct micros_tty_service_reply_action *action
+)
+{
+    enum micros_tty_result result;
+
+    switch (status) {
+    case MICROS_TTY_PROTOCOL_BAD_TYPE:
+        result = MICROS_TTY_RESULT_BAD_TYPE;
+        break;
+    case MICROS_TTY_PROTOCOL_BAD_VERSION:
+        result = MICROS_TTY_RESULT_BAD_VERSION;
+        break;
+    case MICROS_TTY_PROTOCOL_MALFORMED:
+        result = MICROS_TTY_RESULT_MALFORMED;
+        break;
+    case MICROS_TTY_PROTOCOL_INVARIANT:
+    case MICROS_TTY_PROTOCOL_OK:
+        return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+    }
+    return tty_service_prepare_reply(
+        message->reply_token, message->type, result, 0U, 0U, action
+    );
+}
+
+enum micros_tty_service_copy_result tty_service_copy_grant(
+    const struct micros_tty_service_io *io,
+    enum micros_tty_service_copy_direction direction,
+    const struct micros_tty_service_state *state,
+    micros_grant_t grant,
+    uint64_t grant_offset,
+    uint8_t *local,
+    size_t length
+)
+{
+    if (io == NULL || io->copy == NULL) {
+        return MICROS_TTY_SERVICE_COPY_INVARIANT;
+    }
+    return io->copy(
+        io->context, direction, state->vfs_endpoint, grant, grant_offset, local, length
+    );
+}
+
+enum micros_tty_service_error tty_service_validate_submit(
+    const struct micros_tty_service_state *state,
+    const struct micros_tty_request *request,
+    struct micros_tty_service_reply_action *action
+)
+{
+    if (request->request_id == 0U) {
+        return tty_service_prepare_reply(
+            request->reply_token, request->type, MICROS_TTY_RESULT_MALFORMED,
+            request->request_id, 0U, action
+        );
+    }
+    if (tty_service_request_id_is_used(state, request->request_id)) {
+        return tty_service_prepare_reply(
+            request->reply_token, request->type, MICROS_TTY_RESULT_REQUEST,
+            request->request_id, 0U, action
+        );
+    }
+    if (
+        request->count == 0U
+        || request->count > MICROS_TTY_TRANSFER_MAX
+        || UINT64_MAX - request->grant_offset < request->count
+    ) {
+        return tty_service_prepare_reply(
+            request->reply_token, request->type, MICROS_TTY_RESULT_MALFORMED,
+            request->request_id, 0U, action
+        );
+    }
+    return MICROS_TTY_SERVICE_OK;
+}
+
+static enum micros_tty_service_error tty_service_handle_cancel(
+    struct micros_tty_service_state *state,
+    const struct micros_tty_request *request,
+    struct micros_tty_service_reply_action *action
+)
+{
+    enum micros_tty_service_error error;
+    bool read;
+    bool write;
+
+    if (request->request_id == 0U) {
+        return tty_service_prepare_reply(
+            request->reply_token, request->type, MICROS_TTY_RESULT_MALFORMED, 0U, 0U, action
+        );
+    }
+    read = state->pending_read.active && state->pending_read.request_id == request->request_id;
+    write = state->pending_write.active && state->pending_write.request_id == request->request_id;
+    if (!read && !write) {
+        return tty_service_prepare_reply(
+            request->reply_token, request->type, MICROS_TTY_RESULT_REQUEST,
+            request->request_id, 0U, action
+        );
+    }
+    error = micros_tty_service_validate_metadata(state);
+    if (error != MICROS_TTY_SERVICE_OK) {
+        return error;
+    }
+    if (read) {
+        tty_service_request_clear_bytes(&state->pending_read, sizeof(state->pending_read));
+    } else {
+        tty_service_request_clear_bytes(&state->pending_write, sizeof(state->pending_write));
+    }
+    return tty_service_prepare_reply(
+        request->reply_token, request->type, MICROS_TTY_RESULT_OK,
+        request->request_id, 0U, action
+    );
+}
+
+static enum micros_tty_service_error tty_service_handle_collect(
+    struct micros_tty_service_state *state,
+    const struct micros_tty_request *request,
+    struct micros_tty_service_reply_action *action
+)
+{
+    const struct micros_tty_service_completion *completion;
+    enum micros_tty_service_release release;
+    enum micros_tty_service_error error;
+
+    if (request->request_id == 0U) {
+        return tty_service_prepare_reply(
+            request->reply_token, request->type, MICROS_TTY_RESULT_MALFORMED, 0U, 0U, action
+        );
+    }
+    if (
+        (state->pending_read.active && state->pending_read.request_id == request->request_id)
+        || (state->pending_write.active && state->pending_write.request_id == request->request_id)
+    ) {
+        return tty_service_prepare_reply(
+            request->reply_token, request->type, MICROS_TTY_RESULT_PENDING,
+            request->request_id, 0U, action
+        );
+    }
+    if (state->read_completion.active && state->read_completion.request_id == request->request_id) {
+        completion = &state->read_completion;
+        release = MICROS_TTY_SERVICE_RELEASE_READ;
+    } else if (
+        state->write_completion.active
+        && state->write_completion.request_id == request->request_id
+    ) {
+        completion = &state->write_completion;
+        release = MICROS_TTY_SERVICE_RELEASE_WRITE;
+    } else {
+        return tty_service_prepare_reply(
+            request->reply_token, request->type, MICROS_TTY_RESULT_REQUEST,
+            request->request_id, 0U, action
+        );
+    }
+    error = micros_tty_service_validate_metadata(state);
+    if (error != MICROS_TTY_SERVICE_OK) {
+        return error;
+    }
+    error = tty_service_prepare_reply(
+        request->reply_token, request->type, completion->result,
+        request->request_id, completion->transferred_count, action
+    );
+    if (error == MICROS_TTY_SERVICE_OK) {
+        micros_tty_result_set_read_timing(
+            &action->message, completion->read_timing, completion->deadline
+        );
+        action->release = release;
+        action->release_request_id = request->request_id;
+    }
+    return error;
+}
+
+enum micros_tty_service_error micros_tty_service_commit_reply(
+    struct micros_tty_service_state *state,
+    struct micros_tty_service_reply_action *action,
+    uint64_t *notification
+)
+{
+    struct micros_tty_service_completion *completion;
+    enum micros_tty_service_error error;
+
+    if (
+        state == NULL
+        || action == NULL
+        || notification == NULL
+        || !action->active
+        || action->reply_token == 0U
+    ) {
+        return MICROS_TTY_SERVICE_ERROR_ARGUMENT;
+    }
+    error = micros_tty_service_validate_metadata(state);
+    if (error != MICROS_TTY_SERVICE_OK) {
+        return error;
+    }
+    switch (action->release) {
+    case MICROS_TTY_SERVICE_RELEASE_NONE:
+        completion = NULL;
+        break;
+    case MICROS_TTY_SERVICE_RELEASE_READ:
+        completion = &state->read_completion;
+        break;
+    case MICROS_TTY_SERVICE_RELEASE_WRITE:
+        completion = &state->write_completion;
+        break;
+    default:
+        return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+    }
+    if (completion != NULL) {
+        if (!completion->active || completion->request_id != action->release_request_id) {
+            return MICROS_TTY_SERVICE_ERROR_INVARIANT;
+        }
+        tty_service_request_clear_bytes(completion, sizeof(*completion));
+    }
+    *notification = action->notification_after_reply;
+    tty_service_request_clear_bytes(action, sizeof(*action));
+    return MICROS_TTY_SERVICE_OK;
+}
+
+/* ---- Termios control & service call dispatch ---- */
 
 static enum micros_tty_result output_drain_status(
     struct micros_tty_service_state *state, const struct micros_tty_service_io *io
@@ -37,8 +470,10 @@ static enum micros_tty_service_error tty_service_handle_termios_ctl(
         );
     }
     if (request->type == MICROS_TTY_MESSAGE_GET_TERMIOS) {
-        struct micros_termios_wire wire = state->terminal.ldisc.termios;
+        struct micros_termios_wire wire;
         enum micros_tty_service_copy_result copy_res;
+
+        (void)micros_runtime_memcpy(&wire, &state->terminal.ldisc.termios, sizeof(wire));
 
         if (request->grant == MICROS_GRANT_NONE || request->count != sizeof(wire)
             || request->grant_offset > UINT64_MAX - sizeof(wire)) {
@@ -128,7 +563,7 @@ static enum micros_tty_service_error tty_service_handle_termios_ctl(
                 if (tty_service_start_read_timeout(state, io, &notification) != MICROS_TTY_SERVICE_OK) {
                     return MICROS_TTY_SERVICE_ERROR_INVARIANT;
                 }
-            } else if (micros_tty_service_complete_read(state, io, &notification) != MICROS_TTY_SERVICE_OK) {
+            } else if (tty_service_complete_read_prevalidated(state, io, &notification) != MICROS_TTY_SERVICE_OK) {
                 return MICROS_TTY_SERVICE_ERROR_INVARIANT;
             }
         }
@@ -217,7 +652,7 @@ static enum micros_tty_service_error tty_service_handle_termios_ctl(
                 return MICROS_TTY_SERVICE_ERROR_INVARIANT;
             }
             if (!stop && state->pending_write.active
-                && micros_tty_service_complete_write(state, io, &notification) != MICROS_TTY_SERVICE_OK) {
+                && tty_service_complete_write_prevalidated(state, io, &notification) != MICROS_TTY_SERVICE_OK) {
                 return MICROS_TTY_SERVICE_ERROR_INVARIANT;
             }
         } else {
@@ -373,8 +808,8 @@ enum micros_tty_service_error micros_tty_service_handle_call(
     if (action->active && (action->message.payload[8] | action->message.payload[9]
                           | action->message.payload[10] | action->message.payload[11]) == 0) {
         error = request.type == MICROS_TTY_MESSAGE_SUBMIT_READ
-            ? micros_tty_service_complete_write(state, io, &notification)
-            : micros_tty_service_complete_read(state, io, &notification);
+            ? tty_service_complete_write_prevalidated(state, io, &notification)
+            : tty_service_complete_read_prevalidated(state, io, &notification);
         if (error != MICROS_TTY_SERVICE_OK) {
             return error;
         }

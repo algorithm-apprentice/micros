@@ -18,28 +18,21 @@ enum micros_tty_service_copy_result tty_service_copy_grant(
     size_t length
 );
 
-bool tty_service_endpoint_is_valid(micros_endpoint_t endpoint);
-
 bool tty_service_io_is_valid(
     const struct micros_tty_service_state *state,
     const struct micros_tty_service_io *io
 );
 
-bool tty_service_request_id_is_used(
-    const struct micros_tty_service_state *state,
-    uint64_t request_id
+enum micros_tty_service_error tty_service_complete_read_prevalidated(
+    struct micros_tty_service_state *state,
+    const struct micros_tty_service_io *io,
+    uint64_t *notification
 );
 
-enum micros_tty_service_error tty_service_handle_cancel(
+enum micros_tty_service_error tty_service_complete_write_prevalidated(
     struct micros_tty_service_state *state,
-    const struct micros_tty_request *request,
-    struct micros_tty_service_reply_action *action
-);
-
-enum micros_tty_service_error tty_service_handle_collect(
-    struct micros_tty_service_state *state,
-    const struct micros_tty_request *request,
-    struct micros_tty_service_reply_action *action
+    const struct micros_tty_service_io *io,
+    uint64_t *notification
 );
 
 enum micros_tty_service_error tty_service_handle_submit_read(
@@ -59,12 +52,6 @@ enum micros_tty_service_error tty_service_handle_submit_write(
     struct micros_tty_service_state *state,
     const struct micros_tty_request *request,
     const struct micros_tty_service_io *io,
-    struct micros_tty_service_reply_action *action
-);
-
-enum micros_tty_service_error tty_service_prepare_protocol_reply(
-    const struct micros_ipc_message *message,
-    enum micros_tty_protocol_status status,
     struct micros_tty_service_reply_action *action
 );
 

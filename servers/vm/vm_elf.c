@@ -258,16 +258,6 @@ static enum micros_vm_elf_error decode_elf_segments(
     return MICROS_VM_ELF_OK;
 }
 
-static void zero_bytes(void *storage, size_t size)
-{
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
-}
-
 static bool bytes_equal(const void *left, const void *right, size_t size)
 {
     const uint8_t *a = left;
@@ -276,19 +266,6 @@ static bool bytes_equal(const void *left, const void *right, size_t size)
 
     for (index = 0; index < size; ++index) {
         if (a[index] != b[index]) {
-            return false;
-        }
-    }
-    return true;
-}
-
-static bool bytes_are_zero(const void *storage, size_t size)
-{
-    const uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        if (bytes[index] != 0) {
             return false;
         }
     }
@@ -304,7 +281,7 @@ enum micros_vm_elf_error micros_vm_elf_plan_header(
 {
     MICROS_VM01_WORK_HIT("vm01-elf-plan", MICROS_WORK_OWNER_VM_SERVICE,
                         MICROS_WORK_KIND_RANGE_VISIT, 1);
-    struct micros_vm_elf_segment segments[MICROS_APPLICATION_ELF_SEGMENT_COUNT] = {0};
+    struct micros_vm_elf_segment segments[MICROS_APPLICATION_ELF_SEGMENT_COUNT];
     enum micros_vm_elf_error error;
     uint32_t page_count = 0;
     size_t page_index = 0;
@@ -313,6 +290,7 @@ enum micros_vm_elf_error micros_vm_elf_plan_header(
     if (header_bytes == NULL || plan == NULL || header_size > file_size) {
         return MICROS_VM_ELF_ERROR_ARGUMENT;
     }
+    vm_image_zero_bytes((uint8_t *)segments, sizeof(segments));
     error = decode_elf_segments(
         header_bytes, header_size, file_size, segments, &page_count
     );
@@ -320,7 +298,7 @@ enum micros_vm_elf_error micros_vm_elf_plan_header(
         return error;
     }
 
-    zero_bytes(plan, sizeof(*plan));
+    vm_image_zero_bytes((uint8_t *)plan, sizeof(*plan));
     plan->entry = MICROS_APPLICATION_ENTRY;
     plan->segment_count = MICROS_APPLICATION_ELF_SEGMENT_COUNT;
     plan->page_count = page_count;
@@ -329,7 +307,11 @@ enum micros_vm_elf_error micros_vm_elf_plan_header(
             segments[index].memory_size / MICROS_APPLICATION_STACK_PAGE_SIZE;
         uint64_t segment_page;
 
-        plan->segments[index] = segments[index];
+        vm_image_copy_bytes(
+            (uint8_t *)&plan->segments[index],
+            (const uint8_t *)&segments[index],
+            sizeof(plan->segments[index])
+        );
         for (segment_page = 0; segment_page < segment_page_count; ++segment_page) {
             plan->pages[page_index] = make_image_page(&segments[index], segment_page);
             ++page_index;
@@ -354,7 +336,7 @@ bool micros_vm_elf_plan_matches_header(
     const struct micros_vm_elf_plan *expected
 )
 {
-    struct micros_vm_elf_segment segments[MICROS_APPLICATION_ELF_SEGMENT_COUNT] = {0};
+    struct micros_vm_elf_segment segments[MICROS_APPLICATION_ELF_SEGMENT_COUNT];
     uint32_t page_count = 0;
     size_t page_index = 0;
     size_t index;
@@ -363,7 +345,12 @@ bool micros_vm_elf_plan_matches_header(
         header_bytes == NULL
         || expected == NULL
         || header_size > file_size
-        || decode_elf_segments(
+    ) {
+        return false;
+    }
+    vm_image_zero_bytes((uint8_t *)segments, sizeof(segments));
+    if (
+        decode_elf_segments(
             header_bytes, header_size, file_size, segments, &page_count
         ) != MICROS_VM_ELF_OK
         || expected->entry != MICROS_APPLICATION_ENTRY
@@ -388,8 +375,8 @@ bool micros_vm_elf_plan_matches_header(
             ++page_index;
         }
     }
-    return bytes_are_zero(
-        &expected->pages[page_index],
+    return vm_image_bytes_are_zero(
+        (const uint8_t *)&expected->pages[page_index],
         sizeof(expected->pages) - page_index * sizeof(expected->pages[0])
     );
 }
