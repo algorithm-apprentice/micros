@@ -6,10 +6,10 @@
 #include "micros/runtime.h"
 #include "servers/tty/tty_diagnostic.h"
 
-bool micros_tty_output_drain_test_run(void);
+bool tty_output_drain_test_run(void);
 
-static struct micros_tty_service_state service;
-static struct micros_tty_uart_state uart;
+static struct tty_service_state service;
+static struct tty_uart_state uart;
 static struct micros_tty_diagnostic diagnostic;
 static struct micros_ipc_message last_reply;
 static size_t replies;
@@ -28,12 +28,12 @@ static micros_runtime_result_t reply_status;
 static uint8_t read_register(void *context, uint8_t offset)
 {
     (void)context;
-    if (offset == MICROS_TTY_UART_REGISTER_IIR_FCR) {
+    if (offset == TTY_UART_REGISTER_IIR_FCR) {
         uint8_t result = cause;
         cause = 1;
         return result;
     }
-    return offset == MICROS_TTY_UART_REGISTER_LSR && ready ? 0x20 : 0;
+    return offset == TTY_UART_REGISTER_LSR && ready ? 0x20 : 0;
 }
 
 static void write_register(void *context, uint8_t offset, uint8_t value)
@@ -59,7 +59,7 @@ micros_runtime_result_t micros_runtime_reply(uint64_t token, const struct micros
 
 micros_runtime_result_t micros_runtime_notify(micros_endpoint_t endpoint, uint64_t events)
 {
-    if (endpoint != UINT32_C(0x9005) || events != MICROS_TTY_EVENT_WRITABLE) {
+    if (endpoint != UINT32_C(0x9005) || events != TTY_EVENT_WRITABLE) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     ++notices;
@@ -76,7 +76,7 @@ static int32_t response_result(void)
 static struct micros_ipc_message request(void)
 {
     struct micros_ipc_message message = {
-        .type = MICROS_TTY_TEST_MESSAGE_DRAIN, .source = UINT32_C(0x9005), .reply_token = 55,
+        .type = TTY_TEST_MESSAGE_DRAIN, .source = UINT32_C(0x9005), .reply_token = 55,
     };
     message.payload[0] = 1;
     message.payload[8] = 7;
@@ -91,49 +91,49 @@ static bool initialize(void)
     reply_status = MICROS_SYSCALL_ABI_OK;
     memset(&diagnostic, 0, sizeof(diagnostic));
     diagnostic.initialized = true;
-    return micros_tty_service_initialize(&service, UINT32_C(0x7003), UINT32_C(0x9005)) == MICROS_TTY_SERVICE_OK
-        && micros_tty_service_commit_ownership(&service) == MICROS_TTY_SERVICE_OK
-        && micros_tty_uart_initialize(&uart, &bus, &service.terminal) == MICROS_TTY_UART_OK;
+    return tty_service_initialize(&service, UINT32_C(0x7003), UINT32_C(0x9005)) == TTY_SERVICE_OK
+        && tty_service_commit_ownership(&service) == TTY_SERVICE_OK
+        && tty_uart_initialize(&uart, &bus, &service.terminal) == TTY_UART_OK;
 }
 
 static bool queue_empty_after_foreground_only(void)
 {
-    struct micros_tty_test_drain_state drain = {0};
-    struct micros_tty_uart_output_effects output;
-    struct micros_tty_uart_drain_effects effects;
+    struct tty_test_drain_state drain = {0};
+    struct tty_uart_output_effects output;
+    struct tty_uart_drain_effects effects;
     struct micros_ipc_message message = request();
 
     EXPECT(initialize());
-    EXPECT(micros_tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == MICROS_TTY_TEST_DRAIN_HANDLED
-           && response_result() == MICROS_TTY_RESULT_OK && !drain.armed);
-    EXPECT(micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 'x', &output) == MICROS_TTY_UART_OK);
-    EXPECT(micros_tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == MICROS_TTY_TEST_DRAIN_HANDLED
-           && response_result() == MICROS_TTY_RESULT_BUSY && drain.armed);
-    EXPECT(micros_tty_test_drain_progress(&drain, &service, &uart, &diagnostic) && notices == 0);
+    EXPECT(tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == TTY_TEST_DRAIN_HANDLED
+           && response_result() == TTY_RESULT_OK && !drain.armed);
+    EXPECT(tty_uart_echo(&uart, &bus, TERMIOS_DEFAULT_OFLAG, 'x', &output) == TTY_UART_OK);
+    EXPECT(tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == TTY_TEST_DRAIN_HANDLED
+           && response_result() == TTY_RESULT_BUSY && drain.armed);
+    EXPECT(tty_test_drain_progress(&drain, &service, &uart, &diagnostic) && notices == 0);
     cause = 2;
     ready = true;
-    EXPECT(micros_tty_uart_drain(&uart, &bus, &service.terminal, &effects) == MICROS_TTY_UART_OK
+    EXPECT(tty_uart_drain(&uart, &bus, &service.terminal, &effects) == TTY_UART_OK
            && uart.output_count == 0);
-    EXPECT(micros_tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == MICROS_TTY_TEST_DRAIN_HANDLED
-           && response_result() == MICROS_TTY_RESULT_BUSY && drain.armed && notices == 0);
+    EXPECT(tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == TTY_TEST_DRAIN_HANDLED
+           && response_result() == TTY_RESULT_BUSY && drain.armed && notices == 0);
     diagnostic.pending = true;
-    EXPECT(micros_tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == MICROS_TTY_TEST_DRAIN_HANDLED
-           && response_result() == MICROS_TTY_RESULT_BUSY);
-    EXPECT(micros_tty_test_drain_progress(&drain, &service, &uart, &diagnostic) && notices == 0 && drain.armed);
+    EXPECT(tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == TTY_TEST_DRAIN_HANDLED
+           && response_result() == TTY_RESULT_BUSY);
+    EXPECT(tty_test_drain_progress(&drain, &service, &uart, &diagnostic) && notices == 0 && drain.armed);
     diagnostic.pending = false;
-    EXPECT(micros_tty_test_drain_progress(&drain, &service, &uart, &diagnostic) && notices == 1 && !drain.armed);
-    EXPECT(micros_tty_test_drain_progress(&drain, &service, &uart, &diagnostic) && notices == 1);
-    EXPECT(micros_tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == MICROS_TTY_TEST_DRAIN_HANDLED
-           && response_result() == MICROS_TTY_RESULT_OK);
-    EXPECT(last_reply.type == MICROS_TTY_MESSAGE_RESULT && last_reply.payload[16] == 7
+    EXPECT(tty_test_drain_progress(&drain, &service, &uart, &diagnostic) && notices == 1 && !drain.armed);
+    EXPECT(tty_test_drain_progress(&drain, &service, &uart, &diagnostic) && notices == 1);
+    EXPECT(tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == TTY_TEST_DRAIN_HANDLED
+           && response_result() == TTY_RESULT_OK);
+    EXPECT(last_reply.type == TTY_MESSAGE_RESULT && last_reply.payload[16] == 7
            && last_reply.payload[24] == 0 && last_reply.reply_token == 0);
     return true;
 }
 
 static bool bad_query_or_failed_reply_cannot_arm(void)
 {
-    struct micros_tty_test_drain_state drain = {0};
-    struct micros_tty_uart_output_effects output;
+    struct tty_test_drain_state drain = {0};
+    struct tty_uart_output_effects output;
     struct micros_ipc_message message;
 
     EXPECT(initialize());
@@ -143,29 +143,29 @@ static bool bad_query_or_failed_reply_cannot_arm(void)
         if (fault == 1) message.payload[47] = 1;
         if (fault == 2) message.payload[8] = 0;
         if (fault == 3) message.source = UINT32_C(0x8004);
-        EXPECT(micros_tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == MICROS_TTY_TEST_DRAIN_HANDLED);
-        EXPECT(response_result() == (fault == 0 ? MICROS_TTY_RESULT_BAD_VERSION
-                                     : fault == 3 ? MICROS_TTY_RESULT_CALLER : MICROS_TTY_RESULT_MALFORMED));
+        EXPECT(tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == TTY_TEST_DRAIN_HANDLED);
+        EXPECT(response_result() == (fault == 0 ? TTY_RESULT_BAD_VERSION
+                                     : fault == 3 ? TTY_RESULT_CALLER : TTY_RESULT_MALFORMED));
         EXPECT(!drain.armed && notices == 0);
     }
     message = request();
     message.reply_token = 0;
     size_t before = replies;
-    EXPECT(micros_tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == MICROS_TTY_TEST_DRAIN_ERROR
+    EXPECT(tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == TTY_TEST_DRAIN_ERROR
            && replies == before && !drain.armed);
     message = request();
-    EXPECT(micros_tty_uart_echo(&uart, &bus, MICROS_TERMIOS_DEFAULT_OFLAG, 'x', &output) == MICROS_TTY_UART_OK);
+    EXPECT(tty_uart_echo(&uart, &bus, TERMIOS_DEFAULT_OFLAG, 'x', &output) == TTY_UART_OK);
     reply_status = MICROS_SYSCALL_ABI_STATE;
-    EXPECT(micros_tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == MICROS_TTY_TEST_DRAIN_ERROR
+    EXPECT(tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == TTY_TEST_DRAIN_ERROR
            && !drain.armed);
-    message.type = MICROS_TTY_MESSAGE_SUBMIT_READ;
-    EXPECT(micros_tty_test_drain_handle(&drain, &message, NULL, NULL, NULL) == MICROS_TTY_TEST_DRAIN_UNHANDLED);
+    message.type = TTY_MESSAGE_SUBMIT_READ;
+    EXPECT(tty_test_drain_handle(&drain, &message, NULL, NULL, NULL) == TTY_TEST_DRAIN_UNHANDLED);
     return true;
 }
 
 static bool unresolved_request_cannot_report_empty(void)
 {
-    struct micros_tty_test_drain_state drain = {0};
+    struct tty_test_drain_state drain = {0};
     struct micros_ipc_message message = request();
 
     for (unsigned slot = 0; slot < 5; ++slot) {
@@ -174,20 +174,20 @@ static bool unresolved_request_cannot_report_empty(void)
         if (slot == 1) service.pending_read = (struct micros_tty_service_request){
             .active = true, .request_id = 21, .grant = 7, .count = 1,
         };
-        if (slot == 2) service.pending_write = (struct micros_tty_service_write_request){true, 21, 7, 0, 1, 0};
-        if (slot == 3) service.read_completion = (struct micros_tty_service_completion){
-            .active = true, .result = MICROS_TTY_RESULT_OK, .request_id = 21, .transferred_count = 1,
+        if (slot == 2) service.pending_write = (struct tty_service_write_request){true, 21, 7, 0, 1, 0};
+        if (slot == 3) service.read_completion = (struct tty_service_completion){
+            .active = true, .result = TTY_RESULT_OK, .request_id = 21, .transferred_count = 1,
         };
-        if (slot == 4) service.write_completion = (struct micros_tty_service_completion){
-            .active = true, .result = MICROS_TTY_RESULT_OK, .request_id = 21, .transferred_count = 1,
+        if (slot == 4) service.write_completion = (struct tty_service_completion){
+            .active = true, .result = TTY_RESULT_OK, .request_id = 21, .transferred_count = 1,
         };
-        EXPECT(micros_tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == MICROS_TTY_TEST_DRAIN_HANDLED
-               && response_result() == MICROS_TTY_RESULT_STATE && !drain.armed && notices == 0);
+        EXPECT(tty_test_drain_handle(&drain, &message, &service, &uart, &diagnostic) == TTY_TEST_DRAIN_HANDLED
+               && response_result() == TTY_RESULT_STATE && !drain.armed && notices == 0);
     }
     return true;
 }
 
-bool micros_tty_output_drain_test_run(void)
+bool tty_output_drain_test_run(void)
 {
     return queue_empty_after_foreground_only() && bad_query_or_failed_reply_cannot_arm()
         && unresolved_request_cannot_report_empty();

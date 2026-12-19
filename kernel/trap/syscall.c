@@ -116,14 +116,14 @@ static enum micros_syscall_return syscall_dispatch_operation(
             arguments
         );
     case MICROS_SYSCALL_ABI_TTY_CONTROL:
-        return micros_tty_control_handle_captured_user_ecall(
+        return tty_control_handle_captured_user_ecall(
             hart,
             frame,
             context,
             arguments
         );
     case MICROS_SYSCALL_ABI_SCHED_CONTROL:
-        return micros_sched_control_handle_captured_user_ecall(
+        return sched_control_handle_captured_user_ecall(
             hart,
             frame,
             context,

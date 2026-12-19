@@ -217,9 +217,9 @@ enum micros_vfs_core_error micros_vfs_handle_tty_notification(
         || (
             events
                 & ~(
-                    MICROS_TTY_EVENT_COMPLETION
-                    | MICROS_TTY_EVENT_WRITABLE
-                    | MICROS_TTY_EVENT_SIGNAL_MASK
+                    TTY_EVENT_COMPLETION
+                    | TTY_EVENT_WRITABLE
+                    | TTY_EVENT_SIGNAL_MASK
                 )
         ) != 0
         || !vfs_state_header_is_valid(state)

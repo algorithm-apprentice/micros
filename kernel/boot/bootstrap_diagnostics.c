@@ -174,7 +174,7 @@ void micros_bootstrap_runtime_check_deadline(uint64_t now)
     tty = micros_tty_handoff_runtime_state();
     if (
         tty != NULL
-        && micros_tty_handoff_runtime_deadline_expired(now)
+        && tty_handoff_runtime_deadline_expired(now)
     ) {
         binding = micros_bootstrap_control_find_binding(
             &runtime->bootstrap_state,

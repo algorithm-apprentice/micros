@@ -15,11 +15,11 @@
 static const char *rs_state_str(uint8_t st)
 {
     switch (st) {
-    case MICROS_RS_STATE_STARTING: return "starting";
-    case MICROS_RS_STATE_RUNNING: return "running";
-    case MICROS_RS_STATE_RESTARTING: return "restarting";
-    case MICROS_RS_STATE_STOPPED: return "stopped";
-    case MICROS_RS_STATE_FAILED: return "failed";
+    case RS_STATE_STARTING: return "starting";
+    case RS_STATE_RUNNING: return "running";
+    case RS_STATE_RESTARTING: return "restarting";
+    case RS_STATE_STOPPED: return "stopped";
+    case RS_STATE_FAILED: return "failed";
     default: return "unknown";
     }
 }
@@ -89,7 +89,7 @@ static bool parse_u64_token(const char *start, const char *end, uint64_t *out)
     return true;
 }
 
-static bool parse_mmio_spec(const char *spec, struct micros_rs_hw_policy *hw)
+static bool parse_mmio_spec(const char *spec, struct rs_hw_policy *hw)
 {
     const char *p = spec;
     const char *c1;
@@ -134,8 +134,8 @@ static bool parse_mmio_spec(const char *spec, struct micros_rs_hw_policy *hw)
 static int cmd_up(int argc, char **argv)
 {
     uint8_t max_restarts = 3U;
-    uint8_t policy = MICROS_RS_POLICY_DISCARD;
-    struct micros_rs_hw_policy hw;
+    uint8_t policy = RS_POLICY_DISCARD;
+    struct rs_hw_policy hw;
     bool has_hw = false;
     int i = 2;
 
@@ -155,9 +155,9 @@ static int cmd_up(int argc, char **argv)
             i += 2;
         } else if (strcmp(argv[i], "-p") == 0 && i + 1 < argc) {
             if (strcmp(argv[i + 1], "discard") == 0) {
-                policy = MICROS_RS_POLICY_DISCARD;
+                policy = RS_POLICY_DISCARD;
             } else if (strcmp(argv[i + 1], "preserve") == 0) {
-                policy = MICROS_RS_POLICY_PRESERVE;
+                policy = RS_POLICY_PRESERVE;
             } else {
                 (void)fprintf(stderr, "service: invalid -p policy (discard|preserve)\n");
                 return 2;
@@ -311,7 +311,7 @@ static int cmd_restart(const char *label)
 
     /* If the target was killed deferred (mid-VFS call), wait briefly until RS finishes rotation. */
     for (int tries = 0; tries < 200; ++tries) {
-        if (after.instance_id > prev_inst || after.rs_state == MICROS_RS_STATE_FAILED) {
+        if (after.instance_id > prev_inst || after.rs_state == RS_STATE_FAILED) {
             break;
         }
         sleep_ms(10L);

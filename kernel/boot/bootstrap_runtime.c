@@ -160,7 +160,7 @@ enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
                 ? micros_tty_handoff_runtime_state() != NULL
                 : micros_tty_handoff_runtime_validate(
                     &runtime->bootstrap_state, registry, objects
-                ) != MICROS_TTY_HANDOFF_OK
+                ) != TTY_HANDOFF_OK
         )
     ) {
         return MICROS_BOOTSTRAP_ERROR_INVARIANT;
@@ -170,7 +170,7 @@ enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
         && (
             tty == NULL
             || (
-                tty->handoff.console_phase == MICROS_TTY_CONSOLE_EARLY
+                tty->handoff.console_phase == TTY_CONSOLE_EARLY
                     ? !uart_console_begin_preflight()
                     : !uart_console_handoff_is_active()
             )

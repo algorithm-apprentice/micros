@@ -24,7 +24,7 @@ static void tty_submit_read(
         || fixture->pending_read.active
         || fixture->read_completion.active
     ) {
-        response->result = MICROS_TTY_RESULT_REQUEST;
+        response->result = TTY_RESULT_REQUEST;
         return;
     }
     grant = vfs_test_fixture_lookup_backend_grant(
@@ -35,7 +35,7 @@ static void tty_submit_read(
         request->count
     );
     if (grant == NULL) {
-        response->result = MICROS_TTY_RESULT_GRANT;
+        response->result = TTY_RESULT_GRANT;
         return;
     }
     if (fixture->tty_queued_input_length != 0) {
@@ -57,8 +57,8 @@ static void tty_submit_read(
                 .request_id = request->request_id,
                 .count = count,
             };
-    } else if ((request->flags & MICROS_TTY_READ_FLAG_NONBLOCK) != 0 && request->deadline == 0) {
-        response->result = MICROS_TTY_RESULT_AGAIN;
+    } else if ((request->flags & TTY_READ_FLAG_NONBLOCK) != 0 && request->deadline == 0) {
+        response->result = TTY_RESULT_AGAIN;
         return;
     } else {
         fixture->pending_read =
@@ -69,7 +69,7 @@ static void tty_submit_read(
                 .count = request->count,
             };
     }
-    response->result = MICROS_TTY_RESULT_OK;
+    response->result = TTY_RESULT_OK;
 }
 
 static void tty_submit_write(
@@ -84,11 +84,11 @@ static void tty_submit_write(
         request->request_id == 0
         || tty_id_is_used(fixture, request->request_id)
     ) {
-        response->result = MICROS_TTY_RESULT_REQUEST;
+        response->result = TTY_RESULT_REQUEST;
         return;
     }
     if (fixture->pending_write.active || fixture->write_completion.active) {
-        response->result = MICROS_TTY_RESULT_BUSY;
+        response->result = TTY_RESULT_BUSY;
         return;
     }
     grant = vfs_test_fixture_lookup_backend_grant(
@@ -99,7 +99,7 @@ static void tty_submit_write(
         request->count
     );
     if (grant == NULL) {
-        response->result = MICROS_TTY_RESULT_GRANT;
+        response->result = TTY_RESULT_GRANT;
         return;
     }
     if (fixture->defer_tty_write) {
@@ -107,7 +107,7 @@ static void tty_submit_write(
         fixture->pending_write = (struct vfs_test_tty_request){
             .active = true, .request_id = request->request_id, .grant = request->grant, .count = request->count,
         };
-        response->result = MICROS_TTY_RESULT_OK;
+        response->result = TTY_RESULT_OK;
         return;
     }
     memcpy(
@@ -123,7 +123,7 @@ static void tty_submit_write(
             .request_id = request->request_id,
             .count = request->count,
         };
-    response->result = MICROS_TTY_RESULT_OK;
+    response->result = TTY_RESULT_OK;
 }
 
 static void tty_cancel(
@@ -142,15 +142,15 @@ static void tty_cancel(
             0,
             sizeof(fixture->pending_read)
         );
-        response->result = MICROS_TTY_RESULT_OK;
+        response->result = TTY_RESULT_OK;
         return;
     }
     if (fixture->pending_write.active && fixture->pending_write.request_id == request->request_id) {
         memset(&fixture->pending_write, 0, sizeof(fixture->pending_write));
-        response->result = MICROS_TTY_RESULT_OK;
+        response->result = TTY_RESULT_OK;
         return;
     }
-    response->result = MICROS_TTY_RESULT_REQUEST;
+    response->result = TTY_RESULT_REQUEST;
 }
 
 static void tty_collect(
@@ -164,7 +164,7 @@ static void tty_collect(
         && fixture->read_completion.request_id
             == request->request_id
     ) {
-        response->result = MICROS_TTY_RESULT_OK;
+        response->result = TTY_RESULT_OK;
         response->transferred_count =
             fixture->read_completion.count;
         response->deadline = fixture->read_completion_timestamp;
@@ -181,7 +181,7 @@ static void tty_collect(
         && fixture->write_completion.request_id
             == request->request_id
     ) {
-        response->result = MICROS_TTY_RESULT_OK;
+        response->result = TTY_RESULT_OK;
         response->transferred_count =
             fixture->write_completion.count;
         memset(
@@ -193,8 +193,8 @@ static void tty_collect(
     }
     response->result = (fixture->pending_read.active && fixture->pending_read.request_id == request->request_id)
             || (fixture->pending_write.active && fixture->pending_write.request_id == request->request_id)
-        ? MICROS_TTY_RESULT_PENDING
-        : MICROS_TTY_RESULT_REQUEST;
+        ? TTY_RESULT_PENDING
+        : TTY_RESULT_REQUEST;
 }
 
 enum micros_vfs_backend_status vfs_test_fixture_tty_call(
@@ -239,54 +239,54 @@ enum micros_vfs_backend_status vfs_test_fixture_tty_call(
     case MICROS_VFS_TTY_SET_TERMIOS:
         response->result = vfs_test_fixture_lookup_backend_grant(
             fixture, request->grant, fixture->tty_endpoint, MICROS_GRANT_PERMISSION_READ,
-            sizeof(struct micros_termios_wire)
-        ) != NULL ? MICROS_TTY_RESULT_OK : MICROS_TTY_RESULT_GRANT;
+            sizeof(struct termios_wire)
+        ) != NULL ? TTY_RESULT_OK : TTY_RESULT_GRANT;
         break;
     case MICROS_VFS_TTY_SET_WINSIZE:
-        response->result = MICROS_TTY_RESULT_OK;
+        response->result = TTY_RESULT_OK;
         response->transferred_count = request->count != fixture->tty_winsize_packed ? 1 : 0;
         fixture->tty_winsize_packed = request->count;
         break;
     case MICROS_VFS_TTY_GET_WINSIZE:
-        response->result = MICROS_TTY_RESULT_OK;
+        response->result = TTY_RESULT_OK;
         response->transferred_count = fixture->tty_winsize_packed;
         break;
     case MICROS_VFS_TTY_DRAIN:
         ++fixture->tty_drain_calls;
-        response->result = fixture->tty_output_busy ? MICROS_TTY_RESULT_AGAIN : MICROS_TTY_RESULT_OK;
+        response->result = fixture->tty_output_busy ? TTY_RESULT_AGAIN : TTY_RESULT_OK;
         break;
     case MICROS_VFS_TTY_FLOW:
         fixture->tty_last_flow_action = request->flags;
-        if (request->flags == MICROS_TERMIOS_TCOOFF) {
+        if (request->flags == TERMIOS_TCOOFF) {
             fixture->tty_output_stopped = true;
-        } else if (request->flags == MICROS_TERMIOS_TCOON) {
+        } else if (request->flags == TERMIOS_TCOON) {
             fixture->tty_output_stopped = false;
         }
-        response->result = request->flags <= MICROS_TERMIOS_TCION
-            ? MICROS_TTY_RESULT_OK : MICROS_TTY_RESULT_MALFORMED;
+        response->result = request->flags <= TERMIOS_TCION
+            ? TTY_RESULT_OK : TTY_RESULT_MALFORMED;
         break;
     case MICROS_VFS_TTY_CLOCK:
-        response->result = MICROS_TTY_RESULT_OK;
+        response->result = TTY_RESULT_OK;
         response->transferred_count = fixture->tty_ticks;
         break;
     case MICROS_VFS_TTY_POLL:
-        response->result = MICROS_TTY_RESULT_OK;
+        response->result = TTY_RESULT_OK;
         response->transferred_count = fixture->tty_poll_ready ? 1 : 0;
         break;
     case MICROS_VFS_TTY_GET_TERMIOS:
     case MICROS_VFS_TTY_FLUSH:
-        response->result = MICROS_TTY_RESULT_BAD_TYPE;
+        response->result = TTY_RESULT_BAD_TYPE;
         break;
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST)
     case MICROS_VFS_TTY_TEST_DRAIN:
         if (fixture->pending_read.active || fixture->pending_write.active
             || fixture->read_completion.active || fixture->write_completion.active) {
-            response->result = MICROS_TTY_RESULT_STATE;
+            response->result = TTY_RESULT_STATE;
         } else if (fixture->tty_output_busy || fixture->tty_test_drain_armed) {
             fixture->tty_test_drain_armed = true;
-            response->result = MICROS_TTY_RESULT_BUSY;
+            response->result = TTY_RESULT_BUSY;
         } else {
-            response->result = MICROS_TTY_RESULT_OK;
+            response->result = TTY_RESULT_OK;
         }
         break;
 #endif
@@ -347,7 +347,7 @@ bool vfs_test_fixture_queue_input(
         fixture == NULL
         || bytes == NULL
         || length == 0
-        || length > MICROS_TTY_TRANSFER_MAX
+        || length > TTY_TRANSFER_MAX
         || fixture->pending_read.active
         || fixture->read_completion.active
         || fixture->tty_queued_input_length != 0
@@ -392,13 +392,13 @@ uint64_t vfs_test_fixture_drain_output(
     fixture->tty_output_busy = false;
     fixture->tty_output_length = 0;
     if (fixture->pending_write.active && vfs_test_fixture_complete_write(fixture)) {
-        events |= MICROS_TTY_EVENT_COMPLETION;
+        events |= TTY_EVENT_COMPLETION;
     }
     if (fixture->tty_test_drain_armed && !fixture->tty_output_busy
         && !fixture->pending_read.active && !fixture->pending_write.active
         && !fixture->read_completion.active && !fixture->write_completion.active) {
         fixture->tty_test_drain_armed = false;
-        events |= MICROS_TTY_EVENT_WRITABLE;
+        events |= TTY_EVENT_WRITABLE;
     }
     return events;
 }

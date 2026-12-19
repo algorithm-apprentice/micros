@@ -18,7 +18,7 @@ enum {
     MICROS_USER_ADDRESS_SPACE_USER_ROOT_INDEX = 1,
 };
 
-struct micros_tty_device_authority;
+struct tty_device_authority;
 
 struct micros_user_address_space_page_table {
     uint64_t entries[MICROS_SV39_TABLE_ENTRY_COUNT];
@@ -247,7 +247,7 @@ bool micros_user_address_space_bitmap_add(
 enum micros_user_address_space_error
 micros_user_address_space_load_tty_device_authority(
     bool *active,
-    struct micros_tty_device_authority *authority
+    struct tty_device_authority *authority
 );
 
 enum micros_user_address_space_error
@@ -270,7 +270,7 @@ bool micros_user_address_space_leaf_matches_vm_scratch_authority(
 enum micros_user_address_space_error
 micros_user_address_space_classify_tty_device_leaf(
     bool authority_active,
-    const struct micros_tty_device_authority *authority,
+    const struct tty_device_authority *authority,
     struct micros_process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
@@ -462,7 +462,7 @@ void micros_user_address_space_commit_vm_exec_swap_prevalidated(
 
 struct micros_user_address_space_bindings {
     struct micros_user_address_space_vm_scratch_authority vm;
-    struct micros_tty_device_authority tty;
+    struct tty_device_authority tty;
     bool tty_active;
 };
 

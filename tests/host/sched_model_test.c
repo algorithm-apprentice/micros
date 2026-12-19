@@ -105,7 +105,7 @@ static int64_t model_set_policy(
 static bool verify_reply(
     const struct micros_ipc_message *rep,
     uint32_t expected_req_type,
-    enum micros_sched_result expected_result,
+    enum sched_result expected_result,
     const struct ref_slot *expected_slot,
     uint64_t seed,
     size_t step
@@ -114,8 +114,8 @@ static bool verify_reply(
     int32_t actual_result = (int32_t)read_u32(&rep->payload[8]);
 
     if (
-        rep->type != MICROS_SCHED_MESSAGE_RESULT
-        || read_u32(&rep->payload[0]) != MICROS_SCHED_PROTOCOL_VERSION
+        rep->type != SCHED_MESSAGE_RESULT
+        || read_u32(&rep->payload[0]) != SCHED_PROTOCOL_VERSION
         || read_u32(&rep->payload[4]) != expected_req_type
         || actual_result != (int32_t)expected_result
     ) {
@@ -181,7 +181,7 @@ static bool verify_invariants(
         }
     }
     for (i = 0; i < MODEL_SLOT_POOL; ++i) {
-        const struct micros_sched_slot *s = &sut->slots[i];
+        const struct sched_slot *s = &sut->slots[i];
 
         if (s->active) {
             ++counted;
@@ -247,7 +247,7 @@ int main(void)
     struct micros_sched_state sut;
     struct model_env env;
     struct ref_slot ref[MODEL_SLOT_POOL];
-    struct micros_sched_backend backend = {
+    struct sched_backend backend = {
         .context = &env,
         .set_policy = model_set_policy,
     };
@@ -264,7 +264,7 @@ int main(void)
         env.kernel[i].generation = 1;
         ref[i].generation = 1;
     }
-    if (!micros_sched_state_initialize(&sut, self_ep, ctrl_ep)) {
+    if (!sched_state_initialize(&sut, self_ep, ctrl_ep)) {
         return 1;
     }
 
@@ -281,7 +281,7 @@ int main(void)
 
         env.inject_transient_error = (rng_next(&rng) % 16) == 0;
         memset(&req, 0, sizeof(req));
-        write_u32(&req.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+        write_u32(&req.payload[0], SCHED_PROTOCOL_VERSION);
 
         if (op == 0) {
             /* START */
@@ -289,29 +289,29 @@ int main(void)
             uint8_t init_p = (uint8_t)(max_p + (rng_next(&rng) % (16 - max_p)));
             uint64_t q = 10000 + (rng_next(&rng) % 100000);
             bool auth = (rng_next(&rng) % 5) != 0;
-            enum micros_sched_result expected_res;
+            enum sched_result expected_res;
             const struct ref_slot *expected_snap = NULL;
 
             req.source = auth ? ctrl_ep : unpriv_ep;
-            req.type = MICROS_SCHED_MESSAGE_START;
+            req.type = SCHED_MESSAGE_START;
             write_u32(&req.payload[8], target);
             req.payload[12] = max_p;
             req.payload[13] = init_p;
             write_u64(&req.payload[16], q);
-            micros_sched_handle_request(&sut, &backend, &req, &rep);
+            sched_handle_request(&sut, &backend, &req, &rep);
 
             if (!auth) {
-                expected_res = MICROS_SCHED_RESULT_ACCESS;
+                expected_res = SCHED_RESULT_ACCESS;
             } else if (
                 ref[slot].managed
                 && ref[slot].generation == env.kernel[slot].generation
             ) {
-                expected_res = MICROS_SCHED_RESULT_EXISTS;
+                expected_res = SCHED_RESULT_EXISTS;
                 expected_snap = &ref[slot];
             } else if (!env.kernel[slot].live_in_kernel) {
-                expected_res = MICROS_SCHED_RESULT_DEAD;
+                expected_res = SCHED_RESULT_DEAD;
             } else if (env.inject_transient_error) {
-                expected_res = MICROS_SCHED_RESULT_STATE;
+                expected_res = SCHED_RESULT_STATE;
             } else {
                 ref[slot].managed = true;
                 ref[slot].generation = env.kernel[slot].generation;
@@ -320,13 +320,13 @@ int main(void)
                 ref[slot].quantum_ticks = q;
                 ref[slot].no_quantum_count = 0;
                 ref[slot].balance_boost_count = 0;
-                expected_res = MICROS_SCHED_RESULT_OK;
+                expected_res = SCHED_RESULT_OK;
                 expected_snap = &ref[slot];
             }
             if (
                 !verify_reply(
                     &rep,
-                    MICROS_SCHED_MESSAGE_START,
+                    SCHED_MESSAGE_START,
                     expected_res,
                     expected_snap,
                     seed,
@@ -339,36 +339,36 @@ int main(void)
             /* STOP */
             bool auth = (rng_next(&rng) % 5) != 0;
             struct ref_slot prev = ref[slot];
-            enum micros_sched_result expected_res;
+            enum sched_result expected_res;
             const struct ref_slot *expected_snap = NULL;
 
             req.source = auth ? ctrl_ep : unpriv_ep;
-            req.type = MICROS_SCHED_MESSAGE_STOP;
+            req.type = SCHED_MESSAGE_STOP;
             write_u32(&req.payload[8], make_ep(slot, query_gen));
-            micros_sched_handle_request(&sut, &backend, &req, &rep);
+            sched_handle_request(&sut, &backend, &req, &rep);
 
             if (!auth) {
-                expected_res = MICROS_SCHED_RESULT_ACCESS;
+                expected_res = SCHED_RESULT_ACCESS;
             } else if (!ref[slot].managed || use_stale_gen) {
-                expected_res = MICROS_SCHED_RESULT_NOT_FOUND;
+                expected_res = SCHED_RESULT_NOT_FOUND;
             } else {
                 bool alive_same = env.kernel[slot].live_in_kernel
                     && env.kernel[slot].generation == ref[slot].generation;
                 expected_snap = &prev;
                 if (!alive_same) {
                     ref[slot].managed = false;
-                    expected_res = MICROS_SCHED_RESULT_DEAD;
+                    expected_res = SCHED_RESULT_DEAD;
                 } else if (env.inject_transient_error) {
-                    expected_res = MICROS_SCHED_RESULT_STATE;
+                    expected_res = SCHED_RESULT_STATE;
                 } else {
                     ref[slot].managed = false;
-                    expected_res = MICROS_SCHED_RESULT_OK;
+                    expected_res = SCHED_RESULT_OK;
                 }
             }
             if (
                 !verify_reply(
                     &rep,
-                    MICROS_SCHED_MESSAGE_STOP,
+                    SCHED_MESSAGE_STOP,
                     expected_res,
                     expected_snap,
                     seed,
@@ -382,27 +382,27 @@ int main(void)
             uint8_t max_p = (uint8_t)(5 + (rng_next(&rng) % 11));
             uint8_t cur_p = (uint8_t)(max_p + (rng_next(&rng) % (16 - max_p)));
             uint64_t q = (rng_next(&rng) % 2) == 0 ? 0 : (10000 + (rng_next(&rng) % 100000));
-            enum micros_sched_result expected_res;
+            enum sched_result expected_res;
             const struct ref_slot *expected_snap = NULL;
 
             req.source = ctrl_ep;
-            req.type = MICROS_SCHED_MESSAGE_SET_NICE;
+            req.type = SCHED_MESSAGE_SET_NICE;
             write_u32(&req.payload[8], make_ep(slot, query_gen));
             req.payload[12] = max_p;
             req.payload[13] = cur_p;
             write_u64(&req.payload[16], q);
-            micros_sched_handle_request(&sut, &backend, &req, &rep);
+            sched_handle_request(&sut, &backend, &req, &rep);
 
             if (!ref[slot].managed || use_stale_gen) {
-                expected_res = MICROS_SCHED_RESULT_NOT_FOUND;
+                expected_res = SCHED_RESULT_NOT_FOUND;
             } else {
                 bool alive_same = env.kernel[slot].live_in_kernel
                     && env.kernel[slot].generation == ref[slot].generation;
                 if (!alive_same) {
                     ref[slot].managed = false;
-                    expected_res = MICROS_SCHED_RESULT_DEAD;
+                    expected_res = SCHED_RESULT_DEAD;
                 } else if (env.inject_transient_error) {
-                    expected_res = MICROS_SCHED_RESULT_STATE;
+                    expected_res = SCHED_RESULT_STATE;
                     expected_snap = &ref[slot];
                 } else {
                     ref[slot].max_priority = max_p;
@@ -410,14 +410,14 @@ int main(void)
                     if (q != 0) {
                         ref[slot].quantum_ticks = q;
                     }
-                    expected_res = MICROS_SCHED_RESULT_OK;
+                    expected_res = SCHED_RESULT_OK;
                     expected_snap = &ref[slot];
                 }
             }
             if (
                 !verify_reply(
                     &rep,
-                    MICROS_SCHED_MESSAGE_SET_NICE,
+                    SCHED_MESSAGE_SET_NICE,
                     expected_res,
                     expected_snap,
                     seed,
@@ -429,16 +429,16 @@ int main(void)
         } else if (op == 3) {
             /* QUERY */
             req.source = (rng_next(&rng) % 2) == 0 ? ctrl_ep : unpriv_ep;
-            req.type = MICROS_SCHED_MESSAGE_QUERY;
+            req.type = SCHED_MESSAGE_QUERY;
             write_u32(&req.payload[8], make_ep(slot, query_gen));
-            micros_sched_handle_request(&sut, &backend, &req, &rep);
+            sched_handle_request(&sut, &backend, &req, &rep);
 
             if (ref[slot].managed && !use_stale_gen) {
                 if (
                     !verify_reply(
                         &rep,
-                        MICROS_SCHED_MESSAGE_QUERY,
-                        MICROS_SCHED_RESULT_OK,
+                        SCHED_MESSAGE_QUERY,
+                        SCHED_RESULT_OK,
                         &ref[slot],
                         seed,
                         step
@@ -449,8 +449,8 @@ int main(void)
             } else if (
                 !verify_reply(
                     &rep,
-                    MICROS_SCHED_MESSAGE_QUERY,
-                    MICROS_SCHED_RESULT_NOT_FOUND,
+                    SCHED_MESSAGE_QUERY,
+                    SCHED_RESULT_NOT_FOUND,
                     NULL,
                     seed,
                     step
@@ -460,13 +460,13 @@ int main(void)
             }
         } else if (op == 4 || op == 5) {
             /* NO_QUANTUM */
-            struct micros_sched_quantum_event ev;
+            struct sched_quantum_event ev;
 
             memset(&ev, 0, sizeof(ev));
-            ev.version = MICROS_SCHED_CONTROL_VERSION;
-            ev.size = MICROS_SCHED_QUANTUM_EVENT_SIZE;
+            ev.version = SCHED_CONTROL_VERSION;
+            ev.size = SCHED_QUANTUM_EVENT_SIZE;
             ev.endpoint = make_ep(slot, query_gen);
-            micros_sched_handle_no_quantum(&sut, &backend, &ev);
+            sched_handle_no_quantum(&sut, &backend, &ev);
 
             if (ref[slot].managed && !use_stale_gen) {
                 bool alive_same = env.kernel[slot].live_in_kernel
@@ -474,7 +474,7 @@ int main(void)
                 if (!alive_same) {
                     ref[slot].managed = false;
                 } else if (!env.inject_transient_error) {
-                    if (ref[slot].current_priority < MICROS_SCHED_USER_PRIORITY_MAX) {
+                    if (ref[slot].current_priority < SCHED_USER_PRIORITY_MAX) {
                         ++ref[slot].current_priority;
                     }
                     ++ref[slot].no_quantum_count;
@@ -482,7 +482,7 @@ int main(void)
             }
         } else if (op == 6) {
             /* BALANCE */
-            micros_sched_balance_queues(&sut, &backend);
+            sched_balance_queues(&sut, &backend);
             for (i = 3; i < MODEL_SLOT_POOL; ++i) {
                 if (!ref[i].managed || ref[i].current_priority <= ref[i].max_priority) {
                     continue;

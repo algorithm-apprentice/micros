@@ -17,7 +17,7 @@
 #include "micros/panic.h"
 
 static const struct micros_process_handle tty_process = {
-    .slot = MICROS_TTY_PROCESS_SLOT,
+    .slot = TTY_PROCESS_SLOT,
     .generation = 7,
 };
 static const struct micros_thread_handle tty_thread = {
@@ -55,7 +55,7 @@ static void reset_fixture(uint32_t source)
         .phase = MICROS_BOOTSTRAP_PHASE_RUNNING,
     };
     tty_state = (struct micros_tty_handoff_runtime_state){
-        .service_id = MICROS_TTY_SERVICE_ID,
+        .service_id = TTY_SERVICE_ID,
         .endpoint = tty_endpoint,
         .image_id = 104,
         .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
@@ -64,16 +64,16 @@ static void reset_fixture(uint32_t source)
         .root_physical_address = UINT64_C(0x80200000),
     };
     if (
-        micros_tty_handoff_initialize(&tty_state.handoff)
-            != MICROS_TTY_HANDOFF_OK
-        || micros_tty_handoff_begin(&tty_state.handoff, 100, 50)
-            != MICROS_TTY_HANDOFF_OK
-        || micros_tty_handoff_mark_mapped(&tty_state.handoff)
-            != MICROS_TTY_HANDOFF_OK
-        || micros_tty_handoff_release(&tty_state.handoff)
-            != MICROS_TTY_HANDOFF_OK
-        || micros_tty_handoff_commit(&tty_state.handoff)
-            != MICROS_TTY_HANDOFF_OK
+        tty_handoff_initialize(&tty_state.handoff)
+            != TTY_HANDOFF_OK
+        || tty_handoff_begin(&tty_state.handoff, 100, 50)
+            != TTY_HANDOFF_OK
+        || tty_handoff_mark_mapped(&tty_state.handoff)
+            != TTY_HANDOFF_OK
+        || tty_handoff_release(&tty_state.handoff)
+            != TTY_HANDOFF_OK
+        || tty_handoff_commit(&tty_state.handoff)
+            != TTY_HANDOFF_OK
     ) {
         abort();
     }
@@ -90,7 +90,7 @@ static void reset_fixture(uint32_t source)
 }
 
 static bool dispatch(
-    enum micros_tty_interrupt_result expected
+    enum tty_interrupt_result expected
 )
 {
     struct micros_hart hart = {
@@ -99,19 +99,19 @@ static bool dispatch(
     struct micros_trap_frame frame = {0};
 
     return (
-        micros_tty_interrupt_dispatch(&hart, &frame) == expected
+        tty_interrupt_dispatch(&hart, &frame) == expected
         && !order_violation
     );
 }
 
 static bool test_spurious_claim_is_observation(void)
 {
-    struct micros_tty_handoff snapshot;
+    struct tty_handoff snapshot;
 
     reset_fixture(0);
     snapshot = tty_state.handoff;
     EXPECT_TRUE(
-        dispatch(MICROS_TTY_INTERRUPT_SPURIOUS)
+        dispatch(TTY_INTERRUPT_SPURIOUS)
         && claim_count == 1
         && !notification_committed
         && tty_state.handoff.console_phase
@@ -127,15 +127,15 @@ static bool test_source_ten_is_retained_and_notified(void)
 {
     reset_fixture(MICROS_TTY_UART_IRQ_SOURCE);
     EXPECT_TRUE(
-        dispatch(MICROS_TTY_INTERRUPT_HANDLED)
+        dispatch(TTY_INTERRUPT_HANDLED)
         && claim_count == 1
         && notification_committed
         && notified_endpoint == tty_endpoint
         && notified_events == MICROS_KERNEL_EVENT_TTY_IRQ
         && tty_state.handoff.console_phase
-            == MICROS_TTY_CONSOLE_OWNED
+            == TTY_CONSOLE_OWNED
         && tty_state.handoff.route_phase
-            == MICROS_TTY_ROUTE_IN_SERVICE
+            == TTY_ROUTE_IN_SERVICE
         && tty_state.handoff.claimed_source
             == MICROS_TTY_UART_IRQ_SOURCE
         && operation_stage == 5
@@ -153,7 +153,7 @@ static bool test_wrong_source_is_fatal_without_completion(void)
     reset_fixture(9);
     panic_armed = true;
     if (setjmp(panic_target) == 0) {
-        (void)micros_tty_interrupt_dispatch(&hart, &frame);
+        (void)tty_interrupt_dispatch(&hart, &frame);
         panic_armed = false;
         return false;
     }
@@ -162,7 +162,7 @@ static bool test_wrong_source_is_fatal_without_completion(void)
         claim_count == 1
         && !notification_committed
         && failure_reason == MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT
-        && tty_state.handoff.route_phase == MICROS_TTY_ROUTE_IDLE
+        && tty_state.handoff.route_phase == TTY_ROUTE_IDLE
     );
 }
 
@@ -177,7 +177,7 @@ static bool test_notification_failure_retains_claim(void)
     notification_should_fail = true;
     panic_armed = true;
     if (setjmp(panic_target) == 0) {
-        (void)micros_tty_interrupt_dispatch(&hart, &frame);
+        (void)tty_interrupt_dispatch(&hart, &frame);
         panic_armed = false;
         return false;
     }
@@ -187,7 +187,7 @@ static bool test_notification_failure_retains_claim(void)
         && !notification_committed
         && failure_reason == MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT
         && tty_state.handoff.route_phase
-            == MICROS_TTY_ROUTE_IN_SERVICE
+            == TTY_ROUTE_IN_SERVICE
         && tty_state.handoff.claimed_source
             == MICROS_TTY_UART_IRQ_SOURCE
     );
@@ -244,12 +244,12 @@ micros_ipc_runtime_authoritative_registry(void)
 }
 
 struct micros_tty_handoff_runtime_state *
-micros_tty_handoff_runtime_authoritative_state(void)
+tty_handoff_runtime_authoritative_state(void)
 {
     return &tty_state;
 }
 
-enum micros_tty_handoff_error micros_tty_handoff_runtime_validate(
+enum tty_handoff_error micros_tty_handoff_runtime_validate(
     const struct micros_bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
@@ -261,10 +261,10 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_validate(
     abort();
 }
 
-enum micros_tty_handoff_error
-micros_tty_handoff_runtime_prepare_claim(
+enum tty_handoff_error
+tty_handoff_runtime_prepare_claim(
     uint32_t source,
-    struct micros_tty_handoff *candidate
+    struct tty_handoff *candidate
 )
 {
     if (
@@ -273,21 +273,21 @@ micros_tty_handoff_runtime_prepare_claim(
         || source != MICROS_TTY_UART_IRQ_SOURCE
     ) {
         order_violation = true;
-        return MICROS_TTY_HANDOFF_ERROR_INVARIANT;
+        return TTY_HANDOFF_ERROR_INVARIANT;
     }
     *candidate = tty_state.handoff;
     if (
-        micros_tty_handoff_claim(candidate, source)
-            != MICROS_TTY_HANDOFF_OK
+        tty_handoff_claim(candidate, source)
+            != TTY_HANDOFF_OK
     ) {
-        return MICROS_TTY_HANDOFF_ERROR_STATE;
+        return TTY_HANDOFF_ERROR_STATE;
     }
     operation_stage = 2;
-    return MICROS_TTY_HANDOFF_OK;
+    return TTY_HANDOFF_OK;
 }
 
-void micros_tty_handoff_runtime_commit_claim_prevalidated(
-    const struct micros_tty_handoff *candidate
+void tty_handoff_runtime_commit_claim_prevalidated(
+    const struct tty_handoff *candidate
 )
 {
     if (candidate == NULL || operation_stage != 2) {
@@ -379,7 +379,7 @@ bool uart_console_handoff_is_active(void)
     return true;
 }
 
-void micros_tty_owner_fault_record(void)
+void tty_owner_fault_record(void)
 {
 }
 

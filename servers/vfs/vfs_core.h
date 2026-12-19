@@ -647,7 +647,7 @@ struct micros_vfs_pty {
     uint16_t output_count;
     uint64_t tick_base;
     struct micros_tty_ldisc line;
-    uint32_t input_tick_delta[MICROS_TTY_LDISC_INPUT_CAPACITY];
+    uint32_t input_tick_delta[TTY_LDISC_INPUT_CAPACITY];
     uint8_t output[MICROS_VFS_PTY_OUTPUT_CAPACITY];
 };
 
@@ -958,7 +958,7 @@ struct micros_vfs_vfat_vol {
     uint32_t free_clusters;
     uint32_t next_free_cluster;
     uint32_t reserved2;
-    struct micros_fat32_bpb bpb;
+    struct fat32_bpb bpb;
     struct micros_vfs_vfat_node nodes[MICROS_VFS_VFAT_NODE_CAPACITY];
 };
 
@@ -971,7 +971,7 @@ struct micros_vfs_ext2_vol {
     uint8_t reserved[3];
     uint32_t generation_counter;
     uint32_t reserved2;
-    struct micros_ext2_super sb;
+    struct ext2_super sb;
 };
 
 struct micros_vfs_9p_node {
@@ -1004,7 +1004,7 @@ struct micros_vfs_9p_vol {
     uint32_t generation_counter;
     uint16_t next_tag;
     uint16_t reserved1;
-    char tag[MICROS_P9_MOUNT_TAG_BUF];
+    char tag[P9_MOUNT_TAG_BUF];
     struct micros_vfs_9p_node nodes[MICROS_VFS_9P_NODE_CAPACITY];
 };
 
@@ -1037,7 +1037,7 @@ struct micros_vfs_state {
     bool console_termios_cached;
     bool console_winsize_cached;
     uint32_t csprng_hw_reseed_ctr;
-    struct micros_termios_wire console_termios;
+    struct termios_wire console_termios;
     struct micros_winsize_wire console_winsize;
     uint16_t next_ephemeral_port;
     uint8_t shutdown_flags;
@@ -1065,9 +1065,9 @@ struct micros_vfs_state {
         sandbox[MICROS_VFS_PROCESS_CAPACITY];
     struct micros_vfs_container_proc
         container[MICROS_VFS_PROCESS_CAPACITY];
-    char uts_hostnames[MICROS_UTS_NS_CAPACITY][MICROS_UTS_HOSTNAME_MAX];
+    char uts_hostnames[UTS_NS_CAPACITY][UTS_HOSTNAME_MAX];
     struct micros_vfs_cgroup_view
-        cgroups[MICROS_CGROUP_CAPACITY];
+        cgroups[CGROUP_CAPACITY];
     struct micros_vfs_unveil_entry
         unveil_pool[MICROS_VFS_UNVEIL_ENTRY_CAPACITY];
     uint8_t path_walk_comp_buf[MICROS_VFS_SYMLINK_MAX];
@@ -1288,7 +1288,7 @@ struct micros_vfs_control_plane_status {
     uint64_t sched_load_runnable;
     uint32_t rs_managed_count;
     uint32_t rs_service_count;
-    const struct micros_rs_service_info *rs_services;
+    const struct rs_service_info *rs_services;
 };
 
 struct micros_vfs_io {
@@ -1391,7 +1391,7 @@ struct micros_vfs_io {
         void *context, uint8_t *buf, size_t len
     );
     bool (*p9_info)(
-        void *context, uint32_t device_index, struct micros_p9_device_info *out
+        void *context, uint32_t device_index, struct p9_device_info *out
     );
     bool (*p9_transact)(
         void *context, uint32_t device_index,

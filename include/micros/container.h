@@ -5,16 +5,16 @@
 
 /* Namespace capacities (slot 0 is always the permanent host root namespace). */
 enum {
-    MICROS_UTS_NS_CAPACITY = 8,
-    MICROS_PID_NS_CAPACITY = 8,
-    MICROS_MNT_NS_CAPACITY = 8,
+    UTS_NS_CAPACITY = 8,
+    PID_NS_CAPACITY = 8,
+    MNT_NS_CAPACITY = 8,
     NET_NS_CAPACITY = 4,
-    MICROS_CGROUP_CAPACITY = 8,
+    CGROUP_CAPACITY = 8,
     MICROS_CGROUP_NAME_MAX = 32,
-    MICROS_UTS_HOSTNAME_MAX = 64,
-    MICROS_CGROUP_CPU_WEIGHT_MIN = 1,
-    MICROS_CGROUP_CPU_WEIGHT_DEFAULT = 100,
-    MICROS_CGROUP_CPU_WEIGHT_MAX = 10000,
+    UTS_HOSTNAME_MAX = 64,
+    CGROUP_CPU_WEIGHT_MIN = 1,
+    CGROUP_CPU_WEIGHT_DEFAULT = 100,
+    CGROUP_CPU_WEIGHT_MAX = 10000,
 };
 
 /* Linux-compatible namespace clone/unshare flags. */
@@ -57,7 +57,7 @@ enum {
 #define MICROS_VM_CGROUP_QUERY     UINT64_C(3)
 #define MICROS_VM_CGROUP_RESET     UINT64_C(4)
 
-struct micros_cgroup_limit_wire {
+struct cgroup_limit_wire {
     char name[MICROS_CGROUP_NAME_MAX];
     uint32_t limit_kind;
     uint32_t reserved;
@@ -65,11 +65,11 @@ struct micros_cgroup_limit_wire {
 };
 
 _Static_assert(
-    sizeof(struct micros_cgroup_limit_wire) == 48,
+    sizeof(struct cgroup_limit_wire) == 48,
     "cgroup limit wire ABI must remain 48 bytes"
 );
 
-struct micros_cgroup_stat_entry {
+struct cgroup_stat_entry {
     uint8_t in_use;
     uint8_t id;
     uint16_t reserved0;
@@ -85,18 +85,18 @@ struct micros_cgroup_stat_entry {
 };
 
 _Static_assert(
-    sizeof(struct micros_cgroup_stat_entry) == 80,
+    sizeof(struct cgroup_stat_entry) == 80,
     "cgroup stat entry ABI must remain 80 bytes"
 );
 
-struct micros_cgroup_snapshot {
+struct cgroup_snapshot {
     uint32_t count;
     uint32_t reserved;
-    struct micros_cgroup_stat_entry entries[MICROS_CGROUP_CAPACITY];
+    struct cgroup_stat_entry entries[CGROUP_CAPACITY];
 };
 
 _Static_assert(
-    sizeof(struct micros_cgroup_snapshot) == 648,
+    sizeof(struct cgroup_snapshot) == 648,
     "cgroup snapshot ABI must remain 648 bytes"
 );
 

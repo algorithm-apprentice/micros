@@ -130,14 +130,14 @@ static bool decode_ds_reply(
 {
     if (
         msg->source != ds_endpoint
-        || msg->type != MICROS_DS_MESSAGE_RESULT
+        || msg->type != DS_MESSAGE_RESULT
         || msg->reply_token != 0
-        || ds_test_read_u32(&msg->payload[0]) != MICROS_DS_PROTOCOL_VERSION
+        || ds_test_read_u32(&msg->payload[0]) != DS_PROTOCOL_VERSION
         || ds_test_read_u32(&msg->payload[4]) != expected_request_type
     ) {
         return false;
     }
-    reply->result = (enum micros_ds_result)(int32_t)ds_test_read_u32(&msg->payload[8]);
+    reply->result = (enum ds_result)(int32_t)ds_test_read_u32(&msg->payload[8]);
     reply->aux0 = ds_test_read_u32(&msg->payload[12]);
     reply->aux1 = ds_test_read_u32(&msg->payload[16]);
     reply->aux2 = ds_test_read_u32(&msg->payload[20]);
@@ -179,7 +179,7 @@ bool ds_test_publish(
     ) {
         return false;
     }
-    if (entry_type == MICROS_DS_TYPE_MEM) {
+    if (entry_type == DS_TYPE_MEM) {
         ds_test_clear(client->value_page, sizeof(client->value_page));
         ds_test_copy(client->value_page, mem_value, mem_length);
         if (
@@ -196,8 +196,8 @@ bool ds_test_publish(
         }
     }
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_DS_MESSAGE_PUBLISH;
-    ds_test_write_u32(&msg.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    msg.type = DS_MESSAGE_PUBLISH;
+    ds_test_write_u32(&msg.payload[0], DS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[4], entry_type);
     ds_test_write_u32(&msg.payload[8], flags);
     ds_test_write_u32(&msg.payload[12], kg);
@@ -210,7 +210,7 @@ bool ds_test_publish(
     ok = micros_runtime_call(client->ds_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && decode_ds_reply(
             client->ds_endpoint,
-            MICROS_DS_MESSAGE_PUBLISH,
+            DS_MESSAGE_PUBLISH,
             &msg,
             reply
         );
@@ -267,8 +267,8 @@ bool ds_test_retrieve(
         }
     }
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_DS_MESSAGE_RETRIEVE;
-    ds_test_write_u32(&msg.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    msg.type = DS_MESSAGE_RETRIEVE;
+    ds_test_write_u32(&msg.payload[0], DS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], kg);
     ds_test_write_u32(&msg.payload[12], (uint32_t)key_len);
     ds_test_write_u32(&msg.payload[16], vg);
@@ -277,7 +277,7 @@ bool ds_test_retrieve(
     ok = micros_runtime_call(client->ds_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && decode_ds_reply(
             client->ds_endpoint,
-            MICROS_DS_MESSAGE_RETRIEVE,
+            DS_MESSAGE_RETRIEVE,
             &msg,
             reply
         );
@@ -318,8 +318,8 @@ bool ds_test_unpublish(
         return false;
     }
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_DS_MESSAGE_UNPUBLISH;
-    ds_test_write_u32(&msg.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    msg.type = DS_MESSAGE_UNPUBLISH;
+    ds_test_write_u32(&msg.payload[0], DS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[4], flags);
     ds_test_write_u32(&msg.payload[8], kg);
     ds_test_write_u32(&msg.payload[12], (uint32_t)key_len);
@@ -327,7 +327,7 @@ bool ds_test_unpublish(
     ok = micros_runtime_call(client->ds_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && decode_ds_reply(
             client->ds_endpoint,
-            MICROS_DS_MESSAGE_UNPUBLISH,
+            DS_MESSAGE_UNPUBLISH,
             &msg,
             reply
         );
@@ -363,8 +363,8 @@ bool ds_test_subscribe(
         return false;
     }
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_DS_MESSAGE_SUBSCRIBE;
-    ds_test_write_u32(&msg.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    msg.type = DS_MESSAGE_SUBSCRIBE;
+    ds_test_write_u32(&msg.payload[0], DS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[4], flags);
     ds_test_write_u32(&msg.payload[8], pg);
     ds_test_write_u32(&msg.payload[12], (uint32_t)pat_len);
@@ -372,7 +372,7 @@ bool ds_test_subscribe(
     ok = micros_runtime_call(client->ds_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && decode_ds_reply(
             client->ds_endpoint,
-            MICROS_DS_MESSAGE_SUBSCRIBE,
+            DS_MESSAGE_SUBSCRIBE,
             &msg,
             reply
         );
@@ -391,15 +391,15 @@ bool ds_test_unsubscribe(
     struct micros_ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_DS_MESSAGE_UNSUBSCRIBE;
-    ds_test_write_u32(&msg.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    msg.type = DS_MESSAGE_UNSUBSCRIBE;
+    ds_test_write_u32(&msg.payload[0], DS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], subscription_id);
 
     return micros_runtime_call(client->ds_endpoint, &msg)
             == MICROS_SYSCALL_ABI_OK
         && decode_ds_reply(
             client->ds_endpoint,
-            MICROS_DS_MESSAGE_UNSUBSCRIBE,
+            DS_MESSAGE_UNSUBSCRIBE,
             &msg,
             reply
         );
@@ -428,15 +428,15 @@ bool ds_test_check(
         return false;
     }
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_DS_MESSAGE_CHECK;
-    ds_test_write_u32(&msg.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    msg.type = DS_MESSAGE_CHECK;
+    ds_test_write_u32(&msg.payload[0], DS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], kg);
     ds_test_write_u32(&msg.payload[12], (uint32_t)key_capacity);
 
     ok = micros_runtime_call(client->ds_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && decode_ds_reply(
             client->ds_endpoint,
-            MICROS_DS_MESSAGE_CHECK,
+            DS_MESSAGE_CHECK,
             &msg,
             reply
         );
@@ -455,15 +455,15 @@ bool ds_test_purge_owner(
     struct micros_ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
-    msg.type = MICROS_DS_MESSAGE_PURGE_OWNER;
-    ds_test_write_u32(&msg.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    msg.type = DS_MESSAGE_PURGE_OWNER;
+    ds_test_write_u32(&msg.payload[0], DS_PROTOCOL_VERSION);
     ds_test_write_u32(&msg.payload[8], target_owner);
 
     return micros_runtime_call(client->ds_endpoint, &msg)
             == MICROS_SYSCALL_ABI_OK
         && decode_ds_reply(
             client->ds_endpoint,
-            MICROS_DS_MESSAGE_PURGE_OWNER,
+            DS_MESSAGE_PURGE_OWNER,
             &msg,
             reply
         );
@@ -483,6 +483,6 @@ bool ds_test_wait_notify(struct ds_test_client *client)
     return msg.source == client->ds_endpoint
         && msg.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
         && msg.reply_token == 0
-        && ds_test_read_u64(&msg.payload[0]) == MICROS_DS_NOTIFY_EVENT
+        && ds_test_read_u64(&msg.payload[0]) == DS_NOTIFY_EVENT
         && ds_test_bytes_zero(&msg.payload[8], sizeof(msg.payload) - 8);
 }

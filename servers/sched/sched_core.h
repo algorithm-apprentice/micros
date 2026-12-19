@@ -14,7 +14,7 @@
 #include "micros/perf.h"
 #include "micros/sched.h"
 
-struct micros_sched_slot {
+struct sched_slot {
     bool active;
     uint8_t max_priority;
     uint8_t current_priority;
@@ -35,10 +35,10 @@ struct micros_sched_state {
     uint16_t active_count;
     uint16_t reserved1;
     uint16_t active_slots[MICROS_PROCESS_CAPACITY];
-    struct micros_sched_slot slots[MICROS_PROCESS_CAPACITY];
+    struct sched_slot slots[MICROS_PROCESS_CAPACITY];
 };
 
-struct micros_sched_backend {
+struct sched_backend {
     void *context;
     int64_t (*set_policy)(
         void *context,
@@ -80,28 +80,28 @@ struct micros_sched_backend {
     );
 };
 
-bool micros_sched_state_initialize(
+bool sched_state_initialize(
     struct micros_sched_state *state,
     micros_endpoint_t self_endpoint,
     micros_endpoint_t controller_endpoint
 );
 
-void micros_sched_handle_request(
+void sched_handle_request(
     struct micros_sched_state *state,
-    const struct micros_sched_backend *backend,
+    const struct sched_backend *backend,
     const struct micros_ipc_message *request,
     struct micros_ipc_message *response
 );
 
-void micros_sched_handle_no_quantum(
+void sched_handle_no_quantum(
     struct micros_sched_state *state,
-    const struct micros_sched_backend *backend,
-    const struct micros_sched_quantum_event *event
+    const struct sched_backend *backend,
+    const struct sched_quantum_event *event
 );
 
-void micros_sched_balance_queues(
+void sched_balance_queues(
     struct micros_sched_state *state,
-    const struct micros_sched_backend *backend
+    const struct sched_backend *backend
 );
 
 #endif

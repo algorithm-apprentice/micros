@@ -57,10 +57,10 @@ static bool f32_is_pow2_spc(uint8_t v)
     return v == 1U || v == 2U || v == 4U || v == 8U || v == 16U || v == 32U || v == 64U;
 }
 
-bool micros_fat32_parse_bpb(
-    const uint8_t sec0[MICROS_FAT32_SECTOR_SIZE],
+bool fat32_parse_bpb(
+    const uint8_t sec0[FAT32_SECTOR_SIZE],
     uint64_t device_sectors,
-    struct micros_fat32_bpb *out
+    struct fat32_bpb *out
 )
 {
     if (sec0 == NULL || out == NULL) {
@@ -83,12 +83,12 @@ bool micros_fat32_parse_bpb(
     uint32_t tot_sec32 = f32_r32(sec0 + 32U);
     uint32_t fat_sz32 = f32_r32(sec0 + 36U);
     uint16_t fs_ver = f32_r16(sec0 + 42U);
-    uint32_t root_clus = f32_r32(sec0 + 44U) & MICROS_FAT32_CLUSTER_MASK;
+    uint32_t root_clus = f32_r32(sec0 + 44U) & FAT32_CLUSTER_MASK;
     uint16_t fsinfo_sec = f32_r16(sec0 + 48U);
     uint16_t bk_boot = f32_r16(sec0 + 50U);
 
     if (
-        byts_per_sec != MICROS_FAT32_SECTOR_SIZE
+        byts_per_sec != FAT32_SECTOR_SIZE
         || !f32_is_pow2_spc(spc)
         || rsvd == 0U
         || (num_fats != 1U && num_fats != 2U)
@@ -96,7 +96,7 @@ bool micros_fat32_parse_bpb(
         || tot_sec16 != 0U
         || fat_sz16 != 0U
         || fs_ver != 0U
-        || tot_sec32 < MICROS_FAT32_MIN_SECTORS
+        || tot_sec32 < FAT32_MIN_SECTORS
         || (uint64_t)tot_sec32 > device_sectors
         || fat_sz32 == 0U
     ) {
@@ -109,7 +109,7 @@ bool micros_fat32_parse_bpb(
     }
     uint64_t data_secs = (uint64_t)tot_sec32 - first_data;
     uint64_t data_clus = data_secs / (uint64_t)spc;
-    uint64_t max_fat_entries = ((uint64_t)fat_sz32 * (MICROS_FAT32_SECTOR_SIZE / 4U));
+    uint64_t max_fat_entries = ((uint64_t)fat_sz32 * (FAT32_SECTOR_SIZE / 4U));
 
     if (data_clus < 2U || data_clus > UINT64_C(0x0ffffff4)) {
         return false;
@@ -138,7 +138,7 @@ bool micros_fat32_parse_bpb(
     out->backup_boot_sector = bk_boot;
     out->first_data_sector = (uint32_t)first_data;
     out->data_clusters = (uint32_t)data_clus;
-    out->cluster_bytes = (uint32_t)spc * MICROS_FAT32_SECTOR_SIZE;
+    out->cluster_bytes = (uint32_t)spc * FAT32_SECTOR_SIZE;
     out->volume_id = f32_r32(sec0 + 67U);
     for (size_t i = 0U; i < 11U; ++i) {
         out->volume_label[i] = (char)sec0[71U + i];
@@ -147,18 +147,18 @@ bool micros_fat32_parse_bpb(
     return true;
 }
 
-bool micros_fat32_parse_fsinfo(
-    const uint8_t sec[MICROS_FAT32_SECTOR_SIZE],
-    struct micros_fat32_fsinfo *out
+bool fat32_parse_fsinfo(
+    const uint8_t sec[FAT32_SECTOR_SIZE],
+    struct fat32_fsinfo *out
 )
 {
     if (sec == NULL || out == NULL) {
         return false;
     }
     if (
-        f32_r32(sec + 0U) != MICROS_FAT32_FSI_LEAD_SIG
-        || f32_r32(sec + 484U) != MICROS_FAT32_FSI_STRUC_SIG
-        || f32_r32(sec + 508U) != MICROS_FAT32_FSI_TRAIL_SIG
+        f32_r32(sec + 0U) != FAT32_FSI_LEAD_SIG
+        || f32_r32(sec + 484U) != FAT32_FSI_STRUC_SIG
+        || f32_r32(sec + 508U) != FAT32_FSI_TRAIL_SIG
     ) {
         return false;
     }
@@ -167,32 +167,32 @@ bool micros_fat32_parse_fsinfo(
     return true;
 }
 
-void micros_fat32_build_fsinfo(
-    uint8_t sec[MICROS_FAT32_SECTOR_SIZE],
+void fat32_build_fsinfo(
+    uint8_t sec[FAT32_SECTOR_SIZE],
     uint32_t free_count,
     uint32_t next_free
 )
 {
-    f32_zero(sec, MICROS_FAT32_SECTOR_SIZE);
-    f32_w32(sec + 0U, MICROS_FAT32_FSI_LEAD_SIG);
-    f32_w32(sec + 484U, MICROS_FAT32_FSI_STRUC_SIG);
+    f32_zero(sec, FAT32_SECTOR_SIZE);
+    f32_w32(sec + 0U, FAT32_FSI_LEAD_SIG);
+    f32_w32(sec + 484U, FAT32_FSI_STRUC_SIG);
     f32_w32(sec + 488U, free_count);
     f32_w32(sec + 492U, next_free);
-    f32_w32(sec + 508U, MICROS_FAT32_FSI_TRAIL_SIG);
+    f32_w32(sec + 508U, FAT32_FSI_TRAIL_SIG);
 }
 
-uint64_t micros_fat32_cluster_to_lba(const struct micros_fat32_bpb *bpb, uint32_t cluster)
+uint64_t fat32_cluster_to_lba(const struct fat32_bpb *bpb, uint32_t cluster)
 {
     return (uint64_t)bpb->first_data_sector
         + (uint64_t)(cluster - 2U) * (uint64_t)bpb->sectors_per_cluster;
 }
 
-bool micros_fat32_cluster_is_valid(const struct micros_fat32_bpb *bpb, uint32_t cluster)
+bool fat32_cluster_is_valid(const struct fat32_bpb *bpb, uint32_t cluster)
 {
     return bpb != NULL && cluster >= 2U && cluster < bpb->data_clusters + 2U;
 }
 
-uint8_t micros_fat32_lfn_checksum(const uint8_t short11[11])
+uint8_t fat32_lfn_checksum(const uint8_t short11[11])
 {
     uint8_t sum = 0U;
 
@@ -229,7 +229,7 @@ static bool f32_char_valid_83(unsigned char c)
     }
 }
 
-bool micros_fat32_name_is_valid(const char *name, size_t len)
+bool fat32_name_is_valid(const char *name, size_t len)
 {
     if (name == NULL || len == 0U || len > 255U) {
         return false;
@@ -248,7 +248,7 @@ bool micros_fat32_name_is_valid(const char *name, size_t len)
     return true;
 }
 
-bool micros_fat32_name_eq_ci(const char *a, size_t alen, const char *b, size_t blen)
+bool fat32_name_eq_ci(const char *a, size_t alen, const char *b, size_t blen)
 {
     if (alen != blen) {
         return false;
@@ -261,13 +261,13 @@ bool micros_fat32_name_eq_ci(const char *a, size_t alen, const char *b, size_t b
     return true;
 }
 
-bool micros_fat32_try_exact_83(const char *name, size_t len, uint8_t short11[11])
+bool fat32_try_exact_83(const char *name, size_t len, uint8_t short11[11])
 {
     size_t dot = len;
     size_t base_len;
     size_t ext_len;
 
-    if (!micros_fat32_name_is_valid(name, len)) {
+    if (!fat32_name_is_valid(name, len)) {
         return false;
     }
     for (size_t i = 0U; i < len; ++i) {
@@ -303,7 +303,7 @@ bool micros_fat32_try_exact_83(const char *name, size_t len, uint8_t short11[11]
     return true;
 }
 
-void micros_fat32_make_short_alias(
+void fat32_make_short_alias(
     const char *name,
     size_t len,
     uint32_t tail,
@@ -382,7 +382,7 @@ void micros_fat32_make_short_alias(
     }
 }
 
-size_t micros_fat32_decode_short_name(
+size_t fat32_decode_short_name(
     const uint8_t short11[11],
     uint8_t nt_res,
     char *out,
@@ -419,7 +419,7 @@ size_t micros_fat32_decode_short_name(
     return pos;
 }
 
-static void f32_put_lfn_char(uint8_t entry[MICROS_FAT32_DIRENT_SIZE], size_t slot, uint16_t ch)
+static void f32_put_lfn_char(uint8_t entry[FAT32_DIRENT_SIZE], size_t slot, uint16_t ch)
 {
     size_t off;
 
@@ -433,7 +433,7 @@ static void f32_put_lfn_char(uint8_t entry[MICROS_FAT32_DIRENT_SIZE], size_t slo
     f32_w16(entry + off, ch);
 }
 
-static uint16_t f32_get_lfn_char(const uint8_t entry[MICROS_FAT32_DIRENT_SIZE], size_t slot)
+static uint16_t f32_get_lfn_char(const uint8_t entry[FAT32_DIRENT_SIZE], size_t slot)
 {
     size_t off;
 
@@ -447,8 +447,8 @@ static uint16_t f32_get_lfn_char(const uint8_t entry[MICROS_FAT32_DIRENT_SIZE], 
     return f32_r16(entry + off);
 }
 
-void micros_fat32_encode_lfn_entry(
-    uint8_t entry[MICROS_FAT32_DIRENT_SIZE],
+void fat32_encode_lfn_entry(
+    uint8_t entry[FAT32_DIRENT_SIZE],
     uint8_t seq,
     bool is_last,
     uint8_t checksum,
@@ -456,17 +456,17 @@ void micros_fat32_encode_lfn_entry(
     size_t name_len
 )
 {
-    size_t base_idx = (size_t)(seq - 1U) * MICROS_FAT32_LFN_CHARS_PER_ENTRY;
+    size_t base_idx = (size_t)(seq - 1U) * FAT32_LFN_CHARS_PER_ENTRY;
 
-    f32_zero(entry, MICROS_FAT32_DIRENT_SIZE);
+    f32_zero(entry, FAT32_DIRENT_SIZE);
     entry[0U] = (uint8_t)(seq | (is_last ? 0x40U : 0x00U));
-    entry[11U] = MICROS_FAT32_ATTR_LONG_NAME;
+    entry[11U] = FAT32_ATTR_LONG_NAME;
     entry[12U] = 0U;
     entry[13U] = checksum;
     entry[26U] = 0U;
     entry[27U] = 0U;
 
-    for (size_t k = 0U; k < MICROS_FAT32_LFN_CHARS_PER_ENTRY; ++k) {
+    for (size_t k = 0U; k < FAT32_LFN_CHARS_PER_ENTRY; ++k) {
         size_t idx = base_idx + k;
         uint16_t ch;
 
@@ -481,14 +481,14 @@ void micros_fat32_encode_lfn_entry(
     }
 }
 
-int micros_fat32_decode_lfn_entry(
-    const uint8_t entry[MICROS_FAT32_DIRENT_SIZE],
-    char out_chunk[MICROS_FAT32_LFN_CHARS_PER_ENTRY]
+int fat32_decode_lfn_entry(
+    const uint8_t entry[FAT32_DIRENT_SIZE],
+    char out_chunk[FAT32_LFN_CHARS_PER_ENTRY]
 )
 {
     int count = 0;
 
-    for (size_t k = 0U; k < MICROS_FAT32_LFN_CHARS_PER_ENTRY; ++k) {
+    for (size_t k = 0U; k < FAT32_LFN_CHARS_PER_ENTRY; ++k) {
         uint16_t ch = f32_get_lfn_char(entry, k);
 
         if (ch == 0x0000U || ch == 0xffffU) {
@@ -517,7 +517,7 @@ static uint32_t f32_days_in_month(uint32_t year, uint32_t month)
     return dm[month - 1U];
 }
 
-void micros_fat32_unix_to_dos(int64_t epoch_sec, uint16_t *date_out, uint16_t *time_out)
+void fat32_unix_to_dos(int64_t epoch_sec, uint16_t *date_out, uint16_t *time_out)
 {
     /* 1980-01-01 00:00:00 UTC = 315532800 */
     const int64_t k_dos_epoch = INT64_C(315532800);
@@ -577,7 +577,7 @@ void micros_fat32_unix_to_dos(int64_t epoch_sec, uint16_t *date_out, uint16_t *t
     }
 }
 
-int64_t micros_fat32_dos_to_unix(uint16_t dos_date, uint16_t dos_time)
+int64_t fat32_dos_to_unix(uint16_t dos_date, uint16_t dos_time)
 {
     uint32_t year = 1980U + ((uint32_t)(dos_date >> 9) & 0x7fU);
     uint32_t month = ((uint32_t)(dos_date >> 5) & 0x0fU);
@@ -600,24 +600,24 @@ int64_t micros_fat32_dos_to_unix(uint16_t dos_date, uint16_t dos_time)
     return INT64_C(315532800) + (int64_t)(days * 86400U + hour * 3600U + min * 60U + sec);
 }
 
-bool micros_fat32_format(
+bool fat32_format(
     uint64_t total_sectors,
     uint8_t sectors_per_cluster,
     const char *label,
     uint32_t volume_id,
-    micros_fat32_write_sector_fn write_sector,
+    fat32_write_sector_fn write_sector,
     void *ctx,
-    struct micros_fat32_bpb *bpb_out
+    struct fat32_bpb *bpb_out
 )
 {
-    uint8_t sec[MICROS_FAT32_SECTOR_SIZE];
+    uint8_t sec[FAT32_SECTOR_SIZE];
     uint16_t rsvd = 32U;
     uint8_t num_fats = 2U;
     uint8_t spc = sectors_per_cluster;
 
     if (
         write_sector == NULL
-        || total_sectors < MICROS_FAT32_MIN_SECTORS
+        || total_sectors < FAT32_MIN_SECTORS
         || total_sectors > UINT32_MAX
     ) {
         return false;
@@ -696,7 +696,7 @@ bool micros_fat32_format(
     for (size_t i = 0U; i < 8U; ++i) {
         sec[3U + i] = (uint8_t)k_oem[i];
     }
-    f32_w16(sec + 11U, MICROS_FAT32_SECTOR_SIZE);
+    f32_w16(sec + 11U, FAT32_SECTOR_SIZE);
     sec[13U] = spc;
     f32_w16(sec + 14U, rsvd);
     sec[16U] = num_fats;
@@ -731,13 +731,13 @@ bool micros_fat32_format(
         return false;
     }
     if (bpb_out != NULL) {
-        if (!micros_fat32_parse_bpb(sec, total_sectors, bpb_out)) {
+        if (!fat32_parse_bpb(sec, total_sectors, bpb_out)) {
             return false;
         }
     }
 
     /* Sector 1 (and backup Sector 7): FSInfo */
-    micros_fat32_build_fsinfo(sec, (uint32_t)(data_clus - 1U), 3U);
+    fat32_build_fsinfo(sec, (uint32_t)(data_clus - 1U), 3U);
     if (!write_sector(ctx, 1U, sec) || !write_sector(ctx, 7U, sec)) {
         return false;
     }
@@ -748,8 +748,8 @@ bool micros_fat32_format(
 
         f32_zero(sec, sizeof(sec));
         f32_w32(sec + 0U, UINT32_C(0x0ffffff8));
-        f32_w32(sec + 4U, MICROS_FAT32_CLUSTER_EOC);
-        f32_w32(sec + 8U, MICROS_FAT32_CLUSTER_EOC); /* Root dir cluster 2 */
+        f32_w32(sec + 4U, FAT32_CLUSTER_EOC);
+        f32_w32(sec + 8U, FAT32_CLUSTER_EOC); /* Root dir cluster 2 */
         if (!write_sector(ctx, fbase, sec)) {
             return false;
         }
@@ -767,7 +767,7 @@ bool micros_fat32_format(
         for (size_t i = 0U; i < 11U; ++i) {
             sec[i] = vlab[i];
         }
-        sec[11U] = MICROS_FAT32_ATTR_VOLUME_ID;
+        sec[11U] = FAT32_ATTR_VOLUME_ID;
     }
     if (!write_sector(ctx, first_data, sec)) {
         return false;

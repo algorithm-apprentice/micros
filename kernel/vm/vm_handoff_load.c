@@ -23,8 +23,8 @@ bool micros_vm_tty_mapping_matches(
         && tty_endpoint != MICROS_ENDPOINT_NONE
         && tty_endpoint != MICROS_ENDPOINT_ANY
         && request->command == MICROS_VM_HANDOFF_MAP_TTY_UART
-        && request->version == MICROS_TTY_MAPPING_VERSION
-        && request->service_id == MICROS_TTY_SERVICE_ID
+        && request->version == TTY_MAPPING_VERSION
+        && request->service_id == TTY_SERVICE_ID
         && request->endpoint == tty_endpoint
         && request->virtual_base == MICROS_TTY_UART_VIRTUAL_BASE
         && request->physical_base == micros_platform_uart_physical_base()

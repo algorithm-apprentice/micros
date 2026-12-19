@@ -481,7 +481,7 @@ bool vfs_periph_read_hw_entropy(uint8_t *buf, size_t len)
 
 bool vfs_periph_p9_info(
     uint32_t device_index,
-    struct micros_p9_device_info *out
+    struct p9_device_info *out
 )
 {
     if (out == NULL) {
@@ -511,10 +511,10 @@ bool vfs_periph_p9_transact(
         tx == NULL
         || rx == NULL
         || rx_len_out == NULL
-        || tx_len < MICROS_P9_MIN_MESSAGE_SIZE
-        || tx_len > MICROS_P9_MAX_MESSAGE_SIZE
-        || rx_cap < MICROS_P9_MIN_MESSAGE_SIZE
-        || rx_cap > MICROS_P9_MAX_MESSAGE_SIZE
+        || tx_len < P9_MIN_MESSAGE_SIZE
+        || tx_len > P9_MAX_MESSAGE_SIZE
+        || rx_cap < P9_MIN_MESSAGE_SIZE
+        || rx_cap > P9_MAX_MESSAGE_SIZE
     ) {
         return false;
     }

@@ -177,9 +177,9 @@ struct micros_vm_region_store {
     uint32_t swap_disk_blocks[MICROS_VM_SWAP_MAX_SLOTS];
     uint32_t swap_dedup_scratch[MICROS_VM_SWAP_MAX_SLOTS];
     uint16_t swap_refcount[MICROS_VM_SWAP_MAX_SLOTS];
-    uint32_t cgroup_pages_used[MICROS_CGROUP_CAPACITY];
-    uint32_t cgroup_pages_max[MICROS_CGROUP_CAPACITY];
-    uint32_t cgroup_oom_kills[MICROS_CGROUP_CAPACITY];
+    uint32_t cgroup_pages_used[CGROUP_CAPACITY];
+    uint32_t cgroup_pages_max[CGROUP_CAPACITY];
+    uint32_t cgroup_oom_kills[CGROUP_CAPACITY];
     struct micros_vm_aslr_state aslr;
     uint64_t fork_staging_tables[MICROS_VM_DYNAMIC_TABLE_CAPACITY / 2];
 };

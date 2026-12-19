@@ -29,7 +29,7 @@ volatile struct micros_bootstrap_service_config
 
 static struct micros_blk_state blk_state;
 static volatile uint64_t blk_service_data = BLK_SERVICE_DATA_MAGIC;
-static uint8_t blk_ds_key_buffer[MICROS_DS_KEY_BUFFER_SIZE];
+static uint8_t blk_ds_key_buffer[DS_KEY_BUFFER_SIZE];
 static uint8_t blk_virtio_dma_raw[sizeof(struct virtio_blk_dma) + VIRTIO_DMA_PAGE_SIZE];
 static struct virtio_blk_dma *blk_virtio_dma;
 static struct virtio_dma_region blk_dma_region;
@@ -177,12 +177,12 @@ static bool blk_svc_publish_ds(micros_endpoint_t ds_endpoint)
         return false;
     }
     blk_svc_clear(&message, sizeof(message));
-    message.type = MICROS_DS_MESSAGE_PUBLISH;
-    blk_svc_write_u32_le(&message.payload[0], MICROS_DS_PROTOCOL_VERSION);
-    blk_svc_write_u32_le(&message.payload[4], MICROS_DS_TYPE_ENDPOINT);
+    message.type = DS_MESSAGE_PUBLISH;
+    blk_svc_write_u32_le(&message.payload[0], DS_PROTOCOL_VERSION);
+    blk_svc_write_u32_le(&message.payload[4], DS_TYPE_ENDPOINT);
     blk_svc_write_u32_le(
         &message.payload[8],
-        MICROS_DS_FLAG_PUBLIC | MICROS_DS_FLAG_OVERWRITE
+        DS_FLAG_PUBLIC | DS_FLAG_OVERWRITE
     );
     blk_svc_write_u32_le(&message.payload[12], key_grant);
     blk_svc_write_u32_le(&message.payload[16], (uint32_t)key_len);
@@ -195,8 +195,8 @@ static bool blk_svc_publish_ds(micros_endpoint_t ds_endpoint)
     );
     ok = micros_runtime_call(ds_endpoint, &message) == MICROS_SYSCALL_ABI_OK
         && message.source == ds_endpoint
-        && message.type == MICROS_DS_MESSAGE_RESULT
-        && (int32_t)blk_svc_read_u32_le(&message.payload[8]) == MICROS_DS_RESULT_OK;
+        && message.type == DS_MESSAGE_RESULT
+        && (int32_t)blk_svc_read_u32_le(&message.payload[8]) == DS_RESULT_OK;
     if (micros_runtime_grant_revoke(key_grant) != MICROS_SYSCALL_ABI_OK) {
         ok = false;
     }

@@ -46,30 +46,30 @@ _Noreturn void micros_bootstrap_runtime_fail(
     abort();
 }
 
-enum micros_tty_handoff_error
-micros_tty_handoff_runtime_prepare_commit(
-    struct micros_tty_handoff *candidate
+enum tty_handoff_error
+tty_handoff_runtime_prepare_commit(
+    struct tty_handoff *candidate
 )
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
     if (candidate == NULL || fixture->operation_stage != 0) {
         fixture->order_violation = true;
-        return MICROS_TTY_HANDOFF_ERROR_INVARIANT;
+        return TTY_HANDOFF_ERROR_INVARIANT;
     }
     *candidate = fixture->tty_state.handoff;
     if (
-        micros_tty_handoff_commit(candidate)
-            != MICROS_TTY_HANDOFF_OK
+        tty_handoff_commit(candidate)
+            != TTY_HANDOFF_OK
     ) {
-        return MICROS_TTY_HANDOFF_ERROR_STATE;
+        return TTY_HANDOFF_ERROR_STATE;
     }
     fixture->operation_stage = 1;
-    return MICROS_TTY_HANDOFF_OK;
+    return TTY_HANDOFF_OK;
 }
 
-void micros_tty_handoff_runtime_commit_console_prevalidated(
-    const struct micros_tty_handoff *candidate
+void tty_handoff_runtime_commit_console_prevalidated(
+    const struct tty_handoff *candidate
 )
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
@@ -82,31 +82,31 @@ void micros_tty_handoff_runtime_commit_console_prevalidated(
     fixture->operation_stage = 3;
 }
 
-enum micros_tty_handoff_error
-micros_tty_handoff_runtime_prepare_complete(
+enum tty_handoff_error
+tty_handoff_runtime_prepare_complete(
     uint32_t source,
-    struct micros_tty_handoff *candidate
+    struct tty_handoff *candidate
 )
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
     if (candidate == NULL || fixture->operation_stage != 0) {
         fixture->order_violation = true;
-        return MICROS_TTY_HANDOFF_ERROR_INVARIANT;
+        return TTY_HANDOFF_ERROR_INVARIANT;
     }
     *candidate = fixture->tty_state.handoff;
     if (
-        micros_tty_handoff_complete(candidate, source)
-            != MICROS_TTY_HANDOFF_OK
+        tty_handoff_complete(candidate, source)
+            != TTY_HANDOFF_OK
     ) {
-        return MICROS_TTY_HANDOFF_ERROR_STATE;
+        return TTY_HANDOFF_ERROR_STATE;
     }
     fixture->operation_stage = 1;
-    return MICROS_TTY_HANDOFF_OK;
+    return TTY_HANDOFF_OK;
 }
 
-void micros_tty_handoff_runtime_commit_complete_prevalidated(
-    const struct micros_tty_handoff *candidate
+void tty_handoff_runtime_commit_complete_prevalidated(
+    const struct tty_handoff *candidate
 )
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
@@ -190,7 +190,7 @@ bool micros_plic_complete(uint32_t source)
     return true;
 }
 
-void micros_tty_owner_fault_record(void)
+void tty_owner_fault_record(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 

@@ -2701,7 +2701,7 @@ enum micros_application_client_error micros_application_service_up_hw(
     size_t argc,
     uint8_t max_restarts,
     uint8_t state_policy,
-    const struct micros_rs_hw_policy *hw_policy,
+    const struct rs_hw_policy *hw_policy,
     struct micros_application_service_status *status_out,
     struct micros_application_pm_result *result
 )
@@ -3010,11 +3010,11 @@ enum micros_application_client_error micros_application_container_setns(
     uint32_t ns_cap = 0U;
 
     if (nstype == MICROS_CLONE_NEWNS) {
-        ns_cap = MICROS_MNT_NS_CAPACITY;
+        ns_cap = MNT_NS_CAPACITY;
     } else if (nstype == MICROS_CLONE_NEWUTS) {
-        ns_cap = MICROS_UTS_NS_CAPACITY;
+        ns_cap = UTS_NS_CAPACITY;
     } else if (nstype == MICROS_CLONE_NEWPID) {
-        ns_cap = MICROS_PID_NS_CAPACITY;
+        ns_cap = PID_NS_CAPACITY;
     } else if (nstype == MICROS_CLONE_NEWNET) {
         ns_cap = NET_NS_CAPACITY;
     } else {
@@ -3037,7 +3037,7 @@ enum micros_application_client_error micros_application_container_get_info(
 {
     uint64_t w0 = 0U, w1 = 0U, w2 = 0U;
     enum micros_application_client_error error;
-    char hbuf[MICROS_UTS_HOSTNAME_MAX];
+    char hbuf[UTS_HOSTNAME_MAX];
 
     if (result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -3083,7 +3083,7 @@ enum micros_application_client_error micros_application_container_sethostname(
     struct micros_application_pm_result *result
 )
 {
-    char hbuf[MICROS_UTS_HOSTNAME_MAX];
+    char hbuf[UTS_HOSTNAME_MAX];
 
     if (name == NULL || len == 0U || len >= sizeof(hbuf) || result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -3155,7 +3155,7 @@ enum micros_application_client_error micros_application_container_cgroup_set_lim
     struct micros_application_pm_result *result
 )
 {
-    struct micros_cgroup_limit_wire wire;
+    struct cgroup_limit_wire wire;
     size_t len;
 
     if (name == NULL || result == NULL) {
@@ -3204,7 +3204,7 @@ enum micros_application_client_error micros_application_container_cgroup_attach(
 }
 
 enum micros_application_client_error micros_application_container_cgroup_query(
-    struct micros_cgroup_snapshot *snapshot_out,
+    struct cgroup_snapshot *snapshot_out,
     struct micros_application_pm_result *result
 )
 {

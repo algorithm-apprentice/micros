@@ -169,8 +169,8 @@ struct micros_address_space_handoff_test_context {
     struct micros_grant_record grant_record;
     struct micros_user_address_space_tty_uart_plan tty_map_plan;
     struct micros_user_address_space_tty_uart_plan tty_map_sentinel;
-    struct micros_tty_handoff mapped_handoff;
-    struct micros_tty_handoff mapped_handoff_sentinel;
+    struct tty_handoff mapped_handoff;
+    struct tty_handoff mapped_handoff_sentinel;
     struct micros_tty_handoff_runtime_state *tty_runtime;
     struct managed_inventory_context inventory;
     micros_grant_t read_grant;

@@ -578,8 +578,8 @@ static enum micros_bootstrap_error account_entry(
         candidate->pm_identity_entry = entry;
     }
     if (
-        entry->service_id == MICROS_TTY_SERVICE_ID
-        && entry->process_slot == MICROS_TTY_PROCESS_SLOT
+        entry->service_id == TTY_SERVICE_ID
+        && entry->process_slot == TTY_PROCESS_SLOT
         && entry->profile_id == MICROS_PRIVILEGE_PROFILE_TTY
         && bootstrap_manifest_fixed_name_matches_literal(
             entry->service_name,
@@ -732,8 +732,8 @@ static enum micros_bootstrap_error validate_console_role(
             console_entry != NULL
             && (
                 candidate->pm_entry == NULL
-                || console_entry->service_id != MICROS_TTY_SERVICE_ID
-                || console_entry->process_slot != MICROS_TTY_PROCESS_SLOT
+                || console_entry->service_id != TTY_SERVICE_ID
+                || console_entry->process_slot != TTY_PROCESS_SLOT
                 || console_entry->profile_id != MICROS_PRIVILEGE_PROFILE_TTY
                 || !bootstrap_manifest_fixed_name_matches_literal(
                     console_entry->service_name,
@@ -757,7 +757,7 @@ static enum micros_bootstrap_error validate_console_role(
             MICROS_BOOTSTRAP_DIAGNOSTIC_MANIFEST_ENTRY,
             console_entry != NULL
                 ? console_entry->service_id
-                : MICROS_TTY_SERVICE_ID,
+                : TTY_SERVICE_ID,
             0
         );
     }

@@ -52,9 +52,9 @@ void trap_fail_active_bootstrap_service_trap(
             if (
                 state->phase == MICROS_BOOTSTRAP_PHASE_SEALED
                 && state->bindings[index].service_id
-                    == MICROS_TTY_SERVICE_ID
+                    == TTY_SERVICE_ID
             ) {
-                micros_tty_owner_fault_record();
+                tty_owner_fault_record();
             }
             return;
         }
@@ -81,7 +81,7 @@ void trap_record_tty_owner_failure(void)
             0
         );
     }
-    micros_tty_owner_fault_record();
+    tty_owner_fault_record();
 }
 
 static bool trap_vm_fault_is_current(

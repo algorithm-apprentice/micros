@@ -102,7 +102,7 @@ enum micros_scheduler_error micros_scheduler_handle_user_timer(
         timer_result == MICROS_TIMER_INTERRUPT_HANDLED
         && hart == micros_kernel_object_runtime_boot_hart()
     ) {
-        micros_sched_control_note_user_timer_tick();
+        sched_control_note_user_timer_tick();
     }
     return error;
 }
@@ -308,7 +308,7 @@ enum micros_scheduler_error micros_scheduler_handle_supervisor_timer(
             hart->reschedule_pending = true;
         }
         if (hart == micros_kernel_object_runtime_boot_hart()) {
-            micros_sched_control_runtime_timer_tick();
+            sched_control_runtime_timer_tick();
         }
         micros_pm_control_runtime_check_timer(riscv_read_time());
         micros_ipc_filter_runtime_check_alarms(riscv_read_time());

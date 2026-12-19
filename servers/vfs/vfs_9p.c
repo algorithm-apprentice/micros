@@ -15,7 +15,7 @@ enum {
 
 enum {
     /* > 8192 bytes satisfies QEMU 9p msize recommendation without degraded-perf warning. */
-    VFS_9P_BUF_SIZE = MICROS_P9_MAX_MESSAGE_SIZE,
+    VFS_9P_BUF_SIZE = P9_MAX_MESSAGE_SIZE,
 };
 
 /* Shared static 9P wire buffers keep VFS's 4 KiB service stack bounded.
@@ -102,7 +102,7 @@ static uint16_t p9_next_tag(struct micros_vfs_9p_vol *vol)
 {
     uint16_t t = ++vol->next_tag;
 
-    if (t == 0U || t == MICROS_P9_NOTAG) {
+    if (t == 0U || t == P9_NOTAG) {
         vol->next_tag = 1U;
         t = 1U;
     }
@@ -135,7 +135,7 @@ static uint32_t p9_alloc_fid(struct micros_vfs_9p_vol *vol)
     for (uint32_t tries = 0U; tries < MICROS_VFS_9P_NODE_CAPACITY * 4U + 8U; ++tries) {
         uint32_t cand = ++vol->next_fid;
 
-        if (cand == 0U || cand == MICROS_P9_NOFID) {
+        if (cand == 0U || cand == P9_NOFID) {
             vol->next_fid = 1U;
             cand = 1U;
         }
@@ -143,30 +143,30 @@ static uint32_t p9_alloc_fid(struct micros_vfs_9p_vol *vol)
             return cand;
         }
     }
-    return MICROS_P9_NOFID;
+    return P9_NOFID;
 }
 
 static enum micros_vfs_result p9_ecode_to_vfs(uint32_t ecode)
 {
     switch (ecode) {
-    case MICROS_P9_EPERM: return MICROS_VFS_RESULT_PERM;
-    case MICROS_P9_ENOENT: return MICROS_VFS_RESULT_NOT_FOUND;
-    case MICROS_P9_EACCES: return MICROS_VFS_RESULT_ACCESS;
-    case MICROS_P9_EBUSY: return MICROS_VFS_RESULT_BUSY;
-    case MICROS_P9_EEXIST: return MICROS_VFS_RESULT_EXISTS;
-    case MICROS_P9_EXDEV: return MICROS_VFS_RESULT_EXDEV;
-    case MICROS_P9_ENODEV: return MICROS_VFS_RESULT_NO_DEVICE;
-    case MICROS_P9_ENOTDIR: return MICROS_VFS_RESULT_NOT_DIRECTORY;
-    case MICROS_P9_EISDIR: return MICROS_VFS_RESULT_IS_DIRECTORY;
-    case MICROS_P9_EINVAL: return MICROS_VFS_RESULT_MALFORMED;
-    case MICROS_P9_ENOSPC:
-    case MICROS_P9_ENOMEM: return MICROS_VFS_RESULT_NO_SPACE;
-    case MICROS_P9_EROFS: return MICROS_VFS_RESULT_READ_ONLY;
-    case MICROS_P9_ENAMETOOLONG:
-    case MICROS_P9_ERANGE: return MICROS_VFS_RESULT_RANGE;
-    case MICROS_P9_ENOTEMPTY: return MICROS_VFS_RESULT_NOT_EMPTY;
-    case MICROS_P9_ELOOP: return MICROS_VFS_RESULT_LOOP;
-    case MICROS_P9_EOPNOTSUPP: return MICROS_VFS_RESULT_NOT_SUPPORTED;
+    case P9_EPERM: return MICROS_VFS_RESULT_PERM;
+    case P9_ENOENT: return MICROS_VFS_RESULT_NOT_FOUND;
+    case P9_EACCES: return MICROS_VFS_RESULT_ACCESS;
+    case P9_EBUSY: return MICROS_VFS_RESULT_BUSY;
+    case P9_EEXIST: return MICROS_VFS_RESULT_EXISTS;
+    case P9_EXDEV: return MICROS_VFS_RESULT_EXDEV;
+    case P9_ENODEV: return MICROS_VFS_RESULT_NO_DEVICE;
+    case P9_ENOTDIR: return MICROS_VFS_RESULT_NOT_DIRECTORY;
+    case P9_EISDIR: return MICROS_VFS_RESULT_IS_DIRECTORY;
+    case P9_EINVAL: return MICROS_VFS_RESULT_MALFORMED;
+    case P9_ENOSPC:
+    case P9_ENOMEM: return MICROS_VFS_RESULT_NO_SPACE;
+    case P9_EROFS: return MICROS_VFS_RESULT_READ_ONLY;
+    case P9_ENAMETOOLONG:
+    case P9_ERANGE: return MICROS_VFS_RESULT_RANGE;
+    case P9_ENOTEMPTY: return MICROS_VFS_RESULT_NOT_EMPTY;
+    case P9_ELOOP: return MICROS_VFS_RESULT_LOOP;
+    case P9_EOPNOTSUPP: return MICROS_VFS_RESULT_NOT_SUPPORTED;
     default: return MICROS_VFS_RESULT_IO;
     }
 }
@@ -235,16 +235,16 @@ static bool p9_canonicalize_mode(uint32_t host_mode, uint32_t *mode_out)
 static uint32_t p9_dirent_mode(uint8_t dtype, uint8_t qid_type)
 {
     switch (dtype) {
-    case MICROS_P9_DT_REG: return RAMFS_MODE_REGULAR | UINT32_C(0644);
-    case MICROS_P9_DT_DIR: return RAMFS_MODE_DIRECTORY | UINT32_C(0755);
-    case MICROS_P9_DT_LNK: return MICROS_VFS_MODE_SYMLINK | UINT32_C(0777);
-    case MICROS_P9_DT_FIFO: return RAMFS_MODE_FIFO | UINT32_C(0644);
-    case MICROS_P9_DT_SOCK: return MICROS_VFS_MODE_SOCK | UINT32_C(0644);
-    case MICROS_P9_DT_UNKNOWN:
-        if ((qid_type & MICROS_P9_QTDIR) != 0U) {
+    case P9_DT_REG: return RAMFS_MODE_REGULAR | UINT32_C(0644);
+    case P9_DT_DIR: return RAMFS_MODE_DIRECTORY | UINT32_C(0755);
+    case P9_DT_LNK: return MICROS_VFS_MODE_SYMLINK | UINT32_C(0777);
+    case P9_DT_FIFO: return RAMFS_MODE_FIFO | UINT32_C(0644);
+    case P9_DT_SOCK: return MICROS_VFS_MODE_SOCK | UINT32_C(0644);
+    case P9_DT_UNKNOWN:
+        if ((qid_type & P9_QTDIR) != 0U) {
             return RAMFS_MODE_DIRECTORY | UINT32_C(0755);
         }
-        if ((qid_type & MICROS_P9_QTSYMLINK) != 0U) {
+        if ((qid_type & P9_QTSYMLINK) != 0U) {
             return MICROS_VFS_MODE_SYMLINK | UINT32_C(0777);
         }
         return RAMFS_MODE_REGULAR | UINT32_C(0644);
@@ -275,7 +275,7 @@ static bool p9_rpc(
         vol == NULL
         || io == NULL
         || io->p9_transact == NULL
-        || tx_len < MICROS_P9_HEADER_SIZE
+        || tx_len < P9_HEADER_SIZE
         || tx_len > vol->msize
         || rx_len_out == NULL
     ) {
@@ -303,13 +303,13 @@ static void p9_clunk_fid(
     uint32_t rx_len = 0U;
     uint32_t ecode = 0U;
 
-    if (fid == 0U || fid == MICROS_P9_NOFID || io == NULL || io->p9_transact == NULL) {
+    if (fid == 0U || fid == P9_NOFID || io == NULL || io->p9_transact == NULL) {
         return;
     }
     tag = p9_next_tag(vol);
-    tx_len = micros_p9_encode_tclunk(p9_tx_buf, vol->msize, tag, fid);
+    tx_len = p9_encode_tclunk(p9_tx_buf, vol->msize, tag, fid);
     if (tx_len != 0U && p9_rpc(vol, io, tx_len, &rx_len)) {
-        (void)micros_p9_decode_empty_reply(p9_rx_buf, rx_len, MICROS_P9_RCLUNK, tag, &ecode);
+        (void)p9_decode_empty_reply(p9_rx_buf, rx_len, P9_RCLUNK, tag, &ecode);
     }
 }
 
@@ -317,25 +317,25 @@ static enum micros_vfs_result p9_do_getattr(
     struct micros_vfs_9p_vol *vol,
     const struct micros_vfs_io *io,
     uint32_t fid,
-    struct micros_p9_getattr *out
+    struct p9_getattr *out
 )
 {
     uint16_t tag = p9_next_tag(vol);
-    uint32_t tx_len = micros_p9_encode_tgetattr(
-        p9_tx_buf, vol->msize, tag, fid, MICROS_P9_GETATTR_BASIC
+    uint32_t tx_len = p9_encode_tgetattr(
+        p9_tx_buf, vol->msize, tag, fid, P9_GETATTR_BASIC
     );
     uint32_t rx_len = 0U;
     uint32_t ecode = 0U;
-    enum micros_p9_decode_status st;
+    enum p9_decode_status st;
 
     if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
         return MICROS_VFS_RESULT_IO;
     }
-    st = micros_p9_decode_rgetattr(p9_rx_buf, rx_len, tag, out, &ecode);
-    if (st == MICROS_P9_DECODE_RLERROR) {
+    st = p9_decode_rgetattr(p9_rx_buf, rx_len, tag, out, &ecode);
+    if (st == P9_DECODE_RLERROR) {
         return p9_ecode_to_vfs(ecode);
     }
-    return st == MICROS_P9_DECODE_OK ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_IO;
+    return st == P9_DECODE_OK ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_IO;
 }
 
 static enum micros_vfs_result p9_do_walk_single(
@@ -345,29 +345,29 @@ static enum micros_vfs_result p9_do_walk_single(
     uint32_t newfid,
     const uint8_t *name,
     uint16_t name_len,
-    struct micros_p9_qid *qid_out
+    struct p9_qid *qid_out
 )
 {
     uint16_t tag = p9_next_tag(vol);
-    struct micros_p9_str_slice slice = { .data = name, .len = name_len };
+    struct p9_str_slice slice = { .data = name, .len = name_len };
     uint16_t nwname = name_len == 0U ? 0U : 1U;
-    uint32_t tx_len = micros_p9_encode_twalk(
+    uint32_t tx_len = p9_encode_twalk(
         p9_tx_buf, vol->msize, tag, fid, newfid, nwname != 0U ? &slice : NULL, nwname
     );
     uint32_t rx_len = 0U;
     uint32_t ecode = 0U;
-    struct micros_p9_qid qid;
+    struct p9_qid qid;
     uint16_t nwqid = 0U;
-    enum micros_p9_decode_status st;
+    enum p9_decode_status st;
 
     if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
         return MICROS_VFS_RESULT_IO;
     }
-    st = micros_p9_decode_rwalk(p9_rx_buf, rx_len, tag, &qid, 1U, &nwqid, &ecode);
-    if (st == MICROS_P9_DECODE_RLERROR) {
+    st = p9_decode_rwalk(p9_rx_buf, rx_len, tag, &qid, 1U, &nwqid, &ecode);
+    if (st == P9_DECODE_RLERROR) {
         return p9_ecode_to_vfs(ecode);
     }
-    if (st != MICROS_P9_DECODE_OK) {
+    if (st != P9_DECODE_OK) {
         return MICROS_VFS_RESULT_IO;
     }
     if (nwqid != nwname) {
@@ -388,22 +388,22 @@ static enum micros_vfs_result p9_do_lopen(
 )
 {
     uint16_t tag = p9_next_tag(vol);
-    uint32_t tx_len = micros_p9_encode_tlopen(p9_tx_buf, vol->msize, tag, fid, flags);
+    uint32_t tx_len = p9_encode_tlopen(p9_tx_buf, vol->msize, tag, fid, flags);
     uint32_t rx_len = 0U;
     uint32_t ecode = 0U;
-    struct micros_p9_qid qid;
-    enum micros_p9_decode_status st;
+    struct p9_qid qid;
+    enum p9_decode_status st;
 
     if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
         return MICROS_VFS_RESULT_IO;
     }
-    st = micros_p9_decode_rlopen_or_lcreate(
-        p9_rx_buf, rx_len, MICROS_P9_RLOPEN, tag, &qid, iounit_out, &ecode
+    st = p9_decode_rlopen_or_lcreate(
+        p9_rx_buf, rx_len, P9_RLOPEN, tag, &qid, iounit_out, &ecode
     );
-    if (st == MICROS_P9_DECODE_RLERROR) {
+    if (st == P9_DECODE_RLERROR) {
         return p9_ecode_to_vfs(ecode);
     }
-    return st == MICROS_P9_DECODE_OK ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_IO;
+    return st == P9_DECODE_OK ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_IO;
 }
 
 static enum micros_vfs_result p9_ensure_io_fid(
@@ -434,7 +434,7 @@ static enum micros_vfs_result p9_ensure_io_fid(
     }
 
     new_fid = p9_alloc_fid(vol);
-    if (new_fid == MICROS_P9_NOFID) {
+    if (new_fid == P9_NOFID) {
         return MICROS_VFS_RESULT_NO_SPACE;
     }
     r = p9_do_walk_single(vol, io, node->walk_fid, new_fid, NULL, 0U, NULL);
@@ -442,11 +442,11 @@ static enum micros_vfs_result p9_ensure_io_fid(
         return r;
     }
     if (want_mode == VFS_9P_IO_DIR) {
-        open_flags = MICROS_P9_O_RDONLY | MICROS_P9_O_DIRECTORY;
+        open_flags = P9_O_RDONLY | P9_O_DIRECTORY;
     } else if (want_mode == VFS_9P_IO_READ) {
-        open_flags = MICROS_P9_O_RDONLY;
+        open_flags = P9_O_RDONLY;
     } else {
-        open_flags = MICROS_P9_O_RDWR;
+        open_flags = P9_O_RDWR;
         granted_mode = VFS_9P_IO_RDWR;
     }
 
@@ -455,7 +455,7 @@ static enum micros_vfs_result p9_ensure_io_fid(
         /* Host file may be write-only (e.g. 0200): retry with O_WRONLY on a fresh clone. */
         p9_clunk_fid(vol, io, new_fid);
         new_fid = p9_alloc_fid(vol);
-        if (new_fid == MICROS_P9_NOFID) {
+        if (new_fid == P9_NOFID) {
             return MICROS_VFS_RESULT_NO_SPACE;
         }
         r = p9_do_walk_single(vol, io, node->walk_fid, new_fid, NULL, 0U, NULL);
@@ -463,7 +463,7 @@ static enum micros_vfs_result p9_ensure_io_fid(
             return r;
         }
         granted_mode = VFS_9P_IO_WRITE;
-        r = p9_do_lopen(vol, io, new_fid, MICROS_P9_O_WRONLY, &iounit);
+        r = p9_do_lopen(vol, io, new_fid, P9_O_WRONLY, &iounit);
     }
     if (r != MICROS_VFS_RESULT_OK) {
         p9_clunk_fid(vol, io, new_fid);
@@ -591,7 +591,7 @@ static enum micros_vfs_result p9_register_or_dedup_node(
     uint32_t opt_io_fid,
     uint8_t opt_io_mode,
     uint32_t opt_iounit,
-    const struct micros_p9_getattr *ga,
+    const struct p9_getattr *ga,
     uint16_t *slot_out
 )
 {
@@ -710,7 +710,7 @@ enum micros_vfs_result vfs_9p_mount(
 )
 {
     uint32_t dev_index = UINT32_MAX;
-    struct micros_p9_device_info dev_info;
+    struct p9_device_info dev_info;
     uint8_t free_vslot = MICROS_VFS_9P_CAPACITY;
     struct micros_vfs_9p_vol *vol;
     uint32_t tx_len;
@@ -719,10 +719,10 @@ enum micros_vfs_result vfs_9p_mount(
     uint32_t neg_msize = 0U;
     const uint8_t *neg_ver = NULL;
     uint16_t neg_vlen = 0U;
-    struct micros_p9_qid root_qid;
-    struct micros_p9_getattr ga;
+    struct p9_qid root_qid;
+    struct p9_getattr ga;
     uint32_t root_mode = 0U;
-    enum micros_p9_decode_status st;
+    enum p9_decode_status st;
     enum micros_vfs_result r;
 
     if (
@@ -776,41 +776,41 @@ enum micros_vfs_result vfs_9p_mount(
     }
 
     /* 1. Tversion ("9P2000.L") */
-    tx_len = micros_p9_encode_tversion(
-        p9_tx_buf, vol->msize, MICROS_P9_NOTAG, vol->msize, "9P2000.L"
+    tx_len = p9_encode_tversion(
+        p9_tx_buf, vol->msize, P9_NOTAG, vol->msize, "9P2000.L"
     );
     if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
         vfs_zero_bytes(vol, sizeof(*vol));
         return MICROS_VFS_RESULT_IO;
     }
-    st = micros_p9_decode_rversion(
-        p9_rx_buf, rx_len, MICROS_P9_NOTAG, &neg_msize, &neg_ver, &neg_vlen, &ecode
+    st = p9_decode_rversion(
+        p9_rx_buf, rx_len, P9_NOTAG, &neg_msize, &neg_ver, &neg_vlen, &ecode
     );
-    if (st != MICROS_P9_DECODE_OK
+    if (st != P9_DECODE_OK
         || !p9_bytes_eq_lit(neg_ver, neg_vlen, "9P2000.L")
         || neg_msize < 256U
         || neg_msize > VFS_9P_BUF_SIZE) {
         vfs_zero_bytes(vol, sizeof(*vol));
-        return st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_NOT_SUPPORTED;
+        return st == P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_NOT_SUPPORTED;
     }
     vol->msize = neg_msize;
 
     /* 2. Tattach (root fid = 1) */
     uint16_t tag_id = p9_next_tag(vol);
     vol->next_fid = 1U;
-    tx_len = micros_p9_encode_tattach(
-        p9_tx_buf, vol->msize, tag_id, 1U, MICROS_P9_NOFID, "", "", 0U
+    tx_len = p9_encode_tattach(
+        p9_tx_buf, vol->msize, tag_id, 1U, P9_NOFID, "", "", 0U
     );
     if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
         vfs_zero_bytes(vol, sizeof(*vol));
         return MICROS_VFS_RESULT_IO;
     }
-    st = micros_p9_decode_rqid(
-        p9_rx_buf, rx_len, MICROS_P9_RATTACH, tag_id, &root_qid, &ecode
+    st = p9_decode_rqid(
+        p9_rx_buf, rx_len, P9_RATTACH, tag_id, &root_qid, &ecode
     );
-    if (st != MICROS_P9_DECODE_OK) {
+    if (st != P9_DECODE_OK) {
         vfs_zero_bytes(vol, sizeof(*vol));
-        return st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO;
+        return st == P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO;
     }
 
     /* 3. Tgetattr on root fid */
@@ -901,7 +901,7 @@ enum micros_vfs_result vfs_9p_fsync(
     uint32_t tx_len;
     uint32_t rx_len = 0U;
     uint32_t ecode = 0U;
-    enum micros_p9_decode_status st;
+    enum p9_decode_status st;
     enum micros_vfs_result r;
 
     if (n == NULL || vol == NULL) {
@@ -916,15 +916,15 @@ enum micros_vfs_result vfs_9p_fsync(
         }
     }
     tag = p9_next_tag(vol);
-    tx_len = micros_p9_encode_tfsync(p9_tx_buf, vol->msize, tag, n->io_fid, 0U);
+    tx_len = p9_encode_tfsync(p9_tx_buf, vol->msize, tag, n->io_fid, 0U);
     if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
         return MICROS_VFS_RESULT_IO;
     }
-    st = micros_p9_decode_empty_reply(p9_rx_buf, rx_len, MICROS_P9_RFSYNC, tag, &ecode);
-    if (st == MICROS_P9_DECODE_RLERROR) {
+    st = p9_decode_empty_reply(p9_rx_buf, rx_len, P9_RFSYNC, tag, &ecode);
+    if (st == P9_DECODE_RLERROR) {
         return p9_ecode_to_vfs(ecode);
     }
-    return st == MICROS_P9_DECODE_OK ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_IO;
+    return st == P9_DECODE_OK ? MICROS_VFS_RESULT_OK : MICROS_VFS_RESULT_IO;
 }
 
 static enum micros_vfs_backend_status p9_handle_lookup(
@@ -942,7 +942,7 @@ static enum micros_vfs_backend_status p9_handle_lookup(
     struct micros_vfs_9p_node *cur_node;
     uint32_t tmp_fid;
     bool tmp_is_live = false;
-    struct micros_p9_getattr ga;
+    struct p9_getattr ga;
     enum micros_vfs_result r;
 
     if (start_node == NULL || vol == NULL) {
@@ -969,7 +969,7 @@ static enum micros_vfs_backend_status p9_handle_lookup(
     }
 
     tmp_fid = p9_alloc_fid(vol);
-    if (tmp_fid == MICROS_P9_NOFID) {
+    if (tmp_fid == P9_NOFID) {
         resp->result = RAMFS_RESULT_NO_SPACE;
         return MICROS_VFS_BACKEND_OK;
     }
@@ -1023,7 +1023,7 @@ static enum micros_vfs_backend_status p9_handle_lookup(
             continue;
         }
         uint32_t next_fid = p9_alloc_fid(vol);
-        if (next_fid == MICROS_P9_NOFID) {
+        if (next_fid == P9_NOFID) {
             p9_clunk_fid(vol, io, tmp_fid);
             resp->result = RAMFS_RESULT_NO_SPACE;
             return MICROS_VFS_BACKEND_OK;
@@ -1112,25 +1112,25 @@ static enum micros_vfs_backend_status p9_handle_create_or_mkdir(
 
     if (req->operation == MICROS_VFS_RAMFS_MKDIR) {
         uint16_t tag = p9_next_tag(vol);
-        uint32_t tx_len = micros_p9_encode_tmkdir(
+        uint32_t tx_len = p9_encode_tmkdir(
             p9_tx_buf, vol->msize, tag, parent->walk_fid,
             name, (uint16_t)nlen, req->mode & RAMFS_MODE_PERMISSIONS, req->gid
         );
         uint32_t rx_len = 0U;
         uint32_t ecode = 0U;
-        struct micros_p9_qid qid;
-        enum micros_p9_decode_status st;
+        struct p9_qid qid;
+        enum p9_decode_status st;
 
         if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
             p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
-        st = micros_p9_decode_rqid(p9_rx_buf, rx_len, MICROS_P9_RMKDIR, tag, &qid, &ecode);
-        if (st == MICROS_P9_DECODE_RLERROR) {
+        st = p9_decode_rqid(p9_rx_buf, rx_len, P9_RMKDIR, tag, &qid, &ecode);
+        if (st == P9_DECODE_RLERROR) {
             p9_fail_vfs(resp, p9_ecode_to_vfs(ecode));
             return MICROS_VFS_BACKEND_OK;
         }
-        if (st != MICROS_P9_DECODE_OK) {
+        if (st != P9_DECODE_OK) {
             p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
@@ -1153,7 +1153,7 @@ static enum micros_vfs_backend_status p9_handle_create_or_mkdir(
     }
 
     uint32_t open_fid = p9_alloc_fid(vol);
-    if (open_fid == MICROS_P9_NOFID) {
+    if (open_fid == P9_NOFID) {
         resp->result = RAMFS_RESULT_NO_SPACE;
         return MICROS_VFS_BACKEND_OK;
     }
@@ -1164,34 +1164,34 @@ static enum micros_vfs_backend_status p9_handle_create_or_mkdir(
     }
 
     uint16_t tag = p9_next_tag(vol);
-    uint32_t tx_len = micros_p9_encode_tlcreate(
+    uint32_t tx_len = p9_encode_tlcreate(
         p9_tx_buf, vol->msize, tag, open_fid,
-        name, (uint16_t)nlen, MICROS_P9_O_RDWR,
+        name, (uint16_t)nlen, P9_O_RDWR,
         req->mode & RAMFS_MODE_PERMISSIONS, req->gid
     );
     uint32_t rx_len = 0U;
     uint32_t ecode = 0U;
-    struct micros_p9_qid qid;
+    struct p9_qid qid;
     uint32_t iounit = 0U;
-    enum micros_p9_decode_status st;
+    enum p9_decode_status st;
 
     if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
         p9_clunk_fid(vol, io, open_fid);
         p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
         return MICROS_VFS_BACKEND_OK;
     }
-    st = micros_p9_decode_rlopen_or_lcreate(
-        p9_rx_buf, rx_len, MICROS_P9_RLCREATE, tag, &qid, &iounit, &ecode
+    st = p9_decode_rlopen_or_lcreate(
+        p9_rx_buf, rx_len, P9_RLCREATE, tag, &qid, &iounit, &ecode
     );
-    if (st != MICROS_P9_DECODE_OK) {
+    if (st != P9_DECODE_OK) {
         p9_clunk_fid(vol, io, open_fid);
-        p9_fail_vfs(resp, st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
+        p9_fail_vfs(resp, st == P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
         return MICROS_VFS_BACKEND_OK;
     }
 
     /* Obtain a separate unopened walk_fid for metadata/future walks while keeping open_fid as io_fid. */
     uint32_t walk_fid = p9_alloc_fid(vol);
-    if (walk_fid == MICROS_P9_NOFID) {
+    if (walk_fid == P9_NOFID) {
         p9_clunk_fid(vol, io, open_fid);
         resp->result = RAMFS_RESULT_NO_SPACE;
         return MICROS_VFS_BACKEND_OK;
@@ -1202,7 +1202,7 @@ static enum micros_vfs_backend_status p9_handle_create_or_mkdir(
         p9_fail_vfs(resp, r);
         return MICROS_VFS_BACKEND_OK;
     }
-    struct micros_p9_getattr ga;
+    struct p9_getattr ga;
     r = p9_do_getattr(vol, io, walk_fid, &ga);
     if (r != MICROS_VFS_RESULT_OK) {
         p9_clunk_fid(vol, io, open_fid);
@@ -1273,12 +1273,12 @@ static enum micros_vfs_backend_status p9_handle_read_write(
             uint32_t rx_len = 0U;
             uint32_t wrote = 0U;
             uint32_t ecode = 0U;
-            enum micros_p9_decode_status st;
+            enum p9_decode_status st;
 
             if (step > max_chunk) {
                 step = max_chunk;
             }
-            tx_len = micros_p9_encode_twrite(
+            tx_len = p9_encode_twrite(
                 p9_tx_buf, vol->msize, tag, node->io_fid,
                 req->file_offset + done, buf + done, step
             );
@@ -1286,9 +1286,9 @@ static enum micros_vfs_backend_status p9_handle_read_write(
                 p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
                 return MICROS_VFS_BACKEND_OK;
             }
-            st = micros_p9_decode_rwrite(p9_rx_buf, rx_len, tag, &wrote, &ecode);
-            if (st != MICROS_P9_DECODE_OK) {
-                p9_fail_vfs(resp, st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
+            st = p9_decode_rwrite(p9_rx_buf, rx_len, tag, &wrote, &ecode);
+            if (st != P9_DECODE_OK) {
+                p9_fail_vfs(resp, st == P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
                 return MICROS_VFS_BACKEND_OK;
             }
             if (wrote == 0U || wrote > step) {
@@ -1316,23 +1316,23 @@ static enum micros_vfs_backend_status p9_handle_read_write(
         const uint8_t *rdata = NULL;
         uint32_t rcnt = 0U;
         uint32_t ecode = 0U;
-        enum micros_p9_decode_status st;
+        enum p9_decode_status st;
 
         if (step > max_chunk) {
             step = max_chunk;
         }
-        tx_len = micros_p9_encode_tread(
+        tx_len = p9_encode_tread(
             p9_tx_buf, vol->msize, tag, node->io_fid, req->file_offset + done, step
         );
         if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
             p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
-        st = micros_p9_decode_rread_or_rreaddir(
-            p9_rx_buf, rx_len, MICROS_P9_RREAD, tag, &rdata, &rcnt, &ecode
+        st = p9_decode_rread_or_rreaddir(
+            p9_rx_buf, rx_len, P9_RREAD, tag, &rdata, &rcnt, &ecode
         );
-        if (st != MICROS_P9_DECODE_OK) {
-            p9_fail_vfs(resp, st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
+        if (st != P9_DECODE_OK) {
+            p9_fail_vfs(resp, st == P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
         if (rcnt > step) {
@@ -1402,24 +1402,24 @@ static enum micros_vfs_backend_status p9_handle_getdents(
 
     for (uint32_t round = 0U; round < 64U && written + rec_size <= req->count; ++round) {
         uint16_t tag = p9_next_tag(vol);
-        uint32_t tx_len = micros_p9_encode_treaddir(
+        uint32_t tx_len = p9_encode_treaddir(
             p9_tx_buf, vol->msize, tag, node->io_fid, p9_off, max_chunk
         );
         uint32_t rx_len = 0U;
         const uint8_t *ddata = NULL;
         uint32_t dcnt = 0U;
         uint32_t ecode = 0U;
-        enum micros_p9_decode_status st;
+        enum p9_decode_status st;
 
         if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
             p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
-        st = micros_p9_decode_rread_or_rreaddir(
-            p9_rx_buf, rx_len, MICROS_P9_RREADDIR, tag, &ddata, &dcnt, &ecode
+        st = p9_decode_rread_or_rreaddir(
+            p9_rx_buf, rx_len, P9_RREADDIR, tag, &ddata, &dcnt, &ecode
         );
-        if (st != MICROS_P9_DECODE_OK) {
-            p9_fail_vfs(resp, st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
+        if (st != P9_DECODE_OK) {
+            p9_fail_vfs(resp, st == P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
         if (dcnt == 0U) {
@@ -1427,11 +1427,11 @@ static enum micros_vfs_backend_status p9_handle_getdents(
             break;
         }
         uint32_t cur = 0U;
-        struct micros_p9_dirent_view ev;
+        struct p9_dirent_view ev;
         bool parsed_any = false;
         bool out_full = false;
 
-        while (micros_p9_readdir_next(ddata, dcnt, &cur, &ev)) {
+        while (p9_readdir_next(ddata, dcnt, &cur, &ev)) {
             parsed_any = true;
             if (cur_idx < target_idx) {
                 ++cur_idx;
@@ -1522,23 +1522,23 @@ enum micros_vfs_backend_status vfs_9p_call(
             return MICROS_VFS_BACKEND_OK;
         }
         uint16_t tag = p9_next_tag(vol);
-        uint32_t tx_len = micros_p9_encode_tsymlink(
+        uint32_t tx_len = p9_encode_tsymlink(
             p9_tx_buf, vol->msize, tag, parent->walk_fid,
             buf, (uint16_t)(req->length - 1U),
             buf + req->length, (uint16_t)req->count, req->gid
         );
         uint32_t rx_len = 0U;
         uint32_t ecode = 0U;
-        struct micros_p9_qid qid;
-        enum micros_p9_decode_status st;
+        struct p9_qid qid;
+        enum p9_decode_status st;
 
         if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
             p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
-        st = micros_p9_decode_rqid(p9_rx_buf, rx_len, MICROS_P9_RSYMLINK, tag, &qid, &ecode);
-        if (st != MICROS_P9_DECODE_OK) {
-            p9_fail_vfs(resp, st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
+        st = p9_decode_rqid(p9_rx_buf, rx_len, P9_RSYMLINK, tag, &qid, &ecode);
+        if (st != P9_DECODE_OK) {
+            p9_fail_vfs(resp, st == P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
         resp->result = RAMFS_RESULT_OK;
@@ -1557,20 +1557,20 @@ enum micros_vfs_backend_status vfs_9p_call(
             return MICROS_VFS_BACKEND_OK;
         }
         uint16_t tag = p9_next_tag(vol);
-        uint32_t tx_len = micros_p9_encode_treadlink(p9_tx_buf, vol->msize, tag, node->walk_fid);
+        uint32_t tx_len = p9_encode_treadlink(p9_tx_buf, vol->msize, tag, node->walk_fid);
         uint32_t rx_len = 0U;
         const uint8_t *tgt = NULL;
         uint16_t tlen = 0U;
         uint32_t ecode = 0U;
-        enum micros_p9_decode_status st;
+        enum p9_decode_status st;
 
         if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
             p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
-        st = micros_p9_decode_rreadlink(p9_rx_buf, rx_len, tag, &tgt, &tlen, &ecode);
-        if (st != MICROS_P9_DECODE_OK) {
-            p9_fail_vfs(resp, st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
+        st = p9_decode_rreadlink(p9_rx_buf, rx_len, tag, &tgt, &tlen, &ecode);
+        if (st != P9_DECODE_OK) {
+            p9_fail_vfs(resp, st == P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
         if (tlen == 0U) {
@@ -1635,22 +1635,22 @@ enum micros_vfs_backend_status vfs_9p_call(
             return MICROS_VFS_BACKEND_OK;
         }
         uint16_t tag = p9_next_tag(vol);
-        uint32_t tx_len = micros_p9_encode_tunlinkat(
+        uint32_t tx_len = p9_encode_tunlinkat(
             p9_tx_buf, vol->msize, tag, parent->walk_fid,
             name, (uint16_t)(req->length - 1U),
-            is_rmdir ? MICROS_P9_AT_REMOVEDIR : 0U
+            is_rmdir ? P9_AT_REMOVEDIR : 0U
         );
         uint32_t rx_len = 0U;
         uint32_t ecode = 0U;
-        enum micros_p9_decode_status st;
+        enum p9_decode_status st;
 
         if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
             p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
-        st = micros_p9_decode_empty_reply(p9_rx_buf, rx_len, MICROS_P9_RUNLINKAT, tag, &ecode);
-        if (st != MICROS_P9_DECODE_OK) {
-            p9_fail_vfs(resp, st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
+        st = p9_decode_empty_reply(p9_rx_buf, rx_len, P9_RUNLINKAT, tag, &ecode);
+        if (st != P9_DECODE_OK) {
+            p9_fail_vfs(resp, st == P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
         resp->result = RAMFS_RESULT_OK;
@@ -1678,22 +1678,22 @@ enum micros_vfs_backend_status vfs_9p_call(
             return MICROS_VFS_BACKEND_OK;
         }
         uint16_t tag = p9_next_tag(vol);
-        uint32_t tx_len = micros_p9_encode_trenameat(
+        uint32_t tx_len = p9_encode_trenameat(
             p9_tx_buf, vol->msize, tag,
             old_p->walk_fid, buf, (uint16_t)(req->length - 1U),
             new_p->walk_fid, buf + req->length, (uint16_t)(req->count - 1U)
         );
         uint32_t rx_len = 0U;
         uint32_t ecode = 0U;
-        enum micros_p9_decode_status st;
+        enum p9_decode_status st;
 
         if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
             p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
-        st = micros_p9_decode_empty_reply(p9_rx_buf, rx_len, MICROS_P9_RRENAMEAT, tag, &ecode);
-        if (st != MICROS_P9_DECODE_OK) {
-            p9_fail_vfs(resp, st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
+        st = p9_decode_empty_reply(p9_rx_buf, rx_len, P9_RRENAMEAT, tag, &ecode);
+        if (st != P9_DECODE_OK) {
+            p9_fail_vfs(resp, st == P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
         resp->result = RAMFS_RESULT_OK;
@@ -1719,21 +1719,21 @@ enum micros_vfs_backend_status vfs_9p_call(
             return MICROS_VFS_BACKEND_OK;
         }
         uint16_t tag = p9_next_tag(vol);
-        uint32_t tx_len = micros_p9_encode_tlink(
+        uint32_t tx_len = p9_encode_tlink(
             p9_tx_buf, vol->msize, tag, dir->walk_fid, target->walk_fid,
             name, (uint16_t)(req->length - 1U)
         );
         uint32_t rx_len = 0U;
         uint32_t ecode = 0U;
-        enum micros_p9_decode_status st;
+        enum p9_decode_status st;
 
         if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
             p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
-        st = micros_p9_decode_empty_reply(p9_rx_buf, rx_len, MICROS_P9_RLINK, tag, &ecode);
-        if (st != MICROS_P9_DECODE_OK) {
-            p9_fail_vfs(resp, st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
+        st = p9_decode_empty_reply(p9_rx_buf, rx_len, P9_RLINK, tag, &ecode);
+        if (st != P9_DECODE_OK) {
+            p9_fail_vfs(resp, st == P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
         resp->result = RAMFS_RESULT_OK;
@@ -1754,26 +1754,26 @@ enum micros_vfs_backend_status vfs_9p_call(
             resp->result = RAMFS_RESULT_NO_SPACE;
             return MICROS_VFS_BACKEND_OK;
         }
-        struct micros_p9_setattr sa;
+        struct p9_setattr sa;
         vfs_zero_bytes(&sa, sizeof(sa));
-        sa.valid = MICROS_P9_SETATTR_SIZE;
+        sa.valid = P9_SETATTR_SIZE;
         sa.size = req->file_offset;
 
         uint16_t tag = p9_next_tag(vol);
-        uint32_t tx_len = micros_p9_encode_tsetattr(
+        uint32_t tx_len = p9_encode_tsetattr(
             p9_tx_buf, vol->msize, tag, node->walk_fid, &sa
         );
         uint32_t rx_len = 0U;
         uint32_t ecode = 0U;
-        enum micros_p9_decode_status st;
+        enum p9_decode_status st;
 
         if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
             p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
-        st = micros_p9_decode_empty_reply(p9_rx_buf, rx_len, MICROS_P9_RSETATTR, tag, &ecode);
-        if (st != MICROS_P9_DECODE_OK) {
-            p9_fail_vfs(resp, st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
+        st = p9_decode_empty_reply(p9_rx_buf, rx_len, P9_RSETATTR, tag, &ecode);
+        if (st != P9_DECODE_OK) {
+            p9_fail_vfs(resp, st == P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
         node->size = req->file_offset;
@@ -1802,46 +1802,46 @@ enum micros_vfs_backend_status vfs_9p_call(
             p9_fail_vfs(resp, MICROS_VFS_RESULT_READ_ONLY);
             return MICROS_VFS_BACKEND_OK;
         }
-        struct micros_p9_setattr sa;
+        struct p9_setattr sa;
         vfs_zero_bytes(&sa, sizeof(sa));
         if ((req->attr_mask & RAMFS_SETATTR_MODE) != 0U) {
-            sa.valid |= MICROS_P9_SETATTR_MODE;
+            sa.valid |= P9_SETATTR_MODE;
             sa.mode = req->mode & RAMFS_MODE_PERMISSIONS;
         }
         if ((req->attr_mask & RAMFS_SETATTR_UID) != 0U) {
-            sa.valid |= MICROS_P9_SETATTR_UID;
+            sa.valid |= P9_SETATTR_UID;
             sa.uid = req->uid;
         }
         if ((req->attr_mask & RAMFS_SETATTR_GID) != 0U) {
-            sa.valid |= MICROS_P9_SETATTR_GID;
+            sa.valid |= P9_SETATTR_GID;
             sa.gid = req->gid;
         }
         if ((req->attr_mask & RAMFS_SETATTR_ATIME) != 0U) {
-            sa.valid |= MICROS_P9_SETATTR_ATIME | MICROS_P9_SETATTR_ATIME_SET;
+            sa.valid |= P9_SETATTR_ATIME | P9_SETATTR_ATIME_SET;
             sa.atime_sec = req->atime_ns / VFS_9P_NS_PER_SEC;
             sa.atime_nsec = req->atime_ns % VFS_9P_NS_PER_SEC;
         }
         if ((req->attr_mask & RAMFS_SETATTR_MTIME) != 0U) {
-            sa.valid |= MICROS_P9_SETATTR_MTIME | MICROS_P9_SETATTR_MTIME_SET;
+            sa.valid |= P9_SETATTR_MTIME | P9_SETATTR_MTIME_SET;
             sa.mtime_sec = req->mtime_ns / VFS_9P_NS_PER_SEC;
             sa.mtime_nsec = req->mtime_ns % VFS_9P_NS_PER_SEC;
         }
         if (sa.valid != 0U) {
             uint16_t tag = p9_next_tag(vol);
-            uint32_t tx_len = micros_p9_encode_tsetattr(
+            uint32_t tx_len = p9_encode_tsetattr(
                 p9_tx_buf, vol->msize, tag, node->walk_fid, &sa
             );
             uint32_t rx_len = 0U;
             uint32_t ecode = 0U;
-            enum micros_p9_decode_status st;
+            enum p9_decode_status st;
 
             if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
                 p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
                 return MICROS_VFS_BACKEND_OK;
             }
-            st = micros_p9_decode_empty_reply(p9_rx_buf, rx_len, MICROS_P9_RSETATTR, tag, &ecode);
-            if (st != MICROS_P9_DECODE_OK) {
-                p9_fail_vfs(resp, st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
+            st = p9_decode_empty_reply(p9_rx_buf, rx_len, P9_RSETATTR, tag, &ecode);
+            if (st != P9_DECODE_OK) {
+                p9_fail_vfs(resp, st == P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
                 return MICROS_VFS_BACKEND_OK;
             }
         }
@@ -1861,7 +1861,7 @@ enum micros_vfs_backend_status vfs_9p_call(
     case MICROS_VFS_RAMFS_STAT_META: {
         struct micros_vfs_9p_vol *vol = NULL;
         struct micros_vfs_9p_node *node = p9_resolve_node(state, req->node, &vol, NULL);
-        struct micros_p9_getattr ga;
+        struct p9_getattr ga;
         enum micros_vfs_result r;
         uint32_t canon_mode = 0U;
 
@@ -1900,21 +1900,21 @@ enum micros_vfs_backend_status vfs_9p_call(
             return MICROS_VFS_BACKEND_INVARIANT;
         }
         uint16_t tag = p9_next_tag(vol);
-        uint32_t tx_len = micros_p9_encode_tstatfs(
+        uint32_t tx_len = p9_encode_tstatfs(
             p9_tx_buf, vol->msize, tag, vol->nodes[0].walk_fid
         );
         uint32_t rx_len = 0U;
         uint32_t ecode = 0U;
-        struct micros_p9_statfs sf;
-        enum micros_p9_decode_status st;
+        struct p9_statfs sf;
+        enum p9_decode_status st;
 
         if (tx_len == 0U || !p9_rpc(vol, io, tx_len, &rx_len)) {
             p9_fail_vfs(resp, MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
-        st = micros_p9_decode_rstatfs(p9_rx_buf, rx_len, tag, &sf, &ecode);
-        if (st != MICROS_P9_DECODE_OK) {
-            p9_fail_vfs(resp, st == MICROS_P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
+        st = p9_decode_rstatfs(p9_rx_buf, rx_len, tag, &sf, &ecode);
+        if (st != P9_DECODE_OK) {
+            p9_fail_vfs(resp, st == P9_DECODE_RLERROR ? p9_ecode_to_vfs(ecode) : MICROS_VFS_RESULT_IO);
             return MICROS_VFS_BACKEND_OK;
         }
         uint32_t bsize = sf.bsize != 0U ? sf.bsize : 4096U;

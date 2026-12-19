@@ -111,8 +111,8 @@ static bool rt_source_reserved_by_tty(void *ctx, uint32_t source)
     }
     tty = micros_tty_handoff_runtime_state();
     return tty != NULL
-        && tty->service_id == MICROS_TTY_SERVICE_ID
-        && tty->handoff.console_phase != MICROS_TTY_CONSOLE_PANIC;
+        && tty->service_id == TTY_SERVICE_ID
+        && tty->handoff.console_phase != TTY_CONSOLE_PANIC;
 }
 
 static bool rt_hart_is_online(uint64_t hart_id)
@@ -244,7 +244,7 @@ void micros_irq_runtime_dispatch_external(
         return;
     }
     if (!micros_plic_claim_on_hart((uint64_t)hart->hardware_id, &source)) {
-        (void)micros_tty_interrupt_dispatch_claimed(hart, frame, UINT32_MAX);
+        (void)tty_interrupt_dispatch_claimed(hart, frame, UINT32_MAX);
         return;
     }
     if (source == 0) {
@@ -269,7 +269,7 @@ void micros_irq_runtime_dispatch_external(
         }
         return;
     }
-    (void)micros_tty_interrupt_dispatch_claimed(hart, frame, source);
+    (void)tty_interrupt_dispatch_claimed(hart, frame, source);
 }
 
 bool micros_irq_runtime_detach_endpoint(micros_endpoint_t endpoint)

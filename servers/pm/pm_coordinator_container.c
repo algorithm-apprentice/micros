@@ -123,7 +123,7 @@ static enum micros_pm_coordinator_error sync_proc_to_vfs(
     uint8_t synced_mnt = (uint8_t)(vfs_res.output[0] & UINT64_C(0xff));
     uint8_t synced_net = (uint8_t)((vfs_res.output[0] >> 8) & UINT64_C(0xff));
 
-    if (synced_mnt < MICROS_MNT_NS_CAPACITY) {
+    if (synced_mnt < MNT_NS_CAPACITY) {
         cp->mnt_ns = synced_mnt;
     }
     if (synced_net < NET_NS_CAPACITY) {
@@ -139,7 +139,7 @@ static enum micros_pm_coordinator_error sync_hostname_to_vfs(
     uint8_t uts_id
 )
 {
-    if (backend == NULL || backend->call == NULL || uts_id >= MICROS_UTS_NS_CAPACITY) {
+    if (backend == NULL || backend->call == NULL || uts_id >= UTS_NS_CAPACITY) {
         return MICROS_PM_COORDINATOR_OK;
     }
     const char *hn = coordinator->table->uts_ns[uts_id].hostname;
@@ -183,7 +183,7 @@ static enum micros_pm_coordinator_error sync_cgroup_to_vfs(
     uint8_t cg_id
 )
 {
-    if (backend == NULL || backend->call == NULL || cg_id == 0U || cg_id >= MICROS_CGROUP_CAPACITY) {
+    if (backend == NULL || backend->call == NULL || cg_id == 0U || cg_id >= CGROUP_CAPACITY) {
         return MICROS_PM_COORDINATOR_OK;
     }
     const struct micros_pm_cgroup *cg = &coordinator->table->cgroups[cg_id];
@@ -303,7 +303,7 @@ enum micros_pm_coordinator_error pm_container_sync_proc_before_activate(
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
-    if (mnt_ns_out != NULL && (vfs_res.output[0] & UINT64_C(0xff)) < MICROS_MNT_NS_CAPACITY) {
+    if (mnt_ns_out != NULL && (vfs_res.output[0] & UINT64_C(0xff)) < MNT_NS_CAPACITY) {
         *mnt_ns_out = (uint8_t)(vfs_res.output[0] & UINT64_C(0xff));
     }
     if (net_ns_out != NULL
@@ -340,7 +340,7 @@ enum micros_pm_coordinator_error pm_container_sync_child_peers(
             return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
         }
         if (backend != NULL && backend->set_priority != NULL
-            && table->cgroups[cp->cgroup_id].cpu_weight != MICROS_CGROUP_CPU_WEIGHT_DEFAULT) {
+            && table->cgroups[cp->cgroup_id].cpu_weight != CGROUP_CPU_WEIGHT_DEFAULT) {
             (void)backend->set_priority(
                 backend_context, rec->endpoint, pm_container_effective_priority(table, child_slot)
             );
@@ -356,7 +356,7 @@ enum micros_pm_coordinator_error pm_container_sync_cgroup_vfs(
     uint8_t cgroup_id
 )
 {
-    if (cgroup_id == 0U || cgroup_id >= MICROS_CGROUP_CAPACITY) {
+    if (cgroup_id == 0U || cgroup_id >= CGROUP_CAPACITY) {
         return MICROS_PM_COORDINATOR_OK;
     }
     return sync_cgroup_to_vfs(coordinator, backend, backend_context, cgroup_id);
@@ -369,7 +369,7 @@ enum micros_pm_coordinator_error pm_container_sync_uts_vfs(
     uint8_t uts_id
 )
 {
-    if (uts_id == 0U || uts_id >= MICROS_UTS_NS_CAPACITY) {
+    if (uts_id == 0U || uts_id >= UTS_NS_CAPACITY) {
         return MICROS_PM_COORDINATOR_OK;
     }
     return sync_hostname_to_vfs(coordinator, backend, backend_context, uts_id);
@@ -387,7 +387,7 @@ enum micros_pm_coordinator_error pm_container_on_process_exit(
 {
     struct micros_pm_table *table = coordinator->table;
 
-    if (exited_cgroup_id < MICROS_CGROUP_CAPACITY) {
+    if (exited_cgroup_id < CGROUP_CAPACITY) {
         struct micros_pm_cgroup *cg = &table->cgroups[exited_cgroup_id];
 
         if (UINT64_MAX - cg->cpu_usage_ns < cpu_usage_ns) {
@@ -404,7 +404,7 @@ enum micros_pm_coordinator_error pm_container_on_process_exit(
             }
         }
     }
-    if (was_ns_init && exited_pid_ns != 0U && exited_pid_ns < MICROS_PID_NS_CAPACITY) {
+    if (was_ns_init && exited_pid_ns != 0U && exited_pid_ns < PID_NS_CAPACITY) {
         uint16_t slots[MICROS_PM_PROCESS_CAPACITY];
         uint32_t gens[MICROS_PM_PROCESS_CAPACITY];
         size_t count = 0U;
@@ -442,7 +442,7 @@ enum micros_pm_coordinator_error pm_container_on_process_exit(
 
 static bool hostname_bytes_are_valid(const char *buf, size_t len)
 {
-    if (len == 0U || len >= MICROS_UTS_HOSTNAME_MAX) {
+    if (len == 0U || len >= UTS_HOSTNAME_MAX) {
         return false;
     }
     for (size_t i = 0U; i < len; ++i) {
@@ -484,7 +484,7 @@ static bool find_cgroup_by_name(
     uint8_t *id_out
 )
 {
-    for (uint8_t i = 0U; i < MICROS_CGROUP_CAPACITY; ++i) {
+    for (uint8_t i = 0U; i < CGROUP_CAPACITY; ++i) {
         if (table->cgroups[i].in_use != 0U
             && str_eq_bounded(table->cgroups[i].name, name, MICROS_CGROUP_NAME_MAX)) {
             *id_out = i;
@@ -504,13 +504,13 @@ uint8_t pm_container_effective_priority(
     }
     int32_t nice_eff = (int32_t)table->records[slot].nice_value;
     uint8_t cg = table->container[slot].cgroup_id;
-    uint32_t weight = (cg < MICROS_CGROUP_CAPACITY && table->cgroups[cg].in_use != 0U)
-        ? table->cgroups[cg].cpu_weight : MICROS_CGROUP_CPU_WEIGHT_DEFAULT;
+    uint32_t weight = (cg < CGROUP_CAPACITY && table->cgroups[cg].in_use != 0U)
+        ? table->cgroups[cg].cpu_weight : CGROUP_CPU_WEIGHT_DEFAULT;
 
-    if (weight < MICROS_CGROUP_CPU_WEIGHT_DEFAULT && weight >= MICROS_CGROUP_CPU_WEIGHT_MIN) {
-        nice_eff += (int32_t)(((MICROS_CGROUP_CPU_WEIGHT_DEFAULT - weight) * 19U + 98U) / 99U);
-    } else if (weight > MICROS_CGROUP_CPU_WEIGHT_DEFAULT && weight <= MICROS_CGROUP_CPU_WEIGHT_MAX) {
-        nice_eff -= (int32_t)(((weight - MICROS_CGROUP_CPU_WEIGHT_DEFAULT) * 10U + 9899U) / 9900U);
+    if (weight < CGROUP_CPU_WEIGHT_DEFAULT && weight >= CGROUP_CPU_WEIGHT_MIN) {
+        nice_eff += (int32_t)(((CGROUP_CPU_WEIGHT_DEFAULT - weight) * 19U + 98U) / 99U);
+    } else if (weight > CGROUP_CPU_WEIGHT_DEFAULT && weight <= CGROUP_CPU_WEIGHT_MAX) {
+        nice_eff -= (int32_t)(((weight - CGROUP_CPU_WEIGHT_DEFAULT) * 10U + 9899U) / 9900U);
     }
     if (nice_eff < MICROS_PM_NICE_MIN) {
         nice_eff = MICROS_PM_NICE_MIN;
@@ -597,9 +597,9 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
                 build_container_reply(MICROS_PM_RESULT_STATE, 0U, 0U, 0U, &response->message);
                 return MICROS_PM_COORDINATOR_OK;
             }
-            char hbuf[MICROS_UTS_HOSTNAME_MAX];
+            char hbuf[UTS_HOSTNAME_MAX];
             pm_common_zero_bytes(hbuf, sizeof(hbuf));
-            for (size_t i = 0U; i < MICROS_UTS_HOSTNAME_MAX - 1U; ++i) {
+            for (size_t i = 0U; i < UTS_HOSTNAME_MAX - 1U; ++i) {
                 hbuf[i] = table->uts_ns[cp->uts_ns].hostname[i];
                 if (hbuf[i] == '\0') {
                     break;
@@ -625,7 +625,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
     }
 
     if (sub_op == MICROS_PM_CONTAINER_CGROUP_QUERY) {
-        static struct micros_cgroup_snapshot snap;
+        static struct cgroup_snapshot snap;
 
         if (backend == NULL || backend->grant_copy_to == NULL) {
             build_container_reply(MICROS_PM_RESULT_STATE, 0U, 0U, 0U, &response->message);
@@ -633,7 +633,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
         }
         pm_common_zero_bytes(&snap, sizeof(snap));
 
-        for (uint8_t i = 0U; i < MICROS_CGROUP_CAPACITY; ++i) {
+        for (uint8_t i = 0U; i < CGROUP_CAPACITY; ++i) {
             const struct micros_pm_cgroup *cg = &table->cgroups[i];
 
             if (cg->in_use == 0U) {
@@ -659,7 +659,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
                         ? UINT64_MAX : (live_cpu_ns + add);
                 }
             }
-            struct micros_cgroup_stat_entry *e = &snap.entries[snap.count++];
+            struct cgroup_stat_entry *e = &snap.entries[snap.count++];
             e->in_use = 1U;
             e->id = i;
             e->pids_current = cg->pids_current;
@@ -696,32 +696,32 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
     }
 
     if (sub_op == MICROS_PM_CONTAINER_UNSHARE) {
-        uint8_t new_uts = MICROS_UTS_NS_CAPACITY;
-        uint8_t new_pid = MICROS_PID_NS_CAPACITY;
+        uint8_t new_uts = UTS_NS_CAPACITY;
+        uint8_t new_pid = PID_NS_CAPACITY;
         uint8_t new_mnt = cp->mnt_ns;
         uint8_t new_net = cp->net_ns;
 
         /* Pre-allocate check for UTS and PID slots before touching VFS so failure is atomic. */
         if ((arg0 & MICROS_CLONE_NEWUTS) != 0U) {
-            for (uint8_t i = 1U; i < MICROS_UTS_NS_CAPACITY; ++i) {
+            for (uint8_t i = 1U; i < UTS_NS_CAPACITY; ++i) {
                 if (table->uts_ns[i].in_use == 0U) {
                     new_uts = i;
                     break;
                 }
             }
-            if (new_uts >= MICROS_UTS_NS_CAPACITY) {
+            if (new_uts >= UTS_NS_CAPACITY) {
                 build_container_reply(MICROS_PM_RESULT_NO_SPACE, 0U, 0U, 0U, &response->message);
                 return MICROS_PM_COORDINATOR_OK;
             }
         }
         if ((arg0 & MICROS_CLONE_NEWPID) != 0U) {
-            for (uint8_t i = 1U; i < MICROS_PID_NS_CAPACITY; ++i) {
+            for (uint8_t i = 1U; i < PID_NS_CAPACITY; ++i) {
                 if (table->pid_ns[i].in_use == 0U) {
                     new_pid = i;
                     break;
                 }
             }
-            if (new_pid >= MICROS_PID_NS_CAPACITY) {
+            if (new_pid >= PID_NS_CAPACITY) {
                 build_container_reply(MICROS_PM_RESULT_NO_SPACE, 0U, 0U, 0U, &response->message);
                 return MICROS_PM_COORDINATOR_OK;
             }
@@ -765,13 +765,13 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
                 uint8_t m = (uint8_t)(vfs_res.output[0] & UINT64_C(0xff));
                 uint8_t n = (uint8_t)((vfs_res.output[0] >> 8) & UINT64_C(0xff));
 
-                if (m >= MICROS_MNT_NS_CAPACITY || n >= NET_NS_CAPACITY) {
+                if (m >= MNT_NS_CAPACITY || n >= NET_NS_CAPACITY) {
                     return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
                 }
                 new_mnt = m;
                 new_net = n;
             } else if (want_mnt) {
-                if (vfs_res.output[0] >= MICROS_MNT_NS_CAPACITY) {
+                if (vfs_res.output[0] >= MNT_NS_CAPACITY) {
                     return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
                 }
                 new_mnt = (uint8_t)vfs_res.output[0];
@@ -843,7 +843,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
             return MICROS_PM_COORDINATOR_OK;
         }
         if (arg0 == MICROS_CLONE_NEWUTS) {
-            if (arg1 >= MICROS_UTS_NS_CAPACITY || table->uts_ns[arg1].in_use == 0U) {
+            if (arg1 >= UTS_NS_CAPACITY || table->uts_ns[arg1].in_use == 0U) {
                 build_container_reply(MICROS_PM_RESULT_NOT_FOUND, 0U, 0U, 0U, &response->message);
                 return MICROS_PM_COORDINATOR_OK;
             }
@@ -871,7 +871,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
                 }
             }
         } else if (arg0 == MICROS_CLONE_NEWPID) {
-            if (arg1 >= MICROS_PID_NS_CAPACITY || table->pid_ns[arg1].in_use == 0U) {
+            if (arg1 >= PID_NS_CAPACITY || table->pid_ns[arg1].in_use == 0U) {
                 build_container_reply(MICROS_PM_RESULT_NOT_FOUND, 0U, 0U, 0U, &response->message);
                 return MICROS_PM_COORDINATOR_OK;
             }
@@ -893,7 +893,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
                 }
             }
         } else if (arg0 == MICROS_CLONE_NEWNS) {
-            if (arg1 >= MICROS_MNT_NS_CAPACITY) {
+            if (arg1 >= MNT_NS_CAPACITY) {
                 build_container_reply(MICROS_PM_RESULT_NOT_FOUND, 0U, 0U, 0U, &response->message);
                 return MICROS_PM_COORDINATOR_OK;
             }
@@ -967,7 +967,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
             build_container_reply(MICROS_PM_RESULT_STATE, 0U, 0U, 0U, &response->message);
             return MICROS_PM_COORDINATOR_OK;
         }
-        char hbuf[MICROS_UTS_HOSTNAME_MAX];
+        char hbuf[UTS_HOSTNAME_MAX];
         pm_common_zero_bytes(hbuf, sizeof(hbuf));
         micros_runtime_result_t st = backend->grant_copy_from(
             backend_context, proc->endpoint, (micros_grant_t)arg0, 0U,
@@ -1033,14 +1033,14 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
                 build_container_reply(MICROS_PM_RESULT_BUSY, 0U, 0U, 0U, &response->message);
                 return MICROS_PM_COORDINATOR_OK;
             }
-            uint8_t new_id = MICROS_CGROUP_CAPACITY;
-            for (uint8_t i = 1U; i < MICROS_CGROUP_CAPACITY; ++i) {
+            uint8_t new_id = CGROUP_CAPACITY;
+            for (uint8_t i = 1U; i < CGROUP_CAPACITY; ++i) {
                 if (table->cgroups[i].in_use == 0U) {
                     new_id = i;
                     break;
                 }
             }
-            if (new_id >= MICROS_CGROUP_CAPACITY) {
+            if (new_id >= CGROUP_CAPACITY) {
                 build_container_reply(MICROS_PM_RESULT_NO_SPACE, 0U, 0U, 0U, &response->message);
                 return MICROS_PM_COORDINATOR_OK;
             }
@@ -1048,7 +1048,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
             pm_common_zero_bytes(cg, sizeof(*cg));
             cg->in_use = 1U;
             cg->id = new_id;
-            cg->cpu_weight = MICROS_CGROUP_CPU_WEIGHT_DEFAULT;
+            cg->cpu_weight = CGROUP_CPU_WEIGHT_DEFAULT;
             for (size_t i = 0U; i < arg1; ++i) {
                 cg->name[i] = name_buf[i];
             }
@@ -1147,7 +1147,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
             build_container_reply(MICROS_PM_RESULT_STATE, 0U, 0U, 0U, &response->message);
             return MICROS_PM_COORDINATOR_OK;
         }
-        struct micros_cgroup_limit_wire wire;
+        struct cgroup_limit_wire wire;
         pm_common_zero_bytes(&wire, sizeof(wire));
         micros_runtime_result_t st = backend->grant_copy_from(
             backend_context, proc->endpoint, (micros_grant_t)arg0, 0U,
@@ -1198,8 +1198,8 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
             }
             cg->memory_max_bytes = pages * UINT64_C(4096);
         } else if (wire.limit_kind == MICROS_CGROUP_LIMIT_CPU_WEIGHT) {
-            if (wire.value < MICROS_CGROUP_CPU_WEIGHT_MIN
-                || wire.value > MICROS_CGROUP_CPU_WEIGHT_MAX) {
+            if (wire.value < CGROUP_CPU_WEIGHT_MIN
+                || wire.value > CGROUP_CPU_WEIGHT_MAX) {
                 build_container_reply(MICROS_PM_RESULT_MALFORMED, 0U, 0U, 0U, &response->message);
                 return MICROS_PM_COORDINATOR_OK;
             }

@@ -411,10 +411,10 @@ static bool init_sh(struct storage_harness *h)
     struct raw_slice s1_fat = {.base = h->disk1 + PART1_START * 512U, .len = PART1_SECS * 512U};
     struct raw_slice s1_e2 = {.base = h->disk1 + PART2_START * 512U, .len = PART2_SECS * 512U};
 
-    CHECK(micros_fat32_format(PART1_SECS, 1U, "GPTFAT", 0x11223344U, slice_write_sec, &s0_fat, NULL));
-    CHECK(micros_ext2_format(PART2_SECS * 512U, 1024U, "GPTE2", NULL, 1700000000U, slice_write_blk, &s0_e2, NULL));
-    CHECK(micros_fat32_format(PART1_SECS, 1U, "MBRFAT", 0x55667788U, slice_write_sec, &s1_fat, NULL));
-    CHECK(micros_ext2_format(PART2_SECS * 512U, 1024U, "MBRE2", NULL, 1700000000U, slice_write_blk, &s1_e2, NULL));
+    CHECK(fat32_format(PART1_SECS, 1U, "GPTFAT", 0x11223344U, slice_write_sec, &s0_fat, NULL));
+    CHECK(ext2_format(PART2_SECS * 512U, 1024U, "GPTE2", NULL, 1700000000U, slice_write_blk, &s0_e2, NULL));
+    CHECK(fat32_format(PART1_SECS, 1U, "MBRFAT", 0x55667788U, slice_write_sec, &s1_fat, NULL));
+    CHECK(ext2_format(PART2_SECS * 512U, 1024U, "MBRE2", NULL, 1700000000U, slice_write_blk, &s1_e2, NULL));
 
     CHECK(vfs_core_test_initialize_full(&h->vfs));
     h->io = h->vfs.fixture.io;
@@ -519,16 +519,16 @@ static bool test_multidisk_vfat_and_ext2_full_lifecycle(void)
     CHECK(path_op(&h, MICROS_VFS_MESSAGE_UMOUNT, "/mfat", 0U, 0U, &act) && act.result == MICROS_VFS_RESULT_OK);
     {
         const uint8_t *p1 = h.disk0 + PART1_START * 512U;
-        struct micros_fat32_bpb bpb;
-        struct micros_fat32_fsinfo fsi;
+        struct fat32_bpb bpb;
+        struct fat32_fsinfo fsi;
 
-        CHECK(micros_fat32_parse_bpb(p1, PART1_SECS, &bpb));
+        CHECK(fat32_parse_bpb(p1, PART1_SECS, &bpb));
         CHECK(memcmp(
             p1 + (size_t)bpb.reserved_sectors * 512U,
             p1 + (size_t)(bpb.reserved_sectors + bpb.fat_sectors) * 512U,
             (size_t)bpb.fat_sectors * 512U
         ) == 0);
-        CHECK(micros_fat32_parse_fsinfo(p1 + 512U, &fsi));
+        CHECK(fat32_parse_fsinfo(p1 + 512U, &fsi));
         CHECK(fsi.free_count < bpb.data_clusters - 1U);
     }
 
@@ -558,7 +558,7 @@ static bool test_multidisk_vfat_and_ext2_full_lifecycle(void)
           && act.result == MICROS_VFS_RESULT_OK);
     const char *slow_tgt =
         "dirB/./././././././././././././././././././././././././././././././././hard.bin";
-    CHECK(strlen(slow_tgt) > MICROS_EXT2_FAST_SYMLINK_MAX);
+    CHECK(strlen(slow_tgt) > EXT2_FAST_SYMLINK_MAX);
     CHECK(two_path_op(&h, MICROS_VFS_MESSAGE_SYMLINK, slow_tgt, "/mext/slow.lnk", &act)
           && act.result == MICROS_VFS_RESULT_OK);
 
@@ -1068,7 +1068,7 @@ static bool test_review_regressions(void)
             }
         }
         CHECK(c_clus >= 2U);
-        const struct micros_fat32_bpb *bpb = &h.vfs.state.vfat_vols[0].bpb;
+        const struct fat32_bpb *bpb = &h.vfs.state.vfat_vols[0].bpb;
         uint8_t *p1 = h.disk0 + PART1_START * 512U;
         put32(p1 + (size_t)bpb->reserved_sectors * 512U + (size_t)c_clus * 4U, c_clus);
         put32(p1 + (size_t)(bpb->reserved_sectors + bpb->fat_sectors) * 512U + (size_t)c_clus * 4U, c_clus);
@@ -1076,9 +1076,9 @@ static bool test_review_regressions(void)
               && mres == MICROS_VFS_RESULT_IO);
         CHECK(ftruncate_fd(&h, cfd, 2048, &mres) && mres == MICROS_VFS_RESULT_IO);
         /* Restore EOC so clean unmount succeeds */
-        put32(p1 + (size_t)bpb->reserved_sectors * 512U + (size_t)c_clus * 4U, MICROS_FAT32_CLUSTER_EOC);
+        put32(p1 + (size_t)bpb->reserved_sectors * 512U + (size_t)c_clus * 4U, FAT32_CLUSTER_EOC);
         put32(p1 + (size_t)(bpb->reserved_sectors + bpb->fat_sectors) * 512U + (size_t)c_clus * 4U,
-              MICROS_FAT32_CLUSTER_EOC);
+              FAT32_CLUSTER_EOC);
         CHECK(close_fd(&h, cfd));
     }
 
@@ -1087,10 +1087,10 @@ static bool test_review_regressions(void)
     CHECK(mount_fs(&h, "ext2", "/dev/vdb2", "/mext", 0U, &mres) && mres == MICROS_VFS_RESULT_OK);
     {
         /* While mounted RW: VALID_FS cleared, ERROR_FS NOT set! */
-        const uint8_t *sb_raw = h.disk0 + PART2_START * 512U + MICROS_EXT2_SUPER_OFFSET;
+        const uint8_t *sb_raw = h.disk0 + PART2_START * 512U + EXT2_SUPER_OFFSET;
         uint16_t st_rw = (uint16_t)((uint16_t)sb_raw[58U] | ((uint16_t)sb_raw[59U] << 8));
-        CHECK((st_rw & MICROS_EXT2_VALID_FS) == 0U);
-        CHECK((st_rw & MICROS_EXT2_ERROR_FS) == 0U);
+        CHECK((st_rw & EXT2_VALID_FS) == 0U);
+        CHECK((st_rw & EXT2_ERROR_FS) == 0U);
     }
 
     /* Finding 3 (ext2): create/mkdir inside unlinked-while-open directory MUST fail ENOENT */
@@ -1151,27 +1151,27 @@ static bool test_review_regressions(void)
           && act.result == MICROS_VFS_RESULT_OK);
     {
         /* Clean unmount MUST restore VALID_FS */
-        const uint8_t *sb_raw = h.disk0 + PART2_START * 512U + MICROS_EXT2_SUPER_OFFSET;
+        const uint8_t *sb_raw = h.disk0 + PART2_START * 512U + EXT2_SUPER_OFFSET;
         uint16_t st_clean = (uint16_t)((uint16_t)sb_raw[58U] | ((uint16_t)sb_raw[59U] << 8));
-        CHECK((st_clean & MICROS_EXT2_VALID_FS) != 0U && (st_clean & MICROS_EXT2_ERROR_FS) == 0U);
+        CHECK((st_clean & EXT2_VALID_FS) != 0U && (st_clean & EXT2_ERROR_FS) == 0U);
     }
     CHECK(run_e2fsck_slice(h.disk0 + PART2_START * 512U, PART2_SECS * 512U));
 
     /* Finding 9: pre-existing EXT2_ERROR_FS MUST be preserved across RW mount + unmount */
     {
-        uint8_t *sb_raw = h.disk0 + PART2_START * 512U + MICROS_EXT2_SUPER_OFFSET;
-        sb_raw[58U] = (uint8_t)(MICROS_EXT2_ERROR_FS & 0xffU);
+        uint8_t *sb_raw = h.disk0 + PART2_START * 512U + EXT2_SUPER_OFFSET;
+        sb_raw[58U] = (uint8_t)(EXT2_ERROR_FS & 0xffU);
         sb_raw[59U] = 0U;
         CHECK(mount_fs(&h, "ext2", "/dev/vdb2", "/mext", 0U, &mres) && mres == MICROS_VFS_RESULT_OK);
         CHECK(path_op(&h, MICROS_VFS_MESSAGE_UMOUNT, "/mext", 0U, 0U, &act)
               && act.result == MICROS_VFS_RESULT_OK);
         uint16_t st_after = (uint16_t)((uint16_t)sb_raw[58U] | ((uint16_t)sb_raw[59U] << 8));
-        CHECK((st_after & MICROS_EXT2_ERROR_FS) != 0U && (st_after & MICROS_EXT2_VALID_FS) == 0U);
+        CHECK((st_after & EXT2_ERROR_FS) != 0U && (st_after & EXT2_VALID_FS) == 0U);
     }
 
     /* Finding 11: unknown incompat feature MUST fail with NOT_SUPPORTED (ENOTSUP) */
     {
-        uint8_t *sb_raw = h.disk0 + PART2_START * 512U + MICROS_EXT2_SUPER_OFFSET;
+        uint8_t *sb_raw = h.disk0 + PART2_START * 512U + EXT2_SUPER_OFFSET;
         uint8_t orig96 = sb_raw[96U];
         sb_raw[96U] |= 0x40U;
         CHECK(mount_fs(&h, "ext2", "/dev/vdb2", "/mext", 0U, &mres)

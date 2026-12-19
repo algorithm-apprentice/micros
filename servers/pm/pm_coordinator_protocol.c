@@ -358,7 +358,7 @@ static bool vfs_success_output_is_valid(
         uint64_t hi = (result->output[0] >> 8) & UINT64_C(0xff);
 
         return (result->output[0] >> 16) == 0U
-            && lo < MICROS_MNT_NS_CAPACITY
+            && lo < MNT_NS_CAPACITY
             && hi < NET_NS_CAPACITY
             && outputs_are_zero(result->output, 1);
     }
@@ -372,7 +372,7 @@ static bool vfs_success_output_is_valid(
     if (command == MICROS_VFS_CONTROL_PTY_JOB) {
         return (result->output[0] != 0 || result->output[1] == 0)
             && (result->output[2] == 0 || (result->output[1] != 0
-                && (result->output[2] & ~MICROS_TTY_EVENT_SIGNAL_MASK) == 0))
+                && (result->output[2] & ~TTY_EVENT_SIGNAL_MASK) == 0))
             && result->output[3] == 0;
     }
     if (command == MICROS_VFS_CONTROL_CHECK_TTY) {

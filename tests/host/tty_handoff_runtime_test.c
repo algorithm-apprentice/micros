@@ -8,15 +8,15 @@ struct tty_handoff_runtime_case {
     struct micros_endpoint_registry registry;
     struct micros_kernel_objects objects;
     struct micros_syscall_context context;
-    struct micros_tty_handoff mapped;
-    struct micros_tty_handoff begin;
-    struct micros_tty_handoff released;
-    struct micros_tty_handoff committed;
-    struct micros_tty_handoff claimed;
-    struct micros_tty_handoff completed;
-    struct micros_tty_handoff ready;
-    struct micros_tty_device_authority authority;
-    struct micros_tty_device_authority authority_sentinel;
+    struct tty_handoff mapped;
+    struct tty_handoff begin;
+    struct tty_handoff released;
+    struct tty_handoff committed;
+    struct tty_handoff claimed;
+    struct tty_handoff completed;
+    struct tty_handoff ready;
+    struct tty_device_authority authority;
+    struct tty_device_authority authority_sentinel;
     struct micros_tty_handoff_runtime_state unexpected_state;
     struct micros_tty_handoff_runtime_state *runtime;
 };
@@ -32,7 +32,7 @@ static void tty_handoff_test_seed_runtime_records(
 {
     *work->binding = (struct micros_bootstrap_binding){
         .manifest_index = 0,
-        .service_id = MICROS_TTY_SERVICE_ID,
+        .service_id = TTY_SERVICE_ID,
         .process = process,
         .thread = thread,
         .root = root,
@@ -42,9 +42,9 @@ static void tty_handoff_test_seed_runtime_records(
         .scheduler_quantum_counter_ticks = 100,
     };
     *work->entry = (struct micros_bootstrap_manifest_entry){
-        .service_id = MICROS_TTY_SERVICE_ID,
+        .service_id = TTY_SERVICE_ID,
         .image_id = 104,
-        .process_slot = MICROS_TTY_PROCESS_SLOT,
+        .process_slot = TTY_PROCESS_SLOT,
         .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
         .role_flags = MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER,
         .device_base = MICROS_TTY_UART_PHYSICAL_BASE,
@@ -53,12 +53,12 @@ static void tty_handoff_test_seed_runtime_records(
     };
     work->bootstrap.entry_count = 1;
     work->bootstrap.phase = MICROS_BOOTSTRAP_PHASE_RUNNING;
-    work->bootstrap.binding_slots[MICROS_TTY_SERVICE_ID] = 1;
-    work->bootstrap.plan.console_service_id = MICROS_TTY_SERVICE_ID;
+    work->bootstrap.binding_slots[TTY_SERVICE_ID] = 1;
+    work->bootstrap.plan.console_service_id = TTY_SERVICE_ID;
     work->bootstrap.transitions.entry_count = 1;
-    work->bootstrap.transitions.service_slots[MICROS_TTY_SERVICE_ID] = 1;
+    work->bootstrap.transitions.service_slots[TTY_SERVICE_ID] = 1;
     *work->transition = (struct micros_bootstrap_runtime_entry){
-        .service_id = MICROS_TTY_SERVICE_ID,
+        .service_id = TTY_SERVICE_ID,
         .state = MICROS_BOOTSTRAP_SERVICE_PREPARED,
         .endpoint_state = MICROS_BOOTSTRAP_ENDPOINT_RESERVED,
     };
@@ -92,51 +92,51 @@ static bool tty_handoff_test_check_initial_runtime_authority(
 {
     work->bootstrap.plan.console_service_id = 0;
     EXPECT_TRUE(
-        micros_tty_control_syscall_authority_resolve(
+        tty_control_syscall_authority_resolve(
             NULL,
             &work->bootstrap,
             &work->registry,
             &work->objects,
             &work->context
-        ) == MICROS_TTY_CONTROL_AUTHORITY_UNAUTHORIZED
+        ) == TTY_CONTROL_AUTHORITY_UNAUTHORIZED
     );
     EXPECT_TRUE(
-        micros_tty_control_syscall_authority_resolve(
+        tty_control_syscall_authority_resolve(
             &work->unexpected_state,
             &work->bootstrap,
             &work->registry,
             &work->objects,
             &work->context
-        ) == MICROS_TTY_CONTROL_AUTHORITY_INVARIANT
+        ) == TTY_CONTROL_AUTHORITY_INVARIANT
     );
-    work->bootstrap.plan.console_service_id = MICROS_TTY_SERVICE_ID;
+    work->bootstrap.plan.console_service_id = TTY_SERVICE_ID;
     EXPECT_TRUE(
-        micros_tty_control_syscall_authority_resolve(
+        tty_control_syscall_authority_resolve(
             NULL,
             &work->bootstrap,
             &work->registry,
             &work->objects,
             &work->context
-        ) == MICROS_TTY_CONTROL_AUTHORITY_INVARIANT
+        ) == TTY_CONTROL_AUTHORITY_INVARIANT
     );
 
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_reset()
-            == MICROS_TTY_HANDOFF_OK
-        && micros_tty_handoff_runtime_prepare(work->binding, work->entry)
-            == MICROS_TTY_HANDOFF_OK
-        && micros_tty_handoff_runtime_bind_bootstrap(&work->bootstrap)
-            == MICROS_TTY_HANDOFF_OK
+        tty_handoff_runtime_reset()
+            == TTY_HANDOFF_OK
+        && tty_handoff_runtime_prepare(work->binding, work->entry)
+            == TTY_HANDOFF_OK
+        && tty_handoff_runtime_bind_bootstrap(&work->bootstrap)
+            == TTY_HANDOFF_OK
         && micros_tty_handoff_runtime_validate(
             &work->bootstrap,
             &work->registry,
             &work->objects
-        ) == MICROS_TTY_HANDOFF_OK
-        && micros_tty_handoff_runtime_device_authority(
+        ) == TTY_HANDOFF_OK
+        && tty_handoff_runtime_device_authority(
             &work->registry,
             &work->objects,
             &work->authority
-        ) == MICROS_TTY_DEVICE_AUTHORITY_NONE
+        ) == TTY_DEVICE_AUTHORITY_NONE
     );
     fixture->runtime_process.privilege_profile =
         MICROS_PRIVILEGE_PROFILE_TTY;
@@ -145,7 +145,7 @@ static bool tty_handoff_test_check_initial_runtime_authority(
             &work->bootstrap,
             &work->registry,
             &work->objects
-        ) == MICROS_TTY_HANDOFF_ERROR_INVARIANT
+        ) == TTY_HANDOFF_ERROR_INVARIANT
     );
     fixture->runtime_process.privilege_profile = 0;
     return true;
@@ -158,67 +158,67 @@ static bool tty_handoff_test_begin_and_map_runtime(
     const uint64_t root
 )
 {
-    work->runtime = micros_tty_handoff_runtime_authoritative_state();
+    work->runtime = tty_handoff_runtime_authoritative_state();
     EXPECT_TRUE(
         work->runtime != NULL
-        && micros_tty_handoff_runtime_prepare_begin(
+        && tty_handoff_runtime_prepare_begin(
             100,
             50,
             &work->begin
-        ) == MICROS_TTY_HANDOFF_OK
+        ) == TTY_HANDOFF_OK
         && work->runtime->handoff.console_phase
-            == MICROS_TTY_CONSOLE_EARLY
+            == TTY_CONSOLE_EARLY
         && !work->runtime->handoff.deadline_armed
     );
-    micros_tty_handoff_runtime_commit_begin_deadline_prevalidated(
+    tty_handoff_runtime_commit_begin_deadline_prevalidated(
         &work->begin
     );
     EXPECT_TRUE(
         work->runtime->handoff.console_phase
-            == MICROS_TTY_CONSOLE_EARLY
+            == TTY_CONSOLE_EARLY
         && work->runtime->handoff.deadline_armed
         && work->runtime->handoff.deadline == 150
     );
-    micros_tty_handoff_runtime_commit_begin_phase_prevalidated(
+    tty_handoff_runtime_commit_begin_phase_prevalidated(
         &work->begin
     );
     EXPECT_TRUE(
         work->runtime->handoff.console_phase
-            == MICROS_TTY_CONSOLE_MAP_REQUESTED
+            == TTY_CONSOLE_MAP_REQUESTED
         && micros_tty_handoff_runtime_validate(
             &work->bootstrap,
             &work->registry,
             &work->objects
-        ) == MICROS_TTY_HANDOFF_OK
-        && micros_tty_handoff_runtime_prepare_mapped(&work->mapped)
-            == MICROS_TTY_HANDOFF_OK
+        ) == TTY_HANDOFF_OK
+        && tty_handoff_runtime_prepare_mapped(&work->mapped)
+            == TTY_HANDOFF_OK
     );
-    micros_tty_handoff_runtime_commit_mapped_prevalidated(&work->mapped);
+    tty_handoff_runtime_commit_mapped_prevalidated(&work->mapped);
     EXPECT_TRUE(
         micros_tty_handoff_runtime_validate(
             &work->bootstrap,
             &work->registry,
             &work->objects
-        ) == MICROS_TTY_HANDOFF_OK
-        && micros_tty_handoff_runtime_device_authority(
+        ) == TTY_HANDOFF_OK
+        && tty_handoff_runtime_device_authority(
             &work->registry,
             &work->objects,
             &work->authority
-        ) == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
+        ) == TTY_DEVICE_AUTHORITY_ACTIVE
         && work->authority.process.slot == process.slot
         && work->authority.process.generation == process.generation
         && work->authority.root_physical_address == root
-        && work->authority.console_phase == MICROS_TTY_CONSOLE_MAPPED
+        && work->authority.console_phase == TTY_CONSOLE_MAPPED
     );
     memset(&work->authority_sentinel, 0xa5, sizeof(work->authority_sentinel));
     work->authority = work->authority_sentinel;
     fixture->runtime_endpoint.state = MICROS_ENDPOINT_STATE_ACTIVE;
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_device_authority(
+        tty_handoff_runtime_device_authority(
             &work->registry,
             &work->objects,
             &work->authority
-        ) == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT
+        ) == TTY_DEVICE_AUTHORITY_INVARIANT
         && memcmp(
             &work->authority,
             &work->authority_sentinel,
@@ -235,12 +235,12 @@ static bool tty_handoff_test_release_and_commit_runtime(
 )
 {
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_prepare_release(&work->released)
-            == MICROS_TTY_HANDOFF_OK
+        tty_handoff_runtime_prepare_release(&work->released)
+            == TTY_HANDOFF_OK
         && work->runtime->handoff.console_phase
-            == MICROS_TTY_CONSOLE_MAPPED
+            == TTY_CONSOLE_MAPPED
         && work->released.console_phase
-            == MICROS_TTY_CONSOLE_STARTING
+            == TTY_CONSOLE_STARTING
         && work->released.deadline == 150
     );
     work->transition->state = MICROS_BOOTSTRAP_SERVICE_STARTING;
@@ -258,21 +258,21 @@ static bool tty_handoff_test_release_and_commit_runtime(
         work->binding->scheduler_preemptible;
     fixture->runtime_thread.quantum_counter_ticks =
         work->binding->scheduler_quantum_counter_ticks;
-    micros_tty_handoff_runtime_commit_release_prevalidated(&work->released);
+    tty_handoff_runtime_commit_release_prevalidated(&work->released);
     EXPECT_TRUE(
         micros_tty_handoff_runtime_validate(
             &work->bootstrap,
             &work->registry,
             &work->objects
-        ) == MICROS_TTY_HANDOFF_OK
-        && micros_tty_handoff_runtime_prepare_commit(&work->committed)
-            == MICROS_TTY_HANDOFF_OK
+        ) == TTY_HANDOFF_OK
+        && tty_handoff_runtime_prepare_commit(&work->committed)
+            == TTY_HANDOFF_OK
         && work->runtime->handoff.console_phase
-            == MICROS_TTY_CONSOLE_STARTING
-        && work->committed.console_phase == MICROS_TTY_CONSOLE_OWNED
-        && work->committed.route_phase == MICROS_TTY_ROUTE_IDLE
+            == TTY_CONSOLE_STARTING
+        && work->committed.console_phase == TTY_CONSOLE_OWNED
+        && work->committed.route_phase == TTY_ROUTE_IDLE
     );
-    micros_tty_handoff_runtime_commit_console_prevalidated(
+    tty_handoff_runtime_commit_console_prevalidated(
         &work->committed
     );
     return true;
@@ -283,72 +283,72 @@ static bool tty_handoff_test_claim_and_ready_runtime(
 )
 {
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_prepare_claim(
+        tty_handoff_runtime_prepare_claim(
             9,
             &work->claimed
-        ) == MICROS_TTY_HANDOFF_ERROR_ARGUMENT
-        && work->runtime->handoff.route_phase == MICROS_TTY_ROUTE_IDLE
-        && micros_tty_handoff_runtime_prepare_claim(
+        ) == TTY_HANDOFF_ERROR_ARGUMENT
+        && work->runtime->handoff.route_phase == TTY_ROUTE_IDLE
+        && tty_handoff_runtime_prepare_claim(
             MICROS_TTY_UART_IRQ_SOURCE,
             &work->claimed
-        ) == MICROS_TTY_HANDOFF_OK
-        && work->runtime->handoff.route_phase == MICROS_TTY_ROUTE_IDLE
-        && work->claimed.route_phase == MICROS_TTY_ROUTE_IN_SERVICE
+        ) == TTY_HANDOFF_OK
+        && work->runtime->handoff.route_phase == TTY_ROUTE_IDLE
+        && work->claimed.route_phase == TTY_ROUTE_IN_SERVICE
         && work->claimed.claimed_source == MICROS_TTY_UART_IRQ_SOURCE
     );
-    micros_tty_handoff_runtime_commit_claim_prevalidated(&work->claimed);
+    tty_handoff_runtime_commit_claim_prevalidated(&work->claimed);
     EXPECT_TRUE(
         micros_tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
-            == MICROS_TTY_HANDOFF_OK
+            == TTY_HANDOFF_OK
     );
     ++work->transition->ready_deadline;
     EXPECT_TRUE(
         micros_tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
-            == MICROS_TTY_HANDOFF_ERROR_INVARIANT
+            == TTY_HANDOFF_ERROR_INVARIANT
     );
     --work->transition->ready_deadline;
     EXPECT_TRUE(
-        work->runtime->handoff.route_phase == MICROS_TTY_ROUTE_IN_SERVICE
-        && micros_tty_handoff_runtime_prepare_claim(
+        work->runtime->handoff.route_phase == TTY_ROUTE_IN_SERVICE
+        && tty_handoff_runtime_prepare_claim(
             MICROS_TTY_UART_IRQ_SOURCE,
             &work->claimed
-        ) == MICROS_TTY_HANDOFF_ERROR_STATE
-        && micros_tty_handoff_runtime_prepare_complete(
+        ) == TTY_HANDOFF_ERROR_STATE
+        && tty_handoff_runtime_prepare_complete(
             9,
             &work->completed
-        ) == MICROS_TTY_HANDOFF_ERROR_ARGUMENT
+        ) == TTY_HANDOFF_ERROR_ARGUMENT
         && work->runtime->handoff.route_phase
-            == MICROS_TTY_ROUTE_IN_SERVICE
-        && micros_tty_handoff_runtime_role_ready(
+            == TTY_ROUTE_IN_SERVICE
+        && tty_handoff_runtime_role_ready(
             &work->registry,
             &work->objects
         )
-        && micros_tty_handoff_runtime_prepare_ready(149, &work->ready)
-            == MICROS_TTY_HANDOFF_OK
-        && work->ready.console_phase == MICROS_TTY_CONSOLE_OWNED
-        && work->ready.route_phase == MICROS_TTY_ROUTE_IN_SERVICE
+        && tty_handoff_runtime_prepare_ready(149, &work->ready)
+            == TTY_HANDOFF_OK
+        && work->ready.console_phase == TTY_CONSOLE_OWNED
+        && work->ready.route_phase == TTY_ROUTE_IN_SERVICE
         && work->ready.claimed_source == MICROS_TTY_UART_IRQ_SOURCE
         && !work->ready.deadline_armed
         && work->ready.deadline == 0
         && work->runtime->handoff.route_phase
-            == MICROS_TTY_ROUTE_IN_SERVICE
+            == TTY_ROUTE_IN_SERVICE
     );
     work->transition->state = MICROS_BOOTSTRAP_SERVICE_READY;
     work->transition->ready_deadline = 0;
-    micros_tty_handoff_runtime_commit_ready_prevalidated(&work->ready);
+    tty_handoff_runtime_commit_ready_prevalidated(&work->ready);
     EXPECT_TRUE(
         micros_tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
-            == MICROS_TTY_HANDOFF_OK
+            == TTY_HANDOFF_OK
     );
     work->bootstrap.phase = MICROS_BOOTSTRAP_PHASE_SEALED;
     EXPECT_TRUE(
         micros_tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
-            == MICROS_TTY_HANDOFF_OK
+            == TTY_HANDOFF_OK
     );
     work->binding->endpoint ^= UINT32_C(0x1000);
     EXPECT_TRUE(
         micros_tty_handoff_runtime_validate(&work->bootstrap, &work->registry, &work->objects)
-            == MICROS_TTY_HANDOFF_ERROR_INVARIANT
+            == TTY_HANDOFF_ERROR_INVARIANT
     );
     work->binding->endpoint ^= UINT32_C(0x1000);
     return true;
@@ -364,17 +364,17 @@ static bool tty_handoff_test_complete_and_panic_runtime(
             &work->bootstrap,
             &work->registry,
             &work->objects
-        ) == MICROS_TTY_HANDOFF_OK
-        && micros_tty_handoff_runtime_prepare_complete(
+        ) == TTY_HANDOFF_OK
+        && tty_handoff_runtime_prepare_complete(
             MICROS_TTY_UART_IRQ_SOURCE,
             &work->completed
-        ) == MICROS_TTY_HANDOFF_OK
+        ) == TTY_HANDOFF_OK
         && work->runtime->handoff.route_phase
-            == MICROS_TTY_ROUTE_IN_SERVICE
-        && work->completed.route_phase == MICROS_TTY_ROUTE_IDLE
+            == TTY_ROUTE_IN_SERVICE
+        && work->completed.route_phase == TTY_ROUTE_IDLE
         && work->completed.claimed_source == 0
     );
-    micros_tty_handoff_runtime_commit_complete_prevalidated(
+    tty_handoff_runtime_commit_complete_prevalidated(
         &work->completed
     );
     EXPECT_TRUE(
@@ -382,7 +382,7 @@ static bool tty_handoff_test_complete_and_panic_runtime(
             &work->bootstrap,
             &work->registry,
             &work->objects
-        ) == MICROS_TTY_HANDOFF_OK
+        ) == TTY_HANDOFF_OK
     );
     work->transition->endpoint_state =
         MICROS_BOOTSTRAP_ENDPOINT_SOURCE_ONLY;
@@ -392,24 +392,24 @@ static bool tty_handoff_test_complete_and_panic_runtime(
             &work->bootstrap,
             &work->registry,
             &work->objects
-        ) == MICROS_TTY_HANDOFF_ERROR_INVARIANT
-        && micros_tty_handoff_runtime_device_authority(
+        ) == TTY_HANDOFF_ERROR_INVARIANT
+        && tty_handoff_runtime_device_authority(
             &work->registry,
             &work->objects,
             &work->authority
-        ) == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT
+        ) == TTY_DEVICE_AUTHORITY_INVARIANT
     );
     fixture->runtime_endpoint.state = MICROS_ENDPOINT_STATE_ACTIVE;
     EXPECT_TRUE(
-        micros_tty_handoff_runtime_panic()
-            == MICROS_TTY_HANDOFF_OK
+        tty_handoff_runtime_panic()
+            == TTY_HANDOFF_OK
         && work->runtime->handoff.console_phase
-            == MICROS_TTY_CONSOLE_PANIC
-        && work->runtime->handoff.route_phase == MICROS_TTY_ROUTE_PANIC
+            == TTY_CONSOLE_PANIC
+        && work->runtime->handoff.route_phase == TTY_ROUTE_PANIC
         && work->runtime->handoff.claimed_source == 0
         && !work->runtime->handoff.deadline_armed
-        && micros_tty_handoff_runtime_panic()
-            == MICROS_TTY_HANDOFF_OK
+        && tty_handoff_runtime_panic()
+            == TTY_HANDOFF_OK
     );
     return true;
 }

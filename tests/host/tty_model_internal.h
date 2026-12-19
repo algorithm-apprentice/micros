@@ -61,7 +61,7 @@ struct model_completion {
 
 struct model_reference {
     uint16_t raw_position;
-    struct model_input_entry input[MICROS_TTY_INPUT_CAPACITY];
+    struct model_input_entry input[TTY_INPUT_CAPACITY];
     uint16_t input_head;
     uint16_t input_count;
     uint16_t current_line_length;
@@ -120,12 +120,12 @@ struct tty_model {
     size_t step;
     size_t trace_count;
     uint32_t operation_trace[MODEL_TRACE_CAPACITY];
-    struct micros_tty_service_state service;
-    struct micros_tty_uart_state uart;
+    struct tty_service_state service;
+    struct tty_uart_state uart;
     struct model_reference reference;
     struct model_bus bus;
     struct model_copy copy;
-    struct micros_tty_service_io io;
+    struct tty_service_io io;
     size_t input_irq_count;
     size_t transmit_irq_count;
     size_t accepted_read_count;
@@ -165,7 +165,7 @@ bool tty_model_cancel(
 
 bool tty_model_check_reply(
     struct tty_model *model,
-    const struct micros_tty_service_reply_action *action,
+    const struct tty_service_reply_action *action,
     uint32_t request_type,
     enum micros_tty_result expected_result,
     uint64_t expected_request_id,
@@ -179,13 +179,13 @@ bool tty_model_collect(
 
 bool tty_model_commit_reply(
     struct tty_model *model,
-    struct micros_tty_service_reply_action *action,
+    struct tty_service_reply_action *action,
     uint64_t expected_notification
 );
 
-enum micros_tty_service_copy_result tty_model_copy_grant(
+enum tty_service_copy_result tty_model_copy_grant(
     void *context,
-    enum micros_tty_service_copy_direction direction,
+    enum tty_service_copy_direction direction,
     micros_endpoint_t endpoint,
     micros_grant_t grant,
     uint64_t offset,

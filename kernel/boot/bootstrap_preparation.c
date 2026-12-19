@@ -593,10 +593,10 @@ static enum micros_bootstrap_error prepare_tty_handoff(
         ) {
             continue;
         }
-        return micros_tty_handoff_runtime_prepare(
+        return tty_handoff_runtime_prepare(
             binding,
             &config->manifest->entries[binding->manifest_index]
-        ) == MICROS_TTY_HANDOFF_OK
+        ) == TTY_HANDOFF_OK
             ? MICROS_BOOTSTRAP_OK
             : MICROS_BOOTSTRAP_ERROR_INVARIANT;
     }
@@ -691,9 +691,9 @@ enum micros_bootstrap_error bootstrap_preparation_prepare_control_state(
     if (
         error == MICROS_BOOTSTRAP_OK
         && runtime->validation_plan.console_service_id != 0
-        && micros_tty_handoff_runtime_bind_bootstrap(
+        && tty_handoff_runtime_bind_bootstrap(
             &runtime->bootstrap_state
-        ) != MICROS_TTY_HANDOFF_OK
+        ) != TTY_HANDOFF_OK
     ) {
         bootstrap_runtime_clear_bytes(
             &runtime->bootstrap_state,
@@ -730,7 +730,7 @@ enum micros_bootstrap_error bootstrap_preparation_reset(
     if (micros_vm_handoff_runtime_reset() != MICROS_VM_HANDOFF_OK) {
         return MICROS_BOOTSTRAP_ERROR_STATE;
     }
-    if (micros_tty_handoff_runtime_reset() != MICROS_TTY_HANDOFF_OK) {
+    if (tty_handoff_runtime_reset() != TTY_HANDOFF_OK) {
         return MICROS_BOOTSTRAP_ERROR_STATE;
     }
     return MICROS_BOOTSTRAP_OK;
@@ -852,7 +852,7 @@ void bootstrap_preparation_rollback_preparation(
     if (micros_vm_handoff_runtime_reset() != MICROS_VM_HANDOFF_OK) {
         bootstrap_runtime_panic_runtime("bootstrap-vm-handoff-rollback");
     }
-    if (micros_tty_handoff_runtime_reset() != MICROS_TTY_HANDOFF_OK) {
+    if (tty_handoff_runtime_reset() != TTY_HANDOFF_OK) {
         bootstrap_runtime_panic_runtime("bootstrap-tty-handoff-rollback");
     }
     if (runtime->preparation_baseline.valid) {

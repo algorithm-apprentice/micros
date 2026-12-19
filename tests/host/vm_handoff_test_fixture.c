@@ -160,8 +160,8 @@ struct micros_syscall_arguments vm_handoff_test_valid_tty_mapping_arguments(void
 {
     return (struct micros_syscall_arguments){
         .a0 = MICROS_VM_HANDOFF_MAP_TTY_UART,
-        .a1 = MICROS_TTY_MAPPING_VERSION,
-        .a2 = MICROS_TTY_SERVICE_ID,
+        .a1 = TTY_MAPPING_VERSION,
+        .a2 = TTY_SERVICE_ID,
         .a3 = UINT32_C(0x00007003),
         .a4 = MICROS_TTY_UART_VIRTUAL_BASE,
         .a5 = MICROS_TTY_UART_PHYSICAL_BASE,

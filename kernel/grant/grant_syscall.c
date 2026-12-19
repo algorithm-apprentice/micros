@@ -26,11 +26,11 @@ struct grant_syscall_execution {
     struct micros_endpoint_registry *endpoint_registry;
     struct micros_grant_create_plan create_plan;
     struct micros_grant_syscall_request request;
-    struct micros_tty_device_authority device_authority;
+    struct tty_device_authority device_authority;
     micros_grant_t created;
     enum micros_syscall_abi_result decode_result;
     enum micros_grant_error error;
-    enum micros_tty_device_authority_status device_status;
+    enum tty_device_authority_status device_status;
     uint64_t abi_result;
 };
 
@@ -69,13 +69,13 @@ static void grant_syscall_create_request(
         return;
     }
     work->device_status =
-        micros_tty_handoff_runtime_inspect_device_binding(
+        tty_handoff_runtime_inspect_device_binding(
             context->objects,
             &work->device_authority
         );
     if (
         work->device_status
-            == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT
+            == TTY_DEVICE_AUTHORITY_INVARIANT
     ) {
         panic_grant_syscall(
             hart,
@@ -84,8 +84,8 @@ static void grant_syscall_create_request(
         );
     }
     if (
-        work->device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
-        && micros_tty_device_range_intersects(
+        work->device_status == TTY_DEVICE_AUTHORITY_ACTIVE
+        && tty_device_range_intersects(
             &work->device_authority,
             context->process,
             work->request.local_address,
@@ -259,8 +259,8 @@ static __attribute__((noinline)) bool grant_bkl_free_create_or_revoke(
 )
 {
     struct micros_grant_create_plan create_plan;
-    struct micros_tty_device_authority device_authority;
-    enum micros_tty_device_authority_status device_status;
+    struct tty_device_authority device_authority;
+    enum tty_device_authority_status device_status;
     enum micros_grant_error err;
 
     micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
@@ -281,16 +281,16 @@ static __attribute__((noinline)) bool grant_bkl_free_create_or_revoke(
             &create_plan
         );
         if (err == MICROS_GRANT_OK) {
-            device_status = micros_tty_handoff_runtime_inspect_device_binding(
+            device_status = tty_handoff_runtime_inspect_device_binding(
                 objects, &device_authority
             );
-            if (device_status == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT) {
+            if (device_status == TTY_DEVICE_AUTHORITY_INVARIANT) {
                 micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
                 return false;
             }
             if (
-                device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
-                && micros_tty_device_range_intersects(
+                device_status == TTY_DEVICE_AUTHORITY_ACTIVE
+                && tty_device_range_intersects(
                     &device_authority,
                     process,
                     request->local_address,

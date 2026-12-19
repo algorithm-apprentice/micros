@@ -24,14 +24,14 @@ static void psc_copy_field(char dst[65], const char *src)
     dst[len] = '\0';
 }
 
-static void psc_fetch_hostname(char dst[MICROS_UTS_HOSTNAME_MAX])
+static void psc_fetch_hostname(char dst[UTS_HOSTNAME_MAX])
 {
     struct micros_application_container_info info = {0};
     struct micros_application_pm_result pm_res = {0};
     int saved = errno;
 
-    memset(dst, 0, MICROS_UTS_HOSTNAME_MAX);
-    if (micros_application_container_get_info(&info, dst, MICROS_UTS_HOSTNAME_MAX, &pm_res)
+    memset(dst, 0, UTS_HOSTNAME_MAX);
+    if (micros_application_container_get_info(&info, dst, UTS_HOSTNAME_MAX, &pm_res)
             != MICROS_APPLICATION_CLIENT_OK
         || pm_res.result != MICROS_PM_RESULT_OK
         || dst[0] == '\0') {
@@ -42,7 +42,7 @@ static void psc_fetch_hostname(char dst[MICROS_UTS_HOSTNAME_MAX])
 
 int uname(struct utsname *name)
 {
-    char host[MICROS_UTS_HOSTNAME_MAX];
+    char host[UTS_HOSTNAME_MAX];
 
     if (name == NULL) {
         errno = EINVAL;
@@ -59,7 +59,7 @@ int uname(struct utsname *name)
 
 int gethostname(char *name, size_t namelen)
 {
-    char host[MICROS_UTS_HOSTNAME_MAX];
+    char host[UTS_HOSTNAME_MAX];
     size_t len;
 
     if (name == NULL) {
@@ -113,7 +113,7 @@ int sethostname(const char *name, size_t len)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err;
 
-    if (name == NULL || len == 0U || len >= MICROS_UTS_HOSTNAME_MAX) {
+    if (name == NULL || len == 0U || len >= UTS_HOSTNAME_MAX) {
         return micros_posix_set_errno(EINVAL);
     }
     err = micros_application_container_sethostname(name, len, &res);
@@ -139,11 +139,11 @@ int setns(int ns_id, int nstype)
     int ns_cap = 0;
 
     if (nstype == CLONE_NEWNS) {
-        ns_cap = (int)MICROS_MNT_NS_CAPACITY;
+        ns_cap = (int)MNT_NS_CAPACITY;
     } else if (nstype == CLONE_NEWUTS) {
-        ns_cap = (int)MICROS_UTS_NS_CAPACITY;
+        ns_cap = (int)UTS_NS_CAPACITY;
     } else if (nstype == CLONE_NEWPID) {
-        ns_cap = (int)MICROS_PID_NS_CAPACITY;
+        ns_cap = (int)PID_NS_CAPACITY;
     } else if (nstype == CLONE_NEWNET) {
         ns_cap = (int)NET_NS_CAPACITY;
     } else {
@@ -296,7 +296,7 @@ int cgroup_attach(const char *name, pid_t pid)
 
 int cgroup_stat(struct cgroup_stat *entries, size_t max_entries)
 {
-    struct micros_cgroup_snapshot *snap;
+    struct cgroup_snapshot *snap;
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err;
 
@@ -313,11 +313,11 @@ int cgroup_stat(struct cgroup_stat *entries, size_t max_entries)
         return psc_map_container_pm_error(err, res.result, false);
     }
     size_t n = snap->count;
-    if (n > MICROS_CGROUP_CAPACITY) {
-        n = MICROS_CGROUP_CAPACITY;
+    if (n > CGROUP_CAPACITY) {
+        n = CGROUP_CAPACITY;
     }
     _Static_assert(
-        sizeof(struct cgroup_stat) == sizeof(struct micros_cgroup_stat_entry),
+        sizeof(struct cgroup_stat) == sizeof(struct cgroup_stat_entry),
         "struct cgroup_stat must match struct micros_cgroup_stat_entry"
     );
     size_t copy_n = n < max_entries ? n : max_entries;

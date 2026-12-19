@@ -13,17 +13,17 @@ struct micros_tty_diagnostic {
     bool initialized;
 };
 
-bool micros_tty_diagnostic_initialize(
+bool tty_diagnostic_initialize(
     struct micros_tty_diagnostic *diagnostic,
     micros_endpoint_t self_endpoint
 );
-bool micros_tty_diagnostic_progress(
+bool tty_diagnostic_progress(
     struct micros_tty_diagnostic *diagnostic,
-    struct micros_tty_service_state *service,
-    const struct micros_tty_service_io *io,
+    struct tty_service_state *service,
+    const struct tty_service_io *io,
     bool notified
 );
-bool micros_tty_diagnostic_notification(
+bool tty_diagnostic_notification(
     const struct micros_ipc_message *message,
     uint64_t *events
 );

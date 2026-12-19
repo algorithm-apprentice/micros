@@ -108,7 +108,7 @@ static void put_qid(uint8_t *p, const struct mock_p9_inode *in)
 static uint32_t emit_rlerror(uint8_t *rx, uint16_t tag, uint32_t ecode)
 {
     put_u32(rx, 11U);
-    rx[4] = MICROS_P9_RLERROR;
+    rx[4] = P9_RLERROR;
     put_u16(rx + 5, tag);
     put_u32(rx + 7, ecode);
     return 11U;
@@ -124,7 +124,7 @@ static void mock_p9_init(struct mock_p9_server *srv, const char *tag)
     /* inode 0: root directory */
     srv->inodes[0].used = true;
     srv->inodes[0].qid_path = 1U;
-    srv->inodes[0].qid_type = MICROS_P9_QTDIR;
+    srv->inodes[0].qid_type = P9_QTDIR;
     srv->inodes[0].mode = 0040755U;
     srv->inodes[0].nlink = 2U;
     srv->inodes[0].parent = 0;
@@ -132,7 +132,7 @@ static void mock_p9_init(struct mock_p9_server *srv, const char *tag)
     /* inode 1: host-seeded greeting.txt */
     srv->inodes[1].used = true;
     srv->inodes[1].qid_path = 2U;
-    srv->inodes[1].qid_type = MICROS_P9_QTFILE;
+    srv->inodes[1].qid_type = P9_QTFILE;
     srv->inodes[1].mode = 0100644U;
     srv->inodes[1].nlink = 1U;
     srv->inodes[1].parent = 0;
@@ -216,12 +216,12 @@ static bool mock_p9_transact(
     uint16_t tag = get_u16(tx + 5);
 
     switch (type) {
-    case MICROS_P9_TVERSION: {
+    case P9_TVERSION: {
         uint32_t req_msize = get_u32(tx + 7);
         uint32_t m = req_msize < srv->msize ? req_msize : srv->msize;
 
         put_u32(rx, 21U);
-        rx[4] = MICROS_P9_RVERSION;
+        rx[4] = P9_RVERSION;
         put_u16(rx + 5, tag);
         put_u32(rx + 7, m);
         put_u16(rx + 11, 8U);
@@ -229,26 +229,26 @@ static bool mock_p9_transact(
         *rx_len_out = 21U;
         return true;
     }
-    case MICROS_P9_TATTACH: {
+    case P9_TATTACH: {
         uint32_t fid = get_u32(tx + 7);
         if (!mock_add_fid(srv, fid, 0)) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_EINVAL);
+            *rx_len_out = emit_rlerror(rx, tag, P9_EINVAL);
             return true;
         }
         put_u32(rx, 20U);
-        rx[4] = MICROS_P9_RATTACH;
+        rx[4] = P9_RATTACH;
         put_u16(rx + 5, tag);
         put_qid(rx + 7, &srv->inodes[0]);
         *rx_len_out = 20U;
         return true;
     }
-    case MICROS_P9_TWALK: {
+    case P9_TWALK: {
         uint32_t fid = get_u32(tx + 7);
         uint32_t newfid = get_u32(tx + 11);
         uint16_t nwname = get_u16(tx + 15);
         struct mock_p9_fid *f = mock_find_fid(srv, fid);
         if (f == NULL || f->opened) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_EBADF);
+            *rx_len_out = emit_rlerror(rx, tag, P9_EBADF);
             return true;
         }
         int cur = f->inode;
@@ -267,34 +267,34 @@ static bool mock_p9_transact(
             ++nwqid;
         }
         if (nwname != 0U && nwqid == 0U) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_ENOENT);
+            *rx_len_out = emit_rlerror(rx, tag, P9_ENOENT);
             return true;
         }
         if (nwqid == nwname && !mock_add_fid(srv, newfid, cur)) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_ENOMEM);
+            *rx_len_out = emit_rlerror(rx, tag, P9_ENOMEM);
             return true;
         }
         uint32_t rlen = 9U + (uint32_t)nwqid * 13U;
         put_u32(rx, rlen);
-        rx[4] = MICROS_P9_RWALK;
+        rx[4] = P9_RWALK;
         put_u16(rx + 5, tag);
         put_u16(rx + 7, nwqid);
         *rx_len_out = rlen;
         return true;
     }
-    case MICROS_P9_TGETATTR: {
+    case P9_TGETATTR: {
         uint32_t fid = get_u32(tx + 7);
         struct mock_p9_fid *f = mock_find_fid(srv, fid);
         if (f == NULL) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_ENOENT);
+            *rx_len_out = emit_rlerror(rx, tag, P9_ENOENT);
             return true;
         }
         const struct mock_p9_inode *in = &srv->inodes[f->inode];
         memset(rx, 0, 160U);
         put_u32(rx, 160U);
-        rx[4] = MICROS_P9_RGETATTR;
+        rx[4] = P9_RGETATTR;
         put_u16(rx + 5, tag);
-        put_u64(rx + 7, MICROS_P9_GETATTR_BASIC);
+        put_u64(rx + 7, P9_GETATTR_BASIC);
         put_qid(rx + 15, in);
         put_u32(rx + 28, in->mode);
         put_u32(rx + 32, in->uid);
@@ -305,11 +305,11 @@ static bool mock_p9_transact(
         *rx_len_out = 160U;
         return true;
     }
-    case MICROS_P9_TLOPEN: {
+    case P9_TLOPEN: {
         uint32_t fid = get_u32(tx + 7);
         struct mock_p9_fid *f = mock_find_fid(srv, fid);
         if (f == NULL) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_EBADF);
+            *rx_len_out = emit_rlerror(rx, tag, P9_EBADF);
             return true;
         }
         if (srv->fail_lopen_ecode != 0U) {
@@ -318,14 +318,14 @@ static bool mock_p9_transact(
         }
         f->opened = true;
         put_u32(rx, 24U);
-        rx[4] = MICROS_P9_RLOPEN;
+        rx[4] = P9_RLOPEN;
         put_u16(rx + 5, tag);
         put_qid(rx + 7, &srv->inodes[f->inode]);
         put_u32(rx + 20, 1024U);
         *rx_len_out = 24U;
         return true;
     }
-    case MICROS_P9_TLCREATE: {
+    case P9_TLCREATE: {
         ++srv->lcreate_calls;
         uint32_t fid = get_u32(tx + 7);
         uint16_t nlen = get_u16(tx + 11);
@@ -333,15 +333,15 @@ static bool mock_p9_transact(
         uint32_t mode = get_u32(tx + 13 + nlen + 4);
         struct mock_p9_fid *f = mock_find_fid(srv, fid);
         if (f == NULL || mock_find_child(srv, f->inode, name, nlen) >= 0) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_EEXIST);
+            *rx_len_out = emit_rlerror(rx, tag, P9_EEXIST);
             return true;
         }
         int idx = mock_alloc_inode(srv);
         if (idx < 0) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_ENOSPC);
+            *rx_len_out = emit_rlerror(rx, tag, P9_ENOSPC);
             return true;
         }
-        srv->inodes[idx].qid_type = MICROS_P9_QTFILE;
+        srv->inodes[idx].qid_type = P9_QTFILE;
         srv->inodes[idx].mode = 0100000U | (mode & 07777U);
         /* Simulate unprivileged host QEMU security_model=none returning host uid/gid. */
         srv->inodes[idx].uid = 1000U;
@@ -353,42 +353,42 @@ static bool mock_p9_transact(
         f->inode = idx;
         f->opened = true;
         put_u32(rx, 24U);
-        rx[4] = MICROS_P9_RLCREATE;
+        rx[4] = P9_RLCREATE;
         put_u16(rx + 5, tag);
         put_qid(rx + 7, &srv->inodes[idx]);
         put_u32(rx + 20, 1024U);
         *rx_len_out = 24U;
         return true;
     }
-    case MICROS_P9_TMKDIR: {
+    case P9_TMKDIR: {
         uint32_t dfid = get_u32(tx + 7);
         uint16_t nlen = get_u16(tx + 11);
         const uint8_t *name = tx + 13;
         uint32_t mode = get_u32(tx + 13 + nlen);
         struct mock_p9_fid *f = mock_find_fid(srv, dfid);
         if (f == NULL || mock_find_child(srv, f->inode, name, nlen) >= 0) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_EEXIST);
+            *rx_len_out = emit_rlerror(rx, tag, P9_EEXIST);
             return true;
         }
         int idx = mock_alloc_inode(srv);
         if (idx < 0) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_ENOSPC);
+            *rx_len_out = emit_rlerror(rx, tag, P9_ENOSPC);
             return true;
         }
-        srv->inodes[idx].qid_type = MICROS_P9_QTDIR;
+        srv->inodes[idx].qid_type = P9_QTDIR;
         srv->inodes[idx].mode = 0040000U | (mode & 07777U);
         srv->inodes[idx].nlink = 2U;
         srv->inodes[idx].parent = f->inode;
         memcpy(srv->inodes[idx].name, name, nlen);
         srv->inodes[idx].name[nlen] = '\0';
         put_u32(rx, 20U);
-        rx[4] = MICROS_P9_RMKDIR;
+        rx[4] = P9_RMKDIR;
         put_u16(rx + 5, tag);
         put_qid(rx + 7, &srv->inodes[idx]);
         *rx_len_out = 20U;
         return true;
     }
-    case MICROS_P9_TSYMLINK: {
+    case P9_TSYMLINK: {
         uint32_t dfid = get_u32(tx + 7);
         uint16_t nlen = get_u16(tx + 11);
         const uint8_t *name = tx + 13;
@@ -397,10 +397,10 @@ static bool mock_p9_transact(
         struct mock_p9_fid *f = mock_find_fid(srv, dfid);
         int idx = mock_alloc_inode(srv);
         if (f == NULL || idx < 0) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_ENOSPC);
+            *rx_len_out = emit_rlerror(rx, tag, P9_ENOSPC);
             return true;
         }
-        srv->inodes[idx].qid_type = MICROS_P9_QTSYMLINK;
+        srv->inodes[idx].qid_type = P9_QTSYMLINK;
         srv->inodes[idx].mode = 0120777U;
         srv->inodes[idx].nlink = 1U;
         srv->inodes[idx].parent = f->inode;
@@ -409,36 +409,36 @@ static bool mock_p9_transact(
         memcpy(srv->inodes[idx].data, tgt, tlen);
         srv->inodes[idx].size = tlen;
         put_u32(rx, 20U);
-        rx[4] = MICROS_P9_RSYMLINK;
+        rx[4] = P9_RSYMLINK;
         put_u16(rx + 5, tag);
         put_qid(rx + 7, &srv->inodes[idx]);
         *rx_len_out = 20U;
         return true;
     }
-    case MICROS_P9_TREADLINK: {
+    case P9_TREADLINK: {
         uint32_t fid = get_u32(tx + 7);
         struct mock_p9_fid *f = mock_find_fid(srv, fid);
         if (f == NULL) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_ENOENT);
+            *rx_len_out = emit_rlerror(rx, tag, P9_ENOENT);
             return true;
         }
         const struct mock_p9_inode *in = &srv->inodes[f->inode];
         uint32_t rlen = 9U + (uint32_t)in->size;
         put_u32(rx, rlen);
-        rx[4] = MICROS_P9_RREADLINK;
+        rx[4] = P9_RREADLINK;
         put_u16(rx + 5, tag);
         put_u16(rx + 7, (uint16_t)in->size);
         memcpy(rx + 9, in->data, in->size);
         *rx_len_out = rlen;
         return true;
     }
-    case MICROS_P9_TREAD: {
+    case P9_TREAD: {
         uint32_t fid = get_u32(tx + 7);
         uint64_t off = get_u64(tx + 11);
         uint32_t cnt = get_u32(tx + 19);
         struct mock_p9_fid *f = mock_find_fid(srv, fid);
         if (f == NULL || !f->opened) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_EBADF);
+            *rx_len_out = emit_rlerror(rx, tag, P9_EBADF);
             return true;
         }
         const struct mock_p9_inode *in = &srv->inodes[f->inode];
@@ -448,7 +448,7 @@ static bool mock_p9_transact(
             take = srv->max_read_chunk;
         }
         put_u32(rx, 11U + take);
-        rx[4] = MICROS_P9_RREAD;
+        rx[4] = P9_RREAD;
         put_u16(rx + 5, tag);
         put_u32(rx + 7, take);
         if (take > 0U) {
@@ -457,13 +457,13 @@ static bool mock_p9_transact(
         *rx_len_out = 11U + take;
         return true;
     }
-    case MICROS_P9_TWRITE: {
+    case P9_TWRITE: {
         uint32_t fid = get_u32(tx + 7);
         uint64_t off = get_u64(tx + 11);
         uint32_t cnt = get_u32(tx + 19);
         struct mock_p9_fid *f = mock_find_fid(srv, fid);
         if (f == NULL || !f->opened || off + cnt > MOCK_P9_MAX_DATA) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_ENOSPC);
+            *rx_len_out = emit_rlerror(rx, tag, P9_ENOSPC);
             return true;
         }
         struct mock_p9_inode *in = &srv->inodes[f->inode];
@@ -472,18 +472,18 @@ static bool mock_p9_transact(
             in->size = (size_t)(off + cnt);
         }
         put_u32(rx, 11U);
-        rx[4] = MICROS_P9_RWRITE;
+        rx[4] = P9_RWRITE;
         put_u16(rx + 5, tag);
         put_u32(rx + 7, cnt);
         *rx_len_out = 11U;
         return true;
     }
-    case MICROS_P9_TREADDIR: {
+    case P9_TREADDIR: {
         uint32_t fid = get_u32(tx + 7);
         uint64_t off = get_u64(tx + 11);
         struct mock_p9_fid *f = mock_find_fid(srv, fid);
         if (f == NULL || !f->opened) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_EBADF);
+            *rx_len_out = emit_rlerror(rx, tag, P9_EBADF);
             return true;
         }
         uint32_t dpos = 0U;
@@ -501,29 +501,29 @@ static bool mock_p9_transact(
             uint16_t nlen = (uint16_t)strlen(srv->inodes[i].name);
             put_qid(out + dpos, &srv->inodes[i]);
             put_u64(out + dpos + 13U, cookie);
-            out[dpos + 21U] = srv->inodes[i].qid_type == MICROS_P9_QTDIR
-                ? MICROS_P9_DT_DIR
-                : (srv->inodes[i].qid_type == MICROS_P9_QTSYMLINK
-                   ? MICROS_P9_DT_LNK : MICROS_P9_DT_REG);
+            out[dpos + 21U] = srv->inodes[i].qid_type == P9_QTDIR
+                ? P9_DT_DIR
+                : (srv->inodes[i].qid_type == P9_QTSYMLINK
+                   ? P9_DT_LNK : P9_DT_REG);
             put_u16(out + dpos + 22U, nlen);
             memcpy(out + dpos + 24U, srv->inodes[i].name, nlen);
             dpos += 24U + nlen;
         }
         put_u32(rx, 11U + dpos);
-        rx[4] = MICROS_P9_RREADDIR;
+        rx[4] = P9_RREADDIR;
         put_u16(rx + 5, tag);
         put_u32(rx + 7, dpos);
         *rx_len_out = 11U + dpos;
         return true;
     }
-    case MICROS_P9_TSETATTR: {
+    case P9_TSETATTR: {
         uint32_t fid = get_u32(tx + 7);
         uint32_t valid = get_u32(tx + 11);
         uint32_t mode = get_u32(tx + 15);
         uint64_t size = get_u64(tx + 27);
         struct mock_p9_fid *f = mock_find_fid(srv, fid);
         if (f == NULL) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_ENOENT);
+            *rx_len_out = emit_rlerror(rx, tag, P9_ENOENT);
             return true;
         }
         if (srv->fail_setattr_ecode != 0U) {
@@ -531,22 +531,22 @@ static bool mock_p9_transact(
             return true;
         }
         struct mock_p9_inode *in = &srv->inodes[f->inode];
-        if ((valid & MICROS_P9_SETATTR_MODE) != 0U) {
+        if ((valid & P9_SETATTR_MODE) != 0U) {
             in->mode = (in->mode & 0170000U) | (mode & 07777U);
         }
-        if ((valid & MICROS_P9_SETATTR_SIZE) != 0U) {
+        if ((valid & P9_SETATTR_SIZE) != 0U) {
             if (size < in->size) {
                 memset(in->data + size, 0, in->size - (size_t)size);
             }
             in->size = (size_t)size;
         }
         put_u32(rx, 7U);
-        rx[4] = MICROS_P9_RSETATTR;
+        rx[4] = P9_RSETATTR;
         put_u16(rx + 5, tag);
         *rx_len_out = 7U;
         return true;
     }
-    case MICROS_P9_TRENAMEAT: {
+    case P9_TRENAMEAT: {
         uint32_t old_dfid = get_u32(tx + 7);
         uint16_t olen = get_u16(tx + 11);
         const uint8_t *oname = tx + 13;
@@ -556,48 +556,48 @@ static bool mock_p9_transact(
         struct mock_p9_fid *of = mock_find_fid(srv, old_dfid);
         struct mock_p9_fid *nf = mock_find_fid(srv, new_dfid);
         if (of == NULL || nf == NULL) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_ENOENT);
+            *rx_len_out = emit_rlerror(rx, tag, P9_ENOENT);
             return true;
         }
         int child = mock_find_child(srv, of->inode, oname, olen);
         if (child < 0) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_ENOENT);
+            *rx_len_out = emit_rlerror(rx, tag, P9_ENOENT);
             return true;
         }
         srv->inodes[child].parent = nf->inode;
         memcpy(srv->inodes[child].name, nname, nlen);
         srv->inodes[child].name[nlen] = '\0';
         put_u32(rx, 7U);
-        rx[4] = MICROS_P9_RRENAMEAT;
+        rx[4] = P9_RRENAMEAT;
         put_u16(rx + 5, tag);
         *rx_len_out = 7U;
         return true;
     }
-    case MICROS_P9_TUNLINKAT: {
+    case P9_TUNLINKAT: {
         uint32_t dfid = get_u32(tx + 7);
         uint16_t nlen = get_u16(tx + 11);
         const uint8_t *name = tx + 13;
         struct mock_p9_fid *f = mock_find_fid(srv, dfid);
         if (f == NULL) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_ENOENT);
+            *rx_len_out = emit_rlerror(rx, tag, P9_ENOENT);
             return true;
         }
         int child = mock_find_child(srv, f->inode, name, nlen);
         if (child < 0) {
-            *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_ENOENT);
+            *rx_len_out = emit_rlerror(rx, tag, P9_ENOENT);
             return true;
         }
         srv->inodes[child].used = false;
         put_u32(rx, 7U);
-        rx[4] = MICROS_P9_RUNLINKAT;
+        rx[4] = P9_RUNLINKAT;
         put_u16(rx + 5, tag);
         *rx_len_out = 7U;
         return true;
     }
-    case MICROS_P9_TSTATFS: {
+    case P9_TSTATFS: {
         memset(rx, 0, 67U);
         put_u32(rx, 67U);
-        rx[4] = MICROS_P9_RSTATFS;
+        rx[4] = P9_RSTATFS;
         put_u16(rx + 5, tag);
         put_u32(rx + 7, 0x01021997U);
         put_u32(rx + 11, 4096U);
@@ -611,15 +611,15 @@ static bool mock_p9_transact(
         *rx_len_out = 67U;
         return true;
     }
-    case MICROS_P9_TFSYNC: {
+    case P9_TFSYNC: {
         ++srv->fsync_calls;
         put_u32(rx, 7U);
-        rx[4] = MICROS_P9_RFSYNC;
+        rx[4] = P9_RFSYNC;
         put_u16(rx + 5, tag);
         *rx_len_out = 7U;
         return true;
     }
-    case MICROS_P9_TCLUNK: {
+    case P9_TCLUNK: {
         uint32_t fid = get_u32(tx + 7);
         struct mock_p9_fid *f = mock_find_fid(srv, fid);
         if (f != NULL) {
@@ -627,13 +627,13 @@ static bool mock_p9_transact(
             --srv->active_fids;
         }
         put_u32(rx, 7U);
-        rx[4] = MICROS_P9_RCLUNK;
+        rx[4] = P9_RCLUNK;
         put_u16(rx + 5, tag);
         *rx_len_out = 7U;
         return true;
     }
     default:
-        *rx_len_out = emit_rlerror(rx, tag, MICROS_P9_EOPNOTSUPP);
+        *rx_len_out = emit_rlerror(rx, tag, P9_EOPNOTSUPP);
         return true;
     }
 }
@@ -672,7 +672,7 @@ static bool h_read_hw_entropy(void *ctx, uint8_t *buf, size_t len)
     return true;
 }
 
-static bool h_p9_info(void *ctx, uint32_t device_index, struct micros_p9_device_info *out)
+static bool h_p9_info(void *ctx, uint32_t device_index, struct p9_device_info *out)
 {
     (void)ctx;
     if (device_index != 0U) {
@@ -1112,7 +1112,7 @@ static bool test_9p_review_regressions(void)
     /* (b) Host char device node lookup returns NOT_SUPPORTED cleanly */
     int cidx = mock_alloc_inode(&h.p9);
     CHECK(cidx > 0);
-    h.p9.inodes[cidx].qid_type = MICROS_P9_QTFILE;
+    h.p9.inodes[cidx].qid_type = P9_QTFILE;
     h.p9.inodes[cidx].mode = 0020666U; /* S_IFCHR */
     h.p9.inodes[cidx].nlink = 1U;
     h.p9.inodes[cidx].parent = 0;
@@ -1123,7 +1123,7 @@ static bool test_9p_review_regressions(void)
     /* (c) Oversized (>255 B) host symlink returns RANGE cleanly; FIFO with st_size!=0 zeroes size */
     int sidx = mock_alloc_inode(&h.p9);
     CHECK(sidx > 0);
-    h.p9.inodes[sidx].qid_type = MICROS_P9_QTSYMLINK;
+    h.p9.inodes[sidx].qid_type = P9_QTSYMLINK;
     h.p9.inodes[sidx].mode = 0120777U;
     h.p9.inodes[sidx].nlink = 1U;
     h.p9.inodes[sidx].parent = 0;
@@ -1147,7 +1147,7 @@ static bool test_9p_review_regressions(void)
 
     int fidx = mock_alloc_inode(&h.p9);
     CHECK(fidx > 0);
-    h.p9.inodes[fidx].qid_type = MICROS_P9_QTFILE;
+    h.p9.inodes[fidx].qid_type = P9_QTFILE;
     h.p9.inodes[fidx].mode = 0010644U; /* S_IFIFO */
     h.p9.inodes[fidx].nlink = 1U;
     h.p9.inodes[fidx].parent = 0;
@@ -1183,7 +1183,7 @@ static bool test_9p_review_regressions(void)
     CHECK(act.result == MICROS_VFS_RESULT_OK);
     uint32_t gfd = act.descriptor;
 
-    h.p9.fail_lopen_ecode = MICROS_P9_EACCES;
+    h.p9.fail_lopen_ecode = P9_EACCES;
     {
         struct micros_vfs_request rreq = vfs_core_test_request(&h.vfs, MICROS_VFS_MESSAGE_READ);
         uint8_t rbuf[16] = {0};
@@ -1200,7 +1200,7 @@ static bool test_9p_review_regressions(void)
     }
     h.p9.fail_lopen_ecode = 0U;
 
-    h.p9.fail_setattr_ecode = MICROS_P9_EPERM;
+    h.p9.fail_setattr_ecode = P9_EPERM;
     CHECK(path_op(&h, MICROS_VFS_MESSAGE_CHMOD, "/mnt/greeting.txt", 0U, 0600U, &act));
     CHECK(act.result == MICROS_VFS_RESULT_PERM);
     h.p9.fail_setattr_ecode = 0U;

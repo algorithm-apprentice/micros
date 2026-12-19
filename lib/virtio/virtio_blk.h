@@ -31,17 +31,17 @@ enum {
 #define VIRTIO_BLK_S_IOERR UINT8_C(1)
 #define VIRTIO_BLK_S_UNSUPP UINT8_C(2)
 
-struct micros_virtq_avail {
+struct virtq_avail {
     uint16_t flags;
     uint16_t idx;
     uint16_t ring[VIRTIO_BLK_QUEUE_SIZE];
     uint16_t used_event;
 };
 
-struct micros_virtq_used {
+struct virtq_used {
     uint16_t flags;
     uint16_t idx;
-    struct micros_virtq_used_elem ring[VIRTIO_BLK_QUEUE_SIZE];
+    struct virtq_used_elem ring[VIRTIO_BLK_QUEUE_SIZE];
     uint16_t avail_event;
 };
 
@@ -59,18 +59,18 @@ struct virtio_blk_req_header {
  *   page 1: desc + avail + used + req header + status byte
  */
 struct virtio_blk_queue_layout {
-    _Alignas(16) struct micros_virtq_desc desc[VIRTIO_BLK_QUEUE_SIZE];
-    _Alignas(2) struct micros_virtq_avail avail;
-    _Alignas(4) struct micros_virtq_used used;
+    _Alignas(16) struct virtq_desc desc[VIRTIO_BLK_QUEUE_SIZE];
+    _Alignas(2) struct virtq_avail avail;
+    _Alignas(4) struct virtq_used used;
     _Alignas(8) struct virtio_blk_req_header header;
     volatile uint8_t status;
 };
 
 struct virtio_blk_dma {
     _Alignas(16) uint8_t bounce[BLK_MAX_TRANSFER_BYTES];
-    _Alignas(16) struct micros_virtq_desc desc[VIRTIO_BLK_QUEUE_SIZE];
-    _Alignas(2) struct micros_virtq_avail avail;
-    _Alignas(4) struct micros_virtq_used used;
+    _Alignas(16) struct virtq_desc desc[VIRTIO_BLK_QUEUE_SIZE];
+    _Alignas(2) struct virtq_avail avail;
+    _Alignas(4) struct virtq_used used;
     _Alignas(8) struct virtio_blk_req_header header;
     volatile uint8_t status;
     uint8_t page1_pad[4096U - sizeof(struct virtio_blk_queue_layout)];

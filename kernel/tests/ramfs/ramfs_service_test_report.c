@@ -140,8 +140,8 @@ static void validate_reported_runtime(
         || objects == NULL
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
         || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
-        || tty->handoff.console_phase != MICROS_TTY_CONSOLE_OWNED
-        || tty->handoff.route_phase != MICROS_TTY_ROUTE_IDLE
+        || tty->handoff.console_phase != TTY_CONSOLE_OWNED
+        || tty->handoff.route_phase != TTY_ROUTE_IDLE
         || tty->handoff.claimed_source != 0
         || tty->handoff.deadline_armed
         || tty->service_id != MICROS_RAMFS_TEST_TTY_SERVICE_ID
@@ -160,7 +160,7 @@ static void validate_reported_runtime(
             bootstrap,
             registry,
             objects
-        ) != MICROS_TTY_HANDOFF_OK
+        ) != TTY_HANDOFF_OK
         || micros_user_address_space_validate_tty_uart_mapping(
             tty->process,
             tty->root_physical_address

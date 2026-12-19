@@ -776,7 +776,7 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
         EXPECT_TRUE(
             vfs_test_fixture_complete_read(&context->fixture, done_byte, 1)
             && micros_vfs_handle_tty_notification(
-                &context->state, MICROS_TTY_EVENT_COMPLETION, &context->fixture.io, &app_action
+                &context->state, TTY_EVENT_COMPLETION, &context->fixture.io, &app_action
             ) == MICROS_VFS_CORE_OK
             && app_action.active
             && app_action.result == MICROS_VFS_RESULT_OK
@@ -1123,7 +1123,7 @@ bool vfs_spawn_image_grant_alias_run(struct vfs_spawn_test_context *context) {
 
     EXPECT_TRUE(
         vfs_test_fixture_complete_read(&context->fixture, completion, sizeof(completion) - 1) &&
-        micros_vfs_handle_tty_notification(&context->state, MICROS_TTY_EVENT_COMPLETION,
+        micros_vfs_handle_tty_notification(&context->state, TTY_EVENT_COMPLETION,
                                            &context->fixture.io,
                                            &application_action) == MICROS_VFS_CORE_OK &&
         application_action.active && application_action.result == MICROS_VFS_RESULT_OK);

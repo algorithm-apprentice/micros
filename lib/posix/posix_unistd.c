@@ -76,7 +76,7 @@ static __attribute__((noinline)) ssize_t read_timed(
             if (received >= minimum) {
                 break;
             }
-            deadline = result.position + interval * MICROS_TTY_TICKS_PER_DECISECOND;
+            deadline = result.position + interval * TTY_TICKS_PER_DECISECOND;
         }
         if (signal_epoch != micros_posix_signal_epoch) {
             return received == 0 ? micros_posix_set_errno(EINTR) : (ssize_t)received;

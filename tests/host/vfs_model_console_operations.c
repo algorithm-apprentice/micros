@@ -58,7 +58,7 @@ bool model_console_read_finish(struct vfs_model *selected, uint32_t variant) {
         MODEL_EXPECT(selected,
                      vfs_test_fixture_complete_read(&selected->fixture, input, sizeof(input) - 1) &&
                          micros_vfs_handle_tty_notification(
-                             &selected->production, MICROS_TTY_EVENT_COMPLETION,
+                             &selected->production, TTY_EVENT_COMPLETION,
                              &selected->fixture.io, &action) == MICROS_VFS_CORE_OK &&
                          action.active && action.transferred_count == sizeof(input) - 1 &&
                          revoke_retained_grant(selected));
@@ -97,7 +97,7 @@ bool model_clear_debt_or_bad_version(struct vfs_model *selected) {
 
     if (selected->reference.pending.state == MICROS_VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT) {
         MODEL_EXPECT(selected, micros_vfs_handle_tty_notification(
-                                   &selected->production, MICROS_TTY_EVENT_COMPLETION,
+                                   &selected->production, TTY_EVENT_COMPLETION,
                                    &selected->fixture.io, &action) == MICROS_VFS_CORE_OK &&
                                    !action.active);
         reference_clear_pending(&selected->reference);
@@ -168,7 +168,7 @@ bool model_console_write_completion(struct vfs_model *selected) {
     struct micros_vfs_result_action action;
 
     MODEL_EXPECT(selected, micros_vfs_handle_tty_notification(
-                               &selected->production, MICROS_TTY_EVENT_COMPLETION,
+                               &selected->production, TTY_EVENT_COMPLETION,
                                &selected->fixture.io, &action) == MICROS_VFS_CORE_OK &&
                                action.active && action.result == MICROS_VFS_RESULT_OK &&
                                action.transferred_count == selected->reference.pending.count);
@@ -183,7 +183,7 @@ bool model_console_write_completion(struct vfs_model *selected) {
 bool model_console_write_refill(struct vfs_model *selected) {
     uint64_t events = vfs_test_fixture_drain_output(&selected->fixture);
 
-    MODEL_EXPECT(selected, events == MICROS_TTY_EVENT_COMPLETION && selected->fixture.write_completion.active);
+    MODEL_EXPECT(selected, events == TTY_EVENT_COMPLETION && selected->fixture.write_completion.active);
     ++selected->coverage.tty_refill;
     return compare_transition(selected);
 }
@@ -211,7 +211,7 @@ bool model_test_drain_finish(struct vfs_model *selected) {
     uint64_t request_id = selected->reference.pending.request_id;
     uint64_t events = vfs_test_fixture_drain_output(&selected->fixture);
 
-    MODEL_EXPECT(selected, events == MICROS_TTY_EVENT_WRITABLE &&
+    MODEL_EXPECT(selected, events == TTY_EVENT_WRITABLE &&
                                micros_vfs_handle_tty_notification(&selected->production, events,
                                                                   &selected->fixture.io,
                                                                   &action) == MICROS_VFS_CORE_OK &&

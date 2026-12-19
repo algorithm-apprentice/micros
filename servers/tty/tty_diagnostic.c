@@ -13,7 +13,7 @@ static uint32_t tty_diagnostic_read_u32(const uint8_t *bytes)
         | (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
 }
 
-bool micros_tty_diagnostic_initialize(
+bool tty_diagnostic_initialize(
     struct micros_tty_diagnostic *diagnostic,
     micros_endpoint_t self_endpoint
 )
@@ -27,7 +27,7 @@ bool micros_tty_diagnostic_initialize(
     ) {
         return false;
     }
-    result = micros_tty_control_diagnostic_register(self_endpoint, diagnostic->snapshot);
+    result = tty_control_diagnostic_register(self_endpoint, diagnostic->snapshot);
     if (result < 0 || (uint64_t)result >= MICROS_DIAGNOSTIC_RING_CAPACITY) {
         return false;
     }
@@ -41,7 +41,7 @@ static bool accept_snapshot(struct micros_tty_diagnostic *diagnostic)
     uint32_t next;
     uint32_t length;
 
-    if (micros_tty_control_diagnostic_read(diagnostic->previous) != 0) {
+    if (tty_control_diagnostic_read(diagnostic->previous) != 0) {
         return false;
     }
     next = tty_diagnostic_read_u32(diagnostic->snapshot + 4);
@@ -62,10 +62,10 @@ static bool accept_snapshot(struct micros_tty_diagnostic *diagnostic)
     return true;
 }
 
-bool micros_tty_diagnostic_progress(
+bool tty_diagnostic_progress(
     struct micros_tty_diagnostic *diagnostic,
-    struct micros_tty_service_state *service,
-    const struct micros_tty_service_io *io,
+    struct tty_service_state *service,
+    const struct tty_service_io *io,
     bool notified
 )
 {
@@ -76,8 +76,8 @@ bool micros_tty_diagnostic_progress(
         || !diagnostic->initialized || diagnostic->previous >= MICROS_DIAGNOSTIC_RING_CAPACITY
         || diagnostic->length >= MICROS_DIAGNOSTIC_RING_CAPACITY
         || diagnostic->offset > diagnostic->length
-        || micros_tty_service_validate_metadata(service) != MICROS_TTY_SERVICE_OK
-        || micros_tty_uart_validate_metadata(io->uart, &service->terminal) != MICROS_TTY_UART_OK
+        || tty_service_validate_metadata(service) != TTY_SERVICE_OK
+        || tty_uart_validate_metadata(io->uart, &service->terminal) != TTY_UART_OK
     ) {
         return false;
     }
@@ -92,11 +92,11 @@ bool micros_tty_diagnostic_progress(
         return true;
     }
     while (diagnostic->offset < diagnostic->length) {
-        struct micros_tty_uart_output_effects effects;
+        struct tty_uart_output_effects effects;
         uint8_t *span;
         size_t count;
 
-        if (micros_tty_uart_output_span(io->uart, &span, &count) != MICROS_TTY_UART_OK) {
+        if (tty_uart_output_span(io->uart, &span, &count) != TTY_UART_OK) {
             return false;
         }
         if (count == 0) {
@@ -110,10 +110,10 @@ bool micros_tty_diagnostic_progress(
             &diagnostic->snapshot[MICROS_DIAGNOSTIC_HEADER_SIZE + diagnostic->offset],
             count
         );
-        if (micros_tty_uart_commit_output(io->uart, io->bus, MICROS_TERMIOS_DEFAULT_OFLAG,
-                                          count, &effects) != MICROS_TTY_UART_OK
+        if (tty_uart_commit_output(io->uart, io->bus, TERMIOS_DEFAULT_OFLAG,
+                                          count, &effects) != TTY_UART_OK
             || effects.consumed_source > count
-            || micros_tty_record_receive_status(&service->terminal, effects.receive_errors, 0) != MICROS_TTY_CORE_OK) {
+            || tty_record_receive_status(&service->terminal, effects.receive_errors, 0) != TTY_CORE_OK) {
             return false;
         }
         if (effects.consumed_source == 0) {
@@ -124,7 +124,7 @@ bool micros_tty_diagnostic_progress(
     return true;
 }
 
-bool micros_tty_diagnostic_notification(
+bool tty_diagnostic_notification(
     const struct micros_ipc_message *message,
     uint64_t *events
 )

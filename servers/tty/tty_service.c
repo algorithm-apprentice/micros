@@ -28,12 +28,12 @@
 volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
-static struct micros_tty_service_state tty_service;
-static struct micros_tty_uart_state tty_uart;
+static struct tty_service_state tty_service;
+static struct tty_uart_state tty_uart;
 static struct micros_tty_hw_bus tty_hw_bus;
 static struct micros_platform_console_config tty_console_config;
 #ifdef MICROS_TEST_TTY_OUTPUT_DRAIN
-static struct micros_tty_test_drain_state tty_test_drain;
+static struct tty_test_drain_state tty_test_drain;
 #endif
 /* Initialized data keeps page alignment inside the closed data/BSS layout. */
 static struct micros_tty_diagnostic tty_diagnostic = {
@@ -99,14 +99,14 @@ static bool validate_configuration(
         || micros_bootstrap_service_config.manifest_version
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
-            != MICROS_TTY_SERVICE_ID
+            != TTY_SERVICE_ID
         || micros_bootstrap_service_config.service_count
-            < MICROS_TTY_SERVICE_ID
+            < TTY_SERVICE_ID
         || micros_bootstrap_service_config.service_count
             > MICROS_BOOTSTRAP_SERVICE_CAPACITY
         || micros_bootstrap_service_config.self_endpoint
             != micros_bootstrap_service_config
-                .services[MICROS_TTY_SERVICE_ID - 1].endpoint
+                .services[TTY_SERVICE_ID - 1].endpoint
         || micros_bootstrap_service_config.launcher_endpoint
             != micros_bootstrap_service_config.services[0].endpoint
         || micros_bootstrap_service_config.manifest_view_address != 0
@@ -204,13 +204,13 @@ static bool send_ready(void)
     );
 }
 
-static enum micros_tty_service_copy_result classify_copy_result(
+static enum tty_service_copy_result classify_copy_result(
     micros_runtime_result_t result
 )
 {
     switch (result) {
     case MICROS_SYSCALL_ABI_OK:
-        return MICROS_TTY_SERVICE_COPY_OK;
+        return TTY_SERVICE_COPY_OK;
     case MICROS_SYSCALL_ABI_ARGUMENT:
     case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
     case MICROS_SYSCALL_ABI_UNAUTHORIZED:
@@ -218,20 +218,20 @@ static enum micros_tty_service_copy_result classify_copy_result(
     case MICROS_SYSCALL_ABI_MEMORY_FAULT:
     case MICROS_SYSCALL_ABI_STALE_GRANT:
     case MICROS_SYSCALL_ABI_RANGE:
-        return MICROS_TTY_SERVICE_COPY_REJECTED;
+        return TTY_SERVICE_COPY_REJECTED;
     case MICROS_SYSCALL_ABI_DEADLOCK:
     case MICROS_SYSCALL_ABI_REPLY_TOKEN:
     case MICROS_SYSCALL_ABI_REPLY_TOKEN_EXHAUSTED:
     case MICROS_SYSCALL_ABI_ENDPOINT_CLOSING:
     case MICROS_SYSCALL_ABI_CAPACITY:
     default:
-        return MICROS_TTY_SERVICE_COPY_INVARIANT;
+        return TTY_SERVICE_COPY_INVARIANT;
     }
 }
 
-static enum micros_tty_service_copy_result service_copy(
+static enum tty_service_copy_result service_copy(
     void *context,
-    enum micros_tty_service_copy_direction direction,
+    enum tty_service_copy_direction direction,
     micros_endpoint_t vfs_endpoint,
     micros_grant_t grant,
     uint64_t grant_offset,
@@ -249,9 +249,9 @@ static enum micros_tty_service_copy_result service_copy(
             && local == NULL
         )
     ) {
-        return MICROS_TTY_SERVICE_COPY_INVARIANT;
+        return TTY_SERVICE_COPY_INVARIANT;
     }
-    if (direction == MICROS_TTY_SERVICE_COPY_FROM_VFS) {
+    if (direction == TTY_SERVICE_COPY_FROM_VFS) {
         result = micros_runtime_grant_copy_from(
             vfs_endpoint,
             grant,
@@ -259,7 +259,7 @@ static enum micros_tty_service_copy_result service_copy(
             (uintptr_t)local,
             length
         );
-    } else if (direction == MICROS_TTY_SERVICE_COPY_TO_VFS) {
+    } else if (direction == TTY_SERVICE_COPY_TO_VFS) {
         result = micros_runtime_grant_copy_to(
             vfs_endpoint,
             grant,
@@ -268,7 +268,7 @@ static enum micros_tty_service_copy_result service_copy(
             length
         );
     } else {
-        return MICROS_TTY_SERVICE_COPY_INVARIANT;
+        return TTY_SERVICE_COPY_INVARIANT;
     }
     return classify_copy_result(result);
 }
@@ -282,10 +282,10 @@ static bool notify_vfs(uint64_t events)
             && (
                 events
                 & ~(
-                    MICROS_TTY_EVENT_COMPLETION
-                    | MICROS_TTY_EVENT_WRITABLE
-                    | MICROS_TTY_EVENT_SIGNAL_MASK
-                    | MICROS_TTY_EVENT_REINCARNATED
+                    TTY_EVENT_COMPLETION
+                    | TTY_EVENT_WRITABLE
+                    | TTY_EVENT_SIGNAL_MASK
+                    | TTY_EVENT_REINCARNATED
                 )
             ) == 0
             && micros_runtime_notify(
@@ -298,33 +298,33 @@ static bool notify_vfs(uint64_t events)
 
 static bool handle_irq(
     const struct micros_tty_uart_bus *bus,
-    const struct micros_tty_service_io *io
+    const struct tty_service_io *io
 )
 {
-    struct micros_tty_uart_drain_effects drain_effects;
+    struct tty_uart_drain_effects drain_effects;
     uint64_t events = 0;
     uint64_t completion_event;
     bool input_event = false;
 
     if (
-        micros_tty_uart_drain(
+        tty_uart_drain(
             &tty_uart,
             bus,
             &tty_service.terminal,
             &drain_effects
-        ) != MICROS_TTY_UART_OK
+        ) != TTY_UART_OK
     ) {
         return false;
     }
-    if (micros_tty_control_irq_complete() != MICROS_SYSCALL_ABI_OK) {
+    if (tty_control_irq_complete() != MICROS_SYSCALL_ABI_OK) {
         return false;
     }
     if (
-        micros_tty_record_receive_status(
+        tty_record_receive_status(
             &tty_service.terminal,
             drain_effects.receive_errors,
             drain_effects.raw_drops
-        ) != MICROS_TTY_CORE_OK
+        ) != TTY_CORE_OK
     ) {
         return false;
     }
@@ -333,7 +333,7 @@ static bool handle_irq(
         size_t count;
         size_t index;
 
-        if (micros_tty_uart_input_span(&tty_uart, &bytes, &count) != MICROS_TTY_UART_OK) {
+        if (tty_uart_input_span(&tty_uart, &bytes, &count) != TTY_UART_OK) {
             return false;
         }
         if (count == 0) {
@@ -341,29 +341,29 @@ static bool handle_irq(
         }
         input_event = true;
         for (index = 0; index < count; ++index) {
-            if (micros_tty_service_receive_byte(&tty_service, io, bytes[index],
+            if (tty_service_receive_byte(&tty_service, io, bytes[index],
                                                drain_effects.input_arrival, &completion_event)
-                != MICROS_TTY_SERVICE_OK) {
+                != TTY_SERVICE_OK) {
                 return false;
             }
             events |= completion_event;
         }
-        if (micros_tty_uart_consume_input(&tty_uart, bus, count) != MICROS_TTY_UART_OK) {
+        if (tty_uart_consume_input(&tty_uart, bus, count) != TTY_UART_OK) {
             return false;
         }
     }
     if (input_event || drain_effects.output_event) {
-        if (micros_tty_service_complete_write(&tty_service, io, &completion_event) != MICROS_TTY_SERVICE_OK) {
+        if (tty_service_complete_write(&tty_service, io, &completion_event) != TTY_SERVICE_OK) {
             return false;
         }
         events |= completion_event;
     }
     if (
-        micros_tty_service_complete_read(
+        tty_service_complete_read(
             &tty_service,
             io,
             &completion_event
-        ) != MICROS_TTY_SERVICE_OK
+        ) != TTY_SERVICE_OK
     ) {
         return false;
     }
@@ -372,26 +372,26 @@ static bool handle_irq(
 }
 
 static bool handle_call(
-    const struct micros_tty_service_io *io,
+    const struct tty_service_io *io,
     const struct micros_ipc_message *message
 )
 {
-    struct micros_tty_service_reply_action action;
+    struct tty_service_reply_action action;
     uint64_t notification;
 
 #ifdef MICROS_TEST_TTY_OUTPUT_DRAIN
-    enum micros_tty_test_drain_result result = micros_tty_test_drain_handle(
+    enum tty_test_drain_result result = tty_test_drain_handle(
         &tty_test_drain, message, &tty_service, &tty_uart, &tty_diagnostic
     );
-    if (result != MICROS_TTY_TEST_DRAIN_UNHANDLED) {
-        return result == MICROS_TTY_TEST_DRAIN_HANDLED;
+    if (result != TTY_TEST_DRAIN_UNHANDLED) {
+        return result == TTY_TEST_DRAIN_HANDLED;
     }
 #endif
     if (
         message->source == tty_service.vfs_endpoint
-        && message->type == MICROS_TTY_MESSAGE_INJECT_FAULT
+        && message->type == TTY_MESSAGE_INJECT_FAULT
         && message->reply_token != 0U
-        && tty_service_read_u32_le(&message->payload[0]) == MICROS_TTY_PROTOCOL_VERSION
+        && tty_service_read_u32_le(&message->payload[0]) == TTY_PROTOCOL_VERSION
         && tty_service_bytes_are_zero(&message->payload[4], 44)
     ) {
         /* Controlled root-only hardware Sv39 store page fault for RS self-healing test. */
@@ -404,21 +404,21 @@ static bool handle_call(
         __builtin_trap();
     }
     if (
-        micros_tty_service_handle_call(
+        tty_service_handle_call(
             &tty_service,
             message,
             io,
             &action
-        ) != MICROS_TTY_SERVICE_OK
+        ) != TTY_SERVICE_OK
         || micros_runtime_reply(
             action.reply_token,
             &action.message
         ) != MICROS_SYSCALL_ABI_OK
-        || micros_tty_service_commit_reply(
+        || tty_service_commit_reply(
             &tty_service,
             &action,
             &notification
-        ) != MICROS_TTY_SERVICE_OK
+        ) != TTY_SERVICE_OK
     ) {
         return false;
     }
@@ -458,7 +458,7 @@ static uint8_t read_deferred_uart(
         offset
     );
 
-    return offset == MICROS_TTY_UART_REGISTER_LSR ? value & (uint8_t)~UINT8_C(0x20) : value;
+    return offset == TTY_UART_REGISTER_LSR ? value & (uint8_t)~UINT8_C(0x20) : value;
 }
 
 static void defer_uart_write(
@@ -492,27 +492,27 @@ static bool prepare_ready_interrupt_race(
         .write = defer_uart_write,
         .context = &write,
     };
-    const struct micros_tty_service_io io = {
+    const struct tty_service_io io = {
         .copy = service_copy, .uart = &tty_uart, .bus = &deferred_bus,
     };
     uint64_t staged_count;
     uint64_t notification;
 
     if (
-        micros_tty_service_receive_byte(&tty_service, &io, 'x', 0, &notification) != MICROS_TTY_SERVICE_OK
-        || micros_tty_service_receive_byte(&tty_service, &io, UINT8_C(0x7f), 0, &notification) != MICROS_TTY_SERVICE_OK
-        || micros_tty_service_receive_byte(&tty_service, &io, '\r', 0, &notification) != MICROS_TTY_SERVICE_OK
+        tty_service_receive_byte(&tty_service, &io, 'x', 0, &notification) != TTY_SERVICE_OK
+        || tty_service_receive_byte(&tty_service, &io, UINT8_C(0x7f), 0, &notification) != TTY_SERVICE_OK
+        || tty_service_receive_byte(&tty_service, &io, '\r', 0, &notification) != TTY_SERVICE_OK
         || notification != 0
-        || micros_tty_read_stage(
+        || tty_read_stage(
             &tty_service.terminal,
             UINT64_C(1),
             false,
             &staged_count
-        ) != MICROS_TTY_CORE_OK
+        ) != TTY_CORE_OK
         || staged_count != 1
         || tty_service.terminal.read_staging[0] != (uint8_t)'\n'
-        || micros_tty_read_commit(&tty_service.terminal)
-            != MICROS_TTY_CORE_OK
+        || tty_read_commit(&tty_service.terminal)
+            != TTY_CORE_OK
     ) {
         return false;
     }
@@ -520,7 +520,7 @@ static bool prepare_ready_interrupt_race(
         !write.active
         || write.invalid
         || micros_tty_service_validate(&tty_service)
-            != MICROS_TTY_SERVICE_OK
+            != TTY_SERVICE_OK
     ) {
         return false;
     }
@@ -530,12 +530,12 @@ static bool prepare_ready_interrupt_race(
         write.value
     );
     return (
-        micros_tty_uart_validate(
+        tty_uart_validate(
             &tty_uart,
             &tty_service.terminal
-        ) == MICROS_TTY_UART_OK
+        ) == TTY_UART_OK
         && micros_tty_service_validate(&tty_service)
-            == MICROS_TTY_SERVICE_OK
+            == TTY_SERVICE_OK
     );
 }
 #endif
@@ -544,14 +544,14 @@ void micros_service_main(void)
 {
     micros_endpoint_t vfs_endpoint;
     struct micros_tty_uart_bus bus = {
-        .read = micros_tty_hw_bus_read,
-        .write = micros_tty_hw_bus_write,
-        .clock_read = micros_tty_control_clock_read,
+        .read = tty_hw_bus_read,
+        .write = tty_hw_bus_write,
+        .clock_read = tty_control_clock_read,
         .context = &tty_hw_bus,
     };
-    const struct micros_tty_service_io io = {
+    const struct tty_service_io io = {
         .copy = service_copy,
-        .clock_read = micros_tty_control_clock_read,
+        .clock_read = tty_control_clock_read,
         .context = NULL,
         .uart = &tty_uart,
         .bus = &bus,
@@ -565,7 +565,7 @@ void micros_service_main(void)
     ) {
         __builtin_trap();
     }
-    micros_tty_hw_bus_init(
+    tty_hw_bus_init(
         &tty_hw_bus,
         tty_console_config.uart_kind,
         (uintptr_t)(MICROS_TTY_UART_VIRTUAL_BASE + tty_console_config.page_offset),
@@ -573,28 +573,28 @@ void micros_service_main(void)
         tty_console_config.reg_io_width,
         NULL
     );
-    micros_tty_control_configure(
+    tty_control_configure(
         tty_console_config.physical_base,
         tty_console_config.mapped_length,
         tty_console_config.irq_source
     );
     if (
-        micros_tty_service_initialize(
+        tty_service_initialize(
             &tty_service,
             micros_bootstrap_service_config.self_endpoint,
             vfs_endpoint
-        ) != MICROS_TTY_SERVICE_OK
-        || micros_tty_uart_initialize(
+        ) != TTY_SERVICE_OK
+        || tty_uart_initialize(
             &tty_uart,
             &bus,
             &tty_service.terminal
-        ) != MICROS_TTY_UART_OK
-        || micros_tty_control_commit(
+        ) != TTY_UART_OK
+        || tty_control_commit(
             micros_bootstrap_service_config.self_endpoint
         ) != MICROS_SYSCALL_ABI_OK
-        || micros_tty_service_commit_ownership(&tty_service)
-            != MICROS_TTY_SERVICE_OK
-        || !micros_tty_diagnostic_initialize(
+        || tty_service_commit_ownership(&tty_service)
+            != TTY_SERVICE_OK
+        || !tty_diagnostic_initialize(
             &tty_diagnostic, micros_bootstrap_service_config.self_endpoint
         )
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
@@ -605,7 +605,7 @@ void micros_service_main(void)
         __builtin_trap();
     }
     if (reincarnated) {
-        (void)notify_vfs(MICROS_TTY_EVENT_REINCARNATED);
+        (void)notify_vfs(TTY_EVENT_REINCARNATED);
     }
 
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
@@ -614,7 +614,7 @@ void micros_service_main(void)
     tty_service_clear_bytes(&message, sizeof(message));
     if (
         micros_runtime_receive(MICROS_ENDPOINT_ANY, &message) != MICROS_SYSCALL_ABI_OK
-        || !micros_tty_diagnostic_notification(&message, &initial_events)
+        || !tty_diagnostic_notification(&message, &initial_events)
         || initial_events != (MICROS_KERNEL_EVENT_TTY_IRQ | MICROS_KERNEL_EVENT_DIAGNOSTIC)
         || !handle_irq(&bus, &io)
     ) {
@@ -630,7 +630,7 @@ void micros_service_main(void)
         if (
             transfer != MICROS_DIAGNOSTIC_TEST_TRANSFER_DEFERRED
             || micros_runtime_receive(MICROS_ENDPOINT_ANY, &message) != MICROS_SYSCALL_ABI_OK
-            || !micros_tty_diagnostic_notification(&message, &initial_events)
+            || !tty_diagnostic_notification(&message, &initial_events)
             || initial_events != MICROS_KERNEL_EVENT_TTY_IRQ
             || !handle_irq(&bus, &io)
         ) {
@@ -652,7 +652,7 @@ void micros_service_main(void)
         }
         if (message.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
             if (
-                !micros_tty_diagnostic_notification(&message, &diagnostic_events)
+                !tty_diagnostic_notification(&message, &diagnostic_events)
                 || (
                     (diagnostic_events & MICROS_KERNEL_EVENT_TTY_IRQ) != 0
                     && !handle_irq(&bus, &io)
@@ -664,7 +664,7 @@ void micros_service_main(void)
             __builtin_trap();
         }
         if (
-            !micros_tty_diagnostic_progress(
+            !tty_diagnostic_progress(
                 &tty_diagnostic, &tty_service, &io,
                 (diagnostic_events & MICROS_KERNEL_EVENT_DIAGNOSTIC) != 0
             )
@@ -672,7 +672,7 @@ void micros_service_main(void)
             __builtin_trap();
         }
 #ifdef MICROS_TEST_TTY_OUTPUT_DRAIN
-        if (!micros_tty_test_drain_progress(&tty_test_drain, &tty_service, &tty_uart, &tty_diagnostic)) {
+        if (!tty_test_drain_progress(&tty_test_drain, &tty_service, &tty_uart, &tty_diagnostic)) {
             __builtin_trap();
         }
 #endif

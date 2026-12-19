@@ -1014,7 +1014,7 @@ static enum micros_vfs_backend_status real_tty_call(
     CHECK(micros_vfs_service_build_tty_call(request, &wire) == MICROS_VFS_SERVICE_OK);
     ++real_tty_drain_calls;
     *response = (struct micros_vfs_tty_response){
-        .result = real_tty_drain_calls < 3 ? MICROS_TTY_RESULT_AGAIN : MICROS_TTY_RESULT_OK,
+        .result = real_tty_drain_calls < 3 ? TTY_RESULT_AGAIN : TTY_RESULT_OK,
     };
     return MICROS_VFS_BACKEND_OK;
 }

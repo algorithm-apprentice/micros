@@ -54,33 +54,33 @@ int main(void)
 
     bootstrap.phase = MICROS_BOOTSTRAP_PHASE_RUNNING;
     tty_state = (struct micros_tty_handoff_runtime_state){
-        .service_id = MICROS_TTY_SERVICE_ID,
+        .service_id = TTY_SERVICE_ID,
         .endpoint = UINT32_C(0x00007003),
         .process = {
-            .slot = MICROS_TTY_PROCESS_SLOT,
+            .slot = TTY_PROCESS_SLOT,
             .generation = 7,
         },
     };
-    tty_state.handoff = (struct micros_tty_handoff){
-        .console_phase = MICROS_TTY_CONSOLE_OWNED,
-        .route_phase = MICROS_TTY_ROUTE_IN_SERVICE,
+    tty_state.handoff = (struct tty_handoff){
+        .console_phase = TTY_CONSOLE_OWNED,
+        .route_phase = TTY_ROUTE_IN_SERVICE,
         .claimed_source = MICROS_TTY_UART_IRQ_SOURCE,
     };
-    micros_tty_owner_fault_record();
+    tty_owner_fault_record();
     EXPECT_TRUE(output_length == 0 && seizure_count == 0);
 
     bootstrap.phase = MICROS_BOOTSTRAP_PHASE_SEALED;
-    micros_tty_owner_fault_record();
+    tty_owner_fault_record();
     EXPECT_TRUE(
         seizure_count == 1
         && tty_state.handoff.console_phase
-            == MICROS_TTY_CONSOLE_PANIC
-        && tty_state.handoff.route_phase == MICROS_TTY_ROUTE_PANIC
+            == TTY_CONSOLE_PANIC
+        && tty_state.handoff.route_phase == TTY_ROUTE_PANIC
         && strcmp(output, expected) == 0
         && !order_violation
     );
 
-    micros_tty_owner_fault_record();
+    tty_owner_fault_record();
     EXPECT_TRUE(
         seizure_count == 1
         && strcmp(output, expected) == 0
@@ -104,8 +104,8 @@ micros_tty_handoff_runtime_state(void)
 void micros_panic_seize(void)
 {
     seizure_count += 1;
-    tty_state.handoff.console_phase = MICROS_TTY_CONSOLE_PANIC;
-    tty_state.handoff.route_phase = MICROS_TTY_ROUTE_PANIC;
+    tty_state.handoff.console_phase = TTY_CONSOLE_PANIC;
+    tty_state.handoff.route_phase = TTY_ROUTE_PANIC;
     tty_state.handoff.claimed_source = 0;
 }
 

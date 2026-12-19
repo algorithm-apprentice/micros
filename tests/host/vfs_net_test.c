@@ -1545,7 +1545,7 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
         memset(&rsmsg, 0, sizeof(rsmsg));
         rsmsg.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
         rsmsg.source = h.vfs.state.rs_endpoint;
-        rsmsg.payload[0] = (uint8_t)MICROS_RS_EVENT_RESTART;
+        rsmsg.payload[0] = (uint8_t)RS_EVENT_RESTART;
         CHECK(
             micros_vfs_service_handle_message(&h.vfs.state, &rsmsg, &h.io, &ract)
                 == MICROS_VFS_SERVICE_OK

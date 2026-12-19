@@ -139,7 +139,7 @@ bool syscall_decode_controls(
     }
     if (
         arguments->a7 == MICROS_SYSCALL_ABI_TTY_CONTROL
-        && micros_tty_control_decode(
+        && tty_control_decode(
             arguments,
             &tty_control_request
         ) != MICROS_SYSCALL_ABI_OK
@@ -150,7 +150,7 @@ bool syscall_decode_controls(
     }
     if (
         arguments->a7 == MICROS_SYSCALL_ABI_SCHED_CONTROL
-        && micros_sched_control_decode(
+        && sched_control_decode(
             arguments,
             &sched_control_request
         ) != MICROS_SYSCALL_ABI_OK

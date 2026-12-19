@@ -381,7 +381,7 @@ struct micros_pm_uts_ns {
     uint8_t refcount;
     uint8_t hostname_len;
     uint8_t reserved;
-    char hostname[MICROS_UTS_HOSTNAME_MAX];
+    char hostname[UTS_HOSTNAME_MAX];
 };
 
 struct micros_pm_pid_ns {
@@ -472,11 +472,11 @@ struct micros_pm_table {
     struct micros_pm_sandbox_state
         sandbox[MICROS_PM_PROCESS_CAPACITY];
     struct micros_pm_uts_ns
-        uts_ns[MICROS_UTS_NS_CAPACITY];
+        uts_ns[UTS_NS_CAPACITY];
     struct micros_pm_pid_ns
-        pid_ns[MICROS_PID_NS_CAPACITY];
+        pid_ns[PID_NS_CAPACITY];
     struct micros_pm_cgroup
-        cgroups[MICROS_CGROUP_CAPACITY];
+        cgroups[CGROUP_CAPACITY];
     struct micros_pm_container_proc
         container[MICROS_PM_PROCESS_CAPACITY];
 };

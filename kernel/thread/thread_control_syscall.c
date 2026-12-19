@@ -113,8 +113,8 @@ static enum micros_syscall_abi_result translate_user_span(
     uintptr_t *pa_out
 )
 {
-    struct micros_tty_device_authority device_authority;
-    enum micros_tty_device_authority_status device_status;
+    struct tty_device_authority device_authority;
+    enum tty_device_authority_status device_status;
     uint64_t physical_address = 0;
     uint32_t permissions = 0;
     size_t contiguous = 0;
@@ -128,12 +128,12 @@ static enum micros_syscall_abi_result translate_user_span(
     ) {
         return MICROS_SYSCALL_ABI_MEMORY_FAULT;
     }
-    device_status = micros_tty_handoff_runtime_inspect_device_binding(
+    device_status = tty_handoff_runtime_inspect_device_binding(
         objects, &device_authority
     );
     if (
-        device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
-        && micros_tty_device_range_intersects(
+        device_status == TTY_DEVICE_AUTHORITY_ACTIVE
+        && tty_device_range_intersects(
             &device_authority, process, (uintptr_t)user_va, length
         )
     ) {

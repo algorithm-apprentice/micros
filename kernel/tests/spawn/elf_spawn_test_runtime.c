@@ -123,9 +123,9 @@ bool elf_spawn_test_runtime_valid(void)
         || micros_frame_ownership_runtime_validate(objects) != MICROS_FRAME_OWNERSHIP_OK
         || micros_vm_handoff_runtime_validate(bootstrap, endpoints, objects) != MICROS_VM_HANDOFF_OK
         || micros_pm_control_runtime_validate(bootstrap, endpoints, objects) != MICROS_PM_CONTROL_OK
-        || micros_tty_handoff_runtime_validate(bootstrap, endpoints, objects) != MICROS_TTY_HANDOFF_OK
-        || tty->handoff.console_phase != MICROS_TTY_CONSOLE_OWNED
-        || tty->handoff.route_phase != MICROS_TTY_ROUTE_IDLE
+        || micros_tty_handoff_runtime_validate(bootstrap, endpoints, objects) != TTY_HANDOFF_OK
+        || tty->handoff.console_phase != TTY_CONSOLE_OWNED
+        || tty->handoff.route_phase != TTY_ROUTE_IDLE
         || tty->handoff.claimed_source != 0 || tty->handoff.deadline_armed
         || !uart_console_handoff_is_active() || !riscv_external_interrupt_is_enabled()
         || !micros_plic_validate(MICROS_PLIC_ENABLED)

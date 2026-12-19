@@ -246,7 +246,7 @@ static bool vnet_init_slot(
         }
         dma->rx_desc[i].addr = rx_pa;
         dma->rx_desc[i].len = VIRTIO_NET_BUF_SIZE;
-        dma->rx_desc[i].flags = MICROS_VIRTQ_DESC_F_WRITE;
+        dma->rx_desc[i].flags = VIRTQ_DESC_F_WRITE;
         dma->rx_desc[i].next = 0U;
         dma->rx_avail.ring[i] = i;
     }
@@ -581,7 +581,7 @@ enum virtio_net_rx_status virtio_net_receive(
     }
     dma->rx_desc[desc_id].addr = rx_pa;
     dma->rx_desc[desc_id].len = VIRTIO_NET_BUF_SIZE;
-    dma->rx_desc[desc_id].flags = MICROS_VIRTQ_DESC_F_WRITE;
+    dma->rx_desc[desc_id].flags = VIRTQ_DESC_F_WRITE;
     dma->rx_desc[desc_id].next = 0U;
     dma->rx_avail.ring[device->rx_avail_idx % VIRTIO_NET_RX_QUEUE_SIZE] = (uint16_t)desc_id;
     ops->fence(ops->context);

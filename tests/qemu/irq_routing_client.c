@@ -209,15 +209,15 @@ static bool tty_call(
 
     clear_bytes(&msg, sizeof(msg));
     msg.type = type;
-    write_u32_le(&msg.payload[0], MICROS_TTY_PROTOCOL_VERSION);
+    write_u32_le(&msg.payload[0], TTY_PROTOCOL_VERSION);
     write_u64_le(&msg.payload[8], request_id);
-    if (type == MICROS_TTY_MESSAGE_SUBMIT_READ || type == MICROS_TTY_MESSAGE_SUBMIT_WRITE) {
+    if (type == TTY_MESSAGE_SUBMIT_READ || type == TTY_MESSAGE_SUBMIT_WRITE) {
         write_u32_le(&msg.payload[16], grant);
         write_u64_le(&msg.payload[24], 0);
         write_u64_le(&msg.payload[32], count);
     }
     if (micros_runtime_call(tty_ep, &msg) != MICROS_SYSCALL_ABI_OK
-        || msg.type != MICROS_TTY_MESSAGE_RESULT) {
+        || msg.type != TTY_MESSAGE_RESULT) {
         return false;
     }
     *result_out = (int32_t)read_u32_le(&msg.payload[8]);
@@ -236,14 +236,14 @@ static bool tty_collect_loop(
         uint64_t n = 0;
         struct micros_ipc_message notif;
 
-        if (!tty_call(tty_ep, MICROS_TTY_MESSAGE_COLLECT, request_id,
+        if (!tty_call(tty_ep, TTY_MESSAGE_COLLECT, request_id,
                       MICROS_GRANT_NONE, 0, &rc, &n)) {
             return false;
         }
-        if (rc == MICROS_TTY_RESULT_OK) {
+        if (rc == TTY_RESULT_OK) {
             return n == expected_count;
         }
-        if (rc != MICROS_TTY_RESULT_PENDING) {
+        if (rc != TTY_RESULT_PENDING) {
             return false;
         }
         clear_bytes(&notif, sizeof(notif));
@@ -270,10 +270,10 @@ static bool verify_uart_coexistence(micros_endpoint_t tty_ep)
         ) != MICROS_SYSCALL_ABI_OK) {
         return false;
     }
-    if (!tty_call(tty_ep, MICROS_TTY_MESSAGE_SUBMIT_WRITE, 1, tx_grant,
+    if (!tty_call(tty_ep, TTY_MESSAGE_SUBMIT_WRITE, 1, tx_grant,
                   sizeof(prompt) - 1, &rc, &n)
-        || (rc != MICROS_TTY_RESULT_OK
-            && !(rc == MICROS_TTY_RESULT_PENDING
+        || (rc != TTY_RESULT_OK
+            && !(rc == TTY_RESULT_PENDING
                  && tty_collect_loop(tty_ep, 1, sizeof(prompt) - 1)))) {
         (void)micros_runtime_grant_revoke(tx_grant);
         return false;
@@ -289,9 +289,9 @@ static bool verify_uart_coexistence(micros_endpoint_t tty_ep)
         ) != MICROS_SYSCALL_ABI_OK) {
         return false;
     }
-    if (!tty_call(tty_ep, MICROS_TTY_MESSAGE_SUBMIT_READ, 2, rx_grant, 3, &rc, &n)
-        || (rc != MICROS_TTY_RESULT_OK
-            && !(rc == MICROS_TTY_RESULT_PENDING && tty_collect_loop(tty_ep, 2, 3)))) {
+    if (!tty_call(tty_ep, TTY_MESSAGE_SUBMIT_READ, 2, rx_grant, 3, &rc, &n)
+        || (rc != TTY_RESULT_OK
+            && !(rc == TTY_RESULT_PENDING && tty_collect_loop(tty_ep, 2, 3)))) {
         (void)micros_runtime_grant_revoke(rx_grant);
         return false;
     }

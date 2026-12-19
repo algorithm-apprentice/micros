@@ -45,16 +45,16 @@ bool tty_handoff_identity_is_valid(
 {
     return (
         state != NULL
-        && state->service_id == MICROS_TTY_SERVICE_ID
+        && state->service_id == TTY_SERVICE_ID
         && state->image_id != 0U
         && state->profile_id == MICROS_PRIVILEGE_PROFILE_TTY
-        && state->process.slot == MICROS_TTY_PROCESS_SLOT
+        && state->process.slot == TTY_PROCESS_SLOT
         && tty_handoff_endpoint_matches_process(state->endpoint, state->process)
         && state->thread.slot < MICROS_THREAD_CAPACITY
         && state->thread.generation != 0U
         && state->root_physical_address != 0U
         && (state->root_physical_address % MICROS_SV39_PAGE_SIZE) == 0U
-        && micros_tty_handoff_validate(&state->handoff) == MICROS_TTY_HANDOFF_OK
+        && tty_handoff_validate(&state->handoff) == TTY_HANDOFF_OK
     );
 }
 
@@ -127,7 +127,7 @@ static bool tty_handoff_live_binding_matches(
     if (
         context->tty_bootstrap_state != NULL
         && context->tty_bootstrap_state->phase == MICROS_BOOTSTRAP_PHASE_SEALED
-        && state->handoff.console_phase == MICROS_TTY_CONSOLE_STARTING
+        && state->handoff.console_phase == TTY_CONSOLE_STARTING
         && process->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
         && process->privilege_profile == 0U
         && process->endpoint_lifecycle_consumed
@@ -176,11 +176,11 @@ static bool tty_handoff_live_binding_matches(
     );
 
     switch (state->handoff.console_phase) {
-    case MICROS_TTY_CONSOLE_EARLY:
-    case MICROS_TTY_CONSOLE_MAP_REQUESTED:
-    case MICROS_TTY_CONSOLE_MAPPED:
+    case TTY_CONSOLE_EARLY:
+    case TTY_CONSOLE_MAP_REQUESTED:
+    case TTY_CONSOLE_MAPPED:
         return prepared;
-    case MICROS_TTY_CONSOLE_STARTING:
+    case TTY_CONSOLE_STARTING:
         if (
             context->tty_bootstrap_state != NULL
             && context->tty_bootstrap_state->phase == MICROS_BOOTSTRAP_PHASE_SEALED
@@ -194,7 +194,7 @@ static bool tty_handoff_live_binding_matches(
             && state->handoff.deadline_armed
             && transition->ready_deadline == state->handoff.deadline
         );
-    case MICROS_TTY_CONSOLE_OWNED:
+    case TTY_CONSOLE_OWNED:
         if (!active) {
             return false;
         }
@@ -205,13 +205,13 @@ static bool tty_handoff_live_binding_matches(
         return !state->handoff.deadline_armed
             && state->handoff.deadline == 0U
             && transition->ready_deadline == 0U;
-    case MICROS_TTY_CONSOLE_PANIC:
+    case TTY_CONSOLE_PANIC:
         return prepared || active;
     }
     return false;
 }
 
-bool micros_tty_handoff_runtime_role_ready(
+bool tty_handoff_runtime_role_ready(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 )
@@ -220,61 +220,61 @@ bool micros_tty_handoff_runtime_role_ready(
 
     return (
         context->tty_bootstrap_state != NULL
-        && micros_tty_handoff_runtime_validate_bootstrap_binding(
+        && tty_handoff_runtime_validate_bootstrap_binding(
             context->tty_bootstrap_state, registry, objects
-        ) == MICROS_TTY_HANDOFF_OK
-        && context->tty_handoff_state.handoff.console_phase == MICROS_TTY_CONSOLE_OWNED
+        ) == TTY_HANDOFF_OK
+        && context->tty_handoff_state.handoff.console_phase == TTY_CONSOLE_OWNED
         && (
-            context->tty_handoff_state.handoff.route_phase == MICROS_TTY_ROUTE_IDLE
-            || context->tty_handoff_state.handoff.route_phase == MICROS_TTY_ROUTE_IN_SERVICE
+            context->tty_handoff_state.handoff.route_phase == TTY_ROUTE_IDLE
+            || context->tty_handoff_state.handoff.route_phase == TTY_ROUTE_IN_SERVICE
         )
     );
 }
 
-enum micros_tty_device_authority_status
-micros_tty_handoff_runtime_device_authority(
+enum tty_device_authority_status
+tty_handoff_runtime_device_authority(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    struct micros_tty_device_authority *authority
+    struct tty_device_authority *authority
 )
 {
     const struct tty_handoff_context *context = tty_handoff_context();
     const struct micros_tty_handoff_runtime_state *state = &context->tty_handoff_state;
 
     if (authority == NULL) {
-        return MICROS_TTY_DEVICE_AUTHORITY_INVARIANT;
+        return TTY_DEVICE_AUTHORITY_INVARIANT;
     }
     if (state->service_id == 0U) {
-        return MICROS_TTY_DEVICE_AUTHORITY_NONE;
+        return TTY_DEVICE_AUTHORITY_NONE;
     }
     if (!tty_handoff_identity_is_valid(state)) {
-        return MICROS_TTY_DEVICE_AUTHORITY_INVARIANT;
+        return TTY_DEVICE_AUTHORITY_INVARIANT;
     }
     if (
-        state->handoff.console_phase != MICROS_TTY_CONSOLE_MAPPED
-        && state->handoff.console_phase != MICROS_TTY_CONSOLE_STARTING
-        && state->handoff.console_phase != MICROS_TTY_CONSOLE_OWNED
+        state->handoff.console_phase != TTY_CONSOLE_MAPPED
+        && state->handoff.console_phase != TTY_CONSOLE_STARTING
+        && state->handoff.console_phase != TTY_CONSOLE_OWNED
     ) {
-        return MICROS_TTY_DEVICE_AUTHORITY_NONE;
+        return TTY_DEVICE_AUTHORITY_NONE;
     }
     if (
         context->tty_bootstrap_state == NULL
         || micros_tty_handoff_runtime_validate(
             context->tty_bootstrap_state, registry, objects
-        ) != MICROS_TTY_HANDOFF_OK
+        ) != TTY_HANDOFF_OK
     ) {
-        return MICROS_TTY_DEVICE_AUTHORITY_INVARIANT;
+        return TTY_DEVICE_AUTHORITY_INVARIANT;
     }
-    *authority = (struct micros_tty_device_authority){
+    *authority = (struct tty_device_authority){
         .process = state->process,
         .root_physical_address = state->root_physical_address,
         .console_phase = state->handoff.console_phase,
     };
-    return MICROS_TTY_DEVICE_AUTHORITY_ACTIVE;
+    return TTY_DEVICE_AUTHORITY_ACTIVE;
 }
 
-enum micros_tty_handoff_error
-micros_tty_handoff_runtime_validate_bootstrap_binding(
+enum tty_handoff_error
+tty_handoff_runtime_validate_bootstrap_binding(
     const struct micros_bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
@@ -293,11 +293,11 @@ micros_tty_handoff_runtime_validate_bootstrap_binding(
         || bootstrap->transitions.entry_count != bootstrap->entry_count
         || bootstrap != context->tty_bootstrap_state
     ) {
-        return MICROS_TTY_HANDOFF_ERROR_INVARIANT;
+        return TTY_HANDOFF_ERROR_INVARIANT;
     }
     binding = tty_handoff_matching_binding(context, bootstrap);
     if (binding == NULL) {
-        return MICROS_TTY_HANDOFF_ERROR_INVARIANT;
+        return TTY_HANDOFF_ERROR_INVARIANT;
     }
     transition = bootstrap_runtime_find_entry(
         &bootstrap->transitions, context->tty_handoff_state.service_id
@@ -309,12 +309,12 @@ micros_tty_handoff_runtime_validate_bootstrap_binding(
             registry, (uint8_t)context->tty_handoff_state.profile_id, 3
         ) != MICROS_ENDPOINT_OK
     ) {
-        return MICROS_TTY_HANDOFF_ERROR_INVARIANT;
+        return TTY_HANDOFF_ERROR_INVARIANT;
     }
-    return MICROS_TTY_HANDOFF_OK;
+    return TTY_HANDOFF_OK;
 }
 
-enum micros_tty_handoff_error micros_tty_handoff_runtime_validate(
+enum tty_handoff_error micros_tty_handoff_runtime_validate(
     const struct micros_bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
@@ -324,13 +324,13 @@ enum micros_tty_handoff_error micros_tty_handoff_runtime_validate(
     MICROS_TEST_WORK_HIT("boot02-tty-runtime", MICROS_WORK_OWNER_KERNEL_TTY,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    enum micros_tty_handoff_error error =
-        micros_tty_handoff_runtime_validate_bootstrap_binding(bootstrap, registry, objects);
+    enum tty_handoff_error error =
+        tty_handoff_runtime_validate_bootstrap_binding(bootstrap, registry, objects);
 
-    if (error != MICROS_TTY_HANDOFF_OK) {
+    if (error != TTY_HANDOFF_OK) {
         return error;
     }
     return micros_endpoint_registry_validate_objects(registry, objects) == MICROS_ENDPOINT_OK
-        ? MICROS_TTY_HANDOFF_OK
-        : MICROS_TTY_HANDOFF_ERROR_INVARIANT;
+        ? TTY_HANDOFF_OK
+        : TTY_HANDOFF_ERROR_INVARIANT;
 }

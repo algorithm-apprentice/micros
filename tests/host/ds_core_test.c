@@ -61,7 +61,7 @@ struct fake_grant {
     bool active;
     micros_endpoint_t grantor;
     uint32_t permissions;
-    uint8_t data[MICROS_DS_VALUE_SIZE_MAX];
+    uint8_t data[DS_VALUE_SIZE_MAX];
     size_t length;
 };
 
@@ -73,9 +73,9 @@ struct fake_io {
     bool fail_next_copy;
 };
 
-static enum micros_ds_io_result fake_copy(
+static enum ds_io_result fake_copy(
     void *context,
-    enum micros_ds_copy_direction direction,
+    enum ds_copy_direction direction,
     micros_endpoint_t caller,
     micros_grant_t grant,
     uint8_t *local,
@@ -84,16 +84,16 @@ static enum micros_ds_io_result fake_copy(
 {
     struct fake_io *io = context;
     struct fake_grant *slot;
-    uint32_t needed = direction == MICROS_DS_COPY_FROM_CALLER
+    uint32_t needed = direction == DS_COPY_FROM_CALLER
         ? MICROS_GRANT_PERMISSION_READ
         : MICROS_GRANT_PERMISSION_WRITE;
 
     if (io->fail_next_copy) {
         io->fail_next_copy = false;
-        return MICROS_DS_IO_REJECTED;
+        return DS_IO_REJECTED;
     }
     if (grant == 0 || grant > 8) {
-        return MICROS_DS_IO_REJECTED;
+        return DS_IO_REJECTED;
     }
     slot = &io->grants[grant - 1];
     if (
@@ -102,17 +102,17 @@ static enum micros_ds_io_result fake_copy(
         || (slot->permissions & needed) == 0
         || length > slot->length
     ) {
-        return MICROS_DS_IO_REJECTED;
+        return DS_IO_REJECTED;
     }
-    if (direction == MICROS_DS_COPY_FROM_CALLER) {
+    if (direction == DS_COPY_FROM_CALLER) {
         memcpy(local, slot->data, length);
     } else {
         memcpy(slot->data, local, length);
     }
-    return MICROS_DS_IO_OK;
+    return DS_IO_OK;
 }
 
-static enum micros_ds_io_result fake_notify(
+static enum ds_io_result fake_notify(
     void *context,
     micros_endpoint_t target
 )
@@ -120,12 +120,12 @@ static enum micros_ds_io_result fake_notify(
     struct fake_io *io = context;
 
     if (io->reject_notify) {
-        return MICROS_DS_IO_REJECTED;
+        return DS_IO_REJECTED;
     }
     if (io->notify_count < sizeof(io->notified) / sizeof(io->notified[0])) {
         io->notified[io->notify_count++] = target;
     }
-    return MICROS_DS_IO_OK;
+    return DS_IO_OK;
 }
 
 static micros_grant_t set_grant(
@@ -150,9 +150,9 @@ static micros_grant_t set_grant(
     return (micros_grant_t)(index + 1);
 }
 
-static enum micros_ds_result reply_result(const struct micros_ipc_message *reply)
+static enum ds_result reply_result(const struct micros_ipc_message *reply)
 {
-    return (enum micros_ds_result)(int32_t)read_u32(&reply->payload[8]);
+    return (enum ds_result)(int32_t)read_u32(&reply->payload[8]);
 }
 
 static bool call_publish(
@@ -181,7 +181,7 @@ static bool call_publish(
     );
     micros_grant_t vg = MICROS_GRANT_NONE;
 
-    if (type == MICROS_DS_TYPE_MEM && mem_value != NULL) {
+    if (type == DS_TYPE_MEM && mem_value != NULL) {
         vg = set_grant(
             fio,
             1,
@@ -193,8 +193,8 @@ static bool call_publish(
     }
     memset(&req, 0, sizeof(req));
     req.source = caller;
-    req.type = MICROS_DS_MESSAGE_PUBLISH;
-    write_u32(&req.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    req.type = DS_MESSAGE_PUBLISH;
+    write_u32(&req.payload[0], DS_PROTOCOL_VERSION);
     write_u32(&req.payload[4], type);
     write_u32(&req.payload[8], flags);
     write_u32(&req.payload[12], kg);
@@ -203,9 +203,9 @@ static bool call_publish(
     write_u32(&req.payload[24], (uint32_t)mem_length);
     write_u32(&req.payload[28], target_owner);
     write_u64(&req.payload[32], scalar_value);
-    return micros_ds_handle_message(state, &io, &req, reply)
-        == MICROS_DS_MODEL_OK
-        && micros_ds_validate(state) == MICROS_DS_MODEL_OK;
+    return ds_handle_message(state, &io, &req, reply)
+        == DS_MODEL_OK
+        && micros_ds_validate(state) == DS_MODEL_OK;
 }
 
 static bool call_retrieve(
@@ -241,15 +241,15 @@ static bool call_retrieve(
     }
     memset(&req, 0, sizeof(req));
     req.source = caller;
-    req.type = MICROS_DS_MESSAGE_RETRIEVE;
-    write_u32(&req.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    req.type = DS_MESSAGE_RETRIEVE;
+    write_u32(&req.payload[0], DS_PROTOCOL_VERSION);
     write_u32(&req.payload[8], kg);
     write_u32(&req.payload[12], (uint32_t)strlen(key));
     write_u32(&req.payload[16], vg);
     write_u32(&req.payload[20], (uint32_t)value_capacity);
-    return micros_ds_handle_message(state, &io, &req, reply)
-        == MICROS_DS_MODEL_OK
-        && micros_ds_validate(state) == MICROS_DS_MODEL_OK;
+    return ds_handle_message(state, &io, &req, reply)
+        == DS_MODEL_OK
+        && micros_ds_validate(state) == DS_MODEL_OK;
 }
 
 static bool call_unpublish(
@@ -274,14 +274,14 @@ static bool call_unpublish(
 
     memset(&req, 0, sizeof(req));
     req.source = caller;
-    req.type = MICROS_DS_MESSAGE_UNPUBLISH;
-    write_u32(&req.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    req.type = DS_MESSAGE_UNPUBLISH;
+    write_u32(&req.payload[0], DS_PROTOCOL_VERSION);
     write_u32(&req.payload[4], flags);
     write_u32(&req.payload[8], kg);
     write_u32(&req.payload[12], (uint32_t)strlen(key));
-    return micros_ds_handle_message(state, &io, &req, reply)
-        == MICROS_DS_MODEL_OK
-        && micros_ds_validate(state) == MICROS_DS_MODEL_OK;
+    return ds_handle_message(state, &io, &req, reply)
+        == DS_MODEL_OK
+        && micros_ds_validate(state) == DS_MODEL_OK;
 }
 
 static bool call_subscribe(
@@ -306,14 +306,14 @@ static bool call_subscribe(
 
     memset(&req, 0, sizeof(req));
     req.source = caller;
-    req.type = MICROS_DS_MESSAGE_SUBSCRIBE;
-    write_u32(&req.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    req.type = DS_MESSAGE_SUBSCRIBE;
+    write_u32(&req.payload[0], DS_PROTOCOL_VERSION);
     write_u32(&req.payload[4], flags);
     write_u32(&req.payload[8], pg);
     write_u32(&req.payload[12], (uint32_t)strlen(pattern));
-    return micros_ds_handle_message(state, &io, &req, reply)
-        == MICROS_DS_MODEL_OK
-        && micros_ds_validate(state) == MICROS_DS_MODEL_OK;
+    return ds_handle_message(state, &io, &req, reply)
+        == DS_MODEL_OK
+        && micros_ds_validate(state) == DS_MODEL_OK;
 }
 
 static bool call_unsubscribe(
@@ -329,12 +329,12 @@ static bool call_unsubscribe(
 
     memset(&req, 0, sizeof(req));
     req.source = caller;
-    req.type = MICROS_DS_MESSAGE_UNSUBSCRIBE;
-    write_u32(&req.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    req.type = DS_MESSAGE_UNSUBSCRIBE;
+    write_u32(&req.payload[0], DS_PROTOCOL_VERSION);
     write_u32(&req.payload[8], sub_id);
-    return micros_ds_handle_message(state, &io, &req, reply)
-        == MICROS_DS_MODEL_OK
-        && micros_ds_validate(state) == MICROS_DS_MODEL_OK;
+    return ds_handle_message(state, &io, &req, reply)
+        == DS_MODEL_OK
+        && micros_ds_validate(state) == DS_MODEL_OK;
 }
 
 static bool call_check(
@@ -358,13 +358,13 @@ static bool call_check(
 
     memset(&req, 0, sizeof(req));
     req.source = caller;
-    req.type = MICROS_DS_MESSAGE_CHECK;
-    write_u32(&req.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    req.type = DS_MESSAGE_CHECK;
+    write_u32(&req.payload[0], DS_PROTOCOL_VERSION);
     write_u32(&req.payload[8], kg);
     write_u32(&req.payload[12], (uint32_t)key_capacity);
-    return micros_ds_handle_message(state, &io, &req, reply)
-        == MICROS_DS_MODEL_OK
-        && micros_ds_validate(state) == MICROS_DS_MODEL_OK;
+    return ds_handle_message(state, &io, &req, reply)
+        == DS_MODEL_OK
+        && micros_ds_validate(state) == DS_MODEL_OK;
 }
 
 static bool call_purge(
@@ -380,12 +380,12 @@ static bool call_purge(
 
     memset(&req, 0, sizeof(req));
     req.source = caller;
-    req.type = MICROS_DS_MESSAGE_PURGE_OWNER;
-    write_u32(&req.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    req.type = DS_MESSAGE_PURGE_OWNER;
+    write_u32(&req.payload[0], DS_PROTOCOL_VERSION);
     write_u32(&req.payload[8], target_owner);
-    return micros_ds_handle_message(state, &io, &req, reply)
-        == MICROS_DS_MODEL_OK
-        && micros_ds_validate(state) == MICROS_DS_MODEL_OK;
+    return ds_handle_message(state, &io, &req, reply)
+        == DS_MODEL_OK
+        && micros_ds_validate(state) == DS_MODEL_OK;
 }
 
 static struct micros_ds_state test_state;
@@ -404,12 +404,12 @@ static bool test_types_ownership_and_replace(void)
 
     memset(&test_io, 0, sizeof(test_io));
     EXPECT_TRUE(
-        micros_ds_initialize(&test_state, ds_ep, ds_ep)
-            == MICROS_DS_MODEL_ERROR_ARGUMENT
+        ds_initialize(&test_state, ds_ep, ds_ep)
+            == DS_MODEL_ERROR_ARGUMENT
     );
     EXPECT_TRUE(
-        micros_ds_initialize(&test_state, ds_ep, ctrl) == MICROS_DS_MODEL_OK
-        && micros_ds_validate(&test_state) == MICROS_DS_MODEL_OK
+        ds_initialize(&test_state, ds_ep, ctrl) == DS_MODEL_OK
+        && micros_ds_validate(&test_state) == DS_MODEL_OK
     );
 
     /* Publish ENDPOINT, U32, U64, MEM */
@@ -419,14 +419,14 @@ static bool test_types_ownership_and_replace(void)
             &test_io,
             peer_a,
             "service.worker",
-            MICROS_DS_TYPE_ENDPOINT,
-            MICROS_DS_FLAG_PUBLIC,
+            DS_TYPE_ENDPOINT,
+            DS_FLAG_PUBLIC,
             MICROS_ENDPOINT_NONE,
             worker_v1,
             NULL,
             0,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+        ) && reply_result(&reply) == DS_RESULT_OK
         && read_u64(&reply.payload[32]) == 1
         && read_u32(&reply.payload[24]) == peer_a
     );
@@ -437,14 +437,14 @@ static bool test_types_ownership_and_replace(void)
             &test_io,
             peer_a,
             "service.worker",
-            MICROS_DS_TYPE_ENDPOINT,
-            MICROS_DS_FLAG_PUBLIC,
+            DS_TYPE_ENDPOINT,
+            DS_FLAG_PUBLIC,
             MICROS_ENDPOINT_NONE,
             worker_v1,
             NULL,
             0,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_EXISTS
+        ) && reply_result(&reply) == DS_RESULT_EXISTS
     );
     /* Non-owner OVERWRITE and REPLACE_OWNER fail with ACCESS */
     EXPECT_TRUE(
@@ -453,14 +453,14 @@ static bool test_types_ownership_and_replace(void)
             &test_io,
             peer_b,
             "service.worker",
-            MICROS_DS_TYPE_ENDPOINT,
-            MICROS_DS_FLAG_PUBLIC | MICROS_DS_FLAG_OVERWRITE,
+            DS_TYPE_ENDPOINT,
+            DS_FLAG_PUBLIC | DS_FLAG_OVERWRITE,
             MICROS_ENDPOINT_NONE,
             worker_v2,
             NULL,
             0,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_ACCESS
+        ) && reply_result(&reply) == DS_RESULT_ACCESS
     );
     EXPECT_TRUE(
         call_publish(
@@ -468,14 +468,14 @@ static bool test_types_ownership_and_replace(void)
             &test_io,
             peer_b,
             "service.worker",
-            MICROS_DS_TYPE_ENDPOINT,
-            MICROS_DS_FLAG_PUBLIC | MICROS_DS_FLAG_REPLACE_OWNER,
+            DS_TYPE_ENDPOINT,
+            DS_FLAG_PUBLIC | DS_FLAG_REPLACE_OWNER,
             worker_v2,
             worker_v2,
             NULL,
             0,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_ACCESS
+        ) && reply_result(&reply) == DS_RESULT_ACCESS
     );
 
     /* MEM publish + TOO_BIG probe + full retrieve */
@@ -485,18 +485,18 @@ static bool test_types_ownership_and_replace(void)
             &test_io,
             peer_a,
             "service.meta",
-            MICROS_DS_TYPE_MEM,
-            MICROS_DS_FLAG_PUBLIC,
+            DS_TYPE_MEM,
+            DS_FLAG_PUBLIC,
             MICROS_ENDPOINT_NONE,
             0,
             blob,
             strlen(blob),
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+        ) && reply_result(&reply) == DS_RESULT_OK
     );
     EXPECT_TRUE(
         call_retrieve(&test_state, &test_io, peer_b, "service.meta", 4, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_TOO_BIG
+        && reply_result(&reply) == DS_RESULT_TOO_BIG
         && read_u32(&reply.payload[20]) == strlen(blob)
     );
     EXPECT_TRUE(
@@ -505,9 +505,9 @@ static bool test_types_ownership_and_replace(void)
             &test_io,
             peer_b,
             "service.meta",
-            MICROS_DS_VALUE_SIZE_MAX,
+            DS_VALUE_SIZE_MAX,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+        ) && reply_result(&reply) == DS_RESULT_OK
         && read_u32(&reply.payload[20]) == strlen(blob)
         && memcmp(test_io.grants[1].data, blob, strlen(blob)) == 0
     );
@@ -519,27 +519,27 @@ static bool test_types_ownership_and_replace(void)
             &test_io,
             peer_a,
             "private.secret",
-            MICROS_DS_TYPE_U64,
+            DS_TYPE_U64,
             0,
             MICROS_ENDPOINT_NONE,
             UINT64_C(0x1122334455667788),
             NULL,
             0,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+        ) && reply_result(&reply) == DS_RESULT_OK
     );
     EXPECT_TRUE(
         call_retrieve(&test_state, &test_io, peer_b, "private.secret", 0, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_ACCESS
+        && reply_result(&reply) == DS_RESULT_ACCESS
     );
     EXPECT_TRUE(
         call_retrieve(&test_state, &test_io, peer_a, "private.secret", 0, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_OK
+        && reply_result(&reply) == DS_RESULT_OK
         && read_u64(&reply.payload[40]) == UINT64_C(0x1122334455667788)
     );
     EXPECT_TRUE(
         call_retrieve(&test_state, &test_io, ctrl, "private.secret", 0, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_OK
+        && reply_result(&reply) == DS_RESULT_OK
         && read_u64(&reply.payload[40]) == UINT64_C(0x1122334455667788)
     );
 
@@ -550,14 +550,14 @@ static bool test_types_ownership_and_replace(void)
             &test_io,
             ctrl,
             "service.worker",
-            MICROS_DS_TYPE_ENDPOINT,
-            MICROS_DS_FLAG_PUBLIC | MICROS_DS_FLAG_REPLACE_OWNER,
+            DS_TYPE_ENDPOINT,
+            DS_FLAG_PUBLIC | DS_FLAG_REPLACE_OWNER,
             worker_v2,
             worker_v2,
             NULL,
             0,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+        ) && reply_result(&reply) == DS_RESULT_OK
         && read_u32(&reply.payload[24]) == worker_v2
         && read_u64(&reply.payload[32]) > 1
     );
@@ -568,18 +568,18 @@ static bool test_types_ownership_and_replace(void)
             &test_io,
             peer_a,
             "service.worker",
-            MICROS_DS_TYPE_ENDPOINT,
-            MICROS_DS_FLAG_PUBLIC | MICROS_DS_FLAG_OVERWRITE,
+            DS_TYPE_ENDPOINT,
+            DS_FLAG_PUBLIC | DS_FLAG_OVERWRITE,
             MICROS_ENDPOINT_NONE,
             worker_v1,
             NULL,
             0,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_ACCESS
+        ) && reply_result(&reply) == DS_RESULT_ACCESS
     );
     EXPECT_TRUE(
         call_retrieve(&test_state, &test_io, peer_b, "service.worker", 0, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_OK
+        && reply_result(&reply) == DS_RESULT_OK
         && read_u64(&reply.payload[40]) == worker_v2
         && read_u32(&reply.payload[24]) == worker_v2
     );
@@ -599,7 +599,7 @@ static bool test_subscriptions_coalescing_overflow_and_purge(void)
 
     memset(&test_io, 0, sizeof(test_io));
     EXPECT_TRUE(
-        micros_ds_initialize(&test_state, ds_ep, ctrl) == MICROS_DS_MODEL_OK
+        ds_initialize(&test_state, ds_ep, ctrl) == DS_MODEL_OK
     );
 
     /* Publish one key before subscribing with SUB_INITIAL */
@@ -609,14 +609,14 @@ static bool test_subscriptions_coalescing_overflow_and_purge(void)
             &test_io,
             pub_g1,
             "service.tty",
-            MICROS_DS_TYPE_U32,
-            MICROS_DS_FLAG_PUBLIC,
+            DS_TYPE_U32,
+            DS_FLAG_PUBLIC,
             MICROS_ENDPOINT_NONE,
             42,
             NULL,
             0,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+        ) && reply_result(&reply) == DS_RESULT_OK
     );
     EXPECT_TRUE(
         call_subscribe(
@@ -624,9 +624,9 @@ static bool test_subscriptions_coalescing_overflow_and_purge(void)
             &test_io,
             sub,
             "service.*",
-            MICROS_DS_SUB_INITIAL | MICROS_DS_SUB_NOTIFY,
+            DS_SUB_INITIAL | DS_SUB_NOTIFY,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+        ) && reply_result(&reply) == DS_RESULT_OK
         && read_u32(&reply.payload[16]) == 1
     );
     sub_id = read_u32(&reply.payload[12]);
@@ -638,33 +638,33 @@ static bool test_subscriptions_coalescing_overflow_and_purge(void)
             &test_io,
             sub,
             "service.*",
-            MICROS_DS_SUB_NOTIFY,
+            DS_SUB_NOTIFY,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_EXISTS
+        ) && reply_result(&reply) == DS_RESULT_EXISTS
     );
 
     /* Undersized CHECK buffer fails atomically without dropping head event */
     EXPECT_TRUE(
         call_check(&test_state, &test_io, sub, 3, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_TOO_BIG
+        && reply_result(&reply) == DS_RESULT_TOO_BIG
         && read_u32(&reply.payload[20]) == strlen("service.tty")
     );
     /* Grant failure on CHECK also leaves head event queued */
     test_io.fail_next_copy = true;
     EXPECT_TRUE(
-        call_check(&test_state, &test_io, sub, MICROS_DS_KEY_BUFFER_SIZE, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_GRANT
+        call_check(&test_state, &test_io, sub, DS_KEY_BUFFER_SIZE, &reply)
+        && reply_result(&reply) == DS_RESULT_GRANT
     );
     EXPECT_TRUE(
-        call_check(&test_state, &test_io, sub, MICROS_DS_KEY_BUFFER_SIZE, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_OK
-        && read_u32(&reply.payload[12]) == MICROS_DS_EVENT_PUBLISHED
+        call_check(&test_state, &test_io, sub, DS_KEY_BUFFER_SIZE, &reply)
+        && reply_result(&reply) == DS_RESULT_OK
+        && read_u32(&reply.payload[12]) == DS_EVENT_PUBLISHED
         && memcmp(test_io.grants[0].data, "service.tty", 11) == 0
         && read_u32(&reply.payload[28]) == 0
     );
     EXPECT_TRUE(
-        call_check(&test_state, &test_io, sub, MICROS_DS_KEY_BUFFER_SIZE, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_EMPTY
+        call_check(&test_state, &test_io, sub, DS_KEY_BUFFER_SIZE, &reply)
+        && reply_result(&reply) == DS_RESULT_EMPTY
     );
 
     /* Multiple updates coalesce into one event and one notify */
@@ -676,21 +676,21 @@ static bool test_subscriptions_coalescing_overflow_and_purge(void)
                 &test_io,
                 pub_g1,
                 "service.tty",
-                MICROS_DS_TYPE_U32,
-                MICROS_DS_FLAG_PUBLIC | MICROS_DS_FLAG_OVERWRITE,
+                DS_TYPE_U32,
+                DS_FLAG_PUBLIC | DS_FLAG_OVERWRITE,
                 MICROS_ENDPOINT_NONE,
                 100 + i,
                 NULL,
                 0,
                 &reply
-            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+            ) && reply_result(&reply) == DS_RESULT_OK
         );
     }
     EXPECT_TRUE(test_io.notify_count == 1 && test_io.notified[0] == sub);
     EXPECT_TRUE(
-        call_check(&test_state, &test_io, sub, MICROS_DS_KEY_BUFFER_SIZE, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_OK
-        && read_u32(&reply.payload[12]) == MICROS_DS_EVENT_UPDATED
+        call_check(&test_state, &test_io, sub, DS_KEY_BUFFER_SIZE, &reply)
+        && reply_result(&reply) == DS_RESULT_OK
+        && read_u32(&reply.payload[12]) == DS_EVENT_UPDATED
         && read_u32(&reply.payload[28]) == 0
     );
 
@@ -701,37 +701,37 @@ static bool test_subscriptions_coalescing_overflow_and_purge(void)
             &test_io,
             pub_g2,
             "service.keep",
-            MICROS_DS_TYPE_U32,
-            MICROS_DS_FLAG_PUBLIC,
+            DS_TYPE_U32,
+            DS_FLAG_PUBLIC,
             MICROS_ENDPOINT_NONE,
             7,
             NULL,
             0,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+        ) && reply_result(&reply) == DS_RESULT_OK
     );
     EXPECT_TRUE(
-        call_check(&test_state, &test_io, sub, MICROS_DS_KEY_BUFFER_SIZE, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_OK
+        call_check(&test_state, &test_io, sub, DS_KEY_BUFFER_SIZE, &reply)
+        && reply_result(&reply) == DS_RESULT_OK
     );
     EXPECT_TRUE(
         call_purge(&test_state, &test_io, ctrl, pub_g1, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_OK
+        && reply_result(&reply) == DS_RESULT_OK
         && read_u32(&reply.payload[12]) == 1
     );
     EXPECT_TRUE(
-        call_check(&test_state, &test_io, sub, MICROS_DS_KEY_BUFFER_SIZE, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_OK
-        && read_u32(&reply.payload[12]) == MICROS_DS_EVENT_UNPUBLISHED
+        call_check(&test_state, &test_io, sub, DS_KEY_BUFFER_SIZE, &reply)
+        && reply_result(&reply) == DS_RESULT_OK
+        && read_u32(&reply.payload[12]) == DS_EVENT_UNPUBLISHED
         && memcmp(test_io.grants[0].data, "service.tty", 11) == 0
     );
     EXPECT_TRUE(
         call_retrieve(&test_state, &test_io, sub, "service.keep", 0, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_OK
+        && reply_result(&reply) == DS_RESULT_OK
     );
 
     /* Overflow flag when > 32 distinct keys change without CHECK */
-    for (i = 0; i < MICROS_DS_SUBSCRIBER_EVENT_CAPACITY + 2; ++i) {
+    for (i = 0; i < DS_SUBSCRIBER_EVENT_CAPACITY + 2; ++i) {
         char key[32];
 
         snprintf(key, sizeof(key), "service.k%zu", i);
@@ -741,30 +741,30 @@ static bool test_subscriptions_coalescing_overflow_and_purge(void)
                 &test_io,
                 pub_g2,
                 key,
-                MICROS_DS_TYPE_U32,
-                MICROS_DS_FLAG_PUBLIC,
+                DS_TYPE_U32,
+                DS_FLAG_PUBLIC,
                 MICROS_ENDPOINT_NONE,
                 (uint64_t)i,
                 NULL,
                 0,
                 &reply
-            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+            ) && reply_result(&reply) == DS_RESULT_OK
         );
     }
     EXPECT_TRUE(
-        call_check(&test_state, &test_io, sub, MICROS_DS_KEY_BUFFER_SIZE, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_OK
-        && (read_u32(&reply.payload[28]) & MICROS_DS_CHECK_FLAG_OVERFLOW) != 0
+        call_check(&test_state, &test_io, sub, DS_KEY_BUFFER_SIZE, &reply)
+        && reply_result(&reply) == DS_RESULT_OK
+        && (read_u32(&reply.payload[28]) & DS_CHECK_FLAG_OVERFLOW) != 0
     );
 
     /* Unsubscribe & stale handle rejection */
     EXPECT_TRUE(
         call_unsubscribe(&test_state, &test_io, sub, sub_id, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_OK
+        && reply_result(&reply) == DS_RESULT_OK
     );
     EXPECT_TRUE(
         call_unsubscribe(&test_state, &test_io, sub, sub_id, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_NOT_FOUND
+        && reply_result(&reply) == DS_RESULT_NOT_FOUND
     );
     return true;
 }
@@ -781,7 +781,7 @@ static bool test_protocol_errors_and_capacity(void)
 
     memset(&test_io, 0, sizeof(test_io));
     EXPECT_TRUE(
-        micros_ds_initialize(&test_state, ds_ep, ctrl) == MICROS_DS_MODEL_OK
+        ds_initialize(&test_state, ds_ep, ctrl) == DS_MODEL_OK
     );
 
     /* Bad type, bad version, non-canonical caller, self caller */
@@ -789,22 +789,22 @@ static bool test_protocol_errors_and_capacity(void)
     req.source = peer;
     req.type = UINT32_C(0x0006ffff);
     EXPECT_TRUE(
-        micros_ds_handle_message(&test_state, &io, &req, &reply)
-            == MICROS_DS_MODEL_OK
-        && reply_result(&reply) == MICROS_DS_RESULT_BAD_TYPE
+        ds_handle_message(&test_state, &io, &req, &reply)
+            == DS_MODEL_OK
+        && reply_result(&reply) == DS_RESULT_BAD_TYPE
     );
-    req.type = MICROS_DS_MESSAGE_RETRIEVE;
+    req.type = DS_MESSAGE_RETRIEVE;
     write_u32(&req.payload[0], 99);
     EXPECT_TRUE(
-        micros_ds_handle_message(&test_state, &io, &req, &reply)
-            == MICROS_DS_MODEL_OK
-        && reply_result(&reply) == MICROS_DS_RESULT_BAD_VERSION
+        ds_handle_message(&test_state, &io, &req, &reply)
+            == DS_MODEL_OK
+        && reply_result(&reply) == DS_RESULT_BAD_VERSION
     );
     req.source = ds_ep;
     EXPECT_TRUE(
-        micros_ds_handle_message(&test_state, &io, &req, &reply)
-            == MICROS_DS_MODEL_OK
-        && reply_result(&reply) == MICROS_DS_RESULT_CALLER
+        ds_handle_message(&test_state, &io, &req, &reply)
+            == DS_MODEL_OK
+        && reply_result(&reply) == DS_RESULT_CALLER
     );
 
     /* Invalid key chars and invalid wildcard position */
@@ -814,14 +814,14 @@ static bool test_protocol_errors_and_capacity(void)
             &test_io,
             peer,
             "bad/key",
-            MICROS_DS_TYPE_U32,
-            MICROS_DS_FLAG_PUBLIC,
+            DS_TYPE_U32,
+            DS_FLAG_PUBLIC,
             MICROS_ENDPOINT_NONE,
             1,
             NULL,
             0,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_MALFORMED
+        ) && reply_result(&reply) == DS_RESULT_MALFORMED
     );
     EXPECT_TRUE(
         call_subscribe(
@@ -829,13 +829,13 @@ static bool test_protocol_errors_and_capacity(void)
             &test_io,
             peer,
             "a*b",
-            MICROS_DS_SUB_NOTIFY,
+            DS_SUB_NOTIFY,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_MALFORMED
+        ) && reply_result(&reply) == DS_RESULT_MALFORMED
     );
 
     /* Fill 64 entries -> 65th fails NO_SPACE -> unpublish frees immediately */
-    for (i = 0; i < MICROS_DS_ENTRY_CAPACITY; ++i) {
+    for (i = 0; i < DS_ENTRY_CAPACITY; ++i) {
         char key[32];
 
         snprintf(key, sizeof(key), "entry.%zu", i);
@@ -845,14 +845,14 @@ static bool test_protocol_errors_and_capacity(void)
                 &test_io,
                 peer,
                 key,
-                MICROS_DS_TYPE_U32,
-                MICROS_DS_FLAG_PUBLIC,
+                DS_TYPE_U32,
+                DS_FLAG_PUBLIC,
                 MICROS_ENDPOINT_NONE,
                 (uint64_t)i,
                 NULL,
                 0,
                 &reply
-            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+            ) && reply_result(&reply) == DS_RESULT_OK
         );
     }
     EXPECT_TRUE(
@@ -861,18 +861,18 @@ static bool test_protocol_errors_and_capacity(void)
             &test_io,
             peer,
             "entry.overflow",
-            MICROS_DS_TYPE_U32,
-            MICROS_DS_FLAG_PUBLIC,
+            DS_TYPE_U32,
+            DS_FLAG_PUBLIC,
             MICROS_ENDPOINT_NONE,
             0,
             NULL,
             0,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_NO_SPACE
+        ) && reply_result(&reply) == DS_RESULT_NO_SPACE
     );
     EXPECT_TRUE(
         call_unpublish(&test_state, &test_io, peer, "entry.0", 0, &reply)
-        && reply_result(&reply) == MICROS_DS_RESULT_OK
+        && reply_result(&reply) == DS_RESULT_OK
     );
     EXPECT_TRUE(
         call_publish(
@@ -880,14 +880,14 @@ static bool test_protocol_errors_and_capacity(void)
             &test_io,
             peer,
             "entry.reused",
-            MICROS_DS_TYPE_U32,
-            MICROS_DS_FLAG_PUBLIC,
+            DS_TYPE_U32,
+            DS_FLAG_PUBLIC,
             MICROS_ENDPOINT_NONE,
             99,
             NULL,
             0,
             &reply
-        ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+        ) && reply_result(&reply) == DS_RESULT_OK
     );
 
     /* SUB_INITIAL queue overflow on >32 matching keys */
@@ -900,19 +900,19 @@ static bool test_protocol_errors_and_capacity(void)
                 &test_io,
                 ovf_sub,
                 "entry.*",
-                MICROS_DS_SUB_INITIAL,
+                DS_SUB_INITIAL,
                 &reply
-            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
-            && read_u32(&reply.payload[16]) == MICROS_DS_SUBSCRIBER_EVENT_CAPACITY
+            ) && reply_result(&reply) == DS_RESULT_OK
+            && read_u32(&reply.payload[16]) == DS_SUBSCRIBER_EVENT_CAPACITY
         );
         EXPECT_TRUE(
-            call_check(&test_state, &test_io, ovf_sub, MICROS_DS_KEY_BUFFER_SIZE, &reply)
-            && reply_result(&reply) == MICROS_DS_RESULT_OK
-            && (read_u32(&reply.payload[28]) & MICROS_DS_CHECK_FLAG_OVERFLOW) != 0
+            call_check(&test_state, &test_io, ovf_sub, DS_KEY_BUFFER_SIZE, &reply)
+            && reply_result(&reply) == DS_RESULT_OK
+            && (read_u32(&reply.payload[28]) & DS_CHECK_FLAG_OVERFLOW) != 0
         );
         EXPECT_TRUE(
             call_purge(&test_state, &test_io, ctrl, ovf_sub, &reply)
-            && reply_result(&reply) == MICROS_DS_RESULT_OK
+            && reply_result(&reply) == DS_RESULT_OK
         );
     }
 
@@ -921,7 +921,7 @@ static bool test_protocol_errors_and_capacity(void)
         micros_endpoint_t sub_cap = make_endpoint(12, 1);
         uint32_t first_id = 0;
 
-        for (i = 0; i < MICROS_DS_SUBSCRIPTIONS_PER_CLIENT; ++i) {
+        for (i = 0; i < DS_SUBSCRIPTIONS_PER_CLIENT; ++i) {
             char pat[32];
 
             snprintf(pat, sizeof(pat), "p%zu.*", i);
@@ -931,9 +931,9 @@ static bool test_protocol_errors_and_capacity(void)
                     &test_io,
                     sub_cap,
                     pat,
-                    MICROS_DS_SUB_NOTIFY,
+                    DS_SUB_NOTIFY,
                     &reply
-                ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+                ) && reply_result(&reply) == DS_RESULT_OK
             );
             if (i == 0) {
                 first_id = read_u32(&reply.payload[12]);
@@ -945,13 +945,13 @@ static bool test_protocol_errors_and_capacity(void)
                 &test_io,
                 sub_cap,
                 "p8.*",
-                MICROS_DS_SUB_NOTIFY,
+                DS_SUB_NOTIFY,
                 &reply
-            ) && reply_result(&reply) == MICROS_DS_RESULT_NO_SPACE
+            ) && reply_result(&reply) == DS_RESULT_NO_SPACE
         );
         EXPECT_TRUE(
             call_unsubscribe(&test_state, &test_io, sub_cap, first_id, &reply)
-            && reply_result(&reply) == MICROS_DS_RESULT_OK
+            && reply_result(&reply) == DS_RESULT_OK
         );
         EXPECT_TRUE(
             call_subscribe(
@@ -959,20 +959,20 @@ static bool test_protocol_errors_and_capacity(void)
                 &test_io,
                 sub_cap,
                 "p8.*",
-                MICROS_DS_SUB_NOTIFY,
+                DS_SUB_NOTIFY,
                 &reply
-            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+            ) && reply_result(&reply) == DS_RESULT_OK
         );
         EXPECT_TRUE(
             call_purge(&test_state, &test_io, ctrl, sub_cap, &reply)
-            && reply_result(&reply) == MICROS_DS_RESULT_OK
-            && read_u32(&reply.payload[16]) == MICROS_DS_SUBSCRIPTIONS_PER_CLIENT
+            && reply_result(&reply) == DS_RESULT_OK
+            && read_u32(&reply.payload[16]) == DS_SUBSCRIPTIONS_PER_CLIENT
         );
     }
 
     /* Subscriber table capacity (16 max, 17th fails NO_SPACE) + reuse */
     {
-        for (i = 0; i < MICROS_DS_SUBSCRIBER_CAPACITY; ++i) {
+        for (i = 0; i < DS_SUBSCRIBER_CAPACITY; ++i) {
             micros_endpoint_t s_ep = make_endpoint((uint16_t)(16 + i), 1);
 
             EXPECT_TRUE(
@@ -981,9 +981,9 @@ static bool test_protocol_errors_and_capacity(void)
                     &test_io,
                     s_ep,
                     "cap.*",
-                    MICROS_DS_SUB_NOTIFY,
+                    DS_SUB_NOTIFY,
                     &reply
-                ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+                ) && reply_result(&reply) == DS_RESULT_OK
             );
         }
         EXPECT_TRUE(
@@ -992,13 +992,13 @@ static bool test_protocol_errors_and_capacity(void)
                 &test_io,
                 make_endpoint(40, 1),
                 "cap.*",
-                MICROS_DS_SUB_NOTIFY,
+                DS_SUB_NOTIFY,
                 &reply
-            ) && reply_result(&reply) == MICROS_DS_RESULT_NO_SPACE
+            ) && reply_result(&reply) == DS_RESULT_NO_SPACE
         );
         EXPECT_TRUE(
             call_purge(&test_state, &test_io, ctrl, make_endpoint(16, 1), &reply)
-            && reply_result(&reply) == MICROS_DS_RESULT_OK
+            && reply_result(&reply) == DS_RESULT_OK
             && read_u32(&reply.payload[16]) == 1
         );
         EXPECT_TRUE(
@@ -1007,9 +1007,9 @@ static bool test_protocol_errors_and_capacity(void)
                 &test_io,
                 make_endpoint(40, 1),
                 "cap.*",
-                MICROS_DS_SUB_NOTIFY,
+                DS_SUB_NOTIFY,
                 &reply
-            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+            ) && reply_result(&reply) == DS_RESULT_OK
         );
     }
 
@@ -1020,50 +1020,50 @@ static bool test_protocol_errors_and_capacity(void)
         const char *secret_blob = "hidden";
 
         EXPECT_TRUE(
-            micros_ds_initialize(&test_state, ds_ep, ctrl) == MICROS_DS_MODEL_OK
+            ds_initialize(&test_state, ds_ep, ctrl) == DS_MODEL_OK
             && call_subscribe(
                 &test_state,
                 &test_io,
                 watcher,
                 "vis.key",
-                MICROS_DS_SUB_NOTIFY,
+                DS_SUB_NOTIFY,
                 &reply
-            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
+            ) && reply_result(&reply) == DS_RESULT_OK
             && call_publish(
                 &test_state,
                 &test_io,
                 pub,
                 "vis.key",
-                MICROS_DS_TYPE_ENDPOINT,
-                MICROS_DS_FLAG_PUBLIC,
+                DS_TYPE_ENDPOINT,
+                DS_FLAG_PUBLIC,
                 MICROS_ENDPOINT_NONE,
                 pub,
                 NULL,
                 0,
                 &reply
-            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
-            && call_check(&test_state, &test_io, watcher, MICROS_DS_KEY_BUFFER_SIZE, &reply)
-            && reply_result(&reply) == MICROS_DS_RESULT_OK
-            && read_u32(&reply.payload[12]) == MICROS_DS_EVENT_PUBLISHED
-            && read_u32(&reply.payload[16]) == MICROS_DS_TYPE_ENDPOINT
+            ) && reply_result(&reply) == DS_RESULT_OK
+            && call_check(&test_state, &test_io, watcher, DS_KEY_BUFFER_SIZE, &reply)
+            && reply_result(&reply) == DS_RESULT_OK
+            && read_u32(&reply.payload[12]) == DS_EVENT_PUBLISHED
+            && read_u32(&reply.payload[16]) == DS_TYPE_ENDPOINT
             /* Flip PUBLIC ENDPOINT -> PRIVATE MEM */
             && call_publish(
                 &test_state,
                 &test_io,
                 pub,
                 "vis.key",
-                MICROS_DS_TYPE_MEM,
-                MICROS_DS_FLAG_OVERWRITE,
+                DS_TYPE_MEM,
+                DS_FLAG_OVERWRITE,
                 MICROS_ENDPOINT_NONE,
                 0,
                 secret_blob,
                 strlen(secret_blob),
                 &reply
-            ) && reply_result(&reply) == MICROS_DS_RESULT_OK
-            && call_check(&test_state, &test_io, watcher, MICROS_DS_KEY_BUFFER_SIZE, &reply)
-            && reply_result(&reply) == MICROS_DS_RESULT_OK
-            && read_u32(&reply.payload[12]) == MICROS_DS_EVENT_UNPUBLISHED
-            && read_u32(&reply.payload[16]) == MICROS_DS_TYPE_ENDPOINT
+            ) && reply_result(&reply) == DS_RESULT_OK
+            && call_check(&test_state, &test_io, watcher, DS_KEY_BUFFER_SIZE, &reply)
+            && reply_result(&reply) == DS_RESULT_OK
+            && read_u32(&reply.payload[12]) == DS_EVENT_UNPUBLISHED
+            && read_u32(&reply.payload[16]) == DS_TYPE_ENDPOINT
         );
     }
     return true;

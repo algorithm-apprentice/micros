@@ -21,11 +21,11 @@
 #include "micros/tty.h"
 #include "tests/qemu/ds_service_protocol.h"
 
-#define MICROS_DS_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
-#define MICROS_DS_TEST_UART_LSR UINT8_C(5)
-#define MICROS_DS_TEST_UART_LSR_THRE UINT8_C(0x20)
-#define MICROS_DS_TEST_UART_LSR_TEMT UINT8_C(0x40)
-#define MICROS_DS_TEST_UART_DRAIN_LIMIT UINT64_C(1000000)
+#define DS_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
+#define DS_TEST_UART_LSR UINT8_C(5)
+#define DS_TEST_UART_LSR_THRE UINT8_C(0x20)
+#define DS_TEST_UART_LSR_TEMT UINT8_C(0x40)
+#define DS_TEST_UART_DRAIN_LIMIT UINT64_C(1000000)
 
 static bool uart_is_physically_drained(void)
 {
@@ -33,14 +33,14 @@ static bool uart_is_physically_drained(void)
         (volatile uint8_t *)micros_mmio_phys_to_virt(micros_platform_uart_physical_base());
     uint64_t attempt;
 
-    for (attempt = 0; attempt < MICROS_DS_TEST_UART_DRAIN_LIMIT; ++attempt) {
+    for (attempt = 0; attempt < DS_TEST_UART_DRAIN_LIMIT; ++attempt) {
         __asm__ volatile("fence iorw, iorw" ::: "memory");
         if (
             (
-                uart[MICROS_DS_TEST_UART_LSR]
-                & (MICROS_DS_TEST_UART_LSR_THRE | MICROS_DS_TEST_UART_LSR_TEMT)
+                uart[DS_TEST_UART_LSR]
+                & (DS_TEST_UART_LSR_THRE | DS_TEST_UART_LSR_TEMT)
             )
-            == (MICROS_DS_TEST_UART_LSR_THRE | MICROS_DS_TEST_UART_LSR_TEMT)
+            == (DS_TEST_UART_LSR_THRE | DS_TEST_UART_LSR_TEMT)
         ) {
             return true;
         }
@@ -48,7 +48,7 @@ static bool uart_is_physically_drained(void)
     return false;
 }
 
-void micros_ds_service_test_handle_trap(
+void ds_service_test_handle_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -72,7 +72,7 @@ void micros_ds_service_test_handle_trap(
     if (
         hart == NULL
         || frame == NULL
-        || frame->scause != MICROS_DS_TEST_EXCEPTION_BREAKPOINT
+        || frame->scause != DS_TEST_EXCEPTION_BREAKPOINT
         || frame->sepc != micros_ds_service_test_report_address
         || bootstrap == NULL
         || objects == NULL
@@ -95,7 +95,7 @@ void micros_ds_service_test_handle_trap(
     ) {
         return;
     }
-    if (frame->a0 != MICROS_DS_TEST_REPORT_MAGIC || frame->a1 != 0) {
+    if (frame->a0 != DS_TEST_REPORT_MAGIC || frame->a1 != 0) {
         MICROS_TRAP_PANIC(hart->hardware_id, "ds-service-test-reported-failure", frame);
     }
     if (
@@ -105,8 +105,8 @@ void micros_ds_service_test_handle_trap(
         || grants == NULL
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
         || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
-        || tty->handoff.console_phase != MICROS_TTY_CONSOLE_OWNED
-        || tty->handoff.route_phase != MICROS_TTY_ROUTE_IDLE
+        || tty->handoff.console_phase != TTY_CONSOLE_OWNED
+        || tty->handoff.route_phase != TTY_ROUTE_IDLE
         || tty->handoff.claimed_source != 0
         || tty->handoff.deadline_armed
         || tty->service_id != MICROS_DS_TEST_TTY_SERVICE_ID
@@ -118,7 +118,7 @@ void micros_ds_service_test_handle_trap(
         || micros_vm_handoff_runtime_validate(bootstrap, registry, objects)
             != MICROS_VM_HANDOFF_OK
         || micros_tty_handoff_runtime_validate(bootstrap, registry, objects)
-            != MICROS_TTY_HANDOFF_OK
+            != TTY_HANDOFF_OK
         || micros_user_address_space_validate_tty_uart_mapping(
             tty->process,
             tty->root_physical_address

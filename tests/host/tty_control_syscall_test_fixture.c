@@ -17,9 +17,9 @@ struct micros_syscall_arguments tty_control_syscall_test_commit_arguments(
 )
 {
     return (struct micros_syscall_arguments){
-        .a0 = MICROS_TTY_CONTROL_COMMIT,
-        .a1 = MICROS_TTY_CONTROL_VERSION,
-        .a2 = MICROS_TTY_SERVICE_ID,
+        .a0 = TTY_CONTROL_COMMIT,
+        .a1 = TTY_CONTROL_VERSION,
+        .a2 = TTY_SERVICE_ID,
         .a3 = fixture->tty_state.endpoint,
         .a4 = MICROS_TTY_UART_VIRTUAL_BASE,
         .a5 = MICROS_TTY_UART_PHYSICAL_BASE,
@@ -32,8 +32,8 @@ struct micros_syscall_arguments tty_control_syscall_test_commit_arguments(
 struct micros_syscall_arguments tty_control_syscall_test_complete_arguments(void)
 {
     return (struct micros_syscall_arguments){
-        .a0 = MICROS_TTY_CONTROL_IRQ_COMPLETE,
-        .a1 = MICROS_TTY_CONTROL_VERSION,
+        .a0 = TTY_CONTROL_IRQ_COMPLETE,
+        .a1 = TTY_CONTROL_VERSION,
         .a2 = MICROS_TTY_UART_IRQ_SOURCE,
         .a7 = MICROS_SYSCALL_ABI_TTY_CONTROL,
     };
@@ -48,12 +48,12 @@ void tty_control_syscall_test_reset_fixture(
     memset(&fixture->registry, 0, sizeof(fixture->registry));
     memset(&fixture->objects, 0, sizeof(fixture->objects));
     fixture->tty_state = (struct micros_tty_handoff_runtime_state){
-        .service_id = MICROS_TTY_SERVICE_ID,
+        .service_id = TTY_SERVICE_ID,
         .endpoint = UINT32_C(0x00007003),
         .image_id = 104,
         .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
         .process = {
-            .slot = MICROS_TTY_PROCESS_SLOT,
+            .slot = TTY_PROCESS_SLOT,
             .generation = 7,
         },
         .thread = {
@@ -63,23 +63,23 @@ void tty_control_syscall_test_reset_fixture(
         .root_physical_address = UINT64_C(0x80200000),
     };
     if (
-        micros_tty_handoff_initialize(&fixture->tty_state.handoff)
-            != MICROS_TTY_HANDOFF_OK
-        || micros_tty_handoff_begin(&fixture->tty_state.handoff, 100, 50)
-            != MICROS_TTY_HANDOFF_OK
-        || micros_tty_handoff_mark_mapped(&fixture->tty_state.handoff)
-            != MICROS_TTY_HANDOFF_OK
-        || micros_tty_handoff_release(&fixture->tty_state.handoff)
-            != MICROS_TTY_HANDOFF_OK
+        tty_handoff_initialize(&fixture->tty_state.handoff)
+            != TTY_HANDOFF_OK
+        || tty_handoff_begin(&fixture->tty_state.handoff, 100, 50)
+            != TTY_HANDOFF_OK
+        || tty_handoff_mark_mapped(&fixture->tty_state.handoff)
+            != TTY_HANDOFF_OK
+        || tty_handoff_release(&fixture->tty_state.handoff)
+            != TTY_HANDOFF_OK
         || (
             in_service
             && (
-                micros_tty_handoff_commit(&fixture->tty_state.handoff)
-                    != MICROS_TTY_HANDOFF_OK
-                || micros_tty_handoff_claim(
+                tty_handoff_commit(&fixture->tty_state.handoff)
+                    != TTY_HANDOFF_OK
+                || tty_handoff_claim(
                     &fixture->tty_state.handoff,
                     MICROS_TTY_UART_IRQ_SOURCE
-                ) != MICROS_TTY_HANDOFF_OK
+                ) != TTY_HANDOFF_OK
             )
         )
     ) {
@@ -94,7 +94,7 @@ void tty_control_syscall_test_reset_fixture(
             .generation = 1,
         },
     };
-    fixture->authority_result = MICROS_TTY_CONTROL_AUTHORITY_AUTHORIZED;
+    fixture->authority_result = TTY_CONTROL_AUTHORITY_AUTHORIZED;
     fixture->plic_phase = in_service
         ? MICROS_PLIC_ENABLED
         : MICROS_PLIC_DISABLED;
@@ -125,7 +125,7 @@ enum micros_syscall_return tty_control_syscall_test_invoke(
         .hardware_id = 0,
     };
 
-    return micros_tty_control_handle_captured_user_ecall(
+    return tty_control_handle_captured_user_ecall(
         &hart,
         frame,
         &fixture->syscall_context,

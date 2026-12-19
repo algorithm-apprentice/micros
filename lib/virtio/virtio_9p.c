@@ -53,7 +53,7 @@ static uint8_t p9_config_read8(
 static bool p9_read_mount_tag(
     const struct virtio_mmio_ops *ops,
     uintptr_t base,
-    char tag_out[MICROS_P9_MOUNT_TAG_BUF],
+    char tag_out[P9_MOUNT_TAG_BUF],
     uint32_t *tag_len_out
 )
 {
@@ -61,14 +61,14 @@ static bool p9_read_mount_tag(
         uint32_t gen0 = ops->read32(
             ops->context, base, VIRTIO_MMIO_REG_CONFIG_GENERATION
         );
-        uint8_t raw[MICROS_P9_MOUNT_TAG_BUF];
+        uint8_t raw[P9_MOUNT_TAG_BUF];
         uint32_t tag_len;
         uint32_t gen1;
 
         ops->fence(ops->context);
         tag_len = (uint32_t)p9_config_read8(ops, base, 0U)
             | ((uint32_t)p9_config_read8(ops, base, 1U) << 8);
-        if (tag_len == 0U || tag_len > MICROS_P9_MOUNT_TAG_MAX) {
+        if (tag_len == 0U || tag_len > P9_MOUNT_TAG_MAX) {
             ops->fence(ops->context);
             gen1 = ops->read32(ops->context, base, VIRTIO_MMIO_REG_CONFIG_GENERATION);
             if (gen0 == gen1) {
@@ -84,12 +84,12 @@ static bool p9_read_mount_tag(
         if (gen0 != gen1) {
             continue;
         }
-        p9_clear_bytes(tag_out, MICROS_P9_MOUNT_TAG_BUF);
+        p9_clear_bytes(tag_out, P9_MOUNT_TAG_BUF);
         for (uint32_t i = 0U; i < tag_len; ++i) {
             uint8_t ch = raw[i];
 
             if (ch < 0x20U || ch > 0x7eU || ch == (uint8_t)'/') {
-                p9_clear_bytes(tag_out, MICROS_P9_MOUNT_TAG_BUF);
+                p9_clear_bytes(tag_out, P9_MOUNT_TAG_BUF);
                 return false;
             }
             tag_out[i] = (char)ch;
@@ -126,7 +126,7 @@ bool virtio_9p_init_mapped(
     uint64_t desc_pa;
     uint64_t avail_pa;
     uint64_t used_pa;
-    char tag[MICROS_P9_MOUNT_TAG_BUF];
+    char tag[P9_MOUNT_TAG_BUF];
     uint32_t tag_len = 0U;
 
     if (
@@ -256,9 +256,9 @@ bool virtio_9p_init_mapped(
     device->info.slot_index = slot_index;
     device->info.irq_source = irq_source;
     device->info.mmio_base = physical_base != 0U ? physical_base : (uint64_t)mapped_base;
-    device->info.max_message_size = MICROS_P9_MAX_MESSAGE_SIZE;
+    device->info.max_message_size = P9_MAX_MESSAGE_SIZE;
     device->info.tag_len = tag_len;
-    for (uint32_t i = 0U; i < MICROS_P9_MOUNT_TAG_BUF; ++i) {
+    for (uint32_t i = 0U; i < P9_MOUNT_TAG_BUF; ++i) {
         device->info.tag[i] = tag[i];
     }
     return true;
@@ -309,10 +309,10 @@ bool virtio_9p_transact(
         || ops->fence == NULL
         || ops->virt_to_phys == NULL
         || rx_len_out == NULL
-        || tx_len < MICROS_P9_MIN_MESSAGE_SIZE
-        || tx_len > MICROS_P9_MAX_MESSAGE_SIZE
-        || rx_cap < MICROS_P9_MIN_MESSAGE_SIZE
-        || rx_cap > MICROS_P9_MAX_MESSAGE_SIZE
+        || tx_len < P9_MIN_MESSAGE_SIZE
+        || tx_len > P9_MAX_MESSAGE_SIZE
+        || rx_cap < P9_MIN_MESSAGE_SIZE
+        || rx_cap > P9_MAX_MESSAGE_SIZE
     ) {
         return false;
     }
@@ -343,7 +343,7 @@ bool virtio_9p_transact(
         }
         qdma->desc[desc_idx].addr = pa;
         qdma->desc[desc_idx].len = chunk;
-        qdma->desc[desc_idx].flags = MICROS_VIRTQ_DESC_F_NEXT;
+        qdma->desc[desc_idx].flags = VIRTQ_DESC_F_NEXT;
         qdma->desc[desc_idx].next = (uint16_t)(desc_idx + 1U);
         ++desc_idx;
         offset += chunk;
@@ -368,8 +368,8 @@ bool virtio_9p_transact(
         has_more = (offset + chunk) < rx_cap;
         qdma->desc[desc_idx].addr = pa;
         qdma->desc[desc_idx].len = chunk;
-        qdma->desc[desc_idx].flags = MICROS_VIRTQ_DESC_F_WRITE
-            | (has_more ? MICROS_VIRTQ_DESC_F_NEXT : 0U);
+        qdma->desc[desc_idx].flags = VIRTQ_DESC_F_WRITE
+            | (has_more ? VIRTQ_DESC_F_NEXT : 0U);
         qdma->desc[desc_idx].next = has_more ? (uint16_t)(desc_idx + 1U) : 0U;
         ++desc_idx;
         offset += chunk;
@@ -401,7 +401,7 @@ bool virtio_9p_transact(
             }
             if (
                 used_id != 0U
-                || used_len < MICROS_P9_MIN_MESSAGE_SIZE
+                || used_len < P9_MIN_MESSAGE_SIZE
                 || used_len > rx_cap
             ) {
                 p9_fail_closed(device, ops);

@@ -204,7 +204,7 @@ static bool decoder_publishes_exact_fields(void)
     struct micros_tty_control_request request;
     struct micros_tty_control_request before;
 
-    DIAGNOSTIC_EXPECT(micros_tty_control_decode(&arguments, &request) == 0);
+    DIAGNOSTIC_EXPECT(tty_control_decode(&arguments, &request) == 0);
     DIAGNOSTIC_EXPECT(
         request.command == 3 && request.version == 1 && request.service_id == 4
         && request.endpoint == UINT32_C(0x1003) && request.virtual_base == UINT64_C(0x40010000)
@@ -213,10 +213,10 @@ static bool decoder_publishes_exact_fields(void)
     );
     before = request;
     arguments.a6 = 1;
-    DIAGNOSTIC_EXPECT(micros_tty_control_decode(&arguments, &request) == -1);
+    DIAGNOSTIC_EXPECT(tty_control_decode(&arguments, &request) == -1);
     DIAGNOSTIC_EXPECT(memcmp(&request, &before, sizeof(request)) == 0);
     arguments = (struct micros_syscall_arguments){.a0 = 4, .a1 = 1, .a2 = 17, .a7 = 14};
-    DIAGNOSTIC_EXPECT(micros_tty_control_decode(&arguments, &request) == 0);
+    DIAGNOSTIC_EXPECT(tty_control_decode(&arguments, &request) == 0);
     DIAGNOSTIC_EXPECT(
         request.command == 4 && request.version == 1 && request.diagnostic_cursor == 17
         && request.service_id == 0 && request.endpoint == 0 && request.virtual_base == 0
@@ -224,7 +224,7 @@ static bool decoder_publishes_exact_fields(void)
     );
     before = request;
     arguments.a3 = 1;
-    DIAGNOSTIC_EXPECT(micros_tty_control_decode(&arguments, &request) == -1);
+    DIAGNOSTIC_EXPECT(tty_control_decode(&arguments, &request) == -1);
     DIAGNOSTIC_EXPECT(memcmp(&request, &before, sizeof(request)) == 0);
     return true;
 }

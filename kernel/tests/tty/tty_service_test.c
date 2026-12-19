@@ -23,12 +23,12 @@
 #include "tests/qemu/tty_handoff_protocol.h"
 #include "tests/qemu/diagnostic_history_kernel.h"
 
-#define MICROS_TTY_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
-#define MICROS_TTY_TEST_UART_LSR UINT8_C(5)
-#define MICROS_TTY_TEST_UART_LSR_THRE UINT8_C(0x20)
-#define MICROS_TTY_TEST_UART_LSR_TEMT UINT8_C(0x40)
-#define MICROS_TTY_TEST_UART_DRAIN_LIMIT UINT64_C(1000000)
-#define MICROS_TTY_TEST_CLAIM_TOKEN UINT64_C(0x545459434c41494d)
+#define TTY_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
+#define TTY_TEST_UART_LSR UINT8_C(5)
+#define TTY_TEST_UART_LSR_THRE UINT8_C(0x20)
+#define TTY_TEST_UART_LSR_TEMT UINT8_C(0x40)
+#define TTY_TEST_UART_DRAIN_LIMIT UINT64_C(1000000)
+#define TTY_TEST_CLAIM_TOKEN UINT64_C(0x545459434c41494d)
 
 static const struct micros_privilege_profile profiles[] = {
     {
@@ -277,7 +277,7 @@ static _Noreturn void test_failure(
     );
 }
 
-void micros_tty_service_test_record_claim(
+void tty_service_test_record_claim(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -309,11 +309,11 @@ void micros_tty_service_test_record_claim(
             evidence_invalid = true;
             return;
         }
-        frame->s11 = MICROS_TTY_TEST_CLAIM_TOKEN;
+        frame->s11 = TTY_TEST_CLAIM_TOKEN;
     }
 }
 
-void micros_tty_service_test_record_completion(void)
+void tty_service_test_record_completion(void)
 {
     if (completion_count == UINT64_MAX) {
         evidence_invalid = true;
@@ -322,7 +322,7 @@ void micros_tty_service_test_record_completion(void)
     completion_count += 1;
 }
 
-void micros_tty_service_test_record_ready(bool retained_claim)
+void tty_service_test_record_ready(bool retained_claim)
 {
     if (ready_count == UINT64_MAX) {
         evidence_invalid = true;
@@ -343,21 +343,21 @@ static bool uart_is_physically_drained(void)
 
     for (
         attempt = 0;
-        attempt < MICROS_TTY_TEST_UART_DRAIN_LIMIT;
+        attempt < TTY_TEST_UART_DRAIN_LIMIT;
         ++attempt
     ) {
         __asm__ volatile("fence iorw, iorw" ::: "memory");
         if (
             (
-                uart[MICROS_TTY_TEST_UART_LSR]
+                uart[TTY_TEST_UART_LSR]
                 & (
-                    MICROS_TTY_TEST_UART_LSR_THRE
-                    | MICROS_TTY_TEST_UART_LSR_TEMT
+                    TTY_TEST_UART_LSR_THRE
+                    | TTY_TEST_UART_LSR_TEMT
                 )
             )
             == (
-                MICROS_TTY_TEST_UART_LSR_THRE
-                | MICROS_TTY_TEST_UART_LSR_TEMT
+                TTY_TEST_UART_LSR_THRE
+                | TTY_TEST_UART_LSR_TEMT
             )
         ) {
             return true;
@@ -366,7 +366,7 @@ static bool uart_is_physically_drained(void)
     return false;
 }
 
-_Noreturn void micros_tty_service_test_launch(void)
+_Noreturn void tty_service_test_launch(void)
 {
     claim_count = 0;
     completion_count = 0;
@@ -376,7 +376,7 @@ _Noreturn void micros_tty_service_test_launch(void)
     micros_bootstrap_runtime_launch(&runtime_config);
 }
 
-_Noreturn void micros_tty_service_test_handle_trap(
+_Noreturn void tty_service_test_handle_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -406,17 +406,17 @@ _Noreturn void micros_tty_service_test_handle_trap(
         || registry == NULL
         || grants == NULL
         || objects == NULL
-        || frame->scause != MICROS_TTY_TEST_EXCEPTION_BREAKPOINT
+        || frame->scause != TTY_TEST_EXCEPTION_BREAKPOINT
         || frame->sepc != micros_tty_service_test_report_address
-        || frame->a0 != MICROS_TTY_HANDOFF_TEST_REPORT_MAGIC
-        || frame->a1 != MICROS_TTY_HANDOFF_TEST_READ_COUNT
+        || frame->a0 != TTY_HANDOFF_TEST_REPORT_MAGIC
+        || frame->a1 != TTY_HANDOFF_TEST_READ_COUNT
         || frame->a2
-            != sizeof(MICROS_TTY_HANDOFF_TEST_INPUT_TRIGGER) - 1
-        || frame->a3 != sizeof(MICROS_TTY_HANDOFF_TEST_PASS) - 1
+            != sizeof(TTY_HANDOFF_TEST_INPUT_TRIGGER) - 1
+        || frame->a3 != sizeof(TTY_HANDOFF_TEST_PASS) - 1
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
         || vm->phase != MICROS_VM_HANDOFF_PHASE_HANDED_OFF
-        || tty->handoff.console_phase != MICROS_TTY_CONSOLE_OWNED
-        || tty->handoff.route_phase != MICROS_TTY_ROUTE_IDLE
+        || tty->handoff.console_phase != TTY_CONSOLE_OWNED
+        || tty->handoff.route_phase != TTY_ROUTE_IDLE
         || tty->handoff.claimed_source != 0
         || tty->handoff.deadline_armed
         || tty->service_id
@@ -441,7 +441,7 @@ _Noreturn void micros_tty_service_test_handle_trap(
             bootstrap,
             registry,
             objects
-        ) != MICROS_TTY_HANDOFF_OK
+        ) != TTY_HANDOFF_OK
         || micros_user_address_space_validate_tty_uart_mapping(
             tty->process,
             tty->root_physical_address

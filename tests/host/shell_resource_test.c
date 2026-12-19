@@ -84,7 +84,7 @@ static bool test_live_tty_state_is_not_hidden(void)
     );
 
     reset_resources();
-    current.tty.terminal.ldisc.input_head = MICROS_TTY_INPUT_CAPACITY;
+    current.tty.terminal.ldisc.input_head = TTY_INPUT_CAPACITY;
     EXPECT_TRUE(
         !micros_shell_same_service_resources(
             &baseline,

@@ -130,8 +130,8 @@ static bool ramfs_result_is_defined(enum ramfs_result result)
 static bool tty_result_is_defined(enum micros_tty_result result)
 {
     return (
-        result >= MICROS_TTY_RESULT_TIMED_WAIT
-        && result <= MICROS_TTY_RESULT_OK
+        result >= TTY_RESULT_TIMED_WAIT
+        && result <= TTY_RESULT_OK
     );
 }
 
@@ -208,34 +208,34 @@ static uint32_t tty_message_type(
 {
     switch (operation) {
     case MICROS_VFS_TTY_SUBMIT_READ:
-        return MICROS_TTY_MESSAGE_SUBMIT_READ;
+        return TTY_MESSAGE_SUBMIT_READ;
     case MICROS_VFS_TTY_SUBMIT_WRITE:
-        return MICROS_TTY_MESSAGE_SUBMIT_WRITE;
+        return TTY_MESSAGE_SUBMIT_WRITE;
     case MICROS_VFS_TTY_CANCEL:
-        return MICROS_TTY_MESSAGE_CANCEL;
+        return TTY_MESSAGE_CANCEL;
     case MICROS_VFS_TTY_COLLECT:
-        return MICROS_TTY_MESSAGE_COLLECT;
+        return TTY_MESSAGE_COLLECT;
     case MICROS_VFS_TTY_GET_TERMIOS:
-        return MICROS_TTY_MESSAGE_GET_TERMIOS;
+        return TTY_MESSAGE_GET_TERMIOS;
     case MICROS_VFS_TTY_SET_TERMIOS:
-        return MICROS_TTY_MESSAGE_SET_TERMIOS;
+        return TTY_MESSAGE_SET_TERMIOS;
     case MICROS_VFS_TTY_FLUSH:
-        return MICROS_TTY_MESSAGE_FLUSH;
+        return TTY_MESSAGE_FLUSH;
     case MICROS_VFS_TTY_GET_WINSIZE:
-        return MICROS_TTY_MESSAGE_GET_WINSIZE;
+        return TTY_MESSAGE_GET_WINSIZE;
     case MICROS_VFS_TTY_SET_WINSIZE:
-        return MICROS_TTY_MESSAGE_SET_WINSIZE;
+        return TTY_MESSAGE_SET_WINSIZE;
     case MICROS_VFS_TTY_DRAIN:
-        return MICROS_TTY_MESSAGE_DRAIN;
+        return TTY_MESSAGE_DRAIN;
     case MICROS_VFS_TTY_FLOW:
-        return MICROS_TTY_MESSAGE_FLOW;
+        return TTY_MESSAGE_FLOW;
     case MICROS_VFS_TTY_CLOCK:
-        return MICROS_TTY_MESSAGE_CLOCK;
+        return TTY_MESSAGE_CLOCK;
     case MICROS_VFS_TTY_POLL:
-        return MICROS_TTY_MESSAGE_POLL;
+        return TTY_MESSAGE_POLL;
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
     case MICROS_VFS_TTY_TEST_DRAIN:
-        return MICROS_TTY_TEST_MESSAGE_DRAIN;
+        return TTY_TEST_MESSAGE_DRAIN;
 #endif
     }
     return 0;
@@ -645,24 +645,24 @@ static bool tty_request_is_exact(
     }
     switch (request->operation) {
     case MICROS_VFS_TTY_SUBMIT_READ:
-        return request->count >= 1 && request->count <= MICROS_TTY_TRANSFER_MAX
-            && (request->flags & ~(MICROS_TTY_READ_FLAG_NONBLOCK | MICROS_TTY_READ_FLAG_DEADLINE)) == 0
-            && ((request->flags & MICROS_TTY_READ_FLAG_DEADLINE) != 0
-                ? (request->deadline != 0 && (request->flags & MICROS_TTY_READ_FLAG_NONBLOCK) != 0)
+        return request->count >= 1 && request->count <= TTY_TRANSFER_MAX
+            && (request->flags & ~(TTY_READ_FLAG_NONBLOCK | TTY_READ_FLAG_DEADLINE)) == 0
+            && ((request->flags & TTY_READ_FLAG_DEADLINE) != 0
+                ? (request->deadline != 0 && (request->flags & TTY_READ_FLAG_NONBLOCK) != 0)
                 : request->deadline == 0);
     case MICROS_VFS_TTY_SUBMIT_WRITE:
-        return request->count >= 1 && request->count <= MICROS_TTY_TRANSFER_MAX && request->flags == 0
+        return request->count >= 1 && request->count <= TTY_TRANSFER_MAX && request->flags == 0
             && request->deadline == 0;
     case MICROS_VFS_TTY_GET_TERMIOS:
     case MICROS_VFS_TTY_SET_TERMIOS:
-        return request->count == sizeof(struct micros_termios_wire)
+        return request->count == sizeof(struct termios_wire)
             && request->grant != 0 && request->grant != MICROS_GRANT_NONE
             && request->flags <= (request->operation == MICROS_VFS_TTY_GET_TERMIOS
-                                  ? 0 : MICROS_TERMIOS_TCSAFLUSH);
+                                  ? 0 : TERMIOS_TCSAFLUSH);
     case MICROS_VFS_TTY_FLUSH:
-        return request->grant == 0 && request->count == 0 && request->flags <= MICROS_TERMIOS_TCIOFLUSH;
+        return request->grant == 0 && request->count == 0 && request->flags <= TERMIOS_TCIOFLUSH;
     case MICROS_VFS_TTY_FLOW:
-        return request->grant == 0 && request->count == 0 && request->flags <= MICROS_TERMIOS_TCION;
+        return request->grant == 0 && request->count == 0 && request->flags <= TERMIOS_TCION;
     case MICROS_VFS_TTY_SET_WINSIZE:
         return request->grant == 0 && request->flags == 0;
     case MICROS_VFS_TTY_CANCEL:
@@ -752,7 +752,7 @@ static bool validate_configuration_shape(
         config->services[VFS_VM_SERVICE_ID - 1].endpoint;
     selected.pm =
         config->services[VFS_PM_SERVICE_ID - 1].endpoint;
-    selected.tty = config->services[MICROS_TTY_SERVICE_ID - 1].endpoint;
+    selected.tty = config->services[TTY_SERVICE_ID - 1].endpoint;
     selected.ramfs =
         config->services[filesystem_service_id - 1].endpoint;
     selected.self =
@@ -1565,7 +1565,7 @@ static bool pm_control_result_is_canonical(
     if (result->signal_events != 0
         && (result->command != MICROS_VFS_CONTROL_PTY_JOB || result->result != MICROS_VFS_CONTROL_RESULT_OK
             || result->descriptor_token == 0 || result->image_token == 0
-            || (result->signal_events & ~MICROS_TTY_EVENT_SIGNAL_MASK) != 0)) {
+            || (result->signal_events & ~TTY_EVENT_SIGNAL_MASK) != 0)) {
         return false;
     }
     if (result->result != MICROS_VFS_CONTROL_RESULT_OK) {
@@ -1972,7 +1972,7 @@ enum micros_vfs_service_error micros_vfs_service_build_tty_call(
     }
     clear_bytes(&built, sizeof(built));
     built.type = type;
-    write_u32_le(&built.payload[0], MICROS_TTY_PROTOCOL_VERSION);
+    write_u32_le(&built.payload[0], TTY_PROTOCOL_VERSION);
     write_u32_le(&built.payload[4], request->flags);
     write_u64_le(&built.payload[8], request->request_id);
     write_u32_le(&built.payload[16], request->grant);
@@ -2006,10 +2006,10 @@ enum micros_vfs_service_error micros_vfs_service_decode_tty_result(
     );
     if (
         message->source != tty_endpoint
-        || message->type != MICROS_TTY_MESSAGE_RESULT
+        || message->type != TTY_MESSAGE_RESULT
         || message->reply_token != 0
         || read_u32_le(&message->payload[0])
-            != MICROS_TTY_PROTOCOL_VERSION
+            != TTY_PROTOCOL_VERSION
         || read_u32_le(&message->payload[4])
             != tty_message_type(request->operation)
         || !tty_result_is_defined(result)
@@ -2028,33 +2028,33 @@ enum micros_vfs_service_error micros_vfs_service_decode_tty_result(
     decoded.transferred_count =
         read_u64_le(&message->payload[24]);
     if (
-        result != MICROS_TTY_RESULT_OK
+        result != TTY_RESULT_OK
         && decoded.transferred_count != 0
     ) {
         return MICROS_VFS_SERVICE_ERROR_INVARIANT;
     }
-    if (result == MICROS_TTY_RESULT_TIMED_WAIT) {
+    if (result == TTY_RESULT_TIMED_WAIT) {
         if ((request->operation != MICROS_VFS_TTY_SUBMIT_READ && request->operation != MICROS_VFS_TTY_COLLECT)
             || request->flags != 0
             || decoded.read_timing == 0 || decoded.read_timing > UINT8_MAX || decoded.deadline == 0) {
             return MICROS_VFS_SERVICE_ERROR_INVARIANT;
         }
     } else if (decoded.read_timing != 0
-               && (result != MICROS_TTY_RESULT_OK || request->operation != MICROS_VFS_TTY_COLLECT
+               && (result != TTY_RESULT_OK || request->operation != MICROS_VFS_TTY_COLLECT
                    || decoded.transferred_count == 0
                    || decoded.deadline == 0
                    || !micros_vfs_read_timing_is_valid(decoded.read_timing, decoded.transferred_count))) {
         return MICROS_VFS_SERVICE_ERROR_INVARIANT;
     }
     if (decoded.deadline != 0 && decoded.read_timing == 0
-        && (result != MICROS_TTY_RESULT_OK || request->operation != MICROS_VFS_TTY_COLLECT
+        && (result != TTY_RESULT_OK || request->operation != MICROS_VFS_TTY_COLLECT
             || decoded.transferred_count == 0)) {
         return MICROS_VFS_SERVICE_ERROR_INVARIANT;
     }
-    if (result == MICROS_TTY_RESULT_OK) {
+    if (result == TTY_RESULT_OK) {
         switch (request->operation) {
         case MICROS_VFS_TTY_COLLECT:
-            if (decoded.transferred_count > MICROS_TTY_TRANSFER_MAX) {
+            if (decoded.transferred_count > TTY_TRANSFER_MAX) {
                 return MICROS_VFS_SERVICE_ERROR_INVARIANT;
             }
             break;
@@ -2068,7 +2068,7 @@ enum micros_vfs_service_error micros_vfs_service_decode_tty_result(
             }
             break;
         case MICROS_VFS_TTY_GET_TERMIOS:
-            if (decoded.transferred_count != sizeof(struct micros_termios_wire)) {
+            if (decoded.transferred_count != sizeof(struct termios_wire)) {
                 return MICROS_VFS_SERVICE_ERROR_INVARIANT;
             }
             break;
@@ -2223,17 +2223,17 @@ static enum micros_vfs_service_error dispatch_tty_notification(
         || (
             events
             & ~(
-                MICROS_TTY_EVENT_COMPLETION
-                | MICROS_TTY_EVENT_WRITABLE
-                | MICROS_TTY_EVENT_SIGNAL_MASK
-                | MICROS_TTY_EVENT_REINCARNATED
+                TTY_EVENT_COMPLETION
+                | TTY_EVENT_WRITABLE
+                | TTY_EVENT_SIGNAL_MASK
+                | TTY_EVENT_REINCARNATED
             )
         ) != 0
         || !bytes_are_zero(&message->payload[8], 40)
     ) {
         return MICROS_VFS_SERVICE_ERROR_INVARIANT;
     }
-    events &= ~MICROS_TTY_EVENT_REINCARNATED;
+    events &= ~TTY_EVENT_REINCARNATED;
     if (events == 0) {
         return MICROS_VFS_SERVICE_OK;
     }
@@ -2389,7 +2389,7 @@ enum micros_vfs_service_error micros_vfs_service_handle_message(
                 return MICROS_VFS_SERVICE_ERROR_INVARIANT;
             }
             if (
-                (events & MICROS_RS_EVENT_RESTART) != 0U
+                (events & RS_EVENT_RESTART) != 0U
                 && state->net_endpoint != 0U
                 && io->net_refresh_endpoint != NULL
             ) {

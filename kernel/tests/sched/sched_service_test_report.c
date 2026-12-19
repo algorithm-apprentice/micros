@@ -22,11 +22,11 @@
 #include "micros/tty.h"
 #include "tests/qemu/sched_service_protocol.h"
 
-#define MICROS_SCHED_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
-#define MICROS_SCHED_TEST_UART_LSR UINT8_C(5)
-#define MICROS_SCHED_TEST_UART_LSR_THRE UINT8_C(0x20)
-#define MICROS_SCHED_TEST_UART_LSR_TEMT UINT8_C(0x40)
-#define MICROS_SCHED_TEST_UART_DRAIN_LIMIT UINT64_C(1000000)
+#define SCHED_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
+#define SCHED_TEST_UART_LSR UINT8_C(5)
+#define SCHED_TEST_UART_LSR_THRE UINT8_C(0x20)
+#define SCHED_TEST_UART_LSR_TEMT UINT8_C(0x40)
+#define SCHED_TEST_UART_DRAIN_LIMIT UINT64_C(1000000)
 
 static bool uart_is_physically_drained(void)
 {
@@ -35,14 +35,14 @@ static bool uart_is_physically_drained(void)
     );
     uint64_t attempt;
 
-    for (attempt = 0; attempt < MICROS_SCHED_TEST_UART_DRAIN_LIMIT; ++attempt) {
+    for (attempt = 0; attempt < SCHED_TEST_UART_DRAIN_LIMIT; ++attempt) {
         __asm__ volatile("fence iorw, iorw" ::: "memory");
         if (
             (
-                uart[MICROS_SCHED_TEST_UART_LSR]
-                & (MICROS_SCHED_TEST_UART_LSR_THRE | MICROS_SCHED_TEST_UART_LSR_TEMT)
+                uart[SCHED_TEST_UART_LSR]
+                & (SCHED_TEST_UART_LSR_THRE | SCHED_TEST_UART_LSR_TEMT)
             )
-            == (MICROS_SCHED_TEST_UART_LSR_THRE | MICROS_SCHED_TEST_UART_LSR_TEMT)
+            == (SCHED_TEST_UART_LSR_THRE | SCHED_TEST_UART_LSR_TEMT)
         ) {
             return true;
         }
@@ -50,7 +50,7 @@ static bool uart_is_physically_drained(void)
     return false;
 }
 
-void micros_sched_service_test_handle_trap(
+void sched_service_test_handle_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -76,7 +76,7 @@ void micros_sched_service_test_handle_trap(
     if (
         hart == NULL
         || frame == NULL
-        || frame->scause != MICROS_SCHED_TEST_EXCEPTION_BREAKPOINT
+        || frame->scause != SCHED_TEST_EXCEPTION_BREAKPOINT
         || frame->sepc != micros_sched_service_test_report_address
         || bootstrap == NULL
         || objects == NULL
@@ -104,7 +104,7 @@ void micros_sched_service_test_handle_trap(
     ) {
         return;
     }
-    if (frame->a0 != MICROS_SCHED_TEST_REPORT_MAGIC || frame->a1 != 0) {
+    if (frame->a0 != SCHED_TEST_REPORT_MAGIC || frame->a1 != 0) {
         MICROS_TRAP_PANIC(
             hart->hardware_id,
             "sched-service-test-reported-failure",
@@ -126,8 +126,8 @@ void micros_sched_service_test_handle_trap(
         MICROS_TRAP_PANIC(hart->hardware_id, "sched-test-bootstrap-state", frame);
     }
     if (
-        tty->handoff.console_phase != MICROS_TTY_CONSOLE_OWNED
-        || tty->handoff.route_phase != MICROS_TTY_ROUTE_IDLE
+        tty->handoff.console_phase != TTY_CONSOLE_OWNED
+        || tty->handoff.route_phase != TTY_ROUTE_IDLE
         || tty->handoff.claimed_source != 0
         || tty->handoff.deadline_armed
         || tty->service_id != MICROS_SCHED_TEST_TTY_SERVICE_ID
@@ -135,7 +135,7 @@ void micros_sched_service_test_handle_trap(
         || !riscv_external_interrupt_is_enabled()
         || !micros_plic_validate(MICROS_PLIC_ENABLED)
         || micros_tty_handoff_runtime_validate(bootstrap, registry, objects)
-            != MICROS_TTY_HANDOFF_OK
+            != TTY_HANDOFF_OK
         || micros_user_address_space_validate_tty_uart_mapping(
             tty->process,
             tty->root_physical_address

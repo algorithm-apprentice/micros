@@ -778,7 +778,7 @@ static enum micros_pm_coordinator_error post_pty_input_signals(
     const struct micros_pm_process_handle none = {0};
 
     for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); ++i) {
-        if ((event->output[2] & (MICROS_TTY_EVENT_SIGINT << i)) != 0) {
+        if ((event->output[2] & (TTY_EVENT_SIGINT << i)) != 0) {
             enum micros_pm_coordinator_error error = pm_job_post_signal_to_pgrp(
                 coordinator, backend, context, event->output[1], event->output[0], signals[i],
                 none, 0, NULL, false, NULL, NULL, NULL

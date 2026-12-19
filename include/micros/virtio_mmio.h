@@ -48,17 +48,17 @@ enum {
 
 #define VIRTIO_F_VERSION_1_HI UINT32_C(1u << 0)
 
-#define MICROS_VIRTQ_DESC_F_NEXT UINT16_C(1)
-#define MICROS_VIRTQ_DESC_F_WRITE UINT16_C(2)
+#define VIRTQ_DESC_F_NEXT UINT16_C(1)
+#define VIRTQ_DESC_F_WRITE UINT16_C(2)
 
-struct micros_virtq_desc {
+struct virtq_desc {
     uint64_t addr;
     uint32_t len;
     uint16_t flags;
     uint16_t next;
 };
 
-struct micros_virtq_used_elem {
+struct virtq_used_elem {
     uint32_t id;
     uint32_t len;
 };

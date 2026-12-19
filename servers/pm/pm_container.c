@@ -32,7 +32,7 @@ void pm_container_table_init(struct micros_pm_table *table)
 
     table->cgroups[0].in_use = 1U;
     table->cgroups[0].id = 0U;
-    table->cgroups[0].cpu_weight = MICROS_CGROUP_CPU_WEIGHT_DEFAULT;
+    table->cgroups[0].cpu_weight = CGROUP_CPU_WEIGHT_DEFAULT;
     copy_cstr(table->cgroups[0].name, sizeof(table->cgroups[0].name), "/");
 }
 
@@ -64,7 +64,7 @@ bool pm_container_can_fork(
     uint8_t cg_id = pcp->cgroup_id;
     uint8_t target_pid_ns = pcp->pending_pid_ns != 0U ? pcp->pending_pid_ns : pcp->pid_ns;
 
-    if (cg_id >= MICROS_CGROUP_CAPACITY || target_pid_ns >= MICROS_PID_NS_CAPACITY) {
+    if (cg_id >= CGROUP_CAPACITY || target_pid_ns >= PID_NS_CAPACITY) {
         return false;
     }
     if (table->cgroups[cg_id].pids_max != 0U
@@ -90,7 +90,7 @@ uint64_t pm_container_predict_child_ns_pid(
     const struct micros_pm_container_proc *pcp = &table->container[parent_slot];
     uint8_t target_pid_ns = pcp->pending_pid_ns != 0U ? pcp->pending_pid_ns : pcp->pid_ns;
 
-    if (target_pid_ns == 0U || target_pid_ns >= MICROS_PID_NS_CAPACITY) {
+    if (target_pid_ns == 0U || target_pid_ns >= PID_NS_CAPACITY) {
         return child_global_pid;
     }
     return table->pid_ns[target_pid_ns].last_ns_pid + 1U;
@@ -146,7 +146,7 @@ struct micros_pm_process_handle pm_container_reaper_for_child(
     }
     uint8_t pns = table->container[child_slot].pid_ns;
 
-    if (pns != 0U && pns < MICROS_PID_NS_CAPACITY && table->pid_ns[pns].init_exited == 0U) {
+    if (pns != 0U && pns < PID_NS_CAPACITY && table->pid_ns[pns].init_exited == 0U) {
         struct micros_pm_process_handle init_h = table->pid_ns[pns].init_process;
         const struct micros_pm_process_record *init_rec = NULL;
 
@@ -171,7 +171,7 @@ void pm_container_on_exit_begin(
     struct micros_pm_container_proc *cp = &table->container[slot];
     uint8_t pns = cp->pid_ns;
 
-    if (cp->pending_pid_ns != 0U && cp->pending_pid_ns < MICROS_PID_NS_CAPACITY) {
+    if (cp->pending_pid_ns != 0U && cp->pending_pid_ns < PID_NS_CAPACITY) {
         uint8_t pend = cp->pending_pid_ns;
 
         cp->pending_pid_ns = 0U;
@@ -182,7 +182,7 @@ void pm_container_on_exit_begin(
             pm_common_zero_bytes(&table->pid_ns[pend], sizeof(table->pid_ns[pend]));
         }
     }
-    if (pns != 0U && pns < MICROS_PID_NS_CAPACITY) {
+    if (pns != 0U && pns < PID_NS_CAPACITY) {
         struct micros_pm_process_handle self =
             pm_common_record_handle(slot, &table->records[slot]);
 
@@ -211,19 +211,19 @@ static void pm_container_release_slot_internal(
     uint8_t pend = cp->pending_pid_ns;
     uint8_t cg = cp->cgroup_id;
 
-    if (uts < MICROS_UTS_NS_CAPACITY && table->uts_ns[uts].refcount > 0U) {
+    if (uts < UTS_NS_CAPACITY && table->uts_ns[uts].refcount > 0U) {
         --table->uts_ns[uts].refcount;
         if (uts != 0U && table->uts_ns[uts].refcount == 0U) {
             pm_common_zero_bytes(&table->uts_ns[uts], sizeof(table->uts_ns[uts]));
         }
     }
-    if (pend != 0U && pend < MICROS_PID_NS_CAPACITY && table->pid_ns[pend].refcount > 0U) {
+    if (pend != 0U && pend < PID_NS_CAPACITY && table->pid_ns[pend].refcount > 0U) {
         --table->pid_ns[pend].refcount;
         if (table->pid_ns[pend].refcount == 0U) {
             pm_common_zero_bytes(&table->pid_ns[pend], sizeof(table->pid_ns[pend]));
         }
     }
-    if (pns < MICROS_PID_NS_CAPACITY) {
+    if (pns < PID_NS_CAPACITY) {
         bool matches_init = (pns != 0U && table->pid_ns[pns].init_process.slot == slot
             && table->pid_ns[pns].init_process.generation != 0U
             && (expected_generation == 0U
@@ -248,7 +248,7 @@ static void pm_container_release_slot_internal(
             pm_common_zero_bytes(&table->pid_ns[pns], sizeof(table->pid_ns[pns]));
         }
     }
-    if (cg < MICROS_CGROUP_CAPACITY && table->cgroups[cg].pids_current > 0U) {
+    if (cg < CGROUP_CAPACITY && table->cgroups[cg].pids_current > 0U) {
         --table->cgroups[cg].pids_current;
     }
     pm_common_zero_bytes(cp, sizeof(*cp));
@@ -425,7 +425,7 @@ bool pm_container_is_ns_init(
     }
     uint8_t pns = table->container[slot].pid_ns;
 
-    if (pns == 0U || pns >= MICROS_PID_NS_CAPACITY) {
+    if (pns == 0U || pns >= PID_NS_CAPACITY) {
         return false;
     }
     return pm_common_handles_equal(
@@ -435,9 +435,9 @@ bool pm_container_is_ns_init(
 
 bool pm_container_table_is_valid(const struct micros_pm_table *table)
 {
-    uint32_t uts_refs[MICROS_UTS_NS_CAPACITY] = {0};
-    uint32_t pid_refs[MICROS_PID_NS_CAPACITY] = {0};
-    uint32_t cg_pids[MICROS_CGROUP_CAPACITY] = {0};
+    uint32_t uts_refs[UTS_NS_CAPACITY] = {0};
+    uint32_t pid_refs[PID_NS_CAPACITY] = {0};
+    uint32_t cg_pids[CGROUP_CAPACITY] = {0};
 
     if (table == NULL) {
         return false;
@@ -458,15 +458,15 @@ bool pm_container_table_is_valid(const struct micros_pm_table *table)
             }
             continue;
         }
-        if (cp->uts_ns >= MICROS_UTS_NS_CAPACITY
+        if (cp->uts_ns >= UTS_NS_CAPACITY
             || table->uts_ns[cp->uts_ns].in_use == 0U
-            || cp->pid_ns >= MICROS_PID_NS_CAPACITY
+            || cp->pid_ns >= PID_NS_CAPACITY
             || table->pid_ns[cp->pid_ns].in_use == 0U
-            || cp->pending_pid_ns >= MICROS_PID_NS_CAPACITY
+            || cp->pending_pid_ns >= PID_NS_CAPACITY
             || (cp->pending_pid_ns != 0U && table->pid_ns[cp->pending_pid_ns].in_use == 0U)
-            || cp->mnt_ns >= MICROS_MNT_NS_CAPACITY
+            || cp->mnt_ns >= MNT_NS_CAPACITY
             || cp->net_ns >= NET_NS_CAPACITY
-            || cp->cgroup_id >= MICROS_CGROUP_CAPACITY
+            || cp->cgroup_id >= CGROUP_CAPACITY
             || table->cgroups[cp->cgroup_id].in_use == 0U
             || cp->ns_pid == 0U
             || cp->reserved[0] != 0U || cp->reserved[1] != 0U) {
@@ -479,18 +479,18 @@ bool pm_container_table_is_valid(const struct micros_pm_table *table)
         }
         ++cg_pids[cp->cgroup_id];
     }
-    for (size_t i = 0U; i < MICROS_UTS_NS_CAPACITY; ++i) {
+    for (size_t i = 0U; i < UTS_NS_CAPACITY; ++i) {
         if (table->uts_ns[i].in_use == 0U) {
             if (table->uts_ns[i].refcount != 0U) {
                 return false;
             }
         } else if (table->uts_ns[i].refcount != uts_refs[i]
                    || table->uts_ns[i].hostname_len == 0U
-                   || table->uts_ns[i].hostname_len >= MICROS_UTS_HOSTNAME_MAX) {
+                   || table->uts_ns[i].hostname_len >= UTS_HOSTNAME_MAX) {
             return false;
         }
     }
-    for (size_t i = 0U; i < MICROS_PID_NS_CAPACITY; ++i) {
+    for (size_t i = 0U; i < PID_NS_CAPACITY; ++i) {
         if (table->pid_ns[i].in_use == 0U) {
             if (table->pid_ns[i].refcount != 0U) {
                 return false;
@@ -499,15 +499,15 @@ bool pm_container_table_is_valid(const struct micros_pm_table *table)
             return false;
         }
     }
-    for (size_t i = 0U; i < MICROS_CGROUP_CAPACITY; ++i) {
+    for (size_t i = 0U; i < CGROUP_CAPACITY; ++i) {
         if (table->cgroups[i].in_use == 0U) {
             if (table->cgroups[i].pids_current != 0U) {
                 return false;
             }
         } else if (table->cgroups[i].pids_current != cg_pids[i]
                    || table->cgroups[i].id != (uint8_t)i
-                   || table->cgroups[i].cpu_weight < MICROS_CGROUP_CPU_WEIGHT_MIN
-                   || table->cgroups[i].cpu_weight > MICROS_CGROUP_CPU_WEIGHT_MAX) {
+                   || table->cgroups[i].cpu_weight < CGROUP_CPU_WEIGHT_MIN
+                   || table->cgroups[i].cpu_weight > CGROUP_CPU_WEIGHT_MAX) {
             return false;
         }
     }

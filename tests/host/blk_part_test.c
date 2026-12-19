@@ -78,7 +78,7 @@ static bool test_mbr_and_superfloppy(void)
     CHECK(tbl.scheme == BLK_PART_NONE && tbl.count == 0U);
 
     /* Superfloppy FAT32 (ends in 0x55AA) -> MUST be NONE, not MBR! */
-    CHECK(micros_fat32_format(d.sectors, 1U, "RAWFAT", 0x12345678U, mem_write_sector, &d, NULL));
+    CHECK(fat32_format(d.sectors, 1U, "RAWFAT", 0x12345678U, mem_write_sector, &d, NULL));
     CHECK(blk_part_scan(d.sectors, mem_read_sector, &d, &tbl));
     CHECK(tbl.scheme == BLK_PART_NONE && tbl.count == 0U);
 

@@ -53,9 +53,9 @@ struct mock_virtio_slot {
     size_t rng_chunk_cursor;
 
     /* 9P mock state */
-    uint8_t p9_last_tx[MICROS_P9_MAX_MESSAGE_SIZE];
+    uint8_t p9_last_tx[P9_MAX_MESSAGE_SIZE];
     uint32_t p9_last_tx_len;
-    uint8_t p9_reply[MICROS_P9_MAX_MESSAGE_SIZE];
+    uint8_t p9_reply[P9_MAX_MESSAGE_SIZE];
     uint32_t p9_reply_len;
 
     /* BLK mock state */
@@ -149,7 +149,7 @@ static uint32_t mock_read32(void *context, uintptr_t base, uint32_t offset)
 
 static void mock_handle_rng_notify(struct mock_virtio_slot *s)
 {
-    struct micros_virtq_desc *descs = (struct micros_virtq_desc *)(uintptr_t)s->desc_pa;
+    struct virtq_desc *descs = (struct virtq_desc *)(uintptr_t)s->desc_pa;
     struct virtio_rng_avail *avail =
         (struct virtio_rng_avail *)(uintptr_t)s->avail_pa;
     struct virtio_rng_used *used =
@@ -195,7 +195,7 @@ static void mock_handle_rng_notify(struct mock_virtio_slot *s)
 
 static void mock_handle_9p_notify(struct mock_virtio_slot *s)
 {
-    struct micros_virtq_desc *descs = (struct micros_virtq_desc *)(uintptr_t)s->desc_pa;
+    struct virtq_desc *descs = (struct virtq_desc *)(uintptr_t)s->desc_pa;
     struct virtio_9p_avail *avail =
         (struct virtio_9p_avail *)(uintptr_t)s->avail_pa;
     struct virtio_9p_used *used =
@@ -214,10 +214,10 @@ static void mock_handle_9p_notify(struct mock_virtio_slot *s)
     head = avail->ring[(uint16_t)(avail->idx - 1U) % VIRTIO_9P_QUEUE_SIZE];
     cur = head;
     for (uint32_t step = 0U; step < VIRTIO_9P_QUEUE_SIZE; ++step) {
-        struct micros_virtq_desc *d = &descs[cur];
+        struct virtq_desc *d = &descs[cur];
 
-        if ((d->flags & MICROS_VIRTQ_DESC_F_WRITE) == 0U) {
-            if (seen_write || tx_total + d->len > MICROS_P9_MAX_MESSAGE_SIZE) {
+        if ((d->flags & VIRTQ_DESC_F_WRITE) == 0U) {
+            if (seen_write || tx_total + d->len > P9_MAX_MESSAGE_SIZE) {
                 return;
             }
             memcpy(s->p9_last_tx + tx_total, (const uint8_t *)(uintptr_t)d->addr, d->len);
@@ -226,7 +226,7 @@ static void mock_handle_9p_notify(struct mock_virtio_slot *s)
             seen_write = true;
             rx_total_cap += d->len;
         }
-        if ((d->flags & MICROS_VIRTQ_DESC_F_NEXT) == 0U) {
+        if ((d->flags & VIRTQ_DESC_F_NEXT) == 0U) {
             break;
         }
         cur = d->next;
@@ -244,9 +244,9 @@ static void mock_handle_9p_notify(struct mock_virtio_slot *s)
     } else if (give <= rx_total_cap) {
         cur = head;
         for (uint32_t step = 0U; step < VIRTIO_9P_QUEUE_SIZE && rx_written < give; ++step) {
-            struct micros_virtq_desc *d = &descs[cur];
+            struct virtq_desc *d = &descs[cur];
 
-            if ((d->flags & MICROS_VIRTQ_DESC_F_WRITE) != 0U) {
+            if ((d->flags & VIRTQ_DESC_F_WRITE) != 0U) {
                 uint32_t take = give - rx_written;
                 if (take > d->len) {
                     take = d->len;
@@ -254,7 +254,7 @@ static void mock_handle_9p_notify(struct mock_virtio_slot *s)
                 memcpy((uint8_t *)(uintptr_t)d->addr, s->p9_reply + rx_written, take);
                 rx_written += take;
             }
-            if ((d->flags & MICROS_VIRTQ_DESC_F_NEXT) == 0U) {
+            if ((d->flags & VIRTQ_DESC_F_NEXT) == 0U) {
                 break;
             }
             cur = d->next;
@@ -270,9 +270,9 @@ static void mock_handle_9p_notify(struct mock_virtio_slot *s)
 
 static void mock_handle_blk_notify(struct mock_virtio_slot *s)
 {
-    struct micros_virtq_desc *descs = (struct micros_virtq_desc *)(uintptr_t)s->desc_pa;
-    struct micros_virtq_avail *avail = (struct micros_virtq_avail *)(uintptr_t)s->avail_pa;
-    struct micros_virtq_used *used = (struct micros_virtq_used *)(uintptr_t)s->used_pa;
+    struct virtq_desc *descs = (struct virtq_desc *)(uintptr_t)s->desc_pa;
+    struct virtq_avail *avail = (struct virtq_avail *)(uintptr_t)s->avail_pa;
+    struct virtq_used *used = (struct virtq_used *)(uintptr_t)s->used_pa;
     uint16_t head;
     const struct virtio_blk_req_header *hdr;
     uint8_t *status_ptr;
@@ -567,30 +567,30 @@ static bool test_virtio_9p_tag_and_transact(void)
     }
 
     /* Full 8208-byte 3-page TX + 3-page RX scatter-gather descriptor chain (ADR-0265) */
-    for (size_t i = 0U; i < MICROS_P9_MAX_MESSAGE_SIZE; ++i) {
+    for (size_t i = 0U; i < P9_MAX_MESSAGE_SIZE; ++i) {
         bounce.tx[i] = (uint8_t)((i * 29U + 3U) & 0xffU);
         bus.slots[0].p9_reply[i] = (uint8_t)((i * 53U + 17U) & 0xffU);
     }
     memset(bounce.rx, 0, sizeof(bounce.rx));
-    bus.slots[0].p9_reply_len = MICROS_P9_MAX_MESSAGE_SIZE;
+    bus.slots[0].p9_reply_len = P9_MAX_MESSAGE_SIZE;
     rx_len = 0U;
     if (!virtio_9p_transact(
-            &dev, &bounce, &ops, MICROS_P9_MAX_MESSAGE_SIZE, MICROS_P9_MAX_MESSAGE_SIZE, &rx_len
+            &dev, &bounce, &ops, P9_MAX_MESSAGE_SIZE, P9_MAX_MESSAGE_SIZE, &rx_len
         )) {
         return false;
     }
     if (
-        rx_len != MICROS_P9_MAX_MESSAGE_SIZE
-        || bus.slots[0].p9_last_tx_len != MICROS_P9_MAX_MESSAGE_SIZE
-        || memcmp(bus.slots[0].p9_last_tx, bounce.tx, MICROS_P9_MAX_MESSAGE_SIZE) != 0
-        || memcmp(bounce.rx, bus.slots[0].p9_reply, MICROS_P9_MAX_MESSAGE_SIZE) != 0
+        rx_len != P9_MAX_MESSAGE_SIZE
+        || bus.slots[0].p9_last_tx_len != P9_MAX_MESSAGE_SIZE
+        || memcmp(bus.slots[0].p9_last_tx, bounce.tx, P9_MAX_MESSAGE_SIZE) != 0
+        || memcmp(bounce.rx, bus.slots[0].p9_reply, P9_MAX_MESSAGE_SIZE) != 0
         || qdma.desc[0].len != 4096U
         || qdma.desc[1].len != 4096U
         || qdma.desc[2].len != 16U
         || qdma.desc[3].len != 4096U
         || qdma.desc[4].len != 4096U
         || qdma.desc[5].len != 16U
-        || (qdma.desc[5].flags & MICROS_VIRTQ_DESC_F_NEXT) != 0U
+        || (qdma.desc[5].flags & VIRTQ_DESC_F_NEXT) != 0U
     ) {
         return false;
     }

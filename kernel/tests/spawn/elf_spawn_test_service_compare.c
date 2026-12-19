@@ -132,7 +132,7 @@ static bool tty_input_is_empty_and_zero(
     const struct micros_tty_state *state
 )
 {
-    return state->ldisc.input_head < MICROS_TTY_INPUT_CAPACITY
+    return state->ldisc.input_head < TTY_INPUT_CAPACITY
         && state->ldisc.input_count == 0
         && state->ldisc.current_line_length == 0
         && state->ldisc.completed_line_count == 0
@@ -174,8 +174,8 @@ static bool same_terminal(
 }
 
 static bool same_tty(
-    const struct micros_tty_service_state *a,
-    const struct micros_tty_service_state *b,
+    const struct tty_service_state *a,
+    const struct tty_service_state *b,
     bool normalize_empty_heads
 )
 {
@@ -194,8 +194,8 @@ static bool same_tty(
 }
 
 static bool same_uart(
-    const struct micros_tty_uart_state *a,
-    const struct micros_tty_uart_state *b,
+    const struct tty_uart_state *a,
+    const struct tty_uart_state *b,
     bool normalize_empty_heads
 )
 {
@@ -207,12 +207,12 @@ static bool same_uart(
             && a->output_stopped == b->output_stopped
             && a->raw_count == 0 && b->raw_count == 0
             && a->raw_head == a->raw_tail && b->raw_head == b->raw_tail
-            && a->raw_head < MICROS_TTY_UART_RAW_INPUT_CAPACITY
-            && b->raw_head < MICROS_TTY_UART_RAW_INPUT_CAPACITY
+            && a->raw_head < TTY_UART_RAW_INPUT_CAPACITY
+            && b->raw_head < TTY_UART_RAW_INPUT_CAPACITY
         )
         : (
             micros_elf_spawn_resource_bytes_equal(
-                a, b, offsetof(struct micros_tty_uart_state, output_head)
+                a, b, offsetof(struct tty_uart_state, output_head)
             )
             && SAME(a, b, raw_input)
         );
@@ -221,8 +221,8 @@ static bool same_uart(
         raw_same
         && a->output_count == 0 && b->output_count == 0
         && a->output_head == a->output_tail && b->output_head == b->output_tail
-        && a->output_head < MICROS_TTY_UART_OUTPUT_CAPACITY
-        && b->output_head < MICROS_TTY_UART_OUTPUT_CAPACITY
+        && a->output_head < TTY_UART_OUTPUT_CAPACITY
+        && b->output_head < TTY_UART_OUTPUT_CAPACITY
         && (a->interrupt_enable & UINT8_C(0x02)) == 0
         && (b->interrupt_enable & UINT8_C(0x02)) == 0
     );

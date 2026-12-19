@@ -375,10 +375,10 @@ static micros_runtime_result_t mock_call(
         struct micros_ipc_message rep;
 
         req.source = SVC_TEST_PM_EP;
-        if (req.type == MICROS_RS_MESSAGE_SHUTDOWN) {
+        if (req.type == RS_MESSAGE_SHUTDOWN) {
             ++env->rs_shutdown_calls;
         }
-        micros_rs_handle_request(&env->rs, &env->rs_backend, &req, &rep);
+        rs_handle_request(&env->rs, &env->rs_backend, &req, &rep);
         rep.source = SVC_TEST_RS_EP;
         rep.reply_token = 0;
         *msg = rep;
@@ -556,7 +556,7 @@ bool test_coordinator_service_supervision(void)
     env.rs_backend.ds_unpublish = rs_ds_unpub_cb;
     env.rs_backend.ds_purge_owner = rs_ds_purge_cb;
 
-    COORDINATOR_EXPECT(micros_rs_state_initialize(&env.rs, SVC_TEST_RS_EP, SVC_TEST_PM_EP));
+    COORDINATOR_EXPECT(rs_state_initialize(&env.rs, SVC_TEST_RS_EP, SVC_TEST_PM_EP));
     COORDINATOR_EXPECT(micros_pm_table_initialize(&env.table) == MICROS_PM_MODEL_OK);
     COORDINATOR_EXPECT(
         micros_pm_coordinator_initialize(&env.coordinator, &env.table, &bindings)
@@ -611,7 +611,7 @@ bool test_coordinator_service_supervision(void)
     wr_u32(&msg.payload[8], 99U);
     wr_u32(&msg.payload[12], (uint32_t)env.caller_len);
     wr_u32(&msg.payload[16], 2U);
-    wr_u32(&msg.payload[20], MICROS_RS_POLICY_DISCARD);
+    wr_u32(&msg.payload[20], RS_POLICY_DISCARD);
     COORDINATOR_EXPECT(
         micros_pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
             == MICROS_PM_COORDINATOR_OK
@@ -630,7 +630,7 @@ bool test_coordinator_service_supervision(void)
     COORDINATOR_EXPECT(
         pid1 == 4
         && ep1 != 0
-        && resp.message.payload[24] == MICROS_RS_STATE_RUNNING
+        && resp.message.payload[24] == RS_STATE_RUNNING
         && resp.message.payload[25] == 0
         && resp.message.payload[26] == 2
         && rd_u32(&resp.message.payload[28]) == 1
@@ -677,7 +677,7 @@ bool test_coordinator_service_supervision(void)
     COORDINATOR_EXPECT(
         pid2 != pid1
         && ep2 != ep1
-        && resp.message.payload[24] == MICROS_RS_STATE_RUNNING
+        && resp.message.payload[24] == RS_STATE_RUNNING
         && resp.message.payload[25] == 1
         && rd_u32(&resp.message.payload[28]) == 2
         && env.ds_web_published
@@ -697,7 +697,7 @@ bool test_coordinator_service_supervision(void)
     COORDINATOR_EXPECT(
         pid3 != pid2
         && ep3 != ep2
-        && resp.message.payload[24] == MICROS_RS_STATE_RUNNING
+        && resp.message.payload[24] == RS_STATE_RUNNING
         && resp.message.payload[25] == 2
         && rd_u32(&resp.message.payload[28]) == 3
         && env.ds_web_endpoint == ep3
@@ -716,7 +716,7 @@ bool test_coordinator_service_supervision(void)
             == MICROS_PM_COORDINATOR_OK
         && (int32_t)rd_u32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
         && rd_u64(&resp.message.payload[16]) == 0
-        && resp.message.payload[24] == MICROS_RS_STATE_FAILED
+        && resp.message.payload[24] == RS_STATE_FAILED
         && resp.message.payload[25] == 3
     );
 
@@ -731,14 +731,14 @@ bool test_coordinator_service_supervision(void)
     wr_u32(&msg.payload[8], 99U);
     wr_u32(&msg.payload[12], (uint32_t)env.caller_len);
     wr_u32(&msg.payload[16], 2U);
-    wr_u32(&msg.payload[20], MICROS_RS_POLICY_DISCARD);
+    wr_u32(&msg.payload[20], RS_POLICY_DISCARD);
     COORDINATOR_EXPECT(
         micros_pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
             == MICROS_PM_COORDINATOR_OK
         && (int32_t)rd_u32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
     );
     pid4 = rd_u64(&resp.message.payload[16]);
-    COORDINATOR_EXPECT(pid4 != 0 && resp.message.payload[24] == MICROS_RS_STATE_RUNNING && resp.message.payload[25] == 0);
+    COORDINATOR_EXPECT(pid4 != 0 && resp.message.payload[24] == RS_STATE_RUNNING && resp.message.payload[25] == 0);
 
     /* 6. Root OP_DOWN stops incarnation 4, purges DS, clears PM slot */
     memcpy(env.caller_buf, "web", 3);
@@ -777,7 +777,7 @@ bool test_coordinator_service_supervision(void)
     wr_u32(&msg.payload[8], 99U);
     wr_u32(&msg.payload[12], (uint32_t)env.caller_len);
     wr_u32(&msg.payload[16], 2U);
-    wr_u32(&msg.payload[20], MICROS_RS_POLICY_DISCARD);
+    wr_u32(&msg.payload[20], RS_POLICY_DISCARD);
     COORDINATOR_EXPECT(
         micros_pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
             == MICROS_PM_COORDINATOR_OK
@@ -829,7 +829,7 @@ bool test_coordinator_service_supervision(void)
         micros_pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
             == MICROS_PM_COORDINATOR_OK
         && (int32_t)rd_u32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
-        && resp.message.payload[24] == MICROS_RS_STATE_STOPPED
+        && resp.message.payload[24] == RS_STATE_STOPPED
     );
 
     /* 6e. Re-UP of a FAILED label with RS UP failure + deferred kill aligns RS to STOPPED */
@@ -922,7 +922,7 @@ bool test_coordinator_service_supervision(void)
     ep2 = rd_u32(&resp.message.payload[32]);
     COORDINATOR_EXPECT(
         pid2 != 0 && pid2 != pid1 && ep2 != ep1
-        && resp.message.payload[24] == MICROS_RS_STATE_RUNNING
+        && resp.message.payload[24] == RS_STATE_RUNNING
         && resp.message.payload[25] == 1
         && env.ds_web_endpoint == ep2
     );
@@ -993,7 +993,7 @@ bool test_coordinator_service_supervision(void)
     ep3 = rd_u32(&resp.message.payload[32]);
     COORDINATOR_EXPECT(
         pid3 != 0 && pid3 != pid2 && ep3 != ep2
-        && resp.message.payload[24] == MICROS_RS_STATE_RUNNING
+        && resp.message.payload[24] == RS_STATE_RUNNING
         && resp.message.payload[25] == 2
         && env.ds_web_endpoint == ep3
     );
@@ -1063,7 +1063,7 @@ bool test_coordinator_service_supervision(void)
         micros_pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
             == MICROS_PM_COORDINATOR_OK
         && (int32_t)rd_u32(&resp.message.payload[8]) == MICROS_PM_RESULT_OK
-        && resp.message.payload[24] == MICROS_RS_STATE_RUNNING
+        && resp.message.payload[24] == RS_STATE_RUNNING
         && resp.message.payload[25] == 2U
         && rd_u32(&resp.message.payload[32])
             == ((UINT32_C(3) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(7))
@@ -1108,7 +1108,7 @@ bool test_coordinator_service_supervision(void)
         COORDINATOR_EXPECT(
             micros_pm_coordinator_service_request(&env.coordinator, &backend, &env, &msg, &resp)
                 == MICROS_PM_COORDINATOR_OK
-            && resp.message.payload[24] == MICROS_RS_STATE_FAILED
+            && resp.message.payload[24] == RS_STATE_FAILED
             && resp.message.payload[25] == 5U
         );
     }

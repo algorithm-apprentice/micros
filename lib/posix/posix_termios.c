@@ -12,9 +12,9 @@
 #include "micros/grant.h"
 #include "micros/termios.h"
 
-_Static_assert(sizeof(struct termios) == sizeof(struct micros_termios_wire), "termios wire size");
-_Static_assert(offsetof(struct termios, c_cc) == offsetof(struct micros_termios_wire, c_cc), "termios wire layout");
-_Static_assert(NCCS == MICROS_TERMIOS_NCCS && VMIN == MICROS_TERMIOS_VMIN && VTIME == MICROS_TERMIOS_VTIME,
+_Static_assert(sizeof(struct termios) == sizeof(struct termios_wire), "termios wire size");
+_Static_assert(offsetof(struct termios, c_cc) == offsetof(struct termios_wire, c_cc), "termios wire layout");
+_Static_assert(NCCS == TERMIOS_NCCS && VMIN == TERMIOS_VMIN && VTIME == TERMIOS_VTIME,
                "termios control indices");
 _Static_assert(sizeof(struct winsize) == sizeof(struct micros_winsize_wire), "winsize wire size");
 

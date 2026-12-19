@@ -6,14 +6,14 @@
 #include "kernel/tty/tty_handoff_runtime.h"
 #include "micros/endpoint.h"
 
-enum micros_tty_control_authority_result {
-    MICROS_TTY_CONTROL_AUTHORITY_AUTHORIZED = 0,
-    MICROS_TTY_CONTROL_AUTHORITY_UNAUTHORIZED,
-    MICROS_TTY_CONTROL_AUTHORITY_INVARIANT,
+enum tty_control_authority_result {
+    TTY_CONTROL_AUTHORITY_AUTHORIZED = 0,
+    TTY_CONTROL_AUTHORITY_UNAUTHORIZED,
+    TTY_CONTROL_AUTHORITY_INVARIANT,
 };
 
-enum micros_tty_control_authority_result
-micros_tty_control_syscall_authority_resolve(
+enum tty_control_authority_result
+tty_control_syscall_authority_resolve(
     const struct micros_tty_handoff_runtime_state *state,
     const struct micros_bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,

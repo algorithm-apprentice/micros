@@ -703,7 +703,7 @@ size_t vfs_proc_sys_format_file(
             return 0;
         }
         uint8_t cg = state->container[tslot].cgroup_id;
-        const char *name = (cg < MICROS_CGROUP_CAPACITY && state->cgroups[cg].in_use != 0U)
+        const char *name = (cg < CGROUP_CAPACITY && state->cgroups[cg].in_use != 0U)
             ? state->cgroups[cg].name : "/";
 
         pos = vfs_virt_append_str(buf, cap, pos, "0::");
@@ -788,7 +788,7 @@ size_t vfs_proc_sys_format_file(
                 pos = vfs_virt_append_str(buf, cap, pos, "/locked");
             }
             const struct micros_vfs_container_proc *cp = &state->container[pslot];
-            uint8_t cg = cp->cgroup_id < MICROS_CGROUP_CAPACITY ? cp->cgroup_id : 0U;
+            uint8_t cg = cp->cgroup_id < CGROUP_CAPACITY ? cp->cgroup_id : 0U;
 
             pos = vfs_virt_append_str(buf, cap, pos, "\nNSpid:\t");
             pos = vfs_virt_append_u64(buf, cap, pos, cp->pid_ns);
@@ -809,7 +809,7 @@ size_t vfs_proc_sys_format_file(
     if (special == MICROS_VFS_VIRT_PROC_SYS_HOSTNAME) {
         uint8_t uts_ns = caller_slot < MICROS_VFS_PROCESS_CAPACITY
             ? state->container[caller_slot].uts_ns : 0U;
-        const char *hn = (uts_ns < MICROS_UTS_NS_CAPACITY && state->uts_hostnames[uts_ns][0] != '\0')
+        const char *hn = (uts_ns < UTS_NS_CAPACITY && state->uts_hostnames[uts_ns][0] != '\0')
             ? state->uts_hostnames[uts_ns] : "micros";
 
         pos = vfs_virt_append_str(buf, cap, pos, hn);
@@ -822,7 +822,7 @@ size_t vfs_proc_sys_format_file(
         uint8_t caller_cg = scoped_cg ? state->container[caller_slot].cgroup_id : 0U;
 
         pos = vfs_virt_append_str(buf, cap, pos, "#id\tname\tpids\tpids_max\tmem_max_k\tcpu_weight\n");
-        for (size_t i = 0U; i < MICROS_CGROUP_CAPACITY; ++i) {
+        for (size_t i = 0U; i < CGROUP_CAPACITY; ++i) {
             const struct micros_vfs_cgroup_view *cg = &state->cgroups[i];
 
             if (cg->in_use == 0U || (scoped_cg && i != (size_t)caller_cg)) {
@@ -1087,19 +1087,19 @@ size_t vfs_proc_sys_format_file(
             pos = vfs_virt_append_str(buf, cap, pos, "\n");
             if (cp.rs_services != NULL) {
                 for (uint32_t i = 0; i < cp.rs_service_count; ++i) {
-                    const struct micros_rs_service_info *si = &cp.rs_services[i];
+                    const struct rs_service_info *si = &cp.rs_services[i];
                     const char *st_name = "unknown";
                     size_t llen = si->label_length;
 
-                    if (llen == 0 || llen > MICROS_RS_LABEL_MAX_LENGTH) {
+                    if (llen == 0 || llen > RS_LABEL_MAX_LENGTH) {
                         continue;
                     }
                     switch (si->state) {
-                    case MICROS_RS_STATE_STARTING: st_name = "starting"; break;
-                    case MICROS_RS_STATE_RUNNING: st_name = "running"; break;
-                    case MICROS_RS_STATE_RESTARTING: st_name = "restarting"; break;
-                    case MICROS_RS_STATE_STOPPED: st_name = "stopped"; break;
-                    case MICROS_RS_STATE_FAILED: st_name = "failed"; break;
+                    case RS_STATE_STARTING: st_name = "starting"; break;
+                    case RS_STATE_RUNNING: st_name = "running"; break;
+                    case RS_STATE_RESTARTING: st_name = "restarting"; break;
+                    case RS_STATE_STOPPED: st_name = "stopped"; break;
+                    case RS_STATE_FAILED: st_name = "failed"; break;
                     default: break;
                     }
                     pos = vfs_virt_append_str(buf, cap, pos, "service ");

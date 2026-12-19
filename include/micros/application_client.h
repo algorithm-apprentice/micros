@@ -1006,7 +1006,7 @@ struct micros_application_service_status {
     uint8_t state_policy;
 };
 
-struct micros_rs_hw_policy;
+struct rs_hw_policy;
 
 enum micros_application_client_error micros_application_service_up(
     const char *label,
@@ -1026,7 +1026,7 @@ enum micros_application_client_error micros_application_service_up_hw(
     size_t argc,
     uint8_t max_restarts,
     uint8_t state_policy,
-    const struct micros_rs_hw_policy *hw_policy,
+    const struct rs_hw_policy *hw_policy,
     struct micros_application_service_status *status_out,
     struct micros_application_pm_result *result
 );
@@ -1118,7 +1118,7 @@ enum micros_application_client_error micros_application_container_cgroup_attach(
 );
 
 enum micros_application_client_error micros_application_container_cgroup_query(
-    struct micros_cgroup_snapshot *snapshot_out,
+    struct cgroup_snapshot *snapshot_out,
     struct micros_application_pm_result *result
 );
 

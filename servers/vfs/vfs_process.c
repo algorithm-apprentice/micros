@@ -600,7 +600,7 @@ enum micros_vfs_core_error vfs_process_interrupt(
             ) != MICROS_VFS_CORE_OK) {
             return MICROS_VFS_CORE_ERROR_INVARIANT;
         }
-        if (debt && completion.result == MICROS_TTY_RESULT_OK) {
+        if (debt && completion.result == TTY_RESULT_OK) {
             uint64_t collected = completion.transferred_count;
 
             if (saved.state == MICROS_VFS_PENDING_TTY_READ_WAIT_COMPLETION) {

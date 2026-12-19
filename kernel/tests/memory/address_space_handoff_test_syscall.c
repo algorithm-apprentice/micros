@@ -998,9 +998,9 @@ bool handoff_test_run_real_syscalls(
             &fixture->tty_bootstrap,
             fixture->endpoint_registry,
             fixture->objects
-        ) != MICROS_TTY_HANDOFF_OK
-        || micros_tty_handoff_runtime_begin(100, 100)
-            != MICROS_TTY_HANDOFF_OK
+        ) != TTY_HANDOFF_OK
+        || tty_handoff_runtime_begin(100, 100)
+            != TTY_HANDOFF_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
     ) {
         return false;

@@ -112,7 +112,7 @@ bool ds_key_is_valid(const uint8_t *key, size_t length)
 {
     size_t index;
 
-    if (key == NULL || length == 0 || length > MICROS_DS_KEY_MAX) {
+    if (key == NULL || length == 0 || length > DS_KEY_MAX) {
         return false;
     }
     for (index = 0; index < length; ++index) {
@@ -138,7 +138,7 @@ bool ds_pattern_is_valid(
         || prefix == NULL
         || literal_length == NULL
         || length == 0
-        || length > MICROS_DS_KEY_MAX
+        || length > DS_KEY_MAX
     ) {
         return false;
     }
@@ -167,7 +167,7 @@ uint16_t ds_hash_key(const uint8_t *key, size_t length)
         hash ^= (uint64_t)key[index];
         hash *= DS_FNV_PRIME;
     }
-    return (uint16_t)(hash & (MICROS_DS_HASH_BUCKET_COUNT - 1));
+    return (uint16_t)(hash & (DS_HASH_BUCKET_COUNT - 1));
 }
 
 static bool decode_publish(
@@ -186,15 +186,15 @@ static bool decode_publish(
 
     if (
         !ds_bytes_are_zero(&message->payload[40], 8)
-        || (request->flags & ~MICROS_DS_PUBLISH_FLAG_MASK) != 0
+        || (request->flags & ~DS_PUBLISH_FLAG_MASK) != 0
         || request->key_grant == MICROS_GRANT_NONE
         || request->key_length == 0
-        || request->key_length > MICROS_DS_KEY_MAX
+        || request->key_length > DS_KEY_MAX
     ) {
         return false;
     }
     switch (request->entry_type) {
-    case MICROS_DS_TYPE_ENDPOINT:
+    case DS_TYPE_ENDPOINT:
         if (
             request->value_grant != MICROS_GRANT_NONE
             || request->value_length != 0
@@ -204,7 +204,7 @@ static bool decode_publish(
             return false;
         }
         break;
-    case MICROS_DS_TYPE_U32:
+    case DS_TYPE_U32:
         if (
             request->value_grant != MICROS_GRANT_NONE
             || request->value_length != 0
@@ -213,7 +213,7 @@ static bool decode_publish(
             return false;
         }
         break;
-    case MICROS_DS_TYPE_U64:
+    case DS_TYPE_U64:
         if (
             request->value_grant != MICROS_GRANT_NONE
             || request->value_length != 0
@@ -221,11 +221,11 @@ static bool decode_publish(
             return false;
         }
         break;
-    case MICROS_DS_TYPE_MEM:
+    case DS_TYPE_MEM:
         if (
             request->value_grant == MICROS_GRANT_NONE
             || request->value_length == 0
-            || request->value_length > MICROS_DS_VALUE_SIZE_MAX
+            || request->value_length > DS_VALUE_SIZE_MAX
             || request->scalar_value != 0
         ) {
             return false;
@@ -234,7 +234,7 @@ static bool decode_publish(
     default:
         return false;
     }
-    if ((request->flags & MICROS_DS_FLAG_REPLACE_OWNER) != 0) {
+    if ((request->flags & DS_FLAG_REPLACE_OWNER) != 0) {
         if (!ds_endpoint_is_canonical(request->target_owner)) {
             return false;
         }
@@ -262,7 +262,7 @@ static bool decode_retrieve(
         request->flags != 0
         || request->key_grant == MICROS_GRANT_NONE
         || request->key_length == 0
-        || request->key_length > MICROS_DS_KEY_MAX
+        || request->key_length > DS_KEY_MAX
         || !ds_bytes_are_zero(&message->payload[24], 24)
     ) {
         return false;
@@ -271,7 +271,7 @@ static bool decode_retrieve(
         return request->value_length == 0;
     }
     return request->value_length != 0
-        && request->value_length <= MICROS_DS_VALUE_SIZE_MAX;
+        && request->value_length <= DS_VALUE_SIZE_MAX;
 }
 
 static bool decode_unpublish(
@@ -283,10 +283,10 @@ static bool decode_unpublish(
     request->key_grant = ds_read_u32_le(&message->payload[8]);
     request->key_length = ds_read_u32_le(&message->payload[12]);
 
-    return (request->flags & ~MICROS_DS_FLAG_REPLACE_OWNER) == 0
+    return (request->flags & ~DS_FLAG_REPLACE_OWNER) == 0
         && request->key_grant != MICROS_GRANT_NONE
         && request->key_length != 0
-        && request->key_length <= MICROS_DS_KEY_MAX
+        && request->key_length <= DS_KEY_MAX
         && ds_bytes_are_zero(&message->payload[16], 32);
 }
 
@@ -299,10 +299,10 @@ static bool decode_subscribe(
     request->key_grant = ds_read_u32_le(&message->payload[8]);
     request->key_length = ds_read_u32_le(&message->payload[12]);
 
-    return (request->flags & ~MICROS_DS_SUB_FLAG_MASK) == 0
+    return (request->flags & ~DS_SUB_FLAG_MASK) == 0
         && request->key_grant != MICROS_GRANT_NONE
         && request->key_length != 0
-        && request->key_length <= MICROS_DS_KEY_MAX
+        && request->key_length <= DS_KEY_MAX
         && ds_bytes_are_zero(&message->payload[16], 32);
 }
 
@@ -331,7 +331,7 @@ static bool decode_check(
     return request->flags == 0
         && request->key_grant != MICROS_GRANT_NONE
         && request->key_length != 0
-        && request->key_length <= MICROS_DS_KEY_BUFFER_SIZE
+        && request->key_length <= DS_KEY_BUFFER_SIZE
         && ds_bytes_are_zero(&message->payload[16], 32);
 }
 
@@ -351,7 +351,7 @@ static bool decode_purge_owner(
 bool ds_decode_request(
     const struct micros_ipc_message *message,
     struct ds_request *request,
-    enum micros_ds_result *rejection
+    enum ds_result *rejection
 )
 {
     uint32_t version;
@@ -362,45 +362,45 @@ bool ds_decode_request(
     request->source = message->source;
 
     switch (message->type) {
-    case MICROS_DS_MESSAGE_PUBLISH:
-    case MICROS_DS_MESSAGE_RETRIEVE:
-    case MICROS_DS_MESSAGE_UNPUBLISH:
-    case MICROS_DS_MESSAGE_SUBSCRIBE:
-    case MICROS_DS_MESSAGE_UNSUBSCRIBE:
-    case MICROS_DS_MESSAGE_CHECK:
-    case MICROS_DS_MESSAGE_PURGE_OWNER:
+    case DS_MESSAGE_PUBLISH:
+    case DS_MESSAGE_RETRIEVE:
+    case DS_MESSAGE_UNPUBLISH:
+    case DS_MESSAGE_SUBSCRIBE:
+    case DS_MESSAGE_UNSUBSCRIBE:
+    case DS_MESSAGE_CHECK:
+    case DS_MESSAGE_PURGE_OWNER:
         break;
     default:
-        *rejection = MICROS_DS_RESULT_BAD_TYPE;
+        *rejection = DS_RESULT_BAD_TYPE;
         return false;
     }
 
     version = ds_read_u32_le(&message->payload[0]);
-    if (version != MICROS_DS_PROTOCOL_VERSION) {
-        *rejection = MICROS_DS_RESULT_BAD_VERSION;
+    if (version != DS_PROTOCOL_VERSION) {
+        *rejection = DS_RESULT_BAD_VERSION;
         return false;
     }
 
     switch (message->type) {
-    case MICROS_DS_MESSAGE_PUBLISH:
+    case DS_MESSAGE_PUBLISH:
         valid = decode_publish(message, request);
         break;
-    case MICROS_DS_MESSAGE_RETRIEVE:
+    case DS_MESSAGE_RETRIEVE:
         valid = decode_retrieve(message, request);
         break;
-    case MICROS_DS_MESSAGE_UNPUBLISH:
+    case DS_MESSAGE_UNPUBLISH:
         valid = decode_unpublish(message, request);
         break;
-    case MICROS_DS_MESSAGE_SUBSCRIBE:
+    case DS_MESSAGE_SUBSCRIBE:
         valid = decode_subscribe(message, request);
         break;
-    case MICROS_DS_MESSAGE_UNSUBSCRIBE:
+    case DS_MESSAGE_UNSUBSCRIBE:
         valid = decode_unsubscribe(message, request);
         break;
-    case MICROS_DS_MESSAGE_CHECK:
+    case DS_MESSAGE_CHECK:
         valid = decode_check(message, request);
         break;
-    case MICROS_DS_MESSAGE_PURGE_OWNER:
+    case DS_MESSAGE_PURGE_OWNER:
         valid = decode_purge_owner(message, request);
         break;
     default:
@@ -409,7 +409,7 @@ bool ds_decode_request(
     }
 
     if (!valid) {
-        *rejection = MICROS_DS_RESULT_MALFORMED;
+        *rejection = DS_RESULT_MALFORMED;
         return false;
     }
     return true;
@@ -423,8 +423,8 @@ void ds_encode_reply(
 {
     ds_clear_bytes(reply, sizeof(*reply));
     reply->source = self_endpoint;
-    reply->type = MICROS_DS_MESSAGE_RESULT;
-    ds_write_u32_le(&reply->payload[0], MICROS_DS_PROTOCOL_VERSION);
+    reply->type = DS_MESSAGE_RESULT;
+    ds_write_u32_le(&reply->payload[0], DS_PROTOCOL_VERSION);
     ds_write_u32_le(&reply->payload[4], fields->request_type);
     ds_write_u32_le(&reply->payload[8], (uint32_t)(int32_t)fields->result);
     ds_write_u32_le(&reply->payload[12], fields->aux0);

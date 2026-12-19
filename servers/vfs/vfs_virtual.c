@@ -1476,7 +1476,7 @@ uint64_t vfs_virt_query_monotonic_ticks(const struct micros_vfs_io *io)
         return 0;
     }
     if (vfs_console_call(io, &req, &resp) != MICROS_VFS_CORE_OK
-        || resp.request_id != UINT64_MAX || resp.result != MICROS_TTY_RESULT_OK) {
+        || resp.request_id != UINT64_MAX || resp.result != TTY_RESULT_OK) {
         return 0;
     }
     return resp.transferred_count;

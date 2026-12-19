@@ -43,7 +43,7 @@ enum micros_grant_error grant_copy_plan_range(
     uintptr_t address,
     size_t length,
     uint32_t required_permission,
-    const struct micros_tty_device_authority *device_authority,
+    const struct tty_device_authority *device_authority,
     struct micros_grant_copy_range_plan *plan
 )
 {
@@ -65,7 +65,7 @@ enum micros_grant_error grant_copy_plan_range(
             return MICROS_GRANT_ERROR_FAULT;
         }
         if (device_authority != NULL
-            && micros_tty_device_range_intersects(device_authority, process, current, 1U)) {
+            && tty_device_range_intersects(device_authority, process, current, 1U)) {
             address_error = micros_user_address_space_validate_tty_uart_mapping(
                 process, device_authority->root_physical_address
             );
@@ -116,13 +116,13 @@ struct grant_copy_execution {
     struct micros_grant_copy_authority authority;
     struct micros_grant_copy_range_plan remote_plan;
     struct micros_grant_copy_range_plan local_plan;
-    struct micros_tty_device_authority device_authority;
+    struct tty_device_authority device_authority;
     const struct micros_grant_copy_range_plan *source_plan;
     const struct micros_grant_copy_range_plan *destination_plan;
     enum micros_grant_error remote_error;
     enum micros_grant_error local_error;
     enum micros_grant_error error;
-    enum micros_tty_device_authority_status device_status;
+    enum tty_device_authority_status device_status;
 };
 
 static bool grant_copy_local_range_is_valid(
@@ -159,7 +159,7 @@ static bool grant_copy_prepare_participant_plans(
         required_permission == MICROS_GRANT_PERMISSION_READ
             ? MICROS_SV39_PERMISSION_READ
             : MICROS_SV39_PERMISSION_WRITE,
-        work->device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
+        work->device_status == TTY_DEVICE_AUTHORITY_ACTIVE
             ? &work->device_authority
             : NULL,
         &work->remote_plan
@@ -171,7 +171,7 @@ static bool grant_copy_prepare_participant_plans(
         required_permission == MICROS_GRANT_PERMISSION_READ
             ? MICROS_SV39_PERMISSION_WRITE
             : MICROS_SV39_PERMISSION_READ,
-        work->device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
+        work->device_status == TTY_DEVICE_AUTHORITY_ACTIVE
             ? &work->device_authority
             : NULL,
         &work->local_plan
@@ -276,27 +276,27 @@ static enum micros_grant_error grant_copy_execute(
         goto done;
     }
     work.device_status =
-        micros_tty_handoff_runtime_inspect_device_binding(
+        tty_handoff_runtime_inspect_device_binding(
             objects,
             &work.device_authority
         );
     if (
         work.device_status
-            == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT
+            == TTY_DEVICE_AUTHORITY_INVARIANT
     ) {
         work.error = MICROS_GRANT_ERROR_INVARIANT;
         goto done;
     }
     if (
-        work.device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
+        work.device_status == TTY_DEVICE_AUTHORITY_ACTIVE
         && (
-            micros_tty_device_range_intersects(
+            tty_device_range_intersects(
                 &work.device_authority,
                 work.authority.grantor,
                 work.authority.remote_address,
                 length
             )
-            || micros_tty_device_range_intersects(
+            || tty_device_range_intersects(
                 &work.device_authority,
                 work.authority.grantee,
                 local_address,
@@ -346,9 +346,9 @@ struct grant_copy_validation {
     const struct micros_frame_ownership *ledger;
     struct micros_grant_copy_authority authority;
     struct micros_grant_copy_range_plan remote_plan;
-    struct micros_tty_device_authority device_authority;
+    struct tty_device_authority device_authority;
     enum micros_grant_error error;
-    enum micros_tty_device_authority_status device_status;
+    enum tty_device_authority_status device_status;
 };
 
 static void grant_copy_prepare_remote_plan(
@@ -359,13 +359,13 @@ static void grant_copy_prepare_remote_plan(
 )
 {
     work->device_status =
-        micros_tty_handoff_runtime_inspect_device_binding(
+        tty_handoff_runtime_inspect_device_binding(
             objects,
             &work->device_authority
         );
     if (
         work->device_status
-            == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT
+            == TTY_DEVICE_AUTHORITY_INVARIANT
     ) {
         work->error = MICROS_GRANT_ERROR_INVARIANT;
         return;
@@ -377,7 +377,7 @@ static void grant_copy_prepare_remote_plan(
         required_permission == MICROS_GRANT_PERMISSION_READ
             ? MICROS_SV39_PERMISSION_READ
             : MICROS_SV39_PERMISSION_WRITE,
-        work->device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
+        work->device_status == TTY_DEVICE_AUTHORITY_ACTIVE
             ? &work->device_authority
             : NULL,
         &work->remote_plan
@@ -591,10 +591,10 @@ bool micros_grant_copy_try_bkl_free(
     if (work.ledger == NULL || work.ledger->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
         return false;
     }
-    work.device_status = micros_tty_handoff_runtime_inspect_device_binding(
+    work.device_status = tty_handoff_runtime_inspect_device_binding(
         objects, &work.device_authority
     );
-    if (work.device_status == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT) {
+    if (work.device_status == TTY_DEVICE_AUTHORITY_INVARIANT) {
         return false;
     }
 
@@ -634,13 +634,13 @@ bool micros_grant_copy_try_bkl_free(
         return true;
     }
     if (
-        work.device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
+        work.device_status == TTY_DEVICE_AUTHORITY_ACTIVE
         && (
-            micros_tty_device_range_intersects(
+            tty_device_range_intersects(
                 &work.device_authority, work.authority.grantor,
                 work.authority.remote_address, length
             )
-            || micros_tty_device_range_intersects(
+            || tty_device_range_intersects(
                 &work.device_authority, work.authority.grantee,
                 local_address, length
             )
@@ -651,7 +651,7 @@ bool micros_grant_copy_try_bkl_free(
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
         return false;
     }
-    work.device_status = MICROS_TTY_DEVICE_AUTHORITY_NONE;
+    work.device_status = TTY_DEVICE_AUTHORITY_NONE;
     if (!grant_copy_prepare_participant_plans(&work, local_address, length, required_permission)) {
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
         micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
@@ -725,10 +725,10 @@ bool micros_grant_validate_range_try_bkl_free(
     if (work.ledger == NULL || work.ledger->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
         return false;
     }
-    work.device_status = micros_tty_handoff_runtime_inspect_device_binding(
+    work.device_status = tty_handoff_runtime_inspect_device_binding(
         objects, &work.device_authority
     );
-    if (work.device_status == MICROS_TTY_DEVICE_AUTHORITY_INVARIANT) {
+    if (work.device_status == TTY_DEVICE_AUTHORITY_INVARIANT) {
         return false;
     }
 
@@ -761,8 +761,8 @@ bool micros_grant_validate_range_try_bkl_free(
         return true;
     }
     if (
-        work.device_status == MICROS_TTY_DEVICE_AUTHORITY_ACTIVE
-        && micros_tty_device_range_intersects(
+        work.device_status == TTY_DEVICE_AUTHORITY_ACTIVE
+        && tty_device_range_intersects(
             &work.device_authority, work.authority.grantor,
             work.authority.remote_address, length
         )

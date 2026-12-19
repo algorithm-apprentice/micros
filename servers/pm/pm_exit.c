@@ -296,7 +296,7 @@ enum micros_pm_model_error micros_pm_exit_release_process(
     {
         uint8_t pns = table->container[process.slot].pid_ns;
 
-        if (pns != 0U && pns < MICROS_PID_NS_CAPACITY && table->pid_ns[pns].init_exited == 0U) {
+        if (pns != 0U && pns < PID_NS_CAPACITY && table->pid_ns[pns].init_exited == 0U) {
             struct micros_pm_process_handle ns_reaper = table->pid_ns[pns].init_process;
 
             if (!pm_common_handle_is_none(ns_reaper)

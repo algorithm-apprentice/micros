@@ -50,7 +50,7 @@ struct virtio_net_rx_avail {
 struct virtio_net_rx_used {
     uint16_t flags;
     uint16_t idx;
-    struct micros_virtq_used_elem ring[VIRTIO_NET_RX_QUEUE_SIZE];
+    struct virtq_used_elem ring[VIRTIO_NET_RX_QUEUE_SIZE];
     uint16_t avail_event;
 };
 
@@ -64,7 +64,7 @@ struct virtio_net_tx_avail {
 struct virtio_net_tx_used {
     uint16_t flags;
     uint16_t idx;
-    struct micros_virtq_used_elem ring[VIRTIO_NET_TX_QUEUE_SIZE];
+    struct virtq_used_elem ring[VIRTIO_NET_TX_QUEUE_SIZE];
     uint16_t avail_event;
 };
 
@@ -77,10 +77,10 @@ struct virtio_net_tx_used {
  */
 struct virtio_net_ctrl_layout {
     _Alignas(16) uint8_t tx_buf[VIRTIO_NET_BUF_SIZE];
-    _Alignas(16) struct micros_virtq_desc rx_desc[VIRTIO_NET_RX_QUEUE_SIZE];
+    _Alignas(16) struct virtq_desc rx_desc[VIRTIO_NET_RX_QUEUE_SIZE];
     _Alignas(2) struct virtio_net_rx_avail rx_avail;
     _Alignas(4) struct virtio_net_rx_used rx_used;
-    _Alignas(16) struct micros_virtq_desc tx_desc[VIRTIO_NET_TX_QUEUE_SIZE];
+    _Alignas(16) struct virtq_desc tx_desc[VIRTIO_NET_TX_QUEUE_SIZE];
     _Alignas(2) struct virtio_net_tx_avail tx_avail;
     _Alignas(4) struct virtio_net_tx_used tx_used;
 };
@@ -88,10 +88,10 @@ struct virtio_net_ctrl_layout {
 struct virtio_net_dma {
     _Alignas(16) uint8_t rx_buf[VIRTIO_NET_RX_QUEUE_SIZE][VIRTIO_NET_BUF_SIZE];
     _Alignas(16) uint8_t tx_buf[VIRTIO_NET_BUF_SIZE];
-    _Alignas(16) struct micros_virtq_desc rx_desc[VIRTIO_NET_RX_QUEUE_SIZE];
+    _Alignas(16) struct virtq_desc rx_desc[VIRTIO_NET_RX_QUEUE_SIZE];
     _Alignas(2) struct virtio_net_rx_avail rx_avail;
     _Alignas(4) struct virtio_net_rx_used rx_used;
-    _Alignas(16) struct micros_virtq_desc tx_desc[VIRTIO_NET_TX_QUEUE_SIZE];
+    _Alignas(16) struct virtq_desc tx_desc[VIRTIO_NET_TX_QUEUE_SIZE];
     _Alignas(2) struct virtio_net_tx_avail tx_avail;
     _Alignas(4) struct virtio_net_tx_used tx_used;
     uint8_t page8_pad[4096U - sizeof(struct virtio_net_ctrl_layout)];

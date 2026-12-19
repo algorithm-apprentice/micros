@@ -638,7 +638,7 @@ static enum micros_vfs_backend_status tty_call(
                     return MICROS_VFS_BACKEND_INVARIANT;
                 }
                 runtime_clear_bytes(response, sizeof(*response));
-                response->result = MICROS_TTY_RESULT_OK;
+                response->result = TTY_RESULT_OK;
                 response->request_id = active_req.request_id;
                 response->transferred_count = 0U;
                 return MICROS_VFS_BACKEND_OK;
@@ -794,7 +794,7 @@ static bool net_call(void *context, struct micros_ipc_message *message)
 }
 
 static _Alignas(2048) uint8_t vfs_cp_scratch[
-    MICROS_RS_SERVICE_CAPACITY * MICROS_RS_SERVICE_INFO_SIZE
+    RS_SERVICE_CAPACITY * RS_SERVICE_INFO_SIZE
 ];
 
 static uint32_t cp_read_u32_le(const uint8_t *b)
@@ -833,7 +833,7 @@ static bool cp_ds_retrieve_scalar(
     bool responded;
     bool ok;
 
-    if (ds_endpoint == 0U || key_len == 0U || key_len > MICROS_DS_KEY_MAX || key_len > sizeof(vfs_cp_scratch)) {
+    if (ds_endpoint == 0U || key_len == 0U || key_len > DS_KEY_MAX || key_len > sizeof(vfs_cp_scratch)) {
         return false;
     }
     runtime_clear_bytes(vfs_cp_scratch, key_len);
@@ -852,8 +852,8 @@ static bool cp_ds_retrieve_scalar(
         return false;
     }
     runtime_clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_DS_MESSAGE_RETRIEVE;
-    cp_write_u32_le(&msg.payload[0], MICROS_DS_PROTOCOL_VERSION);
+    msg.type = DS_MESSAGE_RETRIEVE;
+    cp_write_u32_le(&msg.payload[0], DS_PROTOCOL_VERSION);
     cp_write_u32_le(&msg.payload[4], 0U);
     cp_write_u32_le(&msg.payload[8], grant);
     cp_write_u32_le(&msg.payload[12], (uint32_t)key_len);
@@ -862,15 +862,15 @@ static bool cp_ds_retrieve_scalar(
 
     responded = micros_runtime_call(ds_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && msg.source == ds_endpoint
-        && msg.type == MICROS_DS_MESSAGE_RESULT
+        && msg.type == DS_MESSAGE_RESULT
         && msg.reply_token == 0U
-        && cp_read_u32_le(&msg.payload[0]) == MICROS_DS_PROTOCOL_VERSION
-        && cp_read_u32_le(&msg.payload[4]) == MICROS_DS_MESSAGE_RETRIEVE;
+        && cp_read_u32_le(&msg.payload[0]) == DS_PROTOCOL_VERSION
+        && cp_read_u32_le(&msg.payload[4]) == DS_MESSAGE_RETRIEVE;
     if (responded && responded_out != NULL) {
         *responded_out = true;
     }
     ok = responded
-        && (int32_t)cp_read_u32_le(&msg.payload[8]) == MICROS_DS_RESULT_OK
+        && (int32_t)cp_read_u32_le(&msg.payload[8]) == DS_RESULT_OK
         && cp_read_u32_le(&msg.payload[12]) == expected_type;
     if (ok && value_out != NULL) {
         *value_out = cp_read_u64_le(&msg.payload[40]);
@@ -901,19 +901,19 @@ static bool cp_rs_query_list_count(micros_endpoint_t rs_endpoint, uint32_t *coun
         return false;
     }
     runtime_clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_RS_MESSAGE_LIST;
-    cp_write_u32_le(&msg.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    msg.type = RS_MESSAGE_LIST;
+    cp_write_u32_le(&msg.payload[0], RS_PROTOCOL_VERSION);
     cp_write_u32_le(&msg.payload[4], 0U);
     cp_write_u32_le(&msg.payload[8], grant);
     cp_write_u32_le(&msg.payload[12], (uint32_t)sizeof(vfs_cp_scratch));
 
     ok = micros_runtime_call(rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && msg.source == rs_endpoint
-        && msg.type == MICROS_RS_MESSAGE_RESULT
+        && msg.type == RS_MESSAGE_RESULT
         && msg.reply_token == 0U
-        && cp_read_u32_le(&msg.payload[0]) == MICROS_RS_PROTOCOL_VERSION
-        && cp_read_u32_le(&msg.payload[4]) == MICROS_RS_MESSAGE_LIST
-        && (int32_t)cp_read_u32_le(&msg.payload[8]) == MICROS_RS_RESULT_OK;
+        && cp_read_u32_le(&msg.payload[0]) == RS_PROTOCOL_VERSION
+        && cp_read_u32_le(&msg.payload[4]) == RS_MESSAGE_LIST
+        && (int32_t)cp_read_u32_le(&msg.payload[8]) == RS_RESULT_OK;
     if (ok && count_out != NULL) {
         *count_out = cp_read_u32_le(&msg.payload[32]);
     }
@@ -937,22 +937,22 @@ static bool query_control_plane(
         bool ds_responded = false;
 
         if (cp_ds_retrieve_scalar(
-                runtime->endpoints.ds, "service.sched", 13U, MICROS_DS_TYPE_ENDPOINT,
+                runtime->endpoints.ds, "service.sched", 13U, DS_TYPE_ENDPOINT,
                 &val, &ds_responded
             )) {
             out->sched_online = true;
             out->sched_endpoint = (micros_endpoint_t)val;
         }
         (void)cp_ds_retrieve_scalar(
-            runtime->endpoints.ds, "sched.load.samples", 18U, MICROS_DS_TYPE_U64,
+            runtime->endpoints.ds, "sched.load.samples", 18U, DS_TYPE_U64,
             &out->sched_load_samples, &ds_responded
         );
         (void)cp_ds_retrieve_scalar(
-            runtime->endpoints.ds, "sched.load.runnable", 19U, MICROS_DS_TYPE_U64,
+            runtime->endpoints.ds, "sched.load.runnable", 19U, DS_TYPE_U64,
             &out->sched_load_runnable, &ds_responded
         );
         if (cp_ds_retrieve_scalar(
-                runtime->endpoints.ds, "service.rs", 10U, MICROS_DS_TYPE_ENDPOINT,
+                runtime->endpoints.ds, "service.rs", 10U, DS_TYPE_ENDPOINT,
                 &val, &ds_responded
             )) {
             out->rs_endpoint = (micros_endpoint_t)val;
@@ -967,10 +967,10 @@ static bool query_control_plane(
             out->rs_online = true;
             out->rs_endpoint = runtime->endpoints.rs;
             out->rs_managed_count = managed;
-            out->rs_service_count = managed <= MICROS_RS_SERVICE_CAPACITY
-                ? managed : MICROS_RS_SERVICE_CAPACITY;
+            out->rs_service_count = managed <= RS_SERVICE_CAPACITY
+                ? managed : RS_SERVICE_CAPACITY;
             out->rs_services = out->rs_service_count > 0U
-                ? (const struct micros_rs_service_info *)vfs_cp_scratch : NULL;
+                ? (const struct rs_service_info *)vfs_cp_scratch : NULL;
         }
     }
     return true;
@@ -992,7 +992,7 @@ static bool cp_rs_query_service(
         rs_endpoint == 0U
         || label == NULL
         || label_len == 0U
-        || label_len > MICROS_RS_LABEL_MAX_LENGTH
+        || label_len > RS_LABEL_MAX_LENGTH
         || label_len > sizeof(vfs_cp_scratch)
     ) {
         return false;
@@ -1014,19 +1014,19 @@ static bool cp_rs_query_service(
         return false;
     }
     runtime_clear_bytes(&msg, sizeof(msg));
-    msg.type = MICROS_RS_MESSAGE_QUERY;
-    cp_write_u32_le(&msg.payload[0], MICROS_RS_PROTOCOL_VERSION);
+    msg.type = RS_MESSAGE_QUERY;
+    cp_write_u32_le(&msg.payload[0], RS_PROTOCOL_VERSION);
     cp_write_u32_le(&msg.payload[4], 0U);
     cp_write_u32_le(&msg.payload[8], grant);
     cp_write_u32_le(&msg.payload[12], (uint32_t)label_len);
 
     ok = micros_runtime_call(rs_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
         && msg.source == rs_endpoint
-        && msg.type == MICROS_RS_MESSAGE_RESULT
+        && msg.type == RS_MESSAGE_RESULT
         && msg.reply_token == 0U
-        && cp_read_u32_le(&msg.payload[0]) == MICROS_RS_PROTOCOL_VERSION
-        && cp_read_u32_le(&msg.payload[4]) == MICROS_RS_MESSAGE_QUERY
-        && (int32_t)cp_read_u32_le(&msg.payload[8]) == MICROS_RS_RESULT_OK;
+        && cp_read_u32_le(&msg.payload[0]) == RS_PROTOCOL_VERSION
+        && cp_read_u32_le(&msg.payload[4]) == RS_MESSAGE_QUERY
+        && (int32_t)cp_read_u32_le(&msg.payload[8]) == RS_RESULT_OK;
     (void)micros_runtime_grant_revoke(grant);
     if (!ok) {
         return false;
@@ -1062,7 +1062,7 @@ static micros_endpoint_t resolve_core_endpoint_via_ds_rs(
     }
     if (
         cp_ds_retrieve_scalar(
-            runtime->endpoints.ds, ds_key, ds_key_len, MICROS_DS_TYPE_ENDPOINT,
+            runtime->endpoints.ds, ds_key, ds_key_len, DS_TYPE_ENDPOINT,
             &val, NULL
         )
         && val != 0U
@@ -1088,18 +1088,18 @@ static micros_endpoint_t resolve_core_endpoint_via_ds_rs(
             break;
         }
         if (
-            rs_state == MICROS_RS_STATE_RUNNING
+            rs_state == RS_STATE_RUNNING
             && rs_ep != 0U
             && rs_ep != MICROS_ENDPOINT_NONE
             && rs_ep != stale_ep
         ) {
             return rs_ep;
         }
-        if (rs_state == MICROS_RS_STATE_FAILED || rs_state == MICROS_RS_STATE_STOPPED) {
+        if (rs_state == RS_STATE_FAILED || rs_state == RS_STATE_STOPPED) {
             return MICROS_ENDPOINT_NONE;
         }
         if (
-            rs_state == MICROS_RS_STATE_RUNNING
+            rs_state == RS_STATE_RUNNING
             && rs_ep == stale_ep
             && stale_ep != 0U
             && stale_ep != MICROS_ENDPOINT_NONE
@@ -1114,7 +1114,7 @@ static micros_endpoint_t resolve_core_endpoint_via_ds_rs(
     }
     if (
         cp_ds_retrieve_scalar(
-            runtime->endpoints.ds, ds_key, ds_key_len, MICROS_DS_TYPE_ENDPOINT,
+            runtime->endpoints.ds, ds_key, ds_key_len, DS_TYPE_ENDPOINT,
             &val, NULL
         )
         && val != 0U
@@ -1406,7 +1406,7 @@ static bool vfs_recover_tty(
             || micros_runtime_call(new_tty, &msg) != MICROS_SYSCALL_ABI_OK
             || micros_vfs_service_decode_tty_result(new_tty, &req, &msg, &resp)
                 != MICROS_VFS_SERVICE_OK
-            || resp.result != MICROS_TTY_RESULT_OK
+            || resp.result != TTY_RESULT_OK
         ) {
             (void)micros_runtime_grant_revoke(fresh_g);
             runtime->recovering_tty = false;
@@ -1508,7 +1508,7 @@ static micros_endpoint_t net_refresh_endpoint(void *context, bool force_refresh)
         if (
             runtime->endpoints.ds != 0U
             && cp_ds_retrieve_scalar(
-                runtime->endpoints.ds, "service.net", 11U, MICROS_DS_TYPE_ENDPOINT,
+                runtime->endpoints.ds, "service.net", 11U, DS_TYPE_ENDPOINT,
                 &val, NULL
             )
             && val != 0U
@@ -1892,8 +1892,8 @@ static bool query_perf_snapshot(
             return false;
         }
         runtime_clear_bytes(&msg, sizeof(msg));
-        msg.type = MICROS_SCHED_MESSAGE_PERF_QUERY;
-        cp_write_u32_le(&msg.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+        msg.type = SCHED_MESSAGE_PERF_QUERY;
+        cp_write_u32_le(&msg.payload[0], SCHED_PROTOCOL_VERSION);
         cp_write_u32_le(&msg.payload[4], 0U);
         cp_write_u32_le(&msg.payload[8], grant);
         cp_write_u32_le(&msg.payload[12], (uint32_t)sizeof(*out));
@@ -1906,11 +1906,11 @@ static bool query_perf_snapshot(
         }
         return call_res == MICROS_SYSCALL_ABI_OK
             && msg.source == sched
-            && msg.type == MICROS_SCHED_MESSAGE_RESULT
+            && msg.type == SCHED_MESSAGE_RESULT
             && msg.reply_token == 0U
-            && cp_read_u32_le(&msg.payload[0]) == MICROS_SCHED_PROTOCOL_VERSION
-            && cp_read_u32_le(&msg.payload[4]) == MICROS_SCHED_MESSAGE_PERF_QUERY
-            && (int32_t)cp_read_u32_le(&msg.payload[8]) == MICROS_SCHED_RESULT_OK
+            && cp_read_u32_le(&msg.payload[0]) == SCHED_PROTOCOL_VERSION
+            && cp_read_u32_le(&msg.payload[4]) == SCHED_MESSAGE_PERF_QUERY
+            && (int32_t)cp_read_u32_le(&msg.payload[8]) == SCHED_RESULT_OK
             && out->version == MICROS_PERF_VERSION
             && out->size == MICROS_PERF_SNAPSHOT_SIZE;
     }
@@ -1952,8 +1952,8 @@ static bool query_lockstat(
             return false;
         }
         runtime_clear_bytes(&msg, sizeof(msg));
-        msg.type = MICROS_SCHED_MESSAGE_LOCKSTAT;
-        cp_write_u32_le(&msg.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+        msg.type = SCHED_MESSAGE_LOCKSTAT;
+        cp_write_u32_le(&msg.payload[0], SCHED_PROTOCOL_VERSION);
         cp_write_u32_le(&msg.payload[4], 0U);
         cp_write_u32_le(&msg.payload[8], grant);
         cp_write_u32_le(&msg.payload[12], (uint32_t)sizeof(*out));
@@ -1966,11 +1966,11 @@ static bool query_lockstat(
         }
         return call_res == MICROS_SYSCALL_ABI_OK
             && msg.source == sched
-            && msg.type == MICROS_SCHED_MESSAGE_RESULT
+            && msg.type == SCHED_MESSAGE_RESULT
             && msg.reply_token == 0U
-            && cp_read_u32_le(&msg.payload[0]) == MICROS_SCHED_PROTOCOL_VERSION
-            && cp_read_u32_le(&msg.payload[4]) == MICROS_SCHED_MESSAGE_LOCKSTAT
-            && (int32_t)cp_read_u32_le(&msg.payload[8]) == MICROS_SCHED_RESULT_OK
+            && cp_read_u32_le(&msg.payload[0]) == SCHED_PROTOCOL_VERSION
+            && cp_read_u32_le(&msg.payload[4]) == SCHED_MESSAGE_LOCKSTAT
+            && (int32_t)cp_read_u32_le(&msg.payload[8]) == SCHED_RESULT_OK
             && out->version == MICROS_LOCKSTAT_VERSION
             && out->size == sizeof(*out);
     }
@@ -2001,8 +2001,8 @@ static enum micros_vfs_result perf_control(
             return MICROS_VFS_RESULT_NOT_SUPPORTED;
         }
         runtime_clear_bytes(&msg, sizeof(msg));
-        msg.type = MICROS_SCHED_MESSAGE_PERF_CONTROL;
-        cp_write_u32_le(&msg.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+        msg.type = SCHED_MESSAGE_PERF_CONTROL;
+        cp_write_u32_le(&msg.payload[0], SCHED_PROTOCOL_VERSION);
         cp_write_u32_le(&msg.payload[4], req->op);
         cp_write_u32_le(&msg.payload[8], req->period_ticks);
         cp_write_u32_le(&msg.payload[12], req->flags);
@@ -2020,19 +2020,19 @@ static enum micros_vfs_result perf_control(
         if (
             call_res != MICROS_SYSCALL_ABI_OK
             || msg.source != sched
-            || msg.type != MICROS_SCHED_MESSAGE_RESULT
+            || msg.type != SCHED_MESSAGE_RESULT
             || msg.reply_token != 0U
-            || cp_read_u32_le(&msg.payload[0]) != MICROS_SCHED_PROTOCOL_VERSION
-            || cp_read_u32_le(&msg.payload[4]) != MICROS_SCHED_MESSAGE_PERF_CONTROL
+            || cp_read_u32_le(&msg.payload[0]) != SCHED_PROTOCOL_VERSION
+            || cp_read_u32_le(&msg.payload[4]) != SCHED_MESSAGE_PERF_CONTROL
         ) {
             return MICROS_VFS_RESULT_IO;
         }
         int32_t sres = (int32_t)cp_read_u32_le(&msg.payload[8]);
 
-        if (sres == MICROS_SCHED_RESULT_OK) {
+        if (sres == SCHED_RESULT_OK) {
             return MICROS_VFS_RESULT_OK;
         }
-        if (sres == MICROS_SCHED_RESULT_MALFORMED) {
+        if (sres == SCHED_RESULT_MALFORMED) {
             return MICROS_VFS_RESULT_MALFORMED;
         }
         return MICROS_VFS_RESULT_STATE;
@@ -2082,8 +2082,8 @@ static bool drain_perf_samples(
             return false;
         }
         runtime_clear_bytes(&msg, sizeof(msg));
-        msg.type = MICROS_SCHED_MESSAGE_PERF_DRAIN;
-        cp_write_u32_le(&msg.payload[0], MICROS_SCHED_PROTOCOL_VERSION);
+        msg.type = SCHED_MESSAGE_PERF_DRAIN;
+        cp_write_u32_le(&msg.payload[0], SCHED_PROTOCOL_VERSION);
         cp_write_u32_le(&msg.payload[4], max_samples);
         cp_write_u32_le(&msg.payload[8], grant);
         cp_write_u32_le(&msg.payload[12], (uint32_t)sizeof(*out));
@@ -2096,11 +2096,11 @@ static bool drain_perf_samples(
         }
         return call_res == MICROS_SYSCALL_ABI_OK
             && msg.source == sched
-            && msg.type == MICROS_SCHED_MESSAGE_RESULT
+            && msg.type == SCHED_MESSAGE_RESULT
             && msg.reply_token == 0U
-            && cp_read_u32_le(&msg.payload[0]) == MICROS_SCHED_PROTOCOL_VERSION
-            && cp_read_u32_le(&msg.payload[4]) == MICROS_SCHED_MESSAGE_PERF_DRAIN
-            && (int32_t)cp_read_u32_le(&msg.payload[8]) == MICROS_SCHED_RESULT_OK
+            && cp_read_u32_le(&msg.payload[0]) == SCHED_PROTOCOL_VERSION
+            && cp_read_u32_le(&msg.payload[4]) == SCHED_MESSAGE_PERF_DRAIN
+            && (int32_t)cp_read_u32_le(&msg.payload[8]) == SCHED_RESULT_OK
             && out->version == MICROS_PERF_VERSION
             && out->size == MICROS_PERF_SAMPLE_BATCH_SIZE
             && out->count <= MICROS_PERF_DRAIN_MAX;
@@ -2355,7 +2355,7 @@ static bool read_hw_entropy(
 static bool p9_info(
     void *context,
     uint32_t device_index,
-    struct micros_p9_device_info *out
+    struct p9_device_info *out
 )
 {
     (void)context;
@@ -2438,7 +2438,7 @@ static bool rng_driver_op(
             runtime->endpoints.ds,
             "service.rng",
             11U,
-            MICROS_DS_TYPE_ENDPOINT,
+            DS_TYPE_ENDPOINT,
             &ds_val,
             NULL
         )
@@ -2492,8 +2492,8 @@ static enum micros_vfs_result service_ctl(void *context, uint32_t target)
         micros_runtime_result_t call_res;
 
         runtime_clear_bytes(&msg, sizeof(msg));
-        msg.type = MICROS_TTY_MESSAGE_INJECT_FAULT;
-        cp_write_u32_le(&msg.payload[0], MICROS_TTY_PROTOCOL_VERSION);
+        msg.type = TTY_MESSAGE_INJECT_FAULT;
+        cp_write_u32_le(&msg.payload[0], TTY_PROTOCOL_VERSION);
         call_res = micros_runtime_call(old_tty, &msg);
         if (!endpoint_err_is_stale(call_res)) {
             return MICROS_VFS_RESULT_IO;

@@ -282,7 +282,7 @@ bool trap_test_hooks_user_faults(
         !user_timer
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
-        micros_tty_service_test_handle_trap(hart, frame);
+        tty_service_test_handle_trap(hart, frame);
     }
 #endif
 #ifdef MICROS_BUILD_DS_SERVICE_TEST
@@ -290,7 +290,7 @@ bool trap_test_hooks_user_faults(
         !user_timer
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
-        micros_ds_service_test_handle_trap(hart, frame);
+        ds_service_test_handle_trap(hart, frame);
     }
 #endif
 #ifdef MICROS_BUILD_SCHED_SERVICE_TEST
@@ -298,7 +298,7 @@ bool trap_test_hooks_user_faults(
         !user_timer
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
-        micros_sched_service_test_handle_trap(hart, frame);
+        sched_service_test_handle_trap(hart, frame);
     }
 #endif
 #ifdef MICROS_BUILD_RS_SERVICE_TEST
@@ -306,7 +306,7 @@ bool trap_test_hooks_user_faults(
         !user_timer
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
-        micros_rs_service_test_handle_trap(hart, frame);
+        rs_service_test_handle_trap(hart, frame);
     }
 #endif
 #ifdef MICROS_BUILD_BLK_SERVICE_TEST

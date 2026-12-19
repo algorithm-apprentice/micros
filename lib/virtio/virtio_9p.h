@@ -29,12 +29,12 @@ struct virtio_9p_avail {
 struct virtio_9p_used {
     uint16_t flags;
     uint16_t idx;
-    struct micros_virtq_used_elem ring[VIRTIO_9P_QUEUE_SIZE];
+    struct virtq_used_elem ring[VIRTIO_9P_QUEUE_SIZE];
     uint16_t avail_event;
 };
 
 struct virtio_9p_queue_dma {
-    _Alignas(16) struct micros_virtq_desc desc[VIRTIO_9P_QUEUE_SIZE];
+    _Alignas(16) struct virtq_desc desc[VIRTIO_9P_QUEUE_SIZE];
     _Alignas(2) struct virtio_9p_avail avail;
     _Alignas(4) struct virtio_9p_used used;
 };
@@ -62,10 +62,10 @@ _Static_assert(
  * physical contiguity (ADR-0265). Callers must place at a 4 KiB-aligned VA.
  */
 struct virtio_9p_bounce {
-    uint8_t tx[MICROS_P9_MAX_MESSAGE_SIZE];
-    uint8_t tx_pad[3U * 4096U - MICROS_P9_MAX_MESSAGE_SIZE];
-    uint8_t rx[MICROS_P9_MAX_MESSAGE_SIZE];
-    uint8_t rx_pad[3U * 4096U - MICROS_P9_MAX_MESSAGE_SIZE];
+    uint8_t tx[P9_MAX_MESSAGE_SIZE];
+    uint8_t tx_pad[3U * 4096U - P9_MAX_MESSAGE_SIZE];
+    uint8_t rx[P9_MAX_MESSAGE_SIZE];
+    uint8_t rx_pad[3U * 4096U - P9_MAX_MESSAGE_SIZE];
 };
 
 _Static_assert(
@@ -82,7 +82,7 @@ struct virtio_9p_device {
     uintptr_t mmio_base;
     uint16_t avail_idx;
     uint16_t last_used_idx;
-    struct micros_p9_device_info info;
+    struct p9_device_info info;
     struct virtio_9p_queue_dma *queue_dma;
 };
 
