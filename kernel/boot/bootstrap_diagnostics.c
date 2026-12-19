@@ -1,6 +1,7 @@
 #include "kernel/boot/bootstrap_runtime_internal.h"
 
 #include "arch/riscv64/platform.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/tty/tty_handoff_runtime.h"
 #include "micros/panic.h"
 
@@ -159,7 +160,7 @@ _Noreturn void bootstrap_runtime_fail(
     bootstrap_runtime_panic_runtime("bootstrap-failure");
 }
 
-void bootstrap_runtime_check_deadline(uint64_t now)
+void bootstrap_runtime_check_deadline_locked(uint64_t now)
 {
     const struct bootstrap_runtime_context *runtime =
         bootstrap_runtime_context();
@@ -219,4 +220,17 @@ void bootstrap_runtime_check_deadline(uint64_t now)
             entry->ready_deadline
         );
     }
+}
+
+void bootstrap_runtime_check_deadline(uint64_t now)
+{
+    const struct bootstrap_runtime_context *runtime =
+        bootstrap_runtime_context();
+
+    if (__atomic_load_n(&runtime->bootstrap_state.phase, __ATOMIC_ACQUIRE) != BOOTSTRAP_PHASE_RUNNING) {
+        return;
+    }
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
+    bootstrap_runtime_check_deadline_locked(now);
+    smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
 }

@@ -12,6 +12,53 @@
 #include "micros/trap.h"
 #include "tests/qemu/init_shell_protocol.h"
 
+static bool init_shell_other_harts_are_idle(const struct micros_hart *self)
+{
+    const struct micros_kernel_objects *objects;
+    struct micros_thread_handle self_thr;
+
+    if (!smp_is_active()) {
+        return true;
+    }
+    objects = kernel_object_runtime_registry();
+    if (objects == NULL) {
+        return true;
+    }
+    self_thr = self->current_thread;
+    for (size_t i = 0; i < HART_CAPACITY; ++i) {
+        const struct micros_hart *h = &objects->harts[i];
+
+        if (h == self || h->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
+            continue;
+        }
+        if (
+            h->current_thread.generation != 0U
+            || __atomic_load_n(&h->ready_count, __ATOMIC_ACQUIRE) != 0U
+            || __atomic_load_n(&h->accounting_owner, __ATOMIC_ACQUIRE)
+                != SCHEDULER_ACCOUNTING_IDLE
+        ) {
+            return false;
+        }
+    }
+    for (size_t t = 0; t < THREAD_CAPACITY; ++t) {
+        const struct micros_thread *thr = &objects->threads[t];
+
+        if (
+            thr->slot_state != KERNEL_OBJECT_SLOT_LIVE
+            || !thr->scheduler_assigned
+        ) {
+            continue;
+        }
+        if (t == self_thr.slot && thr->generation == self_thr.generation) {
+            continue;
+        }
+        if (thr->runtime_flags == 0U || thr->ready_linked) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static void init_shell_wait_other_harts_idle(struct micros_hart *self)
 {
     struct micros_kernel_objects *objects;
@@ -33,9 +80,16 @@ static void init_shell_wait_other_harts_idle(struct micros_hart *self)
             if (h == self || h->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
                 continue;
             }
-            if (h->current_thread.generation != 0U || h->ready_count != 0U) {
+            enum scheduler_accounting_owner acct =
+                __atomic_load_n(&h->accounting_owner, __ATOMIC_ACQUIRE);
+
+            if (
+                h->current_thread.generation != 0U
+                || __atomic_load_n(&h->ready_count, __ATOMIC_ACQUIRE) != 0U
+                || acct != SCHEDULER_ACCOUNTING_IDLE
+            ) {
                 other_busy = true;
-                if (h->accounting_owner == SCHEDULER_ACCOUNTING_IDLE && h->ready_count != 0U) {
+                if (acct == SCHEDULER_ACCOUNTING_IDLE && h->ready_count != 0U) {
                     smp_send_reschedule_ipi_to_slot(i);
                 }
             }
@@ -70,10 +124,8 @@ static void init_shell_wait_other_harts_idle(struct micros_hart *self)
             }
             return;
         }
-        smp_kernel_lock_release();
         for (volatile int spin = 0; spin < 64; ++spin) {
         }
-        smp_kernel_lock_acquire();
     }
 }
 
@@ -294,14 +346,26 @@ bool init_shell_test_process_report(
         );
     }
     if (frame->a0 == MICROS_INIT_SHELL_REPORT_BASELINE) {
-        init_shell_wait_other_harts_idle(hart);
-        if (
-            !init_shell_baseline(
-                context,
-                process,
-                endpoint
-            )
-        ) {
+        bool baseline_ok = false;
+
+        for (unsigned attempt = 0U; attempt < 32U; ++attempt) {
+            init_shell_wait_other_harts_idle(hart);
+            if (
+                init_shell_baseline(context, process, endpoint)
+                && init_shell_other_harts_are_idle(hart)
+            ) {
+                baseline_ok = true;
+                break;
+            }
+            context->phase = INIT_SHELL_TEST_BASELINE;
+            {
+                uint64_t until = riscv_read_time() + platform_ns_to_ticks_ceil(UINT64_C(500000));
+
+                while (riscv_read_time() < until) {
+                }
+            }
+        }
+        if (!baseline_ok) {
             init_shell_report_failure(
                 hart,
                 frame,
@@ -312,12 +376,28 @@ bool init_shell_test_process_report(
         return true;
     }
     if (frame->a0 == MICROS_INIT_SHELL_REPORT_FINAL) {
-        init_shell_wait_other_harts_idle(hart);
-        if (!init_shell_final(context, process)
+        bool final_ok = false;
+
+        for (unsigned attempt = 0U; attempt < 32U; ++attempt) {
+            init_shell_wait_other_harts_idle(hart);
+            if (
+                init_shell_final(context, process)
+                && init_shell_other_harts_are_idle(hart)
 #if defined(MICROS_BUILD_MFS_ROOT) && !defined(MICROS_BUILD_FULL_OS)
-            || !context->file_leaves_checked
+                && context->file_leaves_checked
 #endif
-        ) {
+            ) {
+                final_ok = true;
+                break;
+            }
+            {
+                uint64_t until = riscv_read_time() + platform_ns_to_ticks_ceil(UINT64_C(500000));
+
+                while (riscv_read_time() < until) {
+                }
+            }
+        }
+        if (!final_ok) {
             init_shell_report_failure(
                 hart,
                 frame,

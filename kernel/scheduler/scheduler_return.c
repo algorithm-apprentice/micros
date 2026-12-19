@@ -126,31 +126,17 @@ static enum micros_scheduler_error prepare_timer_accounting(
     return SCHEDULER_OK;
 }
 
-static _Noreturn void publish_idle_return(
+static _Noreturn void finish_idle_return_unlocked(
     struct scheduler_runtime_context *runtime,
     struct micros_hart *hart,
-    struct micros_trap_frame *frame,
-    const struct scheduler_accounting_commit *accounting
+    struct micros_trap_frame *frame
 )
 {
-    size_t slot = scheduler_runtime_hart_slot(hart);
-
     scheduler_runtime_activate_prevalidated_root(
         hart,
         runtime->scheduler_kernel_root,
         frame
     );
-    smp_rq_lock(slot);
-    hart->kernel_counter_ticks = accounting->kernel_total;
-    hart->accounting_started_at = accounting->counter;
-    hart->accounted_thread =
-        (struct micros_thread_handle){0, 0};
-    __atomic_store_n(
-        &hart->accounting_owner,
-        SCHEDULER_ACCOUNTING_IDLE,
-        __ATOMIC_RELEASE
-    );
-    smp_rq_unlock(slot);
     perf_runtime_record_idle_enter(hart);
     micros_scheduler_idle_pivot(hart);
 }
@@ -185,9 +171,17 @@ static _Noreturn void detach_quiesced_and_idle(
         hart->trap.primary_stack_top = hart->idle_primary_stack_top;
     }
     hart->reschedule_pending = false;
+    hart->kernel_counter_ticks = accounting->kernel_total;
+    hart->accounting_started_at = accounting->counter;
+    hart->accounted_thread = (struct micros_thread_handle){0, 0};
+    __atomic_store_n(
+        &hart->accounting_owner,
+        SCHEDULER_ACCOUNTING_IDLE,
+        __ATOMIC_SEQ_CST
+    );
     smp_rq_unlock(slot);
     smp_dispatch_pending_work(objects, hart);
-    publish_idle_return(runtime, hart, frame, accounting);
+    finish_idle_return_unlocked(runtime, hart, frame);
 }
 
 bool scheduler_runtime_deliver_syscall_exit_stop(
@@ -257,6 +251,7 @@ bool scheduler_runtime_deliver_staged_signal(
         }
     }
     if (writable) {
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         current = frame_sp;
         remaining = sizeof(sigframe);
         while (remaining != 0) {
@@ -284,25 +279,48 @@ bool scheduler_runtime_deliver_staged_signal(
             current += chunk;
             remaining -= chunk;
         }
+        if (writable) {
+            scheduler_runtime_clear_bytes(&sigframe, sizeof(sigframe));
+            sigframe.magic = SIGNAL_FRAME_MAGIC;
+            sigframe.version = SIGNAL_FRAME_VERSION;
+            sigframe.signo = thread->signal_delivery.signo;
+            sigframe.saved_mask = thread->signal_delivery.saved_mask;
+            sigframe.flags = thread->signal_delivery.flags;
+            sigframe.si_code = thread->signal_delivery.si_code;
+            sigframe.si_pid = thread->signal_delivery.si_pid;
+            sigframe.si_uid = thread->signal_delivery.si_uid;
+            sigframe.reserved = 0;
+            sigframe.si_value = thread->signal_delivery.si_value;
+            scheduler_runtime_copy_user_context(&sigframe.saved_context, selected_ctx);
+            source = (const uint8_t *)&sigframe;
+            for (size_t i = 0; i < chunk_count; ++i) {
+                (void)micros_runtime_memcpy(
+                    micros_phys_to_virt(chunks[i].physical_address), source, chunks[i].size
+                );
+                source += chunks[i].size;
+            }
+        }
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
     }
     if (!writable) {
-        if (
-            translate_failed
-            && vm_dynamic_address_is_valid(current)
-            && vm_dynamic_enqueue_vm_fault(
-                thread->owner,
-                selected,
-                current,
-                selected_ctx->sepc,
-                MICROS_EXCEPTION_STORE_PAGE_FAULT
-            )
-        ) {
+        if (translate_failed && vm_dynamic_address_is_valid(current)) {
             /* Preserve committed IPC completion and staged signal while VM demand-maps/COW-splits. */
             scheduler_runtime_copy_user_context(&thread->user_context, selected_ctx);
-            return false;
+            if (
+                vm_dynamic_enqueue_vm_fault(
+                    thread->owner,
+                    selected,
+                    current,
+                    selected_ctx->sepc,
+                    MICROS_EXCEPTION_STORE_PAGE_FAULT
+                )
+            ) {
+                return false;
+            }
         }
         thread->signal_frame_pending = false;
         scheduler_runtime_clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
+        scheduler_runtime_copy_user_context(&thread->user_context, selected_ctx);
         if (
             !vm_dynamic_enqueue_pm_fault(
                 thread->owner, selected, MICROS_FAULT_CAUSE_SIGNAL_STACK
@@ -311,25 +329,6 @@ bool scheduler_runtime_deliver_staged_signal(
             scheduler_runtime_panic_scheduler_invariant(hart, "signal-stack-fault", frame);
         }
         return false;
-    }
-    scheduler_runtime_clear_bytes(&sigframe, sizeof(sigframe));
-    sigframe.magic = SIGNAL_FRAME_MAGIC;
-    sigframe.version = SIGNAL_FRAME_VERSION;
-    sigframe.signo = thread->signal_delivery.signo;
-    sigframe.saved_mask = thread->signal_delivery.saved_mask;
-    sigframe.flags = thread->signal_delivery.flags;
-    sigframe.si_code = thread->signal_delivery.si_code;
-    sigframe.si_pid = thread->signal_delivery.si_pid;
-    sigframe.si_uid = thread->signal_delivery.si_uid;
-    sigframe.reserved = 0;
-    sigframe.si_value = thread->signal_delivery.si_value;
-    scheduler_runtime_copy_user_context(&sigframe.saved_context, selected_ctx);
-    source = (const uint8_t *)&sigframe;
-    for (size_t i = 0; i < chunk_count; ++i) {
-        (void)micros_runtime_memcpy(
-            micros_phys_to_virt(chunks[i].physical_address), source, chunks[i].size
-        );
-        source += chunks[i].size;
     }
     selected_ctx->sp = frame_sp;
     selected_ctx->ra = thread->signal_delivery.restorer_pc;
@@ -412,34 +411,37 @@ static enum micros_scheduler_error select_user_return(
             hart,
             objects->threads[outgoing.thread.slot].cpu_affinity_mask
         );
+        bool migrated = false;
 
-        smp_rq_lock(hart_slot);
-        if (
-            hart->current_thread.slot == outgoing.thread.slot
-            && hart->current_thread.generation == outgoing.thread.generation
-        ) {
-            struct micros_thread *ot = &objects->threads[outgoing.thread.slot];
+        if (target_hart.slot != hart_slot) {
+            smp_rq_lock_two(hart_slot, target_hart.slot);
+            if (
+                hart->current_thread.slot == outgoing.thread.slot
+                && hart->current_thread.generation == outgoing.thread.generation
+            ) {
+                struct micros_thread *ot = &objects->threads[outgoing.thread.slot];
 
-            if ((ot->runtime_flags & THREAD_RTS_PREEMPTED) != 0U) {
-                ot->runtime_flags &= ~THREAD_RTS_PREEMPTED;
-                if (ot->runtime_flags == 0U && !ot->ready_linked) {
-                    scheduler_core_queue_enqueue_head_prevalidated(
-                        objects, hart, outgoing.thread
-                    );
+                if ((ot->runtime_flags & THREAD_RTS_PREEMPTED) != 0U) {
+                    ot->runtime_flags &= ~THREAD_RTS_PREEMPTED;
+                    if (ot->runtime_flags == 0U && !ot->ready_linked) {
+                        scheduler_core_queue_enqueue_head_prevalidated(
+                            objects, hart, outgoing.thread
+                        );
+                    }
                 }
+                hart->current_thread = (struct micros_thread_handle){0, 0};
+                hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
+                hart->trap.primary_stack_top = hart->idle_primary_stack_top;
             }
-            hart->current_thread = (struct micros_thread_handle){0, 0};
-            hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
-            hart->trap.primary_stack_top = hart->idle_primary_stack_top;
-        }
-        smp_rq_unlock(hart_slot);
-        if (
-            target_hart.slot == hart_slot
-            || !smp_migrate_thread_runtime(objects, outgoing.thread, target_hart, hart)
-        ) {
-            scheduler_runtime_panic_scheduler_invariant(
-                hart, "scheduler-affinity-migrate", frame
-            );
+            migrated = smp_migrate_thread_to_hart(objects, outgoing.thread, target_hart);
+            if (migrated) {
+                objects->harts[target_hart.slot].reschedule_pending = true;
+            }
+            smp_rq_unlock_two(hart_slot, target_hart.slot);
+            if (migrated) {
+                smp_lock_note_affinity_migration(smp_lock_table_global());
+                smp_notify_runnable_thread(objects, outgoing.thread, hart);
+            }
         }
         outgoing.thread.generation = 0U;
     }
@@ -474,32 +476,41 @@ static enum micros_scheduler_error select_user_return(
             hart_handle,
             &plan
         );
-        smp_rq_unlock(hart_slot);
         if (error != KERNEL_OBJECT_OK) {
+            smp_rq_unlock(hart_slot);
             MICROS_OBJ02_RETURN_CANCEL();
             return scheduler_runtime_map_object_error(error);
         }
         if (plan.action == SCHEDULER_RETURN_ENTER_IDLE) {
-            MICROS_OBJ02_RETURN_END(plan.selected);
             scheduler_error = prepare_timer_accounting(runtime, hart, &accounting);
             if (scheduler_error != SCHEDULER_OK) {
+                smp_rq_unlock(hart_slot);
                 return scheduler_error;
             }
-            smp_rq_lock(hart_slot);
             scheduler_apply_return_plan(objects, &plan);
+            hart->kernel_counter_ticks = accounting.kernel_total;
+            hart->accounting_started_at = accounting.counter;
+            hart->accounted_thread = (struct micros_thread_handle){0, 0};
+            __atomic_store_n(
+                &hart->accounting_owner,
+                SCHEDULER_ACCOUNTING_IDLE,
+                __ATOMIC_SEQ_CST
+            );
             smp_rq_unlock(hart_slot);
+            MICROS_OBJ02_RETURN_END(plan.selected);
             if (hart == kernel_object_runtime_boot_hart()) {
                 load_accounting_on_tick(
                     load_accounting_runtime_state(), objects, riscv_read_time()
                 );
             }
             smp_dispatch_pending_work(objects, hart);
-            publish_idle_return(runtime, hart, frame, &accounting);
+            finish_idle_return_unlocked(runtime, hart, frame);
         }
         if (
             smp_is_active()
             && smp_thread_is_quiesced(plan.selected)
         ) {
+            smp_rq_unlock(hart_slot);
             MICROS_OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
             scheduler_error = prepare_timer_accounting(runtime, hart, &accounting);
             if (scheduler_error != SCHEDULER_OK) {
@@ -516,17 +527,22 @@ static enum micros_scheduler_error select_user_return(
                 hart_slot
             )
         ) {
-            struct micros_hart_handle target_hart = smp_select_target_hart_for_mask(
-                objects,
-                hart,
-                objects->threads[plan.selected.slot].cpu_affinity_mask
-            );
+            uint64_t aff_mask = objects->threads[plan.selected.slot].cpu_affinity_mask;
 
-            smp_rq_lock(hart_slot);
             if (
                 hart->current_thread.slot == plan.selected.slot
                 && hart->current_thread.generation == plan.selected.generation
             ) {
+                struct micros_thread *st = &objects->threads[plan.selected.slot];
+
+                if ((st->runtime_flags & THREAD_RTS_PREEMPTED) != 0U) {
+                    st->runtime_flags &= ~THREAD_RTS_PREEMPTED;
+                    if (st->runtime_flags == 0U && !st->ready_linked) {
+                        scheduler_core_queue_enqueue_head_prevalidated(
+                            objects, hart, plan.selected
+                        );
+                    }
+                }
                 hart->current_thread = (struct micros_thread_handle){0, 0};
                 hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
                 hart->trap.primary_stack_top = hart->idle_primary_stack_top;
@@ -539,17 +555,36 @@ static enum micros_scheduler_error select_user_return(
             ) {
                 outgoing.thread.generation = 0;
             }
-            if (
-                target_hart.slot == hart_slot
-                || !smp_migrate_thread_runtime(objects, plan.selected, target_hart, hart)
-            ) {
-                scheduler_runtime_panic_scheduler_invariant(
-                    hart, "scheduler-affinity-migrate", frame
+            {
+                struct micros_hart_handle target_hart = smp_select_target_hart_for_mask(
+                    objects, hart, aff_mask
                 );
+
+                if (target_hart.slot != hart_slot) {
+                    (void)smp_migrate_thread_runtime(objects, plan.selected, target_hart, hart);
+                }
             }
             continue;
         }
+        /* Atomically commit plan and claim plan.selected as hart->current_thread inside
+         * the same RQ critical section so no peer hart can steal it or race ready_head. */
+        scheduler_apply_return_plan(objects, &plan);
+        smp_rq_unlock(hart_slot);
 
+        if (outgoing.thread.generation != 0
+            && plan.selected.slot == outgoing.thread.slot
+            && plan.selected.generation == outgoing.thread.generation) {
+            scheduler_runtime_copy_user_context(
+                &runtime->selected_context[hart_slot], &outgoing.context
+            );
+        } else {
+            scheduler_error = scheduler_runtime_load_selected_context(
+                runtime, hart, plan.selected
+            );
+            if (scheduler_error != SCHEDULER_OK) {
+                panic_invalid_context(hart, frame, false);
+            }
+        }
         scheduler_error = scheduler_runtime_validate_selected_thread(
             runtime,
             objects,
@@ -575,20 +610,6 @@ static enum micros_scheduler_error select_user_return(
             }
             continue;
         }
-        if (outgoing.thread.generation != 0
-            && plan.selected.slot == outgoing.thread.slot
-            && plan.selected.generation == outgoing.thread.generation) {
-            scheduler_runtime_copy_user_context(
-                &runtime->selected_context[hart_slot], &outgoing.context
-            );
-        } else {
-            scheduler_error = scheduler_runtime_load_selected_context(
-                runtime, hart, plan.selected
-            );
-            if (scheduler_error != SCHEDULER_OK) {
-                panic_invalid_context(hart, frame, false);
-            }
-        }
         scheduler_runtime_commit_completion_or_panic(runtime, &completion, hart, frame);
         if (!scheduler_runtime_deliver_syscall_exit_stop(runtime, objects, plan.selected, hart)) {
             if (
@@ -610,6 +631,18 @@ static enum micros_scheduler_error select_user_return(
             }
             continue;
         }
+        if (smp_is_active() && smp_thread_is_quiesced(plan.selected)) {
+            scheduler_runtime_copy_user_context(
+                &objects->threads[plan.selected.slot].user_context,
+                &runtime->selected_context[hart_slot]
+            );
+            MICROS_OBJ02_RETURN_END(((struct micros_thread_handle){0, 0}));
+            scheduler_error = prepare_timer_accounting(runtime, hart, &accounting);
+            if (scheduler_error != SCHEDULER_OK) {
+                return scheduler_error;
+            }
+            detach_quiesced_and_idle(runtime, objects, hart, frame, &accounting);
+        }
         break;
     }
     MICROS_OBJ02_RETURN_END(plan.selected);
@@ -617,9 +650,6 @@ static enum micros_scheduler_error select_user_return(
     if (scheduler_error != SCHEDULER_OK) {
         return scheduler_error;
     }
-    smp_rq_lock(hart_slot);
-    scheduler_apply_return_plan(objects, &plan);
-    smp_rq_unlock(hart_slot);
     perf_runtime_record_thread_enter(hart, plan.selected);
     if (hart == kernel_object_runtime_boot_hart()) {
         load_accounting_on_tick(

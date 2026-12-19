@@ -122,51 +122,18 @@ static enum micros_syscall_return return_result(
     return SYSCALL_RETURN_NORMAL;
 }
 
-enum micros_syscall_return device_control_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+static enum syscall_abi_result device_control_dispatch_locked(
+    struct device_core_state *state,
+    const struct micros_endpoint_registry *registry,
+    const struct micros_kernel_objects *objects,
+    const struct micros_frame_ownership *ownership,
     const struct micros_syscall_context *context,
-    const struct syscall_arguments *arguments
+    const struct syscall_arguments *arguments,
+    const struct micros_privilege_profile *profile,
+    endpoint_t caller_ep
 )
 {
-    const struct micros_kernel_objects *objects =
-        kernel_object_runtime_registry();
-    const struct micros_endpoint_registry *registry =
-        ipc_runtime_registry();
-    const struct micros_frame_ownership *ownership =
-        frame_ownership_runtime_ledger();
-    struct device_core_state *state = device_runtime_state();
-    const struct micros_process *proc;
-    const struct micros_privilege_profile *profile = NULL;
-    endpoint_t caller_ep;
     uint64_t command = arguments->a0;
-
-    (void)hart;
-    if (
-        objects == NULL
-        || registry == NULL
-        || ownership == NULL
-        || state == NULL
-        || context == NULL
-        || context->process.slot >= PROCESS_CAPACITY
-    ) {
-        return return_result(frame, SYSCALL_ABI_STATE);
-    }
-    proc = &objects->processes[context->process.slot];
-    if (
-        proc->slot_state != KERNEL_OBJECT_SLOT_LIVE
-        || proc->generation != context->process.generation
-    ) {
-        return return_result(frame, SYSCALL_ABI_STATE);
-    }
-    caller_ep = proc->primary_endpoint;
-    if (
-        privilege_profile_resolve(registry, proc->privilege_profile, &profile)
-            != ENDPOINT_OK
-        || profile == NULL
-    ) {
-        return return_result(frame, SYSCALL_ABI_UNAUTHORIZED);
-    }
 
     switch (command) {
     case DEVICE_CONTROL_QUERY_SLOTS: {
@@ -176,21 +143,22 @@ enum micros_syscall_return device_control_handle_captured_user_ecall(
         enum syscall_abi_result err;
 
         if (!device_core_caller_has_access(state, profile, caller_ep)) {
-            return return_result(frame, SYSCALL_ABI_UNAUTHORIZED);
+            return SYSCALL_ABI_UNAUTHORIZED;
         }
         if (arguments->a2 != sizeof(snap) || arguments->a3 != 0U || arguments->a4 != 0U) {
-            return return_result(frame, SYSCALL_ABI_ARGUMENT);
+            return SYSCALL_ABI_ARGUMENT;
         }
+        device_core_query_slots(state, &snap);
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         err = resolve_user_spans(
             context->process, arguments->a1, sizeof(snap),
             SV39_PERMISSION_WRITE, spans, &span_count
         );
-        if (err != SYSCALL_ABI_OK) {
-            return return_result(frame, err);
+        if (err == SYSCALL_ABI_OK) {
+            copy_to_spans(spans, span_count, &snap);
         }
-        device_core_query_slots(state, &snap);
-        copy_to_spans(spans, span_count, &snap);
-        return return_result(frame, SYSCALL_ABI_OK);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        return err;
     }
 
     case DEVICE_CONTROL_SET_POLICY: {
@@ -202,36 +170,39 @@ enum micros_syscall_return device_control_handle_captured_user_ecall(
         enum syscall_abi_result err;
 
         if (!device_core_caller_has_policy_authority(profile)) {
-            return return_result(frame, SYSCALL_ABI_UNAUTHORIZED);
+            return SYSCALL_ABI_UNAUTHORIZED;
         }
         if (
             arguments->a1 > UINT32_MAX
             || arguments->a3 != sizeof(spec)
             || arguments->a4 != 0U
         ) {
-            return return_result(frame, SYSCALL_ABI_ARGUMENT);
+            return SYSCALL_ABI_ARGUMENT;
         }
         target_ep = (endpoint_t)arguments->a1;
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         err = resolve_user_spans(
             context->process, arguments->a2, sizeof(spec),
             SV39_PERMISSION_READ, spans, &span_count
         );
-        if (err != SYSCALL_ABI_OK) {
-            return return_result(frame, err);
+        if (err == SYSCALL_ABI_OK) {
+            copy_from_spans(&spec, spans, span_count);
         }
-        copy_from_spans(&spec, spans, span_count);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        if (err != SYSCALL_ABI_OK) {
+            return err;
+        }
         /* Allow revocation on dead endpoints, but require live endpoint to grant capabilities. */
         if (spec.window_count != 0U || spec.max_dma_pages != 0U) {
             if (endpoint_resolve_active(registry, objects, target_ep, &target_rec)
                     != ENDPOINT_OK
                 || target_rec == NULL) {
-                return return_result(frame, SYSCALL_ABI_DEAD_ENDPOINT);
+                return SYSCALL_ABI_DEAD_ENDPOINT;
             }
         }
-        err = device_core_set_policy(
+        return device_core_set_policy(
             state, target_ep, &spec, device_runtime_detach_ops()
         );
-        return return_result(frame, err);
     }
 
     case DEVICE_CONTROL_QUERY_POLICY: {
@@ -241,21 +212,22 @@ enum micros_syscall_return device_control_handle_captured_user_ecall(
         enum syscall_abi_result err;
 
         if (arguments->a2 != sizeof(spec) || arguments->a3 != 0U || arguments->a4 != 0U) {
-            return return_result(frame, SYSCALL_ABI_ARGUMENT);
+            return SYSCALL_ABI_ARGUMENT;
         }
         err = device_core_query_policy(state, profile, caller_ep, &spec);
         if (err != SYSCALL_ABI_OK) {
-            return return_result(frame, err);
+            return err;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         err = resolve_user_spans(
             context->process, arguments->a1, sizeof(spec),
             SV39_PERMISSION_WRITE, spans, &span_count
         );
-        if (err != SYSCALL_ABI_OK) {
-            return return_result(frame, err);
+        if (err == SYSCALL_ABI_OK) {
+            copy_to_spans(spans, span_count, &spec);
         }
-        copy_to_spans(spans, span_count, &spec);
-        return return_result(frame, SYSCALL_ABI_OK);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        return err;
     }
 
     case DEVICE_CONTROL_MMIO_MAP: {
@@ -270,28 +242,31 @@ enum micros_syscall_return device_control_handle_captured_user_ecall(
         enum user_address_space_error map_err;
 
         if (arguments->a3 != 0U || arguments->a4 != 0U) {
-            return return_result(frame, SYSCALL_ABI_ARGUMENT);
+            return SYSCALL_ABI_ARGUMENT;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         err = resolve_user_spans(
             context->process, arguments->a1, sizeof(req),
             SV39_PERMISSION_READ, req_spans, &req_count
         );
-        if (err != SYSCALL_ABI_OK) {
-            return return_result(frame, err);
+        if (err == SYSCALL_ABI_OK) {
+            err = resolve_user_spans(
+                context->process, arguments->a2, sizeof(mapped_va),
+                SV39_PERMISSION_WRITE, out_spans, &out_count
+            );
         }
-        err = resolve_user_spans(
-            context->process, arguments->a2, sizeof(mapped_va),
-            SV39_PERMISSION_WRITE, out_spans, &out_count
-        );
-        if (err != SYSCALL_ABI_OK) {
-            return return_result(frame, err);
+        if (err == SYSCALL_ABI_OK) {
+            copy_from_spans(&req, req_spans, req_count);
         }
-        copy_from_spans(&req, req_spans, req_count);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        if (err != SYSCALL_ABI_OK) {
+            return err;
+        }
         err = device_core_prepare_mmio_map(
             state, profile, context->process, caller_ep, &req, &binding_slot, &mapped_va
         );
         if (err != SYSCALL_ABI_OK) {
-            return return_result(frame, err);
+            return err;
         }
         /* Publish mmio[] ledger under MM before installing live Sv39 PTEs so concurrent
          * BKL-free MM-locked classify_mmio_leaf() readers never observe an unrecorded MMIO leaf. */
@@ -310,33 +285,35 @@ enum micros_syscall_return device_control_handle_captured_user_ecall(
             smp_domain_lock_acquire(LOCK_DOMAIN_MM);
             device_core_abort_mmio_map(state, binding_slot);
             smp_domain_lock_release(LOCK_DOMAIN_MM);
-            return return_result(
-                frame,
-                map_err == USER_ADDRESS_SPACE_ERROR_OWNERSHIP
-                    ? SYSCALL_ABI_RANGE
-                    : SYSCALL_ABI_STATE
-            );
+            return map_err == USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+                ? SYSCALL_ABI_RANGE
+                : SYSCALL_ABI_STATE;
         }
-        copy_to_spans(out_spans, out_count, &mapped_va);
-        return return_result(frame, SYSCALL_ABI_OK);
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        err = resolve_user_spans(
+            context->process, arguments->a2, sizeof(mapped_va),
+            SV39_PERMISSION_WRITE, out_spans, &out_count
+        );
+        if (err == SYSCALL_ABI_OK) {
+            copy_to_spans(out_spans, out_count, &mapped_va);
+        }
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        return err;
     }
 
     case DEVICE_CONTROL_MMIO_UNMAP: {
         if (!device_core_caller_has_access(state, profile, caller_ep)) {
-            return return_result(frame, SYSCALL_ABI_UNAUTHORIZED);
+            return SYSCALL_ABI_UNAUTHORIZED;
         }
         if (arguments->a2 != 0U || arguments->a3 != 0U || arguments->a4 != 0U) {
-            return return_result(frame, SYSCALL_ABI_ARGUMENT);
+            return SYSCALL_ABI_ARGUMENT;
         }
-        return return_result(
-            frame,
-            device_core_unmap_mmio(
-                state,
-                context->process,
-                caller_ep,
-                arguments->a1,
-                device_runtime_detach_ops()
-            )
+        return device_core_unmap_mmio(
+            state,
+            context->process,
+            caller_ep,
+            arguments->a1,
+            device_runtime_detach_ops()
         );
     }
 
@@ -358,17 +335,19 @@ enum micros_syscall_return device_control_handle_captured_user_ecall(
             || user_va >= USER_VIRTUAL_END
             || page_count * SV39_PAGE_SIZE > USER_VIRTUAL_END - user_va
         ) {
-            return return_result(frame, SYSCALL_ABI_ARGUMENT);
+            return SYSCALL_ABI_ARGUMENT;
         }
         if (!device_core_caller_has_access(state, profile, caller_ep)) {
-            return return_result(frame, SYSCALL_ABI_UNAUTHORIZED);
+            return SYSCALL_ABI_UNAUTHORIZED;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         err = resolve_user_spans(
             context->process, pa_out_va, (size_t)page_count * sizeof(uint64_t),
             SV39_PERMISSION_WRITE, out_spans, &out_count
         );
         if (err != SYSCALL_ABI_OK) {
-            return return_result(frame, err);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
+            return err;
         }
         for (size_t i = 0U; i < (size_t)page_count; ++i) {
             uint64_t va = user_va + (uint64_t)i * SV39_PAGE_SIZE;
@@ -387,7 +366,8 @@ enum micros_syscall_return device_control_handle_captured_user_ecall(
                 || owner.slot != context->process.slot
                 || owner.generation != context->process.generation
             ) {
-                return return_result(frame, SYSCALL_ABI_MEMORY_FAULT);
+                smp_domain_lock_release(LOCK_DOMAIN_MM);
+                return SYSCALL_ABI_MEMORY_FAULT;
             }
             pas[i] = pa;
         }
@@ -395,16 +375,18 @@ enum micros_syscall_return device_control_handle_captured_user_ecall(
             state, profile, context->process, caller_ep,
             user_va, (size_t)page_count, pas
         );
-        if (err != SYSCALL_ABI_OK) {
-            return return_result(frame, err);
+        if (err == SYSCALL_ABI_OK) {
+            copy_to_spans(out_spans, out_count, pas);
         }
-        copy_to_spans(out_spans, out_count, pas);
-        return return_result(frame, SYSCALL_ABI_OK);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        return err;
     }
 
     case DEVICE_CONTROL_DMA_UNPIN: {
+        enum syscall_abi_result err;
+
         if (!device_core_caller_has_access(state, profile, caller_ep)) {
-            return return_result(frame, SYSCALL_ABI_UNAUTHORIZED);
+            return SYSCALL_ABI_UNAUTHORIZED;
         }
         if (
             arguments->a3 != 0U
@@ -412,14 +394,14 @@ enum micros_syscall_return device_control_handle_captured_user_ecall(
             || arguments->a2 == 0U
             || arguments->a2 > DEVICE_DMA_PIN_BATCH_MAX
         ) {
-            return return_result(frame, SYSCALL_ABI_ARGUMENT);
+            return SYSCALL_ABI_ARGUMENT;
         }
-        return return_result(
-            frame,
-            device_core_dma_unpin_batch(
-                state, context->process, caller_ep, arguments->a1, (size_t)arguments->a2
-            )
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        err = device_core_dma_unpin_batch(
+            state, context->process, caller_ep, arguments->a1, (size_t)arguments->a2
         );
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        return err;
     }
 
     case DEVICE_CONTROL_CLOCK_MS: {
@@ -429,24 +411,80 @@ enum micros_syscall_return device_control_handle_captured_user_ecall(
         enum syscall_abi_result err;
 
         if (!device_core_caller_has_access(state, profile, caller_ep)) {
-            return return_result(frame, SYSCALL_ABI_UNAUTHORIZED);
+            return SYSCALL_ABI_UNAUTHORIZED;
         }
         if (arguments->a2 != 0U || arguments->a3 != 0U || arguments->a4 != 0U) {
-            return return_result(frame, SYSCALL_ABI_ARGUMENT);
+            return SYSCALL_ABI_ARGUMENT;
         }
+        ms = platform_ticks_to_ns(riscv_read_time()) / UINT64_C(1000000);
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         err = resolve_user_spans(
             context->process, arguments->a1, sizeof(ms),
             SV39_PERMISSION_WRITE, out_spans, &out_count
         );
-        if (err != SYSCALL_ABI_OK) {
-            return return_result(frame, err);
+        if (err == SYSCALL_ABI_OK) {
+            copy_to_spans(out_spans, out_count, &ms);
         }
-        ms = platform_ticks_to_ns(riscv_read_time()) / UINT64_C(1000000);
-        copy_to_spans(out_spans, out_count, &ms);
-        return return_result(frame, SYSCALL_ABI_OK);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        return err;
     }
 
     default:
-        return return_result(frame, SYSCALL_ABI_ARGUMENT);
+        return SYSCALL_ABI_ARGUMENT;
     }
+}
+
+enum micros_syscall_return device_control_handle_captured_user_ecall(
+    struct micros_hart *hart,
+    struct micros_trap_frame *frame,
+    const struct micros_syscall_context *context,
+    const struct syscall_arguments *arguments
+)
+{
+    const struct micros_kernel_objects *objects =
+        kernel_object_runtime_registry();
+    const struct micros_endpoint_registry *registry =
+        ipc_runtime_registry();
+    const struct micros_frame_ownership *ownership =
+        frame_ownership_runtime_ledger();
+    struct device_core_state *state = device_runtime_state();
+    const struct micros_process *proc;
+    const struct micros_privilege_profile *profile = NULL;
+    endpoint_t caller_ep;
+    enum syscall_abi_result res;
+
+    (void)hart;
+    if (
+        objects == NULL
+        || registry == NULL
+        || ownership == NULL
+        || state == NULL
+        || context == NULL
+        || context->process.slot >= PROCESS_CAPACITY
+    ) {
+        return return_result(frame, SYSCALL_ABI_STATE);
+    }
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
+    proc = &objects->processes[context->process.slot];
+    if (
+        proc->slot_state != KERNEL_OBJECT_SLOT_LIVE
+        || proc->generation != context->process.generation
+    ) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+        return return_result(frame, SYSCALL_ABI_STATE);
+    }
+    caller_ep = proc->primary_endpoint;
+    if (
+        privilege_profile_resolve(registry, proc->privilege_profile, &profile)
+            != ENDPOINT_OK
+        || profile == NULL
+    ) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+        return return_result(frame, SYSCALL_ABI_UNAUTHORIZED);
+    }
+    res = device_control_dispatch_locked(
+        state, registry, objects, ownership, context, arguments, profile, caller_ep
+    );
+    smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+    return return_result(frame, res);
 }

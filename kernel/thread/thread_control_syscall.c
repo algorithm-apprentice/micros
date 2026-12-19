@@ -37,19 +37,25 @@ static uint32_t futex_interrupt_pending_gen[THREAD_CAPACITY];
 static void clear_futex_interrupt_pending(struct micros_thread_handle thread)
 {
     if (thread.slot < THREAD_CAPACITY) {
-        futex_interrupt_pending_gen[thread.slot] = 0U;
+        __atomic_store_n(&futex_interrupt_pending_gen[thread.slot], 0U, __ATOMIC_RELEASE);
     }
 }
 
 static bool consume_futex_interrupt_pending(struct micros_thread_handle thread)
 {
-    if (
-        thread.slot < THREAD_CAPACITY
-        && thread.generation != 0U
-        && futex_interrupt_pending_gen[thread.slot] == thread.generation
-    ) {
-        futex_interrupt_pending_gen[thread.slot] = 0U;
-        return true;
+    if (thread.slot < THREAD_CAPACITY && thread.generation != 0U) {
+        uint32_t expected = thread.generation;
+
+        if (__atomic_compare_exchange_n(
+                &futex_interrupt_pending_gen[thread.slot],
+                &expected,
+                0U,
+                false,
+                __ATOMIC_ACQ_REL,
+                __ATOMIC_ACQUIRE
+            )) {
+            return true;
+        }
     }
     return false;
 }
@@ -57,7 +63,11 @@ static bool consume_futex_interrupt_pending(struct micros_thread_handle thread)
 static void mark_futex_interrupt_pending(struct micros_thread_handle thread)
 {
     if (thread.slot < THREAD_CAPACITY && thread.generation != 0U) {
-        futex_interrupt_pending_gen[thread.slot] = thread.generation;
+        __atomic_store_n(
+            &futex_interrupt_pending_gen[thread.slot],
+            thread.generation,
+            __ATOMIC_RELEASE
+        );
     }
 }
 
@@ -176,10 +186,12 @@ static enum syscall_abi_result copy_to_user_small(
     if (page_rem < first_len) {
         first_len = page_rem;
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     res = translate_user_span(
         objects, process, user_va, first_len, SV39_PERMISSION_WRITE, &pa1
     );
     if (res != SYSCALL_ABI_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return res;
     }
     if (first_len < length) {
@@ -192,6 +204,7 @@ static enum syscall_abi_result copy_to_user_small(
             &pa2
         );
         if (res != SYSCALL_ABI_OK) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return res;
         }
     }
@@ -201,6 +214,7 @@ static enum syscall_abi_result copy_to_user_small(
             micros_phys_to_virt((uint64_t)pa2), (const uint8_t *)src + first_len, length - first_len
         );
     }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return SYSCALL_ABI_OK;
 }
 
@@ -215,24 +229,43 @@ static void wake_futex_thread(
     size_t rq_slot;
     enum kernel_object_error err;
 
-    if (
-        objects == NULL
-        || thread_resolve(objects, handle, &resolved) != KERNEL_OBJECT_OK
-        || (resolved->runtime_flags & THREAD_RTS_FUTEX) == 0U
-    ) {
+    if (objects == NULL) {
         return;
     }
-    objects->threads[handle.slot].user_context.a0 = (uint64_t)(int64_t)wake_result;
-    rq_slot = resolved->scheduler_hart.slot;
-    if (rq_slot < HART_CAPACITY) {
+    for (;;) {
+        if (
+            thread_resolve(objects, handle, &resolved) != KERNEL_OBJECT_OK
+            || !resolved->scheduler_assigned
+        ) {
+            return;
+        }
+        rq_slot = resolved->scheduler_hart.slot;
+        if (rq_slot >= HART_CAPACITY) {
+            return;
+        }
         smp_rq_lock(rq_slot);
-    }
-    err = thread_runtime_flags_unset(objects, handle, THREAD_RTS_FUTEX);
-    if (rq_slot < HART_CAPACITY) {
+        if (
+            thread_resolve(objects, handle, &resolved) != KERNEL_OBJECT_OK
+            || !resolved->scheduler_assigned
+        ) {
+            smp_rq_unlock(rq_slot);
+            return;
+        }
+        if (resolved->scheduler_hart.slot != rq_slot) {
+            smp_rq_unlock(rq_slot);
+            continue;
+        }
+        if ((resolved->runtime_flags & THREAD_RTS_FUTEX) == 0U) {
+            smp_rq_unlock(rq_slot);
+            return;
+        }
+        objects->threads[handle.slot].user_context.a0 = (uint64_t)(int64_t)wake_result;
+        err = thread_runtime_flags_unset(objects, handle, THREAD_RTS_FUTEX);
         smp_rq_unlock(rq_slot);
-    }
-    if (err == KERNEL_OBJECT_OK) {
-        smp_notify_runnable_thread(objects, handle, current_hart);
+        if (err == KERNEL_OBJECT_OK) {
+            smp_notify_runnable_thread(objects, handle, current_hart);
+        }
+        return;
     }
 }
 
@@ -283,22 +316,24 @@ bool thread_control_cancel_futex_for_signal(
     const struct micros_hart *current_hart
 )
 {
-    bool canceled = false;
+    bool canceled;
 
     if (objects == NULL || thread.generation == 0U || thread.slot >= THREAD_CAPACITY) {
         return false;
     }
-    if (__atomic_load_n(&futex_table_initialized, __ATOMIC_ACQUIRE)) {
-        smp_domain_lock_acquire(LOCK_DOMAIN_FUTEX);
-        canceled = futex_cancel_thread(&futex_table, thread);
-        smp_domain_lock_release(LOCK_DOMAIN_FUTEX);
-    }
+    ensure_futex_initialized();
+    smp_domain_lock_acquire(LOCK_DOMAIN_FUTEX);
+    canceled = futex_cancel_thread(&futex_table, thread);
     if (canceled) {
         clear_futex_interrupt_pending(thread);
+    } else {
+        mark_futex_interrupt_pending(thread);
+    }
+    smp_domain_lock_release(LOCK_DOMAIN_FUTEX);
+    if (canceled) {
         wake_futex_thread(objects, thread, SYSCALL_ABI_INTERRUPTED, current_hart);
         return true;
     }
-    mark_futex_interrupt_pending(thread);
     return false;
 }
 
@@ -413,16 +448,16 @@ static bool destroy_quiesced_sibling(
         smp_domain_lock_release(LOCK_DOMAIN_FUTEX);
     }
     clear_futex_interrupt_pending(sibling);
+    if (vm != NULL && process.slot < PROCESS_CAPACITY) {
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        if (thread_handles_equal(vm->faults[process.slot].fault_thread, sibling)) {
+            vm->faults[process.slot].fault_thread = (struct micros_thread_handle){0, 0};
+        }
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+    }
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     unlink_thread_from_ipc_queue(registry, objects, sibling);
     clear_thread_ipc_fields(thread);
-    if (
-        vm != NULL
-        && process.slot < PROCESS_CAPACITY
-        && thread_handles_equal(vm->faults[process.slot].fault_thread, sibling)
-    ) {
-        vm->faults[process.slot].fault_thread = (struct micros_thread_handle){0, 0};
-    }
     {
         bool rq_locked = false;
         size_t rq_slot = 0U;
@@ -610,18 +645,23 @@ static enum syscall_abi_result handle_thread_create(
     enum syscall_abi_result trans_res;
     enum kernel_object_error obj_err;
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
     if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_UNAUTHORIZED;
     }
     if (smp_process_is_quiesced(context->process)) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_WOULD_BLOCK;
     }
     if (
         req->stack_top < MICROS_USER_VIRTUAL_BASE + 16U
         || req->stack_top > USER_VIRTUAL_END
     ) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_ARGUMENT;
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     trans_res = translate_user_span(
         context->objects,
         context->process,
@@ -631,6 +671,8 @@ static enum syscall_abi_result handle_thread_create(
         &exec_pa
     );
     if (trans_res != SYSCALL_ABI_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return trans_res;
     }
     if (req->output_address != 0U) {
@@ -645,29 +687,56 @@ static enum syscall_abi_result handle_thread_create(
             &out_pa
         );
         if (trans_res != SYSCALL_ABI_OK) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
+            smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
             return trans_res;
         }
     }
-    if (
-        process->live_thread_count >= context->objects->max_threads_per_process
-        || context->objects->live_thread_count >= THREAD_CAPACITY
-    ) {
-        return SYSCALL_ABI_CAPACITY;
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
+    for (unsigned attempt = 0U; attempt < 64U; ++attempt) {
+        if (
+            process->live_thread_count >= context->objects->max_threads_per_process
+            || context->objects->live_thread_count >= THREAD_CAPACITY
+        ) {
+            smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+            return SYSCALL_ABI_CAPACITY;
+        }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+        obj_err = thread_create(context->objects, context->process, &new_thread);
+        if (
+            attempt + 1U < 64U
+            && obj_err == KERNEL_OBJECT_ERROR_EXHAUSTED
+            && smp_is_active()
+            && context->objects->live_thread_count < THREAD_CAPACITY
+        ) {
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+            for (volatile int spin = 0; spin < 32; ++spin) {
+            }
+            smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
+            if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+                smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+                return SYSCALL_ABI_UNAUTHORIZED;
+            }
+            continue;
+        }
+        break;
     }
-    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
-    obj_err = thread_create(context->objects, context->process, &new_thread);
     if (obj_err == KERNEL_OBJECT_ERROR_EXHAUSTED
         || obj_err == KERNEL_OBJECT_ERROR_THREAD_LIMIT) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_CAPACITY;
     }
     if (obj_err != KERNEL_OBJECT_OK) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_STATE;
     }
     if (!user_execution_prepare_thread_stack(new_thread, &kbot, &ktop)) {
         (void)thread_release(context->objects, new_thread);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_STATE;
     }
     (void)micros_runtime_memset(&child_ctx, 0, sizeof(child_ctx));
@@ -686,6 +755,7 @@ static enum syscall_abi_result handle_thread_create(
     ) {
         (void)thread_release(context->objects, new_thread);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_STATE;
     }
     context->objects->threads[new_thread.slot].cpu_affinity_mask =
@@ -707,6 +777,7 @@ static enum syscall_abi_result handle_thread_create(
         (void)thread_detach_execution_context(context->objects, new_thread);
         (void)thread_release(context->objects, new_thread);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_STATE;
     }
     clear_futex_interrupt_pending(new_thread);
@@ -719,6 +790,7 @@ static enum syscall_abi_result handle_thread_create(
             context->objects, context->process, req->output_address, &token, sizeof(token)
         );
     }
+    smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
     smp_notify_runnable_thread(context->objects, new_thread, hart);
     return SYSCALL_ABI_OK;
 }
@@ -774,7 +846,9 @@ static enum micros_syscall_return handle_thread_exit(
     uintptr_t clear_pa = 0;
     bool has_clear = false;
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
     if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_UNAUTHORIZED;
         return SYSCALL_RETURN_NORMAL;
     }
@@ -782,11 +856,15 @@ static enum micros_syscall_return handle_thread_exit(
         process->live_thread_count <= 1U
         || !thread_ipc_state_is_clear(caller_thread)
     ) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_STATE;
         return SYSCALL_RETURN_NORMAL;
     }
     if (req->clear_tid_address != 0U) {
-        enum syscall_abi_result tres = translate_user_span(
+        enum syscall_abi_result tres;
+
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        tres = translate_user_span(
             context->objects,
             context->process,
             req->clear_tid_address,
@@ -794,8 +872,10 @@ static enum micros_syscall_return handle_thread_exit(
             SV39_PERMISSION_WRITE,
             &clear_pa
         );
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
 
         if (tres != SYSCALL_ABI_OK) {
+            smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
             frame->a0 = (uint64_t)(int64_t)tres;
             return SYSCALL_RETURN_NORMAL;
         }
@@ -810,12 +890,28 @@ static enum micros_syscall_return handle_thread_exit(
         );
         smp_rq_unlock(context->hart.slot);
         if (begin_err != KERNEL_OBJECT_OK) {
+            smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
             frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_STATE;
             return SYSCALL_RETURN_NORMAL;
         }
     }
     if (has_clear) {
-        __atomic_store_n((uint32_t *)micros_phys_to_virt((uint64_t)clear_pa), 0U, __ATOMIC_RELEASE);
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        if (
+            translate_user_span(
+                context->objects,
+                context->process,
+                req->clear_tid_address,
+                sizeof(uint32_t),
+                SV39_PERMISSION_WRITE,
+                &clear_pa
+            ) == SYSCALL_ABI_OK
+        ) {
+            __atomic_store_n(
+                (uint32_t *)micros_phys_to_virt((uint64_t)clear_pa), 0U, __ATOMIC_RELEASE
+            );
+        }
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         ensure_futex_initialized();
         futex_wake_by_key(
             context->objects,
@@ -850,15 +946,18 @@ static enum micros_syscall_return handle_thread_exit(
                 != KERNEL_OBJECT_OK
         ) {
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
             TRAP_PANIC(hart->hardware_id, "thread-exit-detach", frame);
         }
     }
     smp_clear_quiesced_thread(context->current);
     if (thread_release(context->objects, context->current) != KERNEL_OBJECT_OK) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         TRAP_PANIC(hart->hardware_id, "thread-exit-release", frame);
     }
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
     return SYSCALL_RETURN_CAPTURED;
 }
 
@@ -882,18 +981,6 @@ static enum micros_syscall_return handle_futex_wait(
         frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_UNAUTHORIZED;
         return SYSCALL_RETURN_NORMAL;
     }
-    tres = translate_user_span(
-        context->objects,
-        context->process,
-        req->futex_uaddr,
-        sizeof(uint32_t),
-        SV39_PERMISSION_READ,
-        &uaddr_pa
-    );
-    if (tres != SYSCALL_ABI_OK) {
-        frame->a0 = (uint64_t)(int64_t)tres;
-        return SYSCALL_RETURN_NORMAL;
-    }
     if (req->futex_timeout_ns != 0U) {
         uint64_t now = riscv_read_time();
         uint64_t ticks = platform_ns_to_ticks_ceil(req->futex_timeout_ns);
@@ -903,23 +990,39 @@ static enum micros_syscall_return handle_futex_wait(
         }
         deadline = ticks > UINT64_MAX - now ? UINT64_MAX : now + ticks;
     }
+    ensure_futex_initialized();
+    /* Hold MM -> FUTEX continuously across VA translation, futex word check, and waiter
+     * registration so neither VM reclaim nor a concurrent FUTEX_WAKE can race with us. */
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    tres = translate_user_span(
+        context->objects,
+        context->process,
+        req->futex_uaddr,
+        sizeof(uint32_t),
+        SV39_PERMISSION_READ,
+        &uaddr_pa
+    );
+    if (tres != SYSCALL_ABI_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        frame->a0 = (uint64_t)(int64_t)tres;
+        return SYSCALL_RETURN_NORMAL;
+    }
     key = (req->futex_flags & FUTEX_SHARED) != 0U
         ? futex_key_shared((uint64_t)uaddr_pa)
         : futex_key_private(context->process, req->futex_uaddr);
-    ensure_futex_initialized();
-    /* Hold FUTEX lock continuously across the futex word check and waiter registration
-     * so a concurrent BKL-free FUTEX_WAKE on another hart cannot cause a lost wakeup. */
     smp_domain_lock_acquire(LOCK_DOMAIN_FUTEX);
     current_val = __atomic_load_n(
         (const uint32_t *)micros_phys_to_virt_const((uint64_t)uaddr_pa), __ATOMIC_ACQUIRE
     );
     if (current_val != req->futex_expected) {
         smp_domain_lock_release(LOCK_DOMAIN_FUTEX);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_WOULD_BLOCK;
         return SYSCALL_RETURN_NORMAL;
     }
     if (consume_futex_interrupt_pending(context->current)) {
         smp_domain_lock_release(LOCK_DOMAIN_FUTEX);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_INTERRUPTED;
         return SYSCALL_RETURN_NORMAL;
     }
@@ -934,6 +1037,7 @@ static enum micros_syscall_return handle_futex_wait(
     ) {
         smp_rq_unlock(context->hart.slot);
         smp_domain_lock_release(LOCK_DOMAIN_FUTEX);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         TRAP_PANIC(hart->hardware_id, "futex-wait-guard", frame);
     }
     if (
@@ -946,17 +1050,20 @@ static enum micros_syscall_return handle_futex_wait(
     ) {
         smp_rq_unlock(context->hart.slot);
         smp_domain_lock_release(LOCK_DOMAIN_FUTEX);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         TRAP_PANIC(hart->hardware_id, "futex-wait-register", frame);
+    }
+    if (context->objects->threads[context->current.slot].voluntary_switches < UINT32_MAX) {
+        ++context->objects->threads[context->current.slot].voluntary_switches;
     }
     smp_rq_unlock(context->hart.slot);
     if (!futex_wait_register(&futex_table, context->current, key, deadline)) {
         smp_domain_lock_release(LOCK_DOMAIN_FUTEX);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         TRAP_PANIC(hart->hardware_id, "futex-wait-register", frame);
     }
     smp_domain_lock_release(LOCK_DOMAIN_FUTEX);
-    if (context->objects->threads[context->current.slot].voluntary_switches < UINT32_MAX) {
-        ++context->objects->threads[context->current.slot].voluntary_switches;
-    }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return SYSCALL_RETURN_CAPTURED;
 }
 
@@ -976,6 +1083,7 @@ static enum syscall_abi_result handle_futex_wake(
     if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
         return SYSCALL_ABI_UNAUTHORIZED;
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     tres = translate_user_span(
         context->objects,
         context->process,
@@ -985,6 +1093,7 @@ static enum syscall_abi_result handle_futex_wake(
         &uaddr_pa
     );
     if (tres != SYSCALL_ABI_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return tres;
     }
     if (req->output_address != 0U) {
@@ -999,9 +1108,11 @@ static enum syscall_abi_result handle_futex_wake(
             &out_pa
         );
         if (tres != SYSCALL_ABI_OK) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return tres;
         }
     }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     ensure_futex_initialized();
     key = (req->futex_flags & FUTEX_SHARED) != 0U
         ? futex_key_shared((uint64_t)uaddr_pa)
@@ -1031,10 +1142,13 @@ static enum syscall_abi_result handle_terminate_siblings(
     enum smp_quiesce_result qres;
     bool busy = false;
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
     if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_UNAUTHORIZED;
     }
     if (process->live_thread_count <= 1U) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_OK;
     }
     if (
@@ -1044,6 +1158,7 @@ static enum syscall_abi_result handle_terminate_siblings(
         smp_rq_lock(context->hart.slot);
         hart->reschedule_pending = true;
         smp_rq_unlock(context->hart.slot);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_WOULD_BLOCK;
     }
     sibling_term_winner[context->process.slot] = context->current;
@@ -1057,16 +1172,17 @@ static enum syscall_abi_result handle_terminate_siblings(
         smp_rq_lock(context->hart.slot);
         hart->reschedule_pending = true;
         smp_rq_unlock(context->hart.slot);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_WOULD_BLOCK;
     }
     /* Wait while any sibling has an in-flight VM fault or active synchronous VM/PM RPC so we
      * never tear down a thread whose reply_token is actively being processed by VM or PM. */
-    if (
-        vm != NULL
-        && context->process.slot < PROCESS_CAPACITY
-        && vm->faults[context->process.slot].state != VM_FAULT_STATE_NONE
-    ) {
-        busy = true;
+    if (vm != NULL && context->process.slot < PROCESS_CAPACITY) {
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        if (vm->faults[context->process.slot].state != VM_FAULT_STATE_NONE) {
+            busy = true;
+        }
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
     }
     if (
         !busy
@@ -1074,6 +1190,7 @@ static enum syscall_abi_result handle_terminate_siblings(
                context->objects, context->process, threads, PROCESS_MAX_THREADS, &count
            )
     ) {
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         for (size_t i = 0; i < count; ++i) {
             const struct micros_thread *t;
 
@@ -1099,6 +1216,7 @@ static enum syscall_abi_result handle_terminate_siblings(
                 break;
             }
         }
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
     if (busy) {
         if (qres == SMP_QUIESCE_ACTIVE) {
@@ -1108,6 +1226,7 @@ static enum syscall_abi_result handle_terminate_siblings(
         smp_rq_lock(context->hart.slot);
         hart->reschedule_pending = true;
         smp_rq_unlock(context->hart.slot);
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_WOULD_BLOCK;
     }
     if (
@@ -1119,11 +1238,13 @@ static enum syscall_abi_result handle_terminate_siblings(
             smp_unquiesce_set(context->objects, &qset, hart);
         }
         sibling_term_winner[context->process.slot] = (struct micros_thread_handle){0, 0};
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return SYSCALL_ABI_STATE;
     }
     if (qres == SMP_QUIESCE_ACTIVE) {
         smp_unquiesce_set(context->objects, &qset, hart);
     }
+    smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
     return SYSCALL_ABI_OK;
 }
 
@@ -1311,13 +1432,16 @@ enum micros_syscall_return thread_control_handle_captured_user_ecall(
         const struct micros_thread *caller_thread;
         uint64_t eff_mask = 0U;
 
+        smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
         if (!caller_is_active_application(context->objects, context, &process, &caller_thread)) {
+            smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
             frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_UNAUTHORIZED;
             return SYSCALL_RETURN_NORMAL;
         }
         if (!smp_set_thread_affinity(
                 context->objects, context->current, req.affinity_mask, hart, &eff_mask
             )) {
+            smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
             frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
             return SYSCALL_RETURN_NORMAL;
         }
@@ -1328,6 +1452,7 @@ enum micros_syscall_return thread_control_handle_captured_user_ecall(
             );
             context->objects->processes[context->process.slot].default_cpu_affinity = stored;
         }
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         frame->a0 = eff_mask;
         return SYSCALL_RETURN_NORMAL;
     }

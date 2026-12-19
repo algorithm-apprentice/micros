@@ -194,14 +194,15 @@ static bool syscall_try_trace_entry(
         return false;
     }
     thread->user_context.sepc = frame->sepc;
+    thread->syscall_trace_flags |= THREAD_TRACE_SYSCALL_ENTRY_STOP;
     if (
         !vm_dynamic_enqueue_pm_fault(
             thread->owner, current, MICROS_FAULT_CAUSE_SYSCALL_ENTRY
         )
     ) {
+        thread->syscall_trace_flags &= (uint8_t)~THREAD_TRACE_SYSCALL_ENTRY_STOP;
         return false;
     }
-    thread->syscall_trace_flags |= THREAD_TRACE_SYSCALL_ENTRY_STOP;
     return true;
 }
 
@@ -220,7 +221,7 @@ enum micros_syscall_return syscall_handle_user_ecall(
         syscall_panic_syscall(hart, frame, "syscall-sepc-overflow");
     }
     if (syscall_try_trace_entry(hart, frame)) {
-        return SYSCALL_RETURN_NORMAL;
+        return SYSCALL_RETURN_CAPTURED;
     }
     arguments = capture_arguments(frame);
     frame->sepc += 4;

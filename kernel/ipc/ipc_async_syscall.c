@@ -160,7 +160,6 @@ enum micros_syscall_return ipc_async_handle_captured_user_ecall(
         return SYSCALL_RETURN_NORMAL;
     }
 
-    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     switch (arguments->a0) {
     case IPC_SENDA_SUBMIT: {
         struct ipc_async_entry entries[IPC_ASYNC_BATCH_MAX];
@@ -181,6 +180,7 @@ enum micros_syscall_return ipc_async_handle_captured_user_ecall(
             break;
         }
         count = (size_t)arguments->a2;
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         span_res = resolve_user_spans(
             context->process,
             arguments->a1,
@@ -190,10 +190,12 @@ enum micros_syscall_return ipc_async_handle_captured_user_ecall(
             &span_count
         );
         if (span_res != SYSCALL_ABI_OK) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             frame->a0 = (uint64_t)(int64_t)span_res;
             break;
         }
         copy_from_spans((uint8_t *)entries, spans, span_count);
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         {
             uint64_t rq_mask = micros_smp_online_slot_mask();
 
@@ -205,6 +207,7 @@ enum micros_syscall_return ipc_async_handle_captured_user_ecall(
                     != KERNEL_OBJECT_OK) {
                 smp_rq_unlock_mask(rq_mask);
                 smp_domain_lock_release(LOCK_DOMAIN_IPC);
+                smp_domain_lock_release(LOCK_DOMAIN_MM);
                 TRAP_PANIC(
                     hart == NULL ? 0 : hart->hardware_id, "ipc-async-guard-begin", frame
                 );
@@ -217,11 +220,14 @@ enum micros_syscall_return ipc_async_handle_captured_user_ecall(
                         != KERNEL_OBJECT_OK) {
                     smp_rq_unlock_mask(rq_mask);
                     smp_domain_lock_release(LOCK_DOMAIN_IPC);
+                    smp_domain_lock_release(LOCK_DOMAIN_MM);
                     TRAP_PANIC(
                         hart == NULL ? 0 : hart->hardware_id, "ipc-async-guard-rollback", frame
                     );
                 }
                 smp_rq_unlock_mask(rq_mask);
+                smp_domain_lock_release(LOCK_DOMAIN_IPC);
+                smp_domain_lock_release(LOCK_DOMAIN_MM);
                 frame->a0 = map_ipc_result_u64(hart, frame, ipc_err);
                 break;
             }
@@ -235,6 +241,7 @@ enum micros_syscall_return ipc_async_handle_captured_user_ecall(
                     != KERNEL_OBJECT_OK) {
                 smp_rq_unlock_mask(rq_mask);
                 smp_domain_lock_release(LOCK_DOMAIN_IPC);
+                smp_domain_lock_release(LOCK_DOMAIN_MM);
                 TRAP_PANIC(
                     hart == NULL ? 0 : hart->hardware_id, "ipc-async-wake-return", frame
                 );
@@ -242,6 +249,7 @@ enum micros_syscall_return ipc_async_handle_captured_user_ecall(
             smp_rq_unlock_mask(rq_mask);
         }
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return SYSCALL_RETURN_CAPTURED;
     }
     case IPC_SENDA_CANCEL: {
@@ -251,9 +259,11 @@ enum micros_syscall_return ipc_async_handle_captured_user_ecall(
             frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         ipc_err = ipc_async_cancel(
             async_reg, registry, objects, caller_endpoint, arguments->a1
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         frame->a0 = map_ipc_result_u64(hart, frame, ipc_err);
         break;
     }
@@ -271,13 +281,16 @@ enum micros_syscall_return ipc_async_handle_captured_user_ecall(
             frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         ipc_err = ipc_async_status(
             async_reg, registry, objects, caller_endpoint, &status
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         if (ipc_err != IPC_OK) {
             frame->a0 = map_ipc_result_u64(hart, frame, ipc_err);
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         span_res = resolve_user_spans(
             context->process,
             arguments->a1,
@@ -287,10 +300,12 @@ enum micros_syscall_return ipc_async_handle_captured_user_ecall(
             &span_count
         );
         if (span_res != SYSCALL_ABI_OK) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             frame->a0 = (uint64_t)(int64_t)span_res;
             break;
         }
         copy_to_spans(spans, span_count, (const uint8_t *)&status);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_OK;
         break;
     }
@@ -303,10 +318,12 @@ enum micros_syscall_return ipc_async_handle_captured_user_ecall(
             frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         ipc_err = ipc_async_cancel_dest(
             async_reg, registry, objects, caller_endpoint,
             (endpoint_t)arguments->a1, &canceled
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         if (ipc_err != IPC_OK) {
             frame->a0 = map_ipc_result_u64(hart, frame, ipc_err);
         } else {
@@ -318,6 +335,5 @@ enum micros_syscall_return ipc_async_handle_captured_user_ecall(
         frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
         break;
     }
-    smp_domain_lock_release(LOCK_DOMAIN_IPC);
     return SYSCALL_RETURN_NORMAL;
 }

@@ -238,9 +238,10 @@ static enum micros_grant_error grant_copy_execute(
     if (!grant_copy_local_range_is_valid(local_address, length)) {
         return GRANT_ERROR_RANGE;
     }
-    bool holding_grant = true;
+    bool holding_locks = true;
 
     saved_status = riscv_irq_save();
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     work.error = grant_prepare_copy_authority(
         grant_registry,
@@ -304,8 +305,12 @@ static enum micros_grant_error grant_copy_execute(
             )
         )
     ) {
+        /* TTY UART device-leaf validation acquires scratch MM internally and rejects with FAULT. */
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
-        holding_grant = false;
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        holding_locks = false;
+    } else {
+        work.device_status = TTY_DEVICE_AUTHORITY_NONE;
     }
 
     if (!grant_copy_prepare_participant_plans(
@@ -335,8 +340,9 @@ static enum micros_grant_error grant_copy_execute(
     );
 
 done:
-    if (holding_grant) {
+    if (holding_locks) {
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
     }
     riscv_irq_restore(saved_status);
     return work.error;
@@ -418,6 +424,7 @@ enum micros_grant_error grant_validate_range(
         return GRANT_ERROR_RANGE;
     }
     saved_status = riscv_irq_save();
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     work.error = grant_prepare_copy_authority(
         grant_registry,
@@ -431,13 +438,16 @@ enum micros_grant_error grant_validate_range(
         required_permission,
         &work.authority
     );
-    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     if (work.error != GRANT_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         goto done;
     }
     work.ledger = frame_ownership_runtime_ledger();
     if (work.ledger == NULL) {
         work.error = GRANT_ERROR_INVARIANT;
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         goto done;
     }
     if (
@@ -445,15 +455,55 @@ enum micros_grant_error grant_validate_range(
         && work.ledger->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF
     ) {
         work.error = GRANT_ERROR_PHASE;
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         goto done;
     }
     if (length == 0) {
         work.error = GRANT_OK;
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         goto done;
     }
-    grant_copy_prepare_remote_plan(
-        &work, objects, length, required_permission
+    work.device_status =
+        tty_handoff_runtime_inspect_device_binding(
+            objects,
+            &work.device_authority
+        );
+    if (work.device_status == TTY_DEVICE_AUTHORITY_INVARIANT) {
+        work.error = GRANT_ERROR_INVARIANT;
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        goto done;
+    }
+    if (
+        work.device_status == TTY_DEVICE_AUTHORITY_ACTIVE
+        && tty_device_range_intersects(
+            &work.device_authority,
+            work.authority.grantor,
+            work.authority.remote_address,
+            length
+        )
+    ) {
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        grant_copy_prepare_remote_plan(
+            &work, objects, length, required_permission
+        );
+        goto done;
+    }
+    work.error = grant_copy_plan_range(
+        work.authority.grantor,
+        work.authority.remote_address,
+        length,
+        required_permission == GRANT_PERMISSION_READ
+            ? SV39_PERMISSION_READ
+            : SV39_PERMISSION_WRITE,
+        NULL,
+        &work.remote_plan
     );
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
 
 done:
     riscv_irq_restore(saved_status);

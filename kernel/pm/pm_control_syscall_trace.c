@@ -227,12 +227,14 @@ static enum micros_syscall_return handle_rusage_read(
     enum syscall_abi_result span_res;
     enum pm_control_error err;
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     span_res = translate_user_spans(
         runtime, runtime->context->process, request->output_address,
         sizeof(snapshot), SV39_PERMISSION_WRITE, false, false,
         pm_spans, &pm_span_count, NULL
     );
     if (span_res != SYSCALL_ABI_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return pm_control_syscall_return_result(runtime, span_res);
     }
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
@@ -241,16 +243,18 @@ static enum micros_syscall_return handle_rusage_read(
         runtime->ownership, request->endpoint, &snapshot
     );
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
-    if (err == PM_CONTROL_ERROR_STATE) {
-        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
-    }
-    if (err == PM_CONTROL_ERROR_ARGUMENT) {
-        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
-    }
     if (err != PM_CONTROL_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        if (err == PM_CONTROL_ERROR_STATE) {
+            return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
+        }
+        if (err == PM_CONTROL_ERROR_ARGUMENT) {
+            return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
+        }
         pm_control_syscall_fail(runtime);
     }
     copy_to_spans(pm_spans, pm_span_count, (const uint8_t *)&snapshot);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
@@ -267,6 +271,7 @@ static enum micros_syscall_return handle_trace_regs(
     enum syscall_abi_result span_res;
     enum pm_control_error err;
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     span_res = translate_user_spans(
         runtime, runtime->context->process, request->output_address,
         sizeof(struct micros_user_context),
@@ -274,6 +279,7 @@ static enum micros_syscall_return handle_trace_regs(
         false, false, pm_spans, &pm_span_count, NULL
     );
     if (span_res != SYSCALL_ABI_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return pm_control_syscall_return_result(runtime, span_res);
     }
     if (write) {
@@ -285,26 +291,29 @@ static enum micros_syscall_return handle_trace_regs(
         request->endpoint, write, write ? &in_ctx : NULL, &plan
     );
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
-    if (err == PM_CONTROL_ERROR_ARGUMENT) {
-        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
-    }
-    if (err == PM_CONTROL_ERROR_STATE) {
-        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
-    }
     if (err != PM_CONTROL_OK) {
-        pm_control_syscall_fail(runtime);
-    }
-    if (write) {
-        if (
-            user_execution_validate_context(plan.thread, &plan.context)
-                != USER_EXECUTION_OK
-        ) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        if (err == PM_CONTROL_ERROR_ARGUMENT) {
             return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
         }
-        pm_control_trace_regs_commit_prevalidated(runtime->objects, &plan);
-    } else {
-        copy_to_spans(pm_spans, pm_span_count, (const uint8_t *)&plan.context);
+        if (err == PM_CONTROL_ERROR_STATE) {
+            return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
+        }
+        pm_control_syscall_fail(runtime);
     }
+    if (!write) {
+        copy_to_spans(pm_spans, pm_span_count, (const uint8_t *)&plan.context);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
+    }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
+    if (
+        user_execution_validate_context(plan.thread, &plan.context)
+            != USER_EXECUTION_OK
+    ) {
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
+    }
+    pm_control_trace_regs_commit_prevalidated(runtime->objects, &plan);
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
@@ -360,12 +369,14 @@ static enum micros_syscall_return handle_trace_mem(
         }
         pm_control_syscall_fail(runtime);
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     result = translate_user_spans(
         runtime, runtime->context->process, request->output_address, plan.length,
         write ? SV39_PERMISSION_READ : SV39_PERMISSION_WRITE,
         false, false, pm_spans, &pm_count, NULL
     );
     if (result != SYSCALL_ABI_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         goto done;
     }
     result = translate_user_spans(
@@ -374,16 +385,18 @@ static enum micros_syscall_return handle_trace_mem(
         write, allow_rx, target_spans, &target_count, &target_exec
     );
     if (result != SYSCALL_ABI_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         goto done;
     }
     if (write) {
         copy_spans_to_spans(target_spans, target_count, pm_spans, pm_count);
         if (target_exec) {
-            riscv_publish_instructions();
+            riscv_publish_instructions_mm_locked();
         }
     } else {
         copy_spans_to_spans(pm_spans, pm_count, target_spans, target_count);
     }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
 done:
     if (qres == SMP_QUIESCE_ACTIVE) {
         smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
@@ -403,6 +416,7 @@ static enum micros_syscall_return handle_trace_resume(
         uint64_t rq_mask = micros_smp_online_slot_mask();
         enum pm_control_error commit_err;
 
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         smp_rq_lock_mask(rq_mask);
         err = pm_control_trace_resume_preflight(
@@ -412,6 +426,7 @@ static enum micros_syscall_return handle_trace_resume(
         if (err != PM_CONTROL_OK) {
             smp_rq_unlock_mask(rq_mask);
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             if (err == PM_CONTROL_ERROR_ARGUMENT) {
                 return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
             }
@@ -425,6 +440,7 @@ static enum micros_syscall_return handle_trace_resume(
         );
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         if (commit_err != PM_CONTROL_OK) {
             pm_control_syscall_fail(runtime);
         }
@@ -513,6 +529,7 @@ static enum micros_syscall_return handle_query_load(
     ) {
         return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     if (runtime->ownership != NULL && runtime->ownership->allocator != NULL) {
         info.total_frames = runtime->ownership->allocator->managed_frame_count;
         info.free_frames = runtime->ownership->allocator->free_frame_count;
@@ -522,9 +539,11 @@ static enum micros_syscall_return handle_query_load(
         SV39_PERMISSION_WRITE, false, false, spans, &span_count, NULL
     );
     if (abi_res != SYSCALL_ABI_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return pm_control_syscall_return_result(runtime, abi_res);
     }
     copy_to_spans(spans, span_count, (const uint8_t *)&info);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
@@ -552,6 +571,8 @@ static enum micros_syscall_return handle_system_snapshot(
     ) {
         uptime_ns = load_info.uptime_ns;
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     err = pm_control_system_snapshot_fill(
         runtime->state,
         runtime->objects,
@@ -565,13 +586,15 @@ static enum micros_syscall_return handle_system_snapshot(
         uptime_ns,
         &pm_system_snapshot_scratch
     );
-    if (err == PM_CONTROL_ERROR_ARGUMENT) {
-        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
-    }
-    if (err == PM_CONTROL_ERROR_STATE) {
-        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
-    }
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
     if (err != PM_CONTROL_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        if (err == PM_CONTROL_ERROR_ARGUMENT) {
+            return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
+        }
+        if (err == PM_CONTROL_ERROR_STATE) {
+            return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
+        }
         pm_control_syscall_fail(runtime);
     }
     abi_res = translate_user_spans(
@@ -580,9 +603,11 @@ static enum micros_syscall_return handle_system_snapshot(
         spans, &span_count, NULL
     );
     if (abi_res != SYSCALL_ABI_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return pm_control_syscall_return_result(runtime, abi_res);
     }
     copy_to_spans(spans, span_count, (const uint8_t *)&pm_system_snapshot_scratch);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 

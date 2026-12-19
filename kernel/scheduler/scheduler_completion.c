@@ -80,11 +80,13 @@ preflight_selected_completion(
         MICROS_IPC01_COMPLETION_END(true, completion->abi_result, 0, completion->message.reply_token);
         return SCHEDULER_COMPLETION_OK;
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     buffer_error = ipc_buffer_prepare_write(
         completion->owner,
         completion->receive_buffer,
         &completion->buffer_plan
     );
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     if (buffer_error == IPC_BUFFER_ERROR_MESSAGE_FAULT) {
         MICROS_IPC01_COMPLETION_END(false, 0, 0, 0);
         return SCHEDULER_COMPLETION_INVALID_BUFFER;
@@ -113,12 +115,28 @@ static enum scheduler_completion_error commit_selected_completion(
     if (!completion->pending) {
         return SCHEDULER_COMPLETION_OK;
     }
-    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     if (completion->receive_buffer != 0) {
+        enum ipc_buffer_error buffer_error;
+
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+        buffer_error = ipc_buffer_prepare_write(
+            completion->owner,
+            completion->receive_buffer,
+            &completion->buffer_plan
+        );
+        if (buffer_error != IPC_BUFFER_OK) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
+            return buffer_error == IPC_BUFFER_ERROR_MESSAGE_FAULT
+                ? SCHEDULER_COMPLETION_INVALID_BUFFER
+                : SCHEDULER_COMPLETION_INVARIANT;
+        }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         ipc_buffer_commit_write(
             &completion->buffer_plan,
             &completion->message
         );
+    } else {
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     }
     if (completion->request_caller != NULL) {
         completion->request_caller->ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
@@ -137,6 +155,9 @@ static enum scheduler_completion_error commit_selected_completion(
     );
     completion->thread->ipc_staged_result = IPC_OK;
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    if (completion->receive_buffer != 0) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+    }
     return SCHEDULER_COMPLETION_OK;
 }
 
@@ -163,6 +184,7 @@ static uint64_t find_unwritable_buffer_page(
     uint64_t current = receive_buffer;
     size_t remaining = sizeof(struct ipc_message);
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     while (remaining != 0U) {
         uint64_t physical_address = 0U;
         uint32_t permissions = 0U;
@@ -176,12 +198,14 @@ static uint64_t find_unwritable_buffer_page(
             || (permissions & SV39_PERMISSION_WRITE) == 0U
             || contiguous == 0U
         ) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             return current;
         }
         chunk = contiguous < remaining ? contiguous : remaining;
         current += chunk;
         remaining -= chunk;
     }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return receive_buffer;
 }
 

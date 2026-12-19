@@ -57,7 +57,7 @@ listed beside it.
 
 | Invariant | Owning ADRs | Automated enforcement |
 | --- | --- | --- |
-| Every SMP kernel lock acquisition obeys the strict total rank order (currently `KERNEL (0) < MM (1) < GRANT (2) < {FUTEX, IPC} (3) < RQ[0..7] (4, ascending slot) < PERF (5)`, evolving in Milestone 20 to retire `KERNEL` on all runtime paths). Distinct non-RQ locks at the same rank may never nest. | [ADR-0249](../adr/0249-fine-grained-smp-locks-and-cpu-affinity.md), [ADR-0253](../adr/0253-bkl-free-grant-and-ipc-fast-path-concurrency.md) | `smp-lock`, runtime `/proc/lockstat` (`order_violations 0`) |
+| Every SMP kernel lock acquisition obeys the strict 7-rank total order `OBJECTS (1) < MM (2) < {GRANT, IRQ} (3) < {FUTEX, IPC} (4) < RQ[0..7] (5, ascending slot) < PERF (6)` with the legacy Big Kernel Lock (`KERNEL (0)`) retired (`acquisitions == 0` on all runtime paths). Distinct non-RQ locks at the same rank may never nest, and trap/idle/user returns assert `held_mask == 0`. | [ADR-0249](../adr/0249-fine-grained-smp-locks-and-cpu-affinity.md), [ADR-0253](../adr/0253-bkl-free-grant-and-ipc-fast-path-concurrency.md) | `smp-lock`, runtime `/proc/lockstat` (`kernel acquisitions == 0`, `order_violations 0`) |
 | No quadratic or full-capacity scans on ordinary runtime hot paths (`O(1)` or `O(owned)` grant reclaim pin checks, hashed vnode lookup, bitmap CLOCK reclaim, head-only sender queues). | [ADR-0080](../adr/0080-minix-structural-and-algorithmic-baseline.md), [ADR-0265](../adr/0265-userspace-mmio-dma-drivers-dynamic-rs-and-full-recovery.md) | `work-counts`, `vm-swap`, `vfs-core` |
 
 ## 7. Parse-Don't-Validate, Freestanding Runtime, and Naming Hygiene

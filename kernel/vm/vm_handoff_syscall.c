@@ -1,4 +1,5 @@
 #include "kernel/vm/vm_handoff_syscall_internal.h"
+#include "kernel/smp/smp_runtime.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -335,6 +336,7 @@ vm_handoff_handle_captured_user_ecall(
     ) {
         return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_ARGUMENT);
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
     require_current_vm_thread(hart, frame, context);
     if (!acquire_vm_authorities(
         hart,
@@ -342,6 +344,7 @@ vm_handoff_handle_captured_user_ecall(
         context,
         &authorities
     )) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return vm_handoff_syscall_return_result(
             frame,
             SYSCALL_ABI_UNAUTHORIZED
@@ -351,7 +354,7 @@ vm_handoff_handle_captured_user_ecall(
         command == VM_HANDOFF_READY
         || command == VM_HANDOFF_MAP_TTY_UART
     ) {
-        return dispatch_boot_command(
+        enum micros_syscall_return res = dispatch_boot_command(
             hart,
             frame,
             context,
@@ -359,6 +362,9 @@ vm_handoff_handle_captured_user_ecall(
             &request,
             &authorities
         );
+
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+        return res;
     }
     if (
         !vm_handoff_syscall_post_handoff_phase_is_ready(
@@ -367,15 +373,21 @@ vm_handoff_handle_captured_user_ecall(
             authorities.ownership
         )
     ) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_STATE);
     }
     require_post_handoff_runtime(hart, frame, context, &authorities);
-    return dispatch_dynamic_command(
-        hart,
-        frame,
-        context,
-        command,
-        &request,
-        &authorities
-    );
+    {
+        enum micros_syscall_return res = dispatch_dynamic_command(
+            hart,
+            frame,
+            context,
+            command,
+            &request,
+            &authorities
+        );
+
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+        return res;
+    }
 }

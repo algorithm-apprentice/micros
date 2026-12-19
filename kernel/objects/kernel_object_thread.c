@@ -1,4 +1,7 @@
 #include "kernel/objects/kernel_object_private.h"
+#if defined(__riscv)
+#include "kernel/smp/smp_runtime.h"
+#endif
 #include "micros/stack_observation.h"
 
 enum kernel_object_error thread_resolve(
@@ -62,6 +65,11 @@ enum kernel_object_error thread_create(
         if (thread->slot_state != KERNEL_OBJECT_SLOT_FREE) {
             continue;
         }
+#if defined(__riscv)
+        if (smp_thread_stack_is_busy((uint16_t)i)) {
+            continue;
+        }
+#endif
         error = thread_next_generation(thread->generation, &generation);
         if (error == KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED) {
             continue;

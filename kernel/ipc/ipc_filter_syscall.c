@@ -158,7 +158,6 @@ enum micros_syscall_return ipc_filter_handle_captured_user_ecall(
         return SYSCALL_RETURN_NORMAL;
     }
 
-    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     switch (arguments->a0) {
     case IPC_FILTER_ADD_BLACKLIST:
     case IPC_FILTER_ADD_WHITELIST: {
@@ -179,6 +178,7 @@ enum micros_syscall_return ipc_filter_handle_captured_user_ecall(
             break;
         }
         count = (size_t)arguments->a2;
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         span_res = resolve_user_spans(
             context->process,
             arguments->a1,
@@ -188,13 +188,17 @@ enum micros_syscall_return ipc_filter_handle_captured_user_ecall(
             &span_count
         );
         if (span_res != SYSCALL_ABI_OK) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             frame->a0 = (uint64_t)(int64_t)span_res;
             break;
         }
         copy_from_spans((uint8_t *)elements, spans, span_count);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         ipc_err = ipc_filter_add(
             filter_reg, registry, objects, caller_endpoint, ftype, elements, count
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         frame->a0 = map_ipc_result_u64(hart, frame, ipc_err);
         break;
     }
@@ -207,9 +211,11 @@ enum micros_syscall_return ipc_filter_handle_captured_user_ecall(
             frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         ipc_err = ipc_filter_clear(
             filter_reg, registry, objects, caller_endpoint, &cleared
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         if (ipc_err != IPC_OK) {
             frame->a0 = map_ipc_result_u64(hart, frame, ipc_err);
         } else {
@@ -231,13 +237,16 @@ enum micros_syscall_return ipc_filter_handle_captured_user_ecall(
             frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         ipc_err = ipc_filter_status(
             filter_reg, registry, objects, caller_endpoint, &status
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         if (ipc_err != IPC_OK) {
             frame->a0 = map_ipc_result_u64(hart, frame, ipc_err);
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_MM);
         span_res = resolve_user_spans(
             context->process,
             arguments->a1,
@@ -247,10 +256,12 @@ enum micros_syscall_return ipc_filter_handle_captured_user_ecall(
             &span_count
         );
         if (span_res != SYSCALL_ABI_OK) {
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
             frame->a0 = (uint64_t)(int64_t)span_res;
             break;
         }
         copy_to_spans(spans, span_count, (const uint8_t *)&status);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_OK;
         break;
     }
@@ -261,10 +272,12 @@ enum micros_syscall_return ipc_filter_handle_captured_user_ecall(
             frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
             break;
         }
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         ipc_err = ipc_filter_set_alarm(
             filter_reg, registry, objects, caller_endpoint,
             arguments->a1, riscv_read_time()
         );
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         frame->a0 = map_ipc_result_u64(hart, frame, ipc_err);
         break;
     }
@@ -272,6 +285,5 @@ enum micros_syscall_return ipc_filter_handle_captured_user_ecall(
         frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
         break;
     }
-    smp_domain_lock_release(LOCK_DOMAIN_IPC);
     return SYSCALL_RETURN_NORMAL;
 }

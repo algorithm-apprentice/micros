@@ -6,6 +6,9 @@
 #include "kernel/endpoint/endpoint_internal.h"
 #include "kernel/objects/kernel_object_private.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
+#if defined(__riscv)
+#include "kernel/smp/smp_runtime.h"
+#endif
 #include "kernel/thread/thread_control_core.h"
 #include "kernel/vm/vm_handoff_core.h"
 #include "kernel/vm/vm_handoff_internal.h"
@@ -171,6 +174,11 @@ static enum pm_control_error select_prepare_thread(
         if (generation_error != KERNEL_OBJECT_OK) {
             return PM_CONTROL_ERROR_INVARIANT;
         }
+#if defined(__riscv)
+        if (smp_thread_stack_is_busy((uint16_t)index)) {
+            continue;
+        }
+#endif
         thread->slot = (uint16_t)index;
         thread->generation = generation;
         return PM_CONTROL_OK;

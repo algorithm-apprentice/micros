@@ -324,9 +324,14 @@ enum micros_scheduler_error scheduler_start(void)
         return scheduler_error;
     }
     preflight_start_accounting_or_panic(hart, &accounting);
-    smp_kernel_lock_acquire();
     scheduler_runtime_commit_completion_or_panic(runtime, &completion, hart, NULL);
-    scheduler_apply_return_plan(objects, &plan);
+    {
+        size_t boot_slot = scheduler_runtime_hart_slot(hart);
+
+        smp_rq_lock(boot_slot);
+        scheduler_apply_return_plan(objects, &plan);
+        smp_rq_unlock(boot_slot);
+    }
     scheduler_runtime_enter_selected_thread(
         runtime,
         hart,
@@ -345,7 +350,7 @@ enum micros_scheduler_error scheduler_start(void)
     (void)saved_status;
     smp_release_secondary_harts();
     if (smp_is_active()) {
-        smp_exit_to_user(
+        smp_exit_to_user_unlocked(
             hart,
             &runtime->selected_context[scheduler_runtime_hart_slot(hart)]
         );

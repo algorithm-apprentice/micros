@@ -36,26 +36,42 @@ static enum micros_syscall_return handle_prepare_execution(
         pm_control_syscall_fail(runtime);
     }
     {
-        bool slot_empty;
+        bool slot_empty = false;
 
-        smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
-        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
-        control_error = pm_control_prepare_preflight(
-            runtime->state,
-            runtime->objects,
-            runtime->registry,
-            runtime->handoff,
-            request->transaction,
-            request->load_token,
-            request->mapping_generation,
-            &prepare
-        );
-        slot_empty = (control_error == PM_CONTROL_OK)
-            && pm_control_runtime_endpoint_slot_is_empty(
-                runtime->registry, runtime->grants, prepare.process.slot
+        for (unsigned attempt = 0U; attempt < 64U; ++attempt) {
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+            smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+            smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+            control_error = pm_control_prepare_preflight(
+                runtime->state,
+                runtime->objects,
+                runtime->registry,
+                runtime->handoff,
+                request->transaction,
+                request->load_token,
+                request->mapping_generation,
+                &prepare
             );
-        smp_domain_lock_release(LOCK_DOMAIN_IPC);
-        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+            slot_empty = (control_error == PM_CONTROL_OK)
+                && pm_control_runtime_endpoint_slot_is_empty(
+                    runtime->registry, runtime->grants, prepare.process.slot
+                );
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
+            if (
+                control_error == PM_CONTROL_ERROR_CAPACITY
+                && smp_is_active()
+                && runtime->objects->live_thread_count < THREAD_CAPACITY
+            ) {
+                smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+                for (volatile int spin = 0; spin < 32; ++spin) {
+                }
+                smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
+                continue;
+            }
+            break;
+        }
         if (control_error == PM_CONTROL_ERROR_STATE) {
             return pm_control_syscall_return_result(
                 runtime,
@@ -95,6 +111,7 @@ static enum micros_syscall_return handle_prepare_execution(
     user_execution_commit_post_handoff_prevalidated(
         &execution
     );
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     pm_control_prepare_commit_prevalidated(
@@ -107,6 +124,7 @@ static enum micros_syscall_return handle_prepare_execution(
     );
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     riscv_publish_instructions();
     pm_control_output_commit_prevalidated(
         &output,
@@ -126,6 +144,7 @@ static enum micros_syscall_return handle_abort_prepared(
     struct pm_control_abort_prepared_plan abort;
     enum pm_control_error control_error;
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     control_error = pm_control_abort_prepared_preflight(
@@ -142,6 +161,7 @@ static enum micros_syscall_return handle_abort_prepared(
     if (control_error == PM_CONTROL_ERROR_STATE) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return pm_control_syscall_return_result(
             runtime,
             SYSCALL_ABI_STATE
@@ -150,6 +170,7 @@ static enum micros_syscall_return handle_abort_prepared(
     if (control_error != PM_CONTROL_OK) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         pm_control_syscall_fail(runtime);
     }
     pm_control_abort_prepared_commit_prevalidated(
@@ -161,6 +182,7 @@ static enum micros_syscall_return handle_abort_prepared(
     );
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return pm_control_syscall_return_result(
         runtime,
         SYSCALL_ABI_OK
@@ -194,28 +216,44 @@ static enum micros_syscall_return handle_prepare_fork(
         pm_control_syscall_fail(runtime);
     }
     {
-        bool slot_empty;
+        bool slot_empty = false;
 
-        smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
-        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
-        control_error = pm_control_prepare_fork_preflight(
-            runtime->state,
-            runtime->objects,
-            runtime->registry,
-            runtime->handoff,
-            request->transaction,
-            request->load_token,
-            request->mapping_generation,
-            request->endpoint,
-            request->child_pid,
-            &prepare
-        );
-        slot_empty = (control_error == PM_CONTROL_OK)
-            && pm_control_runtime_endpoint_slot_is_empty(
-                runtime->registry, runtime->grants, prepare.process.slot
+        for (unsigned attempt = 0U; attempt < 64U; ++attempt) {
+            smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+            smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+            smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+            control_error = pm_control_prepare_fork_preflight(
+                runtime->state,
+                runtime->objects,
+                runtime->registry,
+                runtime->handoff,
+                request->transaction,
+                request->load_token,
+                request->mapping_generation,
+                request->endpoint,
+                request->child_pid,
+                &prepare
             );
-        smp_domain_lock_release(LOCK_DOMAIN_IPC);
-        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+            slot_empty = (control_error == PM_CONTROL_OK)
+                && pm_control_runtime_endpoint_slot_is_empty(
+                    runtime->registry, runtime->grants, prepare.process.slot
+                );
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+            smp_domain_lock_release(LOCK_DOMAIN_MM);
+            if (
+                control_error == PM_CONTROL_ERROR_CAPACITY
+                && smp_is_active()
+                && runtime->objects->live_thread_count < THREAD_CAPACITY
+            ) {
+                smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+                for (volatile int spin = 0; spin < 32; ++spin) {
+                }
+                smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
+                continue;
+            }
+            break;
+        }
         if (control_error == PM_CONTROL_ERROR_STATE) {
             return pm_control_syscall_return_result(
                 runtime, SYSCALL_ABI_STATE
@@ -248,17 +286,20 @@ static enum micros_syscall_return handle_prepare_fork(
     if (execution_error != USER_EXECUTION_OK) {
         pm_control_syscall_fail(runtime);
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     buffer_error = ipc_buffer_prepare_write(
         prepare.process,
         prepare.fork_receive_buffer,
         &reply_buffer
     );
     if (buffer_error == IPC_BUFFER_ERROR_MESSAGE_FAULT) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return pm_control_syscall_return_result(
             runtime, SYSCALL_ABI_STATE
         );
     }
     if (buffer_error != IPC_BUFFER_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         pm_control_syscall_fail(runtime);
     }
     binding.thread = execution.thread;
@@ -282,8 +323,6 @@ static enum micros_syscall_return handle_prepare_fork(
         &prepare,
         &binding
     );
-    smp_domain_lock_release(LOCK_DOMAIN_IPC);
-    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     {
         const struct endpoint_record *pep = NULL;
         if (
@@ -318,6 +357,9 @@ static enum micros_syscall_return handle_prepare_fork(
             runtime->objects->threads[prepare.thread.slot].cpu_affinity_mask = inherited;
         }
     }
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     riscv_publish_instructions();
     pm_control_output_commit_prevalidated(&output, &prepare.result);
     return pm_control_syscall_return_result(

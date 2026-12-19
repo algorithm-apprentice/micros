@@ -1,5 +1,8 @@
 #include "kernel/scheduler/scheduler_core_private.h"
 #include "kernel/objects/kernel_object_private.h"
+#if defined(__riscv)
+#include "kernel/smp/smp_runtime.h"
+#endif
 
 void scheduler_core_clear_bytes(void *storage, size_t size)
 {
@@ -428,7 +431,12 @@ void scheduler_core_queue_enqueue_tail_prevalidated(
             && current->scheduler_preemptible
             && current->scheduler_priority > thread->scheduler_priority
         ) {
-            if (hart->accounting_owner == SCHEDULER_ACCOUNTING_THREAD) {
+            if (
+                hart->accounting_owner == SCHEDULER_ACCOUNTING_THREAD
+#if defined(__riscv)
+                || smp_is_active()
+#endif
+            ) {
                 hart->reschedule_pending = true;
             } else {
                 uint8_t priority = current->scheduler_priority;

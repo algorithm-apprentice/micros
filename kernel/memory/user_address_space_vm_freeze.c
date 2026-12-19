@@ -2,6 +2,7 @@
 #include "lib/runtime/memory.h"
 
 #include "arch/riscv64/mmu.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/vm/vm_handoff_runtime.h"
 #include "kernel/vm/vm_handoff_internal.h"
 #include "micros/frame_ownership_runtime.h"
@@ -378,6 +379,7 @@ prepare_vm_freeze_common(
     }
     clear_bytes(&candidate, sizeof(candidate));
     saved_status = user_address_space_runtime_lock();
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     error = preflight_vm_freeze(
         &runtime,
         action,
@@ -421,6 +423,7 @@ prepare_vm_freeze_common(
     error = USER_ADDRESS_SPACE_OK;
 
 done:
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     user_address_space_runtime_unlock(saved_status);
     return error;
 }

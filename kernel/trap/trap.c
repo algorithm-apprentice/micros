@@ -92,13 +92,12 @@ void micros_trap_dispatch(struct micros_trap_frame *frame)
             );
         }
     }
-    smp_kernel_lock_acquire();
     smp_sync_local_external_interrupt_enable();
 
     if ((frame->sstatus & RISCV_SSTATUS_SPP) == 0) {
         trap_handle_user_trap(hart, frame, interrupt_route, cause_code);
         if (smp_is_active()) {
-            smp_exit_to_user(
+            smp_exit_to_user_unlocked(
                 hart,
                 (const struct micros_user_context *)frame
             );
@@ -106,15 +105,23 @@ void micros_trap_dispatch(struct micros_trap_frame *frame)
         return;
     }
     if (trap_test_hooks_supervisor_faults(hart, frame)) {
-        micros_smp_kernel_lock_release_if_held();
         return;
     }
     if (trap_handle_supervisor_test(hart, frame)) {
-        micros_smp_kernel_lock_release_if_held();
         return;
     }
     if (trap_handle_supervisor_interrupt(hart, frame, interrupt_route)) {
-        micros_smp_kernel_lock_release_if_held();
+        if (smp_is_active()) {
+            struct micros_hart_handle hh = kernel_object_runtime_hart_handle(hart);
+
+            if (
+                hh.generation != 0U
+                && hh.slot < HART_CAPACITY
+                && smp_lock_table_global()->harts[hh.slot].held_mask != 0U
+            ) {
+                TRAP_PANIC(hart->hardware_id, "supervisor-irq-lock-leak", frame);
+            }
+        }
         return;
     }
     TRAP_PANIC(

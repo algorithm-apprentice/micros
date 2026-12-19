@@ -6,6 +6,7 @@
 
 #include "arch/riscv64/platform.h"
 #include "kernel/platform/plic.h"
+#include "kernel/smp/smp_runtime.h"
 #include "micros/ipc_core.h"
 #include "micros/sv39.h"
 
@@ -352,6 +353,8 @@ static void prepare_tty_mapping_plans(
             UINT64_C(0x100) | (uint64_t)tty_error
         );
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     if (ipc_prepare_kernel_notification(
         registry,
         context->objects,
@@ -359,6 +362,8 @@ static void prepare_tty_mapping_plans(
         KERNEL_EVENT_CONSOLE_MAPPED,
         notification
     ) != IPC_OK) {
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         fail_console_map(hart, frame, tty, UINT64_C(0x200));
     }
 }
@@ -381,6 +386,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_tty_mapping(
     struct tty_handoff mapped_handoff;
     struct ipc_kernel_notification_plan notification;
     enum tty_map_phase_result phase;
+    uint64_t rq_mask = micros_smp_online_slot_mask();
 
     vm_handoff_syscall_clear_bytes(
         &mapping_plan,
@@ -414,6 +420,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_tty_mapping(
         registry,
         tty
     );
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     require_clear_console_events(
         hart,
         frame,
@@ -423,6 +430,8 @@ enum micros_syscall_return vm_handoff_syscall_handle_tty_mapping(
         tty,
         launcher
     );
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    /* prepare_tty_mapping_plans returns with LOCK_DOMAIN_MM -> LOCK_DOMAIN_IPC held. */
     prepare_tty_mapping_plans(
         hart,
         frame,
@@ -436,6 +445,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_tty_mapping(
         &notification
     );
     user_address_space_commit_tty_uart_mapping(&mapping_plan);
+    smp_rq_lock_mask(rq_mask);
     tty_handoff_runtime_commit_mapped_prevalidated(
         &mapped_handoff
     );
@@ -444,6 +454,9 @@ enum micros_syscall_return vm_handoff_syscall_handle_tty_mapping(
         context->objects,
         &notification
     );
+    smp_rq_unlock_mask(rq_mask);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return vm_handoff_syscall_return_result(
         frame,
         SYSCALL_ABI_OK

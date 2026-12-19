@@ -9,6 +9,7 @@
 #include "arch/riscv64/trap_context.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/memory/user_address_space_internal.h"
+#include "kernel/smp/smp_runtime.h"
 #include "micros/endpoint.h"
 #include "micros/kernel_object_runtime.h"
 #include "micros/sv39.h"
@@ -138,6 +139,7 @@ static enum user_execution_error validate_user_mappings(
     }
     pc_page = context->sepc
         & ~((uint64_t)SV39_PAGE_SIZE - 1);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     if (
         user_address_space_lookup(
             process,
@@ -147,6 +149,7 @@ static enum user_execution_error validate_user_mappings(
         ) != USER_ADDRESS_SPACE_OK
         || (permissions & SV39_PERMISSION_EXECUTE) == 0
     ) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return USER_EXECUTION_ERROR_MAPPING;
     }
     stack_page = (context->sp - 1)
@@ -170,8 +173,10 @@ static enum user_execution_error validate_user_mappings(
                 | SV39_PERMISSION_WRITE
             )
     ) {
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return USER_EXECUTION_ERROR_MAPPING;
     }
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return USER_EXECUTION_OK;
 }
 

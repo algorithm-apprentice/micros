@@ -26,7 +26,7 @@ void diagnostic_record_byte(uint8_t byte)
 void diagnostic_record_end(void)
 {
     if (diagnostic_routing.handed_off) {
-        diagnostic_routing.pending = true;
+        __atomic_store_n(&diagnostic_routing.pending, true, __ATOMIC_RELEASE);
     }
 }
 
@@ -53,12 +53,12 @@ bool diagnostic_handoff_cursor(uint32_t *cursor)
 
 bool diagnostic_notification_pending(void)
 {
-    return diagnostic_routing.pending;
+    return __atomic_load_n(&diagnostic_routing.pending, __ATOMIC_ACQUIRE);
 }
 
 void diagnostic_notification_committed(void)
 {
-    diagnostic_routing.pending = false;
+    __atomic_store_n(&diagnostic_routing.pending, false, __ATOMIC_RELEASE);
 }
 
 int32_t diagnostic_panic_size(void)

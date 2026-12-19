@@ -10,6 +10,7 @@
 #include "kernel/pm/pm_control_runtime.h"
 #include "kernel/pm/pm_control_runtime_core.h"
 #include "kernel/pm/pm_control_syscall_internal.h"
+#include "kernel/smp/smp_runtime.h"
 #include "kernel/vm/vm_handoff_runtime.h"
 #include "micros/frame_ownership_runtime.h"
 #include "micros/grant_runtime.h"
@@ -45,6 +46,7 @@ static enum pm_control_output_error translate_output(
     ) {
         return PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT;
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     error = user_address_space_translate(
         *process,
         user_address,
@@ -52,6 +54,7 @@ static enum pm_control_output_error translate_output(
         &permissions,
         &contiguous
     );
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     if (
         error == USER_ADDRESS_SPACE_ERROR_RANGE
         || error == USER_ADDRESS_SPACE_ERROR_PERMISSION
@@ -160,6 +163,7 @@ static enum micros_syscall_return handle_reserve(
     if (control_error != PM_CONTROL_OK) {
         pm_control_syscall_fail(runtime);
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     empty = pm_control_runtime_slot_is_empty(
@@ -168,6 +172,7 @@ static enum micros_syscall_return handle_reserve(
     );
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     if (!empty) {
         pm_control_syscall_fail(runtime);
     }
@@ -183,6 +188,7 @@ static enum micros_syscall_return handle_abort_reserved(
 {
     struct pm_control_abort_plan abort;
     enum pm_control_error control_error;
+    bool empty;
 
     control_error = pm_control_runtime_abort_preflight(runtime->state, runtime->handoff);
     if (control_error == PM_CONTROL_ERROR_STATE) {
@@ -200,10 +206,17 @@ static enum micros_syscall_return handle_abort_reserved(
     if (control_error != PM_CONTROL_OK) {
         pm_control_syscall_fail(runtime);
     }
-    if (!pm_control_runtime_slot_is_empty(
-            runtime->handoff, runtime->ownership, runtime->registry, runtime->grants,
-            abort.process.slot
-        )) {
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+    empty = pm_control_runtime_slot_is_empty(
+        runtime->handoff, runtime->ownership, runtime->registry, runtime->grants,
+        abort.process.slot
+    );
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
+    if (!empty) {
         pm_control_syscall_fail(runtime);
     }
     pm_control_abort_commit_prevalidated(runtime->state, runtime->objects, &abort);
@@ -219,6 +232,7 @@ static enum micros_syscall_return handle_activation(
     enum pm_control_error control_error;
     uint64_t rq_mask = micros_smp_online_slot_mask();
 
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     smp_rq_lock_mask(rq_mask);
@@ -237,12 +251,14 @@ static enum micros_syscall_return handle_activation(
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     if (control_error != PM_CONTROL_OK) {
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         pm_control_syscall_fail(runtime);
     }
     pm_control_activate_commit_prevalidated(
@@ -251,6 +267,7 @@ static enum micros_syscall_return handle_activation(
     smp_rq_unlock_mask(rq_mask);
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
@@ -328,6 +345,7 @@ enum micros_syscall_return pm_control_handle_captured_user_ecall(
     if (pm_control_decode(arguments, &request) != SYSCALL_ABI_OK) {
         return pm_control_syscall_return_result(&runtime, SYSCALL_ABI_ARGUMENT);
     }
+    smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
     authority = pm_control_syscall_authority_resolve(
         runtime.state,
         runtime.bootstrap,
@@ -336,15 +354,18 @@ enum micros_syscall_return pm_control_handle_captured_user_ecall(
         context
     );
     if (authority == PM_CONTROL_AUTHORITY_UNAUTHORIZED) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return pm_control_syscall_return_result(&runtime, SYSCALL_ABI_UNAUTHORIZED);
     }
     if (authority != PM_CONTROL_AUTHORITY_AUTHORIZED) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         pm_control_syscall_fail(&runtime);
     }
     runtime.handoff = vm_handoff_runtime_authoritative_state();
     runtime.ownership = frame_ownership_runtime_ledger();
     runtime.grants = grant_runtime_authoritative_registry();
     if (runtime.handoff == NULL || runtime.ownership == NULL || runtime.grants == NULL) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         pm_control_syscall_fail(&runtime);
     }
     if (!pm_control_syscall_phase_is_ready(
@@ -352,7 +373,13 @@ enum micros_syscall_return pm_control_handle_captured_user_ecall(
             runtime.handoff->phase,
             runtime.ownership->phase
         )) {
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
         return pm_control_syscall_return_result(&runtime, SYSCALL_ABI_STATE);
     }
-    return dispatch_command(&runtime, &request);
+    {
+        enum micros_syscall_return ret = dispatch_command(&runtime, &request);
+
+        smp_domain_lock_release(LOCK_DOMAIN_OBJECTS);
+        return ret;
+    }
 }

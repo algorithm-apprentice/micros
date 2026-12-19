@@ -1203,12 +1203,12 @@ def _all_boot_steps(boot_number):
                 ("TS_PID_OK",),
             ),
             (
-                "awk '/^kernel\\t0\\t[1-9]/{k=1} /^mm\\t1\\t[1-9]/{m=1} /^grant\\t2\\t[1-9]/{g=1} /^futex\\t3\\t[1-9]/{f=1} /^ipc\\t3\\t[1-9]/{i=1} /^perf\\t5\\t[1-9]/{p=1} /^bkl_bypass_timers [1-9]/{t=1} END{print \"LS1A=\" k m g f i p t}' /proc/lockstat",
+                "awk '/^kernel\\t0\\t0\\t/{k=1}/^objects\\t1\\t[1-9]/{o=1}/^mm\\t2\\t[1-9]/{m=1}/^grant\\t3\\t[1-9]/{g=1}/^irq\\t3\\t[1-9]/{q=1}/^futex\\t4\\t[1-9]/{f=1}/^ipc\\t4\\t[1-9]/{i=1}END{print \"LS1A=\"k o m g q f i}' /proc/lockstat",
                 ("LS1A=1111111",),
             ),
             (
-                "awk '/^(rq0|rq3)\\t4\\t[1-9]/{r++} /^bkl_bypass_(syscalls|futex_wakes|grants|ipc) [1-9]/{b++} /^affinity_migrations [1-9]/{a=1} /^order_violations 0$/{o=1} END{print \"LS1B=\" r b a o}' /proc/lockstat",
-                ("LS1B=2411",),
+                "awk '/^perf\\t6\\t[1-9]/{p=1}/^(rq0|rq3)\\t5\\t[1-9]/{r++}/^bkl_bypass_(syscalls|timers|futex_wakes|grants|ipc) [1-9]/{b++}/^affinity_migrations [1-9]/{a=1}/^order_violations 0$/{v=1}END{print \"LS1B=\"p r b a v}' /proc/lockstat",
+                ("LS1B=12511",),
             ),
             # Stage N13 (ADR-0250) Boot 1: Loopback block devices (/dev/loop0), MCRYPT1 ChaCha20-Poly1305 AEAD encrypted volumes (/dev/mapper/vault), keyslots, secondary mount -t mfs, /proc/blk, <sys/blkdev.h>, /bin/losetup, and /bin/cryptsetup
             (
@@ -2437,12 +2437,12 @@ def _all_boot_steps(boot_number):
                 ("MASK=0x6",),
             ),
             (
-                "awk '/^kernel\\t0\\t[1-9]/{k=1} /^mm\\t1\\t[1-9]/{m=1} /^grant\\t2\\t[1-9]/{g=1} /^futex\\t3\\t[1-9]/{f=1} /^ipc\\t3\\t[1-9]/{i=1} /^perf\\t5\\t[1-9]/{p=1} /^bkl_bypass_timers [1-9]/{t=1} END{print \"LS2A=\" k m g f i p t}' /proc/lockstat",
+                "awk '/^kernel\\t0\\t0\\t/{k=1}/^objects\\t1\\t[1-9]/{o=1}/^mm\\t2\\t[1-9]/{m=1}/^grant\\t3\\t[1-9]/{g=1}/^irq\\t3\\t[1-9]/{q=1}/^futex\\t4\\t[1-9]/{f=1}/^ipc\\t4\\t[1-9]/{i=1}END{print \"LS2A=\"k o m g q f i}' /proc/lockstat",
                 ("LS2A=1111111",),
             ),
             (
-                "awk '/^(rq0|rq3)\\t4\\t[1-9]/{r++} /^bkl_bypass_(syscalls|futex_wakes|grants|ipc) [1-9]/{b++} /^affinity_migrations [1-9]/{a=1} /^order_violations 0$/{o=1} END{print \"LS2B=\" r b a o}' /proc/lockstat",
-                ("LS2B=2411",),
+                "awk '/^perf\\t6\\t[1-9]/{p=1}/^(rq0|rq3)\\t5\\t[1-9]/{r++}/^bkl_bypass_(syscalls|timers|futex_wakes|grants|ipc) [1-9]/{b++}/^affinity_migrations [1-9]/{a=1}/^order_violations 0$/{v=1}END{print \"LS2B=\"p r b a v}' /proc/lockstat",
+                ("LS2B=12511",),
             ),
             # Stage N13 (ADR-0250) Boot 2: Cold-reboot keyslot-1 unlock, killed slot-0 rejection, persisted encrypted MFS mount, and live 1-bit ciphertext tamper EIO detection
             (
