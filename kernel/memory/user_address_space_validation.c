@@ -1,5 +1,7 @@
 #include "kernel/memory/user_address_space_internal.h"
 #include "kernel/device/device_runtime.h"
+#include "kernel/memory/frame_ownership_internal.h"
+#include "lib/runtime/memory.h"
 #include "micros/work_observation.h"
 #include "tests/qemu/vm_validation_work.h"
 
@@ -11,12 +13,7 @@
 
 static void clear_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(storage, 0, size);
 }
 
 static struct micros_user_address_space_page_table *table_at(
@@ -946,8 +943,8 @@ micros_user_address_space_load_selected_bindings(
     if (micros_frame_ownership_runtime_validate_metadata(runtime->objects) != MICROS_FRAME_OWNERSHIP_OK) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
-    bindings->vm = candidate.vm;
-    bindings->tty = candidate.tty;
+    (void)micros_runtime_memcpy(&bindings->vm, &candidate.vm, sizeof(bindings->vm));
+    (void)micros_runtime_memcpy(&bindings->tty, &candidate.tty, sizeof(bindings->tty));
     bindings->tty_active = candidate.tty_active;
     return MICROS_USER_ADDRESS_SPACE_OK;
 }
@@ -959,7 +956,8 @@ enum micros_user_address_space_error micros_user_address_space_check_selected_ta
 {
     struct micros_frame_owner owner;
 
-    if (micros_frame_ownership_lookup(ledger, physical_address, &owner) != MICROS_FRAME_OWNERSHIP_OK) {
+    if (micros_frame_ownership_lookup_owner_prevalidated(ledger, physical_address, &owner)
+        != MICROS_FRAME_OWNERSHIP_OK) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
     }
     return micros_user_address_space_validate_frame_owner(
@@ -1000,7 +998,9 @@ enum micros_user_address_space_error micros_user_address_space_classify_selected
         *exceptional = true;
         return MICROS_USER_ADDRESS_SPACE_OK;
     }
-    if (micros_frame_ownership_lookup(runtime->ledger, leaf->physical_address, &owner) != MICROS_FRAME_OWNERSHIP_OK) {
+    if (micros_frame_ownership_lookup_owner_prevalidated(
+            runtime->ledger, leaf->physical_address, &owner
+        ) != MICROS_FRAME_OWNERSHIP_OK) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
     }
     error = micros_user_address_space_classify_managed_leaf(
@@ -1024,7 +1024,7 @@ static bool selected_kernel_root_is_valid(const struct micros_user_address_space
 {
     struct micros_frame_owner owner;
 
-    return micros_frame_ownership_lookup(
+    return micros_frame_ownership_lookup_owner_prevalidated(
         runtime->ledger, runtime->kernel_report->root_physical_address, &owner
     ) == MICROS_FRAME_OWNERSHIP_OK && kernel_root_owner_is_valid(owner);
 }
@@ -1053,9 +1053,6 @@ static enum micros_user_address_space_error validate_selected_shared_entries(
     const struct micros_user_address_space_page_table *root = table_at(runtime->process_root);
     size_t root_index;
 
-    if (!kernel_root_user_half_is_empty(kernel_root)) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
-    }
     for (root_index = MICROS_SV39_USER_ROOT_SLOT_COUNT;
          root_index < MICROS_SV39_TABLE_ENTRY_COUNT; ++root_index) {
         if (root->entries[root_index] != kernel_root->entries[root_index]) {
@@ -1073,15 +1070,16 @@ static enum micros_user_address_space_error validate_selected_private_descriptor
     size_t root_index;
 
     for (root_index = 0; root_index < MICROS_SV39_USER_ROOT_SLOT_COUNT; ++root_index) {
+        uint64_t raw = root->entries[root_index];
         struct micros_sv39_decoded_pte entry;
         enum micros_user_address_space_error error;
 
-        error = decode_pte(root->entries[root_index], &entry);
+        if (raw == 0U) {
+            continue;
+        }
+        error = decode_pte(raw, &entry);
         if (error != MICROS_USER_ADDRESS_SPACE_OK) {
             return error;
-        }
-        if (entry.kind == MICROS_SV39_PTE_ABSENT) {
-            continue;
         }
         if (entry.kind != MICROS_SV39_PTE_TABLE) {
             return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;

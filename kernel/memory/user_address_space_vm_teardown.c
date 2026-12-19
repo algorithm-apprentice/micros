@@ -1,4 +1,5 @@
 #include "kernel/memory/user_address_space_internal.h"
+#include "lib/runtime/memory.h"
 
 #include "arch/riscv64/mmu.h"
 #include "kernel/smp/smp_runtime.h"
@@ -9,41 +10,12 @@
 
 static void clear_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(storage, 0, size);
 }
 
-static void copy_bytes(void *destination, const void *source, size_t size)
+static bool bytes_equal(const void *left, const void *right, size_t size)
 {
-    uint8_t *output = destination;
-    const uint8_t *input = source;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        output[index] = input[index];
-    }
-}
-
-static bool bytes_equal(
-    const void *left,
-    const void *right,
-    size_t size
-)
-{
-    const uint8_t *left_bytes = left;
-    const uint8_t *right_bytes = right;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        if (left_bytes[index] != right_bytes[index]) {
-            return false;
-        }
-    }
-    return true;
+    return micros_user_address_space_bytes_equal(left, right, size);
 }
 
 static void clear_page(uint64_t physical_address)
@@ -332,7 +304,6 @@ micros_user_address_space_prepare_vm_teardown(
     struct micros_user_address_space_vm_teardown_plan *plan
 )
 {
-    struct micros_user_address_space_vm_teardown_plan candidate;
     struct vm_teardown_context context;
     struct micros_user_address_space_runtime_view runtime;
     struct micros_user_address_space_scratch_lease scratch;
@@ -347,7 +318,6 @@ micros_user_address_space_prepare_vm_teardown(
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
-    clear_bytes(&candidate, sizeof(candidate));
     saved_status = micros_user_address_space_runtime_lock();
     error = preflight_vm_teardown(
         &runtime,
@@ -376,15 +346,15 @@ micros_user_address_space_prepare_vm_teardown(
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
         goto done_with_scratch;
     }
+    clear_bytes(plan, sizeof(*plan));
     prepare_vm_teardown_candidate(
         process,
         root_physical_address,
         table_frames,
         entries,
         entry_count,
-        &candidate
+        plan
     );
-    copy_bytes(plan, &candidate, sizeof(candidate));
     error = MICROS_USER_ADDRESS_SPACE_OK;
 
 done_with_scratch:
@@ -449,7 +419,6 @@ micros_user_address_space_prepare_vm_exec_swap(
     struct micros_user_address_space_vm_exec_swap_plan *plan
 )
 {
-    struct micros_user_address_space_vm_exec_swap_plan candidate;
     struct micros_user_address_space_runtime_view runtime;
     struct micros_user_address_space_scratch_lease scratch;
     const struct micros_frame_ownership *ledger;
@@ -472,7 +441,6 @@ micros_user_address_space_prepare_vm_exec_swap(
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
-    clear_bytes(&candidate, sizeof(candidate));
     saved_status = micros_user_address_space_runtime_lock();
     error = require_read_authority(&runtime, &ledger, &objects, &kernel_report);
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
@@ -538,19 +506,19 @@ micros_user_address_space_prepare_vm_exec_swap(
     if (error != MICROS_USER_ADDRESS_SPACE_OK) {
         goto done_with_scratch;
     }
-    candidate.active = true;
-    candidate.old_entry_count = (uint32_t)old_entry_count;
-    candidate.caller = caller;
-    candidate.staging = staging;
-    candidate.old_root_physical_address = old_root_physical_address;
-    candidate.new_root_physical_address = new_root_physical_address;
+    clear_bytes(plan, sizeof(*plan));
+    plan->active = true;
+    plan->old_entry_count = (uint32_t)old_entry_count;
+    plan->caller = caller;
+    plan->staging = staging;
+    plan->old_root_physical_address = old_root_physical_address;
+    plan->new_root_physical_address = new_root_physical_address;
     for (index = 0; index < MICROS_VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
-        candidate.old_table_frames[index] = old_table_frames[index];
+        plan->old_table_frames[index] = old_table_frames[index];
     }
     for (index = 0; index < old_entry_count; ++index) {
-        candidate.old_data_frames[index] = old_entries[index].physical_address;
+        plan->old_data_frames[index] = old_entries[index].physical_address;
     }
-    copy_bytes(plan, &candidate, sizeof(candidate));
     error = MICROS_USER_ADDRESS_SPACE_OK;
 
 done_with_scratch:

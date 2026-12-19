@@ -46,7 +46,7 @@ static enum micros_frame_ownership_error validate_process_chain(
             return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
         }
         if (inspect_records) {
-            error = micros_frame_ownership_selected_record(ownership, frame_index, &owner);
+            error = micros_frame_ownership_selected_record_prevalidated(ownership, frame_index, &owner);
             if (error != MICROS_FRAME_OWNERSHIP_OK) {
                 return error;
             }
@@ -143,7 +143,26 @@ enum micros_frame_ownership_error micros_frame_ownership_lookup(
     if (error != MICROS_FRAME_OWNERSHIP_OK) {
         return error;
     }
-    return micros_frame_ownership_selected_record(ownership, frame_index, owner);
+    return micros_frame_ownership_selected_record_prevalidated(ownership, frame_index, owner);
+}
+
+enum micros_frame_ownership_error micros_frame_ownership_lookup_owner_prevalidated(
+    const struct micros_frame_ownership *ownership,
+    uint64_t physical_address,
+    struct micros_frame_owner *owner
+)
+{
+    uint64_t frame_index;
+    enum micros_frame_ownership_error error;
+
+    if (ownership == NULL || owner == NULL) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+    }
+    error = micros_frame_ownership_physical_address_to_index(ownership, physical_address, &frame_index);
+    if (error != MICROS_FRAME_OWNERSHIP_OK) {
+        return error;
+    }
+    return micros_frame_ownership_selected_record_prevalidated(ownership, frame_index, owner);
 }
 
 enum micros_frame_ownership_error micros_frame_ownership_lookup_prevalidated(
@@ -173,7 +192,7 @@ enum micros_frame_ownership_error micros_frame_ownership_lookup_prevalidated(
     if (error != MICROS_FRAME_OWNERSHIP_OK) {
         return error;
     }
-    error = micros_frame_ownership_selected_record(
+    error = micros_frame_ownership_selected_record_prevalidated(
         ownership, candidate.frame_index, &candidate.owner);
     if (error != MICROS_FRAME_OWNERSHIP_OK) {
         return error;
@@ -552,7 +571,7 @@ static enum micros_frame_ownership_error resolve_vm_data_frames(
         if (index == first_duplicate) {
             return MICROS_FRAME_OWNERSHIP_ERROR_TRANSITION;
         }
-        error = micros_frame_ownership_selected_record(ownership, frame_index, &owner);
+        error = micros_frame_ownership_selected_record_prevalidated(ownership, frame_index, &owner);
         if (error != MICROS_FRAME_OWNERSHIP_OK) {
             return error;
         }
@@ -607,7 +626,7 @@ static enum micros_frame_ownership_error resolve_vm_table_frames(
         if (data_physical_address_count + index == first_duplicate) {
             return MICROS_FRAME_OWNERSHIP_ERROR_TRANSITION;
         }
-        error = micros_frame_ownership_selected_record(ownership, frame_index, &owner);
+        error = micros_frame_ownership_selected_record_prevalidated(ownership, frame_index, &owner);
         if (error != MICROS_FRAME_OWNERSHIP_OK) {
             return error;
         }
@@ -821,7 +840,7 @@ enum micros_frame_ownership_error micros_frame_ownership_validate_metadata(
         ? MICROS_FRAME_OWNERSHIP_OK : MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
 }
 
-enum micros_frame_ownership_error micros_frame_ownership_selected_record(
+enum micros_frame_ownership_error micros_frame_ownership_selected_record_prevalidated(
     const struct micros_frame_ownership *ownership,
     uint64_t frame_index,
     struct micros_frame_owner *owner
@@ -830,14 +849,9 @@ enum micros_frame_ownership_error micros_frame_ownership_selected_record(
     struct micros_frame_owner observed;
     uint8_t target;
     bool allocated;
-    enum micros_frame_ownership_error error;
 
-    if (owner == NULL) {
+    if (ownership == NULL || owner == NULL) {
         return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
-    }
-    error = validate_metadata_header(ownership);
-    if (error != MICROS_FRAME_OWNERSHIP_OK) {
-        return error;
     }
     if (frame_index >= ownership->managed_frame_count) {
         return MICROS_FRAME_OWNERSHIP_ERROR_UNMANAGED;
@@ -873,6 +887,24 @@ enum micros_frame_ownership_error micros_frame_ownership_selected_record(
     }
     *owner = observed;
     return MICROS_FRAME_OWNERSHIP_OK;
+}
+
+enum micros_frame_ownership_error micros_frame_ownership_selected_record(
+    const struct micros_frame_ownership *ownership,
+    uint64_t frame_index,
+    struct micros_frame_owner *owner
+)
+{
+    enum micros_frame_ownership_error error;
+
+    if (owner == NULL) {
+        return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+    }
+    error = validate_metadata_header(ownership);
+    if (error != MICROS_FRAME_OWNERSHIP_OK) {
+        return error;
+    }
+    return micros_frame_ownership_selected_record_prevalidated(ownership, frame_index, owner);
 }
 
 enum micros_frame_ownership_error micros_frame_ownership_validate_active(

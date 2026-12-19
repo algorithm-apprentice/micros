@@ -143,32 +143,32 @@ state from a second global.
 
 ### Portable address-space core
 
+Under [ADR-0266](../adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)
+(Phase S3c), the portable address-space core and target user-address-space
+modules are consolidated by responsibility:
+
 | Path | Owned responsibility |
 | --- | --- |
-| `kernel/user_address_space_core.c` | Map ownership phase to accepted leaf owner, validate typed frame owners, and classify ordinary versus exact VM scratch leaves |
-| `kernel/user_address_space_vm_plan.c` | Validate and construct the deterministic four-table VM application plan in a local candidate |
+| `kernel/memory/user_address_space_core.c` | Map ownership phase to accepted leaf owner, validate typed frame owners, classify ordinary versus exact VM scratch/shared leaves, and validate/construct the deterministic four-table VM application plan |
 
-Both sources remain target-independent C and use only public portable types.
-They do not acquire runtime registries, touch direct-mapped physical memory,
+This source remains target-independent C and uses only public portable types.
+It does not acquire runtime registries, touch direct-mapped physical memory,
 read CSRs, or mutate authoritative state.
 
 ### Target user-address-space mechanism
 
 | Path | Owned responsibility |
 | --- | --- |
-| `kernel/user_address_space_runtime.c` | Acquire authoritative runtime/process state, translate subsystem errors, serialize interrupt-sensitive operations, and own the single shared scratch lease |
-| `kernel/user_address_space_table.c` | Convert frame indices and physical addresses, access direct-mapped tables, decode/build PTEs, compute VPN slots, and operate bounded bitmaps |
-| `kernel/user_address_space_validation.c` | Perform complete private-root validation, exact shared-kernel equality, owner/reachability set equality, and accepted TTY/scratch exception checks |
-| `kernel/user_address_space_mapping.c` | Locate slots, walk leaves, look up page mappings, translate arbitrary addresses, and inventory mappings in current order |
-| `kernel/user_address_space.c` | Create and destroy private process roots and publish/clear the process root at the current boundary |
-| `kernel/user_address_space_mutation.c` | Allocate and release bootstrap user pages, including subordinate-table preparation, rollback, pruning, zeroing, and output publication |
-| `kernel/user_address_space_handoff.c` | Preflight and complete the wired handoff across address-space, frame-owner, process, and execution state |
-| `kernel/user_address_space_tty.c` | Prepare, commit, and validate the exact TTY UART mapping |
-| `kernel/user_address_space_vm_scratch.c` | Prepare and commit exact VM scratch mapping and removal |
-| `kernel/user_address_space_vm_freeze.c` | Preflight VM freeze, construct the prevalidated root, and install it |
-| `kernel/user_address_space_vm_teardown.c` | Preflight complete VM teardown and perform its prevalidated non-failing commit |
-| `kernel/user_address_space_activation.c` | Validate and activate a process root or restore the kernel root |
-| `kernel/user_address_space_internal.h` | Declare the sole private contract shared by target user-address-space modules |
+| `kernel/memory/user_address_space_runtime.c` | Acquire authoritative runtime/process state, translate subsystem errors, serialize interrupt-sensitive operations, own the single shared scratch lease, convert frame indices/physical addresses, decode PTEs, compute VPN slots, and operate bounded bitmaps |
+| `kernel/memory/user_address_space_validation.c` | Perform complete and selected private-root validation, shared-kernel equality, owner/reachability set equality, and accepted TTY/scratch exception checks |
+| `kernel/memory/user_address_space_mapping.c` | Locate slots, walk leaves, look up page mappings, translate arbitrary addresses, and inventory mappings in current order |
+| `kernel/memory/user_address_space.c` | Create and destroy private process roots, validate and activate process/kernel roots, and preflight/complete bootstrap wired handoff |
+| `kernel/memory/user_address_space_mutation.c` | Allocate and release bootstrap user pages, including subordinate-table preparation, rollback, pruning, zeroing, and output publication |
+| `kernel/memory/user_address_space_tty.c` | Prepare, commit, and validate the exact TTY UART mapping and generic privileged device MMIO mappings |
+| `kernel/memory/user_address_space_vm_scratch.c` | Prepare and commit exact VM scratch mapping and removal |
+| `kernel/memory/user_address_space_vm_freeze.c` | Preflight VM freeze/fork-clone, construct the prevalidated root, and install it |
+| `kernel/memory/user_address_space_vm_teardown.c` | Preflight complete VM teardown/exec-swap and perform prevalidated non-failing commits |
+| `kernel/memory/user_address_space_internal.h` | Declare the sole private contract and inline direct-mapped table helper shared by target user-address-space modules |
 
 ### User execution
 
@@ -186,14 +186,12 @@ The structural gate binds each public symbol to one accepted owner.
 | Owner | Public symbols |
 | --- | --- |
 | `address_space.c` | `micros_kernel_address_space_initialize`, `micros_kernel_address_space_report` |
-| `user_address_space.c` | `micros_user_address_space_create`, `micros_user_address_space_destroy` |
+| `user_address_space.c` | `micros_user_address_space_create`, `micros_user_address_space_destroy`, `micros_user_address_space_prepare_activation`, `micros_user_address_space_activate`, `micros_user_address_space_activate_kernel`, `micros_user_address_space_prepare_wired_handoff`, `micros_user_address_space_complete_wired_handoff` |
 | `user_address_space_mutation.c` | `micros_user_address_space_allocate_page`, `micros_user_address_space_release_page`, `micros_user_address_space_test_fail_after_allocations` |
 | `user_address_space_mapping.c` | `micros_user_address_space_lookup`, `micros_user_address_space_translate`, `micros_user_address_space_inventory` |
-| `user_address_space_handoff.c` | `micros_user_address_space_prepare_wired_handoff`, `micros_user_address_space_complete_wired_handoff` |
-| `user_address_space_activation.c` | `micros_user_address_space_activate`, `micros_user_address_space_activate_kernel` |
+| `user_address_space_tty.c` | `micros_user_address_space_prepare_tty_uart_mapping`, `micros_user_address_space_commit_tty_uart_mapping`, `micros_user_address_space_validate_tty_uart_mapping`, `micros_user_address_space_map_device_mmio`, `micros_user_address_space_unmap_device_mmio` |
 | `user_address_space_validation.c` | `micros_user_address_space_validate` |
-| `user_address_space_core.c` | `micros_user_address_space_leaf_owner_kind`, `micros_user_address_space_validate_frame_owner`, `micros_user_address_space_classify_managed_leaf` |
-| `user_address_space_vm_plan.c` | `micros_user_address_space_prepare_vm_table_plan` |
+| `user_address_space_core.c` | `micros_user_address_space_leaf_owner_kind`, `micros_user_address_space_validate_frame_owner`, `micros_user_address_space_classify_managed_leaf`, `micros_user_address_space_prepare_vm_table_plan` |
 | `user_execution.c` | `micros_user_execution_prepare`, `micros_user_execution_preflight_post_handoff`, `micros_user_execution_commit_post_handoff_prevalidated`, `micros_user_execution_inspect`, `micros_user_execution_detach`, `micros_user_execution_test_stack_bounds` |
 | `user_execution_validation.c` | `micros_user_execution_validate_return`, `micros_user_execution_validate_context` |
 | `user_execution_trap.c` | `micros_user_execution_capture_trap`, `micros_user_execution_store_context`, `micros_user_execution_install_return_frame` |

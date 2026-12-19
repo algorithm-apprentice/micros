@@ -173,9 +173,18 @@ void micros_user_address_space_test_set_allocation_limit(
 );
 #endif
 
-struct micros_user_address_space_page_table *
+static inline struct micros_user_address_space_page_table *
 micros_user_address_space_table_at(
     uint64_t physical_address
+)
+{
+    return (struct micros_user_address_space_page_table *)micros_phys_to_virt(physical_address);
+}
+
+bool micros_user_address_space_bytes_equal(
+    const void *left,
+    const void *right,
+    size_t size
 );
 
 void micros_user_address_space_clear_page(

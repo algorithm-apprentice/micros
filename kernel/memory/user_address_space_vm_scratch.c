@@ -1,4 +1,5 @@
 #include "kernel/memory/user_address_space_internal.h"
+#include "lib/runtime/memory.h"
 
 #include "arch/riscv64/mmu.h"
 #include "kernel/smp/smp_runtime.h"
@@ -9,23 +10,12 @@
 
 static void clear_bytes(void *storage, size_t size)
 {
-    uint8_t *bytes = storage;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        bytes[index] = 0;
-    }
+    (void)micros_runtime_memset(storage, 0, size);
 }
 
 static void copy_bytes(void *destination, const void *source, size_t size)
 {
-    uint8_t *output = destination;
-    const uint8_t *input = source;
-    size_t index;
-
-    for (index = 0; index < size; ++index) {
-        output[index] = input[index];
-    }
+    (void)micros_runtime_memcpy(destination, source, size);
 }
 
 static struct micros_user_address_space_page_table *table_at(
