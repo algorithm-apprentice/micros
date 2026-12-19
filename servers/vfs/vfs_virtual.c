@@ -1,7 +1,37 @@
 #include "servers/vfs/vfs_virtual_internal.h"
 
 static char vfs_virtual_text_buf[VFS_VIRTUAL_TEXT_CAP];
+static const struct micros_vfs_state *vfs_virtual_cached_state;
+static const struct vfs_open_file *vfs_virtual_cached_owner;
+static size_t vfs_virtual_cached_len;
+static uint8_t vfs_virtual_cached_subkind;
+static uint16_t vfs_virtual_cached_special;
+static endpoint_t vfs_virtual_cached_proc_ep;
 union vfs_virtual_snap_scratch vfs_net_snap_scratch;
+
+static void vfs_virtual_cache_invalidate(void)
+{
+    vfs_virtual_cached_state = NULL;
+    vfs_virtual_cached_owner = NULL;
+    vfs_virtual_cached_len = 0U;
+    vfs_virtual_cached_subkind = 0U;
+    vfs_virtual_cached_special = 0U;
+    vfs_virtual_cached_proc_ep = 0U;
+}
+
+static bool vfs_virtual_cache_matches(
+    const struct micros_vfs_state *state,
+    const struct vfs_open_file *file,
+    uint16_t sp,
+    endpoint_t ep
+)
+{
+    return vfs_virtual_cached_owner == file
+        && vfs_virtual_cached_state == state
+        && vfs_virtual_cached_subkind == file->virt_subkind
+        && vfs_virtual_cached_special == sp
+        && vfs_virtual_cached_proc_ep == ep;
+}
 
 void vfs_virtual_release(
     struct micros_vfs_state *state,
@@ -9,6 +39,9 @@ void vfs_virtual_release(
     const struct vfs_open_file *closing
 )
 {
+    if (slot_ptr != NULL && vfs_virtual_cached_owner == slot_ptr) {
+        vfs_virtual_cache_invalidate();
+    }
     vfs_proc_sys_perf_release_slot(slot_ptr);
     if (closing != NULL && vfs_blk_open_file_is_blkdev(closing)) {
         vfs_blk_on_close(state, closing->virt_subkind, closing->special);
@@ -2076,6 +2109,7 @@ void vfs_virtual_path_metadata(
                 && vp.special != VFS_VIRT_PROC_SYS_KERNEL_DIR
                 && vp.special != VFS_VIRT_PROC_SYS_VM_DIR)
         ) {
+            vfs_virtual_cache_invalidate();
             action->transferred_count = (uint64_t)vfs_proc_sys_format_file(
                 state, process_slot, vp.virt_subkind, vp.special, vp.proc_endpoint, io,
                 vfs_virtual_text_buf, sizeof(vfs_virtual_text_buf)
@@ -2118,10 +2152,15 @@ void vfs_virtual_fstat(
         return;
     }
     if (file->kind == VFS_OBJECT_VIRTUAL && !vfs_virtual_open_file_is_dir(file)) {
-        action->transferred_count = (uint64_t)vfs_proc_sys_format_file(
-            state, process_slot, file->virt_subkind, sp, ep, io,
-            vfs_virtual_text_buf, sizeof(vfs_virtual_text_buf)
-        );
+        if (vfs_virtual_cache_matches(state, file, sp, ep)) {
+            action->transferred_count = (uint64_t)vfs_virtual_cached_len;
+        } else {
+            vfs_virtual_cache_invalidate();
+            action->transferred_count = (uint64_t)vfs_proc_sys_format_file(
+                state, process_slot, file->virt_subkind, sp, ep, io,
+                vfs_virtual_text_buf, sizeof(vfs_virtual_text_buf)
+            );
+        }
     }
 }
 
@@ -2243,10 +2282,15 @@ enum micros_vfs_result vfs_virtual_seek(
         uint16_t sp = file->virt_subkind == VFS_VIRT_SUB_NONE ? file->special : 0;
         endpoint_t ep = file->virt_subkind != VFS_VIRT_SUB_NONE ? file->proc_endpoint : 0;
 
-        base = (int64_t)vfs_proc_sys_format_file(
-            state, process_slot, file->virt_subkind, sp, ep, io,
-            vfs_virtual_text_buf, sizeof(vfs_virtual_text_buf)
-        );
+        if (vfs_virtual_cache_matches(state, file, sp, ep)) {
+            base = (int64_t)vfs_virtual_cached_len;
+        } else {
+            vfs_virtual_cache_invalidate();
+            base = (int64_t)vfs_proc_sys_format_file(
+                state, process_slot, file->virt_subkind, sp, ep, io,
+                vfs_virtual_text_buf, sizeof(vfs_virtual_text_buf)
+            );
+        }
         break;
     }
     default: return VFS_RESULT_MALFORMED;
@@ -2758,10 +2802,20 @@ static enum vfs_core_error handle_virtual_file_read(
         action->position = open_file->position;
         return VFS_CORE_OK;
     }
-    len = vfs_proc_sys_format_file(
-        state, process_slot, open_file->virt_subkind, sp, ep, io,
-        vfs_virtual_text_buf, sizeof(vfs_virtual_text_buf)
-    );
+    if (open_file->position > 0U && vfs_virtual_cache_matches(state, open_file, sp, ep)) {
+        len = vfs_virtual_cached_len;
+    } else {
+        len = vfs_proc_sys_format_file(
+            state, process_slot, open_file->virt_subkind, sp, ep, io,
+            vfs_virtual_text_buf, sizeof(vfs_virtual_text_buf)
+        );
+        vfs_virtual_cached_state = state;
+        vfs_virtual_cached_owner = open_file;
+        vfs_virtual_cached_len = len;
+        vfs_virtual_cached_subkind = open_file->virt_subkind;
+        vfs_virtual_cached_special = sp;
+        vfs_virtual_cached_proc_ep = ep;
+    }
     if (open_file->position < (uint64_t)len) {
         size_t avail = len - (size_t)open_file->position;
 

@@ -587,6 +587,76 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
         CHECK(strstr(txt, "order_violations 0\n") != NULL);
         CHECK(strstr(txt, "rq2\t5\t88\t") != NULL);
     }
+    /* 4c-bis. Chunked 512-byte BUFSIZ reads of /proc/lockstat must not tear when live
+     * counters grow across a power of 10 between sequential read() calls. */
+    {
+        struct micros_lockstat_snapshot saved_ls = g_mock_ls;
+        const char *path = "/proc/lockstat";
+        struct vfs_request oreq = vfs_core_test_request(&vfs, VFS_MESSAGE_OPEN);
+        struct vfs_result_action oact = {0};
+        grant_t g = vfs_test_fixture_add_application_grant(
+            &vfs.fixture, vfs.application_endpoint, GRANT_PERMISSION_READ,
+            (const uint8_t *)path, strlen(path) + 1U
+        );
+        CHECK(g != GRANT_NONE);
+        for (uint32_t d = 1U; d < LOCK_DOMAIN_COUNT; ++d) {
+            g_mock_ls.locks[d].acquisitions = 999999U;
+            g_mock_ls.locks[d].contentions = 99999U;
+            g_mock_ls.locks[d].max_spins = 9999U;
+        }
+        g_mock_ls.bkl_bypass_syscalls = 999999U;
+        g_mock_ls.bkl_bypass_timers = 99999U;
+        g_mock_ls.bkl_bypass_futex_wakes = 99999U;
+        g_mock_ls.bkl_bypass_grants = 999999U;
+        g_mock_ls.bkl_bypass_ipc = 999999U;
+        g_mock_ls.affinity_migrations = 99U;
+        g_mock_ls.steal_successes = 9999U;
+        g_mock_ls.order_violations = 0U;
+
+        oreq.source = vfs.application_endpoint;
+        oreq.grant = g;
+        oreq.path_length = (uint32_t)(strlen(path) + 1U);
+        oreq.open_flags = VFS_OPEN_READ;
+        CHECK(vfs_handle_request(&vfs.state, &oreq, &vfs.fixture.io, &oact) == VFS_CORE_OK);
+        CHECK(oact.result == VFS_RESULT_OK);
+
+        uint8_t combined[1024];
+        size_t total = 0U;
+        memset(combined, 0, sizeof(combined));
+        for (int chunk = 0; chunk < 4; ++chunk) {
+            uint8_t cbuf[512];
+            memset(cbuf, 0, sizeof(cbuf));
+            grant_t rg = vfs_test_fixture_add_application_grant(
+                &vfs.fixture, vfs.application_endpoint, GRANT_PERMISSION_WRITE,
+                cbuf, sizeof(cbuf)
+            );
+            struct vfs_request rreq = vfs_core_test_request(&vfs, VFS_MESSAGE_READ);
+            struct vfs_result_action ract = {0};
+            rreq.source = vfs.application_endpoint;
+            rreq.descriptor = oact.descriptor;
+            rreq.grant = rg;
+            rreq.count = sizeof(cbuf);
+            CHECK(vfs_handle_request(&vfs.state, &rreq, &vfs.fixture.io, &ract) == VFS_CORE_OK);
+            CHECK(ract.result == VFS_RESULT_OK);
+            if (ract.transferred_count == 0U) {
+                break;
+            }
+            uint8_t *gbytes = vfs_test_fixture_application_bytes(&vfs.fixture, rg);
+            CHECK(gbytes != NULL && total + (size_t)ract.transferred_count < sizeof(combined));
+            memcpy(combined + total, gbytes, (size_t)ract.transferred_count);
+            total += (size_t)ract.transferred_count;
+            /* Grow counters across powers of 10 between read #1 and read #2. */
+            if (chunk == 0) {
+                g_mock_ls.locks[LOCK_DOMAIN_IPC].acquisitions = 10000000U;
+                g_mock_ls.locks[LOCK_DOMAIN_MM].max_spins = 123456U;
+            }
+        }
+        combined[total] = '\0';
+        CHECK(total > 512U);
+        CHECK(strstr((const char *)combined, "\naffinity_migrations 99\n") != NULL);
+        CHECK(strstr((const char *)combined, "\norder_violations 0\n") != NULL);
+        g_mock_ls = saved_ls;
+    }
 
     /* 4d. PM MICROS_PM_MESSAGE_AFFINITY: GET, SET, privilege & PID-ns isolation */
     static struct pm_table table;
