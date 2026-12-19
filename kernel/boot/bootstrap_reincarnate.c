@@ -65,7 +65,7 @@ static bool any_foreign_thread_has_staged_source(
         const struct micros_thread *t = &objects->threads[i];
 
         if (
-            t->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            t->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || (t->owner.slot == owner.slot && t->owner.generation == owner.generation)
         ) {
             continue;
@@ -99,7 +99,7 @@ static void release_staged_inbound_on_dying_service(
             struct micros_thread *caller = &objects->threads[i];
 
             if (
-                caller->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                caller->slot_state == KERNEL_OBJECT_SLOT_LIVE
                 && caller->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_STAGED
                 && caller->ipc_request_receiver.slot == service_thread_handle.slot
                 && caller->ipc_request_receiver.generation == service_thread_handle.generation
@@ -142,7 +142,7 @@ static bool restore_service_writable_memory(
         if ((seg->flags & MICROS_BOOTSTRAP_IMAGE_WRITE) == 0U) {
             continue;
         }
-        for (uint64_t offset = 0U; offset < seg->memory_size; offset += MICROS_SV39_PAGE_SIZE) {
+        for (uint64_t offset = 0U; offset < seg->memory_size; offset += SV39_PAGE_SIZE) {
             uint64_t pa = 0U;
             uint32_t perms = 0U;
 
@@ -150,16 +150,16 @@ static bool restore_service_writable_memory(
                 micros_user_address_space_lookup(
                     lookup_process, seg->virtual_address + offset, &pa, &perms
                 ) != MICROS_USER_ADDRESS_SPACE_OK
-                || (perms & MICROS_SV39_PERMISSION_WRITE) == 0U
+                || (perms & SV39_PERMISSION_WRITE) == 0U
             ) {
                 return false;
             }
-            bootstrap_runtime_clear_bytes(micros_phys_to_virt(pa), MICROS_SV39_PAGE_SIZE);
+            bootstrap_runtime_clear_bytes(micros_phys_to_virt(pa), SV39_PAGE_SIZE);
             if (offset < seg->file_size) {
                 uint64_t remaining = seg->file_size - offset;
-                size_t copy_size = remaining < MICROS_SV39_PAGE_SIZE
+                size_t copy_size = remaining < SV39_PAGE_SIZE
                     ? (size_t)remaining
-                    : MICROS_SV39_PAGE_SIZE;
+                    : SV39_PAGE_SIZE;
 
                 bootstrap_runtime_copy_bytes(
                     micros_phys_to_virt(pa),
@@ -172,18 +172,18 @@ static bool restore_service_writable_memory(
 
     /* 2. Zero every user stack page. */
     for (uint16_t page = 0U; page < record->entry->stack_page_count; ++page) {
-        uint64_t va = MICROS_USER_STACK_TOP - ((uint64_t)page + 1U) * MICROS_SV39_PAGE_SIZE;
+        uint64_t va = MICROS_USER_STACK_TOP - ((uint64_t)page + 1U) * SV39_PAGE_SIZE;
         uint64_t pa = 0U;
         uint32_t perms = 0U;
 
         if (
             micros_user_address_space_lookup(lookup_process, va, &pa, &perms)
                 != MICROS_USER_ADDRESS_SPACE_OK
-            || (perms & MICROS_SV39_PERMISSION_WRITE) == 0U
+            || (perms & SV39_PERMISSION_WRITE) == 0U
         ) {
             return false;
         }
-        bootstrap_runtime_clear_bytes(micros_phys_to_virt(pa), MICROS_SV39_PAGE_SIZE);
+        bootstrap_runtime_clear_bytes(micros_phys_to_virt(pa), SV39_PAGE_SIZE);
     }
 
     /* 3. Patch fresh micros_bootstrap_service_config with rotated endpoint & reincarnated flag. */
@@ -218,7 +218,7 @@ static bool restore_service_writable_memory(
         (runtime->bootstrap_state.manifest.entries[binding->manifest_index].role_flags
             & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
     ) {
-        micros_platform_pack_console_config(
+        platform_pack_console_config(
             &micros_platform_info()->uart,
             &config.reserved[1],
             &config.reserved[2]
@@ -232,9 +232,9 @@ static bool restore_service_writable_memory(
         size_t copied = 0U;
 
         while (remaining > 0U) {
-            uint64_t page_va = cursor & ~(uint64_t)(MICROS_SV39_PAGE_SIZE - 1U);
+            uint64_t page_va = cursor & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
             uint64_t page_off = cursor - page_va;
-            size_t chunk = (size_t)(MICROS_SV39_PAGE_SIZE - page_off);
+            size_t chunk = (size_t)(SV39_PAGE_SIZE - page_off);
             uint64_t pa = 0U;
             uint32_t perms = 0U;
 
@@ -244,7 +244,7 @@ static bool restore_service_writable_memory(
             if (
                 micros_user_address_space_lookup(lookup_process, page_va, &pa, &perms)
                     != MICROS_USER_ADDRESS_SPACE_OK
-                || (perms & MICROS_SV39_PERMISSION_WRITE) == 0U
+                || (perms & SV39_PERMISSION_WRITE) == 0U
             ) {
                 return false;
             }
@@ -290,28 +290,28 @@ bool micros_bootstrap_runtime_teardown_faulted_core_service(
 
     /* Immediately detach PLIC IRQ routes, quiesce/unmap any user MMIO/DMA, and reset
      * sched_control / tty_handoff state so hardware and scheduling are never stranded. */
-    (void)micros_irq_runtime_detach_endpoint(old_endpoint);
-    micros_device_runtime_detach_endpoint(old_endpoint);
+    (void)irq_runtime_detach_endpoint(old_endpoint);
+    device_runtime_detach_endpoint(old_endpoint);
     if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
         sched_control_runtime_force_detach_endpoint(objects, registry, old_endpoint);
     }
     if (profile_id == MICROS_PRIVILEGE_PROFILE_TTY) {
-        micros_diagnostic_control_reset_reader();
+        diagnostic_control_reset_reader();
         tty_handoff_runtime_prepare_reincarnate();
     }
 
     /* Close old_endpoint immediately under GRANT -> IPC -> RQ to wake blocked callers (VFS/RS)
      * with DEAD_ENDPOINT and prevent cross-service PM -> VFS -> NET/SCHED -> PM deadlocks. */
     rq_mask = micros_smp_online_slot_mask();
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_rq_lock_mask(rq_mask);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+    smp_rq_lock_mask(rq_mask);
 
     thread = &objects->threads[thread_handle.slot];
     if (
         registry->endpoints[proc_handle.slot].state == MICROS_ENDPOINT_STATE_ACTIVE
         && registry->endpoints[proc_handle.slot].value == old_endpoint
-        && thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && thread->generation == thread_handle.generation
         && (thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0U
         && !thread->ready_linked
@@ -333,12 +333,12 @@ bool micros_bootstrap_runtime_teardown_faulted_core_service(
         );
     }
 
-    micros_smp_rq_unlock_mask(rq_mask);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+    smp_rq_unlock_mask(rq_mask);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
 
     if (closed && current_hart != NULL) {
-        micros_smp_kick_all_other_harts(current_hart);
+        smp_kick_all_other_harts(current_hart);
     }
     return closed;
 }
@@ -397,16 +397,16 @@ void micros_bootstrap_runtime_teardown_faulted_core_endpoint(
         ) {
             return;
         }
-        if (!micros_smp_is_active()) {
+        if (!smp_is_active()) {
             return;
         }
         if (current_hart != NULL) {
-            micros_smp_kick_all_other_harts(current_hart);
+            smp_kick_all_other_harts(current_hart);
         }
-        micros_smp_kernel_lock_release();
+        smp_kernel_lock_release();
         for (volatile int spin = 0; spin < 32; ++spin) {
         }
-        micros_smp_kernel_lock_acquire();
+        smp_kernel_lock_acquire();
     }
 }
 
@@ -428,8 +428,8 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     struct micros_process_handle new_proc;
     struct micros_thread_handle new_thread;
     micros_endpoint_t new_endpoint = MICROS_ENDPOINT_NONE;
-    struct micros_smp_quiesce_set qset;
-    enum micros_smp_quiesce_result qres = MICROS_SMP_QUIESCE_NOT_NEEDED;
+    struct smp_quiesce_set qset;
+    enum smp_quiesce_result qres = SMP_QUIESCE_NOT_NEEDED;
     struct micros_grant_cancel_plan grant_plan;
     uint64_t rq_mask;
     uint64_t saved_sstatus;
@@ -495,16 +495,16 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
         && proc->endpoint_lifecycle_consumed
     );
     if (
-        proc->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        proc->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || proc->generation != old_proc.generation
         || (!already_closed
             && (proc->primary_endpoint != old_endpoint
                 || proc->privilege_profile != profile_id))
         || proc->live_thread_count != 1U
-        || thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || thread->generation != old_thread.generation
         || !thread->scheduler_assigned
-        || thread->scheduler_hart.slot >= MICROS_HART_CAPACITY
+        || thread->scheduler_hart.slot >= HART_CAPACITY
     ) {
         return MICROS_SYSCALL_ABI_STATE;
     }
@@ -523,10 +523,10 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
 
     if (!already_closed) {
         /* Step 1: Quiesce the live core service across all online harts (KERNEL only held). */
-        qres = micros_smp_quiesce_endpoint_all(
+        qres = smp_quiesce_endpoint_all(
             objects, registry, old_endpoint, current_hart, &qset
         );
-        if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
+        if (qres == SMP_QUIESCE_TIMEOUT) {
             return MICROS_SYSCALL_ABI_WOULD_BLOCK;
         }
 
@@ -537,9 +537,9 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
             bool ready_to_close = false;
 
             for (unsigned attempt = 0U; attempt < 64U; ++attempt) {
-                micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-                micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-                micros_smp_rq_lock_mask(rq_mask);
+                smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+                smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+                smp_rq_lock_mask(rq_mask);
                 if (
                     registry->endpoints[old_proc.slot].state == MICROS_ENDPOINT_STATE_FREE
                     && proc->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
@@ -557,20 +557,20 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
                     ready_to_close = true;
                     break;
                 }
-                micros_smp_rq_unlock_mask(rq_mask);
-                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-                if (!micros_smp_is_active()) {
+                smp_rq_unlock_mask(rq_mask);
+                smp_domain_lock_release(LOCK_DOMAIN_IPC);
+                smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+                if (!smp_is_active()) {
                     break;
                 }
-                micros_smp_kernel_lock_release();
+                smp_kernel_lock_release();
                 for (volatile int spin = 0; spin < 32; ++spin) {
                 }
-                micros_smp_kernel_lock_acquire();
+                smp_kernel_lock_acquire();
             }
             if (!ready_to_close) {
-                if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-                    micros_smp_unquiesce_set(objects, &qset, current_hart);
+                if (qres == SMP_QUIESCE_ACTIVE) {
+                    smp_unquiesce_set(objects, &qset, current_hart);
                 }
                 return MICROS_SYSCALL_ABI_WOULD_BLOCK;
             }
@@ -582,13 +582,13 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
                 if (
                     scheduler_core_queue_dequeue(
                         objects, &objects->harts[thread->scheduler_hart.slot], old_thread
-                    ) != MICROS_KERNEL_OBJECT_OK
+                    ) != KERNEL_OBJECT_OK
                 ) {
-                    micros_smp_rq_unlock_mask(rq_mask);
-                    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-                    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-                    if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-                        micros_smp_unquiesce_set(objects, &qset, current_hart);
+                    smp_rq_unlock_mask(rq_mask);
+                    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+                    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+                    if (qres == SMP_QUIESCE_ACTIVE) {
+                        smp_unquiesce_set(objects, &qset, current_hart);
                     }
                     return MICROS_SYSCALL_ABI_STATE;
                 }
@@ -608,43 +608,43 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
                     && micros_grant_ext_runtime_close_endpoint(old_endpoint)
                 );
 
-                micros_smp_rq_unlock_mask(rq_mask);
-                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+                smp_rq_unlock_mask(rq_mask);
+                smp_domain_lock_release(LOCK_DOMAIN_IPC);
+                smp_domain_lock_release(LOCK_DOMAIN_GRANT);
                 if (!close_ok) {
-                    if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-                        micros_smp_unquiesce_set(objects, &qset, current_hart);
+                    if (qres == SMP_QUIESCE_ACTIVE) {
+                        smp_unquiesce_set(objects, &qset, current_hart);
                     }
                     return MICROS_SYSCALL_ABI_STATE;
                 }
             }
         } else {
-            micros_smp_rq_unlock_mask(rq_mask);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+            smp_rq_unlock_mask(rq_mask);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         }
     } else {
         /* Faulted core service was already closed in trap handler; confirm it is off all harts. */
-        micros_smp_rq_lock_mask(rq_mask);
+        smp_rq_lock_mask(rq_mask);
         if (
             scheduler_core_thread_is_current(objects, old_thread)
             || thread->ready_linked
             || (thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) == 0U
         ) {
-            micros_smp_rq_unlock_mask(rq_mask);
+            smp_rq_unlock_mask(rq_mask);
             return MICROS_SYSCALL_ABI_WOULD_BLOCK;
         }
-        micros_smp_rq_unlock_mask(rq_mask);
+        smp_rq_unlock_mask(rq_mask);
     }
 
     /* Step 3: Idempotently detach PLIC IRQ routes, user MMIO/DMA, scheduler and TTY state. */
-    (void)micros_irq_runtime_detach_endpoint(old_endpoint);
-    micros_device_runtime_detach_endpoint(old_endpoint);
+    (void)irq_runtime_detach_endpoint(old_endpoint);
+    device_runtime_detach_endpoint(old_endpoint);
     if (profile_id == MICROS_PRIVILEGE_PROFILE_SCHED) {
         sched_control_runtime_force_detach_endpoint(objects, registry, old_endpoint);
     }
     if (profile_id == MICROS_PRIVILEGE_PROFILE_TTY) {
-        micros_diagnostic_control_reset_reader();
+        diagnostic_control_reset_reader();
         tty_handoff_runtime_prepare_reincarnate();
     }
 
@@ -653,35 +653,35 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
      * atomically rotate frame ownership, process/thread generations, initial context, active
      * endpoint, clear any queued/claimed fault entry, and enqueue runnable. */
     saved_sstatus =
-        (thread->user_context.sstatus & ~(uint64_t)MICROS_RISCV_SSTATUS_SPP)
-        | MICROS_RISCV_SSTATUS_SPIE;
+        (thread->user_context.sstatus & ~(uint64_t)RISCV_SSTATUS_SPP)
+        | RISCV_SSTATUS_SPIE;
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     if (!restore_service_writable_memory(runtime, binding_index, old_proc, new_endpoint)) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
-        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-            micros_smp_unquiesce_set(objects, &qset, current_hart);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        if (qres == SMP_QUIESCE_ACTIVE) {
+            smp_unquiesce_set(objects, &qset, current_hart);
         }
         return MICROS_SYSCALL_ABI_STATE;
     }
     /* Publish restored writable pages and I-cache coherency before making new_thread runnable. */
-    micros_riscv_publish_page_table_mm_locked();
-    micros_riscv_publish_instructions_mm_locked();
+    riscv_publish_page_table_mm_locked();
+    riscv_publish_instructions_mm_locked();
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_rq_lock_mask(rq_mask);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+    smp_rq_lock_mask(rq_mask);
 
     if (
-        micros_frame_ownership_runtime_rotate_process_generation(old_proc, new_proc.generation)
-            != MICROS_FRAME_OWNERSHIP_OK
+        frame_ownership_runtime_rotate_process_generation(old_proc, new_proc.generation)
+            != FRAME_OWNERSHIP_OK
     ) {
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
-        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-            micros_smp_unquiesce_set(objects, &qset, current_hart);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
+        if (qres == SMP_QUIESCE_ACTIVE) {
+            smp_unquiesce_set(objects, &qset, current_hart);
         }
         return MICROS_SYSCALL_ABI_STATE;
     }
@@ -740,22 +740,22 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
 
     /* Remove any queued or claimed fault record and old quiesce state before enqueueing. */
     vm_handoff_remove_pm_fault_slot(vm, new_proc.slot);
-    micros_smp_clear_quiesced_thread(old_thread);
+    smp_clear_quiesced_thread(old_thread);
 
     /* Enqueue reincarnated core service runnable on its assigned hart. */
     target_hart = &objects->harts[thread->scheduler_hart.slot];
     scheduler_core_queue_enqueue_tail_prevalidated(objects, target_hart, new_thread);
 
-    micros_smp_rq_unlock_mask(rq_mask);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_rq_unlock_mask(rq_mask);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
 
     /* Step 6: Release process quiesce lock and kick harts to run the new incarnation. */
-    if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-        micros_smp_unquiesce_set(objects, &qset, current_hart);
+    if (qres == SMP_QUIESCE_ACTIVE) {
+        smp_unquiesce_set(objects, &qset, current_hart);
     }
-    micros_smp_notify_runnable_thread(objects, new_thread, current_hart);
+    smp_notify_runnable_thread(objects, new_thread, current_hart);
     *new_endpoint_out = new_endpoint;
     return MICROS_SYSCALL_ABI_OK;
 }

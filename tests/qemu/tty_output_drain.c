@@ -56,8 +56,8 @@ static bool drain_state_is_valid(
         && tty_service_validate_metadata(service) == TTY_SERVICE_OK
         && tty_uart_validate_metadata(uart, &service->terminal) == TTY_UART_OK
         && (uintptr_t)diagnostic % _Alignof(struct micros_tty_diagnostic) == 0
-        && diagnostic->initialized && diagnostic->previous < MICROS_DIAGNOSTIC_RING_CAPACITY
-        && diagnostic->length < MICROS_DIAGNOSTIC_RING_CAPACITY && diagnostic->offset <= diagnostic->length;
+        && diagnostic->initialized && diagnostic->previous < DIAGNOSTIC_RING_CAPACITY
+        && diagnostic->length < DIAGNOSTIC_RING_CAPACITY && diagnostic->offset <= diagnostic->length;
 }
 
 static bool drain_requests_are_resolved(const struct tty_service_state *service)

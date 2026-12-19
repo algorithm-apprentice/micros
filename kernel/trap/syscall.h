@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_SYSCALL_H
-#define MICROS_KERNEL_SYSCALL_H
+#ifndef KERNEL_SYSCALL_H
+#define KERNEL_SYSCALL_H
 
 #include "micros/kernel_objects.h"
 #include "micros/syscall_abi.h"

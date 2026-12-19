@@ -365,7 +365,7 @@ static bool test_exec_load_rollback_and_commit(
     size_t executable_size = vm_core_test_build_elf(context, 1, 1, 1);
     size_t request_size = vm_core_test_build_request(context);
     uint64_t final_token = UINT64_C(0x9902);
-    uint8_t scratch[MICROS_FRAME_SIZE];
+    uint8_t scratch[FRAME_SIZE];
     size_t index;
 
     /* 1. Reject EXEC_LOAD for unknown old_load_token. */

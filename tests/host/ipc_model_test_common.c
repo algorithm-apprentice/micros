@@ -77,7 +77,7 @@ bool ipc_model_thread_is_held_clear(
     static const struct micros_ipc_message zero_message;
 
     return (
-        thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && thread->scheduler_assigned
         && thread->runtime_flags == MICROS_THREAD_RTS_INACTIVE
         && !thread->ready_linked

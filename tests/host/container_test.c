@@ -925,10 +925,10 @@ static bool test_pm_namespaces_and_cgroups(void)
               == PM_MODEL_OK && cnt == 6U);
 
         /* System snapshot (ps -e) inside pid_ns 1 hides kernel/bootstrap services and host! */
-        struct micros_kernel_system_snapshot ksnap;
+        struct kernel_system_snapshot ksnap;
         memset(&ksnap, 0, sizeof(ksnap));
-        ksnap.version = MICROS_KERNEL_SYSTEM_SNAPSHOT_VERSION;
-        ksnap.size = MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE;
+        ksnap.version = KERNEL_SYSTEM_SNAPSHOT_VERSION;
+        ksnap.size = KERNEL_SYSTEM_SNAPSHOT_SIZE;
         ksnap.record_count = 1U;
         ksnap.records[0].privilege_profile = MICROS_PRIVILEGE_PROFILE_PM;
         ksnap.records[0].endpoint = bindings.self;

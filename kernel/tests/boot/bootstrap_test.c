@@ -61,7 +61,7 @@ static const struct micros_privilege_profile profiles[] = {
             MICROS_PRIVILEGE_OPERATION_RECEIVE
             | MICROS_PRIVILEGE_OPERATION_REPLY,
         .kernel_operations =
-            MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL,
+            KERNEL_OPERATION_BOOTSTRAP_CONTROL,
     },
     {
         .id = 2,
@@ -143,7 +143,7 @@ static _Noreturn void test_failure(
     const char *reason
 )
 {
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         hart == NULL ? 0 : hart->hardware_id,
         reason,
         frame
@@ -176,7 +176,7 @@ static bool copy_user_bytes(
                 &contiguous
             ) != MICROS_USER_ADDRESS_SPACE_OK
             || (
-                permissions & MICROS_SV39_PERMISSION_READ
+                permissions & SV39_PERMISSION_READ
             ) == 0
             || contiguous == 0
         ) {
@@ -354,11 +354,11 @@ _Noreturn void micros_bootstrap_test_handle_trap(
         || state->controller_endpoint != 0
         || micros_bootstrap_runtime_validate()
             != MICROS_BOOTSTRAP_OK
-        || micros_hart_current_thread(
-            micros_kernel_object_runtime_registry(),
-            micros_kernel_object_runtime_boot_hart_handle(),
+        || hart_current_thread(
+            kernel_object_runtime_registry(),
+            kernel_object_runtime_boot_hart_handle(),
             &current
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         test_failure(hart, frame, "bootstrap-test-state");
     }
@@ -377,22 +377,22 @@ _Noreturn void micros_bootstrap_test_handle_trap(
         || current.generation != last->thread.generation
         || micros_endpoint_resolve_internal(
             registry,
-            micros_kernel_object_runtime_registry(),
+            kernel_object_runtime_registry(),
             launcher->endpoint,
             &endpoint
         ) != MICROS_ENDPOINT_OK
         || endpoint->state != MICROS_ENDPOINT_STATE_SOURCE_ONLY
         || micros_endpoint_resolve_active(
             registry,
-            micros_kernel_object_runtime_registry(),
+            kernel_object_runtime_registry(),
             launcher->endpoint,
             &endpoint
         ) != MICROS_ENDPOINT_ERROR_CLOSING
         || micros_thread_resolve(
-            micros_kernel_object_runtime_registry(),
+            kernel_object_runtime_registry(),
             launcher->thread,
             &launcher_thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || launcher_thread->scheduler_assigned
         || launcher_thread->runtime_flags
             != MICROS_THREAD_RTS_INACTIVE

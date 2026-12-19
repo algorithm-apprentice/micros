@@ -32,7 +32,7 @@ static _Noreturn void panic_bootstrap_syscall(
     const char *reason
 )
 {
-    MICROS_TRAP_PANIC(hart == NULL ? 0U : hart->hardware_id, reason, frame);
+    TRAP_PANIC(hart == NULL ? 0U : hart->hardware_id, reason, frame);
 }
 
 _Noreturn void bootstrap_syscall_fail_active_bootstrap(
@@ -132,7 +132,7 @@ static bool controller_is_authorized(
         && context->process.generation == state->controller_process.generation
         && context->current.slot == state->controller_thread.slot
         && context->current.generation == state->controller_thread.generation
-        && micros_process_resolve(objects, context->process, &process) == MICROS_KERNEL_OBJECT_OK
+        && micros_process_resolve(objects, context->process, &process) == KERNEL_OBJECT_OK
         && process->primary_endpoint == state->controller_endpoint
         && micros_endpoint_resolve_active(registry, objects, state->controller_endpoint, &endpoint)
             == MICROS_ENDPOINT_OK
@@ -141,7 +141,7 @@ static bool controller_is_authorized(
         && micros_privilege_profile_resolve(
             registry, (uint8_t)process->privilege_profile, &profile
         ) == MICROS_ENDPOINT_OK
-        && (profile->kernel_operations & MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL) != 0U
+        && (profile->kernel_operations & KERNEL_OPERATION_BOOTSTRAP_CONTROL) != 0U
     );
 }
 
@@ -174,7 +174,7 @@ bool bootstrap_syscall_role_gate_ready(
                 tty->process, tty->root_physical_address, true
             ) == MICROS_USER_ADDRESS_SPACE_OK
             && uart_console_handoff_is_active()
-            && micros_plic_validate(MICROS_PLIC_ENABLED)
+            && plic_validate(PLIC_ENABLED)
             && riscv_external_interrupt_is_enabled()
         );
     }
@@ -190,12 +190,12 @@ bool bootstrap_syscall_root_is_owned(
     const struct micros_bootstrap_binding *binding
 )
 {
-    const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
-    struct micros_frame_owner owner;
+    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    struct frame_owner owner;
 
     return binding != NULL && ownership != NULL
-        && micros_frame_ownership_lookup(ownership, binding->root, &owner) == MICROS_FRAME_OWNERSHIP_OK
-        && owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
+        && frame_ownership_lookup(ownership, binding->root, &owner) == FRAME_OWNERSHIP_OK
+        && owner.kind == FRAME_OWNER_PROCESS_PAGE_TABLE
         && owner.slot == binding->process.slot
         && owner.generation == binding->process.generation;
 }
@@ -287,7 +287,7 @@ static enum micros_ipc_error reply_ready_with_guard(
         ) != MICROS_USER_EXECUTION_OK
         || micros_scheduler_begin_current_ipc(
             context->objects, context->hart, guard
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         bootstrap_syscall_fail_active_bootstrap(
             hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
@@ -300,7 +300,7 @@ static enum micros_ipc_error reply_ready_with_guard(
     );
     if (ipc_error != MICROS_IPC_OK) {
         if (micros_scheduler_rollback_current_ipc(context->objects, guard)
-            != MICROS_KERNEL_OBJECT_OK) {
+            != KERNEL_OBJECT_OK) {
             bootstrap_syscall_fail_active_bootstrap(
                 hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
                 request->service_id, request->endpoint
@@ -356,14 +356,14 @@ static enum micros_syscall_return handle_accept_ready(
     }
     if (
         micros_thread_resolve(context->objects, context->current, &thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || thread->runtime_flags != 0U
         || thread->ipc_delivery_pending
         || micros_ipc_stage_no_message_completion(
             registry, context->objects, context->current, MICROS_IPC_OK
         ) != MICROS_IPC_OK
         || micros_scheduler_commit_current_ipc(context->objects, &guard)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
     ) {
         bootstrap_syscall_fail_active_bootstrap(
             hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
@@ -427,7 +427,7 @@ static enum micros_syscall_return handle_complete(
         }
     }
     if (micros_scheduler_preflight_current_ipc(context->objects, context->hart)
-        != MICROS_KERNEL_OBJECT_OK) {
+        != KERNEL_OBJECT_OK) {
         return bootstrap_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
     }
     controller = &state->bindings[plan.controller_binding_index];
@@ -442,13 +442,13 @@ static enum micros_syscall_return handle_complete(
         }
     }
     if (micros_scheduler_begin_current_ipc(context->objects, context->hart, &guard)
-        != MICROS_KERNEL_OBJECT_OK) {
+        != KERNEL_OBJECT_OK) {
         bootstrap_syscall_fail_active_bootstrap(
             hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_COMPLETION, 0U, MICROS_ENDPOINT_NONE
         );
     }
     if (micros_thread_scheduler_remove(context->objects, controller->thread)
-        != MICROS_KERNEL_OBJECT_OK) {
+        != KERNEL_OBJECT_OK) {
         bootstrap_syscall_fail_active_bootstrap(
             hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_COMPLETION, 0U, MICROS_ENDPOINT_NONE
         );

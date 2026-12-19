@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_USER_ADDRESS_SPACE_TEST_INTERNAL_H
-#define MICROS_KERNEL_USER_ADDRESS_SPACE_TEST_INTERNAL_H
+#ifndef KERNEL_USER_ADDRESS_SPACE_TEST_INTERNAL_H
+#define KERNEL_USER_ADDRESS_SPACE_TEST_INTERNAL_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -28,16 +28,16 @@ static inline size_t micros_user_address_space_test_root_index(uint64_t virtual_
 #define MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS \
     MICROS_USER_VIRTUAL_BASE
 #define MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + MICROS_SV39_PAGE_SIZE)
+    (MICROS_USER_VIRTUAL_BASE + SV39_PAGE_SIZE)
 #define MICROS_USER_ADDRESS_SPACE_TEST_ALIAS_VIRTUAL_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + (2 * MICROS_SV39_PAGE_SIZE))
+    (MICROS_USER_VIRTUAL_BASE + (2 * SV39_PAGE_SIZE))
 #define MICROS_USER_ADDRESS_SPACE_TEST_GUARD_VIRTUAL_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + (3 * MICROS_SV39_PAGE_SIZE))
+    (MICROS_USER_VIRTUAL_BASE + (3 * SV39_PAGE_SIZE))
 #define MICROS_USER_ADDRESS_SPACE_TEST_ACTIVE_VIRTUAL_ADDRESS \
     (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00400000))
 
 struct micros_user_address_space_test_page_table {
-    uint64_t entries[MICROS_SV39_TABLE_ENTRY_COUNT];
+    uint64_t entries[SV39_TABLE_ENTRY_COUNT];
 };
 
 enum micros_user_address_space_test_sum_fault_state {
@@ -57,14 +57,14 @@ struct micros_user_address_space_test_context {
     size_t tree_snapshot_count;
     unsigned char user_frame_snapshots
         [MICROS_USER_ADDRESS_SPACE_TEST_USER_FRAME_CAPACITY]
-        [MICROS_SV39_PAGE_SIZE];
+        [SV39_PAGE_SIZE];
     uint64_t user_snapshot_addresses
         [MICROS_USER_ADDRESS_SPACE_TEST_USER_FRAME_CAPACITY];
     size_t user_snapshot_count;
     volatile enum micros_user_address_space_test_sum_fault_state
         sum_fault_state;
     volatile uint64_t sum_fault_virtual_address;
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     const struct micros_frame_ownership *ledger;
     struct micros_kernel_objects *objects;
     struct micros_process_handle process_one;
@@ -160,7 +160,7 @@ void micros_user_address_space_test_fill_page(
 bool micros_user_address_space_test_frame_has_exact_owner(
     const struct micros_frame_ownership *ledger,
     uint64_t physical_address,
-    enum micros_frame_owner_kind kind,
+    enum frame_owner_kind kind,
     struct micros_process_handle process
 );
 

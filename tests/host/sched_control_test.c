@@ -66,7 +66,7 @@ static bool create_proc_thread(
     memset(&context, 0, sizeof(context));
     EXPECT_TRUE(
         micros_process_create(&f->objects, proc_out)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
         micros_endpoint_reserve(&f->registry, &f->objects, *proc_out, ep_out)
@@ -86,7 +86,7 @@ static bool create_proc_thread(
     );
     EXPECT_TRUE(
         micros_thread_create(&f->objects, *proc_out, thread_out)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
         micros_thread_attach_execution_context(
@@ -95,7 +95,7 @@ static bool create_proc_thread(
             stack_bottom,
             stack_bottom + UINT64_C(0x4000),
             &context
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
         micros_thread_scheduler_admit(
@@ -105,7 +105,7 @@ static bool create_proc_thread(
             priority,
             quantum,
             true
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     return true;
 }
@@ -119,7 +119,7 @@ static bool setup_fixture(struct sched_control_fixture *f)
             .operations =
                 MICROS_PRIVILEGE_OPERATION_RECEIVE
                 | MICROS_PRIVILEGE_OPERATION_REPLY,
-            .kernel_operations = MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL,
+            .kernel_operations = KERNEL_OPERATION_BOOTSTRAP_CONTROL,
         },
         {
             .id = MICROS_PRIVILEGE_PROFILE_SCHED,
@@ -131,7 +131,7 @@ static bool setup_fixture(struct sched_control_fixture *f)
                 | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
             .call_targets =
                 UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
-            .kernel_operations = MICROS_KERNEL_OPERATION_SCHED_CONTROL,
+            .kernel_operations = KERNEL_OPERATION_SCHED_CONTROL,
         },
         {
             .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
@@ -151,26 +151,26 @@ static bool setup_fixture(struct sched_control_fixture *f)
         ) == MICROS_ENDPOINT_OK
     );
     EXPECT_TRUE(
-        micros_kernel_objects_initialize(&f->objects, 1, 1)
-            == MICROS_KERNEL_OBJECT_OK
+        kernel_objects_initialize(&f->objects, 1, 1)
+            == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
-        micros_hart_register(&f->objects, 0, &f->hart)
-            == MICROS_KERNEL_OBJECT_OK
+        hart_register(&f->objects, 0, &f->hart)
+            == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
-        micros_hart_install_trap_stacks(
+        hart_install_trap_stacks(
             &f->objects,
             f->hart,
             UINT64_C(0x01000000),
             UINT64_C(0x01004000),
             UINT64_C(0x02000000),
             UINT64_C(0x02001000)
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
         micros_scheduler_accounting_initialize(&f->objects, f->hart, 100)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
         create_proc_thread(
@@ -318,19 +318,19 @@ static bool test_decode(void)
     args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
     args.a0 = SCHED_CONTROL_QUERY_LOAD;
     args.a1 = 0x40002000u;
-    args.a2 = MICROS_LOAD_INFO_SIZE;
+    args.a2 = LOAD_INFO_SIZE;
     EXPECT_TRUE(
         sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK
         && req.command == SCHED_CONTROL_QUERY_LOAD
         && req.user_buffer == args.a1
-        && req.user_buffer_size == MICROS_LOAD_INFO_SIZE
+        && req.user_buffer_size == LOAD_INFO_SIZE
     );
     args.a1 = 0x40002004u;
     EXPECT_TRUE(sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
     args.a1 = 0x40002000u;
     args.a2 = 128;
     EXPECT_TRUE(sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
-    args.a2 = MICROS_LOAD_INFO_SIZE;
+    args.a2 = LOAD_INFO_SIZE;
     args.a3 = 1;
     EXPECT_TRUE(sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
     return true;
@@ -433,13 +433,13 @@ static bool test_authority_and_policy(void)
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].scheduler_priority == 6);
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].quantum_counter_ticks == 25000);
     EXPECT_TRUE(
-        micros_scheduler_core_validate(&f->objects) == MICROS_KERNEL_OBJECT_OK
+        micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
     );
 
     /* Reject targeting inactive thread */
     EXPECT_TRUE(
         micros_thread_scheduler_hold(&f->objects, f->worker_b_thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
         sched_control_set_policy(
@@ -527,7 +527,7 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(!f->objects.threads[f->worker_a_thread.slot].ready_linked);
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].sched_event_queued);
     EXPECT_TRUE(
-        micros_scheduler_core_validate(&f->objects) == MICROS_KERNEL_OBJECT_OK
+        micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
     );
 
     /* Duplicate check is a no-op */
@@ -577,7 +577,7 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].scheduler_priority == 7);
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].remaining_counter_ticks == 20000);
     EXPECT_TRUE(
-        micros_scheduler_core_validate(&f->objects) == MICROS_KERNEL_OBJECT_OK
+        micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
     );
 
     /* Balance timer triggers every 3 ticks */
@@ -609,7 +609,7 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(
         micros_thread_runtime_flags_unset(
             &f->objects, f->worker_a_thread, MICROS_THREAD_RTS_NO_QUANTUM
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
 
     /* Failure agreement: block worker A on NO_QUANTUM, then force_fallback detach */
@@ -635,7 +635,7 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].ready_linked);
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].remaining_counter_ticks == 20000);
     EXPECT_TRUE(
-        micros_scheduler_core_validate(&f->objects) == MICROS_KERNEL_OBJECT_OK
+        micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
     );
     return true;
 }
@@ -668,7 +668,7 @@ static bool test_preempted_outgoing_quantum(void)
             &f->objects,
             f->worker_a_thread,
             MICROS_THREAD_RTS_INACTIVE
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     f->objects.threads[f->worker_a_thread.slot].runtime_flags =
         MICROS_THREAD_RTS_PREEMPTED;
@@ -686,14 +686,14 @@ static bool test_preempted_outgoing_quantum(void)
             == (MICROS_THREAD_RTS_PREEMPTED | MICROS_THREAD_RTS_NO_QUANTUM)
     );
     EXPECT_TRUE(
-        micros_hart_plan_user_return(&f->objects, f->hart, &plan)
-            == MICROS_KERNEL_OBJECT_OK
+        hart_plan_user_return(&f->objects, f->hart, &plan)
+            == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(plan.repair_preempted);
     EXPECT_TRUE(!plan.publish_current);
     EXPECT_TRUE(
-        micros_hart_commit_user_return(&f->objects, &plan)
-            == MICROS_KERNEL_OBJECT_OK
+        hart_commit_user_return(&f->objects, &plan)
+            == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
         f->objects.threads[f->worker_a_thread.slot].runtime_flags
@@ -701,7 +701,7 @@ static bool test_preempted_outgoing_quantum(void)
     );
     EXPECT_TRUE(!f->objects.threads[f->worker_a_thread.slot].ready_linked);
     EXPECT_TRUE(
-        micros_scheduler_core_validate(&f->objects) == MICROS_KERNEL_OBJECT_OK
+        micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
     );
 
     /*
@@ -720,7 +720,7 @@ static bool test_preempted_outgoing_quantum(void)
             &f->objects,
             f->worker_b_thread,
             MICROS_THREAD_RTS_INACTIVE
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     f->objects.threads[f->worker_b_thread.slot].runtime_flags =
         MICROS_THREAD_RTS_IPC_REPLY;
@@ -874,22 +874,22 @@ static bool test_review_regressions(void)
             == MICROS_THREAD_RTS_PREEMPTED
     );
     EXPECT_TRUE(
-        micros_scheduler_core_validate(&f->objects) == MICROS_KERNEL_OBJECT_OK
+        micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
-        micros_hart_plan_user_return(&f->objects, f->hart, &plan)
-            == MICROS_KERNEL_OBJECT_OK
+        hart_plan_user_return(&f->objects, f->hart, &plan)
+            == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(plan.repair_preempted);
     EXPECT_TRUE(plan.publish_current);
     EXPECT_TRUE(
-        micros_hart_commit_user_return(&f->objects, &plan)
-            == MICROS_KERNEL_OBJECT_OK
+        hart_commit_user_return(&f->objects, &plan)
+            == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].runtime_flags == 0);
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].ready_linked);
     EXPECT_TRUE(
-        micros_scheduler_core_validate(&f->objects) == MICROS_KERNEL_OBJECT_OK
+        micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK
     );
     return true;
 }

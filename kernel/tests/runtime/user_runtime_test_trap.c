@@ -25,7 +25,7 @@ static bool user_runtime_test_hold_other_threads(
                 objects,
                 runtime->threads[actor],
                 &thread
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return false;
         }
@@ -38,7 +38,7 @@ static bool user_runtime_test_hold_other_threads(
                 objects,
                 runtime->threads[actor],
                 MICROS_THREAD_RTS_INACTIVE
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return false;
         }
@@ -84,7 +84,7 @@ bool micros_user_runtime_test_after_dispatch(
 {
     struct user_runtime_test_context *runtime = user_runtime_test_state();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
 
     (void)hart;
     (void)frame;
@@ -100,7 +100,7 @@ bool micros_user_runtime_test_after_dispatch(
             runtime->threads[USER_RUNTIME_SERVER],
             MICROS_SCHEDULER_PRIORITY_DEFAULT_USER + 1,
             UINT64_MAX
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
 }
 
@@ -112,11 +112,11 @@ micros_user_runtime_test_handle_trap(
 {
     struct user_runtime_test_context *runtime = user_runtime_test_state();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     const uint64_t control_mask =
         MICROS_RISCV_SSTATUS_SIE
-        | MICROS_RISCV_SSTATUS_SPIE
-        | MICROS_RISCV_SSTATUS_SPP
+        | RISCV_SSTATUS_SPIE
+        | RISCV_SSTATUS_SPP
         | MICROS_RISCV_SSTATUS_SUM
         | TEST_SSTATUS_UBE
         | TEST_SSTATUS_VS
@@ -172,6 +172,6 @@ micros_user_runtime_test_handle_trap(
     frame->sepc =
         (uintptr_t)micros_user_runtime_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
-    frame->sstatus |= MICROS_RISCV_SSTATUS_SPP;
+    frame->sstatus |= RISCV_SSTATUS_SPP;
     return MICROS_USER_RUNTIME_TEST_TRAP_SUPERVISOR_RETURN;
 }

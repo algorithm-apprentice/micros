@@ -89,7 +89,7 @@ bool endpoint_source_only_process_threads_are_valid(
         const struct micros_thread *thread = &objects->threads[index];
 
         if (
-            thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || !endpoint_process_handles_equal(thread->owner, process)
         ) {
             continue;
@@ -142,7 +142,7 @@ static bool staged_reply_token_binding_is_valid(
     caller_handle = (struct micros_thread_handle){slot, objects->threads[slot].generation};
     if (
         scheduler_core_preflight_thread(objects, caller_handle, &caller)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || caller->ipc_reply_token != reply_token
         || caller->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_STAGED
         || !endpoint_thread_handles_equal(caller->ipc_request_receiver, receiver_handle)
@@ -374,7 +374,7 @@ bool micros_endpoint_select_staged_request(
 
     if (
         caller_handle == NULL
-        || scheduler_core_preflight_thread(objects, receiver_handle, &receiver) != MICROS_KERNEL_OBJECT_OK
+        || scheduler_core_preflight_thread(objects, receiver_handle, &receiver) != KERNEL_OBJECT_OK
         || receiver->ipc_inbound_message.reply_token == 0
         || micros_endpoint_select(
             registry, objects, objects->processes[receiver->owner.slot].primary_endpoint, &owner
@@ -407,7 +407,7 @@ bool micros_endpoint_staged_request_matches(
         || caller->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_STAGED
         || !endpoint_thread_handles_equal(caller->ipc_request_receiver, receiver_handle)
         || scheduler_core_preflight_thread(objects, receiver_handle, &receiver)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_endpoint_select(
             registry, objects, objects->processes[receiver->owner.slot].primary_endpoint, &owner
         ) != MICROS_ENDPOINT_OK

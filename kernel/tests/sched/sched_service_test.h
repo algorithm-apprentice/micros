@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_SCHED_SERVICE_TEST_H
-#define MICROS_KERNEL_SCHED_SERVICE_TEST_H
+#ifndef KERNEL_SCHED_SERVICE_TEST_H
+#define KERNEL_SCHED_SERVICE_TEST_H
 
 #include "micros/kernel_objects.h"
 #include "micros/trap.h"

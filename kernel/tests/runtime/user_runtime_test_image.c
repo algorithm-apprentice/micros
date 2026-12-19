@@ -9,13 +9,13 @@ static uint32_t user_runtime_test_segment_permissions(uint32_t flags)
     uint32_t permissions = 0;
 
     if ((flags & USER_RUNTIME_PROGRAM_READ) != 0) {
-        permissions |= MICROS_SV39_PERMISSION_READ;
+        permissions |= SV39_PERMISSION_READ;
     }
     if ((flags & USER_RUNTIME_PROGRAM_WRITE) != 0) {
-        permissions |= MICROS_SV39_PERMISSION_WRITE;
+        permissions |= SV39_PERMISSION_WRITE;
     }
     if ((flags & USER_RUNTIME_PROGRAM_EXECUTE) != 0) {
-        permissions |= MICROS_SV39_PERMISSION_EXECUTE;
+        permissions |= SV39_PERMISSION_EXECUTE;
     }
     return permissions;
 }
@@ -58,13 +58,13 @@ bool user_runtime_test_allocate_image_pages(
         uint64_t offset;
 
         if (
-            segment->virtual_address % MICROS_SV39_PAGE_SIZE != 0
+            segment->virtual_address % SV39_PAGE_SIZE != 0
             || segment->memory_size == 0
-            || segment->memory_size % MICROS_SV39_PAGE_SIZE != 0
+            || segment->memory_size % SV39_PAGE_SIZE != 0
             || permissions == 0
             || (
-                permissions & MICROS_SV39_PERMISSION_WRITE
-                && permissions & MICROS_SV39_PERMISSION_EXECUTE
+                permissions & SV39_PERMISSION_WRITE
+                && permissions & SV39_PERMISSION_EXECUTE
             )
         ) {
             return false;
@@ -72,7 +72,7 @@ bool user_runtime_test_allocate_image_pages(
         for (
             offset = 0;
             offset < segment->memory_size;
-            offset += MICROS_SV39_PAGE_SIZE
+            offset += SV39_PAGE_SIZE
         ) {
             struct mapped_page *page;
 
@@ -102,11 +102,11 @@ bool user_runtime_test_allocate_image_pages(
             user_runtime_test_fill_bytes(
                 micros_phys_to_virt(page->physical_address),
                 (unsigned char)(UINT8_C(0xc0) + actor),
-                MICROS_SV39_PAGE_SIZE
+                SV39_PAGE_SIZE
             );
             user_runtime_test_clear_bytes(
                 micros_phys_to_virt(page->physical_address),
-                MICROS_SV39_PAGE_SIZE
+                SV39_PAGE_SIZE
             );
             ++runtime->images[actor].page_count;
         }
@@ -135,10 +135,10 @@ bool user_runtime_test_copy_image_segments(
                 segment->virtual_address + copied;
             uint64_t page_address =
                 virtual_address
-                & ~(uint64_t)(MICROS_SV39_PAGE_SIZE - 1);
+                & ~(uint64_t)(SV39_PAGE_SIZE - 1);
             size_t page_offset =
                 (size_t)(virtual_address - page_address);
-            size_t chunk = MICROS_SV39_PAGE_SIZE - page_offset;
+            size_t chunk = SV39_PAGE_SIZE - page_offset;
             struct mapped_page *page =
                 user_runtime_test_find_page(runtime, actor, page_address);
 
@@ -201,7 +201,7 @@ bool user_runtime_test_verify_loaded_pages(
         ) {
             return false;
         }
-        for (offset = 0; offset < MICROS_SV39_PAGE_SIZE; ++offset) {
+        for (offset = 0; offset < SV39_PAGE_SIZE; ++offset) {
             uint64_t address = page->virtual_address + offset;
             unsigned char expected = 0;
 
@@ -264,7 +264,7 @@ bool user_runtime_test_patch_configuration(
             actor,
             micros_user_runtime_test_image.config_address,
             sizeof(config),
-            MICROS_SV39_PERMISSION_WRITE,
+            SV39_PERMISSION_WRITE,
             &physical
         )
     ) {
@@ -296,7 +296,7 @@ bool user_runtime_test_snapshot_writable_pages(
         if (
             (
                 page->permissions
-                & MICROS_SV39_PERMISSION_WRITE
+                & SV39_PERMISSION_WRITE
             ) == 0
         ) {
             continue;
@@ -304,7 +304,7 @@ bool user_runtime_test_snapshot_writable_pages(
         user_runtime_test_copy_bytes(
             runtime->writable_snapshots[actor][page_index],
             micros_phys_to_virt_const(page->physical_address),
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         );
         runtime->writable_snapshot_valid[actor][page_index] = true;
     }
@@ -330,7 +330,7 @@ bool user_runtime_test_writable_pages_match_snapshot(
                     runtime->images[actor].pages[page_index].physical_address
                 ),
                 runtime->writable_snapshots[actor][page_index],
-                MICROS_SV39_PAGE_SIZE
+                SV39_PAGE_SIZE
             )
         ) {
             return false;
@@ -354,7 +354,7 @@ bool user_runtime_test_read_configuration(
             actor,
             micros_user_runtime_test_image.config_address,
             sizeof(*config),
-            MICROS_SV39_PERMISSION_READ,
+            SV39_PERMISSION_READ,
             &physical
         )
     ) {

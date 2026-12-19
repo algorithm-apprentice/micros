@@ -30,20 +30,20 @@ bool test_elf_plan(struct spawn_abi_test_context *context)
         && plan.page_count == MICROS_APPLICATION_IMAGE_PAGE_MIN
         && plan.segments[0].permissions
             == (
-                MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_EXECUTE
+                SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
+                | SV39_PERMISSION_EXECUTE
             )
         && plan.segments[1].permissions
             == (
-                MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
+                SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
             )
         && plan.segments[2].permissions
             == (
-                MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
+                SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
             )
         && plan.pages[0].virtual_address == MICROS_APPLICATION_ENTRY
         && plan.pages[0].file_offset == 0

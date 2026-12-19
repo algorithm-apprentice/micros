@@ -41,7 +41,7 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_CALL
             | MICROS_PRIVILEGE_OPERATION_REPLY
             | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
-        .kernel_operations = MICROS_KERNEL_OPERATION_PM_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_PM_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_VFS,
@@ -96,18 +96,18 @@ static bool append_page(
         .physical_address = physical_address,
     };
     struct vm_scratch_plan plan;
-    struct micros_frame_vm_claim_plan claim;
+    struct frame_vm_claim_plan claim;
 
     if (
         vm_scratch_map_preflight(vm, ownership, &map, &plan)
             != VM_HANDOFF_OK
-        || micros_frame_ownership_vm_claim_preflight(ownership, physical_address, &claim)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_vm_claim_preflight(ownership, physical_address, &claim)
+            != FRAME_OWNERSHIP_OK
     ) {
         return false;
     }
     vm_scratch_map_bind_prevalidated(vm, &plan);
-    micros_frame_ownership_vm_claim_commit_prevalidated(ownership, &claim);
+    frame_ownership_vm_claim_commit_prevalidated(ownership, &claim);
     vm_scratch_map_finish_prevalidated(vm);
     if (
         vm_scratch_commit_preflight(vm, &commit, &plan)
@@ -130,35 +130,35 @@ static bool append_child_pages(
             &context->ownership,
             MICROS_APPLICATION_ENTRY,
             data_frames[0],
-            MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_EXECUTE
+            SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
+                | SV39_PERMISSION_EXECUTE
         )
         && append_page(
             &context->vm,
             &context->ownership,
-            MICROS_APPLICATION_ENTRY + MICROS_SV39_PAGE_SIZE,
+            MICROS_APPLICATION_ENTRY + SV39_PAGE_SIZE,
             data_frames[1],
-            MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
+            SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
         )
         && append_page(
             &context->vm,
             &context->ownership,
-            MICROS_APPLICATION_ENTRY + 2 * MICROS_SV39_PAGE_SIZE,
+            MICROS_APPLICATION_ENTRY + 2 * SV39_PAGE_SIZE,
             data_frames[2],
-            MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
+            SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
         )
         && append_page(
             &context->vm,
             &context->ownership,
             MICROS_APPLICATION_STACK_BASE,
             data_frames[3],
-            MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
+            SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
         )
     );
 }
@@ -175,9 +175,9 @@ static bool freeze_child(
         .size = VM_LOAD_FREEZE_PLAN_SIZE,
         .table_frames = {
             table_base,
-            table_base + MICROS_SV39_PAGE_SIZE,
-            table_base + 2 * MICROS_SV39_PAGE_SIZE,
-            table_base + 3 * MICROS_SV39_PAGE_SIZE,
+            table_base + SV39_PAGE_SIZE,
+            table_base + 2 * SV39_PAGE_SIZE,
+            table_base + 3 * SV39_PAGE_SIZE,
         },
         .entry = MICROS_APPLICATION_ENTRY,
         .stack_pointer = MICROS_APPLICATION_STACK_TOP - 16,
@@ -185,7 +185,7 @@ static bool freeze_child(
         .data_page_count = 4,
     };
     struct vm_load_freeze_state_plan freeze;
-    struct micros_frame_vm_freeze_plan ownership_freeze;
+    struct frame_vm_freeze_plan ownership_freeze;
     uint64_t data_frames[4];
 
     EXPECT_TRUE(
@@ -199,7 +199,7 @@ static bool freeze_child(
     );
     vm_load_begin_commit_prevalidated(&context->vm, &begin);
     for (size_t index = 0; index < 4; ++index) {
-        data_frames[index] = frame_base + index * MICROS_SV39_PAGE_SIZE;
+        data_frames[index] = frame_base + index * SV39_PAGE_SIZE;
     }
     EXPECT_TRUE(append_child_pages(context, data_frames));
     request.load_token = context->vm.load.load_token;
@@ -215,16 +215,16 @@ static bool freeze_child(
             &request,
             &freeze
         ) == VM_HANDOFF_OK
-        && micros_frame_ownership_vm_freeze_preflight(
+        && frame_ownership_vm_freeze_preflight(
             &context->ownership,
             context->child,
             data_frames,
             4,
             request.table_frames,
             &ownership_freeze
-        ) == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
     );
-    micros_frame_ownership_vm_freeze_commit_prevalidated(
+    frame_ownership_vm_freeze_commit_prevalidated(
         &context->ownership,
         &ownership_freeze
     );
@@ -258,62 +258,62 @@ static bool initialize_object_and_memory_fixture(
     const struct micros_physical_range ranges[] = {
         {
             .base = UINT64_C(0x00400000),
-            .size = 8 * MICROS_SV39_PAGE_SIZE,
+            .size = 8 * SV39_PAGE_SIZE,
         },
         {
             .base = UINT64_C(0x00500000),
-            .size = 4 * MICROS_SV39_PAGE_SIZE,
+            .size = 4 * SV39_PAGE_SIZE,
         },
         {
             .base = UINT64_C(0x00600000),
-            .size = 16 * MICROS_SV39_PAGE_SIZE,
+            .size = 16 * SV39_PAGE_SIZE,
         },
     };
     EXPECT_TRUE(
-        micros_kernel_objects_initialize(
+        kernel_objects_initialize(
             &context->objects,
             1,
             1
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_process_create_at(
             &context->objects,
             0,
             &process
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_process_create_at(
             &context->objects,
             1,
             vm_process
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_process_create_at(
             &context->objects,
             2,
             pm_process
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_thread_create(
             &context->objects,
             *pm_process,
             pm_thread
-        ) == MICROS_KERNEL_OBJECT_OK
-        && micros_hart_register(
+        ) == KERNEL_OBJECT_OK
+        && hart_register(
             &context->objects,
             0,
             &context->hart
-        ) == MICROS_KERNEL_OBJECT_OK
-        && micros_frame_allocator_initialize(
+        ) == KERNEL_OBJECT_OK
+        && frame_allocator_initialize(
             &context->allocator,
             ranges,
             sizeof(ranges) / sizeof(ranges[0]),
             NULL,
             0
-        ) == MICROS_FRAME_ALLOCATOR_OK
-        && micros_frame_ownership_initialize(
+        ) == FRAME_ALLOCATOR_OK
+        && frame_ownership_initialize(
             &context->ownership,
             &context->allocator
-        ) == MICROS_FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_complete_handoff(
+        ) == FRAME_OWNERSHIP_OK
+        && frame_ownership_complete_handoff(
             &context->ownership
-        ) == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
         && micros_endpoint_registry_initialize(
             &context->endpoints,
             profiles,
@@ -455,7 +455,7 @@ pm_control_execution_test_binding(
         binding.kernel_stack_bottom + sizeof(context->kernel_stack);
     binding.context.sp = MICROS_APPLICATION_STACK_TOP - 16;
     binding.context.sstatus =
-        (UINT64_C(2) << 32) | MICROS_RISCV_SSTATUS_SPIE;
+        (UINT64_C(2) << 32) | RISCV_SSTATUS_SPIE;
     binding.context.sepc = MICROS_APPLICATION_ENTRY;
     return binding;
 }
@@ -576,8 +576,8 @@ bool pm_control_execution_test_block_child_in_exit_call(
     thread->ipc_request_receiver = (struct micros_thread_handle){0, 0};
     context->endpoints.last_reply_token = thread->ipc_reply_token;
     return (
-        micros_kernel_objects_validate(&context->objects)
-            == MICROS_KERNEL_OBJECT_OK
+        kernel_objects_validate(&context->objects)
+            == KERNEL_OBJECT_OK
         && micros_endpoint_registry_validate_objects(
             &context->endpoints,
             &context->objects

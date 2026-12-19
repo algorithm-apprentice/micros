@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_USER_ADDRESS_SPACE_INTERNAL_H
-#define MICROS_KERNEL_USER_ADDRESS_SPACE_INTERNAL_H
+#ifndef KERNEL_USER_ADDRESS_SPACE_INTERNAL_H
+#define KERNEL_USER_ADDRESS_SPACE_INTERNAL_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -21,7 +21,7 @@ enum {
 struct tty_device_authority;
 
 struct micros_user_address_space_page_table {
-    uint64_t entries[MICROS_SV39_TABLE_ENTRY_COUNT];
+    uint64_t entries[SV39_TABLE_ENTRY_COUNT];
 };
 
 struct micros_user_address_space_page_indices {
@@ -33,11 +33,11 @@ struct micros_user_address_space_page_indices {
 struct micros_user_address_space_runtime_view {
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     const struct micros_process *process;
     struct micros_process_handle process_handle;
     uint64_t process_root;
-    enum micros_frame_ownership_phase ownership_phase;
+    enum frame_ownership_phase ownership_phase;
 };
 
 enum micros_user_address_space_scratch_mode {
@@ -53,8 +53,8 @@ struct micros_user_address_space_scratch_lease {
     size_t word_count;
     uint64_t *reachable_bitmap;
     uint64_t *release_bitmap;
-    struct micros_frame_selection *reachable_selection;
-    struct micros_frame_selection *release_selection;
+    struct frame_selection *reachable_selection;
+    struct frame_selection *release_selection;
 };
 
 struct micros_user_address_space_tty_uart_plan {
@@ -130,12 +130,12 @@ micros_user_address_space_runtime_resolve_process(
 
 enum micros_user_address_space_error
 micros_user_address_space_map_object_error(
-    enum micros_kernel_object_error error
+    enum kernel_object_error error
 );
 
 enum micros_user_address_space_error
 micros_user_address_space_map_ownership_error(
-    enum micros_frame_ownership_error error
+    enum frame_ownership_error error
 );
 
 enum micros_user_address_space_error
@@ -163,7 +163,7 @@ _Noreturn void micros_user_address_space_panic_invariant(
 
 enum micros_user_address_space_error
 micros_user_address_space_allocate_owned_frame(
-    struct micros_frame_owner owner,
+    struct frame_owner owner,
     uint64_t *physical_address
 );
 
@@ -218,7 +218,7 @@ bool micros_user_address_space_physical_address(
 enum micros_user_address_space_error
 micros_user_address_space_decode_pte(
     uint64_t pte,
-    struct micros_sv39_decoded_pte *decoded
+    struct sv39_decoded_pte *decoded
 );
 
 enum micros_user_address_space_error
@@ -264,7 +264,7 @@ bool micros_user_address_space_leaf_matches_vm_scratch_authority(
     struct micros_process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
-    const struct micros_sv39_decoded_pte *leaf
+    const struct sv39_decoded_pte *leaf
 );
 
 enum micros_user_address_space_error
@@ -274,7 +274,7 @@ micros_user_address_space_classify_tty_device_leaf(
     struct micros_process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
-    const struct micros_sv39_decoded_pte *leaf,
+    const struct sv39_decoded_pte *leaf,
     bool *is_device
 );
 
@@ -283,7 +283,7 @@ micros_user_address_space_reject_exceptional_leaf(
     struct micros_process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
-    const struct micros_sv39_decoded_pte *leaf
+    const struct sv39_decoded_pte *leaf
 );
 
 enum micros_user_address_space_error
@@ -330,7 +330,7 @@ micros_user_address_space_lookup_leaf_locked(
     struct micros_user_address_space_runtime_view *runtime,
     struct micros_process_handle process,
     uint64_t virtual_address,
-    struct micros_sv39_decoded_pte *leaf_entry,
+    struct sv39_decoded_pte *leaf_entry,
     uint64_t **leaf_pte,
     uint64_t *middle_physical_address,
     uint64_t *leaf_physical_address
@@ -341,7 +341,7 @@ micros_user_address_space_locate_leaf_slot_locked(
     struct micros_user_address_space_runtime_view *runtime,
     struct micros_process_handle process,
     uint64_t virtual_address,
-    struct micros_sv39_decoded_pte *leaf_entry,
+    struct sv39_decoded_pte *leaf_entry,
     uint64_t **leaf_pte,
     uint64_t *leaf_table_physical_address
 );
@@ -467,11 +467,11 @@ struct micros_user_address_space_bindings {
 };
 
 struct micros_user_address_space_path {
-    struct micros_user_address_space_page_table *tables[MICROS_SV39_LEVEL_COUNT];
-    uint64_t addresses[MICROS_SV39_LEVEL_COUNT];
+    struct micros_user_address_space_page_table *tables[SV39_LEVEL_COUNT];
+    uint64_t addresses[SV39_LEVEL_COUNT];
     struct micros_user_address_space_page_indices indices;
     uint16_t table_count;
-    struct micros_sv39_decoded_pte leaf;
+    struct sv39_decoded_pte leaf;
     struct micros_process_handle process;
     bool exceptional;
 };
@@ -490,7 +490,7 @@ enum micros_user_address_space_error micros_user_address_space_check_selected_ta
     const struct micros_frame_ownership *ledger, struct micros_process_handle process, uint64_t physical_address);
 enum micros_user_address_space_error micros_user_address_space_classify_selected_leaf(
     const struct micros_user_address_space_runtime_view *runtime, struct micros_process_handle process,
-    uint64_t virtual_address, const struct micros_sv39_decoded_pte *leaf,
+    uint64_t virtual_address, const struct sv39_decoded_pte *leaf,
     const struct micros_user_address_space_bindings *bindings, bool *exceptional);
 enum micros_user_address_space_error micros_user_address_space_select_path(
     struct micros_user_address_space_runtime_view *runtime, struct micros_process_handle process, uint64_t virtual_address,

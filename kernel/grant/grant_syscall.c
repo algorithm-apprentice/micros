@@ -40,7 +40,7 @@ static _Noreturn void panic_grant_syscall(
     const char *reason
 )
 {
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         hart == NULL ? 0 : hart->hardware_id,
         reason,
         frame
@@ -111,12 +111,12 @@ static void grant_syscall_execute_request(
 {
     switch (work->request.operation) {
     case MICROS_SYSCALL_ABI_GRANT_CREATE:
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+        smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
         grant_syscall_create_request(hart, frame, context, work);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         break;
     case MICROS_SYSCALL_ABI_GRANT_REVOKE:
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+        smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
         work->error = micros_grant_revoke(
             work->grant_registry,
             work->endpoint_registry,
@@ -124,7 +124,7 @@ static void grant_syscall_execute_request(
             context->process,
             work->request.grant
         );
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         break;
     case MICROS_SYSCALL_ABI_GRANT_COPY_FROM:
         work->error = micros_grant_copy_from(
@@ -223,20 +223,20 @@ static bool grant_bkl_free_caller_ready(
     }
     thread = &objects->threads[cur.slot];
     if (
-        thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || thread->generation != cur.generation
         || thread->syscall_trace_flags != 0U
         || thread->signal_frame_pending
-        || micros_smp_thread_is_quiesced(cur)
+        || smp_thread_is_quiesced(cur)
         || thread->owner.generation == 0U
         || thread->owner.slot >= MICROS_PROCESS_CAPACITY
-        || micros_smp_process_is_quiesced(thread->owner)
+        || smp_process_is_quiesced(thread->owner)
     ) {
         return false;
     }
     process = &objects->processes[thread->owner.slot];
     if (
-        process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        process->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || process->generation != thread->owner.generation
     ) {
         return false;
@@ -263,9 +263,9 @@ static __attribute__((noinline)) bool grant_bkl_free_create_or_revoke(
     enum tty_device_authority_status device_status;
     enum micros_grant_error err;
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     if (!grant_bkl_free_caller_ready(objects, cur, NULL)) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         return false;
     }
     if (request->operation == MICROS_SYSCALL_ABI_GRANT_CREATE) {
@@ -285,7 +285,7 @@ static __attribute__((noinline)) bool grant_bkl_free_create_or_revoke(
                 objects, &device_authority
             );
             if (device_status == TTY_DEVICE_AUTHORITY_INVARIANT) {
-                micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+                smp_domain_lock_release(LOCK_DOMAIN_GRANT);
                 return false;
             }
             if (
@@ -309,7 +309,7 @@ static __attribute__((noinline)) bool grant_bkl_free_create_or_revoke(
             grant_registry, endpoint_registry, objects, process, request->grant
         );
     }
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     if (err == MICROS_GRANT_ERROR_INVARIANT) {
         return false;
     }
@@ -338,7 +338,7 @@ bool micros_grant_try_bkl_free_ecall(
     uint64_t abi_result = 0U;
 
     if (
-        !micros_smp_is_active()
+        !smp_is_active()
         || hart == NULL
         || frame == NULL
         || (
@@ -353,8 +353,8 @@ bool micros_grant_try_bkl_free_ecall(
     }
     bootstrap = micros_bootstrap_runtime_state();
     vm = vm_handoff_runtime_state();
-    ledger = micros_frame_ownership_runtime_ledger();
-    objects = micros_kernel_object_runtime_registry();
+    ledger = frame_ownership_runtime_ledger();
+    objects = kernel_object_runtime_registry();
     grant_registry = micros_grant_runtime_authoritative_registry();
     endpoint_registry = micros_ipc_runtime_registry();
     if (
@@ -363,7 +363,7 @@ bool micros_grant_try_bkl_free_ecall(
         || vm == NULL
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || ledger == NULL
-        || ledger->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+        || ledger->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || objects == NULL
         || grant_registry == NULL
         || endpoint_registry == NULL
@@ -384,9 +384,9 @@ bool micros_grant_try_bkl_free_ecall(
     arguments.a7 = frame->a7;
     decode_result = micros_grant_syscall_decode(&arguments, &request);
     if (decode_result != MICROS_SYSCALL_ABI_OK) {
-        micros_perf_runtime_record_syscall(hart, arguments.a7);
-        micros_smp_lock_note_bkl_bypass_grant(micros_smp_lock_table_global());
-        micros_smp_lock_note_bkl_bypass_syscall(micros_smp_lock_table_global());
+        perf_runtime_record_syscall(hart, arguments.a7);
+        smp_lock_note_bkl_bypass_grant(smp_lock_table_global());
+        smp_lock_note_bkl_bypass_syscall(smp_lock_table_global());
         frame->sepc += 4U;
         frame->a0 = (uint64_t)(int64_t)decode_result;
         return true;
@@ -436,9 +436,9 @@ bool micros_grant_try_bkl_free_ecall(
     } else if (!micros_grant_abi_map_error(err, &abi_result)) {
         return false;
     }
-    micros_perf_runtime_record_syscall(hart, arguments.a7);
-    micros_smp_lock_note_bkl_bypass_grant(micros_smp_lock_table_global());
-    micros_smp_lock_note_bkl_bypass_syscall(micros_smp_lock_table_global());
+    perf_runtime_record_syscall(hart, arguments.a7);
+    smp_lock_note_bkl_bypass_grant(smp_lock_table_global());
+    smp_lock_note_bkl_bypass_syscall(smp_lock_table_global());
     frame->sepc += 4U;
     frame->a0 = abi_result;
     return true;

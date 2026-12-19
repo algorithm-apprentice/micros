@@ -38,7 +38,7 @@ static bool vm_server_notification_is_canonical(
 bool vm_server_map_tty_uart(struct vm_server_context *context)
 {
     struct micros_ipc_message message;
-    struct micros_platform_console_config console_cfg;
+    struct platform_console_config console_cfg;
     int tty_index = vm_server_find_service(TTY_SERVICE_ID);
     uint64_t irq_and_length;
 
@@ -62,7 +62,7 @@ bool vm_server_map_tty_uart(struct vm_server_context *context)
             != MICROS_SYSCALL_ABI_OK
         || !vm_server_notification_is_canonical(
             &message,
-            MICROS_KERNEL_EVENT_CONSOLE_MAP_REQUEST
+            KERNEL_EVENT_CONSOLE_MAP_REQUEST
         )
         || micros_runtime_raw_syscall(
             VM_HANDOFF_MAP_TTY_UART,

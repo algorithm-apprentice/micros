@@ -38,7 +38,7 @@ static bool vm_server_find_free_frame(uint64_t *physical_address)
                     == VM_FRAME_FREE
             ) {
                 *physical_address =
-                    range->base + offset * MICROS_SV39_PAGE_SIZE;
+                    range->base + offset * SV39_PAGE_SIZE;
                 return true;
             }
         }
@@ -110,9 +110,9 @@ _Noreturn void vm_server_run_scratch_preemption(struct vm_server_context *contex
             context->scratch_begin_result.load_token,
             MICROS_USER_IMAGE_BASE,
             physical_address,
-            MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_EXECUTE,
+            SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
+                | SV39_PERMISSION_EXECUTE,
             VM_SCRATCH_VIRTUAL_ADDRESS,
             0,
             MICROS_SYSCALL_ABI_VM_HANDOFF

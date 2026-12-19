@@ -87,12 +87,12 @@ static micros_runtime_result_t model_vm_map(
     struct elf_model_kernel_process *process = load_process(context, token);
     size_t frame = model_frame_index(page->physical_address);
     uint32_t index = process == NULL ? 4 : process->page_count;
-    uint32_t permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ;
+    uint32_t permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ;
     uint64_t address = index < 3 ? MICROS_APPLICATION_ENTRY + index * UINT64_C(4096)
         : MICROS_APPLICATION_STACK_BASE;
 
-    permissions |= index == 0 ? MICROS_SV39_PERMISSION_EXECUTE
-        : index >= 2 ? MICROS_SV39_PERMISSION_WRITE : 0;
+    permissions |= index == 0 ? SV39_PERMISSION_EXECUTE
+        : index >= 2 ? SV39_PERMISSION_WRITE : 0;
     if (!elf_model_kernel_require(context, process != NULL && process->phase == ELF_KERNEL_LOADING
         && index < 4 && !process->scratch_mapped && page->page_index == index
         && page->virtual_address == address && page->permissions == permissions

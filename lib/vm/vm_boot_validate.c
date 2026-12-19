@@ -90,8 +90,8 @@ static bool vm_boot_physical_ranges_are_canonical(
     for (index = 0; index < count; ++index) {
         if (
             !vm_boot_range_is_valid(ranges[index].base, ranges[index].size)
-            || ranges[index].base % MICROS_FRAME_SIZE != 0
-            || ranges[index].size % MICROS_FRAME_SIZE != 0
+            || ranges[index].base % FRAME_SIZE != 0
+            || ranges[index].size % FRAME_SIZE != 0
             || (
                 index != 0
                 && ranges[index - 1].base
@@ -124,7 +124,7 @@ static bool vm_boot_managed_range_matches(
     range = &info->managed_ranges[managed_index];
     return (
         range->base == base
-        && range->frame_count == (end - base) / MICROS_FRAME_SIZE
+        && range->frame_count == (end - base) / FRAME_SIZE
         && range->frame_index == frame_index
     );
 }
@@ -170,7 +170,7 @@ static bool vm_boot_managed_ranges_match_physical_database(
                 : memory_end;
             if (cursor < available_end) {
                 frame_count =
-                    (available_end - cursor) / MICROS_FRAME_SIZE;
+                    (available_end - cursor) / FRAME_SIZE;
                 if (
                     frame_count
                         > VM_MAX_MANAGED_FRAMES - frame_index
@@ -196,7 +196,7 @@ static bool vm_boot_managed_ranges_match_physical_database(
         }
         if (cursor < memory_end) {
             uint64_t frame_count =
-                (memory_end - cursor) / MICROS_FRAME_SIZE;
+                (memory_end - cursor) / FRAME_SIZE;
 
             if (
                 frame_count > VM_MAX_MANAGED_FRAMES - frame_index
@@ -230,7 +230,7 @@ bool vm_boot_physical_to_frame_index(
     size_t end;
 
     if (
-        physical_address % MICROS_FRAME_SIZE != 0
+        physical_address % FRAME_SIZE != 0
         || frame_index == NULL
     ) {
         return false;
@@ -243,7 +243,7 @@ bool vm_boot_physical_to_frame_index(
         if (physical_address < range->base) {
             end = middle;
         } else {
-            uint64_t offset = (physical_address - range->base) / MICROS_FRAME_SIZE;
+            uint64_t offset = (physical_address - range->base) / FRAME_SIZE;
 
             if (offset >= range->frame_count) {
                 first = middle + 1;
@@ -383,7 +383,7 @@ bool vm_boot_header_is_valid(
         && info->header.service_id <= VM_SERVICE_ID_MAX
         && vm_boot_endpoint_is_valid(info->header.self_endpoint)
         && info->header.ownership_phase
-            == MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+            == FRAME_OWNERSHIP_PHASE_BOOTSTRAP
         && info->header.flags == VM_BOOT_FLAG_NONE
         && info->header.reserved0 == 0
         && vm_boot_bytes_are_zero(
@@ -506,7 +506,7 @@ static enum vm_boot_error vm_boot_validate_address_spaces(
             || space->mapping_count == 0
             || space->mapping_index != expected_mapping_index
             || space->flags != 0
-            || space->root_physical_address % MICROS_FRAME_SIZE != 0
+            || space->root_physical_address % FRAME_SIZE != 0
             || !vm_boot_physical_to_frame_index(
                 info,
                 space->root_physical_address,
@@ -580,7 +580,7 @@ static enum vm_boot_error vm_boot_validate_mappings(
                 || mapping->process_generation != space->process_generation
                 || mapping->process_generation > MICROS_PROCESS_GENERATION_MAX
                 || !vm_boot_permissions_are_valid(mapping->permissions)
-                || mapping->virtual_address % MICROS_FRAME_SIZE != 0
+                || mapping->virtual_address % FRAME_SIZE != 0
                 || mapping->virtual_address < MICROS_USER_VIRTUAL_BASE
                 || mapping->virtual_address >= MICROS_USER_VIRTUAL_END
                 || !vm_boot_physical_to_frame_index(info, mapping->physical_address, &frame_index)

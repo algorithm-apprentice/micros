@@ -215,7 +215,7 @@ static bool detach_child_execution(
         ].endpoint_lifecycle_consumed
         && context->objects.threads[
             scenario->thread.slot
-        ].slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE
+        ].slot_state == KERNEL_OBJECT_SLOT_FREE
         && pm_control_state_validate_objects(
             &context->control,
             &context->objects
@@ -236,19 +236,19 @@ static bool validate_stopped_file_page(struct pm_control_exit_scenario *scenario
     struct micros_frame_ownership *ownership = &context->ownership;
     struct vm_kernel_mapping_record *record = &context->vm.mappings[scenario->child.slot];
     const uint64_t physical = UINT64_C(0x00404000);
-    struct micros_frame_vm_claim_plan claim;
+    struct frame_vm_claim_plan claim;
     struct pm_control_exit_detach_plan detach;
 
     /* Model the already-installed leaf's ledger and VM record, not its PTE. */
-    EXPECT_TRUE(micros_frame_ownership_vm_claim_preflight(ownership, physical, &claim)
-        == MICROS_FRAME_OWNERSHIP_OK);
-    micros_frame_ownership_vm_claim_commit_prevalidated(ownership, &claim);
-    ownership->owners[claim.frame_index] = (struct micros_frame_owner){
-        .generation = scenario->child.generation, .slot = scenario->child.slot, .kind = MICROS_FRAME_OWNER_VM_WIRED,
+    EXPECT_TRUE(frame_ownership_vm_claim_preflight(ownership, physical, &claim)
+        == FRAME_OWNERSHIP_OK);
+    frame_ownership_vm_claim_commit_prevalidated(ownership, &claim);
+    ownership->owners[claim.frame_index] = (struct frame_owner){
+        .generation = scenario->child.generation, .slot = scenario->child.slot, .kind = FRAME_OWNER_VM_WIRED,
     };
-    --ownership->owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE];
-    ++ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED];
-    micros_frame_ownership_index_insert_prevalidated(ownership, claim.frame_index);
+    --ownership->owner_counts[FRAME_OWNER_VM_TRANSFERABLE];
+    ++ownership->owner_counts[FRAME_OWNER_VM_WIRED];
+    frame_ownership_index_insert_prevalidated(ownership, claim.frame_index);
     record->file_page = physical;
 
     EXPECT_TRUE(pm_control_runtime_validate_reservation(
@@ -266,12 +266,12 @@ static bool validate_stopped_file_page(struct pm_control_exit_scenario *scenario
         &context->control, &context->objects, ownership, &context->vm) == PM_CONTROL_ERROR_INVARIANT);
 
     record->file_page = 0;
-    micros_frame_ownership_index_remove_prevalidated(ownership, claim.frame_index);
-    micros_frame_ownership_allocator_mark_free(ownership->allocator, claim.frame_index);
-    ownership->owners[claim.frame_index] = (struct micros_frame_owner){0};
+    frame_ownership_index_remove_prevalidated(ownership, claim.frame_index);
+    frame_ownership_allocator_mark_free(ownership->allocator, claim.frame_index);
+    ownership->owners[claim.frame_index] = (struct frame_owner){0};
     ++ownership->allocator->free_frame_count;
     --ownership->owned_frame_count;
-    --ownership->owner_counts[MICROS_FRAME_OWNER_VM_WIRED];
+    --ownership->owner_counts[FRAME_OWNER_VM_WIRED];
     return true;
 }
 
@@ -283,24 +283,24 @@ static bool validate_stopped_dynamic_and_hidden_pages(struct pm_control_exit_sce
     const uint64_t phys_table = UINT64_C(0x00405000);
     const uint64_t phys_data = UINT64_C(0x00406000);
     const uint64_t phys_hidden = UINT64_C(0x00407000);
-    struct micros_frame_vm_claim_plan claims[3];
+    struct frame_vm_claim_plan claims[3];
     const uint64_t addrs[3] = {phys_table, phys_data, phys_hidden};
-    const enum micros_frame_owner_kind kinds[3] = {
-        MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
-        MICROS_FRAME_OWNER_VM_WIRED,
-        MICROS_FRAME_OWNER_VM_HIDDEN,
+    const enum frame_owner_kind kinds[3] = {
+        FRAME_OWNER_PROCESS_PAGE_TABLE,
+        FRAME_OWNER_VM_WIRED,
+        FRAME_OWNER_VM_HIDDEN,
     };
 
     for (size_t i = 0; i < 3; ++i) {
-        EXPECT_TRUE(micros_frame_ownership_vm_claim_preflight(ownership, addrs[i], &claims[i])
-            == MICROS_FRAME_OWNERSHIP_OK);
-        micros_frame_ownership_vm_claim_commit_prevalidated(ownership, &claims[i]);
-        ownership->owners[claims[i].frame_index] = (struct micros_frame_owner){
+        EXPECT_TRUE(frame_ownership_vm_claim_preflight(ownership, addrs[i], &claims[i])
+            == FRAME_OWNERSHIP_OK);
+        frame_ownership_vm_claim_commit_prevalidated(ownership, &claims[i]);
+        ownership->owners[claims[i].frame_index] = (struct frame_owner){
             .generation = scenario->child.generation, .slot = scenario->child.slot, .kind = (uint8_t)kinds[i],
         };
-        --ownership->owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE];
+        --ownership->owner_counts[FRAME_OWNER_VM_TRANSFERABLE];
         ++ownership->owner_counts[kinds[i]];
-        micros_frame_ownership_index_insert_prevalidated(ownership, claims[i].frame_index);
+        frame_ownership_index_insert_prevalidated(ownership, claims[i].frame_index);
     }
     record->dynamic_table_count = 1;
     record->dynamic_page_count = 1;
@@ -310,7 +310,7 @@ static bool validate_stopped_dynamic_and_hidden_pages(struct pm_control_exit_sce
         &context->control, &context->objects, ownership, &context->vm) == PM_CONTROL_OK);
     EXPECT_TRUE(pm_control_runtime_validate_vm_reservation(
         &context->control, &context->objects, ownership, &context->vm) == PM_CONTROL_OK);
-    EXPECT_TRUE(micros_frame_ownership_validate(ownership) == MICROS_FRAME_OWNERSHIP_OK);
+    EXPECT_TRUE(frame_ownership_validate(ownership) == FRAME_OWNERSHIP_OK);
 
     /* Corrupt hidden count -> must fail validation. */
     record->hidden_page_count = 0;
@@ -329,9 +329,9 @@ static bool validate_stopped_dynamic_and_hidden_pages(struct pm_control_exit_sce
     record->dynamic_page_count = 0;
     record->hidden_page_count = 0;
     for (size_t i = 0; i < 3; ++i) {
-        micros_frame_ownership_index_remove_prevalidated(ownership, claims[i].frame_index);
-        micros_frame_ownership_allocator_mark_free(ownership->allocator, claims[i].frame_index);
-        ownership->owners[claims[i].frame_index] = (struct micros_frame_owner){0};
+        frame_ownership_index_remove_prevalidated(ownership, claims[i].frame_index);
+        frame_ownership_allocator_mark_free(ownership->allocator, claims[i].frame_index);
+        ownership->owners[claims[i].frame_index] = (struct frame_owner){0};
         ++ownership->allocator->free_frame_count;
         --ownership->owned_frame_count;
         --ownership->owner_counts[kinds[i]];
@@ -343,7 +343,7 @@ static bool detached_ownership_corruption_is_rejected(
     struct pm_control_exit_scenario *scenario
 )
 {
-    struct micros_frame_owner owner =
+    struct frame_owner owner =
         scenario->context->ownership.owners[0];
 
     ++scenario->context->ownership.owners[0].generation;
@@ -374,7 +374,7 @@ static bool release_child_vm(
     struct pm_control_execution_test_context *context =
         scenario->context;
     struct vm_exit_release_action vm_release;
-    struct micros_frame_vm_process_release_plan ownership_release;
+    struct frame_vm_process_release_plan ownership_release;
     uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
     size_t index;
 
@@ -409,19 +409,19 @@ static bool release_child_vm(
             vm_release.entries[index].physical_address;
     }
     EXPECT_TRUE(
-        micros_frame_ownership_vm_release_process_preflight(
+        frame_ownership_vm_release_process_preflight(
             &context->ownership,
             scenario->child,
             data_frames,
             vm_release.entry_count,
             vm_release.table_frames,
             &ownership_release
-        ) == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
     );
     context->objects.processes[
         scenario->child.slot
     ].address_space_root = 0;
-    micros_frame_ownership_vm_release_process_commit_prevalidated(
+    frame_ownership_vm_release_process_commit_prevalidated(
         &context->ownership,
         &ownership_release
     );
@@ -511,7 +511,7 @@ static bool release_child_process(
         && context->control.last_exit_token == scenario->exit_token
         && context->objects.processes[
             scenario->child.slot
-        ].slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE
+        ].slot_state == KERNEL_OBJECT_SLOT_FREE
         && context->objects.processes[
             scenario->child.slot
         ].generation == scenario->child.generation
@@ -519,14 +519,14 @@ static bool release_child_process(
             &context->objects,
             scenario->child,
             &stale_process
-        ) == MICROS_KERNEL_OBJECT_ERROR_STALE
+        ) == KERNEL_OBJECT_ERROR_STALE
         && stale_process == NULL
         && pm_control_state_validate_objects(
             &context->control,
             &context->objects
         ) == PM_CONTROL_OK
-        && micros_kernel_objects_validate(&context->objects)
-            == MICROS_KERNEL_OBJECT_OK
+        && kernel_objects_validate(&context->objects)
+            == KERNEL_OBJECT_OK
         && micros_endpoint_registry_validate_objects(
             &context->endpoints,
             &context->objects
@@ -566,7 +566,7 @@ static bool test_fault_killed_exit_path(
     /* Park child in RTS_PAGEFAULT | RTS_INACTIVE with IPC clear, but NOT yet PM_CLAIMED. */
     EXPECT_TRUE(micros_thread_runtime_flags_set(
         &context->objects, thread, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
-    ) == MICROS_KERNEL_OBJECT_OK);
+    ) == KERNEL_OBJECT_OK);
     EXPECT_TRUE(pm_control_exit_begin_preflight(
         &context->control, &context->objects, &context->endpoints, &context->vm,
         child_endpoint, &begin
@@ -642,13 +642,13 @@ static bool test_transactional_exec_lifecycle(
     struct vm_scratch_map_request map_req;
     struct vm_scratch_commit_request commit_req;
     struct vm_scratch_plan scratch_plan;
-    struct micros_frame_vm_claim_plan claim;
+    struct frame_vm_claim_plan claim;
     struct vm_load_freeze_plan freeze_req;
     struct vm_load_freeze_state_plan freeze_plan;
-    struct micros_frame_vm_freeze_plan owner_freeze;
+    struct frame_vm_freeze_plan owner_freeze;
     struct vm_exec_swap_action swap_action;
-    struct micros_frame_vm_process_release_plan old_release;
-    struct micros_frame_vm_process_rebind_plan new_rebind;
+    struct frame_vm_process_release_plan old_release;
+    struct frame_vm_process_rebind_plan new_rebind;
     struct vm_kernel_mapping_entry staged_entries[4];
     uint64_t old_data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
     uint64_t new_data_frames[4];
@@ -694,22 +694,22 @@ static bool test_transactional_exec_lifecycle(
     staged_entries[0] = (struct vm_kernel_mapping_entry){
         .virtual_address = MICROS_APPLICATION_ENTRY,
         .physical_address = staging_base,
-        .permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_EXECUTE,
+        .permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ | SV39_PERMISSION_EXECUTE,
     };
     staged_entries[1] = (struct vm_kernel_mapping_entry){
-        .virtual_address = MICROS_APPLICATION_ENTRY + MICROS_SV39_PAGE_SIZE,
-        .physical_address = staging_base + MICROS_SV39_PAGE_SIZE,
-        .permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ,
+        .virtual_address = MICROS_APPLICATION_ENTRY + SV39_PAGE_SIZE,
+        .physical_address = staging_base + SV39_PAGE_SIZE,
+        .permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ,
     };
     staged_entries[2] = (struct vm_kernel_mapping_entry){
-        .virtual_address = MICROS_APPLICATION_ENTRY + 2 * MICROS_SV39_PAGE_SIZE,
-        .physical_address = staging_base + 2 * MICROS_SV39_PAGE_SIZE,
-        .permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE,
+        .virtual_address = MICROS_APPLICATION_ENTRY + 2 * SV39_PAGE_SIZE,
+        .physical_address = staging_base + 2 * SV39_PAGE_SIZE,
+        .permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
     };
     staged_entries[3] = (struct vm_kernel_mapping_entry){
         .virtual_address = MICROS_APPLICATION_STACK_BASE,
-        .physical_address = staging_base + 3 * MICROS_SV39_PAGE_SIZE,
-        .permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE,
+        .physical_address = staging_base + 3 * SV39_PAGE_SIZE,
+        .permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ | SV39_PERMISSION_WRITE,
     };
     for (i = 0; i < 4; ++i) {
         new_data_frames[i] = staged_entries[i].physical_address;
@@ -727,11 +727,11 @@ static bool test_transactional_exec_lifecycle(
         EXPECT_TRUE(
             vm_scratch_map_preflight(&context->vm, &context->ownership, &map_req, &scratch_plan)
                 == VM_HANDOFF_OK
-            && micros_frame_ownership_vm_claim_preflight(
+            && frame_ownership_vm_claim_preflight(
                 &context->ownership, staged_entries[i].physical_address, &claim
-            ) == MICROS_FRAME_OWNERSHIP_OK
+            ) == FRAME_OWNERSHIP_OK
         );
-        micros_frame_ownership_vm_claim_commit_prevalidated(&context->ownership, &claim);
+        frame_ownership_vm_claim_commit_prevalidated(&context->ownership, &claim);
         vm_scratch_map_commit_prevalidated(&context->vm, &scratch_plan);
         EXPECT_TRUE(
             vm_scratch_commit_preflight(&context->vm, &commit_req, &scratch_plan)
@@ -748,23 +748,23 @@ static bool test_transactional_exec_lifecycle(
     freeze_req.image_page_count = 3;
     freeze_req.data_page_count = 4;
     for (i = 0; i < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++i) {
-        new_table_frames[i] = staging_base + (4 + i) * MICROS_SV39_PAGE_SIZE;
+        new_table_frames[i] = staging_base + (4 + i) * SV39_PAGE_SIZE;
         freeze_req.table_frames[i] = new_table_frames[i];
     }
     freeze_req.page_plan_digest = vm_load_page_plan_digest(3, 4, staged_entries);
     EXPECT_TRUE(
         vm_load_freeze_preflight(&context->vm, &context->ownership, &freeze_req, &freeze_plan)
             == VM_HANDOFF_OK
-        && micros_frame_ownership_vm_freeze_preflight(
+        && frame_ownership_vm_freeze_preflight(
             &context->ownership, staging, new_data_frames, 4, new_table_frames, &owner_freeze
-        ) == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
     );
-    micros_frame_ownership_vm_freeze_commit_prevalidated(&context->ownership, &owner_freeze);
+    frame_ownership_vm_freeze_commit_prevalidated(&context->ownership, &owner_freeze);
     vm_load_freeze_commit_prevalidated(&context->vm, &freeze_plan);
     EXPECT_TRUE(
         micros_process_attach_address_space(
             &context->objects, staging, new_table_frames[0]
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
 
     /* 2. Negative EXEC_BEGIN checks + valid EXEC_BEGIN commit. */
@@ -839,25 +839,25 @@ static bool test_transactional_exec_lifecycle(
         old_data_frames[i] = swap_action.old_entries[i].physical_address;
     }
     EXPECT_TRUE(
-        micros_frame_ownership_vm_release_process_preflight(
+        frame_ownership_vm_release_process_preflight(
             &context->ownership, caller, old_data_frames, swap_action.old_entry_count,
             swap_action.old_table_frames, &old_release
-        ) == MICROS_FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_vm_rebind_process_preflight(
+        ) == FRAME_OWNERSHIP_OK
+        && frame_ownership_vm_rebind_process_preflight(
             &context->ownership, staging, caller,
             swap_action.old_entry_count + VM_LOAD_PAGE_TABLE_FRAME_COUNT,
             new_data_frames, swap_action.new_entry_count, swap_action.new_table_frames, &new_rebind
-        ) == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
         && micros_process_detach_address_space(
             &context->objects, staging, swap_action.new_root_physical_address
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_process_replace_address_space(
             &context->objects, caller, swap_action.old_root_physical_address,
             swap_action.new_root_physical_address
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
-    micros_frame_ownership_vm_release_process_commit_prevalidated(&context->ownership, &old_release);
-    micros_frame_ownership_vm_rebind_process_commit_prevalidated(&context->ownership, &new_rebind);
+    frame_ownership_vm_release_process_commit_prevalidated(&context->ownership, &old_release);
+    frame_ownership_vm_rebind_process_commit_prevalidated(&context->ownership, &new_rebind);
     vm_exec_swap_commit_prevalidated(&context->vm, &swap_action);
     pm_control_exec_mark_swapped_prevalidated(&context->control, swap_action.final_load_token);
 
@@ -890,7 +890,7 @@ static bool test_transactional_exec_lifecycle(
     EXPECT_TRUE(
         context->control.active_transaction == 0
         && context->control.exec.phase == PM_CONTROL_EXEC_NONE
-        && context->objects.processes[staging.slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE
+        && context->objects.processes[staging.slot].slot_state == KERNEL_OBJECT_SLOT_FREE
         && context->objects.processes[caller.slot].address_space_root == new_table_frames[0]
         && context->objects.threads[thread.slot].runtime_flags
             == (stop_on_entry ? MICROS_THREAD_RTS_SIGNAL_STOP : 0U)
@@ -905,7 +905,7 @@ static bool test_transactional_exec_lifecycle(
             == PM_CONTROL_OK
         && micros_endpoint_registry_validate_objects(&context->endpoints, &context->objects)
             == MICROS_ENDPOINT_OK
-        && micros_frame_ownership_validate(&context->ownership) == MICROS_FRAME_OWNERSHIP_OK
+        && frame_ownership_validate(&context->ownership) == FRAME_OWNERSHIP_OK
         && vm_handoff_state_validate(&context->vm) == VM_HANDOFF_OK
     );
     if (stop_on_entry) {
@@ -938,7 +938,7 @@ static bool test_fork_prepare_activate_and_abort(
     struct vm_load_begin_plan vm_begin;
     struct vm_fork_clone_plan clone_req = {0};
     struct vm_fork_clone_state_plan clone_plan = {0};
-    struct micros_frame_vm_freeze_plan clone_ownership;
+    struct frame_vm_freeze_plan clone_ownership;
     struct pm_control_prepare_plan fork_prepare;
     struct pm_control_execution_binding fork_binding = {0};
     struct pm_control_abort_prepared_plan abort_plan;
@@ -982,25 +982,25 @@ static bool test_fork_prepare_activate_and_abort(
     clone_req.parent_load_token = context->vm.mappings[parent.slot].load_token;
     clone_req.child_load_token = vm_begin.load_token;
     for (i = 0; i < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++i) {
-        clone_req.table_frames[i] = fork_base_pa + i * MICROS_FRAME_SIZE;
+        clone_req.table_frames[i] = fork_base_pa + i * FRAME_SIZE;
     }
     for (i = 0; i < clone_req.entry_count; ++i) {
         clone_req.data_frames[i] =
-            fork_base_pa + (VM_LOAD_PAGE_TABLE_FRAME_COUNT + i) * MICROS_FRAME_SIZE;
+            fork_base_pa + (VM_LOAD_PAGE_TABLE_FRAME_COUNT + i) * FRAME_SIZE;
     }
     EXPECT_TRUE(
         vm_fork_clone_preflight(
             &context->vm, &context->ownership, parent, &clone_req, &clone_plan
         ) == VM_HANDOFF_OK
-        && micros_frame_ownership_vm_fork_clone_preflight(
+        && frame_ownership_vm_fork_clone_preflight(
             &context->ownership, child, clone_req.data_frames, clone_req.entry_count,
             clone_req.table_frames, &clone_ownership
-        ) == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
         && micros_process_attach_address_space(
             &context->objects, child, clone_req.table_frames[0]
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
-    micros_frame_ownership_vm_fork_clone_commit_prevalidated(&context->ownership, &clone_ownership);
+    frame_ownership_vm_fork_clone_commit_prevalidated(&context->ownership, &clone_ownership);
     vm_fork_clone_commit_prevalidated(&context->vm, &clone_plan);
 
     /* Reject PREPARE_FORK if parent is not waiting on PM. */
@@ -1104,7 +1104,7 @@ static bool test_fork_prepare_activate_and_abort(
             == UINT64_C(0x1122334455667788)
         && pm_control_state_validate_objects(&context->control, &context->objects)
             == PM_CONTROL_OK
-        && micros_frame_ownership_validate(&context->ownership) == MICROS_FRAME_OWNERSHIP_OK
+        && frame_ownership_validate(&context->ownership) == FRAME_OWNERSHIP_OK
         && vm_handoff_state_validate(&context->vm) == VM_HANDOFF_OK
     );
     return true;
@@ -1230,7 +1230,7 @@ static bool test_signal_stage_return_stop_and_kill_begin(
     EXPECT_TRUE(
         micros_thread_runtime_flags_set(
             &context->objects, child_thread, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     context->vm.faults[child.slot] = (struct vm_fault_record){
         .state = VM_FAULT_STATE_PM_CLAIMED,
@@ -1257,7 +1257,7 @@ static bool test_signal_stage_return_stop_and_kill_begin(
     EXPECT_TRUE(
         micros_thread_runtime_flags_set(
             &context->objects, child_thread, MICROS_THREAD_RTS_PAGEFAULT
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     context->objects.threads[child_thread.slot].signal_frame_pending = false;
     context->vm.faults[child.slot] = (struct vm_fault_record){
@@ -1276,7 +1276,7 @@ static bool test_signal_stage_return_stop_and_kill_begin(
     EXPECT_TRUE(
         micros_thread_runtime_flags_unset(
             &context->objects, child_thread, MICROS_THREAD_RTS_PAGEFAULT
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
 
     /* 4c. Finding 2: EXIT_BEGIN accepts PM_CLAIMED fault combined with RTS_SIGNAL_STOP. */
@@ -1288,7 +1288,7 @@ static bool test_signal_stage_return_stop_and_kill_begin(
                 &context->objects, child_thread,
                 MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
                     | MICROS_THREAD_RTS_SIGNAL_STOP
-            ) == MICROS_KERNEL_OBJECT_OK
+            ) == KERNEL_OBJECT_OK
         );
         context->vm.faults[child.slot] = (struct vm_fault_record){
             .state = VM_FAULT_STATE_PM_CLAIMED,
@@ -1331,7 +1331,7 @@ static bool test_signal_stage_return_stop_and_kill_begin(
                 &context->objects, child_thread,
                 MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
                     | MICROS_THREAD_RTS_SIGNAL_STOP
-            ) == MICROS_KERNEL_OBJECT_OK
+            ) == KERNEL_OBJECT_OK
             && pm_control_set_priority_apply(
                 &context->control, &context->objects, &context->endpoints, &context->vm,
                 true, child_endpoint, MICROS_APPLICATION_PRIORITY_MAX
@@ -1344,7 +1344,7 @@ static bool test_signal_stage_return_stop_and_kill_begin(
             ) == PM_CONTROL_OK
             && context->objects.threads[child_thread.slot].scheduler_priority
                 == MICROS_APPLICATION_SCHEDULER_PRIORITY
-            && micros_scheduler_core_validate(&context->objects) == MICROS_KERNEL_OBJECT_OK
+            && micros_scheduler_core_validate(&context->objects) == KERNEL_OBJECT_OK
         );
     }
 
@@ -1528,7 +1528,7 @@ static bool test_trace_and_rusage_lifecycle(
     EXPECT_TRUE(
         micros_thread_runtime_flags_set(
             &context->objects, child_thread, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     context->vm.faults[child.slot] = (struct vm_fault_record){
         .state = VM_FAULT_STATE_PM_CLAIMED,
@@ -1590,7 +1590,7 @@ static bool test_trace_and_rusage_lifecycle(
             micros_thread_runtime_flags_set(
                 &context->objects, child_thread,
                 MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
-            ) == MICROS_KERNEL_OBJECT_OK
+            ) == KERNEL_OBJECT_OK
         );
         context->objects.threads[child_thread.slot].syscall_trace_flags |=
             MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP;
@@ -1635,7 +1635,7 @@ static bool test_trace_and_rusage_lifecycle(
             micros_thread_runtime_flags_set(
                 &context->objects, child_thread,
                 MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
-            ) == MICROS_KERNEL_OBJECT_OK
+            ) == KERNEL_OBJECT_OK
         );
         context->objects.threads[child_thread.slot].syscall_trace_flags =
             MICROS_THREAD_TRACE_SYSCALL_ARMED | MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP
@@ -1698,7 +1698,7 @@ static bool test_trace_and_rusage_lifecycle(
             micros_thread_runtime_flags_set(
                 &context->objects, child_thread,
                 MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
-            ) == MICROS_KERNEL_OBJECT_OK
+            ) == KERNEL_OBJECT_OK
         );
         context->objects.threads[child_thread.slot].syscall_trace_flags =
             MICROS_THREAD_TRACE_SYSCALL_ARMED | MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP
@@ -1802,7 +1802,7 @@ static bool test_trace_and_rusage_lifecycle(
 
     /* 7. PM_CONTROL_QUERY_LOAD & SYSTEM_SNAPSHOT preflight/fill (SOM-21, SOM-22). */
     {
-        struct micros_kernel_system_snapshot sys_snap;
+        struct kernel_system_snapshot sys_snap;
         struct micros_bootstrap_manifest_entry manifest_entries[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
         struct micros_bootstrap_binding bindings[1];
         bool found_pm = false;
@@ -1831,8 +1831,8 @@ static bool test_trace_and_rusage_lifecycle(
                 &context->control, &context->objects, &context->endpoints, &context->vm,
                 &context->ownership, true, manifest_entries, bindings, 1, 99999, &sys_snap
             ) == PM_CONTROL_OK
-            && sys_snap.version == MICROS_KERNEL_SYSTEM_SNAPSHOT_VERSION
-            && sys_snap.size == MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE
+            && sys_snap.version == KERNEL_SYSTEM_SNAPSHOT_VERSION
+            && sys_snap.size == KERNEL_SYSTEM_SNAPSHOT_SIZE
             && sys_snap.uptime_ns == 99999
             && sys_snap.record_count == context->objects.live_process_count
         );

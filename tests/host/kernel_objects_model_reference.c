@@ -72,8 +72,8 @@ struct micros_thread_handle kernel_object_test_model_thread_handle(
 }
 
 bool kernel_object_test_model_reports_expected_error(
-    enum micros_kernel_object_error expected,
-    enum micros_kernel_object_error actual,
+    enum kernel_object_error expected,
+    enum kernel_object_error actual,
     size_t step,
     const char *operation
 )

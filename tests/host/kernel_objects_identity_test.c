@@ -17,12 +17,12 @@ static bool kernel_object_test_generation_value_boundaries(
 )
 {
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_next_generation(0, 0, &work->next)
     );
     EXPECT_TRUE(work->next == 1);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_next_generation(
             0,
             MICROS_PROCESS_GENERATION_MAX - 1,
@@ -32,7 +32,7 @@ static bool kernel_object_test_generation_value_boundaries(
     EXPECT_TRUE(work->next == MICROS_PROCESS_GENERATION_MAX);
     work->next = UINT32_C(0xfeedface);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED,
+        KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED,
         micros_process_next_generation(
             UINT16_C(0x0ffe),
             MICROS_PROCESS_GENERATION_MAX - 1,
@@ -41,7 +41,7 @@ static bool kernel_object_test_generation_value_boundaries(
     );
     EXPECT_TRUE(work->next == UINT32_C(0xfeedface));
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED,
+        KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED,
         micros_process_next_generation(
             UINT16_C(0x0fff),
             MICROS_PROCESS_GENERATION_MAX - 1,
@@ -49,7 +49,7 @@ static bool kernel_object_test_generation_value_boundaries(
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED,
+        KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED,
         micros_process_next_generation(
             0,
             MICROS_PROCESS_GENERATION_MAX,
@@ -57,17 +57,17 @@ static bool kernel_object_test_generation_value_boundaries(
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_ARGUMENT,
+        KERNEL_OBJECT_ERROR_ARGUMENT,
         micros_process_next_generation(UINT16_C(0x1000), 0, &work->next)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_next_generation(UINT32_MAX - 1, &work->next)
     );
     EXPECT_TRUE(work->next == UINT32_MAX);
     work->next = UINT32_C(0xfeedface);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED,
+        KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED,
         micros_thread_next_generation(UINT32_MAX, &work->next)
     );
     EXPECT_TRUE(work->next == UINT32_C(0xfeedface));
@@ -81,15 +81,15 @@ static bool kernel_object_test_thread_generation_quarantine(
 {
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_initialize(fixture, 1, 1)
+        KERNEL_OBJECT_OK,
+        kernel_objects_initialize(fixture, 1, 1)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_create(fixture, &work->process)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_create(fixture, work->process, &work->thread)
     );
     fixture->threads[work->thread.slot].generation = UINT32_MAX - 1;
@@ -97,21 +97,21 @@ static bool kernel_object_test_thread_generation_quarantine(
     fixture->processes[work->process.slot].sole_thread = work->thread;
     work->stale_thread = work->thread;
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_release(fixture, work->thread)
     );
     EXPECT_TRUE(
         fixture->threads[work->thread.slot].slot_state
-        == MICROS_KERNEL_OBJECT_SLOT_FREE
+        == KERNEL_OBJECT_SLOT_FREE
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_create(fixture, work->process, &work->final_thread)
     );
     EXPECT_TRUE(work->final_thread.slot == work->stale_thread.slot);
     EXPECT_TRUE(work->final_thread.generation == UINT32_MAX);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_STALE,
+        KERNEL_OBJECT_ERROR_STALE,
         micros_thread_resolve(
             fixture,
             work->stale_thread,
@@ -119,16 +119,16 @@ static bool kernel_object_test_thread_generation_quarantine(
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_release(fixture, work->final_thread)
     );
     EXPECT_TRUE(
         fixture->threads[work->final_thread.slot].slot_state
-        == MICROS_KERNEL_OBJECT_SLOT_QUARANTINED
+        == KERNEL_OBJECT_SLOT_QUARANTINED
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_validate(fixture)
+        KERNEL_OBJECT_OK,
+        kernel_objects_validate(fixture)
     );
     return true;
 }
@@ -140,11 +140,11 @@ static bool kernel_object_test_process_generation_quarantine(
 {
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_initialize(fixture, 1, 1)
+        KERNEL_OBJECT_OK,
+        kernel_objects_initialize(fixture, 1, 1)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_create(fixture, &work->process)
     );
     fixture->processes[work->process.slot].generation =
@@ -152,15 +152,15 @@ static bool kernel_object_test_process_generation_quarantine(
     work->process.generation = MICROS_PROCESS_GENERATION_MAX - 1;
     work->stale_process = work->process;
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_release(fixture, work->process)
     );
     EXPECT_TRUE(
         fixture->processes[work->process.slot].slot_state
-        == MICROS_KERNEL_OBJECT_SLOT_FREE
+        == KERNEL_OBJECT_SLOT_FREE
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_create(fixture, &work->process)
     );
     EXPECT_TRUE(work->process.slot == work->stale_process.slot);
@@ -168,7 +168,7 @@ static bool kernel_object_test_process_generation_quarantine(
         work->process.generation == MICROS_PROCESS_GENERATION_MAX
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_STALE,
+        KERNEL_OBJECT_ERROR_STALE,
         micros_process_resolve(
             fixture,
             work->stale_process,
@@ -176,21 +176,21 @@ static bool kernel_object_test_process_generation_quarantine(
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_release(fixture, work->process)
     );
     EXPECT_TRUE(
         fixture->processes[work->process.slot].slot_state
-        == MICROS_KERNEL_OBJECT_SLOT_QUARANTINED
+        == KERNEL_OBJECT_SLOT_QUARANTINED
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_create(fixture, &work->replacement)
     );
     EXPECT_TRUE(work->replacement.slot == 1 && work->replacement.generation == 1);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_validate(fixture)
+        KERNEL_OBJECT_OK,
+        kernel_objects_validate(fixture)
     );
     return true;
 }
@@ -241,20 +241,20 @@ bool kernel_object_test_invalid_arguments_and_stale_handles_preserve_outputs(voi
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_initialize(fixture, 1, 1)
+        KERNEL_OBJECT_OK,
+        kernel_objects_initialize(fixture, 1, 1)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_create(fixture, &process)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_create(fixture, process, &thread)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_register(fixture, 0, &hart)
+        KERNEL_OBJECT_OK,
+        hart_register(fixture, 0, &hart)
     );
     stale_process = process;
     ++stale_process.generation;
@@ -263,7 +263,7 @@ bool kernel_object_test_invalid_arguments_and_stale_handles_preserve_outputs(voi
     stale_hart = hart;
     ++stale_hart.generation;
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_STALE,
+        KERNEL_OBJECT_ERROR_STALE,
         micros_process_resolve(
             fixture,
             stale_process,
@@ -275,7 +275,7 @@ bool kernel_object_test_invalid_arguments_and_stale_handles_preserve_outputs(voi
         == (const struct micros_process *)(uintptr_t)1
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_STALE,
+        KERNEL_OBJECT_ERROR_STALE,
         micros_thread_resolve(fixture, stale_thread, &thread_output)
     );
     EXPECT_TRUE(
@@ -283,34 +283,34 @@ bool kernel_object_test_invalid_arguments_and_stale_handles_preserve_outputs(voi
         == (const struct micros_thread *)(uintptr_t)1
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_STALE,
-        micros_hart_resolve(fixture, stale_hart, &hart_output)
+        KERNEL_OBJECT_ERROR_STALE,
+        hart_resolve(fixture, stale_hart, &hart_output)
     );
     EXPECT_TRUE(
         hart_output == (const struct micros_hart *)(uintptr_t)1
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_ARGUMENT,
-        micros_hart_resolve(fixture, hart, NULL)
+        KERNEL_OBJECT_ERROR_ARGUMENT,
+        hart_resolve(fixture, hart, NULL)
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_ARGUMENT,
+        KERNEL_OBJECT_ERROR_ARGUMENT,
         micros_process_create(fixture, NULL)
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_ARGUMENT,
+        KERNEL_OBJECT_ERROR_ARGUMENT,
         micros_thread_create(fixture, process, NULL)
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_ARGUMENT,
-        micros_hart_register(fixture, 1, NULL)
+        KERNEL_OBJECT_ERROR_ARGUMENT,
+        hart_register(fixture, 1, NULL)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_ARGUMENT,
+        KERNEL_OBJECT_ERROR_ARGUMENT,
         micros_process_next_generation(0, 0, NULL)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_ARGUMENT,
+        KERNEL_OBJECT_ERROR_ARGUMENT,
         micros_thread_next_generation(0, NULL)
     );
     return true;

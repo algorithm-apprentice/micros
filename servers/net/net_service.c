@@ -81,33 +81,33 @@ static bool net_svc_bytes_zero(const uint8_t *b, size_t len)
 
 static bool net_hw_probe_and_init(struct net_device_info *info_out)
 {
-    struct micros_device_slot_snapshot snap;
+    struct device_slot_snapshot snap;
 
     net_zero(&snap, sizeof(snap));
     if (micros_runtime_device_query_slots(&snap) != MICROS_SYSCALL_ABI_OK) {
         return false;
     }
     for (uint32_t slot = 0U; slot < snap.slot_count; ++slot) {
-        const struct micros_device_slot_entry *entry = &snap.slots[slot];
-        struct micros_device_mmio_map_request req;
+        const struct device_slot_entry *entry = &snap.slots[slot];
+        struct device_mmio_map_request req;
         uint64_t va = 0U;
         uint32_t magic;
         uint32_t version;
         uint32_t dev_id;
 
         if (
-            entry->bus_kind != MICROS_DEVICE_BUS_VIRTIO_MMIO
-            || (entry->flags & MICROS_DEVICE_SLOT_FLAG_CLAIMED) != 0U
+            entry->bus_kind != DEVICE_BUS_VIRTIO_MMIO
+            || (entry->flags & DEVICE_SLOT_FLAG_CLAIMED) != 0U
             || entry->physical_base == 0U
             || entry->length < 4096U
         ) {
             continue;
         }
         net_zero(&req, sizeof(req));
-        req.version = MICROS_DEVICE_CONTROL_VERSION;
+        req.version = DEVICE_CONTROL_VERSION;
         req.physical_base = entry->physical_base;
         req.length = entry->length;
-        req.quiesce_offset = MICROS_DEVICE_QUIESCE_NONE;
+        req.quiesce_offset = DEVICE_QUIESCE_NONE;
         req.quiesce_value = 0U;
         if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
             continue;
@@ -620,7 +620,7 @@ void micros_service_main(void)
 {
     micros_endpoint_t vfs_ep = 0U;
     struct net_device_info dev_info;
-    micros_irq_hook_t irq_hook = MICROS_IRQ_HOOK_NONE;
+    irq_hook_t irq_hook = IRQ_HOOK_NONE;
     struct micros_ipc_message msg;
     struct micros_ipc_message reply;
 
@@ -637,8 +637,8 @@ void micros_service_main(void)
     if (dev_info.irq_source != 0U) {
         (void)micros_runtime_irq_register(
             dev_info.irq_source,
-            MICROS_IRQ_FLAG_EXCLUSIVE,
-            UINT64_C(1) << MICROS_KERNEL_EVENT_IRQ_SHIFT,
+            IRQ_FLAG_EXCLUSIVE,
+            UINT64_C(1) << KERNEL_EVENT_IRQ_SHIFT,
             &irq_hook
         );
     }
@@ -666,7 +666,7 @@ void micros_service_main(void)
         micros_runtime_result_t r;
 
         net_zero(&msg, sizeof(msg));
-        if (!rx_more && wait_ms == 0U && irq_hook != MICROS_IRQ_HOOK_NONE) {
+        if (!rx_more && wait_ms == 0U && irq_hook != IRQ_HOOK_NONE) {
             r = micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg);
         } else {
             if (rx_more) {
@@ -698,9 +698,9 @@ void micros_service_main(void)
                 uint64_t events = (uint64_t)net_svc_rd32_le(&msg.payload[0])
                     | ((uint64_t)net_svc_rd32_le(&msg.payload[4]) << 32);
 
-                if ((events & MICROS_KERNEL_EVENT_IRQ_MASK) != 0U) {
+                if ((events & KERNEL_EVENT_IRQ_MASK) != 0U) {
                     net_svc_drain_rx();
-                    if (irq_hook != MICROS_IRQ_HOOK_NONE) {
+                    if (irq_hook != IRQ_HOOK_NONE) {
                         (void)micros_runtime_irq_reenable(irq_hook);
                     }
                 }

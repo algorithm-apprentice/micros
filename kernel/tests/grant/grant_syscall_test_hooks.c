@@ -199,17 +199,17 @@ static enum micros_grant_syscall_test_control_result grant_syscall_test_switch_c
             )
             : micros_thread_scheduler_admit(
                 objects,
-                micros_kernel_object_runtime_boot_hart_handle(),
+                kernel_object_runtime_boot_hart_handle(),
                 fixture->threads[fixture->control_next_actor],
                 MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
                 UINT64_MAX,
                 true
             )
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_thread_scheduler_hold(
             objects,
             fixture->threads[actor]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_scheduler_select_user_return(hart, frame)
             != MICROS_SCHEDULER_OK
         || grant_syscall_test_current_actor(fixture, hart) != fixture->control_next_actor
@@ -263,13 +263,13 @@ micros_grant_syscall_test_handle_control_trap(
     struct grant_syscall_test_fixture *fixture = grant_syscall_test_context();
 
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     size_t actor = grant_syscall_test_current_actor(fixture, hart);
     struct micros_user_context expected;
     const uint64_t control_mask =
         MICROS_RISCV_SSTATUS_SIE
-        | MICROS_RISCV_SSTATUS_SPIE
-        | MICROS_RISCV_SSTATUS_SPP
+        | RISCV_SSTATUS_SPIE
+        | RISCV_SSTATUS_SPP
         | MICROS_RISCV_SSTATUS_SUM
         | TEST_SSTATUS_UBE
         | TEST_SSTATUS_VS
@@ -312,7 +312,7 @@ micros_grant_syscall_test_handle_control_trap(
     frame->sepc =
         (uintptr_t)micros_grant_syscall_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
-    frame->sstatus |= MICROS_RISCV_SSTATUS_SPP;
+    frame->sstatus |= RISCV_SSTATUS_SPP;
     fixture->control_action = GRANT_CONTROL_NONE;
     return MICROS_GRANT_SYSCALL_TEST_CONTROL_SUPERVISOR_RETURN;
 }

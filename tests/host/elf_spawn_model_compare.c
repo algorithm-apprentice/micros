@@ -79,10 +79,10 @@ static bool compare_pm(const struct elf_spawn_model_context *context)
 
 static uint32_t expected_page_permissions(size_t index)
 {
-    uint32_t permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ;
+    uint32_t permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ;
 
-    return permissions | (index == 0 ? MICROS_SV39_PERMISSION_EXECUTE
-        : index >= 2 ? MICROS_SV39_PERMISSION_WRITE : 0);
+    return permissions | (index == 0 ? SV39_PERMISSION_EXECUTE
+        : index >= 2 ? SV39_PERMISSION_WRITE : 0);
 }
 
 static void expected_vm_record(

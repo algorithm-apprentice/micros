@@ -33,19 +33,19 @@ static void reset_resources(void)
     memset(&resource_context, 0, sizeof(resource_context));
     objects->live_process_count = 1;
     objects->live_thread_count = 1;
-    objects->processes[6].slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
+    objects->processes[6].slot_state = KERNEL_OBJECT_SLOT_LIVE;
     objects->processes[6].generation = 1;
     objects->processes[6].primary_endpoint = UINT32_C(0x1006);
     objects->processes[6].privilege_profile = MICROS_PRIVILEGE_PROFILE_APPLICATION;
     objects->processes[6].address_space_root = UINT64_C(0x90000000);
-    objects->threads[0].slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
+    objects->threads[0].slot_state = KERNEL_OBJECT_SLOT_LIVE;
     objects->threads[0].generation = 1;
     objects->threads[0].owner = (struct micros_process_handle){6, 1};
     objects->threads[0].context_attached = true;
     objects->threads[0].scheduler_assigned = true;
     objects->threads[0].ready_linked = true;
     baseline->kernel.ownership.managed_frame_count = 64;
-    baseline->kernel.ownership.owners[1].kind = MICROS_FRAME_OWNER_KERNEL_RETAINED;
+    baseline->kernel.ownership.owners[1].kind = FRAME_OWNER_KERNEL_RETAINED;
     baseline->kernel.allocator.allocated_bitmap[0] = 2;
     baseline->kernel.pm.last_transaction = 1;
     baseline->kernel.pm.reservation_origin = 7;
@@ -251,7 +251,7 @@ bool test_elf_spawn_kernel_resource_oracle(void)
     current->objects.processes[6].generation++;
     CHECK(!micros_elf_spawn_same_kernel_resources(baseline, current));
     reset_resources();
-    current->objects.processes[9].slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
+    current->objects.processes[9].slot_state = KERNEL_OBJECT_SLOT_LIVE;
     CHECK(!micros_elf_spawn_same_kernel_resources(baseline, current));
     reset_resources();
     current->objects.threads[0].ipc_reply_token = 17;
@@ -440,13 +440,13 @@ bool test_elf_spawn_resource_counter_and_inactive_byte_policy(void)
         struct micros_elf_spawn_resources *base = &resource_context.baseline;
         struct micros_elf_spawn_resources *cur = &resource_context.current;
 
-        base->kernel.objects.processes[7].slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
+        base->kernel.objects.processes[7].slot_state = KERNEL_OBJECT_SLOT_LIVE;
         base->kernel.objects.processes[7].generation = 1;
         base->kernel.objects.processes[7].primary_endpoint =
             (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 7U;
         base->kernel.objects.processes[7].privilege_profile = MICROS_PRIVILEGE_PROFILE_NET;
         base->kernel.objects.processes[7].sole_thread = (struct micros_thread_handle){7, 1};
-        base->kernel.objects.threads[7].slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
+        base->kernel.objects.threads[7].slot_state = KERNEL_OBJECT_SLOT_LIVE;
         base->kernel.objects.threads[7].generation = 1;
         base->kernel.objects.threads[7].owner = (struct micros_process_handle){7, 1};
         base->kernel.endpoints.endpoints[7].state = MICROS_ENDPOINT_STATE_ACTIVE;
@@ -455,8 +455,8 @@ bool test_elf_spawn_resource_counter_and_inactive_byte_policy(void)
             (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 7U;
         base->kernel.endpoints.endpoints[7].receiver_head = (struct micros_thread_handle){7, 1};
         base->kernel.endpoints.endpoints[7].receiver_tail = (struct micros_thread_handle){7, 1};
-        base->kernel.ownership.owners[2] = (struct micros_frame_owner){
-            .generation = 1, .slot = 7, .kind = MICROS_FRAME_OWNER_PROCESS_USER, .reserved = 0
+        base->kernel.ownership.owners[2] = (struct frame_owner){
+            .generation = 1, .slot = 7, .kind = FRAME_OWNER_PROCESS_USER, .reserved = 0
         };
         base->services.vfs.net_endpoint = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 7U;
         *cur = *base;

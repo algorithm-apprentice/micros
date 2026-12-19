@@ -124,7 +124,7 @@ void micros_bootstrap_runtime_record_failure(
         runtime->bootstrap_state.phase = MICROS_BOOTSTRAP_PHASE_FAILED;
         runtime->bootstrap_state.transitions.phase =
             MICROS_BOOTSTRAP_PHASE_FAILED;
-        micros_panic_seize();
+        panic_seize();
         uart_write("MICROS_BOOTSTRAP_FAILURE reason=");
         uart_write(diagnostic_reason_name(reason));
         uart_write(" service=");

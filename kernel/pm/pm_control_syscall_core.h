@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_PM_CONTROL_SYSCALL_CORE_H
-#define MICROS_KERNEL_PM_CONTROL_SYSCALL_CORE_H
+#ifndef KERNEL_PM_CONTROL_SYSCALL_CORE_H
+#define KERNEL_PM_CONTROL_SYSCALL_CORE_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -53,7 +53,7 @@ typedef enum pm_control_output_error
 bool pm_control_syscall_phase_is_ready(
     enum micros_bootstrap_phase bootstrap_phase,
     enum micros_vm_handoff_phase vm_handoff_phase,
-    enum micros_frame_ownership_phase ownership_phase
+    enum frame_ownership_phase ownership_phase
 );
 
 enum pm_control_authority_result

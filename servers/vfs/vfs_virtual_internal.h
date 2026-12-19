@@ -23,13 +23,13 @@ union vfs_virtual_snap_scratch {
     struct net_nat_snapshot nat;
     struct net_bridge_snapshot bridge;
     struct net_config_req cfg;
-    struct micros_perf_snapshot perf;
-    struct micros_perf_sample_batch perf_batch;
-    struct micros_perf_control_req perf_ctl;
+    struct perf_snapshot perf;
+    struct perf_sample_batch perf_batch;
+    struct perf_control_req perf_ctl;
     struct vm_stats_snapshot vm_stats;
     struct vm_maps_snapshot vm_maps;
     struct micros_lockstat_snapshot lockstat;
-    struct micros_platform_snapshot platform;
+    struct platform_snapshot platform;
 };
 
 /* Single shared scratch union owned by vfs_virtual.c (keeps 4 KiB stack bounded). */

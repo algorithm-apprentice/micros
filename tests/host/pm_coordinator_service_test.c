@@ -566,7 +566,7 @@ bool test_coordinator_service_supervision(void)
     memset(&sealed, 0, sizeof(sealed));
     sealed.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
     sealed.source = MICROS_ENDPOINT_NONE;
-    wr_u64(sealed.payload, MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED);
+    wr_u64(sealed.payload, KERNEL_EVENT_BOOTSTRAP_SEALED);
     COORDINATOR_EXPECT(pm_enable_runtime(&env.table, &sealed) == PM_MODEL_OK);
 
     /* Create init (PID 1), root admin (PID 2), and unprivileged user (PID 3, euid=1000). */

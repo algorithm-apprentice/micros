@@ -44,7 +44,7 @@ static enum micros_scheduler_test_trap_action start_idle_external(
         || micros_thread_scheduler_hold(
             objects,
             fixture->threads[0]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return MICROS_SCHEDULER_TEST_MISMATCH;
     }
@@ -76,7 +76,7 @@ static enum micros_scheduler_test_trap_action resume_supervisor(
     frame->sepc =
         (uintptr_t)micros_scheduler_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
-    frame->sstatus |= MICROS_RISCV_SSTATUS_SPP;
+    frame->sstatus |= RISCV_SSTATUS_SPP;
     fixture->supervisor_returned = true;
     return MICROS_SCHEDULER_TEST_RETURN_SUPERVISOR;
 }
@@ -134,9 +134,9 @@ static enum micros_scheduler_test_trap_action stage_captured_completion(
     if (
         micros_scheduler_begin_current_ipc(
             objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            kernel_object_runtime_boot_hart_handle(),
             &guard
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return scheduler_test_completion_test_mismatch(4);
     }
@@ -145,7 +145,7 @@ static enum micros_scheduler_test_trap_action stage_captured_completion(
             objects,
             fixture->threads[thread_index],
             MICROS_THREAD_RTS_INACTIVE
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return scheduler_test_completion_test_mismatch(5);
     }
@@ -164,7 +164,7 @@ static enum micros_scheduler_test_trap_action stage_captured_completion(
         micros_scheduler_commit_current_ipc(
             objects,
             &guard
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return scheduler_test_completion_test_mismatch(7);
     }
@@ -182,8 +182,8 @@ static enum micros_scheduler_test_trap_action handle_user_ecall(
 {
     uint64_t control_mask =
         MICROS_RISCV_SSTATUS_SIE
-        | MICROS_RISCV_SSTATUS_SPIE
-        | MICROS_RISCV_SSTATUS_SPP
+        | RISCV_SSTATUS_SPIE
+        | RISCV_SSTATUS_SPP
         | MICROS_RISCV_SSTATUS_SUM
         | TEST_SSTATUS_UBE
         | TEST_SSTATUS_VS
@@ -272,11 +272,11 @@ static enum micros_scheduler_test_trap_action handle_user_timer(
             micros_thread_scheduler_hold(
                 objects,
                 fixture->threads[thread_index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_thread_scheduler_hold(
                 objects,
                 fixture->threads[other]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return MICROS_SCHEDULER_TEST_MISMATCH;
         }
@@ -297,7 +297,7 @@ micros_scheduler_test_handle_user_trap(
     struct scheduler_test_context *fixture =
         scheduler_test_state();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     size_t thread_index = scheduler_test_current_thread_index(fixture, hart);
     uint64_t cause_code;
     uint64_t counter;

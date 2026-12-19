@@ -1858,7 +1858,7 @@ static micros_endpoint_t resolve_sched_endpoint(
 
 static bool query_perf_snapshot(
     void *context,
-    struct micros_perf_snapshot *out
+    struct perf_snapshot *out
 )
 {
     struct vfs_service_runtime *runtime = context;
@@ -1911,8 +1911,8 @@ static bool query_perf_snapshot(
             && cp_read_u32_le(&msg.payload[0]) == SCHED_PROTOCOL_VERSION
             && cp_read_u32_le(&msg.payload[4]) == SCHED_MESSAGE_PERF_QUERY
             && (int32_t)cp_read_u32_le(&msg.payload[8]) == SCHED_RESULT_OK
-            && out->version == MICROS_PERF_VERSION
-            && out->size == MICROS_PERF_SNAPSHOT_SIZE;
+            && out->version == PERF_VERSION
+            && out->size == PERF_SNAPSHOT_SIZE;
     }
     return false;
 }
@@ -1979,7 +1979,7 @@ static bool query_lockstat(
 
 static enum micros_vfs_result perf_control(
     void *context,
-    const struct micros_perf_control_req *req
+    const struct perf_control_req *req
 )
 {
     struct vfs_service_runtime *runtime = context;
@@ -1989,7 +1989,7 @@ static enum micros_vfs_result perf_control(
     if (runtime == NULL || req == NULL) {
         return VFS_RESULT_MALFORMED;
     }
-    is_fault = (req->op == MICROS_PERF_CTL_INJECT_FAULT);
+    is_fault = (req->op == PERF_CTL_INJECT_FAULT);
     for (int attempt = 0; attempt < 2; ++attempt) {
         micros_endpoint_t sched = resolve_sched_endpoint(
             runtime, is_fault || attempt > 0, stale_ep
@@ -2043,7 +2043,7 @@ static enum micros_vfs_result perf_control(
 static bool drain_perf_samples(
     void *context,
     uint32_t max_samples,
-    struct micros_perf_sample_batch *out
+    struct perf_sample_batch *out
 )
 {
     struct vfs_service_runtime *runtime = context;
@@ -2054,7 +2054,7 @@ static bool drain_perf_samples(
         runtime == NULL
         || out == NULL
         || max_samples == 0U
-        || max_samples > MICROS_PERF_DRAIN_MAX
+        || max_samples > PERF_DRAIN_MAX
     ) {
         return false;
     }
@@ -2101,9 +2101,9 @@ static bool drain_perf_samples(
             && cp_read_u32_le(&msg.payload[0]) == SCHED_PROTOCOL_VERSION
             && cp_read_u32_le(&msg.payload[4]) == SCHED_MESSAGE_PERF_DRAIN
             && (int32_t)cp_read_u32_le(&msg.payload[8]) == SCHED_RESULT_OK
-            && out->version == MICROS_PERF_VERSION
-            && out->size == MICROS_PERF_SAMPLE_BATCH_SIZE
-            && out->count <= MICROS_PERF_DRAIN_MAX;
+            && out->version == PERF_VERSION
+            && out->size == PERF_SAMPLE_BATCH_SIZE
+            && out->count <= PERF_DRAIN_MAX;
     }
     return false;
 }
@@ -2318,7 +2318,7 @@ static enum micros_vfs_result vm_swap_ctl(
 
 static bool query_platform_info(
     void *context,
-    struct micros_platform_snapshot *out
+    struct platform_snapshot *out
 )
 {
     (void)context;
@@ -2328,12 +2328,12 @@ static bool query_platform_info(
     runtime_clear_bytes(out, sizeof(*out));
     if (
         micros_runtime_raw_syscall(
-            MICROS_PLATFORM_CONTROL_QUERY_INFO,
+            PLATFORM_CONTROL_QUERY_INFO,
             (uintptr_t)out,
             0U, 0U, 0U, 0U, 0U,
             MICROS_SYSCALL_ABI_PLATFORM_CONTROL
         ) != MICROS_SYSCALL_ABI_OK
-        || out->version != MICROS_PLATFORM_SNAPSHOT_VERSION
+        || out->version != PLATFORM_SNAPSHOT_VERSION
         || out->size != sizeof(*out)
     ) {
         return false;
@@ -2480,10 +2480,10 @@ static enum micros_vfs_result service_ctl(void *context, uint32_t target)
         return net_config(runtime, &req, NULL);
     }
     if (target == VFS_SVC_CTL_CRASH_SCHED) {
-        struct micros_perf_control_req req;
+        struct perf_control_req req;
 
         runtime_clear_bytes(&req, sizeof(req));
-        req.op = MICROS_PERF_CTL_INJECT_FAULT;
+        req.op = PERF_CTL_INJECT_FAULT;
         return perf_control(runtime, &req);
     }
     if (target == VFS_SVC_CTL_CRASH_TTY) {

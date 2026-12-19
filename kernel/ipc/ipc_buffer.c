@@ -64,7 +64,7 @@ static enum micros_ipc_buffer_error plan_buffer(
         if (plan->chunk_count >= 2U) {
             return MICROS_IPC_BUFFER_ERROR_INVARIANT;
         }
-        if (current >= MICROS_DEVICE_MMIO_VA_BASE && current < MICROS_DEVICE_MMIO_VA_END) {
+        if (current >= DEVICE_MMIO_VA_BASE && current < DEVICE_MMIO_VA_END) {
             return MICROS_IPC_BUFFER_ERROR_MESSAGE_FAULT;
         }
 #ifdef MICROS_BUILD_IPC_SYSCALL_TEST
@@ -83,9 +83,9 @@ static enum micros_ipc_buffer_error plan_buffer(
         }
         if (
             ((access & MICROS_IPC_BUFFER_READ) != 0U
-                && (permissions & MICROS_SV39_PERMISSION_READ) == 0U)
+                && (permissions & SV39_PERMISSION_READ) == 0U)
             || ((access & MICROS_IPC_BUFFER_WRITE) != 0U
-                && (permissions & MICROS_SV39_PERMISSION_WRITE) == 0U)
+                && (permissions & SV39_PERMISSION_WRITE) == 0U)
         ) {
             return MICROS_IPC_BUFFER_ERROR_MESSAGE_FAULT;
         }

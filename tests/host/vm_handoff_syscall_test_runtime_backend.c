@@ -233,7 +233,7 @@ enum pm_control_error pm_control_runtime_validate_vm_command(
 }
 
 const struct micros_frame_ownership *
-micros_frame_ownership_runtime_ledger(void)
+frame_ownership_runtime_ledger(void)
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
@@ -243,7 +243,7 @@ micros_frame_ownership_runtime_ledger(void)
     return &fixture->ownership;
 }
 
-enum micros_kernel_object_error micros_process_resolve(
+enum kernel_object_error micros_process_resolve(
     const struct micros_kernel_objects *kernel_objects,
     struct micros_process_handle handle,
     const struct micros_process **process
@@ -255,24 +255,24 @@ enum micros_kernel_object_error micros_process_resolve(
     (void)fixture;
 
     if (kernel_objects != &fixture->objects || process == NULL) {
-        return MICROS_KERNEL_OBJECT_ERROR_ARGUMENT;
+        return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
     if (vm_handoff_syscall_test_process_handles_equal(handle, fixture->vm_process)) {
         *process = &fixture->vm_process_record;
-        return MICROS_KERNEL_OBJECT_OK;
+        return KERNEL_OBJECT_OK;
     }
     if (vm_handoff_syscall_test_process_handles_equal(handle, fixture->foreign_process)) {
         *process = &fixture->foreign_process_record;
-        return MICROS_KERNEL_OBJECT_OK;
+        return KERNEL_OBJECT_OK;
     }
     if (vm_handoff_syscall_test_process_handles_equal(handle, fixture->child_process)) {
         *process = &fixture->child_process_record;
-        return MICROS_KERNEL_OBJECT_OK;
+        return KERNEL_OBJECT_OK;
     }
-    return MICROS_KERNEL_OBJECT_ERROR_STALE;
+    return KERNEL_OBJECT_ERROR_STALE;
 }
 
-enum micros_kernel_object_error micros_thread_resolve(
+enum kernel_object_error micros_thread_resolve(
     const struct micros_kernel_objects *kernel_objects,
     struct micros_thread_handle handle,
     const struct micros_thread **thread
@@ -284,21 +284,21 @@ enum micros_kernel_object_error micros_thread_resolve(
     (void)fixture;
 
     if (kernel_objects != &fixture->objects || thread == NULL) {
-        return MICROS_KERNEL_OBJECT_ERROR_ARGUMENT;
+        return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
     if (vm_handoff_syscall_test_thread_handles_equal(handle, fixture->vm_thread)) {
         *thread = &fixture->vm_thread_record;
-        return MICROS_KERNEL_OBJECT_OK;
+        return KERNEL_OBJECT_OK;
     }
     if (vm_handoff_syscall_test_thread_handles_equal(handle, fixture->launcher_thread)) {
         *thread = &fixture->launcher_thread_record;
-        return MICROS_KERNEL_OBJECT_OK;
+        return KERNEL_OBJECT_OK;
     }
     if (vm_handoff_syscall_test_thread_handles_equal(handle, fixture->foreign_thread)) {
         *thread = &fixture->foreign_thread_record;
-        return MICROS_KERNEL_OBJECT_OK;
+        return KERNEL_OBJECT_OK;
     }
-    return MICROS_KERNEL_OBJECT_ERROR_STALE;
+    return KERNEL_OBJECT_ERROR_STALE;
 }
 
 bool micros_thread_ipc_state_is_clear(
@@ -406,12 +406,12 @@ micros_privilege_profile_allows_kernel_operation(
 
 #include "kernel/smp/smp_runtime.h"
 
-void micros_smp_domain_lock_acquire(uint32_t domain)
+void smp_domain_lock_acquire(uint32_t domain)
 {
     (void)domain;
 }
 
-void micros_smp_domain_lock_release(uint32_t domain)
+void smp_domain_lock_release(uint32_t domain)
 {
     (void)domain;
 }

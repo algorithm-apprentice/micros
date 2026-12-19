@@ -4,25 +4,25 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MICROS_PLIC_CONTROLLER_MAGIC UINT64_C(0x504c49434354524c)
-#define MICROS_PLIC_TTY_ENABLE_PLAN_MAGIC \
+#define PLIC_CONTROLLER_MAGIC UINT64_C(0x504c49434354524c)
+#define PLIC_TTY_ENABLE_PLAN_MAGIC \
     UINT64_C(0x504c494354545950)
 
-static uint32_t resolve_tty_source(const struct micros_plic_registers *registers)
+static uint32_t resolve_tty_source(const struct plic_registers *registers)
 {
     return registers->tty_source != 0U
         ? registers->tty_source
         : (uint32_t)MICROS_TTY_UART_IRQ_SOURCE;
 }
 
-static uint32_t resolve_source_count(const struct micros_plic_registers *registers)
+static uint32_t resolve_source_count(const struct plic_registers *registers)
 {
     return registers->source_count != 0U
         ? registers->source_count
-        : (uint32_t)MICROS_PLIC_SOURCE_MAX;
+        : (uint32_t)PLIC_SOURCE_MAX;
 }
 
-static uint32_t resolve_context_count(const struct micros_plic_registers *registers)
+static uint32_t resolve_context_count(const struct plic_registers *registers)
 {
     return registers->context_count != 0U ? registers->context_count : 1U;
 }
@@ -40,23 +40,23 @@ static bool source_is_valid(
     return controller != NULL && source >= 1U && source <= controller->source_count;
 }
 
-static bool mask_test(const uint32_t masks[MICROS_PLIC_ENABLE_WORDS], uint32_t source)
+static bool mask_test(const uint32_t masks[PLIC_ENABLE_WORDS], uint32_t source)
 {
     return (masks[source / 32U] & (UINT32_C(1) << (source % 32U))) != 0U;
 }
 
-static void mask_set(uint32_t masks[MICROS_PLIC_ENABLE_WORDS], uint32_t source)
+static void mask_set(uint32_t masks[PLIC_ENABLE_WORDS], uint32_t source)
 {
     masks[source / 32U] |= UINT32_C(1) << (source % 32U);
 }
 
-static void mask_clear(uint32_t masks[MICROS_PLIC_ENABLE_WORDS], uint32_t source)
+static void mask_clear(uint32_t masks[PLIC_ENABLE_WORDS], uint32_t source)
 {
     masks[source / 32U] &= ~(UINT32_C(1) << (source % 32U));
 }
 
 static bool masks_any_nonzero(
-    const uint32_t masks[MICROS_PLIC_ENABLE_WORDS],
+    const uint32_t masks[PLIC_ENABLE_WORDS],
     uint32_t word_count
 )
 {
@@ -80,7 +80,7 @@ static bool spans_overlap(uintptr_t a_base, uintptr_t a_span, uintptr_t b_base, 
 }
 
 static bool context_registers_valid(
-    const struct micros_plic_context_registers *ctx,
+    const struct plic_context_registers *ctx,
     uintptr_t priority,
     const volatile uint32_t *priority_base,
     uintptr_t prio_span,
@@ -128,8 +128,8 @@ static bool context_registers_valid(
 }
 
 static bool contexts_disjoint(
-    const struct micros_plic_context_registers *a,
-    const struct micros_plic_context_registers *b,
+    const struct plic_context_registers *a,
+    const struct plic_context_registers *b,
     uintptr_t enable_span
 )
 {
@@ -160,7 +160,7 @@ static bool contexts_disjoint(
 }
 
 static bool registers_are_valid(
-    const struct micros_plic_registers *registers
+    const struct plic_registers *registers
 )
 {
     uintptr_t priority;
@@ -170,7 +170,7 @@ static bool registers_are_valid(
     uint32_t enable_words;
     uintptr_t enable_span;
     uintptr_t prio_span;
-    struct micros_plic_context_registers primary;
+    struct plic_context_registers primary;
 
     if (
         registers == NULL
@@ -186,11 +186,11 @@ static bool registers_are_valid(
     context_count = resolve_context_count(registers);
     if (
         source_count == 0U
-        || source_count > MICROS_PLIC_MAX_SOURCES
+        || source_count > PLIC_MAX_SOURCES
         || tty_source == 0U
         || tty_source > source_count
         || context_count == 0U
-        || context_count > MICROS_PLIC_MAX_CONTEXTS
+        || context_count > PLIC_MAX_CONTEXTS
     ) {
         return false;
     }
@@ -281,7 +281,7 @@ static bool controller_shape_is_valid(
 {
     return (
         controller != NULL
-        && controller->magic == MICROS_PLIC_CONTROLLER_MAGIC
+        && controller->magic == PLIC_CONTROLLER_MAGIC
         && controller->registers.contexts == controller->contexts
         && registers_are_valid(&controller->registers)
         && controller->tty_source == resolve_tty_source(&controller->registers)
@@ -303,8 +303,8 @@ static void write_context_enable_word(
 }
 
 static void copy_context_registers(
-    struct micros_plic_context_registers *dst,
-    const struct micros_plic_context_registers *src
+    struct plic_context_registers *dst,
+    const struct plic_context_registers *src
 )
 {
     dst->hart_id = src->hart_id;
@@ -315,7 +315,7 @@ static void copy_context_registers(
     dst->claim_complete = src->claim_complete;
 }
 
-static void zero_context_registers(struct micros_plic_context_registers *dst)
+static void zero_context_registers(struct plic_context_registers *dst)
 {
     dst->hart_id = 0U;
     dst->context_id = 0U;
@@ -326,8 +326,8 @@ static void zero_context_registers(struct micros_plic_context_registers *dst)
 }
 
 static void copy_plic_registers(
-    struct micros_plic_registers *dst,
-    const struct micros_plic_registers *src
+    struct plic_registers *dst,
+    const struct plic_registers *src
 )
 {
     dst->priority = src->priority;
@@ -343,9 +343,9 @@ static void copy_plic_registers(
     dst->contexts = src->contexts;
 }
 
-enum micros_plic_error micros_plic_controller_initialize(
+enum plic_error plic_controller_initialize(
     struct micros_plic_controller *controller,
-    const struct micros_plic_registers *registers
+    const struct plic_registers *registers
 )
 {
     uint32_t tty_source;
@@ -354,33 +354,33 @@ enum micros_plic_error micros_plic_controller_initialize(
     uint32_t enable_words;
 
     if (controller == NULL || !registers_are_valid(registers)) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
+        return PLIC_ERROR_ARGUMENT;
     }
     tty_source = resolve_tty_source(registers);
     source_count = resolve_source_count(registers);
     context_count = resolve_context_count(registers);
     enable_words = words_for_source_count(source_count);
 
-    controller->magic = MICROS_PLIC_CONTROLLER_MAGIC;
-    controller->phase = MICROS_PLIC_DISABLED;
+    controller->magic = PLIC_CONTROLLER_MAGIC;
+    controller->phase = PLIC_DISABLED;
     controller->tty_source = tty_source;
     controller->source_count = source_count;
     controller->enable_word_count = enable_words;
     controller->context_count = context_count;
-    for (uint32_t w = 0U; w < MICROS_PLIC_ENABLE_WORDS; ++w) {
+    for (uint32_t w = 0U; w < PLIC_ENABLE_WORDS; ++w) {
         controller->dynamic_priority_mask[w] = 0U;
         controller->dynamic_enabled_mask[w] = 0U;
     }
-    for (uint32_t c = 0U; c < MICROS_PLIC_MAX_CONTEXTS; ++c) {
+    for (uint32_t c = 0U; c < PLIC_MAX_CONTEXTS; ++c) {
         controller->context_claimed_count[c] = 0U;
         zero_context_registers(&controller->contexts[c]);
-        for (uint32_t w = 0U; w < MICROS_PLIC_ENABLE_WORDS; ++w) {
+        for (uint32_t w = 0U; w < PLIC_ENABLE_WORDS; ++w) {
             controller->context_enabled_mask[c][w] = 0U;
         }
     }
-    for (uint32_t s = 0U; s <= MICROS_PLIC_MAX_SOURCES; ++s) {
+    for (uint32_t s = 0U; s <= PLIC_MAX_SOURCES; ++s) {
         controller->source_target_context[s] = 0U;
-        controller->source_claimed_context[s] = MICROS_PLIC_CONTEXT_NONE;
+        controller->source_claimed_context[s] = PLIC_CONTEXT_NONE;
     }
 
     if (registers->contexts != NULL) {
@@ -414,37 +414,37 @@ enum micros_plic_error micros_plic_controller_initialize(
     } else {
         *controller->registers.priority = 0U;
     }
-    return MICROS_PLIC_OK;
+    return PLIC_OK;
 }
 
-enum micros_plic_error micros_plic_controller_validate(
+enum plic_error plic_controller_validate(
     const struct micros_plic_controller *controller
 )
 {
     uint32_t expected_tty_priority;
 
     if (!controller_shape_is_valid(controller)) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
+        return PLIC_ERROR_ARGUMENT;
     }
     if ((controller->dynamic_priority_mask[0] & UINT32_C(1)) != 0U) {
-        return MICROS_PLIC_ERROR_INVARIANT;
+        return PLIC_ERROR_INVARIANT;
     }
     for (uint32_t c = 0U; c < controller->context_count; ++c) {
         if ((controller->context_enabled_mask[c][0] & UINT32_C(1)) != 0U) {
-            return MICROS_PLIC_ERROR_INVARIANT;
+            return PLIC_ERROR_INVARIANT;
         }
     }
-    for (uint32_t w = 0U; w < MICROS_PLIC_ENABLE_WORDS; ++w) {
+    for (uint32_t w = 0U; w < PLIC_ENABLE_WORDS; ++w) {
         if (w >= controller->enable_word_count) {
             if (
                 controller->dynamic_priority_mask[w] != 0U
                 || controller->dynamic_enabled_mask[w] != 0U
             ) {
-                return MICROS_PLIC_ERROR_INVARIANT;
+                return PLIC_ERROR_INVARIANT;
             }
             for (uint32_t c = 0U; c < controller->context_count; ++c) {
                 if (controller->context_enabled_mask[c][w] != 0U) {
-                    return MICROS_PLIC_ERROR_INVARIANT;
+                    return PLIC_ERROR_INVARIANT;
                 }
             }
             continue;
@@ -453,7 +453,7 @@ enum micros_plic_error micros_plic_controller_validate(
             (controller->dynamic_enabled_mask[w]
                 & ~controller->dynamic_priority_mask[w]) != 0U
         ) {
-            return MICROS_PLIC_ERROR_INVARIANT;
+            return PLIC_ERROR_INVARIANT;
         }
         if (w + 1U == controller->enable_word_count) {
             uint32_t max_bit = controller->source_count % 32U;
@@ -465,11 +465,11 @@ enum micros_plic_error micros_plic_controller_validate(
                     (controller->dynamic_priority_mask[w] & unused_mask) != 0U
                     || (controller->dynamic_enabled_mask[w] & unused_mask) != 0U
                 ) {
-                    return MICROS_PLIC_ERROR_INVARIANT;
+                    return PLIC_ERROR_INVARIANT;
                 }
                 for (uint32_t c = 0U; c < controller->context_count; ++c) {
                     if ((controller->context_enabled_mask[c][w] & unused_mask) != 0U) {
-                        return MICROS_PLIC_ERROR_INVARIANT;
+                        return PLIC_ERROR_INVARIANT;
                     }
                 }
             }
@@ -482,36 +482,36 @@ enum micros_plic_error micros_plic_controller_validate(
             controller->enable_word_count
         )
     ) {
-        return MICROS_PLIC_ERROR_INVARIANT;
+        return PLIC_ERROR_INVARIANT;
     }
     switch (controller->phase) {
-    case MICROS_PLIC_DISABLED:
+    case PLIC_DISABLED:
         expected_tty_priority =
             mask_test(controller->dynamic_priority_mask, controller->tty_source)
                 ? 1U
                 : 0U;
         break;
-    case MICROS_PLIC_PREPARED:
-    case MICROS_PLIC_ENABLED:
+    case PLIC_PREPARED:
+    case PLIC_ENABLED:
         if (mask_test(controller->dynamic_priority_mask, controller->tty_source)) {
-            return MICROS_PLIC_ERROR_INVARIANT;
+            return PLIC_ERROR_INVARIANT;
         }
         expected_tty_priority = 1U;
         break;
-    case MICROS_PLIC_UNINITIALIZED:
+    case PLIC_UNINITIALIZED:
     default:
-        return MICROS_PLIC_ERROR_INVARIANT;
+        return PLIC_ERROR_INVARIANT;
     }
     if (*controller->registers.priority != expected_tty_priority) {
-        return MICROS_PLIC_ERROR_INVARIANT;
+        return PLIC_ERROR_INVARIANT;
     }
     for (uint32_t c = 0U; c < controller->context_count; ++c) {
         if (*controller->contexts[c].threshold != 0U) {
-            return MICROS_PLIC_ERROR_INVARIANT;
+            return PLIC_ERROR_INVARIANT;
         }
         for (uint32_t w = 0U; w < controller->enable_word_count; ++w) {
             if (controller->contexts[c].enable[w] != controller->context_enabled_mask[c][w]) {
-                return MICROS_PLIC_ERROR_INVARIANT;
+                return PLIC_ERROR_INVARIANT;
             }
         }
     }
@@ -522,19 +522,19 @@ enum micros_plic_error micros_plic_controller_validate(
 
         if (
             tctx >= controller->context_count
-            || (cctx != MICROS_PLIC_CONTEXT_NONE && cctx >= controller->context_count)
+            || (cctx != PLIC_CONTEXT_NONE && cctx >= controller->context_count)
         ) {
-            return MICROS_PLIC_ERROR_INVARIANT;
+            return PLIC_ERROR_INVARIANT;
         }
         should_enable =
-            (source == controller->tty_source && controller->phase == MICROS_PLIC_ENABLED)
+            (source == controller->tty_source && controller->phase == PLIC_ENABLED)
             || mask_test(controller->dynamic_enabled_mask, source);
         for (uint32_t c = 0U; c < controller->context_count; ++c) {
             bool is_set = mask_test(controller->context_enabled_mask[c], source);
             bool expected = should_enable && (c == tctx);
 
             if (is_set != expected) {
-                return MICROS_PLIC_ERROR_INVARIANT;
+                return PLIC_ERROR_INVARIANT;
             }
         }
         if (controller->registers.priority_base != NULL && source != controller->tty_source) {
@@ -542,115 +542,115 @@ enum micros_plic_error micros_plic_controller_validate(
                 mask_test(controller->dynamic_priority_mask, source) ? 1U : 0U;
 
             if (controller->registers.priority_base[source] != expected_priority) {
-                return MICROS_PLIC_ERROR_INVARIANT;
+                return PLIC_ERROR_INVARIANT;
             }
         }
     }
-    return MICROS_PLIC_OK;
+    return PLIC_OK;
 }
 
-enum micros_plic_error micros_plic_controller_prepare_tty(
+enum plic_error plic_controller_prepare_tty(
     struct micros_plic_controller *controller
 )
 {
-    if (micros_plic_controller_validate(controller) != MICROS_PLIC_OK) {
+    if (plic_controller_validate(controller) != PLIC_OK) {
         return controller_shape_is_valid(controller)
-            ? MICROS_PLIC_ERROR_INVARIANT
-            : MICROS_PLIC_ERROR_ARGUMENT;
+            ? PLIC_ERROR_INVARIANT
+            : PLIC_ERROR_ARGUMENT;
     }
     if (
-        controller->phase != MICROS_PLIC_DISABLED
+        controller->phase != PLIC_DISABLED
         || mask_test(controller->dynamic_priority_mask, controller->tty_source)
     ) {
-        return MICROS_PLIC_ERROR_STATE;
+        return PLIC_ERROR_STATE;
     }
 
     *controller->registers.priority = 1U;
     *controller->contexts[controller->source_target_context[controller->tty_source]].threshold = 0U;
-    controller->phase = MICROS_PLIC_PREPARED;
-    return MICROS_PLIC_OK;
+    controller->phase = PLIC_PREPARED;
+    return PLIC_OK;
 }
 
-enum micros_plic_error micros_plic_controller_prepare_tty_enable(
+enum plic_error plic_controller_prepare_tty_enable(
     const struct micros_plic_controller *controller,
-    struct micros_plic_tty_enable_plan *plan
+    struct plic_tty_enable_plan *plan
 )
 {
-    struct micros_plic_tty_enable_plan candidate;
+    struct plic_tty_enable_plan candidate;
 
     if (plan == NULL) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
+        return PLIC_ERROR_ARGUMENT;
     }
-    if (micros_plic_controller_validate(controller) != MICROS_PLIC_OK) {
+    if (plic_controller_validate(controller) != PLIC_OK) {
         return controller_shape_is_valid(controller)
-            ? MICROS_PLIC_ERROR_INVARIANT
-            : MICROS_PLIC_ERROR_ARGUMENT;
+            ? PLIC_ERROR_INVARIANT
+            : PLIC_ERROR_ARGUMENT;
     }
     if (
-        controller->phase != MICROS_PLIC_DISABLED
+        controller->phase != PLIC_DISABLED
         || mask_test(controller->dynamic_priority_mask, controller->tty_source)
     ) {
-        return MICROS_PLIC_ERROR_STATE;
+        return PLIC_ERROR_STATE;
     }
-    candidate.validation_magic = MICROS_PLIC_TTY_ENABLE_PLAN_MAGIC;
+    candidate.validation_magic = PLIC_TTY_ENABLE_PLAN_MAGIC;
     *plan = candidate;
-    return MICROS_PLIC_OK;
+    return PLIC_OK;
 }
 
-void micros_plic_controller_commit_tty_prepare_prevalidated(
+void plic_controller_commit_tty_prepare_prevalidated(
     struct micros_plic_controller *controller,
-    const struct micros_plic_tty_enable_plan *plan
+    const struct plic_tty_enable_plan *plan
 )
 {
     (void)plan;
     *controller->registers.priority = 1U;
     *controller->contexts[controller->source_target_context[controller->tty_source]].threshold = 0U;
-    controller->phase = MICROS_PLIC_PREPARED;
+    controller->phase = PLIC_PREPARED;
 }
 
-void micros_plic_controller_commit_tty_enable_prevalidated(
+void plic_controller_commit_tty_enable_prevalidated(
     struct micros_plic_controller *controller,
-    struct micros_plic_tty_enable_plan *plan
+    struct plic_tty_enable_plan *plan
 )
 {
     uint32_t tty_ctx = controller->source_target_context[controller->tty_source];
 
-    controller->phase = MICROS_PLIC_ENABLED;
+    controller->phase = PLIC_ENABLED;
     mask_set(controller->context_enabled_mask[tty_ctx], controller->tty_source);
     write_context_enable_word(controller, tty_ctx, controller->tty_source / 32U);
     plan->validation_magic = 0U;
 }
 
-enum micros_plic_error micros_plic_controller_enable_tty(
+enum plic_error plic_controller_enable_tty(
     struct micros_plic_controller *controller
 )
 {
     uint32_t tty_ctx;
 
-    if (micros_plic_controller_validate(controller) != MICROS_PLIC_OK) {
+    if (plic_controller_validate(controller) != PLIC_OK) {
         return controller_shape_is_valid(controller)
-            ? MICROS_PLIC_ERROR_INVARIANT
-            : MICROS_PLIC_ERROR_ARGUMENT;
+            ? PLIC_ERROR_INVARIANT
+            : PLIC_ERROR_ARGUMENT;
     }
-    if (controller->phase != MICROS_PLIC_PREPARED) {
-        return MICROS_PLIC_ERROR_STATE;
+    if (controller->phase != PLIC_PREPARED) {
+        return PLIC_ERROR_STATE;
     }
 
     tty_ctx = controller->source_target_context[controller->tty_source];
-    controller->phase = MICROS_PLIC_ENABLED;
+    controller->phase = PLIC_ENABLED;
     mask_set(controller->context_enabled_mask[tty_ctx], controller->tty_source);
     write_context_enable_word(controller, tty_ctx, controller->tty_source / 32U);
-    return MICROS_PLIC_OK;
+    return PLIC_OK;
 }
 
-enum micros_plic_error micros_plic_controller_disable_tty(
+enum plic_error plic_controller_disable_tty(
     struct micros_plic_controller *controller
 )
 {
     uint32_t tty_ctx;
 
     if (!controller_shape_is_valid(controller)) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
+        return PLIC_ERROR_ARGUMENT;
     }
 
     tty_ctx = controller->source_target_context[controller->tty_source];
@@ -658,7 +658,7 @@ enum micros_plic_error micros_plic_controller_disable_tty(
         tty_ctx = 0U;
         controller->source_target_context[controller->tty_source] = 0U;
     }
-    controller->phase = MICROS_PLIC_DISABLED;
+    controller->phase = PLIC_DISABLED;
     if (!mask_test(controller->dynamic_enabled_mask, controller->tty_source)) {
         mask_clear(controller->context_enabled_mask[tty_ctx], controller->tty_source);
     }
@@ -667,25 +667,25 @@ enum micros_plic_error micros_plic_controller_disable_tty(
         *controller->registers.priority = 0U;
     }
     *controller->contexts[tty_ctx].threshold = 0U;
-    controller->source_claimed_context[controller->tty_source] = MICROS_PLIC_CONTEXT_NONE;
-    return MICROS_PLIC_OK;
+    controller->source_claimed_context[controller->tty_source] = PLIC_CONTEXT_NONE;
+    return PLIC_OK;
 }
 
-enum micros_plic_error micros_plic_controller_panic_disable(
+enum plic_error plic_controller_panic_disable(
     struct micros_plic_controller *controller
 )
 {
     if (!controller_shape_is_valid(controller)) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
+        return PLIC_ERROR_ARGUMENT;
     }
 
-    controller->phase = MICROS_PLIC_DISABLED;
-    for (uint32_t w = 0U; w < MICROS_PLIC_ENABLE_WORDS; ++w) {
+    controller->phase = PLIC_DISABLED;
+    for (uint32_t w = 0U; w < PLIC_ENABLE_WORDS; ++w) {
         controller->dynamic_enabled_mask[w] = 0U;
         controller->dynamic_priority_mask[w] = 0U;
     }
     for (uint32_t c = 0U; c < controller->context_count; ++c) {
-        for (uint32_t w = 0U; w < MICROS_PLIC_ENABLE_WORDS; ++w) {
+        for (uint32_t w = 0U; w < PLIC_ENABLE_WORDS; ++w) {
             controller->context_enabled_mask[c][w] = 0U;
         }
         for (uint32_t w = 0U; w < controller->enable_word_count; ++w) {
@@ -694,7 +694,7 @@ enum micros_plic_error micros_plic_controller_panic_disable(
         *controller->contexts[c].threshold = 0U;
     }
     for (uint32_t s = 0U; s <= controller->source_count; ++s) {
-        controller->source_claimed_context[s] = MICROS_PLIC_CONTEXT_NONE;
+        controller->source_claimed_context[s] = PLIC_CONTEXT_NONE;
     }
     if (controller->registers.priority_base != NULL) {
         for (uint32_t source = 1U; source <= controller->source_count; ++source) {
@@ -703,10 +703,10 @@ enum micros_plic_error micros_plic_controller_panic_disable(
     } else {
         *controller->registers.priority = 0U;
     }
-    return MICROS_PLIC_OK;
+    return PLIC_OK;
 }
 
-enum micros_plic_error micros_plic_controller_configure_source(
+enum plic_error plic_controller_configure_source(
     struct micros_plic_controller *controller,
     uint32_t source,
     bool enable
@@ -714,19 +714,19 @@ enum micros_plic_error micros_plic_controller_configure_source(
 {
     uint32_t tctx;
 
-    if (micros_plic_controller_validate(controller) != MICROS_PLIC_OK) {
+    if (plic_controller_validate(controller) != PLIC_OK) {
         return controller_shape_is_valid(controller)
-            ? MICROS_PLIC_ERROR_INVARIANT
-            : MICROS_PLIC_ERROR_ARGUMENT;
+            ? PLIC_ERROR_INVARIANT
+            : PLIC_ERROR_ARGUMENT;
     }
     if (!source_is_valid(controller, source)) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
+        return PLIC_ERROR_ARGUMENT;
     }
     if (controller->registers.priority_base == NULL) {
-        return MICROS_PLIC_ERROR_STATE;
+        return PLIC_ERROR_STATE;
     }
-    if (source == controller->tty_source && controller->phase != MICROS_PLIC_DISABLED) {
-        return MICROS_PLIC_ERROR_STATE;
+    if (source == controller->tty_source && controller->phase != PLIC_DISABLED) {
+        return PLIC_ERROR_STATE;
     }
     tctx = controller->source_target_context[source];
     controller->registers.priority_base[source] = 1U;
@@ -740,29 +740,29 @@ enum micros_plic_error micros_plic_controller_configure_source(
     }
     write_context_enable_word(controller, tctx, source / 32U);
     *controller->contexts[tctx].threshold = 0U;
-    return MICROS_PLIC_OK;
+    return PLIC_OK;
 }
 
-enum micros_plic_error micros_plic_controller_unconfigure_source(
+enum plic_error plic_controller_unconfigure_source(
     struct micros_plic_controller *controller,
     uint32_t source
 )
 {
     uint32_t tctx;
 
-    if (micros_plic_controller_validate(controller) != MICROS_PLIC_OK) {
+    if (plic_controller_validate(controller) != PLIC_OK) {
         return controller_shape_is_valid(controller)
-            ? MICROS_PLIC_ERROR_INVARIANT
-            : MICROS_PLIC_ERROR_ARGUMENT;
+            ? PLIC_ERROR_INVARIANT
+            : PLIC_ERROR_ARGUMENT;
     }
     if (!source_is_valid(controller, source)) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
+        return PLIC_ERROR_ARGUMENT;
     }
     if (
         controller->registers.priority_base == NULL
         || !mask_test(controller->dynamic_priority_mask, source)
     ) {
-        return MICROS_PLIC_ERROR_STATE;
+        return PLIC_ERROR_STATE;
     }
     tctx = controller->source_target_context[source];
     mask_clear(controller->dynamic_enabled_mask, source);
@@ -770,96 +770,96 @@ enum micros_plic_error micros_plic_controller_unconfigure_source(
     write_context_enable_word(controller, tctx, source / 32U);
     mask_clear(controller->dynamic_priority_mask, source);
     controller->registers.priority_base[source] = 0U;
-    controller->source_claimed_context[source] = MICROS_PLIC_CONTEXT_NONE;
-    return MICROS_PLIC_OK;
+    controller->source_claimed_context[source] = PLIC_CONTEXT_NONE;
+    return PLIC_OK;
 }
 
-enum micros_plic_error micros_plic_controller_mask_source(
+enum plic_error plic_controller_mask_source(
     struct micros_plic_controller *controller,
     uint32_t source
 )
 {
     uint32_t tctx;
 
-    if (micros_plic_controller_validate(controller) != MICROS_PLIC_OK) {
+    if (plic_controller_validate(controller) != PLIC_OK) {
         return controller_shape_is_valid(controller)
-            ? MICROS_PLIC_ERROR_INVARIANT
-            : MICROS_PLIC_ERROR_ARGUMENT;
+            ? PLIC_ERROR_INVARIANT
+            : PLIC_ERROR_ARGUMENT;
     }
     if (!source_is_valid(controller, source)) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
+        return PLIC_ERROR_ARGUMENT;
     }
     if (
         controller->registers.priority_base == NULL
         || !mask_test(controller->dynamic_priority_mask, source)
     ) {
-        return MICROS_PLIC_ERROR_STATE;
+        return PLIC_ERROR_STATE;
     }
     tctx = controller->source_target_context[source];
     mask_clear(controller->dynamic_enabled_mask, source);
     mask_clear(controller->context_enabled_mask[tctx], source);
     write_context_enable_word(controller, tctx, source / 32U);
-    return MICROS_PLIC_OK;
+    return PLIC_OK;
 }
 
-enum micros_plic_error micros_plic_controller_unmask_source(
+enum plic_error plic_controller_unmask_source(
     struct micros_plic_controller *controller,
     uint32_t source
 )
 {
     uint32_t tctx;
 
-    if (micros_plic_controller_validate(controller) != MICROS_PLIC_OK) {
+    if (plic_controller_validate(controller) != PLIC_OK) {
         return controller_shape_is_valid(controller)
-            ? MICROS_PLIC_ERROR_INVARIANT
-            : MICROS_PLIC_ERROR_ARGUMENT;
+            ? PLIC_ERROR_INVARIANT
+            : PLIC_ERROR_ARGUMENT;
     }
     if (!source_is_valid(controller, source)) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
+        return PLIC_ERROR_ARGUMENT;
     }
     if (
         controller->registers.priority_base == NULL
         || !mask_test(controller->dynamic_priority_mask, source)
     ) {
-        return MICROS_PLIC_ERROR_STATE;
+        return PLIC_ERROR_STATE;
     }
     tctx = controller->source_target_context[source];
     mask_set(controller->dynamic_enabled_mask, source);
     mask_set(controller->context_enabled_mask[tctx], source);
     write_context_enable_word(controller, tctx, source / 32U);
-    return MICROS_PLIC_OK;
+    return PLIC_OK;
 }
 
-bool micros_plic_controller_has_enabled_sources(
+bool plic_controller_has_enabled_sources(
     const struct micros_plic_controller *controller
 )
 {
     return controller != NULL
-        && controller->magic == MICROS_PLIC_CONTROLLER_MAGIC
-        && controller->enable_word_count <= MICROS_PLIC_ENABLE_WORDS
-        && (controller->phase == MICROS_PLIC_ENABLED
+        && controller->magic == PLIC_CONTROLLER_MAGIC
+        && controller->enable_word_count <= PLIC_ENABLE_WORDS
+        && (controller->phase == PLIC_ENABLED
             || masks_any_nonzero(
                 controller->dynamic_enabled_mask,
                 controller->enable_word_count
             ));
 }
 
-bool micros_plic_controller_has_enabled_sources_for_context(
+bool plic_controller_has_enabled_sources_for_context(
     const struct micros_plic_controller *controller,
     uint32_t context_index
 )
 {
     return controller != NULL
-        && controller->magic == MICROS_PLIC_CONTROLLER_MAGIC
+        && controller->magic == PLIC_CONTROLLER_MAGIC
         && context_index < controller->context_count
-        && controller->enable_word_count <= MICROS_PLIC_ENABLE_WORDS
+        && controller->enable_word_count <= PLIC_ENABLE_WORDS
         && masks_any_nonzero(
             controller->context_enabled_mask[context_index],
             controller->enable_word_count
         );
 }
 
-bool micros_plic_controller_find_context_by_hart_id(
+bool plic_controller_find_context_by_hart_id(
     const struct micros_plic_controller *controller,
     uint64_t hart_id,
     uint32_t *context_index_out
@@ -867,7 +867,7 @@ bool micros_plic_controller_find_context_by_hart_id(
 {
     if (
         controller == NULL
-        || controller->magic != MICROS_PLIC_CONTROLLER_MAGIC
+        || controller->magic != PLIC_CONTROLLER_MAGIC
         || context_index_out == NULL
     ) {
         return false;
@@ -881,7 +881,7 @@ bool micros_plic_controller_find_context_by_hart_id(
     return false;
 }
 
-enum micros_plic_error micros_plic_controller_set_source_affinity(
+enum plic_error plic_controller_set_source_affinity(
     struct micros_plic_controller *controller,
     uint32_t source,
     uint32_t target_context_index
@@ -890,19 +890,19 @@ enum micros_plic_error micros_plic_controller_set_source_affinity(
     uint32_t old_ctx;
     bool enabled;
 
-    if (micros_plic_controller_validate(controller) != MICROS_PLIC_OK) {
+    if (plic_controller_validate(controller) != PLIC_OK) {
         return controller_shape_is_valid(controller)
-            ? MICROS_PLIC_ERROR_INVARIANT
-            : MICROS_PLIC_ERROR_ARGUMENT;
+            ? PLIC_ERROR_INVARIANT
+            : PLIC_ERROR_ARGUMENT;
     }
     if (!source_is_valid(controller, source) || target_context_index >= controller->context_count) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
+        return PLIC_ERROR_ARGUMENT;
     }
     old_ctx = controller->source_target_context[source];
     if (old_ctx == target_context_index) {
-        return MICROS_PLIC_OK;
+        return PLIC_OK;
     }
-    enabled = (source == controller->tty_source && controller->phase == MICROS_PLIC_ENABLED)
+    enabled = (source == controller->tty_source && controller->phase == PLIC_ENABLED)
         || mask_test(controller->dynamic_enabled_mask, source);
     controller->source_target_context[source] = (uint8_t)target_context_index;
     if (enabled) {
@@ -914,10 +914,10 @@ enum micros_plic_error micros_plic_controller_set_source_affinity(
         write_context_enable_word(controller, target_context_index, word);
         *controller->contexts[target_context_index].threshold = 0U;
     }
-    return MICROS_PLIC_OK;
+    return PLIC_OK;
 }
 
-enum micros_plic_error micros_plic_controller_source_target_context(
+enum plic_error plic_controller_source_target_context(
     const struct micros_plic_controller *controller,
     uint32_t source,
     uint32_t *target_context_index_out
@@ -928,13 +928,13 @@ enum micros_plic_error micros_plic_controller_source_target_context(
         || !source_is_valid(controller, source)
         || target_context_index_out == NULL
     ) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
+        return PLIC_ERROR_ARGUMENT;
     }
     *target_context_index_out = controller->source_target_context[source];
-    return MICROS_PLIC_OK;
+    return PLIC_OK;
 }
 
-enum micros_plic_error micros_plic_controller_claim_on_context(
+enum plic_error plic_controller_claim_on_context(
     struct micros_plic_controller *controller,
     uint32_t context_index,
     uint32_t *source
@@ -943,18 +943,18 @@ enum micros_plic_error micros_plic_controller_claim_on_context(
     uint32_t claimed;
 
     if (source == NULL) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
+        return PLIC_ERROR_ARGUMENT;
     }
-    if (micros_plic_controller_validate(controller) != MICROS_PLIC_OK) {
+    if (plic_controller_validate(controller) != PLIC_OK) {
         return controller_shape_is_valid(controller)
-            ? MICROS_PLIC_ERROR_INVARIANT
-            : MICROS_PLIC_ERROR_ARGUMENT;
+            ? PLIC_ERROR_INVARIANT
+            : PLIC_ERROR_ARGUMENT;
     }
     if (context_index >= controller->context_count) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
+        return PLIC_ERROR_ARGUMENT;
     }
-    if (!micros_plic_controller_has_enabled_sources(controller)) {
-        return MICROS_PLIC_ERROR_STATE;
+    if (!plic_controller_has_enabled_sources(controller)) {
+        return PLIC_ERROR_STATE;
     }
 
     claimed = *controller->contexts[context_index].claim_complete;
@@ -963,18 +963,18 @@ enum micros_plic_error micros_plic_controller_claim_on_context(
         controller->source_claimed_context[claimed] = (uint8_t)context_index;
         ++controller->context_claimed_count[context_index];
     }
-    return MICROS_PLIC_OK;
+    return PLIC_OK;
 }
 
-enum micros_plic_error micros_plic_controller_claim(
+enum plic_error plic_controller_claim(
     struct micros_plic_controller *controller,
     uint32_t *source
 )
 {
-    return micros_plic_controller_claim_on_context(controller, 0U, source);
+    return plic_controller_claim_on_context(controller, 0U, source);
 }
 
-enum micros_plic_error micros_plic_controller_complete(
+enum plic_error plic_controller_complete(
     struct micros_plic_controller *controller,
     uint32_t source
 )
@@ -982,27 +982,27 @@ enum micros_plic_error micros_plic_controller_complete(
     uint32_t target_ctx;
     uint32_t complete_ctx;
 
-    if (micros_plic_controller_validate(controller) != MICROS_PLIC_OK) {
+    if (plic_controller_validate(controller) != PLIC_OK) {
         return controller_shape_is_valid(controller)
-            ? MICROS_PLIC_ERROR_INVARIANT
-            : MICROS_PLIC_ERROR_ARGUMENT;
+            ? PLIC_ERROR_INVARIANT
+            : PLIC_ERROR_ARGUMENT;
     }
     if (!source_is_valid(controller, source)) {
-        return MICROS_PLIC_ERROR_ARGUMENT;
+        return PLIC_ERROR_ARGUMENT;
     }
     if (source == controller->tty_source) {
         if (
-            controller->phase != MICROS_PLIC_ENABLED
+            controller->phase != PLIC_ENABLED
             && !mask_test(controller->dynamic_enabled_mask, source)
         ) {
-            return MICROS_PLIC_ERROR_STATE;
+            return PLIC_ERROR_STATE;
         }
     } else {
         if (!mask_test(controller->dynamic_priority_mask, source)) {
-            return MICROS_PLIC_ERROR_ARGUMENT;
+            return PLIC_ERROR_ARGUMENT;
         }
         if (!mask_test(controller->dynamic_enabled_mask, source)) {
-            return MICROS_PLIC_ERROR_STATE;
+            return PLIC_ERROR_STATE;
         }
     }
 
@@ -1034,18 +1034,18 @@ enum micros_plic_error micros_plic_controller_complete(
         controller->contexts[target_ctx].enable[word] =
             controller->context_enabled_mask[target_ctx][word];
     }
-    controller->source_claimed_context[source] = MICROS_PLIC_CONTEXT_NONE;
-    return MICROS_PLIC_OK;
+    controller->source_claimed_context[source] = PLIC_CONTEXT_NONE;
+    return PLIC_OK;
 }
 
-uint64_t micros_plic_controller_context_claimed_count(
+uint64_t plic_controller_context_claimed_count(
     const struct micros_plic_controller *controller,
     uint32_t context_index
 )
 {
     if (
         controller == NULL
-        || controller->magic != MICROS_PLIC_CONTROLLER_MAGIC
+        || controller->magic != PLIC_CONTROLLER_MAGIC
         || context_index >= controller->context_count
     ) {
         return 0U;

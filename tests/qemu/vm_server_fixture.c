@@ -93,7 +93,7 @@ bool vm_server_validate_configuration(void)
     int launcher_index;
     int probe_index;
     size_t index;
-    struct micros_platform_console_config console_cfg;
+    struct platform_console_config console_cfg;
 
     if (
         micros_bootstrap_service_config.version

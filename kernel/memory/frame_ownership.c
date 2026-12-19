@@ -4,9 +4,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MICROS_FRAME_OWNERSHIP_MAGIC UINT64_C(0x4d4943524f53464f)
+#define FRAME_OWNERSHIP_MAGIC UINT64_C(0x4d4943524f53464f)
 
-void micros_frame_ownership_clear_bytes(void *storage, size_t size)
+void frame_ownership_clear_bytes(void *storage, size_t size)
 {
     unsigned char *bytes = storage;
     size_t i = 0U;
@@ -35,7 +35,7 @@ void micros_frame_ownership_clear_bytes(void *storage, size_t size)
     }
 }
 
-void micros_frame_ownership_copy_bytes(void *destination, const void *source, size_t size)
+void frame_ownership_copy_bytes(void *destination, const void *source, size_t size)
 {
     unsigned char *output = destination;
     const unsigned char *input = source;
@@ -94,9 +94,9 @@ static bool bytes_are_zero(const void *storage, size_t size)
     return true;
 }
 
-bool micros_frame_owner_is_equal(
-    struct micros_frame_owner left,
-    struct micros_frame_owner right
+bool frame_owner_is_equal(
+    struct frame_owner left,
+    struct frame_owner right
 )
 {
     return (
@@ -107,7 +107,7 @@ bool micros_frame_owner_is_equal(
     );
 }
 
-bool micros_frame_process_handle_is_valid(
+bool frame_process_handle_is_valid(
     struct micros_process_handle process
 )
 {
@@ -118,26 +118,26 @@ bool micros_frame_process_handle_is_valid(
     );
 }
 
-bool micros_frame_owner_kind_is_process_bound(uint8_t kind)
+bool frame_owner_kind_is_process_bound(uint8_t kind)
 {
     return (
-        kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
-        || kind == MICROS_FRAME_OWNER_PROCESS_USER
-        || kind == MICROS_FRAME_OWNER_VM_WIRED
-        || kind == MICROS_FRAME_OWNER_VM_HIDDEN
+        kind == FRAME_OWNER_PROCESS_PAGE_TABLE
+        || kind == FRAME_OWNER_PROCESS_USER
+        || kind == FRAME_OWNER_VM_WIRED
+        || kind == FRAME_OWNER_VM_HIDDEN
     );
 }
 
-bool micros_frame_owner_is_valid(struct micros_frame_owner owner)
+bool frame_owner_is_valid(struct frame_owner owner)
 {
     if (
-        owner.kind >= MICROS_FRAME_OWNER_KIND_COUNT
+        owner.kind >= FRAME_OWNER_KIND_COUNT
         || owner.reserved != 0
     ) {
         return false;
     }
-    if (micros_frame_owner_kind_is_process_bound(owner.kind)) {
-        return micros_frame_process_handle_is_valid(
+    if (frame_owner_kind_is_process_bound(owner.kind)) {
+        return frame_process_handle_is_valid(
             (struct micros_process_handle){
                 owner.slot,
                 owner.generation,
@@ -145,8 +145,8 @@ bool micros_frame_owner_is_valid(struct micros_frame_owner owner)
         );
     }
     if (
-        owner.kind == MICROS_FRAME_OWNER_VM_SHARED
-        || owner.kind == MICROS_FRAME_OWNER_VM_SHARED_RW
+        owner.kind == FRAME_OWNER_VM_SHARED
+        || owner.kind == FRAME_OWNER_VM_SHARED_RW
     ) {
         return owner.slot == 0 && owner.generation != 0;
     }
@@ -154,7 +154,7 @@ bool micros_frame_owner_is_valid(struct micros_frame_owner owner)
 }
 
 static bool range_snapshot_is_zero(
-    const struct micros_frame_range_snapshot *range
+    const struct frame_range_snapshot *range
 )
 {
     return (
@@ -188,10 +188,10 @@ static bool allocator_geometry_is_valid(
         || !allocator->initialized
         || allocator->managed_range_count == 0
         || allocator->managed_range_count
-            > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_RANGES
+            > FRAME_ALLOCATOR_MAX_MANAGED_RANGES
         || allocator->managed_frame_count == 0
         || allocator->managed_frame_count
-            > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+            > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
         || allocator->free_frame_count
             > allocator->managed_frame_count
         || allocator->allocation_cursor > allocator->managed_frame_count
@@ -211,16 +211,16 @@ static bool allocator_geometry_is_valid(
         if (
             range->frame_count == 0
             || range->frame_count
-                > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+                > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
                     - expected_bitmap_offset
-            || range->base % MICROS_FRAME_SIZE != 0
+            || range->base % FRAME_SIZE != 0
             || range->bitmap_offset != expected_bitmap_offset
             || range->frame_count
-                > UINT64_MAX / MICROS_FRAME_SIZE
+                > UINT64_MAX / FRAME_SIZE
         ) {
             return false;
         }
-        range_size = range->frame_count * MICROS_FRAME_SIZE;
+        range_size = range->frame_count * FRAME_SIZE;
         if (
             range_size > UINT64_MAX - range->base
             || (index != 0 && range->base < previous_end)
@@ -236,7 +236,7 @@ static bool allocator_geometry_is_valid(
     }
     for (
         index = allocator->managed_range_count;
-        index < MICROS_FRAME_ALLOCATOR_MAX_MANAGED_RANGES;
+        index < FRAME_ALLOCATOR_MAX_MANAGED_RANGES;
         ++index
     ) {
         if (!managed_range_is_zero(&allocator->managed_ranges[index])) {
@@ -262,7 +262,7 @@ static bool allocator_is_pristine(
     }
     for (
         index = 0;
-        index < MICROS_FRAME_ALLOCATOR_BITMAP_WORDS;
+        index < FRAME_ALLOCATOR_BITMAP_WORDS;
         ++index
     ) {
         if (allocator->allocated_bitmap[index] != 0) {
@@ -272,30 +272,30 @@ static bool allocator_is_pristine(
     return true;
 }
 
-enum micros_frame_ownership_error micros_frame_ownership_require_initialized(
+enum frame_ownership_error frame_ownership_require_initialized(
     const struct micros_frame_ownership *ownership
 )
 {
     if (ownership == NULL) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+        return FRAME_OWNERSHIP_ERROR_ARGUMENT;
     }
     if (
         ownership->initialization_magic
-            != MICROS_FRAME_OWNERSHIP_MAGIC
+            != FRAME_OWNERSHIP_MAGIC
     ) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_NOT_INITIALIZED;
+        return FRAME_OWNERSHIP_ERROR_NOT_INITIALIZED;
     }
     if (
         ownership->allocator == NULL
         || ownership->allocator_identity
             != (uintptr_t)ownership->allocator
     ) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+        return FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
-    return MICROS_FRAME_OWNERSHIP_OK;
+    return FRAME_OWNERSHIP_OK;
 }
 
-bool micros_frame_ownership_geometry_matches(
+bool frame_ownership_geometry_matches(
     const struct micros_frame_ownership *ownership
 )
 {
@@ -310,10 +310,10 @@ bool micros_frame_ownership_geometry_matches(
         || !allocator_geometry_is_valid(allocator)
         || ownership->managed_range_count == 0
         || ownership->managed_range_count
-            > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_RANGES
+            > FRAME_ALLOCATOR_MAX_MANAGED_RANGES
         || ownership->managed_frame_count == 0
         || ownership->managed_frame_count
-            > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+            > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
         || allocator->managed_range_count
             != ownership->managed_range_count
         || allocator->managed_frame_count
@@ -326,7 +326,7 @@ bool micros_frame_ownership_geometry_matches(
         index < ownership->managed_range_count;
         ++index
     ) {
-        const struct micros_frame_range_snapshot *snapshot =
+        const struct frame_range_snapshot *snapshot =
             &ownership->managed_ranges[index];
         const struct micros_managed_frame_range *current =
             &allocator->managed_ranges[index];
@@ -336,19 +336,19 @@ bool micros_frame_ownership_geometry_matches(
         if (
             snapshot->frame_count == 0
             || snapshot->frame_count
-                > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+                > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
                     - expected_bitmap_offset
-            || snapshot->base % MICROS_FRAME_SIZE != 0
+            || snapshot->base % FRAME_SIZE != 0
             || snapshot->bitmap_offset != expected_bitmap_offset
             || snapshot->frame_count
-                > UINT64_MAX / MICROS_FRAME_SIZE
+                > UINT64_MAX / FRAME_SIZE
             || snapshot->base != current->base
             || snapshot->frame_count != current->frame_count
             || snapshot->bitmap_offset != current->bitmap_offset
         ) {
             return false;
         }
-        range_size = snapshot->frame_count * MICROS_FRAME_SIZE;
+        range_size = snapshot->frame_count * FRAME_SIZE;
         if (
             range_size > UINT64_MAX - snapshot->base
             || (index != 0 && snapshot->base < previous_end)
@@ -364,7 +364,7 @@ bool micros_frame_ownership_geometry_matches(
     }
     for (
         index = ownership->managed_range_count;
-        index < MICROS_FRAME_ALLOCATOR_MAX_MANAGED_RANGES;
+        index < FRAME_ALLOCATOR_MAX_MANAGED_RANGES;
         ++index
     ) {
         if (!range_snapshot_is_zero(&ownership->managed_ranges[index])) {
@@ -374,7 +374,7 @@ bool micros_frame_ownership_geometry_matches(
     return true;
 }
 
-enum micros_frame_ownership_error micros_frame_ownership_physical_address_to_index(
+enum frame_ownership_error frame_ownership_physical_address_to_index(
     const struct micros_frame_ownership *ownership,
     uint64_t physical_address,
     uint64_t *frame_index
@@ -383,45 +383,45 @@ enum micros_frame_ownership_error micros_frame_ownership_physical_address_to_ind
     size_t first = 0U;
     size_t end;
 
-    if ((physical_address & (MICROS_FRAME_SIZE - 1U)) != 0U) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_UNALIGNED;
+    if ((physical_address & (FRAME_SIZE - 1U)) != 0U) {
+        return FRAME_OWNERSHIP_ERROR_UNALIGNED;
     }
     end = ownership->managed_range_count;
     if (end == 1U) {
-        const struct micros_frame_range_snapshot *range = &ownership->managed_ranges[0];
+        const struct frame_range_snapshot *range = &ownership->managed_ranges[0];
 
         if (physical_address >= range->base) {
-            uint64_t offset = (physical_address - range->base) / MICROS_FRAME_SIZE;
+            uint64_t offset = (physical_address - range->base) / FRAME_SIZE;
 
             if (offset < range->frame_count) {
                 *frame_index = range->bitmap_offset + offset;
-                return MICROS_FRAME_OWNERSHIP_OK;
+                return FRAME_OWNERSHIP_OK;
             }
         }
-        return MICROS_FRAME_OWNERSHIP_ERROR_UNMANAGED;
+        return FRAME_OWNERSHIP_ERROR_UNMANAGED;
     }
     while (first < end) {
         size_t middle = first + (end - first) / 2U;
-        const struct micros_frame_range_snapshot *range =
+        const struct frame_range_snapshot *range =
             &ownership->managed_ranges[middle];
 
         if (physical_address < range->base) {
             end = middle;
         } else {
-            uint64_t offset = (physical_address - range->base) / MICROS_FRAME_SIZE;
+            uint64_t offset = (physical_address - range->base) / FRAME_SIZE;
 
             if (offset >= range->frame_count) {
                 first = middle + 1U;
             } else {
                 *frame_index = range->bitmap_offset + offset;
-                return MICROS_FRAME_OWNERSHIP_OK;
+                return FRAME_OWNERSHIP_OK;
             }
         }
     }
-    return MICROS_FRAME_OWNERSHIP_ERROR_UNMANAGED;
+    return FRAME_OWNERSHIP_ERROR_UNMANAGED;
 }
 
-bool micros_frame_ownership_allocator_bit_is_set(
+bool frame_ownership_allocator_bit_is_set(
     const struct micros_frame_allocator *allocator,
     uint64_t frame_index
 )
@@ -432,87 +432,87 @@ bool micros_frame_ownership_allocator_bit_is_set(
     return (allocator->allocated_bitmap[word_index] & bit) != 0;
 }
 
-bool micros_frame_ownership_handoff_target_is_valid(
-    struct micros_frame_owner owner,
+bool frame_ownership_handoff_target_is_valid(
+    struct frame_owner owner,
     uint8_t target
 )
 {
-    if (target == MICROS_FRAME_HANDOFF_NONE) {
+    if (target == FRAME_HANDOFF_NONE) {
         return true;
     }
-    if (owner.kind == MICROS_FRAME_OWNER_PROCESS_USER) {
+    if (owner.kind == FRAME_OWNER_PROCESS_USER) {
         return (
-            target == MICROS_FRAME_HANDOFF_VM_WIRED
-            || target == MICROS_FRAME_HANDOFF_VM_TRANSFERABLE
+            target == FRAME_HANDOFF_VM_WIRED
+            || target == FRAME_HANDOFF_VM_TRANSFERABLE
         );
     }
     return (
-        owner.kind == MICROS_FRAME_OWNER_KERNEL_RETAINED
-        && target == MICROS_FRAME_HANDOFF_VM_TRANSFERABLE
+        owner.kind == FRAME_OWNER_KERNEL_RETAINED
+        && target == FRAME_HANDOFF_VM_TRANSFERABLE
     );
 }
 
-enum micros_frame_ownership_error micros_frame_owner_make_kernel(
-    enum micros_frame_owner_kind kind,
-    struct micros_frame_owner *owner
+enum frame_ownership_error frame_owner_make_kernel(
+    enum frame_owner_kind kind,
+    struct frame_owner *owner
 )
 {
-    struct micros_frame_owner result;
+    struct frame_owner result;
 
     if (owner == NULL) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+        return FRAME_OWNERSHIP_ERROR_ARGUMENT;
     }
-    result = (struct micros_frame_owner){
+    result = (struct frame_owner){
         0,
         0,
         (uint8_t)kind,
         0,
     };
     if (
-        kind != MICROS_FRAME_OWNER_KERNEL_RETAINED
-        && kind != MICROS_FRAME_OWNER_KERNEL_PAGE_TABLE
-        && kind != MICROS_FRAME_OWNER_KERNEL_TEMPORARY
-        && kind != MICROS_FRAME_OWNER_VM_TRANSFERABLE
+        kind != FRAME_OWNER_KERNEL_RETAINED
+        && kind != FRAME_OWNER_KERNEL_PAGE_TABLE
+        && kind != FRAME_OWNER_KERNEL_TEMPORARY
+        && kind != FRAME_OWNER_VM_TRANSFERABLE
     ) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_OWNER;
+        return FRAME_OWNERSHIP_ERROR_OWNER;
     }
     *owner = result;
-    return MICROS_FRAME_OWNERSHIP_OK;
+    return FRAME_OWNERSHIP_OK;
 }
 
-enum micros_frame_ownership_error micros_frame_owner_make_process(
-    enum micros_frame_owner_kind kind,
+enum frame_ownership_error frame_owner_make_process(
+    enum frame_owner_kind kind,
     struct micros_process_handle process,
-    struct micros_frame_owner *owner
+    struct frame_owner *owner
 )
 {
-    struct micros_frame_owner result;
+    struct frame_owner result;
 
     if (owner == NULL) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+        return FRAME_OWNERSHIP_ERROR_ARGUMENT;
     }
     if (
         (
-            kind != MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
-            && kind != MICROS_FRAME_OWNER_PROCESS_USER
-            && kind != MICROS_FRAME_OWNER_VM_WIRED
-            && kind != MICROS_FRAME_OWNER_VM_HIDDEN
+            kind != FRAME_OWNER_PROCESS_PAGE_TABLE
+            && kind != FRAME_OWNER_PROCESS_USER
+            && kind != FRAME_OWNER_VM_WIRED
+            && kind != FRAME_OWNER_VM_HIDDEN
         )
-        || !micros_frame_process_handle_is_valid(process)
+        || !frame_process_handle_is_valid(process)
     ) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_OWNER;
+        return FRAME_OWNERSHIP_ERROR_OWNER;
     }
-    result = (struct micros_frame_owner){
+    result = (struct frame_owner){
         process.generation,
         process.slot,
         (uint8_t)kind,
         0,
     };
     *owner = result;
-    return MICROS_FRAME_OWNERSHIP_OK;
+    return FRAME_OWNERSHIP_OK;
 }
 
-enum micros_frame_ownership_error micros_frame_ownership_initialize(
+enum frame_ownership_error frame_ownership_initialize(
     struct micros_frame_ownership *ownership,
     struct micros_frame_allocator *allocator
 )
@@ -520,24 +520,24 @@ enum micros_frame_ownership_error micros_frame_ownership_initialize(
     size_t index;
 
     if (ownership == NULL || allocator == NULL) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+        return FRAME_OWNERSHIP_ERROR_ARGUMENT;
     }
     if (
         ownership->initialization_magic
-            == MICROS_FRAME_OWNERSHIP_MAGIC
+            == FRAME_OWNERSHIP_MAGIC
     ) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_ALREADY_INITIALIZED;
+        return FRAME_OWNERSHIP_ERROR_ALREADY_INITIALIZED;
     }
     if (!bytes_are_zero(ownership, sizeof(*ownership))) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_STORAGE;
+        return FRAME_OWNERSHIP_ERROR_STORAGE;
     }
     if (!allocator_is_pristine(allocator)) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_ALLOCATOR_STATE;
+        return FRAME_OWNERSHIP_ERROR_ALLOCATOR_STATE;
     }
 
     ownership->allocator = allocator;
     ownership->allocator_identity = (uintptr_t)allocator;
-    ownership->phase = MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP;
+    ownership->phase = FRAME_OWNERSHIP_PHASE_BOOTSTRAP;
     ownership->managed_range_count = allocator->managed_range_count;
     ownership->managed_frame_count = allocator->managed_frame_count;
     for (index = 0; index < allocator->managed_range_count; ++index) {
@@ -549,11 +549,11 @@ enum micros_frame_ownership_error micros_frame_ownership_initialize(
             allocator->managed_ranges[index].bitmap_offset;
     }
     ownership->initialization_magic =
-        MICROS_FRAME_OWNERSHIP_MAGIC;
-    return MICROS_FRAME_OWNERSHIP_OK;
+        FRAME_OWNERSHIP_MAGIC;
+    return FRAME_OWNERSHIP_OK;
 }
 
-void micros_frame_ownership_allocator_mark_allocated(
+void frame_ownership_allocator_mark_allocated(
     struct micros_frame_allocator *allocator,
     uint64_t frame_index
 )
@@ -564,7 +564,7 @@ void micros_frame_ownership_allocator_mark_allocated(
     allocator->allocated_bitmap[word_index] |= bit;
 }
 
-void micros_frame_ownership_allocator_mark_free(
+void frame_ownership_allocator_mark_free(
     struct micros_frame_allocator *allocator,
     uint64_t frame_index
 )
@@ -578,7 +578,7 @@ void micros_frame_ownership_allocator_mark_free(
     }
 }
 
-bool micros_frame_ownership_active_geometry_matches(
+bool frame_ownership_active_geometry_matches(
     const struct micros_frame_ownership *ownership
 )
 {
@@ -588,8 +588,8 @@ bool micros_frame_ownership_active_geometry_matches(
     size_t index;
 
     if (
-        micros_frame_ownership_require_initialized(ownership)
-            != MICROS_FRAME_OWNERSHIP_OK
+        frame_ownership_require_initialized(ownership)
+            != FRAME_OWNERSHIP_OK
     ) {
         return false;
     }
@@ -597,16 +597,16 @@ bool micros_frame_ownership_active_geometry_matches(
     if (
         !allocator->initialized
         || ownership->managed_range_count == 0
-        || ownership->managed_range_count > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_RANGES
+        || ownership->managed_range_count > FRAME_ALLOCATOR_MAX_MANAGED_RANGES
         || ownership->managed_frame_count == 0
-        || ownership->managed_frame_count > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        || ownership->managed_frame_count > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
         || allocator->managed_range_count != ownership->managed_range_count
         || allocator->managed_frame_count != ownership->managed_frame_count
     ) {
         return false;
     }
     for (index = 0; index < ownership->managed_range_count; ++index) {
-        const struct micros_frame_range_snapshot *snapshot =
+        const struct frame_range_snapshot *snapshot =
             &ownership->managed_ranges[index];
         const struct micros_managed_frame_range *current =
             &allocator->managed_ranges[index];
@@ -615,9 +615,9 @@ bool micros_frame_ownership_active_geometry_matches(
         if (
             snapshot->frame_count == 0
             || snapshot->frame_count > ownership->managed_frame_count - expected_bitmap_offset
-            || snapshot->base % MICROS_FRAME_SIZE != 0
+            || snapshot->base % FRAME_SIZE != 0
             || snapshot->bitmap_offset != expected_bitmap_offset
-            || snapshot->frame_count > (UINT64_MAX - snapshot->base) / MICROS_FRAME_SIZE
+            || snapshot->frame_count > (UINT64_MAX - snapshot->base) / FRAME_SIZE
             || (index != 0 && snapshot->base < previous_end)
             || snapshot->base != current->base
             || snapshot->frame_count != current->frame_count
@@ -625,7 +625,7 @@ bool micros_frame_ownership_active_geometry_matches(
         ) {
             return false;
         }
-        range_size = snapshot->frame_count * MICROS_FRAME_SIZE;
+        range_size = snapshot->frame_count * FRAME_SIZE;
         previous_end = snapshot->base + range_size;
         expected_bitmap_offset += snapshot->frame_count;
     }
@@ -633,20 +633,20 @@ bool micros_frame_ownership_active_geometry_matches(
 }
 
 static bool selection_header_is_valid(
-    const struct micros_frame_selection *selection
+    const struct frame_selection *selection
 )
 {
     if (selection == NULL) {
         return false;
     }
-    return selection->word_count <= MICROS_FRAME_ALLOCATOR_BITMAP_WORDS
-        && selection->frame_count <= MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+    return selection->word_count <= FRAME_ALLOCATOR_BITMAP_WORDS
+        && selection->frame_count <= FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
         && (selection->word_count == 0) == (selection->frame_count == 0)
         && selection->word_count <= selection->frame_count;
 }
 
-bool micros_frame_selection_contains(
-    const struct micros_frame_selection *selection,
+bool frame_selection_contains(
+    const struct frame_selection *selection,
     uint64_t frame_index
 )
 {
@@ -657,7 +657,7 @@ bool micros_frame_selection_contains(
 
     if (
         !selection_header_is_valid(selection)
-        || frame_index >= MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        || frame_index >= FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
     ) {
         return false;
     }
@@ -669,8 +669,8 @@ bool micros_frame_selection_contains(
         && selection->words[position - 1] == word_index && word != 0 && (word & bit) != 0;
 }
 
-bool micros_frame_selection_add(
-    struct micros_frame_selection *selection,
+bool frame_selection_add(
+    struct frame_selection *selection,
     uint64_t frame_index
 )
 {
@@ -681,7 +681,7 @@ bool micros_frame_selection_add(
 
     if (
         !selection_header_is_valid(selection)
-        || frame_index >= MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        || frame_index >= FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
     ) {
         return false;
     }
@@ -696,14 +696,14 @@ bool micros_frame_selection_add(
         if ((word & bit) != 0) {
             return true;
         }
-        if (selection->frame_count == MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES) {
+        if (selection->frame_count == FRAME_ALLOCATOR_MAX_MANAGED_FRAMES) {
             return false;
         }
     } else {
         if (
             word != 0
-            || selection->word_count == MICROS_FRAME_ALLOCATOR_BITMAP_WORDS
-            || selection->frame_count == MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+            || selection->word_count == FRAME_ALLOCATOR_BITMAP_WORDS
+            || selection->frame_count == FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
         ) {
             return false;
         }
@@ -716,8 +716,8 @@ bool micros_frame_selection_add(
     return true;
 }
 
-enum micros_frame_ownership_error micros_frame_ownership_check_selection(
-    const struct micros_frame_selection *selection,
+enum frame_ownership_error frame_ownership_check_selection(
+    const struct frame_selection *selection,
     uint64_t managed_frame_count
 )
 {
@@ -729,41 +729,41 @@ enum micros_frame_ownership_error micros_frame_ownership_check_selection(
 
     if (
         !selection_header_is_valid(selection)
-        || managed_frame_count > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        || managed_frame_count > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
     ) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+        return FRAME_OWNERSHIP_ERROR_ARGUMENT;
     }
     for (position = 0; position < selection->word_count; ++position) {
         word_index = selection->words[position];
-        if (word_index >= MICROS_FRAME_ALLOCATOR_BITMAP_WORDS || selection->positions[word_index] != position + 1) {
-            return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+        if (word_index >= FRAME_ALLOCATOR_BITMAP_WORDS || selection->positions[word_index] != position + 1) {
+            return FRAME_OWNERSHIP_ERROR_ARGUMENT;
         }
         word = selection->bitmap[word_index];
         if (word == 0) {
-            return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+            return FRAME_OWNERSHIP_ERROR_ARGUMENT;
         }
         for (bit_index = 0; bit_index < 64; ++bit_index) {
             if ((word & (UINT64_C(1) << bit_index)) == 0) {
                 continue;
             }
             if ((uint64_t)word_index * 64 + bit_index >= managed_frame_count) {
-                return MICROS_FRAME_OWNERSHIP_ERROR_UNMANAGED;
+                return FRAME_OWNERSHIP_ERROR_UNMANAGED;
             }
             ++population;
         }
     }
     return population == selection->frame_count
-        ? MICROS_FRAME_OWNERSHIP_OK : MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+        ? FRAME_OWNERSHIP_OK : FRAME_OWNERSHIP_ERROR_ARGUMENT;
 }
 
-bool micros_frame_selection_clear(struct micros_frame_selection *selection)
+bool frame_selection_clear(struct frame_selection *selection)
 {
     size_t position;
     size_t word_index;
 
     if (
-        micros_frame_ownership_check_selection(selection, MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES)
-            != MICROS_FRAME_OWNERSHIP_OK
+        frame_ownership_check_selection(selection, FRAME_ALLOCATOR_MAX_MANAGED_FRAMES)
+            != FRAME_OWNERSHIP_OK
     ) {
         return false;
     }
@@ -784,14 +784,14 @@ static bool index_owner_matches_slot(
     uint16_t slot
 )
 {
-    struct micros_frame_owner owner;
+    struct frame_owner owner;
 
     if (encoded == 0 || encoded > ownership->managed_frame_count) {
         return false;
     }
     owner = ownership->owners[encoded - 1];
-    return micros_frame_owner_is_valid(owner)
-        && micros_frame_owner_kind_is_process_bound(owner.kind)
+    return frame_owner_is_valid(owner)
+        && frame_owner_kind_is_process_bound(owner.kind)
         && owner.slot == slot;
 }
 
@@ -801,7 +801,7 @@ static bool index_head_is_valid(
 )
 {
     struct micros_process_frame_index index;
-    struct micros_frame_owner_links links;
+    struct frame_owner_links links;
 
     index = ownership->process_frames[slot];
     if (
@@ -823,15 +823,15 @@ static bool index_head_is_valid(
         && (index.count == 1) == (links.next == 0);
 }
 
-bool micros_frame_ownership_index_can_insert(
+bool frame_ownership_index_can_insert(
     const struct micros_frame_ownership *ownership,
     uint16_t slot,
     uint64_t frame_index,
     uint32_t additions
 )
 {
-    struct micros_frame_owner_links links;
-    struct micros_frame_owner owner;
+    struct frame_owner_links links;
+    struct frame_owner owner;
     struct micros_process_frame_index index;
 
     if (slot >= MICROS_PROCESS_CAPACITY || frame_index >= ownership->managed_frame_count || additions == 0) {
@@ -841,7 +841,7 @@ bool micros_frame_ownership_index_can_insert(
     owner = ownership->owners[frame_index];
     if (
         links.previous != 0 || links.next != 0
-        || micros_frame_owner_kind_is_process_bound(owner.kind)
+        || frame_owner_kind_is_process_bound(owner.kind)
         || !index_head_is_valid(ownership, slot)
     ) {
         return false;
@@ -850,13 +850,13 @@ bool micros_frame_ownership_index_can_insert(
     return additions <= ownership->managed_frame_count - index.count;
 }
 
-bool micros_frame_ownership_index_can_remove(
+bool frame_ownership_index_can_remove(
     const struct micros_frame_ownership *ownership,
     uint64_t frame_index
 )
 {
-    struct micros_frame_owner owner;
-    struct micros_frame_owner_links links;
+    struct frame_owner owner;
+    struct frame_owner_links links;
     struct micros_process_frame_index index;
     uint32_t encoded;
 
@@ -865,10 +865,10 @@ bool micros_frame_ownership_index_can_remove(
     }
     owner = ownership->owners[frame_index];
     links = ownership->owner_links[frame_index];
-    if (!micros_frame_owner_is_valid(owner)) {
+    if (!frame_owner_is_valid(owner)) {
         return false;
     }
-    if (!micros_frame_owner_kind_is_process_bound(owner.kind)) {
+    if (!frame_owner_kind_is_process_bound(owner.kind)) {
         return links.previous == 0 && links.next == 0;
     }
     index = ownership->process_frames[owner.slot];
@@ -899,19 +899,19 @@ bool micros_frame_ownership_index_can_remove(
     return true;
 }
 
-void micros_frame_ownership_index_insert_prevalidated(
+void frame_ownership_index_insert_prevalidated(
     struct micros_frame_ownership *ownership,
     uint64_t frame_index
 )
 {
-    struct micros_frame_owner owner;
+    struct frame_owner owner;
     struct micros_process_frame_index *index;
     uint32_t head;
 
     owner = ownership->owners[frame_index];
     index = &ownership->process_frames[owner.slot];
     head = index->head;
-    ownership->owner_links[frame_index] = (struct micros_frame_owner_links){0, head};
+    ownership->owner_links[frame_index] = (struct frame_owner_links){0, head};
     if (head != 0) {
         ownership->owner_links[head - 1].previous = (uint32_t)(frame_index + 1);
     }
@@ -919,17 +919,17 @@ void micros_frame_ownership_index_insert_prevalidated(
     ++index->count;
 }
 
-void micros_frame_ownership_index_remove_prevalidated(
+void frame_ownership_index_remove_prevalidated(
     struct micros_frame_ownership *ownership,
     uint64_t frame_index
 )
 {
-    struct micros_frame_owner owner;
+    struct frame_owner owner;
     struct micros_process_frame_index *index;
-    struct micros_frame_owner_links links;
+    struct frame_owner_links links;
 
     owner = ownership->owners[frame_index];
-    if (!micros_frame_owner_kind_is_process_bound(owner.kind)) {
+    if (!frame_owner_kind_is_process_bound(owner.kind)) {
         return;
     }
     index = &ownership->process_frames[owner.slot];
@@ -942,12 +942,12 @@ void micros_frame_ownership_index_remove_prevalidated(
     if (links.next != 0) {
         ownership->owner_links[links.next - 1].previous = links.previous;
     }
-    ownership->owner_links[frame_index] = (struct micros_frame_owner_links){0, 0};
+    ownership->owner_links[frame_index] = (struct frame_owner_links){0, 0};
     --index->count;
 }
 
-enum micros_frame_ownership_error
-micros_frame_ownership_rotate_process_generation(
+enum frame_ownership_error
+frame_ownership_rotate_process_generation(
     struct micros_frame_ownership *ownership,
     struct micros_process_handle old_process,
     uint32_t new_generation
@@ -959,45 +959,45 @@ micros_frame_ownership_rotate_process_generation(
 
     if (
         ownership == NULL
-        || !micros_frame_process_handle_is_valid(old_process)
+        || !frame_process_handle_is_valid(old_process)
         || new_generation == 0U
         || new_generation <= old_process.generation
     ) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+        return FRAME_OWNERSHIP_ERROR_ARGUMENT;
     }
-    if (ownership->initialization_magic != MICROS_FRAME_OWNERSHIP_MAGIC) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_NOT_INITIALIZED;
+    if (ownership->initialization_magic != FRAME_OWNERSHIP_MAGIC) {
+        return FRAME_OWNERSHIP_ERROR_NOT_INITIALIZED;
     }
-    if (ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
+    if (ownership->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        return FRAME_OWNERSHIP_ERROR_PHASE;
     }
     index = ownership->process_frames[old_process.slot];
     if (index.count == 0U || index.head == 0U) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+        return FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
     }
     /* Preflight pass: verify every frame in this process's index list before mutating any. */
     cursor = index.head;
     while (cursor != 0U) {
-        struct micros_frame_owner owner;
+        struct frame_owner owner;
 
         if (cursor > ownership->managed_frame_count || visited >= index.count) {
-            return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+            return FRAME_OWNERSHIP_ERROR_INVARIANT;
         }
         owner = ownership->owners[cursor - 1U];
         if (
             owner.slot != old_process.slot
             || owner.generation != old_process.generation
             || owner.reserved != 0U
-            || (owner.kind != MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
-                && owner.kind != MICROS_FRAME_OWNER_VM_WIRED)
+            || (owner.kind != FRAME_OWNER_PROCESS_PAGE_TABLE
+                && owner.kind != FRAME_OWNER_VM_WIRED)
         ) {
-            return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+            return FRAME_OWNERSHIP_ERROR_INVARIANT;
         }
         ++visited;
         cursor = ownership->owner_links[cursor - 1U].next;
     }
     if (visited != index.count) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+        return FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
     /* Commit pass: rotate generation in place, preserving all owner counts exactly. */
     cursor = index.head;
@@ -1005,5 +1005,5 @@ micros_frame_ownership_rotate_process_generation(
         ownership->owners[cursor - 1U].generation = new_generation;
         cursor = ownership->owner_links[cursor - 1U].next;
     }
-    return MICROS_FRAME_OWNERSHIP_OK;
+    return FRAME_OWNERSHIP_OK;
 }

@@ -23,9 +23,9 @@ tty_control_syscall_authority_resolve(
     }
     if (
         micros_process_resolve(objects, context->process, &caller_process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_thread_resolve(objects, context->current, &caller_thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || caller_thread->owner.slot != context->process.slot
         || caller_thread->owner.generation != context->process.generation
     ) {
@@ -63,7 +63,7 @@ tty_control_syscall_authority_resolve(
         || endpoint->state != MICROS_ENDPOINT_STATE_ACTIVE
         || endpoint->value != state->endpoint
         || profile->id != state->profile_id
-        || profile->kernel_operations != MICROS_KERNEL_OPERATION_TTY_CONTROL
+        || profile->kernel_operations != KERNEL_OPERATION_TTY_CONTROL
     ) {
         return TTY_CONTROL_AUTHORITY_INVARIANT;
     }

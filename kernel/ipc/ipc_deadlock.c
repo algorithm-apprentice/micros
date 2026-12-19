@@ -51,7 +51,7 @@ static enum micros_ipc_error resolve_sole_live_thread(
     }
     process = &objects->processes[owner.slot];
     if (
-        process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        process->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || process->generation != owner.generation
         || process->live_thread_count != 1
     ) {
@@ -60,7 +60,7 @@ static enum micros_ipc_error resolve_sole_live_thread(
     matched_handle = process->sole_thread;
     if (
         scheduler_core_preflight_thread(objects, matched_handle, &matched)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || !ipc_process_handles_equal(matched->owner, owner)
         || ((matched->runtime_flags & MICROS_THREAD_RTS_IPC_MASK) != 0
             && !micros_endpoint_thread_ipc_state_is_valid(registry, objects, matched_handle))
@@ -81,9 +81,9 @@ static bool root_thread_index_is_valid(
     const struct micros_process *process;
 
     if (
-        scheduler_core_preflight_registry(objects) != MICROS_KERNEL_OBJECT_OK
-        || micros_thread_resolve(objects, handle, &thread) != MICROS_KERNEL_OBJECT_OK
-        || micros_process_resolve(objects, thread->owner, &process) != MICROS_KERNEL_OBJECT_OK
+        scheduler_core_preflight_registry(objects) != KERNEL_OBJECT_OK
+        || micros_thread_resolve(objects, handle, &thread) != KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, thread->owner, &process) != KERNEL_OBJECT_OK
         || process->live_thread_count == 0
         || process->live_thread_count > objects->max_threads_per_process
         || process->live_thread_count > objects->live_thread_count

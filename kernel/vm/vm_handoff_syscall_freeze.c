@@ -26,7 +26,7 @@ static enum vm_fixed_object_error prepare_freeze_fixed_objects(
         context->process,
         request->plan_address,
         sizeof(plans->request),
-        MICROS_SV39_PERMISSION_READ,
+        SV39_PERMISSION_READ,
         &plans->input
     );
     if (error != VM_FIXED_OBJECT_OK) {
@@ -44,7 +44,7 @@ static enum vm_fixed_object_error prepare_freeze_fixed_objects(
         context->process,
         request->output_address,
         sizeof(struct vm_load_freeze_result),
-        MICROS_SV39_PERMISSION_WRITE,
+        SV39_PERMISSION_WRITE,
         &plans->output
     );
     if (error != VM_FIXED_OBJECT_OK && error != VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
@@ -83,13 +83,13 @@ static enum reservation_check_result prepare_freeze_resources(
     for (size_t index = 0U; index < plans->state.action.entry_count; ++index) {
         data_frames[index] = plans->state.action.entries[index].physical_address;
     }
-    if (micros_frame_ownership_runtime_vm_freeze_preflight(
+    if (frame_ownership_runtime_vm_freeze_preflight(
         reserved_process,
         data_frames,
         plans->state.action.entry_count,
         plans->state.action.table_frames,
         &plans->ownership
-    ) != MICROS_FRAME_OWNERSHIP_OK) {
+    ) != FRAME_OWNERSHIP_OK) {
         vm_handoff_syscall_fail(
             hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
@@ -132,7 +132,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_freeze(
     }
     vm_error = vm_load_freeze_preflight(
         state,
-        micros_frame_ownership_runtime_ledger(),
+        frame_ownership_runtime_ledger(),
         &plans->request,
         &plans->state
     );
@@ -161,13 +161,13 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_freeze(
         );
     }
     micros_user_address_space_construct_vm_freeze_prevalidated(&plans->address);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-    micros_frame_ownership_runtime_vm_freeze_commit_prevalidated(&plans->ownership);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    frame_ownership_runtime_vm_freeze_commit_prevalidated(&plans->ownership);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     micros_user_address_space_install_vm_freeze_prevalidated(&plans->address);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     vm_load_freeze_commit_prevalidated(state, &plans->state);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     vm_handoff_syscall_write_fixed_object_prevalidated(
         &plans->output, &plans->state.result
     );
@@ -234,7 +234,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
         state->process,
         request->output_address,
         VM_EXEC_SWAP_RESULT_SIZE,
-        MICROS_SV39_PERMISSION_WRITE,
+        SV39_PERMISSION_WRITE,
         &plans->output_plan
     );
     if (output_error == VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
@@ -279,14 +279,14 @@ enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
     }
 
     if (
-        micros_frame_ownership_runtime_vm_release_process_preflight(
+        frame_ownership_runtime_vm_release_process_preflight(
             plans->action.caller,
             plans->old_data_frames,
             plans->action.old_entry_count,
             plans->action.old_table_frames,
             &plans->release_plan
-        ) != MICROS_FRAME_OWNERSHIP_OK
-        || micros_frame_ownership_runtime_vm_rebind_process_preflight(
+        ) != FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_vm_rebind_process_preflight(
             plans->action.staging,
             plans->action.caller,
             plans->action.old_entry_count + VM_LOAD_PAGE_TABLE_FRAME_COUNT,
@@ -294,7 +294,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
             plans->action.new_entry_count,
             plans->action.new_table_frames,
             &plans->rebind_plan
-        ) != MICROS_FRAME_OWNERSHIP_OK
+        ) != FRAME_OWNERSHIP_OK
     ) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         vm_handoff_syscall_fail(
@@ -303,11 +303,11 @@ enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
     }
 
     micros_user_address_space_commit_vm_exec_swap_prevalidated(&plans->address_plan);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-    micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(&plans->release_plan);
-    micros_frame_ownership_runtime_vm_rebind_process_commit_prevalidated(&plans->rebind_plan);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    frame_ownership_runtime_vm_release_process_commit_prevalidated(&plans->release_plan);
+    frame_ownership_runtime_vm_rebind_process_commit_prevalidated(&plans->rebind_plan);
     vm_exec_swap_commit_prevalidated(state, &plans->action);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     pm_control_exec_mark_swapped_prevalidated(pm, plans->action.final_load_token);
     vm_handoff_syscall_write_fixed_object_prevalidated(
         &plans->output_plan, &plans->action.result
@@ -334,7 +334,7 @@ static enum vm_fixed_object_error prepare_fork_clone_fixed_objects(
         context->process,
         request->plan_address,
         sizeof(plans->request),
-        MICROS_SV39_PERMISSION_READ,
+        SV39_PERMISSION_READ,
         &plans->input
     );
     if (error != VM_FIXED_OBJECT_OK) {
@@ -352,7 +352,7 @@ static enum vm_fixed_object_error prepare_fork_clone_fixed_objects(
         context->process,
         request->output_address,
         sizeof(struct vm_load_freeze_result),
-        MICROS_SV39_PERMISSION_WRITE,
+        SV39_PERMISSION_WRITE,
         &plans->output
     );
     if (error != VM_FIXED_OBJECT_OK && error != VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
@@ -384,13 +384,13 @@ static bool resolve_fork_parent(
         || micros_endpoint_resolve_active(registry, objects, parent_endpoint, &endpoint)
             != MICROS_ENDPOINT_OK
         || micros_process_resolve(objects, endpoint->owner, &process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || !micros_process_find_ipc_reply_thread(
                objects, endpoint->owner, pm->endpoint, &parent_thread_handle
            )
         || micros_thread_resolve(objects, parent_thread_handle, &thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || !vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
     ) {
         return false;
@@ -434,13 +434,13 @@ static enum reservation_check_result prepare_fork_clone_resources(
         return reservation;
     }
     if (
-        micros_frame_ownership_runtime_vm_fork_clone_preflight(
+        frame_ownership_runtime_vm_fork_clone_preflight(
             reserved_process,
             plans->request.data_frames,
             plans->clone.freeze.action.entry_count,
             plans->clone.freeze.action.table_frames,
             &plans->ownership
-        ) != MICROS_FRAME_OWNERSHIP_OK
+        ) != FRAME_OWNERSHIP_OK
     ) {
         vm_handoff_syscall_fail(
             hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
@@ -501,7 +501,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_fork_clone(
     }
     vm_error = vm_fork_clone_preflight(
         state,
-        micros_frame_ownership_runtime_ledger(),
+        frame_ownership_runtime_ledger(),
         parent,
         &plans->request,
         &plans->clone
@@ -533,17 +533,17 @@ enum micros_syscall_return vm_handoff_syscall_handle_fork_clone(
         vm_handoff_syscall_copy_bytes(
             micros_phys_to_virt(plans->clone.freeze.action.entries[index].physical_address),
             micros_phys_to_virt_const(plans->clone.parent_source_frames[index]),
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         );
     }
     micros_user_address_space_construct_vm_freeze_prevalidated(&plans->address);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-    micros_frame_ownership_runtime_vm_fork_clone_commit_prevalidated(&plans->ownership);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    frame_ownership_runtime_vm_fork_clone_commit_prevalidated(&plans->ownership);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     micros_user_address_space_install_vm_freeze_prevalidated(&plans->address);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     vm_fork_clone_commit_prevalidated(state, &plans->clone);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     vm_handoff_syscall_write_fixed_object_prevalidated(
         &plans->output, &plans->clone.freeze.result
     );

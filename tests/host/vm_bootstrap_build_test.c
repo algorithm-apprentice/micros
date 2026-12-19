@@ -72,22 +72,22 @@ static bool missing_wired_target_clears_candidate(
 {
     const struct micros_process_handle vm_process = {1, 1};
     const struct micros_process_handle service_process = {0, 1};
-    struct micros_frame_owner service_user;
+    struct frame_owner service_user;
     struct vm_boot_summary summary;
 
     EXPECT_TRUE(vm_bootstrap_test_initialize_build_fixture(context));
     EXPECT_TRUE(
-        micros_frame_owner_make_process(
-            MICROS_FRAME_OWNER_PROCESS_USER,
+        frame_owner_make_process(
+            FRAME_OWNER_PROCESS_USER,
             service_process,
             &service_user
-        ) == MICROS_FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_prepare_handoff(
+        ) == FRAME_OWNERSHIP_OK
+        && frame_ownership_prepare_handoff(
             &context->build_ownership,
             context->build_frames[4],
             service_user,
-            MICROS_FRAME_HANDOFF_NONE
-        ) == MICROS_FRAME_OWNERSHIP_OK
+            FRAME_HANDOFF_NONE
+        ) == FRAME_OWNERSHIP_OK
     );
     summary = *sentinel;
     EXPECT_TRUE(
@@ -143,21 +143,21 @@ static bool temporary_owner_clears_candidate(
 )
 {
     const struct micros_process_handle vm_process = {1, 1};
-    struct micros_frame_owner temporary;
+    struct frame_owner temporary;
     struct vm_boot_summary summary;
     uint64_t temporary_frame;
 
     EXPECT_TRUE(
         vm_bootstrap_test_initialize_build_fixture(context)
-        && micros_frame_owner_make_kernel(
-            MICROS_FRAME_OWNER_KERNEL_TEMPORARY,
+        && frame_owner_make_kernel(
+            FRAME_OWNER_KERNEL_TEMPORARY,
             &temporary
-        ) == MICROS_FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_allocate(
+        ) == FRAME_OWNERSHIP_OK
+        && frame_ownership_allocate(
             &context->build_ownership,
             temporary,
             &temporary_frame
-        ) == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
     );
     summary = *sentinel;
     EXPECT_TRUE(
@@ -183,7 +183,7 @@ static bool stale_authority_is_rejected(
 )
 {
     const struct micros_process_handle vm_process = {1, 1};
-    struct micros_frame_owner retained;
+    struct frame_owner retained;
     struct vm_boot_summary summary;
     uint64_t retained_frame;
 
@@ -200,15 +200,15 @@ static bool stale_authority_is_rejected(
             vm_process,
             &summary
         ) == VM_BOOT_OK
-        && micros_frame_owner_make_kernel(
-            MICROS_FRAME_OWNER_KERNEL_RETAINED,
+        && frame_owner_make_kernel(
+            FRAME_OWNER_KERNEL_RETAINED,
             &retained
-        ) == MICROS_FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_allocate(
+        ) == FRAME_OWNERSHIP_OK
+        && frame_ownership_allocate(
             &context->build_ownership,
             retained,
             &retained_frame
-        ) == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
         && micros_vm_boot_validate(&context->info, &summary)
             == VM_BOOT_OK
         && vm_boot_validate_authority(

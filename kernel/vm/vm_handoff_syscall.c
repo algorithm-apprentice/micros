@@ -89,7 +89,7 @@ static void require_current_vm_thread(
             context->objects,
             context->current,
             &current_thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || current_thread->owner.slot != context->process.slot
         || current_thread->owner.generation
             != context->process.generation
@@ -126,7 +126,7 @@ static bool acquire_vm_authorities(
         return false;
     }
     authorities->ownership =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
     if (
         authorities->ownership == NULL
         || (

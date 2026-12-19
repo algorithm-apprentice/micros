@@ -18,15 +18,15 @@
 
 static bool panic_seizure_failure_emitted;
 
-void micros_panic_seize(void)
+void panic_seize(void)
 {
     bool plic_disabled;
     bool tty_panicked;
 
     (void)riscv_irq_save();
     riscv_external_interrupt_disable();
-    micros_irq_runtime_panic_disable();
-    plic_disabled = micros_plic_panic_disable();
+    irq_runtime_panic_disable();
+    plic_disabled = plic_panic_disable();
     tty_panicked = (
         tty_handoff_runtime_panic()
             == TTY_HANDOFF_OK
@@ -54,16 +54,16 @@ static _Noreturn void panic_report_claimed(
     const char *file,
     uint32_t line,
     const struct micros_trap_frame *trap_frame,
-    const struct micros_panic_machine_context *context
+    const struct panic_machine_context *context
 )
 {
 #ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
     micros_terminal_test_report(context);
 #endif
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    micros_panic_trace_test_report(context);
+    panic_trace_test_report(context);
 #endif
-    micros_panic_seize();
+    panic_seize();
 #ifdef MICROS_BUILD_TERMINAL_FAILURE_TEST
     micros_terminal_test_after_seize(hart_id);
 #endif
@@ -101,7 +101,7 @@ static _Noreturn void panic_report_claimed(
     if (trap_frame != NULL) {
         uart_write("MICROS_TRAP_CONTEXT origin=");
         if (
-            (trap_frame->sstatus & MICROS_RISCV_SSTATUS_SPP) != 0
+            (trap_frame->sstatus & RISCV_SSTATUS_SPP) != 0
         ) {
             uart_write("S");
         } else {
@@ -123,10 +123,10 @@ static _Noreturn void panic_report_claimed(
     }
 
 #ifdef MICROS_BUILD_PANIC_TRACE_TEST
-    micros_panic_trace_test_after_core();
+    panic_trace_test_after_core();
 #endif
-    micros_panic_trace_report();
-    micros_diagnostic_panic_report();
+    panic_trace_report();
+    diagnostic_panic_report();
     uart_flush();
     (void)sbi_system_reset(
         SBI_RESET_TYPE_SHUTDOWN,
@@ -150,11 +150,11 @@ _Noreturn void micros_panic_report(
     const char *file,
     uint32_t line,
     const struct micros_trap_frame *trap_frame,
-    const struct micros_panic_machine_context *context
+    const struct panic_machine_context *context
 )
 {
-    if (!micros_panic_claim_first()) {
-        micros_panic_terminate_no_console();
+    if (!panic_claim_first()) {
+        panic_terminate_no_console();
     }
     panic_report_claimed(hart_id, reason, file, line, trap_frame, context);
 }

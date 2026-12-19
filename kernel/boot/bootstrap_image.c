@@ -126,7 +126,7 @@ static enum micros_bootstrap_error validate_segment_shape(
     if (
         segment->virtual_address != next_address
         || segment->memory_size == 0
-        || segment->memory_size % MICROS_SV39_PAGE_SIZE != 0
+        || segment->memory_size % SV39_PAGE_SIZE != 0
         || segment->file_size > segment->memory_size
         || segment->flags != expected_flags[index]
         || (
@@ -249,12 +249,12 @@ static enum micros_bootstrap_error validate_image_segments(
         }
         if (
             UINT64_MAX - validation->page_count
-                < segment->memory_size / MICROS_SV39_PAGE_SIZE
+                < segment->memory_size / SV39_PAGE_SIZE
         ) {
             return MICROS_BOOTSTRAP_ERROR_RANGE;
         }
         validation->page_count +=
-            segment->memory_size / MICROS_SV39_PAGE_SIZE;
+            segment->memory_size / SV39_PAGE_SIZE;
         validation->next_address = segment_end;
     }
     return MICROS_BOOTSTRAP_OK;

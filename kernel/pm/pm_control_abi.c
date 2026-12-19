@@ -486,7 +486,7 @@ enum micros_syscall_abi_result pm_control_decode(
         if (
             arguments->a1 == 0
             || (arguments->a1 % _Alignof(struct micros_load_info)) != 0
-            || arguments->a2 != MICROS_LOAD_INFO_SIZE
+            || arguments->a2 != LOAD_INFO_SIZE
             || arguments->a3 != 0
             || arguments->a4 != 0
             || arguments->a5 != 0
@@ -501,8 +501,8 @@ enum micros_syscall_abi_result pm_control_decode(
     } else if (arguments->a0 == PM_CONTROL_SYSTEM_SNAPSHOT) {
         if (
             arguments->a1 == 0
-            || (arguments->a1 % _Alignof(struct micros_kernel_system_snapshot)) != 0
-            || arguments->a2 != MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE
+            || (arguments->a1 % _Alignof(struct kernel_system_snapshot)) != 0
+            || arguments->a2 != KERNEL_SYSTEM_SNAPSHOT_SIZE
             || arguments->a3 != 0
             || arguments->a4 != 0
             || arguments->a5 != 0

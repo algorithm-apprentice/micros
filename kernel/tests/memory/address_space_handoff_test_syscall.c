@@ -143,12 +143,12 @@ static bool arm_copy_from_commands(
         handoff_test_fill_bytes(fixture,
             micros_phys_to_virt(fixture->user_physical[HANDOFF_GRANTEE][2]),
             UINT8_C(0xcc),
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         );
         handoff_test_fill_bytes(fixture,
             micros_phys_to_virt(fixture->user_physical[HANDOFF_GRANTEE][3]),
             UINT8_C(0xcc),
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         );
         handoff_test_arm_syscall_raw(fixture,
             actor,
@@ -218,12 +218,12 @@ static bool arm_copy_to_commands(
         handoff_test_fill_bytes(fixture,
             micros_phys_to_virt(fixture->user_physical[HANDOFF_GRANTOR][2]),
             UINT8_C(0xee),
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         );
         handoff_test_fill_bytes(fixture,
             micros_phys_to_virt(fixture->user_physical[HANDOFF_GRANTOR][3]),
             UINT8_C(0xee),
-            MICROS_SV39_PAGE_SIZE
+            SV39_PAGE_SIZE
         );
         handoff_test_arm_syscall_raw(fixture,
             actor,
@@ -503,7 +503,7 @@ static bool handoff_test_schedule_syscall(
 )
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     struct micros_user_context *context;
 
     if (
@@ -709,9 +709,9 @@ bool micros_address_space_handoff_test_before_ecall(
         micros_address_space_handoff_test_context();
 
     const struct micros_frame_ownership *ledger =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     struct micros_endpoint_registry *endpoint_registry =
         micros_ipc_runtime_authoritative_registry();
     struct micros_grant_registry *grant_registry =
@@ -802,9 +802,9 @@ bool micros_address_space_handoff_test_after_return(
         micros_address_space_handoff_test_context();
 
     const struct micros_frame_ownership *ledger =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     struct micros_endpoint_registry *endpoint_registry =
         micros_ipc_runtime_authoritative_registry();
     struct micros_grant_registry *grant_registry =
@@ -956,15 +956,15 @@ bool handoff_test_run_real_syscalls(
             &fixture->grant_record
         ) != MICROS_GRANT_ERROR_STALE_GRANT
         || fixture->objects->processes[fixture->empty_process.slot].slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            != KERNEL_OBJECT_SLOT_LIVE
         || fixture->objects->processes[fixture->empty_process.slot].generation
             != fixture->empty_process.generation
         || fixture->objects->processes[fixture->empty_process.slot].address_space_root != 0
         || fixture->objects->processes[fixture->empty_process.slot].live_thread_count != 0
         || fixture->objects->processes[fixture->empty_process.slot].primary_endpoint
             != MICROS_PROCESS_ENDPOINT_NONE
-        || micros_frame_ownership_runtime_validate(fixture->objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_validate(fixture->objects)
+            != FRAME_OWNERSHIP_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
     ) {
@@ -979,7 +979,7 @@ bool handoff_test_run_real_syscalls(
             && micros_thread_scheduler_remove(
                 fixture->objects,
                 fixture->threads[HANDOFF_GRANTEE]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         )
         || fixture->objects->threads[
             fixture->threads[HANDOFF_GRANTEE].slot

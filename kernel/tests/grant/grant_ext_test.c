@@ -75,7 +75,7 @@ static const struct micros_privilege_profile test_profiles[] = {
         .call_targets = (UINT32_C(1) << 1) | (UINT32_C(1) << 2),
         .send_targets = (UINT32_C(1) << 1) | (UINT32_C(1) << 2),
         .kernel_operations =
-            MICROS_KERNEL_OPERATION_GRANT_MAGIC | MICROS_KERNEL_OPERATION_GRANT_WILDCARD,
+            KERNEL_OPERATION_GRANT_MAGIC | KERNEL_OPERATION_GRANT_WILDCARD,
     },
 };
 
@@ -103,13 +103,13 @@ static uint32_t segment_sv39_permissions(uint32_t flags)
     uint32_t perms = 0;
 
     if ((flags & MICROS_BOOTSTRAP_IMAGE_READ) != 0) {
-        perms |= MICROS_SV39_PERMISSION_READ;
+        perms |= SV39_PERMISSION_READ;
     }
     if ((flags & MICROS_BOOTSTRAP_IMAGE_WRITE) != 0) {
-        perms |= MICROS_SV39_PERMISSION_WRITE;
+        perms |= SV39_PERMISSION_WRITE;
     }
     if ((flags & MICROS_BOOTSTRAP_IMAGE_EXECUTE) != 0) {
-        perms |= MICROS_SV39_PERMISSION_EXECUTE;
+        perms |= SV39_PERMISSION_EXECUTE;
     }
     return perms;
 }
@@ -118,7 +118,7 @@ static bool load_actor_image(size_t actor)
 {
     struct micros_process_handle proc = test_state.processes[actor];
     const struct micros_bootstrap_image *img = &micros_grant_ext_probe_image;
-    uint64_t stack_va = MICROS_USER_VIRTUAL_END - MICROS_SV39_PAGE_SIZE;
+    uint64_t stack_va = MICROS_USER_VIRTUAL_END - SV39_PAGE_SIZE;
     uint64_t pa = 0;
     uint32_t perms = 0;
     size_t contig = 0;
@@ -129,12 +129,12 @@ static bool load_actor_image(size_t actor)
     }
     for (size_t s = 0; s < img->segment_count; ++s) {
         const struct micros_bootstrap_image_segment *seg = &img->segments[s];
-        uint64_t base = seg->virtual_address & ~(uint64_t)(MICROS_SV39_PAGE_SIZE - 1U);
-        uint64_t end = (seg->virtual_address + seg->memory_size + MICROS_SV39_PAGE_SIZE - 1U)
-            & ~(uint64_t)(MICROS_SV39_PAGE_SIZE - 1U);
+        uint64_t base = seg->virtual_address & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
+        uint64_t end = (seg->virtual_address + seg->memory_size + SV39_PAGE_SIZE - 1U)
+            & ~(uint64_t)(SV39_PAGE_SIZE - 1U);
         uint32_t seg_perms = segment_sv39_permissions(seg->flags);
 
-        for (uint64_t va = base; va < end; va += MICROS_SV39_PAGE_SIZE) {
+        for (uint64_t va = base; va < end; va += SV39_PAGE_SIZE) {
             uint64_t frame_pa = 0;
             uint64_t seg_end_file = seg->virtual_address + seg->file_size;
 
@@ -144,11 +144,11 @@ static bool load_actor_image(size_t actor)
                 return false;
             }
             test_state.image_vas[actor][test_state.image_page_counts[actor]++] = va;
-            zero_bytes(micros_phys_to_virt(frame_pa), MICROS_SV39_PAGE_SIZE);
-            if (va < seg_end_file && va + MICROS_SV39_PAGE_SIZE > seg->virtual_address) {
+            zero_bytes(micros_phys_to_virt(frame_pa), SV39_PAGE_SIZE);
+            if (va < seg_end_file && va + SV39_PAGE_SIZE > seg->virtual_address) {
                 uint64_t copy_start = va > seg->virtual_address ? va : seg->virtual_address;
-                uint64_t copy_end = va + MICROS_SV39_PAGE_SIZE < seg_end_file
-                    ? va + MICROS_SV39_PAGE_SIZE : seg_end_file;
+                uint64_t copy_end = va + SV39_PAGE_SIZE < seg_end_file
+                    ? va + SV39_PAGE_SIZE : seg_end_file;
                 size_t file_off = (size_t)(copy_start - seg->virtual_address);
                 size_t page_off = (size_t)(copy_start - va);
 
@@ -162,17 +162,17 @@ static bool load_actor_image(size_t actor)
     }
     if (micros_user_address_space_allocate_page(
             proc, stack_va,
-            MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE, &pa
+            SV39_PERMISSION_READ | SV39_PERMISSION_WRITE, &pa
         ) != MICROS_USER_ADDRESS_SPACE_OK) {
         return false;
     }
-    zero_bytes(micros_phys_to_virt(pa), MICROS_SV39_PAGE_SIZE);
+    zero_bytes(micros_phys_to_virt(pa), SV39_PAGE_SIZE);
 
     if (micros_user_address_space_translate(
             proc, micros_grant_ext_config_address, &pa, &perms, &contig
         ) != MICROS_USER_ADDRESS_SPACE_OK
         || contig < sizeof(cfg)
-        || (perms & MICROS_SV39_PERMISSION_WRITE) == 0) {
+        || (perms & SV39_PERMISSION_WRITE) == 0) {
         return false;
     }
     cfg = (struct micros_grant_ext_test_config){
@@ -192,9 +192,9 @@ _Noreturn void micros_grant_ext_test_run(uint64_t hart_id)
     static const uint8_t actor_profiles[MICROS_GRANT_EXT_ACTOR_COUNT] = {1U, 1U, 2U, 1U};
     static const uint8_t actor_priorities[MICROS_GRANT_EXT_ACTOR_COUNT] = {7U, 8U, 9U, 10U};
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_authoritative_registry();
+        kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry;
-    const struct micros_frame_ownership *ledger = micros_frame_ownership_runtime_ledger();
+    const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
 
     zero_bytes(&test_state, sizeof(test_state));
     test_state.hart_id = hart_id;
@@ -213,7 +213,7 @@ _Noreturn void micros_grant_ext_test_run(uint64_t hart_id)
     registry = micros_ipc_runtime_authoritative_registry();
 
     for (size_t i = 0; i < MICROS_GRANT_EXT_ACTOR_COUNT; ++i) {
-        if (micros_process_create(objects, &test_state.processes[i]) != MICROS_KERNEL_OBJECT_OK
+        if (micros_process_create(objects, &test_state.processes[i]) != KERNEL_OBJECT_OK
             || micros_endpoint_reserve(
                 registry, objects, test_state.processes[i], &test_state.endpoints[i]
             ) != MICROS_ENDPOINT_OK
@@ -230,7 +230,7 @@ _Noreturn void micros_grant_ext_test_run(uint64_t hart_id)
 
         if (!load_actor_image(i)
             || micros_thread_create(objects, test_state.processes[i], &test_state.threads[i])
-                != MICROS_KERNEL_OBJECT_OK) {
+                != KERNEL_OBJECT_OK) {
             MICROS_PANIC(hart_id, "grant-ext-test-load");
         }
         zero_bytes(&ctx, sizeof(ctx));
@@ -266,17 +266,17 @@ static bool hold_non_current(struct micros_kernel_objects *objects, size_t actor
     const struct micros_thread *t = NULL;
 
     if (micros_thread_resolve(objects, test_state.threads[actor], &t)
-            != MICROS_KERNEL_OBJECT_OK) {
+            != KERNEL_OBJECT_OK) {
         return false;
     }
     if (t->runtime_flags == 0) {
         return micros_thread_scheduler_hold(objects, test_state.threads[actor])
-            == MICROS_KERNEL_OBJECT_OK;
+            == KERNEL_OBJECT_OK;
     }
     if ((t->runtime_flags & MICROS_THREAD_RTS_INACTIVE) == 0) {
         return micros_thread_runtime_flags_set(
                    objects, test_state.threads[actor], MICROS_THREAD_RTS_INACTIVE
-               ) == MICROS_KERNEL_OBJECT_OK;
+               ) == KERNEL_OBJECT_OK;
     }
     return true;
 }
@@ -302,16 +302,16 @@ static bool close_actor_endpoint(
 static _Noreturn void finish_and_cleanup_on_boot_stack(void)
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_authoritative_registry();
+        kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry =
         micros_ipc_runtime_authoritative_registry();
     struct micros_grant_registry *grant_reg =
         micros_grant_runtime_authoritative_registry();
     const struct micros_grant_ext_registry *ext_reg =
         micros_grant_ext_runtime_registry();
-    const struct micros_frame_ownership *ledger = micros_frame_ownership_runtime_ledger();
-    const struct micros_kernel_address_space_report *kernel_as =
-        micros_kernel_address_space_report();
+    const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
+    const struct kernel_address_space_report *kernel_as =
+        kernel_address_space_report();
     struct micros_scheduler_current_ipc_guard guard = {0};
     uint64_t released = 0;
 
@@ -321,8 +321,8 @@ static _Noreturn void finish_and_cleanup_on_boot_stack(void)
     (void)micros_riscv_activate_sv39(kernel_as->root_physical_address);
 
     if (micros_scheduler_begin_current_ipc(
-            objects, micros_kernel_object_runtime_boot_hart_handle(), &guard
-        ) != MICROS_KERNEL_OBJECT_OK) {
+            objects, kernel_object_runtime_boot_hart_handle(), &guard
+        ) != KERNEL_OBJECT_OK) {
         MICROS_PANIC(test_state.hart_id, "grant-ext-test-hold-current");
     }
     for (size_t i = 0; i < MICROS_GRANT_EXT_ACTOR_COUNT; ++i) {
@@ -335,11 +335,11 @@ static _Noreturn void finish_and_cleanup_on_boot_stack(void)
             }
         }
         if (micros_thread_scheduler_remove(objects, test_state.threads[i])
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || micros_user_execution_detach(test_state.threads[i])
                 != MICROS_USER_EXECUTION_OK
             || micros_thread_release(objects, test_state.threads[i])
-                != MICROS_KERNEL_OBJECT_OK) {
+                != KERNEL_OBJECT_OK) {
             MICROS_PANIC(test_state.hart_id, "grant-ext-test-thread-cleanup");
         }
         for (size_t p = 0; p < test_state.image_page_counts[i]; ++p) {
@@ -351,14 +351,14 @@ static _Noreturn void finish_and_cleanup_on_boot_stack(void)
         }
         if (micros_user_address_space_release_page(
                 test_state.processes[i],
-                MICROS_USER_VIRTUAL_END - MICROS_SV39_PAGE_SIZE,
+                MICROS_USER_VIRTUAL_END - SV39_PAGE_SIZE,
                 &released
             ) != MICROS_USER_ADDRESS_SPACE_OK
             || micros_user_address_space_destroy(test_state.processes[i])
                 != MICROS_USER_ADDRESS_SPACE_OK
-            || micros_frame_ownership_runtime_release_process(
+            || frame_ownership_runtime_release_process(
                 objects, test_state.processes[i]
-            ) != MICROS_KERNEL_OBJECT_OK) {
+            ) != KERNEL_OBJECT_OK) {
             MICROS_PANIC(test_state.hart_id, "grant-ext-test-as-cleanup");
         }
     }
@@ -387,7 +387,7 @@ bool micros_grant_ext_test_handle_trap(
 )
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_authoritative_registry();
+        kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry =
         micros_ipc_runtime_authoritative_registry();
     struct micros_grant_registry *grant_reg =
@@ -406,7 +406,7 @@ bool micros_grant_ext_test_handle_trap(
             || !close_actor_endpoint(registry, grant_reg, objects, test_state.endpoints[tru])
             || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
             || micros_grant_runtime_validate() != MICROS_GRANT_OK) {
-            MICROS_TRAP_PANIC(hart->hardware_id, "grant-ext-test-close", frame);
+            TRAP_PANIC(hart->hardware_id, "grant-ext-test-close", frame);
         }
         test_state.trusted_closed = true;
         frame->sepc += 4U;
@@ -415,7 +415,7 @@ bool micros_grant_ext_test_handle_trap(
                 (const struct micros_user_context *)frame
             ) != MICROS_USER_EXECUTION_OK
             || micros_scheduler_select_user_return(hart, frame) != MICROS_SCHEDULER_OK) {
-            MICROS_TRAP_PANIC(hart->hardware_id, "grant-ext-test-close-return", frame);
+            TRAP_PANIC(hart->hardware_id, "grant-ext-test-close-return", frame);
         }
         return true;
     }
@@ -429,11 +429,11 @@ bool micros_grant_ext_test_handle_trap(
         uart_write_hex64(frame->a1);
         uart_write("\n");
         uart_flush();
-        MICROS_TRAP_PANIC(hart->hardware_id, "grant-ext-test-probe-failed", frame);
+        TRAP_PANIC(hart->hardware_id, "grant-ext-test-probe-failed", frame);
     }
     if (micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK) {
-        MICROS_TRAP_PANIC(hart->hardware_id, "grant-ext-test-post-validate", frame);
+        TRAP_PANIC(hart->hardware_id, "grant-ext-test-post-validate", frame);
     }
 
     (void)riscv_irq_save();

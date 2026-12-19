@@ -17,7 +17,7 @@ _Noreturn void vm_scratch_test_failure(
     const char *reason
 )
 {
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         hart == NULL ? 0 : hart->hardware_id,
         reason,
         frame
@@ -34,7 +34,7 @@ uint64_t vm_scratch_test_read_satp(void)
 
 uint64_t vm_scratch_test_expected_satp(uint64_t root)
 {
-    return MICROS_RISCV_SATP_MODE_SV39 | (root >> 12);
+    return RISCV_SATP_MODE_SV39 | (root >> 12);
 }
 
 bool vm_scratch_test_current_is(
@@ -78,9 +78,9 @@ bool vm_scratch_test_runtime_is_valid(
             == MICROS_USER_IMAGE_BASE
         && handoff->load.scratch.permissions
             == (
-                MICROS_SV39_PERMISSION_USER
-                | MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_EXECUTE
+                SV39_PERMISSION_USER
+                | SV39_PERMISSION_READ
+                | SV39_PERMISSION_EXECUTE
             )
         && handoff->load.scratch.physical_address != 0
         && micros_bootstrap_runtime_validate()
@@ -96,7 +96,7 @@ bool vm_scratch_test_runtime_is_valid(
             objects
         ) == PM_CONTROL_OK
         && micros_grant_runtime_validate() == MICROS_GRANT_OK
-        && micros_frame_ownership_runtime_validate(objects)
-            == MICROS_FRAME_OWNERSHIP_OK
+        && frame_ownership_runtime_validate(objects)
+            == FRAME_OWNERSHIP_OK
     );
 }

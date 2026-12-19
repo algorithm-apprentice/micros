@@ -98,7 +98,7 @@ enum micros_ipc_error ipc_model_apply_transitions(
         }
         thread = &model->threads[transition->thread_slot];
         if (
-            thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || !thread->scheduler_assigned
             || (
                 thread->runtime_flags
@@ -165,7 +165,7 @@ enum micros_ipc_error ipc_model_hold_thread(
     }
     thread = &model->threads[thread_slot];
     if (
-        thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || !thread->scheduler_assigned
         || thread->runtime_flags != 0
         || !thread->ready_linked

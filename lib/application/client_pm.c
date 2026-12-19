@@ -1845,7 +1845,7 @@ enum micros_application_client_error micros_application_timer_create_sival(
     if (
         result == NULL
         || (clock_id != MICROS_CLOCK_REALTIME && clock_id != MICROS_CLOCK_MONOTONIC)
-        || (signo != 0 && signo != MICROS_TIMER_SIGEV_NONE && !micros_signal_is_valid(signo))
+        || (signo != 0 && signo != TIMER_SIGEV_NONE && !micros_signal_is_valid(signo))
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
@@ -2376,7 +2376,7 @@ static enum micros_application_client_error application_client_load_info_flags(
     application_client_write_u32(&message.payload[0], PM_PROTOCOL_VERSION);
     application_client_write_u32(&message.payload[4], flags);
     application_client_write_u32(&message.payload[8], grant);
-    application_client_write_u32(&message.payload[12], MICROS_LOAD_INFO_SIZE);
+    application_client_write_u32(&message.payload[12], LOAD_INFO_SIZE);
     error = application_client_pm_call(&message);
     revoked = micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK;
     if (error != MICROS_APPLICATION_CLIENT_OK) {
@@ -2394,10 +2394,10 @@ static enum micros_application_client_error application_client_load_info_flags(
     }
     if (candidate.result == PM_RESULT_OK) {
         if (
-            local_info.version != MICROS_LOAD_INFO_VERSION
-            || local_info.size != MICROS_LOAD_INFO_SIZE
-            || local_info.fixed_scale != MICROS_LOAD_FIXED_SCALE
-            || local_info.history_capacity != MICROS_LOAD_HISTORY_SLOTS
+            local_info.version != LOAD_INFO_VERSION
+            || local_info.size != LOAD_INFO_SIZE
+            || local_info.fixed_scale != LOAD_FIXED_SCALE
+            || local_info.history_capacity != LOAD_HISTORY_SLOTS
         ) {
             return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
         }

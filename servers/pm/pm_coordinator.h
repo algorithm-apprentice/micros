@@ -162,7 +162,7 @@ struct pm_coordinator_backend {
         void *context, struct micros_load_info *info_out
     );
     micros_runtime_result_t (*system_snapshot)(
-        void *context, struct micros_kernel_system_snapshot *snapshot_out
+        void *context, struct kernel_system_snapshot *snapshot_out
     );
     micros_runtime_result_t (*set_priority)(
         void *context, micros_endpoint_t endpoint, uint8_t priority

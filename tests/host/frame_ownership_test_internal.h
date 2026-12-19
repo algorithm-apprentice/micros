@@ -1,5 +1,5 @@
-#ifndef MICROS_FRAME_OWNERSHIP_HOST_TEST_INTERNAL_H
-#define MICROS_FRAME_OWNERSHIP_HOST_TEST_INTERNAL_H
+#ifndef FRAME_OWNERSHIP_HOST_TEST_INTERNAL_H
+#define FRAME_OWNERSHIP_HOST_TEST_INTERNAL_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -21,12 +21,12 @@ struct frame_ownership_test_context {
     struct micros_frame_ownership ownership;
     struct micros_frame_ownership ownership_snapshot;
     struct micros_frame_allocator allocator_snapshot;
-    uint64_t release_bitmap[MICROS_FRAME_ALLOCATOR_BITMAP_WORDS];
-    struct micros_frame_selection selection;
-    struct micros_frame_owner model_previous_owners[TEST_FRAME_COUNT];
+    uint64_t release_bitmap[FRAME_ALLOCATOR_BITMAP_WORDS];
+    struct frame_selection selection;
+    struct frame_owner model_previous_owners[TEST_FRAME_COUNT];
     uint64_t model_ordinals[TEST_FRAME_COUNT];
     uint64_t model_next_ordinal;
-    struct micros_frame_owner_links model_links[MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES];
+    struct frame_owner_links model_links[FRAME_ALLOCATOR_MAX_MANAGED_FRAMES];
     struct micros_process_frame_index model_process_frames[MICROS_PROCESS_CAPACITY];
 };
 
@@ -34,16 +34,16 @@ struct frame_ownership_test_context *
 frame_ownership_test_context(void);
 
 bool frame_ownership_test_owners_equal(
-    struct micros_frame_owner left,
-    struct micros_frame_owner right
+    struct frame_owner left,
+    struct frame_owner right
 );
 
-struct micros_frame_owner frame_ownership_test_raw_kernel_owner(
-    enum micros_frame_owner_kind kind
+struct frame_owner frame_ownership_test_raw_kernel_owner(
+    enum frame_owner_kind kind
 );
 
-struct micros_frame_owner frame_ownership_test_raw_process_owner(
-    enum micros_frame_owner_kind kind,
+struct frame_owner frame_ownership_test_raw_process_owner(
+    enum frame_owner_kind kind,
     uint16_t slot,
     uint32_t generation
 );
@@ -62,7 +62,7 @@ void frame_ownership_test_select_release_index(
     uint64_t frame_index
 );
 
-struct micros_frame_selection *frame_ownership_test_selection_input(
+struct frame_selection *frame_ownership_test_selection_input(
     struct frame_ownership_test_context *context
 );
 

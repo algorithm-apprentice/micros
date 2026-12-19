@@ -104,7 +104,7 @@ def render_fixture(images):
     ))
     for name, ops, calls, notifies, kernel in PROFILES:
         operations = " | ".join(f"MICROS_PRIVILEGE_OPERATION_{op}" for op in ops.split())
-        kernel_operations = f"MICROS_KERNEL_OPERATION_{kernel}" if kernel else "0"
+        kernel_operations = f"KERNEL_OPERATION_{kernel}" if kernel else "0"
         output.extend((
             f'    {{ .id = MICROS_PRIVILEGE_PROFILE_{name}, .name = "{name}",',
             f"        .operations = {operations}, .call_targets = {target_mask(calls)},",

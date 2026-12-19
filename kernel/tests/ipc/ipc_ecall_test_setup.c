@@ -5,8 +5,8 @@ static bool prepare_ecall_runtime_and_endpoints(
     struct ipc_ecall_setup_state *state
 )
 {
-    state->ledger = micros_frame_ownership_runtime_ledger();
-    state->objects = micros_kernel_object_runtime_test_registry();
+    state->ledger = frame_ownership_runtime_ledger();
+    state->objects = kernel_object_runtime_test_registry();
     if (state->ledger == NULL || state->objects == NULL) {
         return false;
     }
@@ -30,7 +30,7 @@ static bool prepare_ecall_runtime_and_endpoints(
     for (state->index = 0; state->index < IPC_ECALL_PROCESS_COUNT; ++state->index) {
         if (
             micros_process_create(state->objects, &fixture->processes[state->index])
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || micros_endpoint_reserve(
                 fixture->registry,
                 state->objects,
@@ -61,15 +61,15 @@ static bool prepare_ecall_client_image_and_thread(
 )
 {
     const uint32_t code_permissions =
-        MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_EXECUTE;
+        SV39_PERMISSION_READ | SV39_PERMISSION_EXECUTE;
     const uint32_t data_permissions =
-        MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE;
+        SV39_PERMISSION_READ | SV39_PERMISSION_WRITE;
     state->payload_size =
         (uintptr_t)micros_ipc_ecall_test_payload_end
         - (uintptr_t)micros_ipc_ecall_test_payload_start;
     if (
         state->payload_size == 0
-        || state->payload_size > MICROS_SV39_PAGE_SIZE
+        || state->payload_size > SV39_PAGE_SIZE
         || micros_user_address_space_create(
             fixture->processes[IPC_ECALL_CLIENT]
         ) != MICROS_USER_ADDRESS_SPACE_OK
@@ -95,7 +95,7 @@ static bool prepare_ecall_client_image_and_thread(
             state->objects,
             fixture->processes[IPC_ECALL_CLIENT],
             &fixture->client_thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || !micros_user_execution_test_stack_bounds(
             fixture->client_thread,
             &state->kernel_stack_bottom,
@@ -119,7 +119,7 @@ static bool prepare_ecall_payload_and_context(
         micros_ipc_ecall_test_payload_start,
         state->payload_size
     );
-    ipc_ecall_test_clear_bytes(micros_phys_to_virt(fixture->data_physical), MICROS_SV39_PAGE_SIZE);
+    ipc_ecall_test_clear_bytes(micros_phys_to_virt(fixture->data_physical), SV39_PAGE_SIZE);
     state->message = (struct micros_ipc_message *)micros_phys_to_virt(fixture->data_physical);
     state->message->type = UINT32_C(0x7101);
     for (state->index = 0; state->index < sizeof(state->message->payload); ++state->index) {
@@ -128,7 +128,7 @@ static bool prepare_ecall_payload_and_context(
     ipc_ecall_test_clear_bytes(&state->context, sizeof(state->context));
     state->context.sepc = IPC_ECALL_TEST_CODE_VIRTUAL_ADDRESS;
     state->context.sp =
-        IPC_ECALL_TEST_STACK_VIRTUAL_ADDRESS + MICROS_SV39_PAGE_SIZE;
+        IPC_ECALL_TEST_STACK_VIRTUAL_ADDRESS + SV39_PAGE_SIZE;
     state->context.s0 =
         IPC_ECALL_TEST_DATA_VIRTUAL_ADDRESS + IPC_ECALL_TEST_CONTROL_OFFSET;
     state->context.s1 = fixture->endpoints[IPC_ECALL_SERVER];

@@ -142,11 +142,11 @@ static bool endpoint_model_cleanup_run(
         }
         if (
             micros_thread_release(&fixture->objects, run->model[run->step].thread)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || micros_process_release(
                 &fixture->objects,
                 run->model[run->step].process
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return endpoint_model_model_fail(
                 fixture,

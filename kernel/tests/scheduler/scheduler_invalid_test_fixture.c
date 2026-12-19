@@ -14,7 +14,7 @@ bool scheduler_invalid_test_preflight_payload(
     if (
         objects == NULL
         || payload_size == 0
-        || payload_size > MICROS_SV39_PAGE_SIZE
+        || payload_size > SV39_PAGE_SIZE
     ) {
         return false;
     }
@@ -31,7 +31,7 @@ bool scheduler_invalid_test_reserve_process(
 {
     if (
         micros_process_create(objects, &fixture->processes[index])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_user_address_space_create(fixture->processes[index])
             != MICROS_USER_ADDRESS_SPACE_OK
         || micros_user_address_space_allocate_page(
@@ -56,7 +56,7 @@ bool scheduler_invalid_test_reserve_process(
             objects,
             fixture->processes[index],
             &fixture->threads[index]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || !micros_user_execution_test_stack_bounds(
             fixture->threads[index],
             &fixture->kernel_stack_bottom[index],
@@ -87,7 +87,7 @@ bool scheduler_invalid_test_prepare_image(
     );
     context.sepc = TEST_CODE_VIRTUAL_ADDRESS;
     context.sp =
-        TEST_STACK_VIRTUAL_ADDRESS + MICROS_SV39_PAGE_SIZE;
+        TEST_STACK_VIRTUAL_ADDRESS + SV39_PAGE_SIZE;
     context.s0 = TEST_COUNTER_VIRTUAL_ADDRESS;
     context.s1 = 0;
     context.t1 = 1;

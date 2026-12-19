@@ -26,7 +26,7 @@ struct pm_control_execution_test_context {
     uint64_t reservation_token;
     uint64_t load_token;
     uint64_t mapping_generation;
-    _Alignas(MICROS_SV39_PAGE_SIZE)
+    _Alignas(SV39_PAGE_SIZE)
     unsigned char kernel_stack[MICROS_THREAD_KERNEL_STACK_SIZE];
 };
 

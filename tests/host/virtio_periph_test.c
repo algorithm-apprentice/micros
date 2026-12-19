@@ -65,7 +65,7 @@ struct mock_virtio_slot {
 };
 
 struct mock_virtio_bus {
-    struct mock_virtio_slot slots[MICROS_FDT_MAX_VIRTIO_SLOTS];
+    struct mock_virtio_slot slots[FDT_MAX_VIRTIO_SLOTS];
     size_t count;
 };
 
@@ -430,7 +430,7 @@ static bool test_virtio_rng_short_reads_and_fail_closed(void)
         .fence = mock_fence,
         .virt_to_phys = mock_virt_to_phys,
     };
-    struct micros_fdt_virtio_slot fdt_slots[2] = {
+    struct fdt_virtio_slot fdt_slots[2] = {
         {.base = 0x10001000U, .size = 0x1000U, .irq_source = 1U},
         {.base = 0x10002000U, .size = 0x1000U, .irq_source = 2U},
     };
@@ -466,7 +466,7 @@ static bool test_virtio_rng_short_reads_and_fail_closed(void)
     }
     /* Reject invalid lengths */
     if (virtio_rng_read_bytes(&dev, &ops, out, 0U)
-        || virtio_rng_read_bytes(&dev, &ops, out, MICROS_PLATFORM_ENTROPY_MAX_BYTES + 1U)) {
+        || virtio_rng_read_bytes(&dev, &ops, out, PLATFORM_ENTROPY_MAX_BYTES + 1U)) {
         return false;
     }
     /* Multi-chunk short read: 5 + 7 + 4 = 16 bytes across 3 virtqueue completions */
@@ -519,7 +519,7 @@ static bool test_virtio_9p_tag_and_transact(void)
         .fence = mock_fence,
         .virt_to_phys = mock_virt_to_phys,
     };
-    struct micros_fdt_virtio_slot slot = {
+    struct fdt_virtio_slot slot = {
         .base = 0x10007000U, .size = 0x1000U, .irq_source = 7U,
     };
     struct virtio_9p_device dev;
@@ -623,7 +623,7 @@ static bool test_virtio_9p_tag_and_transact(void)
 static bool test_platform_control_snapshot_and_auth(void)
 {
     struct micros_platform_info plat;
-    struct micros_platform_snapshot snap;
+    struct platform_snapshot snap;
 
     memset(&plat, 0, sizeof(plat));
     plat.from_fdt = true;
@@ -634,7 +634,7 @@ static bool test_platform_control_snapshot_and_auth(void)
     for (size_t i = 0; i < 4U; ++i) {
         plat.sv39_hart_ids[i] = i;
     }
-    plat.uart.kind = MICROS_UART_KIND_NS16550A;
+    plat.uart.kind = UART_KIND_NS16550A;
     plat.uart.page_base = 0x10000000U;
     plat.uart.mapped_length = 0x1000U;
     plat.uart.irq_source = 10U;
@@ -657,15 +657,15 @@ static bool test_platform_control_snapshot_and_auth(void)
     }
 
     /* Read-only FDT metadata snapshot: zero kernel VirtIO MMIO probing (ADR-0265) */
-    if (micros_platform_control_fill_snapshot(&plat, 0U, 4U, &snap) != MICROS_SYSCALL_ABI_OK) {
+    if (platform_control_fill_snapshot(&plat, 0U, 4U, &snap) != MICROS_SYSCALL_ABI_OK) {
         return false;
     }
     if (
-        snap.version != MICROS_PLATFORM_SNAPSHOT_VERSION
+        snap.version != PLATFORM_SNAPSHOT_VERSION
         || snap.size != sizeof(snap)
-        || (snap.flags & MICROS_PLATFORM_SNAPSHOT_FLAG_FROM_FDT) == 0U
-        || (snap.flags & MICROS_PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT) == 0U
-        || (snap.flags & MICROS_PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT) != 0U
+        || (snap.flags & PLATFORM_SNAPSHOT_FLAG_FROM_FDT) == 0U
+        || (snap.flags & PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT) == 0U
+        || (snap.flags & PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT) != 0U
         || snap.online_harts != 4U
         || snap.virtio_slot_count != 5U
         || snap.virtio_slots[0].base != 0x10001000U
@@ -685,20 +685,20 @@ static bool test_platform_control_snapshot_and_auth(void)
             .id = MICROS_PRIVILEGE_PROFILE_VFS,
             .name = "VFS",
             .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
-            .kernel_operations = MICROS_KERNEL_OPERATION_PLATFORM_CONTROL,
+            .kernel_operations = KERNEL_OPERATION_PLATFORM_CONTROL,
         },
         {
             .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
             .name = "APPLICATION",
             .operations = MICROS_PRIVILEGE_OPERATION_CALL,
             .call_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS,
-            .kernel_operations = MICROS_KERNEL_OPERATION_PLATFORM_CONTROL,
+            .kernel_operations = KERNEL_OPERATION_PLATFORM_CONTROL,
         },
         {
             .id = MICROS_PRIVILEGE_PROFILE_BLK,
             .name = "BLK",
             .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
-            .kernel_operations = MICROS_KERNEL_OPERATION_DEVICE_CONTROL,
+            .kernel_operations = KERNEL_OPERATION_DEVICE_CONTROL,
         },
     };
     struct micros_process_handle p_vfs;
@@ -707,25 +707,25 @@ static bool test_platform_control_snapshot_and_auth(void)
 
     memset(&objects, 0, sizeof(objects));
     memset(&registry, 0, sizeof(registry));
-    if (micros_kernel_objects_initialize(&objects, 1U, 1U) != MICROS_KERNEL_OBJECT_OK
+    if (kernel_objects_initialize(&objects, 1U, 1U) != KERNEL_OBJECT_OK
         || micros_endpoint_registry_initialize(&registry, profiles, 3U) != MICROS_ENDPOINT_OK
-        || micros_process_create(&objects, &p_vfs) != MICROS_KERNEL_OBJECT_OK
-        || micros_process_create(&objects, &p_app) != MICROS_KERNEL_OBJECT_OK
-        || micros_process_create(&objects, &p_blk) != MICROS_KERNEL_OBJECT_OK) {
+        || micros_process_create(&objects, &p_vfs) != KERNEL_OBJECT_OK
+        || micros_process_create(&objects, &p_app) != KERNEL_OBJECT_OK
+        || micros_process_create(&objects, &p_blk) != KERNEL_OBJECT_OK) {
         return false;
     }
     objects.processes[p_vfs.slot].privilege_profile = MICROS_PRIVILEGE_PROFILE_VFS;
     objects.processes[p_app.slot].privilege_profile = MICROS_PRIVILEGE_PROFILE_APPLICATION;
     objects.processes[p_blk.slot].privilege_profile = MICROS_PRIVILEGE_PROFILE_BLK;
 
-    if (micros_platform_control_authorize(&registry, &objects, p_vfs) != MICROS_SYSCALL_ABI_OK) {
+    if (platform_control_authorize(&registry, &objects, p_vfs) != MICROS_SYSCALL_ABI_OK) {
         return false;
     }
-    if (micros_platform_control_authorize(&registry, &objects, p_app)
+    if (platform_control_authorize(&registry, &objects, p_app)
         != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
         return false;
     }
-    if (micros_platform_control_authorize(&registry, &objects, p_blk)
+    if (platform_control_authorize(&registry, &objects, p_blk)
         != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
         return false;
     }
@@ -735,7 +735,7 @@ static bool test_platform_control_snapshot_and_auth(void)
     if (micros_endpoint_registry_initialize(&registry, profiles, 3U) != MICROS_ENDPOINT_OK) {
         return false;
     }
-    if (micros_platform_control_authorize(&registry, &objects, p_vfs)
+    if (platform_control_authorize(&registry, &objects, p_vfs)
         != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
         return false;
     }
@@ -762,7 +762,7 @@ static bool test_userspace_multidisk_blk(void)
     static uint8_t disk2_img[24 * 512];
     struct virtio_blk_device primary_dev;
     struct virtio_blk_device sec_devs[2];
-    struct micros_fdt_virtio_slot slots[8];
+    struct fdt_virtio_slot slots[8];
     struct virtio_mmio_ops ops = {
         .context = &bus,
         .read8 = mock_read8,

@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_SHELL_TEST_INTERNAL_H
-#define MICROS_KERNEL_SHELL_TEST_INTERNAL_H
+#ifndef KERNEL_SHELL_TEST_INTERNAL_H
+#define KERNEL_SHELL_TEST_INTERNAL_H
 
 #include "kernel/boot/bootstrap_runtime.h"
 #include "kernel/tests/shell/shell_test.h"

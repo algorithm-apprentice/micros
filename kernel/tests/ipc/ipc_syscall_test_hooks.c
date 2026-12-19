@@ -41,7 +41,7 @@ bool micros_ipc_syscall_test_before_ecall(
     }
     if (fixture->scenario_phase == 1) {
         const struct micros_thread *client =
-            &micros_kernel_object_runtime_test_registry()
+            &kernel_object_runtime_test_registry()
                 ->threads[fixture->threads[IPC_SYSCALL_CLIENT].slot];
 
         if (
@@ -60,7 +60,7 @@ bool micros_ipc_syscall_test_before_ecall(
         || script->command == IPC_COMMAND_PEER_NOTIFY_TWO
     ) {
         const struct micros_thread *server =
-            &micros_kernel_object_runtime_test_registry()
+            &kernel_object_runtime_test_registry()
                 ->threads[fixture->threads[IPC_SYSCALL_SERVER].slot];
 
         if (
@@ -79,7 +79,7 @@ bool micros_ipc_syscall_test_before_ecall(
         ipc_syscall_test_command_has_stable_error(script->command)
         && !ipc_syscall_test_snapshot_negative_state(
             fixture,
-            micros_kernel_object_runtime_test_registry(),
+            kernel_object_runtime_test_registry(),
             script->command
         )
     ) {
@@ -189,7 +189,7 @@ bool micros_ipc_syscall_test_after_return(
         ipc_syscall_test_command_has_stable_error(completed)
         && !ipc_syscall_test_negative_state_matches(
             fixture,
-            micros_kernel_object_runtime_test_registry(),
+            kernel_object_runtime_test_registry(),
             completed
         )
     ) {
@@ -221,11 +221,11 @@ static bool prepare_supervisor_exit(
 )
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     const uint64_t control_mask =
         MICROS_RISCV_SSTATUS_SIE
-        | MICROS_RISCV_SSTATUS_SPIE
-        | MICROS_RISCV_SSTATUS_SPP
+        | RISCV_SSTATUS_SPIE
+        | RISCV_SSTATUS_SPP
         | MICROS_RISCV_SSTATUS_SUM
         | IPC_SYSCALL_TEST_SSTATUS_UBE
         | IPC_SYSCALL_TEST_SSTATUS_VS
@@ -238,9 +238,9 @@ static bool prepare_supervisor_exit(
         objects == NULL
         || micros_scheduler_account_user_trap(
             objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            kernel_object_runtime_boot_hart_handle(),
             riscv_read_time()
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_scheduler_test_prepare_supervisor_return(
             hart,
             frame
@@ -252,7 +252,7 @@ static bool prepare_supervisor_exit(
     frame->sepc =
         (uintptr_t)micros_ipc_syscall_test_supervisor_resume;
     frame->sstatus &= ~control_mask;
-    frame->sstatus |= MICROS_RISCV_SSTATUS_SPP;
+    frame->sstatus |= RISCV_SSTATUS_SPP;
     return true;
 }
 
@@ -262,8 +262,8 @@ bool micros_ipc_syscall_test_before_timer_return(
 {
     struct ipc_syscall_test_context *fixture = ipc_syscall_test_context_get();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
-    enum micros_kernel_object_error error;
+        kernel_object_runtime_test_registry();
+    enum kernel_object_error error;
 
     if (
         !fixture->timer_completion_started
@@ -286,7 +286,7 @@ bool micros_ipc_syscall_test_before_timer_return(
         IPC_SYSCALL_TEST_PEER_PRIORITY,
         UINT64_MAX
     );
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return ipc_syscall_test_test_mismatch(
             UINT64_C(0xf50) + (uint64_t)error,
             IPC_SYSCALL_PEER,
@@ -303,7 +303,7 @@ bool micros_ipc_syscall_test_after_timer_return(
 {
     struct ipc_syscall_test_context *fixture = ipc_syscall_test_context_get();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     const struct micros_thread *client;
     struct micros_user_context peer_expected;
 
@@ -351,13 +351,13 @@ bool micros_ipc_syscall_test_after_timer_return(
         )
         || micros_scheduler_account_user_trap(
             objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            kernel_object_runtime_boot_hart_handle(),
             riscv_read_time()
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_thread_scheduler_hold(
             objects,
             fixture->threads[IPC_SYSCALL_PEER]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_scheduler_select_user_return(hart, frame)
             != MICROS_SCHEDULER_OK
         || ipc_syscall_test_current_thread_index(fixture, hart) != IPC_SYSCALL_CLIENT

@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_VM_SNAPSHOT_H
-#define MICROS_KERNEL_VM_SNAPSHOT_H
+#ifndef KERNEL_VM_SNAPSHOT_H
+#define KERNEL_VM_SNAPSHOT_H
 
 #include <stddef.h>
 #include <stdint.h>

@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_SCHED_SERVICE_TEST_FIXTURE_H
-#define MICROS_KERNEL_SCHED_SERVICE_TEST_FIXTURE_H
+#ifndef KERNEL_SCHED_SERVICE_TEST_FIXTURE_H
+#define KERNEL_SCHED_SERVICE_TEST_FIXTURE_H
 
 #include "kernel/boot/bootstrap_image.h"
 #include "micros/ds.h"

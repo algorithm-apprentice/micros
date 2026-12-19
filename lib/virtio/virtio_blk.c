@@ -346,7 +346,7 @@ bool virtio_blk_init_slot(
     struct virtio_blk_dma *dma,
     const struct virtio_mmio_ops *ops,
     uint32_t slot_index,
-    const struct micros_fdt_virtio_slot *slot
+    const struct fdt_virtio_slot *slot
 )
 {
     if (slot == NULL || slot->base == 0U) {
@@ -361,7 +361,7 @@ bool virtio_blk_probe_and_init_slots(
     struct virtio_blk_device *device,
     struct virtio_blk_dma *dma,
     const struct virtio_mmio_ops *ops,
-    const struct micros_fdt_virtio_slot *slots,
+    const struct fdt_virtio_slot *slots,
     size_t slot_count
 )
 {

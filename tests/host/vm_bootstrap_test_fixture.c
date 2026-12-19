@@ -45,7 +45,7 @@ void vm_bootstrap_test_initialize_valid_info(
     context->info.header.service_id = 2;
     context->info.header.self_endpoint = UINT32_C(0x00001001);
     context->info.header.ownership_phase =
-        MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP;
+        FRAME_OWNERSHIP_PHASE_BOOTSTRAP;
     context->info.header.managed_frame_count = 8;
     context->info.header.free_frame_count = 2;
     context->info.header.kernel_frame_count = 3;
@@ -98,7 +98,7 @@ void vm_bootstrap_test_initialize_valid_info(
         .permissions =
             VM_PERMISSION_READ | VM_PERMISSION_WRITE,
         .role = VM_MAPPING_SELF_WIRED,
-        .virtual_address = MICROS_USER_VIRTUAL_BASE + MICROS_FRAME_SIZE,
+        .virtual_address = MICROS_USER_VIRTUAL_BASE + FRAME_SIZE,
         .physical_address = UINT64_C(0x80003000),
     };
     context->info.mappings[2] = (struct vm_mapping){
@@ -157,7 +157,7 @@ bool vm_bootstrap_test_storage_is_zero(const void *storage, size_t size)
 
 static bool initialize_build_allocator_and_owners(
     struct vm_bootstrap_test_context *context,
-    struct micros_frame_owner owners[8]
+    struct frame_owner owners[8]
 )
 {
     const struct micros_physical_range memory = {
@@ -177,45 +177,45 @@ static bool initialize_build_allocator_and_owners(
     memset(context->build_bitmap, 0, sizeof(context->build_bitmap));
     memset(context->build_frames, 0, sizeof(context->build_frames));
     if (
-        micros_frame_allocator_initialize(
+        frame_allocator_initialize(
             &context->build_allocator,
             &memory,
             1,
             &reserved,
             1
-        ) != MICROS_FRAME_ALLOCATOR_OK
-        || micros_frame_ownership_initialize(
+        ) != FRAME_ALLOCATOR_OK
+        || frame_ownership_initialize(
             &context->build_ownership,
             &context->build_allocator
-        ) != MICROS_FRAME_OWNERSHIP_OK
-        || micros_frame_owner_make_process(
-            MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+        ) != FRAME_OWNERSHIP_OK
+        || frame_owner_make_process(
+            FRAME_OWNER_PROCESS_PAGE_TABLE,
             vm_process,
             &owners[0]
-        ) != MICROS_FRAME_OWNERSHIP_OK
-        || micros_frame_owner_make_process(
-            MICROS_FRAME_OWNER_PROCESS_USER,
+        ) != FRAME_OWNERSHIP_OK
+        || frame_owner_make_process(
+            FRAME_OWNER_PROCESS_USER,
             vm_process,
             &owners[1]
-        ) != MICROS_FRAME_OWNERSHIP_OK
-        || micros_frame_owner_make_process(
-            MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+        ) != FRAME_OWNERSHIP_OK
+        || frame_owner_make_process(
+            FRAME_OWNER_PROCESS_PAGE_TABLE,
             service_process,
             &owners[3]
-        ) != MICROS_FRAME_OWNERSHIP_OK
-        || micros_frame_owner_make_process(
-            MICROS_FRAME_OWNER_PROCESS_USER,
+        ) != FRAME_OWNERSHIP_OK
+        || frame_owner_make_process(
+            FRAME_OWNER_PROCESS_USER,
             service_process,
             &owners[4]
-        ) != MICROS_FRAME_OWNERSHIP_OK
-        || micros_frame_owner_make_kernel(
-            MICROS_FRAME_OWNER_KERNEL_RETAINED,
+        ) != FRAME_OWNERSHIP_OK
+        || frame_owner_make_kernel(
+            FRAME_OWNER_KERNEL_RETAINED,
             &owners[7]
-        ) != MICROS_FRAME_OWNERSHIP_OK
-        || micros_frame_owner_make_kernel(
-            MICROS_FRAME_OWNER_KERNEL_TEMPORARY,
+        ) != FRAME_OWNERSHIP_OK
+        || frame_owner_make_kernel(
+            FRAME_OWNER_KERNEL_TEMPORARY,
             &owners[5]
-        ) != MICROS_FRAME_OWNERSHIP_OK
+        ) != FRAME_OWNERSHIP_OK
     ) {
         return false;
     }
@@ -226,33 +226,33 @@ static bool initialize_build_allocator_and_owners(
 
 static bool allocate_and_stage_build_frames(
     struct vm_bootstrap_test_context *context,
-    const struct micros_frame_owner owners[8]
+    const struct frame_owner owners[8]
 )
 {
     size_t index;
 
     for (index = 0; index < 8; ++index) {
         if (
-            micros_frame_ownership_allocate(
+            frame_ownership_allocate(
                 &context->build_ownership,
                 owners[index],
                 &context->build_frames[index]
-            ) != MICROS_FRAME_OWNERSHIP_OK
+            ) != FRAME_OWNERSHIP_OK
         ) {
             return false;
         }
     }
     if (
-        micros_frame_ownership_release(
+        frame_ownership_release(
             &context->build_ownership,
             owners[5],
             context->build_frames[5]
-        ) != MICROS_FRAME_OWNERSHIP_OK
-        || micros_frame_ownership_release(
+        ) != FRAME_OWNERSHIP_OK
+        || frame_ownership_release(
             &context->build_ownership,
             owners[6],
             context->build_frames[6]
-        ) != MICROS_FRAME_OWNERSHIP_OK
+        ) != FRAME_OWNERSHIP_OK
     ) {
         return false;
     }
@@ -266,10 +266,10 @@ static bool allocate_and_stage_build_frames(
     context->build_selection.bitmap[0] = context->build_bitmap[0];
     context->build_selection.positions[0] = 1;
     if (
-        micros_frame_ownership_prepare_wired_process_user_set(
+        frame_ownership_prepare_wired_process_user_set(
             &context->build_ownership,
             &context->build_selection
-        ) != MICROS_FRAME_OWNERSHIP_OK
+        ) != FRAME_OWNERSHIP_OK
     ) {
         return false;
     }
@@ -311,7 +311,7 @@ static void populate_build_snapshot(
         .process_slot = 1,
         .permissions =
             VM_PERMISSION_READ | VM_PERMISSION_WRITE,
-        .virtual_address = MICROS_USER_VIRTUAL_BASE + MICROS_FRAME_SIZE,
+        .virtual_address = MICROS_USER_VIRTUAL_BASE + FRAME_SIZE,
         .physical_address = context->build_frames[2],
     };
     context->info.mappings[2] = (struct vm_mapping){
@@ -328,7 +328,7 @@ bool vm_bootstrap_test_initialize_build_fixture(
     struct vm_bootstrap_test_context *context
 )
 {
-    struct micros_frame_owner owners[8];
+    struct frame_owner owners[8];
 
     if (
         !initialize_build_allocator_and_owners(context, owners)

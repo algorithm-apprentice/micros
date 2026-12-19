@@ -98,20 +98,20 @@ static bool setup_fixture(void)
         ) != MICROS_ENDPOINT_OK
         || micros_grant_registry_initialize(&grant_registry)
             != MICROS_GRANT_OK
-        || micros_kernel_objects_initialize(&objects, 1, 1)
-            != MICROS_KERNEL_OBJECT_OK
+        || kernel_objects_initialize(&objects, 1, 1)
+            != KERNEL_OBJECT_OK
     ) {
         return false;
     }
     for (index = 0; index < COPY_PROCESS_COUNT; ++index) {
         if (
             micros_process_create(&objects, &processes[index])
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || micros_thread_create(
                 &objects,
                 processes[index],
                 &threads[index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_endpoint_reserve(
                 &endpoint_registry,
                 &objects,

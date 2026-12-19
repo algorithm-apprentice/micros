@@ -72,15 +72,15 @@ static bool endpoint_test_lifecycle_profile_publication(
         )
     );
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_release(&fixture->objects, fixture->threads[0])
     );
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_STATE,
+        KERNEL_OBJECT_ERROR_STATE,
         micros_process_release(&fixture->objects, fixture->processes[0])
     );
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_create(
             &fixture->objects,
             fixture->processes[0],
@@ -249,11 +249,11 @@ static bool endpoint_test_lifecycle_final_relationship(
 )
 {
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_release(&fixture->objects, fixture->threads[0])
     );
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_STATE,
+        KERNEL_OBJECT_ERROR_STATE,
         micros_process_release(&fixture->objects, fixture->processes[0])
     );
     EXPECT_ERROR(
@@ -297,7 +297,7 @@ static bool endpoint_test_held_installation_denied(
         )
     );
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_attach_execution_context(
             &fixture->objects,
             fixture->threads[0],
@@ -307,7 +307,7 @@ static bool endpoint_test_held_installation_denied(
         )
     );
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_admit(
             &fixture->objects,
             fixture->hart,
@@ -335,11 +335,11 @@ static bool endpoint_test_held_profile_publication(
 )
 {
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_hold(&fixture->objects, fixture->threads[0])
     );
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_remove(&fixture->objects, fixture->threads[0])
     );
     EXPECT_ERROR(
@@ -360,7 +360,7 @@ static bool endpoint_test_held_profile_publication(
         )
     );
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_admit(
             &fixture->objects,
             fixture->hart,
@@ -387,7 +387,7 @@ static bool endpoint_test_held_close_and_cleanup(
 )
 {
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_hold(&fixture->objects, fixture->threads[0])
     );
     EXPECT_ERROR(
@@ -413,11 +413,11 @@ static bool endpoint_test_held_close_and_cleanup(
         )
     );
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_remove(&fixture->objects, fixture->threads[0])
     );
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_detach_execution_context(&fixture->objects, fixture->threads[0])
     );
     return true;
@@ -461,15 +461,15 @@ bool endpoint_test_reuse_rejects_stale_generation(void)
         )
     );
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_release(&fixture->objects, fixture->threads[0])
     );
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_release(&fixture->objects, fixture->processes[0])
     );
     EXPECT_OBJECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_create(&fixture->objects, &replacement)
     );
     EXPECT_TRUE(

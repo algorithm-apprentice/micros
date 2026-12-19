@@ -137,28 +137,28 @@ static bool setup_endpoints(
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
         ) != MICROS_ENDPOINT_OK
-        || micros_kernel_objects_initialize(
+        || kernel_objects_initialize(
             &objects,
             max_threads_per_process,
             1
-        ) != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_register(&objects, 0, &hart)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_install_trap_stacks(
+        ) != KERNEL_OBJECT_OK
+        || hart_register(&objects, 0, &hart)
+            != KERNEL_OBJECT_OK
+        || hart_install_trap_stacks(
             &objects,
             hart,
             UINT64_C(0x01000000),
             UINT64_C(0x01004000),
             UINT64_C(0x02000000),
             UINT64_C(0x02001000)
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
     for (index = 0; index < process_count; ++index) {
         if (
             micros_process_create(&objects, &processes[index])
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || micros_endpoint_reserve(
                 &registry,
                 &objects,
@@ -198,14 +198,14 @@ static bool prepare_thread(
             &objects,
             processes[process_index],
             thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_thread_attach_execution_context(
             &objects,
             *thread,
             stack_bottom,
             stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
             &context
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_thread_scheduler_admit(
             &objects,
             hart,
@@ -213,9 +213,9 @@ static bool prepare_thread(
             MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
             100,
             true
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_thread_scheduler_hold(&objects, *thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
 }
 
@@ -409,7 +409,7 @@ static bool clear_staged_request(
     *reply_token = receiver->ipc_inbound_message.reply_token;
     if (
         micros_thread_scheduler_hold(&objects, receiver_handle)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
     ) {
         return false;
     }

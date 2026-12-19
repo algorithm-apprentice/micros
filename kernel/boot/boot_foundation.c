@@ -19,7 +19,7 @@
 #error "MICROS_VERSION must be defined by the build"
 #endif
 
-static struct micros_fdt_platform_info boot_fdt_platform;
+static struct fdt_platform_info boot_fdt_platform;
 
 static void early_sbi_write(const char *text)
 {
@@ -34,7 +34,7 @@ static void early_sbi_write(const char *text)
 
 static void write_range(
     const char *event,
-    const struct micros_fdt_range *range
+    const struct fdt_range *range
 )
 {
     uart_write(event);
@@ -46,7 +46,7 @@ static void write_range(
 }
 
 static void write_fdt_counts(
-    const struct micros_fdt_memory_map *memory_map
+    const struct fdt_memory_map *memory_map
 )
 {
     uart_write("MICROS_FDT_COUNTS memory=");
@@ -71,20 +71,20 @@ static void stop_after_reset_failure(void)
 
 void boot_discover_platform(struct boot_context *boot, uintptr_t fdt_address)
 {
-    enum micros_fdt_error error = micros_kernel_physmap_pa_is_valid(
-        (uint64_t)fdt_address, MICROS_FDT_MAX_BLOB_SIZE
+    enum fdt_error error = kernel_physmap_pa_is_valid(
+        (uint64_t)fdt_address, FDT_MAX_BLOB_SIZE
     )
-        ? micros_fdt_parse_platform(
+        ? fdt_parse_platform(
             micros_phys_to_virt_const((uint64_t)fdt_address),
-            MICROS_FDT_MAX_BLOB_SIZE,
+            FDT_MAX_BLOB_SIZE,
             &boot->memory_map,
             &boot_fdt_platform
         )
-        : MICROS_FDT_ERROR_ARGUMENT;
+        : FDT_ERROR_ARGUMENT;
 
-    if (error != MICROS_FDT_OK) {
+    if (error != FDT_OK) {
         early_sbi_write("MICROS_TEST_FAILURE fdt-");
-        early_sbi_write(micros_fdt_error_name(error));
+        early_sbi_write(fdt_error_name(error));
         early_sbi_write("\n");
         (void)sbi_system_reset(
             SBI_RESET_TYPE_SHUTDOWN,
@@ -98,7 +98,7 @@ void boot_discover_platform(struct boot_context *boot, uintptr_t fdt_address)
             __asm__ volatile("wfi");
         }
     }
-    if (!micros_platform_info_apply_fdt(&boot_fdt_platform, boot->hart_id)) {
+    if (!platform_info_apply_fdt(&boot_fdt_platform, boot->hart_id)) {
         early_sbi_write("MICROS_TEST_FAILURE fdt-platform\n");
         (void)sbi_system_reset(
             SBI_RESET_TYPE_SHUTDOWN,
@@ -118,18 +118,18 @@ void boot_discover_platform(struct boot_context *boot, uintptr_t fdt_address)
 void boot_initialize_objects(struct boot_context *boot)
 {
     if (
-        micros_kernel_object_runtime_initialize(boot->hart_id)
-        != MICROS_KERNEL_OBJECT_OK
+        kernel_object_runtime_initialize(boot->hart_id)
+        != KERNEL_OBJECT_OK
     ) {
         MICROS_PANIC(boot->hart_id, "objects-init");
     }
-    if (!micros_trap_install()) {
+    if (!trap_install()) {
         MICROS_PANIC(boot->hart_id, "trap-install");
     }
-    micros_device_runtime_reset();
+    device_runtime_reset();
     micros_thread_control_runtime_reset();
-    boot->kernel_objects = micros_kernel_object_runtime_registry();
-    boot->boot_hart = micros_kernel_object_runtime_boot_hart();
+    boot->kernel_objects = kernel_object_runtime_registry();
+    boot->boot_hart = kernel_object_runtime_boot_hart();
     if (boot->kernel_objects == NULL || boot->boot_hart == NULL) {
         MICROS_PANIC(boot->hart_id, "objects-state");
     }
@@ -154,21 +154,21 @@ void boot_initialize_objects(struct boot_context *boot)
 
 void boot_discover_memory(struct boot_context *boot, uintptr_t fdt_address)
 {
-    enum micros_fdt_error error;
+    enum fdt_error error;
     size_t index;
 
-    error = micros_kernel_physmap_pa_is_valid(
-        (uint64_t)fdt_address, MICROS_FDT_MAX_BLOB_SIZE
+    error = kernel_physmap_pa_is_valid(
+        (uint64_t)fdt_address, FDT_MAX_BLOB_SIZE
     )
-        ? micros_fdt_parse_memory_map(
+        ? fdt_parse_memory_map(
             micros_phys_to_virt_const((uint64_t)fdt_address),
-            MICROS_FDT_MAX_BLOB_SIZE,
+            FDT_MAX_BLOB_SIZE,
             &boot->memory_map
         )
-        : MICROS_FDT_ERROR_ARGUMENT;
-    if (error != MICROS_FDT_OK) {
+        : FDT_ERROR_ARGUMENT;
+    if (error != FDT_OK) {
         uart_write("MICROS_TEST_FAILURE fdt-");
-        uart_write(micros_fdt_error_name(error));
+        uart_write(fdt_error_name(error));
         uart_write("\n");
         uart_flush();
         (void)sbi_system_reset(
@@ -213,7 +213,7 @@ void boot_initialize_memory(struct boot_context *boot)
 {
     if (
         micros_bootstrap_memory_initialize(&boot->memory_map)
-        != MICROS_FRAME_ALLOCATOR_OK
+        != FRAME_ALLOCATOR_OK
     ) {
         MICROS_PANIC(boot->hart_id, "frame-allocator-init");
     }
@@ -225,7 +225,7 @@ void boot_initialize_memory(struct boot_context *boot)
         const struct micros_memory_window_summary *summary =
             micros_bootstrap_memory_summary();
         if (summary != NULL) {
-            micros_platform_info_set_memory_summary(
+            platform_info_set_memory_summary(
                 summary->fdt_ram_bytes,
                 summary->managed_ram_bytes,
                 summary->clamped_ram_bytes
@@ -240,23 +240,23 @@ void boot_initialize_memory(struct boot_context *boot)
     uart_flush();
 
     if (
-        micros_frame_ownership_runtime_initialize()
-            != MICROS_FRAME_OWNERSHIP_OK
+        frame_ownership_runtime_initialize()
+            != FRAME_OWNERSHIP_OK
     ) {
         MICROS_PANIC(boot->hart_id, "frame-ownership-init");
     }
 
     if (
-        micros_kernel_address_space_initialize()
-        != MICROS_KERNEL_ADDRESS_SPACE_OK
+        kernel_address_space_initialize()
+        != KERNEL_ADDRESS_SPACE_OK
     ) {
         MICROS_PANIC(boot->hart_id, "mmu-init");
     }
-    if (!micros_plic_initialize()) {
+    if (!plic_initialize()) {
         MICROS_PANIC(boot->hart_id, "plic-init");
     }
-    micros_irq_runtime_initialize();
-    boot->address_space = micros_kernel_address_space_report();
+    irq_runtime_initialize();
+    boot->address_space = kernel_address_space_report();
     if (boot->address_space == NULL) {
         MICROS_PANIC(boot->hart_id, "mmu-state");
     }
@@ -266,26 +266,26 @@ void boot_initialize_memory(struct boot_context *boot)
     uart_write_hex64(boot->address_space->table_count);
     uart_write("\n");
     uart_write("MICROS_KERNEL_MAP vbase=");
-    uart_write_hex64(MICROS_KERNEL_VIRTUAL_BASE);
+    uart_write_hex64(KERNEL_VIRTUAL_BASE);
     uart_write(" pbase=");
     uart_write_hex64(micros_kernel_phys_base);
     uart_write(" physmap=");
-    uart_write_hex64(MICROS_KERNEL_PHYSMAP_BASE);
+    uart_write_hex64(KERNEL_PHYSMAP_BASE);
     uart_write("\n");
     uart_flush();
 
-    boot->frame_ownership = micros_frame_ownership_runtime_ledger();
+    boot->frame_ownership = frame_ownership_runtime_ledger();
     if (
         boot->frame_ownership == NULL
-        || micros_frame_ownership_runtime_validate(boot->kernel_objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_validate(boot->kernel_objects)
+            != FRAME_OWNERSHIP_OK
         || boot->frame_ownership->phase
-            != MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+            != FRAME_OWNERSHIP_PHASE_BOOTSTRAP
         || boot->frame_ownership->owned_frame_count == 0
         || boot->frame_ownership->owned_frame_count
             != boot->address_space->table_count
         || boot->frame_ownership->owner_counts[
-            MICROS_FRAME_OWNER_KERNEL_PAGE_TABLE
+            FRAME_OWNER_KERNEL_PAGE_TABLE
         ] != boot->address_space->table_count
     ) {
         MICROS_PANIC(boot->hart_id, "frame-ownership-state");
@@ -295,12 +295,12 @@ void boot_initialize_memory(struct boot_context *boot)
     uart_write(" kernel-tables=");
     uart_write_hex64(
         boot->frame_ownership->owner_counts[
-            MICROS_FRAME_OWNER_KERNEL_PAGE_TABLE
+            FRAME_OWNER_KERNEL_PAGE_TABLE
         ]
     );
     uart_write(" phase=bootstrap\n");
     uart_flush();
-    micros_smp_initialize(
+    smp_initialize(
         &boot->memory_map,
         boot->hart_id,
         boot->address_space->root_physical_address

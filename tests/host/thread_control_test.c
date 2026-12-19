@@ -75,10 +75,10 @@ static int test_decode_all_commands(void)
     args.a1 = 0x50002000ULL;
     args.a2 = 42ULL;
     args.a3 = 1000000ULL;
-    args.a4 = MICROS_FUTEX_SHARED;
+    args.a4 = FUTEX_SHARED;
     CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
     CHECK(req.futex_uaddr == args.a1 && req.futex_expected == 42U);
-    CHECK(req.futex_timeout_ns == 1000000ULL && req.futex_flags == MICROS_FUTEX_SHARED);
+    CHECK(req.futex_timeout_ns == 1000000ULL && req.futex_flags == FUTEX_SHARED);
     args.a4 = 2ULL; /* unknown flag */
     CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
     args.a4 = 0ULL;
@@ -91,7 +91,7 @@ static int test_decode_all_commands(void)
     args.a0 = MICROS_THREAD_CONTROL_FUTEX_WAKE;
     args.a1 = 0x50002000ULL;
     args.a2 = 1ULL;
-    args.a3 = MICROS_FUTEX_PRIVATE;
+    args.a3 = FUTEX_PRIVATE;
     args.a4 = 0x50002010ULL;
     CHECK(micros_thread_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK);
     CHECK(req.futex_max_wake == 1U && req.output_address == 0x50002010ULL);
@@ -161,45 +161,45 @@ static int test_futex_fifo_shared_and_timeouts(void)
     struct micros_thread_handle t3 = {7U, 2U};
     struct micros_thread_handle t4 = {5U, 1U};
     struct micros_thread_handle woken[4];
-    struct micros_futex_key kp1 = micros_futex_key_private(p1, 0x50000100ULL);
-    struct micros_futex_key kp2 = micros_futex_key_private(p2, 0x50000100ULL);
-    struct micros_futex_key ksh = micros_futex_key_shared(0x81234100ULL);
+    struct futex_key kp1 = futex_key_private(p1, 0x50000100ULL);
+    struct futex_key kp2 = futex_key_private(p2, 0x50000100ULL);
+    struct futex_key ksh = futex_key_shared(0x81234100ULL);
     size_t n;
 
-    micros_futex_table_init(&table);
-    CHECK(!micros_futex_keys_equal(&kp1, &kp2));
-    CHECK(!micros_futex_keys_equal(&kp1, &ksh));
+    futex_table_init(&table);
+    CHECK(!futex_keys_equal(&kp1, &kp2));
+    CHECK(!futex_keys_equal(&kp1, &ksh));
 
     /* Register t1, t2, t3 in non-monotonic slot order on kp1 -> FIFO wake must return t1, t2, t3! */
-    CHECK(micros_futex_wait_register(&table, t1, kp1, 1000ULL));
-    CHECK(!micros_futex_wait_register(&table, t1, kp1, 1000ULL)); /* duplicate rejected */
-    CHECK(micros_futex_wait_register(&table, t2, kp1, 500ULL));
-    CHECK(micros_futex_wait_register(&table, t3, kp1, 0ULL));
-    CHECK(micros_futex_wait_register(&table, t4, kp2, 200ULL));
+    CHECK(futex_wait_register(&table, t1, kp1, 1000ULL));
+    CHECK(!futex_wait_register(&table, t1, kp1, 1000ULL)); /* duplicate rejected */
+    CHECK(futex_wait_register(&table, t2, kp1, 500ULL));
+    CHECK(futex_wait_register(&table, t3, kp1, 0ULL));
+    CHECK(futex_wait_register(&table, t4, kp2, 200ULL));
     CHECK(table.active_count == 4U);
-    CHECK(micros_futex_thread_is_waiting(&table, t2));
+    CHECK(futex_thread_is_waiting(&table, t2));
 
     /* Wake 1 on kp1 -> must pick t1 (lowest sequence, even though slot 10 > slot 2). */
-    n = micros_futex_wake(&table, kp1, 1U, woken, 4U);
+    n = futex_wake(&table, kp1, 1U, woken, 4U);
     CHECK(n == 1U && woken[0].slot == t1.slot && woken[0].generation == t1.generation);
     CHECK(table.active_count == 3U);
 
     /* Expire timeouts at tick 600 -> must expire t2 (500) and t4 (200), leaving t3 (infinite). */
-    n = micros_futex_expire_timeouts(&table, 600ULL, woken, 4U);
+    n = futex_expire_timeouts(&table, 600ULL, woken, 4U);
     CHECK(n == 2U && table.active_count == 1U);
-    CHECK(!micros_futex_thread_is_waiting(&table, t2));
-    CHECK(!micros_futex_thread_is_waiting(&table, t4));
-    CHECK(micros_futex_thread_is_waiting(&table, t3));
+    CHECK(!futex_thread_is_waiting(&table, t2));
+    CHECK(!futex_thread_is_waiting(&table, t4));
+    CHECK(futex_thread_is_waiting(&table, t3));
 
     /* Cancel t3 (with wrong generation first -> false, then right generation -> true). */
-    CHECK(!micros_futex_cancel_thread(&table, (struct micros_thread_handle){7U, 99U}));
-    CHECK(micros_futex_cancel_thread(&table, t3));
+    CHECK(!futex_cancel_thread(&table, (struct micros_thread_handle){7U, 99U}));
+    CHECK(futex_cancel_thread(&table, t3));
     CHECK(table.active_count == 0U);
 
     /* Shared futex across two processes wakes both. */
-    CHECK(micros_futex_wait_register(&table, t1, ksh, 0ULL));
-    CHECK(micros_futex_wait_register(&table, t4, ksh, 0ULL));
-    n = micros_futex_wake(&table, ksh, UINT32_MAX, woken, 4U);
+    CHECK(futex_wait_register(&table, t1, ksh, 0ULL));
+    CHECK(futex_wait_register(&table, t4, ksh, 0ULL));
+    n = futex_wake(&table, ksh, UINT32_MAX, woken, 4U);
     CHECK(n == 2U && woken[0].slot == t1.slot && woken[1].slot == t4.slot);
     CHECK(table.active_count == 0U);
     return 0;
@@ -223,28 +223,28 @@ static int test_multithread_process_helpers_and_deadlock(void)
     uctx.sepc = 0x40000000ULL;
     uctx.sp = 0x7fffff00ULL;
 
-    CHECK(micros_kernel_objects_initialize(&objects, MICROS_PROCESS_MAX_THREADS, 2U)
-        == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_hart_register(&objects, 0U, &hart) == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_hart_install_trap_stacks(
+    CHECK(kernel_objects_initialize(&objects, MICROS_PROCESS_MAX_THREADS, 2U)
+        == KERNEL_OBJECT_OK);
+    CHECK(hart_register(&objects, 0U, &hart) == KERNEL_OBJECT_OK);
+    CHECK(hart_install_trap_stacks(
         &objects, hart, 0x80300000ULL, 0x80300000ULL + MICROS_PRIMARY_TRAP_STACK_MIN_SIZE,
         0x80305000ULL, 0x80305000ULL + MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE
-    ) == MICROS_KERNEL_OBJECT_OK);
+    ) == KERNEL_OBJECT_OK);
     CHECK(micros_scheduler_accounting_initialize(&objects, hart, 1000ULL)
-        == MICROS_KERNEL_OBJECT_OK);
+        == KERNEL_OBJECT_OK);
 
-    CHECK(micros_process_create(&objects, &p_app) == MICROS_KERNEL_OBJECT_OK);
+    CHECK(micros_process_create(&objects, &p_app) == KERNEL_OBJECT_OK);
 
     /* Create 4 threads in p_app */
     for (size_t i = 0; i < 4U; ++i) {
         uintptr_t kbot = 0x80400000ULL + (uintptr_t)i * 0x8000U;
 
-        CHECK(micros_thread_create(&objects, p_app, &th[i]) == MICROS_KERNEL_OBJECT_OK);
+        CHECK(micros_thread_create(&objects, p_app, &th[i]) == KERNEL_OBJECT_OK);
         CHECK(micros_thread_attach_execution_context(
             &objects, th[i], kbot, kbot + MICROS_THREAD_KERNEL_STACK_SIZE, &uctx
-        ) == MICROS_KERNEL_OBJECT_OK);
+        ) == KERNEL_OBJECT_OK);
         CHECK(micros_thread_scheduler_admit(&objects, hart, th[i], 7U, 10000ULL, true)
-            == MICROS_KERNEL_OBJECT_OK);
+            == KERNEL_OBJECT_OK);
     }
 
     CHECK(objects.processes[p_app.slot].live_thread_count == 4U);
@@ -256,17 +256,17 @@ static int test_multithread_process_helpers_and_deadlock(void)
 
     /* Verify MICROS_THREAD_RTS_FUTEX is accepted by scheduler validation! */
     CHECK(micros_thread_runtime_flags_set(&objects, th[1], MICROS_THREAD_RTS_FUTEX)
-        == MICROS_KERNEL_OBJECT_OK);
+        == KERNEL_OBJECT_OK);
     CHECK(!objects.threads[th[1].slot].ready_linked);
-    CHECK(micros_scheduler_core_validate(&objects) == MICROS_KERNEL_OBJECT_OK);
+    CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
     CHECK(micros_thread_runtime_flags_unset(&objects, th[1], MICROS_THREAD_RTS_FUTEX)
-        == MICROS_KERNEL_OBJECT_OK);
+        == KERNEL_OBJECT_OK);
     CHECK(objects.threads[th[1].slot].ready_linked);
-    CHECK(micros_scheduler_core_validate(&objects) == MICROS_KERNEL_OBJECT_OK);
+    CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
 
     /* Mark th[0] blocked in WAIT and th[2] blocked in FORK on srv_ep -> by-type selects exact thread! */
     CHECK(micros_thread_runtime_flags_set(&objects, th[0], MICROS_THREAD_RTS_INACTIVE)
-        == MICROS_KERNEL_OBJECT_OK);
+        == KERNEL_OBJECT_OK);
     objects.threads[th[0].slot].runtime_flags = MICROS_THREAD_RTS_IPC_REPLY;
     objects.threads[th[0].slot].ipc_reply_callee = srv_ep;
     objects.threads[th[0].slot].ipc_reply_token = 0x1111ULL;
@@ -274,7 +274,7 @@ static int test_multithread_process_helpers_and_deadlock(void)
     objects.threads[th[0].slot].ipc_call_type = 10U;
 
     CHECK(micros_thread_runtime_flags_set(&objects, th[2], MICROS_THREAD_RTS_INACTIVE)
-        == MICROS_KERNEL_OBJECT_OK);
+        == KERNEL_OBJECT_OK);
     objects.threads[th[2].slot].runtime_flags = MICROS_THREAD_RTS_IPC_REPLY;
     objects.threads[th[2].slot].ipc_reply_callee = srv_ep;
     objects.threads[th[2].slot].ipc_reply_token = 0x1234ULL;

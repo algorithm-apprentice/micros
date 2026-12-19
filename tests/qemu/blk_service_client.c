@@ -37,7 +37,7 @@ static bool wait_bootstrap_sealed(void)
             msg.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
             && (
                 ds_test_read_u64(&msg.payload[0])
-                & MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED
+                & KERNEL_EVENT_BOOTSTRAP_SEALED
             ) != 0
         ) {
             return true;
@@ -465,9 +465,9 @@ void micros_service_main(void)
             MICROS_SYSCALL_ABI_BLK_CONTROL
         ) != MICROS_SYSCALL_ABI_ARGUMENT
         || micros_runtime_raw_syscall(
-            MICROS_DEVICE_CONTROL_QUERY_SLOTS,
+            DEVICE_CONTROL_QUERY_SLOTS,
             (uintptr_t)&dummy_info,
-            sizeof(struct micros_device_slot_snapshot),
+            sizeof(struct device_slot_snapshot),
             0, 0, 0, 0,
             MICROS_SYSCALL_ABI_DEVICE_CONTROL
         ) != MICROS_SYSCALL_ABI_UNAUTHORIZED

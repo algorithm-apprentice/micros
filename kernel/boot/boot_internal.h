@@ -1,21 +1,21 @@
-#ifndef MICROS_KERNEL_BOOT_INTERNAL_H
-#define MICROS_KERNEL_BOOT_INTERNAL_H
+#ifndef KERNEL_BOOT_INTERNAL_H
+#define KERNEL_BOOT_INTERNAL_H
 
 #include "micros/fdt.h"
 
 struct micros_frame_allocator;
 struct micros_frame_ownership;
-struct micros_kernel_address_space_report;
+struct kernel_address_space_report;
 struct micros_kernel_objects;
 struct micros_hart;
 
 struct boot_context {
     const struct micros_frame_allocator *frame_allocator;
     const struct micros_frame_ownership *frame_ownership;
-    const struct micros_kernel_address_space_report *address_space;
+    const struct kernel_address_space_report *address_space;
     const struct micros_kernel_objects *kernel_objects;
     struct micros_hart *boot_hart;
-    struct micros_fdt_memory_map memory_map;
+    struct fdt_memory_map memory_map;
     uintptr_t hart_id;
 };
 

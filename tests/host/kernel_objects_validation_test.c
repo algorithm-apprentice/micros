@@ -14,8 +14,8 @@ struct kernel_object_test_corruption_work {
         *fixture = work->snapshot; \
         statement; \
         EXPECT_ERROR( \
-            MICROS_KERNEL_OBJECT_ERROR_INVARIANT, \
-            micros_kernel_objects_validate(fixture) \
+            KERNEL_OBJECT_ERROR_INVARIANT, \
+            kernel_objects_validate(fixture) \
         ); \
     } while (false)
 
@@ -26,32 +26,32 @@ static bool kernel_object_test_prepare_corruption_snapshot(
 {
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_initialize(fixture, 2, 2)
+        KERNEL_OBJECT_OK,
+        kernel_objects_initialize(fixture, 2, 2)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_register(fixture, 0, &work->hart_zero)
+        KERNEL_OBJECT_OK,
+        hart_register(fixture, 0, &work->hart_zero)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_register(fixture, 1, &work->hart_one)
+        KERNEL_OBJECT_OK,
+        hart_register(fixture, 1, &work->hart_one)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_create(fixture, &work->owner)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_create(fixture, work->owner, &work->first)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_create(fixture, work->owner, &work->second)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_validate(fixture)
+        KERNEL_OBJECT_OK,
+        kernel_objects_validate(fixture)
     );
     work->snapshot = *fixture;
     return true;
@@ -118,14 +118,14 @@ static bool kernel_object_test_corrupt_released_payload_and_hart(
     );
     EXPECT_CORRUPTION(
         fixture->processes[1].slot_state =
-            MICROS_KERNEL_OBJECT_SLOT_QUARANTINED;
+            KERNEL_OBJECT_SLOT_QUARANTINED;
         fixture->processes[1].generation = 1;
         fixture->processes[1].address_space_root =
             UINT64_C(0x1000)
     );
     EXPECT_CORRUPTION(
         fixture->threads[2].slot_state =
-            MICROS_KERNEL_OBJECT_SLOT_QUARANTINED;
+            KERNEL_OBJECT_SLOT_QUARANTINED;
         fixture->threads[2].generation = 1;
         fixture->threads[2].owner = work->owner
     );

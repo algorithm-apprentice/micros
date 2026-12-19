@@ -36,7 +36,7 @@ static bool range_is_within(uint64_t inner_base, uint64_t inner_len, uint64_t ou
 
 static bool quiesce_rule_is_valid(uint32_t quiesce_offset, uint64_t length)
 {
-    if (quiesce_offset == MICROS_DEVICE_QUIESCE_NONE) {
+    if (quiesce_offset == DEVICE_QUIESCE_NONE) {
         return true;
     }
     return (quiesce_offset & 3U) == 0U
@@ -48,17 +48,17 @@ static bool range_is_valid_mmio_pages(uint64_t base, uint64_t length)
     if (
         base == 0U
         || length == 0U
-        || (base & (MICROS_SV39_PAGE_SIZE - 1U)) != 0U
-        || (length & (MICROS_SV39_PAGE_SIZE - 1U)) != 0U
+        || (base & (SV39_PAGE_SIZE - 1U)) != 0U
+        || (length & (SV39_PAGE_SIZE - 1U)) != 0U
         || base > UINT64_MAX - length
     ) {
         return false;
     }
-    return (length / MICROS_SV39_PAGE_SIZE) <= MICROS_DEVICE_MMIO_PAGE_COUNT;
+    return (length / SV39_PAGE_SIZE) <= DEVICE_MMIO_PAGE_COUNT;
 }
 
 static bool range_matches_registered_slot(
-    const struct micros_device_core_state *state,
+    const struct device_core_state *state,
     uint64_t physical_base,
     uint64_t length
 )
@@ -74,15 +74,15 @@ static bool range_matches_registered_slot(
     return false;
 }
 
-static const struct micros_device_policy_record *find_policy_const(
-    const struct micros_device_core_state *state,
+static const struct device_policy_record *find_policy_const(
+    const struct device_core_state *state,
     micros_endpoint_t endpoint
 )
 {
     if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
         return NULL;
     }
-    for (size_t i = 0U; i < MICROS_DEVICE_POLICY_CAPACITY; ++i) {
+    for (size_t i = 0U; i < DEVICE_POLICY_CAPACITY; ++i) {
         if (state->policies[i].active && state->policies[i].endpoint == endpoint) {
             return &state->policies[i];
         }
@@ -90,15 +90,15 @@ static const struct micros_device_policy_record *find_policy_const(
     return NULL;
 }
 
-static struct micros_device_policy_record *find_policy_mut(
-    struct micros_device_core_state *state,
+static struct device_policy_record *find_policy_mut(
+    struct device_core_state *state,
     micros_endpoint_t endpoint
 )
 {
     if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
         return NULL;
     }
-    for (size_t i = 0U; i < MICROS_DEVICE_POLICY_CAPACITY; ++i) {
+    for (size_t i = 0U; i < DEVICE_POLICY_CAPACITY; ++i) {
         if (state->policies[i].active && state->policies[i].endpoint == endpoint) {
             return &state->policies[i];
         }
@@ -109,19 +109,19 @@ static struct micros_device_policy_record *find_policy_mut(
 static bool profile_has_static_device_control(const struct micros_privilege_profile *profile)
 {
     return profile != NULL
-        && (profile->kernel_operations & MICROS_KERNEL_OPERATION_DEVICE_CONTROL) != 0U;
+        && (profile->kernel_operations & KERNEL_OPERATION_DEVICE_CONTROL) != 0U;
 }
 
 static uint32_t endpoint_dma_limit(
-    const struct micros_device_core_state *state,
+    const struct device_core_state *state,
     const struct micros_privilege_profile *profile,
     micros_endpoint_t endpoint
 )
 {
-    const struct micros_device_policy_record *pol = find_policy_const(state, endpoint);
+    const struct device_policy_record *pol = find_policy_const(state, endpoint);
 
     if (profile_has_static_device_control(profile)) {
-        return MICROS_DEVICE_MAX_DMA_PAGES_PER_ENDPOINT;
+        return DEVICE_MAX_DMA_PAGES_PER_ENDPOINT;
     }
     if (pol != NULL) {
         return pol->max_dma_pages;
@@ -130,13 +130,13 @@ static uint32_t endpoint_dma_limit(
 }
 
 static uint32_t endpoint_dma_pinned_count(
-    const struct micros_device_core_state *state,
+    const struct device_core_state *state,
     micros_endpoint_t endpoint
 )
 {
     uint32_t count = 0U;
 
-    for (size_t i = 0U; i < MICROS_DEVICE_DMA_PIN_CAPACITY; ++i) {
+    for (size_t i = 0U; i < DEVICE_DMA_PIN_CAPACITY; ++i) {
         if (state->dma_pins[i].active && state->dma_pins[i].endpoint == endpoint) {
             ++count;
         }
@@ -145,19 +145,19 @@ static uint32_t endpoint_dma_pinned_count(
 }
 
 static bool mmio_binding_is_still_allowed_by_policy(
-    const struct micros_device_mmio_binding *b,
-    const struct micros_device_policy_spec *spec
+    const struct device_mmio_binding *b,
+    const struct device_policy_spec *spec
 )
 {
     for (uint32_t i = 0U; i < spec->window_count; ++i) {
-        const struct micros_device_mmio_window *w = &spec->windows[i];
+        const struct device_mmio_window *w = &spec->windows[i];
 
         if (!range_is_within(b->physical_base, b->length, w->physical_base, w->length)) {
             continue;
         }
         if (
-            w->quiesce_offset != MICROS_DEVICE_QUIESCE_NONE
-            && (b->quiesce_offset == MICROS_DEVICE_QUIESCE_NONE
+            w->quiesce_offset != DEVICE_QUIESCE_NONE
+            && (b->quiesce_offset == DEVICE_QUIESCE_NONE
                 || b->physical_base + (uint64_t)b->quiesce_offset
                     != w->physical_base + (uint64_t)w->quiesce_offset
                 || b->quiesce_value != w->quiesce_value)
@@ -170,18 +170,18 @@ static bool mmio_binding_is_still_allowed_by_policy(
 }
 
 static void teardown_one_mmio_binding(
-    struct micros_device_core_state *state,
+    struct device_core_state *state,
     size_t idx,
-    const struct micros_device_detach_ops *detach_ops
+    const struct device_detach_ops *detach_ops
 )
 {
-    struct micros_device_mmio_binding b = state->mmio[idx];
+    struct device_mmio_binding b = state->mmio[idx];
 
     if (!b.active) {
         return;
     }
     if (detach_ops != NULL) {
-        if (detach_ops->quiesce_mmio != NULL && b.quiesce_offset != MICROS_DEVICE_QUIESCE_NONE) {
+        if (detach_ops->quiesce_mmio != NULL && b.quiesce_offset != DEVICE_QUIESCE_NONE) {
             detach_ops->quiesce_mmio(
                 detach_ops->context,
                 b.physical_base,
@@ -195,7 +195,7 @@ static void teardown_one_mmio_binding(
                 b.process,
                 b.virtual_base,
                 b.physical_base,
-                (size_t)(b.length / MICROS_SV39_PAGE_SIZE)
+                (size_t)(b.length / SV39_PAGE_SIZE)
             );
         }
     }
@@ -211,7 +211,7 @@ static void teardown_one_mmio_binding(
     }
 }
 
-void micros_device_core_init(struct micros_device_core_state *state)
+void device_core_init(struct device_core_state *state)
 {
     if (state == NULL) {
         return;
@@ -219,19 +219,19 @@ void micros_device_core_init(struct micros_device_core_state *state)
     zero_bytes(state, sizeof(*state));
 }
 
-bool micros_device_core_register_slot(
-    struct micros_device_core_state *state,
+bool device_core_register_slot(
+    struct device_core_state *state,
     uint64_t physical_base,
     uint64_t length,
     uint32_t irq_source,
-    enum micros_device_bus_kind bus_kind
+    enum device_bus_kind bus_kind
 )
 {
     if (
         state == NULL
-        || state->slot_count >= MICROS_DEVICE_MAX_SLOTS
+        || state->slot_count >= DEVICE_MAX_SLOTS
         || !range_is_valid_mmio_pages(physical_base, length)
-        || bus_kind == MICROS_DEVICE_BUS_NONE
+        || bus_kind == DEVICE_BUS_NONE
     ) {
         return false;
     }
@@ -243,7 +243,7 @@ bool micros_device_core_register_slot(
             return false;
         }
     }
-    state->slots[state->slot_count] = (struct micros_device_slot_entry){
+    state->slots[state->slot_count] = (struct device_slot_entry){
         .physical_base = physical_base,
         .length = length,
         .irq_source = irq_source,
@@ -255,8 +255,8 @@ bool micros_device_core_register_slot(
     return true;
 }
 
-void micros_device_core_set_timebase(
-    struct micros_device_core_state *state,
+void device_core_set_timebase(
+    struct device_core_state *state,
     uint64_t timebase_hz
 )
 {
@@ -265,8 +265,8 @@ void micros_device_core_set_timebase(
     }
 }
 
-bool micros_device_core_caller_has_access(
-    const struct micros_device_core_state *state,
+bool device_core_caller_has_access(
+    const struct device_core_state *state,
     const struct micros_privilege_profile *profile,
     micros_endpoint_t endpoint
 )
@@ -275,44 +275,44 @@ bool micros_device_core_caller_has_access(
         return false;
     }
     if ((profile->kernel_operations
-            & (MICROS_KERNEL_OPERATION_DEVICE_CONTROL
-                | MICROS_KERNEL_OPERATION_DEVICE_POLICY)) != 0U) {
+            & (KERNEL_OPERATION_DEVICE_CONTROL
+                | KERNEL_OPERATION_DEVICE_POLICY)) != 0U) {
         return true;
     }
     return find_policy_const(state, endpoint) != NULL;
 }
 
-bool micros_device_core_caller_has_policy_authority(
+bool device_core_caller_has_policy_authority(
     const struct micros_privilege_profile *profile
 )
 {
     return profile != NULL
-        && (profile->kernel_operations & MICROS_KERNEL_OPERATION_DEVICE_POLICY) != 0U;
+        && (profile->kernel_operations & KERNEL_OPERATION_DEVICE_POLICY) != 0U;
 }
 
-void micros_device_core_query_slots(
-    const struct micros_device_core_state *state,
-    struct micros_device_slot_snapshot *snapshot_out
+void device_core_query_slots(
+    const struct device_core_state *state,
+    struct device_slot_snapshot *snapshot_out
 )
 {
     if (state == NULL || snapshot_out == NULL) {
         return;
     }
     zero_bytes(snapshot_out, sizeof(*snapshot_out));
-    snapshot_out->version = MICROS_DEVICE_CONTROL_VERSION;
+    snapshot_out->version = DEVICE_CONTROL_VERSION;
     snapshot_out->slot_count = state->slot_count;
     snapshot_out->timebase_hz = state->timebase_hz;
     for (uint32_t i = 0U; i < state->slot_count; ++i) {
-        struct micros_device_slot_entry entry = state->slots[i];
+        struct device_slot_entry entry = state->slots[i];
 
         entry.flags = 0U;
-        for (size_t b = 0U; b < MICROS_DEVICE_MMIO_BINDING_CAPACITY; ++b) {
+        for (size_t b = 0U; b < DEVICE_MMIO_BINDING_CAPACITY; ++b) {
             if (state->mmio[b].active
                 && ranges_overlap(
                     entry.physical_base, entry.length,
                     state->mmio[b].physical_base, state->mmio[b].length
                 )) {
-                entry.flags |= MICROS_DEVICE_SLOT_FLAG_CLAIMED;
+                entry.flags |= DEVICE_SLOT_FLAG_CLAIMED;
                 break;
             }
         }
@@ -320,29 +320,29 @@ void micros_device_core_query_slots(
     }
 }
 
-enum micros_syscall_abi_result micros_device_core_set_policy(
-    struct micros_device_core_state *state,
+enum micros_syscall_abi_result device_core_set_policy(
+    struct device_core_state *state,
     micros_endpoint_t target_endpoint,
-    const struct micros_device_policy_spec *spec,
-    const struct micros_device_detach_ops *detach_ops
+    const struct device_policy_spec *spec,
+    const struct device_detach_ops *detach_ops
 )
 {
-    struct micros_device_policy_record *rec;
+    struct device_policy_record *rec;
 
     if (
         state == NULL
         || spec == NULL
         || target_endpoint == MICROS_ENDPOINT_NONE
         || target_endpoint == MICROS_ENDPOINT_ANY
-        || spec->version != MICROS_DEVICE_CONTROL_VERSION
+        || spec->version != DEVICE_CONTROL_VERSION
         || spec->reserved != 0U
-        || spec->window_count > MICROS_DEVICE_POLICY_MAX_WINDOWS
-        || spec->max_dma_pages > MICROS_DEVICE_MAX_DMA_PAGES_PER_ENDPOINT
+        || spec->window_count > DEVICE_POLICY_MAX_WINDOWS
+        || spec->max_dma_pages > DEVICE_MAX_DMA_PAGES_PER_ENDPOINT
     ) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     for (uint32_t i = 0U; i < spec->window_count; ++i) {
-        const struct micros_device_mmio_window *w = &spec->windows[i];
+        const struct device_mmio_window *w = &spec->windows[i];
 
         if (
             w->reserved != 0U
@@ -365,12 +365,12 @@ enum micros_syscall_abi_result micros_device_core_set_policy(
     rec = find_policy_mut(state, target_endpoint);
     if (spec->window_count == 0U && spec->max_dma_pages == 0U) {
         /* Complete revocation: quiesce/unmap all MMIO first, then release all DMA pins. */
-        for (size_t i = 0U; i < MICROS_DEVICE_MMIO_BINDING_CAPACITY; ++i) {
+        for (size_t i = 0U; i < DEVICE_MMIO_BINDING_CAPACITY; ++i) {
             if (state->mmio[i].active && state->mmio[i].endpoint == target_endpoint) {
                 teardown_one_mmio_binding(state, i, detach_ops);
             }
         }
-        for (size_t i = 0U; i < MICROS_DEVICE_DMA_PIN_CAPACITY; ++i) {
+        for (size_t i = 0U; i < DEVICE_DMA_PIN_CAPACITY; ++i) {
             if (state->dma_pins[i].active && state->dma_pins[i].endpoint == target_endpoint) {
                 zero_bytes(&state->dma_pins[i], sizeof(state->dma_pins[i]));
                 if (state->active_dma_pin_count != 0U) {
@@ -393,7 +393,7 @@ enum micros_syscall_abi_result micros_device_core_set_policy(
     }
 
     if (rec == NULL) {
-        for (size_t i = 0U; i < MICROS_DEVICE_POLICY_CAPACITY; ++i) {
+        for (size_t i = 0U; i < DEVICE_POLICY_CAPACITY; ++i) {
             if (!state->policies[i].active) {
                 rec = &state->policies[i];
                 break;
@@ -409,7 +409,7 @@ enum micros_syscall_abi_result micros_device_core_set_policy(
 
     /* Revoke any currently mapped MMIO windows no longer permitted by the updated policy.
      * If max_dma_pages is reduced to 0, quiesce/unmap ALL MMIO first so DMA halts before unpin. */
-    for (size_t i = 0U; i < MICROS_DEVICE_MMIO_BINDING_CAPACITY; ++i) {
+    for (size_t i = 0U; i < DEVICE_MMIO_BINDING_CAPACITY; ++i) {
         if (
             state->mmio[i].active
             && state->mmio[i].endpoint == target_endpoint
@@ -420,7 +420,7 @@ enum micros_syscall_abi_result micros_device_core_set_policy(
         }
     }
     if (spec->max_dma_pages == 0U) {
-        for (size_t i = 0U; i < MICROS_DEVICE_DMA_PIN_CAPACITY; ++i) {
+        for (size_t i = 0U; i < DEVICE_DMA_PIN_CAPACITY; ++i) {
             if (state->dma_pins[i].active && state->dma_pins[i].endpoint == target_endpoint) {
                 zero_bytes(&state->dma_pins[i], sizeof(state->dma_pins[i]));
                 if (state->active_dma_pin_count != 0U) {
@@ -439,14 +439,14 @@ enum micros_syscall_abi_result micros_device_core_set_policy(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result micros_device_core_query_policy(
-    const struct micros_device_core_state *state,
+enum micros_syscall_abi_result device_core_query_policy(
+    const struct device_core_state *state,
     const struct micros_privilege_profile *profile,
     micros_endpoint_t caller_endpoint,
-    struct micros_device_policy_spec *spec_out
+    struct device_policy_spec *spec_out
 )
 {
-    const struct micros_device_policy_record *rec;
+    const struct device_policy_record *rec;
 
     if (state == NULL || profile == NULL || spec_out == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
@@ -454,7 +454,7 @@ enum micros_syscall_abi_result micros_device_core_query_policy(
     rec = find_policy_const(state, caller_endpoint);
     if (rec != NULL) {
         zero_bytes(spec_out, sizeof(*spec_out));
-        spec_out->version = MICROS_DEVICE_CONTROL_VERSION;
+        spec_out->version = DEVICE_CONTROL_VERSION;
         spec_out->window_count = rec->window_count;
         spec_out->max_dma_pages = rec->max_dma_pages;
         for (uint32_t i = 0U; i < rec->window_count; ++i) {
@@ -464,16 +464,16 @@ enum micros_syscall_abi_result micros_device_core_query_policy(
     }
     if (profile_has_static_device_control(profile)) {
         zero_bytes(spec_out, sizeof(*spec_out));
-        spec_out->version = MICROS_DEVICE_CONTROL_VERSION;
-        spec_out->max_dma_pages = MICROS_DEVICE_MAX_DMA_PAGES_PER_ENDPOINT;
-        spec_out->window_count = state->slot_count <= MICROS_DEVICE_POLICY_MAX_WINDOWS
+        spec_out->version = DEVICE_CONTROL_VERSION;
+        spec_out->max_dma_pages = DEVICE_MAX_DMA_PAGES_PER_ENDPOINT;
+        spec_out->window_count = state->slot_count <= DEVICE_POLICY_MAX_WINDOWS
             ? state->slot_count
-            : (uint32_t)MICROS_DEVICE_POLICY_MAX_WINDOWS;
+            : (uint32_t)DEVICE_POLICY_MAX_WINDOWS;
         for (uint32_t i = 0U; i < spec_out->window_count; ++i) {
-            spec_out->windows[i] = (struct micros_device_mmio_window){
+            spec_out->windows[i] = (struct device_mmio_window){
                 .physical_base = state->slots[i].physical_base,
                 .length = state->slots[i].length,
-                .quiesce_offset = MICROS_DEVICE_QUIESCE_NONE,
+                .quiesce_offset = DEVICE_QUIESCE_NONE,
                 .quiesce_value = 0U,
                 .irq_source = state->slots[i].irq_source,
                 .reserved = 0U,
@@ -484,19 +484,19 @@ enum micros_syscall_abi_result micros_device_core_query_policy(
     return MICROS_SYSCALL_ABI_UNAUTHORIZED;
 }
 
-enum micros_syscall_abi_result micros_device_core_prepare_mmio_map(
-    const struct micros_device_core_state *state,
+enum micros_syscall_abi_result device_core_prepare_mmio_map(
+    const struct device_core_state *state,
     const struct micros_privilege_profile *profile,
     struct micros_process_handle process,
     micros_endpoint_t endpoint,
-    const struct micros_device_mmio_map_request *req,
+    const struct device_mmio_map_request *req,
     size_t *binding_slot_out,
     uint64_t *virtual_base_out
 )
 {
     bool static_auth;
-    const struct micros_device_policy_record *pol;
-    size_t free_slot = MICROS_DEVICE_MMIO_BINDING_CAPACITY;
+    const struct device_policy_record *pol;
+    size_t free_slot = DEVICE_MMIO_BINDING_CAPACITY;
     uint64_t candidate_va;
 
     if (
@@ -505,7 +505,7 @@ enum micros_syscall_abi_result micros_device_core_prepare_mmio_map(
         || req == NULL
         || binding_slot_out == NULL
         || virtual_base_out == NULL
-        || req->version != MICROS_DEVICE_CONTROL_VERSION
+        || req->version != DEVICE_CONTROL_VERSION
         || req->reserved != 0U
         || !range_is_valid_mmio_pages(req->physical_base, req->length)
         || !quiesce_rule_is_valid(req->quiesce_offset, req->length)
@@ -527,14 +527,14 @@ enum micros_syscall_abi_result micros_device_core_prepare_mmio_map(
         bool matched = false;
 
         for (uint32_t i = 0U; i < pol->window_count; ++i) {
-            const struct micros_device_mmio_window *w = &pol->windows[i];
+            const struct device_mmio_window *w = &pol->windows[i];
 
             if (!range_is_within(req->physical_base, req->length, w->physical_base, w->length)) {
                 continue;
             }
             if (
-                w->quiesce_offset != MICROS_DEVICE_QUIESCE_NONE
-                && (req->quiesce_offset == MICROS_DEVICE_QUIESCE_NONE
+                w->quiesce_offset != DEVICE_QUIESCE_NONE
+                && (req->quiesce_offset == DEVICE_QUIESCE_NONE
                     || req->physical_base + (uint64_t)req->quiesce_offset
                         != w->physical_base + (uint64_t)w->quiesce_offset
                     || req->quiesce_value != w->quiesce_value)
@@ -550,9 +550,9 @@ enum micros_syscall_abi_result micros_device_core_prepare_mmio_map(
     }
 
     /* Enforce strictly exclusive physical MMIO ownership across all endpoints. */
-    for (size_t i = 0U; i < MICROS_DEVICE_MMIO_BINDING_CAPACITY; ++i) {
+    for (size_t i = 0U; i < DEVICE_MMIO_BINDING_CAPACITY; ++i) {
         if (!state->mmio[i].active) {
-            if (free_slot == MICROS_DEVICE_MMIO_BINDING_CAPACITY) {
+            if (free_slot == DEVICE_MMIO_BINDING_CAPACITY) {
                 free_slot = i;
             }
             continue;
@@ -564,17 +564,17 @@ enum micros_syscall_abi_result micros_device_core_prepare_mmio_map(
             return MICROS_SYSCALL_ABI_STATE;
         }
     }
-    if (free_slot == MICROS_DEVICE_MMIO_BINDING_CAPACITY) {
+    if (free_slot == DEVICE_MMIO_BINDING_CAPACITY) {
         return MICROS_SYSCALL_ABI_CAPACITY;
     }
 
     /* Deterministic first-fit VA inside [MICROS_DEVICE_MMIO_VA_BASE, MICROS_DEVICE_MMIO_VA_END). */
-    candidate_va = MICROS_DEVICE_MMIO_VA_BASE;
-    while (candidate_va <= MICROS_DEVICE_MMIO_VA_END - req->length) {
+    candidate_va = DEVICE_MMIO_VA_BASE;
+    while (candidate_va <= DEVICE_MMIO_VA_END - req->length) {
         bool clash = false;
-        uint64_t next_va = candidate_va + MICROS_SV39_PAGE_SIZE;
+        uint64_t next_va = candidate_va + SV39_PAGE_SIZE;
 
-        for (size_t i = 0U; i < MICROS_DEVICE_MMIO_BINDING_CAPACITY; ++i) {
+        for (size_t i = 0U; i < DEVICE_MMIO_BINDING_CAPACITY; ++i) {
             if (
                 state->mmio[i].active
                 && state->mmio[i].process.slot == process.slot
@@ -602,19 +602,19 @@ enum micros_syscall_abi_result micros_device_core_prepare_mmio_map(
     return MICROS_SYSCALL_ABI_CAPACITY;
 }
 
-void micros_device_core_commit_mmio_map(
-    struct micros_device_core_state *state,
+void device_core_commit_mmio_map(
+    struct device_core_state *state,
     size_t binding_slot,
     struct micros_process_handle process,
     micros_endpoint_t endpoint,
     uint64_t virtual_base,
-    const struct micros_device_mmio_map_request *req
+    const struct device_mmio_map_request *req
 )
 {
-    if (state == NULL || req == NULL || binding_slot >= MICROS_DEVICE_MMIO_BINDING_CAPACITY) {
+    if (state == NULL || req == NULL || binding_slot >= DEVICE_MMIO_BINDING_CAPACITY) {
         return;
     }
-    state->mmio[binding_slot] = (struct micros_device_mmio_binding){
+    state->mmio[binding_slot] = (struct device_mmio_binding){
         .active = true,
         .process = process,
         .endpoint = endpoint,
@@ -627,14 +627,14 @@ void micros_device_core_commit_mmio_map(
     ++state->active_mmio_count;
 }
 
-void micros_device_core_abort_mmio_map(
-    struct micros_device_core_state *state,
+void device_core_abort_mmio_map(
+    struct device_core_state *state,
     size_t binding_slot
 )
 {
     if (
         state == NULL
-        || binding_slot >= MICROS_DEVICE_MMIO_BINDING_CAPACITY
+        || binding_slot >= DEVICE_MMIO_BINDING_CAPACITY
         || !state->mmio[binding_slot].active
     ) {
         return;
@@ -645,18 +645,18 @@ void micros_device_core_abort_mmio_map(
     }
 }
 
-enum micros_syscall_abi_result micros_device_core_unmap_mmio(
-    struct micros_device_core_state *state,
+enum micros_syscall_abi_result device_core_unmap_mmio(
+    struct device_core_state *state,
     struct micros_process_handle process,
     micros_endpoint_t endpoint,
     uint64_t virtual_base,
-    const struct micros_device_detach_ops *detach_ops
+    const struct device_detach_ops *detach_ops
 )
 {
-    if (state == NULL || (virtual_base & (MICROS_SV39_PAGE_SIZE - 1U)) != 0U) {
+    if (state == NULL || (virtual_base & (SV39_PAGE_SIZE - 1U)) != 0U) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
-    for (size_t i = 0U; i < MICROS_DEVICE_MMIO_BINDING_CAPACITY; ++i) {
+    for (size_t i = 0U; i < DEVICE_MMIO_BINDING_CAPACITY; ++i) {
         if (
             state->mmio[i].active
             && state->mmio[i].endpoint == endpoint
@@ -671,8 +671,8 @@ enum micros_syscall_abi_result micros_device_core_unmap_mmio(
     return MICROS_SYSCALL_ABI_STATE;
 }
 
-enum micros_syscall_abi_result micros_device_core_dma_pin_batch(
-    struct micros_device_core_state *state,
+enum micros_syscall_abi_result device_core_dma_pin_batch(
+    struct device_core_state *state,
     const struct micros_privilege_profile *profile,
     struct micros_process_handle process,
     micros_endpoint_t endpoint,
@@ -683,7 +683,7 @@ enum micros_syscall_abi_result micros_device_core_dma_pin_batch(
 {
     uint32_t limit;
     uint32_t owned;
-    size_t slots[MICROS_DEVICE_DMA_PIN_BATCH_MAX];
+    size_t slots[DEVICE_DMA_PIN_BATCH_MAX];
     size_t found = 0U;
 
     if (
@@ -691,9 +691,9 @@ enum micros_syscall_abi_result micros_device_core_dma_pin_batch(
         || profile == NULL
         || physical_addresses == NULL
         || page_count == 0U
-        || page_count > MICROS_DEVICE_DMA_PIN_BATCH_MAX
-        || (virtual_base & (MICROS_SV39_PAGE_SIZE - 1U)) != 0U
-        || virtual_base > UINT64_MAX - (uint64_t)page_count * MICROS_SV39_PAGE_SIZE
+        || page_count > DEVICE_DMA_PIN_BATCH_MAX
+        || (virtual_base & (SV39_PAGE_SIZE - 1U)) != 0U
+        || virtual_base > UINT64_MAX - (uint64_t)page_count * SV39_PAGE_SIZE
     ) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
@@ -707,14 +707,14 @@ enum micros_syscall_abi_result micros_device_core_dma_pin_batch(
     }
 
     for (size_t p = 0U; p < page_count; ++p) {
-        uint64_t va = virtual_base + (uint64_t)p * MICROS_SV39_PAGE_SIZE;
+        uint64_t va = virtual_base + (uint64_t)p * SV39_PAGE_SIZE;
         uint64_t pa = physical_addresses[p];
 
-        if (pa == 0U || (pa & (MICROS_SV39_PAGE_SIZE - 1U)) != 0U) {
+        if (pa == 0U || (pa & (SV39_PAGE_SIZE - 1U)) != 0U) {
             return MICROS_SYSCALL_ABI_ARGUMENT;
         }
         /* Reject duplicate pin of the same VA or PA for this process. */
-        for (size_t i = 0U; i < MICROS_DEVICE_DMA_PIN_CAPACITY; ++i) {
+        for (size_t i = 0U; i < DEVICE_DMA_PIN_CAPACITY; ++i) {
             if (
                 state->dma_pins[i].active
                 && state->dma_pins[i].process.slot == process.slot
@@ -726,7 +726,7 @@ enum micros_syscall_abi_result micros_device_core_dma_pin_batch(
         }
     }
 
-    for (size_t i = 0U; i < MICROS_DEVICE_DMA_PIN_CAPACITY && found < page_count; ++i) {
+    for (size_t i = 0U; i < DEVICE_DMA_PIN_CAPACITY && found < page_count; ++i) {
         if (!state->dma_pins[i].active) {
             slots[found++] = i;
         }
@@ -736,11 +736,11 @@ enum micros_syscall_abi_result micros_device_core_dma_pin_batch(
     }
 
     for (size_t p = 0U; p < page_count; ++p) {
-        state->dma_pins[slots[p]] = (struct micros_device_dma_pin){
+        state->dma_pins[slots[p]] = (struct device_dma_pin){
             .active = true,
             .process = process,
             .endpoint = endpoint,
-            .virtual_address = virtual_base + (uint64_t)p * MICROS_SV39_PAGE_SIZE,
+            .virtual_address = virtual_base + (uint64_t)p * SV39_PAGE_SIZE,
             .physical_address = physical_addresses[p],
         };
     }
@@ -748,29 +748,29 @@ enum micros_syscall_abi_result micros_device_core_dma_pin_batch(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result micros_device_core_dma_unpin_batch(
-    struct micros_device_core_state *state,
+enum micros_syscall_abi_result device_core_dma_unpin_batch(
+    struct device_core_state *state,
     struct micros_process_handle process,
     micros_endpoint_t endpoint,
     uint64_t virtual_base,
     size_t page_count
 )
 {
-    size_t slots[MICROS_DEVICE_DMA_PIN_BATCH_MAX];
+    size_t slots[DEVICE_DMA_PIN_BATCH_MAX];
 
     if (
         state == NULL
         || page_count == 0U
-        || page_count > MICROS_DEVICE_DMA_PIN_BATCH_MAX
-        || (virtual_base & (MICROS_SV39_PAGE_SIZE - 1U)) != 0U
+        || page_count > DEVICE_DMA_PIN_BATCH_MAX
+        || (virtual_base & (SV39_PAGE_SIZE - 1U)) != 0U
     ) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     for (size_t p = 0U; p < page_count; ++p) {
-        uint64_t va = virtual_base + (uint64_t)p * MICROS_SV39_PAGE_SIZE;
-        size_t match = MICROS_DEVICE_DMA_PIN_CAPACITY;
+        uint64_t va = virtual_base + (uint64_t)p * SV39_PAGE_SIZE;
+        size_t match = DEVICE_DMA_PIN_CAPACITY;
 
-        for (size_t i = 0U; i < MICROS_DEVICE_DMA_PIN_CAPACITY; ++i) {
+        for (size_t i = 0U; i < DEVICE_DMA_PIN_CAPACITY; ++i) {
             if (
                 state->dma_pins[i].active
                 && state->dma_pins[i].endpoint == endpoint
@@ -782,7 +782,7 @@ enum micros_syscall_abi_result micros_device_core_dma_unpin_batch(
                 break;
             }
         }
-        if (match == MICROS_DEVICE_DMA_PIN_CAPACITY) {
+        if (match == DEVICE_DMA_PIN_CAPACITY) {
             return MICROS_SYSCALL_ABI_STATE;
         }
         slots[p] = match;
@@ -796,13 +796,13 @@ enum micros_syscall_abi_result micros_device_core_dma_unpin_batch(
     return MICROS_SYSCALL_ABI_OK;
 }
 
-void micros_device_core_detach_endpoint(
-    struct micros_device_core_state *state,
+void device_core_detach_endpoint(
+    struct device_core_state *state,
     micros_endpoint_t endpoint,
-    const struct micros_device_detach_ops *detach_ops
+    const struct device_detach_ops *detach_ops
 )
 {
-    struct micros_device_policy_record *rec;
+    struct device_policy_record *rec;
 
     if (state == NULL || endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
         return;
@@ -811,12 +811,12 @@ void micros_device_core_detach_endpoint(
      * 1. Quiesce hardware MMIO + unmap MMIO PTEs + flush TLB.
      * 2. Release DMA pins (only after DMA hardware is halted).
      * 3. Remove dynamic endpoint policy. */
-    for (size_t i = 0U; i < MICROS_DEVICE_MMIO_BINDING_CAPACITY; ++i) {
+    for (size_t i = 0U; i < DEVICE_MMIO_BINDING_CAPACITY; ++i) {
         if (state->mmio[i].active && state->mmio[i].endpoint == endpoint) {
             teardown_one_mmio_binding(state, i, detach_ops);
         }
     }
-    for (size_t i = 0U; i < MICROS_DEVICE_DMA_PIN_CAPACITY; ++i) {
+    for (size_t i = 0U; i < DEVICE_DMA_PIN_CAPACITY; ++i) {
         if (state->dma_pins[i].active && state->dma_pins[i].endpoint == endpoint) {
             zero_bytes(&state->dma_pins[i], sizeof(state->dma_pins[i]));
             if (state->active_dma_pin_count != 0U) {
@@ -833,8 +833,8 @@ void micros_device_core_detach_endpoint(
     }
 }
 
-bool micros_device_core_classify_mmio_leaf(
-    const struct micros_device_core_state *state,
+bool device_core_classify_mmio_leaf(
+    const struct device_core_state *state,
     struct micros_process_handle process,
     uint64_t virtual_address,
     uint64_t physical_address,
@@ -842,21 +842,21 @@ bool micros_device_core_classify_mmio_leaf(
 )
 {
     const uint32_t expected_perms =
-        MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_WRITE
-        | MICROS_SV39_PERMISSION_USER;
+        SV39_PERMISSION_READ
+        | SV39_PERMISSION_WRITE
+        | SV39_PERMISSION_USER;
 
     if (
         state == NULL
         || state->active_mmio_count == 0U
-        || virtual_address < MICROS_DEVICE_MMIO_VA_BASE
-        || virtual_address >= MICROS_DEVICE_MMIO_VA_END
+        || virtual_address < DEVICE_MMIO_VA_BASE
+        || virtual_address >= DEVICE_MMIO_VA_END
         || permissions != expected_perms
     ) {
         return false;
     }
-    for (size_t i = 0U; i < MICROS_DEVICE_MMIO_BINDING_CAPACITY; ++i) {
-        const struct micros_device_mmio_binding *b = &state->mmio[i];
+    for (size_t i = 0U; i < DEVICE_MMIO_BINDING_CAPACITY; ++i) {
+        const struct device_mmio_binding *b = &state->mmio[i];
 
         if (
             b->active
@@ -873,8 +873,8 @@ bool micros_device_core_classify_mmio_leaf(
     return false;
 }
 
-bool micros_device_core_page_is_dma_pinned(
-    const struct micros_device_core_state *state,
+bool device_core_page_is_dma_pinned(
+    const struct device_core_state *state,
     struct micros_process_handle process,
     uint64_t virtual_address
 )
@@ -882,8 +882,8 @@ bool micros_device_core_page_is_dma_pinned(
     if (state == NULL || state->active_dma_pin_count == 0U) {
         return false;
     }
-    for (size_t i = 0U; i < MICROS_DEVICE_DMA_PIN_CAPACITY; ++i) {
-        const struct micros_device_dma_pin *pin = &state->dma_pins[i];
+    for (size_t i = 0U; i < DEVICE_DMA_PIN_CAPACITY; ++i) {
+        const struct device_dma_pin *pin = &state->dma_pins[i];
 
         if (
             pin->active

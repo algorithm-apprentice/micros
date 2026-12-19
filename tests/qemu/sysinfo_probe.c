@@ -110,10 +110,10 @@ int main(void)
         fail_step(6);
     }
     if (
-        base.version != MICROS_LOAD_INFO_VERSION
-        || base.size != MICROS_LOAD_INFO_SIZE
-        || base.fixed_scale != MICROS_LOAD_FIXED_SCALE
-        || base.history_capacity != MICROS_LOAD_HISTORY_SLOTS
+        base.version != LOAD_INFO_VERSION
+        || base.size != LOAD_INFO_SIZE
+        || base.fixed_scale != LOAD_FIXED_SCALE
+        || base.history_capacity != LOAD_HISTORY_SLOTS
         || base.live_processes < 7U
         || base.live_threads < 7U
         || base.current_runnable < 1U
@@ -201,7 +201,7 @@ int main(void)
             peak_runnable = busy.current_runnable;
         }
     }
-    for (size_t i = 0; i < MICROS_LOAD_HISTORY_SLOTS; ++i) {
+    for (size_t i = 0; i < LOAD_HISTORY_SLOTS; ++i) {
         if (busy.history[i] > max_hist) {
             max_hist = busy.history[i];
         }

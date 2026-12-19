@@ -21,7 +21,7 @@
 
 #define EXPECT_ERROR(expected, expression) \
     do { \
-        enum micros_frame_allocator_error actual_error = (expression); \
+        enum frame_allocator_error actual_error = (expression); \
         if (actual_error != (expected)) { \
             fprintf( \
                 stderr, \
@@ -52,8 +52,8 @@ bool frame_allocator_test_normalizes_and_subtracts_ranges(
     };
 
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_OK,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_OK,
+        frame_allocator_initialize(
             &context->allocator,
             memory_ranges,
             sizeof(memory_ranges) / sizeof(memory_ranges[0]),
@@ -95,8 +95,8 @@ bool frame_allocator_test_allocates_releases_and_reuses_lowest_frame(
     size_t index;
 
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_OK,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_OK,
+        frame_allocator_initialize(
             &context->allocator,
             &memory_range,
             1,
@@ -106,53 +106,53 @@ bool frame_allocator_test_allocates_releases_and_reuses_lowest_frame(
     );
     for (index = 0; index < 4; ++index) {
         EXPECT_ERROR(
-            MICROS_FRAME_ALLOCATOR_OK,
-            micros_frame_allocator_allocate(&context->allocator, &frames[index])
+            FRAME_ALLOCATOR_OK,
+            frame_allocator_allocate(&context->allocator, &frames[index])
         );
         EXPECT_TRUE(
             frames[index] == UINT64_C(0x1000)
-                + (index * MICROS_FRAME_SIZE)
+                + (index * FRAME_SIZE)
         );
     }
     EXPECT_TRUE(context->allocator.free_frame_count == 0);
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_EXHAUSTED,
-        micros_frame_allocator_allocate(&context->allocator, &unchanged)
+        FRAME_ALLOCATOR_ERROR_EXHAUSTED,
+        frame_allocator_allocate(&context->allocator, &unchanged)
     );
     EXPECT_TRUE(unchanged == UINT64_C(0xfeedfacefeedface));
 
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_OK,
-        micros_frame_allocator_release(&context->allocator, frames[1])
+        FRAME_ALLOCATOR_OK,
+        frame_allocator_release(&context->allocator, frames[1])
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_OK,
-        micros_frame_allocator_allocate(&context->allocator, &unchanged)
+        FRAME_ALLOCATOR_OK,
+        frame_allocator_allocate(&context->allocator, &unchanged)
     );
     EXPECT_TRUE(unchanged == frames[1]);
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_UNALIGNED,
-        micros_frame_allocator_release(&context->allocator, frames[0] + 1)
+        FRAME_ALLOCATOR_ERROR_UNALIGNED,
+        frame_allocator_release(&context->allocator, frames[0] + 1)
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_UNMANAGED,
-        micros_frame_allocator_release(&context->allocator, UINT64_C(0x9000))
+        FRAME_ALLOCATOR_ERROR_UNMANAGED,
+        frame_allocator_release(&context->allocator, UINT64_C(0x9000))
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_OK,
-        micros_frame_allocator_release(&context->allocator, frames[3])
+        FRAME_ALLOCATOR_OK,
+        frame_allocator_release(&context->allocator, frames[3])
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_NOT_ALLOCATED,
-        micros_frame_allocator_release(&context->allocator, frames[3])
+        FRAME_ALLOCATOR_ERROR_NOT_ALLOCATED,
+        frame_allocator_release(&context->allocator, frames[3])
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_OK,
-        micros_frame_allocator_release(&context->allocator, frames[0])
+        FRAME_ALLOCATOR_OK,
+        frame_allocator_release(&context->allocator, frames[0])
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_NOT_ALLOCATED,
-        micros_frame_allocator_release(&context->allocator, frames[0])
+        FRAME_ALLOCATOR_ERROR_NOT_ALLOCATED,
+        frame_allocator_release(&context->allocator, frames[0])
     );
     return true;
 }
@@ -177,8 +177,8 @@ bool frame_allocator_test_merges_reservations_and_handles_full_removal(
     struct micros_frame_allocator snapshot;
 
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_OK,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_OK,
+        frame_allocator_initialize(
             &context->allocator,
             &memory_range,
             1,
@@ -205,8 +205,8 @@ bool frame_allocator_test_merges_reservations_and_handles_full_removal(
 
     snapshot = context->allocator;
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_NO_MEMORY,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_ERROR_NO_MEMORY,
+        frame_allocator_initialize(
             &context->allocator,
             &memory_range,
             1,
@@ -223,16 +223,16 @@ static bool allocator_operation_arguments_are_rejected(
 )
 {
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_ARGUMENT,
-        micros_frame_allocator_allocate(NULL, NULL)
+        FRAME_ALLOCATOR_ERROR_ARGUMENT,
+        frame_allocator_allocate(NULL, NULL)
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_ARGUMENT,
-        micros_frame_allocator_allocate(&context->allocator, NULL)
+        FRAME_ALLOCATOR_ERROR_ARGUMENT,
+        frame_allocator_allocate(&context->allocator, NULL)
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_ARGUMENT,
-        micros_frame_allocator_release(NULL, UINT64_C(0x1000))
+        FRAME_ALLOCATOR_ERROR_ARGUMENT,
+        frame_allocator_release(NULL, UINT64_C(0x1000))
     );
     return true;
 }
@@ -249,8 +249,8 @@ static bool invalid_initialization_inputs_are_rejected(
     struct micros_frame_allocator snapshot = context->allocator;
 
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_ARGUMENT,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_ERROR_ARGUMENT,
+        frame_allocator_initialize(
             NULL,
             valid_memory,
             1,
@@ -259,8 +259,8 @@ static bool invalid_initialization_inputs_are_rejected(
         )
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_ARGUMENT,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_ERROR_ARGUMENT,
+        frame_allocator_initialize(
             &context->allocator,
             NULL,
             1,
@@ -269,28 +269,28 @@ static bool invalid_initialization_inputs_are_rejected(
         )
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_CAPACITY,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_ERROR_CAPACITY,
+        frame_allocator_initialize(
             &context->allocator,
             valid_memory,
-            MICROS_FRAME_ALLOCATOR_MAX_MEMORY_RANGES + 1,
+            FRAME_ALLOCATOR_MAX_MEMORY_RANGES + 1,
             NULL,
             0
         )
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_CAPACITY,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_ERROR_CAPACITY,
+        frame_allocator_initialize(
             &context->allocator,
             valid_memory,
             1,
             valid_memory,
-            MICROS_FRAME_ALLOCATOR_MAX_RESERVED_RANGES + 1
+            FRAME_ALLOCATOR_MAX_RESERVED_RANGES + 1
         )
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_RANGE,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_ERROR_RANGE,
+        frame_allocator_initialize(
             &context->allocator,
             overflow,
             1,
@@ -299,8 +299,8 @@ static bool invalid_initialization_inputs_are_rejected(
         )
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_RANGE,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_ERROR_RANGE,
+        frame_allocator_initialize(
             &context->allocator,
             zero_size,
             1,
@@ -309,8 +309,8 @@ static bool invalid_initialization_inputs_are_rejected(
         )
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_RANGE,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_ERROR_RANGE,
+        frame_allocator_initialize(
             &context->allocator,
             valid_memory,
             1,
@@ -319,8 +319,8 @@ static bool invalid_initialization_inputs_are_rejected(
         )
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_NO_MEMORY,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_ERROR_NO_MEMORY,
+        frame_allocator_initialize(
             &context->allocator,
             partial,
             1,
@@ -364,8 +364,8 @@ bool frame_allocator_test_rejects_invalid_inputs_without_changing_state(
     };
 
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_OK,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_OK,
+        frame_allocator_initialize(
             &context->allocator,
             &valid_memory,
             1,
@@ -391,15 +391,15 @@ bool frame_allocator_test_accepts_capacity_boundaries(
 )
 {
     struct micros_physical_range
-        memory_ranges[MICROS_FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
+        memory_ranges[FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
     struct micros_physical_range
-        reserved_ranges[MICROS_FRAME_ALLOCATOR_MAX_RESERVED_RANGES];
+        reserved_ranges[FRAME_ALLOCATOR_MAX_RESERVED_RANGES];
     size_t memory_index;
     size_t reservation_index = 0;
 
     for (
         memory_index = 0;
-        memory_index < MICROS_FRAME_ALLOCATOR_MAX_MEMORY_RANGES;
+        memory_index < FRAME_ALLOCATOR_MAX_MEMORY_RANGES;
         ++memory_index
     ) {
         uint64_t base = UINT64_C(0x100000)
@@ -408,44 +408,44 @@ bool frame_allocator_test_accepts_capacity_boundaries(
 
         memory_ranges[memory_index].base = base;
         memory_ranges[memory_index].size =
-            UINT64_C(11) * MICROS_FRAME_SIZE;
+            UINT64_C(11) * FRAME_SIZE;
         for (split_index = 0; split_index < 5; ++split_index) {
             reserved_ranges[reservation_index].base = base
                 + ((UINT64_C(2) * split_index + 1)
-                    * MICROS_FRAME_SIZE);
+                    * FRAME_SIZE);
             reserved_ranges[reservation_index].size =
-                MICROS_FRAME_SIZE;
+                FRAME_SIZE;
             ++reservation_index;
         }
     }
 
     EXPECT_TRUE(
         reservation_index
-        == MICROS_FRAME_ALLOCATOR_MAX_RESERVED_RANGES
+        == FRAME_ALLOCATOR_MAX_RESERVED_RANGES
     );
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_OK,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_OK,
+        frame_allocator_initialize(
             &context->allocator,
             memory_ranges,
-            MICROS_FRAME_ALLOCATOR_MAX_MEMORY_RANGES,
+            FRAME_ALLOCATOR_MAX_MEMORY_RANGES,
             reserved_ranges,
-            MICROS_FRAME_ALLOCATOR_MAX_RESERVED_RANGES
+            FRAME_ALLOCATOR_MAX_RESERVED_RANGES
         )
     );
     EXPECT_TRUE(
         context->allocator.managed_range_count
-        == MICROS_FRAME_ALLOCATOR_MAX_MANAGED_RANGES
+        == FRAME_ALLOCATOR_MAX_MANAGED_RANGES
     );
     EXPECT_TRUE(context->allocator.managed_frame_count == 96);
 
     memory_ranges[0].base = 0;
     memory_ranges[0].size =
-        (uint64_t)MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
-        * MICROS_FRAME_SIZE;
+        (uint64_t)FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        * FRAME_SIZE;
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_OK,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_OK,
+        frame_allocator_initialize(
             &context->allocator,
             memory_ranges,
             1,
@@ -455,13 +455,13 @@ bool frame_allocator_test_accepts_capacity_boundaries(
     );
     EXPECT_TRUE(
         context->allocator.managed_frame_count
-        == MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        == FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
     );
 
-    memory_ranges[0].size += MICROS_FRAME_SIZE;
+    memory_ranges[0].size += FRAME_SIZE;
     EXPECT_ERROR(
-        MICROS_FRAME_ALLOCATOR_ERROR_CAPACITY,
-        micros_frame_allocator_initialize(
+        FRAME_ALLOCATOR_ERROR_CAPACITY,
+        frame_allocator_initialize(
             &context->allocator,
             memory_ranges,
             1,
@@ -476,12 +476,12 @@ bool frame_allocator_test_windows_multigib_and_high_memory(
     struct frame_allocator_test_context *context
 )
 {
-    struct micros_physical_range windowed[MICROS_FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
+    struct micros_physical_range windowed[FRAME_ALLOCATOR_MAX_MEMORY_RANGES];
     size_t windowed_count = 0;
     struct micros_memory_window_summary summary;
     const uint64_t sv39_limit = UINT64_C(1) << 38;
     const uint64_t one_gib =
-        (uint64_t)MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES * MICROS_FRAME_SIZE;
+        (uint64_t)FRAME_ALLOCATOR_MAX_MANAGED_FRAMES * FRAME_SIZE;
 
     /* 1. 128 MiB board: zero clamping */
     {
@@ -492,10 +492,10 @@ bool frame_allocator_test_windows_multigib_and_high_memory(
             {0, UINT64_C(0x81000000)},
         };
         EXPECT_ERROR(
-            MICROS_FRAME_ALLOCATOR_OK,
-            micros_frame_allocator_window_ranges(
+            FRAME_ALLOCATOR_OK,
+            frame_allocator_window_ranges(
                 mem, 1, res, 1, sv39_limit,
-                MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
+                FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
                 windowed, &windowed_count, &summary
             )
         );
@@ -504,8 +504,8 @@ bool frame_allocator_test_windows_multigib_and_high_memory(
         EXPECT_TRUE(summary.managed_ram_bytes == UINT64_C(112) * 1024 * 1024);
         EXPECT_TRUE(summary.clamped_ram_bytes == 0);
         EXPECT_ERROR(
-            MICROS_FRAME_ALLOCATOR_OK,
-            micros_frame_allocator_initialize(
+            FRAME_ALLOCATOR_OK,
+            frame_allocator_initialize(
                 &context->allocator, windowed, windowed_count, res, 1
             )
         );
@@ -522,10 +522,10 @@ bool frame_allocator_test_windows_multigib_and_high_memory(
             {0, UINT64_C(0x81964000)},
         };
         EXPECT_ERROR(
-            MICROS_FRAME_ALLOCATOR_OK,
-            micros_frame_allocator_window_ranges(
+            FRAME_ALLOCATOR_OK,
+            frame_allocator_window_ranges(
                 mem, 1, res, 2, sv39_limit,
-                MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
+                FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
                 windowed, &windowed_count, &summary
             )
         );
@@ -537,14 +537,14 @@ bool frame_allocator_test_windows_multigib_and_high_memory(
             == UINT64_C(0x100000000) - UINT64_C(0x81964000)
         );
         EXPECT_ERROR(
-            MICROS_FRAME_ALLOCATOR_OK,
-            micros_frame_allocator_initialize(
+            FRAME_ALLOCATOR_OK,
+            frame_allocator_initialize(
                 &context->allocator, windowed, windowed_count, res, 2
             )
         );
         EXPECT_TRUE(
             context->allocator.managed_frame_count
-            == MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+            == FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
         );
     }
 
@@ -560,10 +560,10 @@ bool frame_allocator_test_windows_multigib_and_high_memory(
             {UINT64_C(0x90000000), UINT64_C(16) * 1024 * 1024},
         };
         EXPECT_ERROR(
-            MICROS_FRAME_ALLOCATOR_OK,
-            micros_frame_allocator_window_ranges(
+            FRAME_ALLOCATOR_OK,
+            frame_allocator_window_ranges(
                 mem, 3, res, 2, sv39_limit,
-                MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
+                FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
                 windowed, &windowed_count, &summary
             )
         );
@@ -571,18 +571,18 @@ bool frame_allocator_test_windows_multigib_and_high_memory(
         EXPECT_TRUE(summary.managed_ram_bytes == one_gib);
         EXPECT_TRUE(summary.clamped_ram_bytes > UINT64_C(7) * 1024 * 1024 * 1024);
         EXPECT_ERROR(
-            MICROS_FRAME_ALLOCATOR_OK,
-            micros_frame_allocator_initialize(
+            FRAME_ALLOCATOR_OK,
+            frame_allocator_initialize(
                 &context->allocator, windowed, windowed_count, res, 2
             )
         );
         EXPECT_TRUE(
             context->allocator.managed_frame_count
-            == MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+            == FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
         );
         for (size_t i = 0; i < context->allocator.managed_range_count; ++i) {
             uint64_t end = context->allocator.managed_ranges[i].base
-                + context->allocator.managed_ranges[i].frame_count * MICROS_FRAME_SIZE;
+                + context->allocator.managed_ranges[i].frame_count * FRAME_SIZE;
             EXPECT_TRUE(end <= sv39_limit);
         }
     }
@@ -593,16 +593,16 @@ bool frame_allocator_test_windows_multigib_and_high_memory(
             {sv39_limit, UINT64_C(64) * 1024 * 1024},
         };
         EXPECT_ERROR(
-            MICROS_FRAME_ALLOCATOR_ERROR_NO_MEMORY,
-            micros_frame_allocator_window_ranges(
+            FRAME_ALLOCATOR_ERROR_NO_MEMORY,
+            frame_allocator_window_ranges(
                 hi, 1, NULL, 0, sv39_limit,
-                MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
+                FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
                 windowed, &windowed_count, &summary
             )
         );
         EXPECT_ERROR(
-            MICROS_FRAME_ALLOCATOR_ERROR_ARGUMENT,
-            micros_frame_allocator_window_ranges(
+            FRAME_ALLOCATOR_ERROR_ARGUMENT,
+            frame_allocator_window_ranges(
                 hi, 1, NULL, 0, sv39_limit, 0,
                 windowed, &windowed_count, &summary
             )

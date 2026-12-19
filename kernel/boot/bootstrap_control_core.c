@@ -174,9 +174,9 @@ static bool binding_matches_objects(
 
     if (
         micros_process_resolve(objects, binding->process, &process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_thread_resolve(objects, binding->thread, &thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || !process_handles_equal(thread->owner, binding->process)
         || !thread->context_attached
         || process->address_space_root != binding->root
@@ -583,8 +583,8 @@ enum micros_bootstrap_error micros_bootstrap_control_validate(
         || state->entry_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
         || state->entry_count != state->manifest.header.entry_count
         || state->entry_count != state->plan.entry_count
-        || micros_kernel_objects_validate(objects)
-            != MICROS_KERNEL_OBJECT_OK
+        || kernel_objects_validate(objects)
+            != KERNEL_OBJECT_OK
         || micros_endpoint_registry_validate_objects(registry, objects)
             != MICROS_ENDPOINT_OK
     ) {
@@ -708,12 +708,12 @@ micros_bootstrap_control_publish_controller(
             objects,
             controller->process,
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_thread_resolve(
             objects,
             controller->thread,
             &thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_endpoint_resolve_internal(
             registry,
             objects,
@@ -799,7 +799,7 @@ static enum micros_bootstrap_error control_release(
     const struct micros_bootstrap_manifest_entry *entry;
     enum micros_bootstrap_error error;
     enum micros_endpoint_error endpoint_error;
-    enum micros_kernel_object_error scheduler_error;
+    enum kernel_object_error scheduler_error;
 
     if (state == NULL || registry == NULL || objects == NULL) {
         return MICROS_BOOTSTRAP_ERROR_ARGUMENT;
@@ -856,13 +856,13 @@ static enum micros_bootstrap_error control_release(
         binding->scheduler_priority,
         binding->scheduler_quantum_counter_ticks
     );
-    if (scheduler_error != MICROS_KERNEL_OBJECT_OK) {
-        if (scheduler_error == MICROS_KERNEL_OBJECT_ERROR_POLICY) {
+    if (scheduler_error != KERNEL_OBJECT_OK) {
+        if (scheduler_error == KERNEL_OBJECT_ERROR_POLICY) {
             return MICROS_BOOTSTRAP_ERROR_ARGUMENT;
         }
-        return scheduler_error == MICROS_KERNEL_OBJECT_ERROR_STATE
+        return scheduler_error == KERNEL_OBJECT_ERROR_STATE
                 || scheduler_error
-                    == MICROS_KERNEL_OBJECT_ERROR_STALE
+                    == KERNEL_OBJECT_ERROR_STALE
             ? MICROS_BOOTSTRAP_ERROR_STATE
             : MICROS_BOOTSTRAP_ERROR_INVARIANT;
     }
@@ -1097,7 +1097,7 @@ static bool staged_launcher_acknowledgments_are_valid(
         size_t payload_index;
 
         if (
-            thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || !thread->ipc_delivery_pending
             || thread->ipc_staged_result != MICROS_IPC_OK
             || thread->ipc_inbound_message.source != launcher
@@ -1268,7 +1268,7 @@ micros_bootstrap_control_prepare_complete(
             objects,
             controller->thread,
             &controller_thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || controller_thread->runtime_flags != 0
         || !micros_thread_ipc_state_is_clear(controller_thread)
         || !staged_launcher_acknowledgments_are_valid(
@@ -1311,7 +1311,7 @@ micros_bootstrap_control_prepare_complete(
                 registry,
                 objects,
                 pm_endpoint,
-                MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED,
+                KERNEL_EVENT_BOOTSTRAP_SEALED,
                 &candidate.pm_notification
             )
         );

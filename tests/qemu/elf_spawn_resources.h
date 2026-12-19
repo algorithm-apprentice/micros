@@ -35,7 +35,7 @@ enum {
 
 struct micros_elf_spawn_page_table {
     uint64_t physical_address;
-    uint64_t entries[MICROS_FRAME_SIZE / sizeof(uint64_t)];
+    uint64_t entries[FRAME_SIZE / sizeof(uint64_t)];
 };
 
 struct micros_elf_spawn_kernel_resources {

@@ -184,14 +184,14 @@ static void reset_vm_pm_tty_state(
     ) {
         abort();
     }
-    const struct micros_physical_range memory = {UINT64_C(0x800000), 32 * MICROS_FRAME_SIZE};
+    const struct micros_physical_range memory = {UINT64_C(0x800000), 32 * FRAME_SIZE};
     fixture->allocator = (struct micros_frame_allocator){0};
     fixture->ownership = (struct micros_frame_ownership){0};
-    if (micros_frame_allocator_initialize(&fixture->allocator, &memory, 1, NULL, 0)
-            != MICROS_FRAME_ALLOCATOR_OK
-        || micros_frame_ownership_initialize(&fixture->ownership, &fixture->allocator)
-            != MICROS_FRAME_OWNERSHIP_OK
-        || micros_frame_ownership_complete_handoff(&fixture->ownership) != MICROS_FRAME_OWNERSHIP_OK) {
+    if (frame_allocator_initialize(&fixture->allocator, &memory, 1, NULL, 0)
+            != FRAME_ALLOCATOR_OK
+        || frame_ownership_initialize(&fixture->ownership, &fixture->allocator)
+            != FRAME_OWNERSHIP_OK
+        || frame_ownership_complete_handoff(&fixture->ownership) != FRAME_OWNERSHIP_OK) {
         abort();
     }
 }
@@ -201,33 +201,33 @@ static void reset_object_records(
 )
 {
     fixture->vm_process_record = (struct micros_process){
-        .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
+        .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = fixture->vm_process.generation,
         .address_space_root = UINT64_C(0x200000),
         .primary_endpoint = fixture->vm_endpoint,
         .privilege_profile = TEST_VM_PROFILE_ID,
     };
     fixture->foreign_process_record = (struct micros_process){
-        .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
+        .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = fixture->foreign_process.generation,
     };
     fixture->child_process_record = (struct micros_process){
-        .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
+        .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = fixture->child_process.generation,
         .primary_endpoint = MICROS_PROCESS_ENDPOINT_NONE,
     };
     fixture->vm_thread_record = (struct micros_thread){
-        .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
+        .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = fixture->vm_thread.generation,
         .owner = fixture->vm_process,
     };
     fixture->launcher_thread_record = (struct micros_thread){
-        .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
+        .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = fixture->launcher_thread.generation,
         .owner = fixture->vm_process,
     };
     fixture->foreign_thread_record = (struct micros_thread){
-        .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
+        .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = fixture->foreign_thread.generation,
         .owner = fixture->foreign_process,
     };
@@ -257,7 +257,7 @@ static void reset_injection_state(
     fixture->vm_order_violation = false;
     fixture->mutate_freeze_input = false;
     fixture->abort_has_scratch = false;
-    fixture->claim_preflight_error = MICROS_FRAME_OWNERSHIP_OK;
+    fixture->claim_preflight_error = FRAME_OWNERSHIP_OK;
     fixture->scratch_mapping_error = MICROS_USER_ADDRESS_SPACE_OK;
     fixture->failure_reason = (enum micros_bootstrap_diagnostic_reason)0;
     for (size_t index = 0; index < sizeof(fixture->user_memory); ++index) {
@@ -300,7 +300,7 @@ struct micros_syscall_arguments vm_handoff_syscall_test_load_begin_arguments(voi
         .a0 = VM_LOAD_BEGIN,
         .a1 = 1,
         .a2 = MICROS_USER_VIRTUAL_BASE
-            + MICROS_SV39_PAGE_SIZE - 8,
+            + SV39_PAGE_SIZE - 8,
         .a3 = VM_LOAD_BEGIN_RESULT_SIZE,
         .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
     };
@@ -351,23 +351,23 @@ struct micros_syscall_arguments vm_handoff_syscall_test_scratch_map_arguments(
 )
 {
     static const uint32_t permissions[] = {
-        MICROS_SV39_PERMISSION_USER
-            | MICROS_SV39_PERMISSION_READ
-            | MICROS_SV39_PERMISSION_EXECUTE,
-        MICROS_SV39_PERMISSION_USER
-            | MICROS_SV39_PERMISSION_READ,
-        MICROS_SV39_PERMISSION_USER
-            | MICROS_SV39_PERMISSION_READ
-            | MICROS_SV39_PERMISSION_WRITE,
-        MICROS_SV39_PERMISSION_USER
-            | MICROS_SV39_PERMISSION_READ
-            | MICROS_SV39_PERMISSION_WRITE,
+        SV39_PERMISSION_USER
+            | SV39_PERMISSION_READ
+            | SV39_PERMISSION_EXECUTE,
+        SV39_PERMISSION_USER
+            | SV39_PERMISSION_READ,
+        SV39_PERMISSION_USER
+            | SV39_PERMISSION_READ
+            | SV39_PERMISSION_WRITE,
+        SV39_PERMISSION_USER
+            | SV39_PERMISSION_READ
+            | SV39_PERMISSION_WRITE,
     };
     static const uint64_t virtual_addresses[] = {
         MICROS_USER_IMAGE_BASE,
-        MICROS_USER_IMAGE_BASE + MICROS_SV39_PAGE_SIZE,
-        MICROS_USER_IMAGE_BASE + 2 * MICROS_SV39_PAGE_SIZE,
-        MICROS_USER_STACK_TOP - MICROS_SV39_PAGE_SIZE,
+        MICROS_USER_IMAGE_BASE + SV39_PAGE_SIZE,
+        MICROS_USER_IMAGE_BASE + 2 * SV39_PAGE_SIZE,
+        MICROS_USER_STACK_TOP - SV39_PAGE_SIZE,
     };
 
     return (struct micros_syscall_arguments){
@@ -375,7 +375,7 @@ struct micros_syscall_arguments vm_handoff_syscall_test_scratch_map_arguments(
         .a1 = load_token,
         .a2 = virtual_addresses[page_index],
         .a3 = UINT64_C(0x00800000)
-            + page_index * MICROS_SV39_PAGE_SIZE,
+            + page_index * SV39_PAGE_SIZE,
         .a4 = permissions[page_index],
         .a5 = VM_SCRATCH_VIRTUAL_ADDRESS,
         .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
@@ -463,7 +463,7 @@ struct vm_load_freeze_plan *vm_handoff_syscall_test_prepare_freeze_plan(
 {
     struct vm_load_freeze_plan *plan =
         (struct vm_load_freeze_plan *)
-            &fixture->user_memory[MICROS_SV39_PAGE_SIZE - 40];
+            &fixture->user_memory[SV39_PAGE_SIZE - 40];
     const struct vm_kernel_mapping_record *record =
         &fixture->vm_state.mappings[fixture->child_process.slot];
 
@@ -498,17 +498,17 @@ bool vm_handoff_syscall_test_freeze_load(
 {
     struct vm_load_freeze_plan *plan =
         (struct vm_load_freeze_plan *)
-            &fixture->user_memory[MICROS_SV39_PAGE_SIZE - 40];
+            &fixture->user_memory[SV39_PAGE_SIZE - 40];
     const struct vm_load_freeze_result *result =
         (const struct vm_load_freeze_result *)
-            &fixture->user_memory[2 * MICROS_SV39_PAGE_SIZE - 8];
+            &fixture->user_memory[2 * SV39_PAGE_SIZE - 8];
     struct micros_syscall_arguments arguments = {
         .a0 = VM_LOAD_FREEZE,
         .a1 = MICROS_USER_VIRTUAL_BASE
-            + MICROS_SV39_PAGE_SIZE - 40,
+            + SV39_PAGE_SIZE - 40,
         .a2 = VM_LOAD_FREEZE_PLAN_SIZE,
         .a3 = MICROS_USER_VIRTUAL_BASE
-            + 2 * MICROS_SV39_PAGE_SIZE - 8,
+            + 2 * SV39_PAGE_SIZE - 8,
         .a4 = VM_LOAD_FREEZE_RESULT_SIZE,
         .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
     };

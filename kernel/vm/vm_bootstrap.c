@@ -25,7 +25,7 @@ static bool physical_to_frame_index(
     size_t index;
 
     if (
-        physical_address % MICROS_FRAME_SIZE != 0
+        physical_address % FRAME_SIZE != 0
         || frame_index == NULL
     ) {
         return false;
@@ -37,7 +37,7 @@ static bool physical_to_frame_index(
     ) {
         const struct vm_managed_range *range =
             &info->managed_ranges[index];
-        uint64_t size = range->frame_count * MICROS_FRAME_SIZE;
+        uint64_t size = range->frame_count * FRAME_SIZE;
 
         if (
             physical_address >= range->base
@@ -45,7 +45,7 @@ static bool physical_to_frame_index(
         ) {
             *frame_index = range->frame_index
                 + (physical_address - range->base)
-                    / MICROS_FRAME_SIZE;
+                    / FRAME_SIZE;
             return true;
         }
     }
@@ -103,8 +103,8 @@ static bool allocator_bit_is_set(
 }
 
 static bool owner_matches_process(
-    struct micros_frame_owner owner,
-    enum micros_frame_owner_kind kind,
+    struct frame_owner owner,
+    enum frame_owner_kind kind,
     struct micros_process_handle process
 )
 {
@@ -161,7 +161,7 @@ void vm_boot_initialize_header(
     header->managed_frame_count =
         allocator->managed_frame_count;
     header->ownership_phase =
-        MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP;
+        FRAME_OWNERSHIP_PHASE_BOOTSTRAP;
     header->address_space_entry_size =
         VM_ADDRESS_SPACE_SIZE;
     header->address_space_capacity =
@@ -235,30 +235,30 @@ enum vm_boot_error vm_boot_authoritative_frame_state(
     uint8_t *state
 )
 {
-    struct micros_frame_owner owner =
+    struct frame_owner owner =
         ownership->owners[frame_index];
     uint8_t target = ownership->handoff_targets[frame_index];
     bool allocated = allocator_bit_is_set(allocator, frame_index);
 
     switch (owner.kind) {
-    case MICROS_FRAME_OWNER_FREE:
-        if (allocated || target != MICROS_FRAME_HANDOFF_NONE) {
+    case FRAME_OWNER_FREE:
+        if (allocated || target != FRAME_HANDOFF_NONE) {
             return VM_BOOT_ERROR_STATE;
         }
         *state = VM_FRAME_FREE;
         return VM_BOOT_OK;
-    case MICROS_FRAME_OWNER_KERNEL_RETAINED:
-    case MICROS_FRAME_OWNER_KERNEL_PAGE_TABLE:
-    case MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE:
-        if (!allocated || target != MICROS_FRAME_HANDOFF_NONE) {
+    case FRAME_OWNER_KERNEL_RETAINED:
+    case FRAME_OWNER_KERNEL_PAGE_TABLE:
+    case FRAME_OWNER_PROCESS_PAGE_TABLE:
+        if (!allocated || target != FRAME_HANDOFF_NONE) {
             return VM_BOOT_ERROR_STATE;
         }
         *state = VM_FRAME_KERNEL;
         return VM_BOOT_OK;
-    case MICROS_FRAME_OWNER_PROCESS_USER:
+    case FRAME_OWNER_PROCESS_USER:
         if (
             !allocated
-            || target != MICROS_FRAME_HANDOFF_VM_WIRED
+            || target != FRAME_HANDOFF_VM_WIRED
         ) {
             return VM_BOOT_ERROR_STATE;
         }
@@ -269,9 +269,9 @@ enum vm_boot_error vm_boot_authoritative_frame_state(
             ? VM_FRAME_SELF_WIRED
             : VM_FRAME_SERVICE_WIRED;
         return VM_BOOT_OK;
-    case MICROS_FRAME_OWNER_KERNEL_TEMPORARY:
-    case MICROS_FRAME_OWNER_VM_WIRED:
-    case MICROS_FRAME_OWNER_VM_TRANSFERABLE:
+    case FRAME_OWNER_KERNEL_TEMPORARY:
+    case FRAME_OWNER_VM_WIRED:
+    case FRAME_OWNER_VM_TRANSFERABLE:
     default:
         return VM_BOOT_ERROR_STATE;
     }
@@ -375,12 +375,12 @@ static enum vm_boot_error bind_build_inventory(
             )
             || !owner_matches_process(
                 ownership->owners[root_index],
-                MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+                FRAME_OWNER_PROCESS_PAGE_TABLE,
                 process
             )
             || !allocator_bit_is_set(allocator, root_index)
             || ownership->handoff_targets[root_index]
-                != MICROS_FRAME_HANDOFF_NONE
+                != FRAME_HANDOFF_NONE
         ) {
             return VM_BOOT_ERROR_IDENTITY;
         }
@@ -415,12 +415,12 @@ static enum vm_boot_error bind_build_inventory(
                 )
                 || !owner_matches_process(
                     ownership->owners[frame_index],
-                    MICROS_FRAME_OWNER_PROCESS_USER,
+                    FRAME_OWNER_PROCESS_USER,
                     process
                 )
                 || !allocator_bit_is_set(allocator, frame_index)
                 || ownership->handoff_targets[frame_index]
-                    != MICROS_FRAME_HANDOFF_VM_WIRED
+                    != FRAME_HANDOFF_VM_WIRED
             ) {
                 return VM_BOOT_ERROR_MAPPING;
             }
@@ -469,9 +469,9 @@ enum vm_boot_error vm_boot_build(
     if (
         ownership->allocator != allocator
         || ownership->phase
-            != MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
-        || micros_frame_ownership_validate_active(ownership)
-            != MICROS_FRAME_OWNERSHIP_OK
+            != FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+        || frame_ownership_validate_active(ownership)
+            != FRAME_OWNERSHIP_OK
     ) {
         return clear_build_failure(
             info,
@@ -634,12 +634,12 @@ validate_authoritative_inventory(
             )
             || !owner_matches_process(
                 ownership->owners[root_index],
-                MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+                FRAME_OWNER_PROCESS_PAGE_TABLE,
                 process
             )
             || !allocator_bit_is_set(allocator, root_index)
             || ownership->handoff_targets[root_index]
-                != MICROS_FRAME_HANDOFF_NONE
+                != FRAME_HANDOFF_NONE
         ) {
             return VM_BOOT_ERROR_IDENTITY;
         }
@@ -676,12 +676,12 @@ validate_authoritative_inventory(
                 )
                 || !owner_matches_process(
                     ownership->owners[frame_index],
-                    MICROS_FRAME_OWNER_PROCESS_USER,
+                    FRAME_OWNER_PROCESS_USER,
                     process
                 )
                 || !allocator_bit_is_set(allocator, frame_index)
                 || ownership->handoff_targets[frame_index]
-                    != MICROS_FRAME_HANDOFF_VM_WIRED
+                    != FRAME_HANDOFF_VM_WIRED
             ) {
                 return VM_BOOT_ERROR_MAPPING;
             }
@@ -718,9 +718,9 @@ enum vm_boot_error vm_boot_validate_authority(
     if (
         ownership->allocator != allocator
         || ownership->phase
-            != MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
-        || micros_frame_ownership_validate_active(ownership)
-            != MICROS_FRAME_OWNERSHIP_OK
+            != FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+        || frame_ownership_validate_active(ownership)
+            != FRAME_OWNERSHIP_OK
         || micros_vm_boot_validate(info, &summary)
             != VM_BOOT_OK
         || !authority_ranges_match(info, allocator)

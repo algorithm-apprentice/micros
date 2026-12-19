@@ -28,7 +28,7 @@ bool tty_diagnostic_initialize(
         return false;
     }
     result = tty_control_diagnostic_register(self_endpoint, diagnostic->snapshot);
-    if (result < 0 || (uint64_t)result >= MICROS_DIAGNOSTIC_RING_CAPACITY) {
+    if (result < 0 || (uint64_t)result >= DIAGNOSTIC_RING_CAPACITY) {
         return false;
     }
     diagnostic->previous = (uint32_t)result;
@@ -47,11 +47,11 @@ static bool accept_snapshot(struct micros_tty_diagnostic *diagnostic)
     next = tty_diagnostic_read_u32(diagnostic->snapshot + 4);
     length = tty_diagnostic_read_u32(diagnostic->snapshot + 8);
     if (
-        tty_diagnostic_read_u32(diagnostic->snapshot) != MICROS_DIAGNOSTIC_VERSION
+        tty_diagnostic_read_u32(diagnostic->snapshot) != DIAGNOSTIC_VERSION
         || tty_diagnostic_read_u32(diagnostic->snapshot + 12) != 0
-        || next >= MICROS_DIAGNOSTIC_RING_CAPACITY
-        || length >= MICROS_DIAGNOSTIC_RING_CAPACITY
-        || (diagnostic->previous + length) % MICROS_DIAGNOSTIC_RING_CAPACITY != next
+        || next >= DIAGNOSTIC_RING_CAPACITY
+        || length >= DIAGNOSTIC_RING_CAPACITY
+        || (diagnostic->previous + length) % DIAGNOSTIC_RING_CAPACITY != next
     ) {
         return false;
     }
@@ -73,8 +73,8 @@ bool tty_diagnostic_progress(
         diagnostic == NULL || service == NULL || io == NULL || io->uart == NULL || io->bus == NULL
         || io->bus->read == NULL || io->bus->write == NULL || !service->owned
         || (uintptr_t)diagnostic % _Alignof(struct micros_tty_diagnostic) != 0
-        || !diagnostic->initialized || diagnostic->previous >= MICROS_DIAGNOSTIC_RING_CAPACITY
-        || diagnostic->length >= MICROS_DIAGNOSTIC_RING_CAPACITY
+        || !diagnostic->initialized || diagnostic->previous >= DIAGNOSTIC_RING_CAPACITY
+        || diagnostic->length >= DIAGNOSTIC_RING_CAPACITY
         || diagnostic->offset > diagnostic->length
         || tty_service_validate_metadata(service) != TTY_SERVICE_OK
         || tty_uart_validate_metadata(io->uart, &service->terminal) != TTY_UART_OK
@@ -107,7 +107,7 @@ bool tty_diagnostic_progress(
         }
         micros_runtime_memcpy(
             span,
-            &diagnostic->snapshot[MICROS_DIAGNOSTIC_HEADER_SIZE + diagnostic->offset],
+            &diagnostic->snapshot[DIAGNOSTIC_HEADER_SIZE + diagnostic->offset],
             count
         );
         if (tty_uart_commit_output(io->uart, io->bus, TERMIOS_DEFAULT_OFLAG,
@@ -142,7 +142,7 @@ bool tty_diagnostic_notification(
     for (index = 0; index < 8; ++index) {
         mask |= (uint64_t)message->payload[index] << (index * 8);
     }
-    if (mask == 0 || (mask & ~(MICROS_KERNEL_EVENT_TTY_IRQ | MICROS_KERNEL_EVENT_DIAGNOSTIC)) != 0) {
+    if (mask == 0 || (mask & ~(KERNEL_EVENT_TTY_IRQ | KERNEL_EVENT_DIAGNOSTIC)) != 0) {
         return false;
     }
     for (index = 8; index < sizeof(message->payload); ++index) {

@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_GRANT_SYSCALL_TEST_INTERNAL_H
-#define MICROS_KERNEL_GRANT_SYSCALL_TEST_INTERNAL_H
+#ifndef KERNEL_GRANT_SYSCALL_TEST_INTERNAL_H
+#define KERNEL_GRANT_SYSCALL_TEST_INTERNAL_H
 
 #include "kernel/tests/grant/grant_syscall_test.h"
 
@@ -146,11 +146,11 @@ struct grant_syscall_test_fixture {
     struct micros_grant_registry grant_snapshot;
     bool root_snapshot[GRANT_SYSCALL_PROCESS_COUNT];
     bool root_observed[GRANT_SYSCALL_PROCESS_COUNT];
-    unsigned char page_table_snapshot[GRANT_SYSCALL_PROCESS_COUNT][3][MICROS_SV39_PAGE_SIZE];
-    unsigned char page_table_observed[GRANT_SYSCALL_PROCESS_COUNT][3][MICROS_SV39_PAGE_SIZE];
+    unsigned char page_table_snapshot[GRANT_SYSCALL_PROCESS_COUNT][3][SV39_PAGE_SIZE];
+    unsigned char page_table_observed[GRANT_SYSCALL_PROCESS_COUNT][3][SV39_PAGE_SIZE];
     uint64_t user_physical_snapshot[GRANT_SYSCALL_PROCESS_COUNT][GRANT_SYSCALL_PAGE_COUNT];
-    unsigned char user_bytes_snapshot[GRANT_SYSCALL_PROCESS_COUNT][GRANT_SYSCALL_PAGE_COUNT][MICROS_SV39_PAGE_SIZE];
-    unsigned char user_bytes_observed[GRANT_SYSCALL_PROCESS_COUNT][GRANT_SYSCALL_PAGE_COUNT][MICROS_SV39_PAGE_SIZE];
+    unsigned char user_bytes_snapshot[GRANT_SYSCALL_PROCESS_COUNT][GRANT_SYSCALL_PAGE_COUNT][SV39_PAGE_SIZE];
+    unsigned char user_bytes_observed[GRANT_SYSCALL_PROCESS_COUNT][GRANT_SYSCALL_PAGE_COUNT][SV39_PAGE_SIZE];
     bool failure_snapshot_active;
 };
 

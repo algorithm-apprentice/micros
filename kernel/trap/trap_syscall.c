@@ -41,7 +41,7 @@ static _Noreturn void trap_fail_syscall_return(
     ) {
         trap_record_tty_owner_failure();
     }
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         hart->hardware_id,
         "ipc-syscall-return",
         frame
@@ -55,7 +55,7 @@ void trap_handle_user_ecall(
 {
     struct micros_thread_handle caller_thread = hart->current_thread;
 
-    micros_perf_runtime_record_syscall(hart, frame->a7);
+    perf_runtime_record_syscall(hart, frame->a7);
     trap_test_hooks_before_ecall(hart, frame);
     enum micros_syscall_return syscall_return =
         micros_syscall_handle_user_ecall(hart, frame);

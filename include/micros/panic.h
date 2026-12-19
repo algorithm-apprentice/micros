@@ -1,5 +1,5 @@
-#ifndef MICROS_PANIC_H
-#define MICROS_PANIC_H
+#ifndef PANIC_H
+#define PANIC_H
 
 #include <stdint.h>
 
@@ -7,7 +7,7 @@
 
 struct micros_trap_frame;
 
-void micros_panic_seize(void);
+void panic_seize(void);
 
 _Noreturn void micros_panic_entry(
     uintptr_t hart_id,
@@ -30,13 +30,13 @@ _Noreturn void micros_panic_report(
     const char *file,
     uint32_t line,
     const struct micros_trap_frame *trap_frame,
-    const struct micros_panic_machine_context *context
+    const struct panic_machine_context *context
 );
 
 #define MICROS_PANIC(hart_id, reason) \
     micros_panic_entry((hart_id), (reason), __FILE__, (uint32_t)__LINE__)
 
-#define MICROS_TRAP_PANIC(hart_id, reason, trap_frame) \
+#define TRAP_PANIC(hart_id, reason, trap_frame) \
     micros_trap_panic_entry( \
         (hart_id), \
         (reason), \

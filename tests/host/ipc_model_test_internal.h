@@ -37,7 +37,7 @@ enum model_operation {
 };
 
 struct model_process {
-    enum micros_kernel_object_slot_state slot_state;
+    enum kernel_object_slot_state slot_state;
     uint32_t generation;
     size_t live_thread_count;
     micros_endpoint_t primary_endpoint;
@@ -46,7 +46,7 @@ struct model_process {
 };
 
 struct model_thread {
-    enum micros_kernel_object_slot_state slot_state;
+    enum kernel_object_slot_state slot_state;
     uint32_t generation;
     struct micros_process_handle owner;
     bool context_attached;

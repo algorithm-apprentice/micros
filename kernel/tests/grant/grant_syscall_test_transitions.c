@@ -9,7 +9,7 @@ static bool grant_syscall_test_schedule_next(
 )
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     struct micros_user_context *context;
 
     if (

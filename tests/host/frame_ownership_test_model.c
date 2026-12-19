@@ -23,7 +23,7 @@
 
 #define EXPECT_ERROR(expected, expression) \
     do { \
-        enum micros_frame_ownership_error actual_error = (expression); \
+        enum frame_ownership_error actual_error = (expression); \
         if (actual_error != (expected)) { \
             fprintf( \
                 stderr, \
@@ -42,44 +42,44 @@ static uint32_t next_random(uint32_t *state)
     return *state;
 }
 
-static struct micros_frame_owner model_owner_from_selector(
+static struct frame_owner model_owner_from_selector(
     uint32_t selector
 )
 {
     switch (selector % 4) {
     case 0:
-        return frame_ownership_test_raw_kernel_owner(MICROS_FRAME_OWNER_KERNEL_TEMPORARY);
+        return frame_ownership_test_raw_kernel_owner(FRAME_OWNER_KERNEL_TEMPORARY);
     case 1:
-        return frame_ownership_test_raw_kernel_owner(MICROS_FRAME_OWNER_KERNEL_RETAINED);
+        return frame_ownership_test_raw_kernel_owner(FRAME_OWNER_KERNEL_RETAINED);
     case 2:
         return frame_ownership_test_raw_process_owner(
-            MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+            FRAME_OWNER_PROCESS_PAGE_TABLE,
             1,
             2
         );
     default:
         return frame_ownership_test_raw_process_owner(
-            MICROS_FRAME_OWNER_PROCESS_USER,
+            FRAME_OWNER_PROCESS_USER,
             2,
             3
         );
     }
 }
 
-static bool model_owner_is_free(struct micros_frame_owner owner)
+static bool model_owner_is_free(struct frame_owner owner)
 {
-    return owner.kind == MICROS_FRAME_OWNER_FREE;
+    return owner.kind == FRAME_OWNER_FREE;
 }
 
-static struct micros_frame_owner model_different_valid_owner(
-    struct micros_frame_owner owner
+static struct frame_owner model_different_valid_owner(
+    struct frame_owner owner
 )
 {
     if (
-        owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
-        || owner.kind == MICROS_FRAME_OWNER_PROCESS_USER
-        || owner.kind == MICROS_FRAME_OWNER_VM_WIRED
-        || owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN
+        owner.kind == FRAME_OWNER_PROCESS_PAGE_TABLE
+        || owner.kind == FRAME_OWNER_PROCESS_USER
+        || owner.kind == FRAME_OWNER_VM_WIRED
+        || owner.kind == FRAME_OWNER_VM_HIDDEN
     ) {
         owner.generation = owner.generation
                 == MICROS_PROCESS_GENERATION_MAX
@@ -87,56 +87,56 @@ static struct micros_frame_owner model_different_valid_owner(
             : owner.generation + UINT32_C(1);
         return owner;
     }
-    if (owner.kind == MICROS_FRAME_OWNER_KERNEL_RETAINED) {
-        return frame_ownership_test_raw_kernel_owner(MICROS_FRAME_OWNER_KERNEL_PAGE_TABLE);
+    if (owner.kind == FRAME_OWNER_KERNEL_RETAINED) {
+        return frame_ownership_test_raw_kernel_owner(FRAME_OWNER_KERNEL_PAGE_TABLE);
     }
-    return frame_ownership_test_raw_kernel_owner(MICROS_FRAME_OWNER_KERNEL_RETAINED);
+    return frame_ownership_test_raw_kernel_owner(FRAME_OWNER_KERNEL_RETAINED);
 }
 
 static bool model_plan_is_valid(
-    struct micros_frame_owner owner,
+    struct frame_owner owner,
     uint8_t target
 )
 {
-    if (target == MICROS_FRAME_HANDOFF_NONE) {
+    if (target == FRAME_HANDOFF_NONE) {
         return true;
     }
-    if (owner.kind == MICROS_FRAME_OWNER_PROCESS_USER) {
+    if (owner.kind == FRAME_OWNER_PROCESS_USER) {
         return (
-            target == MICROS_FRAME_HANDOFF_VM_WIRED
-            || target == MICROS_FRAME_HANDOFF_VM_TRANSFERABLE
+            target == FRAME_HANDOFF_VM_WIRED
+            || target == FRAME_HANDOFF_VM_TRANSFERABLE
         );
     }
     return (
-        owner.kind == MICROS_FRAME_OWNER_KERNEL_RETAINED
-        && target == MICROS_FRAME_HANDOFF_VM_TRANSFERABLE
+        owner.kind == FRAME_OWNER_KERNEL_RETAINED
+        && target == FRAME_HANDOFF_VM_TRANSFERABLE
     );
 }
 
-static enum micros_frame_ownership_error
+static enum frame_ownership_error
 model_prepare_wired_set_error(
-    const struct micros_frame_owner *model_owners,
+    const struct frame_owner *model_owners,
     const uint8_t *model_targets,
-    enum micros_frame_ownership_phase model_phase,
+    enum frame_ownership_phase model_phase,
     size_t frame_count,
     const uint64_t *selected_bitmap
 )
 {
     size_t index;
 
-    if (model_phase == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
+    if (model_phase == FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        return FRAME_OWNERSHIP_ERROR_PHASE;
     }
     for (
         index = frame_count;
-        index < MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES;
+        index < FRAME_ALLOCATOR_MAX_MANAGED_FRAMES;
         ++index
     ) {
         if ((
             selected_bitmap[index / 64]
             & (UINT64_C(1) << (index % 64))
         ) != 0) {
-            return MICROS_FRAME_OWNERSHIP_ERROR_UNMANAGED;
+            return FRAME_OWNERSHIP_ERROR_UNMANAGED;
         }
     }
     for (index = 0; index < frame_count; ++index) {
@@ -150,31 +150,31 @@ model_prepare_wired_set_error(
         }
         if (
             model_owners[index].kind
-                == MICROS_FRAME_OWNER_PROCESS_USER
+                == FRAME_OWNER_PROCESS_USER
         ) {
             if (
                 model_targets[index]
-                    != MICROS_FRAME_HANDOFF_NONE
+                    != FRAME_HANDOFF_NONE
             ) {
-                return MICROS_FRAME_OWNERSHIP_ERROR_TRANSITION;
+                return FRAME_OWNERSHIP_ERROR_TRANSITION;
             }
         } else {
             return model_owner_is_free(model_owners[index])
-                ? MICROS_FRAME_OWNERSHIP_ERROR_NOT_ALLOCATED
-                : MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+                ? FRAME_OWNERSHIP_ERROR_NOT_ALLOCATED
+                : FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
         }
     }
     for (index = 0; index < frame_count; ++index) {
-        if (model_owners[index].kind == MICROS_FRAME_OWNER_PROCESS_USER
+        if (model_owners[index].kind == FRAME_OWNER_PROCESS_USER
             && (selected_bitmap[index / 64] & (UINT64_C(1) << (index % 64))) == 0) {
-            return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+            return FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
         }
     }
-    return MICROS_FRAME_OWNERSHIP_OK;
+    return FRAME_OWNERSHIP_OK;
 }
 
 static void model_apply_wired_set(
-    const struct micros_frame_owner *model_owners,
+    const struct frame_owner *model_owners,
     uint8_t *model_targets,
     size_t frame_count
 )
@@ -184,16 +184,16 @@ static void model_apply_wired_set(
     for (index = 0; index < frame_count; ++index) {
         if (
             model_owners[index].kind
-                == MICROS_FRAME_OWNER_PROCESS_USER
+                == FRAME_OWNER_PROCESS_USER
         ) {
             model_targets[index] =
-                MICROS_FRAME_HANDOFF_VM_WIRED;
+                FRAME_HANDOFF_VM_WIRED;
         }
     }
 }
 
 static bool model_handoff_is_ready(
-    const struct micros_frame_owner *model_owners,
+    const struct frame_owner *model_owners,
     const uint8_t *model_targets,
     size_t frame_count
 )
@@ -203,12 +203,12 @@ static bool model_handoff_is_ready(
     for (index = 0; index < frame_count; ++index) {
         if (
             model_owners[index].kind
-                == MICROS_FRAME_OWNER_KERNEL_TEMPORARY
+                == FRAME_OWNER_KERNEL_TEMPORARY
             || (
                 model_owners[index].kind
-                    == MICROS_FRAME_OWNER_PROCESS_USER
+                    == FRAME_OWNER_PROCESS_USER
                 && model_targets[index]
-                    == MICROS_FRAME_HANDOFF_NONE
+                    == FRAME_HANDOFF_NONE
             )
             || !model_plan_is_valid(
                 model_owners[index],
@@ -222,7 +222,7 @@ static bool model_handoff_is_ready(
 }
 
 static void model_apply_handoff(
-    struct micros_frame_owner *model_owners,
+    struct frame_owner *model_owners,
     uint8_t *model_targets,
     size_t frame_count
 )
@@ -232,18 +232,18 @@ static void model_apply_handoff(
     for (index = 0; index < frame_count; ++index) {
         if (
             model_targets[index]
-                == MICROS_FRAME_HANDOFF_VM_WIRED
+                == FRAME_HANDOFF_VM_WIRED
         ) {
-            model_owners[index].kind = MICROS_FRAME_OWNER_VM_WIRED;
+            model_owners[index].kind = FRAME_OWNER_VM_WIRED;
         } else if (
             model_targets[index]
-                == MICROS_FRAME_HANDOFF_VM_TRANSFERABLE
+                == FRAME_HANDOFF_VM_TRANSFERABLE
         ) {
             model_owners[index] = frame_ownership_test_raw_kernel_owner(
-                MICROS_FRAME_OWNER_VM_TRANSFERABLE
+                FRAME_OWNER_VM_TRANSFERABLE
             );
         }
-        model_targets[index] = MICROS_FRAME_HANDOFF_NONE;
+        model_targets[index] = FRAME_HANDOFF_NONE;
     }
 }
 
@@ -252,12 +252,12 @@ struct model_frame_order {
     uint32_t frame;
 };
 
-static bool model_owner_is_indexed(struct micros_frame_owner owner)
+static bool model_owner_is_indexed(struct frame_owner owner)
 {
-    return owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
-        || owner.kind == MICROS_FRAME_OWNER_PROCESS_USER
-        || owner.kind == MICROS_FRAME_OWNER_VM_WIRED
-        || owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN;
+    return owner.kind == FRAME_OWNER_PROCESS_PAGE_TABLE
+        || owner.kind == FRAME_OWNER_PROCESS_USER
+        || owner.kind == FRAME_OWNER_VM_WIRED
+        || owner.kind == FRAME_OWNER_VM_HIDDEN;
 }
 
 static int compare_model_ordinals(const void *left, const void *right)
@@ -270,7 +270,7 @@ static int compare_model_ordinals(const void *left, const void *right)
 
 static bool compare_model_index(
     struct frame_ownership_test_context *context,
-    const struct micros_frame_owner *owners,
+    const struct frame_owner *owners,
     size_t frame_count,
     size_t step,
     uint32_t seed
@@ -285,8 +285,8 @@ static bool compare_model_index(
     memset(context->model_links, 0, frame_count * sizeof(context->model_links[0]));
     memset(context->model_process_frames, 0, sizeof(context->model_process_frames));
     for (index = 0; index < frame_count; ++index) {
-        struct micros_frame_owner before = context->model_previous_owners[index];
-        struct micros_frame_owner owner = owners[index];
+        struct frame_owner before = context->model_previous_owners[index];
+        struct frame_owner owner = owners[index];
 
         if (!model_owner_is_indexed(owner)) {
             context->model_ordinals[index] = 0;
@@ -323,15 +323,15 @@ static bool compare_model_index(
 
 static bool compare_model(
     struct frame_ownership_test_context *context,
-    const struct micros_frame_owner *model_owners,
+    const struct frame_owner *model_owners,
     const uint8_t *model_targets,
-    enum micros_frame_ownership_phase model_phase,
+    enum frame_ownership_phase model_phase,
     size_t frame_count,
     size_t step,
     uint32_t seed
 )
 {
-    uint64_t counts[MICROS_FRAME_OWNER_KIND_COUNT] = {0};
+    uint64_t counts[FRAME_OWNER_KIND_COUNT] = {0};
     uint64_t owned = 0;
     size_t index;
 
@@ -360,14 +360,14 @@ static bool compare_model(
             || allocated == model_owner_is_free(model_owners[index])
             || (
                 model_phase
-                    == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+                    == FRAME_OWNERSHIP_PHASE_HANDED_OFF
                 && (
                     model_targets[index]
-                        != MICROS_FRAME_HANDOFF_NONE
+                        != FRAME_HANDOFF_NONE
                     || model_owners[index].kind
-                        == MICROS_FRAME_OWNER_KERNEL_TEMPORARY
+                        == FRAME_OWNER_KERNEL_TEMPORARY
                     || model_owners[index].kind
-                        == MICROS_FRAME_OWNER_PROCESS_USER
+                        == FRAME_OWNER_PROCESS_USER
                 )
             )
         ) {
@@ -397,8 +397,8 @@ static bool compare_model(
         );
         return false;
     }
-    for (index = 0; index < MICROS_FRAME_OWNER_KIND_COUNT; ++index) {
-        uint64_t expected = index == MICROS_FRAME_OWNER_FREE
+    for (index = 0; index < FRAME_OWNER_KIND_COUNT; ++index) {
+        uint64_t expected = index == FRAME_OWNER_FREE
             ? 0
             : counts[index];
 
@@ -421,8 +421,8 @@ static bool compare_model(
             step % MODEL_FULL_VALIDATION_INTERVAL == 0
             || step + 1 == MODEL_STEPS
         )
-        && micros_frame_ownership_validate(&context->ownership)
-            != MICROS_FRAME_OWNERSHIP_OK
+        && frame_ownership_validate(&context->ownership)
+            != FRAME_OWNERSHIP_OK
     ) {
         fprintf(
             stderr,
@@ -436,9 +436,9 @@ static bool compare_model(
 }
 
 struct ownership_reference_model {
-    struct micros_frame_owner owners[TEST_FRAME_COUNT];
+    struct frame_owner owners[TEST_FRAME_COUNT];
     uint8_t targets[TEST_FRAME_COUNT];
-    enum micros_frame_ownership_phase phase;
+    enum frame_ownership_phase phase;
 };
 
 static bool force_model_handoff_not_ready(
@@ -447,8 +447,8 @@ static bool force_model_handoff_not_ready(
     size_t frame_count
 )
 {
-    const struct micros_frame_owner temporary = frame_ownership_test_raw_kernel_owner(
-        MICROS_FRAME_OWNER_KERNEL_TEMPORARY
+    const struct frame_owner temporary = frame_ownership_test_raw_kernel_owner(
+        FRAME_OWNER_KERNEL_TEMPORARY
     );
     size_t index;
 
@@ -464,31 +464,31 @@ static bool force_model_handoff_not_ready(
         }
         if (free_index == frame_count) {
             if (
-                micros_frame_ownership_release(
+                frame_ownership_release(
                     &context->ownership,
                     model->owners[0],
                     TEST_BASE
-                ) != MICROS_FRAME_OWNERSHIP_OK
+                ) != FRAME_OWNERSHIP_OK
             ) {
                 return false;
             }
             memset(&model->owners[0], 0, sizeof(model->owners[0]));
-            model->targets[0] = MICROS_FRAME_HANDOFF_NONE;
+            model->targets[0] = FRAME_HANDOFF_NONE;
             free_index = 0;
         }
         if (
-            micros_frame_ownership_allocate(
+            frame_ownership_allocate(
                 &context->ownership,
                 temporary,
                 &physical_address
-            ) != MICROS_FRAME_OWNERSHIP_OK
+            ) != FRAME_OWNERSHIP_OK
             || physical_address
-                != TEST_BASE + (free_index * MICROS_FRAME_SIZE)
+                != TEST_BASE + (free_index * FRAME_SIZE)
         ) {
             return false;
         }
         model->owners[free_index] = temporary;
-        model->targets[free_index] = MICROS_FRAME_HANDOFF_NONE;
+        model->targets[free_index] = FRAME_HANDOFF_NONE;
     }
     return true;
 }
@@ -503,8 +503,8 @@ static bool failed_model_handoff_is_atomic(
 {
     frame_ownership_test_snapshot(context);
     if (
-        micros_frame_ownership_complete_handoff(&context->ownership)
-            != MICROS_FRAME_OWNERSHIP_ERROR_TRANSITION
+        frame_ownership_complete_handoff(&context->ownership)
+            != FRAME_OWNERSHIP_ERROR_TRANSITION
         || !frame_ownership_test_snapshot_matches(context)
         || !compare_model(
             context,
@@ -532,14 +532,14 @@ static bool prepare_model_handoff(
     for (index = 0; index < frame_count; ++index) {
         if (
             model->owners[index].kind
-                == MICROS_FRAME_OWNER_KERNEL_TEMPORARY
+                == FRAME_OWNER_KERNEL_TEMPORARY
         ) {
             if (
-                micros_frame_ownership_release(
+                frame_ownership_release(
                     &context->ownership,
                     model->owners[index],
-                    TEST_BASE + (index * MICROS_FRAME_SIZE)
-                ) != MICROS_FRAME_OWNERSHIP_OK
+                    TEST_BASE + (index * FRAME_SIZE)
+                ) != FRAME_OWNERSHIP_OK
             ) {
                 return false;
             }
@@ -548,24 +548,24 @@ static bool prepare_model_handoff(
                 0,
                 sizeof(model->owners[index])
             );
-            model->targets[index] = MICROS_FRAME_HANDOFF_NONE;
+            model->targets[index] = FRAME_HANDOFF_NONE;
         } else if (
             model->owners[index].kind
-                == MICROS_FRAME_OWNER_PROCESS_USER
-            && model->targets[index] == MICROS_FRAME_HANDOFF_NONE
+                == FRAME_OWNER_PROCESS_USER
+            && model->targets[index] == FRAME_HANDOFF_NONE
         ) {
-            enum micros_frame_handoff_target target =
+            enum frame_handoff_target target =
                 index % 2 == 0
-                ? MICROS_FRAME_HANDOFF_VM_WIRED
-                : MICROS_FRAME_HANDOFF_VM_TRANSFERABLE;
+                ? FRAME_HANDOFF_VM_WIRED
+                : FRAME_HANDOFF_VM_TRANSFERABLE;
 
             if (
-                micros_frame_ownership_prepare_handoff(
+                frame_ownership_prepare_handoff(
                     &context->ownership,
-                    TEST_BASE + (index * MICROS_FRAME_SIZE),
+                    TEST_BASE + (index * FRAME_SIZE),
                     model->owners[index],
                     target
-                ) != MICROS_FRAME_OWNERSHIP_OK
+                ) != FRAME_OWNERSHIP_OK
             ) {
                 return false;
             }
@@ -585,7 +585,7 @@ static bool transition_model_to_handed_off(
 {
     if (
         model == NULL
-        || model->phase != MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+        || model->phase != FRAME_OWNERSHIP_PHASE_BOOTSTRAP
         || !force_model_handoff_not_ready(context, model, frame_count)
         || !failed_model_handoff_is_atomic(
             context,
@@ -604,13 +604,13 @@ static bool transition_model_to_handed_off(
             model->targets,
             frame_count
         )
-        || micros_frame_ownership_complete_handoff(&context->ownership)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_complete_handoff(&context->ownership)
+            != FRAME_OWNERSHIP_OK
     ) {
         return false;
     }
     model_apply_handoff(model->owners, model->targets, frame_count);
-    model->phase = MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF;
+    model->phase = FRAME_OWNERSHIP_PHASE_HANDED_OFF;
     return compare_model(
         context,
         model->owners,
@@ -623,23 +623,23 @@ static bool transition_model_to_handed_off(
 }
 
 static uint32_t select_model_operation(
-    enum micros_frame_ownership_phase phase,
+    enum frame_ownership_phase phase,
     uint32_t value
 )
 {
     uint32_t operation = value % (
-        phase == MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP ? 7U : 8U
+        phase == FRAME_OWNERSHIP_PHASE_BOOTSTRAP ? 7U : 8U
     );
 
     if (
-        phase == MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+        phase == FRAME_OWNERSHIP_PHASE_BOOTSTRAP
         && operation == 4
         && ((value >> 24) & 7U) != 0
     ) {
         return 5;
     }
     if (
-        phase == MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+        phase == FRAME_OWNERSHIP_PHASE_BOOTSTRAP
         && operation == 6
         && ((value >> 24) & 31U) != 0
     ) {
@@ -656,11 +656,11 @@ static bool run_model_allocation(
     size_t step
 )
 {
-    struct micros_frame_owner owner =
+    struct frame_owner owner =
         model_owner_from_selector(value >> 8);
     uint64_t output = UINT64_C(0xdeadbeefdeadbeef);
     size_t expected_index = TEST_FRAME_COUNT;
-    enum micros_frame_ownership_error expected_error;
+    enum frame_ownership_error expected_error;
     size_t index;
 
     for (index = 0; index < TEST_FRAME_COUNT; ++index) {
@@ -669,15 +669,15 @@ static bool run_model_allocation(
             break;
         }
     }
-    if (model->phase == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
-        expected_error = MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
+    if (model->phase == FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        expected_error = FRAME_OWNERSHIP_ERROR_PHASE;
     } else {
         expected_error = expected_index == TEST_FRAME_COUNT
-            ? MICROS_FRAME_OWNERSHIP_ERROR_EXHAUSTED
-            : MICROS_FRAME_OWNERSHIP_OK;
+            ? FRAME_OWNERSHIP_ERROR_EXHAUSTED
+            : FRAME_OWNERSHIP_OK;
     }
     if (
-        micros_frame_ownership_allocate(
+        frame_ownership_allocate(
             &context->ownership,
             owner,
             &output
@@ -691,10 +691,10 @@ static bool run_model_allocation(
         );
         return false;
     }
-    if (expected_error == MICROS_FRAME_OWNERSHIP_OK) {
+    if (expected_error == FRAME_OWNERSHIP_OK) {
         if (
             output
-            != TEST_BASE + (expected_index * MICROS_FRAME_SIZE)
+            != TEST_BASE + (expected_index * FRAME_SIZE)
         ) {
             fprintf(
                 stderr,
@@ -705,7 +705,7 @@ static bool run_model_allocation(
             return false;
         }
         model->owners[expected_index] = owner;
-        model->targets[expected_index] = MICROS_FRAME_HANDOFF_NONE;
+        model->targets[expected_index] = FRAME_HANDOFF_NONE;
     } else if (output != UINT64_C(0xdeadbeefdeadbeef)) {
         return false;
     }
@@ -721,25 +721,25 @@ static bool run_model_release(
 )
 {
     size_t index = (value >> 8) % TEST_FRAME_COUNT;
-    struct micros_frame_owner expected = model->owners[index];
+    struct frame_owner expected = model->owners[index];
     bool use_wrong = ((value >> 16) & 1U) != 0;
-    enum micros_frame_ownership_error expected_error;
+    enum frame_ownership_error expected_error;
 
-    if (model->phase == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
-        expected_error = MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
+    if (model->phase == FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        expected_error = FRAME_OWNERSHIP_ERROR_PHASE;
     } else if (model_owner_is_free(expected)) {
-        expected_error = MICROS_FRAME_OWNERSHIP_ERROR_NOT_ALLOCATED;
+        expected_error = FRAME_OWNERSHIP_ERROR_NOT_ALLOCATED;
     } else if (use_wrong) {
         expected = model_different_valid_owner(expected);
-        expected_error = MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+        expected_error = FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
     } else {
-        expected_error = MICROS_FRAME_OWNERSHIP_OK;
+        expected_error = FRAME_OWNERSHIP_OK;
     }
     if (
-        micros_frame_ownership_release(
+        frame_ownership_release(
             &context->ownership,
             expected,
-            TEST_BASE + (index * MICROS_FRAME_SIZE)
+            TEST_BASE + (index * FRAME_SIZE)
         ) != expected_error
     ) {
         fprintf(
@@ -750,9 +750,9 @@ static bool run_model_release(
         );
         return false;
     }
-    if (expected_error == MICROS_FRAME_OWNERSHIP_OK) {
+    if (expected_error == FRAME_OWNERSHIP_OK) {
         memset(&model->owners[index], 0, sizeof(model->owners[index]));
-        model->targets[index] = MICROS_FRAME_HANDOFF_NONE;
+        model->targets[index] = FRAME_HANDOFF_NONE;
     }
     return true;
 }
@@ -766,16 +766,16 @@ static bool run_model_lookup(
 )
 {
     size_t index = (value >> 8) % TEST_FRAME_COUNT;
-    struct micros_frame_owner output =
+    struct frame_owner output =
         frame_ownership_test_raw_kernel_owner(
-            MICROS_FRAME_OWNER_KERNEL_PAGE_TABLE
+            FRAME_OWNER_KERNEL_PAGE_TABLE
         );
 
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_OK,
-        micros_frame_ownership_lookup(
+        FRAME_OWNERSHIP_OK,
+        frame_ownership_lookup(
             &context->ownership,
-            TEST_BASE + (index * MICROS_FRAME_SIZE),
+            TEST_BASE + (index * FRAME_SIZE),
             &output
         )
     );
@@ -800,30 +800,30 @@ static bool run_model_handoff_plan(
 )
 {
     size_t index = (value >> 8) % TEST_FRAME_COUNT;
-    struct micros_frame_owner expected = model->owners[index];
+    struct frame_owner expected = model->owners[index];
     bool use_wrong = ((value >> 20) & 1U) != 0;
-    enum micros_frame_handoff_target target =
-        (enum micros_frame_handoff_target)(
-            (value >> 16) % MICROS_FRAME_HANDOFF_TARGET_COUNT
+    enum frame_handoff_target target =
+        (enum frame_handoff_target)(
+            (value >> 16) % FRAME_HANDOFF_TARGET_COUNT
         );
-    enum micros_frame_ownership_error expected_error;
+    enum frame_ownership_error expected_error;
 
-    if (model->phase == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
-        expected_error = MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
+    if (model->phase == FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        expected_error = FRAME_OWNERSHIP_ERROR_PHASE;
     } else if (model_owner_is_free(expected)) {
-        expected_error = MICROS_FRAME_OWNERSHIP_ERROR_NOT_ALLOCATED;
+        expected_error = FRAME_OWNERSHIP_ERROR_NOT_ALLOCATED;
     } else if (use_wrong) {
         expected = model_different_valid_owner(expected);
-        expected_error = MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+        expected_error = FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
     } else if (model_plan_is_valid(expected, target)) {
-        expected_error = MICROS_FRAME_OWNERSHIP_OK;
+        expected_error = FRAME_OWNERSHIP_OK;
     } else {
-        expected_error = MICROS_FRAME_OWNERSHIP_ERROR_TRANSITION;
+        expected_error = FRAME_OWNERSHIP_ERROR_TRANSITION;
     }
     if (
-        micros_frame_ownership_prepare_handoff(
+        frame_ownership_prepare_handoff(
             &context->ownership,
-            TEST_BASE + (index * MICROS_FRAME_SIZE),
+            TEST_BASE + (index * FRAME_SIZE),
             expected,
             target
         ) != expected_error
@@ -836,13 +836,13 @@ static bool run_model_handoff_plan(
         );
         return false;
     }
-    if (expected_error == MICROS_FRAME_OWNERSHIP_OK) {
+    if (expected_error == FRAME_OWNERSHIP_OK) {
         model->targets[index] = (uint8_t)target;
     }
     return true;
 }
 
-static enum micros_frame_ownership_error
+static enum frame_ownership_error
 expected_model_release_set_error(
     const struct frame_ownership_test_context *context,
     const struct ownership_reference_model *model,
@@ -851,11 +851,11 @@ expected_model_release_set_error(
 {
     size_t index;
 
-    if (model->phase == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_PHASE;
+    if (model->phase == FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        return FRAME_OWNERSHIP_ERROR_PHASE;
     }
     for (index = 0; index < TEST_FRAME_COUNT; ++index) {
-        struct micros_frame_owner owner = model->owners[index];
+        struct frame_owner owner = model->owners[index];
 
         if (
             (
@@ -866,20 +866,20 @@ expected_model_release_set_error(
             continue;
         }
         if (model_owner_is_free(owner)) {
-            return MICROS_FRAME_OWNERSHIP_ERROR_NOT_ALLOCATED;
+            return FRAME_OWNERSHIP_ERROR_NOT_ALLOCATED;
         }
         if (
             (
-                owner.kind != MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
-                && owner.kind != MICROS_FRAME_OWNER_PROCESS_USER
+                owner.kind != FRAME_OWNER_PROCESS_PAGE_TABLE
+                && owner.kind != FRAME_OWNER_PROCESS_USER
             )
             || owner.slot != process.slot
             || owner.generation != process.generation
         ) {
-            return MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+            return FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
         }
     }
-    return MICROS_FRAME_OWNERSHIP_OK;
+    return FRAME_OWNERSHIP_OK;
 }
 
 static void apply_model_release_set(
@@ -897,7 +897,7 @@ static void apply_model_release_set(
             ) != 0
         ) {
             memset(&model->owners[index], 0, sizeof(model->owners[index]));
-            model->targets[index] = MICROS_FRAME_HANDOFF_NONE;
+            model->targets[index] = FRAME_HANDOFF_NONE;
         }
     }
 }
@@ -915,7 +915,7 @@ static bool run_model_release_set(
             ? (struct micros_process_handle){1, 2}
             : (struct micros_process_handle){2, 3}
     );
-    enum micros_frame_ownership_error expected_error;
+    enum frame_ownership_error expected_error;
     size_t selection;
 
     if (((value >> 9) & 1U) != 0) {
@@ -937,7 +937,7 @@ static bool run_model_release_set(
         process
     );
     if (
-        micros_frame_ownership_release_process_set(
+        frame_ownership_release_process_set(
             &context->ownership,
             process,
             frame_ownership_test_selection_input(context)
@@ -951,7 +951,7 @@ static bool run_model_release_set(
         );
         return false;
     }
-    if (expected_error == MICROS_FRAME_OWNERSHIP_OK) {
+    if (expected_error == FRAME_OWNERSHIP_OK) {
         apply_model_release_set(context, model);
     }
     return true;
@@ -974,14 +974,14 @@ static bool run_model_process_count(
     size_t index;
 
     for (index = 0; index < TEST_FRAME_COUNT; ++index) {
-        struct micros_frame_owner owner = model->owners[index];
+        struct frame_owner owner = model->owners[index];
 
         if (
             (
-                owner.kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
-                || owner.kind == MICROS_FRAME_OWNER_PROCESS_USER
-                || owner.kind == MICROS_FRAME_OWNER_VM_WIRED
-                || owner.kind == MICROS_FRAME_OWNER_VM_HIDDEN
+                owner.kind == FRAME_OWNER_PROCESS_PAGE_TABLE
+                || owner.kind == FRAME_OWNER_PROCESS_USER
+                || owner.kind == FRAME_OWNER_VM_WIRED
+                || owner.kind == FRAME_OWNER_VM_HIDDEN
             )
             && owner.slot == process.slot
             && owner.generation == process.generation
@@ -990,8 +990,8 @@ static bool run_model_process_count(
         }
     }
     EXPECT_ERROR(
-        MICROS_FRAME_OWNERSHIP_OK,
-        micros_frame_ownership_count_process(
+        FRAME_OWNERSHIP_OK,
+        frame_ownership_count_process(
             &context->ownership,
             process,
             &actual_count
@@ -1017,7 +1017,7 @@ static bool run_model_wired_set(
     size_t step
 )
 {
-    enum micros_frame_ownership_error expected_error;
+    enum frame_ownership_error expected_error;
     size_t mutation_index =
         (value >> 8) % (TEST_FRAME_COUNT + 1);
     size_t index;
@@ -1026,7 +1026,7 @@ static bool run_model_wired_set(
     for (index = 0; index < TEST_FRAME_COUNT; ++index) {
         if (
             model->owners[index].kind
-                == MICROS_FRAME_OWNER_PROCESS_USER
+                == FRAME_OWNER_PROCESS_USER
         ) {
             frame_ownership_test_select_release_index(context, index);
         }
@@ -1043,7 +1043,7 @@ static bool run_model_wired_set(
         context->release_bitmap
     );
     if (
-        micros_frame_ownership_prepare_wired_process_user_set(
+        frame_ownership_prepare_wired_process_user_set(
             &context->ownership,
             frame_ownership_test_selection_input(context)
         ) != expected_error
@@ -1056,7 +1056,7 @@ static bool run_model_wired_set(
         );
         return false;
     }
-    if (expected_error == MICROS_FRAME_OWNERSHIP_OK) {
+    if (expected_error == FRAME_OWNERSHIP_OK) {
         model_apply_wired_set(
             model->owners,
             model->targets,
@@ -1073,21 +1073,21 @@ static bool run_model_handoff_completion(
     size_t step
 )
 {
-    enum micros_frame_ownership_error expected_error =
-        model->phase == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
-        ? MICROS_FRAME_OWNERSHIP_ERROR_PHASE
+    enum frame_ownership_error expected_error =
+        model->phase == FRAME_OWNERSHIP_PHASE_HANDED_OFF
+        ? FRAME_OWNERSHIP_ERROR_PHASE
         : (
             model_handoff_is_ready(
                 model->owners,
                 model->targets,
                 TEST_FRAME_COUNT
             )
-            ? MICROS_FRAME_OWNERSHIP_OK
-            : MICROS_FRAME_OWNERSHIP_ERROR_TRANSITION
+            ? FRAME_OWNERSHIP_OK
+            : FRAME_OWNERSHIP_ERROR_TRANSITION
         );
 
     if (
-        micros_frame_ownership_complete_handoff(&context->ownership)
+        frame_ownership_complete_handoff(&context->ownership)
             != expected_error
     ) {
         fprintf(
@@ -1098,13 +1098,13 @@ static bool run_model_handoff_completion(
         );
         return false;
     }
-    if (expected_error == MICROS_FRAME_OWNERSHIP_OK) {
+    if (expected_error == FRAME_OWNERSHIP_OK) {
         model_apply_handoff(
             model->owners,
             model->targets,
             TEST_FRAME_COUNT
         );
-        model->phase = MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF;
+        model->phase = FRAME_OWNERSHIP_PHASE_HANDED_OFF;
     }
     return true;
 }
@@ -1144,7 +1144,7 @@ bool frame_ownership_test_matches_seeded_reference_model(
 {
     const uint32_t seed = UINT32_C(0x20f0a11c);
     struct ownership_reference_model model = {
-        .phase = MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP,
+        .phase = FRAME_OWNERSHIP_PHASE_BOOTSTRAP,
     };
     uint32_t random_state = seed;
     size_t step;

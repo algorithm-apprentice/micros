@@ -43,10 +43,10 @@ static bool initialize_trusted_ipc_authority_and_runtime(
             .notify_targets = UINT32_C(1) << IPC_TEST_CLIENT_PROFILE,
         },
     };
-    state->objects = micros_kernel_object_runtime_test_registry();
-    state->ledger = micros_frame_ownership_runtime_ledger();
-    state->boot_hart = micros_kernel_object_runtime_boot_hart();
-    state->hart = micros_kernel_object_runtime_boot_hart_handle();
+    state->objects = kernel_object_runtime_test_registry();
+    state->ledger = frame_ownership_runtime_ledger();
+    state->boot_hart = kernel_object_runtime_boot_hart();
+    state->hart = kernel_object_runtime_boot_hart_handle();
     if (state->objects == NULL || state->boot_hart == NULL || state->ledger == NULL) {
         return false;
     }
@@ -90,7 +90,7 @@ static bool prepare_trusted_ipc_processes(
     for (state->index = 0; state->index < IPC_TEST_PROCESS_COUNT; ++state->index) {
         if (
             micros_process_create(state->objects, &state->processes[state->index])
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || micros_user_address_space_create(state->processes[state->index])
                 != MICROS_USER_ADDRESS_SPACE_OK
             || micros_endpoint_reserve(
@@ -103,7 +103,7 @@ static bool prepare_trusted_ipc_processes(
                 state->objects,
                 state->processes[state->index],
                 &state->threads[state->index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_endpoint_install_profile(
                 fixture->registry,
                 state->objects,
@@ -144,7 +144,7 @@ static bool prepare_trusted_ipc_execution(
                 stack_bottom,
                 stack_top,
                 &context
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_thread_scheduler_admit(
                 state->objects,
                 state->hart,
@@ -152,11 +152,11 @@ static bool prepare_trusted_ipc_execution(
                 MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
                 100,
                 true
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_thread_scheduler_hold(
                 state->objects,
                 state->threads[state->index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return false;
         }

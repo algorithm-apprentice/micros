@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_IPC_FILTER_RUNTIME_H
-#define MICROS_KERNEL_IPC_FILTER_RUNTIME_H
+#ifndef KERNEL_IPC_FILTER_RUNTIME_H
+#define KERNEL_IPC_FILTER_RUNTIME_H
 
 #include <stdbool.h>
 #include <stdint.h>

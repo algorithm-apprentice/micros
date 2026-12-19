@@ -12,7 +12,7 @@ static uint32_t read_u32(const uint8_t *bytes)
         | (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
 }
 
-enum micros_diagnostic_test_transfer_result micros_diagnostic_test_tty_transfer(
+enum diagnostic_test_transfer_result diagnostic_test_tty_transfer(
     struct micros_tty_diagnostic *diagnostic
 )
 {
@@ -27,7 +27,7 @@ enum micros_diagnostic_test_transfer_result micros_diagnostic_test_tty_transfer(
         || diagnostic->length != 0 || diagnostic->offset != 0 || diagnostic->pending
         || (uintptr_t)diagnostic->snapshot % 4096 != 0
     ) {
-        return MICROS_DIAGNOSTIC_TEST_TRANSFER_FAILED;
+        return DIAGNOSTIC_TEST_TRANSFER_FAILED;
     }
     previous = diagnostic->previous;
     for (index = 0; index < 10016; ++index) {
@@ -38,18 +38,18 @@ enum micros_diagnostic_test_transfer_result micros_diagnostic_test_tty_transfer(
         diagnostic->previous != previous || diagnostic->length != 0 || diagnostic->offset != 0
         || diagnostic->pending || !diagnostic->initialized
     ) {
-        return MICROS_DIAGNOSTIC_TEST_TRANSFER_FAILED;
+        return DIAGNOSTIC_TEST_TRANSFER_FAILED;
     }
     if (result == MICROS_SYSCALL_ABI_STATE) {
         for (index = 0; index < 10016; ++index) {
             if (diagnostic->snapshot[index] != UINT8_C(0xa5)) {
-                return MICROS_DIAGNOSTIC_TEST_TRANSFER_FAILED;
+                return DIAGNOSTIC_TEST_TRANSFER_FAILED;
             }
         }
-        return MICROS_DIAGNOSTIC_TEST_TRANSFER_DEFERRED;
+        return DIAGNOSTIC_TEST_TRANSFER_DEFERRED;
     }
     if (result != 0) {
-        return MICROS_DIAGNOSTIC_TEST_TRANSFER_FAILED;
+        return DIAGNOSTIC_TEST_TRANSFER_FAILED;
     }
     next = read_u32(diagnostic->snapshot + 4);
     if (
@@ -58,21 +58,21 @@ enum micros_diagnostic_test_transfer_result micros_diagnostic_test_tty_transfer(
         || read_u32(diagnostic->snapshot + 8) != 8193
         || read_u32(diagnostic->snapshot + 12) != 0
     ) {
-        return MICROS_DIAGNOSTIC_TEST_TRANSFER_FAILED;
+        return DIAGNOSTIC_TEST_TRANSFER_FAILED;
     }
     for (index = 0; index < 8193; ++index) {
         if (diagnostic->snapshot[16 + index] != (uint8_t)(1 + index % 251)) {
-            return MICROS_DIAGNOSTIC_TEST_TRANSFER_FAILED;
+            return DIAGNOSTIC_TEST_TRANSFER_FAILED;
         }
     }
     for (index = 16 + 8193; index < 10016; ++index) {
         if (diagnostic->snapshot[index] != UINT8_C(0xa5)) {
-            return MICROS_DIAGNOSTIC_TEST_TRANSFER_FAILED;
+            return DIAGNOSTIC_TEST_TRANSFER_FAILED;
         }
     }
     diagnostic->previous = next;
     diagnostic->length = 8193;
     diagnostic->offset = 8193;
     diagnostic->pending = false;
-    return MICROS_DIAGNOSTIC_TEST_TRANSFER_COMPLETE;
+    return DIAGNOSTIC_TEST_TRANSFER_COMPLETE;
 }

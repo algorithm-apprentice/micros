@@ -251,19 +251,19 @@ void vfs_blk_probe_virtio_disks(struct micros_vfs_state *state, const struct mic
         if (!io->blk_info(io->context, idx, &info)) {
             break;
         }
-        if (info.version != MICROS_PLATFORM_BLK_INFO_VERSION
+        if (info.version != PLATFORM_BLK_INFO_VERSION
             || info.sector_size != BLK_SECTOR_SIZE
             || info.capacity_sectors == 0U) {
             continue;
         }
         struct vfs_vdisk_dev *vd = &state->vdisks[idx];
-        uint8_t base_letter = (info.flags & MICROS_PLATFORM_BLK_FLAG_PRIMARY_PRESENT) != 0U
+        uint8_t base_letter = (info.flags & PLATFORM_BLK_FLAG_PRIMARY_PRESENT) != 0U
             ? (uint8_t)'b'
             : (uint8_t)'a';
 
         vfs_zero_bytes(vd, sizeof(*vd));
         vd->in_use = 1U;
-        vd->readonly = (info.flags & MICROS_PLATFORM_BLK_FLAG_READ_ONLY) != 0U ? 1U : 0U;
+        vd->readonly = (info.flags & PLATFORM_BLK_FLAG_READ_ONLY) != 0U ? 1U : 0U;
         vd->name_letter = (uint8_t)(base_letter + idx);
         vd->device_index = idx;
         vd->slot_index = info.slot_index;

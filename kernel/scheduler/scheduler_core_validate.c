@@ -18,7 +18,7 @@ static void initialize_validation_witnesses(
     }
 }
 
-static enum micros_kernel_object_error validate_hart_accounting(
+static enum kernel_object_error validate_hart_accounting(
     const struct micros_kernel_objects *objects,
     const struct micros_hart *hart,
     struct micros_hart_handle hart_handle
@@ -28,7 +28,7 @@ static enum micros_kernel_object_error validate_hart_accounting(
         hart->accounting_owner
             > MICROS_SCHEDULER_ACCOUNTING_IDLE
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+        return KERNEL_OBJECT_ERROR_INVARIANT;
     }
     if (
         hart->accounting_owner
@@ -39,7 +39,7 @@ static enum micros_kernel_object_error validate_hart_accounting(
             || hart->idle_counter_ticks != 0
         )
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+        return KERNEL_OBJECT_ERROR_INVARIANT;
     }
     if (
         hart->accounting_owner
@@ -57,29 +57,29 @@ static enum micros_kernel_object_error validate_hart_accounting(
                 hart->current_thread.slot
             ].runtime_flags != 0
         ) {
-            return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+            return KERNEL_OBJECT_ERROR_INVARIANT;
         }
     } else if (!scheduler_core_thread_handle_is_null(hart->accounted_thread)) {
-        return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+        return KERNEL_OBJECT_ERROR_INVARIANT;
     }
     if (
         hart->accounting_owner
             == MICROS_SCHEDULER_ACCOUNTING_IDLE
         && !scheduler_core_thread_handle_is_null(hart->current_thread)
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+        return KERNEL_OBJECT_ERROR_INVARIANT;
     }
     if (
         hart->reschedule_pending
         && objects->registered_hart_count == 1
         && !scheduler_core_hart_has_assigned_thread(objects, hart_handle)
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+        return KERNEL_OBJECT_ERROR_INVARIANT;
     }
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-static enum micros_kernel_object_error validate_hart_queues(
+static enum kernel_object_error validate_hart_queues(
     const struct micros_kernel_objects *objects,
     const struct micros_hart *hart,
     struct micros_hart_handle hart_handle,
@@ -104,7 +104,7 @@ static enum micros_kernel_object_error validate_hart_queues(
             scheduler_core_thread_handle_is_null(cursor)
             != scheduler_core_thread_handle_is_null(hart->ready_tail[priority])
         ) {
-            return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+            return KERNEL_OBJECT_ERROR_INVARIANT;
         }
         while (!scheduler_core_thread_handle_is_null(cursor)) {
             const struct micros_thread *thread;
@@ -114,12 +114,12 @@ static enum micros_kernel_object_error validate_hart_queues(
                 || cursor.slot >= MICROS_THREAD_CAPACITY
                 || seen[cursor.slot]
             ) {
-                return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+                return KERNEL_OBJECT_ERROR_INVARIANT;
             }
             thread = &objects->threads[cursor.slot];
             if (
                 thread->slot_state
-                    != MICROS_KERNEL_OBJECT_SLOT_LIVE
+                    != KERNEL_OBJECT_SLOT_LIVE
                 || thread->generation != cursor.generation
                 || !thread->scheduler_assigned
                 || !scheduler_core_hart_handles_equal(
@@ -130,7 +130,7 @@ static enum micros_kernel_object_error validate_hart_queues(
                 || thread->runtime_flags != 0
                 || !thread->ready_linked
             ) {
-                return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+                return KERNEL_OBJECT_ERROR_INVARIANT;
             }
             seen[cursor.slot] = true;
             ++total_ready;
@@ -143,16 +143,16 @@ static enum micros_kernel_object_error validate_hart_queues(
                 hart->ready_tail[priority]
             )
         ) {
-            return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+            return KERNEL_OBJECT_ERROR_INVARIANT;
         }
     }
     if (hart->ready_count != total_ready) {
-        return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+        return KERNEL_OBJECT_ERROR_INVARIANT;
     }
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-static enum micros_kernel_object_error validate_current_binding(
+static enum kernel_object_error validate_current_binding(
     const struct micros_hart *hart,
     struct micros_hart_handle hart_handle,
     const struct micros_thread *thread,
@@ -161,7 +161,7 @@ static enum micros_kernel_object_error validate_current_binding(
 {
     if (
         thread->slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            != KERNEL_OBJECT_SLOT_LIVE
         || thread->generation
             != hart->current_thread.generation
         || !scheduler_core_hart_handles_equal(
@@ -174,7 +174,7 @@ static enum micros_kernel_object_error validate_current_binding(
         || hart->trap.primary_stack_top
             != thread->kernel_stack_top
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+        return KERNEL_OBJECT_ERROR_INVARIANT;
     }
     if (
         thread->runtime_flags == 0
@@ -188,31 +188,31 @@ static enum micros_kernel_object_error validate_current_binding(
             )
         )
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+        return KERNEL_OBJECT_ERROR_INVARIANT;
     }
     if (
         thread->runtime_flags != 0
         && seen[hart->current_thread.slot]
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+        return KERNEL_OBJECT_ERROR_INVARIANT;
     }
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-static enum micros_kernel_object_error validate_harts(
+static enum kernel_object_error validate_harts(
     const struct micros_kernel_objects *objects,
     bool *seen,
     bool *current_seen
 )
 {
     size_t hart_index;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
-    for (hart_index = 0; hart_index < MICROS_HART_CAPACITY; ++hart_index) {
+    for (hart_index = 0; hart_index < HART_CAPACITY; ++hart_index) {
         const struct micros_hart *hart = &objects->harts[hart_index];
         struct micros_hart_handle hart_handle;
 
-        if (hart->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+        if (hart->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
         }
         hart_handle = (struct micros_hart_handle){
@@ -220,11 +220,11 @@ static enum micros_kernel_object_error validate_harts(
             hart->generation,
         };
         error = validate_hart_accounting(objects, hart, hart_handle);
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             return error;
         }
         error = validate_hart_queues(objects, hart, hart_handle, seen);
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             return error;
         }
         if (!scheduler_core_thread_handle_is_null(hart->current_thread)) {
@@ -235,14 +235,14 @@ static enum micros_kernel_object_error validate_harts(
                     >= MICROS_THREAD_CAPACITY
                 || current_seen[hart->current_thread.slot]
             ) {
-                return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+                return KERNEL_OBJECT_ERROR_INVARIANT;
             }
             thread = &objects->threads[hart->current_thread.slot];
             if (!thread->scheduler_assigned) {
-                return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+                return KERNEL_OBJECT_ERROR_INVARIANT;
             }
             error = validate_current_binding(hart, hart_handle, thread, seen);
-            if (error != MICROS_KERNEL_OBJECT_OK) {
+            if (error != KERNEL_OBJECT_OK) {
                 return error;
             }
             current_seen[hart->current_thread.slot] = true;
@@ -255,13 +255,13 @@ static enum micros_kernel_object_error validate_harts(
                     != hart->idle_primary_stack_top
             )
         ) {
-            return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+            return KERNEL_OBJECT_ERROR_INVARIANT;
         }
     }
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-static enum micros_kernel_object_error validate_threads(
+static enum kernel_object_error validate_threads(
     const struct micros_kernel_objects *objects,
     const bool *seen,
     const bool *current_seen
@@ -278,7 +278,7 @@ static enum micros_kernel_object_error validate_threads(
             &objects->threads[thread_index];
         const struct micros_hart *assigned_hart;
 
-        if (thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+        if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
         }
         if (!thread->scheduler_assigned) {
@@ -295,7 +295,7 @@ static enum micros_kernel_object_error validate_threads(
                 || thread->ready_linked
                 || !scheduler_core_thread_handle_is_null(thread->ready_next)
             ) {
-                return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+                return KERNEL_OBJECT_ERROR_INVARIANT;
             }
             continue;
         }
@@ -306,11 +306,11 @@ static enum micros_kernel_object_error validate_threads(
             ) != 0
             || thread->scheduler_priority
                 >= MICROS_SCHEDULER_PRIORITY_COUNT
-            || micros_hart_resolve(
+            || hart_resolve(
                 objects,
                 thread->scheduler_hart,
                 &assigned_hart
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || !thread->context_attached
             || thread->quantum_counter_ticks == 0
             || thread->remaining_counter_ticks
@@ -329,31 +329,31 @@ static enum micros_kernel_object_error validate_threads(
                 && !current_seen[thread_index]
             )
         ) {
-            return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+            return KERNEL_OBJECT_ERROR_INVARIANT;
         }
     }
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-enum micros_kernel_object_error micros_scheduler_core_validate(
+enum kernel_object_error micros_scheduler_core_validate(
     const struct micros_kernel_objects *objects
 )
 {
     bool seen[MICROS_THREAD_CAPACITY];
     bool current_seen[MICROS_THREAD_CAPACITY];
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
     MICROS_TEST_WORK_HIT("ipc01-target-scheduler", MICROS_WORK_OWNER_KERNEL_SCHEDULER,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    error = micros_kernel_objects_validate_base(objects);
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    error = kernel_objects_validate_base(objects);
+    if (error != KERNEL_OBJECT_OK) {
         return error;
     }
     initialize_validation_witnesses(seen, current_seen);
     error = validate_harts(objects, seen, current_seen);
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return error;
     }
     return validate_threads(objects, seen, current_seen);

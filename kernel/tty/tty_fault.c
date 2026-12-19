@@ -65,7 +65,7 @@ void tty_owner_fault_record(void)
         return;
     }
     snapshot = state->handoff;
-    micros_panic_seize();
+    panic_seize();
     uart_write("MICROS_TTY_OWNER_FAULT service=");
     uart_write_hex64(state->service_id);
     uart_write(" process-slot=");

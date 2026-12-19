@@ -49,7 +49,7 @@ static enum pm_control_error validate_frozen_mapping(
             objects,
             state->reserved_process,
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -90,7 +90,7 @@ static bool prepare_environment_is_valid(
         pm_control_state_validate(state)
             == PM_CONTROL_OK
         && scheduler_core_preflight_registry(objects)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && endpoint_preflight_registry(registry) == MICROS_ENDPOINT_OK
         && vm_handoff_validate_selected(vm)
             == VM_HANDOFF_OK
@@ -114,13 +114,13 @@ static bool prepare_runtime_resources_are_valid(
         || objects->registered_hart_count == 0
         || objects->harts[
             MICROS_APPLICATION_SCHEDULER_HART
-        ].slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        ].slot_state != KERNEL_OBJECT_SLOT_LIVE
         || scheduler_core_preflight_hart(
             objects, (struct micros_hart_handle){
                 MICROS_APPLICATION_SCHEDULER_HART,
                 objects->harts[MICROS_APPLICATION_SCHEDULER_HART].generation
             }, &hart
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -144,17 +144,17 @@ static enum pm_control_error select_prepare_thread(
 
     for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
         const struct micros_thread *slot = &objects->threads[index];
-        enum micros_kernel_object_error generation_error;
+        enum kernel_object_error generation_error;
         uint32_t generation;
 
-        if (slot->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+        if (slot->slot_state == KERNEL_OBJECT_SLOT_LIVE) {
             if (slot->generation == 0) {
                 return PM_CONTROL_ERROR_INVARIANT;
             }
             continue;
         }
-        if ((slot->slot_state != MICROS_KERNEL_OBJECT_SLOT_FREE
-             && slot->slot_state != MICROS_KERNEL_OBJECT_SLOT_QUARANTINED)
+        if ((slot->slot_state != KERNEL_OBJECT_SLOT_FREE
+             && slot->slot_state != KERNEL_OBJECT_SLOT_QUARANTINED)
             || !kernel_object_thread_resources_are_clear(slot)) {
             return PM_CONTROL_ERROR_INVARIANT;
         }
@@ -162,13 +162,13 @@ static enum pm_control_error select_prepare_thread(
             slot->generation,
             &generation
         );
-        if (slot->slot_state == MICROS_KERNEL_OBJECT_SLOT_QUARANTINED) {
-            if (generation_error != MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED) {
+        if (slot->slot_state == KERNEL_OBJECT_SLOT_QUARANTINED) {
+            if (generation_error != KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED) {
                 return PM_CONTROL_ERROR_INVARIANT;
             }
             continue;
         }
-        if (generation_error != MICROS_KERNEL_OBJECT_OK) {
+        if (generation_error != KERNEL_OBJECT_OK) {
             return PM_CONTROL_ERROR_INVARIANT;
         }
         thread->slot = (uint16_t)index;
@@ -300,7 +300,7 @@ void pm_control_prepare_commit_prevalidated(
         &registry->endpoints[plan->process.slot];
 
     pm_control_clear_bytes(thread, sizeof(*thread));
-    thread->slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
+    thread->slot_state = KERNEL_OBJECT_SLOT_LIVE;
     thread->generation = plan->thread.generation;
     thread->owner = plan->process;
     thread->context_attached = true;
@@ -419,7 +419,7 @@ enum pm_control_error pm_control_prepare_fork_preflight(
         || pm_control_process_handles_equal(parent_ep->owner, state->process)
         || pm_control_process_handles_equal(parent_ep->owner, state->reserved_process)
         || micros_process_resolve(objects, parent_ep->owner, &parent_process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || parent_process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
         || parent_process->live_thread_count == 0
     ) {
@@ -433,7 +433,7 @@ enum pm_control_error pm_control_prepare_fork_preflight(
                 objects, parent_ep->owner, state->endpoint, PM_MESSAGE_FORK, &parent_thread_handle
             )
             || micros_thread_resolve(objects, parent_thread_handle, &parent_thread)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || !pm_control_process_handles_equal(parent_thread->owner, parent_ep->owner)
             || !parent_thread->context_attached
         ) {
@@ -513,7 +513,7 @@ pm_control_abort_prepared_preflight(
     struct pm_control_abort_prepared_plan candidate;
     enum pm_control_error shape_error;
     uint32_t unused_generation;
-    enum micros_kernel_object_error generation_error;
+    enum kernel_object_error generation_error;
 
     if (
         plan == NULL
@@ -551,9 +551,9 @@ pm_control_abort_prepared_preflight(
         &unused_generation
     );
     if (
-        generation_error != MICROS_KERNEL_OBJECT_OK
+        generation_error != KERNEL_OBJECT_OK
         && generation_error
-            != MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED
+            != KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -563,7 +563,7 @@ pm_control_abort_prepared_preflight(
     candidate.endpoint = state->prepared.endpoint;
     candidate.quarantine_thread =
         generation_error
-            == MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
+            == KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
     pm_control_copy_bytes(plan, &candidate, sizeof(candidate));
     return PM_CONTROL_OK;
 }
@@ -584,8 +584,8 @@ void pm_control_abort_prepared_commit_prevalidated(
 
     pm_control_clear_bytes(thread, sizeof(*thread));
     thread->slot_state = plan->quarantine_thread
-        ? MICROS_KERNEL_OBJECT_SLOT_QUARANTINED
-        : MICROS_KERNEL_OBJECT_SLOT_FREE;
+        ? KERNEL_OBJECT_SLOT_QUARANTINED
+        : KERNEL_OBJECT_SLOT_FREE;
     thread->generation = generation;
     --process->live_thread_count;
     --objects->live_thread_count;

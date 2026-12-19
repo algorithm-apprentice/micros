@@ -50,7 +50,7 @@ static bool console_event_state_is_clear(
             objects,
             state->controller_thread,
             &thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && endpoint->pending_kernel_events == 0
         && micros_thread_ipc_state_is_clear(thread)
     );
@@ -78,7 +78,7 @@ static bool kernel_notification_destination_is_clear(
             objects,
             thread_handle,
             &thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && !micros_ipc_thread_has_staged_kernel_notification(
             thread
         )
@@ -99,7 +99,7 @@ static enum micros_syscall_abi_result prepare_console_begin_identity(
 )
 {
     const struct micros_frame_ownership *ownership =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();
     const struct micros_tty_handoff_runtime_state *tty =
@@ -150,7 +150,7 @@ static enum micros_syscall_abi_result prepare_console_begin_identity(
         &state->manifest.entries[tty_binding->manifest_index];
     if (
         ownership->phase
-            != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            != FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
     ) {
         return MICROS_SYSCALL_ABI_STATE;
@@ -303,7 +303,7 @@ static void prepare_console_begin_notification(
 
     if (
         !uart_console_begin_preflight()
-        || !micros_plic_validate(MICROS_PLIC_DISABLED)
+        || !plic_validate(PLIC_DISABLED)
         || !kernel_notification_destination_is_clear(
             registry,
             context->objects,
@@ -323,7 +323,7 @@ static void prepare_console_begin_notification(
         registry,
         context->objects,
         vm_binding->endpoint,
-        MICROS_KERNEL_EVENT_CONSOLE_MAP_REQUEST,
+        KERNEL_EVENT_CONSOLE_MAP_REQUEST,
         notification
     );
     if (ipc_error != MICROS_IPC_OK) {
@@ -519,7 +519,7 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
             || tty_error != TTY_HANDOFF_OK
             || tty->service_id != request->service_id
             || !uart_console_handoff_is_quiesced()
-            || !micros_plic_validate(MICROS_PLIC_DISABLED)
+            || !plic_validate(PLIC_DISABLED)
             || micros_user_address_space_inspect_bootstrap_tty_uart(
                 tty->process,
                 tty->root_physical_address,

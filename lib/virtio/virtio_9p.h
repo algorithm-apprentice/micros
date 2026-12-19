@@ -44,9 +44,9 @@ struct virtio_9p_queue_dma {
  * ever crosses a page boundary (ADR-0265). Callers must place at a 4 KiB-aligned VA.
  */
 struct virtio_9p_queue_pool {
-    struct virtio_9p_queue_dma queues[MICROS_PLATFORM_MAX_P9_DEVICES];
+    struct virtio_9p_queue_dma queues[PLATFORM_MAX_P9_DEVICES];
     uint8_t page_pad[
-        4096U - (MICROS_PLATFORM_MAX_P9_DEVICES * sizeof(struct virtio_9p_queue_dma))
+        4096U - (PLATFORM_MAX_P9_DEVICES * sizeof(struct virtio_9p_queue_dma))
     ];
 };
 
@@ -105,7 +105,7 @@ bool virtio_9p_init_slot(
     const struct virtio_mmio_ops *ops,
     uint32_t device_index,
     uint32_t slot_index,
-    const struct micros_fdt_virtio_slot *slot
+    const struct fdt_virtio_slot *slot
 );
 
 bool virtio_9p_transact(

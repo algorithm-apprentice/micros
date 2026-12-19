@@ -44,7 +44,7 @@ static const struct micros_bootstrap_manifest_entry tty_test_entry = {
 static volatile uint8_t *uart_registers(void)
 {
     return (volatile uint8_t *)micros_mmio_phys_to_virt(
-        micros_platform_uart_physical_base()
+        platform_uart_physical_base()
     );
 }
 
@@ -52,7 +52,7 @@ struct uart_console_test_work {
     volatile uint8_t *registers;
     const struct micros_tty_handoff_runtime_state *state;
     struct tty_handoff candidate;
-    struct micros_plic_tty_enable_plan plic_plan;
+    struct plic_tty_enable_plan plic_plan;
     bool timer_was_enabled;
     bool irq_was_enabled;
     uint32_t source;
@@ -136,7 +136,7 @@ static void uart_console_test_publish_irq_route(
     if (
         tty_handoff_runtime_prepare_commit(&work->candidate)
             != TTY_HANDOFF_OK
-        || !micros_plic_prepare_tty_enable(&work->plic_plan)
+        || !plic_prepare_tty_enable(&work->plic_plan)
     ) {
         MICROS_PANIC(hart_id, "uart-console-route-preflight");
     }
@@ -145,15 +145,15 @@ static void uart_console_test_publish_irq_route(
     tty_handoff_runtime_commit_console_prevalidated(
         &work->candidate
     );
-    micros_plic_commit_tty_prepare_prevalidated(&work->plic_plan);
-    micros_plic_commit_tty_enable_prevalidated(&work->plic_plan);
+    plic_commit_tty_prepare_prevalidated(&work->plic_plan);
+    plic_commit_tty_enable_prevalidated(&work->plic_plan);
     riscv_external_interrupt_enable();
     work->state = micros_tty_handoff_runtime_state();
     if (
         work->state == NULL
         || work->state->handoff.console_phase != TTY_CONSOLE_OWNED
         || work->state->handoff.route_phase != TTY_ROUTE_IDLE
-        || !micros_plic_validate(MICROS_PLIC_ENABLED)
+        || !plic_validate(PLIC_ENABLED)
         || !riscv_external_interrupt_is_enabled()
         || riscv_timer_interrupt_is_enabled() != work->timer_was_enabled
         || riscv_irq_is_enabled() != work->irq_was_enabled
@@ -179,7 +179,7 @@ static void uart_console_test_claim_and_retain(
         MICROS_PANIC(hart_id, "uart-console-claim-preflight");
     }
     for (work->attempt = 0; work->attempt < TTY_IRQ_CLAIM_ATTEMPTS; ++work->attempt) {
-        if (!micros_plic_claim(&work->source)) {
+        if (!plic_claim(&work->source)) {
             MICROS_PANIC(hart_id, "uart-console-claim");
         }
         if (work->source != 0) {
@@ -206,7 +206,7 @@ static void uart_console_test_claim_and_retain(
     }
     work->source = UINT32_MAX;
     if (
-        !micros_plic_claim(&work->source)
+        !plic_claim(&work->source)
         || work->source != 0
         || work->state->handoff.route_phase
             != TTY_ROUTE_IN_SERVICE
@@ -242,13 +242,13 @@ static void uart_console_test_complete_and_seize(
     ) {
         MICROS_PANIC(hart_id, "uart-console-complete-state");
     }
-    micros_panic_seize();
+    panic_seize();
     work->state = micros_tty_handoff_runtime_state();
     if (
         work->state == NULL
         || work->state->handoff.console_phase != TTY_CONSOLE_PANIC
         || work->state->handoff.route_phase != TTY_ROUTE_PANIC
-        || !micros_plic_validate(MICROS_PLIC_DISABLED)
+        || !plic_validate(PLIC_DISABLED)
         || riscv_external_interrupt_is_enabled()
         || !uart_console_panic_is_active()
     ) {
@@ -256,7 +256,7 @@ static void uart_console_test_complete_and_seize(
     }
 }
 
-_Noreturn void micros_uart_console_runtime_run_self_test(
+_Noreturn void uart_console_runtime_run_self_test(
     uintptr_t hart_id
 )
 {

@@ -59,35 +59,35 @@ _Static_assert(offsetof(struct micros_panic_trace_test_observation, reserved1) =
 
 extern volatile uint32_t micros_panic_trace_test_scenario;
 extern volatile struct micros_panic_trace_test_observation micros_panic_trace_test_observation;
-extern struct micros_test_work_snapshot micros_panic_trace_test_work_snapshot;
-extern unsigned char micros_panic_trace_test_history[12012];
+extern struct micros_test_work_snapshot panic_trace_test_work_snapshot;
+extern unsigned char panic_trace_test_history[12012];
 
 void micros_panic_trace_test_armed(void);
 void micros_panic_trace_test_started(void);
 _Noreturn void micros_panic_trace_test_error(void);
-_Noreturn void micros_panic_trace_test_run(uintptr_t hart_id);
+_Noreturn void panic_trace_test_run(uintptr_t hart_id);
 _Noreturn void micros_panic_trace_test_synthetic(uint32_t scenario);
 _Noreturn void micros_panic_trace_test_trap(uintptr_t root_cfa);
 void micros_panic_trace_test_fake_pc(void);
-uint8_t micros_panic_trace_test_lsr(uint8_t value);
-void micros_panic_trace_test_thr(void);
-void micros_panic_trace_test_seizure(void);
-void micros_panic_trace_test_report(const struct micros_panic_machine_context *context);
-void micros_panic_trace_test_after_core(void);
-void micros_panic_trace_test_enter(uintptr_t sp, uintptr_t fp);
-void micros_panic_trace_test_owner(uint32_t owner, uintptr_t bottom, uintptr_t root_cfa);
-void micros_panic_trace_test_header(void);
-void micros_panic_trace_test_before_word(void);
-void micros_panic_trace_test_word(void);
-void micros_panic_trace_test_link(void);
-void micros_panic_trace_test_complete(uint32_t count, uint32_t stop);
-void micros_panic_trace_test_reset(uint32_t type, uint32_t reason);
+uint8_t panic_trace_test_lsr(uint8_t value);
+void panic_trace_test_thr(void);
+void panic_trace_test_seizure(void);
+void panic_trace_test_report(const struct panic_machine_context *context);
+void panic_trace_test_after_core(void);
+void panic_trace_test_enter(uintptr_t sp, uintptr_t fp);
+void panic_trace_test_owner(uint32_t owner, uintptr_t bottom, uintptr_t root_cfa);
+void panic_trace_test_header(void);
+void panic_trace_test_before_word(void);
+void panic_trace_test_word(void);
+void panic_trace_test_link(void);
+void panic_trace_test_complete(uint32_t count, uint32_t stop);
+void panic_trace_test_reset(uint32_t type, uint32_t reason);
 
-#define MICROS_PANIC_TRACE_TEST_LSR(value) micros_panic_trace_test_lsr(value)
+#define PANIC_TRACE_TEST_LSR(value) panic_trace_test_lsr(value)
 
 #else
 
-#define MICROS_PANIC_TRACE_TEST_LSR(value) (value)
+#define PANIC_TRACE_TEST_LSR(value) (value)
 
 #endif
 

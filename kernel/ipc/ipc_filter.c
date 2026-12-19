@@ -45,7 +45,7 @@ static bool filter_bytes_are_zero(const void *storage, size_t size)
 
 static void canonicalize_alarm_message(struct micros_ipc_message *message)
 {
-    uint64_t ev = MICROS_KERNEL_EVENT_IPC_ALARM;
+    uint64_t ev = KERNEL_EVENT_IPC_ALARM;
 
     ipc_clear_bytes(message, sizeof(*message));
     message->source = MICROS_ENDPOINT_NONE;
@@ -130,7 +130,7 @@ static enum micros_ipc_error resolve_filter_authorized_endpoint(
     if (ep_err != MICROS_ENDPOINT_OK) {
         return ipc_endpoint_error_to_ipc(ep_err);
     }
-    if (micros_process_resolve(objects, rec->owner, &proc) != MICROS_KERNEL_OBJECT_OK
+    if (micros_process_resolve(objects, rec->owner, &proc) != KERNEL_OBJECT_OK
         || proc == NULL) {
         return MICROS_IPC_ERROR_INVARIANT;
     }
@@ -495,7 +495,7 @@ enum micros_ipc_error micros_ipc_filter_set_alarm(
     /* Clear any stale unconsumed alarm from an earlier timed wait (never touches kernel notifications). */
     ep->alarm_pending = 0;
 
-    uint64_t ticks = micros_platform_ns_to_ticks_ceil(timeout_ns);
+    uint64_t ticks = platform_ns_to_ticks_ceil(timeout_ns);
     if (ticks == 0) {
         ticks = 1;
     }
@@ -559,7 +559,7 @@ size_t micros_ipc_filter_check_alarms(
 
             if (micros_scheduler_prepare_ipc_wake(
                     objects, receiver.handle, MICROS_THREAD_RTS_IPC_RECEIVE, &wake
-                ) == MICROS_KERNEL_OBJECT_OK) {
+                ) == KERNEL_OBJECT_OK) {
                 struct micros_endpoint_record *dest_rec = &registry->endpoints[slot];
                 struct micros_thread *recv_thread = &objects->threads[receiver.handle.slot];
                 uintptr_t recv_buf = recv_thread->ipc_receive_buffer;

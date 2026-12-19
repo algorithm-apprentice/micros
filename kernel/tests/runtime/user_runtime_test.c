@@ -51,8 +51,8 @@ _Noreturn void micros_user_runtime_runtime_run_self_test(void)
     uintptr_t saved_status = riscv_irq_save();
     struct user_runtime_test_context *runtime = user_runtime_test_state();
 
-    ledger = micros_frame_ownership_runtime_ledger();
-    objects = micros_kernel_object_runtime_test_registry();
+    ledger = frame_ownership_runtime_ledger();
+    objects = kernel_object_runtime_test_registry();
     if (!user_runtime_test_preflight(runtime, ledger, objects)) {
         goto failure;
     }

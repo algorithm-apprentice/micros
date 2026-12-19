@@ -222,7 +222,7 @@ static bool test_system_snapshot_merge_and_load_protocol(void)
 {
     struct pm_table table;
     struct pm_process_handle init;
-    struct micros_kernel_system_snapshot ksnap;
+    struct kernel_system_snapshot ksnap;
     uint8_t page[PM_PROCESS_LIST_BUFFER_SIZE];
     uint32_t count = 0;
     struct micros_ipc_message msg;
@@ -231,8 +231,8 @@ static bool test_system_snapshot_merge_and_load_protocol(void)
 
     EXPECT_TRUE(pm_test_initialize_running_init(&table, &init));
     memset(&ksnap, 0, sizeof(ksnap));
-    ksnap.version = MICROS_KERNEL_SYSTEM_SNAPSHOT_VERSION;
-    ksnap.size = MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE;
+    ksnap.version = KERNEL_SYSTEM_SNAPSHOT_VERSION;
+    ksnap.size = KERNEL_SYSTEM_SNAPSHOT_SIZE;
     ksnap.record_count = 3;
     ksnap.records[0].endpoint = UINT32_C(0x00001001);
     ksnap.records[0].privilege_profile = MICROS_PRIVILEGE_PROFILE_VM;
@@ -317,11 +317,11 @@ static bool test_system_snapshot_merge_and_load_protocol(void)
     msg.reply_token = 6;
     pm_test_write_u32_le(&msg.payload[0], PM_PROTOCOL_VERSION);
     pm_test_write_u32_le(&msg.payload[8], 9);
-    pm_test_write_u32_le(&msg.payload[12], MICROS_LOAD_INFO_SIZE);
+    pm_test_write_u32_le(&msg.payload[12], LOAD_INFO_SIZE);
     EXPECT_TRUE(
         pm_decode_request(&msg, &req) == PM_PROTOCOL_OK
         && req.grant == 9
-        && req.request_size == MICROS_LOAD_INFO_SIZE
+        && req.request_size == LOAD_INFO_SIZE
     );
     pm_test_write_u32_le(&msg.payload[12], 128);
     EXPECT_TRUE(pm_decode_request(&msg, &req) == PM_PROTOCOL_MALFORMED);

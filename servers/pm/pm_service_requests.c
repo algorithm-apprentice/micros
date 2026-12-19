@@ -61,7 +61,7 @@ static bool process_list_grant_failure_is_expected(
     }
 }
 
-static struct micros_kernel_system_snapshot pm_kernel_snapshot_scratch;
+static struct kernel_system_snapshot pm_kernel_snapshot_scratch;
 
 enum pm_coordinator_response_kind
 pm_service_serve_process_list(

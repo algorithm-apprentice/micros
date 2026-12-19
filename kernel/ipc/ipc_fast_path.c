@@ -45,7 +45,7 @@ static bool ipc_fast_admit_current_locked(
     }
     thread = &objects->threads[cur.slot];
     if (
-        thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || thread->generation != cur.generation
         || thread->runtime_flags != 0U
         || thread->syscall_trace_flags != 0U
@@ -53,16 +53,16 @@ static bool ipc_fast_admit_current_locked(
         || thread->ipc_delivery_pending
         || thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
         || thread->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_NONE
-        || micros_smp_thread_is_quiesced(cur)
+        || smp_thread_is_quiesced(cur)
         || thread->owner.generation == 0U
         || thread->owner.slot >= MICROS_PROCESS_CAPACITY
-        || micros_smp_process_is_quiesced(thread->owner)
+        || smp_process_is_quiesced(thread->owner)
     ) {
         return false;
     }
     process = &objects->processes[thread->owner.slot];
     if (
-        process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        process->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || process->generation != thread->owner.generation
         || process->primary_endpoint == MICROS_ENDPOINT_NONE
     ) {
@@ -107,24 +107,24 @@ static bool ipc_fast_wake_target_common(
     }
     target = &objects->threads[target_handle.slot];
     if (
-        target->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        target->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || target->generation != target_handle.generation
         || target->runtime_flags != expected_rts_flag
         || !target->scheduler_assigned
         || target->ipc_delivery_pending
         || ipc_thread_is_current(objects, target_handle)
-        || micros_smp_thread_is_quiesced(target_handle)
+        || smp_thread_is_quiesced(target_handle)
         || target->owner.slot >= MICROS_PROCESS_CAPACITY
-        || micros_smp_process_is_quiesced(target->owner)
+        || smp_process_is_quiesced(target->owner)
         || target->scheduler_hart.generation == 0U
-        || target->scheduler_hart.slot >= MICROS_HART_CAPACITY
+        || target->scheduler_hart.slot >= HART_CAPACITY
     ) {
         return false;
     }
     target_slot = target->scheduler_hart.slot;
     target_hart = &objects->harts[target_slot];
     if (
-        target_hart->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        target_hart->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || target_hart->generation != target->scheduler_hart.generation
     ) {
         return false;
@@ -139,27 +139,27 @@ static bool ipc_fast_wake_target_common(
     struct micros_scheduler_ipc_wake_plan wake_plan;
     enum micros_scheduler_accounting_owner target_acct;
     (void)self_hart;
-    micros_smp_rq_lock(target_slot);
+    smp_rq_lock(target_slot);
     target_acct = __atomic_load_n(&target_hart->accounting_owner, __ATOMIC_ACQUIRE);
     if (
-        target->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        target->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || target->generation != target_handle.generation
         || !target->scheduler_assigned
         || target->scheduler_hart.slot != target_slot
         || target->scheduler_hart.generation != target_hart->generation
         || (target_slot == self_slot
             && target->scheduler_priority < caller_thread->scheduler_priority)
-        || micros_smp_thread_is_quiesced(target_handle)
-        || micros_smp_process_is_quiesced(target->owner)
+        || smp_thread_is_quiesced(target_handle)
+        || smp_process_is_quiesced(target->owner)
         || (target_slot != self_slot
             && target_acct != MICROS_SCHEDULER_ACCOUNTING_THREAD
             && target_acct != MICROS_SCHEDULER_ACCOUNTING_IDLE)
         || micros_scheduler_prepare_ipc_wake(
             objects, target_handle, expected_rts_flag, &wake_plan
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || (wake_plan.resulting_flags == 0U && wake_plan.hart.slot != target_slot)
     ) {
-        micros_smp_rq_unlock(target_slot);
+        smp_rq_unlock(target_slot);
         return false;
     }
     if (unlink_endpoint != NULL) {
@@ -184,7 +184,7 @@ static bool ipc_fast_wake_target_common(
     if (target_slot != self_slot) {
         target_hart->reschedule_pending = true;
     }
-    micros_smp_rq_unlock(target_slot);
+    smp_rq_unlock(target_slot);
     *wake_slot_out = target_slot;
     return true;
 }
@@ -196,9 +196,9 @@ static void ipc_fast_kick_woken(
 )
 {
     if (woken_slot != self_slot) {
-        micros_smp_send_reschedule_ipi_to_slot(woken_slot);
+        smp_send_reschedule_ipi_to_slot(woken_slot);
     } else {
-        micros_smp_kick_idle_hart(self_hart);
+        smp_kick_idle_hart(self_hart);
     }
 }
 
@@ -231,9 +231,9 @@ static __attribute__((noinline)) bool ipc_fast_notify(
     ) {
         return false;
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     if (!ipc_fast_admit_current_locked(registry, objects, cur, &notifier)) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
     }
     if (
@@ -243,7 +243,7 @@ static __attribute__((noinline)) bool ipc_fast_notify(
             MICROS_PRIVILEGE_OPERATION_NOTIFY, (uint8_t)target.process->privilege_profile
         ) != MICROS_ENDPOINT_OK
     ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
     }
     destination = &registry->endpoints[target.record->owner.slot];
@@ -270,7 +270,7 @@ static __attribute__((noinline)) bool ipc_fast_notify(
             MICROS_THREAD_RTS_IPC_RECEIVE, destination, receiver.previous,
             &notification, false, &woken_slot
         )) {
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return false;
         }
         woke = true;
@@ -279,16 +279,16 @@ static __attribute__((noinline)) bool ipc_fast_notify(
             ((destination->pending_notification_sources & (UINT64_C(1) << source_slot)) != 0U)
                 != (destination->pending_events[source_slot] != 0U)
         ) {
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+            smp_domain_lock_release(LOCK_DOMAIN_IPC);
             return false;
         }
         destination->pending_events[source_slot] |= event_mask;
         destination->pending_notification_sources |= (UINT64_C(1) << source_slot);
     } else {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
     }
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
     if (woke) {
         ipc_fast_kick_woken(hart, self_slot, woken_slot);
     }
@@ -325,15 +325,15 @@ static __attribute__((noinline)) bool ipc_fast_reply(
         return false;
     }
     /* Rank 1: snapshot 64-byte reply message under MM lock. */
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     berr = micros_ipc_buffer_snapshot(process, frame->a1, MICROS_IPC_BUFFER_READ, &user_msg);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     if (berr != MICROS_IPC_BUFFER_OK || (user_msg.type & MICROS_IPC_TYPE_KERNEL_MASK) != 0U) {
         return false;
     }
 
     /* Rank 3 -> Rank 4: validate reply token & wake caller under IPC -> RQ. */
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     if (
         !ipc_fast_admit_current_locked(registry, objects, cur, &replier)
         || micros_privilege_profile_allows_operation(
@@ -341,12 +341,12 @@ static __attribute__((noinline)) bool ipc_fast_reply(
             MICROS_PRIVILEGE_OPERATION_REPLY
         ) != MICROS_ENDPOINT_OK
     ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
     }
     caller = &objects->threads[slot];
     if (
-        caller->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        caller->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || caller->ipc_reply_token != reply_token
         || caller->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_RETURNED
         || caller->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
@@ -354,7 +354,7 @@ static __attribute__((noinline)) bool ipc_fast_reply(
         || caller->ipc_reply_callee != replier.endpoint.record->value
         || caller->owner.slot >= MICROS_PROCESS_CAPACITY
     ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
     }
     caller_handle = (struct micros_thread_handle){slot, caller->generation};
@@ -364,7 +364,7 @@ static __attribute__((noinline)) bool ipc_fast_reply(
         || caller_ep->owner.slot != caller->owner.slot
         || caller_ep->owner.generation != caller->owner.generation
     ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
     }
     ipc_canonicalize_message(&canonical, &user_msg, replier.endpoint.record->value, 0U);
@@ -373,10 +373,10 @@ static __attribute__((noinline)) bool ipc_fast_reply(
         MICROS_THREAD_RTS_IPC_REPLY, NULL, (struct micros_thread_handle){0U, 0U},
         &canonical, true, &woken_slot
     )) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
     }
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
     ipc_fast_kick_woken(hart, self_slot, woken_slot);
     frame->a0 = (uint64_t)(int64_t)MICROS_IPC_ABI_OK;
     return true;
@@ -411,16 +411,16 @@ static __attribute__((noinline)) bool ipc_fast_send(
     if (frame->a2 != 0U || frame->a3 != 0U || !ipc_fast_capture_endpoint(frame->a0, &dest_ep)) {
         return false;
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     berr = micros_ipc_buffer_snapshot(process, frame->a1, MICROS_IPC_BUFFER_READ, &user_msg);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     if (berr != MICROS_IPC_BUFFER_OK || (user_msg.type & MICROS_IPC_TYPE_KERNEL_MASK) != 0U) {
         return false;
     }
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     if (!ipc_fast_admit_current_locked(registry, objects, cur, &sender)) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
     }
     if (
@@ -430,7 +430,7 @@ static __attribute__((noinline)) bool ipc_fast_send(
             priv_op, (uint8_t)target.process->privilege_profile
         ) != MICROS_ENDPOINT_OK
     ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
     }
     err = ipc_select_queue_filtered(
@@ -438,7 +438,7 @@ static __attribute__((noinline)) bool ipc_fast_send(
         sender.endpoint.record->value, user_msg.type, &receiver
     );
     if (err == MICROS_IPC_ERROR_NOT_READY) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         if (nonblocking) {
             frame->a0 = (uint64_t)(int64_t)MICROS_SYSCALL_ABI_WOULD_BLOCK;
             return true;
@@ -446,7 +446,7 @@ static __attribute__((noinline)) bool ipc_fast_send(
         return false;
     }
     if (err != MICROS_IPC_OK) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
     }
     destination = &registry->endpoints[target.record->owner.slot];
@@ -456,10 +456,10 @@ static __attribute__((noinline)) bool ipc_fast_send(
         MICROS_THREAD_RTS_IPC_RECEIVE, destination, receiver.previous,
         &canonical, false, &woken_slot
     )) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
     }
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
     ipc_fast_kick_woken(hart, self_slot, woken_slot);
     frame->a0 = (uint64_t)(int64_t)MICROS_IPC_ABI_OK;
     return true;
@@ -491,8 +491,8 @@ static __attribute__((noinline)) bool ipc_fast_receive_notification(
         return false;
     }
     /* Strict ascending lock order: MM (rank 1) -> IPC (rank 3). */
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     if (
         !ipc_fast_admit_current_locked(registry, objects, cur, &receiver)
         || micros_privilege_profile_allows_operation(
@@ -500,8 +500,8 @@ static __attribute__((noinline)) bool ipc_fast_receive_notification(
             MICROS_PRIVILEGE_OPERATION_RECEIVE
         ) != MICROS_ENDPOINT_OK
     ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     /* Kernel alarms outrank notifications; let BKL path handle any pending alarm. */
@@ -509,8 +509,8 @@ static __attribute__((noinline)) bool ipc_fast_receive_notification(
         filter_reg != NULL
         && filter_reg->endpoints[receiver.endpoint.record->owner.slot].alarm_pending != 0U
     ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     ipc_clear_bytes(&plan, sizeof(plan));
@@ -518,19 +518,19 @@ static __attribute__((noinline)) bool ipc_fast_receive_notification(
         registry, filter_reg, objects, receiver.endpoint.record, source, &plan
     );
     if (err != MICROS_IPC_OK) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     if (micros_ipc_buffer_write(process, receive_buffer, &plan.message) != MICROS_IPC_BUFFER_OK) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     destination = &registry->endpoints[receiver.endpoint.record->owner.slot];
     ipc_consume_pending_notification(destination, &plan);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     frame->a0 = (uint64_t)(int64_t)MICROS_IPC_ABI_OK;
     return true;
 }
@@ -552,7 +552,7 @@ bool micros_ipc_try_bkl_free_ecall(
     bool handled = false;
 
     if (
-        !micros_smp_is_active()
+        !smp_is_active()
         || hart == NULL
         || frame == NULL
         || (
@@ -567,8 +567,8 @@ bool micros_ipc_try_bkl_free_ecall(
     }
     bootstrap = micros_bootstrap_runtime_state();
     vm = vm_handoff_runtime_state();
-    ledger = micros_frame_ownership_runtime_ledger();
-    objects = micros_kernel_object_runtime_authoritative_registry();
+    ledger = frame_ownership_runtime_ledger();
+    objects = kernel_object_runtime_authoritative_registry();
     registry = micros_ipc_runtime_authoritative_registry();
     if (
         bootstrap == NULL
@@ -576,14 +576,14 @@ bool micros_ipc_try_bkl_free_ecall(
         || vm == NULL
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || ledger == NULL
-        || ledger->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+        || ledger->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || objects == NULL
         || registry == NULL
     ) {
         return false;
     }
-    hh = micros_kernel_object_runtime_hart_handle(hart);
-    if (hh.generation == 0U || hh.slot >= MICROS_HART_CAPACITY) {
+    hh = kernel_object_runtime_hart_handle(hart);
+    if (hh.generation == 0U || hh.slot >= HART_CAPACITY) {
         return false;
     }
     cur = hart->current_thread;
@@ -592,7 +592,7 @@ bool micros_ipc_try_bkl_free_ecall(
     }
     thread = &objects->threads[cur.slot];
     if (
-        thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || thread->generation != cur.generation
         || thread->syscall_trace_flags != 0U
         || thread->signal_frame_pending
@@ -625,9 +625,9 @@ bool micros_ipc_try_bkl_free_ecall(
     if (!handled) {
         return false;
     }
-    micros_perf_runtime_record_syscall(hart, frame->a7);
-    micros_smp_lock_note_bkl_bypass_ipc(micros_smp_lock_table_global());
-    micros_smp_lock_note_bkl_bypass_syscall(micros_smp_lock_table_global());
+    perf_runtime_record_syscall(hart, frame->a7);
+    smp_lock_note_bkl_bypass_ipc(smp_lock_table_global());
+    smp_lock_note_bkl_bypass_syscall(smp_lock_table_global());
     frame->sepc += 4U;
     return true;
 }

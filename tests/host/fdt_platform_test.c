@@ -179,8 +179,8 @@ bool test_platform_parses_qemu_virt_topology(void)
 {
     static _Alignas(8) uint8_t blob[TEST_BLOB_CAPACITY];
     struct dtb_builder b;
-    struct micros_fdt_memory_map mmap;
-    struct micros_fdt_platform_info plat;
+    struct fdt_memory_map mmap;
+    struct fdt_platform_info plat;
     const struct micros_platform_info *info;
     size_t sz;
     static const uint32_t plic_irq_ext[16] = {
@@ -273,11 +273,11 @@ bool test_platform_parses_qemu_virt_topology(void)
 
     sz = b_finish(&b, blob, sizeof(blob));
     EXPECT_TRUE(sz > 0);
-    EXPECT_ERROR(MICROS_FDT_OK, micros_fdt_parse_platform(blob, sz, &mmap, &plat));
+    EXPECT_ERROR(FDT_OK, fdt_parse_platform(blob, sz, &mmap, &plat));
     EXPECT_TRUE(plat.has_uart && plat.has_plic && plat.rtc.present);
     EXPECT_TRUE(strcmp(plat.model, "riscv-virtio,qemu") == 0);
     EXPECT_TRUE(plat.timebase_hz == 10000000U);
-    EXPECT_TRUE(plat.uart.kind == MICROS_UART_KIND_NS16550A);
+    EXPECT_TRUE(plat.uart.kind == UART_KIND_NS16550A);
     EXPECT_TRUE(plat.uart.base == UINT64_C(0x10000000));
     EXPECT_TRUE(plat.uart.irq_source == 10U);
     EXPECT_TRUE(plat.virtio_slot_count == 8U);
@@ -291,7 +291,7 @@ bool test_platform_parses_qemu_virt_topology(void)
     EXPECT_TRUE(plat.plic.hart_s_contexts[3] == 7);
 
     /* Apply for boot hart 2 -> context 5! */
-    EXPECT_TRUE(micros_platform_info_apply_fdt(&plat, 2U));
+    EXPECT_TRUE(platform_info_apply_fdt(&plat, 2U));
     info = micros_platform_info();
     EXPECT_TRUE(info->from_fdt);
     EXPECT_TRUE(info->plic.supervisor_context == 5U);
@@ -303,7 +303,7 @@ bool test_platform_parses_qemu_virt_topology(void)
     EXPECT_TRUE(info->virtio_irq_mask == UINT32_C(0x000001fe));
     EXPECT_TRUE(info->sv39_cpu_count == 4U);
 
-    micros_platform_info_reset_defaults();
+    platform_info_reset_defaults();
     return true;
 }
 
@@ -311,8 +311,8 @@ bool test_platform_parses_sifive_u_topology(void)
 {
     static _Alignas(8) uint8_t blob[TEST_BLOB_CAPACITY];
     struct dtb_builder b;
-    struct micros_fdt_memory_map mmap;
-    struct micros_fdt_platform_info plat;
+    struct fdt_memory_map mmap;
+    struct fdt_platform_info plat;
     const struct micros_platform_info *info;
     size_t sz;
     /* E51 cpu@0 has M-ext only (ctx 0); U54 cpu@1..3 have M+S (S at ctx 2, 4, 6). */
@@ -387,9 +387,9 @@ bool test_platform_parses_sifive_u_topology(void)
 
     sz = b_finish(&b, blob, sizeof(blob));
     EXPECT_TRUE(sz > 0);
-    EXPECT_ERROR(MICROS_FDT_OK, micros_fdt_parse_platform(blob, sz, &mmap, &plat));
+    EXPECT_ERROR(FDT_OK, fdt_parse_platform(blob, sz, &mmap, &plat));
     EXPECT_TRUE(plat.has_uart && plat.has_plic);
-    EXPECT_TRUE(plat.uart.kind == MICROS_UART_KIND_SIFIVE);
+    EXPECT_TRUE(plat.uart.kind == UART_KIND_SIFIVE);
     EXPECT_TRUE(plat.uart.base == UINT64_C(0x10010000));
     EXPECT_TRUE(plat.uart.irq_source == 4U);
     EXPECT_TRUE(plat.uart.reg_io_width == 4U);
@@ -400,14 +400,14 @@ bool test_platform_parses_sifive_u_topology(void)
     EXPECT_TRUE(plat.plic.hart_s_contexts[3] == 6);
 
     /* Booting on E51 hart 0 (no S-mode context) must be rejected explicitly. */
-    EXPECT_TRUE(!micros_platform_info_apply_fdt(&plat, 0U));
+    EXPECT_TRUE(!platform_info_apply_fdt(&plat, 0U));
 
     /* Booting on U54 hart 1 succeeds with context 2, 1 MHz timebase, and 3 Sv39 harts. */
-    EXPECT_TRUE(micros_platform_info_apply_fdt(&plat, 1U));
+    EXPECT_TRUE(platform_info_apply_fdt(&plat, 1U));
     info = micros_platform_info();
     EXPECT_TRUE(info->uart.page_base == UINT64_C(0x10010000));
     EXPECT_TRUE(info->uart.irq_source == 4U);
-    EXPECT_TRUE(info->uart.kind == MICROS_UART_KIND_SIFIVE);
+    EXPECT_TRUE(info->uart.kind == UART_KIND_SIFIVE);
     EXPECT_TRUE(info->plic.supervisor_context == 2U);
     EXPECT_TRUE(info->plic.enable_word_base == UINT64_C(0x0c002100));
     EXPECT_TRUE(info->plic.context_page_base == UINT64_C(0x0c202000));
@@ -419,23 +419,23 @@ bool test_platform_parses_sifive_u_topology(void)
     EXPECT_TRUE(info->sv39_hart_ids[0] == 1U);
     EXPECT_TRUE(info->sv39_hart_ids[1] == 2U);
     EXPECT_TRUE(info->sv39_hart_ids[2] == 3U);
-    EXPECT_TRUE(micros_platform_plic_hart_count() == 3U);
-    EXPECT_TRUE(micros_platform_plic_hart_context(0U)->hart_id == 1U);
-    EXPECT_TRUE(micros_platform_plic_hart_context(0U)->supervisor_context == 2U);
-    EXPECT_TRUE(micros_platform_plic_hart_context(1U)->hart_id == 2U);
-    EXPECT_TRUE(micros_platform_plic_hart_context(1U)->supervisor_context == 4U);
-    EXPECT_TRUE(micros_platform_plic_hart_context(1U)->context_page_base == UINT64_C(0x0c204000));
-    EXPECT_TRUE(micros_platform_plic_hart_context(2U)->hart_id == 3U);
-    EXPECT_TRUE(micros_platform_plic_hart_context(2U)->supervisor_context == 6U);
-    EXPECT_TRUE(micros_platform_plic_hart_context(2U)->context_page_base == UINT64_C(0x0c206000));
-    EXPECT_TRUE(micros_platform_plic_hart_index_for_hart_id(1U) == 0U);
-    EXPECT_TRUE(micros_platform_plic_hart_index_for_hart_id(3U) == 2U);
-    EXPECT_TRUE(micros_platform_plic_hart_index_for_hart_id(0U) == SIZE_MAX);
-    EXPECT_TRUE(micros_platform_ticks_to_ns(1000U) == UINT64_C(1000000));
-    EXPECT_TRUE(micros_platform_ns_to_ticks_ceil(1001U) == 2U);
-    EXPECT_TRUE(micros_platform_ns_to_ticks_ceil(1000U) == 1U);
+    EXPECT_TRUE(platform_plic_hart_count() == 3U);
+    EXPECT_TRUE(platform_plic_hart_context(0U)->hart_id == 1U);
+    EXPECT_TRUE(platform_plic_hart_context(0U)->supervisor_context == 2U);
+    EXPECT_TRUE(platform_plic_hart_context(1U)->hart_id == 2U);
+    EXPECT_TRUE(platform_plic_hart_context(1U)->supervisor_context == 4U);
+    EXPECT_TRUE(platform_plic_hart_context(1U)->context_page_base == UINT64_C(0x0c204000));
+    EXPECT_TRUE(platform_plic_hart_context(2U)->hart_id == 3U);
+    EXPECT_TRUE(platform_plic_hart_context(2U)->supervisor_context == 6U);
+    EXPECT_TRUE(platform_plic_hart_context(2U)->context_page_base == UINT64_C(0x0c206000));
+    EXPECT_TRUE(platform_plic_hart_index_for_hart_id(1U) == 0U);
+    EXPECT_TRUE(platform_plic_hart_index_for_hart_id(3U) == 2U);
+    EXPECT_TRUE(platform_plic_hart_index_for_hart_id(0U) == SIZE_MAX);
+    EXPECT_TRUE(platform_ticks_to_ns(1000U) == UINT64_C(1000000));
+    EXPECT_TRUE(platform_ns_to_ticks_ceil(1001U) == 2U);
+    EXPECT_TRUE(platform_ns_to_ticks_ceil(1000U) == 1U);
 
-    micros_platform_info_reset_defaults();
+    platform_info_reset_defaults();
     return true;
 }
 
@@ -443,9 +443,9 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
 {
     static _Alignas(8) uint8_t blob[TEST_BLOB_CAPACITY];
     struct dtb_builder b;
-    struct micros_fdt_memory_map mmap;
-    struct micros_fdt_platform_info plat;
-    struct micros_platform_console_config cfg;
+    struct fdt_memory_map mmap;
+    struct fdt_platform_info plat;
+    struct platform_console_config cfg;
     uint64_t w1 = 0;
     uint64_t w2 = 0;
     size_t sz;
@@ -523,82 +523,82 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
 
     sz = b_finish(&b, blob, sizeof(blob));
     EXPECT_TRUE(sz > 0);
-    EXPECT_ERROR(MICROS_FDT_OK, micros_fdt_parse_platform(blob, sz, &mmap, &plat));
-    EXPECT_TRUE(micros_platform_info_apply_fdt(&plat, 1U));
-    EXPECT_TRUE(micros_platform_uart_kind() == MICROS_UART_KIND_DW_APB);
-    EXPECT_TRUE(micros_platform_uart_reg_shift() == 2U);
-    EXPECT_TRUE(micros_platform_uart_reg_io_width() == 4U);
-    EXPECT_TRUE(micros_platform_uart_irq_source() == 32U);
-    EXPECT_TRUE(micros_platform_plic_source_count() == 136U);
-    EXPECT_TRUE(micros_platform_ticks_to_ns(4U) == 1000U);
-    EXPECT_TRUE(micros_platform_ns_to_ticks_ceil(251U) == 2U);
-    EXPECT_TRUE(micros_platform_ticks_to_ns(UINT64_MAX) == UINT64_MAX);
-    EXPECT_TRUE(micros_platform_ns_to_ticks_ceil(UINT64_MAX) == (UINT64_MAX / 250U) + 1U);
+    EXPECT_ERROR(FDT_OK, fdt_parse_platform(blob, sz, &mmap, &plat));
+    EXPECT_TRUE(platform_info_apply_fdt(&plat, 1U));
+    EXPECT_TRUE(platform_uart_kind() == UART_KIND_DW_APB);
+    EXPECT_TRUE(platform_uart_reg_shift() == 2U);
+    EXPECT_TRUE(platform_uart_reg_io_width() == 4U);
+    EXPECT_TRUE(platform_uart_irq_source() == 32U);
+    EXPECT_TRUE(platform_plic_source_count() == 136U);
+    EXPECT_TRUE(platform_ticks_to_ns(4U) == 1000U);
+    EXPECT_TRUE(platform_ns_to_ticks_ceil(251U) == 2U);
+    EXPECT_TRUE(platform_ticks_to_ns(UINT64_MAX) == UINT64_MAX);
+    EXPECT_TRUE(platform_ns_to_ticks_ceil(UINT64_MAX) == (UINT64_MAX / 250U) + 1U);
 
     /* Pack/unpack console descriptor round-trip and negative validation. */
-    micros_platform_pack_console_config(&micros_platform_info()->uart, &w1, &w2);
-    EXPECT_TRUE(micros_platform_unpack_console_config(w1, w2, &cfg));
+    platform_pack_console_config(&micros_platform_info()->uart, &w1, &w2);
+    EXPECT_TRUE(platform_unpack_console_config(w1, w2, &cfg));
     EXPECT_TRUE(cfg.physical_base == UINT64_C(0x10000000));
     EXPECT_TRUE(cfg.mapped_length == 4096U);
     EXPECT_TRUE(cfg.irq_source == 32U);
-    EXPECT_TRUE(cfg.uart_kind == MICROS_UART_KIND_DW_APB);
+    EXPECT_TRUE(cfg.uart_kind == UART_KIND_DW_APB);
     EXPECT_TRUE(cfg.reg_shift == 2U);
     EXPECT_TRUE(cfg.reg_io_width == 4U);
     EXPECT_TRUE(cfg.page_offset == 0U);
 
     /* Zeroed legacy words unpack to v0.1 defaults. */
-    EXPECT_TRUE(micros_platform_unpack_console_config(0U, 0U, &cfg));
+    EXPECT_TRUE(platform_unpack_console_config(0U, 0U, &cfg));
     EXPECT_TRUE(cfg.physical_base == UINT64_C(0x10000000));
     EXPECT_TRUE(cfg.irq_source == 10U);
-    EXPECT_TRUE(cfg.uart_kind == MICROS_UART_KIND_NS16550A);
+    EXPECT_TRUE(cfg.uart_kind == UART_KIND_NS16550A);
 
     /* Negative console config unpack checks: unaligned base, bogus kind, out-of-page offset. */
-    EXPECT_TRUE(!micros_platform_unpack_console_config(w1 + 1U, w2, &cfg));
-    EXPECT_TRUE(!micros_platform_unpack_console_config(w1, w2 | (UINT64_C(0x7f) << 16), &cfg));
+    EXPECT_TRUE(!platform_unpack_console_config(w1 + 1U, w2, &cfg));
+    EXPECT_TRUE(!platform_unpack_console_config(w1, w2 | (UINT64_C(0x7f) << 16), &cfg));
     {
         uint64_t bad_w1 = 0;
         uint64_t bad_w2 = 0;
 
         micros_console_config_pack(
-            UINT64_C(0x10000000), 4096U, 32U, MICROS_UART_KIND_DW_APB, 2U, 4U, 0xff0U,
+            UINT64_C(0x10000000), 4096U, 32U, UART_KIND_DW_APB, 2U, 4U, 0xff0U,
             &bad_w1, &bad_w2
         );
-        EXPECT_TRUE(!micros_platform_unpack_console_config(bad_w1, bad_w2, &cfg));
+        EXPECT_TRUE(!platform_unpack_console_config(bad_w1, bad_w2, &cfg));
     }
 
     /* Negative apply_fdt checks: cpu_count OOB, zero page_base, UART overrun, MMIO overlap, ndev. */
     {
-        struct micros_fdt_platform_info bad = plat;
+        struct fdt_platform_info bad = plat;
 
-        bad.cpu_count = MICROS_FDT_MAX_CPUS + 1U;
-        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+        bad.cpu_count = FDT_MAX_CPUS + 1U;
+        EXPECT_TRUE(!platform_info_apply_fdt(&bad, 1U));
 
         bad = plat;
         bad.uart.base = 0x100U; /* page_base == 0 */
-        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+        EXPECT_TRUE(!platform_info_apply_fdt(&bad, 1U));
 
         bad = plat;
         bad.uart.base = UINT64_C(0x10000ff8);
         bad.uart.size = 0x100U;
-        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+        EXPECT_TRUE(!platform_info_apply_fdt(&bad, 1U));
 
         bad = plat;
         bad.uart.base = UINT64_C(0x0c000000); /* overlaps PLIC */
-        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+        EXPECT_TRUE(!platform_info_apply_fdt(&bad, 1U));
 
         bad = plat;
         bad.virtio_slot_count = 2U;
-        bad.virtio_slots[0] = (struct micros_fdt_virtio_slot){UINT64_C(0x10010000), 0x1000U, 1U, 0U};
-        bad.virtio_slots[1] = (struct micros_fdt_virtio_slot){UINT64_C(0x10010000), 0x1000U, 2U, 0U};
-        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+        bad.virtio_slots[0] = (struct fdt_virtio_slot){UINT64_C(0x10010000), 0x1000U, 1U, 0U};
+        bad.virtio_slots[1] = (struct fdt_virtio_slot){UINT64_C(0x10010000), 0x1000U, 2U, 0U};
+        EXPECT_TRUE(!platform_info_apply_fdt(&bad, 1U));
 
         bad = plat;
         bad.plic.ndev = 31U; /* < uart.irq_source (32) */
-        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+        EXPECT_TRUE(!platform_info_apply_fdt(&bad, 1U));
 
         bad = plat;
         bad.timebase_hz = 100U; /* below 1 kHz */
-        EXPECT_TRUE(!micros_platform_info_apply_fdt(&bad, 1U));
+        EXPECT_TRUE(!platform_info_apply_fdt(&bad, 1U));
     }
 
     /* ADR-0263 physical SoC scaling: 18-CPU FDT (clamped to 16), 6 UARTs selecting serial5,
@@ -606,8 +606,8 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
     {
         struct dtb_builder b2;
         uint8_t blob2[8192];
-        struct micros_fdt_memory_map m2;
-        struct micros_fdt_platform_info p2;
+        struct fdt_memory_map m2;
+        struct fdt_platform_info p2;
         uint32_t ie2[18 * 4];
         size_t sz2;
 
@@ -681,58 +681,58 @@ bool test_platform_parses_dw_apb_uart_and_console_config_pack(void)
 
         sz2 = b_finish(&b2, blob2, sizeof(blob2));
         EXPECT_TRUE(sz2 > 0);
-        EXPECT_ERROR(MICROS_FDT_OK, micros_fdt_parse_platform(blob2, sz2, &m2, &p2));
-        EXPECT_TRUE(p2.cpu_count == MICROS_FDT_MAX_CPUS && p2.cpu_count == 16U);
-        EXPECT_TRUE(micros_platform_info_apply_fdt(&p2, 15U));
-        EXPECT_TRUE(micros_platform_uart_physical_base() == UINT64_C(0x10050000));
-        EXPECT_TRUE(micros_platform_uart_irq_source() == 186U);
-        EXPECT_TRUE(micros_platform_plic_source_count() == 255U);
+        EXPECT_ERROR(FDT_OK, fdt_parse_platform(blob2, sz2, &m2, &p2));
+        EXPECT_TRUE(p2.cpu_count == FDT_MAX_CPUS && p2.cpu_count == 16U);
+        EXPECT_TRUE(platform_info_apply_fdt(&p2, 15U));
+        EXPECT_TRUE(platform_uart_physical_base() == UINT64_C(0x10050000));
+        EXPECT_TRUE(platform_uart_irq_source() == 186U);
+        EXPECT_TRUE(platform_plic_source_count() == 255U);
         EXPECT_TRUE(micros_platform_info()->plic.supervisor_context == 31U);
-        EXPECT_TRUE(micros_platform_plic_hart_count() == 16U);
-        EXPECT_TRUE(micros_platform_plic_hart_context(0U)->hart_id == 15U);
-        EXPECT_TRUE(micros_platform_plic_hart_context(0U)->supervisor_context == 31U);
-        EXPECT_TRUE(micros_platform_plic_hart_index_for_hart_id(15U) == 0U);
-        EXPECT_TRUE(micros_platform_plic_hart_index_for_hart_id(0U) == 1U);
-        EXPECT_TRUE(micros_platform_plic_hart_context(1U)->supervisor_context == 1U);
+        EXPECT_TRUE(platform_plic_hart_count() == 16U);
+        EXPECT_TRUE(platform_plic_hart_context(0U)->hart_id == 15U);
+        EXPECT_TRUE(platform_plic_hart_context(0U)->supervisor_context == 31U);
+        EXPECT_TRUE(platform_plic_hart_index_for_hart_id(15U) == 0U);
+        EXPECT_TRUE(platform_plic_hart_index_for_hart_id(0U) == 1U);
+        EXPECT_TRUE(platform_plic_hart_context(1U)->supervisor_context == 1U);
 
         /* Duplicate S-mode PLIC context across two harts must be rejected. */
         {
-            struct micros_fdt_platform_info dup = p2;
+            struct fdt_platform_info dup = p2;
 
             dup.plic.hart_s_contexts[0] = dup.plic.hart_s_contexts[1];
-            EXPECT_TRUE(!micros_platform_info_apply_fdt(&dup, 15U));
+            EXPECT_TRUE(!platform_info_apply_fdt(&dup, 15U));
         }
         /* Duplicate boot_hart_id must be rejected even if its s_ctx is distinct or -1. */
         {
-            struct micros_fdt_platform_info dup_boot = p2;
+            struct fdt_platform_info dup_boot = p2;
 
             dup_boot.cpu_hart_ids[0] = 15U;
             dup_boot.plic.hart_s_contexts[0] = -1;
-            EXPECT_TRUE(!micros_platform_info_apply_fdt(&dup_boot, 15U));
+            EXPECT_TRUE(!platform_info_apply_fdt(&dup_boot, 15U));
         }
         /* Out-of-spec context ID whose enable offset aliases PLIC_CONTEXT_OFFSET must be rejected. */
         {
-            struct micros_fdt_platform_info huge_ctx = p2;
+            struct fdt_platform_info huge_ctx = p2;
 
             huge_ctx.plic.size = UINT64_C(0x05000000);
             huge_ctx.plic.hart_s_contexts[0] = 16320;
-            EXPECT_TRUE(!micros_platform_info_apply_fdt(&huge_ctx, 15U));
+            EXPECT_TRUE(!platform_info_apply_fdt(&huge_ctx, 15U));
         }
         /* Context >= 32 spans a distinct second enable page cleanly. */
         {
-            struct micros_fdt_platform_info two_en = p2;
+            struct fdt_platform_info two_en = p2;
 
             two_en.plic.hart_s_contexts[0] = 33;
-            EXPECT_TRUE(micros_platform_info_apply_fdt(&two_en, 15U));
-            EXPECT_TRUE(micros_platform_plic_hart_context(0U)->enable_page_base
+            EXPECT_TRUE(platform_info_apply_fdt(&two_en, 15U));
+            EXPECT_TRUE(platform_plic_hart_context(0U)->enable_page_base
                         == UINT64_C(0x0c002000));
-            EXPECT_TRUE(micros_platform_plic_hart_context(1U)->enable_page_base
+            EXPECT_TRUE(platform_plic_hart_context(1U)->enable_page_base
                         == UINT64_C(0x0c003000));
         }
     }
 
-    micros_platform_info_reset_defaults();
-    EXPECT_TRUE(micros_platform_plic_hart_count() == 1U);
-    EXPECT_TRUE(micros_platform_plic_hart_context(0U)->hart_id == 0U);
+    platform_info_reset_defaults();
+    EXPECT_TRUE(platform_plic_hart_count() == 1U);
+    EXPECT_TRUE(platform_plic_hart_context(0U)->hart_id == 0U);
     return true;
 }

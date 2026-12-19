@@ -288,27 +288,27 @@ static bool reject_late_call_scheduler_state(
             fixture->primary_threads[CALL_PROCESS_NO_CALL],
             MICROS_SCHEDULER_PRIORITY_LOWEST,
             100
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_scheduler_accounting_initialize(
             &fixture->objects,
             fixture->hart,
             100
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_thread_runtime_flags_unset(
             &fixture->objects,
             fixture->primary_threads[CALL_PROCESS_NO_CALL],
             MICROS_THREAD_RTS_INACTIVE
-        ) == MICROS_KERNEL_OBJECT_OK
-        && micros_hart_plan_user_return(&fixture->objects, fixture->hart, &scenario->plan)
-            == MICROS_KERNEL_OBJECT_OK
-        && micros_hart_commit_user_return(&fixture->objects, &scenario->plan)
-            == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
+        && hart_plan_user_return(&fixture->objects, fixture->hart, &scenario->plan)
+            == KERNEL_OBJECT_OK
+        && hart_commit_user_return(&fixture->objects, &scenario->plan)
+            == KERNEL_OBJECT_OK
         && micros_scheduler_account_enter_thread(
             &fixture->objects,
             fixture->hart,
             fixture->primary_threads[CALL_PROCESS_NO_CALL],
             120
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(ipc_call_test_expect_call_failure_unchanged(
         fixture,

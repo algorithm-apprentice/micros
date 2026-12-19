@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_OBJECT_MODEL_TEST_INTERNAL_H
-#define MICROS_KERNEL_OBJECT_MODEL_TEST_INTERNAL_H
+#ifndef KERNEL_OBJECT_MODEL_TEST_INTERNAL_H
+#define KERNEL_OBJECT_MODEL_TEST_INTERNAL_H
 
 #include "micros/kernel_object_runtime.h"
 #include "micros/scheduler_core.h"
@@ -15,7 +15,7 @@ struct kernel_object_model_test_work {
     struct micros_thread_handle current;
     struct micros_scheduler_return_plan plan;
     const struct micros_process *resolved_process;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 };
 
 bool kernel_object_model_test_create_process_and_thread(

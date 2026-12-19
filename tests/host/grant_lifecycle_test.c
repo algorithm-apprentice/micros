@@ -720,7 +720,7 @@ bool grant_test_failed_ipc_close_preserves_cancel_plan(void)
             UINT64_C(0x30000000),
             UINT64_C(0x30004000),
             &context
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_thread_scheduler_admit(
             &fixture->objects,
             fixture->hart,
@@ -728,9 +728,9 @@ bool grant_test_failed_ipc_close_preserves_cancel_plan(void)
             MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
             100,
             true
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_thread_scheduler_hold(&fixture->objects, fixture->threads[0])
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_ipc_stage_no_message_completion(
             &fixture->endpoint_registry,
             &fixture->objects,

@@ -520,7 +520,7 @@ enum pm_model_error pm_process_snapshot_build_for_caller(
 
 enum pm_model_error pm_system_snapshot_build(
     const struct pm_table *table,
-    const struct micros_kernel_system_snapshot *kernel_snapshot,
+    const struct kernel_system_snapshot *kernel_snapshot,
     uint8_t page[PM_PROCESS_LIST_BUFFER_SIZE],
     uint32_t *record_count
 );
@@ -528,7 +528,7 @@ enum pm_model_error pm_system_snapshot_build(
 enum pm_model_error pm_system_snapshot_build_for_caller(
     const struct pm_table *table,
     uint16_t viewer_slot,
-    const struct micros_kernel_system_snapshot *kernel_snapshot,
+    const struct kernel_system_snapshot *kernel_snapshot,
     uint8_t page[PM_PROCESS_LIST_BUFFER_SIZE],
     uint32_t *record_count
 );

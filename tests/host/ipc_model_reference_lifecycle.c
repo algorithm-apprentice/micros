@@ -90,7 +90,7 @@ static enum micros_ipc_error preflight_model_close_threads(
         bool staged_reference;
         uint32_t clear_flags;
 
-        if (thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+        if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
         }
         owned =
@@ -228,7 +228,7 @@ static enum micros_ipc_error model_close_endpoint(
     plan.owner = &model->processes[process_slot];
     plan.endpoint = plan.owner->primary_endpoint;
     if (
-        plan.owner->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        plan.owner->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || model->endpoints[process_slot].state != MICROS_ENDPOINT_STATE_ACTIVE
         || model->endpoints[process_slot].value != plan.endpoint
     ) {
@@ -264,7 +264,7 @@ static bool model_reset_reused_thread(
         return false;
     }
     memset(thread, 0, sizeof(*thread));
-    thread->slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
+    thread->slot_state = KERNEL_OBJECT_SLOT_LIVE;
     thread->generation = generation;
     thread->owner = owner;
     thread->context_attached = true;
@@ -296,7 +296,7 @@ static enum micros_ipc_error model_reuse_process(
     micros_endpoint_t endpoint;
 
     if (
-        process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        process->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || process->primary_endpoint != MICROS_PROCESS_ENDPOINT_NONE
         || process->privilege_profile != 0
     ) {
@@ -305,7 +305,7 @@ static enum micros_ipc_error model_reuse_process(
     for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
         if (
             model->threads[index].slot_state
-                == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                == KERNEL_OBJECT_SLOT_LIVE
             && model->threads[index].owner.slot == process_slot
             && model->threads[index].owner.generation
                 == process->generation
@@ -335,7 +335,7 @@ static enum micros_ipc_error model_reuse_process(
         (generation << MICROS_ENDPOINT_SLOT_BITS)
         | (uint32_t)process_slot;
     memset(process, 0, sizeof(*process));
-    process->slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
+    process->slot_state = KERNEL_OBJECT_SLOT_LIVE;
     process->generation = generation;
     process->live_thread_count = owned_count;
     process->primary_endpoint = endpoint;

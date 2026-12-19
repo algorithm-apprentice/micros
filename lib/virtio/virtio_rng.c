@@ -196,7 +196,7 @@ bool virtio_rng_init_slot(
     struct virtio_rng_dma *dma,
     const struct virtio_mmio_ops *ops,
     uint32_t slot_index,
-    const struct micros_fdt_virtio_slot *slot
+    const struct fdt_virtio_slot *slot
 )
 {
     if (slot == NULL || slot->base == 0U) {
@@ -211,7 +211,7 @@ bool virtio_rng_probe_slots(
     struct virtio_rng_device *device,
     struct virtio_rng_dma *dma,
     const struct virtio_mmio_ops *ops,
-    const struct micros_fdt_virtio_slot *slots,
+    const struct fdt_virtio_slot *slots,
     size_t slot_count
 )
 {
@@ -247,7 +247,7 @@ bool virtio_rng_read_bytes(
         || ops->virt_to_phys == NULL
         || out == NULL
         || length == 0U
-        || length > MICROS_PLATFORM_ENTROPY_MAX_BYTES
+        || length > PLATFORM_ENTROPY_MAX_BYTES
     ) {
         return false;
     }

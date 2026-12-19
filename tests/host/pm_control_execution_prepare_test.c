@@ -102,7 +102,7 @@ static bool prepared_execution_is_valid(
             &context->objects,
             context->child,
             &process
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && process->live_thread_count == 1
         && process->sole_thread.slot == prepare->thread.slot
         && process->sole_thread.generation == prepare->thread.generation
@@ -114,7 +114,7 @@ static bool prepared_execution_is_valid(
             &context->objects,
             prepare->thread,
             &thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && thread->context_attached
         && thread->runtime_flags == MICROS_THREAD_RTS_INACTIVE
         && thread->scheduler_assigned
@@ -287,8 +287,8 @@ static bool reprepare_and_activate(
             == activate.thread.slot
         && pm_control_state_validate(&context->control)
             == PM_CONTROL_OK
-        && micros_kernel_objects_validate(&context->objects)
-            == MICROS_KERNEL_OBJECT_OK
+        && kernel_objects_validate(&context->objects)
+            == KERNEL_OBJECT_OK
         && micros_endpoint_registry_validate_objects(
             &context->endpoints,
             &context->objects
@@ -368,7 +368,7 @@ bool test_prepared_corruption_is_invariant(
     struct micros_thread *thread;
     struct micros_process *process;
     struct micros_endpoint_record *endpoint;
-    struct micros_frame_owner owner;
+    struct frame_owner owner;
     struct pm_control_abort_prepared_plan abort;
     struct micros_hart *hart;
 
@@ -413,7 +413,7 @@ bool test_prepared_corruption_is_invariant(
     hart->current_thread = (struct micros_thread_handle){0, 0};
     hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY] = (struct micros_thread_handle){127, 1};
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token)
-                && micros_kernel_objects_validate(&context->objects) == MICROS_KERNEL_OBJECT_ERROR_INVARIANT
+                && kernel_objects_validate(&context->objects) == KERNEL_OBJECT_ERROR_INVARIANT
                 && pm_control_abort_prepared_preflight(
                     &context->control, &context->objects, &context->endpoints, &context->vm,
                     context->reservation_token, context->load_token, context->mapping_generation,
@@ -426,9 +426,9 @@ bool test_prepared_corruption_is_invariant(
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
     --thread->scheduler_priority;
 
-    thread->user_context.sepc += MICROS_SV39_PAGE_SIZE;
+    thread->user_context.sepc += SV39_PAGE_SIZE;
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
-    thread->user_context.sepc -= MICROS_SV39_PAGE_SIZE;
+    thread->user_context.sepc -= SV39_PAGE_SIZE;
 
     thread->user_context.sstatus ^= UINT64_C(1) << 40;
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));

@@ -155,7 +155,7 @@ bool scheduler_test_expect_message_completion(
         micros_thread_scheduler_hold(
             objects,
             fixture->threads[thread_index]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_ipc_receive(
             fixture->registry,
             objects,
@@ -208,7 +208,7 @@ bool scheduler_test_user_registers_match(
     struct micros_user_context expected;
     const struct micros_process *process;
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
 
     if (
         thread_index >= 2
@@ -246,10 +246,10 @@ bool scheduler_test_user_registers_match(
             objects,
             fixture->processes[thread_index],
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || scheduler_test_read_satp()
             != (
-                MICROS_RISCV_SATP_MODE_SV39
+                RISCV_SATP_MODE_SV39
                 | (process->address_space_root >> 12)
             )
     ) {
@@ -265,7 +265,7 @@ bool micros_scheduler_test_after_start(
     struct scheduler_test_context *fixture =
         scheduler_test_state();
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
 
     if (
         objects == NULL
@@ -274,7 +274,7 @@ bool micros_scheduler_test_after_start(
         || hart->accounting_owner
             != MICROS_SCHEDULER_ACCOUNTING_THREAD
         || hart->accounting_started_at
-            < micros_timer_test_last_program_counter()
+            < timer_test_last_program_counter()
         || hart->kernel_counter_ticks
             < fixture->kernel_ticks_before_start + TEST_START_TIMER_DELAY
         || objects->threads[fixture->threads[0].slot]
@@ -295,7 +295,7 @@ bool micros_scheduler_test_after_user_return(
     struct scheduler_test_context *fixture =
         scheduler_test_state();
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     size_t thread_index = scheduler_test_current_thread_index(fixture, hart);
     size_t index;
 

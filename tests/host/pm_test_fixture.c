@@ -128,7 +128,7 @@ struct micros_ipc_message pm_test_sealed_event(void)
     message.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
     pm_test_write_u64_le(
         &message.payload[0],
-        MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED
+        KERNEL_EVENT_BOOTSTRAP_SEALED
     );
     return message;
 }

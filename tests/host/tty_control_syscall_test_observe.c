@@ -63,7 +63,7 @@ micros_ipc_runtime_authoritative_registry(void)
 }
 
 const struct micros_kernel_objects *
-micros_kernel_object_runtime_registry(void)
+kernel_object_runtime_registry(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
@@ -128,18 +128,18 @@ enum tty_handoff_error micros_tty_handoff_runtime_validate(
       : TTY_HANDOFF_ERROR_INVARIANT;
 }
 
-bool micros_plic_validate(enum micros_plic_phase expected_phase)
+bool plic_validate(enum micros_plic_phase expected_phase)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
     return fixture->plic_phase == expected_phase;
 }
 
-bool micros_plic_has_enabled_sources(void)
+bool plic_has_enabled_sources(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
-    return fixture->plic_phase == MICROS_PLIC_ENABLED;
+    return fixture->plic_phase == PLIC_ENABLED;
 }
 
 bool uart_console_handoff_is_active(void)

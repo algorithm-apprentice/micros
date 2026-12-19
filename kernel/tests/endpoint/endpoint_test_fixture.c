@@ -34,7 +34,7 @@ static const struct micros_privilege_profile invalid_profile = {
 
 bool endpoint_qemu_capture_baseline(struct endpoint_qemu_work *work)
 {
-    work->objects = micros_kernel_object_runtime_test_registry();
+    work->objects = kernel_object_runtime_test_registry();
     if (work->objects == NULL) {
         return false;
     }
@@ -97,19 +97,19 @@ bool endpoint_qemu_reserve_clients(struct endpoint_qemu_work *work)
 {
     if (
         micros_process_create(work->objects, &work->processes[0])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_thread_create(
             work->objects,
             work->processes[0],
             &work->threads[0]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_process_create(work->objects, &work->processes[1])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_thread_create(
             work->objects,
             work->processes[1],
             &work->threads[1]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_endpoint_reserve(
             work->registry,
             work->objects,

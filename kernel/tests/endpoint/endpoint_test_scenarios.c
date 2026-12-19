@@ -8,14 +8,14 @@ bool endpoint_qemu_require_held_owners(struct endpoint_qemu_work *work)
 {
     if (
         micros_thread_release(work->objects, work->threads[0])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_process_release(work->objects, work->processes[0])
-            != MICROS_KERNEL_OBJECT_ERROR_STATE
+            != KERNEL_OBJECT_ERROR_STATE
         || micros_thread_create(
             work->objects,
             work->processes[0],
             &work->threads[0]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -113,7 +113,7 @@ bool endpoint_qemu_publish_and_check_authority(struct endpoint_qemu_work *work)
             work->endpoints[1]
         ) != MICROS_ENDPOINT_OK
         || micros_process_release(work->objects, work->processes[0])
-            != MICROS_KERNEL_OBJECT_ERROR_STATE
+            != KERNEL_OBJECT_ERROR_STATE
     ) {
         return false;
     }
@@ -230,11 +230,11 @@ bool endpoint_qemu_close_commit_and_reuse(struct endpoint_qemu_work *work)
         ) != MICROS_GRANT_ERROR_STALE_GRANT
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
         || micros_thread_release(work->objects, work->threads[0])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_process_release(work->objects, work->processes[0])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_process_create(work->objects, &work->replacement_process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || work->replacement_process.slot != work->processes[0].slot
         || work->replacement_process.generation
             != work->processes[0].generation + 1
@@ -242,7 +242,7 @@ bool endpoint_qemu_close_commit_and_reuse(struct endpoint_qemu_work *work)
             work->objects,
             work->replacement_process,
             &work->replacement_thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_endpoint_reserve(
             work->registry,
             work->objects,
@@ -298,13 +298,13 @@ bool endpoint_qemu_reject_stale_and_cleanup(struct endpoint_qemu_work *work)
             work->endpoints[1]
         ) != MICROS_ENDPOINT_OK
         || micros_thread_release(work->objects, work->replacement_thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_process_release(work->objects, work->replacement_process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_thread_release(work->objects, work->threads[1])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_process_release(work->objects, work->processes[1])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || work->objects->live_process_count != work->baseline_processes
         || work->objects->live_thread_count != work->baseline_threads
         || work->objects->registered_hart_count != work->baseline_harts

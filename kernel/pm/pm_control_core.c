@@ -102,7 +102,7 @@ bool pm_control_hart_handle_is_valid(
     struct micros_hart_handle hart
 )
 {
-    return hart.slot < MICROS_HART_CAPACITY && hart.generation != 0U;
+    return hart.slot < HART_CAPACITY && hart.generation != 0U;
 }
 
 bool pm_control_endpoint_matches_process(
@@ -184,30 +184,30 @@ static bool inspect_process_slot(
 )
 {
     uint32_t next;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     *generation = 0U;
-    if (process->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+    if (process->slot_state == KERNEL_OBJECT_SLOT_LIVE) {
         return pm_control_process_handle_is_valid(
             (struct micros_process_handle){slot, process->generation}
         );
     }
     if (
-        (process->slot_state != MICROS_KERNEL_OBJECT_SLOT_FREE
-            && process->slot_state != MICROS_KERNEL_OBJECT_SLOT_QUARANTINED)
+        (process->slot_state != KERNEL_OBJECT_SLOT_FREE
+            && process->slot_state != KERNEL_OBJECT_SLOT_QUARANTINED)
         || !pm_control_process_is_empty(process)
     ) {
         return false;
     }
     error = micros_process_next_generation(slot, process->generation, &next);
-    if (process->slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE) {
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (process->slot_state == KERNEL_OBJECT_SLOT_FREE) {
+        if (error != KERNEL_OBJECT_OK) {
             return false;
         }
         *generation = next;
         return true;
     }
-    return process->generation != 0U && error == MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
+    return process->generation != 0U && error == KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
 }
 
 enum pm_control_error pm_control_reserve_preflight(
@@ -282,7 +282,7 @@ void pm_control_reserve_commit_prevalidated(
 {
     struct micros_process *process = &objects->processes[plan->process.slot];
 
-    process->slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE;
+    process->slot_state = KERNEL_OBJECT_SLOT_LIVE;
     process->generation = plan->process.generation;
     process->live_thread_count = 0U;
     process->sole_thread = (struct micros_thread_handle){0U, 0U};
@@ -308,7 +308,7 @@ enum pm_control_error pm_control_abort_preflight(
 {
     struct pm_control_abort_plan candidate;
     uint32_t unused_generation;
-    enum micros_kernel_object_error generation_error;
+    enum kernel_object_error generation_error;
 
     if (
         transaction == 0U
@@ -342,15 +342,15 @@ enum pm_control_error pm_control_abort_preflight(
         &unused_generation
     );
     if (
-        generation_error != MICROS_KERNEL_OBJECT_OK
-        && generation_error != MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED
+        generation_error != KERNEL_OBJECT_OK
+        && generation_error != KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     pm_control_clear_bytes(&candidate, sizeof(candidate));
     candidate.process = state->reserved_process;
     candidate.transaction = transaction;
-    candidate.quarantine = generation_error == MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
+    candidate.quarantine = generation_error == KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
     pm_control_copy_bytes(plan, &candidate, sizeof(candidate));
     return PM_CONTROL_OK;
 }
@@ -364,8 +364,8 @@ void pm_control_abort_commit_prevalidated(
     struct micros_process *process = &objects->processes[plan->process.slot];
 
     process->slot_state = plan->quarantine
-        ? MICROS_KERNEL_OBJECT_SLOT_QUARANTINED
-        : MICROS_KERNEL_OBJECT_SLOT_FREE;
+        ? KERNEL_OBJECT_SLOT_QUARANTINED
+        : KERNEL_OBJECT_SLOT_FREE;
     process->live_thread_count = 0U;
     process->sole_thread = (struct micros_thread_handle){0U, 0U};
     process->address_space_root = 0U;
@@ -421,7 +421,7 @@ enum pm_control_error pm_control_activate_preflight(
         scheduler_core_preflight_queue_endpoints(
             objects, &objects->harts[state->prepared.hart.slot],
             MICROS_APPLICATION_SCHEDULER_PRIORITY
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }

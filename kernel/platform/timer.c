@@ -44,9 +44,9 @@ static intptr_t program_timer(uint64_t deadline)
     return result;
 }
 
-bool micros_timer_initialize(struct micros_hart *hart)
+bool timer_initialize(struct micros_hart *hart)
 {
-    struct micros_hart_timer_state *timer_state;
+    struct hart_timer_state *timer_state;
     uintptr_t saved_status = riscv_irq_save();
     bool timer_interrupt_was_enabled =
         riscv_timer_interrupt_is_enabled();
@@ -76,9 +76,9 @@ bool micros_timer_initialize(struct micros_hart *hart)
     return true;
 }
 
-bool micros_timer_start(struct micros_hart *hart, uint64_t interval)
+bool timer_start(struct micros_hart *hart, uint64_t interval)
 {
-    struct micros_hart_timer_state *timer_state;
+    struct hart_timer_state *timer_state;
     uintptr_t saved_status = riscv_irq_save();
     uint64_t current_time;
     uint64_t deadline;
@@ -116,9 +116,9 @@ bool micros_timer_start(struct micros_hart *hart, uint64_t interval)
     return true;
 }
 
-bool micros_timer_stop(struct micros_hart *hart)
+bool timer_stop(struct micros_hart *hart)
 {
-    struct micros_hart_timer_state *timer_state;
+    struct hart_timer_state *timer_state;
     uintptr_t saved_status = riscv_irq_save();
 
     if (hart == NULL) {
@@ -144,9 +144,9 @@ bool micros_timer_stop(struct micros_hart *hart)
     return true;
 }
 
-bool micros_timer_prepare_return(struct micros_hart *hart)
+bool timer_prepare_return(struct micros_hart *hart)
 {
-    struct micros_hart_timer_state *timer;
+    struct hart_timer_state *timer;
     uintptr_t saved_status = riscv_irq_save();
     uint64_t counter;
     uint64_t deadline;
@@ -179,7 +179,7 @@ bool micros_timer_prepare_return(struct micros_hart *hart)
     return true;
 }
 
-uint64_t micros_timer_ticks(const struct micros_hart *hart)
+uint64_t timer_ticks(const struct micros_hart *hart)
 {
     uintptr_t saved_status = riscv_irq_save();
     uint64_t ticks;
@@ -193,29 +193,29 @@ uint64_t micros_timer_ticks(const struct micros_hart *hart)
     return ticks;
 }
 
-enum micros_timer_interrupt_result micros_timer_handle_interrupt(
+enum timer_interrupt_result timer_handle_interrupt(
     struct micros_hart *hart
 )
 {
-    struct micros_hart_timer_state *timer_state;
+    struct hart_timer_state *timer_state;
     uint64_t current_time;
     uint64_t next_deadline;
     uint64_t next_ticks;
 
     if (hart == NULL) {
-        return MICROS_TIMER_INTERRUPT_INACTIVE;
+        return TIMER_INTERRUPT_INACTIVE;
     }
     timer_state = &hart->timer;
     if (!timer_state->initialized || !timer_state->active) {
-        return MICROS_TIMER_INTERRUPT_INACTIVE;
+        return TIMER_INTERRUPT_INACTIVE;
     }
 
     current_time = riscv_read_time();
     if (current_time < timer_state->deadline) {
-        return MICROS_TIMER_INTERRUPT_HANDLED_SPURIOUS;
+        return TIMER_INTERRUPT_HANDLED_SPURIOUS;
     }
     if (timer_state->ticks == UINT64_MAX) {
-        return MICROS_TIMER_INTERRUPT_TICK_OVERFLOW;
+        return TIMER_INTERRUPT_TICK_OVERFLOW;
     }
 
     next_ticks = timer_state->ticks + 1;
@@ -228,29 +228,29 @@ enum micros_timer_interrupt_result micros_timer_handle_interrupt(
     ) {
         riscv_timer_interrupt_disable();
         if (program_timer(UINT64_MAX) != 0) {
-            return MICROS_TIMER_INTERRUPT_REARM_FAILED;
+            return TIMER_INTERRUPT_REARM_FAILED;
         }
         timer_state->deadline = UINT64_MAX;
         timer_state->active = false;
-        return MICROS_TIMER_INTERRUPT_HANDLED;
+        return TIMER_INTERRUPT_HANDLED;
     }
 #endif
 
     if (UINT64_MAX - current_time < timer_state->interval) {
-        return MICROS_TIMER_INTERRUPT_REARM_FAILED;
+        return TIMER_INTERRUPT_REARM_FAILED;
     }
     next_deadline = current_time + timer_state->interval;
     if (program_timer(next_deadline) != 0) {
-        return MICROS_TIMER_INTERRUPT_REARM_FAILED;
+        return TIMER_INTERRUPT_REARM_FAILED;
     }
     timer_state->deadline = next_deadline;
-    return MICROS_TIMER_INTERRUPT_HANDLED;
+    return TIMER_INTERRUPT_HANDLED;
 }
 
 #ifdef MICROS_BUILD_TIMER_TEST
 static bool timer_states_equal(
-    const struct micros_hart_timer_state *left,
-    const struct micros_hart_timer_state *right
+    const struct hart_timer_state *left,
+    const struct hart_timer_state *right
 )
 {
     return (
@@ -270,23 +270,23 @@ static bool timer_prepare_return_self_test(
 {
     const uint64_t future_interval =
         UINT64_C(0x1000000000000000);
-    struct micros_hart_timer_state snapshot;
+    struct hart_timer_state snapshot;
     uint64_t attempts;
 
-    if (!micros_timer_start(hart, future_interval)) {
+    if (!timer_start(hart, future_interval)) {
         return false;
     }
     snapshot = hart->timer;
     attempts = timer_program_attempts;
     if (
-        !micros_timer_prepare_return(hart)
+        !timer_prepare_return(hart)
         || !timer_states_equal(&snapshot, &hart->timer)
         || timer_program_attempts != attempts
         || riscv_irq_is_enabled()
         || !riscv_timer_interrupt_is_enabled()
-        || !micros_timer_stop(hart)
-        || !micros_timer_initialize(hart)
-        || !micros_timer_start(hart, interval)
+        || !timer_stop(hart)
+        || !timer_initialize(hart)
+        || !timer_start(hart, interval)
     ) {
         return false;
     }
@@ -296,31 +296,31 @@ static bool timer_prepare_return_self_test(
     attempts = timer_program_attempts;
     fail_next_timer_program = true;
     if (
-        micros_timer_prepare_return(hart)
+        timer_prepare_return(hart)
         || !timer_states_equal(&snapshot, &hart->timer)
         || timer_program_attempts != attempts + 1
         || riscv_irq_is_enabled()
         || !riscv_timer_interrupt_is_enabled()
-        || !micros_timer_prepare_return(hart)
+        || !timer_prepare_return(hart)
         || hart->timer.deadline <= riscv_read_time()
         || hart->timer.interval != snapshot.interval
         || hart->timer.ticks != snapshot.ticks
         || timer_program_attempts != attempts + 2
-        || !micros_timer_stop(hart)
-        || !micros_timer_initialize(hart)
+        || !timer_stop(hart)
+        || !timer_initialize(hart)
     ) {
         return false;
     }
     return !riscv_irq_is_enabled() && !riscv_timer_interrupt_is_enabled();
 }
 
-bool micros_timer_run_self_test(
+bool timer_run_self_test(
     struct micros_hart *hart,
     uint64_t interval,
     uint64_t stop_after
 )
 {
-    struct micros_hart_timer_state *timer_state;
+    struct hart_timer_state *timer_state;
     uintptr_t saved_status;
     bool configured;
 
@@ -329,7 +329,7 @@ bool micros_timer_run_self_test(
         || stop_after == 0
         || riscv_irq_is_enabled()
         || hart == NULL
-        || !micros_timer_initialize(hart)
+        || !timer_initialize(hart)
     ) {
         return false;
     }
@@ -344,7 +344,7 @@ bool micros_timer_run_self_test(
         timer_state->test_stop_after = stop_after;
     }
     riscv_irq_restore(saved_status);
-    if (!configured || !micros_timer_start(hart, interval)) {
+    if (!configured || !timer_start(hart, interval)) {
         return false;
     }
 
@@ -355,28 +355,28 @@ bool micros_timer_run_self_test(
     return (
         !riscv_irq_is_enabled()
         && !riscv_timer_interrupt_is_enabled()
-        && micros_timer_ticks(hart) == stop_after
+        && timer_ticks(hart) == stop_after
     );
 }
 #endif
 
 #ifdef MICROS_BUILD_SCHEDULER_TEST
-void micros_timer_test_fail_next_program(void)
+void timer_test_fail_next_program(void)
 {
     fail_next_timer_program = true;
 }
 
-void micros_timer_test_delay_next_program(uint64_t counter_ticks)
+void timer_test_delay_next_program(uint64_t counter_ticks)
 {
     delay_next_timer_program = counter_ticks;
 }
 
-uint64_t micros_timer_test_program_attempts(void)
+uint64_t timer_test_program_attempts(void)
 {
     return timer_program_attempts;
 }
 
-uint64_t micros_timer_test_last_program_counter(void)
+uint64_t timer_test_last_program_counter(void)
 {
     return timer_last_program_counter;
 }

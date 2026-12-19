@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_PM_CONTROL_SYSCALL_H
-#define MICROS_KERNEL_PM_CONTROL_SYSCALL_H
+#ifndef KERNEL_PM_CONTROL_SYSCALL_H
+#define KERNEL_PM_CONTROL_SYSCALL_H
 
 #include "kernel/trap/syscall.h"
 

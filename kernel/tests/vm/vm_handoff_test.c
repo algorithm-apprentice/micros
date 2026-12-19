@@ -61,7 +61,7 @@ static const struct micros_privilege_profile profiles[] = {
             MICROS_PRIVILEGE_OPERATION_RECEIVE
             | MICROS_PRIVILEGE_OPERATION_REPLY,
         .kernel_operations =
-            MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL,
+            KERNEL_OPERATION_BOOTSTRAP_CONTROL,
     },
     {
         .id = 2,
@@ -71,7 +71,7 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_CALL
             | MICROS_PRIVILEGE_OPERATION_REPLY,
         .call_targets = UINT32_C(1) << 1,
-        .kernel_operations = MICROS_KERNEL_OPERATION_VM_HANDOFF,
+        .kernel_operations = KERNEL_OPERATION_VM_HANDOFF,
     },
     {
         .id = 3,
@@ -128,7 +128,7 @@ static _Noreturn void test_failure(
     const char *reason
 )
 {
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         hart == NULL ? 0 : hart->hardware_id,
         reason,
         frame
@@ -157,15 +157,15 @@ _Noreturn void vm_handoff_test_handle_trap(
     const struct vm_handoff_state *handoff =
         vm_handoff_runtime_state();
     const struct micros_frame_ownership *ownership =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
     const struct micros_endpoint_registry *registry =
         micros_ipc_runtime_registry();
     const struct micros_grant_registry *grants =
         micros_grant_runtime_registry();
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     const struct micros_bootstrap_binding *probe;
-    struct micros_frame_owner temporary_owner;
+    struct frame_owner temporary_owner;
     struct micros_thread_handle current;
     uint64_t unchanged = UINT64_C(0x1122334455667788);
     size_t index;
@@ -185,7 +185,7 @@ _Noreturn void vm_handoff_test_handle_trap(
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
         || handoff->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || ownership->phase
-            != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            != FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || grants->active_count != 0
         || micros_bootstrap_runtime_validate()
             != MICROS_BOOTSTRAP_OK
@@ -195,20 +195,20 @@ _Noreturn void vm_handoff_test_handle_trap(
             objects
         ) != VM_HANDOFF_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
-        || micros_frame_owner_make_kernel(
-            MICROS_FRAME_OWNER_KERNEL_TEMPORARY,
+        || frame_owner_make_kernel(
+            FRAME_OWNER_KERNEL_TEMPORARY,
             &temporary_owner
-        ) != MICROS_FRAME_OWNERSHIP_OK
-        || micros_frame_ownership_runtime_allocate(
+        ) != FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_allocate(
             temporary_owner,
             &unchanged
-        ) != MICROS_FRAME_OWNERSHIP_ERROR_PHASE
+        ) != FRAME_OWNERSHIP_ERROR_PHASE
         || unchanged != UINT64_C(0x1122334455667788)
-        || micros_hart_current_thread(
+        || hart_current_thread(
             objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            kernel_object_runtime_boot_hart_handle(),
             &current
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         test_failure(hart, frame, "vm-handoff-test-state");
     }

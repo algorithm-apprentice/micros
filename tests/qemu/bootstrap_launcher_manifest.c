@@ -7,7 +7,7 @@ struct manifest_validation {
     uint32_t controller_id;
     uint32_t vm_count;
     uint32_t console_count;
-    struct micros_platform_console_config console_cfg;
+    struct platform_console_config console_cfg;
 };
 
 static bool validate_header(const struct micros_bootstrap_manifest *manifest)
@@ -287,7 +287,7 @@ bool bootstrap_launcher_validate_configuration(
 )
 {
     size_t index;
-    struct micros_platform_console_config console_cfg;
+    struct platform_console_config console_cfg;
 
     if (
         micros_bootstrap_service_config.version

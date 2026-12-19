@@ -38,7 +38,7 @@ static struct micros_privilege_profile profile(
             MICROS_PRIVILEGE_OPERATION_RECEIVE
             | MICROS_PRIVILEGE_OPERATION_REPLY;
         result.kernel_operations =
-            MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL;
+            KERNEL_OPERATION_BOOTSTRAP_CONTROL;
     } else {
         result.operations =
             MICROS_PRIVILEGE_OPERATION_RECEIVE
@@ -49,7 +49,7 @@ static struct micros_privilege_profile profile(
                 MICROS_PRIVILEGE_OPERATION_REPLY
                 | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE;
             result.kernel_operations =
-                MICROS_KERNEL_OPERATION_PM_CONTROL;
+                KERNEL_OPERATION_PM_CONTROL;
         }
     }
     return result;
@@ -148,18 +148,18 @@ static bool create_control_objects(
     size_t index;
 
     if (
-        micros_kernel_objects_initialize(objects, 1, 1)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_register(objects, 0, hart)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_install_trap_stacks(
+        kernel_objects_initialize(objects, 1, 1)
+            != KERNEL_OBJECT_OK
+        || hart_register(objects, 0, hart)
+            != KERNEL_OBJECT_OK
+        || hart_install_trap_stacks(
             objects,
             *hart,
             UINT64_C(0x01000000),
             UINT64_C(0x01004000),
             UINT64_C(0x02000000),
             UINT64_C(0x02001000)
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_endpoint_registry_initialize(
             registry,
             preparation->profiles,
@@ -178,12 +178,12 @@ static bool create_control_objects(
 
         if (
             micros_process_create(objects, &preparation->processes[index])
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || micros_process_attach_address_space(
                 objects,
                 preparation->processes[index],
                 root
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_endpoint_reserve(
                 registry,
                 objects,
@@ -194,14 +194,14 @@ static bool create_control_objects(
                 objects,
                 preparation->processes[index],
                 &preparation->threads[index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_thread_attach_execution_context(
                 objects,
                 preparation->threads[index],
                 stack,
                 stack + MICROS_THREAD_KERNEL_STACK_SIZE,
                 &context
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return false;
         }
@@ -300,7 +300,7 @@ static bool publish_control_fixture(
             bindings[1].scheduler_priority,
             bindings[1].scheduler_quantum_counter_ticks,
             bindings[1].scheduler_preemptible
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_bootstrap_control_publish_controller(
             state,
             registry,
@@ -452,11 +452,11 @@ bool bootstrap_control_test_commit_complete_for_test(
         micros_thread_scheduler_hold(
             objects,
             controller->thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_thread_scheduler_remove(
             objects,
             controller->thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -489,11 +489,11 @@ bool bootstrap_control_test_commit_current_complete_for_test(
             objects,
             hart,
             &guard
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_thread_scheduler_remove(
             objects,
             controller->thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -550,7 +550,7 @@ bool bootstrap_control_test_sealed_notification_matches(
         || message->type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
         || message->reply_token != 0
         || read_u64_le(message->payload)
-            != MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED
+            != KERNEL_EVENT_BOOTSTRAP_SEALED
     ) {
         return false;
     }

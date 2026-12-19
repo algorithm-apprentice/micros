@@ -81,8 +81,8 @@ static bool try_write_pidfile(const char *path)
 int main(int argc, char **argv)
 {
     const char *pidfile = NULL;
-    struct micros_device_policy_spec policy;
-    struct micros_device_mmio_map_request map_req;
+    struct device_policy_spec policy;
+    struct device_mmio_map_request map_req;
     struct virtio_dma_region dma_reg;
     struct virtio_mmio_ops ops;
     struct virtio_rng_dma *dma;
@@ -116,7 +116,7 @@ int main(int argc, char **argv)
     }
 
     memset(&map_req, 0, sizeof(map_req));
-    map_req.version = MICROS_DEVICE_CONTROL_VERSION;
+    map_req.version = DEVICE_CONTROL_VERSION;
     map_req.physical_base = policy.windows[0].physical_base;
     map_req.length = policy.windows[0].length;
     map_req.quiesce_offset = policy.windows[0].quiesce_offset;
@@ -198,7 +198,7 @@ int main(int argc, char **argv)
 
     /* Pre-fill VFS dynamic RNG pool before signalling readiness via pidfile. */
     {
-        uint8_t buf[MICROS_PLATFORM_ENTROPY_MAX_BYTES];
+        uint8_t buf[PLATFORM_ENTROPY_MAX_BYTES];
 
         for (int round = 0; round < 8; ++round) {
             uint8_t need_bytes[4];
@@ -229,7 +229,7 @@ int main(int argc, char **argv)
 
     for (;;) {
         uint8_t need_bytes[4];
-        uint8_t buf[MICROS_PLATFORM_ENTROPY_MAX_BYTES];
+        uint8_t buf[PLATFORM_ENTROPY_MAX_BYTES];
         ssize_t n;
 
         if (!pidfile_written) {

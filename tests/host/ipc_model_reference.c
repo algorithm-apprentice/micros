@@ -37,7 +37,7 @@ static bool compare_acceptance_processes(
                 const struct model_thread *thread = &model->threads[slot];
 
                 if (
-                    thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                    thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
                     && thread->owner.slot == index
                     && thread->owner.generation == expected->generation
                 ) {
@@ -155,7 +155,7 @@ static void expected_request_state(
     for (size_t slot = 0; slot < MICROS_THREAD_CAPACITY; ++slot) {
         const struct model_thread *candidate = &model->threads[slot];
 
-        if (candidate->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        if (candidate->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && candidate->ipc_delivery_pending
             && candidate->ipc_inbound_message.reply_token == caller->ipc_reply_token) {
             *phase = MICROS_IPC_REPLY_PHASE_STAGED;
@@ -315,10 +315,10 @@ static bool compare_acceptance_public_invariants(
 )
 {
     if (
-        micros_kernel_objects_validate(&fixture->objects)
-            != MICROS_KERNEL_OBJECT_OK
+        kernel_objects_validate(&fixture->objects)
+            != KERNEL_OBJECT_OK
         || micros_scheduler_core_validate(&fixture->objects)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects

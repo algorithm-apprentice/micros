@@ -85,9 +85,9 @@ bool tty_control_commit_tuple_matches(
         && request->service_id == service_id
         && request->endpoint == endpoint
         && request->virtual_base == MICROS_TTY_UART_VIRTUAL_BASE
-        && request->physical_base == micros_platform_uart_physical_base()
-        && request->mapped_length == micros_platform_uart_mapped_length()
-        && request->irq_source == micros_platform_uart_irq_source()
+        && request->physical_base == platform_uart_physical_base()
+        && request->mapped_length == platform_uart_mapped_length()
+        && request->irq_source == platform_uart_irq_source()
     );
 }
 
@@ -103,6 +103,6 @@ bool tty_control_complete_tuple_matches(
         && request->virtual_base == 0U
         && request->physical_base == 0U
         && request->mapped_length == 0U
-        && request->irq_source == micros_platform_uart_irq_source()
+        && request->irq_source == platform_uart_irq_source()
     );
 }

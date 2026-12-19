@@ -27,11 +27,11 @@ void trap_fail_active_bootstrap_service_trap(
             state->phase != MICROS_BOOTSTRAP_PHASE_RUNNING
             && state->phase != MICROS_BOOTSTRAP_PHASE_SEALED
         )
-        || micros_hart_current_thread(
-            micros_kernel_object_runtime_registry(),
-            micros_kernel_object_runtime_hart_handle(hart),
+        || hart_current_thread(
+            kernel_object_runtime_registry(),
+            kernel_object_runtime_hart_handle(hart),
             &current
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return;
     }
@@ -102,11 +102,11 @@ static bool trap_vm_fault_is_current(
             && cause_code != MICROS_EXCEPTION_LOAD_PAGE_FAULT
             && cause_code != MICROS_EXCEPTION_STORE_PAGE_FAULT
         )
-        || micros_hart_current_thread(
+        || hart_current_thread(
             objects,
-            micros_kernel_object_runtime_hart_handle(hart),
+            kernel_object_runtime_hart_handle(hart),
             current
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || current->slot != handoff->thread.slot
         || current->generation != handoff->thread.generation
     ) {
@@ -134,7 +134,7 @@ static void trap_validate_vm_fault_runtime(
             objects
         ) != VM_HANDOFF_OK
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "vm-self-fault-invariant",
             frame
@@ -170,23 +170,23 @@ static void trap_classify_vm_fault(
         *service_state
     );
     if (*action == VM_SELF_FAULT_INVALID) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "vm-self-fault-state",
             frame
         );
     }
     if (
-        ownership->phase == MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+        ownership->phase == FRAME_OWNERSHIP_PHASE_BOOTSTRAP
     ) {
         *ownership_name = "bootstrap";
     } else if (
         ownership->phase
-            == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            == FRAME_OWNERSHIP_PHASE_HANDED_OFF
     ) {
         *ownership_name = "handed-off";
     } else {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "vm-self-fault-ownership",
             frame
@@ -200,7 +200,7 @@ static void trap_record_vm_self_fault(
     const char *ownership_name
 )
 {
-    micros_panic_seize();
+    panic_seize();
     uart_write("MICROS_VM_SELF_FAULT service=");
     uart_write_hex64(handoff->service_id);
     uart_write(" process-slot=");
@@ -238,20 +238,20 @@ static _Noreturn void trap_fail_vm_self_fault(
             handoff->endpoint,
             0
         );
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "bootstrap-failure",
             frame
         );
     }
     if (action == MICROS_VM_SELF_FAULT_SEALED) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "vm-self-fault",
             frame
         );
     }
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         hart->hardware_id,
         "vm-self-fault-phase",
         frame
@@ -269,11 +269,11 @@ bool trap_handle_vm_self_fault(
     const struct micros_bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct micros_frame_ownership *ownership =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
     const struct micros_endpoint_registry *registry =
         micros_ipc_runtime_registry();
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     struct micros_thread_handle current;
     const char *ownership_name;
     enum micros_bootstrap_service_state service_state = 0;

@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_VM_DYNAMIC_SYSCALL_H
-#define MICROS_KERNEL_VM_DYNAMIC_SYSCALL_H
+#ifndef KERNEL_VM_DYNAMIC_SYSCALL_H
+#define KERNEL_VM_DYNAMIC_SYSCALL_H
 
 #include <stdbool.h>
 #include <stdint.h>

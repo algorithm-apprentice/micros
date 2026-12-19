@@ -6,9 +6,9 @@
 #include "arch/riscv64/interrupt.h"
 #include "micros/scheduler_core.h"
 
-bool micros_kernel_object_runtime_run_self_test(void);
+bool kernel_object_runtime_run_self_test(void);
 
-bool micros_kernel_object_runtime_run_self_test(void)
+bool kernel_object_runtime_run_self_test(void)
 {
     struct kernel_object_model_test_work work;
     work.unchanged_thread = (struct micros_thread_handle){
@@ -20,13 +20,13 @@ bool micros_kernel_object_runtime_run_self_test(void)
     bool passed = false;
     static unsigned char thread_stack[
         MICROS_THREAD_KERNEL_STACK_SIZE
-    ] __attribute__((aligned(MICROS_TRAP_STACK_ALIGNMENT)));
+    ] __attribute__((aligned(TRAP_STACK_ALIGNMENT)));
     static struct micros_user_context context;
 
     saved_status = riscv_irq_save();
-    work.objects = micros_kernel_object_runtime_test_registry();
-    work.hart = micros_kernel_object_runtime_boot_hart();
-    work.hart_handle = micros_kernel_object_runtime_boot_hart_handle();
+    work.objects = kernel_object_runtime_test_registry();
+    work.hart = kernel_object_runtime_boot_hart();
+    work.hart_handle = kernel_object_runtime_boot_hart_handle();
     if (
         work.objects == NULL
         || work.hart == NULL

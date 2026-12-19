@@ -117,13 +117,13 @@ static bool perf_parse_mode(const char *s, size_t len, uint32_t *flags_out)
             return false;
         }
         if (perf_tok_eq(s + start, plen, "all")) {
-            mask |= MICROS_PERF_SAMPLE_ALL_MASK;
+            mask |= PERF_SAMPLE_ALL_MASK;
         } else if (perf_tok_eq(s + start, plen, "user")) {
-            mask |= MICROS_PERF_SAMPLE_USER;
+            mask |= PERF_SAMPLE_USER;
         } else if (perf_tok_eq(s + start, plen, "kernel")) {
-            mask |= MICROS_PERF_SAMPLE_KERNEL;
+            mask |= PERF_SAMPLE_KERNEL;
         } else if (perf_tok_eq(s + start, plen, "idle")) {
-            mask |= MICROS_PERF_SAMPLE_IDLE;
+            mask |= PERF_SAMPLE_IDLE;
         } else {
             return false;
         }
@@ -144,7 +144,7 @@ static bool perf_parse_mode(const char *s, size_t len, uint32_t *flags_out)
 bool vfs_perf_ctl_parse(
     const char *buf,
     size_t len,
-    struct micros_perf_control_req *req_out,
+    struct perf_control_req *req_out,
     uint64_t *target_pid_out
 )
 {
@@ -163,7 +163,7 @@ bool vfs_perf_ctl_parse(
         }
     }
     vfs_zero_bytes(req_out, sizeof(*req_out));
-    req_out->version = MICROS_PERF_VERSION;
+    req_out->version = PERF_VERSION;
     *target_pid_out = 0U;
 
     if (!perf_tok_next(buf, len, &pos, &tok, &tlen)) {
@@ -173,21 +173,21 @@ bool vfs_perf_ctl_parse(
         if (perf_tok_next(buf, len, &pos, &tok, &tlen)) {
             return false;
         }
-        req_out->op = MICROS_PERF_CTL_STOP;
+        req_out->op = PERF_CTL_STOP;
         return true;
     }
     if (perf_tok_eq(tok, tlen, "reset")) {
         if (perf_tok_next(buf, len, &pos, &tok, &tlen)) {
             return false;
         }
-        req_out->op = MICROS_PERF_CTL_RESET;
+        req_out->op = PERF_CTL_RESET;
         return true;
     }
     if (perf_tok_eq(tok, tlen, "crash")) {
         if (perf_tok_next(buf, len, &pos, &tok, &tlen)) {
             return false;
         }
-        req_out->op = MICROS_PERF_CTL_INJECT_FAULT;
+        req_out->op = PERF_CTL_INJECT_FAULT;
         return true;
     }
     if (!perf_tok_eq(tok, tlen, "start")) {
@@ -198,9 +198,9 @@ bool vfs_perf_ctl_parse(
     bool seen_pid = false;
     bool seen_mode = false;
 
-    req_out->op = MICROS_PERF_CTL_START;
+    req_out->op = PERF_CTL_START;
     req_out->period_ticks = 1U;
-    req_out->flags = MICROS_PERF_SAMPLE_USER | MICROS_PERF_SAMPLE_KERNEL;
+    req_out->flags = PERF_SAMPLE_USER | PERF_SAMPLE_KERNEL;
     req_out->target_endpoint = MICROS_ENDPOINT_ANY;
 
     while (perf_tok_next(buf, len, &pos, &tok, &tlen)) {
@@ -213,8 +213,8 @@ bool vfs_perf_ctl_parse(
             if (
                 seen_period
                 || !perf_parse_u64(val, vlen, &p)
-                || p < MICROS_PERF_PERIOD_MIN
-                || p > MICROS_PERF_PERIOD_MAX
+                || p < PERF_PERIOD_MIN
+                || p > PERF_PERIOD_MAX
             ) {
                 return false;
             }

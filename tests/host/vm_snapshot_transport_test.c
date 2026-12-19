@@ -25,7 +25,7 @@ static bool capture_chunk(void *opaque, uint64_t offset, const uint8_t *bytes, s
 {
     struct capture *capture = opaque;
 
-    if (offset != capture->offset || size == 0 || size > MICROS_FRAME_SIZE
+    if (offset != capture->offset || size == 0 || size > FRAME_SIZE
         || offset > MICROS_VM_BOOT_INFO_SIZE || size > MICROS_VM_BOOT_INFO_SIZE - offset
         || capture->calls++ == capture->fail_at) {
         return false;
@@ -74,44 +74,44 @@ static bool make_dense_reference(
     struct vm_bootstrap_test_context *context, uint64_t frame_count, uint16_t mapping_count
 )
 {
-    const struct micros_physical_range memory = {UINT64_C(0x80000000), frame_count * MICROS_FRAME_SIZE};
+    const struct micros_physical_range memory = {UINT64_C(0x80000000), frame_count * FRAME_SIZE};
     const struct micros_process_handle vm = {1, 1};
-    const struct micros_frame_owner retained = {.kind = MICROS_FRAME_OWNER_KERNEL_RETAINED};
-    struct micros_frame_owner tables, user;
+    const struct frame_owner retained = {.kind = FRAME_OWNER_KERNEL_RETAINED};
+    struct frame_owner tables, user;
     struct vm_boot_summary summary;
     uint64_t physical, root;
 
     memset(&context->info, 0, sizeof(context->info));
     memset(&context->build_allocator, 0, sizeof(context->build_allocator));
     memset(&context->build_ownership, 0, sizeof(context->build_ownership));
-    REQUIRE(micros_frame_allocator_initialize(
+    REQUIRE(frame_allocator_initialize(
         &context->build_allocator, &memory, 1, NULL, 0
-    ) == MICROS_FRAME_ALLOCATOR_OK);
-    REQUIRE(micros_frame_ownership_initialize(
+    ) == FRAME_ALLOCATOR_OK);
+    REQUIRE(frame_ownership_initialize(
         &context->build_ownership, &context->build_allocator
-    ) == MICROS_FRAME_OWNERSHIP_OK);
-    REQUIRE(micros_frame_owner_make_process(MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE, vm, &tables)
-            == MICROS_FRAME_OWNERSHIP_OK);
-    REQUIRE(micros_frame_owner_make_process(MICROS_FRAME_OWNER_PROCESS_USER, vm, &user)
-            == MICROS_FRAME_OWNERSHIP_OK);
-    REQUIRE(micros_frame_ownership_allocate(&context->build_ownership, retained, &physical)
-            == MICROS_FRAME_OWNERSHIP_OK);
-    REQUIRE(micros_frame_ownership_allocate(&context->build_ownership, tables, &root)
-            == MICROS_FRAME_OWNERSHIP_OK);
+    ) == FRAME_OWNERSHIP_OK);
+    REQUIRE(frame_owner_make_process(FRAME_OWNER_PROCESS_PAGE_TABLE, vm, &tables)
+            == FRAME_OWNERSHIP_OK);
+    REQUIRE(frame_owner_make_process(FRAME_OWNER_PROCESS_USER, vm, &user)
+            == FRAME_OWNERSHIP_OK);
+    REQUIRE(frame_ownership_allocate(&context->build_ownership, retained, &physical)
+            == FRAME_OWNERSHIP_OK);
+    REQUIRE(frame_ownership_allocate(&context->build_ownership, tables, &root)
+            == FRAME_OWNERSHIP_OK);
     context->info.address_spaces[0] = (struct vm_address_space){
         .service_id = 2, .endpoint = UINT32_C(0x1001), .process_generation = 1,
         .process_slot = 1, .root_physical_address = root, .mapping_count = mapping_count,
     };
     for (size_t index = 0; index < mapping_count; ++index) {
-        REQUIRE(micros_frame_ownership_allocate(&context->build_ownership, user, &physical)
-                == MICROS_FRAME_OWNERSHIP_OK);
-        REQUIRE(micros_frame_ownership_prepare_handoff(
-            &context->build_ownership, physical, user, MICROS_FRAME_HANDOFF_VM_WIRED
-        ) == MICROS_FRAME_OWNERSHIP_OK);
+        REQUIRE(frame_ownership_allocate(&context->build_ownership, user, &physical)
+                == FRAME_OWNERSHIP_OK);
+        REQUIRE(frame_ownership_prepare_handoff(
+            &context->build_ownership, physical, user, FRAME_HANDOFF_VM_WIRED
+        ) == FRAME_OWNERSHIP_OK);
         context->info.mappings[index] = (struct vm_mapping){
             .process_generation = 1, .process_slot = 1,
             .permissions = VM_PERMISSION_READ | VM_PERMISSION_WRITE,
-            .virtual_address = MICROS_USER_VIRTUAL_BASE + index * MICROS_FRAME_SIZE,
+            .virtual_address = MICROS_USER_VIRTUAL_BASE + index * FRAME_SIZE,
             .physical_address = physical,
         };
     }
@@ -172,7 +172,7 @@ static bool check_transport_phases(struct vm_bootstrap_test_context *context, st
     const size_t write_failures[] = {0, 20, 89, 90};
     const size_t read_failures[] = {0, 20, 89};
     const size_t corruptions[] = {0, offsetof(struct micros_vm_boot_info, header.digest),
-                                 30 * MICROS_FRAME_SIZE + 3, MICROS_VM_BOOT_INFO_SIZE - 1};
+                                 30 * FRAME_SIZE + 3, MICROS_VM_BOOT_INFO_SIZE - 1};
 
     for (size_t test = 0; test < 12; ++test) {
         struct phase_capture phase = {
@@ -197,12 +197,12 @@ static bool check_transport_phases(struct vm_bootstrap_test_context *context, st
             REQUIRE(!phase.patched && phase.read.calls == 0
                     && phase.write.calls == phase.write.fail_at + 1
                     && phase.write.offset == (test == 3 ? MICROS_VM_BOOT_INFO_SIZE
-                                                       : phase.write.fail_at * MICROS_FRAME_SIZE));
+                                                       : phase.write.fail_at * FRAME_SIZE));
         } else {
             REQUIRE(phase.patched && phase.write.calls == 91);
             if (test < 7) {
                 REQUIRE(phase.read.calls == phase.read.fail_at + 1
-                        && phase.read.offset == phase.read.fail_at * MICROS_FRAME_SIZE);
+                        && phase.read.offset == phase.read.fail_at * FRAME_SIZE);
             }
         }
         if (success) {
@@ -251,7 +251,7 @@ bool vm_bootstrap_test_test_streaming_snapshot(struct vm_bootstrap_test_context 
         memset(&context->transported, 0xa5, sizeof(context->transported));
         REQUIRE(vm_snapshot_emit_plan(&plan, capture_chunk, &capture, &digest));
         REQUIRE(digest == context->info.header.digest && capture.offset == sizeof(context->info)
-                && capture.calls == (sizeof(context->info) + MICROS_FRAME_SIZE - 1) / MICROS_FRAME_SIZE
+                && capture.calls == (sizeof(context->info) + FRAME_SIZE - 1) / FRAME_SIZE
                 && memcmp(&context->transported, &context->info, sizeof(context->info)) == 0);
         REQUIRE(micros_vm_boot_validate(&context->transported, &summary) == VM_BOOT_OK);
         capture = (struct capture){.output = &context->transported, .fail_at = SIZE_MAX, .compare = true};
@@ -262,7 +262,7 @@ bool vm_bootstrap_test_test_streaming_snapshot(struct vm_bootstrap_test_context 
             digest = UINT64_MAX;
             capture = (struct capture){.output = &context->transported, .fail_at = offsets[fail]};
             REQUIRE(!vm_snapshot_emit_plan(&plan, capture_chunk, &capture, &digest));
-            REQUIRE(digest == UINT64_MAX && capture.offset == offsets[fail] * MICROS_FRAME_SIZE);
+            REQUIRE(digest == UINT64_MAX && capture.offset == offsets[fail] * FRAME_SIZE);
         }
         capture = (struct capture){.output = &context->transported, .fail_at = SIZE_MAX};
         REQUIRE(vm_snapshot_emit_plan(&plan, capture_chunk, &capture, &digest));

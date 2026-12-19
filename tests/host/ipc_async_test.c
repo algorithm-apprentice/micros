@@ -39,9 +39,9 @@ static bool setup_slot(struct async_env *env, size_t i, uint8_t pid)
 
     memset(&ctx, 0, sizeof(ctx));
     ctx.sepc = UINT64_C(0x100000);
-    return micros_process_create(&env->objects, &env->procs[i]) == MICROS_KERNEL_OBJECT_OK
+    return micros_process_create(&env->objects, &env->procs[i]) == KERNEL_OBJECT_OK
         && micros_process_attach_address_space(&env->objects, env->procs[i], root)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_endpoint_reserve(&env->registry, &env->objects, env->procs[i], &env->eps[i])
             == MICROS_ENDPOINT_OK
         && micros_endpoint_install_profile(&env->registry, &env->objects, env->procs[i], pid)
@@ -49,15 +49,15 @@ static bool setup_slot(struct async_env *env, size_t i, uint8_t pid)
         && micros_endpoint_activate(&env->registry, &env->objects, env->eps[i])
             == MICROS_ENDPOINT_OK
         && micros_thread_create(&env->objects, env->procs[i], &env->threads[i])
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_thread_attach_execution_context(
                &env->objects, env->threads[i],
                stack_bottom, stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE, &ctx
-           ) == MICROS_KERNEL_OBJECT_OK
+           ) == KERNEL_OBJECT_OK
         && micros_thread_scheduler_admit(
                &env->objects, env->hart, env->threads[i],
                MICROS_SCHEDULER_PRIORITY_DEFAULT_USER, 100, true
-           ) == MICROS_KERNEL_OBJECT_OK;
+           ) == KERNEL_OBJECT_OK;
 }
 
 static bool env_init(struct async_env *env, size_t proc_count)
@@ -65,8 +65,8 @@ static bool env_init(struct async_env *env, size_t proc_count)
     struct micros_privilege_profile profiles[5];
 
     memset(env, 0, sizeof(*env));
-    CHECK(micros_kernel_objects_initialize(&env->objects, 1, 1) == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_hart_register(&env->objects, 0, &env->hart) == MICROS_KERNEL_OBJECT_OK);
+    CHECK(kernel_objects_initialize(&env->objects, 1, 1) == KERNEL_OBJECT_OK);
+    CHECK(hart_register(&env->objects, 0, &env->hart) == KERNEL_OBJECT_OK);
 
     memset(profiles, 0, sizeof(profiles));
     /* Profile 1: FULL (SEND|SENDNB|SENDA|CALL|REPLY|REPLY_RECEIVE|RECEIVE|NOTIFY -> profiles 1,2,3) */
@@ -113,7 +113,7 @@ static bool hold_thread(struct async_env *env, struct micros_thread_handle th)
     struct micros_thread *t = &env->objects.threads[th.slot];
 
     if (t->runtime_flags == 0) {
-        return micros_thread_scheduler_hold(&env->objects, th) == MICROS_KERNEL_OBJECT_OK;
+        return micros_thread_scheduler_hold(&env->objects, th) == KERNEL_OBJECT_OK;
     }
     return t->runtime_flags == MICROS_THREAD_RTS_INACTIVE;
 }
@@ -473,8 +473,8 @@ static bool test_global_pool_backpressure(void)
 
     /* 9 FULL processes (Wait: env_init sets indices 0..5=FULL, so create 9 FULL directly) */
     memset(&env, 0, sizeof(env));
-    CHECK(micros_kernel_objects_initialize(&env.objects, 1, 1) == MICROS_KERNEL_OBJECT_OK);
-    CHECK(micros_hart_register(&env.objects, 0, &env.hart) == MICROS_KERNEL_OBJECT_OK);
+    CHECK(kernel_objects_initialize(&env.objects, 1, 1) == KERNEL_OBJECT_OK);
+    CHECK(hart_register(&env.objects, 0, &env.hart) == KERNEL_OBJECT_OK);
     {
         struct micros_privilege_profile p;
 
@@ -677,7 +677,7 @@ static bool test_randomized_async_ipc_model(void)
                     /* Restore held thread back to runnable ready queue */
                     if (micros_thread_runtime_flags_unset(
                             &env.objects, env.threads[a], MICROS_THREAD_RTS_INACTIVE
-                        ) != MICROS_KERNEL_OBJECT_OK) {
+                        ) != KERNEL_OBJECT_OK) {
                         fail = "rewake after sendnb would_block";
                     }
                 }
@@ -797,7 +797,7 @@ static bool test_randomized_async_ipc_model(void)
                 } else if (r == MICROS_IPC_ERROR_DEADLOCK) {
                     if (micros_thread_runtime_flags_unset(
                             &env.objects, env.threads[a], MICROS_THREAD_RTS_INACTIVE
-                        ) != MICROS_KERNEL_OBJECT_OK) {
+                        ) != KERNEL_OBJECT_OK) {
                         fail = "rewake after deadlock";
                     }
                 } else if (r == MICROS_IPC_OK) {
@@ -864,15 +864,15 @@ static bool test_randomized_async_ipc_model(void)
                     uintptr_t root = UINT64_C(0x80400000) + (uintptr_t)(a * 0x10000U);
 
                     if (micros_thread_scheduler_remove(&env.objects, env.threads[a])
-                            != MICROS_KERNEL_OBJECT_OK
+                            != KERNEL_OBJECT_OK
                         || micros_thread_detach_execution_context(&env.objects, env.threads[a])
-                            != MICROS_KERNEL_OBJECT_OK
+                            != KERNEL_OBJECT_OK
                         || micros_thread_release(&env.objects, env.threads[a])
-                            != MICROS_KERNEL_OBJECT_OK
+                            != KERNEL_OBJECT_OK
                         || micros_process_detach_address_space(&env.objects, env.procs[a], root)
-                            != MICROS_KERNEL_OBJECT_OK
+                            != KERNEL_OBJECT_OK
                         || micros_process_release(&env.objects, env.procs[a])
-                            != MICROS_KERNEL_OBJECT_OK
+                            != KERNEL_OBJECT_OK
                         || !setup_slot(&env, a, 1U)) {
                         fail = "recreate endpoint failed";
                     } else {

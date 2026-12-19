@@ -13,8 +13,8 @@
 
 volatile uint32_t micros_panic_trace_test_scenario;
 volatile struct micros_panic_trace_test_observation micros_panic_trace_test_observation;
-struct micros_test_work_snapshot micros_panic_trace_test_work_snapshot;
-_Alignas(4) unsigned char micros_panic_trace_test_history[12012];
+struct micros_test_work_snapshot panic_trace_test_work_snapshot;
+_Alignas(4) unsigned char panic_trace_test_history[12012];
 
 static struct micros_scheduler_return_plan selection;
 static struct micros_user_context initial_context;
@@ -56,7 +56,7 @@ static void prepare_thread_stack(void)
     struct micros_process_handle second_process;
     struct micros_thread_handle first_thread;
     uintptr_t bottom = (uintptr_t)micros_thread_kernel_stacks;
-    struct micros_hart_handle owner = micros_kernel_object_runtime_boot_hart_handle();
+    struct micros_hart_handle owner = kernel_object_runtime_boot_hart_handle();
     volatile unsigned char *storage = micros_thread_kernel_stacks;
     size_t index;
 
@@ -64,10 +64,10 @@ static void prepare_thread_stack(void)
         (uintptr_t)micros_thread_kernel_stacks_end - bottom
             == MICROS_THREAD_CAPACITY * MICROS_THREAD_KERNEL_STACK_SIZE
     );
-    require(micros_process_create(objects, &first_process) == MICROS_KERNEL_OBJECT_OK);
-    require(micros_thread_create(objects, first_process, &first_thread) == MICROS_KERNEL_OBJECT_OK);
-    require(micros_process_create(objects, &second_process) == MICROS_KERNEL_OBJECT_OK);
-    require(micros_thread_create(objects, second_process, &selected_thread) == MICROS_KERNEL_OBJECT_OK);
+    require(micros_process_create(objects, &first_process) == KERNEL_OBJECT_OK);
+    require(micros_thread_create(objects, first_process, &first_thread) == KERNEL_OBJECT_OK);
+    require(micros_process_create(objects, &second_process) == KERNEL_OBJECT_OK);
+    require(micros_thread_create(objects, second_process, &selected_thread) == KERNEL_OBJECT_OK);
     require(first_thread.slot == 0 && selected_thread.slot == 1);
     for (index = 0; index < 2 * MICROS_THREAD_KERNEL_STACK_SIZE; ++index) {
         storage[index] = 0;
@@ -75,21 +75,21 @@ static void prepare_thread_stack(void)
     require(
         micros_thread_attach_execution_context(
             objects, first_thread, bottom, bottom + MICROS_THREAD_KERNEL_STACK_SIZE, &initial_context
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     require(
         micros_thread_attach_execution_context(
             objects, selected_thread, bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
             bottom + 2 * MICROS_THREAD_KERNEL_STACK_SIZE, &initial_context
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
-    require(micros_scheduler_accounting_initialize(objects, owner, 0) == MICROS_KERNEL_OBJECT_OK);
+    require(micros_scheduler_accounting_initialize(objects, owner, 0) == KERNEL_OBJECT_OK);
     require(
         micros_thread_scheduler_admit(objects, owner, selected_thread, 8, UINT64_C(1000000), false)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
-    require(micros_hart_plan_user_return(objects, owner, &selection) == MICROS_KERNEL_OBJECT_OK);
-    require(micros_hart_commit_user_return(objects, &selection) == MICROS_KERNEL_OBJECT_OK);
+    require(hart_plan_user_return(objects, owner, &selection) == KERNEL_OBJECT_OK);
+    require(hart_commit_user_return(objects, &selection) == KERNEL_OBJECT_OK);
     require(hart->current_thread.slot == 1 && hart->current_thread.generation == selected_thread.generation);
 }
 
@@ -111,17 +111,17 @@ static _Noreturn void trace_chain_three(void)
     trace_chain_two();
 }
 
-_Noreturn void micros_panic_trace_test_run(uintptr_t hart_id)
+_Noreturn void panic_trace_test_run(uintptr_t hart_id)
 {
-    const unsigned char *history = (const unsigned char *)micros_diagnostic_history_state();
+    const unsigned char *history = (const unsigned char *)diagnostic_history_state();
     uint32_t scenario = micros_panic_trace_test_scenario;
     size_t index;
 
     (void)riscv_irq_save();
     riscv_external_interrupt_disable();
     fixture_hart_id = hart_id;
-    objects = micros_kernel_object_runtime_test_registry();
-    hart = micros_kernel_object_runtime_boot_hart();
+    objects = kernel_object_runtime_test_registry();
+    hart = kernel_object_runtime_boot_hart();
     require(scenario >= 1 && scenario <= 18 && objects != NULL && hart != NULL && history != NULL);
     require(hart->hardware_id == hart_id);
     micros_panic_trace_test_observation.version = 1;
@@ -130,8 +130,8 @@ _Noreturn void micros_panic_trace_test_run(uintptr_t hart_id)
     if (scenario == 4 || scenario == 13 || scenario == 14) {
         prepare_thread_stack();
     }
-    for (index = 0; index < sizeof(micros_panic_trace_test_history); ++index) {
-        micros_panic_trace_test_history[index] = history[index];
+    for (index = 0; index < sizeof(panic_trace_test_history); ++index) {
+        panic_trace_test_history[index] = history[index];
     }
     require(
         micros_test_work_begin(
@@ -154,7 +154,7 @@ _Noreturn void micros_panic_trace_test_run(uintptr_t hart_id)
     trace_chain_three();
 }
 
-uint8_t micros_panic_trace_test_lsr(uint8_t value)
+uint8_t panic_trace_test_lsr(uint8_t value)
 {
     if (
         micros_panic_trace_test_observation.phase == MICROS_TRACE_TEST_TRACE
@@ -167,7 +167,7 @@ uint8_t micros_panic_trace_test_lsr(uint8_t value)
     return value;
 }
 
-void micros_panic_trace_test_thr(void)
+void panic_trace_test_thr(void)
 {
     if (active()) {
         require(
@@ -179,7 +179,7 @@ void micros_panic_trace_test_thr(void)
     }
 }
 
-void micros_panic_trace_test_seizure(void)
+void panic_trace_test_seizure(void)
 {
     if (active()) {
         require(micros_panic_trace_test_observation.seizure_entries != UINT64_MAX);
@@ -187,7 +187,7 @@ void micros_panic_trace_test_seizure(void)
     }
 }
 
-void micros_panic_trace_test_report(const struct micros_panic_machine_context *context)
+void panic_trace_test_report(const struct panic_machine_context *context)
 {
     if (active()) {
         require(context != NULL && micros_panic_trace_test_observation.report_bodies != UINT64_MAX);
@@ -198,7 +198,7 @@ void micros_panic_trace_test_report(const struct micros_panic_machine_context *c
     }
 }
 
-void micros_panic_trace_test_after_core(void)
+void panic_trace_test_after_core(void)
 {
     uint32_t scenario = micros_panic_trace_test_observation.scenario;
     bool observing = active();
@@ -222,7 +222,7 @@ void micros_panic_trace_test_after_core(void)
     }
 }
 
-void micros_panic_trace_test_enter(uintptr_t sp, uintptr_t fp)
+void panic_trace_test_enter(uintptr_t sp, uintptr_t fp)
 {
     uint64_t status;
     uint64_t interrupts;
@@ -241,7 +241,7 @@ void micros_panic_trace_test_enter(uintptr_t sp, uintptr_t fp)
     micros_panic_trace_test_observation.trace_entries = 1;
 }
 
-void micros_panic_trace_test_owner(uint32_t owner, uintptr_t bottom, uintptr_t root_cfa)
+void panic_trace_test_owner(uint32_t owner, uintptr_t bottom, uintptr_t root_cfa)
 {
     bool observing = active();
 
@@ -252,7 +252,7 @@ void micros_panic_trace_test_owner(uint32_t owner, uintptr_t bottom, uintptr_t r
     micros_panic_trace_test_observation.root_cfa = root_cfa;
 }
 
-void micros_panic_trace_test_header(void)
+void panic_trace_test_header(void)
 {
     require(
         micros_panic_trace_test_observation.phase == MICROS_TRACE_TEST_ARMED
@@ -261,7 +261,7 @@ void micros_panic_trace_test_header(void)
     micros_panic_trace_test_observation.phase = MICROS_TRACE_TEST_TRACE;
 }
 
-void micros_panic_trace_test_before_word(void)
+void panic_trace_test_before_word(void)
 {
     require(micros_panic_trace_test_observation.phase == MICROS_TRACE_TEST_TRACE);
     if (micros_panic_trace_test_observation.scenario == 16 && !recursion_injected) {
@@ -270,7 +270,7 @@ void micros_panic_trace_test_before_word(void)
     }
 }
 
-void micros_panic_trace_test_word(void)
+void panic_trace_test_word(void)
 {
     require(
         micros_panic_trace_test_observation.phase == MICROS_TRACE_TEST_TRACE
@@ -279,7 +279,7 @@ void micros_panic_trace_test_word(void)
     ++micros_panic_trace_test_observation.read_words;
 }
 
-void micros_panic_trace_test_link(void)
+void panic_trace_test_link(void)
 {
     require(
         micros_panic_trace_test_observation.phase == MICROS_TRACE_TEST_TRACE
@@ -288,7 +288,7 @@ void micros_panic_trace_test_link(void)
     ++micros_panic_trace_test_observation.accepted_links;
 }
 
-void micros_panic_trace_test_complete(uint32_t count, uint32_t stop)
+void panic_trace_test_complete(uint32_t count, uint32_t stop)
 {
     require(
         micros_panic_trace_test_observation.phase == MICROS_TRACE_TEST_TRACE
@@ -301,7 +301,7 @@ void micros_panic_trace_test_complete(uint32_t count, uint32_t stop)
     micros_panic_trace_test_observation.completed_traces = 1;
 }
 
-void micros_panic_trace_test_reset(uint32_t type, uint32_t reason)
+void panic_trace_test_reset(uint32_t type, uint32_t reason)
 {
     uint64_t status;
     uint64_t interrupts;
@@ -329,16 +329,16 @@ void micros_panic_trace_test_reset(uint32_t type, uint32_t reason)
     ) {
         require(forced_reads == UINT64_C(100000));
     }
-    work = micros_test_work_finish(&micros_panic_trace_test_work_snapshot);
+    work = micros_test_work_finish(&panic_trace_test_work_snapshot);
     require(work == MICROS_TEST_WORK_OK);
     require(
-        micros_panic_trace_test_work_snapshot.counts[MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC][MICROS_WORK_KIND_COMPARISON]
+        panic_trace_test_work_snapshot.counts[MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC][MICROS_WORK_KIND_COMPARISON]
             >= physical_writes + forced_reads
     );
     require(
-        micros_panic_trace_test_work_snapshot.counts[MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC][MICROS_WORK_KIND_RECORD_VISIT]
+        panic_trace_test_work_snapshot.counts[MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC][MICROS_WORK_KIND_RECORD_VISIT]
             == micros_panic_trace_test_observation.read_words
-        && micros_panic_trace_test_work_snapshot.counts[MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC][MICROS_WORK_KIND_LINK_TRAVERSE]
+        && panic_trace_test_work_snapshot.counts[MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC][MICROS_WORK_KIND_LINK_TRAVERSE]
             == micros_panic_trace_test_observation.accepted_links
     );
     __asm__ volatile("csrr %0, sstatus" : "=r"(status));

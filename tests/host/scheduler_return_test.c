@@ -9,32 +9,32 @@ bool scheduler_host_test_current_selection_and_preemption_repair(void)
 
     EXPECT_TRUE(scheduler_host_setup_fixture(fixture));
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 7, 100, true
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[1], 7, 100, true
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
+        KERNEL_OBJECT_OK,
+        hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
     );
     EXPECT_TRUE(
         plan.action == MICROS_SCHEDULER_RETURN_SELECT_THREAD
         && scheduler_host_handles_equal(plan.selected, fixture->threads[0])
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_commit_user_return(&fixture->objects, &plan)
+        KERNEL_OBJECT_OK,
+        hart_commit_user_return(&fixture->objects, &plan)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_current_thread(&fixture->objects, fixture->harts[0], &current)
+        KERNEL_OBJECT_OK,
+        hart_current_thread(&fixture->objects, fixture->harts[0], &current)
     );
     EXPECT_TRUE(
         scheduler_host_handles_equal(current, fixture->threads[0])
@@ -45,7 +45,7 @@ bool scheduler_host_test_current_selection_and_preemption_repair(void)
     );
 
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[2], 3, 100, true
         )
@@ -58,16 +58,16 @@ bool scheduler_host_test_current_selection_and_preemption_repair(void)
         && !fixture->objects.threads[fixture->threads[0].slot].ready_linked
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
+        KERNEL_OBJECT_OK,
+        hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
     );
     EXPECT_TRUE(
         plan.repair_preempted
         && scheduler_host_handles_equal(plan.selected, fixture->threads[2])
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_commit_user_return(&fixture->objects, &plan)
+        KERNEL_OBJECT_OK,
+        hart_commit_user_return(&fixture->objects, &plan)
     );
     EXPECT_TRUE(
         scheduler_host_handles_equal(
@@ -82,20 +82,20 @@ bool scheduler_host_test_current_selection_and_preemption_repair(void)
             == 100
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_hold(&fixture->objects, fixture->threads[2])
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
+        KERNEL_OBJECT_OK,
+        hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
     );
     EXPECT_TRUE(scheduler_host_handles_equal(plan.selected, fixture->threads[0]));
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_commit_user_return(&fixture->objects, &plan)
+        KERNEL_OBJECT_OK,
+        hart_commit_user_return(&fixture->objects, &plan)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_scheduler_core_validate(&fixture->objects)
     );
     return true;
@@ -109,37 +109,37 @@ bool scheduler_host_test_quantum_rotation_and_nonpreemptible_current(void)
 
     EXPECT_TRUE(scheduler_host_setup_fixture(fixture));
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 7, 100, true
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[1], 7, 100, true
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
+        KERNEL_OBJECT_OK,
+        hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_commit_user_return(&fixture->objects, &plan)
+        KERNEL_OBJECT_OK,
+        hart_commit_user_return(&fixture->objects, &plan)
     );
     fixture->objects.threads[fixture->threads[0].slot].remaining_counter_ticks = 0;
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
+        KERNEL_OBJECT_OK,
+        hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
     );
     EXPECT_TRUE(
         plan.renew_quantum
         && scheduler_host_handles_equal(plan.selected, fixture->threads[1])
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_commit_user_return(&fixture->objects, &plan)
+        KERNEL_OBJECT_OK,
+        hart_commit_user_return(&fixture->objects, &plan)
     );
     EXPECT_TRUE(
         scheduler_host_handles_equal(
@@ -156,28 +156,28 @@ bool scheduler_host_test_quantum_rotation_and_nonpreemptible_current(void)
 
     EXPECT_TRUE(scheduler_host_setup_fixture(fixture));
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 7, 100, false
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
+        KERNEL_OBJECT_OK,
+        hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_commit_user_return(&fixture->objects, &plan)
+        KERNEL_OBJECT_OK,
+        hart_commit_user_return(&fixture->objects, &plan)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[1], 1, 100, true
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
+        KERNEL_OBJECT_OK,
+        hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
     );
     EXPECT_TRUE(
         plan.action == MICROS_SCHEDULER_RETURN_KEEP_CURRENT
@@ -185,16 +185,16 @@ bool scheduler_host_test_quantum_rotation_and_nonpreemptible_current(void)
     );
     fixture->objects.threads[fixture->threads[0].slot].remaining_counter_ticks = 0;
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
+        KERNEL_OBJECT_OK,
+        hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
     );
     EXPECT_TRUE(
         plan.action == MICROS_SCHEDULER_RETURN_KEEP_CURRENT
         && plan.renew_quantum
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_commit_user_return(&fixture->objects, &plan)
+        KERNEL_OBJECT_OK,
+        hart_commit_user_return(&fixture->objects, &plan)
     );
     EXPECT_TRUE(
         fixture->objects.threads[fixture->threads[0].slot].remaining_counter_ticks == 100
@@ -210,21 +210,21 @@ bool scheduler_host_test_current_block_and_stale_plan_are_atomic(void)
 
     EXPECT_TRUE(scheduler_host_setup_fixture(fixture));
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 7, 100, true
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
+        KERNEL_OBJECT_OK,
+        hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_commit_user_return(&fixture->objects, &plan)
+        KERNEL_OBJECT_OK,
+        hart_commit_user_return(&fixture->objects, &plan)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_runtime_flags_set(
             &fixture->objects,
             fixture->threads[0],
@@ -232,7 +232,7 @@ bool scheduler_host_test_current_block_and_stale_plan_are_atomic(void)
         )
     );
     EXPECT_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_STATE,
+        KERNEL_OBJECT_ERROR_STATE,
         micros_thread_runtime_flags_unset(
             &fixture->objects,
             fixture->threads[0],
@@ -240,13 +240,13 @@ bool scheduler_host_test_current_block_and_stale_plan_are_atomic(void)
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
+        KERNEL_OBJECT_OK,
+        hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
     );
     EXPECT_TRUE(plan.action == MICROS_SCHEDULER_RETURN_ENTER_IDLE);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_commit_user_return(&fixture->objects, &plan)
+        KERNEL_OBJECT_OK,
+        hart_commit_user_return(&fixture->objects, &plan)
     );
     EXPECT_TRUE(
         fixture->objects.harts[fixture->harts[0].slot].current_thread.generation == 0
@@ -256,38 +256,38 @@ bool scheduler_host_test_current_block_and_stale_plan_are_atomic(void)
 
     EXPECT_TRUE(scheduler_host_setup_fixture(fixture));
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[0], 7, 100, true
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_admit(
             &fixture->objects, fixture->harts[0], fixture->threads[1], 7, 100, true
         )
     );
     fixture->objects.harts[fixture->harts[0].slot].reschedule_pending = true;
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
+        KERNEL_OBJECT_OK,
+        hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_thread_scheduler_hold(&fixture->objects, fixture->threads[1])
     );
     EXPECT_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_STATE,
-        micros_hart_commit_user_return(&fixture->objects, &plan)
+        KERNEL_OBJECT_ERROR_STATE,
+        hart_commit_user_return(&fixture->objects, &plan)
     );
     EXPECT_TRUE(fixture->objects.harts[fixture->harts[0].slot].reschedule_pending);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
+        KERNEL_OBJECT_OK,
+        hart_plan_user_return(&fixture->objects, fixture->harts[0], &plan)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_commit_user_return(&fixture->objects, &plan)
+        KERNEL_OBJECT_OK,
+        hart_commit_user_return(&fixture->objects, &plan)
     );
     EXPECT_TRUE(!fixture->objects.harts[fixture->harts[0].slot].reschedule_pending);
     return true;

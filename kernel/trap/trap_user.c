@@ -19,7 +19,7 @@ static void trap_capture_user_context(
             != MICROS_SCHEDULER_OK
     ) {
         trap_fail_active_bootstrap_service_trap(hart);
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "scheduler-user-entry",
             frame
@@ -31,7 +31,7 @@ static void trap_capture_user_context(
             != MICROS_USER_EXECUTION_OK
     ) {
         trap_fail_active_bootstrap_service_trap(hart);
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "user-execution-capture",
             frame
@@ -127,7 +127,7 @@ static bool trap_route_user_fixture_return(
 #endif
 #else
     if (!user_timer) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "unexpected-user-trap",
             frame
@@ -141,28 +141,28 @@ static bool trap_route_user_fixture_return(
 void trap_handle_user_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_trap_interrupt_route interrupt_route,
+    enum trap_interrupt_route interrupt_route,
     uint64_t cause_code
 )
 {
     bool user_software =
-        interrupt_route == MICROS_TRAP_INTERRUPT_USER_SOFTWARE;
+        interrupt_route == TRAP_INTERRUPT_USER_SOFTWARE;
     bool user_timer =
-        interrupt_route == MICROS_TRAP_INTERRUPT_USER_TIMER;
+        interrupt_route == TRAP_INTERRUPT_USER_TIMER;
     bool user_external =
-        interrupt_route == MICROS_TRAP_INTERRUPT_USER_EXTERNAL;
+        interrupt_route == TRAP_INTERRUPT_USER_EXTERNAL;
 
     trap_capture_user_context(hart, frame);
     if (user_software) {
         struct micros_hart_handle hh =
-            micros_kernel_object_runtime_hart_handle(hart);
+            kernel_object_runtime_hart_handle(hart);
 
         riscv_software_interrupt_clear();
-        micros_perf_runtime_record_soft_irq(hart);
-        if (hh.generation != 0U && hh.slot < MICROS_HART_CAPACITY) {
-            micros_smp_rq_lock(hh.slot);
+        perf_runtime_record_soft_irq(hart);
+        if (hh.generation != 0U && hh.slot < HART_CAPACITY) {
+            smp_rq_lock(hh.slot);
             hart->reschedule_pending = true;
-            micros_smp_rq_unlock(hh.slot);
+            smp_rq_unlock(hh.slot);
         } else {
             hart->reschedule_pending = true;
         }
@@ -170,7 +170,7 @@ void trap_handle_user_trap(
             micros_scheduler_select_user_return(hart, frame)
                 != MICROS_SCHEDULER_OK
         ) {
-            MICROS_TRAP_PANIC(
+            TRAP_PANIC(
                 hart->hardware_id,
                 "scheduler-software-return",
                 frame
@@ -213,7 +213,7 @@ void trap_handle_user_trap(
         micros_scheduler_select_user_return(hart, frame)
             != MICROS_SCHEDULER_OK
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "scheduler-user-return",
             frame

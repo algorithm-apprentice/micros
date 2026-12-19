@@ -129,7 +129,7 @@ static bool handoff_without_execution_is_rejected(
             fixture->grant_registry
         )
         && fixture->ledger->phase
-            == MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+            == FRAME_OWNERSHIP_PHASE_BOOTSTRAP
         && micros_user_execution_prepare(
             fixture->threads[HANDOFF_GRANTEE],
             &fixture->contexts[HANDOFF_GRANTEE]
@@ -142,15 +142,15 @@ static bool orphan_process_frame_is_rejected(
 )
 {
     if (
-        micros_frame_owner_make_process(
-            MICROS_FRAME_OWNER_PROCESS_USER,
+        frame_owner_make_process(
+            FRAME_OWNER_PROCESS_USER,
             fixture->processes[HANDOFF_GRANTEE],
             &fixture->process_user_owner
-        ) != MICROS_FRAME_OWNERSHIP_OK
-        || micros_frame_ownership_runtime_allocate(
+        ) != FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_allocate(
             fixture->process_user_owner,
             &fixture->orphan_physical
-        ) != MICROS_FRAME_OWNERSHIP_OK
+        ) != FRAME_OWNERSHIP_OK
         || !handoff_test_snapshot_state(
             fixture,
             fixture->ledger,
@@ -170,10 +170,10 @@ static bool orphan_process_frame_is_rejected(
     ) {
         return false;
     }
-    return micros_frame_ownership_runtime_release(
+    return frame_ownership_runtime_release(
         fixture->process_user_owner,
         fixture->orphan_physical
-    ) == MICROS_FRAME_OWNERSHIP_OK;
+    ) == FRAME_OWNERSHIP_OK;
 }
 
 static bool wired_snapshot_tracks_authority(
@@ -183,19 +183,19 @@ static bool wired_snapshot_tracks_authority(
     return (
         handoff_test_stage_wired_pages(fixture)
         && handoff_test_validate_wired_snapshot(fixture)
-        && micros_frame_owner_make_kernel(
-            MICROS_FRAME_OWNER_KERNEL_RETAINED,
+        && frame_owner_make_kernel(
+            FRAME_OWNER_KERNEL_RETAINED,
             &fixture->retained_owner
-        ) == MICROS_FRAME_OWNERSHIP_OK
-        && micros_frame_ownership_runtime_allocate(
+        ) == FRAME_OWNERSHIP_OK
+        && frame_ownership_runtime_allocate(
             fixture->retained_owner,
             &fixture->stale_snapshot_frame
-        ) == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
         && !handoff_test_validate_wired_snapshot(fixture)
-        && micros_frame_ownership_runtime_release(
+        && frame_ownership_runtime_release(
             fixture->retained_owner,
             fixture->stale_snapshot_frame
-        ) == MICROS_FRAME_OWNERSHIP_OK
+        ) == FRAME_OWNERSHIP_OK
         && handoff_test_validate_wired_snapshot(fixture)
     );
 }
@@ -235,11 +235,11 @@ static bool transferable_leaf_is_rejected_before_commit(
 )
 {
     return (
-        micros_frame_ownership_runtime_prepare_handoff(
+        frame_ownership_runtime_prepare_handoff(
             fixture->user_physical[HANDOFF_GRANTEE][2],
             fixture->process_user_owner,
-            MICROS_FRAME_HANDOFF_VM_TRANSFERABLE
-        ) == MICROS_FRAME_OWNERSHIP_OK
+            FRAME_HANDOFF_VM_TRANSFERABLE
+        ) == FRAME_OWNERSHIP_OK
         && handoff_test_snapshot_state(
             fixture,
             fixture->ledger,
@@ -257,16 +257,16 @@ static bool transferable_leaf_is_rejected_before_commit(
             fixture->grant_registry
         )
         && fixture->ledger->phase
-            == MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
-        && micros_frame_ownership_runtime_prepare_handoff(
+            == FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+        && frame_ownership_runtime_prepare_handoff(
             fixture->user_physical[HANDOFF_GRANTEE][2],
             fixture->process_user_owner,
-            MICROS_FRAME_HANDOFF_VM_WIRED
-        ) == MICROS_FRAME_OWNERSHIP_OK
+            FRAME_HANDOFF_VM_WIRED
+        ) == FRAME_OWNERSHIP_OK
         && micros_user_address_space_complete_wired_handoff()
             == MICROS_USER_ADDRESS_SPACE_OK
         && fixture->ledger->phase
-            == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            == FRAME_OWNERSHIP_PHASE_HANDED_OFF
     );
 }
 

@@ -743,9 +743,9 @@ bool ipc_test_generation_reuse_and_stale_identity(
         || micros_process_release(
             state->objects,
             state->processes[IPC_TEST_SERVER]
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_process_create(state->objects, &state->replacement_process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || state->replacement_process.slot
             != state->processes[IPC_TEST_SERVER].slot
         || state->replacement_process.generation

@@ -95,18 +95,18 @@ size_t user_runtime_test_current_actor(
 )
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     struct micros_thread_handle current;
     size_t actor;
 
     if (
         objects == NULL
         || hart == NULL
-        || micros_hart_current_thread(
+        || hart_current_thread(
             objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            kernel_object_runtime_boot_hart_handle(),
             &current
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return USER_RUNTIME_PROCESS_COUNT;
     }

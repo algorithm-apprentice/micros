@@ -33,7 +33,7 @@ void rs_service_test_handle_trap(
     const struct micros_grant_registry *grants =
         micros_grant_runtime_registry();
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     const struct micros_bootstrap_binding *controller;
     const struct micros_privilege_profile *rs_profile = NULL;
     struct micros_thread_handle current;
@@ -55,11 +55,11 @@ void rs_service_test_handle_trap(
     );
     if (
         controller == NULL
-        || micros_hart_current_thread(
+        || hart_current_thread(
             objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            kernel_object_runtime_boot_hart_handle(),
             &current
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || current.slot != controller->thread.slot
         || current.generation != controller->thread.generation
     ) {
@@ -71,7 +71,7 @@ void rs_service_test_handle_trap(
         uart_write(" detail=");
         uart_write_hex64(frame->a1);
         uart_write("\n");
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "rs-service-test-reported-failure",
             frame
@@ -94,20 +94,20 @@ void rs_service_test_handle_trap(
         || micros_bootstrap_runtime_validate() != MICROS_BOOTSTRAP_OK
         || vm_handoff_runtime_validate(bootstrap, registry, objects)
             != VM_HANDOFF_OK
-        || micros_scheduler_core_validate(objects) != MICROS_KERNEL_OBJECT_OK
+        || micros_scheduler_core_validate(objects) != KERNEL_OBJECT_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
-        || micros_frame_ownership_runtime_validate_metadata(objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_validate_metadata(objects)
+            != FRAME_OWNERSHIP_OK
     ) {
-        MICROS_TRAP_PANIC(hart->hardware_id, "rs-service-test-state", frame);
+        TRAP_PANIC(hart->hardware_id, "rs-service-test-state", frame);
     }
     for (index = 0; index < bootstrap->entry_count; ++index) {
         if (
             bootstrap->transitions.entries[index].state
                 != MICROS_BOOTSTRAP_SERVICE_READY
         ) {
-            MICROS_TRAP_PANIC(
+            TRAP_PANIC(
                 hart->hardware_id,
                 "rs-service-test-readiness",
                 frame
@@ -119,14 +119,14 @@ void rs_service_test_handle_trap(
 
         for (index = MICROS_RS_TEST_SERVICE_COUNT; index < MICROS_PROCESS_CAPACITY; ++index) {
             if (
-                objects->processes[index].slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE
+                objects->processes[index].slot_state == KERNEL_OBJECT_SLOT_FREE
                 && objects->processes[index].generation >= 1
             ) {
                 ++reaped_workers;
             }
         }
         if (reaped_workers != 4) {
-            MICROS_TRAP_PANIC(
+            TRAP_PANIC(
                 hart->hardware_id,
                 "rs-service-test-reaped-workers",
                 frame

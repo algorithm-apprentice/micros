@@ -101,7 +101,7 @@ static size_t format_proc_stat(
     if (io != NULL && io->query_perf_snapshot != NULL) {
         ok = io->query_perf_snapshot(io->context, &vfs_net_snap_scratch.perf);
     }
-    const struct micros_perf_snapshot *s = &vfs_net_snap_scratch.perf;
+    const struct perf_snapshot *s = &vfs_net_snap_scratch.perf;
     uint64_t sum_user = 0U;
     uint64_t sum_sys = 0U;
     uint64_t sum_idle = 0U;
@@ -114,7 +114,7 @@ static size_t format_proc_stat(
     uint64_t sum_tlb = 0U;
 
     if (ok) {
-        for (size_t i = 0U; i < MICROS_HART_CAPACITY; ++i) {
+        for (size_t i = 0U; i < HART_CAPACITY; ++i) {
             if (s->harts[i].online == 0U) {
                 continue;
             }
@@ -144,10 +144,10 @@ static size_t format_proc_stat(
     pos = vfs_virt_append_str(buf, cap, pos, "\n");
 
     if (ok && s->hart_count > 0U) {
-        size_t order[MICROS_HART_CAPACITY];
+        size_t order[HART_CAPACITY];
         size_t n = 0U;
 
-        for (size_t i = 0U; i < MICROS_HART_CAPACITY; ++i) {
+        for (size_t i = 0U; i < HART_CAPACITY; ++i) {
             if (s->harts[i].online != 0U) {
                 order[n++] = i;
             }
@@ -292,7 +292,7 @@ static size_t format_proc_perf_stat(
     if (io != NULL && io->query_perf_snapshot != NULL) {
         ok = io->query_perf_snapshot(io->context, &vfs_net_snap_scratch.perf);
     }
-    const struct micros_perf_snapshot *s = &vfs_net_snap_scratch.perf;
+    const struct perf_snapshot *s = &vfs_net_snap_scratch.perf;
     uint64_t target_pid = 0U;
 
     if (ok && s->sampler_target_endpoint != MICROS_ENDPOINT_ANY) {
@@ -325,10 +325,10 @@ static size_t format_proc_perf_stat(
     pos = vfs_virt_append_str(buf, cap, pos, "\n");
 
     if (ok) {
-        size_t order[MICROS_HART_CAPACITY];
+        size_t order[HART_CAPACITY];
         size_t n = 0U;
 
-        for (size_t i = 0U; i < MICROS_HART_CAPACITY; ++i) {
+        for (size_t i = 0U; i < HART_CAPACITY; ++i) {
             if (s->harts[i].online != 0U) {
                 order[n++] = i;
             }
@@ -429,9 +429,9 @@ static size_t append_rlimit_row(
 static const char *platform_uart_kind_str(uint32_t kind)
 {
     switch (kind) {
-    case MICROS_UART_KIND_NS16550A: return "ns16550a";
-    case MICROS_UART_KIND_SIFIVE: return "sifive,uart0";
-    case MICROS_UART_KIND_DW_APB: return "snps,dw-apb-uart";
+    case UART_KIND_NS16550A: return "ns16550a";
+    case UART_KIND_SIFIVE: return "sifive,uart0";
+    case UART_KIND_DW_APB: return "snps,dw-apb-uart";
     default: return "none";
     }
 }
@@ -465,11 +465,11 @@ static size_t format_proc_platform(
         pos = vfs_virt_append_str(buf, cap, pos, "source\t\t: unavailable\n");
         return pos;
     }
-    const struct micros_platform_snapshot *p = &vfs_net_snap_scratch.platform;
-    uint32_t cpu_cnt = p->sv39_cpu_count <= MICROS_FDT_MAX_CPUS
-        ? p->sv39_cpu_count : MICROS_FDT_MAX_CPUS;
-    uint32_t slot_cnt = p->virtio_slot_count <= MICROS_FDT_MAX_VIRTIO_SLOTS
-        ? p->virtio_slot_count : MICROS_FDT_MAX_VIRTIO_SLOTS;
+    const struct platform_snapshot *p = &vfs_net_snap_scratch.platform;
+    uint32_t cpu_cnt = p->sv39_cpu_count <= FDT_MAX_CPUS
+        ? p->sv39_cpu_count : FDT_MAX_CPUS;
+    uint32_t slot_cnt = p->virtio_slot_count <= FDT_MAX_VIRTIO_SLOTS
+        ? p->virtio_slot_count : FDT_MAX_VIRTIO_SLOTS;
 
     pos = vfs_virt_append_str(buf, cap, pos, "model\t\t: ");
     pos = vfs_virt_append_str(buf, cap, pos, p->model[0] != '\0' ? p->model : "unknown");
@@ -478,7 +478,7 @@ static size_t format_proc_platform(
     pos = vfs_virt_append_str(buf, cap, pos, "\nsource\t\t: ");
     pos = vfs_virt_append_str(
         buf, cap, pos,
-        (p->flags & MICROS_PLATFORM_SNAPSHOT_FLAG_FROM_FDT) != 0U ? "fdt" : "default"
+        (p->flags & PLATFORM_SNAPSHOT_FLAG_FROM_FDT) != 0U ? "fdt" : "default"
     );
     pos = vfs_virt_append_str(buf, cap, pos, "\ntimebase_hz\t: ");
     pos = vfs_virt_append_u64(buf, cap, pos, p->timebase_hz);
@@ -527,7 +527,7 @@ static size_t format_proc_platform(
     pos = vfs_virt_append_u64(buf, cap, pos, p->plic_target_hart);
 
     pos = vfs_virt_append_str(buf, cap, pos, "\nrtc\t\t: ");
-    if ((p->flags & MICROS_PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT) != 0U) {
+    if ((p->flags & PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT) != 0U) {
         pos = vfs_virt_append_str(buf, cap, pos, "goldfish-rtc base=0x");
         pos = vfs_virt_append_hex_addr(buf, cap, pos, p->rtc_base);
         pos = vfs_virt_append_str(buf, cap, pos, " size=0x");
@@ -539,7 +539,7 @@ static size_t format_proc_platform(
     }
 
     pos = vfs_virt_append_str(buf, cap, pos, "\nrng\t\t: ");
-    if ((p->flags & MICROS_PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT) != 0U) {
+    if ((p->flags & PLATFORM_SNAPSHOT_FLAG_RNG_PRESENT) != 0U) {
         pos = vfs_virt_append_str(buf, cap, pos, "virtio-rng slot=");
         pos = vfs_virt_append_u64(buf, cap, pos, p->rng_slot_index);
         pos = vfs_virt_append_str(buf, cap, pos, " base=0x");
@@ -548,7 +548,7 @@ static size_t format_proc_platform(
         pos = vfs_virt_append_u64(buf, cap, pos, p->rng_irq_source);
         pos = vfs_virt_append_str(buf, cap, pos, " bytes=");
         pos = vfs_virt_append_u64(buf, cap, pos, p->rng_bytes_generated);
-        if ((p->flags & MICROS_PLATFORM_SNAPSHOT_FLAG_RNG_DYNAMIC) != 0U) {
+        if ((p->flags & PLATFORM_SNAPSHOT_FLAG_RNG_DYNAMIC) != 0U) {
             pos = vfs_virt_append_str(buf, cap, pos, " driver=virtio-rngd");
         }
     } else {
@@ -565,7 +565,7 @@ static size_t format_proc_platform(
     pos = vfs_virt_append_u64(buf, cap, pos, slot_cnt);
     pos = vfs_virt_append_str(buf, cap, pos, "\n");
     for (uint32_t i = 0U; i < slot_cnt; ++i) {
-        const struct micros_platform_virtio_slot_snapshot *s = &p->virtio_slots[i];
+        const struct platform_virtio_slot_snapshot *s = &p->virtio_slots[i];
         size_t row_start = pos;
 
         pos = vfs_virt_append_str(buf, cap, pos, "virtio[");
@@ -581,7 +581,7 @@ static size_t format_proc_platform(
         pos = vfs_virt_append_str(buf, cap, pos, " (");
         if (
             s->device_id == 0U
-            && (s->flags & MICROS_PLATFORM_VIRTIO_SLOT_FLAG_BOUND) != 0U
+            && (s->flags & PLATFORM_VIRTIO_SLOT_FLAG_BOUND) != 0U
         ) {
             pos = vfs_virt_append_str(buf, cap, pos, "claimed");
         } else {
@@ -868,7 +868,7 @@ size_t vfs_proc_sys_format_file(
         return format_proc_platform(io, buf, cap);
     }
     if (special == VFS_VIRT_PROC_LOCKSTAT) {
-        static const char *const domain_names[MICROS_LOCK_DOMAIN_COUNT] = {
+        static const char *const domain_names[LOCK_DOMAIN_COUNT] = {
             "kernel", "mm", "grant", "futex", "ipc", "perf",
             "rq0", "rq1", "rq2", "rq3", "rq4", "rq5", "rq6", "rq7",
         };
@@ -879,12 +879,12 @@ size_t vfs_proc_sys_format_file(
             ok = io->query_lockstat(io->context, &vfs_net_snap_scratch.lockstat);
         }
         const struct micros_lockstat_snapshot *ls = &vfs_net_snap_scratch.lockstat;
-        uint32_t harts = (ok && ls->online_harts > 0U && ls->online_harts <= MICROS_LOCK_DOMAIN_RQ_COUNT)
+        uint32_t harts = (ok && ls->online_harts > 0U && ls->online_harts <= LOCK_DOMAIN_RQ_COUNT)
             ? ls->online_harts : 1U;
 
         pos = vfs_virt_append_str(buf, cap, pos, "#lock\trank\tacquisitions\tcontentions\tmax_spins\n");
-        for (uint32_t d = 0U; d < MICROS_LOCK_DOMAIN_COUNT; ++d) {
-            if (d >= MICROS_LOCK_DOMAIN_RQ_BASE && (d - MICROS_LOCK_DOMAIN_RQ_BASE) >= harts) {
+        for (uint32_t d = 0U; d < LOCK_DOMAIN_COUNT; ++d) {
+            if (d >= LOCK_DOMAIN_RQ_BASE && (d - LOCK_DOMAIN_RQ_BASE) >= harts) {
                 continue;
             }
             pos = vfs_virt_append_str(buf, cap, pos, domain_names[d]);
@@ -1158,17 +1158,17 @@ size_t vfs_proc_sys_format_file(
 
 static size_t format_perf_sample_batch(
     const struct micros_vfs_state *state,
-    const struct micros_perf_sample_batch *batch,
+    const struct perf_sample_batch *batch,
     char *buf,
     size_t cap
 )
 {
     size_t pos = 0U;
-    uint32_t cnt = batch->count <= MICROS_PERF_DRAIN_MAX
-        ? batch->count : MICROS_PERF_DRAIN_MAX;
+    uint32_t cnt = batch->count <= PERF_DRAIN_MAX
+        ? batch->count : PERF_DRAIN_MAX;
 
     for (uint32_t i = 0U; i < cnt; ++i) {
-        const struct micros_perf_sample *s = &batch->samples[i];
+        const struct perf_sample *s = &batch->samples[i];
         size_t row_start = pos;
         uint64_t pid = 0U;
         const char *mode_s = "K";
@@ -1181,9 +1181,9 @@ static size_t format_perf_sample_batch(
                 pid = pr->semantic_pid;
             }
         }
-        if ((s->flags & MICROS_PERF_SAMPLE_USER) != 0U) {
+        if ((s->flags & PERF_SAMPLE_USER) != 0U) {
             mode_s = "U";
-        } else if ((s->flags & MICROS_PERF_SAMPLE_IDLE) != 0U) {
+        } else if ((s->flags & PERF_SAMPLE_IDLE) != 0U) {
             mode_s = "I";
         }
         pos = vfs_virt_append_u64(buf, cap, pos, s->seq);
@@ -1254,7 +1254,7 @@ enum vfs_core_error vfs_proc_sys_handle_perf_samples_read(
     }
     if (vfs_perf_pending_pos >= vfs_perf_pending_len) {
         const uint32_t max_batches =
-            (MICROS_PERF_SAMPLE_RING_CAPACITY / MICROS_PERF_DRAIN_MAX) + 1U;
+            (PERF_SAMPLE_RING_CAPACITY / PERF_DRAIN_MAX) + 1U;
 
         if (vfs_perf_pending_final || vfs_perf_pending_batches >= max_batches) {
             open_file->virt_flags |= VFS_VIRT_FLAG_EOF;
@@ -1268,7 +1268,7 @@ enum vfs_core_error vfs_proc_sys_handle_perf_samples_read(
         vfs_zero_bytes(&vfs_net_snap_scratch.perf_batch, sizeof(vfs_net_snap_scratch.perf_batch));
         if (io != NULL && io->drain_perf_samples != NULL) {
             ok = io->drain_perf_samples(
-                io->context, MICROS_PERF_DRAIN_MAX, &vfs_net_snap_scratch.perf_batch
+                io->context, PERF_DRAIN_MAX, &vfs_net_snap_scratch.perf_batch
             );
         }
         if (!ok || vfs_net_snap_scratch.perf_batch.count == 0U) {
@@ -1379,7 +1379,7 @@ enum vfs_core_error vfs_proc_sys_handle_perf_ctl_write(
         return VFS_CORE_OK;
     }
     if (
-        vfs_net_snap_scratch.perf_ctl.op == MICROS_PERF_CTL_INJECT_FAULT
+        vfs_net_snap_scratch.perf_ctl.op == PERF_CTL_INJECT_FAULT
         && (state->container[process_slot].pid_ns != 0U
             || state->container[process_slot].net_ns != 0U
             || state->container[process_slot].mnt_ns != 0U)
@@ -1387,7 +1387,7 @@ enum vfs_core_error vfs_proc_sys_handle_perf_ctl_write(
         vfs_prepare_result(request, VFS_RESULT_PERM, action);
         return VFS_CORE_OK;
     }
-    if (vfs_net_snap_scratch.perf_ctl.op == MICROS_PERF_CTL_START && target_pid != 0U) {
+    if (vfs_net_snap_scratch.perf_ctl.op == PERF_CTL_START && target_pid != 0U) {
         micros_endpoint_t target_ep = MICROS_ENDPOINT_NONE;
 
         if (!vfs_virt_find_process_by_pid(state, process_slot, target_pid, &target_ep)) {
@@ -1402,7 +1402,7 @@ enum vfs_core_error vfs_proc_sys_handle_perf_ctl_write(
     }
     enum micros_vfs_result pr = io->perf_control(io->context, &vfs_net_snap_scratch.perf_ctl);
 
-    if (pr == VFS_RESULT_OK && vfs_net_snap_scratch.perf_ctl.op == MICROS_PERF_CTL_RESET) {
+    if (pr == VFS_RESULT_OK && vfs_net_snap_scratch.perf_ctl.op == PERF_CTL_RESET) {
         if (vfs_perf_owner_is_active(state)) {
             if (vfs_perf_pending_pos > 0U && vfs_perf_pending_pos < vfs_perf_pending_len) {
                 vfs_perf_pending_owner->virt_flags |= VFS_VIRT_FLAG_EOF;
@@ -1654,7 +1654,7 @@ enum vfs_core_error vfs_proc_sys_handle_rng_driver_write(
 )
 {
     enum micros_vfs_result result = VFS_RESULT_OK;
-    uint8_t entropy[MICROS_PLATFORM_ENTROPY_MAX_BYTES];
+    uint8_t entropy[PLATFORM_ENTROPY_MAX_BYTES];
 
     if (
         state->processes[process_slot].euid != 0U

@@ -34,19 +34,19 @@ micros_user_address_space_translate(
         return MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED;
     }
     offset = (size_t)(user_address - MICROS_USER_VIRTUAL_BASE);
-    page_offset = offset % MICROS_SV39_PAGE_SIZE;
+    page_offset = offset % SV39_PAGE_SIZE;
     *physical_address = (uint64_t)(uintptr_t)&fixture->user_memory[offset];
-    *permissions = MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_WRITE
-        | MICROS_SV39_PERMISSION_USER;
-    *contiguous_bytes = MICROS_SV39_PAGE_SIZE - page_offset;
+    *permissions = SV39_PERMISSION_READ
+        | SV39_PERMISSION_WRITE
+        | SV39_PERMISSION_USER;
+    *contiguous_bytes = SV39_PAGE_SIZE - page_offset;
     return MICROS_USER_ADDRESS_SPACE_OK;
 }
 
-enum micros_frame_ownership_error
-micros_frame_ownership_runtime_vm_claim_preflight(
+enum frame_ownership_error
+frame_ownership_runtime_vm_claim_preflight(
     uint64_t physical_address,
-    struct micros_frame_vm_claim_plan *plan
+    struct frame_vm_claim_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -55,7 +55,7 @@ micros_frame_ownership_runtime_vm_claim_preflight(
     (void)fixture;
 
     if (physical_address == 0 || plan == NULL) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+        return FRAME_OWNERSHIP_ERROR_ARGUMENT;
     }
     if (
         fixture->vm_operation != TEST_VM_OPERATION_SCRATCH_MAP
@@ -63,22 +63,22 @@ micros_frame_ownership_runtime_vm_claim_preflight(
         || fixture->vm_state.load.scratch_phase != VM_SCRATCH_CLEAR
     ) {
         fixture->vm_order_violation = true;
-        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+        return FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
-    if (fixture->claim_preflight_error != MICROS_FRAME_OWNERSHIP_OK) {
+    if (fixture->claim_preflight_error != FRAME_OWNERSHIP_OK) {
         return fixture->claim_preflight_error;
     }
-    enum micros_frame_ownership_error error =
-        micros_frame_ownership_vm_claim_preflight(&fixture->ownership, physical_address, plan);
-    if (error != MICROS_FRAME_OWNERSHIP_OK) {
+    enum frame_ownership_error error =
+        frame_ownership_vm_claim_preflight(&fixture->ownership, physical_address, plan);
+    if (error != FRAME_OWNERSHIP_OK) {
         return error;
     }
     fixture->vm_operation_stage = 1;
-    return MICROS_FRAME_OWNERSHIP_OK;
+    return FRAME_OWNERSHIP_OK;
 }
 
-void micros_frame_ownership_runtime_vm_claim_commit_prevalidated(
-    const struct micros_frame_vm_claim_plan *plan
+void frame_ownership_runtime_vm_claim_commit_prevalidated(
+    const struct frame_vm_claim_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -96,15 +96,15 @@ void micros_frame_ownership_runtime_vm_claim_commit_prevalidated(
         fixture->vm_order_violation = true;
         return;
     }
-    micros_frame_ownership_vm_claim_commit_prevalidated(&fixture->ownership, plan);
+    frame_ownership_vm_claim_commit_prevalidated(&fixture->ownership, plan);
     fixture->vm_operation_stage = 3;
 }
 
-enum micros_frame_ownership_error
-micros_frame_ownership_runtime_vm_release_transferable_preflight(
+enum frame_ownership_error
+frame_ownership_runtime_vm_release_transferable_preflight(
     const uint64_t *physical_addresses,
     size_t physical_address_count,
-    struct micros_frame_vm_transferable_release_plan *plan
+    struct frame_vm_transferable_release_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -119,7 +119,7 @@ micros_frame_ownership_runtime_vm_release_transferable_preflight(
             && physical_addresses == NULL
         )
     ) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+        return FRAME_OWNERSHIP_ERROR_ARGUMENT;
     }
     if (
         fixture->vm_operation == TEST_VM_OPERATION_ABORT_LOADING
@@ -131,15 +131,15 @@ micros_frame_ownership_runtime_vm_release_transferable_preflight(
         fixture->vm_operation_stage = 2;
     } else if (fixture->vm_operation == TEST_VM_OPERATION_ABORT_LOADING) {
         fixture->vm_order_violation = true;
-        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+        return FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
-    return micros_frame_ownership_vm_release_transferable_preflight(
+    return frame_ownership_vm_release_transferable_preflight(
         &fixture->ownership, physical_addresses, physical_address_count, plan);
 }
 
 void
-micros_frame_ownership_runtime_vm_release_transferable_commit_prevalidated(
-    const struct micros_frame_vm_transferable_release_plan *plan
+frame_ownership_runtime_vm_release_transferable_commit_prevalidated(
+    const struct frame_vm_transferable_release_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -155,18 +155,18 @@ micros_frame_ownership_runtime_vm_release_transferable_commit_prevalidated(
         fixture->vm_order_violation = true;
         return;
     }
-    micros_frame_ownership_vm_release_transferable_commit_prevalidated(&fixture->ownership, plan);
+    frame_ownership_vm_release_transferable_commit_prevalidated(&fixture->ownership, plan);
     fixture->vm_operation_stage = 4;
 }
 
-enum micros_frame_ownership_error
-micros_frame_ownership_runtime_vm_freeze_preflight(
+enum frame_ownership_error
+frame_ownership_runtime_vm_freeze_preflight(
     struct micros_process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
         table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
-    struct micros_frame_vm_freeze_plan *plan
+    struct frame_vm_freeze_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -181,34 +181,34 @@ micros_frame_ownership_runtime_vm_freeze_preflight(
         || table_physical_addresses == NULL
         || plan == NULL
     ) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+        return FRAME_OWNERSHIP_ERROR_ARGUMENT;
     }
     if (
         fixture->vm_operation != TEST_VM_OPERATION_FREEZE
         || fixture->vm_operation_stage != 0
     ) {
         fixture->vm_order_violation = true;
-        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+        return FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
-    enum micros_frame_ownership_error error = micros_frame_ownership_vm_freeze_preflight(
+    enum frame_ownership_error error = frame_ownership_vm_freeze_preflight(
         &fixture->ownership, process, data_physical_addresses, data_physical_address_count,
         table_physical_addresses, plan);
-    if (error != MICROS_FRAME_OWNERSHIP_OK) {
+    if (error != FRAME_OWNERSHIP_OK) {
         return error;
     }
     fixture->vm_operation_stage = 1;
     if (fixture->mutate_freeze_input) {
         struct vm_load_freeze_plan *input =
             (struct vm_load_freeze_plan *)
-                &fixture->user_memory[MICROS_SV39_PAGE_SIZE - 40];
+                &fixture->user_memory[SV39_PAGE_SIZE - 40];
 
         input->load_token ^= UINT64_C(0x55);
     }
-    return MICROS_FRAME_OWNERSHIP_OK;
+    return FRAME_OWNERSHIP_OK;
 }
 
-void micros_frame_ownership_runtime_vm_freeze_commit_prevalidated(
-    const struct micros_frame_vm_freeze_plan *plan
+void frame_ownership_runtime_vm_freeze_commit_prevalidated(
+    const struct frame_vm_freeze_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -226,18 +226,18 @@ void micros_frame_ownership_runtime_vm_freeze_commit_prevalidated(
         fixture->vm_order_violation = true;
         return;
     }
-    micros_frame_ownership_vm_freeze_commit_prevalidated(&fixture->ownership, plan);
+    frame_ownership_vm_freeze_commit_prevalidated(&fixture->ownership, plan);
     fixture->vm_operation_stage = 4;
 }
 
-enum micros_frame_ownership_error
-micros_frame_ownership_runtime_vm_release_process_preflight(
+enum frame_ownership_error
+frame_ownership_runtime_vm_release_process_preflight(
     struct micros_process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
         table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
-    struct micros_frame_vm_process_release_plan *plan
+    struct frame_vm_process_release_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -252,7 +252,7 @@ micros_frame_ownership_runtime_vm_release_process_preflight(
         || table_physical_addresses == NULL
         || plan == NULL
     ) {
-        return MICROS_FRAME_OWNERSHIP_ERROR_ARGUMENT;
+        return FRAME_OWNERSHIP_ERROR_ARGUMENT;
     }
     if (
         (
@@ -262,21 +262,21 @@ micros_frame_ownership_runtime_vm_release_process_preflight(
         || fixture->vm_operation_stage != 1
     ) {
         fixture->vm_order_violation = true;
-        return MICROS_FRAME_OWNERSHIP_ERROR_INVARIANT;
+        return FRAME_OWNERSHIP_ERROR_INVARIANT;
     }
-    enum micros_frame_ownership_error error = micros_frame_ownership_vm_release_process_preflight(
+    enum frame_ownership_error error = frame_ownership_vm_release_process_preflight(
         &fixture->ownership, process, data_physical_addresses, data_physical_address_count,
         table_physical_addresses, plan);
-    if (error != MICROS_FRAME_OWNERSHIP_OK) {
+    if (error != FRAME_OWNERSHIP_OK) {
         return error;
     }
     fixture->vm_operation_stage = 2;
-    return MICROS_FRAME_OWNERSHIP_OK;
+    return FRAME_OWNERSHIP_OK;
 }
 
 void
-micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(
-    const struct micros_frame_vm_process_release_plan *plan
+frame_ownership_runtime_vm_release_process_commit_prevalidated(
+    const struct frame_vm_process_release_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -296,12 +296,12 @@ micros_frame_ownership_runtime_vm_release_process_commit_prevalidated(
         fixture->vm_order_violation = true;
         return;
     }
-    micros_frame_ownership_vm_release_process_commit_prevalidated(&fixture->ownership, plan);
+    frame_ownership_vm_release_process_commit_prevalidated(&fixture->ownership, plan);
     fixture->vm_operation_stage = 4;
 }
 
-enum micros_frame_ownership_error
-micros_frame_ownership_runtime_vm_rebind_process_preflight(
+enum frame_ownership_error
+frame_ownership_runtime_vm_rebind_process_preflight(
     struct micros_process_handle from_process,
     struct micros_process_handle to_process,
     uint32_t expected_to_frame_count,
@@ -309,13 +309,13 @@ micros_frame_ownership_runtime_vm_rebind_process_preflight(
     size_t data_physical_address_count,
     const uint64_t
         table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
-    struct micros_frame_vm_process_rebind_plan *plan
+    struct frame_vm_process_rebind_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
 
-    return micros_frame_ownership_vm_rebind_process_preflight(
+    return frame_ownership_vm_rebind_process_preflight(
         &fixture->ownership,
         from_process,
         to_process,
@@ -328,14 +328,14 @@ micros_frame_ownership_runtime_vm_rebind_process_preflight(
 }
 
 void
-micros_frame_ownership_runtime_vm_rebind_process_commit_prevalidated(
-    const struct micros_frame_vm_process_rebind_plan *plan
+frame_ownership_runtime_vm_rebind_process_commit_prevalidated(
+    const struct frame_vm_process_rebind_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
 
-    micros_frame_ownership_vm_rebind_process_commit_prevalidated(
+    frame_ownership_vm_rebind_process_commit_prevalidated(
         &fixture->ownership,
         plan
     );
@@ -669,33 +669,33 @@ void micros_user_address_space_commit_vm_exec_swap_prevalidated(
     }
 }
 
-enum micros_frame_ownership_error
-micros_frame_ownership_runtime_vm_fork_clone_preflight(
+enum frame_ownership_error
+frame_ownership_runtime_vm_fork_clone_preflight(
     struct micros_process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t
         table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
-    struct micros_frame_vm_freeze_plan *plan
+    struct frame_vm_freeze_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
 
-    return micros_frame_ownership_vm_fork_clone_preflight(
+    return frame_ownership_vm_fork_clone_preflight(
         &fixture->ownership, process, data_physical_addresses,
         data_physical_address_count, table_physical_addresses, plan
     );
 }
 
-void micros_frame_ownership_runtime_vm_fork_clone_commit_prevalidated(
-    const struct micros_frame_vm_freeze_plan *plan
+void frame_ownership_runtime_vm_fork_clone_commit_prevalidated(
+    const struct frame_vm_freeze_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
 
-    micros_frame_ownership_vm_fork_clone_commit_prevalidated(
+    frame_ownership_vm_fork_clone_commit_prevalidated(
         &fixture->ownership, plan
     );
 }

@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_BOOTSTRAP_TEST_H
-#define MICROS_KERNEL_BOOTSTRAP_TEST_H
+#ifndef KERNEL_BOOTSTRAP_TEST_H
+#define KERNEL_BOOTSTRAP_TEST_H
 
 struct micros_hart;
 struct micros_trap_frame;

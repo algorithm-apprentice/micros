@@ -28,8 +28,8 @@
 static struct micros_sched_control_state sched_control_state;
 static bool pending_user_timer_tick;
 static union {
-    struct micros_perf_snapshot snap;
-    struct micros_perf_sample_batch batch;
+    struct perf_snapshot snap;
+    struct perf_sample_batch batch;
     struct micros_lockstat_snapshot lockstat;
 } sched_perf_scratch;
 
@@ -72,7 +72,7 @@ void sched_control_runtime_force_detach_endpoint(
         return;
     }
     rq_mask = micros_smp_online_slot_mask();
-    micros_smp_rq_lock_mask(rq_mask);
+    smp_rq_lock_mask(rq_mask);
     (void)sched_control_detach(
         &sched_control_state,
         objects,
@@ -80,7 +80,7 @@ void sched_control_runtime_force_detach_endpoint(
         sched_control_state.sched_process,
         true
     );
-    micros_smp_rq_unlock_mask(rq_mask);
+    smp_rq_unlock_mask(rq_mask);
     pending_user_timer_tick = false;
 }
 
@@ -121,7 +121,7 @@ static enum micros_syscall_abi_result copy_bytes_to_user(
     if (
         data == NULL
         || length == 0
-        || length > MICROS_SV39_PAGE_SIZE
+        || length > SV39_PAGE_SIZE
         || user_address < MICROS_USER_VIRTUAL_BASE
         || remaining > MICROS_USER_VIRTUAL_END
         || user_address > MICROS_USER_VIRTUAL_END - remaining
@@ -144,7 +144,7 @@ static enum micros_syscall_abi_result copy_bytes_to_user(
 
         if (
             error != MICROS_USER_ADDRESS_SPACE_OK
-            || (permissions & MICROS_SV39_PERMISSION_WRITE) == 0
+            || (permissions & SV39_PERMISSION_WRITE) == 0
             || contiguous == 0
             || span_count >= 2
         ) {
@@ -180,7 +180,7 @@ void sched_control_check_thread_quantum(
     enum micros_syscall_abi_result result;
 
     if (objects == NULL) {
-        objects = micros_kernel_object_runtime_authoritative_registry();
+        objects = kernel_object_runtime_authoritative_registry();
     }
     if (
         !sched_control_state.attached
@@ -206,7 +206,7 @@ void sched_control_check_thread_quantum(
             thread_handle
         )
     ) {
-        micros_smp_rq_lock_mask(rq_mask);
+        smp_rq_lock_mask(rq_mask);
         (void)sched_control_detach(
             &sched_control_state,
             objects,
@@ -214,23 +214,23 @@ void sched_control_check_thread_quantum(
             sched_control_state.sched_process,
             true
         );
-        micros_smp_rq_unlock_mask(rq_mask);
+        smp_rq_unlock_mask(rq_mask);
         return;
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_rq_lock_mask(rq_mask);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+    smp_rq_lock_mask(rq_mask);
     ipc_error = micros_ipc_prepare_kernel_notification(
         registry,
         objects,
         sched_control_state.sched_endpoint,
-        MICROS_KERNEL_EVENT_SCHED_NO_QUANTUM,
+        KERNEL_EVENT_SCHED_NO_QUANTUM,
         &plan
     );
     if (ipc_error != MICROS_IPC_OK) {
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         /* Failure agreement: SCHED is unreachable; restore kernel round-robin */
-        micros_smp_rq_lock_mask(rq_mask);
+        smp_rq_lock_mask(rq_mask);
         (void)sched_control_detach(
             &sched_control_state,
             objects,
@@ -238,7 +238,7 @@ void sched_control_check_thread_quantum(
             sched_control_state.sched_process,
             true
         );
-        micros_smp_rq_unlock_mask(rq_mask);
+        smp_rq_unlock_mask(rq_mask);
         return;
     }
     result = sched_control_on_thread_quantum(
@@ -248,9 +248,9 @@ void sched_control_check_thread_quantum(
         &should_notify
     );
     if (result != MICROS_SYSCALL_ABI_OK) {
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_rq_lock_mask(rq_mask);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_rq_lock_mask(rq_mask);
         (void)sched_control_detach(
             &sched_control_state,
             objects,
@@ -258,7 +258,7 @@ void sched_control_check_thread_quantum(
             sched_control_state.sched_process,
             true
         );
-        micros_smp_rq_unlock_mask(rq_mask);
+        smp_rq_unlock_mask(rq_mask);
         return;
     }
     micros_ipc_commit_kernel_notification_prevalidated(
@@ -266,8 +266,8 @@ void sched_control_check_thread_quantum(
         objects,
         &plan
     );
-    micros_smp_rq_unlock_mask(rq_mask);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    smp_rq_unlock_mask(rq_mask);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
 }
 
 void sched_control_runtime_timer_tick(void)
@@ -285,26 +285,26 @@ void sched_control_runtime_timer_tick(void)
     if (!should_balance) {
         return;
     }
-    objects = micros_kernel_object_runtime_authoritative_registry();
+    objects = kernel_object_runtime_authoritative_registry();
     registry = micros_ipc_runtime_authoritative_registry();
     if (objects == NULL || registry == NULL) {
         return;
     }
     rq_mask = micros_smp_online_slot_mask();
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_rq_lock_mask(rq_mask);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+    smp_rq_lock_mask(rq_mask);
     if (
         micros_ipc_prepare_kernel_notification(
             registry,
             objects,
             sched_control_state.sched_endpoint,
-            MICROS_KERNEL_EVENT_SCHED_BALANCE,
+            KERNEL_EVENT_SCHED_BALANCE,
             &plan
         ) != MICROS_IPC_OK
     ) {
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_rq_lock_mask(rq_mask);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_rq_lock_mask(rq_mask);
         (void)sched_control_detach(
             &sched_control_state,
             objects,
@@ -312,7 +312,7 @@ void sched_control_runtime_timer_tick(void)
             sched_control_state.sched_process,
             true
         );
-        micros_smp_rq_unlock_mask(rq_mask);
+        smp_rq_unlock_mask(rq_mask);
         return;
     }
     micros_ipc_commit_kernel_notification_prevalidated(
@@ -320,8 +320,8 @@ void sched_control_runtime_timer_tick(void)
         objects,
         &plan
     );
-    micros_smp_rq_unlock_mask(rq_mask);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    smp_rq_unlock_mask(rq_mask);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
 }
 
 enum micros_syscall_return sched_control_handle_captured_user_ecall(
@@ -332,7 +332,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
 )
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_authoritative_registry();
+        kernel_object_runtime_authoritative_registry();
     const struct micros_endpoint_registry *registry =
         micros_ipc_runtime_registry();
     struct micros_sched_control_request request;
@@ -376,8 +376,8 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
     case SCHED_CONTROL_SET_POLICY: {
         const struct micros_bootstrap_control_state *bootstrap =
             micros_bootstrap_runtime_state();
-        struct micros_smp_quiesce_set qset;
-        enum micros_smp_quiesce_result qres = MICROS_SMP_QUIESCE_NOT_NEEDED;
+        struct smp_quiesce_set qset;
+        enum smp_quiesce_result qres = SMP_QUIESCE_NOT_NEEDED;
 
         qset.count = 0U;
 
@@ -398,14 +398,14 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
                 request.target_endpoint
             )
         ) {
-            qres = micros_smp_quiesce_endpoint_all(
+            qres = smp_quiesce_endpoint_all(
                 objects,
                 registry,
                 request.target_endpoint,
                 hart,
                 &qset
             );
-            if (qres == MICROS_SMP_QUIESCE_TIMEOUT) {
+            if (qres == SMP_QUIESCE_TIMEOUT) {
                 result = MICROS_SYSCALL_ABI_STATE;
                 break;
             }
@@ -413,7 +413,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
         {
             uint64_t rq_mask = micros_smp_online_slot_mask();
 
-            micros_smp_rq_lock_mask(rq_mask);
+            smp_rq_lock_mask(rq_mask);
             result = sched_control_set_policy(
                 &sched_control_state,
                 objects,
@@ -424,10 +424,10 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
                 request.quantum_counter_ticks,
                 request.flags
             );
-            micros_smp_rq_unlock_mask(rq_mask);
+            smp_rq_unlock_mask(rq_mask);
         }
-        if (qres == MICROS_SMP_QUIESCE_ACTIVE) {
-            micros_smp_unquiesce_set(objects, &qset, hart);
+        if (qres == SMP_QUIESCE_ACTIVE) {
+            smp_unquiesce_set(objects, &qset, hart);
         }
         break;
     }
@@ -462,7 +462,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
     case SCHED_CONTROL_DETACH: {
         uint64_t rq_mask = micros_smp_online_slot_mask();
 
-        micros_smp_rq_lock_mask(rq_mask);
+        smp_rq_lock_mask(rq_mask);
         result = sched_control_detach(
             &sched_control_state,
             objects,
@@ -470,7 +470,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
             context->process,
             false
         );
-        micros_smp_rq_unlock_mask(rq_mask);
+        smp_rq_unlock_mask(rq_mask);
         if (result == MICROS_SYSCALL_ABI_OK) {
             pending_user_timer_tick = false;
         }
@@ -497,8 +497,8 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
             break;
         }
         if (
-            !micros_load_accounting_snapshot(
-                micros_load_accounting_runtime_state(),
+            !load_accounting_snapshot(
+                load_accounting_runtime_state(),
                 objects,
                 riscv_read_time(),
                 &info
@@ -509,7 +509,7 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
         }
         {
             const struct micros_frame_ownership *ownership =
-                micros_frame_ownership_runtime_ledger();
+                frame_ownership_runtime_ledger();
 
             if (ownership != NULL && ownership->allocator != NULL) {
                 info.total_frames = ownership->allocator->managed_frame_count;
@@ -546,14 +546,14 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
         {
             bool ok;
 
-            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
-            ok = micros_perf_snapshot(
+            smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
+            ok = perf_snapshot(
                 micros_perf_runtime_state(),
                 objects,
                 riscv_read_time(),
                 &sched_perf_scratch.snap
             );
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
+            smp_domain_lock_release(LOCK_DOMAIN_PERF);
             if (!ok) {
                 result = MICROS_SYSCALL_ABI_STATE;
                 break;
@@ -586,9 +586,9 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
             result = MICROS_SYSCALL_ABI_STATE;
             break;
         }
-        micros_smp_lockstat_capture(
-            micros_smp_lock_table_global(),
-            (uint32_t)micros_smp_online_hart_count(),
+        smp_lockstat_capture(
+            smp_lock_table_global(),
+            (uint32_t)smp_online_hart_count(),
             &sched_perf_scratch.lockstat
         );
         result = copy_bytes_to_user(
@@ -602,8 +602,8 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
     case SCHED_CONTROL_PERF_CONTROL: {
         const struct micros_bootstrap_control_state *bootstrap =
             micros_bootstrap_runtime_state();
-        struct micros_perf_control_req perf_req = {
-            .version = MICROS_PERF_VERSION,
+        struct perf_control_req perf_req = {
+            .version = PERF_VERSION,
             .op = request.perf_op,
             .period_ticks = request.perf_period,
             .flags = request.flags,
@@ -629,9 +629,9 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
         {
             bool ok;
 
-            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
+            smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
             ok = micros_perf_control(micros_perf_runtime_state(), &perf_req);
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
+            smp_domain_lock_release(LOCK_DOMAIN_PERF);
             result = ok ? MICROS_SYSCALL_ABI_OK : MICROS_SYSCALL_ABI_ARGUMENT;
         }
         break;
@@ -658,13 +658,13 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
         {
             bool ok;
 
-            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
-            ok = micros_perf_drain_peek(
+            smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
+            ok = perf_drain_peek(
                 micros_perf_runtime_state(),
                 request.perf_max_samples,
                 &sched_perf_scratch.batch
             );
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
+            smp_domain_lock_release(LOCK_DOMAIN_PERF);
             if (!ok) {
                 result = MICROS_SYSCALL_ABI_STATE;
                 break;
@@ -679,12 +679,12 @@ enum micros_syscall_return sched_control_handle_captured_user_ecall(
         if (result == MICROS_SYSCALL_ABI_OK && sched_perf_scratch.batch.count > 0U) {
             bool committed;
 
-            micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_PERF);
-            committed = micros_perf_drain_commit(
+            smp_domain_lock_acquire(LOCK_DOMAIN_PERF);
+            committed = perf_drain_commit(
                 micros_perf_runtime_state(),
                 sched_perf_scratch.batch.count
             );
-            micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_PERF);
+            smp_domain_lock_release(LOCK_DOMAIN_PERF);
             if (!committed) {
                 result = MICROS_SYSCALL_ABI_STATE;
             }

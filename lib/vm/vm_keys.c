@@ -27,7 +27,7 @@ struct vm_key_workspace {
 };
 
 _Static_assert(ATOMIC_POINTER_LOCK_FREE == 2, "VM key borrowing must be lock-free");
-_Static_assert(MICROS_FRAME_SIZE == 4096, "page keys reserve twelve ordinal bits");
+_Static_assert(FRAME_SIZE == 4096, "page keys reserve twelve ordinal bits");
 _Static_assert(sizeof(struct vm_key_workspace) <= 70 * 1024,
                "VM key storage must fit its Accepted image budget");
 
@@ -108,11 +108,11 @@ bool vm_keys_append64(struct vm_key_view *view, uint64_t value)
 bool vm_keys_append_page(
     struct vm_key_view *view, uint64_t physical_address, size_t ordinal)
 {
-    if (!vm_keys_view_is_valid(view) || workspace.width != 64 || ordinal >= MICROS_FRAME_SIZE) {
+    if (!vm_keys_view_is_valid(view) || workspace.width != 64 || ordinal >= FRAME_SIZE) {
         return false;
     }
     /* Leave an unaligned input's error at its original per-item boundary. */
-    return physical_address % MICROS_FRAME_SIZE != 0
+    return physical_address % FRAME_SIZE != 0
         || vm_keys_append64(view, physical_address | ordinal);
 }
 
@@ -126,9 +126,9 @@ bool vm_keys_finish_pages(struct vm_key_view *view, size_t *first_duplicate)
         for (size_t index = 1; index < view->count; ++index) {
             uint64_t previous = view->keys64[index - 1];
             uint64_t current = view->keys64[index];
-            size_t ordinal = (size_t)(current & (MICROS_FRAME_SIZE - 1));
+            size_t ordinal = (size_t)(current & (FRAME_SIZE - 1));
 
-            if (previous / MICROS_FRAME_SIZE == current / MICROS_FRAME_SIZE
+            if (previous / FRAME_SIZE == current / FRAME_SIZE
                 && ordinal < duplicate) {
                 duplicate = ordinal;
             }

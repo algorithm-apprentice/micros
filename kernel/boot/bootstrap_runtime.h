@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_BOOTSTRAP_RUNTIME_H
-#define MICROS_KERNEL_BOOTSTRAP_RUNTIME_H
+#ifndef KERNEL_BOOTSTRAP_RUNTIME_H
+#define KERNEL_BOOTSTRAP_RUNTIME_H
 
 #include <stddef.h>
 #include <stdint.h>

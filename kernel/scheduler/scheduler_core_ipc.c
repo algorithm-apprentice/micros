@@ -54,7 +54,7 @@ static bool thread_has_no_active_ipc(const struct micros_thread *thread)
     );
 }
 
-enum micros_kernel_object_error micros_scheduler_preflight_current_ipc(
+enum kernel_object_error micros_scheduler_preflight_current_ipc(
     const struct micros_kernel_objects *objects,
     struct micros_hart_handle hart_handle
 )
@@ -62,13 +62,13 @@ enum micros_kernel_object_error micros_scheduler_preflight_current_ipc(
     const struct micros_hart *hart;
     const struct micros_thread *thread;
     struct micros_thread_handle current;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     if (objects == NULL) {
-        return MICROS_KERNEL_OBJECT_ERROR_ARGUMENT;
+        return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
-    error = micros_hart_resolve(objects, hart_handle, &hart);
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    error = hart_resolve(objects, hart_handle, &hart);
+    if (error != KERNEL_OBJECT_OK) {
         return error;
     }
     current = hart->current_thread;
@@ -76,11 +76,11 @@ enum micros_kernel_object_error micros_scheduler_preflight_current_ipc(
         hart->accounting_owner != MICROS_SCHEDULER_ACCOUNTING_KERNEL
         || scheduler_core_thread_handle_is_null(current)
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_STATE;
+        return KERNEL_OBJECT_ERROR_STATE;
     }
     error = micros_thread_resolve(objects, current, &thread);
     if (
-        error != MICROS_KERNEL_OBJECT_OK
+        error != KERNEL_OBJECT_OK
         || !thread->scheduler_assigned
         || !thread->context_attached
         || thread->runtime_flags != 0U
@@ -95,12 +95,12 @@ enum micros_kernel_object_error micros_scheduler_preflight_current_ipc(
         || hart->idle_primary_stack_top <= hart->idle_primary_stack_bottom
         || !thread_has_no_active_ipc(thread)
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_STATE;
+        return KERNEL_OBJECT_ERROR_STATE;
     }
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-enum micros_kernel_object_error micros_scheduler_begin_current_ipc(
+enum kernel_object_error micros_scheduler_begin_current_ipc(
     struct micros_kernel_objects *objects,
     struct micros_hart_handle hart_handle,
     struct micros_scheduler_current_ipc_guard *guard
@@ -110,13 +110,13 @@ enum micros_kernel_object_error micros_scheduler_begin_current_ipc(
     struct micros_thread *thread;
     struct micros_thread_handle current;
     uint8_t priority;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     if (objects == NULL || !current_ipc_guard_is_zero(guard)) {
-        return MICROS_KERNEL_OBJECT_ERROR_ARGUMENT;
+        return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
     error = micros_scheduler_preflight_current_ipc(objects, hart_handle);
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return error;
     }
     hart = &objects->harts[hart_handle.slot];
@@ -144,7 +144,7 @@ enum micros_kernel_object_error micros_scheduler_begin_current_ipc(
     hart->current_thread = scheduler_core_null_thread_handle();
     hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
     hart->trap.primary_stack_top = hart->idle_primary_stack_top;
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
 static bool current_ipc_guard_matches(
@@ -166,25 +166,25 @@ static bool current_ipc_guard_matches(
     );
 }
 
-enum micros_kernel_object_error micros_scheduler_rollback_current_ipc(
+enum kernel_object_error micros_scheduler_rollback_current_ipc(
     struct micros_kernel_objects *objects,
     struct micros_scheduler_current_ipc_guard *guard
 )
 {
     struct micros_hart *hart;
     struct micros_thread *thread;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     if (objects == NULL || guard == NULL || !guard->active) {
-        return MICROS_KERNEL_OBJECT_ERROR_STATE;
+        return KERNEL_OBJECT_ERROR_STATE;
     }
     error = scheduler_core_resolve_hart_mutable(objects, guard->hart, &hart);
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return error;
     }
     error = scheduler_core_resolve_thread_mutable(objects, guard->thread, &thread);
-    if (error != MICROS_KERNEL_OBJECT_OK) {
-        return error == MICROS_KERNEL_OBJECT_ERROR_STALE ? MICROS_KERNEL_OBJECT_ERROR_STATE : error;
+    if (error != KERNEL_OBJECT_OK) {
+        return error == KERNEL_OBJECT_ERROR_STALE ? KERNEL_OBJECT_ERROR_STATE : error;
     }
     if (
         !current_ipc_guard_matches(hart, thread, guard)
@@ -192,7 +192,7 @@ enum micros_kernel_object_error micros_scheduler_rollback_current_ipc(
         || thread->ready_linked
         || !thread_has_no_active_ipc(thread)
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_STATE;
+        return KERNEL_OBJECT_ERROR_STATE;
     }
 
     thread->runtime_flags = 0U;
@@ -201,48 +201,48 @@ enum micros_kernel_object_error micros_scheduler_rollback_current_ipc(
     hart->trap.primary_stack_bottom = guard->thread_stack_bottom;
     hart->trap.primary_stack_top = guard->thread_stack_top;
     clear_current_ipc_guard(guard);
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-enum micros_kernel_object_error micros_scheduler_commit_current_ipc(
+enum kernel_object_error micros_scheduler_commit_current_ipc(
     struct micros_kernel_objects *objects,
     struct micros_scheduler_current_ipc_guard *guard
 )
 {
     struct micros_hart *hart;
     struct micros_thread *thread;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     if (objects == NULL || guard == NULL || !guard->active) {
-        return MICROS_KERNEL_OBJECT_ERROR_STATE;
+        return KERNEL_OBJECT_ERROR_STATE;
     }
     error = scheduler_core_resolve_hart_mutable(objects, guard->hart, &hart);
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return error;
     }
     error = scheduler_core_resolve_thread_mutable(objects, guard->thread, &thread);
-    if (error != MICROS_KERNEL_OBJECT_OK) {
-        return error == MICROS_KERNEL_OBJECT_ERROR_STALE ? MICROS_KERNEL_OBJECT_ERROR_STATE : error;
+    if (error != KERNEL_OBJECT_OK) {
+        return error == KERNEL_OBJECT_ERROR_STALE ? KERNEL_OBJECT_ERROR_STATE : error;
     }
     if (!current_ipc_guard_matches(hart, thread, guard)) {
-        return MICROS_KERNEL_OBJECT_ERROR_STATE;
+        return KERNEL_OBJECT_ERROR_STATE;
     }
     if (thread->runtime_flags == 0U) {
         if (!thread->ready_linked) {
-            return MICROS_KERNEL_OBJECT_ERROR_STATE;
+            return KERNEL_OBJECT_ERROR_STATE;
         }
         error = scheduler_core_queue_dequeue(objects, hart, guard->thread);
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             return error;
         }
         scheduler_core_queue_enqueue_head_prevalidated(objects, hart, guard->thread);
     } else if (!ipc_blocked_flags_are_valid(thread->runtime_flags) || thread->ready_linked) {
-        return MICROS_KERNEL_OBJECT_ERROR_STATE;
+        return KERNEL_OBJECT_ERROR_STATE;
     } else if (thread->voluntary_switches < UINT32_MAX) {
         ++thread->voluntary_switches;
     }
     clear_current_ipc_guard(guard);
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
 /* ---- Atomic multi-thread IPC scheduler transitions ---- */
@@ -264,7 +264,7 @@ static bool ipc_transition_set_flags_are_valid(uint32_t flags)
     );
 }
 
-static enum micros_kernel_object_error preflight_transition_shapes(
+static enum kernel_object_error preflight_transition_shapes(
     const struct micros_scheduler_ipc_transition *requests,
     size_t request_count
 )
@@ -279,7 +279,7 @@ static enum micros_kernel_object_error preflight_transition_shapes(
             || !ipc_transition_set_flags_are_valid(requests[index].set_flags)
             || (requests[index].clear_flags & requests[index].set_flags) != 0U
         ) {
-            return MICROS_KERNEL_OBJECT_ERROR_ARGUMENT;
+            return KERNEL_OBJECT_ERROR_ARGUMENT;
         }
         if (requests[index].handle.slot >= MICROS_THREAD_CAPACITY) {
             has_slot_collision = true;
@@ -290,28 +290,28 @@ static enum micros_kernel_object_error preflight_transition_shapes(
         }
     }
     if (!has_slot_collision) {
-        return MICROS_KERNEL_OBJECT_OK;
+        return KERNEL_OBJECT_OK;
     }
     for (size_t index = 0U; index < request_count; ++index) {
         for (size_t other = 0U; other < index; ++other) {
             if (scheduler_core_thread_handles_equal(
                     requests[index].handle, requests[other].handle
                 )) {
-                return MICROS_KERNEL_OBJECT_ERROR_ARGUMENT;
+                return KERNEL_OBJECT_ERROR_ARGUMENT;
             }
         }
     }
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-enum micros_kernel_object_error micros_scheduler_commit_ipc_transitions(
+enum kernel_object_error micros_scheduler_commit_ipc_transitions(
     struct micros_kernel_objects *objects,
     const struct micros_scheduler_ipc_transition *requests,
     size_t request_count
 )
 {
     struct scheduler_ipc_transition_candidate transitions[MICROS_THREAD_CAPACITY];
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     if (
         objects == NULL
@@ -319,14 +319,14 @@ enum micros_kernel_object_error micros_scheduler_commit_ipc_transitions(
         || request_count < 1U
         || request_count > MICROS_THREAD_CAPACITY
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_ARGUMENT;
+        return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
     error = preflight_transition_shapes(requests, request_count);
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return error;
     }
     error = scheduler_core_preflight_registry(objects);
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return error;
     }
     for (size_t index = 0U; index < request_count; ++index) {
@@ -335,7 +335,7 @@ enum micros_kernel_object_error micros_scheduler_commit_ipc_transitions(
         uint32_t resulting_flags;
 
         error = micros_thread_resolve(objects, requests[index].handle, &thread);
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             return error;
         }
         if (
@@ -343,7 +343,7 @@ enum micros_kernel_object_error micros_scheduler_commit_ipc_transitions(
             || (thread->runtime_flags & requests[index].clear_flags) != requests[index].clear_flags
             || (thread->runtime_flags & requests[index].set_flags) != 0U
         ) {
-            return MICROS_KERNEL_OBJECT_ERROR_STATE;
+            return KERNEL_OBJECT_ERROR_STATE;
         }
         resulting_flags =
             (thread->runtime_flags & ~requests[index].clear_flags) | requests[index].set_flags;
@@ -352,17 +352,17 @@ enum micros_kernel_object_error micros_scheduler_commit_ipc_transitions(
         if (resulting_flags != 0U) {
             continue;
         }
-        error = micros_hart_resolve(objects, thread->scheduler_hart, &hart);
-        if (error != MICROS_KERNEL_OBJECT_OK) {
-            return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+        error = hart_resolve(objects, thread->scheduler_hart, &hart);
+        if (error != KERNEL_OBJECT_OK) {
+            return KERNEL_OBJECT_ERROR_INVARIANT;
         }
         if (scheduler_core_thread_handles_equal(hart->current_thread, requests[index].handle)) {
-            return MICROS_KERNEL_OBJECT_ERROR_STATE;
+            return KERNEL_OBJECT_ERROR_STATE;
         }
         error = scheduler_core_preflight_tail_enqueue(
             objects, hart, requests[index].handle, thread->scheduler_priority
         );
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             return error;
         }
         transitions[index].hart_slot = thread->scheduler_hart.slot;
@@ -377,10 +377,10 @@ enum micros_kernel_object_error micros_scheduler_commit_ipc_transitions(
             );
         }
     }
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-enum micros_kernel_object_error micros_scheduler_prepare_ipc_wake(
+enum kernel_object_error micros_scheduler_prepare_ipc_wake(
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle thread_handle,
     uint32_t clear_flag,
@@ -390,36 +390,36 @@ enum micros_kernel_object_error micros_scheduler_prepare_ipc_wake(
     struct micros_scheduler_ipc_wake_plan candidate;
     const struct micros_thread *thread;
     const struct micros_hart *hart;
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
     if (
         objects == NULL
         || plan == NULL
         || !ipc_transition_clear_flags_are_valid(clear_flag)
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_ARGUMENT;
+        return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
     error = micros_thread_resolve(objects, thread_handle, &thread);
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return error;
     }
     if (!thread->scheduler_assigned || (thread->runtime_flags & clear_flag) != clear_flag) {
-        return MICROS_KERNEL_OBJECT_ERROR_STATE;
+        return KERNEL_OBJECT_ERROR_STATE;
     }
     scheduler_core_clear_bytes(&candidate, sizeof(candidate));
     candidate.resulting_flags = thread->runtime_flags & ~clear_flag;
     if (candidate.resulting_flags == 0U) {
-        error = micros_hart_resolve(objects, thread->scheduler_hart, &hart);
-        if (error != MICROS_KERNEL_OBJECT_OK) {
-            return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+        error = hart_resolve(objects, thread->scheduler_hart, &hart);
+        if (error != KERNEL_OBJECT_OK) {
+            return KERNEL_OBJECT_ERROR_INVARIANT;
         }
         if (scheduler_core_thread_handles_equal(hart->current_thread, thread_handle)) {
-            return MICROS_KERNEL_OBJECT_ERROR_STATE;
+            return KERNEL_OBJECT_ERROR_STATE;
         }
         error = scheduler_core_preflight_tail_enqueue(
             objects, hart, thread_handle, thread->scheduler_priority
         );
-        if (error != MICROS_KERNEL_OBJECT_OK) {
+        if (error != KERNEL_OBJECT_OK) {
             return error;
         }
         candidate.hart = thread->scheduler_hart;
@@ -427,7 +427,7 @@ enum micros_kernel_object_error micros_scheduler_prepare_ipc_wake(
     candidate.active = true;
     candidate.thread = thread_handle;
     scheduler_core_copy_bytes(plan, &candidate, sizeof(*plan));
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
 void micros_scheduler_commit_ipc_wake_prevalidated(
@@ -446,24 +446,24 @@ void micros_scheduler_commit_ipc_wake_prevalidated(
     scheduler_core_clear_bytes(plan, sizeof(*plan));
 }
 
-enum micros_kernel_object_error micros_scheduler_commit_ipc_wake(
+enum kernel_object_error micros_scheduler_commit_ipc_wake(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
     uint32_t clear_flag
 )
 {
     struct micros_scheduler_ipc_wake_plan plan;
-    enum micros_kernel_object_error error =
+    enum kernel_object_error error =
         micros_scheduler_prepare_ipc_wake(objects, thread, clear_flag, &plan);
 
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return error;
     }
     micros_scheduler_commit_ipc_wake_prevalidated(objects, &plan);
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-enum micros_kernel_object_error micros_scheduler_commit_ipc_wake_pair(
+enum kernel_object_error micros_scheduler_commit_ipc_wake_pair(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle first_thread_handle,
     uint32_t first_clear_flag,
@@ -479,7 +479,7 @@ enum micros_kernel_object_error micros_scheduler_commit_ipc_wake_pair(
     return micros_scheduler_commit_ipc_transitions(objects, requests, 2U);
 }
 
-enum micros_kernel_object_error micros_scheduler_commit_ipc_call_delivery(
+enum kernel_object_error micros_scheduler_commit_ipc_call_delivery(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle caller,
     struct micros_thread_handle receiver
@@ -501,7 +501,7 @@ enum micros_kernel_object_error micros_scheduler_commit_ipc_call_delivery(
     return micros_scheduler_commit_ipc_transitions(objects, requests, 2U);
 }
 
-enum micros_kernel_object_error micros_scheduler_commit_ipc_reply_receive_wait(
+enum kernel_object_error micros_scheduler_commit_ipc_reply_receive_wait(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle caller,
     struct micros_thread_handle replier
@@ -523,7 +523,7 @@ enum micros_kernel_object_error micros_scheduler_commit_ipc_reply_receive_wait(
     return micros_scheduler_commit_ipc_transitions(objects, requests, 2U);
 }
 
-enum micros_kernel_object_error micros_scheduler_commit_ipc_reply_receive_delivery(
+enum kernel_object_error micros_scheduler_commit_ipc_reply_receive_delivery(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle caller,
     struct micros_thread_handle replier,

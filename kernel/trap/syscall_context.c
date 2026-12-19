@@ -11,7 +11,7 @@ _Noreturn void syscall_panic_syscall(
     const char *reason
 )
 {
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         hart == NULL ? 0 : hart->hardware_id,
         reason,
         frame
@@ -29,27 +29,27 @@ void syscall_resolve_context(
     const struct micros_process *process;
 
     context->objects =
-        micros_kernel_object_runtime_authoritative_registry();
-    context->hart = micros_kernel_object_runtime_hart_handle(hart);
+        kernel_object_runtime_authoritative_registry();
+    context->hart = kernel_object_runtime_hart_handle(hart);
     if (
         context->objects == NULL
-        || context->hart.slot >= MICROS_HART_CAPACITY
+        || context->hart.slot >= HART_CAPACITY
         || hart != &context->objects->harts[context->hart.slot]
-        || micros_hart_current_thread(
+        || hart_current_thread(
             context->objects,
             context->hart,
             &context->current
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_thread_resolve(
             context->objects,
             context->current,
             &thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_process_resolve(
             context->objects,
             thread->owner,
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         const struct micros_bootstrap_control_state *state =
             micros_bootstrap_runtime_state();

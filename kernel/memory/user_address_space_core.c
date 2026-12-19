@@ -18,15 +18,15 @@ static bool process_is_valid(struct micros_process_handle process)
 
 static bool page_address_is_valid(uint64_t address)
 {
-    return (address != 0U && (address & (MICROS_SV39_PAGE_SIZE - 1U)) == 0U);
+    return (address != 0U && (address & (SV39_PAGE_SIZE - 1U)) == 0U);
 }
 
 static bool user_page_is_valid(uint64_t virtual_address)
 {
     return (virtual_address >= MICROS_USER_VIRTUAL_BASE
             && virtual_address < MICROS_USER_VIRTUAL_END
-            && (virtual_address & (MICROS_SV39_PAGE_SIZE - 1U)) == 0U
-            && micros_sv39_virtual_address_is_canonical(virtual_address));
+            && (virtual_address & (SV39_PAGE_SIZE - 1U)) == 0U
+            && sv39_virtual_address_is_canonical(virtual_address));
 }
 
 static bool
@@ -49,21 +49,21 @@ scratch_authority_is_valid(const struct micros_user_address_space_vm_scratch_aut
 
 enum micros_user_address_space_error
 micros_user_address_space_leaf_owner_kind(
-    enum micros_frame_ownership_phase phase,
-    enum micros_frame_owner_kind *kind
+    enum frame_ownership_phase phase,
+    enum frame_owner_kind *kind
 )
 {
-    enum micros_frame_owner_kind candidate;
+    enum frame_owner_kind candidate;
 
     if (kind == NULL) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     switch (phase) {
-    case MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP:
-        candidate = MICROS_FRAME_OWNER_PROCESS_USER;
+    case FRAME_OWNERSHIP_PHASE_BOOTSTRAP:
+        candidate = FRAME_OWNER_PROCESS_USER;
         break;
-    case MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF:
-        candidate = MICROS_FRAME_OWNER_VM_WIRED;
+    case FRAME_OWNERSHIP_PHASE_HANDED_OFF:
+        candidate = FRAME_OWNER_VM_WIRED;
         break;
     default:
         return MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
@@ -73,23 +73,23 @@ micros_user_address_space_leaf_owner_kind(
 }
 
 enum micros_user_address_space_error micros_user_address_space_validate_frame_owner(
-    enum micros_frame_ownership_phase phase,
+    enum frame_ownership_phase phase,
     enum micros_user_address_space_frame_role role,
     struct micros_process_handle process,
-    struct micros_frame_owner owner
+    struct frame_owner owner
 )
 {
-    enum micros_frame_owner_kind expected_kind;
+    enum frame_owner_kind expected_kind;
 
     if (!process_is_valid(process)) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     if (role == MICROS_USER_ADDRESS_SPACE_FRAME_PRIVATE_TABLE) {
-        if (phase != MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
-            && phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+        if (phase != FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+            && phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
             return MICROS_USER_ADDRESS_SPACE_ERROR_PHASE;
         }
-        expected_kind = MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE;
+        expected_kind = FRAME_OWNER_PROCESS_PAGE_TABLE;
     } else if (role == MICROS_USER_ADDRESS_SPACE_FRAME_USER_LEAF) {
         enum micros_user_address_space_error error =
             micros_user_address_space_leaf_owner_kind(phase, &expected_kind);
@@ -108,24 +108,24 @@ enum micros_user_address_space_error micros_user_address_space_validate_frame_ow
 }
 
 enum micros_user_address_space_error micros_user_address_space_classify_managed_leaf(
-    enum micros_frame_ownership_phase phase,
+    enum frame_ownership_phase phase,
     struct micros_process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
-    const struct micros_sv39_decoded_pte *leaf,
-    struct micros_frame_owner owner,
+    const struct sv39_decoded_pte *leaf,
+    struct frame_owner owner,
     const struct micros_user_address_space_vm_scratch_authority *scratch_authority,
     enum micros_user_address_space_leaf_class *classification
 )
 {
     enum micros_user_address_space_leaf_class candidate;
     const uint32_t scratch_permissions =
-        MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE | MICROS_SV39_PERMISSION_USER;
+        SV39_PERMISSION_READ | SV39_PERMISSION_WRITE | SV39_PERMISSION_USER;
 
     if (leaf == NULL || classification == NULL || !process_is_valid(process)
         || !page_address_is_valid(root_physical_address) || !user_page_is_valid(virtual_address)
-        || leaf->kind != MICROS_SV39_PTE_LEAF
-        || (leaf->permissions & MICROS_SV39_PERMISSION_USER) == 0U) {
+        || leaf->kind != SV39_PTE_LEAF
+        || (leaf->permissions & SV39_PERMISSION_USER) == 0U) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     if (scratch_authority != NULL && scratch_authority->active
@@ -137,24 +137,24 @@ enum micros_user_address_space_error micros_user_address_space_classify_managed_
         && scratch_authority->process.generation == process.generation
         && scratch_authority->root_physical_address == root_physical_address
         && scratch_authority->virtual_address == virtual_address) {
-        if (phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+        if (phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF
             || leaf->physical_address != scratch_authority->physical_address
             || leaf->permissions != scratch_permissions || !leaf->accessed || !leaf->dirty
-            || owner.kind != MICROS_FRAME_OWNER_VM_TRANSFERABLE || owner.slot != 0U
+            || owner.kind != FRAME_OWNER_VM_TRANSFERABLE || owner.slot != 0U
             || owner.generation != 0U || owner.reserved != 0U) {
             return MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
         }
         candidate = MICROS_USER_ADDRESS_SPACE_LEAF_VM_SCRATCH;
     } else if (
-        phase == MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+        phase == FRAME_OWNERSHIP_PHASE_HANDED_OFF
         && owner.slot == 0U
         && owner.generation != 0U
         && owner.reserved == 0U
         && vm_dynamic_address_is_valid(virtual_address)
         && (
-            (owner.kind == MICROS_FRAME_OWNER_VM_SHARED
-             && (leaf->permissions & MICROS_SV39_PERMISSION_WRITE) == 0U)
-            || owner.kind == MICROS_FRAME_OWNER_VM_SHARED_RW
+            (owner.kind == FRAME_OWNER_VM_SHARED
+             && (leaf->permissions & SV39_PERMISSION_WRITE) == 0U)
+            || owner.kind == FRAME_OWNER_VM_SHARED_RW
         )
     ) {
         candidate = MICROS_USER_ADDRESS_SPACE_LEAF_REGULAR;
@@ -193,17 +193,17 @@ static bool mapping_address_is_valid(uint64_t virtual_address)
 {
     return (virtual_address >= MICROS_USER_IMAGE_BASE
             && virtual_address < MICROS_USER_STACK_TOP
-            && (virtual_address & (MICROS_SV39_PAGE_SIZE - 1U)) == 0U
-            && micros_sv39_virtual_address_is_canonical(virtual_address));
+            && (virtual_address & (SV39_PAGE_SIZE - 1U)) == 0U
+            && sv39_virtual_address_is_canonical(virtual_address));
 }
 
 static int permission_group(uint32_t permissions)
 {
     const uint32_t text =
-        MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_EXECUTE | MICROS_SV39_PERMISSION_USER;
-    const uint32_t read_only = MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_USER;
+        SV39_PERMISSION_READ | SV39_PERMISSION_EXECUTE | SV39_PERMISSION_USER;
+    const uint32_t read_only = SV39_PERMISSION_READ | SV39_PERMISSION_USER;
     const uint32_t writable =
-        MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE | MICROS_SV39_PERMISSION_USER;
+        SV39_PERMISSION_READ | SV39_PERMISSION_WRITE | SV39_PERMISSION_USER;
 
     if (permissions == text) {
         return 0;
@@ -237,15 +237,15 @@ static enum micros_user_address_space_error prepare_table_links(
     struct micros_user_address_space_vm_table_plan *candidate
 )
 {
-    if (micros_sv39_make_table_pte(
+    if (sv39_make_table_pte(
             table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE], &candidate->root_pte
-        ) != MICROS_SV39_OK
-        || micros_sv39_make_table_pte(
+        ) != SV39_OK
+        || sv39_make_table_pte(
             table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_IMAGE], &candidate->image_middle_pte
-        ) != MICROS_SV39_OK
-        || micros_sv39_make_table_pte(
+        ) != SV39_OK
+        || sv39_make_table_pte(
             table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_STACK], &candidate->stack_middle_pte
-        ) != MICROS_SV39_OK) {
+        ) != SV39_OK) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
     }
     return MICROS_USER_ADDRESS_SPACE_OK;
@@ -280,9 +280,9 @@ static bool first_duplicate_frame(
 static enum micros_user_address_space_error
 read_mapping_indices(uint64_t virtual_address, struct vm_mapping_indices *indices)
 {
-    if (micros_sv39_vpn_index(virtual_address, 2, &indices->root) != MICROS_SV39_OK
-        || micros_sv39_vpn_index(virtual_address, 1, &indices->middle) != MICROS_SV39_OK
-        || micros_sv39_vpn_index(virtual_address, 0, &indices->leaf) != MICROS_SV39_OK
+    if (sv39_vpn_index(virtual_address, 2, &indices->root) != SV39_OK
+        || sv39_vpn_index(virtual_address, 1, &indices->middle) != SV39_OK
+        || sv39_vpn_index(virtual_address, 0, &indices->leaf) != SV39_OK
         || indices->root != 1U) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_RANGE;
     }
@@ -297,7 +297,7 @@ static enum micros_user_address_space_error prepare_image_leaf(
     struct vm_mapping_indices indices
 )
 {
-    if (mapping->virtual_address != MICROS_APPLICATION_ENTRY + mapping_index * MICROS_SV39_PAGE_SIZE
+    if (mapping->virtual_address != MICROS_APPLICATION_ENTRY + mapping_index * SV39_PAGE_SIZE
         || group < 0 || (mapping_index == 0U && group != 0)
         || (mapping_index != 0U
             && (group < builder->prior_permission_group
@@ -368,8 +368,8 @@ static enum micros_user_address_space_error prepare_mapping_leaf(
         return error;
     }
     leaf->leaf_index = indices.leaf;
-    if (micros_sv39_make_leaf_pte(mapping->physical_address, mapping->permissions, &leaf->pte)
-        != MICROS_SV39_OK) {
+    if (sv39_make_leaf_pte(mapping->physical_address, mapping->permissions, &leaf->pte)
+        != SV39_OK) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
     }
     return MICROS_USER_ADDRESS_SPACE_OK;

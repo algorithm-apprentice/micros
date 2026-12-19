@@ -20,7 +20,7 @@ struct kernel_object_test_uninitialized_work {
 struct kernel_object_test_capacity_work {
     struct micros_process_handle processes[MICROS_PROCESS_CAPACITY];
     struct micros_thread_handle threads[MICROS_THREAD_CAPACITY];
-    struct micros_hart_handle harts[MICROS_HART_CAPACITY];
+    struct micros_hart_handle harts[HART_CAPACITY];
     struct micros_process_handle process_output;
     struct micros_thread_handle thread_output;
     struct micros_hart_handle hart_output;
@@ -35,17 +35,17 @@ bool kernel_object_test_initialization_is_checked_and_one_shot(void)
     kernel_object_test_reset_objects(fixture);
     snapshot = *fixture;
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_ARGUMENT,
-        micros_kernel_objects_initialize(NULL, 1, 1)
+        KERNEL_OBJECT_ERROR_ARGUMENT,
+        kernel_objects_initialize(NULL, 1, 1)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_POLICY,
-        micros_kernel_objects_initialize(fixture, 0, 1)
+        KERNEL_OBJECT_ERROR_POLICY,
+        kernel_objects_initialize(fixture, 0, 1)
     );
     EXPECT_TRUE(memcmp(fixture, &snapshot, sizeof(*fixture)) == 0);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_POLICY,
-        micros_kernel_objects_initialize(
+        KERNEL_OBJECT_ERROR_POLICY,
+        kernel_objects_initialize(
             fixture,
             MICROS_THREAD_CAPACITY + 1,
             1
@@ -53,16 +53,16 @@ bool kernel_object_test_initialization_is_checked_and_one_shot(void)
     );
     EXPECT_TRUE(memcmp(fixture, &snapshot, sizeof(*fixture)) == 0);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_POLICY,
-        micros_kernel_objects_initialize(fixture, 1, 0)
+        KERNEL_OBJECT_ERROR_POLICY,
+        kernel_objects_initialize(fixture, 1, 0)
     );
     EXPECT_TRUE(memcmp(fixture, &snapshot, sizeof(*fixture)) == 0);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_POLICY,
-        micros_kernel_objects_initialize(
+        KERNEL_OBJECT_ERROR_POLICY,
+        kernel_objects_initialize(
             fixture,
             1,
-            MICROS_HART_CAPACITY + 1
+            HART_CAPACITY + 1
         )
     );
     EXPECT_TRUE(memcmp(fixture, &snapshot, sizeof(*fixture)) == 0);
@@ -70,26 +70,26 @@ bool kernel_object_test_initialization_is_checked_and_one_shot(void)
     fixture->processes[0].generation = 1;
     snapshot = *fixture;
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_STORAGE,
-        micros_kernel_objects_initialize(fixture, 1, 1)
+        KERNEL_OBJECT_ERROR_STORAGE,
+        kernel_objects_initialize(fixture, 1, 1)
     );
     EXPECT_TRUE(memcmp(fixture, &snapshot, sizeof(*fixture)) == 0);
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_initialize(fixture, 1, 1)
+        KERNEL_OBJECT_OK,
+        kernel_objects_initialize(fixture, 1, 1)
     );
     EXPECT_TRUE(fixture->max_threads_per_process == 1);
     EXPECT_TRUE(fixture->max_harts == 1);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_validate(fixture)
+        KERNEL_OBJECT_OK,
+        kernel_objects_validate(fixture)
     );
     snapshot = *fixture;
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_ALREADY_INITIALIZED,
-        micros_kernel_objects_initialize(fixture, 2, 2)
+        KERNEL_OBJECT_ERROR_ALREADY_INITIALIZED,
+        kernel_objects_initialize(fixture, 2, 2)
     );
     EXPECT_TRUE(memcmp(fixture, &snapshot, sizeof(*fixture)) == 0);
     return true;
@@ -101,7 +101,7 @@ static bool kernel_object_test_uninitialized_process_operations(
 )
 {
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
         micros_process_create(fixture, &work->process_output)
     );
     EXPECT_TRUE(
@@ -109,11 +109,11 @@ static bool kernel_object_test_uninitialized_process_operations(
         && work->process_output.generation == UINT32_MAX
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
         micros_process_release(fixture, work->process)
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
         micros_process_attach_address_space(
             fixture,
             work->process,
@@ -121,7 +121,7 @@ static bool kernel_object_test_uninitialized_process_operations(
         )
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
         micros_process_detach_address_space(
             fixture,
             work->process,
@@ -129,7 +129,7 @@ static bool kernel_object_test_uninitialized_process_operations(
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
         micros_process_resolve(
             fixture,
             work->process,
@@ -149,7 +149,7 @@ static bool kernel_object_test_uninitialized_thread_context_operations(
 )
 {
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
         micros_thread_create(fixture, work->process, &work->thread_output)
     );
     EXPECT_TRUE(
@@ -157,11 +157,11 @@ static bool kernel_object_test_uninitialized_thread_context_operations(
         && work->thread_output.generation == UINT32_MAX
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
         micros_thread_release(fixture, work->thread)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
         micros_thread_resolve(fixture, work->thread, &work->resolved_thread)
     );
     EXPECT_TRUE(
@@ -169,7 +169,7 @@ static bool kernel_object_test_uninitialized_thread_context_operations(
         == (const struct micros_thread *)(uintptr_t)1
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
         micros_thread_attach_execution_context(
             fixture,
             work->thread,
@@ -179,7 +179,7 @@ static bool kernel_object_test_uninitialized_thread_context_operations(
         )
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
         micros_thread_capture_execution_context(
             fixture,
             work->thread,
@@ -187,7 +187,7 @@ static bool kernel_object_test_uninitialized_thread_context_operations(
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
         micros_thread_inspect_execution_context(
             fixture,
             work->thread,
@@ -200,7 +200,7 @@ static bool kernel_object_test_uninitialized_thread_context_operations(
     EXPECT_TRUE(work->stack_bottom == UINTPTR_MAX);
     EXPECT_TRUE(work->stack_top == UINTPTR_MAX);
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
         micros_thread_detach_execution_context(fixture, work->thread)
     );
     return true;
@@ -212,31 +212,31 @@ static bool kernel_object_test_uninitialized_hart_operations(
 )
 {
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_hart_register(fixture, 0, &work->hart_output)
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        hart_register(fixture, 0, &work->hart_output)
     );
     EXPECT_TRUE(
         work->hart_output.slot == UINT16_MAX
         && work->hart_output.generation == UINT32_MAX
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_hart_resolve(fixture, work->hart, &work->resolved_hart)
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        hart_resolve(fixture, work->hart, &work->resolved_hart)
     );
     EXPECT_TRUE(
         work->resolved_hart == (const struct micros_hart *)(uintptr_t)1
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_hart_resolve_context(
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        hart_resolve_context(
             fixture,
             (uintptr_t)&fixture->harts[0],
             &work->resolved_hart
         )
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_hart_install_trap_stacks(
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        hart_install_trap_stacks(
             fixture,
             work->hart,
             UINT64_C(0x1000),
@@ -246,8 +246,8 @@ static bool kernel_object_test_uninitialized_hart_operations(
         )
     );
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_hart_current_thread(
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        hart_current_thread(
             fixture,
             work->hart,
             &work->thread_output
@@ -286,8 +286,8 @@ bool kernel_object_test_uninitialized_registry_rejects_every_operation(void)
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
-        micros_kernel_objects_validate(fixture)
+        KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
+        kernel_objects_validate(fixture)
     );
     if (!kernel_object_test_uninitialized_process_operations(fixture, &work)) {
         return false;
@@ -310,18 +310,18 @@ static bool kernel_object_test_process_capacity_refusal(
 {
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_initialize(fixture, 1, 1)
+        KERNEL_OBJECT_OK,
+        kernel_objects_initialize(fixture, 1, 1)
     );
     for (work->index = 0; work->index < MICROS_PROCESS_CAPACITY; ++work->index) {
         EXPECT_ERROR(
-            MICROS_KERNEL_OBJECT_OK,
+            KERNEL_OBJECT_OK,
             micros_process_create(fixture, &work->processes[work->index])
         );
         EXPECT_TRUE(work->processes[work->index].slot == work->index);
     }
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_EXHAUSTED,
+        KERNEL_OBJECT_ERROR_EXHAUSTED,
         micros_process_create(fixture, &work->process_output)
     );
     EXPECT_TRUE(
@@ -338,19 +338,19 @@ static bool kernel_object_test_thread_capacity_refusal(
 {
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_initialize(
+        KERNEL_OBJECT_OK,
+        kernel_objects_initialize(
             fixture,
             MICROS_THREAD_CAPACITY,
             1
         )
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_create(fixture, &work->processes[0])
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
+        KERNEL_OBJECT_OK,
         micros_process_create(fixture, &work->processes[1])
     );
     for (work->index = 0; work->index < MICROS_THREAD_CAPACITY; ++work->index) {
@@ -358,13 +358,13 @@ static bool kernel_object_test_thread_capacity_refusal(
             work->processes[work->index % 2];
 
         EXPECT_ERROR(
-            MICROS_KERNEL_OBJECT_OK,
+            KERNEL_OBJECT_OK,
             micros_thread_create(fixture, owner, &work->threads[work->index])
         );
         EXPECT_TRUE(work->threads[work->index].slot == work->index);
     }
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_EXHAUSTED,
+        KERNEL_OBJECT_ERROR_EXHAUSTED,
         micros_thread_create(
             fixture,
             work->processes[0],
@@ -385,25 +385,25 @@ static bool kernel_object_test_hart_capacity_refusal(
 {
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_initialize(
+        KERNEL_OBJECT_OK,
+        kernel_objects_initialize(
             fixture,
             1,
-            MICROS_HART_CAPACITY
+            HART_CAPACITY
         )
     );
-    for (work->index = 0; work->index < MICROS_HART_CAPACITY; ++work->index) {
+    for (work->index = 0; work->index < HART_CAPACITY; ++work->index) {
         EXPECT_ERROR(
-            MICROS_KERNEL_OBJECT_OK,
-            micros_hart_register(fixture, work->index, &work->harts[work->index])
+            KERNEL_OBJECT_OK,
+            hart_register(fixture, work->index, &work->harts[work->index])
         );
         EXPECT_TRUE(work->harts[work->index].slot == work->index);
     }
     EXPECT_ERROR_UNCHANGED(
-        MICROS_KERNEL_OBJECT_ERROR_POLICY,
-        micros_hart_register(
+        KERNEL_OBJECT_ERROR_POLICY,
+        hart_register(
             fixture,
-            MICROS_HART_CAPACITY,
+            HART_CAPACITY,
             &work->hart_output
         )
     );
@@ -412,8 +412,8 @@ static bool kernel_object_test_hart_capacity_refusal(
         && work->hart_output.generation == UINT32_MAX
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_validate(fixture)
+        KERNEL_OBJECT_OK,
+        kernel_objects_validate(fixture)
     );
     return true;
 }

@@ -70,26 +70,26 @@ struct micros_user_address_space_vm_table_plan {
 
 enum micros_user_address_space_error
 micros_user_address_space_leaf_owner_kind(
-    enum micros_frame_ownership_phase phase,
-    enum micros_frame_owner_kind *kind
+    enum frame_ownership_phase phase,
+    enum frame_owner_kind *kind
 );
 
 enum micros_user_address_space_error
 micros_user_address_space_validate_frame_owner(
-    enum micros_frame_ownership_phase phase,
+    enum frame_ownership_phase phase,
     enum micros_user_address_space_frame_role role,
     struct micros_process_handle process,
-    struct micros_frame_owner owner
+    struct frame_owner owner
 );
 
 enum micros_user_address_space_error
 micros_user_address_space_classify_managed_leaf(
-    enum micros_frame_ownership_phase phase,
+    enum frame_ownership_phase phase,
     struct micros_process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
-    const struct micros_sv39_decoded_pte *leaf,
-    struct micros_frame_owner owner,
+    const struct sv39_decoded_pte *leaf,
+    struct frame_owner owner,
     const struct micros_user_address_space_vm_scratch_authority
         *scratch_authority,
     enum micros_user_address_space_leaf_class *classification

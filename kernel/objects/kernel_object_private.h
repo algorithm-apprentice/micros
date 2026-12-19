@@ -1,9 +1,9 @@
-#ifndef MICROS_KERNEL_OBJECT_PRIVATE_H
-#define MICROS_KERNEL_OBJECT_PRIVATE_H
+#ifndef KERNEL_OBJECT_PRIVATE_H
+#define KERNEL_OBJECT_PRIVATE_H
 
 #include "micros/kernel_objects.h"
 
-#define MICROS_KERNEL_OBJECTS_MAGIC UINT64_C(0x4d4943524f534f42)
+#define KERNEL_OBJECTS_MAGIC UINT64_C(0x4d4943524f534f42)
 
 bool kernel_object_process_handle_is_valid(struct micros_process_handle handle);
 bool kernel_object_thread_handle_is_valid(struct micros_thread_handle handle);
@@ -27,23 +27,23 @@ void kernel_object_copy_user_context(
 );
 void kernel_object_clear_user_context(struct micros_user_context *context);
 bool kernel_object_user_context_is_zero(const struct micros_user_context *context);
-bool kernel_object_trap_anchor_is_zero(const struct micros_hart_trap_anchor *trap);
-bool kernel_object_timer_state_is_initial(const struct micros_hart_timer_state *timer);
+bool kernel_object_trap_anchor_is_zero(const struct hart_trap_anchor *trap);
+bool kernel_object_timer_state_is_initial(const struct hart_timer_state *timer);
 
-enum micros_kernel_object_error kernel_object_require_initialized(
+enum kernel_object_error kernel_object_require_initialized(
     const struct micros_kernel_objects *objects
 );
-enum micros_kernel_object_error kernel_object_resolve_process_mutable(
+enum kernel_object_error kernel_object_resolve_process_mutable(
     struct micros_kernel_objects *objects,
     struct micros_process_handle handle,
     struct micros_process **process
 );
-enum micros_kernel_object_error kernel_object_resolve_thread_mutable(
+enum kernel_object_error kernel_object_resolve_thread_mutable(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle handle,
     struct micros_thread **thread
 );
-enum micros_kernel_object_error kernel_object_resolve_hart_mutable(
+enum kernel_object_error kernel_object_resolve_hart_mutable(
     struct micros_kernel_objects *objects,
     struct micros_hart_handle handle,
     struct micros_hart **hart
@@ -61,7 +61,7 @@ bool kernel_object_ranges_overlap(
     uintptr_t second_top
 );
 bool kernel_object_trap_anchor_stacks_are_valid(
-    const struct micros_hart_trap_anchor *trap
+    const struct hart_trap_anchor *trap
 );
 
 #endif

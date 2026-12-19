@@ -401,7 +401,7 @@ bool virtio_net_probe_and_init_slots(
     struct virtio_net_device *device,
     struct virtio_net_dma *dma,
     const struct virtio_mmio_ops *ops,
-    const struct micros_fdt_virtio_slot *slots,
+    const struct fdt_virtio_slot *slots,
     size_t slot_count
 )
 {

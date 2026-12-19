@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_SCHED_CONTROL_CORE_H
-#define MICROS_KERNEL_SCHED_CONTROL_CORE_H
+#ifndef KERNEL_SCHED_CONTROL_CORE_H
+#define KERNEL_SCHED_CONTROL_CORE_H
 
 #include <stdbool.h>
 #include <stddef.h>

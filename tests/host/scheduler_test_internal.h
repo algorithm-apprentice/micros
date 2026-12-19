@@ -22,7 +22,7 @@
 
 #define EXPECT_ERROR(expected, expression) \
     do { \
-        enum micros_kernel_object_error actual = (expression); \
+        enum kernel_object_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \

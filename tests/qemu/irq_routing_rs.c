@@ -90,23 +90,23 @@ void micros_service_main(void)
             continue;
         }
         clear_bytes(&rep, sizeof(rep));
-        rep.type = MICROS_IRQ_MSG_REPLY;
-        if (req.type == MICROS_IRQ_MSG_RS_SET_POLICY) {
+        rep.type = IRQ_MSG_REPLY;
+        if (req.type == IRQ_MSG_RS_SET_POLICY) {
             micros_endpoint_t target = read_u32_le(&req.payload[0]);
             uint32_t mask = read_u32_le(&req.payload[4]);
             micros_runtime_result_t r = micros_runtime_irq_set_policy(target, mask);
 
             write_u32_le(&rep.payload[0], (uint32_t)(int32_t)r);
-        } else if (req.type == MICROS_IRQ_MSG_RS_QUERY) {
+        } else if (req.type == IRQ_MSG_RS_QUERY) {
             uint32_t source = read_u32_le(&req.payload[0]);
-            struct micros_irq_source_info info;
+            struct irq_source_info info;
             micros_runtime_result_t r;
 
             clear_bytes(&info, sizeof(info));
             r = micros_runtime_irq_query(source, &info);
             write_u32_le(&rep.payload[0], (uint32_t)(int32_t)r);
             copy_bytes(&rep.payload[8], (const uint8_t *)&info, sizeof(info));
-        } else if (req.type == MICROS_IRQ_MSG_RS_FORWARD_PEER) {
+        } else if (req.type == IRQ_MSG_RS_FORWARD_PEER) {
             struct micros_ipc_message fwd;
 
             clear_bytes(&fwd, sizeof(fwd));
@@ -117,15 +117,15 @@ void micros_service_main(void)
             } else {
                 copy_bytes(&rep.payload[0], &fwd.payload[0], 16);
             }
-        } else if (req.type == MICROS_IRQ_MSG_RS_SET_AFFINITY) {
+        } else if (req.type == IRQ_MSG_RS_SET_AFFINITY) {
             uint32_t source = read_u32_le(&req.payload[0]);
             uint64_t target_hart = read_u64_le(&req.payload[8]);
             micros_runtime_result_t r = micros_runtime_irq_set_affinity(source, target_hart);
 
             write_u32_le(&rep.payload[0], (uint32_t)(int32_t)r);
-        } else if (req.type == MICROS_IRQ_MSG_RS_GET_AFFINITY) {
+        } else if (req.type == IRQ_MSG_RS_GET_AFFINITY) {
             uint32_t source = read_u32_le(&req.payload[0]);
-            struct micros_irq_affinity_info info;
+            struct irq_affinity_info info;
             micros_runtime_result_t r;
 
             clear_bytes(&info, sizeof(info));

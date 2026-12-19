@@ -42,7 +42,7 @@ static _Noreturn void fail_tty_interrupt(
         );
     }
     tty_owner_fault_record();
-    MICROS_TRAP_PANIC(hart == NULL ? 0 : hart->hardware_id, "tty-interrupt-invariant", frame);
+    TRAP_PANIC(hart == NULL ? 0 : hart->hardware_id, "tty-interrupt-invariant", frame);
 }
 
 enum tty_interrupt_result tty_interrupt_dispatch_claimed(
@@ -64,7 +64,7 @@ enum tty_interrupt_result tty_interrupt_dispatch_claimed(
     state = tty_handoff_runtime_authoritative_state();
     if (
         state == NULL
-        || source != micros_platform_uart_irq_source()
+        || source != platform_uart_irq_source()
         || tty_handoff_runtime_prepare_claim(source, &claimed_handoff)
             != TTY_HANDOFF_OK
     ) {
@@ -76,23 +76,23 @@ enum tty_interrupt_result tty_interrupt_dispatch_claimed(
     tty_service_test_record_claim(hart, frame);
 #endif
     registry = micros_ipc_runtime_authoritative_registry();
-    objects = micros_kernel_object_runtime_authoritative_registry();
+    objects = kernel_object_runtime_authoritative_registry();
     rq_mask = micros_smp_online_slot_mask();
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_rq_lock_mask(rq_mask);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+    smp_rq_lock_mask(rq_mask);
     if (
         micros_ipc_prepare_kernel_notification(
-            registry, objects, state->endpoint, MICROS_KERNEL_EVENT_TTY_IRQ, &notification
+            registry, objects, state->endpoint, KERNEL_EVENT_TTY_IRQ, &notification
         ) != MICROS_IPC_OK
     ) {
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
         fail_tty_interrupt(hart, frame, state);
     }
     micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &notification);
-    micros_smp_rq_unlock_mask(rq_mask);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
+    smp_rq_unlock_mask(rq_mask);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
     return TTY_INTERRUPT_HANDLED;
 }
 
@@ -108,7 +108,7 @@ enum tty_interrupt_result tty_interrupt_dispatch(
         return TTY_INTERRUPT_HANDLED;
     }
 #endif
-    if (!micros_plic_claim_on_hart(hart == NULL ? 0U : (uint64_t)hart->hardware_id, &source)) {
+    if (!plic_claim_on_hart(hart == NULL ? 0U : (uint64_t)hart->hardware_id, &source)) {
         fail_tty_interrupt(hart, frame, tty_handoff_runtime_authoritative_state());
     }
     return tty_interrupt_dispatch_claimed(hart, frame, source);

@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_DIAGNOSTIC_CONTROL_CORE_H
-#define MICROS_KERNEL_DIAGNOSTIC_CONTROL_CORE_H
+#ifndef KERNEL_DIAGNOSTIC_CONTROL_CORE_H
+#define KERNEL_DIAGNOSTIC_CONTROL_CORE_H
 
 #include "kernel/diagnostic/diagnostic_history_core.h"
 #include "micros/endpoint.h"
@@ -11,32 +11,32 @@ struct micros_diagnostic_reader {
     uint64_t pages[3];
 };
 
-enum micros_diagnostic_control_result {
-    MICROS_DIAGNOSTIC_CONTROL_OK = 0,
-    MICROS_DIAGNOSTIC_CONTROL_ARGUMENT,
-    MICROS_DIAGNOSTIC_CONTROL_STATE,
-    MICROS_DIAGNOSTIC_CONTROL_MEMORY_FAULT,
-    MICROS_DIAGNOSTIC_CONTROL_INVARIANT,
+enum diagnostic_control_result {
+    DIAGNOSTIC_CONTROL_OK = 0,
+    DIAGNOSTIC_CONTROL_ARGUMENT,
+    DIAGNOSTIC_CONTROL_STATE,
+    DIAGNOSTIC_CONTROL_MEMORY_FAULT,
+    DIAGNOSTIC_CONTROL_INVARIANT,
 };
 
-enum micros_diagnostic_control_result micros_diagnostic_register(
+enum diagnostic_control_result diagnostic_register(
     struct micros_diagnostic_reader *reader,
     struct micros_process_handle process,
     uint64_t virtual_base,
     uint64_t length
 );
-enum micros_diagnostic_control_result micros_diagnostic_prepare_read(
+enum diagnostic_control_result diagnostic_prepare_read(
     const struct micros_diagnostic_reader *reader,
     const struct micros_diagnostic_history *history,
     uint32_t previous,
-    struct micros_diagnostic_span *span
+    struct diagnostic_span *span
 );
-void micros_diagnostic_copy(
+void diagnostic_copy(
     const struct micros_diagnostic_reader *reader,
     const struct micros_diagnostic_history *history,
-    const struct micros_diagnostic_span *span
+    const struct diagnostic_span *span
 );
-enum micros_diagnostic_control_result micros_diagnostic_read(
+enum diagnostic_control_result diagnostic_read(
     const struct micros_diagnostic_reader *reader,
     const struct micros_diagnostic_history *history,
     uint32_t previous

@@ -15,7 +15,7 @@
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
 
-static struct micros_platform_snapshot platform_snapshot_scratch;
+static struct platform_snapshot platform_snapshot_scratch;
 
 enum {
     PLATFORM_USER_MAX_SPANS = 2,
@@ -104,7 +104,7 @@ static void copy_to_spans(
     }
 }
 
-enum micros_syscall_return micros_platform_control_handle_captured_user_ecall(
+enum micros_syscall_return platform_control_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
@@ -112,7 +112,7 @@ enum micros_syscall_return micros_platform_control_handle_captured_user_ecall(
 )
 {
     const struct micros_endpoint_registry *registry = micros_ipc_runtime_registry();
-    const struct micros_kernel_objects *objects = micros_kernel_object_runtime_registry();
+    const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
     enum micros_syscall_abi_result result = MICROS_SYSCALL_ABI_ARGUMENT;
 
     (void)hart;
@@ -120,18 +120,18 @@ enum micros_syscall_return micros_platform_control_handle_captured_user_ecall(
         return MICROS_SYSCALL_RETURN_NORMAL;
     }
 
-    result = micros_platform_control_authorize(registry, objects, context->process);
+    result = platform_control_authorize(registry, objects, context->process);
     if (result != MICROS_SYSCALL_ABI_OK) {
         frame->a0 = (uint64_t)(int64_t)result;
         return MICROS_SYSCALL_RETURN_NORMAL;
     }
 
-    if (arguments->a0 == MICROS_PLATFORM_CONTROL_QUERY_INFO) {
+    if (arguments->a0 == PLATFORM_CONTROL_QUERY_INFO) {
         struct platform_user_span spans[PLATFORM_USER_MAX_SPANS];
         size_t span_count = 0U;
-        const struct micros_hart *boot_hart = micros_kernel_object_runtime_boot_hart();
+        const struct micros_hart *boot_hart = kernel_object_runtime_boot_hart();
         uint64_t boot_hart_id = boot_hart != NULL ? boot_hart->hardware_id : 0U;
-        uint32_t online_harts = (uint32_t)micros_smp_online_hart_count();
+        uint32_t online_harts = (uint32_t)smp_online_hart_count();
 
         if (
             arguments->a2 != 0U
@@ -149,12 +149,12 @@ enum micros_syscall_return micros_platform_control_handle_captured_user_ecall(
                 context->process,
                 arguments->a1,
                 sizeof(platform_snapshot_scratch),
-                MICROS_SV39_PERMISSION_WRITE,
+                SV39_PERMISSION_WRITE,
                 spans,
                 &span_count
             );
             if (result == MICROS_SYSCALL_ABI_OK) {
-                result = micros_platform_control_fill_snapshot(
+                result = platform_control_fill_snapshot(
                     micros_platform_info(),
                     boot_hart_id,
                     online_harts,

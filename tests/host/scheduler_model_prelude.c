@@ -20,7 +20,7 @@ static bool prelude_hart0_initial(
             fixture->harts[0],
             fixture->threads[0],
             model->harts[0].counter
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -38,7 +38,7 @@ static bool prelude_hart0_initial(
             &fixture->objects,
             fixture->harts[0],
             model->harts[0].counter
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -82,7 +82,7 @@ static bool prelude_policy_flags(
 {
     if (
         micros_thread_scheduler_hold(&fixture->objects, fixture->threads[1])
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -94,7 +94,7 @@ static bool prelude_policy_flags(
             &fixture->objects,
             fixture->threads[1],
             MICROS_THREAD_RTS_NO_QUANTUM
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -106,7 +106,7 @@ static bool prelude_policy_flags(
             fixture->threads[1],
             10,
             70
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -120,7 +120,7 @@ static bool prelude_policy_flags(
             &fixture->objects,
             fixture->threads[1],
             MICROS_THREAD_RTS_INACTIVE
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -135,7 +135,7 @@ static bool prelude_policy_flags(
             3,
             80
         )
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -160,7 +160,7 @@ static bool prelude_exhaustion_rotation(
             fixture->harts[0],
             fixture->threads[3],
             model->harts[0].counter
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -177,7 +177,7 @@ static bool prelude_exhaustion_rotation(
             &fixture->objects,
             fixture->harts[0],
             model->harts[0].counter
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -211,7 +211,7 @@ static bool prelude_idle_wake(
                 micros_thread_scheduler_hold(
                     &fixture->objects,
                     fixture->threads[slot]
-                ) != MICROS_KERNEL_OBJECT_OK
+                ) != KERNEL_OBJECT_OK
             ) {
                 return false;
             }
@@ -234,7 +234,7 @@ static bool prelude_idle_wake(
                 &fixture->objects,
                 fixture->harts[1],
                 model->harts[1].counter
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return false;
         }
@@ -250,7 +250,7 @@ static bool prelude_idle_wake(
                 &fixture->objects,
                 fixture->harts[1],
                 model->harts[1].counter
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return false;
         }
@@ -269,7 +269,7 @@ static bool prelude_idle_wake(
                     &fixture->objects,
                     fixture->threads[slot],
                     MICROS_THREAD_RTS_INACTIVE
-                ) != MICROS_KERNEL_OBJECT_OK
+                ) != KERNEL_OBJECT_OK
             ) {
                 return false;
             }

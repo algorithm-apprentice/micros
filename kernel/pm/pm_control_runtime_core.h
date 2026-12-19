@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_PM_CONTROL_RUNTIME_CORE_H
-#define MICROS_KERNEL_PM_CONTROL_RUNTIME_CORE_H
+#ifndef KERNEL_PM_CONTROL_RUNTIME_CORE_H
+#define KERNEL_PM_CONTROL_RUNTIME_CORE_H
 
 #include "kernel/pm/pm_control_core.h"
 #include "kernel/vm/vm_handoff_core.h"

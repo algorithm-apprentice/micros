@@ -10,7 +10,7 @@ static const struct micros_privilege_profile profiles[] = {
         .operations =
             MICROS_PRIVILEGE_OPERATION_RECEIVE
             | MICROS_PRIVILEGE_OPERATION_REPLY,
-        .kernel_operations = MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_BOOTSTRAP_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_VM,
@@ -21,7 +21,7 @@ static const struct micros_privilege_profile profiles[] = {
             | MICROS_PRIVILEGE_OPERATION_REPLY,
         .call_targets =
             UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
-        .kernel_operations = MICROS_KERNEL_OPERATION_VM_HANDOFF,
+        .kernel_operations = KERNEL_OPERATION_VM_HANDOFF,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_PM,
@@ -37,7 +37,7 @@ static const struct micros_privilege_profile profiles[] = {
             | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS)
             | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS)
             | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK),
-        .kernel_operations = MICROS_KERNEL_OPERATION_PM_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_PM_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_TTY,
@@ -50,7 +50,7 @@ static const struct micros_privilege_profile profiles[] = {
         .call_targets =
             UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
         .notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS,
-        .kernel_operations = MICROS_KERNEL_OPERATION_TTY_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_TTY_CONTROL,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_RAMFS,
@@ -106,7 +106,7 @@ static const struct micros_privilege_profile profiles[] = {
             (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM)
             | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS)
             | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK),
-        .kernel_operations = MICROS_KERNEL_OPERATION_IRQ_POLICY,
+        .kernel_operations = KERNEL_OPERATION_IRQ_POLICY,
     },
     {
         .id = MICROS_PRIVILEGE_PROFILE_BLK,
@@ -119,10 +119,10 @@ static const struct micros_privilege_profile profiles[] = {
         .call_targets =
             (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
             | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS),
-        .irq_mask = MICROS_IRQ_VIRTIO_MASK,
+        .irq_mask = IRQ_VIRTIO_MASK,
         .kernel_operations =
-            MICROS_KERNEL_OPERATION_DEVICE_CONTROL
-            | MICROS_KERNEL_OPERATION_IRQ_CONTROL,
+            KERNEL_OPERATION_DEVICE_CONTROL
+            | KERNEL_OPERATION_IRQ_CONTROL,
     },
 };
 

@@ -38,8 +38,8 @@ static enum micros_syscall_return handle_prepare_execution(
     {
         bool slot_empty;
 
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         control_error = pm_control_prepare_preflight(
             runtime->state,
             runtime->objects,
@@ -54,8 +54,8 @@ static enum micros_syscall_return handle_prepare_execution(
             && pm_control_runtime_endpoint_slot_is_empty(
                 runtime->registry, runtime->grants, prepare.process.slot
             );
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         if (control_error == PM_CONTROL_ERROR_STATE) {
             return pm_control_syscall_return_result(
                 runtime,
@@ -95,8 +95,8 @@ static enum micros_syscall_return handle_prepare_execution(
     micros_user_execution_commit_post_handoff_prevalidated(
         &execution
     );
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     pm_control_prepare_commit_prevalidated(
         runtime->state,
         runtime->objects,
@@ -105,9 +105,9 @@ static enum micros_syscall_return handle_prepare_execution(
         &prepare,
         &binding
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-    micros_riscv_publish_instructions();
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+    riscv_publish_instructions();
     pm_control_output_commit_prevalidated(
         &output,
         &prepare.result
@@ -126,8 +126,8 @@ static enum micros_syscall_return handle_abort_prepared(
     struct pm_control_abort_prepared_plan abort;
     enum pm_control_error control_error;
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     control_error = pm_control_abort_prepared_preflight(
         runtime->state,
         runtime->objects,
@@ -140,16 +140,16 @@ static enum micros_syscall_return handle_abort_prepared(
         &abort
     );
     if (control_error == PM_CONTROL_ERROR_STATE) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         return pm_control_syscall_return_result(
             runtime,
             MICROS_SYSCALL_ABI_STATE
         );
     }
     if (control_error != PM_CONTROL_OK) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         pm_control_syscall_fail(runtime);
     }
     pm_control_abort_prepared_commit_prevalidated(
@@ -159,8 +159,8 @@ static enum micros_syscall_return handle_abort_prepared(
         runtime->handoff,
         &abort
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     return pm_control_syscall_return_result(
         runtime,
         MICROS_SYSCALL_ABI_OK
@@ -196,8 +196,8 @@ static enum micros_syscall_return handle_prepare_fork(
     {
         bool slot_empty;
 
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-        micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+        smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
         control_error = pm_control_prepare_fork_preflight(
             runtime->state,
             runtime->objects,
@@ -214,8 +214,8 @@ static enum micros_syscall_return handle_prepare_fork(
             && pm_control_runtime_endpoint_slot_is_empty(
                 runtime->registry, runtime->grants, prepare.process.slot
             );
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         if (control_error == PM_CONTROL_ERROR_STATE) {
             return pm_control_syscall_return_result(
                 runtime, MICROS_SYSCALL_ABI_STATE
@@ -272,8 +272,8 @@ static enum micros_syscall_return handle_prepare_fork(
     );
     micros_ipc_buffer_commit_write(&reply_buffer, &prepare.fork_child_reply);
     micros_user_execution_commit_post_handoff_prevalidated(&execution);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     pm_control_prepare_commit_prevalidated(
         runtime->state,
         runtime->objects,
@@ -282,8 +282,8 @@ static enum micros_syscall_return handle_prepare_fork(
         &prepare,
         &binding
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     {
         const struct micros_endpoint_record *pep = NULL;
         if (
@@ -318,7 +318,7 @@ static enum micros_syscall_return handle_prepare_fork(
             runtime->objects->threads[prepare.thread.slot].cpu_affinity_mask = inherited;
         }
     }
-    micros_riscv_publish_instructions();
+    riscv_publish_instructions();
     pm_control_output_commit_prevalidated(&output, &prepare.result);
     return pm_control_syscall_return_result(
         runtime, MICROS_SYSCALL_ABI_OK

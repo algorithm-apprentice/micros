@@ -355,10 +355,10 @@ static int64_t mock_sched_query_load(void *ctx, struct micros_load_info *out)
 {
     (void)ctx;
     memset(out, 0, sizeof(*out));
-    out->version = MICROS_LOAD_INFO_VERSION;
-    out->size = MICROS_LOAD_INFO_SIZE;
-    out->fixed_scale = MICROS_LOAD_FIXED_SCALE;
-    out->history_capacity = MICROS_LOAD_HISTORY_SLOTS;
+    out->version = LOAD_INFO_VERSION;
+    out->size = LOAD_INFO_SIZE;
+    out->fixed_scale = LOAD_FIXED_SCALE;
+    out->history_capacity = LOAD_HISTORY_SLOTS;
     out->current_runnable = 3;
     out->sample_count = 42;
     out->avg_1m = 131072;
@@ -406,7 +406,7 @@ static bool test_query_load_ipc(void)
     req.type = SCHED_MESSAGE_QUERY_LOAD;
     write_u32(&req.payload[0], SCHED_PROTOCOL_VERSION);
     write_u32(&req.payload[8], 7);
-    write_u32(&req.payload[12], MICROS_LOAD_INFO_SIZE);
+    write_u32(&req.payload[12], LOAD_INFO_SIZE);
     sched_handle_request(&state, &backend, &req, &rep);
     EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_OK);
     EXPECT_TRUE(read_u32(&rep.payload[16]) == 3);

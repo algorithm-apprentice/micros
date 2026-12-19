@@ -13,9 +13,9 @@ static void write_history_byte(uint8_t value)
     uart_write(pair);
 }
 
-void micros_diagnostic_panic_report(void)
+void diagnostic_panic_report(void)
 {
-    int32_t size = micros_diagnostic_panic_size();
+    int32_t size = diagnostic_panic_size();
     uint32_t offset = 0;
 
     if (size < 0) {
@@ -32,7 +32,7 @@ void micros_diagnostic_panic_report(void)
         uart_write_hex64(offset);
         uart_write(" data=");
         while (chunk < 32 && offset < (uint32_t)size) {
-            uint8_t byte = micros_diagnostic_panic_byte(offset);
+            uint8_t byte = diagnostic_panic_byte(offset);
 
             write_history_byte(byte);
             ++offset;

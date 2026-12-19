@@ -3,7 +3,7 @@
 #include "arch/riscv64/platform.h"
 
 #ifdef MICROS_BUILD_PANIC_TEST
-void micros_diagnostic_test_seed_panic(void)
+void diagnostic_test_seed_panic(void)
 {
     char text[2] = {0, 0};
     unsigned index;
@@ -32,7 +32,7 @@ static struct {
     unsigned phase;
 } diagnostic_fixture;
 
-void micros_diagnostic_test_observe_thr(void)
+void diagnostic_test_observe_thr(void)
 {
     if (diagnostic_thr_writes != UINT64_MAX) {
         ++diagnostic_thr_writes;
@@ -55,7 +55,7 @@ static bool buffered_without_kernel_output(void)
     );
 }
 
-void micros_diagnostic_test_registered(uint32_t cursor)
+void diagnostic_test_registered(uint32_t cursor)
 {
     if (diagnostic_fixture.phase != 0 || cursor >= 10000) {
         MICROS_PANIC(0, "diagnostic-test-registration");
@@ -68,7 +68,7 @@ void micros_diagnostic_test_registered(uint32_t cursor)
     }
 }
 
-bool micros_diagnostic_test_before_read(uint32_t cursor)
+bool diagnostic_test_before_read(uint32_t cursor)
 {
     const struct micros_tty_handoff_runtime_state *state =
         micros_tty_handoff_runtime_state();
@@ -120,7 +120,7 @@ bool micros_diagnostic_test_before_read(uint32_t cursor)
     return true;
 }
 
-void micros_diagnostic_test_after_read(void)
+void diagnostic_test_after_read(void)
 {
     if (
         !buffered_without_kernel_output()
@@ -137,7 +137,7 @@ void micros_diagnostic_test_after_read(void)
     }
 }
 
-void micros_diagnostic_test_finish(void)
+void diagnostic_test_finish(void)
 {
     if (diagnostic_fixture.phase != 3 || !buffered_without_kernel_output()) {
         MICROS_PANIC(0, "diagnostic-test-final");

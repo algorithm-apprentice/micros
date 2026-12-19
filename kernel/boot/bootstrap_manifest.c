@@ -122,9 +122,9 @@ static enum micros_bootstrap_error validate_entry_shape(
     ) {
         if (
             entry->stack_page_count != 1
-            || entry->device_base != micros_platform_uart_physical_base()
-            || entry->device_length != micros_platform_uart_mapped_length()
-            || entry->irq_source != micros_platform_uart_irq_source()
+            || entry->device_base != platform_uart_physical_base()
+            || entry->device_length != platform_uart_mapped_length()
+            || entry->irq_source != platform_uart_irq_source()
         ) {
             return MICROS_BOOTSTRAP_ERROR_ROLE;
         }
@@ -180,7 +180,7 @@ static enum micros_bootstrap_error validate_image_bound(
         || image->config_address % 8 != 0
         || !image->config_initially_zero
         || image->image_end <= MICROS_USER_IMAGE_BASE
-        || image->image_end % MICROS_SV39_PAGE_SIZE != 0
+        || image->image_end % SV39_PAGE_SIZE != 0
         || image->page_count == 0
     ) {
         return MICROS_BOOTSTRAP_ERROR_IMAGE;
@@ -206,9 +206,9 @@ static enum micros_bootstrap_error validate_image_bound(
         return MICROS_BOOTSTRAP_ERROR_IMAGE;
     }
     stack_bytes =
-        (uint64_t)entry->stack_page_count * MICROS_SV39_PAGE_SIZE;
+        (uint64_t)entry->stack_page_count * SV39_PAGE_SIZE;
     if (
-        stack_bytes / MICROS_SV39_PAGE_SIZE
+        stack_bytes / SV39_PAGE_SIZE
             != entry->stack_page_count
         || stack_bytes > MICROS_USER_STACK_TOP
     ) {
@@ -245,7 +245,7 @@ static enum micros_bootstrap_error validate_image_bound(
         || image->page_count
             != (
                 image->image_end - MICROS_USER_IMAGE_BASE
-            ) / MICROS_SV39_PAGE_SIZE
+            ) / SV39_PAGE_SIZE
     ) {
         return MICROS_BOOTSTRAP_ERROR_RANGE;
     }

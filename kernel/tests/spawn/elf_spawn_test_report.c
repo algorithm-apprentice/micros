@@ -10,14 +10,14 @@ static _Noreturn void elf_spawn_report_failure(
     struct micros_hart *hart, struct micros_trap_frame *frame, const char *reason
 )
 {
-    micros_panic_seize();
+    panic_seize();
     uart_write("MICROS_ELF_SPAWN_TEST_FAILURE stage=");
     uart_write_hex64(frame->a0);
     uart_write(" detail=");
     uart_write_hex64(frame->a1);
     uart_write("\n");
     uart_flush();
-    MICROS_TRAP_PANIC(hart->hardware_id, reason, frame);
+    TRAP_PANIC(hart->hardware_id, reason, frame);
 }
 
 static bool elf_spawn_capture(struct micros_elf_spawn_resources *resources)
@@ -64,10 +64,10 @@ static bool elf_spawn_runtime_idle(const struct micros_elf_spawn_resources *reso
         && resources->kernel.pm.exit.phase == PM_CONTROL_EXIT_NONE
         && resources->kernel.vm.load.phase == VM_LOAD_PHASE_IDLE
         && resources->kernel.vm.load.scratch_phase == VM_SCRATCH_CLEAR
-        && resources->kernel.ownership.owner_counts[MICROS_FRAME_OWNER_VM_TRANSFERABLE] == 0
-        && resources->kernel.ownership.owner_counts[MICROS_FRAME_OWNER_VM_HIDDEN] == 0
-        && resources->kernel.ownership.owner_counts[MICROS_FRAME_OWNER_VM_SHARED] == 0
-        && resources->kernel.ownership.owner_counts[MICROS_FRAME_OWNER_VM_SHARED_RW] == 0
+        && resources->kernel.ownership.owner_counts[FRAME_OWNER_VM_TRANSFERABLE] == 0
+        && resources->kernel.ownership.owner_counts[FRAME_OWNER_VM_HIDDEN] == 0
+        && resources->kernel.ownership.owner_counts[FRAME_OWNER_VM_SHARED] == 0
+        && resources->kernel.ownership.owner_counts[FRAME_OWNER_VM_SHARED_RW] == 0
         && resources->kernel.vm.vm_fault_count == 0
         && resources->kernel.vm.pm_fault_count == 0;
 }
@@ -75,7 +75,7 @@ static bool elf_spawn_runtime_idle(const struct micros_elf_spawn_resources *reso
 static bool elf_spawn_uart_empty(void)
 {
     volatile uint8_t *uart =
-        (volatile uint8_t *)micros_mmio_phys_to_virt(micros_platform_uart_physical_base());
+        (volatile uint8_t *)micros_mmio_phys_to_virt(platform_uart_physical_base());
     uint64_t attempt;
 
     for (attempt = 0; attempt < UINT64_C(1000000); ++attempt) {
@@ -124,8 +124,8 @@ static bool elf_spawn_kernel_allocation_history(
         const struct micros_process *after = &context->current.kernel.objects.processes[index];
         const uint32_t expected = index < first + completed ? 1 : 0;
 
-        if (before->slot_state != MICROS_KERNEL_OBJECT_SLOT_FREE || before->generation != 0
-            || after->slot_state != MICROS_KERNEL_OBJECT_SLOT_FREE || after->generation != expected) {
+        if (before->slot_state != KERNEL_OBJECT_SLOT_FREE || before->generation != 0
+            || after->slot_state != KERNEL_OBJECT_SLOT_FREE || after->generation != expected) {
             return false;
         }
     }

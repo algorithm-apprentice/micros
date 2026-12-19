@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_IPC_ASYNC_SYSCALL_H
-#define MICROS_KERNEL_IPC_ASYNC_SYSCALL_H
+#ifndef KERNEL_IPC_ASYNC_SYSCALL_H
+#define KERNEL_IPC_ASYNC_SYSCALL_H
 
 #include "kernel/trap/syscall_internal.h"
 

@@ -51,7 +51,7 @@ static bool device_authority_is_valid(
         authority != NULL
         && process_is_valid(authority->process)
         && authority->root_physical_address != 0U
-        && (authority->root_physical_address % MICROS_SV39_PAGE_SIZE) == 0U
+        && (authority->root_physical_address % SV39_PAGE_SIZE) == 0U
         && console_phase_has_device_mapping(authority->console_phase)
     );
 }
@@ -92,7 +92,7 @@ enum tty_handoff_error tty_handoff_validate(
             : (state->deadline == 0U);
         bool source_ok = state->route_phase == TTY_ROUTE_IDLE
             ? (state->claimed_source == 0U)
-            : (state->claimed_source == micros_platform_uart_irq_source());
+            : (state->claimed_source == platform_uart_irq_source());
 
         return (route_ok && deadline_ok && source_ok)
             ? TTY_HANDOFF_OK
@@ -198,7 +198,7 @@ enum tty_handoff_error tty_handoff_claim(
     uint32_t source
 )
 {
-    if (state == NULL || source != micros_platform_uart_irq_source()) {
+    if (state == NULL || source != platform_uart_irq_source()) {
         return TTY_HANDOFF_ERROR_ARGUMENT;
     }
     if (
@@ -227,7 +227,7 @@ enum tty_handoff_error tty_handoff_complete(
         return TTY_HANDOFF_ERROR_STATE;
     }
     if (
-        source != micros_platform_uart_irq_source()
+        source != platform_uart_irq_source()
         || source != state->claimed_source
     ) {
         return TTY_HANDOFF_ERROR_ARGUMENT;
@@ -333,9 +333,9 @@ enum tty_handoff_error tty_device_leaf_classify(
 )
 {
     const uint32_t exact_permissions =
-        MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_WRITE
-        | MICROS_SV39_PERMISSION_USER;
+        SV39_PERMISSION_READ
+        | SV39_PERMISSION_WRITE
+        | SV39_PERMISSION_USER;
     enum tty_device_leaf_class candidate = TTY_DEVICE_LEAF_MANAGED;
     bool exact_owner;
 
@@ -344,9 +344,9 @@ enum tty_handoff_error tty_device_leaf_classify(
         || classification == NULL
         || !process_is_valid(process)
         || root_physical_address == 0U
-        || (root_physical_address % MICROS_SV39_PAGE_SIZE) != 0U
-        || (virtual_address % MICROS_SV39_PAGE_SIZE) != 0U
-        || (physical_address % MICROS_SV39_PAGE_SIZE) != 0U
+        || (root_physical_address % SV39_PAGE_SIZE) != 0U
+        || (virtual_address % SV39_PAGE_SIZE) != 0U
+        || (physical_address % SV39_PAGE_SIZE) != 0U
     ) {
         return TTY_HANDOFF_ERROR_ARGUMENT;
     }
@@ -357,7 +357,7 @@ enum tty_handoff_error tty_device_leaf_classify(
         processes_equal(authority->process, process)
         && authority->root_physical_address == root_physical_address
     );
-    if (physical_address == micros_platform_uart_physical_base()) {
+    if (physical_address == platform_uart_physical_base()) {
         candidate = (
             exact_owner
             && virtual_address == MICROS_TTY_UART_VIRTUAL_BASE

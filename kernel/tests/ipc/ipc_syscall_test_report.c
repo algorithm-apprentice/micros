@@ -19,7 +19,7 @@ static bool hold_syscall_fixture_threads(
                 objects,
                 fixture->threads[index],
                 MICROS_THREAD_RTS_INACTIVE
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             (*failure_stage) = UINT64_C(0x80) + index;
             return false;
@@ -102,9 +102,9 @@ _Noreturn void micros_ipc_syscall_test_finish(void)
 {
     struct ipc_syscall_test_context *fixture = ipc_syscall_test_context_get();
     const struct micros_frame_ownership *ledger =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
     uint64_t failure_stage = 1;
 
     if (
@@ -134,10 +134,10 @@ _Noreturn void micros_ipc_syscall_test_finish(void)
     failure_stage = 4;
     if (
         micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
-        || micros_kernel_objects_validate(objects)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_frame_ownership_runtime_validate(objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || kernel_objects_validate(objects)
+            != KERNEL_OBJECT_OK
+        || frame_ownership_runtime_validate(objects)
+            != FRAME_OWNERSHIP_OK
     ) {
         goto failure;
     }

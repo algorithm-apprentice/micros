@@ -26,7 +26,7 @@ static bool trace_pc_is_canonical(uint64_t pc)
 
 static uint64_t trace_ticks_to_ns(uint64_t ticks)
 {
-    return micros_platform_ticks_to_ns(ticks);
+    return platform_ticks_to_ns(ticks);
 }
 
 static bool trace_pm_claimed_fault_matches(
@@ -99,14 +99,14 @@ static enum pm_control_error trace_resolve_target(
     ) {
         if (
             micros_process_resolve(objects, state->exit.process, &process)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
             || process->live_thread_count != 1
             || !pm_control_process_handles_equal(
                 objects->threads[state->exit.thread.slot].owner, state->exit.process
             )
             || micros_thread_resolve(objects, state->exit.thread, &thread)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || !thread->context_attached
             || state->exit.process.slot >= MICROS_PROCESS_CAPACITY
             || !vm_handoff_selected_record_is_valid(vm, state->exit.process.slot)
@@ -138,7 +138,7 @@ static enum pm_control_error trace_resolve_target(
     if (pm_control_process_handles_equal(endpoint->owner, state->process)) {
         return PM_CONTROL_ERROR_STATE;
     }
-    if (micros_process_resolve(objects, endpoint->owner, &process) != MICROS_KERNEL_OBJECT_OK) {
+    if (micros_process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     if (process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
@@ -178,7 +178,7 @@ static enum pm_control_error trace_resolve_target(
         }
         if (
             scheduler_core_preflight_thread(objects, selected, &thread)
-                != MICROS_KERNEL_OBJECT_OK
+                != KERNEL_OBJECT_OK
             || !pm_control_process_handles_equal(thread->owner, endpoint->owner)
             || !micros_endpoint_thread_ipc_state_is_valid(registry, objects, selected)
         ) {
@@ -477,9 +477,9 @@ enum pm_control_error pm_control_trace_resume_preflight(
     if (
         !thread->scheduler_preemptible
         || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
-        || thread->scheduler_hart.slot >= MICROS_HART_CAPACITY
+        || thread->scheduler_hart.slot >= HART_CAPACITY
         || objects->harts[thread->scheduler_hart.slot].slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            != KERNEL_OBJECT_SLOT_LIVE
         || thread->scheduler_hart.generation
             != objects->harts[thread->scheduler_hart.slot].generation
         || thread->quantum_counter_ticks == 0
@@ -488,7 +488,7 @@ enum pm_control_error pm_control_trace_resume_preflight(
     }
     if (
         scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || objects->registered_hart_count == 0
         || (hart->current_thread.slot == candidate.thread.slot
             && hart->current_thread.generation == candidate.thread.generation)
@@ -507,7 +507,7 @@ enum pm_control_error pm_control_trace_resume_preflight(
         resulting_flags == 0
         && scheduler_core_preflight_tail_enqueue(
             objects, hart, candidate.thread, thread->scheduler_priority
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -534,7 +534,7 @@ enum pm_control_error pm_control_trace_resume_commit_prevalidated(
         }
     }
     if (micros_thread_runtime_flags_unset(objects, plan->thread, clear_flags)
-            != MICROS_KERNEL_OBJECT_OK) {
+            != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     pm_control_clear_bytes(
@@ -680,7 +680,7 @@ enum pm_control_error pm_control_query_load_preflight(
 }
 
 _Static_assert(
-    MICROS_PROCESS_CAPACITY <= MICROS_KERNEL_SYSTEM_SNAPSHOT_CAPACITY,
+    MICROS_PROCESS_CAPACITY <= KERNEL_SYSTEM_SNAPSHOT_CAPACITY,
     "Kernel system snapshot capacity must cover all process slots"
 );
 
@@ -695,7 +695,7 @@ enum pm_control_error pm_control_system_snapshot_fill(
     const struct micros_bootstrap_binding *bindings,
     size_t binding_count,
     uint64_t uptime_ns,
-    struct micros_kernel_system_snapshot *snapshot_out
+    struct kernel_system_snapshot *snapshot_out
 )
 {
     enum pm_control_error err;
@@ -711,16 +711,16 @@ enum pm_control_error pm_control_system_snapshot_fill(
         return err;
     }
     pm_control_clear_bytes(snapshot_out, sizeof(*snapshot_out));
-    snapshot_out->version = MICROS_KERNEL_SYSTEM_SNAPSHOT_VERSION;
-    snapshot_out->size = MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE;
+    snapshot_out->version = KERNEL_SYSTEM_SNAPSHOT_VERSION;
+    snapshot_out->size = KERNEL_SYSTEM_SNAPSHOT_SIZE;
     snapshot_out->live_threads = (uint32_t)objects->live_thread_count;
     snapshot_out->uptime_ns = uptime_ns;
 
     for (size_t slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
         const struct micros_process *proc = &objects->processes[slot];
-        struct micros_kernel_process_info *dst;
+        struct kernel_process_info *dst;
 
-        if (proc->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+        if (proc->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
         }
         dst = &snapshot_out->records[out_count++];
@@ -765,7 +765,7 @@ enum pm_control_error pm_control_system_snapshot_fill(
                 }
                 {
                     uint64_t ms =
-                        micros_platform_ticks_to_ns(total_ticks) / UINT64_C(1000000);
+                        platform_ticks_to_ns(total_ticks) / UINT64_C(1000000);
 
                     dst->ready_linked = ready_any;
                     dst->cpu_ms = ms > UINT32_MAX ? UINT32_MAX : (uint32_t)ms;
@@ -799,7 +799,7 @@ enum pm_control_error pm_control_system_snapshot_fill(
                     uint8_t len = 0;
 
                     while (
-                        len < MICROS_KERNEL_PROCESS_NAME_CAPACITY
+                        len < KERNEL_PROCESS_NAME_CAPACITY
                         && sname[len] != '\0'
                     ) {
                         uint8_t ch = (uint8_t)sname[len];
@@ -834,7 +834,7 @@ enum pm_control_error pm_control_set_priority_apply(
     struct micros_thread_handle thread_handle;
     const struct micros_thread *thread = NULL;
     enum pm_control_error err;
-    enum micros_kernel_object_error sched_err;
+    enum kernel_object_error sched_err;
 
     if (
         priority < MICROS_APPLICATION_PRIORITY_MIN
@@ -876,7 +876,7 @@ enum pm_control_error pm_control_set_priority_apply(
             const struct micros_thread *t;
 
             if (
-                micros_thread_resolve(objects, threads[i], &t) != MICROS_KERNEL_OBJECT_OK
+                micros_thread_resolve(objects, threads[i], &t) != KERNEL_OBJECT_OK
                 || !t->scheduler_assigned
                 || ((t->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0
                     && !trace_pm_claimed_fault_matches(vm, process_handle.slot, endpoint, t))
@@ -884,9 +884,9 @@ enum pm_control_error pm_control_set_priority_apply(
                 return PM_CONTROL_ERROR_STATE;
             }
             if (
-                t->scheduler_hart.slot < MICROS_HART_CAPACITY
+                t->scheduler_hart.slot < HART_CAPACITY
                 && objects->harts[t->scheduler_hart.slot].slot_state
-                    == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                    == KERNEL_OBJECT_SLOT_LIVE
                 && objects->harts[t->scheduler_hart.slot].current_thread.slot == threads[i].slot
                 && objects->harts[t->scheduler_hart.slot].current_thread.generation
                     == threads[i].generation
@@ -896,14 +896,14 @@ enum pm_control_error pm_control_set_priority_apply(
         }
         for (size_t i = 0; i < count; ++i) {
             sched_err = micros_thread_set_priority(objects, threads[i], priority);
-            if (sched_err == MICROS_KERNEL_OBJECT_ERROR_STATE) {
+            if (sched_err == KERNEL_OBJECT_ERROR_STATE) {
                 return PM_CONTROL_ERROR_STATE;
             }
-            if (sched_err == MICROS_KERNEL_OBJECT_ERROR_POLICY
-                || sched_err == MICROS_KERNEL_OBJECT_ERROR_ARGUMENT) {
+            if (sched_err == KERNEL_OBJECT_ERROR_POLICY
+                || sched_err == KERNEL_OBJECT_ERROR_ARGUMENT) {
                 return PM_CONTROL_ERROR_ARGUMENT;
             }
-            if (sched_err != MICROS_KERNEL_OBJECT_OK) {
+            if (sched_err != KERNEL_OBJECT_OK) {
                 return PM_CONTROL_ERROR_INVARIANT;
             }
         }

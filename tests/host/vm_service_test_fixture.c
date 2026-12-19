@@ -125,12 +125,12 @@ static micros_runtime_result_t service_test_map(
     size_t image_pages = fixture->context->state.transaction.elf_plan.page_count;
     uint64_t expected_va = fixture->maps < image_pages
         ? MICROS_APPLICATION_ENTRY + fixture->maps * 4096 : MICROS_APPLICATION_STACK_BASE;
-    uint32_t expected_permissions = MICROS_SV39_PERMISSION_USER | MICROS_SV39_PERMISSION_READ;
+    uint32_t expected_permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ;
 
     if (fixture->maps == 0) {
-        expected_permissions |= MICROS_SV39_PERMISSION_EXECUTE;
+        expected_permissions |= SV39_PERMISSION_EXECUTE;
     } else if (fixture->maps >= 2) {
-        expected_permissions |= MICROS_SV39_PERMISSION_WRITE;
+        expected_permissions |= SV39_PERMISSION_WRITE;
     }
     if (token != 195 || fixture->mapped || page->page_index != fixture->maps
         || fixture->context->state.phase != VM_LOADER_LOADING

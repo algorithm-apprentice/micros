@@ -70,7 +70,7 @@ bool init_shell_test_current_process(
 )
 {
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     const struct micros_thread *thread;
     const struct micros_process *resolved;
     struct micros_thread_handle current;
@@ -79,21 +79,21 @@ bool init_shell_test_current_process(
         process == NULL
         || endpoint == NULL
         || objects == NULL
-        || micros_hart_current_thread(
+        || hart_current_thread(
             objects,
-            micros_kernel_object_runtime_current_hart_handle(),
+            kernel_object_runtime_current_hart_handle(),
             &current
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_thread_resolve(
             objects,
             current,
             &thread
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_process_resolve(
             objects,
             thread->owner,
             &resolved
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || resolved->privilege_profile
             != MICROS_PRIVILEGE_PROFILE_APPLICATION
     ) {
@@ -119,7 +119,7 @@ static bool init_shell_live_roots_valid(
         };
 
         if (
-            process->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            process->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && micros_user_address_space_validate(handle)
                 != MICROS_USER_ADDRESS_SPACE_OK
         ) {
@@ -132,15 +132,15 @@ static bool init_shell_live_roots_valid(
         struct micros_ipc_message ignored;
 
         if (
-            thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && thread->ipc_receive_buffer != 0
             && !init_shell_test_read_process(
                 thread->owner,
                 thread->ipc_receive_buffer,
                 &ignored,
                 sizeof(ignored),
-                MICROS_SV39_PERMISSION_READ
-                    | MICROS_SV39_PERMISSION_WRITE
+                SV39_PERMISSION_READ
+                    | SV39_PERMISSION_WRITE
             )
         ) {
             return false;
@@ -150,7 +150,7 @@ static bool init_shell_live_roots_valid(
     /* Regression check: validating live process slot 0 succeeds while a live
      * VM_SHARED frame's refcount (owner.generation) collides with slot 0's generation. */
     {
-        const struct micros_frame_ownership *ledger = micros_frame_ownership_runtime_ledger();
+        const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
         const struct micros_process *slot0 = &objects->processes[0];
         struct micros_process_handle handle0 = {0, slot0->generation};
         uint64_t free_physical = 0;
@@ -161,7 +161,7 @@ static bool init_shell_live_roots_valid(
         if (
             ledger == NULL
             || ledger->allocator == NULL
-            || slot0->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            || slot0->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || slot0->generation == 0
         ) {
             return false;
@@ -176,62 +176,62 @@ static bool init_shell_live_roots_valid(
             uint64_t offset;
 
             for (offset = 0; offset < range->frame_count; ++offset) {
-                if (ledger->owners[range->bitmap_offset + offset].kind == MICROS_FRAME_OWNER_FREE) {
-                    free_physical = range->base + offset * MICROS_FRAME_SIZE;
+                if (ledger->owners[range->bitmap_offset + offset].kind == FRAME_OWNER_FREE) {
+                    free_physical = range->base + offset * FRAME_SIZE;
                     break;
                 }
             }
         }
         if (
             free_physical == 0
-            || micros_frame_ownership_runtime_dynamic_page_preflight(
-                handle0, free_physical, MICROS_FRAME_OWNER_FREE,
-                MICROS_FRAME_OWNER_VM_WIRED, &shared_index
-            ) != MICROS_FRAME_OWNERSHIP_OK
+            || frame_ownership_runtime_dynamic_page_preflight(
+                handle0, free_physical, FRAME_OWNER_FREE,
+                FRAME_OWNER_VM_WIRED, &shared_index
+            ) != FRAME_OWNERSHIP_OK
         ) {
             return false;
         }
-        micros_frame_ownership_runtime_dynamic_page_commit(
-            handle0, shared_index, MICROS_FRAME_OWNER_FREE, MICROS_FRAME_OWNER_VM_WIRED
+        frame_ownership_runtime_dynamic_page_commit(
+            handle0, shared_index, FRAME_OWNER_FREE, FRAME_OWNER_VM_WIRED
         );
         if (
-            micros_frame_ownership_runtime_shared_share_preflight(
+            frame_ownership_runtime_shared_share_preflight(
                 handle0, free_physical, true, &shared_index, &promoted
-            ) != MICROS_FRAME_OWNERSHIP_OK
+            ) != FRAME_OWNERSHIP_OK
             || !promoted
         ) {
             return false;
         }
-        micros_frame_ownership_runtime_shared_share_commit(shared_index, true, true);
+        frame_ownership_runtime_shared_share_commit(shared_index, true, true);
         if (handle0.generation == 1) {
             if (
-                micros_frame_ownership_runtime_shared_release_preflight(
+                frame_ownership_runtime_shared_release_preflight(
                     free_physical, &shared_index
-                ) != MICROS_FRAME_OWNERSHIP_OK
+                ) != FRAME_OWNERSHIP_OK
             ) {
                 return false;
             }
-            micros_frame_ownership_runtime_shared_release_commit(shared_index);
+            frame_ownership_runtime_shared_release_commit(shared_index);
         } else {
             uint32_t extra;
 
             for (extra = 2; extra < handle0.generation; ++extra) {
                 if (
-                    micros_frame_ownership_runtime_shared_share_preflight(
+                    frame_ownership_runtime_shared_share_preflight(
                         handle0, free_physical, true, &shared_index, &promoted
-                    ) != MICROS_FRAME_OWNERSHIP_OK
+                    ) != FRAME_OWNERSHIP_OK
                     || promoted
                 ) {
                     return false;
                 }
-                micros_frame_ownership_runtime_shared_share_commit(shared_index, false, true);
+                frame_ownership_runtime_shared_share_commit(shared_index, false, true);
             }
         }
         if (
-            ledger->owners[shared_index].kind != MICROS_FRAME_OWNER_VM_SHARED
+            ledger->owners[shared_index].kind != FRAME_OWNER_VM_SHARED
             || ledger->owners[shared_index].slot != handle0.slot
             || ledger->owners[shared_index].generation != handle0.generation
-            || micros_frame_ownership_runtime_validate(objects) != MICROS_FRAME_OWNERSHIP_OK
+            || frame_ownership_runtime_validate(objects) != FRAME_OWNERSHIP_OK
             || micros_user_address_space_validate(handle0) != MICROS_USER_ADDRESS_SPACE_OK
         ) {
             return false;
@@ -241,18 +241,18 @@ static bool init_shell_live_roots_valid(
 
             for (release_count = 0; release_count < handle0.generation; ++release_count) {
                 if (
-                    micros_frame_ownership_runtime_shared_release_preflight(
+                    frame_ownership_runtime_shared_release_preflight(
                         free_physical, &shared_index
-                    ) != MICROS_FRAME_OWNERSHIP_OK
+                    ) != FRAME_OWNERSHIP_OK
                 ) {
                     return false;
                 }
-                micros_frame_ownership_runtime_shared_release_commit(shared_index);
+                frame_ownership_runtime_shared_release_commit(shared_index);
             }
         }
         if (
-            ledger->owners[shared_index].kind != MICROS_FRAME_OWNER_FREE
-            || micros_frame_ownership_runtime_validate(objects) != MICROS_FRAME_OWNERSHIP_OK
+            ledger->owners[shared_index].kind != FRAME_OWNER_FREE
+            || frame_ownership_runtime_validate(objects) != FRAME_OWNERSHIP_OK
         ) {
             return false;
         }
@@ -266,7 +266,7 @@ bool init_shell_test_runtime_valid(void)
     const struct micros_bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     const struct micros_endpoint_registry *endpoints =
         micros_ipc_runtime_registry();
     const struct micros_tty_handoff_runtime_state *tty =
@@ -283,12 +283,12 @@ bool init_shell_test_runtime_valid(void)
             != MICROS_INIT_SHELL_SERVICE_COUNT
         || micros_bootstrap_runtime_validate()
             != MICROS_BOOTSTRAP_OK
-        || micros_kernel_object_runtime_validate()
-            != MICROS_KERNEL_OBJECT_OK
+        || kernel_object_runtime_validate()
+            != KERNEL_OBJECT_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
-        || micros_frame_ownership_runtime_validate(objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_validate(objects)
+            != FRAME_OWNERSHIP_OK
         || vm_handoff_runtime_validate(
             bootstrap,
             endpoints,
@@ -310,7 +310,7 @@ bool init_shell_test_runtime_valid(void)
         || tty->handoff.deadline_armed
         || !uart_console_handoff_is_active()
         || !riscv_external_interrupt_is_enabled()
-        || !micros_plic_validate(MICROS_PLIC_ENABLED)
+        || !plic_validate(PLIC_ENABLED)
         || !init_shell_live_roots_valid(objects)
     ) {
         return false;

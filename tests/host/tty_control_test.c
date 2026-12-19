@@ -205,14 +205,14 @@ static bool test_syscall_authority(void)
     fixture->runtime_process_handle = process;
     fixture->runtime_thread_handle = thread_handle;
     fixture->runtime_process = (struct micros_process){
-        .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
+        .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = process.generation,
         .address_space_root = UINT64_C(0x80200000),
         .primary_endpoint = endpoint_value,
         .privilege_profile = MICROS_PRIVILEGE_PROFILE_TTY,
     };
     fixture->runtime_thread = (struct micros_thread){
-        .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
+        .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = thread_handle.generation,
         .owner = process,
     };
@@ -223,7 +223,7 @@ static bool test_syscall_authority(void)
     };
     registry.profiles[MICROS_PRIVILEGE_PROFILE_TTY] = (struct micros_privilege_profile){
         .id = MICROS_PRIVILEGE_PROFILE_TTY,
-        .kernel_operations = MICROS_KERNEL_OPERATION_TTY_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_TTY_CONTROL,
     };
 
     EXPECT_TRUE(
@@ -252,7 +252,7 @@ static bool test_syscall_authority(void)
     /* Wrong profile operation bit is an invariant violation. */
     context.current = thread_handle;
     registry.profiles[MICROS_PRIVILEGE_PROFILE_TTY].kernel_operations =
-        MICROS_KERNEL_OPERATION_PM_CONTROL;
+        KERNEL_OPERATION_PM_CONTROL;
     EXPECT_TRUE(
         tty_control_syscall_authority_resolve(
             &state, &bootstrap, &registry, &objects, &context
@@ -279,11 +279,11 @@ static bool test_no_console_authority(void)
     fixture->runtime_process_handle = process;
     fixture->runtime_thread_handle = thread_handle;
     fixture->runtime_process = (struct micros_process){
-        .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
+        .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = process.generation,
     };
     fixture->runtime_thread = (struct micros_thread){
-        .slot_state = MICROS_KERNEL_OBJECT_SLOT_LIVE,
+        .slot_state = KERNEL_OBJECT_SLOT_LIVE,
         .generation = thread_handle.generation,
         .owner = process,
     };

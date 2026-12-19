@@ -63,14 +63,14 @@ static bool same_process(
     const struct micros_process *a, const struct micros_process *b
 )
 {
-    bool allow_rotation = a->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
-        && b->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+    bool allow_rotation = a->slot_state == KERNEL_OBJECT_SLOT_LIVE
+        && b->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && a->privilege_profile == b->privilege_profile
         && profile_is_reincarnatable(a->privilege_profile);
 
     return (
         a->slot_state == b->slot_state
-        && (a->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && (a->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || (allow_rotation ? b->generation >= a->generation : a->generation == b->generation))
         && a->live_thread_count == b->live_thread_count
         && a->address_space_root == b->address_space_root
@@ -94,19 +94,19 @@ static bool same_thread(
     bool multi_hart
 )
 {
-    bool allow_rotation = a->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
-        && b->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+    bool allow_rotation = a->slot_state == KERNEL_OBJECT_SLOT_LIVE
+        && b->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && a->owner.slot == b->owner.slot
         && a->owner.slot < MICROS_PROCESS_CAPACITY
-        && obj_a->processes[a->owner.slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
-        && obj_b->processes[b->owner.slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && obj_a->processes[a->owner.slot].slot_state == KERNEL_OBJECT_SLOT_LIVE
+        && obj_b->processes[b->owner.slot].slot_state == KERNEL_OBJECT_SLOT_LIVE
         && obj_a->processes[a->owner.slot].privilege_profile
             == obj_b->processes[b->owner.slot].privilege_profile
         && profile_is_reincarnatable(obj_a->processes[a->owner.slot].privilege_profile);
 
     return (
         a->slot_state == b->slot_state
-        && (a->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && (a->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || (allow_rotation
                 ? (b->generation >= a->generation
                    && b->generation == obj_b->processes[b->owner.slot].sole_thread.generation)
@@ -156,7 +156,7 @@ static bool same_hart(
 
     if (
         a->slot_state != b->slot_state
-        || (a->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || (a->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && a->generation != b->generation)
         || a->hardware_id != b->hardware_id
         || a->trap_installed != b->trap_installed
@@ -204,8 +204,8 @@ static bool same_endpoints(
     size_t i;
 
     for (i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
-        bool allow_rotation = obj_a->processes[i].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
-            && obj_b->processes[i].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        bool allow_rotation = obj_a->processes[i].slot_state == KERNEL_OBJECT_SLOT_LIVE
+            && obj_b->processes[i].slot_state == KERNEL_OBJECT_SLOT_LIVE
             && obj_a->processes[i].privilege_profile == obj_b->processes[i].privilege_profile
             && profile_is_reincarnatable(obj_a->processes[i].privilege_profile);
         bool owner_ok = allow_rotation
@@ -284,11 +284,11 @@ static bool same_objects(
             return false;
         }
     }
-    for (index = 0; index < MICROS_HART_CAPACITY; ++index) {
+    for (index = 0; index < HART_CAPACITY; ++index) {
         if (!same_hart(&a->harts[index], &b->harts[index], multi_hart)) {
             return false;
         }
-        if (a->harts[index].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+        if (a->harts[index].slot_state == KERNEL_OBJECT_SLOT_LIVE) {
             ready_a += a->harts[index].ready_count;
             ready_b += b->harts[index].ready_count;
             if (a->harts[index].current_thread.generation != 0) {
@@ -411,7 +411,7 @@ static bool same_frame_owners(
     size_t count = a->managed_frame_count;
 
     if (
-        count > MICROS_FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
+        count > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
         || !micros_elf_spawn_resource_bytes_equal(
             a, b, offsetof(struct micros_frame_ownership, owners)
         )
@@ -422,22 +422,22 @@ static bool same_frame_owners(
         return false;
     }
     for (size_t f = 0; f < count; ++f) {
-        const struct micros_frame_owner *oa = &a->owners[f];
-        const struct micros_frame_owner *ob = &b->owners[f];
+        const struct frame_owner *oa = &a->owners[f];
+        const struct frame_owner *ob = &b->owners[f];
 
         if (micros_elf_spawn_resource_bytes_equal(oa, ob, sizeof(*oa))) {
             continue;
         }
         if (
-            (oa->kind == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
-             || oa->kind == MICROS_FRAME_OWNER_PROCESS_USER
-             || oa->kind == MICROS_FRAME_OWNER_VM_WIRED)
+            (oa->kind == FRAME_OWNER_PROCESS_PAGE_TABLE
+             || oa->kind == FRAME_OWNER_PROCESS_USER
+             || oa->kind == FRAME_OWNER_VM_WIRED)
             && oa->kind == ob->kind
             && oa->slot == ob->slot
             && oa->reserved == ob->reserved
             && oa->slot < MICROS_PROCESS_CAPACITY
-            && obj_a->processes[oa->slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
-            && obj_b->processes[ob->slot].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            && obj_a->processes[oa->slot].slot_state == KERNEL_OBJECT_SLOT_LIVE
+            && obj_b->processes[ob->slot].slot_state == KERNEL_OBJECT_SLOT_LIVE
             && obj_a->processes[oa->slot].privilege_profile
                 == obj_b->processes[ob->slot].privilege_profile
             && profile_is_reincarnatable(obj_a->processes[oa->slot].privilege_profile)

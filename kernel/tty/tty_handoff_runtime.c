@@ -38,15 +38,15 @@ enum tty_handoff_error tty_handoff_runtime_prepare(
         || entry->process_slot != TTY_PROCESS_SLOT
         || !tty_handoff_endpoint_matches_process(binding->endpoint, binding->process)
         || binding->root == 0U
-        || (binding->root % MICROS_SV39_PAGE_SIZE) != 0U
+        || (binding->root % SV39_PAGE_SIZE) != 0U
         || binding->thread.slot >= MICROS_THREAD_CAPACITY
         || binding->thread.generation == 0U
         || entry->image_id == 0U
         || entry->profile_id != MICROS_PRIVILEGE_PROFILE_TTY
         || entry->role_flags != MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
-        || entry->irq_source != micros_platform_uart_irq_source()
-        || entry->device_base != micros_platform_uart_physical_base()
-        || entry->device_length != micros_platform_uart_mapped_length()
+        || entry->irq_source != platform_uart_irq_source()
+        || entry->device_base != platform_uart_physical_base()
+        || entry->device_length != platform_uart_mapped_length()
     ) {
         return TTY_HANDOFF_ERROR_ARGUMENT;
     }
@@ -389,9 +389,9 @@ void tty_handoff_runtime_prepare_reincarnate(void)
         state->handoff.route_phase == TTY_ROUTE_IDLE
         || state->handoff.route_phase == TTY_ROUTE_IN_SERVICE
     ) {
-        (void)micros_plic_disable_tty();
+        (void)plic_disable_tty();
     }
-    if (!micros_plic_has_enabled_sources()) {
+    if (!plic_has_enabled_sources()) {
         riscv_external_interrupt_disable();
     }
 #endif

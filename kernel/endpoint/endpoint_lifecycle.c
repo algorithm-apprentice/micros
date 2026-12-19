@@ -13,7 +13,7 @@ static enum micros_endpoint_error owned_threads_idle(
         const struct micros_thread *thread = &objects->threads[i];
 
         if (
-            thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || !endpoint_process_handles_equal(thread->owner, process)
         ) {
             continue;
@@ -53,7 +53,7 @@ static enum micros_endpoint_error foreign_thread_references_clear(
     for (size_t i = 0U; i < MICROS_THREAD_CAPACITY; ++i) {
         const struct micros_thread *thread = &objects->threads[i];
 
-        if (thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+        if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
         }
         if (micros_endpoint_names_slot(thread->ipc_send_destination, endpoint->owner.slot)) {

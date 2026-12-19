@@ -91,11 +91,11 @@ static bool sh_blk_info(void *ctx, uint32_t idx, struct micros_platform_blk_info
         return false;
     }
     memset(out, 0, sizeof(*out));
-    out->version = MICROS_PLATFORM_BLK_INFO_VERSION;
+    out->version = PLATFORM_BLK_INFO_VERSION;
     out->device_index = idx;
     out->slot_index = 6U - idx;
     out->irq_source = 7U - idx;
-    out->flags = MICROS_PLATFORM_BLK_FLAG_FLUSH | MICROS_PLATFORM_BLK_FLAG_PRIMARY_PRESENT;
+    out->flags = PLATFORM_BLK_FLAG_FLUSH | PLATFORM_BLK_FLAG_PRIMARY_PRESENT;
     out->sector_size = 512U;
     out->max_transfer_sectors = 8U;
     out->mmio_base = UINT64_C(0x10007000) - (uint64_t)idx * UINT64_C(0x1000);

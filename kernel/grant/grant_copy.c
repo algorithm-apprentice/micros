@@ -16,7 +16,7 @@
 #include "micros/user_address_space.h"
 
 _Static_assert(
-    MICROS_GRANT_COPY_MAX == MICROS_SV39_PAGE_SIZE,
+    MICROS_GRANT_COPY_MAX == SV39_PAGE_SIZE,
     "grant copy maximum must remain one page"
 );
 
@@ -60,8 +60,8 @@ enum micros_grant_error grant_copy_plan_range(
         size_t chunk_length;
         enum micros_user_address_space_error address_error;
 
-        if ((uint64_t)current >= MICROS_DEVICE_MMIO_VA_BASE
-            && (uint64_t)current < MICROS_DEVICE_MMIO_VA_END) {
+        if ((uint64_t)current >= DEVICE_MMIO_VA_BASE
+            && (uint64_t)current < DEVICE_MMIO_VA_END) {
             return MICROS_GRANT_ERROR_FAULT;
         }
         if (device_authority != NULL
@@ -157,8 +157,8 @@ static bool grant_copy_prepare_participant_plans(
         work->authority.remote_address,
         length,
         required_permission == MICROS_GRANT_PERMISSION_READ
-            ? MICROS_SV39_PERMISSION_READ
-            : MICROS_SV39_PERMISSION_WRITE,
+            ? SV39_PERMISSION_READ
+            : SV39_PERMISSION_WRITE,
         work->device_status == TTY_DEVICE_AUTHORITY_ACTIVE
             ? &work->device_authority
             : NULL,
@@ -169,8 +169,8 @@ static bool grant_copy_prepare_participant_plans(
         local_address,
         length,
         required_permission == MICROS_GRANT_PERMISSION_READ
-            ? MICROS_SV39_PERMISSION_WRITE
-            : MICROS_SV39_PERMISSION_READ,
+            ? SV39_PERMISSION_WRITE
+            : SV39_PERMISSION_READ,
         work->device_status == TTY_DEVICE_AUTHORITY_ACTIVE
             ? &work->device_authority
             : NULL,
@@ -241,7 +241,7 @@ static enum micros_grant_error grant_copy_execute(
     bool holding_grant = true;
 
     saved_status = riscv_irq_save();
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     work.error = micros_grant_prepare_copy_authority(
         grant_registry,
         endpoint_registry,
@@ -257,16 +257,16 @@ static enum micros_grant_error grant_copy_execute(
     if (work.error != MICROS_GRANT_OK) {
         goto done;
     }
-    work.ledger = micros_frame_ownership_runtime_ledger();
+    work.ledger = frame_ownership_runtime_ledger();
     if (work.ledger == NULL) {
         work.error = MICROS_GRANT_ERROR_INVARIANT;
         goto done;
     }
     if (
         work.ledger->phase
-            != MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+            != FRAME_OWNERSHIP_PHASE_BOOTSTRAP
         && work.ledger->phase
-            != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+            != FRAME_OWNERSHIP_PHASE_HANDED_OFF
     ) {
         work.error = MICROS_GRANT_ERROR_PHASE;
         goto done;
@@ -304,7 +304,7 @@ static enum micros_grant_error grant_copy_execute(
             )
         )
     ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         holding_grant = false;
     }
 
@@ -336,7 +336,7 @@ static enum micros_grant_error grant_copy_execute(
 
 done:
     if (holding_grant) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     }
     riscv_irq_restore(saved_status);
     return work.error;
@@ -375,8 +375,8 @@ static void grant_copy_prepare_remote_plan(
         work->authority.remote_address,
         length,
         required_permission == MICROS_GRANT_PERMISSION_READ
-            ? MICROS_SV39_PERMISSION_READ
-            : MICROS_SV39_PERMISSION_WRITE,
+            ? SV39_PERMISSION_READ
+            : SV39_PERMISSION_WRITE,
         work->device_status == TTY_DEVICE_AUTHORITY_ACTIVE
             ? &work->device_authority
             : NULL,
@@ -418,7 +418,7 @@ enum micros_grant_error micros_grant_validate_range(
         return MICROS_GRANT_ERROR_RANGE;
     }
     saved_status = riscv_irq_save();
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     work.error = micros_grant_prepare_copy_authority(
         grant_registry,
         endpoint_registry,
@@ -431,18 +431,18 @@ enum micros_grant_error micros_grant_validate_range(
         required_permission,
         &work.authority
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     if (work.error != MICROS_GRANT_OK) {
         goto done;
     }
-    work.ledger = micros_frame_ownership_runtime_ledger();
+    work.ledger = frame_ownership_runtime_ledger();
     if (work.ledger == NULL) {
         work.error = MICROS_GRANT_ERROR_INVARIANT;
         goto done;
     }
     if (
-        work.ledger->phase != MICROS_FRAME_OWNERSHIP_PHASE_BOOTSTRAP
-        && work.ledger->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+        work.ledger->phase != FRAME_OWNERSHIP_PHASE_BOOTSTRAP
+        && work.ledger->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF
     ) {
         work.error = MICROS_GRANT_ERROR_PHASE;
         goto done;
@@ -532,16 +532,16 @@ static bool grant_bkl_free_caller_still_eligible(
     thread = &objects->threads[caller_thread.slot];
     process = &objects->processes[grantee.slot];
     return (
-        thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && thread->generation == caller_thread.generation
         && thread->owner.slot == grantee.slot
         && thread->owner.generation == grantee.generation
         && thread->syscall_trace_flags == 0U
         && !thread->signal_frame_pending
-        && !micros_smp_thread_is_quiesced(caller_thread)
-        && process->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        && !smp_thread_is_quiesced(caller_thread)
+        && process->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && process->generation == grantee.generation
-        && !micros_smp_process_is_quiesced(grantee)
+        && !smp_process_is_quiesced(grantee)
     );
 }
 
@@ -587,8 +587,8 @@ bool micros_grant_copy_try_bkl_free(
         *error_out = MICROS_GRANT_ERROR_RANGE;
         return true;
     }
-    work.ledger = micros_frame_ownership_runtime_ledger();
-    if (work.ledger == NULL || work.ledger->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+    work.ledger = frame_ownership_runtime_ledger();
+    if (work.ledger == NULL || work.ledger->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
         return false;
     }
     work.device_status = tty_handoff_runtime_inspect_device_binding(
@@ -599,11 +599,11 @@ bool micros_grant_copy_try_bkl_free(
     }
 
     /* Strict ascending lock order: MM (rank 1) -> GRANT (rank 2). */
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     if (!grant_bkl_free_caller_still_eligible(objects, caller_thread, grantee)) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     work.error = micros_grant_prepare_copy_authority(
@@ -619,8 +619,8 @@ bool micros_grant_copy_try_bkl_free(
         &work.authority
     );
     if (work.error != MICROS_GRANT_OK) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         if (work.error == MICROS_GRANT_ERROR_INVARIANT) {
             return false;
         }
@@ -628,8 +628,8 @@ bool micros_grant_copy_try_bkl_free(
         return true;
     }
     if (length == 0U) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         *error_out = MICROS_GRANT_OK;
         return true;
     }
@@ -647,14 +647,14 @@ bool micros_grant_copy_try_bkl_free(
         )
     ) {
         /* TTY UART device-leaf validation acquires scratch MM internally; fall back to BKL. */
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     work.device_status = TTY_DEVICE_AUTHORITY_NONE;
     if (!grant_copy_prepare_participant_plans(&work, local_address, length, required_permission)) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         if (work.error == MICROS_GRANT_ERROR_INVARIANT) {
             return false;
         }
@@ -672,8 +672,8 @@ bool micros_grant_copy_try_bkl_free(
     if (work.error == MICROS_GRANT_OK) {
         micros_grant_copy_commit(work.source_plan, work.destination_plan, length);
     }
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     if (work.error == MICROS_GRANT_ERROR_INVARIANT) {
         return false;
     }
@@ -721,8 +721,8 @@ bool micros_grant_validate_range_try_bkl_free(
         *error_out = MICROS_GRANT_ERROR_RANGE;
         return true;
     }
-    work.ledger = micros_frame_ownership_runtime_ledger();
-    if (work.ledger == NULL || work.ledger->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+    work.ledger = frame_ownership_runtime_ledger();
+    if (work.ledger == NULL || work.ledger->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
         return false;
     }
     work.device_status = tty_handoff_runtime_inspect_device_binding(
@@ -732,11 +732,11 @@ bool micros_grant_validate_range_try_bkl_free(
         return false;
     }
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     if (!grant_bkl_free_caller_still_eligible(objects, caller_thread, grantee)) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     work.error = micros_grant_prepare_copy_authority(
@@ -752,8 +752,8 @@ bool micros_grant_validate_range_try_bkl_free(
         &work.authority
     );
     if (work.error != MICROS_GRANT_OK || length == 0U) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         if (work.error == MICROS_GRANT_ERROR_INVARIANT) {
             return false;
         }
@@ -767,8 +767,8 @@ bool micros_grant_validate_range_try_bkl_free(
             work.authority.remote_address, length
         )
     ) {
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+        smp_domain_lock_release(LOCK_DOMAIN_MM);
         return false;
     }
     work.error = grant_copy_plan_range(
@@ -776,13 +776,13 @@ bool micros_grant_validate_range_try_bkl_free(
         work.authority.remote_address,
         length,
         required_permission == MICROS_GRANT_PERMISSION_READ
-            ? MICROS_SV39_PERMISSION_READ
-            : MICROS_SV39_PERMISSION_WRITE,
+            ? SV39_PERMISSION_READ
+            : SV39_PERMISSION_WRITE,
         NULL,
         &work.remote_plan
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     if (work.error == MICROS_GRANT_ERROR_INVARIANT) {
         return false;
     }

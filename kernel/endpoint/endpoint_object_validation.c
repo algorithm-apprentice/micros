@@ -27,7 +27,7 @@ bool micros_endpoint_thread_ipc_state_is_valid(
 
     if (
         scheduler_core_preflight_thread(objects, handle, &thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -229,7 +229,7 @@ static bool process_relationships_are_canonical(
         if (endpoint->state == MICROS_ENDPOINT_STATE_FREE) {
             if (
                 process->slot_state
-                    == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                    == KERNEL_OBJECT_SLOT_LIVE
                 && (
                     process->primary_endpoint
                         != MICROS_PROCESS_ENDPOINT_NONE
@@ -241,7 +241,7 @@ static bool process_relationships_are_canonical(
             continue;
         }
         if (
-            process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            process->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || process->generation != endpoint->owner.generation
             || process->primary_endpoint != endpoint->value
             || !process->endpoint_lifecycle_consumed
@@ -335,7 +335,7 @@ static bool thread_relationships_are_canonical(
         struct micros_thread_handle handle = {(uint16_t)index, thread->generation};
         uint16_t token_slot;
 
-        if (thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+        if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
         }
         if (thread->ipc_queue_kind == MICROS_IPC_QUEUE_NONE) {
@@ -427,8 +427,8 @@ micros_endpoint_registry_validate_objects_with_filter(
         return endpoint_error;
     }
     if (
-        micros_kernel_objects_validate(objects)
-            != MICROS_KERNEL_OBJECT_OK
+        kernel_objects_validate(objects)
+            != KERNEL_OBJECT_OK
     ) {
         return MICROS_ENDPOINT_ERROR_INVARIANT;
     }

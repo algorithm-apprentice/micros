@@ -203,7 +203,7 @@ void micros_service_main(void)
     do {
         REQUIRE(micros_runtime_receive(MICROS_ENDPOINT_ANY, &request) == MICROS_SYSCALL_ABI_OK, 2);
     } while (request.type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
-        || (ds_test_read_u64(request.payload) & MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED) == 0);
+        || (ds_test_read_u64(request.payload) & KERNEL_EVENT_BOOTSTRAP_SEALED) == 0);
     ds_client.ds_endpoint = micros_bootstrap_service_config.services[MFS_TEST_DS - 1].endpoint;
     mfs = micros_bootstrap_service_config.services[MFS_TEST_MFS - 1].endpoint;
     REQUIRE(ds_test_retrieve(&ds_client, "service.mfs", 0, &discovery)

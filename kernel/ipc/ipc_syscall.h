@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_IPC_SYSCALL_H
-#define MICROS_KERNEL_IPC_SYSCALL_H
+#ifndef KERNEL_IPC_SYSCALL_H
+#define KERNEL_IPC_SYSCALL_H
 
 #include <stdbool.h>
 

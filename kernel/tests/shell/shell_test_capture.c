@@ -18,7 +18,7 @@ static bool init_shell_frame_address(
     size_t index;
 
     for (index = 0; index < ledger->managed_range_count; ++index) {
-        const struct micros_frame_range_snapshot *range =
+        const struct frame_range_snapshot *range =
             &ledger->managed_ranges[index];
 
         if (
@@ -27,7 +27,7 @@ static bool init_shell_frame_address(
         ) {
             *address = range->base
                 + (frame - range->bitmap_offset)
-                    * MICROS_FRAME_SIZE;
+                    * FRAME_SIZE;
             return true;
         }
     }
@@ -47,7 +47,7 @@ static bool init_shell_capture_page_tables(
     for (frame = 0; frame < ledger->managed_frame_count; ++frame) {
         if (
             ledger->owners[frame].kind
-                == MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE
+                == FRAME_OWNER_PROCESS_PAGE_TABLE
         ) {
             struct micros_elf_spawn_page_table *table;
             uint64_t address;
@@ -68,7 +68,7 @@ static bool init_shell_capture_page_tables(
             micros_elf_spawn_resource_copy(
                 table->entries,
                 micros_phys_to_virt_const(address),
-                MICROS_FRAME_SIZE
+                FRAME_SIZE
             );
         }
     }
@@ -80,7 +80,7 @@ bool init_shell_test_capture_kernel(
 )
 {
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     const struct micros_endpoint_registry *endpoints =
         micros_ipc_runtime_registry();
     const struct micros_grant_registry *grants =
@@ -88,7 +88,7 @@ bool init_shell_test_capture_kernel(
     const struct micros_frame_allocator *allocator =
         micros_bootstrap_frame_allocator();
     const struct micros_frame_ownership *ownership =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();
     const struct pm_control_state *pm =

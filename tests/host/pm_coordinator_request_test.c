@@ -488,7 +488,7 @@ static bool init_exec_mock_env(struct exec_mock_env *env, const char *path)
     memset(&sealed_event, 0, sizeof(sealed_event));
     sealed_event.source = MICROS_ENDPOINT_NONE;
     sealed_event.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
-    sealed_event.payload[0] = (uint8_t)MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED;
+    sealed_event.payload[0] = (uint8_t)KERNEL_EVENT_BOOTSTRAP_SEALED;
     COORDINATOR_EXPECT(
         pm_table_initialize(&env->table) == PM_MODEL_OK
         && pm_coordinator_initialize(&env->coordinator, &env->table, &bindings)
@@ -782,7 +782,7 @@ static bool init_fork_mock_env(struct fork_mock_env *env)
     memset(&sealed_event, 0, sizeof(sealed_event));
     sealed_event.source = MICROS_ENDPOINT_NONE;
     sealed_event.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
-    sealed_event.payload[0] = (uint8_t)MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED;
+    sealed_event.payload[0] = (uint8_t)KERNEL_EVENT_BOOTSTRAP_SEALED;
     env->vm_fork_static_result = VM_CONTROL_RESULT_OK;
     env->vm_fork_dynamic_result = VM_CONTROL_RESULT_OK;
     env->vfs_fork_result = VFS_CONTROL_RESULT_OK;

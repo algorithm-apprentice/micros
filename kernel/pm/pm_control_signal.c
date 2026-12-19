@@ -57,7 +57,7 @@ static enum pm_control_error resolve_active_application_mode(
     if (pm_control_process_handles_equal(endpoint->owner, state->process)) {
         return PM_CONTROL_ERROR_STATE;
     }
-    if (micros_process_resolve(objects, endpoint->owner, &process) != MICROS_KERNEL_OBJECT_OK) {
+    if (micros_process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     if (process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
@@ -112,7 +112,7 @@ static enum pm_control_error resolve_active_application_mode(
             const struct micros_thread *cand;
 
             if (
-                micros_thread_resolve(objects, candidates[i], &cand) == MICROS_KERNEL_OBJECT_OK
+                micros_thread_resolve(objects, candidates[i], &cand) == KERNEL_OBJECT_OK
                 && !cand->signal_frame_pending
                 && (cand->runtime_flags & (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)) == 0
                 && !(cand->ipc_queue_kind == MICROS_IPC_QUEUE_SENDER
@@ -125,7 +125,7 @@ static enum pm_control_error resolve_active_application_mode(
     }
     if (
         scheduler_core_preflight_thread(objects, selected, &thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || !pm_control_process_handles_equal(thread->owner, endpoint->owner)
         || !micros_endpoint_thread_ipc_state_is_valid(registry, objects, selected)
     ) {
@@ -136,9 +136,9 @@ static enum pm_control_error resolve_active_application_mode(
         || !thread->scheduler_assigned
         || !thread->scheduler_preemptible
         || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
-        || thread->scheduler_hart.slot >= MICROS_HART_CAPACITY
+        || thread->scheduler_hart.slot >= HART_CAPACITY
         || objects->harts[thread->scheduler_hart.slot].slot_state
-            != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            != KERNEL_OBJECT_SLOT_LIVE
         || thread->scheduler_hart.generation
             != objects->harts[thread->scheduler_hart.slot].generation
         || thread->quantum_counter_ticks == 0
@@ -147,7 +147,7 @@ static enum pm_control_error resolve_active_application_mode(
     }
     if (
         scheduler_core_preflight_hart(objects, thread->scheduler_hart, &hart)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || objects->registered_hart_count == 0
         || (hart->current_thread.slot == selected.slot
             && hart->current_thread.generation == selected.generation)

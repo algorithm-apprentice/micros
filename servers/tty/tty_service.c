@@ -31,13 +31,13 @@ volatile struct micros_bootstrap_service_config
 static struct tty_service_state tty_service;
 static struct tty_uart_state tty_uart;
 static struct micros_tty_hw_bus tty_hw_bus;
-static struct micros_platform_console_config tty_console_config;
+static struct platform_console_config tty_console_config;
 #ifdef MICROS_TEST_TTY_OUTPUT_DRAIN
 static struct tty_test_drain_state tty_test_drain;
 #endif
 /* Initialized data keeps page alignment inside the closed data/BSS layout. */
 static struct micros_tty_diagnostic tty_diagnostic = {
-    .snapshot = {MICROS_DIAGNOSTIC_VERSION},
+    .snapshot = {DIAGNOSTIC_VERSION},
 };
 static volatile uint64_t tty_service_data =
     UINT64_C(0x5454595345525643);
@@ -615,23 +615,23 @@ void micros_service_main(void)
     if (
         micros_runtime_receive(MICROS_ENDPOINT_ANY, &message) != MICROS_SYSCALL_ABI_OK
         || !tty_diagnostic_notification(&message, &initial_events)
-        || initial_events != (MICROS_KERNEL_EVENT_TTY_IRQ | MICROS_KERNEL_EVENT_DIAGNOSTIC)
+        || initial_events != (KERNEL_EVENT_TTY_IRQ | KERNEL_EVENT_DIAGNOSTIC)
         || !handle_irq(&bus, &io)
     ) {
         __builtin_trap();
     }
     while (true) {
-        enum micros_diagnostic_test_transfer_result transfer = micros_diagnostic_test_tty_transfer(&tty_diagnostic);
+        enum diagnostic_test_transfer_result transfer = diagnostic_test_tty_transfer(&tty_diagnostic);
 
-        if (transfer == MICROS_DIAGNOSTIC_TEST_TRANSFER_COMPLETE) {
+        if (transfer == DIAGNOSTIC_TEST_TRANSFER_COMPLETE) {
             break;
         }
         tty_service_clear_bytes(&message, sizeof(message));
         if (
-            transfer != MICROS_DIAGNOSTIC_TEST_TRANSFER_DEFERRED
+            transfer != DIAGNOSTIC_TEST_TRANSFER_DEFERRED
             || micros_runtime_receive(MICROS_ENDPOINT_ANY, &message) != MICROS_SYSCALL_ABI_OK
             || !tty_diagnostic_notification(&message, &initial_events)
-            || initial_events != MICROS_KERNEL_EVENT_TTY_IRQ
+            || initial_events != KERNEL_EVENT_TTY_IRQ
             || !handle_irq(&bus, &io)
         ) {
             __builtin_trap();
@@ -654,7 +654,7 @@ void micros_service_main(void)
             if (
                 !tty_diagnostic_notification(&message, &diagnostic_events)
                 || (
-                    (diagnostic_events & MICROS_KERNEL_EVENT_TTY_IRQ) != 0
+                    (diagnostic_events & KERNEL_EVENT_TTY_IRQ) != 0
                     && !handle_irq(&bus, &io)
                 )
             ) {
@@ -666,7 +666,7 @@ void micros_service_main(void)
         if (
             !tty_diagnostic_progress(
                 &tty_diagnostic, &tty_service, &io,
-                (diagnostic_events & MICROS_KERNEL_EVENT_DIAGNOSTIC) != 0
+                (diagnostic_events & KERNEL_EVENT_DIAGNOSTIC) != 0
             )
         ) {
             __builtin_trap();

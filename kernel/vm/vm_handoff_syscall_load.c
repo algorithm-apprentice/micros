@@ -30,7 +30,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_begin(
         context->process,
         request->output_address,
         sizeof(struct vm_load_begin_result),
-        MICROS_SV39_PERMISSION_WRITE,
+        SV39_PERMISSION_WRITE,
         &output_plan
     );
     if (object_error == VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
@@ -85,9 +85,9 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_begin(
         );
     }
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     vm_load_begin_commit_prevalidated(state, &load_plan);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     vm_handoff_syscall_write_fixed_object_prevalidated(
         &output_plan,
         &load_plan.result
@@ -121,9 +121,9 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_commit(
             state
         );
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     vm_load_commit_commit_prevalidated(state);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_OK);
 }
 
@@ -135,10 +135,10 @@ enum micros_syscall_return vm_handoff_syscall_handle_scratch_map(
 )
 {
     struct vm_scratch_plan scratch;
-    struct micros_frame_vm_claim_plan ownership_plan;
+    struct frame_vm_claim_plan ownership_plan;
     struct micros_user_address_space_vm_scratch_plan address_plan;
     enum vm_handoff_error vm_error;
-    enum micros_frame_ownership_error ownership_error;
+    enum frame_ownership_error ownership_error;
     enum micros_user_address_space_error address_error;
     enum micros_syscall_abi_result result;
 
@@ -147,7 +147,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_scratch_map(
     vm_handoff_syscall_clear_bytes(&address_plan, sizeof(address_plan));
     vm_error = vm_scratch_map_preflight(
         state,
-        micros_frame_ownership_runtime_ledger(),
+        frame_ownership_runtime_ledger(),
         request,
         &scratch
     );
@@ -159,10 +159,10 @@ enum micros_syscall_return vm_handoff_syscall_handle_scratch_map(
             hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
-    ownership_error = micros_frame_ownership_runtime_vm_claim_preflight(
+    ownership_error = frame_ownership_runtime_vm_claim_preflight(
         request->physical_address, &ownership_plan
     );
-    if (ownership_error != MICROS_FRAME_OWNERSHIP_OK) {
+    if (ownership_error != FRAME_OWNERSHIP_OK) {
         vm_handoff_syscall_fail(
             hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
@@ -179,12 +179,12 @@ enum micros_syscall_return vm_handoff_syscall_handle_scratch_map(
         );
     }
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     vm_scratch_map_bind_prevalidated(state, &scratch);
-    micros_frame_ownership_runtime_vm_claim_commit_prevalidated(&ownership_plan);
+    frame_ownership_runtime_vm_claim_commit_prevalidated(&ownership_plan);
     micros_user_address_space_commit_vm_scratch_mapping(&address_plan);
     vm_scratch_map_finish_prevalidated(state);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_OK);
 }
 
@@ -224,9 +224,9 @@ enum micros_syscall_return vm_handoff_syscall_handle_scratch_commit(
         );
     }
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     micros_user_address_space_commit_vm_scratch_removal(&address_plan);
     vm_scratch_commit_commit_prevalidated(state, &scratch);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_MM);
+    smp_domain_lock_release(LOCK_DOMAIN_MM);
     return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_OK);
 }

@@ -53,7 +53,7 @@ bool tty_handoff_identity_is_valid(
         && state->thread.slot < MICROS_THREAD_CAPACITY
         && state->thread.generation != 0U
         && state->root_physical_address != 0U
-        && (state->root_physical_address % MICROS_SV39_PAGE_SIZE) == 0U
+        && (state->root_physical_address % SV39_PAGE_SIZE) == 0U
         && tty_handoff_validate(&state->handoff) == TTY_HANDOFF_OK
     );
 }
@@ -87,9 +87,9 @@ const struct micros_bootstrap_binding *tty_handoff_matching_binding(
         || entry->process_slot != state->process.slot
         || entry->profile_id != state->profile_id
         || entry->role_flags != MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
-        || entry->irq_source != micros_platform_uart_irq_source()
-        || entry->device_base != micros_platform_uart_physical_base()
-        || entry->device_length != micros_platform_uart_mapped_length()
+        || entry->irq_source != platform_uart_irq_source()
+        || entry->device_base != platform_uart_physical_base()
+        || entry->device_length != platform_uart_mapped_length()
     ) {
         return NULL;
     }
@@ -116,8 +116,8 @@ static bool tty_handoff_live_binding_matches(
         || objects == NULL
         || binding == NULL
         || transition == NULL
-        || micros_process_resolve(objects, state->process, &process) != MICROS_KERNEL_OBJECT_OK
-        || micros_thread_resolve(objects, state->thread, &thread) != MICROS_KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, state->process, &process) != KERNEL_OBJECT_OK
+        || micros_thread_resolve(objects, state->thread, &thread) != KERNEL_OBJECT_OK
         || process->address_space_root != state->root_physical_address
         || !process_handles_equal(thread->owner, state->process)
         || !thread->context_attached

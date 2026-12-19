@@ -25,7 +25,7 @@ static inline bool ipc_fixture_return_request(
     const struct micros_thread *receiver;
     struct micros_thread *caller = NULL;
 
-    if (micros_thread_resolve(objects, receiver_handle, &receiver) != MICROS_KERNEL_OBJECT_OK
+    if (micros_thread_resolve(objects, receiver_handle, &receiver) != KERNEL_OBJECT_OK
         || !receiver->ipc_delivery_pending) {
         return false;
     }
@@ -35,7 +35,7 @@ static inline bool ipc_fixture_return_request(
     for (size_t slot = 0; slot < MICROS_THREAD_CAPACITY; ++slot) {
         struct micros_thread *thread = &objects->threads[slot];
 
-        if (thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || thread->ipc_reply_token != receiver->ipc_inbound_message.reply_token) {
             continue;
         }

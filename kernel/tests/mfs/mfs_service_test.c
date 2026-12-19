@@ -33,13 +33,13 @@ void mfs_service_test_handle_trap(struct micros_hart *hart, struct micros_trap_f
         return;
     }
     bootstrap = micros_bootstrap_runtime_state();
-    objects = micros_kernel_object_runtime_registry();
+    objects = kernel_object_runtime_registry();
     if (bootstrap == NULL || objects == NULL) {
         return;
     }
     client = micros_bootstrap_control_find_binding(bootstrap, MICROS_MFS_TEST_CLIENT);
-    if (client == NULL || micros_hart_current_thread(objects, micros_kernel_object_runtime_boot_hart_handle(),
-            &current) != MICROS_KERNEL_OBJECT_OK || current.slot != client->thread.slot
+    if (client == NULL || hart_current_thread(objects, kernel_object_runtime_boot_hart_handle(),
+            &current) != KERNEL_OBJECT_OK || current.slot != client->thread.slot
         || current.generation != client->thread.generation) {
         return;
     }
@@ -47,7 +47,7 @@ void mfs_service_test_handle_trap(struct micros_hart *hart, struct micros_trap_f
         uart_write("MICROS_MFS_TEST_FAILURE step=");
         uart_write_hex64(frame->a1);
         uart_write("\n");
-        MICROS_TRAP_PANIC(hart->hardware_id, "mfs-service-test-report", frame);
+        TRAP_PANIC(hart->hardware_id, "mfs-service-test-report", frame);
     }
     grants = micros_grant_runtime_registry();
     endpoints = micros_ipc_runtime_registry();
@@ -59,7 +59,7 @@ void mfs_service_test_handle_trap(struct micros_hart *hart, struct micros_trap_f
         || micros_bootstrap_runtime_validate() != MICROS_BOOTSTRAP_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK) {
-        MICROS_TRAP_PANIC(hart->hardware_id, "mfs-service-test-invariants", frame);
+        TRAP_PANIC(hart->hardware_id, "mfs-service-test-invariants", frame);
     }
     if (frame->a0 == MFS_TEST_DIRTY) {
         uart_write(MFS_TEST_CUT_MARKER "\n");
@@ -72,5 +72,5 @@ void mfs_service_test_handle_trap(struct micros_hart *hart, struct micros_trap_f
     uart_write(MICROS_MFS_TEST_PASS "\n");
     uart_flush();
     (void)sbi_system_reset(SBI_RESET_TYPE_SHUTDOWN, SBI_RESET_REASON_NONE);
-    MICROS_TRAP_PANIC(hart->hardware_id, "mfs-service-test-shutdown", frame);
+    TRAP_PANIC(hart->hardware_id, "mfs-service-test-shutdown", frame);
 }

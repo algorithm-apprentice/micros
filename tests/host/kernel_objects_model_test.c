@@ -13,16 +13,16 @@ bool kernel_object_test_seeded_lifecycle_model(void)
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_kernel_objects_initialize(fixture, 3, 2)
+        KERNEL_OBJECT_OK,
+        kernel_objects_initialize(fixture, 3, 2)
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_register(fixture, 0, &harts[0])
+        KERNEL_OBJECT_OK,
+        hart_register(fixture, 0, &harts[0])
     );
     EXPECT_ERROR(
-        MICROS_KERNEL_OBJECT_OK,
-        micros_hart_register(fixture, 1, &harts[1])
+        KERNEL_OBJECT_OK,
+        hart_register(fixture, 1, &harts[1])
     );
 
     for (step = 0; step < MODEL_STEPS; ++step) {

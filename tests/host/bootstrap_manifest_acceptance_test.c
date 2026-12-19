@@ -23,8 +23,8 @@ bool test_manifest_contract(void)
         && MICROS_BOOTSTRAP_SERVICE_CAPACITY == 12
         && MICROS_BOOTSTRAP_ROLE_PM == UINT32_C(0x8)
         && MICROS_BOOTSTRAP_ROLE_DEFINED_MASK == UINT32_C(0xf)
-        && MICROS_KERNEL_OPERATION_PM_CONTROL == UINT64_C(0x4)
-        && MICROS_KERNEL_OPERATION_TTY_CONTROL == UINT64_C(0x8)
+        && KERNEL_OPERATION_PM_CONTROL == UINT64_C(0x4)
+        && KERNEL_OPERATION_TTY_CONTROL == UINT64_C(0x8)
         && MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER == 1
         && MICROS_PRIVILEGE_PROFILE_VM == 2
         && MICROS_PRIVILEGE_PROFILE_PM == 3
@@ -37,7 +37,7 @@ bool test_manifest_contract(void)
         && MICROS_PRIVILEGE_PROFILE_RS == 10
         && MICROS_PRIVILEGE_PROFILE_BLK == 11
         && MICROS_PRIVILEGE_PROFILE_MFS == 12
-        && MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED == UINT64_C(0x1)
+        && KERNEL_EVENT_BOOTSTRAP_SEALED == UINT64_C(0x1)
         && sizeof(struct micros_bootstrap_manifest_header) == 64
         && sizeof(struct micros_bootstrap_manifest_entry) == 192
         && sizeof(struct micros_bootstrap_manifest) == 2368
@@ -173,7 +173,7 @@ static bool reject_controller_profiles(struct manifest_validation_case *fixture)
     fixture->inputs.profiles[0] =
         bootstrap_manifest_test_profile(1, "BOOTSTRAP_LAUNCHER");
     fixture->inputs.profiles[0].kernel_operations |=
-        MICROS_KERNEL_OPERATION_VM_HANDOFF;
+        KERNEL_OPERATION_VM_HANDOFF;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
         micros_bootstrap_manifest_validate(
@@ -231,7 +231,7 @@ static bool reject_vm_profiles(struct manifest_validation_case *fixture)
     );
     fixture->inputs.profiles[1] = bootstrap_manifest_test_profile(2, "VM");
     fixture->inputs.profiles[1].kernel_operations =
-        MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL;
+        KERNEL_OPERATION_BOOTSTRAP_CONTROL;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
         micros_bootstrap_manifest_validate(

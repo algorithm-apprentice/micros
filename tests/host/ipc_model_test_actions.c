@@ -178,7 +178,7 @@ static size_t find_staged_thread(
 
         if (
             model->threads[slot].slot_state
-                == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                == KERNEL_OBJECT_SLOT_LIVE
             && model->threads[slot].ipc_delivery_pending
         ) {
             return slot;
@@ -199,7 +199,7 @@ static size_t find_holdable_thread(
         const struct model_thread *thread = &model->threads[slot];
 
         if (
-            thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && thread->runtime_flags == 0
             && thread->ready_linked
             && !thread->ipc_delivery_pending
@@ -260,7 +260,7 @@ static bool find_reply_action(
 
                 if (
                     staged->slot_state
-                        == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                        == KERNEL_OBJECT_SLOT_LIVE
                     && staged->ipc_delivery_pending
                     && staged->ipc_staged_result == MICROS_IPC_OK
                     && staged->ipc_inbound_message.reply_token
@@ -320,7 +320,7 @@ static bool process_is_safe_to_reuse(
     for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
         const struct model_thread *thread = &model->threads[index];
 
-        if (thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE) {
+        if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
         }
         if (

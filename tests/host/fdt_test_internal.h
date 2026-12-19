@@ -67,7 +67,7 @@ struct fixture_options {
 
 #define EXPECT_ERROR(expected, expression) \
     do { \
-        enum micros_fdt_error actual_error = (expression); \
+        enum fdt_error actual_error = (expression); \
         if (actual_error != (expected)) { \
             fprintf( \
                 stderr, \

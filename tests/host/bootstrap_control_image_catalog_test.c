@@ -4,9 +4,9 @@
 #include "micros/vm_bootstrap.h"
 
 struct bootstrap_control_catalog_context {
-    unsigned char text[MICROS_SV39_PAGE_SIZE];
-    unsigned char rodata[MICROS_SV39_PAGE_SIZE];
-    unsigned char data[MICROS_SV39_PAGE_SIZE];
+    unsigned char text[SV39_PAGE_SIZE];
+    unsigned char rodata[SV39_PAGE_SIZE];
+    unsigned char data[SV39_PAGE_SIZE];
 };
 
 static struct bootstrap_control_catalog_context catalog;
@@ -37,7 +37,7 @@ static void initialize_catalog(
             {
                 .virtual_address =
                     MICROS_USER_IMAGE_BASE
-                    + MICROS_SV39_PAGE_SIZE,
+                    + SV39_PAGE_SIZE,
                 .file_size = sizeof(context->rodata),
                 .memory_size = sizeof(context->rodata),
                 .flags = MICROS_BOOTSTRAP_IMAGE_READ,
@@ -46,7 +46,7 @@ static void initialize_catalog(
             {
                 .virtual_address =
                     MICROS_USER_IMAGE_BASE
-                    + 2 * MICROS_SV39_PAGE_SIZE,
+                    + 2 * SV39_PAGE_SIZE,
                 .file_size = sizeof(context->data),
                 .memory_size = sizeof(context->data),
                 .flags = MICROS_BOOTSTRAP_IMAGE_READ
@@ -56,13 +56,13 @@ static void initialize_catalog(
         },
         .config_address =
             MICROS_USER_IMAGE_BASE
-            + 2 * MICROS_SV39_PAGE_SIZE,
+            + 2 * SV39_PAGE_SIZE,
         .config_size =
             sizeof(struct micros_bootstrap_service_config),
         .page_count = 3,
         .image_end =
             MICROS_USER_IMAGE_BASE
-            + 3 * MICROS_SV39_PAGE_SIZE,
+            + 3 * SV39_PAGE_SIZE,
     };
     images[1] = images[0];
     images[1].image_id = 102;
@@ -87,12 +87,12 @@ static bool accept_catalog_metadata(
     );
 
     images[0].segments[2].memory_size =
-        91 * MICROS_SV39_PAGE_SIZE;
+        91 * SV39_PAGE_SIZE;
     images[0].page_count = 93;
     images[0].image_end =
-        MICROS_USER_IMAGE_BASE + 93 * MICROS_SV39_PAGE_SIZE;
+        MICROS_USER_IMAGE_BASE + 93 * SV39_PAGE_SIZE;
     images[0].vm_boot_info_address =
-        MICROS_USER_IMAGE_BASE + 3 * MICROS_SV39_PAGE_SIZE;
+        MICROS_USER_IMAGE_BASE + 3 * SV39_PAGE_SIZE;
     images[0].vm_boot_info_size = MICROS_VM_BOOT_INFO_SIZE;
     EXPECT_TRUE(
         micros_bootstrap_image_catalog_validate(
@@ -149,7 +149,7 @@ static bool reject_malformed_catalogs(
         ) == MICROS_BOOTSTRAP_ERROR_IMAGE
     );
     images[0].vm_boot_info_address =
-        MICROS_USER_IMAGE_BASE + 3 * MICROS_SV39_PAGE_SIZE;
+        MICROS_USER_IMAGE_BASE + 3 * SV39_PAGE_SIZE;
 
     memset(sentinel, 0xa5, 2 * sizeof(sentinel[0]));
     memcpy(infos, sentinel, 2 * sizeof(infos[0]));

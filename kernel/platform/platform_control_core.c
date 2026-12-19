@@ -27,7 +27,7 @@ static void pc_copy_str(char *dst, size_t cap, const char *src)
     }
 }
 
-enum micros_syscall_abi_result micros_platform_control_authorize(
+enum micros_syscall_abi_result platform_control_authorize(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     struct micros_process_handle caller_process
@@ -41,7 +41,7 @@ enum micros_syscall_abi_result micros_platform_control_authorize(
     }
     if (
         micros_process_resolve(objects, caller_process, &process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || process == NULL
     ) {
         return MICROS_SYSCALL_ABI_STATE;
@@ -54,18 +54,18 @@ enum micros_syscall_abi_result micros_platform_control_authorize(
             &profile
         ) != MICROS_ENDPOINT_OK
         || profile == NULL
-        || (profile->kernel_operations & MICROS_KERNEL_OPERATION_PLATFORM_CONTROL) == 0U
+        || (profile->kernel_operations & KERNEL_OPERATION_PLATFORM_CONTROL) == 0U
     ) {
         return MICROS_SYSCALL_ABI_UNAUTHORIZED;
     }
     return MICROS_SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result micros_platform_control_fill_snapshot(
+enum micros_syscall_abi_result platform_control_fill_snapshot(
     const struct micros_platform_info *platform,
     uint64_t boot_hart_id,
     uint32_t online_harts,
-    struct micros_platform_snapshot *out
+    struct platform_snapshot *out
 )
 {
     size_t cpu_count;
@@ -75,13 +75,13 @@ enum micros_syscall_abi_result micros_platform_control_fill_snapshot(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     pc_clear_bytes(out, sizeof(*out));
-    out->version = MICROS_PLATFORM_SNAPSHOT_VERSION;
+    out->version = PLATFORM_SNAPSHOT_VERSION;
     out->size = (uint32_t)sizeof(*out);
     if (platform->from_fdt) {
-        out->flags |= MICROS_PLATFORM_SNAPSHOT_FLAG_FROM_FDT;
+        out->flags |= PLATFORM_SNAPSHOT_FLAG_FROM_FDT;
     }
     if (platform->rtc.present) {
-        out->flags |= MICROS_PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT;
+        out->flags |= PLATFORM_SNAPSHOT_FLAG_RTC_PRESENT;
     }
     out->online_harts = online_harts;
     out->boot_hart_id = boot_hart_id;
@@ -90,8 +90,8 @@ enum micros_syscall_abi_result micros_platform_control_fill_snapshot(
     pc_copy_str(out->compatible, sizeof(out->compatible), platform->compatible);
 
     cpu_count = platform->sv39_cpu_count;
-    if (cpu_count > MICROS_FDT_MAX_CPUS) {
-        cpu_count = MICROS_FDT_MAX_CPUS;
+    if (cpu_count > FDT_MAX_CPUS) {
+        cpu_count = FDT_MAX_CPUS;
     }
     out->sv39_cpu_count = (uint32_t)cpu_count;
     for (size_t i = 0U; i < cpu_count; ++i) {
@@ -122,8 +122,8 @@ enum micros_syscall_abi_result micros_platform_control_fill_snapshot(
     out->clamped_ram_bytes = platform->clamped_ram_bytes;
 
     slot_count = platform->virtio_slot_count;
-    if (slot_count > MICROS_FDT_MAX_VIRTIO_SLOTS) {
-        slot_count = MICROS_FDT_MAX_VIRTIO_SLOTS;
+    if (slot_count > FDT_MAX_VIRTIO_SLOTS) {
+        slot_count = FDT_MAX_VIRTIO_SLOTS;
     }
     out->virtio_slot_count = (uint32_t)slot_count;
     for (size_t i = 0U; i < slot_count; ++i) {

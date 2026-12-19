@@ -5,7 +5,7 @@ bool kernel_object_model_test_create_process_and_thread(
 )
 {
     work->error = micros_process_create(work->objects, &work->first_process);
-    if (work->error != MICROS_KERNEL_OBJECT_OK) {
+    if (work->error != KERNEL_OBJECT_OK) {
         return false;
     }
     work->error = micros_thread_create(
@@ -13,7 +13,7 @@ bool kernel_object_model_test_create_process_and_thread(
         work->first_process,
         &work->thread
     );
-    if (work->error != MICROS_KERNEL_OBJECT_OK) {
+    if (work->error != KERNEL_OBJECT_OK) {
         return false;
     }
     work->error = micros_thread_create(
@@ -22,7 +22,7 @@ bool kernel_object_model_test_create_process_and_thread(
         &work->unchanged_thread
     );
     if (
-        work->error != MICROS_KERNEL_OBJECT_ERROR_THREAD_LIMIT
+        work->error != KERNEL_OBJECT_ERROR_THREAD_LIMIT
         || work->unchanged_thread.slot != UINT16_MAX
         || work->unchanged_thread.generation != UINT32_MAX
     ) {
@@ -45,7 +45,7 @@ bool kernel_object_model_test_attach_and_select_thread(
         stack_top,
         context
     );
-    if (work->error != MICROS_KERNEL_OBJECT_OK) {
+    if (work->error != KERNEL_OBJECT_OK) {
         return false;
     }
     work->error = micros_thread_scheduler_admit(
@@ -57,24 +57,24 @@ bool kernel_object_model_test_attach_and_select_thread(
         true
     );
     if (
-        work->error != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_plan_user_return(
+        work->error != KERNEL_OBJECT_OK
+        || hart_plan_user_return(
             work->objects,
             work->hart_handle,
             &work->plan
-        ) != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_commit_user_return(work->objects, &work->plan)
-            != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
+        || hart_commit_user_return(work->objects, &work->plan)
+            != KERNEL_OBJECT_OK
     ) {
         return false;
     }
-    work->error = micros_hart_current_thread(
+    work->error = hart_current_thread(
         work->objects,
         work->hart_handle,
         &work->current
     );
     if (
-        work->error != MICROS_KERNEL_OBJECT_OK
+        work->error != KERNEL_OBJECT_OK
         || work->current.slot != work->thread.slot
         || work->current.generation != work->thread.generation
     ) {
@@ -82,7 +82,7 @@ bool kernel_object_model_test_attach_and_select_thread(
     }
     if (
         micros_thread_release(work->objects, work->thread)
-        != MICROS_KERNEL_OBJECT_ERROR_STATE
+        != KERNEL_OBJECT_ERROR_STATE
     ) {
         return false;
     }
@@ -95,23 +95,23 @@ bool kernel_object_model_test_retire_thread_and_process(
 {
     if (
         micros_thread_scheduler_hold(work->objects, work->thread)
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_plan_user_return(
+            != KERNEL_OBJECT_OK
+        || hart_plan_user_return(
             work->objects,
             work->hart_handle,
             &work->plan
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || work->plan.action != MICROS_SCHEDULER_RETURN_ENTER_IDLE
-        || micros_hart_commit_user_return(work->objects, &work->plan)
-            != MICROS_KERNEL_OBJECT_OK
+        || hart_commit_user_return(work->objects, &work->plan)
+            != KERNEL_OBJECT_OK
         || micros_thread_scheduler_remove(work->objects, work->thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_thread_detach_execution_context(work->objects, work->thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_thread_release(work->objects, work->thread)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || micros_process_release(work->objects, work->first_process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -124,7 +124,7 @@ bool kernel_object_model_test_verify_process_reuse(
 {
     if (
         micros_process_create(work->objects, &work->replacement_process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || work->replacement_process.slot != work->first_process.slot
         || work->replacement_process.generation
             != work->first_process.generation + 1
@@ -132,15 +132,15 @@ bool kernel_object_model_test_verify_process_reuse(
             work->objects,
             work->first_process,
             &work->resolved_process
-        ) != MICROS_KERNEL_OBJECT_ERROR_STALE
+        ) != KERNEL_OBJECT_ERROR_STALE
         || work->resolved_process != NULL
         || micros_process_release(work->objects, work->replacement_process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
         || work->objects->live_process_count != 0
         || work->objects->live_thread_count != 0
         || work->objects->registered_hart_count != 1
-        || micros_kernel_objects_validate(work->objects)
-            != MICROS_KERNEL_OBJECT_OK
+        || kernel_objects_validate(work->objects)
+            != KERNEL_OBJECT_OK
     ) {
         return false;
     }

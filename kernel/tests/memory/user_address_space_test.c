@@ -28,7 +28,7 @@ micros_user_address_space_handle_test_trap(
         return MICROS_USER_ADDRESS_SPACE_TEST_TRAP_INACTIVE;
     }
     if (frame == NULL || (frame->scause & MICROS_SCAUSE_INTERRUPT) != 0
-        || (frame->sstatus & MICROS_RISCV_SSTATUS_SPP) == 0
+        || (frame->sstatus & RISCV_SSTATUS_SPP) == 0
         || (frame->sstatus & MICROS_RISCV_SSTATUS_SUM) != 0
         || frame->hart_context == 0) {
         return MICROS_USER_ADDRESS_SPACE_TEST_TRAP_MISMATCH;

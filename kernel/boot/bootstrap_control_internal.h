@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_BOOTSTRAP_CONTROL_INTERNAL_H
-#define MICROS_KERNEL_BOOTSTRAP_CONTROL_INTERNAL_H
+#ifndef KERNEL_BOOTSTRAP_CONTROL_INTERNAL_H
+#define KERNEL_BOOTSTRAP_CONTROL_INTERNAL_H
 
 #include "kernel/boot/bootstrap_transitions_internal.h"
 #include "micros/bootstrap_control.h"

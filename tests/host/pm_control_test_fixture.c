@@ -31,16 +31,16 @@ bool pm_control_test_initialize_fixture(
     memset(objects, 0, sizeof(*objects));
     memset(state, 0, sizeof(*state));
     return (
-        micros_kernel_objects_initialize(objects, 1, 1)
-            == MICROS_KERNEL_OBJECT_OK
+        kernel_objects_initialize(objects, 1, 1)
+            == KERNEL_OBJECT_OK
         && micros_process_create_at(objects, 0, &process)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_process_create_at(objects, 1, &process)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_process_create_at(objects, 2, &pm_process)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && micros_thread_create(objects, pm_process, &pm_thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
         && pm_control_state_prepare(
             state,
             3,

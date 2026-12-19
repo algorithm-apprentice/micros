@@ -101,7 +101,7 @@ static bool deliver_sibling_reply_after_request_return(
         micros_thread_scheduler_hold(
             &fixture->objects,
             fixture->server_extra_thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && ipc_reply_test_expect_reply_failure_unchanged(
             fixture,
             MICROS_IPC_ERROR_REPLY_TOKEN,
@@ -236,7 +236,7 @@ bool test_staged_call_tokens_are_unique(struct ipc_reply_test_context *fixture)
             &fixture->objects,
             fixture->server_extra_thread,
             MICROS_THREAD_RTS_INACTIVE
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     receiver = &fixture->objects.threads[
         fixture->primary_threads[REPLY_PROCESS_SERVER].slot
@@ -444,7 +444,7 @@ static bool validate_reply_shape_and_complete_first_caller(
         micros_thread_scheduler_hold(
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_OTHER_SERVER]
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && ipc_reply_test_expect_reply_failure_unchanged(
             fixture,
             MICROS_IPC_ERROR_REPLY_TOKEN,
@@ -549,7 +549,7 @@ bool test_reply_preserves_independent_caller_flags(struct ipc_reply_test_context
         && micros_thread_scheduler_hold(
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_CLIENT]
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     caller = &fixture->objects.threads[
         fixture->primary_threads[REPLY_PROCESS_CLIENT].slot

@@ -65,7 +65,7 @@ struct micros_hart *trap_resolve_trap_hart(
     if (frame == NULL || frame->hart_context == 0) {
         return NULL;
     }
-    hart = micros_kernel_object_runtime_hart_from_context(
+    hart = kernel_object_runtime_hart_from_context(
         frame->hart_context
     );
     if (

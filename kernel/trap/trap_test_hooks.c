@@ -88,7 +88,7 @@ void trap_test_hooks_pre_capture(
 {
 #ifdef MICROS_BUILD_USER_EXECUTION_TEST
     if (!micros_user_execution_test_pre_capture(hart, frame)) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "user-execution-pre-capture",
             frame
@@ -128,7 +128,7 @@ bool trap_test_hooks_scratch_fault(
                 micros_scheduler_select_user_return(hart, frame)
                     != MICROS_SCHEDULER_OK
             ) {
-                MICROS_TRAP_PANIC(
+                TRAP_PANIC(
                     hart->hardware_id,
                     "vm-scratch-preemption-return",
                     frame
@@ -136,7 +136,7 @@ bool trap_test_hooks_scratch_fault(
             }
             return true;
         }
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "vm-scratch-preemption-trap",
             frame
@@ -176,7 +176,7 @@ bool trap_test_hooks_ramfs_fault(
                 micros_scheduler_select_user_return(hart, frame)
                     != MICROS_SCHEDULER_OK
             ) {
-                MICROS_TRAP_PANIC(
+                TRAP_PANIC(
                     hart->hardware_id,
                     "ramfs-service-test-return",
                     frame
@@ -234,7 +234,7 @@ bool trap_test_hooks_user_faults(
             micros_scheduler_select_user_return(hart, frame)
                 != MICROS_SCHEDULER_OK
         ) {
-            MICROS_TRAP_PANIC(hart->hardware_id, "elf-spawn-test-return", frame);
+            TRAP_PANIC(hart->hardware_id, "elf-spawn-test-return", frame);
         }
         return true;
     }
@@ -248,7 +248,7 @@ bool trap_test_hooks_user_faults(
             micros_scheduler_select_user_return(hart, frame)
                 != MICROS_SCHEDULER_OK
         ) {
-            MICROS_TRAP_PANIC(hart->hardware_id, "shell-test-return", frame);
+            TRAP_PANIC(hart->hardware_id, "shell-test-return", frame);
         }
         return true;
     }
@@ -322,7 +322,7 @@ bool trap_test_hooks_user_faults(
         !user_timer
         && cause_code != MICROS_EXCEPTION_USER_ECALL
     ) {
-        micros_irq_routing_test_handle_trap(hart, frame);
+        irq_routing_test_handle_trap(hart, frame);
     }
 #endif
 #ifdef MICROS_BUILD_IPC_ASYNC_TEST
@@ -373,7 +373,7 @@ bool trap_test_hooks_user_faults(
                 micros_scheduler_select_user_return(hart, frame)
                     != MICROS_SCHEDULER_OK
             ) {
-                MICROS_TRAP_PANIC(
+                TRAP_PANIC(
                     hart->hardware_id,
                     "user-runtime-test-return",
                     frame
@@ -387,7 +387,7 @@ bool trap_test_hooks_user_faults(
         ) {
             return true;
         }
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "user-runtime-test-mismatch",
             frame
@@ -420,7 +420,7 @@ bool trap_test_hooks_control_ecall(
                 frame
             )
         ) {
-            MICROS_TRAP_PANIC(
+            TRAP_PANIC(
                 hart->hardware_id,
                 "ipc-ecall-core-finish",
                 frame
@@ -449,7 +449,7 @@ bool trap_test_hooks_control_ecall(
         ) {
             return true;
         }
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "grant-syscall-test-control",
             frame
@@ -498,7 +498,7 @@ bool trap_test_hooks_address_space_handoff(
                         frame
                     )
                 ) {
-                    MICROS_TRAP_PANIC(
+                    TRAP_PANIC(
                         hart->hardware_id,
                         "address-space-handoff-syscall-before",
                         frame
@@ -513,7 +513,7 @@ bool trap_test_hooks_address_space_handoff(
                         syscall_return
                     )
                 ) {
-                    MICROS_TRAP_PANIC(
+                    TRAP_PANIC(
                         hart->hardware_id,
                         "address-space-handoff-syscall-dispatch",
                         frame
@@ -533,7 +533,7 @@ bool trap_test_hooks_address_space_handoff(
                             )
                     ) != MICROS_SCHEDULER_OK
                 ) {
-                    MICROS_TRAP_PANIC(
+                    TRAP_PANIC(
                         hart->hardware_id,
                         "address-space-handoff-syscall-return",
                         frame
@@ -545,7 +545,7 @@ bool trap_test_hooks_address_space_handoff(
                         frame
                     )
                 ) {
-                    MICROS_TRAP_PANIC(
+                    TRAP_PANIC(
                         hart->hardware_id,
                         "address-space-handoff-syscall-after",
                         frame
@@ -554,7 +554,7 @@ bool trap_test_hooks_address_space_handoff(
                 return true;
             }
         }
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "address-space-handoff-test-mismatch",
             frame
@@ -580,7 +580,7 @@ void trap_test_hooks_before_user_timer(
             frame
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "vm-scratch-preemption-timer-entry",
             frame
@@ -595,7 +595,7 @@ void trap_test_hooks_before_user_timer(
             frame
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "scheduler-invalid-timer-snapshot",
             frame
@@ -617,7 +617,7 @@ void trap_test_hooks_after_user_timer(
             hart
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "ipc-syscall-test-timer-prepare",
             frame
@@ -632,7 +632,7 @@ void trap_test_hooks_after_user_timer(
             frame
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "scheduler-invalid-timer-mutation",
             frame
@@ -655,7 +655,7 @@ void trap_test_hooks_before_ecall(
             frame
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "user-runtime-syscall-before",
             frame
@@ -669,7 +669,7 @@ void trap_test_hooks_before_ecall(
             frame
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "ipc-syscall-test-before",
             frame
@@ -683,7 +683,7 @@ void trap_test_hooks_before_ecall(
             frame
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "grant-syscall-test-before",
             frame
@@ -708,7 +708,7 @@ void trap_test_hooks_after_dispatch(
             syscall_return
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "user-runtime-syscall-dispatch",
             frame
@@ -723,7 +723,7 @@ void trap_test_hooks_after_dispatch(
             syscall_return
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "grant-syscall-test-dispatch",
             frame
@@ -738,7 +738,7 @@ void trap_test_hooks_after_dispatch(
             syscall_return
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "ipc-syscall-panic-test",
             frame
@@ -764,7 +764,7 @@ void trap_test_hooks_after_syscall_return(
             syscall_return
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "vm-scratch-preemption-syscall-return",
             frame
@@ -778,7 +778,7 @@ void trap_test_hooks_after_syscall_return(
             frame
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "ipc-syscall-test-after",
             frame
@@ -792,7 +792,7 @@ void trap_test_hooks_after_syscall_return(
             frame
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "grant-syscall-test-after",
             frame
@@ -818,7 +818,7 @@ void trap_test_hooks_after_user_return(
             frame
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "vm-scratch-preemption-timer-return",
             frame
@@ -833,7 +833,7 @@ void trap_test_hooks_after_user_return(
             frame
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "ipc-syscall-test-timer",
             frame
@@ -860,7 +860,7 @@ void trap_test_hooks_invalid_user_trap(
             user_timer
         )
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "scheduler-invalid-test-mismatch",
             frame
@@ -897,7 +897,7 @@ bool trap_test_hooks_scheduler_user_trap(
                 frame
             ) != MICROS_SCHEDULER_OK
         ) {
-            MICROS_TRAP_PANIC(
+            TRAP_PANIC(
                 hart->hardware_id,
                 "scheduler-captured-return",
                 frame
@@ -908,7 +908,7 @@ bool trap_test_hooks_scheduler_user_trap(
     if (
         action != MICROS_SCHEDULER_TEST_CONTINUE
     ) {
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "scheduler-test-mismatch",
             frame
@@ -936,7 +936,7 @@ void trap_test_hooks_user_execution_trap(
             micros_scheduler_select_user_return(hart, frame)
                 != MICROS_SCHEDULER_OK
         ) {
-            MICROS_TRAP_PANIC(
+            TRAP_PANIC(
                 hart->hardware_id,
                 "scheduler-user-return",
                 frame
@@ -950,7 +950,7 @@ void trap_test_hooks_user_execution_trap(
     ) {
         return;
     }
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         hart->hardware_id,
         "user-execution-test-mismatch",
         frame
@@ -978,7 +978,7 @@ bool trap_test_hooks_supervisor_faults(
             result
                 == MICROS_USER_ADDRESS_SPACE_TEST_TRAP_MISMATCH
         ) {
-            MICROS_TRAP_PANIC(
+            TRAP_PANIC(
                 hart->hardware_id,
                 "user-address-space-test-mismatch",
                 frame
@@ -990,13 +990,13 @@ bool trap_test_hooks_supervisor_faults(
 #ifdef MICROS_BUILD_MMU_TEST
     {
         enum micros_mmu_test_trap_result result =
-            micros_kernel_address_space_handle_test_trap(frame);
+            kernel_address_space_handle_test_trap(frame);
 
         if (result == MICROS_MMU_TEST_TRAP_HANDLED) {
             return true;
         }
         if (result == MICROS_MMU_TEST_TRAP_MISMATCH) {
-            MICROS_TRAP_PANIC(
+            TRAP_PANIC(
                 hart->hardware_id,
                 "mmu-test-mismatch",
                 frame

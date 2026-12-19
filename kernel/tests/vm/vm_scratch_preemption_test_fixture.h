@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_VM_SCRATCH_PREEMPTION_TEST_FIXTURE_H
-#define MICROS_KERNEL_VM_SCRATCH_PREEMPTION_TEST_FIXTURE_H
+#ifndef KERNEL_VM_SCRATCH_PREEMPTION_TEST_FIXTURE_H
+#define KERNEL_VM_SCRATCH_PREEMPTION_TEST_FIXTURE_H
 
 #include "kernel/boot/bootstrap_image.h"
 #include "tests/qemu/vm_scratch_preemption_protocol.h"

@@ -32,33 +32,33 @@ bool scheduler_model_setup_fixture(struct scheduler_model_fixture *fixture)
 
     memset(&fixture->objects, 0, sizeof(fixture->objects));
     if (
-        micros_kernel_objects_initialize(
+        kernel_objects_initialize(
             &fixture->objects,
             MODEL_THREAD_COUNT,
             MODEL_HART_COUNT
-        ) != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_register(&fixture->objects, 0, &fixture->harts[0])
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_register(&fixture->objects, 1, &fixture->harts[1])
-            != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_install_trap_stacks(
+        ) != KERNEL_OBJECT_OK
+        || hart_register(&fixture->objects, 0, &fixture->harts[0])
+            != KERNEL_OBJECT_OK
+        || hart_register(&fixture->objects, 1, &fixture->harts[1])
+            != KERNEL_OBJECT_OK
+        || hart_install_trap_stacks(
             &fixture->objects,
             fixture->harts[0],
             UINT64_C(0x01000000),
             UINT64_C(0x01004000),
             UINT64_C(0x02000000),
             UINT64_C(0x02001000)
-        ) != MICROS_KERNEL_OBJECT_OK
-        || micros_hart_install_trap_stacks(
+        ) != KERNEL_OBJECT_OK
+        || hart_install_trap_stacks(
             &fixture->objects,
             fixture->harts[1],
             UINT64_C(0x03000000),
             UINT64_C(0x03004000),
             UINT64_C(0x04000000),
             UINT64_C(0x04001000)
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_process_create(&fixture->objects, &fixture->process)
-            != MICROS_KERNEL_OBJECT_OK
+            != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -74,14 +74,14 @@ bool scheduler_model_setup_fixture(struct scheduler_model_fixture *fixture)
                 &fixture->objects,
                 fixture->process,
                 &fixture->threads[index]
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
             || micros_thread_attach_execution_context(
                 &fixture->objects,
                 fixture->threads[index],
                 bottom,
                 bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
                 &context
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return false;
         }
@@ -104,7 +104,7 @@ bool scheduler_model_initialize_model(
                 &fixture->objects,
                 fixture->harts[hart],
                 model->harts[hart].counter
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return false;
         }

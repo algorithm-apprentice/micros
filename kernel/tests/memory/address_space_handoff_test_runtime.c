@@ -57,16 +57,16 @@ static bool validate_handed_off_roots(
             ) != MICROS_USER_ADDRESS_SPACE_OK
             || fixture->physical_address
                 != fixture->user_physical[process_index][2] + 7
-            || fixture->contiguous != MICROS_SV39_PAGE_SIZE - 7
+            || fixture->contiguous != SV39_PAGE_SIZE - 7
             || (
                 fixture->permissions
                 & (
-                    MICROS_SV39_PERMISSION_READ
-                    | MICROS_SV39_PERMISSION_WRITE
+                    SV39_PERMISSION_READ
+                    | SV39_PERMISSION_WRITE
                 )
             ) != (
-                MICROS_SV39_PERMISSION_READ
-                | MICROS_SV39_PERMISSION_WRITE
+                SV39_PERMISSION_READ
+                | SV39_PERMISSION_WRITE
             )
             || micros_user_address_space_activate(
                 fixture->processes[process_index]
@@ -447,12 +447,12 @@ static bool reject_transferable_leaf(
     struct micros_address_space_handoff_test_context *fixture
 )
 {
-    const struct micros_kernel_address_space_report *kernel_report =
-        micros_kernel_address_space_report();
-    struct micros_frame_vm_claim_plan claim;
-    struct micros_frame_vm_transferable_release_plan release;
-    struct micros_frame_owner owner;
-    struct micros_sv39_decoded_pte leaf;
+    const struct kernel_address_space_report *kernel_report =
+        kernel_address_space_report();
+    struct frame_vm_claim_plan claim;
+    struct frame_vm_transferable_release_plan release;
+    struct frame_owner owner;
+    struct sv39_decoded_pte leaf;
     uint64_t *selected;
     uint64_t *spare;
     uint64_t original;
@@ -462,9 +462,9 @@ static bool reject_transferable_leaf(
 
     if (riscv_irq_is_enabled() || kernel_report == NULL
         || micros_user_address_space_active_root() != kernel_report->root_physical_address
-        || micros_frame_ownership_lookup(fixture->ledger, fixture->stale_snapshot_frame, &owner)
-            != MICROS_FRAME_OWNERSHIP_OK
-        || owner.kind != MICROS_FRAME_OWNER_FREE) {
+        || frame_ownership_lookup(fixture->ledger, fixture->stale_snapshot_frame, &owner)
+            != FRAME_OWNERSHIP_OK
+        || owner.kind != FRAME_OWNER_FREE) {
         return false;
     }
     selected = handoff_test_leaf_pte_for(
@@ -477,41 +477,41 @@ static bool reject_transferable_leaf(
         return false;
     }
     original = *selected;
-    if (micros_sv39_decode_pte(original, &leaf) != MICROS_SV39_OK
-        || leaf.kind != MICROS_SV39_PTE_LEAF
+    if (sv39_decode_pte(original, &leaf) != SV39_OK
+        || leaf.kind != SV39_PTE_LEAF
         || leaf.physical_address != fixture->user_physical[HANDOFF_GRANTEE][2]
-        || leaf.permissions != (MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE | MICROS_SV39_PERMISSION_USER)
-        || micros_sv39_make_leaf_pte(fixture->stale_snapshot_frame, leaf.permissions, &replacement) != MICROS_SV39_OK
+        || leaf.permissions != (SV39_PERMISSION_READ | SV39_PERMISSION_WRITE | SV39_PERMISSION_USER)
+        || sv39_make_leaf_pte(fixture->stale_snapshot_frame, leaf.permissions, &replacement) != SV39_OK
         || !handoff_test_snapshot_state(
             fixture, fixture->ledger, fixture->objects, fixture->endpoint_registry, fixture->grant_registry
         )
-        || micros_frame_ownership_runtime_vm_claim_preflight(fixture->stale_snapshot_frame, &claim)
-            != MICROS_FRAME_OWNERSHIP_OK) {
+        || frame_ownership_runtime_vm_claim_preflight(fixture->stale_snapshot_frame, &claim)
+            != FRAME_OWNERSHIP_OK) {
         return false;
     }
-    micros_frame_ownership_runtime_vm_claim_commit_prevalidated(&claim);
-    if (micros_frame_ownership_runtime_vm_release_transferable_preflight(
+    frame_ownership_runtime_vm_claim_commit_prevalidated(&claim);
+    if (frame_ownership_runtime_vm_release_transferable_preflight(
         &fixture->stale_snapshot_frame, 1, &release
-    ) != MICROS_FRAME_OWNERSHIP_OK) {
+    ) != FRAME_OWNERSHIP_OK) {
         return false;
     }
     *spare = original;
     *selected = 0;
     passed = (
-        micros_frame_ownership_runtime_validate(fixture->objects) == MICROS_FRAME_OWNERSHIP_OK
+        frame_ownership_runtime_validate(fixture->objects) == FRAME_OWNERSHIP_OK
         && micros_user_address_space_validate(fixture->processes[HANDOFF_GRANTEE]) == MICROS_USER_ADDRESS_SPACE_OK
     );
     if (passed) {
         *selected = replacement;
         passed = (
-            micros_frame_ownership_runtime_validate(fixture->objects) == MICROS_FRAME_OWNERSHIP_OK
+            frame_ownership_runtime_validate(fixture->objects) == FRAME_OWNERSHIP_OK
             && micros_user_address_space_validate(fixture->processes[HANDOFF_GRANTEE])
                 == MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
         );
     }
     *selected = original;
     *spare = 0;
-    micros_frame_ownership_runtime_vm_release_transferable_commit_prevalidated(&release);
+    frame_ownership_runtime_vm_release_transferable_commit_prevalidated(&release);
     unchanged = handoff_test_state_matches(
         fixture, fixture->ledger, fixture->objects, fixture->endpoint_registry, fixture->grant_registry
     );
@@ -548,10 +548,10 @@ static bool reject_corrupt_frame_owners(
     );
     ((struct micros_frame_ownership *)(uintptr_t)fixture->ledger)
         ->owners[fixture->frame_index] =
-        (struct micros_frame_owner){
+        (struct frame_owner){
             .generation = fixture->processes[HANDOFF_GRANTOR].generation,
             .slot = fixture->processes[HANDOFF_GRANTOR].slot,
-            .kind = MICROS_FRAME_OWNER_VM_WIRED,
+            .kind = FRAME_OWNER_VM_WIRED,
             .reserved = 0,
         };
     if (
@@ -704,7 +704,7 @@ bool handoff_test_verify_mutation_revocation(
         || micros_user_address_space_allocate_page(
             fixture->processes[HANDOFF_GRANTOR],
             TEST_UNMAPPED_ADDRESS,
-            MICROS_SV39_PERMISSION_READ,
+            SV39_PERMISSION_READ,
             &fixture->physical_address
         ) != MICROS_USER_ADDRESS_SPACE_ERROR_PHASE
         || fixture->physical_address != UINT64_C(0xfeedfacefeedface)

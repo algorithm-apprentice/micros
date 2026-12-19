@@ -91,7 +91,7 @@ micros_runtime_result_t tty_control_diagnostic_register(
     return micros_runtime_raw_syscall(
         TTY_CONTROL_DIAGNOSTIC_REGISTER, TTY_CONTROL_VERSION,
         TTY_SERVICE_ID, self_endpoint, (uintptr_t)snapshot,
-        MICROS_DIAGNOSTIC_SNAPSHOT_SIZE, 0, MICROS_SYSCALL_ABI_TTY_CONTROL
+        DIAGNOSTIC_SNAPSHOT_SIZE, 0, MICROS_SYSCALL_ABI_TTY_CONTROL
     );
 }
 

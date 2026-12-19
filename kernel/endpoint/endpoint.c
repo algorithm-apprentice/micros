@@ -466,7 +466,7 @@ enum micros_endpoint_error endpoint_preflight_process(
 )
 {
     enum micros_endpoint_error error;
-    enum micros_kernel_object_error obj_error;
+    enum kernel_object_error obj_error;
 
     if (registry == NULL || objects == NULL || process == NULL) {
         return MICROS_ENDPOINT_ERROR_ARGUMENT;
@@ -477,13 +477,13 @@ enum micros_endpoint_error endpoint_preflight_process(
         return error;
     }
     obj_error = micros_process_resolve(objects, handle, process);
-    if (obj_error == MICROS_KERNEL_OBJECT_OK) {
+    if (obj_error == KERNEL_OBJECT_OK) {
         return MICROS_ENDPOINT_OK;
     }
-    if (obj_error == MICROS_KERNEL_OBJECT_ERROR_STALE) {
+    if (obj_error == KERNEL_OBJECT_ERROR_STALE) {
         return MICROS_ENDPOINT_ERROR_STALE;
     }
-    return obj_error == MICROS_KERNEL_OBJECT_ERROR_ARGUMENT
+    return obj_error == KERNEL_OBJECT_ERROR_ARGUMENT
         ? MICROS_ENDPOINT_ERROR_ARGUMENT
         : MICROS_ENDPOINT_ERROR_INVARIANT;
 }
@@ -505,7 +505,7 @@ enum micros_endpoint_error micros_endpoint_select(
     if (registry->initialization_magic != MICROS_ENDPOINT_REGISTRY_MAGIC) {
         return MICROS_ENDPOINT_ERROR_NOT_INITIALIZED;
     }
-    if (objects->initialization_magic != MICROS_KERNEL_OBJECTS_MAGIC) {
+    if (objects->initialization_magic != KERNEL_OBJECTS_MAGIC) {
         return MICROS_ENDPOINT_ERROR_INVARIANT;
     }
     if (micros_endpoint_unpack(endpoint, &requested) != MICROS_ENDPOINT_OK
@@ -518,7 +518,7 @@ enum micros_endpoint_error micros_endpoint_select(
     }
     process = &objects->processes[requested.slot];
     if (
-        process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        process->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || process->generation != requested.generation
     ) {
         return MICROS_ENDPOINT_ERROR_INVARIANT;
@@ -533,10 +533,10 @@ bool endpoint_process_has_current_thread(
     struct micros_process_handle process
 )
 {
-    for (size_t i = 0U; i < MICROS_HART_CAPACITY; ++i) {
+    for (size_t i = 0U; i < HART_CAPACITY; ++i) {
         const struct micros_hart *hart = &objects->harts[i];
 
-        if (hart->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE || hart->current_thread.generation == 0U) {
+        if (hart->slot_state != KERNEL_OBJECT_SLOT_LIVE || hart->current_thread.generation == 0U) {
             continue;
         }
         if (endpoint_process_handles_equal(objects->threads[hart->current_thread.slot].owner, process)) {

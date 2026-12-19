@@ -240,14 +240,14 @@ micros_runtime_result_t micros_runtime_irq_register(
     uint32_t source,
     uint32_t flags,
     uint64_t notify_bit,
-    micros_irq_hook_t *hook_out
+    irq_hook_t *hook_out
 )
 {
     if (hook_out == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_IRQ_CONTROL_REGISTER,
+        IRQ_CONTROL_REGISTER,
         (uint64_t)source,
         (uint64_t)flags,
         notify_bit,
@@ -258,10 +258,10 @@ micros_runtime_result_t micros_runtime_irq_register(
     );
 }
 
-micros_runtime_result_t micros_runtime_irq_unregister(micros_irq_hook_t hook)
+micros_runtime_result_t micros_runtime_irq_unregister(irq_hook_t hook)
 {
     return runtime_syscall(
-        MICROS_IRQ_CONTROL_UNREGISTER,
+        IRQ_CONTROL_UNREGISTER,
         hook,
         0,
         0,
@@ -272,10 +272,10 @@ micros_runtime_result_t micros_runtime_irq_unregister(micros_irq_hook_t hook)
     );
 }
 
-micros_runtime_result_t micros_runtime_irq_reenable(micros_irq_hook_t hook)
+micros_runtime_result_t micros_runtime_irq_reenable(irq_hook_t hook)
 {
     return runtime_syscall(
-        MICROS_IRQ_CONTROL_REENABLE,
+        IRQ_CONTROL_REENABLE,
         hook,
         0,
         0,
@@ -286,10 +286,10 @@ micros_runtime_result_t micros_runtime_irq_reenable(micros_irq_hook_t hook)
     );
 }
 
-micros_runtime_result_t micros_runtime_irq_mask(micros_irq_hook_t hook)
+micros_runtime_result_t micros_runtime_irq_mask(irq_hook_t hook)
 {
     return runtime_syscall(
-        MICROS_IRQ_CONTROL_MASK,
+        IRQ_CONTROL_MASK,
         hook,
         0,
         0,
@@ -306,7 +306,7 @@ micros_runtime_result_t micros_runtime_irq_set_policy(
 )
 {
     return runtime_syscall(
-        MICROS_IRQ_CONTROL_SET_POLICY,
+        IRQ_CONTROL_SET_POLICY,
         (uint64_t)target_endpoint,
         (uint64_t)allowed_irq_mask,
         0,
@@ -319,14 +319,14 @@ micros_runtime_result_t micros_runtime_irq_set_policy(
 
 micros_runtime_result_t micros_runtime_irq_query(
     uint32_t source,
-    struct micros_irq_source_info *info_out
+    struct irq_source_info *info_out
 )
 {
     if (info_out == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_IRQ_CONTROL_QUERY,
+        IRQ_CONTROL_QUERY,
         (uint64_t)source,
         (uint64_t)(uintptr_t)info_out,
         0,
@@ -343,7 +343,7 @@ micros_runtime_result_t micros_runtime_irq_set_affinity(
 )
 {
     return runtime_syscall(
-        MICROS_IRQ_CONTROL_SET_AFFINITY,
+        IRQ_CONTROL_SET_AFFINITY,
         (uint64_t)source,
         target_hart_id,
         0,
@@ -356,14 +356,14 @@ micros_runtime_result_t micros_runtime_irq_set_affinity(
 
 micros_runtime_result_t micros_runtime_irq_get_affinity(
     uint32_t source,
-    struct micros_irq_affinity_info *info_out
+    struct irq_affinity_info *info_out
 )
 {
     if (info_out == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_IRQ_CONTROL_GET_AFFINITY,
+        IRQ_CONTROL_GET_AFFINITY,
         (uint64_t)source,
         (uint64_t)(uintptr_t)info_out,
         0,
@@ -930,14 +930,14 @@ micros_runtime_result_t micros_runtime_thread_get_affinity(void)
 }
 
 micros_runtime_result_t micros_runtime_device_query_slots(
-    struct micros_device_slot_snapshot *snapshot_out
+    struct device_slot_snapshot *snapshot_out
 )
 {
     if (snapshot_out == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_DEVICE_CONTROL_QUERY_SLOTS,
+        DEVICE_CONTROL_QUERY_SLOTS,
         (uint64_t)(uintptr_t)snapshot_out,
         sizeof(*snapshot_out),
         0,
@@ -950,14 +950,14 @@ micros_runtime_result_t micros_runtime_device_query_slots(
 
 micros_runtime_result_t micros_runtime_device_set_policy(
     micros_endpoint_t target_endpoint,
-    const struct micros_device_policy_spec *spec
+    const struct device_policy_spec *spec
 )
 {
     if (spec == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_DEVICE_CONTROL_SET_POLICY,
+        DEVICE_CONTROL_SET_POLICY,
         (uint64_t)target_endpoint,
         (uint64_t)(uintptr_t)spec,
         sizeof(*spec),
@@ -969,14 +969,14 @@ micros_runtime_result_t micros_runtime_device_set_policy(
 }
 
 micros_runtime_result_t micros_runtime_device_query_policy(
-    struct micros_device_policy_spec *spec_out
+    struct device_policy_spec *spec_out
 )
 {
     if (spec_out == NULL) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_DEVICE_CONTROL_QUERY_POLICY,
+        DEVICE_CONTROL_QUERY_POLICY,
         (uint64_t)(uintptr_t)spec_out,
         sizeof(*spec_out),
         0,
@@ -988,7 +988,7 @@ micros_runtime_result_t micros_runtime_device_query_policy(
 }
 
 micros_runtime_result_t micros_runtime_device_mmio_map(
-    const struct micros_device_mmio_map_request *req,
+    const struct device_mmio_map_request *req,
     uint64_t *virtual_base_out
 )
 {
@@ -997,7 +997,7 @@ micros_runtime_result_t micros_runtime_device_mmio_map(
     }
     *virtual_base_out = 0U;
     return runtime_syscall(
-        MICROS_DEVICE_CONTROL_MMIO_MAP,
+        DEVICE_CONTROL_MMIO_MAP,
         (uint64_t)(uintptr_t)req,
         (uint64_t)(uintptr_t)virtual_base_out,
         0,
@@ -1013,7 +1013,7 @@ micros_runtime_result_t micros_runtime_device_mmio_unmap(
 )
 {
     return runtime_syscall(
-        MICROS_DEVICE_CONTROL_MMIO_UNMAP,
+        DEVICE_CONTROL_MMIO_UNMAP,
         virtual_base,
         0,
         0,
@@ -1034,7 +1034,7 @@ micros_runtime_result_t micros_runtime_device_dma_pin(
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_DEVICE_CONTROL_DMA_PIN,
+        DEVICE_CONTROL_DMA_PIN,
         (uint64_t)virtual_base,
         (uint64_t)page_count,
         (uint64_t)(uintptr_t)physical_addresses_out,
@@ -1051,7 +1051,7 @@ micros_runtime_result_t micros_runtime_device_dma_unpin(
 )
 {
     return runtime_syscall(
-        MICROS_DEVICE_CONTROL_DMA_UNPIN,
+        DEVICE_CONTROL_DMA_UNPIN,
         (uint64_t)virtual_base,
         (uint64_t)page_count,
         0,
@@ -1071,7 +1071,7 @@ micros_runtime_result_t micros_runtime_device_clock_ms(
     }
     *ms_out = 0U;
     return runtime_syscall(
-        MICROS_DEVICE_CONTROL_CLOCK_MS,
+        DEVICE_CONTROL_CLOCK_MS,
         (uint64_t)(uintptr_t)ms_out,
         0,
         0,

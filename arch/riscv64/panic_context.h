@@ -14,7 +14,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-struct micros_panic_machine_context {
+struct panic_machine_context {
     uint64_t sstatus;
     uint64_t scause;
     uint64_t stval;
@@ -24,37 +24,37 @@ struct micros_panic_machine_context {
 };
 
 _Static_assert(
-    offsetof(struct micros_panic_machine_context, sstatus)
+    offsetof(struct panic_machine_context, sstatus)
         == MICROS_PANIC_CONTEXT_SSTATUS_OFFSET,
     "panic sstatus offset mismatch"
 );
 _Static_assert(
-    offsetof(struct micros_panic_machine_context, scause)
+    offsetof(struct panic_machine_context, scause)
         == MICROS_PANIC_CONTEXT_SCAUSE_OFFSET,
     "panic scause offset mismatch"
 );
 _Static_assert(
-    offsetof(struct micros_panic_machine_context, stval)
+    offsetof(struct panic_machine_context, stval)
         == MICROS_PANIC_CONTEXT_STVAL_OFFSET,
     "panic stval offset mismatch"
 );
 _Static_assert(
-    offsetof(struct micros_panic_machine_context, sepc)
+    offsetof(struct panic_machine_context, sepc)
         == MICROS_PANIC_CONTEXT_SEPC_OFFSET,
     "panic sepc offset mismatch"
 );
 _Static_assert(
-    offsetof(struct micros_panic_machine_context, ra)
+    offsetof(struct panic_machine_context, ra)
         == MICROS_PANIC_CONTEXT_RA_OFFSET,
     "panic ra offset mismatch"
 );
 _Static_assert(
-    offsetof(struct micros_panic_machine_context, sp)
+    offsetof(struct panic_machine_context, sp)
         == MICROS_PANIC_CONTEXT_SP_OFFSET,
     "panic sp offset mismatch"
 );
 _Static_assert(
-    sizeof(struct micros_panic_machine_context) == MICROS_PANIC_CONTEXT_SIZE,
+    sizeof(struct panic_machine_context) == MICROS_PANIC_CONTEXT_SIZE,
     "panic context size mismatch"
 );
 

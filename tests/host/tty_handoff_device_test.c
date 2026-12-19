@@ -20,7 +20,7 @@ static bool tty_handoff_test_check_device_exclusions(
             tty_root,
             MICROS_TTY_UART_VIRTUAL_BASE,
             MICROS_TTY_UART_PHYSICAL_BASE,
-            exact_permissions | MICROS_SV39_PERMISSION_EXECUTE,
+            exact_permissions | SV39_PERMISSION_EXECUTE,
             &work->classification
         ) == TTY_HANDOFF_OK
         && work->classification == TTY_DEVICE_LEAF_INVALID
@@ -91,9 +91,9 @@ bool tty_handoff_test_device_leaf_classification(void)
     const struct micros_process_handle foreign_process = {2, 5};
     const uint64_t tty_root = UINT64_C(0x80200000);
     const uint32_t exact_permissions =
-        MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_WRITE
-        | MICROS_SV39_PERMISSION_USER;
+        SV39_PERMISSION_READ
+        | SV39_PERMISSION_WRITE
+        | SV39_PERMISSION_USER;
     struct tty_handoff_device_work work;
 
     work.authority = (struct tty_device_authority) {

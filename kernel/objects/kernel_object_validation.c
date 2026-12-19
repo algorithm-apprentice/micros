@@ -13,7 +13,7 @@ static bool stack_range_at(
     if (index < MICROS_THREAD_CAPACITY) {
         const struct micros_thread *thread = &objects->threads[index];
 
-        if (thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE || !thread->context_attached) {
+        if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE || !thread->context_attached) {
             return false;
         }
         *bottom = thread->kernel_stack_bottom;
@@ -21,12 +21,12 @@ static bool stack_range_at(
         return true;
     }
     size_t hart_offset = index - MICROS_THREAD_CAPACITY;
-    const struct micros_hart *hart = &objects->harts[hart_offset % MICROS_HART_CAPACITY];
+    const struct micros_hart *hart = &objects->harts[hart_offset % HART_CAPACITY];
 
-    if (hart->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE || !hart->trap_installed) {
+    if (hart->slot_state != KERNEL_OBJECT_SLOT_LIVE || !hart->trap_installed) {
         return false;
     }
-    if (hart_offset < MICROS_HART_CAPACITY) {
+    if (hart_offset < HART_CAPACITY) {
         *bottom = hart->idle_primary_stack_bottom;
         *top = hart->idle_primary_stack_top;
     } else {
@@ -38,7 +38,7 @@ static bool stack_range_at(
 
 static bool stacks_are_disjoint(const struct micros_kernel_objects *objects)
 {
-    const size_t total = MICROS_THREAD_CAPACITY + 2U * MICROS_HART_CAPACITY;
+    const size_t total = MICROS_THREAD_CAPACITY + 2U * HART_CAPACITY;
 
     for (size_t i = 0U; i < total; ++i) {
         uintptr_t b0;
@@ -72,15 +72,15 @@ static bool process_slots_match(
             return false;
         }
         switch (process->slot_state) {
-        case MICROS_KERNEL_OBJECT_SLOT_FREE:
-        case MICROS_KERNEL_OBJECT_SLOT_QUARANTINED: {
-            enum micros_kernel_object_error expected =
-                process->slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE
-                    ? MICROS_KERNEL_OBJECT_OK
-                    : MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
+        case KERNEL_OBJECT_SLOT_FREE:
+        case KERNEL_OBJECT_SLOT_QUARANTINED: {
+            enum kernel_object_error expected =
+                process->slot_state == KERNEL_OBJECT_SLOT_FREE
+                    ? KERNEL_OBJECT_OK
+                    : KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
 
             if (
-                (process->slot_state == MICROS_KERNEL_OBJECT_SLOT_QUARANTINED
+                (process->slot_state == KERNEL_OBJECT_SLOT_QUARANTINED
                     && process->generation == 0U)
                 || process->live_thread_count != 0U
                 || process->sole_thread.slot != 0U
@@ -98,7 +98,7 @@ static bool process_slots_match(
             }
             break;
         }
-        case MICROS_KERNEL_OBJECT_SLOT_LIVE:
+        case KERNEL_OBJECT_SLOT_LIVE:
             if (
                 process->generation == 0U
                 || process->live_thread_count > objects->max_threads_per_process
@@ -125,15 +125,15 @@ static bool thread_slots_match(
         uint32_t unused_generation;
 
         switch (thread->slot_state) {
-        case MICROS_KERNEL_OBJECT_SLOT_FREE:
-        case MICROS_KERNEL_OBJECT_SLOT_QUARANTINED: {
-            enum micros_kernel_object_error expected =
-                thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE
-                    ? MICROS_KERNEL_OBJECT_OK
-                    : MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
+        case KERNEL_OBJECT_SLOT_FREE:
+        case KERNEL_OBJECT_SLOT_QUARANTINED: {
+            enum kernel_object_error expected =
+                thread->slot_state == KERNEL_OBJECT_SLOT_FREE
+                    ? KERNEL_OBJECT_OK
+                    : KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
 
             if (
-                (thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_QUARANTINED
+                (thread->slot_state == KERNEL_OBJECT_SLOT_QUARANTINED
                     && thread->generation == 0U)
                 || !kernel_object_thread_resources_are_clear(thread)
                 || micros_thread_next_generation(thread->generation, &unused_generation) != expected
@@ -142,12 +142,12 @@ static bool thread_slots_match(
             }
             break;
         }
-        case MICROS_KERNEL_OBJECT_SLOT_LIVE:
+        case KERNEL_OBJECT_SLOT_LIVE:
             if (
                 thread->generation == 0U
                 || (thread->runtime_flags & ~MICROS_THREAD_RTS_DEFINED_MASK) != 0U
                 || !kernel_object_process_handle_is_valid(thread->owner)
-                || objects->processes[thread->owner.slot].slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+                || objects->processes[thread->owner.slot].slot_state != KERNEL_OBJECT_SLOT_LIVE
                 || objects->processes[thread->owner.slot].generation != thread->owner.generation
             ) {
                 return false;
@@ -202,7 +202,7 @@ static bool process_counts_match(
         const struct micros_process *process = &objects->processes[i];
 
         if (
-            process->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            process->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && (
                 process->live_thread_count != process_thread_counts[i]
                 || process_thread_counts[i] > objects->max_threads_per_process
@@ -267,7 +267,7 @@ static bool current_binding_matches(
         }
         thread = &objects->threads[hart->current_thread.slot];
         if (
-            thread->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || thread->generation != hart->current_thread.generation
             || !thread->context_attached
         ) {
@@ -303,17 +303,17 @@ static bool hart_slots_match(
     size_t *observed_hart_count
 )
 {
-    for (size_t i = 0U; i < MICROS_HART_CAPACITY; ++i) {
+    for (size_t i = 0U; i < HART_CAPACITY; ++i) {
         const struct micros_hart *hart = &objects->harts[i];
 
-        if (hart->slot_state == MICROS_KERNEL_OBJECT_SLOT_FREE) {
+        if (hart->slot_state == KERNEL_OBJECT_SLOT_FREE) {
             if (!free_hart_is_clear(hart)) {
                 return false;
             }
             continue;
         }
         if (
-            hart->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+            hart->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || hart->generation == 0U
             || hart->interrupt_depth != 0U
             || hart->preempt_disable_count != 0U
@@ -322,7 +322,7 @@ static bool hart_slots_match(
         }
         for (size_t prev = 0U; prev < i; ++prev) {
             if (
-                objects->harts[prev].slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+                objects->harts[prev].slot_state == KERNEL_OBJECT_SLOT_LIVE
                 && objects->harts[prev].hardware_id == hart->hardware_id
             ) {
                 return false;
@@ -368,7 +368,7 @@ static bool hart_slots_match(
     return true;
 }
 
-enum micros_kernel_object_error micros_kernel_objects_validate_base(
+enum kernel_object_error kernel_objects_validate_base(
     const struct micros_kernel_objects *objects
 )
 {
@@ -377,14 +377,14 @@ enum micros_kernel_object_error micros_kernel_objects_validate_base(
     size_t observed_hart_count = 0U;
     size_t process_thread_counts[MICROS_PROCESS_CAPACITY];
     bool current_threads[MICROS_THREAD_CAPACITY];
-    enum micros_kernel_object_error error;
+    enum kernel_object_error error;
 
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
     MICROS_TEST_WORK_HIT("ipc01-target-object-base", MICROS_WORK_OWNER_KERNEL_OBJECTS,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     error = kernel_object_require_initialized(objects);
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return error;
     }
     for (size_t i = 0U; i < MICROS_PROCESS_CAPACITY; ++i) {
@@ -397,7 +397,7 @@ enum micros_kernel_object_error micros_kernel_objects_validate_base(
         objects->max_threads_per_process == 0U
         || objects->max_threads_per_process > MICROS_THREAD_CAPACITY
         || objects->max_harts == 0U
-        || objects->max_harts > MICROS_HART_CAPACITY
+        || objects->max_harts > HART_CAPACITY
         || !process_slots_match(objects, &observed_process_count)
         || !thread_slots_match(objects, process_thread_counts, &observed_thread_count)
         || !process_counts_match(objects, process_thread_counts)
@@ -408,7 +408,7 @@ enum micros_kernel_object_error micros_kernel_objects_validate_base(
         || observed_hart_count > objects->max_harts
         || !stacks_are_disjoint(objects)
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_INVARIANT;
+        return KERNEL_OBJECT_ERROR_INVARIANT;
     }
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }

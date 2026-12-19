@@ -47,7 +47,7 @@ static bool wait_bootstrap_sealed(void)
             msg.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
             && (
                 ds_test_read_u64(&msg.payload[0])
-                & MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED
+                & KERNEL_EVENT_BOOTSTRAP_SEALED
             ) != 0
         ) {
             return true;

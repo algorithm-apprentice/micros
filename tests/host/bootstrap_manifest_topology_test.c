@@ -26,7 +26,7 @@ bool test_vm_mapping_capacity(void)
     fixture.images[1].page_count = 4091;
     fixture.images[1].image_end =
         MICROS_USER_IMAGE_BASE
-        + UINT64_C(4091) * MICROS_FRAME_SIZE;
+        + UINT64_C(4091) * FRAME_SIZE;
     fixture.manifest.entries[0].user_page_limit = 4092;
     fixture.manifest.header.total_user_page_limit = 4096;
     EXPECT_TRUE(
@@ -46,7 +46,7 @@ bool test_vm_mapping_capacity(void)
     fixture.images[1].page_count = 4092;
     fixture.images[1].image_end =
         MICROS_USER_IMAGE_BASE
-        + UINT64_C(4092) * MICROS_FRAME_SIZE;
+        + UINT64_C(4092) * FRAME_SIZE;
     fixture.manifest.entries[0].user_page_limit = 4093;
     fixture.manifest.header.total_user_page_limit = 4097;
     EXPECT_TRUE(
@@ -650,7 +650,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 .call_targets =
                     (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
                     | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS),
-                .kernel_operations = MICROS_KERNEL_OPERATION_SCHED_CONTROL,
+                .kernel_operations = KERNEL_OPERATION_SCHED_CONTROL,
             };
             bootstrap_manifest_test_set_name(sched_profiles[8].name, "SCHED");
             EXPECT_TRUE(
@@ -683,7 +683,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
             );
             /* Reject SCHED calling PM */
             sched_profiles[8].kernel_operations =
-                MICROS_KERNEL_OPERATION_SCHED_CONTROL;
+                KERNEL_OPERATION_SCHED_CONTROL;
             sched_profiles[8].call_targets |=
                 UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM;
             sched_expected[4].call_targets = sched_profiles[8].call_targets;
@@ -782,7 +782,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 );
                 /* Reject RS claiming kernel privilege */
                 rs_profiles[9].kernel_operations =
-                    MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL;
+                    KERNEL_OPERATION_BOOTSTRAP_CONTROL;
                 EXPECT_TRUE(
                     micros_bootstrap_manifest_validate(
                         &rs_manifest,
@@ -891,7 +891,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                             | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
                         .call_targets = blk_expected[6].call_targets,
                         .notify_targets = 0,
-                        .kernel_operations = MICROS_KERNEL_OPERATION_DEVICE_CONTROL,
+                        .kernel_operations = KERNEL_OPERATION_DEVICE_CONTROL,
                     };
                     bootstrap_manifest_test_set_name(blk_profiles[10].name, "BLK");
                     /* VFS may target installed BLK */
@@ -911,11 +911,11 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         ) == MICROS_BOOTSTRAP_OK
                     );
                     /* Verify RS IRQ_POLICY and BLK IRQ_CONTROL + VirtIO irq_mask acceptance & bounds */
-                    blk_profiles[9].kernel_operations = MICROS_KERNEL_OPERATION_IRQ_POLICY;
+                    blk_profiles[9].kernel_operations = KERNEL_OPERATION_IRQ_POLICY;
                     blk_profiles[10].kernel_operations =
-                        MICROS_KERNEL_OPERATION_DEVICE_CONTROL
-                        | MICROS_KERNEL_OPERATION_IRQ_CONTROL;
-                    blk_profiles[10].irq_mask = MICROS_IRQ_VIRTIO_MASK;
+                        KERNEL_OPERATION_DEVICE_CONTROL
+                        | KERNEL_OPERATION_IRQ_CONTROL;
+                    blk_profiles[10].irq_mask = IRQ_VIRTIO_MASK;
                     EXPECT_TRUE(
                         micros_bootstrap_manifest_validate(
                             &blk_manifest,
@@ -946,7 +946,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     );
                     /* Restore canonical BLK/RS before continuing */
                     blk_profiles[9].kernel_operations = 0;
-                    blk_profiles[10].kernel_operations = MICROS_KERNEL_OPERATION_DEVICE_CONTROL;
+                    blk_profiles[10].kernel_operations = KERNEL_OPERATION_DEVICE_CONTROL;
                     blk_profiles[10].irq_mask = 0;
                     /* Reject APPLICATION attempting to call BLK directly */
                     blk_profiles[6].call_targets |=
@@ -989,7 +989,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         struct micros_privilege_profile mfs_profiles[12];
 
                         blk_profiles[10].kernel_operations =
-                            MICROS_KERNEL_OPERATION_DEVICE_CONTROL;
+                            KERNEL_OPERATION_DEVICE_CONTROL;
                         memcpy(mfs_expected, blk_expected, sizeof(blk_expected));
                         memcpy(mfs_images, blk_images, sizeof(blk_images));
                         memcpy(mfs_profiles, blk_profiles, sizeof(blk_profiles));
@@ -1081,7 +1081,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                             mfs_profiles[11].call_targets = calls;
                         }
                         mfs_profiles[11].kernel_operations =
-                            MICROS_KERNEL_OPERATION_DEVICE_CONTROL;
+                            KERNEL_OPERATION_DEVICE_CONTROL;
                         EXPECT_TRUE(
                             micros_bootstrap_manifest_validate(
                                 &mfs_manifest,
@@ -1195,7 +1195,7 @@ static bool reject_probe_authority(struct topology_fixture *fixture)
         );
     }
     fixture->profiles[7] = bootstrap_manifest_test_profile(24, "PROBE");
-    fixture->profiles[7].kernel_operations = MICROS_KERNEL_OPERATION_PM_CONTROL;
+    fixture->profiles[7].kernel_operations = KERNEL_OPERATION_PM_CONTROL;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
         micros_bootstrap_manifest_validate(
@@ -1303,7 +1303,7 @@ static bool check_mfs_root_pm_rs_profile(struct topology_fixture *fixture)
     mfs_profiles[1] = fixture->valid_profiles[1]; /* VM */
     mfs_profiles[1].operations |= MICROS_PRIVILEGE_OPERATION_NOTIFY;
     mfs_profiles[1].notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS;
-    mfs_profiles[1].kernel_operations |= MICROS_KERNEL_OPERATION_VM_FILE;
+    mfs_profiles[1].kernel_operations |= KERNEL_OPERATION_VM_FILE;
     mfs_profiles[2] = fixture->valid_profiles[2]; /* PM */
     mfs_profiles[2].call_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS;
     mfs_profiles[3] = fixture->valid_profiles[3]; /* TTY */
@@ -1322,7 +1322,7 @@ static bool check_mfs_root_pm_rs_profile(struct topology_fixture *fixture)
             | MICROS_PRIVILEGE_OPERATION_REPLY
             | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
-        .kernel_operations = MICROS_KERNEL_OPERATION_DEVICE_CONTROL,
+        .kernel_operations = KERNEL_OPERATION_DEVICE_CONTROL,
     };
     bootstrap_manifest_test_set_name(mfs_profiles[6].name, "BLK");
     mfs_profiles[7] = (struct micros_privilege_profile){

@@ -33,7 +33,7 @@ static bool matches_stream(
     uint32_t tail = count < 1998 ? count : 1998;
     uint32_t index;
 
-    DIAGNOSTIC_EXPECT(micros_diagnostic_history_valid(history));
+    DIAGNOSTIC_EXPECT(diagnostic_history_valid(history));
     DIAGNOSTIC_EXPECT(history->next == count % 10000);
     DIAGNOSTIC_EXPECT(history->size == retained);
     DIAGNOSTIC_EXPECT(history->tail_position == tail);
@@ -71,7 +71,7 @@ static bool complete_sequence_and_work(void)
     ) == MICROS_TEST_WORK_OK);
     for (count = 0; count < sizeof(stream); ++count) {
         stream[count] = (uint8_t)(1 + (count * 37) % 255);
-        DIAGNOSTIC_EXPECT(micros_diagnostic_append(&history, stream[count]));
+        DIAGNOSTIC_EXPECT(diagnostic_append(&history, stream[count]));
         if (!matches_stream(&history, stream, count + 1)) {
             fprintf(stderr, "diagnostic stream position=%" PRIu32 "\n", count);
             return false;
@@ -106,7 +106,7 @@ static bool zero_and_invalid_metadata_preserve_state(void)
         1, 2, UINT32_C(1) << MICROS_WORK_OWNER_KERNEL_DIAGNOSTIC
     ) == MICROS_TEST_WORK_OK);
     before = history;
-    DIAGNOSTIC_EXPECT(!micros_diagnostic_append(&history, 0));
+    DIAGNOSTIC_EXPECT(!diagnostic_append(&history, 0));
     DIAGNOSTIC_EXPECT(memcmp(&history, &before, sizeof(history)) == 0);
     for (mutation = 0; mutation < 6; ++mutation) {
         memset(&history, 0, sizeof(history));
@@ -119,7 +119,7 @@ static bool zero_and_invalid_metadata_preserve_state(void)
         default: history.tail[1999] = 1; break;
         }
         before = history;
-        DIAGNOSTIC_EXPECT(!micros_diagnostic_history_valid(&history));
+        DIAGNOSTIC_EXPECT(!diagnostic_history_valid(&history));
         DIAGNOSTIC_EXPECT(memcmp(&history, &before, sizeof(history)) == 0);
     }
     DIAGNOSTIC_EXPECT(micros_test_work_finish(&snapshot) == MICROS_TEST_WORK_OK);
@@ -134,29 +134,29 @@ static bool zero_and_invalid_metadata_preserve_state(void)
 static bool sampled_spans_and_complete_laps(void)
 {
     struct micros_diagnostic_history history = {0};
-    struct micros_diagnostic_span span;
-    struct micros_diagnostic_span before;
+    struct diagnostic_span span;
+    struct diagnostic_span before;
     uint32_t index;
 
-    DIAGNOSTIC_EXPECT(micros_diagnostic_span(&history, 0, &span));
+    DIAGNOSTIC_EXPECT(diagnostic_span(&history, 0, &span));
     DIAGNOSTIC_EXPECT(span.next == 0 && span.length == 0);
     memset(&span, 0xa5, sizeof(span));
     before = span;
-    DIAGNOSTIC_EXPECT(!micros_diagnostic_span(&history, 1, &span));
+    DIAGNOSTIC_EXPECT(!diagnostic_span(&history, 1, &span));
     DIAGNOSTIC_EXPECT(memcmp(&span, &before, sizeof(span)) == 0);
     for (index = 0; index < 10000; ++index) {
-        DIAGNOSTIC_EXPECT(micros_diagnostic_append(&history, (uint8_t)'x'));
+        DIAGNOSTIC_EXPECT(diagnostic_append(&history, (uint8_t)'x'));
     }
-    DIAGNOSTIC_EXPECT(micros_diagnostic_span(&history, 0, &span));
+    DIAGNOSTIC_EXPECT(diagnostic_span(&history, 0, &span));
     DIAGNOSTIC_EXPECT(span.next == 0 && span.length == 0);
-    DIAGNOSTIC_EXPECT(micros_diagnostic_append(&history, (uint8_t)'y'));
-    DIAGNOSTIC_EXPECT(micros_diagnostic_span(&history, 9998, &span));
+    DIAGNOSTIC_EXPECT(diagnostic_append(&history, (uint8_t)'y'));
+    DIAGNOSTIC_EXPECT(diagnostic_span(&history, 9998, &span));
     DIAGNOSTIC_EXPECT(
         span.next == 1 && span.length == 3
         && span.first_start == 9998 && span.first_length == 2
     );
     before = span;
-    DIAGNOSTIC_EXPECT(!micros_diagnostic_span(&history, 10000, &span));
+    DIAGNOSTIC_EXPECT(!diagnostic_span(&history, 10000, &span));
     DIAGNOSTIC_EXPECT(memcmp(&span, &before, sizeof(span)) == 0);
     return true;
 }

@@ -208,7 +208,7 @@ static bool reject_queued_launcher_dependency(struct launcher_dependency_fixture
         && micros_thread_scheduler_hold(
             &fixture->objects,
             fixture->bindings[2].thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_ipc_call(
             &fixture->registry,
             &fixture->objects,
@@ -257,7 +257,7 @@ static bool reject_reply_wait_launcher_dependency(struct launcher_dependency_fix
         && micros_thread_scheduler_hold(
             &fixture->objects,
             fixture->bindings[1].thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_ipc_receive(
             &fixture->registry,
             &fixture->objects,
@@ -268,7 +268,7 @@ static bool reject_reply_wait_launcher_dependency(struct launcher_dependency_fix
         && micros_thread_scheduler_hold(
             &fixture->objects,
             fixture->bindings[2].thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_ipc_call(
             &fixture->registry,
             &fixture->objects,
@@ -445,7 +445,7 @@ bool test_pm_completion_queues_sealed_event_once(void)
             &pm_endpoint
         ) == MICROS_ENDPOINT_OK
         && pm_endpoint->pending_kernel_events
-            == MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED
+            == KERNEL_EVENT_BOOTSTRAP_SEALED
         && micros_bootstrap_control_validate(
             &state,
             &registry,
@@ -492,7 +492,7 @@ static bool prepare_any_receiver_and_current_launcher(struct wake_any_fixture *f
         && micros_thread_scheduler_hold(
             &fixture->objects,
             fixture->bindings[2].thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
@@ -505,40 +505,40 @@ static bool prepare_any_receiver_and_current_launcher(struct wake_any_fixture *f
         micros_thread_scheduler_hold(
             &fixture->objects,
             fixture->bindings[0].thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_scheduler_accounting_initialize(
             &fixture->objects,
             fixture->hart,
             100
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
-        micros_hart_plan_user_return(
+        hart_plan_user_return(
             &fixture->objects,
             fixture->hart,
             &fixture->return_plan
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && fixture->return_plan.selected.slot
             == fixture->bindings[1].thread.slot
         && fixture->return_plan.selected.generation
             == fixture->bindings[1].thread.generation
     );
     EXPECT_TRUE(
-        micros_hart_commit_user_return(
+        hart_commit_user_return(
             &fixture->objects,
             &fixture->return_plan
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_scheduler_account_enter_thread(
             &fixture->objects,
             fixture->hart,
             fixture->bindings[1].thread,
             101
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_scheduler_account_user_trap(
             &fixture->objects,
             fixture->hart,
             102
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
     return true;
 }
@@ -577,7 +577,7 @@ static bool seal_and_check_exact_wake(struct wake_any_fixture *fixture)
             &fixture->objects,
             fixture->bindings[2].thread,
             &fixture->pm_thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && fixture->pm_endpoint->pending_kernel_events == 0
         && fixture->pm_endpoint->receiver_head.generation == 0
         && fixture->pm_endpoint->receiver_tail.generation == 0
@@ -634,7 +634,7 @@ bool test_pm_completion_preserves_specific_receiver(void)
         && micros_thread_scheduler_hold(
             &objects,
             bindings[2].thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_ipc_receiver_enqueue(
             &registry,
             &objects,
@@ -674,9 +674,9 @@ bool test_pm_completion_preserves_specific_receiver(void)
             &objects,
             bindings[2].thread,
             &pm_thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && pm_endpoint->pending_kernel_events
-            == MICROS_KERNEL_EVENT_BOOTSTRAP_SEALED
+            == KERNEL_EVENT_BOOTSTRAP_SEALED
         && pm_endpoint->receiver_head.slot
             == bindings[2].thread.slot
         && pm_endpoint->receiver_head.generation

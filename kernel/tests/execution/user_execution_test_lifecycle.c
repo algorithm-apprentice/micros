@@ -25,11 +25,11 @@ static bool release_completed_thread(
         && micros_thread_scheduler_remove(
             objects,
             context->test_thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_user_execution_detach(context->test_thread)
             == MICROS_USER_EXECUTION_OK
         && micros_thread_release(objects, context->test_thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
 }
 
@@ -51,7 +51,7 @@ static bool create_replacement_thread(
             objects,
             context->test_process,
             &context->replacement_thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && context->replacement_thread.slot
             == context->test_thread.slot
         && context->replacement_thread.generation
@@ -116,7 +116,7 @@ static bool replacement_thread_lifecycle_is_valid(
         && micros_thread_release(
             objects,
             context->replacement_thread
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
 }
 
@@ -129,7 +129,7 @@ static bool second_thread_is_released(
         micros_user_execution_detach(context->second_thread)
             == MICROS_USER_EXECUTION_OK
         && micros_thread_release(objects, context->second_thread)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
 }
 
@@ -156,7 +156,7 @@ static bool second_process_is_released(
         && micros_user_address_space_destroy(context->second_process)
             == MICROS_USER_ADDRESS_SPACE_OK
         && micros_process_release(objects, context->second_process)
-            == MICROS_KERNEL_OBJECT_OK
+            == KERNEL_OBJECT_OK
     );
 }
 
@@ -182,10 +182,10 @@ static bool test_process_is_released(
         && released == context->stack_physical_address
         && micros_user_address_space_destroy(context->test_process)
             == MICROS_USER_ADDRESS_SPACE_OK
-        && micros_frame_ownership_runtime_release_process(
+        && frame_ownership_runtime_release_process(
             objects,
             context->test_process
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
     );
 }
 
@@ -199,10 +199,10 @@ static bool baseline_is_restored(
         ledger->owned_frame_count == context->baseline_owned
         && ledger->allocator->free_frame_count
             == context->baseline_free
-        && micros_kernel_objects_validate(objects)
-            == MICROS_KERNEL_OBJECT_OK
-        && micros_frame_ownership_runtime_validate(objects)
-            == MICROS_FRAME_OWNERSHIP_OK
+        && kernel_objects_validate(objects)
+            == KERNEL_OBJECT_OK
+        && frame_ownership_runtime_validate(objects)
+            == FRAME_OWNERSHIP_OK
     );
 }
 
@@ -211,9 +211,9 @@ bool micros_user_execution_test_finish(
 )
 {
     const struct micros_frame_ownership *ledger =
-        micros_frame_ownership_runtime_ledger();
+        frame_ownership_runtime_ledger();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_test_registry();
+        kernel_object_runtime_test_registry();
 
     return (
         context != NULL

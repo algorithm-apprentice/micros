@@ -25,7 +25,7 @@
 
 #define EXPECT_ERROR(expected, expression) \
     do { \
-        enum micros_kernel_object_error actual_error = (expression); \
+        enum kernel_object_error actual_error = (expression); \
         if (actual_error != (expected)) { \
             fprintf( \
                 stderr, \
@@ -42,7 +42,7 @@
 #define EXPECT_ERROR_UNCHANGED(expected, expression) \
     do { \
         struct micros_kernel_objects expected_objects = *fixture; \
-        enum micros_kernel_object_error actual_error = (expression); \
+        enum kernel_object_error actual_error = (expression); \
         if (actual_error != (expected)) { \
             fprintf( \
                 stderr, \
@@ -98,8 +98,8 @@ struct lifecycle_model {
 struct kernel_object_test_model_iteration {
     uint32_t value;
     size_t slot;
-    enum micros_kernel_object_error expected;
-    enum micros_kernel_object_error actual;
+    enum kernel_object_error expected;
+    enum kernel_object_error actual;
 };
 
 bool kernel_object_test_model_process_create(
@@ -221,8 +221,8 @@ struct micros_thread_handle kernel_object_test_model_thread_handle(
 );
 
 bool kernel_object_test_model_reports_expected_error(
-    enum micros_kernel_object_error expected,
-    enum micros_kernel_object_error actual,
+    enum kernel_object_error expected,
+    enum kernel_object_error actual,
     size_t step,
     const char *operation
 );

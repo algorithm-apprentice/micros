@@ -28,7 +28,7 @@ static void copy_context(
 static _Noreturn void panic_invariant(const char *reason)
 {
     struct micros_hart *hart =
-        micros_kernel_object_runtime_current_hart();
+        kernel_object_runtime_current_hart();
     uintptr_t hart_id = hart == NULL ? 0 : hart->hardware_id;
 
     MICROS_PANIC(hart_id, reason);
@@ -43,7 +43,7 @@ micros_user_execution_capture_trap(
     struct micros_kernel_objects *objects;
     struct micros_thread_handle thread_handle;
     struct micros_user_context context;
-    enum micros_kernel_object_error object_error;
+    enum kernel_object_error object_error;
     enum micros_user_execution_error error;
 
     error = micros_user_execution_validate_trap_capture(
@@ -74,8 +74,8 @@ micros_user_execution_store_context(
 )
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_authoritative_registry();
-    enum micros_kernel_object_error error;
+        kernel_object_runtime_authoritative_registry();
+    enum kernel_object_error error;
     uintptr_t saved_status;
 
     if (context == NULL) {

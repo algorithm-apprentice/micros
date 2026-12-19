@@ -123,14 +123,14 @@ micros_runtime_result_t micros_runtime_irq_register(
     uint32_t source,
     uint32_t flags,
     uint64_t notify_bit,
-    micros_irq_hook_t *hook_out
+    irq_hook_t *hook_out
 );
 
-micros_runtime_result_t micros_runtime_irq_unregister(micros_irq_hook_t hook);
+micros_runtime_result_t micros_runtime_irq_unregister(irq_hook_t hook);
 
-micros_runtime_result_t micros_runtime_irq_reenable(micros_irq_hook_t hook);
+micros_runtime_result_t micros_runtime_irq_reenable(irq_hook_t hook);
 
-micros_runtime_result_t micros_runtime_irq_mask(micros_irq_hook_t hook);
+micros_runtime_result_t micros_runtime_irq_mask(irq_hook_t hook);
 
 micros_runtime_result_t micros_runtime_irq_set_policy(
     micros_endpoint_t target_endpoint,
@@ -139,7 +139,7 @@ micros_runtime_result_t micros_runtime_irq_set_policy(
 
 micros_runtime_result_t micros_runtime_irq_query(
     uint32_t source,
-    struct micros_irq_source_info *info_out
+    struct irq_source_info *info_out
 );
 
 micros_runtime_result_t micros_runtime_irq_set_affinity(
@@ -149,7 +149,7 @@ micros_runtime_result_t micros_runtime_irq_set_affinity(
 
 micros_runtime_result_t micros_runtime_irq_get_affinity(
     uint32_t source,
-    struct micros_irq_affinity_info *info_out
+    struct irq_affinity_info *info_out
 );
 
 micros_runtime_result_t micros_runtime_sendnb(
@@ -277,20 +277,20 @@ micros_runtime_result_t micros_runtime_thread_set_affinity(
 micros_runtime_result_t micros_runtime_thread_get_affinity(void);
 
 micros_runtime_result_t micros_runtime_device_query_slots(
-    struct micros_device_slot_snapshot *snapshot_out
+    struct device_slot_snapshot *snapshot_out
 );
 
 micros_runtime_result_t micros_runtime_device_set_policy(
     micros_endpoint_t target_endpoint,
-    const struct micros_device_policy_spec *spec
+    const struct device_policy_spec *spec
 );
 
 micros_runtime_result_t micros_runtime_device_query_policy(
-    struct micros_device_policy_spec *spec_out
+    struct device_policy_spec *spec_out
 );
 
 micros_runtime_result_t micros_runtime_device_mmio_map(
-    const struct micros_device_mmio_map_request *req,
+    const struct device_mmio_map_request *req,
     uint64_t *virtual_base_out
 );
 

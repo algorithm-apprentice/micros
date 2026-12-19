@@ -121,8 +121,8 @@ enum vm_handoff_error vm_load_freeze_preflight(
     if (error != VM_HANDOFF_OK) {
         return error;
     }
-    if (micros_frame_ownership_validate_metadata(ownership) != MICROS_FRAME_OWNERSHIP_OK
-        || ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
+    if (frame_ownership_validate_metadata(ownership) != FRAME_OWNERSHIP_OK
+        || ownership->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF) {
         return VM_HANDOFF_ERROR_INVARIANT;
     }
     for (size_t index = 0U; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
@@ -510,8 +510,8 @@ enum vm_handoff_error vm_fork_clone_preflight(
         return error;
     }
     if (
-        micros_frame_ownership_validate_metadata(ownership) != MICROS_FRAME_OWNERSHIP_OK
-        || ownership->phase != MICROS_FRAME_OWNERSHIP_PHASE_HANDED_OFF
+        frame_ownership_validate_metadata(ownership) != FRAME_OWNERSHIP_OK
+        || ownership->phase != FRAME_OWNERSHIP_PHASE_HANDED_OFF
     ) {
         return VM_HANDOFF_ERROR_INVARIANT;
     }

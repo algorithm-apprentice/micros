@@ -89,14 +89,14 @@ enum tty_handoff_error micros_tty_handoff_runtime_validate(
       : TTY_HANDOFF_ERROR_INVARIANT;
 }
 
-bool micros_plic_validate(enum micros_plic_phase expected_phase)
+bool plic_validate(enum micros_plic_phase expected_phase)
 {
     struct vm_handoff_syscall_test_context *fixture =
         vm_handoff_syscall_test_context();
 
     (void)fixture;
 
-    return expected_phase == MICROS_PLIC_DISABLED;
+    return expected_phase == PLIC_DISABLED;
 }
 
 bool uart_console_handoff_is_quiesced(void)
@@ -206,7 +206,7 @@ enum micros_ipc_error micros_ipc_prepare_kernel_notification(
         endpoint_registry != &fixture->registry
         || kernel_objects != &fixture->objects
         || destination != fixture->launcher_endpoint
-        || event_mask != MICROS_KERNEL_EVENT_CONSOLE_MAPPED
+        || event_mask != KERNEL_EVENT_CONSOLE_MAPPED
         || plan == NULL
         || fixture->operation_stage != 2
         || fixture->mapping_committed

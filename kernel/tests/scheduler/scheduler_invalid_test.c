@@ -10,18 +10,18 @@ _Noreturn void micros_scheduler_invalid_runtime_run_self_test(void)
     struct scheduler_invalid_test_context *fixture =
         scheduler_invalid_test_state();
     const uint32_t code_permissions =
-        MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_EXECUTE;
+        SV39_PERMISSION_READ
+        | SV39_PERMISSION_EXECUTE;
     const uint32_t stack_permissions =
-        MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_WRITE;
+        SV39_PERMISSION_READ
+        | SV39_PERMISSION_WRITE;
     struct micros_kernel_objects *objects;
     size_t payload_size;
     size_t index;
     uintptr_t saved_status;
 
     saved_status = riscv_irq_save();
-    objects = micros_kernel_object_runtime_test_registry();
+    objects = kernel_object_runtime_test_registry();
     payload_size =
         (uintptr_t)micros_scheduler_payload_end
         - (uintptr_t)micros_scheduler_payload_start;

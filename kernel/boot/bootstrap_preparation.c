@@ -178,9 +178,9 @@ enum micros_bootstrap_error bootstrap_preparation_initialize_mechanisms(
     }
     {
         const struct micros_kernel_objects *objects =
-            micros_kernel_object_runtime_registry();
+            kernel_object_runtime_registry();
         const struct micros_frame_ownership *ownership =
-            micros_frame_ownership_runtime_ledger();
+            frame_ownership_runtime_ledger();
 
         if (objects == NULL || ownership == NULL) {
             bootstrap_runtime_set_preparation_diagnostic(
@@ -228,10 +228,10 @@ static bool prepare_threads(
         if (
             policy == NULL
             || micros_thread_create(
-                micros_kernel_object_runtime_authoritative_registry(),
+                kernel_object_runtime_authoritative_registry(),
                 runtime->prepared_bindings[index].process,
                 &runtime->preparation_records[index].thread
-            ) != MICROS_KERNEL_OBJECT_OK
+            ) != KERNEL_OBJECT_OK
         ) {
             return false;
         }
@@ -256,7 +256,7 @@ static bool prepare_threads(
         }
         runtime->preparation_records[index].context_prepared = true;
     }
-    micros_riscv_publish_instructions();
+    riscv_publish_instructions();
     return true;
 }
 
@@ -273,7 +273,7 @@ static bool prepare_record_resources(
             objects,
             record->entry->process_slot,
             &record->process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -344,7 +344,7 @@ static enum micros_bootstrap_error prepare_service_record(
             objects,
             record->process,
             &process
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         bootstrap_runtime_set_preparation_diagnostic(
             runtime,
@@ -394,8 +394,8 @@ static enum micros_bootstrap_error validate_prepared_services(
         }
     }
     if (
-        micros_frame_ownership_runtime_validate(objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        frame_ownership_runtime_validate(objects)
+            != FRAME_OWNERSHIP_OK
     ) {
         bootstrap_runtime_set_preparation_diagnostic(
             runtime,
@@ -415,7 +415,7 @@ enum micros_bootstrap_error bootstrap_preparation_prepare_services(
 )
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_authoritative_registry();
+        kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry =
         micros_ipc_runtime_authoritative_registry();
     enum micros_bootstrap_error error;
@@ -761,7 +761,7 @@ static bool rollback_record(
         record->context_prepared = false;
     }
     if (record->thread_created) {
-        if (micros_thread_release(objects, record->thread) != MICROS_KERNEL_OBJECT_OK) {
+        if (micros_thread_release(objects, record->thread) != KERNEL_OBJECT_OK) {
             return false;
         }
         record->thread_created = false;
@@ -781,7 +781,7 @@ static bool rollback_record(
     record->manifest_view_allocated = false;
     for (uint16_t stack_page = record->stack_pages_allocated; stack_page > 0U; --stack_page) {
         uint64_t address = MICROS_USER_STACK_TOP
-            - (uint64_t)stack_page * MICROS_SV39_PAGE_SIZE;
+            - (uint64_t)stack_page * SV39_PAGE_SIZE;
 
         if (!release_prepared_page(record->process, address)) {
             return false;
@@ -790,7 +790,7 @@ static bool rollback_record(
     record->stack_pages_allocated = 0U;
     for (uint32_t image_page = record->image_pages_allocated; image_page > 0U; --image_page) {
         uint64_t address = MICROS_USER_IMAGE_BASE
-            + ((uint64_t)image_page - 1U) * MICROS_SV39_PAGE_SIZE;
+            + ((uint64_t)image_page - 1U) * SV39_PAGE_SIZE;
 
         if (!release_prepared_page(record->process, address)) {
             return false;
@@ -806,7 +806,7 @@ static bool rollback_record(
     record->root_created = false;
     if (
         record->process_created
-        && micros_process_release(objects, record->process) != MICROS_KERNEL_OBJECT_OK
+        && micros_process_release(objects, record->process) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -822,7 +822,7 @@ void bootstrap_preparation_rollback_preparation(
     struct micros_endpoint_registry *registry =
         micros_ipc_runtime_authoritative_registry();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_authoritative_registry();
+        kernel_object_runtime_authoritative_registry();
 
     while (count > 0U) {
         uint16_t manifest_index;
@@ -857,7 +857,7 @@ void bootstrap_preparation_rollback_preparation(
     }
     if (runtime->preparation_baseline.valid) {
         const struct micros_frame_allocator *allocator = micros_bootstrap_frame_allocator();
-        const struct micros_frame_ownership *ownership = micros_frame_ownership_runtime_ledger();
+        const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
 
         if (
             allocator == NULL
@@ -866,9 +866,9 @@ void bootstrap_preparation_rollback_preparation(
             || objects->live_thread_count != runtime->preparation_baseline.live_thread_count
             || allocator->free_frame_count != runtime->preparation_baseline.free_frame_count
             || ownership->owned_frame_count != runtime->preparation_baseline.owned_frame_count
-            || micros_kernel_objects_validate(objects) != MICROS_KERNEL_OBJECT_OK
+            || kernel_objects_validate(objects) != KERNEL_OBJECT_OK
             || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
-            || micros_frame_ownership_runtime_validate(objects) != MICROS_FRAME_OWNERSHIP_OK
+            || frame_ownership_runtime_validate(objects) != FRAME_OWNERSHIP_OK
         ) {
             bootstrap_runtime_panic_runtime("bootstrap-rollback-baseline");
         }

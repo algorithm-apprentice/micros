@@ -153,7 +153,7 @@ bool scheduler_model_admit(
     uint64_t quantum
 )
 {
-    enum micros_kernel_object_error error =
+    enum kernel_object_error error =
         micros_thread_scheduler_admit(
             &fixture->objects,
             fixture->harts[hart],
@@ -163,7 +163,7 @@ bool scheduler_model_admit(
             true
         );
 
-    if (error != MICROS_KERNEL_OBJECT_OK) {
+    if (error != KERNEL_OBJECT_OK) {
         return false;
     }
     model->threads[slot].assigned = true;
@@ -188,11 +188,11 @@ bool scheduler_model_plan_and_commit(
     size_t selected;
 
     if (
-        micros_hart_plan_user_return(
+        hart_plan_user_return(
             &fixture->objects,
             fixture->harts[hart],
             &plan
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -280,8 +280,8 @@ bool scheduler_model_plan_and_commit(
         ++model->coverage.return_switch;
     }
     if (
-        micros_hart_commit_user_return(&fixture->objects, &plan)
-            != MICROS_KERNEL_OBJECT_OK
+        hart_commit_user_return(&fixture->objects, &plan)
+            != KERNEL_OBJECT_OK
     ) {
         return false;
     }

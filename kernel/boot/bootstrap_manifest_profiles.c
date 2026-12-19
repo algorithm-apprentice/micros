@@ -114,7 +114,7 @@ static bool core_service_profiles_match(
             | MICROS_PRIVILEGE_OPERATION_REPLY,
         0,
         0,
-        MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL
+        KERNEL_OPERATION_BOOTSTRAP_CONTROL
     )
         && profile_matches_optional_targets(
             bootstrap_manifest_find_profile(
@@ -130,7 +130,7 @@ static bool core_service_profiles_match(
              launcher_target,
              (mfs_root && blk_present) ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK) : 0,
              mfs_root ? (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS) : 0,
-             MICROS_KERNEL_OPERATION_VM_HANDOFF | (mfs_root ? MICROS_KERNEL_OPERATION_VM_FILE : 0)
+             KERNEL_OPERATION_VM_HANDOFF | (mfs_root ? KERNEL_OPERATION_VM_FILE : 0)
         )
         && profile_matches_optional_targets(
             bootstrap_manifest_find_profile(
@@ -153,7 +153,7 @@ static bool core_service_profiles_match(
                 ),
             optional_pm,
             0,
-            MICROS_KERNEL_OPERATION_PM_CONTROL
+            KERNEL_OPERATION_PM_CONTROL
         );
 }
 
@@ -215,8 +215,8 @@ static bool io_service_profiles_match(
     const bool vfs_notifies_pm =
         vfs != NULL && (vfs->operations & MICROS_PRIVILEGE_OPERATION_NOTIFY) != 0;
     const uint64_t vfs_allowed_ops =
-        MICROS_KERNEL_OPERATION_PLATFORM_CONTROL
-        | MICROS_KERNEL_OPERATION_DEVICE_CONTROL;
+        KERNEL_OPERATION_PLATFORM_CONTROL
+        | KERNEL_OPERATION_DEVICE_CONTROL;
     const uint64_t vfs_kernel_ops =
         (vfs != NULL && (vfs->kernel_operations & ~vfs_allowed_ops) == 0)
             ? vfs->kernel_operations
@@ -236,7 +236,7 @@ static bool io_service_profiles_match(
         launcher_target,
         optional_ds,
         UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS,
-        MICROS_KERNEL_OPERATION_TTY_CONTROL
+        KERNEL_OPERATION_TTY_CONTROL
     )
         && (mfs_root || profile_matches_optional_targets(
             ramfs,
@@ -359,7 +359,7 @@ static bool sched_profile_matches(
         launcher_target,
         optional_ds,
         0,
-        MICROS_KERNEL_OPERATION_SCHED_CONTROL
+        KERNEL_OPERATION_SCHED_CONTROL
     );
 }
 
@@ -409,8 +409,8 @@ static bool rs_profile_matches(
         && rs->irq_mask == 0
         && (
             (rs->kernel_operations
-                & ~(MICROS_KERNEL_OPERATION_IRQ_POLICY
-                    | MICROS_KERNEL_OPERATION_DEVICE_POLICY)) == 0
+                & ~(KERNEL_OPERATION_IRQ_POLICY
+                    | KERNEL_OPERATION_DEVICE_POLICY)) == 0
         );
 }
 
@@ -431,7 +431,7 @@ static bool blk_profile_matches(
         return true;
     }
     bool irq_mode =
-        (blk->kernel_operations & MICROS_KERNEL_OPERATION_IRQ_CONTROL) != 0;
+        (blk->kernel_operations & KERNEL_OPERATION_IRQ_CONTROL) != 0;
 
     return blk->id == MICROS_PRIVILEGE_PROFILE_BLK
         && bootstrap_manifest_fixed_name_matches_literal(blk->name, "BLK")
@@ -450,13 +450,13 @@ static bool blk_profile_matches(
             irq_mode
                 ? (
                     blk->kernel_operations
-                        == (MICROS_KERNEL_OPERATION_DEVICE_CONTROL
-                            | MICROS_KERNEL_OPERATION_IRQ_CONTROL)
+                        == (KERNEL_OPERATION_DEVICE_CONTROL
+                            | KERNEL_OPERATION_IRQ_CONTROL)
                     && blk->irq_mask != 0
-                    && (blk->irq_mask & ~micros_platform_virtio_irq_mask()) == 0
+                    && (blk->irq_mask & ~platform_virtio_irq_mask()) == 0
                 )
                 : (
-                    blk->kernel_operations == MICROS_KERNEL_OPERATION_DEVICE_CONTROL
+                    blk->kernel_operations == KERNEL_OPERATION_DEVICE_CONTROL
                     && blk->irq_mask == 0
                 )
         );
@@ -526,9 +526,9 @@ static bool net_profile_matches(
         && net->send_targets == 0
         && net->notify_targets == (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS)
         && net->kernel_operations
-            == (MICROS_KERNEL_OPERATION_DEVICE_CONTROL | MICROS_KERNEL_OPERATION_IRQ_CONTROL)
+            == (KERNEL_OPERATION_DEVICE_CONTROL | KERNEL_OPERATION_IRQ_CONTROL)
         && net->irq_mask != 0
-        && (net->irq_mask & ~micros_platform_virtio_irq_mask()) == 0;
+        && (net->irq_mask & ~platform_virtio_irq_mask()) == 0;
 }
 
 static bool stable_service_profiles_match(
@@ -724,7 +724,7 @@ static enum micros_bootstrap_error validate_controller_profile(
         || controller->send_targets != 0
         || controller->notify_targets != 0
         || controller->kernel_operations
-            != MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL
+            != KERNEL_OPERATION_BOOTSTRAP_CONTROL
     ) {
         return MICROS_BOOTSTRAP_ERROR_PROFILE;
     }
@@ -827,8 +827,8 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
             if (
                 profiles[index].irq_mask != 0
                 || (profiles[index].kernel_operations
-                    & ~(MICROS_KERNEL_OPERATION_IRQ_POLICY
-                        | MICROS_KERNEL_OPERATION_DEVICE_POLICY)) != 0
+                    & ~(KERNEL_OPERATION_IRQ_POLICY
+                        | KERNEL_OPERATION_DEVICE_POLICY)) != 0
             ) {
                 return MICROS_BOOTSTRAP_ERROR_PROFILE;
             }
@@ -836,20 +836,20 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
         }
         if (profiles[index].id == MICROS_PRIVILEGE_PROFILE_BLK) {
             bool irq_mode = (profiles[index].kernel_operations
-                             & MICROS_KERNEL_OPERATION_IRQ_CONTROL) != 0;
+                             & KERNEL_OPERATION_IRQ_CONTROL) != 0;
 
             if (
                 irq_mode
                     ? (
                         profiles[index].kernel_operations
-                            != (MICROS_KERNEL_OPERATION_DEVICE_CONTROL
-                                | MICROS_KERNEL_OPERATION_IRQ_CONTROL)
+                            != (KERNEL_OPERATION_DEVICE_CONTROL
+                                | KERNEL_OPERATION_IRQ_CONTROL)
                         || profiles[index].irq_mask == 0
-                        || (profiles[index].irq_mask & ~micros_platform_virtio_irq_mask()) != 0
+                        || (profiles[index].irq_mask & ~platform_virtio_irq_mask()) != 0
                     )
                     : (
                         profiles[index].kernel_operations
-                            != MICROS_KERNEL_OPERATION_DEVICE_CONTROL
+                            != KERNEL_OPERATION_DEVICE_CONTROL
                         || profiles[index].irq_mask != 0
                     )
             ) {
@@ -860,10 +860,10 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
         if (profiles[index].id == MICROS_PRIVILEGE_PROFILE_NET) {
             if (
                 profiles[index].kernel_operations
-                    != (MICROS_KERNEL_OPERATION_DEVICE_CONTROL
-                        | MICROS_KERNEL_OPERATION_IRQ_CONTROL)
+                    != (KERNEL_OPERATION_DEVICE_CONTROL
+                        | KERNEL_OPERATION_IRQ_CONTROL)
                 || profiles[index].irq_mask == 0
-                || (profiles[index].irq_mask & ~micros_platform_virtio_irq_mask()) != 0
+                || (profiles[index].irq_mask & ~platform_virtio_irq_mask()) != 0
             ) {
                 return MICROS_BOOTSTRAP_ERROR_PROFILE;
             }
@@ -873,8 +873,8 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
             if (
                 profiles[index].irq_mask != 0
                 || (profiles[index].kernel_operations
-                    & ~(MICROS_KERNEL_OPERATION_PLATFORM_CONTROL
-                        | MICROS_KERNEL_OPERATION_DEVICE_CONTROL)) != 0
+                    & ~(KERNEL_OPERATION_PLATFORM_CONTROL
+                        | KERNEL_OPERATION_DEVICE_CONTROL)) != 0
             ) {
                 return MICROS_BOOTSTRAP_ERROR_PROFILE;
             }
@@ -882,22 +882,22 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
         }
         uint64_t expected_kernel_operations =
             profiles[index].id == controller_profile_id
-            ? MICROS_KERNEL_OPERATION_BOOTSTRAP_CONTROL
+            ? KERNEL_OPERATION_BOOTSTRAP_CONTROL
             : (
                 profiles[index].id == roles->vm_profile_id
-                 ? MICROS_KERNEL_OPERATION_VM_HANDOFF | (mfs_root ? MICROS_KERNEL_OPERATION_VM_FILE : 0)
+                 ? KERNEL_OPERATION_VM_HANDOFF | (mfs_root ? KERNEL_OPERATION_VM_FILE : 0)
                 : (
                     profiles[index].id == roles->pm_profile_id
-                    ? MICROS_KERNEL_OPERATION_PM_CONTROL
+                    ? KERNEL_OPERATION_PM_CONTROL
                     : (
                         roles->pm_profile_id != 0
                         && profiles[index].id
                             == MICROS_PRIVILEGE_PROFILE_TTY
-                        ? MICROS_KERNEL_OPERATION_TTY_CONTROL
+                        ? KERNEL_OPERATION_TTY_CONTROL
                         : (
                             profiles[index].id
                                 == MICROS_PRIVILEGE_PROFILE_SCHED
-                            ? MICROS_KERNEL_OPERATION_SCHED_CONTROL
+                            ? KERNEL_OPERATION_SCHED_CONTROL
                             : 0
                         )
                     )
@@ -950,7 +950,7 @@ static enum micros_bootstrap_error validate_console_profile(
                 << MICROS_PRIVILEGE_PROFILE_VFS
             )
         || profile->kernel_operations
-            != MICROS_KERNEL_OPERATION_TTY_CONTROL
+            != KERNEL_OPERATION_TTY_CONTROL
     ) {
         return MICROS_BOOTSTRAP_ERROR_PROFILE;
     }

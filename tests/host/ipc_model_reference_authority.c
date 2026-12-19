@@ -33,7 +33,7 @@ bool ipc_model_resolve_active_endpoint(
         || record->value != endpoint
         || record->owner.slot != decoded_slot
         || record->owner.generation != generation
-        || process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        || process->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || process->generation != generation
         || process->primary_endpoint != endpoint
     ) {
@@ -57,13 +57,13 @@ enum micros_ipc_error ipc_model_resolve_operation_thread(
     }
     thread = &model->threads[thread_slot];
     if (!ipc_model_thread_is_held_clear(thread)) {
-        return thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        return thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
             ? MICROS_IPC_ERROR_STATE
             : MICROS_IPC_ERROR_DEAD_ENDPOINT;
     }
     process = &model->processes[thread->owner.slot];
     if (
-        process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        process->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || process->generation != thread->owner.generation
     ) {
         return MICROS_IPC_ERROR_INVARIANT;
@@ -283,7 +283,7 @@ static enum micros_ipc_error model_sole_live_thread(
     size_t index;
 
     if (
-        process->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        process->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || process->live_thread_count != 1
     ) {
         return MICROS_IPC_ERROR_INVARIANT;
@@ -292,7 +292,7 @@ static enum micros_ipc_error model_sole_live_thread(
         const struct model_thread *thread = &model->threads[index];
 
         if (
-            thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+            thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && thread->owner.slot == process_slot
             && thread->owner.generation == process->generation
         ) {

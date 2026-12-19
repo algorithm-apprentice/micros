@@ -152,7 +152,7 @@ void micros_terminal_test_seizure(void)
     ++micros_terminal_test_observation.seizure_entries;
 }
 
-void micros_terminal_test_report(const struct micros_panic_machine_context *context)
+void micros_terminal_test_report(const struct panic_machine_context *context)
 {
     if (micros_terminal_test_observation.phase != MICROS_TERMINAL_ARMED) {
         return;
@@ -199,7 +199,7 @@ void micros_terminal_test_reset(uint32_t type, uint32_t reason)
 static void arm_scenario(uint32_t scenario)
 {
     volatile uint8_t *const uart = (volatile uint8_t *)micros_mmio_phys_to_virt(
-        micros_platform_uart_physical_base()
+        platform_uart_physical_base()
     );
 
     if (scenario == 3 || scenario == 6) {
@@ -234,13 +234,13 @@ _Noreturn void micros_terminal_test_run(uintptr_t hart_id)
         micros_terminal_test_error();
     }
     if (scenario == 12) {
-        struct micros_frame_owner owner = {
-            .kind = MICROS_FRAME_OWNER_KERNEL_RETAINED,
+        struct frame_owner owner = {
+            .kind = FRAME_OWNER_KERNEL_RETAINED,
         };
         uint8_t *dst;
 
-        if (micros_frame_ownership_runtime_allocate(owner, &invalid_fdt_pa)
-            != MICROS_FRAME_OWNERSHIP_OK) {
+        if (frame_ownership_runtime_allocate(owner, &invalid_fdt_pa)
+            != FRAME_OWNERSHIP_OK) {
             micros_terminal_test_error();
         }
         dst = (uint8_t *)micros_phys_to_virt(invalid_fdt_pa);
@@ -262,7 +262,7 @@ _Noreturn void micros_terminal_test_run(uintptr_t hart_id)
         boot_discover_memory(&invalid_boot, (uintptr_t)invalid_fdt_pa);
     } else {
         if (scenario == 4) {
-            micros_panic_seize();
+            panic_seize();
         }
         MICROS_PANIC(hart_id, "terminal-failure-test");
     }

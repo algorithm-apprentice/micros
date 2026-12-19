@@ -60,7 +60,7 @@ struct sched_backend {
     );
     int64_t (*perf_query)(
         void *context,
-        struct micros_perf_snapshot *snap_out
+        struct perf_snapshot *snap_out
     );
     int64_t (*perf_control)(
         void *context,
@@ -71,7 +71,7 @@ struct sched_backend {
     );
     int64_t (*perf_drain)(
         void *context,
-        struct micros_perf_sample_batch *batch_out,
+        struct perf_sample_batch *batch_out,
         uint32_t max_samples
     );
     int64_t (*lockstat_query)(

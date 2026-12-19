@@ -57,7 +57,7 @@ static enum pm_control_output_error translate_output(
         || error == MICROS_USER_ADDRESS_SPACE_ERROR_PERMISSION
         || error == MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
         || (error == MICROS_USER_ADDRESS_SPACE_OK
-            && (permissions & MICROS_SV39_PERMISSION_WRITE) == 0U)
+            && (permissions & SV39_PERMISSION_WRITE) == 0U)
     ) {
         return PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT;
     }
@@ -74,7 +74,7 @@ _Noreturn void pm_control_syscall_panic(
     const char *reason
 )
 {
-    MICROS_TRAP_PANIC(
+    TRAP_PANIC(
         runtime == NULL || runtime->hart == NULL ? 0U : runtime->hart->hardware_id,
         reason,
         runtime == NULL ? NULL : runtime->frame
@@ -160,14 +160,14 @@ static enum micros_syscall_return handle_reserve(
     if (control_error != PM_CONTROL_OK) {
         pm_control_syscall_fail(runtime);
     }
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     empty = pm_control_runtime_slot_is_empty(
         runtime->handoff, runtime->ownership, runtime->registry, runtime->grants,
         reserve.process.slot
     );
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     if (!empty) {
         pm_control_syscall_fail(runtime);
     }
@@ -219,9 +219,9 @@ static enum micros_syscall_return handle_activation(
     enum pm_control_error control_error;
     uint64_t rq_mask = micros_smp_online_slot_mask();
 
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_GRANT);
-    micros_smp_domain_lock_acquire(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_rq_lock_mask(rq_mask);
+    smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
+    smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
+    smp_rq_lock_mask(rq_mask);
     control_error = pm_control_activate_preflight(
         runtime->state,
         runtime->objects,
@@ -234,23 +234,23 @@ static enum micros_syscall_return handle_activation(
         &activate
     );
     if (control_error == PM_CONTROL_ERROR_STATE) {
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
     }
     if (control_error != PM_CONTROL_OK) {
-        micros_smp_rq_unlock_mask(rq_mask);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-        micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+        smp_rq_unlock_mask(rq_mask);
+        smp_domain_lock_release(LOCK_DOMAIN_IPC);
+        smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         pm_control_syscall_fail(runtime);
     }
     pm_control_activate_commit_prevalidated(
         runtime->state, runtime->objects, runtime->registry, runtime->handoff, &activate
     );
-    micros_smp_rq_unlock_mask(rq_mask);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_IPC);
-    micros_smp_domain_lock_release(MICROS_LOCK_DOMAIN_GRANT);
+    smp_rq_unlock_mask(rq_mask);
+    smp_domain_lock_release(LOCK_DOMAIN_IPC);
+    smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
 }
 
@@ -342,7 +342,7 @@ enum micros_syscall_return pm_control_handle_captured_user_ecall(
         pm_control_syscall_fail(&runtime);
     }
     runtime.handoff = vm_handoff_runtime_authoritative_state();
-    runtime.ownership = micros_frame_ownership_runtime_ledger();
+    runtime.ownership = frame_ownership_runtime_ledger();
     runtime.grants = micros_grant_runtime_authoritative_registry();
     if (runtime.handoff == NULL || runtime.ownership == NULL || runtime.grants == NULL) {
         pm_control_syscall_fail(&runtime);

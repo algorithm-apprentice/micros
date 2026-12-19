@@ -631,7 +631,7 @@ bool test_staged_kernel_notification_is_detected(struct ipc_notify_test_context 
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
             &destination
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && !micros_ipc_thread_has_staged_kernel_notification(
             destination
         )
@@ -660,7 +660,7 @@ bool test_staged_kernel_notification_is_detected(struct ipc_notify_test_context 
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
             &destination
-        ) == MICROS_KERNEL_OBJECT_OK
+        ) == KERNEL_OBJECT_OK
         && micros_ipc_thread_has_staged_kernel_notification(
             destination
         )

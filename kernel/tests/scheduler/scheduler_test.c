@@ -26,11 +26,11 @@ _Noreturn void micros_scheduler_runtime_run_self_test(void)
         },
     };
     const uint32_t code_permissions =
-        MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_EXECUTE;
+        SV39_PERMISSION_READ
+        | SV39_PERMISSION_EXECUTE;
     const uint32_t data_permissions =
-        MICROS_SV39_PERMISSION_READ
-        | MICROS_SV39_PERMISSION_WRITE;
+        SV39_PERMISSION_READ
+        | SV39_PERMISSION_WRITE;
     const struct micros_frame_ownership *ledger;
     struct micros_kernel_objects *objects;
     size_t payload_size;
@@ -38,8 +38,8 @@ _Noreturn void micros_scheduler_runtime_run_self_test(void)
     uintptr_t saved_status;
 
     saved_status = riscv_irq_save();
-    ledger = micros_frame_ownership_runtime_ledger();
-    objects = micros_kernel_object_runtime_test_registry();
+    ledger = frame_ownership_runtime_ledger();
+    objects = kernel_object_runtime_test_registry();
     if (ledger == NULL || objects == NULL) {
         goto failure;
     }
@@ -60,7 +60,7 @@ _Noreturn void micros_scheduler_runtime_run_self_test(void)
     payload_size =
         (uintptr_t)micros_scheduler_payload_end
         - (uintptr_t)micros_scheduler_payload_start;
-    if (payload_size == 0 || payload_size > MICROS_SV39_PAGE_SIZE) {
+    if (payload_size == 0 || payload_size > SV39_PAGE_SIZE) {
         goto failure;
     }
     for (index = 0; index < 2; ++index) {

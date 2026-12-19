@@ -57,7 +57,7 @@ static void sem_leave_wait_and_forward(struct micros_posix_sem_state *s)
         __atomic_load_n(&s->value, __ATOMIC_SEQ_CST) > 0
         && __atomic_load_n(&s->waiters, __ATOMIC_SEQ_CST) > 0U
     ) {
-        uint32_t flags = s->pshared ? MICROS_FUTEX_SHARED : MICROS_FUTEX_PRIVATE;
+        uint32_t flags = s->pshared ? FUTEX_SHARED : FUTEX_PRIVATE;
 
         (void)micros_posix_futex_wake_retry((const uint32_t *)&s->value, 1U, flags, NULL);
     }
@@ -110,7 +110,7 @@ int sem_post(sem_t *sem)
     int rc = micros_posix_sem_post_state(s);
 
     if (rc == 0 && __atomic_load_n(&s->waiters, __ATOMIC_SEQ_CST) > 0U) {
-        uint32_t flags = s->pshared ? MICROS_FUTEX_SHARED : MICROS_FUTEX_PRIVATE;
+        uint32_t flags = s->pshared ? FUTEX_SHARED : FUTEX_PRIVATE;
 
         (void)micros_posix_futex_wake_retry((const uint32_t *)&s->value, 1U, flags, NULL);
     }
@@ -204,7 +204,7 @@ static int sem_wait_core(
                 timeout_ns = 1U;
             }
         }
-        flags = s->pshared ? MICROS_FUTEX_SHARED : MICROS_FUTEX_PRIVATE;
+        flags = s->pshared ? FUTEX_SHARED : FUTEX_PRIVATE;
         fres = micros_runtime_futex_wait((const uint32_t *)&s->value, 0U, timeout_ns, flags);
         if (micros_posix_pthread_hooks != NULL && micros_posix_pthread_hooks->cancel_pending()) {
             sem_leave_wait_and_forward(s);

@@ -11,7 +11,7 @@ bool vm_handoff_syscall_test_load_begin_dispatches(
 {
     const struct vm_load_begin_result *result =
         (const struct vm_load_begin_result *)
-            &fixture->user_memory[MICROS_SV39_PAGE_SIZE - 8];
+            &fixture->user_memory[SV39_PAGE_SIZE - 8];
     struct micros_hart hart = {
         .hardware_id = 0,
     };
@@ -66,7 +66,7 @@ bool vm_handoff_syscall_test_load_begin_failures(
     }
     for (index = 0; index < VM_LOAD_BEGIN_RESULT_SIZE; ++index) {
         if (
-            fixture->user_memory[MICROS_SV39_PAGE_SIZE - 8 + index]
+            fixture->user_memory[SV39_PAGE_SIZE - 8 + index]
                 != UINT8_C(0xa5)
         ) {
             return false;
@@ -162,15 +162,15 @@ bool vm_handoff_syscall_test_freeze_failure(
     struct micros_syscall_arguments arguments = {
         .a0 = VM_LOAD_FREEZE,
         .a1 = MICROS_USER_VIRTUAL_BASE
-            + MICROS_SV39_PAGE_SIZE - 40,
+            + SV39_PAGE_SIZE - 40,
         .a2 = VM_LOAD_FREEZE_PLAN_SIZE,
         .a3 = MICROS_USER_VIRTUAL_BASE
-            + 2 * MICROS_SV39_PAGE_SIZE - 8,
+            + 2 * SV39_PAGE_SIZE - 8,
         .a4 = VM_LOAD_FREEZE_RESULT_SIZE,
         .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
     };
     struct micros_trap_frame frame = {0};
-    size_t output_offset = 2 * MICROS_SV39_PAGE_SIZE - 8;
+    size_t output_offset = 2 * SV39_PAGE_SIZE - 8;
     size_t index;
 
     vm_handoff_syscall_test_reset(fixture);
@@ -250,7 +250,7 @@ bool vm_handoff_syscall_test_invariants_are_fatal(
     );
     fixture->vm_operation = TEST_VM_OPERATION_SCRATCH_MAP;
     fixture->claim_preflight_error =
-        MICROS_FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
+        FRAME_OWNERSHIP_ERROR_WRONG_OWNER;
     frame = (struct micros_trap_frame){0};
     if (
         !vm_handoff_syscall_test_invoke_vm_command_panics(fixture, &arguments, &frame)

@@ -54,18 +54,18 @@ bool elf_spawn_test_current_process(
     struct micros_process_handle *process, micros_endpoint_t *endpoint
 )
 {
-    const struct micros_kernel_objects *objects = micros_kernel_object_runtime_registry();
+    const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
     const struct micros_thread *thread;
     const struct micros_process *resolved;
     struct micros_thread_handle current;
 
     if (
         objects == NULL
-        || micros_hart_current_thread(
-            objects, micros_kernel_object_runtime_boot_hart_handle(), &current
-        ) != MICROS_KERNEL_OBJECT_OK
-        || micros_thread_resolve(objects, current, &thread) != MICROS_KERNEL_OBJECT_OK
-        || micros_process_resolve(objects, thread->owner, &resolved) != MICROS_KERNEL_OBJECT_OK
+        || hart_current_thread(
+            objects, kernel_object_runtime_boot_hart_handle(), &current
+        ) != KERNEL_OBJECT_OK
+        || micros_thread_resolve(objects, current, &thread) != KERNEL_OBJECT_OK
+        || micros_process_resolve(objects, thread->owner, &resolved) != KERNEL_OBJECT_OK
         || resolved->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
     ) {
         return false;
@@ -83,7 +83,7 @@ static bool elf_spawn_test_live_roots_valid(const struct micros_kernel_objects *
         const struct micros_process *process = &objects->processes[index];
         struct micros_process_handle handle = {(uint16_t)index, process->generation};
 
-        if (process->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        if (process->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && micros_user_address_space_validate(handle) != MICROS_USER_ADDRESS_SPACE_OK) {
             return false;
         }
@@ -92,11 +92,11 @@ static bool elf_spawn_test_live_roots_valid(const struct micros_kernel_objects *
         const struct micros_thread *thread = &objects->threads[index];
         struct micros_ipc_message ignored;
 
-        if (thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        if (thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && thread->ipc_receive_buffer != 0
             && !elf_spawn_test_read_process(
                 thread->owner, thread->ipc_receive_buffer, &ignored, sizeof(ignored),
-                MICROS_SV39_PERMISSION_READ | MICROS_SV39_PERMISSION_WRITE
+                SV39_PERMISSION_READ | SV39_PERMISSION_WRITE
             )) {
             return false;
         }
@@ -107,7 +107,7 @@ static bool elf_spawn_test_live_roots_valid(const struct micros_kernel_objects *
 bool elf_spawn_test_runtime_valid(void)
 {
     const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
-    const struct micros_kernel_objects *objects = micros_kernel_object_runtime_registry();
+    const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
     const struct micros_endpoint_registry *endpoints = micros_ipc_runtime_registry();
     const struct micros_tty_handoff_runtime_state *tty = micros_tty_handoff_runtime_state();
     size_t index;
@@ -117,10 +117,10 @@ bool elf_spawn_test_runtime_valid(void)
         || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
         || bootstrap->entry_count != MICROS_ELF_SPAWN_SERVICE_COUNT
         || micros_bootstrap_runtime_validate() != MICROS_BOOTSTRAP_OK
-        || micros_kernel_object_runtime_validate() != MICROS_KERNEL_OBJECT_OK
+        || kernel_object_runtime_validate() != KERNEL_OBJECT_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
-        || micros_frame_ownership_runtime_validate(objects) != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_validate(objects) != FRAME_OWNERSHIP_OK
         || vm_handoff_runtime_validate(bootstrap, endpoints, objects) != VM_HANDOFF_OK
         || pm_control_runtime_validate(bootstrap, endpoints, objects) != PM_CONTROL_OK
         || micros_tty_handoff_runtime_validate(bootstrap, endpoints, objects) != TTY_HANDOFF_OK
@@ -128,7 +128,7 @@ bool elf_spawn_test_runtime_valid(void)
         || tty->handoff.route_phase != TTY_ROUTE_IDLE
         || tty->handoff.claimed_source != 0 || tty->handoff.deadline_armed
         || !uart_console_handoff_is_active() || !riscv_external_interrupt_is_enabled()
-        || !micros_plic_validate(MICROS_PLIC_ENABLED)
+        || !plic_validate(PLIC_ENABLED)
         || !elf_spawn_test_live_roots_valid(objects)
     ) {
         return false;

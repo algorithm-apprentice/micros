@@ -63,7 +63,7 @@ bool kernel_object_thread_handle_is_valid(struct micros_thread_handle handle)
 
 bool kernel_object_hart_handle_is_valid(struct micros_hart_handle handle)
 {
-    return handle.slot < MICROS_HART_CAPACITY && handle.generation != 0U;
+    return handle.slot < HART_CAPACITY && handle.generation != 0U;
 }
 
 bool kernel_object_thread_handles_equal(
@@ -99,27 +99,27 @@ bool kernel_object_process_thread_index_is_valid(
     }
     thread = &objects->threads[process->sole_thread.slot];
     return (
-        thread->slot_state == MICROS_KERNEL_OBJECT_SLOT_LIVE
+        thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && thread->generation == process->sole_thread.generation
         && thread->owner.slot == owner.slot
         && thread->owner.generation == owner.generation
     );
 }
 
-enum micros_kernel_object_error kernel_object_require_initialized(
+enum kernel_object_error kernel_object_require_initialized(
     const struct micros_kernel_objects *objects
 )
 {
     if (objects == NULL) {
-        return MICROS_KERNEL_OBJECT_ERROR_ARGUMENT;
+        return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
-    if (objects->initialization_magic != MICROS_KERNEL_OBJECTS_MAGIC) {
-        return MICROS_KERNEL_OBJECT_ERROR_NOT_INITIALIZED;
+    if (objects->initialization_magic != KERNEL_OBJECTS_MAGIC) {
+        return KERNEL_OBJECT_ERROR_NOT_INITIALIZED;
     }
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-enum micros_kernel_object_error kernel_object_resolve_process_mutable(
+enum kernel_object_error kernel_object_resolve_process_mutable(
     struct micros_kernel_objects *objects,
     struct micros_process_handle handle,
     struct micros_process **process
@@ -128,20 +128,20 @@ enum micros_kernel_object_error kernel_object_resolve_process_mutable(
     struct micros_process *candidate;
 
     if (!kernel_object_process_handle_is_valid(handle)) {
-        return MICROS_KERNEL_OBJECT_ERROR_STALE;
+        return KERNEL_OBJECT_ERROR_STALE;
     }
     candidate = &objects->processes[handle.slot];
     if (
-        candidate->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        candidate->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || candidate->generation != handle.generation
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_STALE;
+        return KERNEL_OBJECT_ERROR_STALE;
     }
     *process = candidate;
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-enum micros_kernel_object_error kernel_object_resolve_thread_mutable(
+enum kernel_object_error kernel_object_resolve_thread_mutable(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle handle,
     struct micros_thread **thread
@@ -150,20 +150,20 @@ enum micros_kernel_object_error kernel_object_resolve_thread_mutable(
     struct micros_thread *candidate;
 
     if (!kernel_object_thread_handle_is_valid(handle)) {
-        return MICROS_KERNEL_OBJECT_ERROR_STALE;
+        return KERNEL_OBJECT_ERROR_STALE;
     }
     candidate = &objects->threads[handle.slot];
     if (
-        candidate->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        candidate->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || candidate->generation != handle.generation
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_STALE;
+        return KERNEL_OBJECT_ERROR_STALE;
     }
     *thread = candidate;
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-enum micros_kernel_object_error kernel_object_resolve_hart_mutable(
+enum kernel_object_error kernel_object_resolve_hart_mutable(
     struct micros_kernel_objects *objects,
     struct micros_hart_handle handle,
     struct micros_hart **hart
@@ -172,20 +172,20 @@ enum micros_kernel_object_error kernel_object_resolve_hart_mutable(
     struct micros_hart *candidate;
 
     if (!kernel_object_hart_handle_is_valid(handle)) {
-        return MICROS_KERNEL_OBJECT_ERROR_STALE;
+        return KERNEL_OBJECT_ERROR_STALE;
     }
     candidate = &objects->harts[handle.slot];
     if (
-        candidate->slot_state != MICROS_KERNEL_OBJECT_SLOT_LIVE
+        candidate->slot_state != KERNEL_OBJECT_SLOT_LIVE
         || candidate->generation != handle.generation
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_STALE;
+        return KERNEL_OBJECT_ERROR_STALE;
     }
     *hart = candidate;
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-enum micros_kernel_object_error micros_process_next_generation(
+enum kernel_object_error micros_process_next_generation(
     uint16_t slot,
     uint32_t current_generation,
     uint32_t *next_generation
@@ -199,33 +199,33 @@ enum micros_kernel_object_error micros_process_next_generation(
         || slot >= (UINT16_C(1) << MICROS_PROCESS_SLOT_BITS)
         || current_generation > MICROS_PROCESS_GENERATION_MAX
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_ARGUMENT;
+        return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
     if (current_generation == MICROS_PROCESS_GENERATION_MAX) {
-        return MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
+        return KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
     }
     candidate = current_generation + 1U;
     endpoint = (candidate << MICROS_PROCESS_SLOT_BITS) | slot;
     if (endpoint == MICROS_PROCESS_ENDPOINT_NONE || endpoint == MICROS_PROCESS_ENDPOINT_ANY) {
-        return MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
+        return KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
     }
     *next_generation = candidate;
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-enum micros_kernel_object_error micros_thread_next_generation(
+enum kernel_object_error micros_thread_next_generation(
     uint32_t current_generation,
     uint32_t *next_generation
 )
 {
     if (next_generation == NULL) {
-        return MICROS_KERNEL_OBJECT_ERROR_ARGUMENT;
+        return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
     if (current_generation == UINT32_MAX) {
-        return MICROS_KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
+        return KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
     }
     *next_generation = current_generation + 1U;
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
 static bool thread_scheduler_metadata_is_zero(const struct micros_thread *thread)
@@ -371,7 +371,7 @@ bool kernel_object_user_context_is_zero(const struct micros_user_context *contex
     return bytes_are_zero(context, sizeof(*context));
 }
 
-bool kernel_object_trap_anchor_is_zero(const struct micros_hart_trap_anchor *trap)
+bool kernel_object_trap_anchor_is_zero(const struct hart_trap_anchor *trap)
 {
     return (
         trap->primary_stack_top == 0U
@@ -384,7 +384,7 @@ bool kernel_object_trap_anchor_is_zero(const struct micros_hart_trap_anchor *tra
     );
 }
 
-bool kernel_object_timer_state_is_initial(const struct micros_hart_timer_state *timer)
+bool kernel_object_timer_state_is_initial(const struct hart_timer_state *timer)
 {
     return (
         !timer->initialized
@@ -405,8 +405,8 @@ bool kernel_object_stack_range_is_valid(
     return (
         bottom != 0U
         && top > bottom
-        && (bottom % MICROS_TRAP_STACK_ALIGNMENT) == 0U
-        && (top % MICROS_TRAP_STACK_ALIGNMENT) == 0U
+        && (bottom % TRAP_STACK_ALIGNMENT) == 0U
+        && (top % TRAP_STACK_ALIGNMENT) == 0U
         && (top - bottom) >= minimum_size
     );
 }
@@ -421,7 +421,7 @@ bool kernel_object_ranges_overlap(
     return first_bottom < second_top && second_bottom < first_top;
 }
 
-bool kernel_object_trap_anchor_stacks_are_valid(const struct micros_hart_trap_anchor *trap)
+bool kernel_object_trap_anchor_stacks_are_valid(const struct hart_trap_anchor *trap)
 {
     return (
         kernel_object_stack_range_is_valid(
@@ -439,39 +439,39 @@ bool kernel_object_trap_anchor_stacks_are_valid(const struct micros_hart_trap_an
     );
 }
 
-enum micros_kernel_object_error micros_kernel_objects_initialize(
+enum kernel_object_error kernel_objects_initialize(
     struct micros_kernel_objects *objects,
     size_t max_threads_per_process,
     size_t max_harts
 )
 {
     if (objects == NULL) {
-        return MICROS_KERNEL_OBJECT_ERROR_ARGUMENT;
+        return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
     if (
         max_threads_per_process == 0U
         || max_threads_per_process > MICROS_THREAD_CAPACITY
         || max_harts == 0U
-        || max_harts > MICROS_HART_CAPACITY
+        || max_harts > HART_CAPACITY
     ) {
-        return MICROS_KERNEL_OBJECT_ERROR_POLICY;
+        return KERNEL_OBJECT_ERROR_POLICY;
     }
-    if (objects->initialization_magic == MICROS_KERNEL_OBJECTS_MAGIC) {
-        return MICROS_KERNEL_OBJECT_ERROR_ALREADY_INITIALIZED;
+    if (objects->initialization_magic == KERNEL_OBJECTS_MAGIC) {
+        return KERNEL_OBJECT_ERROR_ALREADY_INITIALIZED;
     }
     if (!bytes_are_zero(objects, sizeof(*objects))) {
-        return MICROS_KERNEL_OBJECT_ERROR_STORAGE;
+        return KERNEL_OBJECT_ERROR_STORAGE;
     }
-    objects->initialization_magic = MICROS_KERNEL_OBJECTS_MAGIC;
+    objects->initialization_magic = KERNEL_OBJECTS_MAGIC;
     objects->max_threads_per_process = max_threads_per_process;
     objects->max_harts = max_harts;
     for (size_t i = 0U; i < MICROS_PROCESS_CAPACITY; ++i) {
         objects->processes[i].primary_endpoint = MICROS_PROCESS_ENDPOINT_NONE;
     }
-    return MICROS_KERNEL_OBJECT_OK;
+    return KERNEL_OBJECT_OK;
 }
 
-enum micros_kernel_object_error micros_kernel_objects_validate(
+enum kernel_object_error kernel_objects_validate(
     const struct micros_kernel_objects *objects
 )
 {

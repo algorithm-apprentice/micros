@@ -34,7 +34,7 @@ void blk_service_test_handle_trap(
     const struct micros_grant_registry *grants =
         micros_grant_runtime_registry();
     const struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_registry();
+        kernel_object_runtime_registry();
     const struct micros_bootstrap_binding *client;
     const struct micros_privilege_profile *blk_profile = NULL;
     struct micros_thread_handle current;
@@ -57,11 +57,11 @@ void blk_service_test_handle_trap(
     );
     if (
         client == NULL
-        || micros_hart_current_thread(
+        || hart_current_thread(
             objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            kernel_object_runtime_boot_hart_handle(),
             &current
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || current.slot != client->thread.slot
         || current.generation != client->thread.generation
     ) {
@@ -77,7 +77,7 @@ void blk_service_test_handle_trap(
         uart_write(" detail=");
         uart_write_hex64(frame->a1);
         uart_write("\n");
-        MICROS_TRAP_PANIC(
+        TRAP_PANIC(
             hart->hardware_id,
             "blk-service-test-reported-failure",
             frame
@@ -94,26 +94,26 @@ void blk_service_test_handle_trap(
             MICROS_PRIVILEGE_PROFILE_BLK,
             &blk_profile
         ) != MICROS_ENDPOINT_OK
-        || blk_profile->kernel_operations != MICROS_KERNEL_OPERATION_DEVICE_CONTROL
+        || blk_profile->kernel_operations != KERNEL_OPERATION_DEVICE_CONTROL
         || objects->live_process_count != MICROS_BLK_TEST_SERVICE_COUNT
         || grants->active_count != 0
         || micros_bootstrap_runtime_validate() != MICROS_BOOTSTRAP_OK
         || vm_handoff_runtime_validate(bootstrap, registry, objects)
             != VM_HANDOFF_OK
-        || micros_scheduler_core_validate(objects) != MICROS_KERNEL_OBJECT_OK
+        || micros_scheduler_core_validate(objects) != KERNEL_OBJECT_OK
         || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
-        || micros_frame_ownership_runtime_validate_metadata(objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_validate_metadata(objects)
+            != FRAME_OWNERSHIP_OK
     ) {
-        MICROS_TRAP_PANIC(hart->hardware_id, "blk-service-test-state", frame);
+        TRAP_PANIC(hart->hardware_id, "blk-service-test-state", frame);
     }
     for (index = 0; index < bootstrap->entry_count; ++index) {
         if (
             bootstrap->transitions.entries[index].state
                 != MICROS_BOOTSTRAP_SERVICE_READY
         ) {
-            MICROS_TRAP_PANIC(
+            TRAP_PANIC(
                 hart->hardware_id,
                 "blk-service-test-readiness",
                 frame
@@ -125,5 +125,5 @@ void blk_service_test_handle_trap(
         SBI_RESET_TYPE_SHUTDOWN,
         SBI_RESET_REASON_NONE
     );
-    MICROS_TRAP_PANIC(hart->hardware_id, "blk-service-test-shutdown", frame);
+    TRAP_PANIC(hart->hardware_id, "blk-service-test-shutdown", frame);
 }

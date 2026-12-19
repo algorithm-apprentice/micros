@@ -367,7 +367,7 @@ static int64_t backend_query_load(void *context, struct micros_load_info *info_o
     return sched_control_query_load_syscall(info_out);
 }
 
-static int64_t backend_perf_query(void *context, struct micros_perf_snapshot *snap_out)
+static int64_t backend_perf_query(void *context, struct perf_snapshot *snap_out)
 {
     (void)context;
     return sched_control_perf_query_syscall(snap_out);
@@ -382,7 +382,7 @@ static int64_t backend_perf_control(
 )
 {
     (void)context;
-    if (op == MICROS_PERF_CTL_INJECT_FAULT) {
+    if (op == PERF_CTL_INJECT_FAULT) {
         /* Controlled root-only hardware Sv39 store page fault for RS self-healing test. */
 #if defined(__riscv)
         uintptr_t fault_va = 0U;
@@ -399,7 +399,7 @@ static int64_t backend_perf_control(
 
 static int64_t backend_perf_drain(
     void *context,
-    struct micros_perf_sample_batch *batch_out,
+    struct perf_sample_batch *batch_out,
     uint32_t max_samples
 )
 {
@@ -551,14 +551,14 @@ void micros_service_main(void)
                 (
                     events
                     & (
-                        MICROS_KERNEL_EVENT_SCHED_NO_QUANTUM
-                        | MICROS_KERNEL_EVENT_SCHED_BALANCE
+                        KERNEL_EVENT_SCHED_NO_QUANTUM
+                        | KERNEL_EVENT_SCHED_BALANCE
                     )
                 ) != 0
             ) {
                 drain_quantum_events(&backend);
             }
-            if ((events & MICROS_KERNEL_EVENT_SCHED_BALANCE) != 0) {
+            if ((events & KERNEL_EVENT_SCHED_BALANCE) != 0) {
                 struct micros_load_info load_info;
 
                 sched_balance_queues(&sched_state, &backend);

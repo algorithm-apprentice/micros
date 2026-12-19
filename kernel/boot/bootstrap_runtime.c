@@ -96,7 +96,7 @@ bool bootstrap_runtime_bytes_equal(
 
 _Noreturn void bootstrap_runtime_panic_runtime(const char *reason)
 {
-    struct micros_hart *hart = micros_kernel_object_runtime_boot_hart();
+    struct micros_hart *hart = kernel_object_runtime_boot_hart();
 
     MICROS_PANIC(hart == NULL ? 0U : hart->hardware_id, reason);
 }
@@ -137,7 +137,7 @@ enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
     MICROS_VM01_WORK_HIT("vm01-bootstrap-runtime", MICROS_WORK_OWNER_KERNEL_BOOT,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_authoritative_registry();
+        kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry =
         micros_ipc_runtime_authoritative_registry();
     const struct micros_tty_handoff_runtime_state *tty =
@@ -152,8 +152,8 @@ enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
         || micros_bootstrap_control_validate(
             &runtime->bootstrap_state, registry, objects
         ) != MICROS_BOOTSTRAP_OK
-        || micros_frame_ownership_runtime_validate_metadata(objects)
-            != MICROS_FRAME_OWNERSHIP_OK
+        || frame_ownership_runtime_validate_metadata(objects)
+            != FRAME_OWNERSHIP_OK
         || micros_grant_runtime_validate() != MICROS_GRANT_OK
         || (
             runtime->bootstrap_state.plan.console_service_id == 0U
@@ -204,7 +204,7 @@ micros_bootstrap_runtime_validate_vm_prepared(void)
     const struct vm_handoff_state *handoff =
         vm_handoff_runtime_state();
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_authoritative_registry();
+        kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry =
         micros_ipc_runtime_authoritative_registry();
     const struct bootstrap_runtime_context *runtime =
@@ -247,13 +247,13 @@ static uint64_t scale_10mhz_ticks(uint64_t ticks_at_10mhz)
     if (ticks_at_10mhz == 0U) {
         return 0U;
     }
-    if (micros_platform_timebase_hz() == (uint64_t)MICROS_PLATFORM_DEFAULT_TIMEBASE_HZ) {
+    if (platform_timebase_hz() == (uint64_t)PLATFORM_DEFAULT_TIMEBASE_HZ) {
         return ticks_at_10mhz;
     }
     if (ticks_at_10mhz > UINT64_MAX / UINT64_C(100)) {
         return ticks_at_10mhz;
     }
-    scaled = micros_platform_ns_to_ticks_ceil(ticks_at_10mhz * UINT64_C(100));
+    scaled = platform_ns_to_ticks_ceil(ticks_at_10mhz * UINT64_C(100));
     return scaled != 0U ? scaled : 1U;
 }
 
@@ -279,10 +279,10 @@ static const struct micros_bootstrap_runtime_config *bind_launch_config(
     ) {
         return config;
     }
-    uart_base = micros_platform_uart_physical_base();
-    uart_len = micros_platform_uart_mapped_length();
-    uart_irq = micros_platform_uart_irq_source();
-    virtio_mask = micros_platform_virtio_irq_mask();
+    uart_base = platform_uart_physical_base();
+    uart_len = platform_uart_mapped_length();
+    uart_irq = platform_uart_irq_source();
+    virtio_mask = platform_virtio_irq_mask();
 
     bootstrap_runtime_copy_bytes(
         &platform_bound_manifest,
@@ -340,7 +340,7 @@ static const struct micros_bootstrap_runtime_config *bind_launch_config(
             if (
                 (platform_bound_profiles[i].id == MICROS_PRIVILEGE_PROFILE_BLK
                     || platform_bound_profiles[i].id == MICROS_PRIVILEGE_PROFILE_NET)
-                && platform_bound_profiles[i].irq_mask == MICROS_IRQ_VIRTIO_MASK
+                && platform_bound_profiles[i].irq_mask == IRQ_VIRTIO_MASK
             ) {
                 platform_bound_profiles[i].irq_mask = virtio_mask;
             }
@@ -446,7 +446,7 @@ enum micros_bootstrap_error
 micros_bootstrap_runtime_publish_controller(void)
 {
     struct micros_kernel_objects *objects =
-        micros_kernel_object_runtime_authoritative_registry();
+        kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry =
         micros_ipc_runtime_authoritative_registry();
     struct bootstrap_runtime_context *runtime = bootstrap_runtime_context();
@@ -454,7 +454,7 @@ micros_bootstrap_runtime_publish_controller(void)
     const struct micros_bootstrap_manifest_entry *entry;
     struct micros_user_context context;
     struct micros_bootstrap_runtime transition_preflight;
-    enum micros_kernel_object_error scheduler_error;
+    enum kernel_object_error scheduler_error;
     uintptr_t saved_status;
 
     saved_status = riscv_irq_save();
@@ -496,11 +496,11 @@ micros_bootstrap_runtime_publish_controller(void)
         ) != MICROS_ENDPOINT_OK
         || micros_thread_scheduler_admit_preflight(
             objects,
-            micros_kernel_object_runtime_boot_hart_handle(),
+            kernel_object_runtime_boot_hart_handle(),
             controller->thread,
             controller->scheduler_priority,
             controller->scheduler_quantum_counter_ticks
-        ) != MICROS_KERNEL_OBJECT_OK
+        ) != KERNEL_OBJECT_OK
         || micros_user_execution_inspect(
             controller->thread,
             &context
@@ -537,14 +537,14 @@ micros_bootstrap_runtime_publish_controller(void)
     );
     scheduler_error = micros_thread_scheduler_admit(
         objects,
-        micros_kernel_object_runtime_boot_hart_handle(),
+        kernel_object_runtime_boot_hart_handle(),
         controller->thread,
         controller->scheduler_priority,
         controller->scheduler_quantum_counter_ticks,
         controller->scheduler_preemptible
     );
     if (
-        scheduler_error != MICROS_KERNEL_OBJECT_OK
+        scheduler_error != KERNEL_OBJECT_OK
         || micros_bootstrap_control_publish_controller(
             &runtime->bootstrap_state,
             registry,

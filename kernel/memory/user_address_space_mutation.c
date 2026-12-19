@@ -27,7 +27,7 @@ static bool scratch_bitmap_add(
         || bitmap != lease->release_selection->bitmap || frame_index >= lease->frame_count) {
         return false;
     }
-    return micros_frame_selection_add(lease->release_selection, frame_index);
+    return frame_selection_add(lease->release_selection, frame_index);
 }
 
 static enum micros_user_address_space_error acquire_scratch(
@@ -62,13 +62,13 @@ static void clear_release_bitmap(
     if (!lease->active || lease->mode != MICROS_USER_ADDRESS_SPACE_SCRATCH_SELECTED
         || lease->release_selection == NULL
         || lease->release_bitmap != lease->release_selection->bitmap
-        || !micros_frame_selection_clear(lease->release_selection)) {
+        || !frame_selection_clear(lease->release_selection)) {
         panic_invariant("user-address-space-release-selection");
     }
 }
 
 static enum micros_user_address_space_error
-map_ownership_error(enum micros_frame_ownership_error error)
+map_ownership_error(enum frame_ownership_error error)
 {
     return micros_user_address_space_map_ownership_error(error);
 }
@@ -78,7 +78,7 @@ require_bootstrap(
     struct micros_user_address_space_runtime_view *view,
     const struct micros_frame_ownership **ledger,
     const struct micros_kernel_objects **objects,
-    const struct micros_kernel_address_space_report **kernel_report
+    const struct kernel_address_space_report **kernel_report
 )
 {
     enum micros_user_address_space_error error =
@@ -135,29 +135,29 @@ static bool frame_index_for_physical_address(
 }
 
 static void release_owned_frame_or_panic(
-    struct micros_frame_owner owner,
+    struct frame_owner owner,
     uint64_t physical_address
 )
 {
     if (
-        micros_frame_ownership_runtime_release(
+        frame_ownership_runtime_release(
             owner,
             physical_address
-        ) != MICROS_FRAME_OWNERSHIP_OK
+        ) != FRAME_OWNERSHIP_OK
     ) {
         panic_invariant("user-address-space-rollback");
     }
 }
 
 static enum micros_user_address_space_error make_process_owner(
-    enum micros_frame_owner_kind kind,
+    enum frame_owner_kind kind,
     struct micros_process_handle process,
-    struct micros_frame_owner *owner
+    struct frame_owner *owner
 )
 {
     if (
-        micros_frame_owner_make_process(kind, process, owner)
-            != MICROS_FRAME_OWNERSHIP_OK
+        frame_owner_make_process(kind, process, owner)
+            != FRAME_OWNERSHIP_OK
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
@@ -173,7 +173,7 @@ static bool table_has_other_entries(
 
     for (
         index = 0;
-        index < MICROS_SV39_TABLE_ENTRY_COUNT;
+        index < SV39_TABLE_ENTRY_COUNT;
         ++index
     ) {
         if (index != excluded_index && table->entries[index] != 0) {
@@ -189,8 +189,8 @@ struct user_page_allocation {
     struct micros_user_address_space_page_table *root;
     struct micros_user_address_space_page_table *middle;
     struct micros_user_address_space_page_table *leaf;
-    struct micros_frame_owner table_owner;
-    struct micros_frame_owner user_owner;
+    struct frame_owner table_owner;
+    struct frame_owner user_owner;
     uint64_t virtual_address;
     uint64_t new_middle;
     uint64_t new_leaf;
@@ -213,7 +213,7 @@ inspect_page_allocation(
     struct user_page_allocation *allocation,
     const struct micros_user_address_space_path *path)
 {
-    if (path->leaf.kind != MICROS_SV39_PTE_ABSENT) {
+    if (path->leaf.kind != SV39_PTE_ABSENT) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_CONFLICT;
     }
     allocation->root = path->tables[0];
@@ -267,7 +267,7 @@ prepare_page_allocation(struct user_page_allocation *allocation)
     enum micros_user_address_space_error error;
 
     error = make_process_owner(
-        MICROS_FRAME_OWNER_PROCESS_PAGE_TABLE,
+        FRAME_OWNER_PROCESS_PAGE_TABLE,
         allocation->process,
         &allocation->table_owner
     );
@@ -275,7 +275,7 @@ prepare_page_allocation(struct user_page_allocation *allocation)
         return error;
     }
     error = make_process_owner(
-        MICROS_FRAME_OWNER_PROCESS_USER,
+        FRAME_OWNER_PROCESS_USER,
         allocation->process,
         &allocation->user_owner
     );
@@ -292,10 +292,10 @@ prepare_page_allocation(struct user_page_allocation *allocation)
         }
         clear_page(allocation->new_middle);
         if (
-            micros_sv39_make_table_pte(
+            sv39_make_table_pte(
                 allocation->new_middle,
                 &allocation->root_pte
-            ) != MICROS_SV39_OK
+            ) != SV39_OK
         ) {
             return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
         }
@@ -311,10 +311,10 @@ prepare_page_allocation(struct user_page_allocation *allocation)
         }
         clear_page(allocation->new_leaf);
         if (
-            micros_sv39_make_table_pte(
+            sv39_make_table_pte(
                 allocation->new_leaf,
                 &allocation->middle_pte
-            ) != MICROS_SV39_OK
+            ) != SV39_OK
         ) {
             return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
         }
@@ -329,11 +329,11 @@ prepare_page_allocation(struct user_page_allocation *allocation)
     }
     clear_page(allocation->new_user);
     if (
-        micros_sv39_make_leaf_pte(
+        sv39_make_leaf_pte(
             allocation->new_user,
-            allocation->permissions | MICROS_SV39_PERMISSION_USER,
+            allocation->permissions | SV39_PERMISSION_USER,
             &allocation->user_pte
-        ) != MICROS_SV39_OK
+        ) != SV39_OK
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_PTE;
     }
@@ -396,7 +396,7 @@ micros_user_address_space_allocate_page(
 {
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     const struct micros_process *resolved;
     struct micros_user_address_space_runtime_view runtime;
     struct user_page_allocation allocation;
@@ -459,7 +459,7 @@ struct user_page_release {
     const struct micros_process *resolved;
     struct micros_user_address_space_scratch_lease *scratch;
     struct micros_process_handle process;
-    struct micros_sv39_decoded_pte leaf_entry;
+    struct sv39_decoded_pte leaf_entry;
     struct micros_user_address_space_page_table *root;
     struct micros_user_address_space_page_table *middle;
     struct micros_user_address_space_page_table *leaf;
@@ -494,22 +494,22 @@ static enum micros_user_address_space_error inspect_page_release(
         return error;
     }
     if (
-        micros_sv39_vpn_index(
+        sv39_vpn_index(
             virtual_address,
             2,
             &release->root_index
-        ) != MICROS_SV39_OK
-        || release->root_index >= MICROS_SV39_USER_ROOT_SLOT_COUNT
-        || micros_sv39_vpn_index(
+        ) != SV39_OK
+        || release->root_index >= SV39_USER_ROOT_SLOT_COUNT
+        || sv39_vpn_index(
             virtual_address,
             1,
             &release->middle_index
-        ) != MICROS_SV39_OK
-        || micros_sv39_vpn_index(
+        ) != SV39_OK
+        || sv39_vpn_index(
             virtual_address,
             0,
             &release->leaf_index
-        ) != MICROS_SV39_OK
+        ) != SV39_OK
     ) {
         return MICROS_USER_ADDRESS_SPACE_ERROR_RANGE;
     }
@@ -594,7 +594,7 @@ static enum micros_user_address_space_error release_page_frames(
 )
 {
     return map_ownership_error(
-        micros_frame_ownership_runtime_release_process_set(
+        frame_ownership_runtime_release_process_set(
             release->process,
             release->scratch->release_selection
         )
@@ -627,7 +627,7 @@ micros_user_address_space_release_page(
 {
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
-    const struct micros_kernel_address_space_report *kernel_report;
+    const struct kernel_address_space_report *kernel_report;
     const struct micros_process *resolved;
     struct micros_user_address_space_runtime_view runtime;
     struct micros_user_address_space_scratch_lease scratch;

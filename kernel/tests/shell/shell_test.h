@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_SHELL_TEST_H
-#define MICROS_KERNEL_SHELL_TEST_H
+#ifndef KERNEL_SHELL_TEST_H
+#define KERNEL_SHELL_TEST_H
 
 #include <stdbool.h>
 

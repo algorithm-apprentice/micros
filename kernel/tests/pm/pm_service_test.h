@@ -1,5 +1,5 @@
-#ifndef MICROS_KERNEL_PM_SERVICE_TEST_H
-#define MICROS_KERNEL_PM_SERVICE_TEST_H
+#ifndef KERNEL_PM_SERVICE_TEST_H
+#define KERNEL_PM_SERVICE_TEST_H
 
 #include "arch/riscv64/trap_context.h"
 #include "micros/kernel_objects.h"

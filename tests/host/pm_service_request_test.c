@@ -50,7 +50,7 @@ static micros_runtime_result_t copy_snapshot(
         || grant != 3
         || offset != 0
         || local_address == 0
-        || (length != PM_PROCESS_LIST_BUFFER_SIZE && length != MICROS_LOAD_INFO_SIZE)
+        || (length != PM_PROCESS_LIST_BUFFER_SIZE && length != LOAD_INFO_SIZE)
     ) {
         return MICROS_SYSCALL_ABI_ARGUMENT;
     }
@@ -290,10 +290,10 @@ static micros_runtime_result_t mock_pm_query_load(
 {
     (void)ctx;
     memset(info_out, 0, sizeof(*info_out));
-    info_out->version = MICROS_LOAD_INFO_VERSION;
-    info_out->size = MICROS_LOAD_INFO_SIZE;
-    info_out->fixed_scale = MICROS_LOAD_FIXED_SCALE;
-    info_out->history_capacity = MICROS_LOAD_HISTORY_SLOTS;
+    info_out->version = LOAD_INFO_VERSION;
+    info_out->size = LOAD_INFO_SIZE;
+    info_out->fixed_scale = LOAD_FIXED_SCALE;
+    info_out->history_capacity = LOAD_HISTORY_SLOTS;
     info_out->current_runnable = 2;
     info_out->sample_count = 7;
     info_out->avg_1m = 65536;
@@ -302,13 +302,13 @@ static micros_runtime_result_t mock_pm_query_load(
 }
 
 static micros_runtime_result_t mock_pm_system_snapshot(
-    void *ctx, struct micros_kernel_system_snapshot *out
+    void *ctx, struct kernel_system_snapshot *out
 )
 {
     (void)ctx;
     memset(out, 0, sizeof(*out));
-    out->version = MICROS_KERNEL_SYSTEM_SNAPSHOT_VERSION;
-    out->size = MICROS_KERNEL_SYSTEM_SNAPSHOT_SIZE;
+    out->version = KERNEL_SYSTEM_SNAPSHOT_VERSION;
+    out->size = KERNEL_SYSTEM_SNAPSHOT_SIZE;
     out->record_count = 1;
     out->records[0].endpoint = UINT32_C(0x00001001);
     out->records[0].privilege_profile = MICROS_PRIVILEGE_PROFILE_VM;
@@ -364,7 +364,7 @@ static bool test_load_info_and_system_process_list(void)
     request.reply_token = 55;
     pm_test_write_u32_le(&request.payload[0], PM_PROTOCOL_VERSION);
     pm_test_write_u32_le(&request.payload[8], 3);
-    pm_test_write_u32_le(&request.payload[12], MICROS_LOAD_INFO_SIZE);
+    pm_test_write_u32_le(&request.payload[12], LOAD_INFO_SIZE);
     EXPECT_TRUE(
         pm_service_serve_load_info(&context, &backend, &snapshot, &request, &reply)
             == PM_COORDINATOR_RESPONSE_REPLY
@@ -406,8 +406,8 @@ static bool test_load_info_and_system_process_list(void)
     );
     memcpy(&copied_load, snapshot.page, sizeof(copied_load));
     EXPECT_TRUE(
-        copied_load.version == MICROS_LOAD_INFO_VERSION
-        && copied_load.size == MICROS_LOAD_INFO_SIZE
+        copied_load.version == LOAD_INFO_VERSION
+        && copied_load.size == LOAD_INFO_SIZE
         && copied_load.online_harts == 4U
         && copied_load.runtime_features
             == (MICROS_RUNTIME_FEATURE_NET_IPV6 | MICROS_RUNTIME_FEATURE_NET_RAW_SOCKETS)
