@@ -88,18 +88,11 @@ tests/qemu/bootstrap_protocol.h
 tests/qemu/bootstrap_launcher_control.h
 ```
 
-The implementation's first structural gate records hashes from the reviewed
-base, not dynamically computed expected values from the current worktree.
-It must also preserve the complete current contents of
-`kernel/bootstrap_control.c` and `kernel/bootstrap_control_core.c`.
-
-The latter is a directly coupled cohesive exception: its 27 functions implement
-one bounded portable control-state lifecycle, have a longest body of 119 lines,
-own no target singleton, and already expose distinct preflight/commit
-boundaries. Moving that state machine is not required to separate the ten
-audited owners. Its bounded inline lookup in the existing private header is
-preserved explicitly; it is not permission to add bodies to new private
-headers.
+The portable control-state lifecycle and ABI command decoder live together in
+`kernel/boot/bootstrap_control_core.c` under
+[ADR-0266](../adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)
+(Phase S3d), preserving exact bounded preflight/commit boundaries and the
+existing bounded inline lookup in `kernel/boot/bootstrap_control_internal.h`.
 
 There is no change to:
 
@@ -150,16 +143,18 @@ validator does not call the kernel manifest implementation.
 
 ## Privileged preparation and runtime
 
+Under [ADR-0266](../adr/0266-parse-dont-validate-and-defensive-bloat-removal.md)
+(Phase S3d), the privileged bootstrap runtime, preparation, and syscall modules
+are consolidated by responsibility:
+
 | Final owner | Responsibility |
 | --- | --- |
-| `kernel/bootstrap_runtime.c` | Public prepare, controller publication, launch orchestration |
-| `kernel/bootstrap_runtime_state.c` | Sole target runtime context, existing state accessors, active-controller query, shared target primitives |
-| `kernel/bootstrap_preparation.c` | Configuration/policy preflight, ordered service preparation, held-thread preparation, VM/PM/TTY role binding |
-| `kernel/bootstrap_preparation_image.c` | Image/stack/manifest pages, exact verification, user-range transfer, service-table/configuration patch and readback |
-| `kernel/bootstrap_preparation_rollback.c` | Reverse record release, preparation unwind, reset and final baseline validation |
-| `kernel/bootstrap_runtime_validation.c` | Complete read-only target and prepared-VM validation |
-| `kernel/bootstrap_diagnostics.c` | Existing diagnostic strings, one-shot failure record/panic, deadline checking |
-| `kernel/bootstrap_runtime_internal.h` | Declarations-only context, preparation records and narrow cross-owner contracts |
+| `kernel/boot/bootstrap_runtime.c` | Public prepare, controller publication, launch orchestration, sole target runtime context, state accessors, active-controller query, 64-bit byte helpers, and complete read-only target/prepared-VM validation |
+| `kernel/boot/bootstrap_preparation.c` | Configuration/policy preflight, ordered service preparation, held-thread preparation, VM/PM/TTY role binding, reverse record release, preparation unwind, reset, and final baseline validation |
+| `kernel/boot/bootstrap_preparation_image.c` | Image/stack/manifest pages, exact verification, user-range transfer, service-table/configuration patch and readback |
+| `kernel/boot/bootstrap_reincarnate.c` | Post-seal recoverable core-service reincarnation |
+| `kernel/boot/bootstrap_diagnostics.c` | Existing diagnostic strings, one-shot failure record/panic, deadline checking |
+| `kernel/boot/bootstrap_runtime_internal.h` | Declarations-only context, preparation records and narrow cross-owner contracts |
 
 One private context consolidates only these currently separate mutable
 statics:
@@ -226,21 +221,18 @@ sets both existing phase fields, and emits at most one failure record.
 Deadline checks preserve the console check before the ordinary starting-service
 deadline check and preserve all current detail values.
 
-Move the existing public accessors/query to the state owner, the two public
-validators to the validation owner, and the three failure/deadline entry
-points to the diagnostic owner. No public declaration moves or changes.
+The existing public accessors/query and the two public validators live in
+`kernel/boot/bootstrap_runtime.c`, and the three failure/deadline entry points
+live in `kernel/boot/bootstrap_diagnostics.c`. No public declaration moves or
+changes.
 
 ## Captured bootstrap syscall ownership
 
 | Final owner | Responsibility |
 | --- | --- |
-| `kernel/bootstrap_syscall.c` | Retained public entry, argument/decode/authority/runtime preflight and command dispatch |
-| `kernel/bootstrap_syscall_common.c` | Existing result/error mapping, authority/role predicates and fatal boundary helpers |
-| `kernel/bootstrap_syscall_release.c` | Console-begin and service-release transactions |
-| `kernel/bootstrap_syscall_ready.c` | Token-bound readiness acknowledgment and captured completion |
-| `kernel/bootstrap_syscall_complete.c` | Launcher sealing and captured return selection |
-| `kernel/bootstrap_syscall_failure.c` | Launcher failure semantics, exact reason/detail validation and nonreturning report |
-| `kernel/bootstrap_syscall_internal.h` | Declarations-only handler/helper contract |
+| `kernel/boot/bootstrap_syscall.c` | Retained public entry, argument/decode/authority/runtime preflight, shared result/error/role/fatal helpers, `ACCEPT_READY`, `COMPLETE`, `FAIL` handlers, and command dispatch |
+| `kernel/boot/bootstrap_syscall_release.c` | Console-begin and service-release transactions |
+| `kernel/boot/bootstrap_syscall_internal.h` | Declarations-only contract shared between `bootstrap_syscall.c` and `bootstrap_syscall_release.c` |
 
 All transaction plans remain automatic. No new syscall state owner, command,
 register, permission bit, profile, or caller-selected authority is introduced.
@@ -550,21 +542,15 @@ MICROS_BOOTSTRAP_IMAGE_SOURCES
   kernel/bootstrap_image.c
 
 MICROS_BOOTSTRAP_RUNTIME_SOURCES
-  kernel/bootstrap_runtime.c
-  kernel/bootstrap_runtime_state.c
-  kernel/bootstrap_preparation.c
-  kernel/bootstrap_preparation_image.c
-  kernel/bootstrap_preparation_rollback.c
-  kernel/bootstrap_runtime_validation.c
-  kernel/bootstrap_diagnostics.c
+  kernel/boot/bootstrap_runtime.c
+  kernel/boot/bootstrap_preparation.c
+  kernel/boot/bootstrap_preparation_image.c
+  kernel/boot/bootstrap_reincarnate.c
+  kernel/boot/bootstrap_diagnostics.c
 
 MICROS_BOOTSTRAP_SYSCALL_SOURCES
-  kernel/bootstrap_syscall.c
-  kernel/bootstrap_syscall_common.c
-  kernel/bootstrap_syscall_release.c
-  kernel/bootstrap_syscall_ready.c
-  kernel/bootstrap_syscall_complete.c
-  kernel/bootstrap_syscall_failure.c
+  kernel/boot/bootstrap_syscall.c
+  kernel/boot/bootstrap_syscall_release.c
 
 MICROS_BOOT_FOUNDATION_SOURCES
   kernel/main.c
@@ -603,8 +589,9 @@ MICROS_FDT_HOST_TEST_SOURCES
   tests/host/fdt_memory_test.c
 ```
 
-Each contains the respective complete owner family above once. Unchanged
-portable control decoder/core sources stay explicitly linked as before.
+Each contains the respective complete owner family above once. The portable
+control core/decoder (`kernel/boot/bootstrap_control_core.c`) stays explicitly
+linked as before.
 Every current consumer expands only its required sets once:
 
 - `micros`: portable manifest, image, privileged runtime/syscall, boot entry;

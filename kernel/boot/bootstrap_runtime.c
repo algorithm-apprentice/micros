@@ -1,15 +1,235 @@
 #include "kernel/boot/bootstrap_runtime_internal.h"
+#include "lib/runtime/memory.h"
+#include "micros/work_observation.h"
+#include "tests/qemu/vm_validation_work.h"
 
 #include "arch/riscv64/interrupt.h"
+#include "arch/riscv64/platform.h"
 #include "kernel/endpoint/endpoint_internal.h"
 #include "kernel/ipc/ipc_runtime_internal.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
 #include "kernel/scheduler/scheduler_core_internal.h"
+#include "kernel/tty/tty_handoff_runtime.h"
+#include "kernel/vm/vm_handoff_runtime.h"
 #include "micros/bootstrap_memory.h"
+#include "micros/frame_ownership_runtime.h"
+#include "micros/grant_runtime.h"
 #include "micros/kernel_object_runtime.h"
+#include "micros/panic.h"
 #include "micros/platform_info.h"
 #include "micros/scheduler.h"
+#include "micros/user_address_space.h"
 #include "micros/user_execution.h"
+
+static struct bootstrap_runtime_context runtime_context;
+
+struct bootstrap_runtime_context *bootstrap_runtime_context(void)
+{
+    return &runtime_context;
+}
+
+void bootstrap_runtime_set_preparation_diagnostic(
+    struct bootstrap_runtime_context *runtime,
+    enum micros_bootstrap_diagnostic_reason reason,
+    uint32_t service_id,
+    micros_endpoint_t endpoint,
+    uint64_t detail
+)
+{
+    runtime->preparation_diagnostic.reason = reason;
+    runtime->preparation_diagnostic.service_id = service_id;
+    runtime->preparation_diagnostic.endpoint = endpoint;
+    runtime->preparation_diagnostic.detail = detail;
+}
+
+void bootstrap_runtime_clear_bytes(void *storage, size_t size)
+{
+    (void)micros_runtime_memset(storage, 0, size);
+}
+
+void bootstrap_runtime_copy_bytes(
+    void *destination,
+    const void *source,
+    size_t size
+)
+{
+    (void)micros_runtime_memcpy(destination, source, size);
+}
+
+bool bootstrap_runtime_bytes_equal(
+    const void *left,
+    const void *right,
+    size_t size
+)
+{
+    const unsigned char *a = left;
+    const unsigned char *b = right;
+    size_t i = 0U;
+
+#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline) \
+    && __has_builtin(__builtin_assume_aligned)
+    if ((((uintptr_t)a | (uintptr_t)b) & 7U) == 0U) {
+        while (size - i >= 8U) {
+            uint64_t wa;
+            uint64_t wb;
+
+            __builtin_memcpy_inline(
+                &wa, (const uint64_t *)__builtin_assume_aligned(a + i, 8U), 8U
+            );
+            __builtin_memcpy_inline(
+                &wb, (const uint64_t *)__builtin_assume_aligned(b + i, 8U), 8U
+            );
+            if (wa != wb) {
+                return false;
+            }
+            i += 8U;
+        }
+    }
+#endif
+    for (; i < size; ++i) {
+        if (a[i] != b[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+_Noreturn void bootstrap_runtime_panic_runtime(const char *reason)
+{
+    struct micros_hart *hart = micros_kernel_object_runtime_boot_hart();
+
+    MICROS_PANIC(hart == NULL ? 0U : hart->hardware_id, reason);
+}
+
+const struct micros_bootstrap_control_state *
+micros_bootstrap_runtime_state(void)
+{
+    return runtime_context.bootstrap_state.phase == MICROS_BOOTSTRAP_PHASE_UNINITIALIZED
+        ? NULL
+        : &runtime_context.bootstrap_state;
+}
+
+struct micros_bootstrap_control_state *
+micros_bootstrap_runtime_authoritative_state(void)
+{
+    return runtime_context.bootstrap_state.phase == MICROS_BOOTSTRAP_PHASE_UNINITIALIZED
+        ? NULL
+        : &runtime_context.bootstrap_state;
+}
+
+bool micros_bootstrap_runtime_is_active_controller(
+    struct micros_process_handle process
+)
+{
+    return (
+        runtime_context.bootstrap_state.phase == MICROS_BOOTSTRAP_PHASE_RUNNING
+        && runtime_context.bootstrap_state.controller_process.slot == process.slot
+        && runtime_context.bootstrap_state.controller_process.generation == process.generation
+    );
+}
+
+enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
+{
+#ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
+    MICROS_TEST_WORK_HIT("boot02-runtime", MICROS_WORK_OWNER_KERNEL_BOOT,
+                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+#endif
+    MICROS_VM01_WORK_HIT("vm01-bootstrap-runtime", MICROS_WORK_OWNER_KERNEL_BOOT,
+                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
+    struct micros_kernel_objects *objects =
+        micros_kernel_object_runtime_authoritative_registry();
+    struct micros_endpoint_registry *registry =
+        micros_ipc_runtime_authoritative_registry();
+    const struct micros_tty_handoff_runtime_state *tty =
+        micros_tty_handoff_runtime_state();
+    const struct bootstrap_runtime_context *runtime =
+        bootstrap_runtime_context();
+
+    if (
+        objects == NULL
+        || registry == NULL
+        || runtime->bootstrap_state.phase == MICROS_BOOTSTRAP_PHASE_UNINITIALIZED
+        || micros_bootstrap_control_validate(
+            &runtime->bootstrap_state, registry, objects
+        ) != MICROS_BOOTSTRAP_OK
+        || micros_frame_ownership_runtime_validate_metadata(objects)
+            != MICROS_FRAME_OWNERSHIP_OK
+        || micros_grant_runtime_validate() != MICROS_GRANT_OK
+        || (
+            runtime->bootstrap_state.plan.console_service_id == 0U
+                ? micros_tty_handoff_runtime_state() != NULL
+                : micros_tty_handoff_runtime_validate(
+                    &runtime->bootstrap_state, registry, objects
+                ) != MICROS_TTY_HANDOFF_OK
+        )
+    ) {
+        return MICROS_BOOTSTRAP_ERROR_INVARIANT;
+    }
+    if (
+        runtime->bootstrap_state.plan.console_service_id != 0U
+        && (
+            tty == NULL
+            || (
+                tty->handoff.console_phase == MICROS_TTY_CONSOLE_EARLY
+                    ? !uart_console_begin_preflight()
+                    : !uart_console_handoff_is_active()
+            )
+        )
+    ) {
+        return MICROS_BOOTSTRAP_ERROR_INVARIANT;
+    }
+    for (size_t index = 0U; index < runtime->bootstrap_state.entry_count; ++index) {
+        struct micros_user_context context;
+
+        if (
+            micros_user_address_space_validate(
+                runtime->bootstrap_state.bindings[index].process
+            ) != MICROS_USER_ADDRESS_SPACE_OK
+            || micros_user_execution_inspect(
+                runtime->bootstrap_state.bindings[index].thread, &context
+            ) != MICROS_USER_EXECUTION_OK
+            || micros_user_execution_validate_context(
+                runtime->bootstrap_state.bindings[index].thread, &context
+            ) != MICROS_USER_EXECUTION_OK
+        ) {
+            return MICROS_BOOTSTRAP_ERROR_INVARIANT;
+        }
+    }
+    return MICROS_BOOTSTRAP_OK;
+}
+
+enum micros_bootstrap_error
+micros_bootstrap_runtime_validate_vm_prepared(void)
+{
+    const struct micros_vm_handoff_state *handoff =
+        micros_vm_handoff_runtime_state();
+    struct micros_kernel_objects *objects =
+        micros_kernel_object_runtime_authoritative_registry();
+    struct micros_endpoint_registry *registry =
+        micros_ipc_runtime_authoritative_registry();
+    const struct bootstrap_runtime_context *runtime =
+        bootstrap_runtime_context();
+
+    if (
+        handoff == NULL
+        || handoff->phase != MICROS_VM_HANDOFF_PHASE_PREPARED
+        || objects == NULL
+        || registry == NULL
+        || micros_vm_handoff_runtime_validate(
+            &runtime->bootstrap_state, registry, objects
+        ) != MICROS_VM_HANDOFF_OK
+        || micros_vm_snapshot_validate_current(
+            &runtime->bootstrap_state.manifest,
+            runtime->bootstrap_state.bindings,
+            runtime->bootstrap_state.entry_count,
+            handoff->boot_info_address,
+            &handoff->summary
+        ) != MICROS_BOOTSTRAP_OK
+    ) {
+        return MICROS_BOOTSTRAP_ERROR_INVARIANT;
+    }
+    return MICROS_BOOTSTRAP_OK;
+}
 
 static struct micros_bootstrap_manifest platform_bound_manifest;
 static struct micros_bootstrap_expected_service

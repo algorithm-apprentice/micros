@@ -22,10 +22,28 @@ static void clear_bytes(void *storage, size_t size)
 static bool bytes_are_zero(const void *storage, size_t size)
 {
     const unsigned char *bytes = storage;
-    size_t index;
+    size_t i = 0U;
 
-    for (index = 0; index < size; ++index) {
-        if (bytes[index] != 0) {
+#if defined(__has_builtin) && __has_builtin(__builtin_memcpy_inline) \
+    && __has_builtin(__builtin_assume_aligned)
+    if (((uintptr_t)bytes & 7U) == 0U) {
+        while (size - i >= 8U) {
+            uint64_t word;
+
+            __builtin_memcpy_inline(
+                &word,
+                (const uint64_t *)__builtin_assume_aligned(bytes + i, 8U),
+                8U
+            );
+            if (word != 0U) {
+                return false;
+            }
+            i += 8U;
+        }
+    }
+#endif
+    for (; i < size; ++i) {
+        if (bytes[i] != 0U) {
             return false;
         }
     }
@@ -432,7 +450,7 @@ enum micros_bootstrap_error micros_bootstrap_control_select_sealed_service(
         || selected.runtime->state != MICROS_BOOTSTRAP_SERVICE_READY) {
         return MICROS_BOOTSTRAP_ERROR_INVARIANT;
     }
-    *selection = selected;
+    copy_bytes(selection, &selected, sizeof(*selection));
     return MICROS_BOOTSTRAP_OK;
 }
 
@@ -1330,4 +1348,104 @@ void micros_bootstrap_control_commit_complete_prevalidated(
         );
     }
     clear_bytes(plan, sizeof(*plan));
+}
+
+/* ---- Syscall ABI decoding & failure-detail validation ---- */
+
+static bool value_fits_u32(uint64_t value)
+{
+    return value <= UINT32_MAX;
+}
+
+enum micros_syscall_abi_result micros_bootstrap_control_decode(
+    const struct micros_syscall_arguments *arguments,
+    struct micros_bootstrap_control_request *request
+)
+{
+    struct micros_bootstrap_control_request candidate;
+
+    if (
+        arguments == NULL
+        || request == NULL
+        || arguments->a7 != MICROS_SYSCALL_ABI_BOOTSTRAP_CONTROL
+        || arguments->a5 != 0U
+        || arguments->a6 != 0U
+        || !value_fits_u32(arguments->a0)
+        || !value_fits_u32(arguments->a1)
+        || !value_fits_u32(arguments->a2)
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    clear_bytes(&candidate, sizeof(candidate));
+    candidate.command = (enum micros_bootstrap_command)(uint32_t)arguments->a0;
+    candidate.service_id = (uint32_t)arguments->a1;
+    candidate.endpoint = (micros_endpoint_t)arguments->a2;
+    switch (candidate.command) {
+    case MICROS_BOOTSTRAP_COMMAND_RELEASE:
+        if (arguments->a2 != 0U || arguments->a3 != 0U || arguments->a4 != 0U) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        break;
+    case MICROS_BOOTSTRAP_COMMAND_ACCEPT_READY:
+        if (arguments->a4 != 0U) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate.reply_token = arguments->a3;
+        break;
+    case MICROS_BOOTSTRAP_COMMAND_FAIL:
+        if (!value_fits_u32(arguments->a3) || !value_fits_u32(arguments->a4)) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        candidate.failure_reason =
+            (enum micros_bootstrap_failure_reason)(uint32_t)arguments->a3;
+        candidate.failure_detail = (uint32_t)arguments->a4;
+        break;
+    case MICROS_BOOTSTRAP_COMMAND_COMPLETE:
+        if (
+            arguments->a1 != 0U
+            || arguments->a2 != 0U
+            || arguments->a3 != 0U
+            || arguments->a4 != 0U
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        break;
+    case MICROS_BOOTSTRAP_COMMAND_CONSOLE_BEGIN:
+        if (
+            arguments->a1 != MICROS_TTY_SERVICE_ID
+            || arguments->a2 != 0U
+            || arguments->a3 != 0U
+            || arguments->a4 != 0U
+        ) {
+            return MICROS_SYSCALL_ABI_ARGUMENT;
+        }
+        break;
+    default:
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    copy_bytes(request, &candidate, sizeof(*request));
+    return MICROS_SYSCALL_ABI_OK;
+}
+
+enum micros_syscall_abi_result
+micros_bootstrap_control_validate_failure_detail(
+    const struct micros_bootstrap_control_request *request
+)
+{
+    if (
+        request == NULL
+        || request->command != MICROS_BOOTSTRAP_COMMAND_FAIL
+        || request->failure_reason < MICROS_BOOTSTRAP_FAILURE_READY_MALFORMED
+        || request->failure_reason > MICROS_BOOTSTRAP_FAILURE_CONSOLE_PROTOCOL
+    ) {
+        return MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    if (request->failure_reason == MICROS_BOOTSTRAP_FAILURE_READY_MALFORMED) {
+        return request->failure_detail >= 1U && request->failure_detail <= 9U
+            ? MICROS_SYSCALL_ABI_OK
+            : MICROS_SYSCALL_ABI_ARGUMENT;
+    }
+    return request->failure_detail == 0U
+        ? MICROS_SYSCALL_ABI_OK
+        : MICROS_SYSCALL_ABI_ARGUMENT;
 }

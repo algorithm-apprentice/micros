@@ -105,7 +105,6 @@ add_executable(
 add_executable(
     bootstrap_control_test
     lib/runtime/memory.c
-    kernel/boot/bootstrap_control.c
     kernel/boot/bootstrap_control_core.c
     ${MICROS_BOOTSTRAP_IMAGE_SOURCES}
     ${MICROS_BOOTSTRAP_MANIFEST_SOURCES}
