@@ -16,7 +16,7 @@
 
 #define EXPECT_ADDRESS_ERROR(expected, expression)                                                 \
     do {                                                                                           \
-        enum micros_user_address_space_error actual = (expression);                                \
+        enum user_address_space_error actual = (expression);                                \
         if (actual != (expected)) {                                                                \
             fprintf(stderr, "%s:%d: expected %d got %d\n", __FILE__, __LINE__, (int)(expected),    \
                     (int)actual);                                                                  \
@@ -27,9 +27,9 @@
 struct vm_plan_fixture {
     struct micros_process_handle process;
     uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
-    struct micros_user_address_space_vm_mapping mappings[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
-    struct micros_user_address_space_vm_table_plan plan;
-    struct micros_user_address_space_vm_table_plan sentinel;
+    struct user_address_space_vm_mapping mappings[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    struct user_address_space_vm_table_plan plan;
+    struct user_address_space_vm_table_plan sentinel;
 };
 
 static bool bytes_equal(const void *left, const void *right, size_t size) {
@@ -75,7 +75,7 @@ static void initialize_vm_plan_fixture(struct vm_plan_fixture *fixture) {
                                SV39_PERMISSION_USER;
     }
     fixture->mappings[MICROS_APPLICATION_IMAGE_PAGE_MAX] =
-        (struct micros_user_address_space_vm_mapping){
+        (struct user_address_space_vm_mapping){
             .virtual_address = MICROS_APPLICATION_STACK_BASE,
             .physical_address = UINT64_C(0x00400000),
             .permissions = SV39_PERMISSION_READ | SV39_PERMISSION_WRITE |
@@ -84,7 +84,7 @@ static void initialize_vm_plan_fixture(struct vm_plan_fixture *fixture) {
 }
 
 static bool plan_metadata_is_exact(const struct vm_plan_fixture *fixture) {
-    const struct micros_user_address_space_vm_table_plan *plan = &fixture->plan;
+    const struct user_address_space_vm_table_plan *plan = &fixture->plan;
 
     EXPECT_TRUE(plan->process.slot == fixture->process.slot &&
                 plan->process.generation == fixture->process.generation &&
@@ -95,32 +95,32 @@ static bool plan_metadata_is_exact(const struct vm_plan_fixture *fixture) {
 }
 
 static bool table_links_are_exact(const struct vm_plan_fixture *fixture) {
-    const struct micros_user_address_space_vm_table_plan *plan = &fixture->plan;
+    const struct user_address_space_vm_table_plan *plan = &fixture->plan;
     struct sv39_decoded_pte decoded;
 
     EXPECT_TRUE(sv39_decode_pte(plan->root_pte, &decoded) == SV39_OK &&
                 decoded.kind == SV39_PTE_TABLE &&
                 decoded.physical_address ==
-                    fixture->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE] &&
+                    fixture->table_frames[USER_ADDRESS_SPACE_VM_TABLE_LEVEL_ONE] &&
                 sv39_decode_pte(plan->image_middle_pte, &decoded) == SV39_OK &&
                 decoded.kind == SV39_PTE_TABLE &&
                 decoded.physical_address ==
-                    fixture->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_IMAGE] &&
+                    fixture->table_frames[USER_ADDRESS_SPACE_VM_TABLE_IMAGE] &&
                 sv39_decode_pte(plan->stack_middle_pte, &decoded) == SV39_OK &&
                 decoded.kind == SV39_PTE_TABLE &&
                 decoded.physical_address ==
-                    fixture->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_STACK]);
+                    fixture->table_frames[USER_ADDRESS_SPACE_VM_TABLE_STACK]);
     return true;
 }
 
 static bool leaf_plans_are_exact(const struct vm_plan_fixture *fixture) {
-    const struct micros_user_address_space_vm_table_plan *plan = &fixture->plan;
+    const struct user_address_space_vm_table_plan *plan = &fixture->plan;
     struct sv39_decoded_pte decoded;
 
-    EXPECT_TRUE(plan->leaves[0].table_role == MICROS_USER_ADDRESS_SPACE_VM_TABLE_IMAGE &&
+    EXPECT_TRUE(plan->leaves[0].table_role == USER_ADDRESS_SPACE_VM_TABLE_IMAGE &&
                 plan->leaves[0].leaf_index == 0 &&
                 plan->leaves[MICROS_APPLICATION_RESIDENT_PAGE_MAX - 1].table_role ==
-                    MICROS_USER_ADDRESS_SPACE_VM_TABLE_STACK &&
+                    USER_ADDRESS_SPACE_VM_TABLE_STACK &&
                 plan->leaves[MICROS_APPLICATION_RESIDENT_PAGE_MAX - 1].leaf_index == 511 &&
                 sv39_decode_pte(plan->leaves[MICROS_APPLICATION_RESIDENT_PAGE_MAX - 1].pte,
                                        &decoded) == SV39_OK &&
@@ -132,8 +132,8 @@ static bool leaf_plans_are_exact(const struct vm_plan_fixture *fixture) {
 }
 
 static bool valid_vm_table_plan_is_exact(struct vm_plan_fixture *fixture) {
-    EXPECT_ADDRESS_ERROR(MICROS_USER_ADDRESS_SPACE_OK,
-                         micros_user_address_space_prepare_vm_table_plan(
+    EXPECT_ADDRESS_ERROR(USER_ADDRESS_SPACE_OK,
+                         user_address_space_prepare_vm_table_plan(
                              fixture->process, fixture->table_frames, fixture->mappings,
                              MICROS_APPLICATION_RESIDENT_PAGE_MAX, &fixture->plan));
     EXPECT_TRUE(plan_metadata_is_exact(fixture) && table_links_are_exact(fixture) &&
@@ -144,8 +144,8 @@ static bool valid_vm_table_plan_is_exact(struct vm_plan_fixture *fixture) {
 
 static bool permission_failure_preserves_output(struct vm_plan_fixture *fixture) {
     fixture->mappings[1].permissions = fixture->mappings[0].permissions;
-    EXPECT_ADDRESS_ERROR(MICROS_USER_ADDRESS_SPACE_ERROR_PERMISSION,
-                         micros_user_address_space_prepare_vm_table_plan(
+    EXPECT_ADDRESS_ERROR(USER_ADDRESS_SPACE_ERROR_PERMISSION,
+                         user_address_space_prepare_vm_table_plan(
                              fixture->process, fixture->table_frames, fixture->mappings,
                              MICROS_APPLICATION_RESIDENT_PAGE_MAX, &fixture->plan));
     EXPECT_TRUE(bytes_equal(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)));
@@ -155,8 +155,8 @@ static bool permission_failure_preserves_output(struct vm_plan_fixture *fixture)
 
 static bool table_alias_is_rejected_without_output_change(struct vm_plan_fixture *fixture) {
     fixture->mappings[2].physical_address = fixture->table_frames[0];
-    EXPECT_ADDRESS_ERROR(MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
-                         micros_user_address_space_prepare_vm_table_plan(
+    EXPECT_ADDRESS_ERROR(USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+                         user_address_space_prepare_vm_table_plan(
                              fixture->process, fixture->table_frames, fixture->mappings,
                              MICROS_APPLICATION_RESIDENT_PAGE_MAX, &fixture->plan));
     EXPECT_TRUE(bytes_equal(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)));
@@ -168,29 +168,29 @@ static bool duplicate_checks_preserve_first_error(struct vm_plan_fixture *fixtur
     EXPECT_TRUE(valid_vm_table_plan_is_exact(fixture));
     fixture->mappings[1].permissions = SV39_PERMISSION_USER | SV39_PERMISSION_WRITE;
     fixture->mappings[15].physical_address = fixture->mappings[14].physical_address;
-    EXPECT_ADDRESS_ERROR(MICROS_USER_ADDRESS_SPACE_ERROR_PERMISSION,
-                         micros_user_address_space_prepare_vm_table_plan(
+    EXPECT_ADDRESS_ERROR(USER_ADDRESS_SPACE_ERROR_PERMISSION,
+                         user_address_space_prepare_vm_table_plan(
                              fixture->process, fixture->table_frames, fixture->mappings,
                              MICROS_APPLICATION_RESIDENT_PAGE_MAX, &fixture->plan));
     EXPECT_TRUE(bytes_equal(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)));
     fixture->mappings[1].permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ;
     fixture->mappings[2].physical_address = fixture->mappings[0].physical_address;
     fixture->mappings[3].physical_address |= 1;
-    EXPECT_ADDRESS_ERROR(MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
-                         micros_user_address_space_prepare_vm_table_plan(
+    EXPECT_ADDRESS_ERROR(USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+                         user_address_space_prepare_vm_table_plan(
                              fixture->process, fixture->table_frames, fixture->mappings,
                              MICROS_APPLICATION_RESIDENT_PAGE_MAX, &fixture->plan));
     EXPECT_TRUE(bytes_equal(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)));
     fixture->table_frames[1] = fixture->table_frames[0];
     fixture->table_frames[2] |= 1;
-    EXPECT_ADDRESS_ERROR(MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
-                         micros_user_address_space_prepare_vm_table_plan(
+    EXPECT_ADDRESS_ERROR(USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+                         user_address_space_prepare_vm_table_plan(
                              fixture->process, fixture->table_frames, fixture->mappings,
                              MICROS_APPLICATION_RESIDENT_PAGE_MAX, &fixture->plan));
     EXPECT_TRUE(bytes_equal(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)));
     fixture->table_frames[0] |= 1;
-    EXPECT_ADDRESS_ERROR(MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT,
-                         micros_user_address_space_prepare_vm_table_plan(
+    EXPECT_ADDRESS_ERROR(USER_ADDRESS_SPACE_ERROR_ARGUMENT,
+                         user_address_space_prepare_vm_table_plan(
                              fixture->process, fixture->table_frames, fixture->mappings,
                              MICROS_APPLICATION_RESIDENT_PAGE_MAX, &fixture->plan));
     EXPECT_TRUE(bytes_equal(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)));
@@ -199,22 +199,22 @@ static bool duplicate_checks_preserve_first_error(struct vm_plan_fixture *fixtur
 
 static bool busy_key_storage_preserves_output(struct vm_plan_fixture *fixture) {
     struct vm_key_view keys;
-    enum micros_user_address_space_error error;
+    enum user_address_space_error error;
 
     initialize_vm_plan_fixture(fixture);
     EXPECT_TRUE(valid_vm_table_plan_is_exact(fixture));
     EXPECT_TRUE(vm_keys_begin64(&keys));
-    error = micros_user_address_space_prepare_vm_table_plan(
+    error = user_address_space_prepare_vm_table_plan(
         fixture->process, fixture->table_frames, fixture->mappings,
         MICROS_APPLICATION_RESIDENT_PAGE_MAX, &fixture->plan);
     EXPECT_TRUE(vm_keys_end(&keys));
-    EXPECT_TRUE(error == MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT);
+    EXPECT_TRUE(error == USER_ADDRESS_SPACE_ERROR_INVARIANT);
     EXPECT_TRUE(bytes_equal(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)));
     EXPECT_TRUE(valid_vm_table_plan_is_exact(fixture));
     return true;
 }
 
-bool micros_user_address_space_vm_plan_test_run(void) {
+bool user_address_space_vm_plan_test_run(void) {
     struct vm_plan_fixture fixture;
 
     initialize_vm_plan_fixture(&fixture);

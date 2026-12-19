@@ -116,19 +116,19 @@ struct grant_syscall_script {
 struct grant_syscall_test_fixture {
     struct micros_process_handle processes[GRANT_SYSCALL_PROCESS_COUNT];
     struct micros_thread_handle threads[GRANT_SYSCALL_PROCESS_COUNT];
-    micros_endpoint_t endpoints[GRANT_SYSCALL_PROCESS_COUNT];
+    endpoint_t endpoints[GRANT_SYSCALL_PROCESS_COUNT];
     bool thread_live[GRANT_SYSCALL_PROCESS_COUNT];
     bool address_space_live[GRANT_SYSCALL_PROCESS_COUNT];
     uint64_t user_physical[GRANT_SYSCALL_PROCESS_COUNT][GRANT_SYSCALL_PAGE_COUNT];
     struct grant_syscall_script scripts[GRANT_SYSCALL_PROCESS_COUNT];
     struct micros_endpoint_registry *endpoint_registry;
     struct micros_grant_registry *grant_registry;
-    micros_grant_t read_grant;
-    micros_grant_t write_grant;
-    micros_grant_t remote_read_only_grant;
-    micros_grant_t unmapped_grant;
-    micros_grant_t stale_grant;
-    micros_endpoint_t old_grantor_endpoint;
+    grant_t read_grant;
+    grant_t write_grant;
+    grant_t remote_read_only_grant;
+    grant_t unmapped_grant;
+    grant_t stale_grant;
+    endpoint_t old_grantor_endpoint;
     enum grant_syscall_control_action control_action;
     size_t control_next_actor;
     enum grant_syscall_command control_next_command;

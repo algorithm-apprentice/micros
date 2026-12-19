@@ -362,17 +362,17 @@ static bool vfs_test_uart_is_physically_drained(void)
 
 _Noreturn void vfs_service_test_launch(void)
 {
-    micros_bootstrap_runtime_launch(&runtime_config);
+    bootstrap_runtime_launch(&runtime_config);
 }
 
 struct vfs_test_terminal_state {
-    const struct micros_bootstrap_control_state *bootstrap;
+    const struct bootstrap_control_state *bootstrap;
     const struct vm_handoff_state *vm;
     const struct micros_tty_handoff_runtime_state *tty;
     const struct micros_endpoint_registry *registry;
     const struct micros_grant_registry *grants;
     const struct micros_kernel_objects *objects;
-    const struct micros_bootstrap_binding *application;
+    const struct bootstrap_binding *application;
     struct micros_thread_handle current;
 };
 
@@ -385,8 +385,8 @@ static bool vfs_test_match_report_trap(
     state->bootstrap = micros_bootstrap_runtime_state();
     state->vm = vm_handoff_runtime_state();
     state->tty = micros_tty_handoff_runtime_state();
-    state->registry = micros_ipc_runtime_registry();
-    state->grants = micros_grant_runtime_registry();
+    state->registry = ipc_runtime_registry();
+    state->grants = grant_runtime_registry();
     state->objects = kernel_object_runtime_registry();
     return (
         hart != NULL
@@ -402,7 +402,7 @@ static bool vfs_test_authenticate_reporter(
     struct vfs_test_terminal_state *state
 )
 {
-    state->application = micros_bootstrap_control_find_binding(
+    state->application = bootstrap_control_find_binding(
         state->bootstrap,
         MICROS_VFS_TEST_APPLICATION_SERVICE_ID
     );
@@ -455,7 +455,7 @@ static bool vfs_test_terminal_state_is_valid(
         && state->grants != NULL
         && state->bootstrap->entry_count
             == MICROS_VFS_TEST_SERVICE_COUNT
-        && state->bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED
+        && state->bootstrap->phase == BOOTSTRAP_PHASE_SEALED
         && state->vm->phase == VM_HANDOFF_PHASE_HANDED_OFF
         && state->tty->handoff.console_phase == TTY_CONSOLE_OWNED
         && state->tty->handoff.route_phase == TTY_ROUTE_IDLE
@@ -466,7 +466,7 @@ static bool vfs_test_terminal_state_is_valid(
         && riscv_external_interrupt_is_enabled()
         && plic_validate(PLIC_ENABLED)
         && state->grants->active_count == 0
-        && micros_bootstrap_runtime_validate() == MICROS_BOOTSTRAP_OK
+        && bootstrap_runtime_validate() == BOOTSTRAP_OK
         && vm_handoff_runtime_validate(
             state->bootstrap,
             state->registry,
@@ -477,16 +477,16 @@ static bool vfs_test_terminal_state_is_valid(
             state->registry,
             state->objects
         ) == TTY_HANDOFF_OK
-        && micros_user_address_space_validate_tty_uart_mapping(
+        && user_address_space_validate_tty_uart_mapping(
             state->tty->process,
             state->tty->root_physical_address
-        ) == MICROS_USER_ADDRESS_SPACE_OK
-        && micros_grant_runtime_validate() == MICROS_GRANT_OK
+        ) == USER_ADDRESS_SPACE_OK
+        && grant_runtime_validate() == GRANT_OK
     );
 }
 
 static bool vfs_test_all_services_are_ready(
-    const struct micros_bootstrap_control_state *bootstrap
+    const struct bootstrap_control_state *bootstrap
 )
 {
     size_t index;
@@ -494,7 +494,7 @@ static bool vfs_test_all_services_are_ready(
     for (index = 0; index < bootstrap->entry_count; ++index) {
         if (
             bootstrap->transitions.entries[index].state
-                != MICROS_BOOTSTRAP_SERVICE_READY
+                != BOOTSTRAP_SERVICE_READY
         ) {
             return false;
         }

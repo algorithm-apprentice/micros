@@ -24,11 +24,11 @@
 struct grant_syscall_execution {
     struct micros_grant_registry *grant_registry;
     struct micros_endpoint_registry *endpoint_registry;
-    struct micros_grant_create_plan create_plan;
-    struct micros_grant_syscall_request request;
+    struct grant_create_plan create_plan;
+    struct grant_syscall_request request;
     struct tty_device_authority device_authority;
-    micros_grant_t created;
-    enum micros_syscall_abi_result decode_result;
+    grant_t created;
+    enum syscall_abi_result decode_result;
     enum micros_grant_error error;
     enum tty_device_authority_status device_status;
     uint64_t abi_result;
@@ -54,7 +54,7 @@ static void grant_syscall_create_request(
     struct grant_syscall_execution *work
 )
 {
-    work->error = micros_grant_prepare_create(
+    work->error = grant_prepare_create(
         work->grant_registry,
         work->endpoint_registry,
         context->objects,
@@ -65,7 +65,7 @@ static void grant_syscall_create_request(
         work->request.permissions,
         &work->create_plan
     );
-    if (work->error != MICROS_GRANT_OK) {
+    if (work->error != GRANT_OK) {
         return;
     }
     work->device_status =
@@ -92,10 +92,10 @@ static void grant_syscall_create_request(
             work->request.length
         )
     ) {
-        work->error = MICROS_GRANT_ERROR_FAULT;
+        work->error = GRANT_ERROR_FAULT;
         return;
     }
-    micros_grant_commit_create_prevalidated(
+    grant_commit_create_prevalidated(
         work->grant_registry,
         &work->create_plan,
         &work->created
@@ -110,12 +110,12 @@ static void grant_syscall_execute_request(
 )
 {
     switch (work->request.operation) {
-    case MICROS_SYSCALL_ABI_GRANT_CREATE:
+    case SYSCALL_ABI_GRANT_CREATE:
         smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
         grant_syscall_create_request(hart, frame, context, work);
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         break;
-    case MICROS_SYSCALL_ABI_GRANT_REVOKE:
+    case SYSCALL_ABI_GRANT_REVOKE:
         smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
         work->error = micros_grant_revoke(
             work->grant_registry,
@@ -126,7 +126,7 @@ static void grant_syscall_execute_request(
         );
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         break;
-    case MICROS_SYSCALL_ABI_GRANT_COPY_FROM:
+    case SYSCALL_ABI_GRANT_COPY_FROM:
         work->error = micros_grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
@@ -139,7 +139,7 @@ static void grant_syscall_execute_request(
             work->request.length
         );
         break;
-    case MICROS_SYSCALL_ABI_GRANT_COPY_TO:
+    case SYSCALL_ABI_GRANT_COPY_TO:
         work->error = micros_grant_copy_to(
             work->grant_registry,
             work->endpoint_registry,
@@ -152,8 +152,8 @@ static void grant_syscall_execute_request(
             work->request.length
         );
         break;
-    case MICROS_SYSCALL_ABI_GRANT_VALIDATE:
-        work->error = micros_grant_validate_range(
+    case SYSCALL_ABI_GRANT_VALIDATE:
+        work->error = grant_validate_range(
             work->grant_registry,
             work->endpoint_registry,
             context->objects,
@@ -171,42 +171,42 @@ static void grant_syscall_execute_request(
 }
 
 enum micros_syscall_return
-micros_grant_handle_captured_user_ecall(
+grant_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
-    const struct micros_syscall_arguments *arguments
+    const struct syscall_arguments *arguments
 )
 {
     struct grant_syscall_execution work;
-    work.created = MICROS_GRANT_NONE;
+    work.created = GRANT_NONE;
 
-    work.grant_registry = micros_grant_runtime_authoritative_registry();
-    work.endpoint_registry = micros_ipc_runtime_authoritative_registry();
+    work.grant_registry = grant_runtime_authoritative_registry();
+    work.endpoint_registry = ipc_runtime_authoritative_registry();
     if (work.grant_registry == NULL || work.endpoint_registry == NULL) {
         panic_grant_syscall(hart, frame, "grant-runtime-invariant");
     }
-    work.decode_result = micros_grant_syscall_decode(
+    work.decode_result = grant_syscall_decode(
         arguments,
         &work.request
     );
-    if (work.decode_result != MICROS_SYSCALL_ABI_OK) {
+    if (work.decode_result != SYSCALL_ABI_OK) {
         frame->a0 = (uint64_t)(int64_t)work.decode_result;
-        return MICROS_SYSCALL_RETURN_NORMAL;
+        return SYSCALL_RETURN_NORMAL;
     }
     grant_syscall_execute_request(hart, frame, context, &work);
-    if (work.error == MICROS_GRANT_OK) {
+    if (work.error == GRANT_OK) {
         frame->a0 = work.request.operation
-                == MICROS_SYSCALL_ABI_GRANT_CREATE
+                == SYSCALL_ABI_GRANT_CREATE
             ? work.created
             : 0;
-        return MICROS_SYSCALL_RETURN_NORMAL;
+        return SYSCALL_RETURN_NORMAL;
     }
-    if (!micros_grant_abi_map_error(work.error, &work.abi_result)) {
+    if (!grant_abi_map_error(work.error, &work.abi_result)) {
         panic_grant_syscall(hart, frame, "grant-portable-invariant");
     }
     frame->a0 = work.abi_result;
-    return MICROS_SYSCALL_RETURN_NORMAL;
+    return SYSCALL_RETURN_NORMAL;
 }
 
 static bool grant_bkl_free_caller_ready(
@@ -218,7 +218,7 @@ static bool grant_bkl_free_caller_ready(
     const struct micros_thread *thread;
     const struct micros_process *process;
 
-    if (cur.generation == 0U || cur.slot >= MICROS_THREAD_CAPACITY) {
+    if (cur.generation == 0U || cur.slot >= THREAD_CAPACITY) {
         return false;
     }
     thread = &objects->threads[cur.slot];
@@ -229,7 +229,7 @@ static bool grant_bkl_free_caller_ready(
         || thread->signal_frame_pending
         || smp_thread_is_quiesced(cur)
         || thread->owner.generation == 0U
-        || thread->owner.slot >= MICROS_PROCESS_CAPACITY
+        || thread->owner.slot >= PROCESS_CAPACITY
         || smp_process_is_quiesced(thread->owner)
     ) {
         return false;
@@ -253,12 +253,12 @@ static __attribute__((noinline)) bool grant_bkl_free_create_or_revoke(
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle cur,
     struct micros_process_handle process,
-    const struct micros_grant_syscall_request *request,
-    micros_grant_t *created_out,
+    const struct grant_syscall_request *request,
+    grant_t *created_out,
     enum micros_grant_error *error_out
 )
 {
-    struct micros_grant_create_plan create_plan;
+    struct grant_create_plan create_plan;
     struct tty_device_authority device_authority;
     enum tty_device_authority_status device_status;
     enum micros_grant_error err;
@@ -268,8 +268,8 @@ static __attribute__((noinline)) bool grant_bkl_free_create_or_revoke(
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         return false;
     }
-    if (request->operation == MICROS_SYSCALL_ABI_GRANT_CREATE) {
-        err = micros_grant_prepare_create(
+    if (request->operation == SYSCALL_ABI_GRANT_CREATE) {
+        err = grant_prepare_create(
             grant_registry,
             endpoint_registry,
             objects,
@@ -280,7 +280,7 @@ static __attribute__((noinline)) bool grant_bkl_free_create_or_revoke(
             request->permissions,
             &create_plan
         );
-        if (err == MICROS_GRANT_OK) {
+        if (err == GRANT_OK) {
             device_status = tty_handoff_runtime_inspect_device_binding(
                 objects, &device_authority
             );
@@ -297,9 +297,9 @@ static __attribute__((noinline)) bool grant_bkl_free_create_or_revoke(
                     request->length
                 )
             ) {
-                err = MICROS_GRANT_ERROR_FAULT;
+                err = GRANT_ERROR_FAULT;
             } else {
-                micros_grant_commit_create_prevalidated(
+                grant_commit_create_prevalidated(
                     grant_registry, &create_plan, created_out
                 );
             }
@@ -310,31 +310,31 @@ static __attribute__((noinline)) bool grant_bkl_free_create_or_revoke(
         );
     }
     smp_domain_lock_release(LOCK_DOMAIN_GRANT);
-    if (err == MICROS_GRANT_ERROR_INVARIANT) {
+    if (err == GRANT_ERROR_INVARIANT) {
         return false;
     }
     *error_out = err;
     return true;
 }
 
-bool micros_grant_try_bkl_free_ecall(
+bool grant_try_bkl_free_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap;
+    const struct bootstrap_control_state *bootstrap;
     const struct vm_handoff_state *vm;
     const struct micros_frame_ownership *ledger;
     const struct micros_kernel_objects *objects;
     struct micros_grant_registry *grant_registry;
     const struct micros_endpoint_registry *endpoint_registry;
-    struct micros_syscall_arguments arguments;
-    struct micros_grant_syscall_request request;
+    struct syscall_arguments arguments;
+    struct grant_syscall_request request;
     struct micros_thread_handle cur;
     struct micros_process_handle process = {0, 0};
-    enum micros_syscall_abi_result decode_result;
-    enum micros_grant_error err = MICROS_GRANT_OK;
-    micros_grant_t created = MICROS_GRANT_NONE;
+    enum syscall_abi_result decode_result;
+    enum micros_grant_error err = GRANT_OK;
+    grant_t created = GRANT_NONE;
     uint64_t abi_result = 0U;
 
     if (
@@ -342,11 +342,11 @@ bool micros_grant_try_bkl_free_ecall(
         || hart == NULL
         || frame == NULL
         || (
-            frame->a7 != MICROS_SYSCALL_ABI_GRANT_CREATE
-            && frame->a7 != MICROS_SYSCALL_ABI_GRANT_REVOKE
-            && frame->a7 != MICROS_SYSCALL_ABI_GRANT_COPY_FROM
-            && frame->a7 != MICROS_SYSCALL_ABI_GRANT_COPY_TO
-            && frame->a7 != MICROS_SYSCALL_ABI_GRANT_VALIDATE
+            frame->a7 != SYSCALL_ABI_GRANT_CREATE
+            && frame->a7 != SYSCALL_ABI_GRANT_REVOKE
+            && frame->a7 != SYSCALL_ABI_GRANT_COPY_FROM
+            && frame->a7 != SYSCALL_ABI_GRANT_COPY_TO
+            && frame->a7 != SYSCALL_ABI_GRANT_VALIDATE
         )
     ) {
         return false;
@@ -355,11 +355,11 @@ bool micros_grant_try_bkl_free_ecall(
     vm = vm_handoff_runtime_state();
     ledger = frame_ownership_runtime_ledger();
     objects = kernel_object_runtime_registry();
-    grant_registry = micros_grant_runtime_authoritative_registry();
-    endpoint_registry = micros_ipc_runtime_registry();
+    grant_registry = grant_runtime_authoritative_registry();
+    endpoint_registry = ipc_runtime_registry();
     if (
         bootstrap == NULL
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || vm == NULL
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || ledger == NULL
@@ -382,8 +382,8 @@ bool micros_grant_try_bkl_free_ecall(
     arguments.a5 = frame->a5;
     arguments.a6 = frame->a6;
     arguments.a7 = frame->a7;
-    decode_result = micros_grant_syscall_decode(&arguments, &request);
-    if (decode_result != MICROS_SYSCALL_ABI_OK) {
+    decode_result = grant_syscall_decode(&arguments, &request);
+    if (decode_result != SYSCALL_ABI_OK) {
         perf_runtime_record_syscall(hart, arguments.a7);
         smp_lock_note_bkl_bypass_grant(smp_lock_table_global());
         smp_lock_note_bkl_bypass_syscall(smp_lock_table_global());
@@ -392,8 +392,8 @@ bool micros_grant_try_bkl_free_ecall(
         return true;
     }
     switch (request.operation) {
-    case MICROS_SYSCALL_ABI_GRANT_CREATE:
-    case MICROS_SYSCALL_ABI_GRANT_REVOKE:
+    case SYSCALL_ABI_GRANT_CREATE:
+    case SYSCALL_ABI_GRANT_REVOKE:
         if (!grant_bkl_free_create_or_revoke(
             grant_registry, endpoint_registry, objects, cur, process,
             &request, &created, &err
@@ -401,26 +401,26 @@ bool micros_grant_try_bkl_free_ecall(
             return false;
         }
         break;
-    case MICROS_SYSCALL_ABI_GRANT_COPY_FROM:
-        if (!micros_grant_copy_try_bkl_free(
+    case SYSCALL_ABI_GRANT_COPY_FROM:
+        if (!grant_copy_try_bkl_free(
             grant_registry, endpoint_registry, objects, cur, process,
             request.endpoint, request.grant, request.offset,
-            request.local_address, request.length, MICROS_GRANT_PERMISSION_READ, &err
+            request.local_address, request.length, GRANT_PERMISSION_READ, &err
         )) {
             return false;
         }
         break;
-    case MICROS_SYSCALL_ABI_GRANT_COPY_TO:
-        if (!micros_grant_copy_try_bkl_free(
+    case SYSCALL_ABI_GRANT_COPY_TO:
+        if (!grant_copy_try_bkl_free(
             grant_registry, endpoint_registry, objects, cur, process,
             request.endpoint, request.grant, request.offset,
-            request.local_address, request.length, MICROS_GRANT_PERMISSION_WRITE, &err
+            request.local_address, request.length, GRANT_PERMISSION_WRITE, &err
         )) {
             return false;
         }
         break;
-    case MICROS_SYSCALL_ABI_GRANT_VALIDATE:
-        if (!micros_grant_validate_range_try_bkl_free(
+    case SYSCALL_ABI_GRANT_VALIDATE:
+        if (!grant_validate_range_try_bkl_free(
             grant_registry, endpoint_registry, objects, cur, process,
             request.endpoint, request.grant, request.offset,
             request.length, request.permissions, &err
@@ -431,9 +431,9 @@ bool micros_grant_try_bkl_free_ecall(
     default:
         return false;
     }
-    if (err == MICROS_GRANT_OK) {
-        abi_result = request.operation == MICROS_SYSCALL_ABI_GRANT_CREATE ? created : 0U;
-    } else if (!micros_grant_abi_map_error(err, &abi_result)) {
+    if (err == GRANT_OK) {
+        abi_result = request.operation == SYSCALL_ABI_GRANT_CREATE ? created : 0U;
+    } else if (!grant_abi_map_error(err, &abi_result)) {
         return false;
     }
     perf_runtime_record_syscall(hart, arguments.a7);

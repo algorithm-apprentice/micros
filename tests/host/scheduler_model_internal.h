@@ -24,10 +24,10 @@ struct model_thread {
 };
 
 struct model_hart {
-    size_t queues[MICROS_SCHEDULER_PRIORITY_COUNT][MODEL_THREAD_COUNT];
-    size_t queue_counts[MICROS_SCHEDULER_PRIORITY_COUNT];
+    size_t queues[SCHEDULER_PRIORITY_COUNT][MODEL_THREAD_COUNT];
+    size_t queue_counts[SCHEDULER_PRIORITY_COUNT];
     size_t current;
-    enum micros_scheduler_accounting_owner accounting_owner;
+    enum scheduler_accounting_owner accounting_owner;
     uint64_t accounting_started_at;
     size_t accounted_thread;
     uint64_t kernel_ticks;
@@ -84,7 +84,7 @@ struct scheduler_model_fixture {
     } while (false)
 
 struct scheduler_model_fixture *scheduler_model_fixture(void);
-bool micros_scheduler_model_test_run(void);
+bool scheduler_model_test_run(void);
 
 bool scheduler_model_apply_operation(
     struct scheduler_model_fixture *fixture,

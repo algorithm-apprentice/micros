@@ -31,13 +31,13 @@ static bool delayed_read_completion_is_exact(
 {
     struct vfs_request selected;
     struct vfs_result_action action;
-    micros_grant_t destination;
+    grant_t destination;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     destination = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         NULL,
         16
     );
@@ -69,7 +69,7 @@ static bool delayed_read_completion_is_exact(
     control.command = VFS_TTY_IOCTL_TCSETS;
     control.count = sizeof(attributes);
     control.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, context->application_endpoint, MICROS_GRANT_PERMISSION_READ,
+        &context->fixture, context->application_endpoint, GRANT_PERMISSION_READ,
         (const uint8_t *)&attributes, control.count
     );
     EXPECT_TRUE(vfs_handle_request(&context->state, &control, &context->fixture.io, &action)
@@ -137,7 +137,7 @@ static bool prequeued_read_completion_is_exact(
 {
     struct vfs_request selected;
     struct vfs_result_action action;
-    micros_grant_t destination;
+    grant_t destination;
 
     EXPECT_TRUE(
         vfs_core_test_initialize_full(context)
@@ -150,7 +150,7 @@ static bool prequeued_read_completion_is_exact(
     destination = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         NULL,
         16
     );
@@ -202,12 +202,12 @@ static bool direct_write_completion_is_exact(
 {
     struct vfs_result_action action;
     struct vfs_result_action action_snapshot;
-    micros_grant_t source;
+    grant_t source;
 
     source = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         output,
         sizeof(output) - 1
     );
@@ -229,7 +229,7 @@ static bool direct_write_completion_is_exact(
         && context->state.pending.state
             == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
         && context->fixture.backend_grant_count == 1
-        && context->state.pending.tty_grant != MICROS_GRANT_NONE
+        && context->state.pending.tty_grant != GRANT_NONE
         && context->state.backend_page_owner != VFS_PAGE_FREE
         && context->state.next_tty_request_id == 3
         && context->fixture.tty_output_length
@@ -341,13 +341,13 @@ static bool detach_before_read_completion_is_exact(
     struct vfs_request selected;
     struct vfs_result_action action;
     enum vfs_trusted_result trusted_result;
-    micros_grant_t destination;
+    grant_t destination;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     destination = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         NULL,
         8
     );
@@ -386,13 +386,13 @@ static bool detach_after_read_completion_is_exact(
     struct vfs_request selected;
     struct vfs_result_action action;
     enum vfs_trusted_result trusted_result;
-    micros_grant_t destination;
+    grant_t destination;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     destination = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         NULL,
         8
     );
@@ -446,13 +446,13 @@ static bool detach_during_write_completion_is_exact(
     struct vfs_request selected;
     struct vfs_result_action action;
     enum vfs_trusted_result trusted_result;
-    micros_grant_t source;
+    grant_t source;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     source = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         output,
         sizeof(output) - 1
     );
@@ -502,7 +502,7 @@ static bool detach_during_pending_write_is_exact(
     struct vfs_request selected;
     struct vfs_result_action action;
     enum vfs_trusted_result trusted_result;
-    micros_grant_t source;
+    grant_t source;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     context->fixture.tty_output_busy = true;
@@ -510,7 +510,7 @@ static bool detach_during_pending_write_is_exact(
     source = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         output,
         sizeof(output) - 1
     );
@@ -556,13 +556,13 @@ static bool exit_before_read_completion_is_exact(
     struct vfs_result_action action;
     struct vfs_control_request exit;
     struct vfs_control_result_action control_action;
-    micros_grant_t destination;
+    grant_t destination;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     destination = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         NULL,
         8
     );
@@ -578,7 +578,7 @@ static bool exit_before_read_completion_is_exact(
         context->application_endpoint
     );
     EXPECT_TRUE(
-        destination != MICROS_GRANT_NONE
+        destination != GRANT_NONE
         && vfs_handle_request(
             &context->state,
             &selected,
@@ -616,13 +616,13 @@ static bool exit_after_read_completion_is_exact(
     struct vfs_result_action action;
     struct vfs_control_request exit;
     struct vfs_control_result_action control_action;
-    micros_grant_t destination;
+    grant_t destination;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     destination = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         NULL,
         8
     );
@@ -638,7 +638,7 @@ static bool exit_after_read_completion_is_exact(
         context->application_endpoint
     );
     EXPECT_TRUE(
-        destination != MICROS_GRANT_NONE
+        destination != GRANT_NONE
         && vfs_handle_request(
             &context->state,
             &selected,
@@ -690,13 +690,13 @@ static bool exit_during_write_completion_is_exact(
     struct vfs_result_action action;
     struct vfs_control_request exit;
     struct vfs_control_result_action control_action;
-    micros_grant_t source;
+    grant_t source;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     source = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         output,
         sizeof(output) - 1
     );
@@ -712,7 +712,7 @@ static bool exit_during_write_completion_is_exact(
         context->application_endpoint
     );
     EXPECT_TRUE(
-        source != MICROS_GRANT_NONE
+        source != GRANT_NONE
         && vfs_handle_request(
             &context->state,
             &selected,
@@ -760,7 +760,7 @@ static bool exit_during_pending_write_is_exact(
     struct vfs_result_action action;
     struct vfs_control_request exit;
     struct vfs_control_result_action control_action;
-    micros_grant_t source;
+    grant_t source;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     context->fixture.tty_output_busy = true;
@@ -768,7 +768,7 @@ static bool exit_during_pending_write_is_exact(
     source = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         output,
         sizeof(output) - 1
     );
@@ -784,7 +784,7 @@ static bool exit_during_pending_write_is_exact(
         context->application_endpoint
     );
     EXPECT_TRUE(
-        source != MICROS_GRANT_NONE
+        source != GRANT_NONE
         && vfs_handle_request(
             &context->state,
             &selected,
@@ -837,15 +837,15 @@ static bool grant_and_request_id_failures_are_exact(
 {
     struct vfs_request selected;
     struct vfs_result_action action;
-    micros_grant_t destination;
-    micros_grant_t source;
+    grant_t destination;
+    grant_t source;
     size_t tty_calls;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     destination = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         NULL,
         8
     );
@@ -871,7 +871,7 @@ static bool grant_and_request_id_failures_are_exact(
     source = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         output,
         sizeof(output) - 1
     );
@@ -895,7 +895,7 @@ static bool grant_and_request_id_failures_are_exact(
     source = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         output,
         sizeof(output) - 1
     );
@@ -913,7 +913,7 @@ static bool grant_and_request_id_failures_are_exact(
     destination = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         NULL,
         8
     );
@@ -947,7 +947,7 @@ static bool nonblocking_console_read_releases_grant(struct vfs_core_test_context
     request.flags = VFS_READ_FLAG_NONBLOCK;
     request.count = 8;
     request.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, context->application_endpoint, MICROS_GRANT_PERMISSION_WRITE, NULL, request.count
+        &context->fixture, context->application_endpoint, GRANT_PERMISSION_WRITE, NULL, request.count
     );
     EXPECT_TRUE(vfs_handle_request(&context->state, &request, &context->fixture.io, &action)
                 == VFS_CORE_OK);
@@ -1006,7 +1006,7 @@ bool vfs_core_console_test_drain_run(
             == VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE
         && context->state.pending.reply_token == 99
         && context->state.pending.request_id == 1
-        && context->state.pending.tty_grant == MICROS_GRANT_NONE
+        && context->state.pending.tty_grant == GRANT_NONE
         && context->fixture.backend_grant_count == 0
         && context->fixture.tty_output_length == 0
     );

@@ -23,9 +23,9 @@
         } \
     } while (false)
 
-static micros_endpoint_t make_ep(uint32_t slot, uint32_t gen)
+static endpoint_t make_ep(uint32_t slot, uint32_t gen)
 {
-    return (gen << MICROS_ENDPOINT_SLOT_BITS) | slot;
+    return (gen << ENDPOINT_SLOT_BITS) | slot;
 }
 
 static void write_u32_le(uint8_t *dst, uint32_t v)
@@ -62,12 +62,12 @@ static bool test_counters_and_snapshot(void)
     objs.threads[1].slot_state = KERNEL_OBJECT_SLOT_LIVE;
     objs.threads[1].runtime_flags = 0U;
     objs.threads[2].slot_state = KERNEL_OBJECT_SLOT_LIVE;
-    objs.threads[2].runtime_flags = MICROS_THREAD_RTS_IPC_RECEIVE;
+    objs.threads[2].runtime_flags = THREAD_RTS_IPC_RECEIVE;
 
     perf_initialize(&st, UINT64_C(1000));
-    perf_record_syscall(&st, 0U, MICROS_SYSCALL_ABI_CALL);
-    perf_record_syscall(&st, 1U, MICROS_SYSCALL_ABI_CALL);
-    perf_record_syscall(&st, 2U, MICROS_SYSCALL_ABI_VM_DYNAMIC);
+    perf_record_syscall(&st, 0U, SYSCALL_ABI_CALL);
+    perf_record_syscall(&st, 1U, SYSCALL_ABI_CALL);
+    perf_record_syscall(&st, 2U, SYSCALL_ABI_VM_DYNAMIC);
     perf_record_syscall(&st, 3U, 999U); /* out of range -> slot 0 */
     perf_record_ext_irq(&st, 0U);
     perf_record_soft_irq(&st, 1U);
@@ -78,7 +78,7 @@ static bool test_counters_and_snapshot(void)
     /* Timer ticks while sampler disabled: counters advance, ring stays empty. */
     perf_record_timer_tick(&st, 0U, 0U, UINT64_C(2000), 0x40001000U, 0x40002000U, make_ep(1U, 1U), 0U, PERF_SAMPLE_USER);
     perf_record_timer_tick(&st, 1U, 1U, UINT64_C(2100), 0x80200000U, 0x80200100U, make_ep(2U, 1U), 1U, PERF_SAMPLE_KERNEL);
-    perf_record_timer_tick(&st, 2U, 2U, UINT64_C(2200), 0x80200500U, 0U, MICROS_ENDPOINT_NONE, 0U, PERF_SAMPLE_IDLE);
+    perf_record_timer_tick(&st, 2U, 2U, UINT64_C(2200), 0x80200500U, 0U, ENDPOINT_NONE, 0U, PERF_SAMPLE_IDLE);
 
     CHECK(perf_snapshot(&st, &objs, UINT64_C(3000), &snap));
     CHECK(snap.version == PERF_VERSION);
@@ -92,8 +92,8 @@ static bool test_counters_and_snapshot(void)
     CHECK(snap.live_threads == 3U);
     CHECK(snap.runnable_threads == 2U);
     CHECK(snap.blocked_threads == 1U);
-    CHECK(snap.syscall_counts[MICROS_SYSCALL_ABI_CALL] == 2U);
-    CHECK(snap.syscall_counts[MICROS_SYSCALL_ABI_VM_DYNAMIC] == 1U);
+    CHECK(snap.syscall_counts[SYSCALL_ABI_CALL] == 2U);
+    CHECK(snap.syscall_counts[SYSCALL_ABI_VM_DYNAMIC] == 1U);
     CHECK(snap.syscall_counts[0] == 1U);
     CHECK(snap.harts[0].user_ticks == 1U && snap.harts[0].timer_irqs == 1U && snap.harts[0].ext_irqs == 1U && snap.harts[0].syscalls == 1U);
     CHECK(snap.harts[1].kernel_ticks == 1U && snap.harts[1].soft_irqs == 1U && snap.harts[1].tlb_shootdowns == 1U);
@@ -127,8 +127,8 @@ static bool test_sampler_filtering_ring_and_atomic_drain(void)
     static struct perf_state st;
     struct perf_control_req req;
     struct perf_sample_batch batch;
-    micros_endpoint_t ep1 = make_ep(5U, 2U);
-    micros_endpoint_t ep2 = make_ep(6U, 3U);
+    endpoint_t ep1 = make_ep(5U, 2U);
+    endpoint_t ep2 = make_ep(6U, 3U);
 
     perf_initialize(&st, UINT64_C(100));
 
@@ -149,7 +149,7 @@ static bool test_sampler_filtering_ring_and_atomic_drain(void)
     CHECK(!micros_perf_control(&st, &req));
 
     req.flags = PERF_SAMPLE_USER;
-    req.target_endpoint = make_ep(MICROS_PROCESS_CAPACITY, 1U); /* out-of-range slot */
+    req.target_endpoint = make_ep(PROCESS_CAPACITY, 1U); /* out-of-range slot */
     CHECK(!micros_perf_control(&st, &req));
 
     /* Valid filtered start: period=2, USER only, target=ep1 */
@@ -191,7 +191,7 @@ static bool test_sampler_filtering_ring_and_atomic_drain(void)
     req.op = PERF_CTL_START;
     req.period_ticks = 1U;
     req.flags = PERF_SAMPLE_ALL_MASK;
-    req.target_endpoint = MICROS_ENDPOINT_ANY;
+    req.target_endpoint = ENDPOINT_ANY;
     CHECK(micros_perf_control(&st, &req));
 
     for (uint32_t i = 0U; i < 600U; ++i) {
@@ -238,44 +238,44 @@ static bool test_sampler_filtering_ring_and_atomic_drain(void)
 
 static bool test_sched_control_decode_and_ipc(void)
 {
-    struct micros_syscall_arguments args;
+    struct syscall_arguments args;
     struct micros_sched_control_request creq;
 
     /* Decode PERF_QUERY */
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
+    args.a7 = SYSCALL_ABI_SCHED_CONTROL;
     args.a0 = SCHED_CONTROL_PERF_QUERY;
     args.a1 = UINT64_C(0x40010000);
     args.a2 = PERF_SNAPSHOT_SIZE;
-    CHECK(sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_OK);
+    CHECK(sched_control_decode(&args, &creq) == SYSCALL_ABI_OK);
     CHECK(creq.command == SCHED_CONTROL_PERF_QUERY);
 
     args.a1 = UINT64_C(0x40010004); /* unaligned */
-    CHECK(sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(sched_control_decode(&args, &creq) == SYSCALL_ABI_ARGUMENT);
 
     /* Decode PERF_CONTROL */
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
+    args.a7 = SYSCALL_ABI_SCHED_CONTROL;
     args.a0 = SCHED_CONTROL_PERF_CONTROL;
     args.a1 = PERF_CTL_START;
     args.a2 = 5U;
     args.a3 = PERF_SAMPLE_USER;
-    args.a4 = MICROS_ENDPOINT_ANY;
-    CHECK(sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_OK);
+    args.a4 = ENDPOINT_ANY;
+    CHECK(sched_control_decode(&args, &creq) == SYSCALL_ABI_OK);
     CHECK(creq.perf_op == PERF_CTL_START && creq.perf_period == 5U);
 
     /* Decode PERF_DRAIN */
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
+    args.a7 = SYSCALL_ABI_SCHED_CONTROL;
     args.a0 = SCHED_CONTROL_PERF_DRAIN;
     args.a1 = UINT64_C(0x40020000);
     args.a2 = PERF_SAMPLE_BATCH_SIZE;
     args.a3 = PERF_DRAIN_MAX;
-    CHECK(sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_OK);
+    CHECK(sched_control_decode(&args, &creq) == SYSCALL_ABI_OK);
     CHECK(creq.perf_max_samples == PERF_DRAIN_MAX);
 
     args.a3 = PERF_DRAIN_MAX + 1U;
-    CHECK(sched_control_decode(&args, &creq) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(sched_control_decode(&args, &creq) == SYSCALL_ABI_ARGUMENT);
     return true;
 }
 
@@ -285,23 +285,23 @@ struct mock_sched_perf_env {
     size_t grant_len;
 };
 
-static int64_t mock_set_policy(void *ctx, micros_endpoint_t ep, uint8_t p, uint64_t q, uint32_t f)
+static int64_t mock_set_policy(void *ctx, endpoint_t ep, uint8_t p, uint64_t q, uint32_t f)
 {
     (void)ctx; (void)ep; (void)p; (void)q; (void)f;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static int64_t mock_grant_copy_to(void *ctx, micros_endpoint_t g, micros_grant_t gr, const void *src, size_t sz)
+static int64_t mock_grant_copy_to(void *ctx, endpoint_t g, grant_t gr, const void *src, size_t sz)
 {
     struct mock_sched_perf_env *e = (struct mock_sched_perf_env *)ctx;
 
     (void)g;
     if (gr == 0U || sz > sizeof(e->grant_buf)) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     memcpy(e->grant_buf, src, sz);
     e->grant_len = sz;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static int64_t mock_perf_query(void *ctx, struct perf_snapshot *out)
@@ -309,11 +309,11 @@ static int64_t mock_perf_query(void *ctx, struct perf_snapshot *out)
     struct mock_sched_perf_env *e = (struct mock_sched_perf_env *)ctx;
 
     return perf_snapshot(&e->perf, NULL, UINT64_C(5000), out)
-        ? MICROS_SYSCALL_ABI_OK : MICROS_SYSCALL_ABI_STATE;
+        ? SYSCALL_ABI_OK : SYSCALL_ABI_STATE;
 }
 
 static int64_t mock_perf_control(
-    void *ctx, uint32_t op, uint32_t period, uint32_t flags, micros_endpoint_t target
+    void *ctx, uint32_t op, uint32_t period, uint32_t flags, endpoint_t target
 )
 {
     struct mock_sched_perf_env *e = (struct mock_sched_perf_env *)ctx;
@@ -326,7 +326,7 @@ static int64_t mock_perf_control(
     };
 
     return micros_perf_control(&e->perf, &req)
-        ? MICROS_SYSCALL_ABI_OK : MICROS_SYSCALL_ABI_ARGUMENT;
+        ? SYSCALL_ABI_OK : SYSCALL_ABI_ARGUMENT;
 }
 
 static int64_t mock_perf_drain(void *ctx, struct perf_sample_batch *out, uint32_t max_s)
@@ -334,12 +334,12 @@ static int64_t mock_perf_drain(void *ctx, struct perf_sample_batch *out, uint32_
     struct mock_sched_perf_env *e = (struct mock_sched_perf_env *)ctx;
 
     if (!perf_drain_peek(&e->perf, max_s, out)) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     if (out->count > 0U && !perf_drain_commit(&e->perf, out->count)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static bool test_sched_service_perf_ipc(void)
@@ -354,8 +354,8 @@ static bool test_sched_service_perf_ipc(void)
         .perf_control = mock_perf_control,
         .perf_drain = mock_perf_drain,
     };
-    struct micros_ipc_message req;
-    struct micros_ipc_message rep;
+    struct ipc_message req;
+    struct ipc_message rep;
 
     memset(&env, 0, sizeof(env));
     perf_initialize(&env.perf, UINT64_C(1000));
@@ -369,7 +369,7 @@ static bool test_sched_service_perf_ipc(void)
     write_u32_le(&req.payload[4], PERF_CTL_START);
     write_u32_le(&req.payload[8], 1U);
     write_u32_le(&req.payload[12], PERF_SAMPLE_ALL_MASK);
-    write_u32_le(&req.payload[16], MICROS_ENDPOINT_ANY);
+    write_u32_le(&req.payload[16], ENDPOINT_ANY);
     sched_handle_request(&sstate, &backend, &req, &rep);
     CHECK((int32_t)read_u32_le(&rep.payload[8]) == SCHED_RESULT_OK);
 
@@ -435,7 +435,7 @@ static bool test_randomized_smp_model(void)
         .op = PERF_CTL_START,
         .period_ticks = 1U,
         .flags = PERF_SAMPLE_ALL_MASK,
-        .target_endpoint = MICROS_ENDPOINT_ANY,
+        .target_endpoint = ENDPOINT_ANY,
     };
 
     perf_initialize(&st, UINT64_C(100));
@@ -451,7 +451,7 @@ static bool test_randomized_smp_model(void)
                 : ((op % 3U == 1U) ? PERF_SAMPLE_KERNEL : PERF_SAMPLE_IDLE);
             uint64_t pc = UINT64_C(0x40000000) + ((r >> 16) & UINT64_C(0xfffc));
             uint64_t ra = UINT64_C(0x40010000) + ((r >> 32) & UINT64_C(0xfffc));
-            micros_endpoint_t ep = make_ep((uint32_t)(1U + (step % 8U)), 1U);
+            endpoint_t ep = make_ep((uint32_t)(1U + (step % 8U)), 1U);
 
             perf_record_timer_tick(&st, h, (uint32_t)h, 1000U + step, pc, ra, ep, (uint8_t)h, mode);
             uint32_t widx;

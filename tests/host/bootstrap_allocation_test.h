@@ -1,5 +1,5 @@
-#ifndef MICROS_BOOTSTRAP_ALLOCATION_TEST_H
-#define MICROS_BOOTSTRAP_ALLOCATION_TEST_H
+#ifndef BOOTSTRAP_ALLOCATION_TEST_H
+#define BOOTSTRAP_ALLOCATION_TEST_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -17,27 +17,27 @@
 #include "tests/work/work_counts.h"
 #endif
 
-#if defined(MICROS_BOOTSTRAP_ALLOCATION_BASELINE)
-#if MICROS_BOOTSTRAP_ALLOCATION_BASELINE != 1
+#if defined(BOOTSTRAP_ALLOCATION_BASELINE)
+#if BOOTSTRAP_ALLOCATION_BASELINE != 1
 #error "the native baseline selector must be undefined or equal to 1"
 #endif
 #endif
 
-struct micros_frame_allocator *micros_bootstrap_allocation_native_allocator(
+struct micros_frame_allocator *bootstrap_allocation_native_allocator(
     void
 );
 
-void micros_bootstrap_allocation_native_bounds(
+void bootstrap_allocation_native_bounds(
     uint64_t kernel_start,
     uint64_t kernel_end
 );
 
-bool micros_bootstrap_allocation_native_validate(
+bool bootstrap_allocation_native_validate(
     const struct fdt_memory_map *memory_map,
     bool require_all_free
 );
 
-bool micros_bootstrap_allocation_native_frame_allowed(
+bool bootstrap_allocation_native_frame_allowed(
     const struct fdt_memory_map *memory_map,
     uint64_t physical_address
 );

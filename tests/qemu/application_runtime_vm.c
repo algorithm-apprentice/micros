@@ -6,9 +6,9 @@
 bool vm_application_test_fill_page(
     size_t page_index,
     uint8_t *page,
-    micros_endpoint_t pm_endpoint,
-    micros_endpoint_t metadata_peer,
-    micros_endpoint_t vm_endpoint
+    endpoint_t pm_endpoint,
+    endpoint_t metadata_peer,
+    endpoint_t vm_endpoint
 )
 {
     static const uint32_t flags[MICROS_APPLICATION_ELF_SEGMENT_COUNT] = {5, 4, 6};

@@ -32,7 +32,7 @@ static bool prepare_image_and_validate_transaction(struct vfs_spawn_test_context
     test_case->request_size = vfs_spawn_test_build_request(context, "/child");
     test_case->request =
         vfs_spawn_test_prepare_request(context, test_case->request_size, UINT64_C(0x101));
-    EXPECT_TRUE(test_case->request.request_grant != MICROS_GRANT_NONE &&
+    EXPECT_TRUE(test_case->request.request_grant != GRANT_NONE &&
                 vfs_handle_control(&context->state, &test_case->request,
                                           &context->fixture.io,
                                           &test_case->action) == VFS_CORE_OK &&
@@ -40,9 +40,9 @@ static bool prepare_image_and_validate_transaction(struct vfs_spawn_test_context
                 test_case->action.command == VFS_CONTROL_PREPARE_IMAGE &&
                 test_case->action.result == VFS_CONTROL_RESULT_OK &&
                 test_case->action.image_token != 0 &&
-                test_case->action.executable_grant != MICROS_GRANT_NONE &&
+                test_case->action.executable_grant != GRANT_NONE &&
                 test_case->action.executable_size == test_case->executable_size &&
-                test_case->action.request_grant != MICROS_GRANT_NONE &&
+                test_case->action.request_grant != GRANT_NONE &&
                 test_case->action.request_size == test_case->request_size &&
                 test_case->action.descriptor_token == 0 &&
                 context->state.spawn.phase == VFS_SPAWN_IMAGE_PREPARED &&
@@ -74,11 +74,11 @@ static bool prepared_image_grants_are_exact(struct vfs_spawn_test_context *conte
     EXPECT_TRUE(executable_grant != NULL && executable_grant->endpoint == context->vm_endpoint &&
                 executable_grant->local == context->state.spawn_executable_bytes &&
                 executable_grant->length == test_case->executable_size &&
-                executable_grant->permission == MICROS_GRANT_PERMISSION_READ &&
+                executable_grant->permission == GRANT_PERMISSION_READ &&
                 request_grant != NULL && request_grant->endpoint == context->vm_endpoint &&
                 request_grant->local == context->state.spawn_request_bytes &&
                 request_grant->length == test_case->request_size &&
-                request_grant->permission == MICROS_GRANT_PERMISSION_READ &&
+                request_grant->permission == GRANT_PERMISSION_READ &&
                 vfs_test_fixture_application_bytes(&context->fixture,
                                                    test_case->request.request_grant) != NULL);
     return true;
@@ -357,12 +357,12 @@ static bool trusted_init_descriptor_actions_are_rejected(struct vfs_spawn_test_c
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     request_size = vfs_spawn_test_build_request(context, "/child");
     vfs_spawn_test_write_u16_le(
-        &context->request_bytes[MICROS_SPAWN_DESCRIPTOR_ACTION_COUNT_OFFSET], 1);
-    vfs_spawn_test_write_u16_le(&context->request_bytes[MICROS_SPAWN_DESCRIPTOR_ACTIONS_OFFSET], 0);
-    vfs_spawn_test_write_u16_le(&context->request_bytes[MICROS_SPAWN_DESCRIPTOR_ACTIONS_OFFSET + 2],
+        &context->request_bytes[SPAWN_DESCRIPTOR_ACTION_COUNT_OFFSET], 1);
+    vfs_spawn_test_write_u16_le(&context->request_bytes[SPAWN_DESCRIPTOR_ACTIONS_OFFSET], 0);
+    vfs_spawn_test_write_u16_le(&context->request_bytes[SPAWN_DESCRIPTOR_ACTIONS_OFFSET + 2],
                                 1);
-    vfs_spawn_test_write_u32_le(&context->request_bytes[MICROS_SPAWN_DESCRIPTOR_ACTIONS_OFFSET + 4],
-                                MICROS_SPAWN_DESCRIPTOR_DUPLICATE);
+    vfs_spawn_test_write_u32_le(&context->request_bytes[SPAWN_DESCRIPTOR_ACTIONS_OFFSET + 4],
+                                SPAWN_DESCRIPTOR_DUPLICATE);
     request = vfs_spawn_test_prepare_request(context, request_size, UINT64_C(0x403));
     request.parent_endpoint = 0;
     request.trusted_init = true;
@@ -437,8 +437,8 @@ static bool non_root_prepare_image_preserves_pending_tty_backend_page(
     /* Start a real pending TTY console read owning state.backend_page with sentinel bytes. */
     {
         struct vfs_result_action read_action;
-        micros_grant_t read_grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_WRITE, NULL, 16
+        grant_t read_grant = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->parent_endpoint, GRANT_PERMISSION_WRITE, NULL, 16
         );
         struct vfs_request read_req = {
             .type = VFS_MESSAGE_READ,
@@ -450,7 +450,7 @@ static bool non_root_prepare_image_preserves_pending_tty_backend_page(
             .count = 16,
         };
 
-        EXPECT_TRUE(read_grant != MICROS_GRANT_NONE &&
+        EXPECT_TRUE(read_grant != GRANT_NONE &&
                     vfs_handle_request(&context->state, &read_req, &context->fixture.io,
                                               &read_action) == VFS_CORE_OK &&
                     !read_action.active &&
@@ -527,7 +527,7 @@ static bool non_root_prepare_image_preserves_pending_tty_backend_page(
         struct vfs_result_action stat_act;
         struct vfs_request stat_req;
         uint8_t saved_spawn[256];
-        micros_grant_t sg;
+        grant_t sg;
 
         EXPECT_TRUE(vfs_handle_control(&context->state, &intr, &context->fixture.io, &intr_act)
                         == VFS_CORE_OK &&
@@ -535,7 +535,7 @@ static bool non_root_prepare_image_preserves_pending_tty_backend_page(
                     context->state.backend_page_owner == VFS_PAGE_FREE);
         memcpy(saved_spawn, context->state.spawn_request_bytes, sizeof(saved_spawn));
         sg = vfs_test_fixture_add_application_grant(
-            &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_READ,
+            &context->fixture, context->parent_endpoint, GRANT_PERMISSION_READ,
             (const uint8_t *)"/srun", 6
         );
         stat_req = (struct vfs_request){
@@ -546,7 +546,7 @@ static bool non_root_prepare_image_preserves_pending_tty_backend_page(
             .grant = sg,
             .path_length = 6,
         };
-        EXPECT_TRUE(sg != MICROS_GRANT_NONE &&
+        EXPECT_TRUE(sg != GRANT_NONE &&
                     vfs_handle_request(&context->state, &stat_req, &context->fixture.io,
                                               &stat_act) == VFS_CORE_OK &&
                     stat_act.result == VFS_RESULT_OK &&
@@ -631,8 +631,8 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
     struct vfs_request app_req;
     struct vfs_result_action app_action;
     enum vfs_trusted_result trusted_result;
-    micros_endpoint_t peer_endpoint = UINT32_C(0x00001012);
-    micros_grant_t peer_grant;
+    endpoint_t peer_endpoint = UINT32_C(0x00001012);
+    grant_t peer_grant;
     uint32_t pipe_r;
     uint32_t pipe_w_cloexec;
     uint32_t pipe_w_keep;
@@ -641,7 +641,7 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
 
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     parent_slot = context->parent_endpoint
-        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
     vfs_spawn_test_fill_executable(context, 64);
     EXPECT_TRUE(vfs_test_fixture_add_root_file_with_mode(
         &context->fixture, "child", RAMFS_MODE_REGULAR | UINT32_C(0755),
@@ -704,7 +704,7 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
 
     /* Peer blocks reading from its pipe read end (fd 3). */
     peer_grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, peer_endpoint, MICROS_GRANT_PERMISSION_WRITE, NULL, 16
+        &context->fixture, peer_endpoint, GRANT_PERMISSION_WRITE, NULL, 16
     );
     app_req = (struct vfs_request){
         .type = VFS_MESSAGE_READ,
@@ -716,7 +716,7 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
         .count = 16,
     };
     EXPECT_TRUE(
-        peer_grant != MICROS_GRANT_NONE
+        peer_grant != GRANT_NONE
         && vfs_handle_request(&context->state, &app_req, &context->fixture.io, &app_action)
             == VFS_CORE_OK
         && !app_action.active
@@ -749,7 +749,7 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
             .reply_token = UINT64_C(0x709),
             .descriptor = 0,
             .grant = vfs_test_fixture_add_application_grant(
-                &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_WRITE, NULL, 8
+                &context->fixture, context->parent_endpoint, GRANT_PERMISSION_WRITE, NULL, 8
             ),
             .count = 8,
         };
@@ -757,7 +757,7 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
         struct vfs_control_result_action rejected_action;
 
         EXPECT_TRUE(
-            blocked_console_read.grant != MICROS_GRANT_NONE
+            blocked_console_read.grant != GRANT_NONE
             && vfs_handle_request(
                 &context->state, &blocked_console_read, &context->fixture.io, &app_action
             ) == VFS_CORE_OK
@@ -786,12 +786,12 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
     uint32_t lock_keep_fd;
     uint32_t lock_cloexec_fd;
     {
-        micros_grant_t g1 = vfs_test_fixture_add_application_grant(
-            &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_READ,
+        grant_t g1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->parent_endpoint, GRANT_PERMISSION_READ,
             (const uint8_t *)"/lkeep", 7
         );
-        micros_grant_t g2 = vfs_test_fixture_add_application_grant(
-            &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_READ,
+        grant_t g2 = vfs_test_fixture_add_application_grant(
+            &context->fixture, context->parent_endpoint, GRANT_PERMISSION_READ,
             (const uint8_t *)"/lclose", 8
         );
         struct vfs_request oreq = {
@@ -802,7 +802,7 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
                 | VFS_OPEN_CREATE | VFS_OPEN_CLOFORK,
             .mode = 0644,
         };
-        EXPECT_TRUE(g1 != MICROS_GRANT_NONE
+        EXPECT_TRUE(g1 != GRANT_NONE
                     && vfs_handle_request(&context->state, &oreq, &context->fixture.io, &app_action)
                         == VFS_CORE_OK
                     && app_action.result == VFS_RESULT_OK
@@ -815,7 +815,7 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
         oreq.path_length = 8;
         oreq.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE
             | VFS_OPEN_CREATE | VFS_OPEN_CLOEXEC;
-        EXPECT_TRUE(g2 != MICROS_GRANT_NONE
+        EXPECT_TRUE(g2 != GRANT_NONE
                     && vfs_handle_request(&context->state, &oreq, &context->fixture.io, &app_action)
                         == VFS_CORE_OK
                     && app_action.result == VFS_RESULT_OK
@@ -849,12 +849,12 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
     );
     /* Verify non-CLOEXEC lock survived exec while CLOEXEC lock was released on exec! */
     {
-        micros_grant_t gp1 = vfs_test_fixture_add_application_grant(
-            &context->fixture, peer_endpoint, MICROS_GRANT_PERMISSION_READ,
+        grant_t gp1 = vfs_test_fixture_add_application_grant(
+            &context->fixture, peer_endpoint, GRANT_PERMISSION_READ,
             (const uint8_t *)"/lkeep", 7
         );
-        micros_grant_t gp2 = vfs_test_fixture_add_application_grant(
-            &context->fixture, peer_endpoint, MICROS_GRANT_PERMISSION_READ,
+        grant_t gp2 = vfs_test_fixture_add_application_grant(
+            &context->fixture, peer_endpoint, GRANT_PERMISSION_READ,
             (const uint8_t *)"/lclose", 8
         );
         struct vfs_request oreq = {
@@ -866,7 +866,7 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
         uint32_t peer_keep_fd;
         uint32_t peer_close_fd;
 
-        EXPECT_TRUE(gp1 != MICROS_GRANT_NONE
+        EXPECT_TRUE(gp1 != GRANT_NONE
                     && vfs_handle_request(&context->state, &oreq, &context->fixture.io, &app_action)
                         == VFS_CORE_OK
                     && app_action.result == VFS_RESULT_OK
@@ -875,7 +875,7 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
         oreq.reply_token = UINT64_C(0x715);
         oreq.grant = gp2;
         oreq.path_length = 8;
-        EXPECT_TRUE(gp2 != MICROS_GRANT_NONE
+        EXPECT_TRUE(gp2 != GRANT_NONE
                     && vfs_handle_request(&context->state, &oreq, &context->fixture.io, &app_action)
                         == VFS_CORE_OK
                     && app_action.result == VFS_RESULT_OK
@@ -997,13 +997,13 @@ static bool grow_backing_vnode_without_mutating_snapshot(struct vfs_spawn_test_c
     uint8_t write_bytes[65];
     struct vfs_request application_request;
     struct vfs_result_action application_action;
-    micros_grant_t path_grant;
-    micros_grant_t write_grant;
+    grant_t path_grant;
+    grant_t write_grant;
 
     memset(write_bytes, 0x5a, sizeof(write_bytes));
     path_grant =
         vfs_test_fixture_add_application_grant(&context->fixture, context->parent_endpoint,
-                                               MICROS_GRANT_PERMISSION_READ, path, sizeof(path));
+                                               GRANT_PERMISSION_READ, path, sizeof(path));
     application_request = (struct vfs_request){
         .type = VFS_MESSAGE_OPEN,
         .version = VFS_PROTOCOL_VERSION,
@@ -1013,14 +1013,14 @@ static bool grow_backing_vnode_without_mutating_snapshot(struct vfs_spawn_test_c
         .path_length = sizeof(path),
         .open_flags = VFS_OPEN_WRITE,
     };
-    EXPECT_TRUE(path_grant != MICROS_GRANT_NONE &&
+    EXPECT_TRUE(path_grant != GRANT_NONE &&
                 vfs_handle_request(&context->state, &application_request,
                                           &context->fixture.io,
                                           &application_action) == VFS_CORE_OK &&
                 application_action.active && application_action.result == VFS_RESULT_OK);
     test_case->descriptor = application_action.descriptor;
     write_grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_READ, write_bytes,
+        &context->fixture, context->parent_endpoint, GRANT_PERMISSION_READ, write_bytes,
         sizeof(write_bytes));
     application_request = (struct vfs_request){
         .type = VFS_MESSAGE_WRITE,
@@ -1031,7 +1031,7 @@ static bool grow_backing_vnode_without_mutating_snapshot(struct vfs_spawn_test_c
         .grant = write_grant,
         .count = sizeof(write_bytes),
     };
-    EXPECT_TRUE(write_grant != MICROS_GRANT_NONE &&
+    EXPECT_TRUE(write_grant != GRANT_NONE &&
                 vfs_handle_request(&context->state, &application_request,
                                           &context->fixture.io,
                                           &application_action) == VFS_CORE_OK &&
@@ -1083,7 +1083,7 @@ bool vfs_spawn_image_grant_alias_run(struct vfs_spawn_test_context *context) {
     struct vfs_control_result_action control_action;
     struct vfs_request read_request;
     struct vfs_result_action application_action;
-    micros_grant_t application_grant;
+    grant_t application_grant;
     size_t request_size;
 
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
@@ -1097,7 +1097,7 @@ bool vfs_spawn_image_grant_alias_run(struct vfs_spawn_test_context *context) {
                                           &control_action) == VFS_CORE_OK &&
                 control_action.result == VFS_CONTROL_RESULT_OK);
     application_grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_WRITE, NULL, 8);
+        &context->fixture, context->parent_endpoint, GRANT_PERMISSION_WRITE, NULL, 8);
     read_request = (struct vfs_request){
         .type = VFS_MESSAGE_READ,
         .version = VFS_PROTOCOL_VERSION,
@@ -1107,11 +1107,11 @@ bool vfs_spawn_image_grant_alias_run(struct vfs_spawn_test_context *context) {
         .grant = application_grant,
         .count = 8,
     };
-    EXPECT_TRUE(application_grant != MICROS_GRANT_NONE &&
+    EXPECT_TRUE(application_grant != GRANT_NONE &&
                 vfs_handle_request(&context->state, &read_request, &context->fixture.io,
                                           &application_action) == VFS_CORE_OK &&
                 !application_action.active &&
-                context->state.pending.tty_grant != MICROS_GRANT_NONE &&
+                context->state.pending.tty_grant != GRANT_NONE &&
                 vfs_state_validate(&context->state) == VFS_CORE_OK);
 
     context->snapshot = context->state;
@@ -1180,7 +1180,7 @@ bool vfs_spawn_image_state_corruption_run(struct vfs_spawn_test_context *context
         struct vfs_result_action app_act = {0};
         struct vfs_control_request fork_req = {0};
         struct vfs_control_request exit_req = {0};
-        micros_endpoint_t child_ep = UINT32_C(0x00004009);
+        endpoint_t child_ep = UINT32_C(0x00004009);
         uint32_t file_fd = 0;
         size_t parent_slot = 0;
         size_t child_slot = 0;
@@ -1195,14 +1195,14 @@ bool vfs_spawn_image_state_corruption_run(struct vfs_spawn_test_context *context
             .source = context->parent_endpoint,
             .reply_token = UINT64_C(0x810),
             .grant = vfs_test_fixture_add_application_grant(
-                &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_READ,
+                &context->fixture, context->parent_endpoint, GRANT_PERMISSION_READ,
                 (const uint8_t *)"/seekfile", 10
             ),
             .path_length = 10,
             .open_flags = VFS_OPEN_READ | VFS_OPEN_CLOEXEC,
         };
         EXPECT_TRUE(
-            app_req.grant != MICROS_GRANT_NONE
+            app_req.grant != GRANT_NONE
             && vfs_handle_request(&context->state, &app_req, &context->fixture.io, &app_act)
                 == VFS_CORE_OK
             && app_act.active && app_act.result == VFS_RESULT_OK
@@ -1217,7 +1217,7 @@ bool vfs_spawn_image_state_corruption_run(struct vfs_spawn_test_context *context
             .reply_token = UINT64_C(0x811),
             .descriptor = file_fd,
             .grant = vfs_test_fixture_add_application_grant(
-                &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_WRITE,
+                &context->fixture, context->parent_endpoint, GRANT_PERMISSION_WRITE,
                 NULL, 3
             ),
             .count = 3,
@@ -1280,7 +1280,7 @@ bool vfs_spawn_image_state_corruption_run(struct vfs_spawn_test_context *context
             .reply_token = UINT64_C(0x814),
             .descriptor = file_fd,
             .grant = vfs_test_fixture_add_application_grant(
-                &context->fixture, child_ep, MICROS_GRANT_PERMISSION_WRITE, NULL, 2
+                &context->fixture, child_ep, GRANT_PERMISSION_WRITE, NULL, 2
             ),
             .count = 2,
         };
@@ -1300,7 +1300,7 @@ bool vfs_spawn_image_state_corruption_run(struct vfs_spawn_test_context *context
             .reply_token = UINT64_C(0x815),
             .descriptor = file_fd,
             .grant = vfs_test_fixture_add_application_grant(
-                &context->fixture, context->parent_endpoint, MICROS_GRANT_PERMISSION_WRITE,
+                &context->fixture, context->parent_endpoint, GRANT_PERMISSION_WRITE,
                 NULL, 3
             ),
             .count = 3,
@@ -1316,7 +1316,7 @@ bool vfs_spawn_image_state_corruption_run(struct vfs_spawn_test_context *context
 
         /* Static service endpoints must be rejected cleanly without mutating state. */
         {
-            const micros_endpoint_t static_eps[5] = {
+            const endpoint_t static_eps[5] = {
                 context->state.self_endpoint,
                 context->state.vm_endpoint,
                 context->state.pm_endpoint,
@@ -1336,7 +1336,7 @@ bool vfs_spawn_image_state_corruption_run(struct vfs_spawn_test_context *context
                 );
             }
             /* Conflicting generation occupying an active endpoint slot is rejected atomically. */
-            fork_req.child_endpoint = child_ep + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS);
+            fork_req.child_endpoint = child_ep + (UINT32_C(1) << ENDPOINT_SLOT_BITS);
             context->snapshot = context->state;
             EXPECT_TRUE(
                 vfs_handle_control(

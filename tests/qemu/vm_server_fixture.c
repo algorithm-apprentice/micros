@@ -142,7 +142,7 @@ bool vm_server_validate_configuration(void)
             micros_bootstrap_service_config.services[index].service_id
                 != index + 1
             || micros_bootstrap_service_config.services[index].endpoint
-                == MICROS_ENDPOINT_NONE
+                == ENDPOINT_NONE
         ) {
             return false;
         }

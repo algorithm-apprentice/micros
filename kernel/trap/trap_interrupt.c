@@ -16,21 +16,21 @@ static void trap_handle_scheduler_timer_error(
 )
 {
     switch (error) {
-    case MICROS_SCHEDULER_OK:
+    case SCHEDULER_OK:
         return;
-    case MICROS_SCHEDULER_ERROR_TIMER_INACTIVE:
+    case SCHEDULER_ERROR_TIMER_INACTIVE:
         TRAP_PANIC(
             hart->hardware_id,
             "unexpected-timer",
             frame
         );
-    case MICROS_SCHEDULER_ERROR_TIMER_TICK_OVERFLOW:
+    case SCHEDULER_ERROR_TIMER_TICK_OVERFLOW:
         TRAP_PANIC(
             hart->hardware_id,
             "timer-tick-overflow",
             frame
         );
-    case MICROS_SCHEDULER_ERROR_TIMER_REARM_FAILED:
+    case SCHEDULER_ERROR_TIMER_REARM_FAILED:
         TRAP_PANIC(
             hart->hardware_id,
             "timer-rearm-failed",
@@ -53,8 +53,8 @@ void trap_handle_user_external(
     perf_runtime_record_ext_irq(hart);
     irq_runtime_dispatch_external(hart, frame);
     if (
-        micros_scheduler_select_user_return(hart, frame)
-            != MICROS_SCHEDULER_OK
+        scheduler_select_user_return(hart, frame)
+            != SCHEDULER_OK
     ) {
         trap_record_tty_owner_failure();
         TRAP_PANIC(
@@ -75,7 +75,7 @@ void trap_handle_user_timer(
     trap_handle_scheduler_timer_error(
         hart,
         frame,
-        micros_scheduler_handle_user_timer(hart)
+        scheduler_handle_user_timer(hart)
     );
     trap_test_hooks_after_user_timer(hart, frame);
 }
@@ -93,10 +93,10 @@ bool trap_handle_supervisor_interrupt(
         ) {
             riscv_software_interrupt_clear();
             perf_runtime_record_soft_irq(hart);
-            if (micros_scheduler_is_initialized()) {
+            if (scheduler_is_initialized()) {
                 if (
-                    micros_scheduler_enter_supervisor_interrupt(hart)
-                        != MICROS_SCHEDULER_OK
+                    scheduler_enter_supervisor_interrupt(hart)
+                        != SCHEDULER_OK
                 ) {
                     TRAP_PANIC(
                         hart->hardware_id,
@@ -125,8 +125,8 @@ bool trap_handle_supervisor_interrupt(
         ) {
             perf_runtime_record_ext_irq(hart);
             if (
-                micros_scheduler_enter_supervisor_interrupt(hart)
-                    != MICROS_SCHEDULER_OK
+                scheduler_enter_supervisor_interrupt(hart)
+                    != SCHEDULER_OK
             ) {
                 trap_record_tty_owner_failure();
                 TRAP_PANIC(
@@ -146,9 +146,9 @@ bool trap_handle_supervisor_interrupt(
             interrupt_route
                 == TRAP_INTERRUPT_SUPERVISOR_TIMER
         ) {
-            if (micros_scheduler_is_initialized()) {
+            if (scheduler_is_initialized()) {
                 bool was_idle =
-                    hart->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_IDLE;
+                    hart->accounting_owner == SCHEDULER_ACCOUNTING_IDLE;
 
                 perf_runtime_record_timer_tick(
                     hart,
@@ -158,7 +158,7 @@ bool trap_handle_supervisor_interrupt(
                 trap_handle_scheduler_timer_error(
                     hart,
                     frame,
-                    micros_scheduler_handle_supervisor_timer(hart)
+                    scheduler_handle_supervisor_timer(hart)
                 );
                 smp_dispatch_pending_work(
                     kernel_object_runtime_registry(),

@@ -5,8 +5,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-enum micros_user_address_space_error
-micros_user_address_space_translate(
+enum user_address_space_error
+user_address_space_translate(
     struct micros_process_handle process,
     uint64_t user_address,
     uint64_t *physical_address,
@@ -31,7 +31,7 @@ micros_user_address_space_translate(
         || user_address
             >= MICROS_USER_VIRTUAL_BASE + sizeof(fixture->user_memory)
     ) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED;
+        return USER_ADDRESS_SPACE_ERROR_NOT_MAPPED;
     }
     offset = (size_t)(user_address - MICROS_USER_VIRTUAL_BASE);
     page_offset = offset % SV39_PAGE_SIZE;
@@ -40,7 +40,7 @@ micros_user_address_space_translate(
         | SV39_PERMISSION_WRITE
         | SV39_PERMISSION_USER;
     *contiguous_bytes = SV39_PAGE_SIZE - page_offset;
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
 enum frame_ownership_error
@@ -341,12 +341,12 @@ frame_ownership_runtime_vm_rebind_process_commit_prevalidated(
     );
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_prepare_vm_scratch_mapping(
+enum user_address_space_error
+user_address_space_prepare_vm_scratch_mapping(
     struct micros_process_handle process,
     uint64_t expected_root_physical_address,
     uint64_t physical_address,
-    struct micros_user_address_space_vm_scratch_plan *plan
+    struct user_address_space_vm_scratch_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -361,27 +361,27 @@ micros_user_address_space_prepare_vm_scratch_mapping(
         || physical_address == 0
         || plan == NULL
     ) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+        return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     if (
         fixture->vm_operation != TEST_VM_OPERATION_SCRATCH_MAP
         || fixture->vm_operation_stage != 1
     ) {
         fixture->vm_order_violation = true;
-        return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+        return USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
-    if (fixture->scratch_mapping_error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (fixture->scratch_mapping_error != USER_ADDRESS_SPACE_OK) {
         return fixture->scratch_mapping_error;
     }
     plan->active = true;
     plan->process = process;
     plan->physical_address = physical_address;
     fixture->vm_operation_stage = 2;
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-void micros_user_address_space_commit_vm_scratch_mapping(
-    struct micros_user_address_space_vm_scratch_plan *plan
+void user_address_space_commit_vm_scratch_mapping(
+    struct user_address_space_vm_scratch_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -404,12 +404,12 @@ void micros_user_address_space_commit_vm_scratch_mapping(
     fixture->vm_operation_stage = 4;
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_prepare_vm_scratch_removal(
+enum user_address_space_error
+user_address_space_prepare_vm_scratch_removal(
     struct micros_process_handle process,
     uint64_t expected_root_physical_address,
     uint64_t physical_address,
-    struct micros_user_address_space_vm_scratch_plan *plan
+    struct user_address_space_vm_scratch_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -432,17 +432,17 @@ micros_user_address_space_prepare_vm_scratch_removal(
             != VM_SCRATCH_MAPPED
     ) {
         fixture->vm_order_violation = true;
-        return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+        return USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
     plan->active = true;
     plan->process = process;
     plan->physical_address = physical_address;
     fixture->vm_operation_stage = 1;
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-void micros_user_address_space_commit_vm_scratch_removal(
-    struct micros_user_address_space_vm_scratch_plan *plan
+void user_address_space_commit_vm_scratch_removal(
+    struct user_address_space_vm_scratch_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -473,10 +473,10 @@ void micros_user_address_space_commit_vm_scratch_removal(
         : 3;
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_prepare_vm_freeze(
+enum user_address_space_error
+user_address_space_prepare_vm_freeze(
     const struct vm_load_freeze_action *action,
-    struct micros_user_address_space_vm_freeze_plan *plan
+    struct user_address_space_vm_freeze_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -489,16 +489,16 @@ micros_user_address_space_prepare_vm_freeze(
         || action->entry_count == 0
         || plan == NULL
     ) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+        return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     if (
         fixture->vm_operation != TEST_VM_OPERATION_FREEZE
         || fixture->vm_operation_stage != 1
     ) {
         fixture->vm_order_violation = true;
-        return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+        return USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
-    plan->phase = MICROS_USER_ADDRESS_SPACE_VM_FREEZE_PLAN_PREPARED;
+    plan->phase = USER_ADDRESS_SPACE_VM_FREEZE_PLAN_PREPARED;
     plan->tables.process = action->process;
     plan->tables.entry_count = action->entry_count;
     for (
@@ -510,11 +510,11 @@ micros_user_address_space_prepare_vm_freeze(
             action->table_frames[index];
     }
     fixture->vm_operation_stage = 2;
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-void micros_user_address_space_construct_vm_freeze_prevalidated(
-    struct micros_user_address_space_vm_freeze_plan *plan
+void user_address_space_construct_vm_freeze_prevalidated(
+    struct user_address_space_vm_freeze_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -530,12 +530,12 @@ void micros_user_address_space_construct_vm_freeze_prevalidated(
         fixture->vm_order_violation = true;
         return;
     }
-    plan->phase = MICROS_USER_ADDRESS_SPACE_VM_FREEZE_PLAN_CONSTRUCTED;
+    plan->phase = USER_ADDRESS_SPACE_VM_FREEZE_PLAN_CONSTRUCTED;
     fixture->vm_operation_stage = 3;
 }
 
-void micros_user_address_space_install_vm_freeze_prevalidated(
-    struct micros_user_address_space_vm_freeze_plan *plan
+void user_address_space_install_vm_freeze_prevalidated(
+    struct user_address_space_vm_freeze_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -548,26 +548,26 @@ void micros_user_address_space_install_vm_freeze_prevalidated(
         || fixture->vm_operation != TEST_VM_OPERATION_FREEZE
         || fixture->vm_operation_stage != 4
         || plan->phase
-            != MICROS_USER_ADDRESS_SPACE_VM_FREEZE_PLAN_CONSTRUCTED
+            != USER_ADDRESS_SPACE_VM_FREEZE_PLAN_CONSTRUCTED
     ) {
         fixture->vm_order_violation = true;
         return;
     }
     fixture->child_process_record.address_space_root =
         plan->tables.table_frames[0];
-    plan->phase = MICROS_USER_ADDRESS_SPACE_VM_FREEZE_PLAN_UNUSED;
+    plan->phase = USER_ADDRESS_SPACE_VM_FREEZE_PLAN_UNUSED;
     fixture->vm_operation_stage = 5;
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_prepare_vm_teardown(
+enum user_address_space_error
+user_address_space_prepare_vm_teardown(
     struct micros_process_handle process,
     uint64_t root_physical_address,
     const uint64_t
         table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct vm_kernel_mapping_entry *entries,
     size_t entry_count,
-    struct micros_user_address_space_vm_teardown_plan *plan
+    struct user_address_space_vm_teardown_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -583,7 +583,7 @@ micros_user_address_space_prepare_vm_teardown(
         || entry_count == 0
         || plan == NULL
     ) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+        return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     if (
         (
@@ -593,18 +593,18 @@ micros_user_address_space_prepare_vm_teardown(
         || fixture->vm_operation_stage != 0
     ) {
         fixture->vm_order_violation = true;
-        return MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+        return USER_ADDRESS_SPACE_ERROR_INVARIANT;
     }
     plan->active = true;
     plan->process = process;
     plan->root_physical_address = root_physical_address;
     plan->entry_count = (uint32_t)entry_count;
     fixture->vm_operation_stage = 1;
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-void micros_user_address_space_commit_vm_teardown_prevalidated(
-    struct micros_user_address_space_vm_teardown_plan *plan
+void user_address_space_commit_vm_teardown_prevalidated(
+    struct user_address_space_vm_teardown_plan *plan
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -629,8 +629,8 @@ void micros_user_address_space_commit_vm_teardown_prevalidated(
     fixture->vm_operation_stage = 3;
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_prepare_vm_exec_swap(
+enum user_address_space_error
+user_address_space_prepare_vm_exec_swap(
     struct micros_process_handle caller,
     uint64_t old_root_physical_address,
     const uint64_t old_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
@@ -641,7 +641,7 @@ micros_user_address_space_prepare_vm_exec_swap(
     const uint64_t new_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct vm_kernel_mapping_entry *new_entries,
     size_t new_entry_count,
-    struct micros_user_address_space_vm_exec_swap_plan *plan
+    struct user_address_space_vm_exec_swap_plan *plan
 )
 {
     (void)old_table_frames;
@@ -649,7 +649,7 @@ micros_user_address_space_prepare_vm_exec_swap(
     (void)new_table_frames;
     (void)new_entries;
     if (plan == NULL || old_entry_count == 0 || new_entry_count == 0) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+        return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     plan->active = true;
     plan->caller = caller;
@@ -657,11 +657,11 @@ micros_user_address_space_prepare_vm_exec_swap(
     plan->old_root_physical_address = old_root_physical_address;
     plan->new_root_physical_address = new_root_physical_address;
     plan->old_entry_count = (uint32_t)old_entry_count;
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }
 
-void micros_user_address_space_commit_vm_exec_swap_prevalidated(
-    struct micros_user_address_space_vm_exec_swap_plan *plan
+void user_address_space_commit_vm_exec_swap_prevalidated(
+    struct user_address_space_vm_exec_swap_plan *plan
 )
 {
     if (plan != NULL) {
@@ -700,20 +700,20 @@ void frame_ownership_runtime_vm_fork_clone_commit_prevalidated(
     );
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_prepare_vm_fork_clone(
+enum user_address_space_error
+user_address_space_prepare_vm_fork_clone(
     const struct vm_load_freeze_action *action,
-    struct micros_user_address_space_vm_freeze_plan *plan
+    struct user_address_space_vm_freeze_plan *plan
 )
 {
     if (action == NULL || action->entry_count == 0 || plan == NULL) {
-        return MICROS_USER_ADDRESS_SPACE_ERROR_ARGUMENT;
+        return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
-    plan->phase = MICROS_USER_ADDRESS_SPACE_VM_FREEZE_PLAN_PREPARED;
+    plan->phase = USER_ADDRESS_SPACE_VM_FREEZE_PLAN_PREPARED;
     plan->tables.process = action->process;
     plan->tables.entry_count = action->entry_count;
     for (size_t index = 0; index < VM_LOAD_PAGE_TABLE_FRAME_COUNT; ++index) {
         plan->tables.table_frames[index] = action->table_frames[index];
     }
-    return MICROS_USER_ADDRESS_SPACE_OK;
+    return USER_ADDRESS_SPACE_OK;
 }

@@ -14,13 +14,13 @@ struct vfs_spawn_test_context {
     struct micros_vfs_state state;
     struct micros_vfs_state snapshot;
     struct vfs_test_fixture fixture;
-    micros_endpoint_t vfs_endpoint;
-    micros_endpoint_t vm_endpoint;
-    micros_endpoint_t pm_endpoint;
-    micros_endpoint_t ramfs_endpoint;
-    micros_endpoint_t tty_endpoint;
-    micros_endpoint_t parent_endpoint;
-    uint8_t request_bytes[MICROS_SPAWN_REQUEST_SIZE_MAX];
+    endpoint_t vfs_endpoint;
+    endpoint_t vm_endpoint;
+    endpoint_t pm_endpoint;
+    endpoint_t ramfs_endpoint;
+    endpoint_t tty_endpoint;
+    endpoint_t parent_endpoint;
+    uint8_t request_bytes[SPAWN_REQUEST_SIZE_MAX];
     uint8_t executable_bytes[MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1];
 };
 
@@ -37,7 +37,7 @@ bool vfs_spawn_test_bytes_are_zero(const void *storage, size_t size);
 size_t vfs_spawn_test_build_request(struct vfs_spawn_test_context *context, const char *path);
 
 void vfs_spawn_test_set_descriptor_actions(struct vfs_spawn_test_context *context,
-                                           const struct micros_spawn_descriptor_action *actions,
+                                           const struct spawn_descriptor_action *actions,
                                            size_t action_count);
 
 size_t vfs_spawn_test_build_oversized_stack_request(struct vfs_spawn_test_context *context,
@@ -64,7 +64,7 @@ struct vfs_control_request
 vfs_spawn_test_hidden_request(const struct vfs_spawn_test_context *context,
                               enum vfs_control_command command, uint64_t spawn_token,
                               uint64_t image_token, uint64_t descriptor_token,
-                              micros_endpoint_t child_endpoint);
+                              endpoint_t child_endpoint);
 
 void vfs_spawn_test_fill_executable(struct vfs_spawn_test_context *context, size_t size);
 

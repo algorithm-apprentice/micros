@@ -15,7 +15,7 @@ static struct micros_thread_handle threads[GUARD_THREAD_COUNT];
 static struct micros_hart_handle hart;
 static struct micros_hart_handle other_hart;
 
-bool micros_ipc_current_guard_test_run(void);
+bool ipc_current_guard_test_run(void);
 
 #define EXPECT_TRUE(expression) \
     do { \
@@ -65,7 +65,7 @@ static struct micros_user_context context_pattern(uint64_t base)
 static bool setup_guard_fixture(void)
 {
     size_t index;
-    struct micros_scheduler_return_plan plan;
+    struct scheduler_return_plan plan;
 
     memset(&objects, 0, sizeof(objects));
     if (
@@ -94,7 +94,7 @@ static bool setup_guard_fixture(void)
             UINT64_C(0x04000000),
             UINT64_C(0x04001000)
         ) != KERNEL_OBJECT_OK
-        || micros_process_create(&objects, &process)
+        || process_create(&objects, &process)
             != KERNEL_OBJECT_OK
     ) {
         return false;
@@ -107,23 +107,23 @@ static bool setup_guard_fixture(void)
             + index * UINT64_C(0x00008000);
 
         if (
-            micros_thread_create(
+            thread_create(
                 &objects,
                 process,
                 &threads[index]
             ) != KERNEL_OBJECT_OK
-            || micros_thread_attach_execution_context(
+            || thread_attach_execution_context(
                 &objects,
                 threads[index],
                 bottom,
-                bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
+                bottom + THREAD_KERNEL_STACK_SIZE,
                 &context
             ) != KERNEL_OBJECT_OK
-            || micros_thread_scheduler_admit(
+            || thread_scheduler_admit(
                 &objects,
                 hart,
                 threads[index],
-                MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+                SCHEDULER_PRIORITY_DEFAULT_USER,
                 100,
                 true
             ) != KERNEL_OBJECT_OK
@@ -132,19 +132,19 @@ static bool setup_guard_fixture(void)
         }
     }
     return (
-        micros_scheduler_accounting_initialize(&objects, hart, 100)
+        scheduler_accounting_initialize(&objects, hart, 100)
             == KERNEL_OBJECT_OK
         && hart_plan_user_return(&objects, hart, &plan)
             == KERNEL_OBJECT_OK
         && hart_commit_user_return(&objects, &plan)
             == KERNEL_OBJECT_OK
-        && micros_scheduler_account_enter_thread(
+        && scheduler_account_enter_thread(
             &objects,
             hart,
             threads[0],
             110
         ) == KERNEL_OBJECT_OK
-        && micros_scheduler_account_user_trap(&objects, hart, 120)
+        && scheduler_account_user_trap(&objects, hart, 120)
             == KERNEL_OBJECT_OK
     );
 }
@@ -156,7 +156,7 @@ static bool queue_is(
 {
     const struct micros_hart *resolved = &objects.harts[hart.slot];
     struct micros_thread_handle current =
-        resolved->ready_head[MICROS_SCHEDULER_PRIORITY_DEFAULT_USER];
+        resolved->ready_head[SCHEDULER_PRIORITY_DEFAULT_USER];
     size_t index;
 
     for (index = 0; index < count; ++index) {
@@ -173,18 +173,18 @@ static bool queue_is(
 
 static bool test_begin_and_rollback(void)
 {
-    struct micros_scheduler_current_ipc_guard guard = {0};
+    struct scheduler_current_ipc_guard guard = {0};
 
     EXPECT_TRUE(setup_guard_fixture());
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_begin_current_ipc(&objects, hart, &guard)
+        scheduler_begin_current_ipc(&objects, hart, &guard)
     );
     EXPECT_TRUE(
         guard.active
         && objects.harts[hart.slot].current_thread.generation == 0
         && objects.threads[threads[0].slot].runtime_flags
-            == MICROS_THREAD_RTS_INACTIVE
+            == THREAD_RTS_INACTIVE
         && !objects.threads[threads[0].slot].ready_linked
         && objects.harts[hart.slot].trap.primary_stack_bottom
             == objects.harts[hart.slot].idle_primary_stack_bottom
@@ -192,7 +192,7 @@ static bool test_begin_and_rollback(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_rollback_current_ipc(&objects, &guard)
+        scheduler_rollback_current_ipc(&objects, &guard)
     );
     EXPECT_TRUE(
         !guard.active
@@ -204,14 +204,14 @@ static bool test_begin_and_rollback(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_ERROR_STATE,
-        micros_scheduler_rollback_current_ipc(&objects, &guard)
+        scheduler_rollback_current_ipc(&objects, &guard)
     );
     return true;
 }
 
 static bool test_immediate_commit_restores_head(void)
 {
-    struct micros_scheduler_current_ipc_guard guard = {0};
+    struct scheduler_current_ipc_guard guard = {0};
     const struct micros_thread_handle temporary_order[] = {
         threads[1],
         threads[2],
@@ -221,14 +221,14 @@ static bool test_immediate_commit_restores_head(void)
     EXPECT_TRUE(setup_guard_fixture());
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_begin_current_ipc(&objects, hart, &guard)
+        scheduler_begin_current_ipc(&objects, hart, &guard)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_runtime_flags_unset(
+        thread_runtime_flags_unset(
             &objects,
             threads[0],
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         )
     );
     EXPECT_TRUE(
@@ -236,7 +236,7 @@ static bool test_immediate_commit_restores_head(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_commit_current_ipc(&objects, &guard)
+        scheduler_commit_current_ipc(&objects, &guard)
     );
     EXPECT_TRUE(
         !guard.active
@@ -250,18 +250,18 @@ static bool test_immediate_commit_restores_head(void)
 
 static bool test_blocked_commit_leaves_thread_detached(void)
 {
-    struct micros_scheduler_current_ipc_guard guard = {0};
+    struct scheduler_current_ipc_guard guard = {0};
 
     EXPECT_TRUE(setup_guard_fixture());
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_begin_current_ipc(&objects, hart, &guard)
+        scheduler_begin_current_ipc(&objects, hart, &guard)
     );
     objects.threads[threads[0].slot].runtime_flags =
-        MICROS_THREAD_RTS_IPC_SEND;
+        THREAD_RTS_IPC_SEND;
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_commit_current_ipc(&objects, &guard)
+        scheduler_commit_current_ipc(&objects, &guard)
     );
     EXPECT_TRUE(
         !guard.active
@@ -275,17 +275,17 @@ static bool test_blocked_commit_leaves_thread_detached(void)
 
 static bool test_higher_priority_wakeup_still_preempts(void)
 {
-    struct micros_scheduler_current_ipc_guard guard = {0};
-    struct micros_scheduler_return_plan plan;
+    struct scheduler_current_ipc_guard guard = {0};
+    struct scheduler_return_plan plan;
 
     EXPECT_TRUE(setup_guard_fixture());
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_scheduler_hold(&objects, threads[1])
+        thread_scheduler_hold(&objects, threads[1])
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_install_policy(
+        thread_install_policy(
             &objects,
             threads[1],
             3,
@@ -294,27 +294,27 @@ static bool test_higher_priority_wakeup_still_preempts(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_begin_current_ipc(&objects, hart, &guard)
+        scheduler_begin_current_ipc(&objects, hart, &guard)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_runtime_flags_unset(
+        thread_runtime_flags_unset(
             &objects,
             threads[0],
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_runtime_flags_unset(
+        thread_runtime_flags_unset(
             &objects,
             threads[1],
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         )
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_commit_current_ipc(&objects, &guard)
+        scheduler_commit_current_ipc(&objects, &guard)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
@@ -329,21 +329,21 @@ static bool test_higher_priority_wakeup_still_preempts(void)
 
 static bool test_corrupt_guard_hart_is_atomic(void)
 {
-    struct micros_scheduler_current_ipc_guard guard = {0};
+    struct scheduler_current_ipc_guard guard = {0};
     struct micros_kernel_objects snapshot;
     struct micros_hart_handle original_hart;
 
     EXPECT_TRUE(setup_guard_fixture());
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_begin_current_ipc(&objects, hart, &guard)
+        scheduler_begin_current_ipc(&objects, hart, &guard)
     );
     original_hart = guard.hart;
     guard.hart = other_hart;
     snapshot = objects;
     EXPECT_ERROR(
         KERNEL_OBJECT_ERROR_STATE,
-        micros_scheduler_rollback_current_ipc(&objects, &guard)
+        scheduler_rollback_current_ipc(&objects, &guard)
     );
     EXPECT_TRUE(
         memcmp(&objects, &snapshot, sizeof(objects)) == 0
@@ -352,43 +352,43 @@ static bool test_corrupt_guard_hart_is_atomic(void)
     guard.hart = original_hart;
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_rollback_current_ipc(&objects, &guard)
+        scheduler_rollback_current_ipc(&objects, &guard)
     );
     return true;
 }
 
 static bool test_non_ipc_blocker_is_rejected_atomically(void)
 {
-    struct micros_scheduler_current_ipc_guard guard = {0};
+    struct scheduler_current_ipc_guard guard = {0};
     struct micros_kernel_objects snapshot;
 
     EXPECT_TRUE(setup_guard_fixture());
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_begin_current_ipc(&objects, hart, &guard)
+        scheduler_begin_current_ipc(&objects, hart, &guard)
     );
     objects.threads[threads[0].slot].runtime_flags =
-        MICROS_THREAD_RTS_INACTIVE
-        | MICROS_THREAD_RTS_NO_QUANTUM;
+        THREAD_RTS_INACTIVE
+        | THREAD_RTS_NO_QUANTUM;
     snapshot = objects;
     EXPECT_ERROR(
         KERNEL_OBJECT_ERROR_STATE,
-        micros_scheduler_commit_current_ipc(&objects, &guard)
+        scheduler_commit_current_ipc(&objects, &guard)
     );
     EXPECT_TRUE(
         memcmp(&objects, &snapshot, sizeof(objects)) == 0
         && guard.active
     );
     objects.threads[threads[0].slot].runtime_flags =
-        MICROS_THREAD_RTS_INACTIVE;
+        THREAD_RTS_INACTIVE;
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_rollback_current_ipc(&objects, &guard)
+        scheduler_rollback_current_ipc(&objects, &guard)
     );
     return true;
 }
 
-bool micros_ipc_current_guard_test_run(void)
+bool ipc_current_guard_test_run(void)
 {
     return (
         test_begin_and_rollback()

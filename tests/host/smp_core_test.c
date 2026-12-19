@@ -105,7 +105,7 @@ static int test_work_stealing_and_idle_selection(void)
             ) == KERNEL_OBJECT_OK
         );
         CHECK(
-            micros_scheduler_accounting_initialize(&objects, harts[i], 1000ULL)
+            scheduler_accounting_initialize(&objects, harts[i], 1000ULL)
                 == KERNEL_OBJECT_OK
         );
     }
@@ -117,22 +117,22 @@ static int test_work_stealing_and_idle_selection(void)
         for (size_t i = 0; i < 3U; ++i) {
             uintptr_t kbot = UINT64_C(0x80400000) + (uintptr_t)i * 0x8000U;
 
-            CHECK(micros_process_create(&objects, &procs[i]) == KERNEL_OBJECT_OK);
+            CHECK(process_create(&objects, &procs[i]) == KERNEL_OBJECT_OK);
             CHECK(
-                micros_thread_create(&objects, procs[i], &threads[i])
+                thread_create(&objects, procs[i], &threads[i])
                     == KERNEL_OBJECT_OK
             );
             CHECK(
-                micros_thread_attach_execution_context(
+                thread_attach_execution_context(
                     &objects,
                     threads[i],
                     kbot,
-                    kbot + MICROS_THREAD_KERNEL_STACK_SIZE,
+                    kbot + THREAD_KERNEL_STACK_SIZE,
                     &uctx
                 ) == KERNEL_OBJECT_OK
             );
             CHECK(
-                micros_thread_scheduler_admit(&objects, harts[0], threads[i], prios[i], 10000ULL, true)
+                thread_scheduler_admit(&objects, harts[0], threads[i], prios[i], 10000ULL, true)
                     == KERNEL_OBJECT_OK
             );
         }
@@ -142,7 +142,7 @@ static int test_work_stealing_and_idle_selection(void)
     objects.harts[0].current_thread = threads[1];
     objects.harts[0].trap.primary_stack_bottom = objects.threads[threads[1].slot].kernel_stack_bottom;
     objects.harts[0].trap.primary_stack_top = objects.threads[threads[1].slot].kernel_stack_top;
-    objects.harts[0].accounting_owner = MICROS_SCHEDULER_ACCOUNTING_THREAD;
+    objects.harts[0].accounting_owner = SCHEDULER_ACCOUNTING_THREAD;
     objects.harts[0].accounted_thread = threads[1];
     CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
 
@@ -166,13 +166,13 @@ static int test_work_stealing_and_idle_selection(void)
     objects.harts[1].current_thread = threads[2];
     objects.harts[1].trap.primary_stack_bottom = objects.threads[threads[2].slot].kernel_stack_bottom;
     objects.harts[1].trap.primary_stack_top = objects.threads[threads[2].slot].kernel_stack_top;
-    objects.harts[1].accounting_owner = MICROS_SCHEDULER_ACCOUNTING_THREAD;
+    objects.harts[1].accounting_owner = SCHEDULER_ACCOUNTING_THREAD;
     objects.harts[1].accounted_thread = threads[2];
 
     objects.harts[2].current_thread = threads[0];
     objects.harts[2].trap.primary_stack_bottom = objects.threads[threads[0].slot].kernel_stack_bottom;
     objects.harts[2].trap.primary_stack_top = objects.threads[threads[0].slot].kernel_stack_top;
-    objects.harts[2].accounting_owner = MICROS_SCHEDULER_ACCOUNTING_THREAD;
+    objects.harts[2].accounting_owner = SCHEDULER_ACCOUNTING_THREAD;
     objects.harts[2].accounted_thread = threads[0];
 
     CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
@@ -326,7 +326,7 @@ static int test_cross_hart_priority_preemption(void)
     struct micros_process_handle procs[2];
     struct micros_thread_handle threads[2];
     struct micros_user_context uctx;
-    struct micros_scheduler_return_plan plan;
+    struct scheduler_return_plan plan;
 
     memset(&objects, 0, sizeof(objects));
     memset(&uctx, 0, sizeof(uctx));
@@ -347,7 +347,7 @@ static int test_cross_hart_priority_preemption(void)
             ) == KERNEL_OBJECT_OK
         );
         CHECK(
-            micros_scheduler_accounting_initialize(&objects, harts[i], 1000ULL)
+            scheduler_accounting_initialize(&objects, harts[i], 1000ULL)
                 == KERNEL_OBJECT_OK
         );
     }
@@ -357,35 +357,35 @@ static int test_cross_hart_priority_preemption(void)
         uintptr_t kbot = UINT64_C(0x80400000) + (uintptr_t)i * 0x8000U;
         uint8_t prio = i == 0U ? 7U : 2U;
 
-        CHECK(micros_process_create(&objects, &procs[i]) == KERNEL_OBJECT_OK);
-        CHECK(micros_thread_create(&objects, procs[i], &threads[i]) == KERNEL_OBJECT_OK);
+        CHECK(process_create(&objects, &procs[i]) == KERNEL_OBJECT_OK);
+        CHECK(thread_create(&objects, procs[i], &threads[i]) == KERNEL_OBJECT_OK);
         CHECK(
-            micros_thread_attach_execution_context(
-                &objects, threads[i], kbot, kbot + MICROS_THREAD_KERNEL_STACK_SIZE, &uctx
+            thread_attach_execution_context(
+                &objects, threads[i], kbot, kbot + THREAD_KERNEL_STACK_SIZE, &uctx
             ) == KERNEL_OBJECT_OK
         );
         CHECK(
-            micros_thread_scheduler_admit(&objects, harts[0], threads[i], prio, 10000ULL, true)
+            thread_scheduler_admit(&objects, harts[0], threads[i], prio, 10000ULL, true)
                 == KERNEL_OBJECT_OK
         );
     }
     CHECK(
-        micros_thread_runtime_flags_set(&objects, threads[1], MICROS_THREAD_RTS_INACTIVE)
+        thread_runtime_flags_set(&objects, threads[1], THREAD_RTS_INACTIVE)
             == KERNEL_OBJECT_OK
     );
 
     /* Put hart 0 into U-mode running thread[0] (prio 7) while hart 1 stays in KERNEL accounting. */
     CHECK(hart_plan_user_return(&objects, harts[0], &plan) == KERNEL_OBJECT_OK);
     CHECK(plan.selected.slot == threads[0].slot && plan.selected.generation == threads[0].generation);
-    micros_scheduler_apply_return_plan(&objects, &plan);
+    scheduler_apply_return_plan(&objects, &plan);
     CHECK(
-        micros_scheduler_account_enter_thread(&objects, harts[0], threads[0], 1100ULL)
+        scheduler_account_enter_thread(&objects, harts[0], threads[0], 1100ULL)
             == KERNEL_OBJECT_OK
     );
 
     /* Hart 1 (in KERNEL mode) wakes high-priority thread[1] on remote hart 0 -> sets reschedule_pending! */
     CHECK(
-        micros_thread_runtime_flags_unset(&objects, threads[1], MICROS_THREAD_RTS_INACTIVE)
+        thread_runtime_flags_unset(&objects, threads[1], THREAD_RTS_INACTIVE)
             == KERNEL_OBJECT_OK
     );
     CHECK(objects.harts[0].reschedule_pending);
@@ -394,13 +394,13 @@ static int test_cross_hart_priority_preemption(void)
 
     /* Hart 0 traps on SSIP (still with remaining quantum > 0!) -> must immediately preempt to thread[1]! */
     CHECK(
-        micros_scheduler_account_user_trap(&objects, harts[0], 1200ULL)
+        scheduler_account_user_trap(&objects, harts[0], 1200ULL)
             == KERNEL_OBJECT_OK
     );
     CHECK(objects.threads[threads[0].slot].remaining_counter_ticks > 0U);
     CHECK(hart_plan_user_return(&objects, harts[0], &plan) == KERNEL_OBJECT_OK);
     CHECK(plan.selected.slot == threads[1].slot && plan.selected.generation == threads[1].generation);
-    micros_scheduler_apply_return_plan(&objects, &plan);
+    scheduler_apply_return_plan(&objects, &plan);
     CHECK(!objects.harts[0].reschedule_pending);
     CHECK(objects.harts[0].current_thread.slot == threads[1].slot);
     CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
@@ -436,7 +436,7 @@ static int test_steal_from_single_victim_respects_lock_scope(void)
             ) == KERNEL_OBJECT_OK
         );
         CHECK(
-            micros_scheduler_accounting_initialize(&objects, harts[i], 1000ULL)
+            scheduler_accounting_initialize(&objects, harts[i], 1000ULL)
                 == KERNEL_OBJECT_OK
         );
     }
@@ -447,22 +447,22 @@ static int test_steal_from_single_victim_respects_lock_scope(void)
         struct micros_hart_handle target = (i < 2U) ? harts[0] : harts[1];
         uint8_t prio = (i == 0U) ? 4U : ((i == 1U) ? 9U : 2U);
 
-        CHECK(micros_process_create(&objects, &procs[i]) == KERNEL_OBJECT_OK);
-        CHECK(micros_thread_create(&objects, procs[i], &threads[i]) == KERNEL_OBJECT_OK);
+        CHECK(process_create(&objects, &procs[i]) == KERNEL_OBJECT_OK);
+        CHECK(thread_create(&objects, procs[i], &threads[i]) == KERNEL_OBJECT_OK);
         CHECK(
-            micros_thread_attach_execution_context(
-                &objects, threads[i], kbot, kbot + MICROS_THREAD_KERNEL_STACK_SIZE, &uctx
+            thread_attach_execution_context(
+                &objects, threads[i], kbot, kbot + THREAD_KERNEL_STACK_SIZE, &uctx
             ) == KERNEL_OBJECT_OK
         );
         CHECK(
-            micros_thread_scheduler_admit(&objects, target, threads[i], prio, 10000ULL, true)
+            thread_scheduler_admit(&objects, target, threads[i], prio, 10000ULL, true)
                 == KERNEL_OBJECT_OK
         );
     }
     objects.harts[0].current_thread = threads[0];
     objects.harts[0].trap.primary_stack_bottom = objects.threads[threads[0].slot].kernel_stack_bottom;
     objects.harts[0].trap.primary_stack_top = objects.threads[threads[0].slot].kernel_stack_top;
-    objects.harts[0].accounting_owner = MICROS_SCHEDULER_ACCOUNTING_THREAD;
+    objects.harts[0].accounting_owner = SCHEDULER_ACCOUNTING_THREAD;
     objects.harts[0].accounted_thread = threads[0];
 
     /* Stealing from locked victim_slot 0 MUST steal threads[1] from Hart 0 and NEVER touch Hart 1! */

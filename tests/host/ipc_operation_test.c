@@ -1,6 +1,6 @@
 #include "ipc_operation_test_internal.h"
 
-bool micros_ipc_operation_test_run(void)
+bool ipc_operation_test_run(void)
 {
     struct ipc_operation_test_context *fixture = ipc_operation_test_context_get();
     return (

@@ -18,10 +18,10 @@
 #include "micros/user_address_space.h"
 #include "micros/user_execution.h"
 
-static enum micros_syscall_abi_result read_target_signal_frame(
+static enum syscall_abi_result read_target_signal_frame(
     struct micros_process_handle process,
     uint64_t frame_sp,
-    struct micros_signal_frame *frame_out
+    struct signal_frame *frame_out
 )
 {
     uint64_t current = frame_sp;
@@ -33,35 +33,35 @@ static enum micros_syscall_abi_result read_target_signal_frame(
         || (frame_sp % 16U) != 0
         || frame_sp < MICROS_USER_VIRTUAL_BASE
         || UINT64_MAX - frame_sp < sizeof(*frame_out) - 1U
-        || frame_sp + sizeof(*frame_out) > MICROS_USER_VIRTUAL_END
+        || frame_sp + sizeof(*frame_out) > USER_VIRTUAL_END
     ) {
-        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        return SYSCALL_ABI_MEMORY_FAULT;
     }
     while (remaining != 0) {
         uint64_t physical_address = 0;
         uint32_t permissions = 0;
         size_t contiguous = 0;
         size_t chunk;
-        enum micros_user_address_space_error error;
+        enum user_address_space_error error;
 
         if (current >= DEVICE_MMIO_VA_BASE && current < DEVICE_MMIO_VA_END) {
-            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            return SYSCALL_ABI_MEMORY_FAULT;
         }
-        error = micros_user_address_space_translate(
+        error = user_address_space_translate(
             process, current, &physical_address, &permissions, &contiguous
         );
         if (
-            error == MICROS_USER_ADDRESS_SPACE_ERROR_RANGE
-            || error == MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
-            || error == MICROS_USER_ADDRESS_SPACE_ERROR_PERMISSION
+            error == USER_ADDRESS_SPACE_ERROR_RANGE
+            || error == USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
+            || error == USER_ADDRESS_SPACE_ERROR_PERMISSION
         ) {
-            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            return SYSCALL_ABI_MEMORY_FAULT;
         }
-        if (error != MICROS_USER_ADDRESS_SPACE_OK) {
-            return MICROS_SYSCALL_ABI_STATE;
+        if (error != USER_ADDRESS_SPACE_OK) {
+            return SYSCALL_ABI_STATE;
         }
         if ((permissions & SV39_PERMISSION_READ) == 0) {
-            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            return SYSCALL_ABI_MEMORY_FAULT;
         }
         chunk = contiguous < remaining ? contiguous : remaining;
         (void)micros_runtime_memcpy(destination, micros_phys_to_virt_const(physical_address), chunk);
@@ -69,7 +69,7 @@ static enum micros_syscall_abi_result read_target_signal_frame(
         current += chunk;
         remaining -= chunk;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static enum micros_syscall_return handle_signal_stage(
@@ -104,7 +104,7 @@ static enum micros_syscall_return handle_signal_stage(
         &qset
     );
     if (qres == SMP_QUIESCE_TIMEOUT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     {
         uint64_t rq_mask = micros_smp_online_slot_mask();
@@ -119,14 +119,14 @@ static enum micros_syscall_return handle_signal_stage(
             if (qres == SMP_QUIESCE_ACTIVE) {
                 smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
             }
-            return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+            return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
         }
         if (error == PM_CONTROL_ERROR_STATE) {
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             if (qres == SMP_QUIESCE_ACTIVE) {
                 smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
             }
-            return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+            return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
         }
         if (error != PM_CONTROL_OK) {
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
@@ -140,13 +140,13 @@ static enum micros_syscall_return handle_signal_stage(
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
-    (void)micros_thread_control_cancel_futex_for_signal(
+    (void)thread_control_cancel_futex_for_signal(
         runtime->objects, plan.thread, runtime->hart
     );
     if (qres == SMP_QUIESCE_ACTIVE) {
         smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
     }
-    return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+    return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
 static enum micros_syscall_return handle_signal_stop(
@@ -169,7 +169,7 @@ static enum micros_syscall_return handle_signal_stop(
         &qset
     );
     if (qres == SMP_QUIESCE_TIMEOUT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     {
         uint64_t rq_mask = micros_smp_online_slot_mask();
@@ -184,7 +184,7 @@ static enum micros_syscall_return handle_signal_stop(
             if (qres == SMP_QUIESCE_ACTIVE) {
                 smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
             }
-            return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+            return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
         }
         if (error != PM_CONTROL_OK) {
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
@@ -201,7 +201,7 @@ static enum micros_syscall_return handle_signal_stop(
     if (qres == SMP_QUIESCE_ACTIVE) {
         smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
     }
-    return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+    return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
 static enum micros_syscall_return handle_signal_return(
@@ -209,32 +209,32 @@ static enum micros_syscall_return handle_signal_return(
     const struct micros_pm_control_request *request
 )
 {
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     struct pm_control_output_plan output;
-    struct micros_signal_frame frame;
+    struct signal_frame frame;
     struct pm_control_signal_return_plan plan;
     enum pm_control_output_error output_error;
-    enum micros_syscall_abi_result read_result;
+    enum syscall_abi_result read_result;
     enum pm_control_error error;
 
     output_error = pm_control_syscall_prepare_output(
         runtime, request->output_address, &output
     );
     if (output_error == PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_MEMORY_FAULT);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_MEMORY_FAULT);
     }
     if (output_error != PM_CONTROL_OUTPUT_OK) {
         pm_control_syscall_fail(runtime);
     }
     if (
-        micros_endpoint_resolve_active(
+        endpoint_resolve_active(
             runtime->registry, runtime->objects, request->endpoint, &endpoint
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     read_result = read_target_signal_frame(endpoint->owner, request->signal_frame_sp, &frame);
-    if (read_result != MICROS_SYSCALL_ABI_OK) {
+    if (read_result != SYSCALL_ABI_OK) {
         return pm_control_syscall_return_result(runtime, read_result);
     }
     {
@@ -247,22 +247,22 @@ static enum micros_syscall_return handle_signal_return(
         );
         if (error == PM_CONTROL_ERROR_ARGUMENT) {
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
-            return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+            return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
         }
         if (error == PM_CONTROL_ERROR_STATE) {
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
-            return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+            return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
         }
         if (error != PM_CONTROL_OK) {
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             pm_control_syscall_fail(runtime);
         }
         if (
-            micros_user_execution_validate_context(plan.thread, &plan.restored_context)
-                != MICROS_USER_EXECUTION_OK
+            user_execution_validate_context(plan.thread, &plan.restored_context)
+                != USER_EXECUTION_OK
         ) {
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
-            return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_ARGUMENT);
+            return pm_control_syscall_return_result(runtime, SYSCALL_ABI_ARGUMENT);
         }
         smp_rq_lock_mask(rq_mask);
         pm_control_signal_return_commit_prevalidated(runtime->objects, &plan);
@@ -270,7 +270,7 @@ static enum micros_syscall_return handle_signal_return(
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
     }
     pm_control_output_commit_prevalidated(&output, &plan.result);
-    return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+    return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
 static enum micros_syscall_return handle_kill_begin(
@@ -291,7 +291,7 @@ static enum micros_syscall_return handle_kill_begin(
         runtime, request->output_address, &output
     );
     if (output_error == PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_MEMORY_FAULT);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_MEMORY_FAULT);
     }
     if (output_error != PM_CONTROL_OUTPUT_OK) {
         pm_control_syscall_fail(runtime);
@@ -304,11 +304,11 @@ static enum micros_syscall_return handle_kill_begin(
         &qset
     );
     if (qres == SMP_QUIESCE_TIMEOUT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
     }
     /* Collapse multi-threaded target into a single survivor unless VM fault/RPC or PM tx is busy. */
     {
-        const struct micros_endpoint_record *ep_rec;
+        const struct endpoint_record *ep_rec;
         const struct micros_process *proc;
 
         if (
@@ -318,21 +318,21 @@ static enum micros_syscall_return handle_kill_begin(
             && runtime->state->exec.phase == PM_CONTROL_EXEC_NONE
             && runtime->handoff->phase == VM_HANDOFF_PHASE_HANDED_OFF
             && runtime->handoff->load.phase == VM_LOAD_PHASE_IDLE
-            && micros_endpoint_resolve_active(
+            && endpoint_resolve_active(
                    runtime->registry, runtime->objects, request->endpoint, &ep_rec
-               ) == MICROS_ENDPOINT_OK
-            && micros_process_resolve(runtime->objects, ep_rec->owner, &proc)
+               ) == ENDPOINT_OK
+            && process_resolve(runtime->objects, ep_rec->owner, &proc)
                 == KERNEL_OBJECT_OK
             && proc->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
             && proc->live_thread_count > 1U
         ) {
-            struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+            struct micros_thread_handle threads[PROCESS_MAX_THREADS];
             size_t count = 0U;
             struct micros_thread_handle survivor = {0, 0};
             bool vm_busy = false;
 
             if (
-                ep_rec->owner.slot < MICROS_PROCESS_CAPACITY
+                ep_rec->owner.slot < PROCESS_CAPACITY
                 && runtime->handoff->faults[ep_rec->owner.slot].endpoint == request->endpoint
             ) {
                 uint32_t fstate = runtime->handoff->faults[ep_rec->owner.slot].state;
@@ -350,7 +350,7 @@ static enum micros_syscall_return handle_kill_begin(
             }
             if (
                 !vm_busy
-                && ep_rec->owner.slot < MICROS_PROCESS_CAPACITY
+                && ep_rec->owner.slot < PROCESS_CAPACITY
                 && runtime->handoff->faults[ep_rec->owner.slot].endpoint == request->endpoint
                 && runtime->handoff->faults[ep_rec->owner.slot].state
                     == VM_FAULT_STATE_PM_CLAIMED
@@ -360,8 +360,8 @@ static enum micros_syscall_return handle_kill_begin(
             }
             if (
                 !vm_busy
-                && micros_process_collect_live_threads(
-                       runtime->objects, ep_rec->owner, threads, MICROS_PROCESS_MAX_THREADS, &count
+                && process_collect_live_threads(
+                       runtime->objects, ep_rec->owner, threads, PROCESS_MAX_THREADS, &count
                    )
             ) {
                 for (size_t i = 0; i < count; ++i) {
@@ -376,10 +376,10 @@ static enum micros_syscall_return handle_kill_begin(
                     }
                     if (
                         survivor.generation == 0U
-                        && t->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
-                        && t->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_STAGED
+                        && t->ipc_queue_kind == IPC_QUEUE_NONE
+                        && t->ipc_reply_phase != IPC_REPLY_PHASE_STAGED
                         && !(t->ipc_delivery_pending && t->ipc_inbound_message.reply_token != 0U)
-                        && (t->runtime_flags & (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)) == 0U
+                        && (t->runtime_flags & (THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE)) == 0U
                     ) {
                         survivor = threads[i];
                     }
@@ -394,10 +394,10 @@ static enum micros_syscall_return handle_kill_begin(
                 if (qres == SMP_QUIESCE_ACTIVE) {
                     smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
                 }
-                return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+                return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
             }
             if (
-                !micros_thread_control_terminate_other_threads(
+                !thread_control_terminate_other_threads(
                     runtime->objects,
                     runtime->registry,
                     runtime->handoff,
@@ -409,7 +409,7 @@ static enum micros_syscall_return handle_kill_begin(
                 if (qres == SMP_QUIESCE_ACTIVE) {
                     smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
                 }
-                return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+                return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
             }
             /* Keep process quiesce lock and survivor in qset; cleared sibling slots are already freed. */
             if (qres == SMP_QUIESCE_ACTIVE) {
@@ -430,14 +430,14 @@ static enum micros_syscall_return handle_kill_begin(
         );
         if (
             control_error == PM_CONTROL_OK
-            && begin.thread.slot < MICROS_THREAD_CAPACITY
+            && begin.thread.slot < THREAD_CAPACITY
             && (runtime->objects->threads[begin.thread.slot].runtime_flags
-                & MICROS_THREAD_RTS_FUTEX) != 0U
+                & THREAD_RTS_FUTEX) != 0U
         ) {
             /* Cancel futex waiter outside IPC(3) so FUTEX(3) and IPC(3) never nest. */
             smp_domain_lock_release(LOCK_DOMAIN_IPC);
             smp_domain_lock_release(LOCK_DOMAIN_GRANT);
-            (void)micros_thread_control_cancel_futex_for_signal(
+            (void)thread_control_cancel_futex_for_signal(
                 runtime->objects, begin.thread, runtime->hart
             );
             smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
@@ -448,13 +448,13 @@ static enum micros_syscall_return handle_kill_begin(
             );
         }
         if (control_error == PM_CONTROL_ERROR_STATE) {
-            const struct micros_endpoint_record *endpoint;
+            const struct endpoint_record *endpoint;
 
             if (
-                micros_endpoint_resolve_active(
+                endpoint_resolve_active(
                     runtime->registry, runtime->objects, request->endpoint, &endpoint
-                ) == MICROS_ENDPOINT_OK
-                && endpoint->owner.slot < MICROS_PROCESS_CAPACITY
+                ) == ENDPOINT_OK
+                && endpoint->owner.slot < PROCESS_CAPACITY
                 && runtime->handoff->faults[endpoint->owner.slot].endpoint == request->endpoint
                 && (runtime->handoff->faults[endpoint->owner.slot].state
                         == VM_FAULT_STATE_PENDING
@@ -469,7 +469,7 @@ static enum micros_syscall_return handle_kill_begin(
             if (qres == SMP_QUIESCE_ACTIVE) {
                 smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
             }
-            return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_STATE);
+            return pm_control_syscall_return_result(runtime, SYSCALL_ABI_STATE);
         }
         if (
             control_error != PM_CONTROL_OK
@@ -489,9 +489,9 @@ static enum micros_syscall_return handle_kill_begin(
             runtime->state, runtime->objects, runtime->registry, runtime->handoff, &begin
         );
         close_ok = (
-            micros_ipc_async_runtime_close_endpoint(request->endpoint)
-            && micros_ipc_filter_runtime_close_endpoint(request->endpoint)
-            && micros_grant_ext_runtime_close_endpoint(request->endpoint)
+            ipc_async_runtime_close_endpoint(request->endpoint)
+            && ipc_filter_runtime_close_endpoint(request->endpoint)
+            && grant_ext_runtime_close_endpoint(request->endpoint)
         );
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
@@ -504,7 +504,7 @@ static enum micros_syscall_return handle_kill_begin(
         }
     }
     pm_control_output_commit_prevalidated(&output, &begin.result);
-    return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+    return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
 static enum micros_syscall_return handle_clock_read(
@@ -515,13 +515,13 @@ static enum micros_syscall_return handle_clock_read(
     struct pm_control_output_plan output;
     struct pm_clock_info info;
     enum pm_control_output_error output_error;
-    enum micros_syscall_abi_result result;
+    enum syscall_abi_result result;
 
     output_error = pm_control_syscall_prepare_output(
         runtime, request->output_address, &output
     );
     if (output_error == PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT) {
-        return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_MEMORY_FAULT);
+        return pm_control_syscall_return_result(runtime, SYSCALL_ABI_MEMORY_FAULT);
     }
     if (output_error != PM_CONTROL_OUTPUT_OK) {
         pm_control_syscall_fail(runtime);
@@ -529,11 +529,11 @@ static enum micros_syscall_return handle_clock_read(
     result = pm_control_runtime_clock_read(
         runtime->registry, runtime->objects, request->endpoint, riscv_read_time(), &info
     );
-    if (result != MICROS_SYSCALL_ABI_OK) {
+    if (result != SYSCALL_ABI_OK) {
         return pm_control_syscall_return_result(runtime, result);
     }
     pm_control_output_commit_prevalidated(&output, &info);
-    return pm_control_syscall_return_result(runtime, MICROS_SYSCALL_ABI_OK);
+    return pm_control_syscall_return_result(runtime, SYSCALL_ABI_OK);
 }
 
 static enum micros_syscall_return handle_timer_arm(
@@ -541,7 +541,7 @@ static enum micros_syscall_return handle_timer_arm(
     const struct micros_pm_control_request *request
 )
 {
-    enum micros_syscall_abi_result result = pm_control_runtime_timer_arm(
+    enum syscall_abi_result result = pm_control_runtime_timer_arm(
         runtime->registry, runtime->objects, request->timer_deadline_ns, riscv_read_time()
     );
 

@@ -21,7 +21,7 @@ _Noreturn void syscall_panic_syscall(
 void syscall_resolve_context(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_arguments *arguments,
+    const struct syscall_arguments *arguments,
     struct micros_syscall_context *context
 )
 {
@@ -40,38 +40,38 @@ void syscall_resolve_context(
             context->hart,
             &context->current
         ) != KERNEL_OBJECT_OK
-        || micros_thread_resolve(
+        || thread_resolve(
             context->objects,
             context->current,
             &thread
         ) != KERNEL_OBJECT_OK
-        || micros_process_resolve(
+        || process_resolve(
             context->objects,
             thread->owner,
             &process
         ) != KERNEL_OBJECT_OK
     ) {
-        const struct micros_bootstrap_control_state *state =
+        const struct bootstrap_control_state *state =
             micros_bootstrap_runtime_state();
 
         if (
             (
                 arguments->a7
-                    == MICROS_SYSCALL_ABI_BOOTSTRAP_CONTROL
+                    == SYSCALL_ABI_BOOTSTRAP_CONTROL
                 || arguments->a7
-                    == MICROS_SYSCALL_ABI_VM_HANDOFF
+                    == SYSCALL_ABI_VM_HANDOFF
                 || arguments->a7
-                    == MICROS_SYSCALL_ABI_PM_CONTROL
+                    == SYSCALL_ABI_PM_CONTROL
                 || arguments->a7
-                    == MICROS_SYSCALL_ABI_TTY_CONTROL
+                    == SYSCALL_ABI_TTY_CONTROL
             )
             && state != NULL
-            && state->phase == MICROS_BOOTSTRAP_PHASE_RUNNING
+            && state->phase == BOOTSTRAP_PHASE_RUNNING
         ) {
-            micros_bootstrap_runtime_fail(
-                MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            bootstrap_runtime_fail(
+                BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
                 0,
-                MICROS_ENDPOINT_NONE,
+                ENDPOINT_NONE,
                 0
             );
         }

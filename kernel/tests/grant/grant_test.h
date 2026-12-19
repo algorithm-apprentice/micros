@@ -3,6 +3,6 @@
 
 #include <stdbool.h>
 
-bool micros_grant_runtime_run_self_test(void);
+bool grant_runtime_run_self_test(void);
 
 #endif

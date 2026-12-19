@@ -77,13 +77,13 @@ static bool arm_create_commands(
             actor,
             context,
             command,
-            MICROS_SYSCALL_ABI_GRANT_CREATE,
+            SYSCALL_ABI_GRANT_CREATE,
             fixture->endpoints[HANDOFF_GRANTEE],
             TEST_DATA_SECOND_ADDRESS - 64,
             256,
             command == HANDOFF_SYSCALL_CREATE_READ
-                ? MICROS_GRANT_PERMISSION_READ
-                : MICROS_GRANT_PERMISSION_WRITE,
+                ? GRANT_PERMISSION_READ
+                : GRANT_PERMISSION_WRITE,
             0,
             0,
             true,
@@ -122,13 +122,13 @@ static bool arm_copy_from_commands(
             actor,
             context,
             command,
-            MICROS_SYSCALL_ABI_GRANT_COPY_FROM,
+            SYSCALL_ABI_GRANT_COPY_FROM,
             fixture->endpoints[HANDOFF_GRANTOR],
             fixture->syscall_read_grant,
             64,
             TEST_DATA_ADDRESS + UINT64_C(0x100),
             32,
-            MICROS_SYSCALL_ABI_OK,
+            SYSCALL_ABI_OK,
             false,
             false
         );
@@ -154,13 +154,13 @@ static bool arm_copy_from_commands(
             actor,
             context,
             command,
-            MICROS_SYSCALL_ABI_GRANT_COPY_FROM,
+            SYSCALL_ABI_GRANT_COPY_FROM,
             fixture->endpoints[HANDOFF_GRANTOR],
             fixture->syscall_read_grant,
             0,
             TEST_DATA_SECOND_ADDRESS - 32,
             128,
-            MICROS_SYSCALL_ABI_OK,
+            SYSCALL_ABI_OK,
             false,
             false
         );
@@ -197,13 +197,13 @@ static bool arm_copy_to_commands(
             actor,
             context,
             command,
-            MICROS_SYSCALL_ABI_GRANT_COPY_TO,
+            SYSCALL_ABI_GRANT_COPY_TO,
             fixture->endpoints[HANDOFF_GRANTOR],
             fixture->syscall_write_grant,
             128,
             TEST_DATA_ADDRESS + UINT64_C(0x180),
             32,
-            MICROS_SYSCALL_ABI_OK,
+            SYSCALL_ABI_OK,
             false,
             false
         );
@@ -229,13 +229,13 @@ static bool arm_copy_to_commands(
             actor,
             context,
             command,
-            MICROS_SYSCALL_ABI_GRANT_COPY_TO,
+            SYSCALL_ABI_GRANT_COPY_TO,
             fixture->endpoints[HANDOFF_GRANTOR],
             fixture->syscall_write_grant,
             16,
             TEST_DATA_SECOND_ADDRESS - 48,
             96,
-            MICROS_SYSCALL_ABI_OK,
+            SYSCALL_ABI_OK,
             false,
             false
         );
@@ -258,13 +258,13 @@ static bool arm_validation_commands(
             actor,
             context,
             command,
-            MICROS_SYSCALL_ABI_GRANT_VALIDATE,
+            SYSCALL_ABI_GRANT_VALIDATE,
             fixture->endpoints[HANDOFF_GRANTOR],
             fixture->syscall_read_grant,
             0,
             128,
-            MICROS_GRANT_PERMISSION_READ,
-            MICROS_SYSCALL_ABI_OK,
+            GRANT_PERMISSION_READ,
+            SYSCALL_ABI_OK,
             false,
             true
         );
@@ -276,8 +276,8 @@ static bool arm_validation_commands(
             context,
             command,
             command == HANDOFF_SYSCALL_COPY_FROM_ZERO
-                ? MICROS_SYSCALL_ABI_GRANT_COPY_FROM
-                : MICROS_SYSCALL_ABI_GRANT_COPY_TO,
+                ? SYSCALL_ABI_GRANT_COPY_FROM
+                : SYSCALL_ABI_GRANT_COPY_TO,
             fixture->endpoints[HANDOFF_GRANTOR],
             command == HANDOFF_SYSCALL_COPY_FROM_ZERO
                 ? fixture->syscall_read_grant
@@ -285,7 +285,7 @@ static bool arm_validation_commands(
             0,
             0,
             0,
-            MICROS_SYSCALL_ABI_OK,
+            SYSCALL_ABI_OK,
             false,
             true
         );
@@ -308,13 +308,13 @@ static bool arm_failure_commands(
             actor,
             context,
             command,
-            MICROS_SYSCALL_ABI_GRANT_COPY_FROM,
+            SYSCALL_ABI_GRANT_COPY_FROM,
             fixture->endpoints[HANDOFF_GRANTOR],
             fixture->syscall_write_grant,
             0,
             TEST_DATA_ADDRESS,
             1,
-            handoff_test_abi_result(MICROS_SYSCALL_ABI_UNAUTHORIZED),
+            handoff_test_abi_result(SYSCALL_ABI_UNAUTHORIZED),
             false,
             true
         );
@@ -324,13 +324,13 @@ static bool arm_failure_commands(
             actor,
             context,
             command,
-            MICROS_SYSCALL_ABI_GRANT_COPY_FROM,
+            SYSCALL_ABI_GRANT_COPY_FROM,
             fixture->endpoints[HANDOFF_GRANTOR],
             fixture->syscall_read_grant,
             257,
             TEST_DATA_ADDRESS,
             1,
-            handoff_test_abi_result(MICROS_SYSCALL_ABI_RANGE),
+            handoff_test_abi_result(SYSCALL_ABI_RANGE),
             false,
             true
         );
@@ -340,14 +340,14 @@ static bool arm_failure_commands(
             actor,
             context,
             command,
-            MICROS_SYSCALL_ABI_GRANT_COPY_FROM,
+            SYSCALL_ABI_GRANT_COPY_FROM,
             fixture->endpoints[HANDOFF_GRANTOR],
             fixture->syscall_read_grant,
             0,
             TEST_UNMAPPED_ADDRESS,
             1,
             handoff_test_abi_result(
-                MICROS_SYSCALL_ABI_MEMORY_FAULT
+                SYSCALL_ABI_MEMORY_FAULT
             ),
             false,
             true
@@ -358,14 +358,14 @@ static bool arm_failure_commands(
             actor,
             context,
             command,
-            MICROS_SYSCALL_ABI_GRANT_COPY_FROM,
+            SYSCALL_ABI_GRANT_COPY_FROM,
             fixture->endpoints[HANDOFF_GRANTOR],
             fixture->syscall_read_grant,
             0,
             TEST_READ_ONLY_ADDRESS,
             1,
             handoff_test_abi_result(
-                MICROS_SYSCALL_ABI_MEMORY_FAULT
+                SYSCALL_ABI_MEMORY_FAULT
             ),
             false,
             true
@@ -390,7 +390,7 @@ static bool arm_revoke_commands(
             actor,
             context,
             command,
-            MICROS_SYSCALL_ABI_GRANT_REVOKE,
+            SYSCALL_ABI_GRANT_REVOKE,
             command == HANDOFF_SYSCALL_REVOKE_READ
                 ? fixture->syscall_read_grant
                 : fixture->syscall_write_grant,
@@ -398,7 +398,7 @@ static bool arm_revoke_commands(
             0,
             0,
             0,
-            MICROS_SYSCALL_ABI_OK,
+            SYSCALL_ABI_OK,
             false,
             false
         );
@@ -423,8 +423,8 @@ static bool arm_stale_commands(
             context,
             command,
             command == HANDOFF_SYSCALL_STALE_READ
-                ? MICROS_SYSCALL_ABI_GRANT_COPY_FROM
-                : MICROS_SYSCALL_ABI_GRANT_COPY_TO,
+                ? SYSCALL_ABI_GRANT_COPY_FROM
+                : SYSCALL_ABI_GRANT_COPY_TO,
             fixture->endpoints[HANDOFF_GRANTOR],
             command == HANDOFF_SYSCALL_STALE_READ
                 ? fixture->syscall_read_grant
@@ -433,7 +433,7 @@ static bool arm_stale_commands(
             TEST_DATA_ADDRESS,
             1,
             handoff_test_abi_result(
-                MICROS_SYSCALL_ABI_STALE_GRANT
+                SYSCALL_ABI_STALE_GRANT
             ),
             false,
             true
@@ -642,10 +642,10 @@ static bool handoff_test_validate_syscall_effect(
 {
     switch (command) {
     case HANDOFF_SYSCALL_CREATE_READ:
-        fixture->syscall_read_grant = (micros_grant_t)frame->a0;
+        fixture->syscall_read_grant = (grant_t)frame->a0;
         return true;
     case HANDOFF_SYSCALL_CREATE_WRITE:
-        fixture->syscall_write_grant = (micros_grant_t)frame->a0;
+        fixture->syscall_write_grant = (grant_t)frame->a0;
         return fixture->syscall_write_grant != fixture->syscall_read_grant;
     case HANDOFF_SYSCALL_COPY_FROM_LOCAL:
         return (
@@ -713,9 +713,9 @@ bool micros_address_space_handoff_test_before_ecall(
     struct micros_kernel_objects *objects =
         kernel_object_runtime_test_registry();
     struct micros_endpoint_registry *endpoint_registry =
-        micros_ipc_runtime_authoritative_registry();
+        ipc_runtime_authoritative_registry();
     struct micros_grant_registry *grant_registry =
-        micros_grant_runtime_authoritative_registry();
+        grant_runtime_authoritative_registry();
     size_t actor = handoff_test_current_actor(fixture, hart);
     struct handoff_syscall_script *script;
 
@@ -789,7 +789,7 @@ bool micros_address_space_handoff_test_after_dispatch(
         frame != NULL
         && actor < HANDOFF_PROCESS_COUNT
         && fixture->syscall_scripts[actor].awaiting
-        && syscall_return == MICROS_SYSCALL_RETURN_NORMAL
+        && syscall_return == SYSCALL_RETURN_NORMAL
     );
 }
 
@@ -806,9 +806,9 @@ bool micros_address_space_handoff_test_after_return(
     struct micros_kernel_objects *objects =
         kernel_object_runtime_test_registry();
     struct micros_endpoint_registry *endpoint_registry =
-        micros_ipc_runtime_authoritative_registry();
+        ipc_runtime_authoritative_registry();
     struct micros_grant_registry *grant_registry =
-        micros_grant_runtime_authoritative_registry();
+        grant_runtime_authoritative_registry();
     size_t actor = handoff_test_current_actor(fixture, hart);
     struct handoff_syscall_script *script;
     struct micros_user_context expected;
@@ -838,7 +838,7 @@ bool micros_address_space_handoff_test_after_return(
     handoff_test_copy_bytes(fixture, &expected, &script->captured, sizeof(expected));
     if (script->token_result) {
         if (
-            frame->a0 >= MICROS_GRANT_NONE
+            frame->a0 >= GRANT_NONE
             || (int64_t)frame->a0 < 0
         ) {
             return handoff_test_syscall_mismatch(fixture,
@@ -929,32 +929,32 @@ bool handoff_test_run_real_syscalls(
             micros_address_space_handoff_test_restored_state,
             sizeof(uint64_t) * 17
         )
-        || micros_user_address_space_validate(
+        || user_address_space_validate(
             fixture->processes[HANDOFF_GRANTOR]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_validate(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_validate(
             fixture->processes[HANDOFF_GRANTEE]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || fixture->syscall_scripts[HANDOFF_GRANTOR].armed
         || fixture->syscall_scripts[HANDOFF_GRANTOR].awaiting
         || fixture->syscall_scripts[HANDOFF_GRANTEE].armed
         || fixture->syscall_scripts[HANDOFF_GRANTEE].awaiting
-        || micros_grant_inspect(
+        || grant_inspect(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
             fixture->processes[HANDOFF_GRANTOR],
             fixture->syscall_read_grant,
             &fixture->grant_record
-        ) != MICROS_GRANT_ERROR_STALE_GRANT
-        || micros_grant_inspect(
+        ) != GRANT_ERROR_STALE_GRANT
+        || grant_inspect(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
             fixture->processes[HANDOFF_GRANTOR],
             fixture->syscall_write_grant,
             &fixture->grant_record
-        ) != MICROS_GRANT_ERROR_STALE_GRANT
+        ) != GRANT_ERROR_STALE_GRANT
         || fixture->objects->processes[fixture->empty_process.slot].slot_state
             != KERNEL_OBJECT_SLOT_LIVE
         || fixture->objects->processes[fixture->empty_process.slot].generation
@@ -962,11 +962,11 @@ bool handoff_test_run_real_syscalls(
         || fixture->objects->processes[fixture->empty_process.slot].address_space_root != 0
         || fixture->objects->processes[fixture->empty_process.slot].live_thread_count != 0
         || fixture->objects->processes[fixture->empty_process.slot].primary_endpoint
-            != MICROS_PROCESS_ENDPOINT_NONE
+            != PROCESS_ENDPOINT_NONE
         || frame_ownership_runtime_validate(fixture->objects)
             != FRAME_OWNERSHIP_OK
-        || micros_grant_runtime_validate() != MICROS_GRANT_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        || grant_runtime_validate() != GRANT_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
     ) {
         return false;
     }
@@ -976,14 +976,14 @@ bool handoff_test_run_real_syscalls(
             fixture->objects->threads[
                 fixture->threads[HANDOFF_GRANTEE].slot
             ].scheduler_assigned
-            && micros_thread_scheduler_remove(
+            && thread_scheduler_remove(
                 fixture->objects,
                 fixture->threads[HANDOFF_GRANTEE]
             ) != KERNEL_OBJECT_OK
         )
         || fixture->objects->threads[
             fixture->threads[HANDOFF_GRANTEE].slot
-        ].runtime_flags != MICROS_THREAD_RTS_INACTIVE
+        ].runtime_flags != THREAD_RTS_INACTIVE
     ) {
         return false;
     }
@@ -992,7 +992,7 @@ bool handoff_test_run_real_syscalls(
     ].privilege_profile = 0;
     fixture->endpoint_registry->endpoints[
         fixture->processes[HANDOFF_GRANTEE].slot
-    ].state = MICROS_ENDPOINT_STATE_RESERVED;
+    ].state = ENDPOINT_STATE_RESERVED;
     if (
         micros_tty_handoff_runtime_validate(
             &fixture->tty_bootstrap,
@@ -1001,7 +1001,7 @@ bool handoff_test_run_real_syscalls(
         ) != TTY_HANDOFF_OK
         || tty_handoff_runtime_begin(100, 100)
             != TTY_HANDOFF_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
     ) {
         return false;
     }

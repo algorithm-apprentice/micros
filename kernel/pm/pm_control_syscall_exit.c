@@ -35,14 +35,14 @@ static enum micros_syscall_return handle_exit_begin(
     if (output_error == PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT) {
         return pm_control_syscall_return_result(
             runtime,
-            MICROS_SYSCALL_ABI_MEMORY_FAULT
+            SYSCALL_ABI_MEMORY_FAULT
         );
     }
     if (output_error != PM_CONTROL_OUTPUT_OK) {
         pm_control_syscall_fail(runtime);
     }
     {
-        const struct micros_endpoint_record *ep_rec;
+        const struct endpoint_record *ep_rec;
         const struct micros_process *proc;
 
         if (
@@ -52,16 +52,16 @@ static enum micros_syscall_return handle_exit_begin(
             && runtime->state->exec.phase == PM_CONTROL_EXEC_NONE
             && runtime->handoff->phase == VM_HANDOFF_PHASE_HANDED_OFF
             && runtime->handoff->load.phase == VM_LOAD_PHASE_IDLE
-            && micros_endpoint_resolve_active(
+            && endpoint_resolve_active(
                    runtime->registry, runtime->objects, request->endpoint, &ep_rec
-               ) == MICROS_ENDPOINT_OK
-            && micros_process_resolve(runtime->objects, ep_rec->owner, &proc)
+               ) == ENDPOINT_OK
+            && process_resolve(runtime->objects, ep_rec->owner, &proc)
                 == KERNEL_OBJECT_OK
             && proc->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
             && proc->live_thread_count > 1U
         ) {
             struct micros_thread_handle survivor = {0, 0};
-            struct micros_thread_handle all_threads[MICROS_PROCESS_MAX_THREADS];
+            struct micros_thread_handle all_threads[PROCESS_MAX_THREADS];
             struct smp_quiesce_set qset;
             enum smp_quiesce_result qres;
             size_t count = 0U;
@@ -70,9 +70,9 @@ static enum micros_syscall_return handle_exit_begin(
 
             qset.count = 0U;
             qset.process_locked = false;
-            if (ep_rec->owner.slot >= MICROS_PROCESS_CAPACITY) {
+            if (ep_rec->owner.slot >= PROCESS_CAPACITY) {
                 return pm_control_syscall_return_result(
-                    runtime, MICROS_SYSCALL_ABI_STATE
+                    runtime, SYSCALL_ABI_STATE
                 );
             }
             qres = smp_quiesce_process(
@@ -84,7 +84,7 @@ static enum micros_syscall_return handle_exit_begin(
             );
             if (qres == SMP_QUIESCE_TIMEOUT) {
                 return pm_control_syscall_return_result(
-                    runtime, MICROS_SYSCALL_ABI_STATE
+                    runtime, SYSCALL_ABI_STATE
                 );
             }
             fstate = runtime->handoff->faults[ep_rec->owner.slot].state;
@@ -97,7 +97,7 @@ static enum micros_syscall_return handle_exit_begin(
                     smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
                 }
                 return pm_control_syscall_return_result(
-                    runtime, MICROS_SYSCALL_ABI_STATE
+                    runtime, SYSCALL_ABI_STATE
                 );
             }
             if (
@@ -105,7 +105,7 @@ static enum micros_syscall_return handle_exit_begin(
                 && runtime->handoff->faults[ep_rec->owner.slot].fault_thread.generation != 0U
             ) {
                 survivor = runtime->handoff->faults[ep_rec->owner.slot].fault_thread;
-            } else if (!micros_process_find_ipc_reply_thread_by_type(
+            } else if (!process_find_ipc_reply_thread_by_type(
                            runtime->objects,
                            ep_rec->owner,
                            runtime->state->endpoint,
@@ -116,14 +116,14 @@ static enum micros_syscall_return handle_exit_begin(
                     smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
                 }
                 return pm_control_syscall_return_result(
-                    runtime, MICROS_SYSCALL_ABI_STATE
+                    runtime, SYSCALL_ABI_STATE
                 );
             }
-            if (micros_process_collect_live_threads(
+            if (process_collect_live_threads(
                     runtime->objects,
                     ep_rec->owner,
                     all_threads,
-                    MICROS_PROCESS_MAX_THREADS,
+                    PROCESS_MAX_THREADS,
                     &count
                 )) {
                 for (size_t i = 0; i < count; ++i) {
@@ -141,7 +141,7 @@ static enum micros_syscall_return handle_exit_begin(
             }
             if (
                 vm_busy
-                || !micros_thread_control_terminate_other_threads(
+                || !thread_control_terminate_other_threads(
                        runtime->objects,
                        runtime->registry,
                        runtime->handoff,
@@ -154,7 +154,7 @@ static enum micros_syscall_return handle_exit_begin(
                     smp_unquiesce_set(runtime->objects, &qset, runtime->hart);
                 }
                 return pm_control_syscall_return_result(
-                    runtime, MICROS_SYSCALL_ABI_STATE
+                    runtime, SYSCALL_ABI_STATE
                 );
             }
             if (qres == SMP_QUIESCE_ACTIVE) {
@@ -181,7 +181,7 @@ static enum micros_syscall_return handle_exit_begin(
             smp_domain_lock_release(LOCK_DOMAIN_GRANT);
             return pm_control_syscall_return_result(
                 runtime,
-                MICROS_SYSCALL_ABI_STATE
+                SYSCALL_ABI_STATE
             );
         }
         if (
@@ -202,9 +202,9 @@ static enum micros_syscall_return handle_exit_begin(
             &begin
         );
         close_ok = (
-            micros_ipc_async_runtime_close_endpoint(request->endpoint)
-            && micros_ipc_filter_runtime_close_endpoint(request->endpoint)
-            && micros_grant_ext_runtime_close_endpoint(request->endpoint)
+            ipc_async_runtime_close_endpoint(request->endpoint)
+            && ipc_filter_runtime_close_endpoint(request->endpoint)
+            && grant_ext_runtime_close_endpoint(request->endpoint)
         );
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
@@ -226,7 +226,7 @@ static enum micros_syscall_return handle_exit_begin(
     );
     return pm_control_syscall_return_result(
         runtime,
-        MICROS_SYSCALL_ABI_OK
+        SYSCALL_ABI_OK
     );
 }
 
@@ -236,7 +236,7 @@ static enum micros_syscall_return handle_exit_detach(
 )
 {
     struct pm_control_exit_detach_plan detach;
-    struct micros_grant_cancel_plan grants;
+    struct grant_cancel_plan grants;
     struct micros_grant_registry *grant_registry = runtime->grants;
     enum pm_control_error control_error;
 
@@ -260,7 +260,7 @@ static enum micros_syscall_return handle_exit_detach(
             smp_domain_lock_release(LOCK_DOMAIN_GRANT);
             return pm_control_syscall_return_result(
                 runtime,
-                MICROS_SYSCALL_ABI_STATE
+                SYSCALL_ABI_STATE
             );
         }
         if (control_error != PM_CONTROL_OK || grant_registry == NULL) {
@@ -270,25 +270,25 @@ static enum micros_syscall_return handle_exit_detach(
         }
         smp_rq_lock_mask(rq_mask);
         detach_ok = (
-            micros_grant_prepare_endpoint_cancel(
+            grant_prepare_endpoint_cancel(
                 grant_registry,
                 runtime->registry,
                 runtime->objects,
                 request->endpoint,
                 &grants
-            ) == MICROS_GRANT_OK
-            && micros_ipc_endpoint_close(
+            ) == GRANT_OK
+            && ipc_endpoint_close(
                 runtime->registry,
                 runtime->objects,
                 request->endpoint
-            ) == MICROS_IPC_OK
-            && micros_grant_commit_endpoint_cancel(
+            ) == IPC_OK
+            && grant_commit_endpoint_cancel(
                 grant_registry,
                 &grants
-            ) == MICROS_GRANT_OK
-            && micros_ipc_async_runtime_close_endpoint(request->endpoint)
-            && micros_ipc_filter_runtime_close_endpoint(request->endpoint)
-            && micros_grant_ext_runtime_close_endpoint(request->endpoint)
+            ) == GRANT_OK
+            && ipc_async_runtime_close_endpoint(request->endpoint)
+            && ipc_filter_runtime_close_endpoint(request->endpoint)
+            && grant_ext_runtime_close_endpoint(request->endpoint)
         );
         if (detach_ok) {
             pm_control_exit_detach_commit_prevalidated(
@@ -308,7 +308,7 @@ static enum micros_syscall_return handle_exit_detach(
     }
     return pm_control_syscall_return_result(
         runtime,
-        MICROS_SYSCALL_ABI_OK
+        SYSCALL_ABI_OK
     );
 }
 
@@ -334,7 +334,7 @@ static enum micros_syscall_return handle_release_exited_process(
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         return pm_control_syscall_return_result(
             runtime,
-            MICROS_SYSCALL_ABI_STATE
+            SYSCALL_ABI_STATE
         );
     }
     if (
@@ -356,7 +356,7 @@ static enum micros_syscall_return handle_release_exited_process(
     smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     return pm_control_syscall_return_result(
         runtime,
-        MICROS_SYSCALL_ABI_OK
+        SYSCALL_ABI_OK
     );
 }
 
@@ -377,7 +377,7 @@ static enum micros_syscall_return handle_fault_dequeue(
     if (output_error == PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT) {
         return pm_control_syscall_return_result(
             runtime,
-            MICROS_SYSCALL_ABI_MEMORY_FAULT
+            SYSCALL_ABI_MEMORY_FAULT
         );
     }
     if (output_error != PM_CONTROL_OUTPUT_OK) {
@@ -392,11 +392,11 @@ static enum micros_syscall_return handle_fault_dequeue(
     ) {
         return pm_control_syscall_return_result(
             runtime,
-            MICROS_SYSCALL_ABI_STATE
+            SYSCALL_ABI_STATE
         );
     }
     pm_control_output_commit_prevalidated(&output, &info);
-    micros_bootstrap_runtime_teardown_faulted_core_endpoint(
+    bootstrap_runtime_teardown_faulted_core_endpoint(
         runtime->objects,
         runtime->registry,
         runtime->grants,
@@ -405,7 +405,7 @@ static enum micros_syscall_return handle_fault_dequeue(
     );
     return pm_control_syscall_return_result(
         runtime,
-        MICROS_SYSCALL_ABI_OK
+        SYSCALL_ABI_OK
     );
 }
 
@@ -417,8 +417,8 @@ static enum micros_syscall_return handle_service_reincarnate(
     struct pm_control_output_plan output;
     struct pm_reincarnate_result result;
     enum pm_control_output_error output_error;
-    micros_endpoint_t new_endpoint = MICROS_ENDPOINT_NONE;
-    enum micros_syscall_abi_result status;
+    endpoint_t new_endpoint = ENDPOINT_NONE;
+    enum syscall_abi_result status;
 
     output_error = pm_control_syscall_prepare_output(
         runtime,
@@ -428,7 +428,7 @@ static enum micros_syscall_return handle_service_reincarnate(
     if (output_error == PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT) {
         return pm_control_syscall_return_result(
             runtime,
-            MICROS_SYSCALL_ABI_MEMORY_FAULT
+            SYSCALL_ABI_MEMORY_FAULT
         );
     }
     if (output_error != PM_CONTROL_OUTPUT_OK) {
@@ -442,10 +442,10 @@ static enum micros_syscall_return handle_service_reincarnate(
     ) {
         return pm_control_syscall_return_result(
             runtime,
-            MICROS_SYSCALL_ABI_STATE
+            SYSCALL_ABI_STATE
         );
     }
-    status = micros_bootstrap_runtime_reincarnate_core_service(
+    status = bootstrap_runtime_reincarnate_core_service(
         runtime->objects,
         runtime->registry,
         runtime->grants,
@@ -454,7 +454,7 @@ static enum micros_syscall_return handle_service_reincarnate(
         request->endpoint,
         &new_endpoint
     );
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         return pm_control_syscall_return_result(runtime, status);
     }
     result = (struct pm_reincarnate_result){
@@ -467,7 +467,7 @@ static enum micros_syscall_return handle_service_reincarnate(
     pm_control_output_commit_prevalidated(&output, &result);
     return pm_control_syscall_return_result(
         runtime,
-        MICROS_SYSCALL_ABI_OK
+        SYSCALL_ABI_OK
     );
 }
 

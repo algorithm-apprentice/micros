@@ -92,13 +92,13 @@ static bool prepared_execution_is_valid(
 {
     const struct micros_process *process;
     const struct micros_thread *thread;
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
 
     return (
         context->control.prepared.token == prepare->prepared_token
         && context->vm.mappings[context->child.slot].phase
             == VM_KERNEL_MAPPING_PREPARED
-        && micros_process_resolve(
+        && process_resolve(
             &context->objects,
             context->child,
             &process
@@ -110,13 +110,13 @@ static bool prepared_execution_is_valid(
         && process->privilege_profile
             == MICROS_PRIVILEGE_PROFILE_APPLICATION
         && process->endpoint_lifecycle_consumed
-        && micros_thread_resolve(
+        && thread_resolve(
             &context->objects,
             prepare->thread,
             &thread
         ) == KERNEL_OBJECT_OK
         && thread->context_attached
-        && thread->runtime_flags == MICROS_THREAD_RTS_INACTIVE
+        && thread->runtime_flags == THREAD_RTS_INACTIVE
         && thread->scheduler_assigned
         && thread->scheduler_preemptible
         && thread->scheduler_priority
@@ -126,13 +126,13 @@ static bool prepared_execution_is_valid(
             == MICROS_APPLICATION_SCHEDULER_QUANTUM
         && thread->remaining_counter_ticks
             == MICROS_APPLICATION_SCHEDULER_QUANTUM
-        && micros_endpoint_resolve_internal(
+        && endpoint_resolve_internal(
             &context->endpoints,
             &context->objects,
             prepare->endpoint,
             &endpoint
-        ) == MICROS_ENDPOINT_OK
-        && endpoint->state == MICROS_ENDPOINT_STATE_RESERVED
+        ) == ENDPOINT_OK
+        && endpoint->state == ENDPOINT_STATE_RESERVED
         && pm_control_runtime_validate_reservation(
             &context->control,
             &context->objects,
@@ -203,7 +203,7 @@ static bool abort_initial_execution(
         && context->objects.processes[context->child.slot].sole_thread.slot == 0
         && context->objects.processes[context->child.slot].sole_thread.generation == 0
         && context->objects.processes[context->child.slot]
-            .primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+            .primary_endpoint == PROCESS_ENDPOINT_NONE
         && context->objects.processes[context->child.slot]
             .privilege_profile == 0
         && !context->objects.processes[context->child.slot]
@@ -274,7 +274,7 @@ static bool reprepare_and_activate(
         && context->vm.mappings[context->child.slot].phase
             == VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT
         && context->endpoints.endpoints[context->child.slot].state
-            == MICROS_ENDPOINT_STATE_ACTIVE
+            == ENDPOINT_STATE_ACTIVE
         && context->objects.threads[activate.thread.slot]
             .runtime_flags == 0
         && context->objects.threads[activate.thread.slot]
@@ -289,10 +289,10 @@ static bool reprepare_and_activate(
             == PM_CONTROL_OK
         && kernel_objects_validate(&context->objects)
             == KERNEL_OBJECT_OK
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &context->endpoints,
             &context->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
         && vm_handoff_state_validate(&context->vm)
             == VM_HANDOFF_OK
         && pm_control_runtime_validate_reservation(
@@ -367,7 +367,7 @@ bool test_prepared_corruption_is_invariant(
     struct pm_control_execution_binding binding;
     struct micros_thread *thread;
     struct micros_process *process;
-    struct micros_endpoint_record *endpoint;
+    struct endpoint_record *endpoint;
     struct frame_owner owner;
     struct pm_control_abort_prepared_plan abort;
     struct micros_hart *hart;
@@ -438,9 +438,9 @@ bool test_prepared_corruption_is_invariant(
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
     process->privilege_profile = MICROS_PRIVILEGE_PROFILE_APPLICATION;
 
-    endpoint->state = MICROS_ENDPOINT_STATE_ACTIVE;
+    endpoint->state = ENDPOINT_STATE_ACTIVE;
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
-    endpoint->state = MICROS_ENDPOINT_STATE_RESERVED;
+    endpoint->state = ENDPOINT_STATE_RESERVED;
 
     owner = context->ownership.owners[0];
     ++context->ownership.owners[0].generation;

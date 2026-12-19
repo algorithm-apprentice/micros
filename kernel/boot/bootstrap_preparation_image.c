@@ -9,13 +9,13 @@ static uint32_t segment_permissions(uint32_t flags)
 {
     uint32_t permissions = 0;
 
-    if ((flags & MICROS_BOOTSTRAP_IMAGE_READ) != 0) {
+    if ((flags & BOOTSTRAP_IMAGE_READ) != 0) {
         permissions |= SV39_PERMISSION_READ;
     }
-    if ((flags & MICROS_BOOTSTRAP_IMAGE_WRITE) != 0) {
+    if ((flags & BOOTSTRAP_IMAGE_WRITE) != 0) {
         permissions |= SV39_PERMISSION_WRITE;
     }
-    if ((flags & MICROS_BOOTSTRAP_IMAGE_EXECUTE) != 0) {
+    if ((flags & BOOTSTRAP_IMAGE_EXECUTE) != 0) {
         permissions |= SV39_PERMISSION_EXECUTE;
     }
     return permissions;
@@ -32,7 +32,7 @@ bool bootstrap_preparation_allocate_image(
         segment_index < record->image->segment_count;
         ++segment_index
     ) {
-        const struct micros_bootstrap_image_segment *segment =
+        const struct bootstrap_image_segment *segment =
             &record->image->segments[segment_index];
         uint32_t permissions = segment_permissions(segment->flags);
         uint64_t offset;
@@ -46,12 +46,12 @@ bool bootstrap_preparation_allocate_image(
             size_t copy_size = 0;
 
             if (
-                micros_user_address_space_allocate_page(
+                user_address_space_allocate_page(
                     record->process,
                     segment->virtual_address + offset,
                     permissions,
                     &physical_address
-                ) != MICROS_USER_ADDRESS_SPACE_OK
+                ) != USER_ADDRESS_SPACE_OK
             ) {
                 return false;
             }
@@ -88,7 +88,7 @@ bool bootstrap_preparation_verify_image(
         segment_index < record->image->segment_count;
         ++segment_index
     ) {
-        const struct micros_bootstrap_image_segment *segment =
+        const struct bootstrap_image_segment *segment =
             &record->image->segments[segment_index];
         uint32_t expected_permissions =
             segment_permissions(segment->flags);
@@ -105,12 +105,12 @@ bool bootstrap_preparation_verify_image(
             size_t byte_index;
 
             if (
-                micros_user_address_space_lookup(
+                user_address_space_lookup(
                     record->process,
                     segment->virtual_address + offset,
                     &physical_address,
                     &permissions
-                ) != MICROS_USER_ADDRESS_SPACE_OK
+                ) != USER_ADDRESS_SPACE_OK
                 || permissions != expected_permissions
             ) {
                 return false;
@@ -141,18 +141,18 @@ bool bootstrap_preparation_allocate_stack(struct preparation_record *record)
     uint16_t index;
 
     for (index = 0; index < record->entry->stack_page_count; ++index) {
-        uint64_t virtual_address = MICROS_USER_STACK_TOP
+        uint64_t virtual_address = USER_STACK_TOP
             - ((uint64_t)index + 1) * SV39_PAGE_SIZE;
         uint64_t physical_address;
 
         if (
-            micros_user_address_space_allocate_page(
+            user_address_space_allocate_page(
                 record->process,
                 virtual_address,
                 SV39_PERMISSION_READ
                     | SV39_PERMISSION_WRITE,
                 &physical_address
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
         ) {
             return false;
         }
@@ -170,7 +170,7 @@ bool bootstrap_preparation_verify_stack(const struct preparation_record *record)
     uint16_t index;
 
     for (index = 0; index < record->stack_pages_allocated; ++index) {
-        uint64_t virtual_address = MICROS_USER_STACK_TOP
+        uint64_t virtual_address = USER_STACK_TOP
             - ((uint64_t)index + 1) * SV39_PAGE_SIZE;
         uint64_t physical_address;
         uint32_t permissions;
@@ -178,12 +178,12 @@ bool bootstrap_preparation_verify_stack(const struct preparation_record *record)
         size_t byte_index;
 
         if (
-            micros_user_address_space_lookup(
+            user_address_space_lookup(
                 record->process,
                 virtual_address,
                 &physical_address,
                 &permissions
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
             || permissions
                 != (
                     SV39_PERMISSION_READ
@@ -222,12 +222,12 @@ bool bootstrap_preparation_allocate_manifest_view(
         return true;
     }
     if (
-        micros_user_address_space_allocate_page(
+        user_address_space_allocate_page(
             record->process,
-            MICROS_BOOTSTRAP_MANIFEST_VIEW,
+            BOOTSTRAP_MANIFEST_VIEW,
             SV39_PERMISSION_READ,
             &physical_address
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
     ) {
         return false;
     }
@@ -265,13 +265,13 @@ bool bootstrap_preparation_write_user_range(
         size_t chunk;
 
         if (
-            micros_user_address_space_translate(
+            user_address_space_translate(
                 process,
                 address + copied,
                 &physical,
                 &permissions,
                 &contiguous
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
             || (
                 permissions & SV39_PERMISSION_WRITE
             ) == 0
@@ -309,13 +309,13 @@ static bool read_user_range(
         size_t chunk;
 
         if (
-            micros_user_address_space_translate(
+            user_address_space_translate(
                 process,
                 address + copied,
                 &physical,
                 &permissions,
                 &contiguous
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
             || (
                 permissions & SV39_PERMISSION_READ
             ) == 0
@@ -353,13 +353,13 @@ bool bootstrap_preparation_user_range_matches(
         size_t chunk;
 
         if (
-            micros_user_address_space_translate(
+            user_address_space_translate(
                 process,
                 address + compared,
                 &physical,
                 &permissions,
                 &contiguous
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
             || (
                 permissions & SV39_PERMISSION_READ
             ) == 0
@@ -386,8 +386,8 @@ bool bootstrap_preparation_user_range_matches(
 
 static bool build_service_table(
     const struct micros_bootstrap_manifest *manifest,
-    const struct micros_bootstrap_binding *bindings,
-    struct micros_bootstrap_service_endpoint
+    const struct bootstrap_binding *bindings,
+    struct bootstrap_service_endpoint
         services[MICROS_BOOTSTRAP_SERVICE_CAPACITY]
 )
 {
@@ -396,7 +396,7 @@ static bool build_service_table(
 
     bootstrap_runtime_clear_bytes(
         services,
-        sizeof(struct micros_bootstrap_service_endpoint)
+        sizeof(struct bootstrap_service_endpoint)
             * MICROS_BOOTSTRAP_SERVICE_CAPACITY
     );
     for (
@@ -433,13 +433,13 @@ static bool build_service_table(
 
 bool bootstrap_preparation_patch_configurations(
     const struct micros_bootstrap_manifest *manifest,
-    const struct micros_bootstrap_binding *bindings,
+    const struct bootstrap_binding *bindings,
     const struct preparation_record *records
 )
 {
-    struct micros_bootstrap_service_endpoint
+    struct bootstrap_service_endpoint
         services[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
-    micros_endpoint_t launcher_endpoint = MICROS_ENDPOINT_NONE;
+    endpoint_t launcher_endpoint = ENDPOINT_NONE;
     bool has_console_owner = false;
     size_t index;
 
@@ -464,7 +464,7 @@ bool bootstrap_preparation_patch_configurations(
             has_console_owner = true;
         }
     }
-    if (launcher_endpoint == MICROS_ENDPOINT_NONE) {
+    if (launcher_endpoint == ENDPOINT_NONE) {
         return false;
     }
     for (index = 0; index < manifest->header.entry_count; ++index) {
@@ -488,7 +488,7 @@ bool bootstrap_preparation_patch_configurations(
             manifest->entries[index].role_flags
             & MICROS_BOOTSTRAP_ROLE_CONTROLLER
         ) != 0
-            ? MICROS_BOOTSTRAP_MANIFEST_VIEW
+            ? BOOTSTRAP_MANIFEST_VIEW
             : 0;
         if (
             has_console_owner

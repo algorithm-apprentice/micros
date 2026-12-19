@@ -9,7 +9,7 @@
 #include "kernel/tty/tty_handoff_runtime.h"
 #include "micros/panic.h"
 
-static struct micros_bootstrap_control_state bootstrap;
+static struct bootstrap_control_state bootstrap;
 static struct micros_tty_handoff_runtime_state tty_state;
 static char output[512];
 static size_t output_length;
@@ -52,7 +52,7 @@ int main(void)
         "console=owned route=in-service "
         "source=0x000000000000000a\n";
 
-    bootstrap.phase = MICROS_BOOTSTRAP_PHASE_RUNNING;
+    bootstrap.phase = BOOTSTRAP_PHASE_RUNNING;
     tty_state = (struct micros_tty_handoff_runtime_state){
         .service_id = TTY_SERVICE_ID,
         .endpoint = UINT32_C(0x00007003),
@@ -69,7 +69,7 @@ int main(void)
     tty_owner_fault_record();
     EXPECT_TRUE(output_length == 0 && seizure_count == 0);
 
-    bootstrap.phase = MICROS_BOOTSTRAP_PHASE_SEALED;
+    bootstrap.phase = BOOTSTRAP_PHASE_SEALED;
     tty_owner_fault_record();
     EXPECT_TRUE(
         seizure_count == 1
@@ -89,7 +89,7 @@ int main(void)
     return 0;
 }
 
-const struct micros_bootstrap_control_state *
+const struct bootstrap_control_state *
 micros_bootstrap_runtime_state(void)
 {
     return &bootstrap;

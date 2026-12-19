@@ -44,7 +44,7 @@ _Static_assert(sizeof(observer) <= 12 * 4096, "IPC01 target snapshots have bound
 static void begin_scope(unsigned kind, uint64_t operation, struct micros_thread_handle thread)
 {
     if (observer.active || observer.reported || observer.label == UINT64_MAX
-        || thread.generation == 0 || thread.slot >= MICROS_THREAD_CAPACITY
+        || thread.generation == 0 || thread.slot >= THREAD_CAPACITY
         || riscv_irq_is_enabled()) {
         observer.invalid = true;
         return;

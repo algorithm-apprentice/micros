@@ -9,29 +9,29 @@ static uint32_t user_permissions(void)
     return (SV39_PERMISSION_READ | SV39_PERMISSION_WRITE);
 }
 
-bool micros_user_address_space_test_create_roots(
-    struct micros_user_address_space_test_context *context
+bool user_address_space_test_create_roots(
+    struct user_address_space_test_context *context
 )
 {
     return (
         context != NULL
-        && micros_process_create(
+        && process_create(
                context->objects,
                &context->process_one
            ) == KERNEL_OBJECT_OK
-        && micros_process_create(
+        && process_create(
                context->objects,
                &context->process_two
            ) == KERNEL_OBJECT_OK
-        && micros_user_address_space_create(context->process_one)
-            == MICROS_USER_ADDRESS_SPACE_OK
-        && micros_user_address_space_create(context->process_two)
-            == MICROS_USER_ADDRESS_SPACE_OK
+        && user_address_space_create(context->process_one)
+            == USER_ADDRESS_SPACE_OK
+        && user_address_space_create(context->process_two)
+            == USER_ADDRESS_SPACE_OK
     );
 }
 
-bool micros_user_address_space_test_last_page_lifecycle(
-    struct micros_user_address_space_test_context *context
+bool user_address_space_test_last_page_lifecycle(
+    struct user_address_space_test_context *context
 )
 {
     uint64_t baseline_free;
@@ -43,8 +43,8 @@ bool micros_user_address_space_test_last_page_lifecycle(
     uint64_t released_frame;
     uint32_t lookup_permissions = UINT32_MAX;
 
-    const size_t top_root_index = micros_user_address_space_test_root_index(
-        MICROS_USER_VIRTUAL_END - SV39_PAGE_SIZE
+    const size_t top_root_index = user_address_space_test_root_index(
+        USER_VIRTUAL_END - SV39_PAGE_SIZE
     );
 
     if (context == NULL) {
@@ -57,30 +57,30 @@ bool micros_user_address_space_test_last_page_lifecycle(
             context->process_one,
             &baseline_process_owned
         ) != FRAME_OWNERSHIP_OK
-        || micros_user_address_space_test_table_at(
+        || user_address_space_test_table_at(
                context->process_one_root
            )
                 ->entries[top_root_index]
             != 0
-        || micros_user_address_space_allocate_page(
+        || user_address_space_allocate_page(
                context->process_one,
-               MICROS_USER_VIRTUAL_END - SV39_PAGE_SIZE,
+               USER_VIRTUAL_END - SV39_PAGE_SIZE,
                user_permissions(),
                &allocated_frame
-           ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_lookup(
+           ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_lookup(
                context->process_one,
-               MICROS_USER_VIRTUAL_END - SV39_PAGE_SIZE,
+               USER_VIRTUAL_END - SV39_PAGE_SIZE,
                &lookup_frame,
                &lookup_permissions
-           ) != MICROS_USER_ADDRESS_SPACE_OK
+           ) != USER_ADDRESS_SPACE_OK
         || lookup_frame != allocated_frame
         || lookup_permissions != user_permissions()
-        || micros_user_address_space_release_page(
+        || user_address_space_release_page(
                context->process_one,
-               MICROS_USER_VIRTUAL_END - SV39_PAGE_SIZE,
+               USER_VIRTUAL_END - SV39_PAGE_SIZE,
                &released_frame
-           ) != MICROS_USER_ADDRESS_SPACE_OK
+           ) != USER_ADDRESS_SPACE_OK
         || released_frame != allocated_frame) {
         return false;
     }
@@ -93,103 +93,103 @@ bool micros_user_address_space_test_last_page_lifecycle(
                &observed_process_owned
            ) == FRAME_OWNERSHIP_OK
         && observed_process_owned == baseline_process_owned
-        && micros_user_address_space_test_table_at(
+        && user_address_space_test_table_at(
                context->process_one_root
            )
                 ->entries[top_root_index]
             == 0
-        && micros_user_address_space_validate(context->process_one)
-            == MICROS_USER_ADDRESS_SPACE_OK
+        && user_address_space_validate(context->process_one)
+            == USER_ADDRESS_SPACE_OK
     );
 }
 
 static bool stale_create_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
     return (
-        micros_user_address_space_test_snapshot_runtime(
+        user_address_space_test_snapshot_runtime(
             context,
             context->replacement_process,
-            MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
+            USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
         )
-        && micros_user_address_space_create(context->process_one)
-            == MICROS_USER_ADDRESS_SPACE_ERROR_STALE
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+        && user_address_space_create(context->process_one)
+            == USER_ADDRESS_SPACE_ERROR_STALE
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool stale_destroy_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
     return (
-        micros_user_address_space_test_snapshot_runtime(
+        user_address_space_test_snapshot_runtime(
             context,
             context->replacement_process,
-            MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
+            USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
         )
-        && micros_user_address_space_destroy(context->process_one)
-            == MICROS_USER_ADDRESS_SPACE_ERROR_STALE
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+        && user_address_space_destroy(context->process_one)
+            == USER_ADDRESS_SPACE_ERROR_STALE
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool stale_allocate_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
     uint64_t physical_address = UINT64_C(0xfeedfacefeedface);
 
     return (
-        micros_user_address_space_test_snapshot_runtime(
+        user_address_space_test_snapshot_runtime(
             context,
             context->replacement_process,
-            MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
+            USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
         )
-        && micros_user_address_space_allocate_page(
+        && user_address_space_allocate_page(
                context->process_one,
-               MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS,
+               USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS,
                user_permissions(),
                &physical_address
-           ) == MICROS_USER_ADDRESS_SPACE_ERROR_STALE
+           ) == USER_ADDRESS_SPACE_ERROR_STALE
         && physical_address == UINT64_C(0xfeedfacefeedface)
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool stale_release_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
     uint64_t physical_address = UINT64_C(0xfeedfacefeedface);
 
     return (
-        micros_user_address_space_test_snapshot_runtime(
+        user_address_space_test_snapshot_runtime(
             context,
             context->replacement_process,
-            MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
+            USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
         )
-        && micros_user_address_space_release_page(
+        && user_address_space_release_page(
                context->process_one,
-               MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS,
+               USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS,
                &physical_address
-           ) == MICROS_USER_ADDRESS_SPACE_ERROR_STALE
+           ) == USER_ADDRESS_SPACE_ERROR_STALE
         && physical_address == UINT64_C(0xfeedfacefeedface)
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool stale_lookup_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
@@ -197,65 +197,65 @@ static bool stale_lookup_is_rejected(
     uint32_t permissions = UINT32_MAX;
 
     return (
-        micros_user_address_space_test_snapshot_runtime(
+        user_address_space_test_snapshot_runtime(
             context,
             context->replacement_process,
-            MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
+            USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
         )
-        && micros_user_address_space_lookup(
+        && user_address_space_lookup(
                context->process_one,
-               MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS,
+               USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS,
                &physical_address,
                &permissions
-           ) == MICROS_USER_ADDRESS_SPACE_ERROR_STALE
+           ) == USER_ADDRESS_SPACE_ERROR_STALE
         && physical_address == UINT64_C(0xfeedfacefeedface)
         && permissions == UINT32_MAX
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool stale_validate_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
     return (
-        micros_user_address_space_test_snapshot_runtime(
+        user_address_space_test_snapshot_runtime(
             context,
             context->replacement_process,
-            MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
+            USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
         )
-        && micros_user_address_space_validate(context->process_one)
-            == MICROS_USER_ADDRESS_SPACE_ERROR_STALE
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+        && user_address_space_validate(context->process_one)
+            == USER_ADDRESS_SPACE_ERROR_STALE
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool stale_activate_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
     return (
-        micros_user_address_space_test_snapshot_runtime(
+        user_address_space_test_snapshot_runtime(
             context,
             context->replacement_process,
-            MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
+            USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS
         )
-        && micros_user_address_space_activate(context->process_one)
-            == MICROS_USER_ADDRESS_SPACE_ERROR_STALE
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+        && user_address_space_activate(context->process_one)
+            == USER_ADDRESS_SPACE_ERROR_STALE
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool stale_operations_are_rejected(
-    struct micros_user_address_space_test_context *context
+    struct user_address_space_test_context *context
 )
 {
-    uint64_t expected_satp = micros_user_address_space_test_read_satp();
+    uint64_t expected_satp = user_address_space_test_read_satp();
 
     return (
         stale_create_is_rejected(context, expected_satp)
@@ -268,31 +268,31 @@ static bool stale_operations_are_rejected(
     );
 }
 
-bool micros_user_address_space_test_destroy_and_reuse(
-    struct micros_user_address_space_test_context *context
+bool user_address_space_test_destroy_and_reuse(
+    struct user_address_space_test_context *context
 )
 {
     if (context == NULL
-        || micros_thread_create(
+        || thread_create(
                context->objects,
                context->process_one,
                &context->thread
            ) != KERNEL_OBJECT_OK
-        || !micros_user_address_space_test_snapshot_runtime(
+        || !user_address_space_test_snapshot_runtime(
             context,
             context->process_one,
-            MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS
+            USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS
         )
-        || micros_user_address_space_destroy(context->process_one)
-            != MICROS_USER_ADDRESS_SPACE_ERROR_STATE
-        || !micros_user_address_space_test_snapshot_matches(context)
-        || micros_thread_release(context->objects, context->thread)
+        || user_address_space_destroy(context->process_one)
+            != USER_ADDRESS_SPACE_ERROR_STATE
+        || !user_address_space_test_snapshot_matches(context)
+        || thread_release(context->objects, context->thread)
             != KERNEL_OBJECT_OK
-        || micros_user_address_space_destroy(context->process_one)
-            != MICROS_USER_ADDRESS_SPACE_OK) {
+        || user_address_space_destroy(context->process_one)
+            != USER_ADDRESS_SPACE_OK) {
         return false;
     }
-    micros_user_address_space_test_fill_page(
+    user_address_space_test_fill_page(
         context->process_one_root,
         UINT64_C(0xa5a5a5a5a5a5a5a5)
     );
@@ -300,7 +300,7 @@ bool micros_user_address_space_test_destroy_and_reuse(
             context->objects,
             context->process_one
         ) != KERNEL_OBJECT_OK
-        || micros_process_create(
+        || process_create(
                context->objects,
                &context->replacement_process
            ) != KERNEL_OBJECT_OK
@@ -308,10 +308,10 @@ bool micros_user_address_space_test_destroy_and_reuse(
             != context->process_one.slot
         || context->replacement_process.generation
             != context->process_one.generation + 1
-        || micros_user_address_space_create(
+        || user_address_space_create(
                context->replacement_process
-           ) != MICROS_USER_ADDRESS_SPACE_OK
-        || !micros_user_address_space_test_root_matches_kernel(
+           ) != USER_ADDRESS_SPACE_OK
+        || !user_address_space_test_root_matches_kernel(
             context,
             context->replacement_process,
             &context->replacement_root
@@ -322,29 +322,29 @@ bool micros_user_address_space_test_destroy_and_reuse(
     return stale_operations_are_rejected(context);
 }
 
-bool micros_user_address_space_test_enter_handoff(
-    struct micros_user_address_space_test_context *context
+bool user_address_space_test_enter_handoff(
+    struct user_address_space_test_context *context
 )
 {
     uint64_t released_frame;
 
     return (
         context != NULL
-        && micros_user_address_space_release_page(
+        && user_address_space_release_page(
                context->process_two,
-               MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS,
+               USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS,
                &released_frame
-           ) == MICROS_USER_ADDRESS_SPACE_OK
+           ) == USER_ADDRESS_SPACE_OK
         && released_frame == context->process_two_frame
-        && micros_user_address_space_destroy(context->process_two)
-            == MICROS_USER_ADDRESS_SPACE_OK
+        && user_address_space_destroy(context->process_two)
+            == USER_ADDRESS_SPACE_OK
         && frame_ownership_runtime_release_process(
                context->objects,
                context->process_two
            ) == KERNEL_OBJECT_OK
-        && micros_user_address_space_destroy(
+        && user_address_space_destroy(
                context->replacement_process
-           ) == MICROS_USER_ADDRESS_SPACE_OK
+           ) == USER_ADDRESS_SPACE_OK
         && context->ledger->owned_frame_count == context->baseline_owned
         && context->ledger->allocator->free_frame_count
             == context->baseline_free
@@ -357,22 +357,22 @@ bool micros_user_address_space_test_enter_handoff(
 }
 
 static bool post_handoff_create_is_revoked(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
     return (
-        micros_user_address_space_test_snapshot_core(context)
-        && micros_user_address_space_create(
+        user_address_space_test_snapshot_core(context)
+        && user_address_space_create(
                context->replacement_process
-           ) == MICROS_USER_ADDRESS_SPACE_ERROR_PHASE
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+           ) == USER_ADDRESS_SPACE_ERROR_PHASE
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool post_handoff_translate_is_revoked(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
@@ -381,79 +381,79 @@ static bool post_handoff_translate_is_revoked(
     size_t contiguous_bytes = SIZE_MAX;
 
     return (
-        micros_user_address_space_test_snapshot_core(context)
-        && micros_user_address_space_translate(
+        user_address_space_test_snapshot_core(context)
+        && user_address_space_translate(
                context->replacement_process,
-               MICROS_USER_VIRTUAL_END,
+               USER_VIRTUAL_END,
                &physical_address,
                &permissions,
                &contiguous_bytes
-           ) == MICROS_USER_ADDRESS_SPACE_ERROR_STATE
+           ) == USER_ADDRESS_SPACE_ERROR_STATE
         && physical_address == UINT64_C(0xfeedfacefeedface)
         && permissions == UINT32_MAX && contiguous_bytes == SIZE_MAX
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool post_handoff_destroy_is_revoked(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
     return (
-        micros_user_address_space_test_snapshot_core(context)
-        && micros_user_address_space_destroy(
+        user_address_space_test_snapshot_core(context)
+        && user_address_space_destroy(
                context->replacement_process
-           ) == MICROS_USER_ADDRESS_SPACE_ERROR_PHASE
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+           ) == USER_ADDRESS_SPACE_ERROR_PHASE
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool post_handoff_allocate_is_revoked(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
     uint64_t physical_address = UINT64_C(0xfeedfacefeedface);
 
     return (
-        micros_user_address_space_test_snapshot_core(context)
-        && micros_user_address_space_allocate_page(
+        user_address_space_test_snapshot_core(context)
+        && user_address_space_allocate_page(
                context->replacement_process,
-               MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS,
+               USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS,
                user_permissions(),
                &physical_address
-           ) == MICROS_USER_ADDRESS_SPACE_ERROR_PHASE
+           ) == USER_ADDRESS_SPACE_ERROR_PHASE
         && physical_address == UINT64_C(0xfeedfacefeedface)
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool post_handoff_release_is_revoked(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
     uint64_t physical_address = UINT64_C(0xfeedfacefeedface);
 
     return (
-        micros_user_address_space_test_snapshot_core(context)
-        && micros_user_address_space_release_page(
+        user_address_space_test_snapshot_core(context)
+        && user_address_space_release_page(
                context->replacement_process,
-               MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS,
+               USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS,
                &physical_address
-           ) == MICROS_USER_ADDRESS_SPACE_ERROR_PHASE
+           ) == USER_ADDRESS_SPACE_ERROR_PHASE
         && physical_address == UINT64_C(0xfeedfacefeedface)
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool post_handoff_lookup_is_revoked(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
@@ -461,68 +461,68 @@ static bool post_handoff_lookup_is_revoked(
     uint32_t permissions = UINT32_MAX;
 
     return (
-        micros_user_address_space_test_snapshot_core(context)
-        && micros_user_address_space_lookup(
+        user_address_space_test_snapshot_core(context)
+        && user_address_space_lookup(
                context->replacement_process,
-               MICROS_USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS,
+               USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS,
                &physical_address,
                &permissions
-           ) == MICROS_USER_ADDRESS_SPACE_ERROR_STATE
+           ) == USER_ADDRESS_SPACE_ERROR_STATE
         && physical_address == UINT64_C(0xfeedfacefeedface)
         && permissions == UINT32_MAX
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool post_handoff_validate_is_revoked(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
     return (
-        micros_user_address_space_test_snapshot_core(context)
-        && micros_user_address_space_validate(
+        user_address_space_test_snapshot_core(context)
+        && user_address_space_validate(
                context->replacement_process
-           ) == MICROS_USER_ADDRESS_SPACE_ERROR_STATE
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+           ) == USER_ADDRESS_SPACE_ERROR_STATE
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool post_handoff_activate_is_revoked(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t expected_satp
 )
 {
     return (
-        micros_user_address_space_test_snapshot_core(context)
-        && micros_user_address_space_activate(
+        user_address_space_test_snapshot_core(context)
+        && user_address_space_activate(
                context->replacement_process
-           ) == MICROS_USER_ADDRESS_SPACE_ERROR_STATE
-        && micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == expected_satp
+           ) == USER_ADDRESS_SPACE_ERROR_STATE
+        && user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == expected_satp
     );
 }
 
 static bool post_handoff_kernel_activation_works(
-    struct micros_user_address_space_test_context *context
+    struct user_address_space_test_context *context
 )
 {
     return (
         context->kernel_report != NULL
-        && micros_user_address_space_test_snapshot_core(context)
-        && micros_user_address_space_activate_kernel()
-            == MICROS_USER_ADDRESS_SPACE_OK
-        && micros_user_address_space_test_read_satp()
+        && user_address_space_test_snapshot_core(context)
+        && user_address_space_activate_kernel()
+            == USER_ADDRESS_SPACE_OK
+        && user_address_space_test_read_satp()
             == (RISCV_SATP_MODE_SV39
                 | (context->kernel_report->root_physical_address >> 12))
-        && micros_user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_snapshot_matches(context)
     );
 }
 
-bool micros_user_address_space_test_post_handoff_revocation(
-    struct micros_user_address_space_test_context *context
+bool user_address_space_test_post_handoff_revocation(
+    struct user_address_space_test_context *context
 )
 {
     uint64_t expected_satp;
@@ -530,7 +530,7 @@ bool micros_user_address_space_test_post_handoff_revocation(
     if (context == NULL) {
         return false;
     }
-    expected_satp = micros_user_address_space_test_read_satp();
+    expected_satp = user_address_space_test_read_satp();
     return (
         post_handoff_create_is_revoked(context, expected_satp)
         && post_handoff_translate_is_revoked(context, expected_satp)
@@ -544,8 +544,8 @@ bool micros_user_address_space_test_post_handoff_revocation(
     );
 }
 
-bool micros_user_address_space_test_finish_lifecycle(
-    struct micros_user_address_space_test_context *context
+bool user_address_space_test_finish_lifecycle(
+    struct user_address_space_test_context *context
 )
 {
     return (

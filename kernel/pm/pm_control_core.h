@@ -126,7 +126,7 @@ struct pm_control_prepare_plan {
     uint64_t prepared_token;
     uint64_t fork_receive_buffer;
     struct micros_user_context initial_context;
-    struct micros_ipc_message fork_child_reply;
+    struct ipc_message fork_child_reply;
     struct pm_prepared_result result;
 };
 
@@ -213,8 +213,8 @@ enum pm_control_error {
     PM_CONTROL_ERROR_INVARIANT,
 };
 
-enum micros_syscall_abi_result pm_control_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result pm_control_decode(
+    const struct syscall_arguments *arguments,
     struct micros_pm_control_request *request
 );
 
@@ -482,7 +482,7 @@ enum pm_control_error pm_control_signal_return_preflight(
     const struct micros_endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
-    const struct micros_signal_frame *frame,
+    const struct signal_frame *frame,
     struct pm_control_signal_return_plan *plan
 );
 
@@ -591,8 +591,8 @@ enum pm_control_error pm_control_trace_resume_commit_prevalidated(
     const struct pm_control_trace_resume_plan *plan
 );
 
-struct micros_bootstrap_manifest_entry;
-struct micros_bootstrap_binding;
+struct bootstrap_manifest_entry;
+struct bootstrap_binding;
 
 enum pm_control_error pm_control_shutdown_preflight(
     const struct pm_control_state *state,
@@ -618,8 +618,8 @@ enum pm_control_error pm_control_system_snapshot_fill(
     const struct vm_handoff_state *vm,
     const struct micros_frame_ownership *ownership,
     bool bootstrap_sealed,
-    const struct micros_bootstrap_manifest_entry *manifest_entries,
-    const struct micros_bootstrap_binding *bindings,
+    const struct bootstrap_manifest_entry *manifest_entries,
+    const struct bootstrap_binding *bindings,
     size_t binding_count,
     uint64_t uptime_ns,
     struct kernel_system_snapshot *snapshot_out

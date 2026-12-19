@@ -7,30 +7,30 @@ bool ipc_test_cleanup_resources(
 {
     if (
         !ipc_test_execution_state_matches(fixture, state->objects, state->processes, state->threads)
-        || micros_ipc_endpoint_close(
+        || ipc_endpoint_close(
             fixture->registry,
             state->objects,
             state->endpoints[IPC_TEST_CLIENT]
-        ) != MICROS_IPC_OK
-        || micros_ipc_endpoint_close(
+        ) != IPC_OK
+        || ipc_endpoint_close(
             fixture->registry,
             state->objects,
             state->endpoints[IPC_TEST_PEER]
-        ) != MICROS_IPC_OK
-        || micros_ipc_endpoint_close(
+        ) != IPC_OK
+        || ipc_endpoint_close(
             fixture->registry,
             state->objects,
             state->endpoints[IPC_TEST_SERVER]
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return false;
     }
     for (state->index = 0; state->index < IPC_TEST_PROCESS_COUNT; ++state->index) {
         if (
             !ipc_test_cleanup_thread(state->objects, state->threads[state->index])
-            || micros_user_address_space_destroy(state->processes[state->index])
-                != MICROS_USER_ADDRESS_SPACE_OK
-            || micros_process_release(state->objects, state->processes[state->index])
+            || user_address_space_destroy(state->processes[state->index])
+                != USER_ADDRESS_SPACE_OK
+            || process_release(state->objects, state->processes[state->index])
                 != KERNEL_OBJECT_OK
         ) {
             return false;
@@ -89,8 +89,8 @@ bool ipc_test_validate_final_baseline(
         return false;
     }
     if (
-        micros_endpoint_registry_validate_objects(fixture->registry, state->objects)
-            != MICROS_ENDPOINT_OK
+        endpoint_registry_validate_objects(fixture->registry, state->objects)
+            != ENDPOINT_OK
     ) {
         state->failure_stage = UINT64_C(0x1107);
         return false;

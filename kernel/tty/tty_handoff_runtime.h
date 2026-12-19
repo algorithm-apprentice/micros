@@ -6,7 +6,7 @@
 
 struct micros_tty_handoff_runtime_state {
     uint32_t service_id;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint32_t image_id;
     uint32_t profile_id;
     struct micros_process_handle process;
@@ -22,12 +22,12 @@ enum tty_device_authority_status {
 };
 
 enum tty_handoff_error tty_handoff_runtime_prepare(
-    const struct micros_bootstrap_binding *binding,
-    const struct micros_bootstrap_manifest_entry *entry
+    const struct bootstrap_binding *binding,
+    const struct bootstrap_manifest_entry *entry
 );
 
 enum tty_handoff_error tty_handoff_runtime_bind_bootstrap(
-    const struct micros_bootstrap_control_state *bootstrap
+    const struct bootstrap_control_state *bootstrap
 );
 
 enum tty_handoff_error tty_handoff_runtime_reset(void);
@@ -37,7 +37,7 @@ void tty_handoff_runtime_prepare_reincarnate(void);
 void tty_handoff_runtime_rotate_identity(
     struct micros_process_handle process,
     struct micros_thread_handle thread,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 );
 
 const struct micros_tty_handoff_runtime_state *
@@ -140,14 +140,14 @@ tty_handoff_runtime_device_authority(
 );
 
 enum tty_handoff_error micros_tty_handoff_runtime_validate(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 );
 
 enum tty_handoff_error
 tty_handoff_runtime_validate_bootstrap_binding(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 );

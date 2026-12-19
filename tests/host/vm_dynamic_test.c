@@ -16,11 +16,11 @@
 
 enum {
     TEST_FRAME_POOL_CAPACITY = 64,
-    TEST_VFS_ENDPOINT = (1U << MICROS_ENDPOINT_SLOT_BITS) | 5,
+    TEST_VFS_ENDPOINT = (1U << ENDPOINT_SLOT_BITS) | 5,
     TEST_APP_SLOT = 6,
-    TEST_APP_ENDPOINT = (1U << MICROS_ENDPOINT_SLOT_BITS) | TEST_APP_SLOT,
+    TEST_APP_ENDPOINT = (1U << ENDPOINT_SLOT_BITS) | TEST_APP_SLOT,
     TEST_CHILD_SLOT = 7,
-    TEST_CHILD_ENDPOINT = (2U << MICROS_ENDPOINT_SLOT_BITS) | TEST_CHILD_SLOT,
+    TEST_CHILD_ENDPOINT = (2U << ENDPOINT_SLOT_BITS) | TEST_CHILD_SLOT,
 };
 
 struct fake_vm_env {
@@ -114,7 +114,7 @@ static bool fake_has_free_frames(void *ctx, size_t count)
     return env->free_frames >= count;
 }
 
-static bool fake_resolve_app(void *ctx, micros_endpoint_t ep, uint16_t *slot)
+static bool fake_resolve_app(void *ctx, endpoint_t ep, uint16_t *slot)
 {
     struct fake_vm_env *env = ctx;
     if (env->app_active && ep == TEST_APP_ENDPOINT) {
@@ -128,8 +128,8 @@ static bool fake_resolve_app(void *ctx, micros_endpoint_t ep, uint16_t *slot)
     return false;
 }
 
-static enum micros_syscall_abi_result fake_install_table(
-    void *ctx, micros_endpoint_t ep, uint32_t table_key, uint64_t pa
+static enum syscall_abi_result fake_install_table(
+    void *ctx, endpoint_t ep, uint32_t table_key, uint64_t pa
 )
 {
     struct fake_vm_env *env = ctx;
@@ -139,11 +139,11 @@ static enum micros_syscall_abi_result fake_install_table(
         env->install_log[env->install_log_count++] = table_key;
     }
     ++env->install_table_calls;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result fake_remove_table(
-    void *ctx, micros_endpoint_t ep, uint32_t table_key, uint64_t pa
+static enum syscall_abi_result fake_remove_table(
+    void *ctx, endpoint_t ep, uint32_t table_key, uint64_t pa
 )
 {
     struct fake_vm_env *env = ctx;
@@ -153,11 +153,11 @@ static enum micros_syscall_abi_result fake_remove_table(
         env->remove_log[env->remove_log_count++] = table_key;
     }
     ++env->remove_table_calls;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result fake_map_page(
-    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot, uint32_t flags
+static enum syscall_abi_result fake_map_page(
+    void *ctx, endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot, uint32_t flags
 )
 {
     struct fake_vm_env *env = ctx;
@@ -170,11 +170,11 @@ static enum micros_syscall_abi_result fake_map_page(
         ++env->restore_page_calls;
         env->last_restored_pa = pa;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result fake_protect_page(
-    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot
+static enum syscall_abi_result fake_protect_page(
+    void *ctx, endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot
 )
 {
     struct fake_vm_env *env = ctx;
@@ -183,16 +183,16 @@ static enum micros_syscall_abi_result fake_protect_page(
     (void)pa;
     ++env->protect_page_calls;
     if (env->fail_protect_on_call != 0 && env->protect_page_calls == env->fail_protect_on_call) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (prot == VM_PROT_NONE) {
         ++env->hide_page_calls;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result fake_unmap_page(
-    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t pa, uint32_t flags
+static enum syscall_abi_result fake_unmap_page(
+    void *ctx, endpoint_t ep, uint64_t va, uint64_t pa, uint32_t flags
 )
 {
     struct fake_vm_env *env = ctx;
@@ -201,22 +201,22 @@ static enum micros_syscall_abi_result fake_unmap_page(
     (void)pa;
     (void)flags;
     ++env->unmap_page_calls;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result fake_fault_resume(
-    void *ctx, micros_endpoint_t ep, uint64_t token
+static enum syscall_abi_result fake_fault_resume(
+    void *ctx, endpoint_t ep, uint64_t token
 )
 {
     struct fake_vm_env *env = ctx;
     (void)ep;
     ++env->resume_calls;
     env->last_fault_token = token;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result fake_fault_kill(
-    void *ctx, micros_endpoint_t ep, uint64_t token, uint32_t cause
+static enum syscall_abi_result fake_fault_kill(
+    void *ctx, endpoint_t ep, uint64_t token, uint32_t cause
 )
 {
     struct fake_vm_env *env = ctx;
@@ -224,10 +224,10 @@ static enum micros_syscall_abi_result fake_fault_kill(
     ++env->kill_calls;
     env->last_fault_token = token;
     env->last_kill_cause = cause;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result fake_exit_unmap_page(
+static enum syscall_abi_result fake_exit_unmap_page(
     void *ctx, uint64_t exit_token, uint64_t load_token, uint64_t mapping_generation,
     uint64_t va, uint64_t pa, uint32_t flags
 )
@@ -240,10 +240,10 @@ static enum micros_syscall_abi_result fake_exit_unmap_page(
     (void)pa;
     (void)flags;
     ++env->unmap_page_calls;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result fake_exit_remove_table(
+static enum syscall_abi_result fake_exit_remove_table(
     void *ctx, uint64_t exit_token, uint64_t load_token, uint64_t mapping_generation,
     uint32_t table_key, uint64_t pa
 )
@@ -257,10 +257,10 @@ static enum micros_syscall_abi_result fake_exit_remove_table(
         env->remove_log[env->remove_log_count++] = table_key;
     }
     ++env->remove_table_calls;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result fake_fork_install_table(
+static enum syscall_abi_result fake_fork_install_table(
     void *ctx, uint64_t child_load_token, uint64_t child_mapping_generation,
     uint32_t table_key, uint64_t pa
 )
@@ -275,13 +275,13 @@ static enum micros_syscall_abi_result fake_fork_install_table(
     ++env->fork_install_table_calls;
     if (env->fail_fork_install_on_call != 0
         && env->fork_install_table_calls == env->fail_fork_install_on_call) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result fake_fork_share_page(
-    void *ctx, micros_endpoint_t parent_ep, uint64_t child_load_token,
+static enum syscall_abi_result fake_fork_share_page(
+    void *ctx, endpoint_t parent_ep, uint64_t child_load_token,
     uint64_t child_mapping_generation, uint64_t va, uint64_t pa, uint32_t flags
 )
 {
@@ -295,13 +295,13 @@ static enum micros_syscall_abi_result fake_fork_share_page(
     ++env->fork_share_page_calls;
     if (env->fail_fork_share_on_call != 0
         && env->fork_share_page_calls == env->fail_fork_share_on_call) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result fake_cow_split(
-    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t old_pa,
+static enum syscall_abi_result fake_cow_split(
+    void *ctx, endpoint_t ep, uint64_t va, uint64_t old_pa,
     uint64_t new_pa, uint32_t new_prot, uint32_t flags
 )
 {
@@ -315,16 +315,16 @@ static enum micros_syscall_abi_result fake_cow_split(
     } else {
         ++env->cow_split_calls;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static bool fake_is_vfs_endpoint(void *ctx, micros_endpoint_t ep)
+static bool fake_is_vfs_endpoint(void *ctx, endpoint_t ep)
 {
     (void)ctx;
     return ep == TEST_VFS_ENDPOINT;
 }
 
-static bool fake_copy_from_grant(void *ctx, micros_endpoint_t ep, uint32_t grant)
+static bool fake_copy_from_grant(void *ctx, endpoint_t ep, uint32_t grant)
 {
     struct fake_vm_env *env = ctx;
     (void)ep;
@@ -333,8 +333,8 @@ static bool fake_copy_from_grant(void *ctx, micros_endpoint_t ep, uint32_t grant
     return !env->fail_copy_grant;
 }
 
-static enum micros_syscall_abi_result fake_load_page(
-    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot, uint32_t flags
+static enum syscall_abi_result fake_load_page(
+    void *ctx, endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot, uint32_t flags
 )
 {
     struct fake_vm_env *env = ctx;
@@ -347,14 +347,14 @@ static enum micros_syscall_abi_result fake_load_page(
     if (flags == VM_DYNAMIC_MAP_OVERWRITE_SHARED) {
         ++env->overwrite_calls;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result fake_release_shared_frame(void *ctx, uint64_t pa)
+static enum syscall_abi_result fake_release_shared_frame(void *ctx, uint64_t pa)
 {
     (void)ctx;
     (void)pa;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static const struct vm_dynamic_backend fake_backend = {
@@ -384,7 +384,7 @@ static struct micros_vm_region_store store;
 
 static bool test_protocol_codec(void)
 {
-    struct micros_ipc_message msg = {0};
+    struct ipc_message msg = {0};
     struct vm_user_request req = {0};
     struct vm_user_reply rep = {0};
 
@@ -450,8 +450,8 @@ static bool test_protocol_codec(void)
 static bool test_demand_zero_mprotect_prot_none_and_exit(void)
 {
     struct fake_vm_env env;
-    struct micros_ipc_message req = {0};
-    struct micros_ipc_message reply = {0};
+    struct ipc_message req = {0};
+    struct ipc_message reply = {0};
     struct vm_user_reply rep = {0};
     struct vm_page_fault_info fault = {0};
     uint64_t mapped_base = 0;
@@ -603,8 +603,8 @@ static bool test_demand_zero_mprotect_prot_none_and_exit(void)
 static bool test_populate_oom_rollback_and_fault_oom(void)
 {
     struct fake_vm_env env;
-    struct micros_ipc_message req = {0};
-    struct micros_ipc_message reply = {0};
+    struct ipc_message req = {0};
+    struct ipc_message reply = {0};
     struct vm_user_reply rep = {0};
     struct vm_page_fault_info fault = {0};
 
@@ -655,8 +655,8 @@ static bool test_populate_oom_rollback_and_fault_oom(void)
 static bool test_mprotect_failure_rollback(void)
 {
     struct fake_vm_env env;
-    struct micros_ipc_message req = {0};
-    struct micros_ipc_message reply = {0};
+    struct ipc_message req = {0};
+    struct ipc_message reply = {0};
     struct vm_user_reply rep = {0};
     uint64_t base;
 
@@ -718,8 +718,8 @@ static bool test_mprotect_failure_rollback(void)
 static bool test_exec_dynamic_release(void)
 {
     struct fake_vm_env env;
-    struct micros_ipc_message req = {0};
-    struct micros_ipc_message reply = {0};
+    struct ipc_message req = {0};
+    struct ipc_message reply = {0};
     struct vm_user_reply rep = {0};
     uint64_t base;
 
@@ -760,8 +760,8 @@ static bool test_exec_dynamic_release(void)
 static bool test_cow_fork_split_promote_and_teardown(void)
 {
     struct fake_vm_env env;
-    struct micros_ipc_message req = {0};
-    struct micros_ipc_message reply = {0};
+    struct ipc_message req = {0};
+    struct ipc_message reply = {0};
     struct vm_user_reply rep = {0};
     struct vm_page_fault_info fault = {0};
     uint64_t base;
@@ -891,8 +891,8 @@ static bool test_cow_fork_failure_preflight_and_invariants(void)
 {
     struct fake_vm_env env;
     struct vm_dynamic_backend no_preflight_backend = fake_backend;
-    struct micros_ipc_message req = {0};
-    struct micros_ipc_message reply = {0};
+    struct ipc_message req = {0};
+    struct ipc_message reply = {0};
     struct vm_user_reply rep = {0};
     enum vm_control_result clone_result = VM_CONTROL_RESULT_OK;
     uint64_t va0;
@@ -1005,8 +1005,8 @@ static bool test_cow_fork_failure_preflight_and_invariants(void)
 static bool test_shared_objects_auth_populate_msync_and_splits(void)
 {
     struct fake_vm_env env;
-    struct micros_ipc_message req;
-    struct micros_ipc_message reply;
+    struct ipc_message req;
+    struct ipc_message reply;
     struct vm_user_reply rep;
     struct vm_page_fault_info fault = {
         .version = VM_PAGE_FAULT_INFO_VERSION,
@@ -1348,8 +1348,8 @@ static bool test_mlock_and_mlockall(void)
 {
     struct fake_vm_env env;
     struct vm_dynamic_backend mlock_backend = fake_backend;
-    struct micros_ipc_message req = {0};
-    struct micros_ipc_message reply = {0};
+    struct ipc_message req = {0};
+    struct ipc_message reply = {0};
     struct vm_user_reply rep = {0};
     enum vm_control_result clone_result = VM_CONTROL_RESULT_OK;
     uint64_t base1;
@@ -1606,8 +1606,8 @@ static bool test_rlimit_as_and_data(void)
 {
     struct fake_vm_env env;
     struct vm_dynamic_backend rlim_backend = fake_backend;
-    struct micros_ipc_message req = {0};
-    struct micros_ipc_message reply = {0};
+    struct ipc_message req = {0};
+    struct ipc_message reply = {0};
     struct vm_user_reply rep = {0};
     enum vm_control_result clone_result = VM_CONTROL_RESULT_OK;
     uint64_t base1;
@@ -1779,7 +1779,7 @@ static struct vm_stats_snapshot g_last_vm_stats;
 
 static bool fake_copy_to_grant(
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint32_t grant,
     const void *src,
     size_t length
@@ -1787,7 +1787,7 @@ static bool fake_copy_to_grant(
 {
     (void)context;
     (void)endpoint;
-    if (grant == 0U || grant == MICROS_GRANT_NONE || length != sizeof(g_last_vm_stats)) {
+    if (grant == 0U || grant == GRANT_NONE || length != sizeof(g_last_vm_stats)) {
         return false;
     }
     memcpy(&g_last_vm_stats, src, length);
@@ -1816,8 +1816,8 @@ static bool test_vm_query_stats(void)
 {
     struct fake_vm_env env;
     struct vm_dynamic_backend stats_backend = fake_backend;
-    struct micros_ipc_message req = {0};
-    struct micros_ipc_message reply = {0};
+    struct ipc_message req = {0};
+    struct ipc_message reply = {0};
     struct vm_user_reply rep = {0};
     struct vm_page_fault_info fault = {0};
     enum vm_control_result clone_result = VM_CONTROL_RESULT_OK;
@@ -1929,7 +1929,7 @@ static uint64_t test_read_entropy_ticks(void *context)
 
 static bool test_copy_to_grant_any(
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint32_t grant,
     const void *src,
     size_t length
@@ -1996,8 +1996,8 @@ static bool test_vm_aslr_and_query_maps(void)
     static struct micros_vm_region_store store;
     struct fake_vm_env env;
     struct vm_dynamic_backend be = fake_backend;
-    struct micros_ipc_message req;
-    struct micros_ipc_message reply;
+    struct ipc_message req;
+    struct ipc_message reply;
     struct vm_user_reply rep;
     uint64_t bases[16];
     size_t unique_count = 0U;
@@ -2139,8 +2139,8 @@ static bool test_high_va_multi_l1_cow_fork_and_teardown(void)
 {
     static struct micros_vm_region_store store;
     struct fake_vm_env env;
-    struct micros_ipc_message req;
-    struct micros_ipc_message reply;
+    struct ipc_message req;
+    struct ipc_message reply;
     struct vm_user_reply rep;
     const uint64_t vas[4] = {
         VM_DYNAMIC_MIN,

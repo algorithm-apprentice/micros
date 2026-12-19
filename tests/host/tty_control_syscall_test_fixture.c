@@ -12,11 +12,11 @@ struct tty_control_syscall_test_fixture *tty_control_syscall_test_fixture(void)
     return &fixture_state;
 }
 
-struct micros_syscall_arguments tty_control_syscall_test_commit_arguments(
+struct syscall_arguments tty_control_syscall_test_commit_arguments(
     struct tty_control_syscall_test_fixture *fixture
 )
 {
-    return (struct micros_syscall_arguments){
+    return (struct syscall_arguments){
         .a0 = TTY_CONTROL_COMMIT,
         .a1 = TTY_CONTROL_VERSION,
         .a2 = TTY_SERVICE_ID,
@@ -25,17 +25,17 @@ struct micros_syscall_arguments tty_control_syscall_test_commit_arguments(
         .a5 = MICROS_TTY_UART_PHYSICAL_BASE,
         .a6 = (uint64_t)MICROS_TTY_UART_IRQ_SOURCE << 32
             | MICROS_TTY_UART_MAPPED_LENGTH,
-        .a7 = MICROS_SYSCALL_ABI_TTY_CONTROL,
+        .a7 = SYSCALL_ABI_TTY_CONTROL,
     };
 }
 
-struct micros_syscall_arguments tty_control_syscall_test_complete_arguments(void)
+struct syscall_arguments tty_control_syscall_test_complete_arguments(void)
 {
-    return (struct micros_syscall_arguments){
+    return (struct syscall_arguments){
         .a0 = TTY_CONTROL_IRQ_COMPLETE,
         .a1 = TTY_CONTROL_VERSION,
         .a2 = MICROS_TTY_UART_IRQ_SOURCE,
-        .a7 = MICROS_SYSCALL_ABI_TTY_CONTROL,
+        .a7 = SYSCALL_ABI_TTY_CONTROL,
     };
 }
 
@@ -117,7 +117,7 @@ void tty_control_syscall_test_reset_fixture(
 
 enum micros_syscall_return tty_control_syscall_test_invoke(
     struct tty_control_syscall_test_fixture *fixture,
-    struct micros_syscall_arguments *arguments,
+    struct syscall_arguments *arguments,
     struct micros_trap_frame *frame
 )
 {

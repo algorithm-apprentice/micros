@@ -12,7 +12,7 @@ enum tty_service_copy_result tty_service_copy_grant(
     const struct tty_service_io *io,
     enum tty_service_copy_direction direction,
     const struct tty_service_state *state,
-    micros_grant_t grant,
+    grant_t grant,
     uint64_t grant_offset,
     uint8_t *local,
     size_t length

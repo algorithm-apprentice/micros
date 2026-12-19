@@ -31,7 +31,7 @@
 #include "micros/vm_dynamic.h"
 
 enum {
-    VFS_PROCESS_CAPACITY = MICROS_PROCESS_CAPACITY,
+    VFS_PROCESS_CAPACITY = PROCESS_CAPACITY,
     VFS_DESCRIPTOR_CAPACITY = 32,
     VFS_OPEN_FILE_CAPACITY =
         VFS_PROCESS_CAPACITY * VFS_DESCRIPTOR_CAPACITY,
@@ -426,7 +426,7 @@ struct vfs_tmpfs_state {
 
 struct vfs_process_record {
     enum vfs_process_state state;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint16_t root_vnode;
     uint16_t working_directory_vnode;
     uint16_t descriptors[VFS_DESCRIPTOR_CAPACITY];
@@ -511,7 +511,7 @@ struct vfs_open_file {
                 uint16_t mount_id;
             };
         };
-        micros_endpoint_t proc_endpoint;
+        endpoint_t proc_endpoint;
     };
     uint16_t open_flags;
     uint16_t access;
@@ -557,10 +557,10 @@ struct vfs_pending_operation {
     uint16_t descriptor;
     uint16_t open_file;
     uint16_t reserved;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint64_t reply_token;
-    micros_grant_t application_grant;
-    micros_grant_t tty_grant;
+    grant_t application_grant;
+    grant_t tty_grant;
     uint64_t application_offset;
     uint64_t count;
     uint64_t request_id;
@@ -572,14 +572,14 @@ struct vfs_spawn_transaction {
     uint8_t descriptor_action_count;
     uint8_t child_root_mount_id;
     uint8_t child_cwd_mount_id;
-    micros_endpoint_t parent_endpoint;
+    endpoint_t parent_endpoint;
     uint32_t request_size;
     uint32_t executable_size;
     uint16_t executable_vnode;
     uint8_t exec_mount_id;
     uint8_t reserved1;
-    micros_grant_t executable_grant;
-    micros_grant_t request_grant;
+    grant_t executable_grant;
+    grant_t request_grant;
     uint64_t pm_spawn_token;
     uint64_t image_token;
     uint64_t semantic_pid;
@@ -587,9 +587,9 @@ struct vfs_spawn_transaction {
     uint16_t child_root_vnode;
     uint16_t child_working_directory_vnode;
     uint16_t child_descriptors[VFS_DESCRIPTOR_CAPACITY];
-    micros_endpoint_t child_endpoint;
-    struct micros_spawn_descriptor_action
-        descriptor_actions[MICROS_SPAWN_DESCRIPTOR_ACTION_CAPACITY];
+    endpoint_t child_endpoint;
+    struct spawn_descriptor_action
+        descriptor_actions[SPAWN_DESCRIPTOR_ACTION_CAPACITY];
 };
 
 struct micros_vfs_pipe {
@@ -609,8 +609,8 @@ struct micros_vfs_pipe {
 struct vfs_pipe_waiter {
     uint64_t reply_token;
     uint64_t grant_offset;
-    micros_endpoint_t endpoint;
-    micros_grant_t grant;
+    endpoint_t endpoint;
+    grant_t grant;
     uint32_t count;
     uint32_t type;
     uint16_t pipe;
@@ -655,8 +655,8 @@ struct vfs_pty_waiter {
     uint64_t reply_token;
     uint64_t grant_offset;
     uint64_t admitted_at;
-    micros_endpoint_t endpoint;
-    micros_grant_t grant;
+    endpoint_t endpoint;
+    grant_t grant;
     uint16_t count;
     uint16_t committed;
     uint16_t descriptor;
@@ -670,7 +670,7 @@ struct vfs_pty_waiter {
 
 struct vfs_bg_job {
     uint64_t grant_offset;
-    micros_grant_t grant;
+    grant_t grant;
     uint32_t count;
     uint32_t command;
     uint32_t type;
@@ -696,7 +696,7 @@ struct vfs_lock_waiter {
     uint64_t reply_token;
     uint64_t start;
     uint64_t end;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint16_t vnode;
     uint16_t descriptor;
     uint16_t previous;
@@ -709,7 +709,7 @@ struct vfs_lock_waiter {
 
 struct vfs_poll_waiter {
     uint64_t reply_token;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint32_t want_in;
     uint32_t want_out;
     uint32_t check_valid;
@@ -808,8 +808,8 @@ struct micros_vfs_socket {
 struct vfs_socket_waiter {
     uint64_t reply_token;
     uint64_t grant_offset;
-    micros_endpoint_t endpoint;
-    micros_grant_t grant;
+    endpoint_t endpoint;
+    grant_t grant;
     uint32_t count;
     uint32_t msg_flags;
     uint32_t req_type;
@@ -1011,13 +1011,13 @@ struct vfs_9p_vol {
 struct micros_vfs_state {
     uint64_t initialization_magic;
     enum vfs_phase phase;
-    micros_endpoint_t self_endpoint;
-    micros_endpoint_t vm_endpoint;
-    micros_endpoint_t pm_endpoint;
-    micros_endpoint_t ramfs_endpoint; /* Selected root filesystem endpoint. */
-    micros_endpoint_t tty_endpoint;
-    micros_endpoint_t net_endpoint; /* Optional isolated NET server endpoint (0 if absent). */
-    micros_endpoint_t rs_endpoint; /* Optional RS endpoint for supervision notifications (0 if absent). */
+    endpoint_t self_endpoint;
+    endpoint_t vm_endpoint;
+    endpoint_t pm_endpoint;
+    endpoint_t ramfs_endpoint; /* Selected root filesystem endpoint. */
+    endpoint_t tty_endpoint;
+    endpoint_t net_endpoint; /* Optional isolated NET server endpoint (0 if absent). */
+    endpoint_t rs_endpoint; /* Optional RS endpoint for supervision notifications (0 if absent). */
     bool mfs_root;
     bool console_tostop;
     uint8_t poll_waiter_count;
@@ -1095,7 +1095,7 @@ struct micros_vfs_state {
     _Alignas(4096) uint8_t client_page[VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t backend_page[VFS_TRANSFER_MAX];
     _Alignas(4096) uint8_t
-        spawn_request_bytes[MICROS_SPAWN_REQUEST_SIZE_MAX];
+        spawn_request_bytes[SPAWN_REQUEST_SIZE_MAX];
     _Alignas(4096) uint8_t
         spawn_executable_bytes[
             MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
@@ -1106,13 +1106,13 @@ struct vfs_request {
     uint32_t type;
     uint32_t version;
     uint32_t flags;
-    micros_endpoint_t source;
+    endpoint_t source;
     uint64_t reply_token;
     uint32_t descriptor;
     uint32_t target_descriptor;
     uint32_t command;
     uint32_t argument;
-    micros_grant_t grant;
+    grant_t grant;
     uint64_t grant_offset;
     uint64_t read_deadline;
     uint8_t read_interval;
@@ -1144,18 +1144,18 @@ struct vfs_result_action {
 struct vfs_control_request {
     uint32_t version;
     enum vfs_control_command command;
-    micros_endpoint_t source;
+    endpoint_t source;
     uint64_t reply_token;
     uint64_t lifecycle_token;
     uint64_t image_token;
     uint64_t descriptor_token;
     uint64_t semantic_pid;
     uint64_t extra;
-    micros_endpoint_t parent_endpoint;
-    micros_grant_t request_grant;
+    endpoint_t parent_endpoint;
+    grant_t request_grant;
     uint32_t request_size;
     bool trusted_init;
-    micros_endpoint_t child_endpoint;
+    endpoint_t child_endpoint;
 };
 
 struct vfs_control_result_action {
@@ -1164,9 +1164,9 @@ struct vfs_control_result_action {
     enum vfs_control_command command;
     enum vfs_control_result result;
     uint64_t image_token;
-    micros_grant_t executable_grant;
+    grant_t executable_grant;
     uint32_t executable_size;
-    micros_grant_t request_grant;
+    grant_t request_grant;
     uint32_t request_size;
     uint64_t descriptor_token;
     uint64_t rewritten_stack;
@@ -1188,7 +1188,7 @@ struct vfs_ramfs_request {
     uint64_t atime_ns;
     uint64_t mtime_ns;
     uint64_t ctime_ns;
-    micros_grant_t grant;
+    grant_t grant;
     uint32_t length;
     uint32_t count;
     const uint8_t *path; /* VFS-owned lookup bytes for component lookup. */
@@ -1212,7 +1212,7 @@ struct vfs_ramfs_response {
 struct vfs_tty_request {
     enum vfs_tty_operation operation;
     uint32_t flags;
-    micros_grant_t grant;
+    grant_t grant;
     uint64_t request_id;
     uint64_t count;
     uint64_t deadline;
@@ -1230,8 +1230,8 @@ struct vfs_tty_response {
 typedef enum vfs_client_result
 (*vfs_client_validate_fn)(
     void *context,
-    micros_endpoint_t endpoint,
-    micros_grant_t grant,
+    endpoint_t endpoint,
+    grant_t grant,
     uint64_t offset,
     size_t length,
     uint32_t permission
@@ -1241,8 +1241,8 @@ typedef enum vfs_client_result
 (*vfs_client_copy_fn)(
     void *context,
     enum vfs_client_direction direction,
-    micros_endpoint_t endpoint,
-    micros_grant_t grant,
+    endpoint_t endpoint,
+    grant_t grant,
     uint64_t offset,
     uint8_t *local,
     size_t length
@@ -1251,17 +1251,17 @@ typedef enum vfs_client_result
 typedef enum vfs_backend_grant_result
 (*vfs_backend_grant_create_fn)(
     void *context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint8_t *local,
     size_t length,
     uint32_t permission,
-    micros_grant_t *grant
+    grant_t *grant
 );
 
 typedef enum vfs_backend_status
 (*vfs_backend_grant_revoke_fn)(
     void *context,
-    micros_grant_t grant
+    grant_t grant
 );
 
 typedef enum vfs_backend_status
@@ -1282,8 +1282,8 @@ struct vfs_control_plane_status {
     bool ds_online;
     bool sched_online;
     bool rs_online;
-    micros_endpoint_t sched_endpoint;
-    micros_endpoint_t rs_endpoint;
+    endpoint_t sched_endpoint;
+    endpoint_t rs_endpoint;
     uint64_t sched_load_samples;
     uint64_t sched_load_runnable;
     uint32_t rs_managed_count;
@@ -1298,22 +1298,22 @@ struct micros_vfs_io {
     vfs_backend_grant_revoke_fn backend_grant_revoke;
     vfs_ramfs_call_fn ramfs_call;
     vfs_tty_call_fn tty_call;
-    bool (*file_exit)(void *context, micros_endpoint_t application);
-    bool (*file_pending)(void *context, micros_endpoint_t application);
+    bool (*file_exit)(void *context, endpoint_t application);
+    bool (*file_pending)(void *context, endpoint_t application);
     bool (*notify_pm)(void *context, uint64_t events);
     enum vfs_backend_status (*reply_application)(
         void *context, const struct vfs_result_action *result
     );
     bool (*vm_authorize_shared)(
-        void *context, micros_endpoint_t caller, uint64_t backing_key, uint32_t max_prot
+        void *context, endpoint_t caller, uint64_t backing_key, uint32_t max_prot
     );
     bool (*vm_populate_shared)(
-        void *context, micros_endpoint_t caller, uint64_t virtual_address,
-        micros_grant_t grant, uint32_t flags, uint64_t backing_key,
+        void *context, endpoint_t caller, uint64_t virtual_address,
+        grant_t grant, uint32_t flags, uint64_t backing_key,
         uint64_t file_page_index, int32_t *vm_result
     );
-    bool (*net_call)(void *context, struct micros_ipc_message *message);
-    micros_endpoint_t (*net_refresh_endpoint)(void *context, bool force_refresh);
+    bool (*net_call)(void *context, struct ipc_message *message);
+    endpoint_t (*net_refresh_endpoint)(void *context, bool force_refresh);
     bool (*query_control_plane)(
         void *context, struct vfs_control_plane_status *out
     );
@@ -1375,7 +1375,7 @@ struct micros_vfs_io {
         void *context, struct vm_stats_snapshot *out
     );
     bool (*query_vm_maps)(
-        void *context, micros_endpoint_t target, struct vm_maps_snapshot *out
+        void *context, endpoint_t target, struct vm_maps_snapshot *out
     );
     enum micros_vfs_result (*vm_aslr_ctl)(
         void *context, uint32_t op, uint32_t mode, uint32_t *mode_out
@@ -1409,11 +1409,11 @@ struct micros_vfs_io {
         void *context, uint32_t device_index
     );
     bool (*rng_driver_op)(
-        void *context, uint32_t op, micros_endpoint_t caller_ep,
+        void *context, uint32_t op, endpoint_t caller_ep,
         uint8_t *buf, size_t len, uint32_t *need_out
     );
     bool (*tty_refresh_endpoint)(
-        void *context, micros_endpoint_t observed_source
+        void *context, endpoint_t observed_source
     );
     enum micros_vfs_result (*service_ctl)(
         void *context, uint32_t target
@@ -1423,11 +1423,11 @@ struct micros_vfs_io {
 
 enum vfs_core_error vfs_state_initialize(
     struct micros_vfs_state *state,
-    micros_endpoint_t self_endpoint,
-    micros_endpoint_t vm_endpoint,
-    micros_endpoint_t pm_endpoint,
-    micros_endpoint_t ramfs_endpoint,
-    micros_endpoint_t tty_endpoint
+    endpoint_t self_endpoint,
+    endpoint_t vm_endpoint,
+    endpoint_t pm_endpoint,
+    endpoint_t ramfs_endpoint,
+    endpoint_t tty_endpoint
 );
 
 /* Application calls handled by the portable core. */
@@ -1444,23 +1444,23 @@ enum vfs_core_error micros_vfs_mount(
 
 enum vfs_core_error vfs_attach_console(
     struct micros_vfs_state *state,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t root_vnode,
     enum vfs_trusted_result *result
 );
 
 enum vfs_core_error vfs_share_descriptor(
     struct micros_vfs_state *state,
-    micros_endpoint_t source_endpoint,
+    endpoint_t source_endpoint,
     uint32_t source_descriptor,
-    micros_endpoint_t destination_endpoint,
+    endpoint_t destination_endpoint,
     uint32_t destination_descriptor,
     enum vfs_trusted_result *result
 );
 
 enum vfs_core_error vfs_detach(
     struct micros_vfs_state *state,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     const struct micros_vfs_io *io,
     enum vfs_trusted_result *result
 );
@@ -1498,14 +1498,14 @@ enum vfs_core_error vfs_reset_net_sockets(
 
 enum vfs_core_error vfs_handle_net_endpoint_rotated(
     struct micros_vfs_state *state,
-    micros_endpoint_t new_endpoint,
+    endpoint_t new_endpoint,
     const struct micros_vfs_io *io
 );
 
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
 enum vfs_core_error vfs_begin_test_drain(
     struct micros_vfs_state *state,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint64_t reply_token,
     const struct micros_vfs_io *io,
     struct vfs_result_action *action

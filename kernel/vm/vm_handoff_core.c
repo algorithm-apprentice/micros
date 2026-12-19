@@ -70,16 +70,16 @@ bool vm_handoff_pointer_is_aligned(const void *pointer, size_t alignment)
 bool vm_handoff_process_is_valid(struct micros_process_handle process)
 {
     return (
-        process.slot < MICROS_PROCESS_CAPACITY
+        process.slot < PROCESS_CAPACITY
         && process.generation != 0
-        && process.generation <= MICROS_PROCESS_GENERATION_MAX
+        && process.generation <= PROCESS_GENERATION_MAX
     );
 }
 
 bool vm_handoff_thread_is_valid(struct micros_thread_handle thread)
 {
     return (
-        thread.slot < MICROS_THREAD_CAPACITY
+        thread.slot < THREAD_CAPACITY
         && thread.generation != 0
     );
 }
@@ -104,7 +104,7 @@ bool vm_handoff_user_page_is_valid(uint64_t virtual_address)
 {
     return (
         virtual_address >= MICROS_USER_VIRTUAL_BASE
-        && virtual_address < MICROS_USER_VIRTUAL_END
+        && virtual_address < USER_VIRTUAL_END
         && virtual_address % FRAME_SIZE == 0
     );
 }
@@ -167,11 +167,11 @@ bool vm_handoff_endpoint_matches_process(
         vm_handoff_process_is_valid(process)
         && endpoint
             == (
-                (process.generation << MICROS_ENDPOINT_SLOT_BITS)
+                (process.generation << ENDPOINT_SLOT_BITS)
                 | process.slot
             )
-        && endpoint != MICROS_ENDPOINT_NONE
-        && endpoint != MICROS_ENDPOINT_ANY
+        && endpoint != ENDPOINT_NONE
+        && endpoint != ENDPOINT_ANY
     );
 }
 
@@ -596,7 +596,7 @@ static bool mapping_keys_are_unique(const struct vm_handoff_state *state)
         if (!vm_keys_begin64(&keys)) {
             return false;
         }
-        for (size_t slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
+        for (size_t slot = 0; slot < PROCESS_CAPACITY; ++slot) {
             const struct vm_kernel_mapping_record *record = &state->mappings[slot];
 
             if (record->phase == VM_KERNEL_MAPPING_UNUSED) {
@@ -644,7 +644,7 @@ bool vm_handoff_record_header_is_valid(
 {
     const struct vm_kernel_mapping_record *record;
 
-    if (slot >= MICROS_PROCESS_CAPACITY) {
+    if (slot >= PROCESS_CAPACITY) {
         return false;
     }
     record = &state->mappings[slot];
@@ -721,7 +721,7 @@ static bool mapping_slot_has_valid_shape(
 {
     const struct vm_kernel_mapping_record *record;
 
-    if (slot >= MICROS_PROCESS_CAPACITY) {
+    if (slot >= PROCESS_CAPACITY) {
         return false;
     }
     record = &state->mappings[slot];
@@ -804,7 +804,7 @@ static bool prepared_vm_handoff_state_is_valid(
     ) {
         return false;
     }
-    for (slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
+    for (slot = 0; slot < PROCESS_CAPACITY; ++slot) {
         if (
             !vm_handoff_mapping_record_is_zero(
                 &state->mappings[slot]
@@ -824,9 +824,9 @@ static bool mapping_slots_are_valid(
 {
     size_t slot;
 
-    *loading_slot = MICROS_PROCESS_CAPACITY;
-    *frozen_slot = MICROS_PROCESS_CAPACITY;
-    for (slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
+    *loading_slot = PROCESS_CAPACITY;
+    *frozen_slot = PROCESS_CAPACITY;
+    for (slot = 0; slot < PROCESS_CAPACITY; ++slot) {
         const struct vm_kernel_mapping_record *record =
             &state->mappings[slot];
 
@@ -834,7 +834,7 @@ static bool mapping_slots_are_valid(
             return false;
         }
         if (record->phase == VM_KERNEL_MAPPING_LOADING) {
-            if (*loading_slot != MICROS_PROCESS_CAPACITY) {
+            if (*loading_slot != PROCESS_CAPACITY) {
                 return false;
             }
             *loading_slot = slot;
@@ -844,7 +844,7 @@ static bool mapping_slots_are_valid(
             || record->phase
                 == VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT
         ) {
-            if (*frozen_slot != MICROS_PROCESS_CAPACITY) {
+            if (*frozen_slot != PROCESS_CAPACITY) {
                 return false;
             }
             *frozen_slot = slot;
@@ -959,7 +959,7 @@ static bool loading_transaction_is_valid(
 
     if (
         loading_slot != state->load.process.slot
-        || frozen_slot != MICROS_PROCESS_CAPACITY
+        || frozen_slot != PROCESS_CAPACITY
     ) {
         return false;
     }
@@ -987,7 +987,7 @@ static bool loading_transaction_is_valid(
     ) {
         return false;
     }
-    for (slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
+    for (slot = 0; slot < PROCESS_CAPACITY; ++slot) {
         if (
             vm_handoff_record_contains_physical_address(
                 &state->mappings[slot],
@@ -1012,7 +1012,7 @@ static bool frozen_transaction_is_valid(
             &state->load.scratch,
             sizeof(state->load.scratch)
         )
-        && loading_slot == MICROS_PROCESS_CAPACITY
+        && loading_slot == PROCESS_CAPACITY
         && frozen_slot == state->load.process.slot
         && vm_handoff_process_handles_equal(
             state->mappings[frozen_slot].process,
@@ -1069,8 +1069,8 @@ enum vm_handoff_error vm_handoff_state_validate(
                 &state->load,
                 sizeof(state->load)
             )
-            && loading_slot == MICROS_PROCESS_CAPACITY
-            && frozen_slot == MICROS_PROCESS_CAPACITY
+            && loading_slot == PROCESS_CAPACITY
+            && frozen_slot == PROCESS_CAPACITY
         )
             ? VM_HANDOFF_OK
             : VM_HANDOFF_ERROR_INVARIANT;
@@ -1138,14 +1138,14 @@ static bool scratch_binding_load_is_valid(const struct vm_handoff_state *state)
 
 enum vm_handoff_error vm_handoff_inspect_scratch_binding(
     const struct vm_handoff_state *state,
-    struct micros_user_address_space_vm_scratch_authority *binding)
+    struct user_address_space_vm_scratch_authority *binding)
 {
-    struct micros_user_address_space_vm_scratch_authority candidate;
+    struct user_address_space_vm_scratch_authority candidate;
 
     if (state == NULL || binding == NULL
         || !vm_handoff_pointer_is_aligned(state, _Alignof(struct vm_handoff_state))
         || !vm_handoff_pointer_is_aligned(
-            binding, _Alignof(struct micros_user_address_space_vm_scratch_authority))) {
+            binding, _Alignof(struct user_address_space_vm_scratch_authority))) {
         return VM_HANDOFF_ERROR_ARGUMENT;
     }
     vm_handoff_clear_bytes(&candidate, sizeof(candidate));

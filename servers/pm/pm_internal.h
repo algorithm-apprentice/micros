@@ -6,13 +6,13 @@
 #include "servers/pm/pm_core.h"
 
 #define PM_INITIALIZATION_MAGIC UINT64_C(0x4d4943524f53504d)
-#define PM_ENDPOINT_SLOT_MASK ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1)
+#define PM_ENDPOINT_SLOT_MASK ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1)
 
 struct pm_spawn_activation_plan {
     struct pm_table *table;
     struct pm_process_record *record;
     struct pm_process_handle child;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     bool init_candidate;
     uint64_t parent_reply_token;
     uint64_t load_token;
@@ -43,13 +43,13 @@ static inline enum pm_model_error pm_table_is_initialized(
 }
 enum pm_model_error pm_core_find_running_by_endpoint_prevalidated(
     const struct pm_table *table,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct pm_process_handle *process,
     uint64_t *pid
 );
 bool pm_common_find_running_by_endpoint_fast(
     const struct pm_table *table,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct pm_process_handle *process,
     uint64_t *pid
 );
@@ -60,7 +60,7 @@ bool pm_common_handles_equal(
     struct pm_process_handle left,
     struct pm_process_handle right
 );
-bool pm_common_endpoint_is_concrete(micros_endpoint_t endpoint);
+bool pm_common_endpoint_is_concrete(endpoint_t endpoint);
 void pm_common_clear_record(
     struct pm_process_record *record,
     enum pm_process_state state
@@ -92,7 +92,7 @@ enum pm_model_error pm_validation_resolve_spawning_record(
 );
 enum pm_model_error pm_validation_check_endpoint(
     const struct pm_table *table,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t excluded_slot
 );
 enum pm_model_error pm_validation_child_scope(
@@ -239,7 +239,7 @@ bool pm_timer_pool_is_valid(const struct pm_table *table);
 enum pm_model_error pm_spawn_prepare_activation(
     struct pm_table *table,
     struct pm_process_handle child,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct pm_spawn_activation_plan *plan
 );
 enum pm_model_error pm_spawn_check_capacity(const struct pm_table *table);

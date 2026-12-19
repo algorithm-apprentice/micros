@@ -3,14 +3,14 @@
 
 static bool wait_reply_failure_is_expected(micros_runtime_result_t result)
 {
-    return result == MICROS_SYSCALL_ABI_REPLY_TOKEN
-        || result == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
-        || result == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING;
+    return result == SYSCALL_ABI_REPLY_TOKEN
+        || result == SYSCALL_ABI_DEAD_ENDPOINT
+        || result == SYSCALL_ABI_ENDPOINT_CLOSING;
 }
 
 void pm_coordinator_attach_waitid_info(
     const struct pm_wait_outcome *outcome,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     if (outcome->waitid_info && outcome->result == PM_RESULT_OK && outcome->child_pid != 0) {
@@ -28,7 +28,7 @@ enum pm_coordinator_error pm_coordinator_complete_wait_outcomes(
     const struct pm_wait_outcomes *outcomes
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     size_t index;
 
     if (outcomes->count > PM_WAIT_OUTCOME_CAPACITY || outcomes->reserved != 0) {
@@ -59,7 +59,7 @@ enum pm_coordinator_error pm_coordinator_complete_wait_outcomes(
         }
         pm_coordinator_attach_waitid_info(outcome, &message);
         if (!outcome->nowait) {
-            micros_grant_t rgrant =
+            grant_t rgrant =
                 coordinator->table->ext[outcome->parent.slot].wait_rusage_grant;
             bool rejected = false;
 
@@ -81,7 +81,7 @@ enum pm_coordinator_error pm_coordinator_complete_wait_outcomes(
                         return PM_COORDINATOR_ERROR_INVARIANT;
                     }
                     status = backend->reply(context, outcome->reply_token, &message);
-                    if (status != MICROS_SYSCALL_ABI_OK && !wait_reply_failure_is_expected(status)) {
+                    if (status != SYSCALL_ABI_OK && !wait_reply_failure_is_expected(status)) {
                         return PM_COORDINATOR_ERROR_INVARIANT;
                     }
                     if (pm_wait_reply_complete(
@@ -96,17 +96,17 @@ enum pm_coordinator_error pm_coordinator_complete_wait_outcomes(
             }
         }
         status = backend->reply(context, outcome->reply_token, &message);
-        if (status != MICROS_SYSCALL_ABI_OK && !wait_reply_failure_is_expected(status)) {
+        if (status != SYSCALL_ABI_OK && !wait_reply_failure_is_expected(status)) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
         if (!outcome->nowait) {
             if (pm_wait_reply_complete(
                 coordinator->table, outcome->parent, outcome->reply_token,
-                status == MICROS_SYSCALL_ABI_OK
+                status == SYSCALL_ABI_OK
             ) != PM_MODEL_OK) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
-            if (status == MICROS_SYSCALL_ABI_OK && reaped_cg != 0U) {
+            if (status == SYSCALL_ABI_OK && reaped_cg != 0U) {
                 enum pm_coordinator_error cg_err = pm_container_sync_cgroup_vfs(
                     coordinator, backend, context, reaped_cg
                 );
@@ -114,7 +114,7 @@ enum pm_coordinator_error pm_coordinator_complete_wait_outcomes(
                     return cg_err;
                 }
             }
-            if (status == MICROS_SYSCALL_ABI_OK && reaped_uts != 0U
+            if (status == SYSCALL_ABI_OK && reaped_uts != 0U
                 && reaped_uts < UTS_NS_CAPACITY
                 && coordinator->table->uts_ns[reaped_uts].refcount == 0U) {
                 enum pm_coordinator_error uts_err = pm_container_sync_uts_vfs(
@@ -133,7 +133,7 @@ enum pm_coordinator_error pm_coordinator_wait_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {

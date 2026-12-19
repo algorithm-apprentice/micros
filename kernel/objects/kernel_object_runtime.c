@@ -231,7 +231,7 @@ enum kernel_object_error kernel_object_runtime_attach_address_space(
         return KERNEL_OBJECT_ERROR_NOT_INITIALIZED;
     }
     saved_status = riscv_irq_save();
-    error = micros_process_attach_address_space(&kernel_objects, process, root);
+    error = process_attach_address_space(&kernel_objects, process, root);
     riscv_irq_restore(saved_status);
     return error;
 }
@@ -248,7 +248,7 @@ enum kernel_object_error kernel_object_runtime_detach_address_space(
         return KERNEL_OBJECT_ERROR_NOT_INITIALIZED;
     }
     saved_status = riscv_irq_save();
-    error = micros_process_detach_address_space(&kernel_objects, process, expected_root);
+    error = process_detach_address_space(&kernel_objects, process, expected_root);
     riscv_irq_restore(saved_status);
     return error;
 }
@@ -266,7 +266,7 @@ enum kernel_object_error kernel_object_runtime_replace_address_space(
         return KERNEL_OBJECT_ERROR_NOT_INITIALIZED;
     }
     saved_status = riscv_irq_save();
-    error = micros_process_replace_address_space(&kernel_objects, process, expected_old_root, new_root);
+    error = process_replace_address_space(&kernel_objects, process, expected_old_root, new_root);
     riscv_irq_restore(saved_status);
     return error;
 }

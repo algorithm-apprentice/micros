@@ -188,8 +188,8 @@ enum vfs_control_result vfs_elf_rewrite_interp_request(
     uint64_t *expected_stack_out
 )
 {
-    const char *new_argv[MICROS_SPAWN_ARGUMENT_CAPACITY];
-    const char *new_envp[MICROS_SPAWN_ENVIRONMENT_CAPACITY];
+    const char *new_argv[SPAWN_ARGUMENT_CAPACITY];
+    const char *new_envp[SPAWN_ENVIRONMENT_CAPACITY];
     char fd_buf[16];
     size_t new_argc = 0U;
     size_t new_envc = 0U;
@@ -203,14 +203,14 @@ enum vfs_control_result vfs_elf_rewrite_interp_request(
         || interp_path == NULL
         || interp_path[0] != '/'
         || out_bytes == NULL
-        || out_cap < MICROS_SPAWN_REQUEST_SIZE_MIN
+        || out_cap < SPAWN_REQUEST_SIZE_MIN
         || out_size == NULL
         || expected_stack_out == NULL
     ) {
         return VFS_CONTROL_RESULT_STATE;
     }
 
-    if ((size_t)orig_decoded->argument_count + 4U > MICROS_SPAWN_ARGUMENT_CAPACITY) {
+    if ((size_t)orig_decoded->argument_count + 4U > SPAWN_ARGUMENT_CAPACITY) {
         return VFS_CONTROL_RESULT_TOO_BIG;
     }
 
@@ -239,7 +239,7 @@ enum vfs_control_result vfs_elf_rewrite_interp_request(
         new_envp[new_envc++] = env;
     }
 
-    enum micros_spawn_request_build_error build_err = micros_spawn_request_build(
+    enum spawn_request_build_error build_err = micros_spawn_request_build(
         out_bytes,
         out_cap,
         interp_path,
@@ -251,15 +251,15 @@ enum vfs_control_result vfs_elf_rewrite_interp_request(
         orig_decoded->descriptor_action_count,
         &built_size
     );
-    if (build_err == MICROS_SPAWN_REQUEST_BUILD_ERROR_TOO_BIG) {
+    if (build_err == SPAWN_REQUEST_BUILD_ERROR_TOO_BIG) {
         return VFS_CONTROL_RESULT_TOO_BIG;
     }
-    if (build_err != MICROS_SPAWN_REQUEST_BUILD_OK) {
+    if (build_err != SPAWN_REQUEST_BUILD_OK) {
         return VFS_CONTROL_RESULT_STATE;
     }
     if (
-        micros_spawn_request_decode(out_bytes, built_size, &re_decoded) != MICROS_SPAWN_REQUEST_OK
-        || micros_spawn_stack_layout_plan(&re_decoded, &layout) != MICROS_SPAWN_STACK_LAYOUT_OK
+        spawn_request_decode(out_bytes, built_size, &re_decoded) != SPAWN_REQUEST_OK
+        || spawn_stack_layout_plan(&re_decoded, &layout) != SPAWN_STACK_LAYOUT_OK
     ) {
         return VFS_CONTROL_RESULT_TOO_BIG;
     }

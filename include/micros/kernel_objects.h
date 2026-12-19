@@ -10,53 +10,53 @@
 #include "micros/user_context.h"
 
 enum {
-    MICROS_PROCESS_CAPACITY = 64,
-    MICROS_THREAD_CAPACITY = 128,
-    MICROS_PROCESS_MAX_THREADS = 32,
+    PROCESS_CAPACITY = 64,
+    THREAD_CAPACITY = 128,
+    PROCESS_MAX_THREADS = 32,
     HART_CAPACITY = 8,
-    MICROS_PROCESS_SLOT_BITS = 12,
-    MICROS_PROCESS_GENERATION_BITS = 20,
+    PROCESS_SLOT_BITS = 12,
+    PROCESS_GENERATION_BITS = 20,
     TRAP_STACK_ALIGNMENT = 16,
     MICROS_PRIMARY_TRAP_STACK_MIN_SIZE = 16 * 1024,
     MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE = 4 * 1024,
-    MICROS_THREAD_KERNEL_STACK_SIZE = 16 * 1024,
-    MICROS_SCHEDULER_PRIORITY_COUNT = 16,
-    MICROS_SCHEDULER_PRIORITY_HIGHEST = 0,
-    MICROS_SCHEDULER_PRIORITY_DEFAULT_USER = 7,
-    MICROS_SCHEDULER_PRIORITY_LOWEST = 15,
+    THREAD_KERNEL_STACK_SIZE = 16 * 1024,
+    SCHEDULER_PRIORITY_COUNT = 16,
+    SCHEDULER_PRIORITY_HIGHEST = 0,
+    SCHEDULER_PRIORITY_DEFAULT_USER = 7,
+    SCHEDULER_PRIORITY_LOWEST = 15,
 };
 
-#define MICROS_PROCESS_GENERATION_MAX UINT32_C(0x000fffff)
-#define MICROS_PROCESS_ENDPOINT_NONE UINT32_C(0xfffffffe)
-#define MICROS_PROCESS_ENDPOINT_ANY UINT32_C(0xffffffff)
-#define MICROS_THREAD_RTS_INACTIVE UINT32_C(0x00000001)
-#define MICROS_THREAD_RTS_NO_QUANTUM UINT32_C(0x00000002)
-#define MICROS_THREAD_RTS_PREEMPTED UINT32_C(0x00000004)
-#define MICROS_THREAD_RTS_IPC_SEND UINT32_C(0x00000008)
-#define MICROS_THREAD_RTS_IPC_RECEIVE UINT32_C(0x00000010)
-#define MICROS_THREAD_RTS_IPC_REPLY UINT32_C(0x00000020)
-#define MICROS_THREAD_RTS_PAGEFAULT UINT32_C(0x00000040)
-#define MICROS_THREAD_RTS_SIGNAL_STOP UINT32_C(0x00000080)
-#define MICROS_THREAD_RTS_FUTEX UINT32_C(0x00000100)
-#define MICROS_THREAD_TRACE_SYSCALL_ARMED UINT8_C(0x01)
-#define MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP UINT8_C(0x02)
-#define MICROS_THREAD_TRACE_SYSCALL_IN_CALL UINT8_C(0x04)
-#define MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING UINT8_C(0x08)
-#define MICROS_THREAD_RTS_IPC_MASK \
+#define PROCESS_GENERATION_MAX UINT32_C(0x000fffff)
+#define PROCESS_ENDPOINT_NONE UINT32_C(0xfffffffe)
+#define PROCESS_ENDPOINT_ANY UINT32_C(0xffffffff)
+#define THREAD_RTS_INACTIVE UINT32_C(0x00000001)
+#define THREAD_RTS_NO_QUANTUM UINT32_C(0x00000002)
+#define THREAD_RTS_PREEMPTED UINT32_C(0x00000004)
+#define THREAD_RTS_IPC_SEND UINT32_C(0x00000008)
+#define THREAD_RTS_IPC_RECEIVE UINT32_C(0x00000010)
+#define THREAD_RTS_IPC_REPLY UINT32_C(0x00000020)
+#define THREAD_RTS_PAGEFAULT UINT32_C(0x00000040)
+#define THREAD_RTS_SIGNAL_STOP UINT32_C(0x00000080)
+#define THREAD_RTS_FUTEX UINT32_C(0x00000100)
+#define THREAD_TRACE_SYSCALL_ARMED UINT8_C(0x01)
+#define THREAD_TRACE_SYSCALL_ENTRY_STOP UINT8_C(0x02)
+#define THREAD_TRACE_SYSCALL_IN_CALL UINT8_C(0x04)
+#define THREAD_TRACE_SYSCALL_EXIT_PENDING UINT8_C(0x08)
+#define THREAD_RTS_IPC_MASK \
     ( \
-        MICROS_THREAD_RTS_IPC_SEND \
-        | MICROS_THREAD_RTS_IPC_RECEIVE \
-        | MICROS_THREAD_RTS_IPC_REPLY \
+        THREAD_RTS_IPC_SEND \
+        | THREAD_RTS_IPC_RECEIVE \
+        | THREAD_RTS_IPC_REPLY \
     )
-#define MICROS_THREAD_RTS_DEFINED_MASK \
+#define THREAD_RTS_DEFINED_MASK \
     ( \
-        MICROS_THREAD_RTS_INACTIVE \
-        | MICROS_THREAD_RTS_NO_QUANTUM \
-        | MICROS_THREAD_RTS_PREEMPTED \
-        | MICROS_THREAD_RTS_IPC_MASK \
-        | MICROS_THREAD_RTS_PAGEFAULT \
-        | MICROS_THREAD_RTS_SIGNAL_STOP \
-        | MICROS_THREAD_RTS_FUTEX \
+        THREAD_RTS_INACTIVE \
+        | THREAD_RTS_NO_QUANTUM \
+        | THREAD_RTS_PREEMPTED \
+        | THREAD_RTS_IPC_MASK \
+        | THREAD_RTS_PAGEFAULT \
+        | THREAD_RTS_SIGNAL_STOP \
+        | THREAD_RTS_FUTEX \
     )
 
 struct micros_process_handle {
@@ -80,18 +80,18 @@ enum kernel_object_slot_state {
     KERNEL_OBJECT_SLOT_QUARANTINED,
 };
 
-enum micros_scheduler_accounting_owner {
-    MICROS_SCHEDULER_ACCOUNTING_NONE = 0,
-    MICROS_SCHEDULER_ACCOUNTING_KERNEL,
-    MICROS_SCHEDULER_ACCOUNTING_THREAD,
-    MICROS_SCHEDULER_ACCOUNTING_IDLE,
+enum scheduler_accounting_owner {
+    SCHEDULER_ACCOUNTING_NONE = 0,
+    SCHEDULER_ACCOUNTING_KERNEL,
+    SCHEDULER_ACCOUNTING_THREAD,
+    SCHEDULER_ACCOUNTING_IDLE,
 };
 
 enum micros_ipc_reply_phase {
-    MICROS_IPC_REPLY_PHASE_NONE = 0,
-    MICROS_IPC_REPLY_PHASE_QUEUED,
-    MICROS_IPC_REPLY_PHASE_STAGED,
-    MICROS_IPC_REPLY_PHASE_RETURNED,
+    IPC_REPLY_PHASE_NONE = 0,
+    IPC_REPLY_PHASE_QUEUED,
+    IPC_REPLY_PHASE_STAGED,
+    IPC_REPLY_PHASE_RETURNED,
 };
 
 struct micros_process {
@@ -135,12 +135,12 @@ struct micros_thread {
     struct micros_thread_handle ready_next;
     enum micros_ipc_queue_kind ipc_queue_kind;
     struct micros_thread_handle ipc_next;
-    struct micros_ipc_message ipc_outbound_message;
+    struct ipc_message ipc_outbound_message;
     uint32_t ipc_send_destination;
     uint32_t ipc_receive_source;
     uintptr_t ipc_receive_buffer;
     bool ipc_delivery_pending;
-    struct micros_ipc_message ipc_inbound_message;
+    struct ipc_message ipc_inbound_message;
     enum micros_ipc_error ipc_staged_result;
     uint64_t ipc_reply_token;
     uint32_t ipc_reply_callee;
@@ -181,10 +181,10 @@ struct micros_hart {
     uintptr_t idle_primary_stack_top;
     struct micros_thread_handle current_thread;
     struct micros_thread_handle
-        ready_head[MICROS_SCHEDULER_PRIORITY_COUNT];
+        ready_head[SCHEDULER_PRIORITY_COUNT];
     struct micros_thread_handle
-        ready_tail[MICROS_SCHEDULER_PRIORITY_COUNT];
-    enum micros_scheduler_accounting_owner accounting_owner;
+        ready_tail[SCHEDULER_PRIORITY_COUNT];
+    enum scheduler_accounting_owner accounting_owner;
     uint64_t accounting_started_at;
     struct micros_thread_handle accounted_thread;
     uint64_t kernel_counter_ticks;
@@ -203,12 +203,12 @@ struct micros_kernel_objects {
     size_t live_process_count;
     size_t live_thread_count;
     size_t registered_hart_count;
-    struct micros_process processes[MICROS_PROCESS_CAPACITY];
-    struct micros_thread threads[MICROS_THREAD_CAPACITY];
+    struct micros_process processes[PROCESS_CAPACITY];
+    struct micros_thread threads[THREAD_CAPACITY];
     struct micros_hart harts[HART_CAPACITY];
 };
 
-bool micros_thread_ipc_state_is_clear(
+bool thread_ipc_state_is_clear(
     const struct micros_thread *thread
 );
 
@@ -231,13 +231,13 @@ enum kernel_object_error {
     KERNEL_OBJECT_ERROR_INVARIANT,
 };
 
-enum kernel_object_error micros_process_next_generation(
+enum kernel_object_error process_next_generation(
     uint16_t slot,
     uint32_t current_generation,
     uint32_t *next_generation
 );
 
-enum kernel_object_error micros_thread_next_generation(
+enum kernel_object_error thread_next_generation(
     uint32_t current_generation,
     uint32_t *next_generation
 );
@@ -252,69 +252,69 @@ enum kernel_object_error kernel_objects_validate(
     const struct micros_kernel_objects *objects
 );
 
-enum kernel_object_error micros_process_create(
+enum kernel_object_error process_create(
     struct micros_kernel_objects *objects,
     struct micros_process_handle *handle
 );
 
-enum kernel_object_error micros_process_create_at(
+enum kernel_object_error process_create_at(
     struct micros_kernel_objects *objects,
     uint16_t slot,
     struct micros_process_handle *handle
 );
 
-enum kernel_object_error micros_process_release(
+enum kernel_object_error process_release(
     struct micros_kernel_objects *objects,
     struct micros_process_handle handle
 );
 
-enum kernel_object_error micros_process_resolve(
+enum kernel_object_error process_resolve(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle handle,
     const struct micros_process **process
 );
 
 enum kernel_object_error
-micros_process_attach_address_space(
+process_attach_address_space(
     struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     uintptr_t root
 );
 
 enum kernel_object_error
-micros_process_detach_address_space(
+process_detach_address_space(
     struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     uintptr_t expected_root
 );
 
 enum kernel_object_error
-micros_process_replace_address_space(
+process_replace_address_space(
     struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     uintptr_t expected_old_root,
     uintptr_t new_root
 );
 
-enum kernel_object_error micros_thread_create(
+enum kernel_object_error thread_create(
     struct micros_kernel_objects *objects,
     struct micros_process_handle owner,
     struct micros_thread_handle *handle
 );
 
-enum kernel_object_error micros_thread_release(
+enum kernel_object_error thread_release(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle handle
 );
 
-enum kernel_object_error micros_thread_resolve(
+enum kernel_object_error thread_resolve(
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle handle,
     const struct micros_thread **thread
 );
 
 enum kernel_object_error
-micros_thread_attach_execution_context(
+thread_attach_execution_context(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
     uintptr_t kernel_stack_bottom,
@@ -323,14 +323,14 @@ micros_thread_attach_execution_context(
 );
 
 enum kernel_object_error
-micros_thread_capture_execution_context(
+thread_capture_execution_context(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
     const struct micros_user_context *context
 );
 
 enum kernel_object_error
-micros_thread_inspect_execution_context(
+thread_inspect_execution_context(
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
     struct micros_user_context *context,
@@ -339,7 +339,7 @@ micros_thread_inspect_execution_context(
 );
 
 enum kernel_object_error
-micros_thread_detach_execution_context(
+thread_detach_execution_context(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread
 );

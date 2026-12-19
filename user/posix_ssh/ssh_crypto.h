@@ -1,5 +1,5 @@
-#ifndef MICROS_USER_POSIX_SSH_CRYPTO_H
-#define MICROS_USER_POSIX_SSH_CRYPTO_H
+#ifndef USER_POSIX_SSH_CRYPTO_H
+#define USER_POSIX_SSH_CRYPTO_H
 
 #include <stdbool.h>
 #include <stddef.h>

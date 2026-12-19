@@ -4,7 +4,7 @@
 #include <string.h>
 
 static bool copy_grant(
-    const struct mfs_test_disk *disk, micros_endpoint_t source, micros_grant_t grant,
+    const struct mfs_test_disk *disk, endpoint_t source, grant_t grant,
     uint32_t permission, size_t length
 )
 {
@@ -14,12 +14,12 @@ static bool copy_grant(
 }
 
 static bool copy_from(
-    void *context, micros_endpoint_t source, micros_grant_t grant, uint8_t *bytes, size_t length
+    void *context, endpoint_t source, grant_t grant, uint8_t *bytes, size_t length
 )
 {
     const struct mfs_test_disk *disk = context;
 
-    if (!copy_grant(disk, source, grant, MICROS_GRANT_PERMISSION_READ, length)) {
+    if (!copy_grant(disk, source, grant, GRANT_PERMISSION_READ, length)) {
         return false;
     }
     memcpy(bytes, disk->grants[grant].bytes, length);
@@ -27,13 +27,13 @@ static bool copy_from(
 }
 
 static bool copy_to(
-    void *context, micros_endpoint_t source, micros_grant_t grant,
+    void *context, endpoint_t source, grant_t grant,
     const uint8_t *bytes, size_t length
 )
 {
     const struct mfs_test_disk *disk = context;
 
-    if (!copy_grant(disk, source, grant, MICROS_GRANT_PERMISSION_WRITE, length)) {
+    if (!copy_grant(disk, source, grant, GRANT_PERMISSION_WRITE, length)) {
         return false;
     }
     memcpy(disk->grants[grant].bytes, bytes, length);
@@ -138,9 +138,9 @@ uint64_t mfs_test_get64(const uint8_t *bytes)
     return value;
 }
 
-struct micros_ipc_message mfs_test_request(uint32_t type, struct mfs_test_node node)
+struct ipc_message mfs_test_request(uint32_t type, struct mfs_test_node node)
 {
-    struct micros_ipc_message request = {.source = MFS_TEST_CLIENT, .type = type};
+    struct ipc_message request = {.source = MFS_TEST_CLIENT, .type = type};
 
     mfs_test_put32(request.payload, MFS_PROTOCOL_VERSION);
     mfs_test_put32(&request.payload[8], node.ino);
@@ -150,7 +150,7 @@ struct micros_ipc_message mfs_test_request(uint32_t type, struct mfs_test_node n
 
 enum mfs_result mfs_test_call(
     struct mfs_state *state, const struct mfs_backend *backend,
-    const struct micros_ipc_message *request, struct micros_ipc_message *reply
+    const struct ipc_message *request, struct ipc_message *reply
 )
 {
     mfs_handle_request(state, backend, request, reply);
@@ -162,7 +162,7 @@ enum mfs_result mfs_test_call(
     return (enum mfs_result)(int32_t)mfs_test_get32(&reply->payload[8]);
 }
 
-struct mfs_test_node mfs_test_reply_node(const struct micros_ipc_message *reply)
+struct mfs_test_node mfs_test_reply_node(const struct ipc_message *reply)
 {
     return (struct mfs_test_node){
         mfs_test_get32(&reply->payload[12]), mfs_test_get32(&reply->payload[16]),

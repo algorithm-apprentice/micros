@@ -16,7 +16,7 @@
 static bool user_pc_is_canonical(uint64_t pc)
 {
     return pc >= MICROS_USER_VIRTUAL_BASE
-        && pc < MICROS_USER_VIRTUAL_END
+        && pc < USER_VIRTUAL_END
         && (pc % 2U) == 0;
 }
 
@@ -34,7 +34,7 @@ static enum pm_control_error resolve_active_application_mode(
     const struct vm_kernel_mapping_record **record_out
 )
 {
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_process *process;
     const struct vm_kernel_mapping_record *record;
     const struct micros_thread *thread = NULL;
@@ -43,21 +43,21 @@ static enum pm_control_error resolve_active_application_mode(
     enum micros_endpoint_error endpoint_error;
 
     if (
-        endpoint_value == MICROS_ENDPOINT_NONE
-        || endpoint_value == MICROS_ENDPOINT_ANY
+        endpoint_value == ENDPOINT_NONE
+        || endpoint_value == ENDPOINT_ANY
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
     ) {
         return PM_CONTROL_ERROR_STATE;
     }
-    endpoint_error = micros_endpoint_resolve_active(registry, objects, endpoint_value, &endpoint);
-    if (endpoint_error != MICROS_ENDPOINT_OK) {
-        return endpoint_error == MICROS_ENDPOINT_ERROR_INVARIANT
+    endpoint_error = endpoint_resolve_active(registry, objects, endpoint_value, &endpoint);
+    if (endpoint_error != ENDPOINT_OK) {
+        return endpoint_error == ENDPOINT_ERROR_INVARIANT
             ? PM_CONTROL_ERROR_INVARIANT : PM_CONTROL_ERROR_STATE;
     }
     if (pm_control_process_handles_equal(endpoint->owner, state->process)) {
         return PM_CONTROL_ERROR_STATE;
     }
-    if (micros_process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK) {
+    if (process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     if (process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
@@ -87,7 +87,7 @@ static enum pm_control_error resolve_active_application_mode(
     if (process->live_thread_count == 1) {
         selected = process->sole_thread;
     } else if (prefer_pm_reply) {
-        if (!micros_process_find_ipc_reply_thread_by_type(
+        if (!process_find_ipc_reply_thread_by_type(
                 objects, endpoint->owner, state->endpoint, PM_MESSAGE_SIGRETURN, &selected
             )) {
             return PM_CONTROL_ERROR_STATE;
@@ -99,11 +99,11 @@ static enum pm_control_error resolve_active_application_mode(
     ) {
         selected = vm->faults[endpoint->owner.slot].fault_thread;
     } else {
-        struct micros_thread_handle candidates[MICROS_PROCESS_MAX_THREADS];
+        struct micros_thread_handle candidates[PROCESS_MAX_THREADS];
         size_t count = 0U;
 
-        if (!micros_process_collect_live_threads(
-                objects, endpoint->owner, candidates, MICROS_PROCESS_MAX_THREADS, &count
+        if (!process_collect_live_threads(
+                objects, endpoint->owner, candidates, PROCESS_MAX_THREADS, &count
             ) || count == 0U) {
             return PM_CONTROL_ERROR_INVARIANT;
         }
@@ -112,10 +112,10 @@ static enum pm_control_error resolve_active_application_mode(
             const struct micros_thread *cand;
 
             if (
-                micros_thread_resolve(objects, candidates[i], &cand) == KERNEL_OBJECT_OK
+                thread_resolve(objects, candidates[i], &cand) == KERNEL_OBJECT_OK
                 && !cand->signal_frame_pending
-                && (cand->runtime_flags & (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)) == 0
-                && !(cand->ipc_queue_kind == MICROS_IPC_QUEUE_SENDER
+                && (cand->runtime_flags & (THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE)) == 0
+                && !(cand->ipc_queue_kind == IPC_QUEUE_SENDER
                      && cand->ipc_send_destination == state->endpoint)
             ) {
                 selected = candidates[i];
@@ -127,7 +127,7 @@ static enum pm_control_error resolve_active_application_mode(
         scheduler_core_preflight_thread(objects, selected, &thread)
             != KERNEL_OBJECT_OK
         || !pm_control_process_handles_equal(thread->owner, endpoint->owner)
-        || !micros_endpoint_thread_ipc_state_is_valid(registry, objects, selected)
+        || !endpoint_thread_ipc_state_is_valid(registry, objects, selected)
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
@@ -135,7 +135,7 @@ static enum pm_control_error resolve_active_application_mode(
         !thread->context_attached
         || !thread->scheduler_assigned
         || !thread->scheduler_preemptible
-        || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
+        || thread->scheduler_priority >= SCHEDULER_PRIORITY_COUNT
         || thread->scheduler_hart.slot >= HART_CAPACITY
         || objects->harts[thread->scheduler_hart.slot].slot_state
             != KERNEL_OBJECT_SLOT_LIVE
@@ -189,10 +189,10 @@ static bool pm_claimed_fault_matches(
 )
 {
     uint32_t flags = thread->runtime_flags
-        & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);
+        & ~(THREAD_RTS_NO_QUANTUM | THREAD_RTS_SIGNAL_STOP);
 
-    return flags == (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)
-        && thread->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
+    return flags == (THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE)
+        && thread->ipc_queue_kind == IPC_QUEUE_NONE
         && !thread->ipc_delivery_pending
         && thread->ipc_receive_buffer == 0
         && thread->ipc_reply_token == 0
@@ -225,11 +225,11 @@ enum pm_control_error pm_control_signal_stage_preflight(
         return PM_CONTROL_ERROR_ARGUMENT;
     }
     if (
-        !micros_signal_is_valid(delivery->signo)
+        !signal_is_valid(delivery->signo)
         || !micros_si_code_is_valid(delivery->si_code)
         || delivery->reserved != 0
         || (delivery->flags & ~MICROS_SA_DEFINED_MASK) != 0
-        || (delivery->saved_mask & ~MICROS_SIGNAL_ALL_MASK) != 0
+        || (delivery->saved_mask & ~SIGNAL_ALL_MASK) != 0
         || !user_pc_is_canonical(delivery->handler_pc)
         || !user_pc_is_canonical(delivery->restorer_pc)
     ) {
@@ -237,7 +237,7 @@ enum pm_control_error pm_control_signal_stage_preflight(
     }
     if (
         pm_control_validate_selected_objects(state, objects) != PM_CONTROL_OK
-        || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
+        || endpoint_preflight_registry(registry) != ENDPOINT_OK
         || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
         || !pm_control_application_profile_is_exact(registry)
     ) {
@@ -255,12 +255,12 @@ enum pm_control_error pm_control_signal_stage_preflight(
         return PM_CONTROL_ERROR_STATE;
     }
     if (
-        thread->ipc_queue_kind == MICROS_IPC_QUEUE_SENDER
+        thread->ipc_queue_kind == IPC_QUEUE_SENDER
         && thread->ipc_send_destination == state->endpoint
     ) {
         return PM_CONTROL_ERROR_STATE;
     }
-    if ((thread->runtime_flags & (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)) != 0) {
+    if ((thread->runtime_flags & (THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE)) != 0) {
         if (!pm_claimed_fault_matches(vm, candidate.process.slot, endpoint, thread)) {
             return PM_CONTROL_ERROR_STATE;
         }
@@ -286,22 +286,22 @@ void pm_control_signal_stage_commit_prevalidated(
         &thread->signal_delivery, &plan->delivery, sizeof(thread->signal_delivery)
     );
     thread->syscall_trace_flags &= (uint8_t)~(
-        MICROS_THREAD_TRACE_SYSCALL_ENTRY_STOP
-        | MICROS_THREAD_TRACE_SYSCALL_IN_CALL
+        THREAD_TRACE_SYSCALL_ENTRY_STOP
+        | THREAD_TRACE_SYSCALL_IN_CALL
     );
     if (plan->clear_fault) {
-        struct micros_thread_handle siblings[MICROS_PROCESS_MAX_THREADS];
+        struct micros_thread_handle siblings[PROCESS_MAX_THREADS];
         size_t sibling_count = 0U;
 
-        thread->syscall_trace_flags &= (uint8_t)~MICROS_THREAD_TRACE_SYSCALL_EXIT_PENDING;
+        thread->syscall_trace_flags &= (uint8_t)~THREAD_TRACE_SYSCALL_EXIT_PENDING;
         pm_control_clear_bytes(
             &vm->faults[plan->process.slot], sizeof(vm->faults[plan->process.slot])
         );
-        (void)micros_thread_runtime_flags_unset(
-            objects, plan->thread, MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE
+        (void)thread_runtime_flags_unset(
+            objects, plan->thread, THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE
         );
-        if (micros_process_collect_live_threads(
-                objects, plan->process, siblings, MICROS_PROCESS_MAX_THREADS, &sibling_count
+        if (process_collect_live_threads(
+                objects, plan->process, siblings, PROCESS_MAX_THREADS, &sibling_count
             )) {
             for (size_t i = 0; i < sibling_count; ++i) {
                 const struct micros_thread *sib = &objects->threads[siblings[i].slot];
@@ -309,12 +309,12 @@ void pm_control_signal_stage_commit_prevalidated(
                 if (
                     (siblings[i].slot != plan->thread.slot
                         || siblings[i].generation != plan->thread.generation)
-                    && (sib->runtime_flags & MICROS_THREAD_RTS_PAGEFAULT) != 0U
+                    && (sib->runtime_flags & THREAD_RTS_PAGEFAULT) != 0U
                 ) {
-                    uint32_t clear = MICROS_THREAD_RTS_PAGEFAULT
-                        | (sib->runtime_flags & MICROS_THREAD_RTS_INACTIVE);
+                    uint32_t clear = THREAD_RTS_PAGEFAULT
+                        | (sib->runtime_flags & THREAD_RTS_INACTIVE);
 
-                    (void)micros_thread_runtime_flags_unset(objects, siblings[i], clear);
+                    (void)thread_runtime_flags_unset(objects, siblings[i], clear);
                 }
             }
         }
@@ -345,7 +345,7 @@ enum pm_control_error pm_control_signal_stop_preflight(
     }
     if (
         pm_control_validate_selected_objects(state, objects) != PM_CONTROL_OK
-        || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
+        || endpoint_preflight_registry(registry) != ENDPOINT_OK
         || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
         || !pm_control_application_profile_is_exact(registry)
     ) {
@@ -359,7 +359,7 @@ enum pm_control_error pm_control_signal_stop_preflight(
     if (error != PM_CONTROL_OK) {
         return error;
     }
-    if ((thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0) {
+    if ((thread->runtime_flags & THREAD_RTS_INACTIVE) != 0) {
         return PM_CONTROL_ERROR_STATE;
     }
     candidate.stop = stop;
@@ -372,12 +372,12 @@ void pm_control_signal_stop_commit_prevalidated(
     const struct pm_control_signal_stop_plan *plan
 )
 {
-    struct micros_thread_handle threads[MICROS_PROCESS_MAX_THREADS];
+    struct micros_thread_handle threads[PROCESS_MAX_THREADS];
     size_t count = 0U;
 
     if (
-        !micros_process_collect_live_threads(
-            objects, plan->process, threads, MICROS_PROCESS_MAX_THREADS, &count
+        !process_collect_live_threads(
+            objects, plan->process, threads, PROCESS_MAX_THREADS, &count
         )
     ) {
         threads[0] = plan->thread;
@@ -387,14 +387,14 @@ void pm_control_signal_stop_commit_prevalidated(
         const struct micros_thread *thread = &objects->threads[threads[i].slot];
 
         if (plan->stop) {
-            if ((thread->runtime_flags & MICROS_THREAD_RTS_SIGNAL_STOP) == 0) {
-                (void)micros_thread_runtime_flags_set(
-                    objects, threads[i], MICROS_THREAD_RTS_SIGNAL_STOP
+            if ((thread->runtime_flags & THREAD_RTS_SIGNAL_STOP) == 0) {
+                (void)thread_runtime_flags_set(
+                    objects, threads[i], THREAD_RTS_SIGNAL_STOP
                 );
             }
-        } else if ((thread->runtime_flags & MICROS_THREAD_RTS_SIGNAL_STOP) != 0) {
-            (void)micros_thread_runtime_flags_unset(
-                objects, threads[i], MICROS_THREAD_RTS_SIGNAL_STOP
+        } else if ((thread->runtime_flags & THREAD_RTS_SIGNAL_STOP) != 0) {
+            (void)thread_runtime_flags_unset(
+                objects, threads[i], THREAD_RTS_SIGNAL_STOP
             );
         }
     }
@@ -406,7 +406,7 @@ enum pm_control_error pm_control_signal_return_preflight(
     const struct micros_endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
-    const struct micros_signal_frame *frame,
+    const struct signal_frame *frame,
     struct pm_control_signal_return_plan *plan
 )
 {
@@ -427,7 +427,7 @@ enum pm_control_error pm_control_signal_return_preflight(
     }
     if (
         pm_control_validate_selected_objects(state, objects) != PM_CONTROL_OK
-        || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
+        || endpoint_preflight_registry(registry) != ENDPOINT_OK
         || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
         || !pm_control_application_profile_is_exact(registry)
     ) {
@@ -442,24 +442,24 @@ enum pm_control_error pm_control_signal_return_preflight(
         return error;
     }
     flags = thread->runtime_flags
-        & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);
+        & ~(THREAD_RTS_NO_QUANTUM | THREAD_RTS_SIGNAL_STOP);
     if (
-        flags != MICROS_THREAD_RTS_IPC_REPLY
+        flags != THREAD_RTS_IPC_REPLY
         || thread->ready_linked
-        || thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
+        || thread->ipc_queue_kind != IPC_QUEUE_NONE
         || thread->ipc_delivery_pending
         || thread->ipc_reply_token == 0
-        || thread->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_RETURNED
+        || thread->ipc_reply_phase != IPC_REPLY_PHASE_RETURNED
         || !pm_control_thread_handle_is_zero(thread->ipc_request_receiver)
         || thread->ipc_reply_callee != state->endpoint
     ) {
         return PM_CONTROL_ERROR_STATE;
     }
     if (
-        frame->magic != MICROS_SIGNAL_FRAME_MAGIC
-        || frame->version != MICROS_SIGNAL_FRAME_VERSION
-        || !micros_signal_is_valid(frame->signo)
-        || (frame->saved_mask & ~MICROS_SIGNAL_ALL_MASK) != 0
+        frame->magic != SIGNAL_FRAME_MAGIC
+        || frame->version != SIGNAL_FRAME_VERSION
+        || !signal_is_valid(frame->signo)
+        || (frame->saved_mask & ~SIGNAL_ALL_MASK) != 0
         || (frame->flags & ~MICROS_SA_DEFINED_MASK) != 0
         || !micros_si_code_is_valid(frame->si_code)
         || frame->reserved != 0
@@ -492,14 +492,14 @@ void pm_control_signal_return_commit_prevalidated(
     thread->ipc_receive_buffer = 0;
     thread->ipc_reply_token = 0;
     thread->ipc_reply_callee = 0;
-    thread->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_NONE;
+    thread->ipc_reply_phase = IPC_REPLY_PHASE_NONE;
     thread->ipc_call_type = 0;
     thread->ipc_request_receiver = (struct micros_thread_handle){0, 0};
     pm_control_copy_bytes(
         &thread->user_context, &plan->restored_context, sizeof(thread->user_context)
     );
-    (void)micros_scheduler_commit_ipc_wake(
-        objects, plan->thread, MICROS_THREAD_RTS_IPC_REPLY
+    (void)scheduler_commit_ipc_wake(
+        objects, plan->thread, THREAD_RTS_IPC_REPLY
     );
 }
 
@@ -528,7 +528,7 @@ enum pm_control_error pm_control_kill_begin_preflight(
     }
     if (
         pm_control_validate_selected_objects(state, objects) != PM_CONTROL_OK
-        || endpoint_preflight_registry(registry) != MICROS_ENDPOINT_OK
+        || endpoint_preflight_registry(registry) != ENDPOINT_OK
         || vm_handoff_validate_selected(vm) != VM_HANDOFF_OK
         || !pm_control_application_profile_is_exact(registry)
         || state->last_exit_token == UINT64_MAX
@@ -553,22 +553,22 @@ enum pm_control_error pm_control_kill_begin_preflight(
         return error;
     }
     if (
-        thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
-        || thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_STAGED
+        thread->ipc_queue_kind != IPC_QUEUE_NONE
+        || thread->ipc_reply_phase == IPC_REPLY_PHASE_STAGED
         || !pm_control_thread_handle_is_zero(thread->ipc_request_receiver)
         || (thread->ipc_delivery_pending && thread->ipc_inbound_message.reply_token != 0)
         || (thread->ipc_reply_token != 0 && thread->ipc_reply_callee == vm->endpoint)
     ) {
         return PM_CONTROL_ERROR_STATE;
     }
-    if ((thread->runtime_flags & (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)) != 0) {
+    if ((thread->runtime_flags & (THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE)) != 0) {
         if (!pm_claimed_fault_matches(vm, candidate.process.slot, endpoint, thread)) {
             return PM_CONTROL_ERROR_STATE;
         }
     }
-    endpoint_error = micros_endpoint_preflight_source_only_for_teardown(registry, objects, endpoint);
-    if (endpoint_error != MICROS_ENDPOINT_OK) {
-        return endpoint_error == MICROS_ENDPOINT_ERROR_INVARIANT
+    endpoint_error = endpoint_preflight_source_only_for_teardown(registry, objects, endpoint);
+    if (endpoint_error != ENDPOINT_OK) {
+        return endpoint_error == ENDPOINT_ERROR_INVARIANT
             ? PM_CONTROL_ERROR_INVARIANT : PM_CONTROL_ERROR_STATE;
     }
     candidate.endpoint = endpoint;
@@ -592,16 +592,16 @@ void pm_control_kill_begin_commit_prevalidated(
 {
     struct micros_thread *thread = &objects->threads[plan->thread.slot];
 
-    micros_endpoint_commit_source_only_prevalidated(registry, plan->endpoint);
-    if ((thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) == 0) {
-        (void)micros_thread_runtime_flags_set(objects, plan->thread, MICROS_THREAD_RTS_INACTIVE);
+    endpoint_commit_source_only_prevalidated(registry, plan->endpoint);
+    if ((thread->runtime_flags & THREAD_RTS_INACTIVE) == 0) {
+        (void)thread_runtime_flags_set(objects, plan->thread, THREAD_RTS_INACTIVE);
     }
     thread->runtime_flags =
         (thread->runtime_flags
-         & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_PREEMPTED
-             | MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_SIGNAL_STOP
-             | MICROS_THREAD_RTS_FUTEX))
-        | MICROS_THREAD_RTS_INACTIVE;
+         & ~(THREAD_RTS_NO_QUANTUM | THREAD_RTS_PREEMPTED
+             | THREAD_RTS_PAGEFAULT | THREAD_RTS_SIGNAL_STOP
+             | THREAD_RTS_FUTEX))
+        | THREAD_RTS_INACTIVE;
     thread->signal_frame_pending = false;
     thread->syscall_trace_flags = 0U;
     pm_control_clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
@@ -611,7 +611,7 @@ void pm_control_kill_begin_commit_prevalidated(
         pm_control_clear_bytes(
             &thread->ipc_inbound_message, sizeof(thread->ipc_inbound_message)
         );
-        thread->ipc_staged_result = MICROS_IPC_OK;
+        thread->ipc_staged_result = IPC_OK;
     }
     if (vm->faults[plan->process.slot].state == VM_FAULT_STATE_PM_CLAIMED) {
         pm_control_clear_bytes(

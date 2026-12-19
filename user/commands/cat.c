@@ -16,9 +16,9 @@ static bool cat_startup_valid(
     char *envp[]
 )
 {
-    return micros_user_command_arguments_valid(argc, argv, "cat")
-        && micros_user_environment_valid(envp, "PATH=/bin")
-        && micros_user_runtime_metadata_valid(false);
+    return user_command_arguments_valid(argc, argv, "cat")
+        && user_environment_valid(envp, "PATH=/bin")
+        && user_runtime_metadata_valid(false);
 }
 
 static bool cat_write_error(const char *path)
@@ -29,7 +29,7 @@ static bool cat_write_error(const char *path)
     if (
         !micros_text_length(
             path,
-            MICROS_SPAWN_STRING_SIZE_MAX,
+            SPAWN_STRING_SIZE_MAX,
             &path_length
         )
         || micros_application_write_all(

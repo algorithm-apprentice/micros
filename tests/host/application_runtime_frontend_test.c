@@ -15,7 +15,7 @@ enum frontend_stop {
 
 struct frontend_test_state {
     jmp_buf escape;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_stack_values values;
     uint64_t arguments_address;
     uint64_t environment_address;
@@ -76,7 +76,7 @@ int64_t micros_runtime_raw_syscall(
     frontend.syscall_arguments_valid = (
         a0 == frontend.values.pm_endpoint && a1 != 0
         && a2 == 0 && a3 == 0 && a4 == 0 && a5 == 0 && a6 == 0
-        && a7 == MICROS_SYSCALL_ABI_CALL
+        && a7 == SYSCALL_ABI_CALL
     );
     if (a1 != 0) {
         memcpy(&frontend.message, (const void *)(uintptr_t)a1, sizeof(frontend.message));
@@ -100,7 +100,7 @@ _Noreturn void micros_application_exit_returned(int64_t result)
 
 static bool exit_wire_is_exact(int32_t code)
 {
-    struct micros_ipc_message expected = {0};
+    struct ipc_message expected = {0};
 
     expected.type = PM_MESSAGE_EXIT;
     spawn_abi_test_write_u32_le(&expected.payload[0], PM_PROTOCOL_VERSION);

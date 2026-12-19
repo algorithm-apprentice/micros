@@ -63,8 +63,8 @@ static bool initialize_services(struct elf_spawn_model_context *context)
     const struct vm_service_bindings vm = {
         .self = ELF_MODEL_VM, .pm = ELF_MODEL_PM, .vfs = ELF_MODEL_VFS,
     };
-    struct micros_ipc_message sealed = {
-        .source = MICROS_ENDPOINT_NONE, .type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION,
+    struct ipc_message sealed = {
+        .source = ENDPOINT_NONE, .type = IPC_TYPE_KERNEL_NOTIFICATION,
     };
 
     vm_core_test_write_u64_le(sealed.payload, KERNEL_EVENT_BOOTSTRAP_SEALED);
@@ -114,7 +114,7 @@ bool elf_model_initialize(struct elf_spawn_model_context *context)
     );
     memcpy(context->initial_frames, context->vm->boot_info.frame_states, sizeof(context->initial_frames));
     context->executable_size = vm_core_test_build_elf(context->vm, 1, 1, 1);
-    for (slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
+    for (slot = 0; slot < PROCESS_CAPACITY; ++slot) {
         context->kernel[slot].phase = slot < ELF_MODEL_FIRST_PROCESS ? ELF_KERNEL_STATIC : ELF_KERNEL_FREE;
         context->kernel[slot].generation = 1;
     }

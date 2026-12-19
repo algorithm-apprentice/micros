@@ -6,16 +6,16 @@ static struct model_action base_action(enum model_operation operation)
 
     memset(&action, 0, sizeof(action));
     action.operation = operation;
-    action.thread_slot = MICROS_THREAD_CAPACITY;
-    action.process_slot = MICROS_PROCESS_CAPACITY;
-    action.endpoint = MICROS_ENDPOINT_NONE;
-    action.source = MICROS_ENDPOINT_NONE;
+    action.thread_slot = THREAD_CAPACITY;
+    action.process_slot = PROCESS_CAPACITY;
+    action.endpoint = ENDPOINT_NONE;
+    action.source = ENDPOINT_NONE;
     return action;
 }
 
 struct model_action ipc_model_receive_action(
     size_t thread_slot,
-    micros_endpoint_t source,
+    endpoint_t source,
     size_t step
 )
 {
@@ -31,7 +31,7 @@ struct model_action ipc_model_receive_action(
 struct model_action ipc_model_send_action(
     struct ipc_model_test_context *fixture,
     size_t thread_slot,
-    micros_endpoint_t destination,
+    endpoint_t destination,
     size_t step,
     bool kernel_type
 )
@@ -47,7 +47,7 @@ struct model_action ipc_model_send_action(
 struct model_action ipc_model_call_action(
     struct ipc_model_test_context *fixture,
     size_t thread_slot,
-    micros_endpoint_t destination,
+    endpoint_t destination,
     size_t step
 )
 {
@@ -78,7 +78,7 @@ struct model_action ipc_model_reply_receive_action(
     struct ipc_model_test_context *fixture,
     size_t thread_slot,
     uint64_t token,
-    micros_endpoint_t source,
+    endpoint_t source,
     size_t step
 )
 {
@@ -95,7 +95,7 @@ struct model_action ipc_model_reply_receive_action(
 
 struct model_action ipc_model_notify_action(
     size_t thread_slot,
-    micros_endpoint_t destination,
+    endpoint_t destination,
     uint64_t event_mask
 )
 {
@@ -108,7 +108,7 @@ struct model_action ipc_model_notify_action(
 }
 
 struct model_action ipc_model_kernel_notify_action(
-    micros_endpoint_t destination,
+    endpoint_t destination,
     uint64_t event_mask
 )
 {
@@ -163,7 +163,7 @@ static size_t find_held_full_thread(
             return slot;
         }
     }
-    return MICROS_THREAD_CAPACITY;
+    return THREAD_CAPACITY;
 }
 
 static size_t find_staged_thread(
@@ -184,7 +184,7 @@ static size_t find_staged_thread(
             return slot;
         }
     }
-    return MICROS_THREAD_CAPACITY;
+    return THREAD_CAPACITY;
 }
 
 static size_t find_holdable_thread(
@@ -207,7 +207,7 @@ static size_t find_holdable_thread(
             return slot;
         }
     }
-    return MICROS_THREAD_CAPACITY;
+    return THREAD_CAPACITY;
 }
 
 static bool find_reply_action(
@@ -235,9 +235,9 @@ static bool find_reply_action(
             caller->ipc_reply_token == 0
             || (
                 caller->runtime_flags
-                & MICROS_THREAD_RTS_IPC_MASK
-            ) != MICROS_THREAD_RTS_IPC_REPLY
-            || caller->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
+                & THREAD_RTS_IPC_MASK
+            ) != THREAD_RTS_IPC_REPLY
+            || caller->ipc_queue_kind != IPC_QUEUE_NONE
             || !ipc_model_resolve_active_endpoint(
                 model,
                 caller->ipc_reply_callee,
@@ -262,7 +262,7 @@ static bool find_reply_action(
                     staged->slot_state
                         == KERNEL_OBJECT_SLOT_LIVE
                     && staged->ipc_delivery_pending
-                    && staged->ipc_staged_result == MICROS_IPC_OK
+                    && staged->ipc_staged_result == IPC_OK
                     && staged->ipc_inbound_message.reply_token
                         == caller->ipc_reply_token
                 ) {
@@ -304,20 +304,20 @@ static bool process_is_safe_to_reuse(
     size_t process_slot
 )
 {
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     size_t index;
 
     if (
         process_slot < MODEL_SINGLETON_FIRST
         || process_slot > MODEL_SINGLETON_LAST
         || model->endpoints[process_slot].state
-            != MICROS_ENDPOINT_STATE_ACTIVE
+            != ENDPOINT_STATE_ACTIVE
         || model->processes[process_slot].live_thread_count != 1
     ) {
         return false;
     }
     endpoint = model->processes[process_slot].primary_endpoint;
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         const struct model_thread *thread = &model->threads[index];
 
         if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
@@ -334,7 +334,7 @@ static bool process_is_safe_to_reuse(
         if (
             thread->owner.slot != process_slot
             && thread->ipc_delivery_pending
-            && thread->ipc_staged_result == MICROS_IPC_OK
+            && thread->ipc_staged_result == IPC_OK
             && thread->ipc_inbound_message.source == endpoint
         ) {
             return false;
@@ -369,14 +369,14 @@ static size_t find_safe_reuse_process(
             return slot;
         }
     }
-    return MICROS_PROCESS_CAPACITY;
+    return PROCESS_CAPACITY;
 }
 
 static bool find_receiver_recovery(
     const struct model_state *model,
     size_t start,
     size_t *sender_slot,
-    micros_endpoint_t *destination
+    endpoint_t *destination
 )
 {
     size_t process_offset;
@@ -392,7 +392,7 @@ static bool find_receiver_recovery(
             model->endpoints[process_slot].receiver_head;
         size_t steps;
 
-        for (steps = 0; steps < MICROS_THREAD_CAPACITY; ++steps) {
+        for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
             const struct model_thread *receiver;
             size_t candidate_offset;
 
@@ -410,7 +410,7 @@ static bool find_receiver_recovery(
                     % MODEL_THREAD_COUNT;
                 const struct model_thread *thread =
                     &model->threads[candidate];
-                micros_endpoint_t source;
+                endpoint_t source;
 
                 if (
                     !ipc_model_thread_is_held_clear(thread)
@@ -426,7 +426,7 @@ static bool find_receiver_recovery(
                         .primary_endpoint;
                 if (
                     receiver->ipc_receive_source
-                        == MICROS_ENDPOINT_ANY
+                        == ENDPOINT_ANY
                     || receiver->ipc_receive_source == source
                 ) {
                     *sender_slot = candidate;
@@ -498,16 +498,16 @@ static struct model_action recovery_action(
     size_t slot =
         find_staged_thread(model, random % MODEL_THREAD_COUNT);
 
-    if (slot != MICROS_THREAD_CAPACITY) {
+    if (slot != THREAD_CAPACITY) {
         return ipc_model_thread_action(MODEL_OPERATION_DRAIN, slot);
     }
     slot = find_holdable_thread(model, random % MODEL_THREAD_COUNT);
-    if (slot != MICROS_THREAD_CAPACITY) {
+    if (slot != THREAD_CAPACITY) {
         return ipc_model_thread_action(MODEL_OPERATION_HOLD, slot);
     }
     {
         size_t sender_slot;
-        micros_endpoint_t destination;
+        endpoint_t destination;
 
         if (
             find_receiver_recovery(
@@ -533,7 +533,7 @@ static struct model_action recovery_action(
             &slot
         )
     ) {
-        return ipc_model_receive_action(slot, MICROS_ENDPOINT_ANY, step);
+        return ipc_model_receive_action(slot, ENDPOINT_ANY, step);
     }
     slot = find_safe_reuse_process(
         model,
@@ -541,11 +541,11 @@ static struct model_action recovery_action(
             MODEL_SINGLETON_LAST - MODEL_SINGLETON_FIRST + 1
         )
     );
-    if (slot != MICROS_PROCESS_CAPACITY) {
+    if (slot != PROCESS_CAPACITY) {
         return ipc_model_close_reuse_action(model, slot);
     }
     slot = find_held_full_thread(model, random % MODEL_THREAD_COUNT);
-    if (slot != MICROS_THREAD_CAPACITY) {
+    if (slot != THREAD_CAPACITY) {
         return ipc_model_notify_action(
             slot,
             model->processes[0].primary_endpoint,
@@ -576,7 +576,7 @@ static bool select_random_send(
         model,
         (random >> 8) % MODEL_THREAD_COUNT
     );
-    if (thread_slot != MICROS_THREAD_CAPACITY) {
+    if (thread_slot != THREAD_CAPACITY) {
         process_slot =
             (random >> 16) % MODEL_DENIED_PROCESS;
         *selected_action = ipc_model_send_action(
@@ -605,8 +605,8 @@ static bool select_random_receive(
         model,
         (random >> 8) % MODEL_THREAD_COUNT
     );
-    if (thread_slot != MICROS_THREAD_CAPACITY) {
-        micros_endpoint_t source = MICROS_ENDPOINT_ANY;
+    if (thread_slot != THREAD_CAPACITY) {
+        endpoint_t source = ENDPOINT_ANY;
 
         if ((random & UINT32_C(0x10000)) != 0) {
             process_slot =
@@ -635,7 +635,7 @@ static bool select_random_call(
         model,
         (random >> 8) % MODEL_THREAD_COUNT
     );
-    if (thread_slot != MICROS_THREAD_CAPACITY) {
+    if (thread_slot != THREAD_CAPACITY) {
         process_slot =
             (random >> 16) % MODEL_DENIED_PROCESS;
         *selected_action = ipc_model_call_action(
@@ -678,7 +678,7 @@ static bool select_random_reply(
                 fixture,
                 thread_slot,
                 token,
-                MICROS_ENDPOINT_ANY,
+                ENDPOINT_ANY,
                 step
             );
             return true;
@@ -688,7 +688,7 @@ static bool select_random_reply(
         model,
         (random >> 8) % MODEL_THREAD_COUNT
     );
-    if (thread_slot != MICROS_THREAD_CAPACITY) {
+    if (thread_slot != THREAD_CAPACITY) {
         *selected_action = random % 13 == 3
             ? ipc_model_reply_action(
                 fixture,
@@ -702,7 +702,7 @@ static bool select_random_reply(
                 thread_slot,
                 UINT64_C(0xf000000000000000)
                     | (uint64_t)step,
-                MICROS_ENDPOINT_ANY,
+                ENDPOINT_ANY,
                 step
             );
         return true;
@@ -723,7 +723,7 @@ static bool select_random_notification(
         model,
         (random >> 8) % MODEL_THREAD_COUNT
     );
-    if (thread_slot != MICROS_THREAD_CAPACITY) {
+    if (thread_slot != THREAD_CAPACITY) {
         process_slot =
             (random >> 16) % MODEL_DENIED_PROCESS;
         *selected_action = ipc_model_notify_action(
@@ -748,7 +748,7 @@ static bool select_random_completion_drain(
         model,
         (random >> 8) % MODEL_THREAD_COUNT
     );
-    if (thread_slot != MICROS_THREAD_CAPACITY) {
+    if (thread_slot != THREAD_CAPACITY) {
         *selected_action = ipc_model_thread_action(MODEL_OPERATION_DRAIN, thread_slot);
         return true;
     }
@@ -767,7 +767,7 @@ static bool select_random_thread_hold(
         model,
         (random >> 8) % MODEL_THREAD_COUNT
     );
-    if (thread_slot != MICROS_THREAD_CAPACITY) {
+    if (thread_slot != THREAD_CAPACITY) {
         *selected_action = ipc_model_thread_action(MODEL_OPERATION_HOLD, thread_slot);
         return true;
     }
@@ -790,7 +790,7 @@ static bool select_random_generation_reuse(
             + 1
         )
     );
-    if (process_slot != MICROS_PROCESS_CAPACITY) {
+    if (process_slot != PROCESS_CAPACITY) {
         *selected_action = ipc_model_close_reuse_action(model, process_slot);
         return true;
     }
@@ -827,7 +827,7 @@ static bool select_random_malformed_request(
         model,
         (random >> 8) % MODEL_THREAD_COUNT
     );
-    if (thread_slot != MICROS_THREAD_CAPACITY) {
+    if (thread_slot != THREAD_CAPACITY) {
         if ((random & 1) == 0) {
             *selected_action = ipc_model_notify_action(
                 thread_slot,
@@ -840,7 +840,7 @@ static bool select_random_malformed_request(
             struct model_action action =
                 ipc_model_receive_action(
                     thread_slot,
-                    MICROS_ENDPOINT_ANY,
+                    ENDPOINT_ANY,
                     step
                 );
 

@@ -11,7 +11,7 @@
 
 bool vm_tty_mapping_matches(
     const struct vm_tty_mapping_request *request,
-    micros_endpoint_t tty_endpoint
+    endpoint_t tty_endpoint
 )
 {
     return (
@@ -20,8 +20,8 @@ bool vm_tty_mapping_matches(
             request,
             _Alignof(struct vm_tty_mapping_request)
         )
-        && tty_endpoint != MICROS_ENDPOINT_NONE
-        && tty_endpoint != MICROS_ENDPOINT_ANY
+        && tty_endpoint != ENDPOINT_NONE
+        && tty_endpoint != ENDPOINT_ANY
         && request->command == VM_HANDOFF_MAP_TTY_UART
         && request->version == TTY_MAPPING_VERSION
         && request->service_id == TTY_SERVICE_ID
@@ -129,19 +129,19 @@ void vm_handoff_commit_prevalidated(
 
 enum vm_self_fault_action vm_self_fault_classify(
     enum micros_bootstrap_phase bootstrap_phase,
-    enum micros_bootstrap_service_state service_state
+    enum bootstrap_service_state service_state
 )
 {
-    if (bootstrap_phase == MICROS_BOOTSTRAP_PHASE_RUNNING) {
-        if (service_state == MICROS_BOOTSTRAP_SERVICE_STARTING) {
+    if (bootstrap_phase == BOOTSTRAP_PHASE_RUNNING) {
+        if (service_state == BOOTSTRAP_SERVICE_STARTING) {
             return VM_SELF_FAULT_RUNNING_STARTING;
         }
-        if (service_state == MICROS_BOOTSTRAP_SERVICE_READY) {
+        if (service_state == BOOTSTRAP_SERVICE_READY) {
             return VM_SELF_FAULT_RUNNING_READY;
         }
         return VM_SELF_FAULT_INVALID;
     }
-    return bootstrap_phase == MICROS_BOOTSTRAP_PHASE_SEALED
+    return bootstrap_phase == BOOTSTRAP_PHASE_SEALED
         ? MICROS_VM_SELF_FAULT_SEALED
         : VM_SELF_FAULT_INVALID;
 }

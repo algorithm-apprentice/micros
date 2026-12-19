@@ -657,7 +657,7 @@ static bool test_platform_control_snapshot_and_auth(void)
     }
 
     /* Read-only FDT metadata snapshot: zero kernel VirtIO MMIO probing (ADR-0265) */
-    if (platform_control_fill_snapshot(&plat, 0U, 4U, &snap) != MICROS_SYSCALL_ABI_OK) {
+    if (platform_control_fill_snapshot(&plat, 0U, 4U, &snap) != SYSCALL_ABI_OK) {
         return false;
     }
     if (
@@ -708,35 +708,35 @@ static bool test_platform_control_snapshot_and_auth(void)
     memset(&objects, 0, sizeof(objects));
     memset(&registry, 0, sizeof(registry));
     if (kernel_objects_initialize(&objects, 1U, 1U) != KERNEL_OBJECT_OK
-        || micros_endpoint_registry_initialize(&registry, profiles, 3U) != MICROS_ENDPOINT_OK
-        || micros_process_create(&objects, &p_vfs) != KERNEL_OBJECT_OK
-        || micros_process_create(&objects, &p_app) != KERNEL_OBJECT_OK
-        || micros_process_create(&objects, &p_blk) != KERNEL_OBJECT_OK) {
+        || endpoint_registry_initialize(&registry, profiles, 3U) != ENDPOINT_OK
+        || process_create(&objects, &p_vfs) != KERNEL_OBJECT_OK
+        || process_create(&objects, &p_app) != KERNEL_OBJECT_OK
+        || process_create(&objects, &p_blk) != KERNEL_OBJECT_OK) {
         return false;
     }
     objects.processes[p_vfs.slot].privilege_profile = MICROS_PRIVILEGE_PROFILE_VFS;
     objects.processes[p_app.slot].privilege_profile = MICROS_PRIVILEGE_PROFILE_APPLICATION;
     objects.processes[p_blk.slot].privilege_profile = MICROS_PRIVILEGE_PROFILE_BLK;
 
-    if (platform_control_authorize(&registry, &objects, p_vfs) != MICROS_SYSCALL_ABI_OK) {
+    if (platform_control_authorize(&registry, &objects, p_vfs) != SYSCALL_ABI_OK) {
         return false;
     }
     if (platform_control_authorize(&registry, &objects, p_app)
-        != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
+        != SYSCALL_ABI_UNAUTHORIZED) {
         return false;
     }
     if (platform_control_authorize(&registry, &objects, p_blk)
-        != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
+        != SYSCALL_ABI_UNAUTHORIZED) {
         return false;
     }
     /* VFS without PLATFORM_CONTROL kernel_operations bit -> UNAUTHORIZED */
     profiles[0].kernel_operations = 0U;
     memset(&registry, 0, sizeof(registry));
-    if (micros_endpoint_registry_initialize(&registry, profiles, 3U) != MICROS_ENDPOINT_OK) {
+    if (endpoint_registry_initialize(&registry, profiles, 3U) != ENDPOINT_OK) {
         return false;
     }
     if (platform_control_authorize(&registry, &objects, p_vfs)
-        != MICROS_SYSCALL_ABI_UNAUTHORIZED) {
+        != SYSCALL_ABI_UNAUTHORIZED) {
         return false;
     }
     return true;

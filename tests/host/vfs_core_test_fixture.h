@@ -29,7 +29,7 @@ struct vfs_core_test_context {
     struct micros_vfs_io backend_io;
     struct vfs_core_test_corrupting_ramfs corrupting_ramfs;
     struct micros_vfs_io corrupting_io;
-    micros_endpoint_t application_endpoint;
+    endpoint_t application_endpoint;
     uint64_t note;
 };
 
@@ -56,7 +56,7 @@ struct vfs_request vfs_core_test_path_request(
 
 struct vfs_control_request vfs_core_test_exit_request(
     const struct vfs_core_test_context *context,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 );
 
 bool vfs_core_test_control_action_is_exact(
@@ -67,7 +67,7 @@ bool vfs_core_test_control_action_is_exact(
 
 bool vfs_core_test_state_names_endpoint(
     const struct micros_vfs_state *state,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 );
 
 uint32_t vfs_core_test_read_u32_le(const uint8_t *bytes);

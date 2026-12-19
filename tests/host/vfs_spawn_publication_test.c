@@ -28,7 +28,7 @@ struct public_hidden_case {
 
 static struct vfs_control_request publication_exit_request(
     const struct vfs_spawn_test_context *context,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     return (struct vfs_control_request){
@@ -64,19 +64,19 @@ static bool publication_exit_action_is_exact(
 
 static bool prepare_public_hidden_case(struct vfs_spawn_test_context *context,
                                        struct public_hidden_case *selected) {
-    static const struct micros_spawn_descriptor_action actions[] = {
+    static const struct spawn_descriptor_action actions[] = {
         {
             .source = 0,
             .destination = 4,
-            .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE,
+            .operation = SPAWN_DESCRIPTOR_DUPLICATE,
         },
         {
             .source = 1,
             .destination = 5,
-            .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE,
+            .operation = SPAWN_DESCRIPTOR_DUPLICATE,
         },
     };
-    static const micros_endpoint_t child_endpoint = UINT32_C(0x00003008);
+    static const endpoint_t child_endpoint = UINT32_C(0x00003008);
     struct vfs_control_request request;
     struct vfs_control_request descriptors;
     struct vfs_control_result_action action;
@@ -96,7 +96,7 @@ static bool prepare_public_hidden_case(struct vfs_spawn_test_context *context,
                                           &action) == VFS_CORE_OK &&
                 action.result == VFS_CONTROL_RESULT_OK);
     const size_t parent_slot = context->parent_endpoint
-        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
     image_token = action.image_token;
     selected->parent_read = context->state.processes[parent_slot].descriptors[0];
     selected->parent_write = context->state.processes[parent_slot].descriptors[1];
@@ -107,7 +107,7 @@ static bool prepare_public_hidden_case(struct vfs_spawn_test_context *context,
                 action.result == VFS_CONTROL_RESULT_OK);
     selected->descriptor_token = action.descriptor_token;
     selected->process_reference = (uint16_t)(
-        (child_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)) + 1U
+        (child_endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)) + 1U
     );
     selected->expected.state = VFS_PROCESS_ACTIVE;
     selected->expected.endpoint = child_endpoint;
@@ -144,7 +144,7 @@ static bool hidden_commit_rejections_are_atomic(struct vfs_spawn_test_context *c
                 action.result == VFS_CONTROL_RESULT_STATE &&
                 memcmp(&context->state, &context->snapshot, sizeof(context->state)) == 0);
     /* Conflicting generation occupying the parent's kernel endpoint slot is also rejected. */
-    request.child_endpoint = context->parent_endpoint + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS);
+    request.child_endpoint = context->parent_endpoint + (UINT32_C(1) << ENDPOINT_SLOT_BITS);
     EXPECT_TRUE(vfs_handle_control(&context->state, &request, &context->fixture.io,
                                           &action) == VFS_CORE_OK &&
                 action.result == VFS_CONTROL_RESULT_STATE &&
@@ -313,7 +313,7 @@ bool vfs_spawn_publication_commit_revert_release_run(struct vfs_spawn_test_conte
 }
 
 bool vfs_spawn_publication_trusted_init_release_run(struct vfs_spawn_test_context *context) {
-    static const micros_endpoint_t child_endpoint = UINT32_C(0x00003009);
+    static const endpoint_t child_endpoint = UINT32_C(0x00003009);
     struct vfs_control_request request;
     struct vfs_control_request descriptors;
     struct vfs_control_request commit;
@@ -346,7 +346,7 @@ bool vfs_spawn_publication_trusted_init_release_run(struct vfs_spawn_test_contex
                 action.result == VFS_CONTROL_RESULT_OK);
     descriptor_token = action.descriptor_token;
     process_reference = (uint16_t)(
-        (child_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)) + 1U
+        (child_endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)) + 1U
     );
     commit =
         vfs_spawn_test_hidden_request(context, VFS_CONTROL_COMMIT_HIDDEN, UINT64_C(0x118),

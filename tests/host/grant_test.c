@@ -1,6 +1,6 @@
 #include "grant_test_internal.h"
 
-bool micros_grant_test_run(void)
+bool grant_test_run(void)
 {
     static const struct {
         const char *name;

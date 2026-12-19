@@ -27,9 +27,9 @@
 #include "micros/sv39.h"
 #include "micros/user_address_space.h"
 
-static bool bootstrap_has_rs_service(const struct micros_bootstrap_control_state *bootstrap)
+static bool bootstrap_has_rs_service(const struct bootstrap_control_state *bootstrap)
 {
-    if (bootstrap == NULL || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED) {
+    if (bootstrap == NULL || bootstrap->phase != BOOTSTRAP_PHASE_SEALED) {
         return false;
     }
     for (size_t i = 0U; i < bootstrap->entry_count; ++i) {
@@ -41,7 +41,7 @@ static bool bootstrap_has_rs_service(const struct micros_bootstrap_control_state
 }
 
 static bool profile_is_recoverable_core(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     uint8_t profile_id
 )
 {
@@ -58,10 +58,10 @@ static bool profile_is_recoverable_core(
 static bool any_foreign_thread_has_staged_source(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle owner,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
-    for (size_t i = 0U; i < MICROS_THREAD_CAPACITY; ++i) {
+    for (size_t i = 0U; i < THREAD_CAPACITY; ++i) {
         const struct micros_thread *t = &objects->threads[i];
 
         if (
@@ -72,7 +72,7 @@ static bool any_foreign_thread_has_staged_source(
         }
         if (
             t->ipc_delivery_pending
-            && t->ipc_staged_result == MICROS_IPC_OK
+            && t->ipc_staged_result == IPC_OK
             && t->ipc_inbound_message.source == endpoint
         ) {
             return true;
@@ -90,21 +90,21 @@ static void release_staged_inbound_on_dying_service(
 
     if (
         !service_thread->ipc_delivery_pending
-        || service_thread->ipc_staged_result != MICROS_IPC_OK
+        || service_thread->ipc_staged_result != IPC_OK
     ) {
         return;
     }
     if (service_thread->ipc_inbound_message.reply_token != 0U) {
-        for (size_t i = 0U; i < MICROS_THREAD_CAPACITY; ++i) {
+        for (size_t i = 0U; i < THREAD_CAPACITY; ++i) {
             struct micros_thread *caller = &objects->threads[i];
 
             if (
                 caller->slot_state == KERNEL_OBJECT_SLOT_LIVE
-                && caller->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_STAGED
+                && caller->ipc_reply_phase == IPC_REPLY_PHASE_STAGED
                 && caller->ipc_request_receiver.slot == service_thread_handle.slot
                 && caller->ipc_request_receiver.generation == service_thread_handle.generation
             ) {
-                caller->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED;
+                caller->ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
                 caller->ipc_request_receiver = (struct micros_thread_handle){0U, 0U};
             }
         }
@@ -115,21 +115,21 @@ static void release_staged_inbound_on_dying_service(
         &service_thread->ipc_inbound_message,
         sizeof(service_thread->ipc_inbound_message)
     );
-    service_thread->ipc_staged_result = MICROS_IPC_OK;
+    service_thread->ipc_staged_result = IPC_OK;
 }
 
 static bool restore_service_writable_memory(
     const struct bootstrap_runtime_context *runtime,
     size_t binding_index,
     struct micros_process_handle lookup_process,
-    micros_endpoint_t new_endpoint
+    endpoint_t new_endpoint
 )
 {
     const struct preparation_record *record = &runtime->preparation_records[binding_index];
-    const struct micros_bootstrap_binding *binding =
+    const struct bootstrap_binding *binding =
         &runtime->bootstrap_state.bindings[binding_index];
     struct micros_bootstrap_service_config config;
-    uint64_t launcher_endpoint = MICROS_ENDPOINT_NONE;
+    uint64_t launcher_endpoint = ENDPOINT_NONE;
 
     if (record->image == NULL || record->entry == NULL) {
         return false;
@@ -137,9 +137,9 @@ static bool restore_service_writable_memory(
 
     /* 1. Restore all writable image segments (data + zeroed BSS) from immutable .rodata image. */
     for (size_t seg_idx = 0U; seg_idx < record->image->segment_count; ++seg_idx) {
-        const struct micros_bootstrap_image_segment *seg = &record->image->segments[seg_idx];
+        const struct bootstrap_image_segment *seg = &record->image->segments[seg_idx];
 
-        if ((seg->flags & MICROS_BOOTSTRAP_IMAGE_WRITE) == 0U) {
+        if ((seg->flags & BOOTSTRAP_IMAGE_WRITE) == 0U) {
             continue;
         }
         for (uint64_t offset = 0U; offset < seg->memory_size; offset += SV39_PAGE_SIZE) {
@@ -147,9 +147,9 @@ static bool restore_service_writable_memory(
             uint32_t perms = 0U;
 
             if (
-                micros_user_address_space_lookup(
+                user_address_space_lookup(
                     lookup_process, seg->virtual_address + offset, &pa, &perms
-                ) != MICROS_USER_ADDRESS_SPACE_OK
+                ) != USER_ADDRESS_SPACE_OK
                 || (perms & SV39_PERMISSION_WRITE) == 0U
             ) {
                 return false;
@@ -172,13 +172,13 @@ static bool restore_service_writable_memory(
 
     /* 2. Zero every user stack page. */
     for (uint16_t page = 0U; page < record->entry->stack_page_count; ++page) {
-        uint64_t va = MICROS_USER_STACK_TOP - ((uint64_t)page + 1U) * SV39_PAGE_SIZE;
+        uint64_t va = USER_STACK_TOP - ((uint64_t)page + 1U) * SV39_PAGE_SIZE;
         uint64_t pa = 0U;
         uint32_t perms = 0U;
 
         if (
-            micros_user_address_space_lookup(lookup_process, va, &pa, &perms)
-                != MICROS_USER_ADDRESS_SPACE_OK
+            user_address_space_lookup(lookup_process, va, &pa, &perms)
+                != USER_ADDRESS_SPACE_OK
             || (perms & SV39_PERMISSION_WRITE) == 0U
         ) {
             return false;
@@ -195,7 +195,7 @@ static bool restore_service_writable_memory(
     config.service_count = runtime->bootstrap_state.entry_count;
     for (size_t i = 0U; i < runtime->bootstrap_state.entry_count; ++i) {
         uint32_t sid = runtime->bootstrap_state.bindings[i].service_id;
-        micros_endpoint_t ep = (i == binding_index)
+        endpoint_t ep = (i == binding_index)
             ? new_endpoint
             : runtime->bootstrap_state.bindings[i].endpoint;
 
@@ -211,9 +211,9 @@ static bool restore_service_writable_memory(
             launcher_endpoint = ep;
         }
     }
-    config.launcher_endpoint = (micros_endpoint_t)launcher_endpoint;
+    config.launcher_endpoint = (endpoint_t)launcher_endpoint;
     config.manifest_view_address = 0U;
-    config.reserved[0] = MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED;
+    config.reserved[0] = BOOTSTRAP_CONFIG_FLAG_REINCARNATED;
     if (
         (runtime->bootstrap_state.manifest.entries[binding->manifest_index].role_flags
             & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
@@ -242,8 +242,8 @@ static bool restore_service_writable_memory(
                 chunk = remaining;
             }
             if (
-                micros_user_address_space_lookup(lookup_process, page_va, &pa, &perms)
-                    != MICROS_USER_ADDRESS_SPACE_OK
+                user_address_space_lookup(lookup_process, page_va, &pa, &perms)
+                    != USER_ADDRESS_SPACE_OK
                 || (perms & SV39_PERMISSION_WRITE) == 0U
             ) {
                 return false;
@@ -259,18 +259,18 @@ static bool restore_service_writable_memory(
     return true;
 }
 
-bool micros_bootstrap_runtime_teardown_faulted_core_service(
+bool bootstrap_runtime_teardown_faulted_core_service(
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,
     struct micros_grant_registry *grants,
     const struct micros_hart *current_hart,
     struct micros_process_handle proc_handle,
     struct micros_thread_handle thread_handle,
-    micros_endpoint_t old_endpoint,
+    endpoint_t old_endpoint,
     uint8_t profile_id
 )
 {
-    struct micros_grant_cancel_plan grant_plan;
+    struct grant_cancel_plan grant_plan;
     uint64_t rq_mask;
     struct micros_thread *thread;
     bool closed = false;
@@ -280,10 +280,10 @@ bool micros_bootstrap_runtime_teardown_faulted_core_service(
         || registry == NULL
         || grants == NULL
         || !profile_is_recoverable_core(&bootstrap_runtime_context()->bootstrap_state, profile_id)
-        || proc_handle.slot >= MICROS_PROCESS_CAPACITY
-        || thread_handle.slot >= MICROS_THREAD_CAPACITY
-        || old_endpoint == MICROS_ENDPOINT_NONE
-        || old_endpoint == MICROS_ENDPOINT_ANY
+        || proc_handle.slot >= PROCESS_CAPACITY
+        || thread_handle.slot >= THREAD_CAPACITY
+        || old_endpoint == ENDPOINT_NONE
+        || old_endpoint == ENDPOINT_ANY
     ) {
         return false;
     }
@@ -309,27 +309,27 @@ bool micros_bootstrap_runtime_teardown_faulted_core_service(
 
     thread = &objects->threads[thread_handle.slot];
     if (
-        registry->endpoints[proc_handle.slot].state == MICROS_ENDPOINT_STATE_ACTIVE
+        registry->endpoints[proc_handle.slot].state == ENDPOINT_STATE_ACTIVE
         && registry->endpoints[proc_handle.slot].value == old_endpoint
         && thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
         && thread->generation == thread_handle.generation
-        && (thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0U
+        && (thread->runtime_flags & THREAD_RTS_INACTIVE) != 0U
         && !thread->ready_linked
         && !scheduler_core_thread_is_current(objects, thread_handle)
         && !any_foreign_thread_has_staged_source(objects, proc_handle, old_endpoint)
     ) {
         release_staged_inbound_on_dying_service(objects, thread_handle);
         thread->runtime_flags =
-            (thread->runtime_flags & MICROS_THREAD_RTS_IPC_MASK) | MICROS_THREAD_RTS_INACTIVE;
+            (thread->runtime_flags & THREAD_RTS_IPC_MASK) | THREAD_RTS_INACTIVE;
         closed = (
-            micros_grant_prepare_endpoint_cancel(
+            grant_prepare_endpoint_cancel(
                 grants, registry, objects, old_endpoint, &grant_plan
-            ) == MICROS_GRANT_OK
-            && micros_ipc_endpoint_close(registry, objects, old_endpoint) == MICROS_IPC_OK
-            && micros_grant_commit_endpoint_cancel(grants, &grant_plan) == MICROS_GRANT_OK
-            && micros_ipc_async_runtime_close_endpoint(old_endpoint)
-            && micros_ipc_filter_runtime_close_endpoint(old_endpoint)
-            && micros_grant_ext_runtime_close_endpoint(old_endpoint)
+            ) == GRANT_OK
+            && ipc_endpoint_close(registry, objects, old_endpoint) == IPC_OK
+            && grant_commit_endpoint_cancel(grants, &grant_plan) == GRANT_OK
+            && ipc_async_runtime_close_endpoint(old_endpoint)
+            && ipc_filter_runtime_close_endpoint(old_endpoint)
+            && grant_ext_runtime_close_endpoint(old_endpoint)
         );
     }
 
@@ -343,25 +343,25 @@ bool micros_bootstrap_runtime_teardown_faulted_core_service(
     return closed;
 }
 
-void micros_bootstrap_runtime_teardown_faulted_core_endpoint(
+void bootstrap_runtime_teardown_faulted_core_endpoint(
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,
     struct micros_grant_registry *grants,
     const struct micros_hart *current_hart,
-    micros_endpoint_t old_endpoint
+    endpoint_t old_endpoint
 )
 {
     struct bootstrap_runtime_context *runtime = bootstrap_runtime_context();
-    const struct micros_bootstrap_binding *binding = NULL;
+    const struct bootstrap_binding *binding = NULL;
     uint8_t profile_id;
 
     if (
         objects == NULL
         || registry == NULL
         || grants == NULL
-        || runtime->bootstrap_state.phase != MICROS_BOOTSTRAP_PHASE_SEALED
-        || old_endpoint == MICROS_ENDPOINT_NONE
-        || old_endpoint == MICROS_ENDPOINT_ANY
+        || runtime->bootstrap_state.phase != BOOTSTRAP_PHASE_SEALED
+        || old_endpoint == ENDPOINT_NONE
+        || old_endpoint == ENDPOINT_ANY
     ) {
         return;
     }
@@ -379,8 +379,8 @@ void micros_bootstrap_runtime_teardown_faulted_core_endpoint(
         return;
     }
     if (
-        binding->process.slot >= MICROS_PROCESS_CAPACITY
-        || registry->endpoints[binding->process.slot].state != MICROS_ENDPOINT_STATE_ACTIVE
+        binding->process.slot >= PROCESS_CAPACITY
+        || registry->endpoints[binding->process.slot].state != ENDPOINT_STATE_ACTIVE
         || registry->endpoints[binding->process.slot].value != old_endpoint
     ) {
         return;
@@ -389,11 +389,11 @@ void micros_bootstrap_runtime_teardown_faulted_core_endpoint(
      * old_endpoint (e.g. INJECT_FAULT OK reply to VFS immediately before faulting). */
     for (unsigned attempt = 0U; attempt < 64U; ++attempt) {
         if (
-            micros_bootstrap_runtime_teardown_faulted_core_service(
+            bootstrap_runtime_teardown_faulted_core_service(
                 objects, registry, grants, current_hart,
                 binding->process, binding->thread, old_endpoint, profile_id
             )
-            || registry->endpoints[binding->process.slot].state != MICROS_ENDPOINT_STATE_ACTIVE
+            || registry->endpoints[binding->process.slot].state != ENDPOINT_STATE_ACTIVE
         ) {
             return;
         }
@@ -410,27 +410,27 @@ void micros_bootstrap_runtime_teardown_faulted_core_endpoint(
     }
 }
 
-enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service(
+enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,
     struct micros_grant_registry *grants,
     struct vm_handoff_state *vm,
     struct micros_hart *current_hart,
-    micros_endpoint_t old_endpoint,
-    micros_endpoint_t *new_endpoint_out
+    endpoint_t old_endpoint,
+    endpoint_t *new_endpoint_out
 )
 {
     struct bootstrap_runtime_context *runtime = bootstrap_runtime_context();
-    struct micros_bootstrap_binding *binding = NULL;
+    struct bootstrap_binding *binding = NULL;
     size_t binding_index = MICROS_BOOTSTRAP_SERVICE_CAPACITY;
     struct micros_process_handle old_proc;
     struct micros_thread_handle old_thread;
     struct micros_process_handle new_proc;
     struct micros_thread_handle new_thread;
-    micros_endpoint_t new_endpoint = MICROS_ENDPOINT_NONE;
+    endpoint_t new_endpoint = ENDPOINT_NONE;
     struct smp_quiesce_set qset;
     enum smp_quiesce_result qres = SMP_QUIESCE_NOT_NEEDED;
-    struct micros_grant_cancel_plan grant_plan;
+    struct grant_cancel_plan grant_plan;
     uint64_t rq_mask;
     uint64_t saved_sstatus;
     uint8_t profile_id;
@@ -445,18 +445,18 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
         || grants == NULL
         || vm == NULL
         || new_endpoint_out == NULL
-        || old_endpoint == MICROS_ENDPOINT_NONE
-        || old_endpoint == MICROS_ENDPOINT_ANY
+        || old_endpoint == ENDPOINT_NONE
+        || old_endpoint == ENDPOINT_ANY
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
-    *new_endpoint_out = MICROS_ENDPOINT_NONE;
+    *new_endpoint_out = ENDPOINT_NONE;
 
     if (
-        runtime->bootstrap_state.phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        runtime->bootstrap_state.phase != BOOTSTRAP_PHASE_SEALED
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
 
     for (size_t i = 0U; i < runtime->bootstrap_state.entry_count; ++i) {
@@ -467,30 +467,30 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
         }
     }
     if (binding == NULL || binding->manifest_index >= MICROS_BOOTSTRAP_SERVICE_CAPACITY) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     profile_id = runtime->bootstrap_state.manifest.entries[binding->manifest_index].profile_id;
     if (!profile_is_recoverable_core(&runtime->bootstrap_state, profile_id)) {
-        return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+        return SYSCALL_ABI_UNAUTHORIZED;
     }
 
     old_proc = binding->process;
     old_thread = binding->thread;
     if (
-        old_proc.slot >= MICROS_PROCESS_CAPACITY
+        old_proc.slot >= PROCESS_CAPACITY
         || old_proc.generation == 0U
-        || old_proc.generation >= MICROS_ENDPOINT_GENERATION_MAX
-        || old_thread.slot >= MICROS_THREAD_CAPACITY
+        || old_proc.generation >= ENDPOINT_GENERATION_MAX
+        || old_thread.slot >= THREAD_CAPACITY
         || old_thread.generation == 0U
         || old_thread.generation == UINT32_MAX
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     proc = &objects->processes[old_proc.slot];
     thread = &objects->threads[old_thread.slot];
     already_closed = (
-        registry->endpoints[old_proc.slot].state == MICROS_ENDPOINT_STATE_FREE
-        && proc->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+        registry->endpoints[old_proc.slot].state == ENDPOINT_STATE_FREE
+        && proc->primary_endpoint == PROCESS_ENDPOINT_NONE
         && proc->privilege_profile == 0U
         && proc->endpoint_lifecycle_consumed
     );
@@ -506,15 +506,15 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
         || !thread->scheduler_assigned
         || thread->scheduler_hart.slot >= HART_CAPACITY
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
 
     new_proc.slot = old_proc.slot;
     new_proc.generation = old_proc.generation + 1U;
     new_thread.slot = old_thread.slot;
     new_thread.generation = old_thread.generation + 1U;
-    if (micros_endpoint_pack(new_proc, &new_endpoint) != MICROS_ENDPOINT_OK) {
-        return MICROS_SYSCALL_ABI_STATE;
+    if (endpoint_pack(new_proc, &new_endpoint) != ENDPOINT_OK) {
+        return SYSCALL_ABI_STATE;
     }
 
     rq_mask = micros_smp_online_slot_mask();
@@ -527,7 +527,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
             objects, registry, old_endpoint, current_hart, &qset
         );
         if (qres == SMP_QUIESCE_TIMEOUT) {
-            return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+            return SYSCALL_ABI_WOULD_BLOCK;
         }
 
         /* Step 2: Cancel grants, close old endpoint (unblocking callers with DEAD_ENDPOINT),
@@ -541,8 +541,8 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
                 smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
                 smp_rq_lock_mask(rq_mask);
                 if (
-                    registry->endpoints[old_proc.slot].state == MICROS_ENDPOINT_STATE_FREE
-                    && proc->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+                    registry->endpoints[old_proc.slot].state == ENDPOINT_STATE_FREE
+                    && proc->primary_endpoint == PROCESS_ENDPOINT_NONE
                     && !scheduler_core_thread_is_current(objects, old_thread)
                     && !thread->ready_linked
                 ) {
@@ -572,7 +572,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
                 if (qres == SMP_QUIESCE_ACTIVE) {
                     smp_unquiesce_set(objects, &qset, current_hart);
                 }
-                return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+                return SYSCALL_ABI_WOULD_BLOCK;
             }
         }
 
@@ -590,22 +590,22 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
                     if (qres == SMP_QUIESCE_ACTIVE) {
                         smp_unquiesce_set(objects, &qset, current_hart);
                     }
-                    return MICROS_SYSCALL_ABI_STATE;
+                    return SYSCALL_ABI_STATE;
                 }
             }
             thread->runtime_flags =
-                (thread->runtime_flags & MICROS_THREAD_RTS_IPC_MASK) | MICROS_THREAD_RTS_INACTIVE;
+                (thread->runtime_flags & THREAD_RTS_IPC_MASK) | THREAD_RTS_INACTIVE;
 
             {
                 bool close_ok = (
-                    micros_grant_prepare_endpoint_cancel(
+                    grant_prepare_endpoint_cancel(
                         grants, registry, objects, old_endpoint, &grant_plan
-                    ) == MICROS_GRANT_OK
-                    && micros_ipc_endpoint_close(registry, objects, old_endpoint) == MICROS_IPC_OK
-                    && micros_grant_commit_endpoint_cancel(grants, &grant_plan) == MICROS_GRANT_OK
-                    && micros_ipc_async_runtime_close_endpoint(old_endpoint)
-                    && micros_ipc_filter_runtime_close_endpoint(old_endpoint)
-                    && micros_grant_ext_runtime_close_endpoint(old_endpoint)
+                    ) == GRANT_OK
+                    && ipc_endpoint_close(registry, objects, old_endpoint) == IPC_OK
+                    && grant_commit_endpoint_cancel(grants, &grant_plan) == GRANT_OK
+                    && ipc_async_runtime_close_endpoint(old_endpoint)
+                    && ipc_filter_runtime_close_endpoint(old_endpoint)
+                    && grant_ext_runtime_close_endpoint(old_endpoint)
                 );
 
                 smp_rq_unlock_mask(rq_mask);
@@ -615,7 +615,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
                     if (qres == SMP_QUIESCE_ACTIVE) {
                         smp_unquiesce_set(objects, &qset, current_hart);
                     }
-                    return MICROS_SYSCALL_ABI_STATE;
+                    return SYSCALL_ABI_STATE;
                 }
             }
         } else {
@@ -629,10 +629,10 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
         if (
             scheduler_core_thread_is_current(objects, old_thread)
             || thread->ready_linked
-            || (thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) == 0U
+            || (thread->runtime_flags & THREAD_RTS_INACTIVE) == 0U
         ) {
             smp_rq_unlock_mask(rq_mask);
-            return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+            return SYSCALL_ABI_WOULD_BLOCK;
         }
         smp_rq_unlock_mask(rq_mask);
     }
@@ -662,7 +662,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
         if (qres == SMP_QUIESCE_ACTIVE) {
             smp_unquiesce_set(objects, &qset, current_hart);
         }
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     /* Publish restored writable pages and I-cache coherency before making new_thread runnable. */
     riscv_publish_page_table_mm_locked();
@@ -683,7 +683,7 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
         if (qres == SMP_QUIESCE_ACTIVE) {
             smp_unquiesce_set(objects, &qset, current_hart);
         }
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
 
     /* Rotate process & thread handles atomically with frame ownership and restore immutable profile. */
@@ -706,20 +706,20 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     bootstrap_runtime_clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
     bootstrap_runtime_clear_bytes(&thread->user_context, sizeof(thread->user_context));
     thread->user_context.sepc = runtime->preparation_records[binding_index].image->entry;
-    thread->user_context.sp = MICROS_USER_STACK_TOP;
+    thread->user_context.sp = USER_STACK_TOP;
     thread->user_context.sstatus = saved_sstatus;
     if (thread->kernel_stack_bottom != 0U) {
         bootstrap_runtime_clear_bytes(
-            (void *)thread->kernel_stack_bottom, MICROS_THREAD_KERNEL_STACK_SIZE
+            (void *)thread->kernel_stack_bottom, THREAD_KERNEL_STACK_SIZE
         );
     }
 
     /* Re-publish rotated active endpoint with exact immutable privilege profile. */
     {
-        struct micros_endpoint_record *ep_rec = &registry->endpoints[new_proc.slot];
+        struct endpoint_record *ep_rec = &registry->endpoints[new_proc.slot];
 
         bootstrap_runtime_clear_bytes(ep_rec, sizeof(*ep_rec));
-        ep_rec->state = MICROS_ENDPOINT_STATE_ACTIVE;
+        ep_rec->state = ENDPOINT_STATE_ACTIVE;
         ep_rec->value = new_endpoint;
         ep_rec->owner = new_proc;
     }
@@ -757,5 +757,5 @@ enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service
     }
     smp_notify_runnable_thread(objects, new_thread, current_hart);
     *new_endpoint_out = new_endpoint;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }

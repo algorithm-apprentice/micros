@@ -14,7 +14,7 @@ static struct micros_kernel_objects objects;
 static struct micros_process_handle process;
 static struct micros_thread_handle thread;
 
-bool micros_ipc_state_test_run(void);
+bool ipc_state_test_run(void);
 
 #define EXPECT_TRUE(expression) \
     do { \
@@ -89,20 +89,20 @@ static bool setup_fixture(void)
     memset(&registry, 0, sizeof(registry));
     memset(&objects, 0, sizeof(objects));
     return (
-        micros_endpoint_registry_initialize(&registry, &profile, 1)
-            == MICROS_ENDPOINT_OK
+        endpoint_registry_initialize(&registry, &profile, 1)
+            == ENDPOINT_OK
         && kernel_objects_initialize(&objects, 1, 1)
             == KERNEL_OBJECT_OK
-        && micros_process_create(&objects, &process)
+        && process_create(&objects, &process)
             == KERNEL_OBJECT_OK
-        && micros_thread_create(&objects, process, &thread)
+        && thread_create(&objects, process, &thread)
             == KERNEL_OBJECT_OK
     );
 }
 
 static bool test_message_layout(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     memset(&message, 0, sizeof(message));
     message.source = UINT32_C(0x11223344);
@@ -112,11 +112,11 @@ static bool test_message_layout(void)
     message.payload[47] = UINT8_C(0xa5);
 
     EXPECT_TRUE(sizeof(message) == 64);
-    EXPECT_TRUE(_Alignof(struct micros_ipc_message) == 8);
-    EXPECT_TRUE(offsetof(struct micros_ipc_message, source) == 0);
-    EXPECT_TRUE(offsetof(struct micros_ipc_message, type) == 4);
-    EXPECT_TRUE(offsetof(struct micros_ipc_message, reply_token) == 8);
-    EXPECT_TRUE(offsetof(struct micros_ipc_message, payload) == 16);
+    EXPECT_TRUE(_Alignof(struct ipc_message) == 8);
+    EXPECT_TRUE(offsetof(struct ipc_message, source) == 0);
+    EXPECT_TRUE(offsetof(struct ipc_message, type) == 4);
+    EXPECT_TRUE(offsetof(struct ipc_message, reply_token) == 8);
+    EXPECT_TRUE(offsetof(struct ipc_message, payload) == 16);
     EXPECT_TRUE(
         message.source == UINT32_C(0x11223344)
         && message.type == UINT32_C(0x55667788)
@@ -131,25 +131,25 @@ static bool test_message_layout(void)
 static bool test_dormant_state_is_zero(void)
 {
     const struct micros_thread *resolved;
-    micros_endpoint_t endpoint;
-    const struct micros_endpoint_record *record;
+    endpoint_t endpoint;
+    const struct endpoint_record *record;
 
     EXPECT_TRUE(setup_fixture());
     EXPECT_TRUE(
-        MICROS_THREAD_RTS_IPC_SEND == UINT32_C(1) << 3
-        && MICROS_THREAD_RTS_IPC_RECEIVE == UINT32_C(1) << 4
-        && MICROS_THREAD_RTS_IPC_REPLY == UINT32_C(1) << 5
+        THREAD_RTS_IPC_SEND == UINT32_C(1) << 3
+        && THREAD_RTS_IPC_RECEIVE == UINT32_C(1) << 4
+        && THREAD_RTS_IPC_REPLY == UINT32_C(1) << 5
         && (
-            MICROS_THREAD_RTS_DEFINED_MASK
-            & MICROS_THREAD_RTS_IPC_MASK
-        ) == MICROS_THREAD_RTS_IPC_MASK
+            THREAD_RTS_DEFINED_MASK
+            & THREAD_RTS_IPC_MASK
+        ) == THREAD_RTS_IPC_MASK
     );
     EXPECT_OBJECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_resolve(&objects, thread, &resolved)
+        thread_resolve(&objects, thread, &resolved)
     );
     EXPECT_TRUE(
-        resolved->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
+        resolved->ipc_queue_kind == IPC_QUEUE_NONE
         && resolved->ipc_next.slot == 0
         && resolved->ipc_next.generation == 0
         && bytes_are_zero(
@@ -164,16 +164,16 @@ static bool test_dormant_state_is_zero(void)
             &resolved->ipc_inbound_message,
             sizeof(resolved->ipc_inbound_message)
         )
-        && resolved->ipc_staged_result == MICROS_IPC_OK
+        && resolved->ipc_staged_result == IPC_OK
         && resolved->ipc_reply_token == 0
         && resolved->ipc_reply_callee == 0
-        && resolved->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_NONE
+        && resolved->ipc_reply_phase == IPC_REPLY_PHASE_NONE
         && resolved->ipc_request_receiver.slot == 0
         && resolved->ipc_request_receiver.generation == 0
     );
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_reserve(
+        ENDPOINT_OK,
+        endpoint_reserve(
             &registry,
             &objects,
             process,
@@ -181,8 +181,8 @@ static bool test_dormant_state_is_zero(void)
         )
     );
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_resolve_internal(
+        ENDPOINT_OK,
+        endpoint_resolve_internal(
             &registry,
             &objects,
             endpoint,
@@ -205,14 +205,14 @@ static bool test_dormant_state_is_zero(void)
 
 static bool test_dormant_validator_rejects_corruption(void)
 {
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     struct micros_endpoint_registry registry_snapshot;
     struct micros_kernel_objects objects_snapshot;
 
     EXPECT_TRUE(setup_fixture());
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_reserve(
+        ENDPOINT_OK,
+        endpoint_reserve(
             &registry,
             &objects,
             process,
@@ -228,8 +228,8 @@ static bool test_dormant_validator_rejects_corruption(void)
         objects = objects_snapshot; \
         statement; \
         EXPECT_ENDPOINT_ERROR( \
-            MICROS_ENDPOINT_ERROR_INVARIANT, \
-            micros_endpoint_registry_validate_objects( \
+            ENDPOINT_ERROR_INVARIANT, \
+            endpoint_registry_validate_objects( \
                 &registry, \
                 &objects \
             ) \
@@ -238,7 +238,7 @@ static bool test_dormant_validator_rejects_corruption(void)
 
     EXPECT_CORRUPTION(
         objects.threads[thread.slot].ipc_queue_kind =
-            MICROS_IPC_QUEUE_SENDER
+            IPC_QUEUE_SENDER
     );
     EXPECT_CORRUPTION(
         objects.threads[thread.slot].ipc_next.generation = 1
@@ -251,7 +251,7 @@ static bool test_dormant_validator_rejects_corruption(void)
     );
     EXPECT_CORRUPTION(
         objects.threads[thread.slot].ipc_receive_source =
-            MICROS_ENDPOINT_ANY
+            ENDPOINT_ANY
     );
     EXPECT_CORRUPTION(
         objects.threads[thread.slot].ipc_receive_buffer = 8
@@ -264,7 +264,7 @@ static bool test_dormant_validator_rejects_corruption(void)
     );
     EXPECT_CORRUPTION(
         objects.threads[thread.slot].ipc_staged_result =
-            MICROS_IPC_ERROR_DEAD_ENDPOINT
+            IPC_ERROR_DEAD_ENDPOINT
     );
     EXPECT_CORRUPTION(
         objects.threads[thread.slot].ipc_reply_token = 1
@@ -273,14 +273,14 @@ static bool test_dormant_validator_rejects_corruption(void)
         objects.threads[thread.slot].ipc_reply_callee = 1
     );
     EXPECT_CORRUPTION(
-        objects.threads[thread.slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED
+        objects.threads[thread.slot].ipc_reply_phase = IPC_REPLY_PHASE_RETURNED
     );
     EXPECT_CORRUPTION(
         objects.threads[thread.slot].ipc_request_receiver.slot = 1
     );
     EXPECT_CORRUPTION(
         objects.threads[thread.slot].runtime_flags |=
-            MICROS_THREAD_RTS_IPC_SEND
+            THREAD_RTS_IPC_SEND
     );
     EXPECT_CORRUPTION(
         registry.endpoints[process.slot].sender_head.generation = 1
@@ -311,26 +311,26 @@ static bool test_scheduler_api_cannot_forge_ipc_state(void)
     snapshot = objects;
     EXPECT_OBJECT_ERROR(
         KERNEL_OBJECT_ERROR_ARGUMENT,
-        micros_thread_runtime_flags_set(
+        thread_runtime_flags_set(
             &objects,
             thread,
-            MICROS_THREAD_RTS_IPC_SEND
+            THREAD_RTS_IPC_SEND
         )
     );
     EXPECT_TRUE(memcmp(&objects, &snapshot, sizeof(objects)) == 0);
     EXPECT_OBJECT_ERROR(
         KERNEL_OBJECT_ERROR_ARGUMENT,
-        micros_thread_runtime_flags_unset(
+        thread_runtime_flags_unset(
             &objects,
             thread,
-            MICROS_THREAD_RTS_IPC_RECEIVE
+            THREAD_RTS_IPC_RECEIVE
         )
     );
     EXPECT_TRUE(memcmp(&objects, &snapshot, sizeof(objects)) == 0);
     return true;
 }
 
-bool micros_ipc_state_test_run(void)
+bool ipc_state_test_run(void)
 {
     return (
         test_message_layout()

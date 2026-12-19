@@ -7,7 +7,7 @@
 #include "micros/bootstrap.h"
 #include "tests/qemu/elf_spawn_protocol.h"
 
-enum micros_elf_spawn_service_object_index {
+enum elf_spawn_service_object_index {
     MICROS_ELF_SPAWN_OBJECT_VM_CONTEXT = 0,
     MICROS_ELF_SPAWN_OBJECT_PM_CONTEXT,
     MICROS_ELF_SPAWN_OBJECT_TTY_STATE,

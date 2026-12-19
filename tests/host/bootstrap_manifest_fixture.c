@@ -3,13 +3,13 @@
 #include "micros/vm_bootstrap.h"
 
 void bootstrap_manifest_test_set_name(
-    char output[MICROS_BOOTSTRAP_NAME_SIZE],
+    char output[BOOTSTRAP_NAME_SIZE],
     const char *name
 )
 {
     size_t length = strlen(name);
 
-    memset(output, 0, MICROS_BOOTSTRAP_NAME_SIZE);
+    memset(output, 0, BOOTSTRAP_NAME_SIZE);
     memcpy(output, name, length);
 }
 
@@ -92,8 +92,8 @@ void bootstrap_manifest_test_initialize_manifest(
     struct micros_bootstrap_manifest *manifest
 )
 {
-    struct micros_bootstrap_manifest_entry *launcher;
-    struct micros_bootstrap_manifest_entry *vm;
+    struct bootstrap_manifest_entry *launcher;
+    struct bootstrap_manifest_entry *vm;
 
     memset(manifest, 0, sizeof(*manifest));
     manifest->header.magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC;
@@ -167,20 +167,20 @@ void bootstrap_manifest_test_initialize_validation_fixture(
         };
     bootstrap_manifest_test_set_name(fixture->expected[1].service_name, "vm");
     bootstrap_manifest_test_set_name(fixture->expected[1].profile_name, "VM");
-    fixture->images[0] = (struct micros_bootstrap_image_info){
+    fixture->images[0] = (struct bootstrap_image_info){
         .version = MICROS_BOOTSTRAP_IMAGE_VERSION,
         .image_id = 101,
-        .entry = MICROS_USER_IMAGE_BASE,
-        .config_address = MICROS_USER_IMAGE_BASE + 0x1000,
+        .entry = USER_IMAGE_BASE,
+        .config_address = USER_IMAGE_BASE + 0x1000,
         .config_size = sizeof(struct micros_bootstrap_service_config),
         .page_count = 2,
-        .image_end = MICROS_USER_IMAGE_BASE + 0x2000,
+        .image_end = USER_IMAGE_BASE + 0x2000,
         .config_initially_zero = true,
     };
     fixture->images[1] = fixture->images[0];
     fixture->images[1].image_id = 102;
     fixture->images[1].vm_boot_info_address =
-        MICROS_USER_IMAGE_BASE + 0x2000;
+        USER_IMAGE_BASE + 0x2000;
     fixture->images[1].vm_boot_info_size = MICROS_VM_BOOT_INFO_SIZE;
     fixture->images[1].vm_boot_info_initially_zero = true;
     fixture->profiles[0] =
@@ -191,16 +191,16 @@ void bootstrap_manifest_test_initialize_validation_fixture(
 bool bootstrap_manifest_test_expect_validation_error(
     const struct validation_fixture *fixture,
     uint64_t available_pages,
-    enum micros_bootstrap_error expected_error
+    enum bootstrap_error expected_error
 )
 {
-    struct micros_bootstrap_manifest_plan plan;
-    struct micros_bootstrap_manifest_plan sentinel;
+    struct bootstrap_manifest_plan plan;
+    struct bootstrap_manifest_plan sentinel;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     plan = sentinel;
     return (
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             2,

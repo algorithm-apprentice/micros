@@ -21,7 +21,7 @@ bool micros_test_external_interrupt_is_enabled(void)
     return fixture->external_enabled;
 }
 
-const struct micros_bootstrap_control_state *
+const struct bootstrap_control_state *
 micros_bootstrap_runtime_state(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
@@ -29,25 +29,25 @@ micros_bootstrap_runtime_state(void)
     return &fixture->bootstrap;
 }
 
-struct micros_bootstrap_control_state *
-micros_bootstrap_runtime_authoritative_state(void)
+struct bootstrap_control_state *
+bootstrap_runtime_authoritative_state(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
     return &fixture->bootstrap;
 }
 
-enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
+enum bootstrap_error bootstrap_runtime_validate(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
     ++fixture->complete_checks;
     return fixture->runtime_valid
-        ? MICROS_BOOTSTRAP_OK
-        : MICROS_BOOTSTRAP_ERROR_INVARIANT;
+        ? BOOTSTRAP_OK
+        : BOOTSTRAP_ERROR_INVARIANT;
 }
 
-const struct micros_endpoint_registry *micros_ipc_runtime_registry(void)
+const struct micros_endpoint_registry *ipc_runtime_registry(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
@@ -55,7 +55,7 @@ const struct micros_endpoint_registry *micros_ipc_runtime_registry(void)
 }
 
 struct micros_endpoint_registry *
-micros_ipc_runtime_authoritative_registry(void)
+ipc_runtime_authoritative_registry(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
@@ -89,7 +89,7 @@ tty_handoff_runtime_authoritative_state(void)
 enum tty_control_authority_result
 tty_control_syscall_authority_resolve(
     const struct micros_tty_handoff_runtime_state *state,
-    const struct micros_bootstrap_control_state *control,
+    const struct bootstrap_control_state *control,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects,
     const struct micros_syscall_context *context
@@ -109,7 +109,7 @@ tty_control_syscall_authority_resolve(
 }
 
 enum tty_handoff_error micros_tty_handoff_runtime_validate(
-    const struct micros_bootstrap_control_state *control,
+    const struct bootstrap_control_state *control,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
 )
@@ -149,8 +149,8 @@ bool uart_console_handoff_is_active(void)
     return fixture->uart_active;
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_validate_tty_uart_mapping(
+enum user_address_space_error
+user_address_space_validate_tty_uart_mapping(
     struct micros_process_handle process,
     uint64_t expected_root_physical_address
 )
@@ -163,12 +163,12 @@ micros_user_address_space_validate_tty_uart_mapping(
         && process.generation == fixture->tty_state.process.generation
         && expected_root_physical_address
             == fixture->tty_state.root_physical_address
-    ) ? MICROS_USER_ADDRESS_SPACE_OK
-      : MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+    ) ? USER_ADDRESS_SPACE_OK
+      : USER_ADDRESS_SPACE_ERROR_INVARIANT;
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_inspect_bootstrap_tty_uart(
+enum user_address_space_error
+user_address_space_inspect_bootstrap_tty_uart(
     struct micros_process_handle process,
     uint64_t expected_root_physical_address,
     bool mapped
@@ -182,5 +182,5 @@ micros_user_address_space_inspect_bootstrap_tty_uart(
         && process.slot == fixture->tty_state.process.slot
         && process.generation == fixture->tty_state.process.generation
         && expected_root_physical_address == fixture->tty_state.root_physical_address
-    ) ? MICROS_USER_ADDRESS_SPACE_OK : MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+    ) ? USER_ADDRESS_SPACE_OK : USER_ADDRESS_SPACE_ERROR_INVARIANT;
 }

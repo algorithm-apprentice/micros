@@ -44,11 +44,11 @@ const char *absolute_model_path(const char *path) {
     return path;
 }
 
-static size_t reference_endpoint_slot(micros_endpoint_t endpoint) {
-    return (size_t)(endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
+static size_t reference_endpoint_slot(endpoint_t endpoint) {
+    return (size_t)(endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U));
 }
 
-bool reference_find_process(const struct reference_state *reference, micros_endpoint_t endpoint,
+bool reference_find_process(const struct reference_state *reference, endpoint_t endpoint,
                             size_t *slot) {
     size_t index = reference_endpoint_slot(endpoint);
 
@@ -162,7 +162,7 @@ static bool reference_release_vnode(struct vfs_model *selected, size_t slot) {
     return true;
 }
 
-bool reference_close(struct vfs_model *selected, micros_endpoint_t endpoint,
+bool reference_close(struct vfs_model *selected, endpoint_t endpoint,
                      uint32_t descriptor) {
     struct reference_state *reference = &selected->reference;
     size_t process_slot;
@@ -196,7 +196,7 @@ bool reference_close(struct vfs_model *selected, micros_endpoint_t endpoint,
     return !release_vnode || reference_release_vnode(selected, vnode_slot);
 }
 
-bool reference_attach(struct reference_state *reference, micros_endpoint_t endpoint) {
+bool reference_attach(struct reference_state *reference, endpoint_t endpoint) {
     size_t process_slot = reference_endpoint_slot(endpoint);
     size_t open_file_slots[3];
     size_t index;
@@ -246,7 +246,7 @@ bool reference_attach(struct reference_state *reference, micros_endpoint_t endpo
     return true;
 }
 
-bool reference_detach(struct vfs_model *selected, micros_endpoint_t endpoint) {
+bool reference_detach(struct vfs_model *selected, endpoint_t endpoint) {
     struct reference_state *reference = &selected->reference;
     size_t process_slot;
     size_t descriptor;
@@ -272,7 +272,7 @@ bool reference_detach(struct vfs_model *selected, micros_endpoint_t endpoint) {
     return true;
 }
 
-bool reference_open(struct vfs_model *selected, micros_endpoint_t endpoint, uint64_t node,
+bool reference_open(struct vfs_model *selected, endpoint_t endpoint, uint64_t node,
                     uint32_t mode, uint64_t size, uint32_t open_flags,
                     uint32_t expected_descriptor) {
     size_t process_slot;
@@ -302,8 +302,8 @@ bool reference_open(struct vfs_model *selected, micros_endpoint_t endpoint, uint
     return true;
 }
 
-bool reference_share(struct reference_state *reference, micros_endpoint_t source,
-                     uint32_t source_descriptor, micros_endpoint_t destination,
+bool reference_share(struct reference_state *reference, endpoint_t source,
+                     uint32_t source_descriptor, endpoint_t destination,
                      uint32_t destination_descriptor) {
     size_t source_slot;
     size_t destination_slot;
@@ -326,7 +326,7 @@ bool reference_share(struct reference_state *reference, micros_endpoint_t source
 }
 
 struct vfs_open_file *reference_open_file(struct reference_state *reference,
-                                                 micros_endpoint_t endpoint, uint32_t descriptor) {
+                                                 endpoint_t endpoint, uint32_t descriptor) {
     size_t process_slot;
     uint16_t open_file;
 
@@ -338,7 +338,7 @@ struct vfs_open_file *reference_open_file(struct reference_state *reference,
     return open_file == 0 ? NULL : &reference->open_files[open_file - 1];
 }
 
-bool reference_chdir(struct vfs_model *selected, micros_endpoint_t endpoint, uint64_t node,
+bool reference_chdir(struct vfs_model *selected, endpoint_t endpoint, uint64_t node,
                      uint32_t mode) {
     size_t process_slot;
     size_t vnode_slot;

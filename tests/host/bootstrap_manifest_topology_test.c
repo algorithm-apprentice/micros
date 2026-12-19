@@ -6,31 +6,31 @@ struct topology_fixture {
     struct validation_fixture base;
     struct micros_bootstrap_manifest manifest;
     struct micros_bootstrap_manifest valid_manifest;
-    struct micros_bootstrap_manifest_entry temporary;
+    struct bootstrap_manifest_entry temporary;
     struct micros_bootstrap_expected_service expected[4];
     struct micros_bootstrap_expected_service valid_expected[4];
-    struct micros_bootstrap_image_info images[4];
+    struct bootstrap_image_info images[4];
     struct micros_privilege_profile profiles[8];
     struct micros_privilege_profile valid_profiles[8];
-    struct micros_bootstrap_manifest_plan plan;
-    struct micros_bootstrap_manifest_plan sentinel;
-    struct micros_bootstrap_diagnostic diagnostic;
+    struct bootstrap_manifest_plan plan;
+    struct bootstrap_manifest_plan sentinel;
+    struct bootstrap_diagnostic diagnostic;
 };
 
 bool test_vm_mapping_capacity(void)
 {
     struct validation_fixture fixture;
-    struct micros_bootstrap_manifest_plan plan;
+    struct bootstrap_manifest_plan plan;
 
     bootstrap_manifest_test_initialize_validation_fixture(&fixture);
     fixture.images[1].page_count = 4091;
     fixture.images[1].image_end =
-        MICROS_USER_IMAGE_BASE
+        USER_IMAGE_BASE
         + UINT64_C(4091) * FRAME_SIZE;
     fixture.manifest.entries[0].user_page_limit = 4092;
     fixture.manifest.header.total_user_page_limit = 4096;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture.manifest,
             fixture.expected,
             2,
@@ -40,12 +40,12 @@ bool test_vm_mapping_capacity(void)
             2,
             4096,
             &plan
-        ) == MICROS_BOOTSTRAP_OK
+        ) == BOOTSTRAP_OK
     );
 
     fixture.images[1].page_count = 4092;
     fixture.images[1].image_end =
-        MICROS_USER_IMAGE_BASE
+        USER_IMAGE_BASE
         + UINT64_C(4092) * FRAME_SIZE;
     fixture.manifest.entries[0].user_page_limit = 4093;
     fixture.manifest.header.total_user_page_limit = 4097;
@@ -53,7 +53,7 @@ bool test_vm_mapping_capacity(void)
         bootstrap_manifest_test_expect_validation_error(
             &fixture,
             4097,
-            MICROS_BOOTSTRAP_ERROR_RANGE
+            BOOTSTRAP_ERROR_RANGE
         )
     );
     return true;
@@ -77,7 +77,7 @@ static void initialize_topology_inputs(struct topology_fixture *fixture)
     fixture->manifest.header.entry_count = 3;
     fixture->manifest.header.total_user_page_limit = 10;
     fixture->manifest.entries[2] =
-        (struct micros_bootstrap_manifest_entry){
+        (struct bootstrap_manifest_entry){
             .service_id = 3,
             .image_id = 103,
             .process_slot = 2,
@@ -132,7 +132,7 @@ static bool accept_permuted_topology(struct topology_fixture *fixture)
     memcpy(fixture->valid_expected, fixture->expected, sizeof(fixture->expected));
     memcpy(fixture->valid_profiles, fixture->profiles, sizeof(fixture->profiles));
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             3,
@@ -142,7 +142,7 @@ static bool accept_permuted_topology(struct topology_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_OK
+        ) == BOOTSTRAP_OK
         && fixture->plan.pm_service_id == 3
         && fixture->plan.ordered_service_ids[0] == 1
         && fixture->plan.ordered_service_ids[1] == 2
@@ -156,7 +156,7 @@ static bool reject_application_profile_changes(struct topology_fixture *fixture)
     memset(&fixture->sentinel, 0xa5, sizeof(fixture->sentinel));
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->valid_manifest,
             fixture->valid_expected,
             3,
@@ -166,13 +166,13 @@ static bool reject_application_profile_changes(struct topology_fixture *fixture)
             6,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     fixture->profiles[6].call_targets = UINT32_C(1) << 3;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->valid_manifest,
             fixture->valid_expected,
             3,
@@ -182,14 +182,14 @@ static bool reject_application_profile_changes(struct topology_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     memcpy(fixture->profiles, fixture->valid_profiles, sizeof(fixture->profiles));
     fixture->profiles[6].operations |= MICROS_PRIVILEGE_OPERATION_RECEIVE;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->valid_manifest,
             fixture->valid_expected,
             3,
@@ -199,7 +199,7 @@ static bool reject_application_profile_changes(struct topology_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     return true;
@@ -211,7 +211,7 @@ static bool reject_standard_profile_changes(struct topology_fixture *fixture)
     bootstrap_manifest_test_set_name(fixture->profiles[3].name, "TTY_BAD");
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->valid_manifest,
             fixture->valid_expected,
             3,
@@ -221,14 +221,14 @@ static bool reject_standard_profile_changes(struct topology_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     memcpy(fixture->profiles, fixture->valid_profiles, sizeof(fixture->profiles));
     fixture->profiles[2].operations &= ~MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->valid_manifest,
             fixture->valid_expected,
             3,
@@ -238,7 +238,7 @@ static bool reject_standard_profile_changes(struct topology_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     memcpy(fixture->profiles, fixture->valid_profiles, sizeof(fixture->profiles));
@@ -246,7 +246,7 @@ static bool reject_standard_profile_changes(struct topology_fixture *fixture)
         UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RAMFS;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->valid_manifest,
             fixture->valid_expected,
             3,
@@ -256,14 +256,14 @@ static bool reject_standard_profile_changes(struct topology_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     memcpy(fixture->profiles, fixture->valid_profiles, sizeof(fixture->profiles));
     fixture->profiles[2].kernel_operations = 0;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->valid_manifest,
             fixture->valid_expected,
             3,
@@ -273,7 +273,7 @@ static bool reject_standard_profile_changes(struct topology_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     return true;
@@ -287,7 +287,7 @@ static bool reject_pm_role_changes(struct topology_fixture *fixture)
     fixture->expected[2].prerequisites = UINT64_C(1);
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             3,
@@ -297,7 +297,7 @@ static bool reject_pm_role_changes(struct topology_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_ROLE
+        ) == BOOTSTRAP_ERROR_ROLE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     fixture->manifest = fixture->valid_manifest;
@@ -306,7 +306,7 @@ static bool reject_pm_role_changes(struct topology_fixture *fixture)
     fixture->expected[2].role_flags = 0;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             3,
@@ -316,14 +316,14 @@ static bool reject_pm_role_changes(struct topology_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_ROLE
+        ) == BOOTSTRAP_ERROR_ROLE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     fixture->manifest = fixture->valid_manifest;
     fixture->manifest.entries[0].role_flags |= MICROS_BOOTSTRAP_ROLE_VM;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->valid_expected,
             3,
@@ -333,7 +333,7 @@ static bool reject_pm_role_changes(struct topology_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_ROLE
+        ) == BOOTSTRAP_ERROR_ROLE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     fixture->manifest = fixture->valid_manifest;
@@ -342,7 +342,7 @@ static bool reject_pm_role_changes(struct topology_fixture *fixture)
     fixture->expected[2].process_slot = 3;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             3,
@@ -352,7 +352,7 @@ static bool reject_pm_role_changes(struct topology_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_ROLE
+        ) == BOOTSTRAP_ERROR_ROLE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     return true;
@@ -365,7 +365,7 @@ static bool reject_prerequisite_cycles(struct topology_fixture *fixture)
     fixture->manifest.entries[2].prerequisites = UINT64_C(1) << 2;
     fixture->expected[1].prerequisites = UINT64_C(1) << 2;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate_detailed(
+        bootstrap_manifest_validate_detailed(
             &fixture->manifest,
             fixture->expected,
             3,
@@ -376,17 +376,17 @@ static bool reject_prerequisite_cycles(struct topology_fixture *fixture)
             32,
             &fixture->plan,
             &fixture->diagnostic
-        ) == MICROS_BOOTSTRAP_ERROR_TOPOLOGY
+        ) == BOOTSTRAP_ERROR_TOPOLOGY
         && fixture->diagnostic.reason
-            == MICROS_BOOTSTRAP_DIAGNOSTIC_MANIFEST_CYCLE
+            == BOOTSTRAP_DIAGNOSTIC_MANIFEST_CYCLE
         && fixture->diagnostic.service_id == 2
-        && fixture->diagnostic.endpoint == MICROS_ENDPOINT_NONE
+        && fixture->diagnostic.endpoint == ENDPOINT_NONE
         && fixture->diagnostic.detail == UINT64_C(6)
     );
     fixture->manifest.entries[2].prerequisites = UINT64_C(1) << 3;
     fixture->expected[1].prerequisites = UINT64_C(1) << 3;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate_detailed(
+        bootstrap_manifest_validate_detailed(
             &fixture->manifest,
             fixture->expected,
             3,
@@ -397,9 +397,9 @@ static bool reject_prerequisite_cycles(struct topology_fixture *fixture)
             32,
             &fixture->plan,
             &fixture->diagnostic
-        ) == MICROS_BOOTSTRAP_ERROR_TOPOLOGY
+        ) == BOOTSTRAP_ERROR_TOPOLOGY
         && fixture->diagnostic.reason
-            == MICROS_BOOTSTRAP_DIAGNOSTIC_MANIFEST_CYCLE
+            == BOOTSTRAP_DIAGNOSTIC_MANIFEST_CYCLE
         && fixture->diagnostic.service_id == 2
         && fixture->diagnostic.detail == UINT64_C(6)
     );
@@ -414,7 +414,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
     fixture->manifest.header.entry_count = 4;
     fixture->manifest.header.total_user_page_limit = 13;
     fixture->manifest.entries[3] =
-        (struct micros_bootstrap_manifest_entry){
+        (struct bootstrap_manifest_entry){
             .service_id = 4,
             .image_id = 104,
             .process_slot = 3,
@@ -440,7 +440,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
     fixture->images[3].image_id = 104;
     fixture->profiles[7] = bootstrap_manifest_test_profile(24, "PROBE");
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             4,
@@ -450,7 +450,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
             8,
             40,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_OK
+        ) == BOOTSTRAP_OK
         && fixture->plan.pm_service_id == 3
         && fixture->plan.ordered_service_ids[3] == 4
     );
@@ -483,7 +483,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
         };
         bootstrap_manifest_test_set_name(ds_profiles[7].name, "DS");
         EXPECT_TRUE(
-            micros_bootstrap_manifest_validate(
+            bootstrap_manifest_validate(
                 &ds_manifest,
                 ds_expected,
                 4,
@@ -493,13 +493,13 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 8,
                 40,
                 &fixture->plan
-            ) == MICROS_BOOTSTRAP_OK
+            ) == BOOTSTRAP_OK
         );
         /* Reject DS profile notifying itself */
         ds_profiles[7].notify_targets |=
             UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS;
         EXPECT_TRUE(
-            micros_bootstrap_manifest_validate(
+            bootstrap_manifest_validate(
                 &ds_manifest,
                 ds_expected,
                 4,
@@ -509,7 +509,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 8,
                 40,
                 &fixture->plan
-            ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+            ) == BOOTSTRAP_ERROR_PROFILE
         );
         /* Reject DS calling a non-launcher target even on non-PM manifests */
         ds_profiles[7].notify_targets =
@@ -518,7 +518,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
             UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM;
         ds_expected[3].call_targets = ds_profiles[7].call_targets;
         EXPECT_TRUE(
-            micros_bootstrap_manifest_validate(
+            bootstrap_manifest_validate(
                 &ds_manifest,
                 ds_expected,
                 4,
@@ -528,7 +528,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 8,
                 40,
                 &fixture->plan
-            ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+            ) == BOOTSTRAP_ERROR_PROFILE
         );
         /* Verify TTY -> DS call_targets passes both io_service_profiles_match and validate_console_profile */
         ds_profiles[7].call_targets =
@@ -537,14 +537,14 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
         {
             struct micros_bootstrap_manifest tty_ds_manifest = ds_manifest;
             struct micros_bootstrap_expected_service tty_ds_expected[5];
-            struct micros_bootstrap_image_info tty_ds_images[5];
+            struct bootstrap_image_info tty_ds_images[5];
 
             memcpy(tty_ds_expected, ds_expected, sizeof(ds_expected));
             memcpy(tty_ds_images, fixture->images, sizeof(fixture->images));
             tty_ds_manifest.header.entry_count = 5;
             tty_ds_manifest.header.total_user_page_limit = 16;
             /* Entry 3: TTY at required service_id=4, process_slot=3 */
-            tty_ds_manifest.entries[3] = (struct micros_bootstrap_manifest_entry){
+            tty_ds_manifest.entries[3] = (struct bootstrap_manifest_entry){
                 .service_id = 4,
                 .image_id = 104,
                 .process_slot = 3,
@@ -554,9 +554,9 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 .ready_timeout_counter_ticks = 100,
                 .user_page_limit = 3,
                 .role_flags = MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER,
-                .device_base = MICROS_BOOTSTRAP_UART_BASE,
-                .device_length = MICROS_BOOTSTRAP_UART_LENGTH,
-                .irq_source = MICROS_BOOTSTRAP_UART_IRQ,
+                .device_base = BOOTSTRAP_UART_BASE,
+                .device_length = BOOTSTRAP_UART_LENGTH,
+                .irq_source = BOOTSTRAP_UART_IRQ,
             };
             bootstrap_manifest_test_set_name(tty_ds_manifest.entries[3].service_name, "tty");
             bootstrap_manifest_test_set_name(tty_ds_manifest.entries[3].profile_name, "TTY");
@@ -570,9 +570,9 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
                     | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS),
                 .role_flags = MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER,
-                .irq_source = MICROS_BOOTSTRAP_UART_IRQ,
-                .device_base = MICROS_BOOTSTRAP_UART_BASE,
-                .device_length = MICROS_BOOTSTRAP_UART_LENGTH,
+                .irq_source = BOOTSTRAP_UART_IRQ,
+                .device_base = BOOTSTRAP_UART_BASE,
+                .device_length = BOOTSTRAP_UART_LENGTH,
             };
             bootstrap_manifest_test_set_name(tty_ds_expected[3].service_name, "tty");
             bootstrap_manifest_test_set_name(tty_ds_expected[3].profile_name, "TTY");
@@ -592,7 +592,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
             ds_profiles[3].call_targets |=
                 UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS;
             EXPECT_TRUE(
-                micros_bootstrap_manifest_validate(
+                bootstrap_manifest_validate(
                     &tty_ds_manifest,
                     tty_ds_expected,
                     5,
@@ -602,14 +602,14 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     8,
                     40,
                     &fixture->plan
-                ) == MICROS_BOOTSTRAP_OK
+                ) == BOOTSTRAP_OK
             );
         }
         /* Verify canonical SCHED profile acceptance and invalid SCHED rejection */
         {
             struct micros_bootstrap_manifest sched_manifest = ds_manifest;
             struct micros_bootstrap_expected_service sched_expected[5];
-            struct micros_bootstrap_image_info sched_images[5];
+            struct bootstrap_image_info sched_images[5];
             struct micros_privilege_profile sched_profiles[9];
 
             memcpy(sched_expected, ds_expected, sizeof(ds_expected));
@@ -654,7 +654,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
             };
             bootstrap_manifest_test_set_name(sched_profiles[8].name, "SCHED");
             EXPECT_TRUE(
-                micros_bootstrap_manifest_validate(
+                bootstrap_manifest_validate(
                     &sched_manifest,
                     sched_expected,
                     5,
@@ -664,12 +664,12 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     9,
                     40,
                     &fixture->plan
-                ) == MICROS_BOOTSTRAP_OK
+                ) == BOOTSTRAP_OK
             );
             /* Reject SCHED missing SCHED_CONTROL kernel operation */
             sched_profiles[8].kernel_operations = 0;
             EXPECT_TRUE(
-                micros_bootstrap_manifest_validate(
+                bootstrap_manifest_validate(
                     &sched_manifest,
                     sched_expected,
                     5,
@@ -679,7 +679,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     9,
                     40,
                     &fixture->plan
-                ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                ) == BOOTSTRAP_ERROR_PROFILE
             );
             /* Reject SCHED calling PM */
             sched_profiles[8].kernel_operations =
@@ -688,7 +688,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM;
             sched_expected[4].call_targets = sched_profiles[8].call_targets;
             EXPECT_TRUE(
-                micros_bootstrap_manifest_validate(
+                bootstrap_manifest_validate(
                     &sched_manifest,
                     sched_expected,
                     5,
@@ -698,13 +698,13 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     9,
                     40,
                     &fixture->plan
-                ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                ) == BOOTSTRAP_ERROR_PROFILE
             );
             /* Verify canonical RS profile acceptance and invalid RS rejection */
             {
                 struct micros_bootstrap_manifest rs_manifest = sched_manifest;
                 struct micros_bootstrap_expected_service rs_expected[6];
-                struct micros_bootstrap_image_info rs_images[6];
+                struct bootstrap_image_info rs_images[6];
                 struct micros_privilege_profile rs_profiles[10];
 
                 sched_profiles[8].call_targets =
@@ -768,7 +768,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS)
                     | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS);
                 EXPECT_TRUE(
-                    micros_bootstrap_manifest_validate(
+                    bootstrap_manifest_validate(
                         &rs_manifest,
                         rs_expected,
                         6,
@@ -778,13 +778,13 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         10,
                         40,
                         &fixture->plan
-                    ) == MICROS_BOOTSTRAP_OK
+                    ) == BOOTSTRAP_OK
                 );
                 /* Reject RS claiming kernel privilege */
                 rs_profiles[9].kernel_operations =
                     KERNEL_OPERATION_BOOTSTRAP_CONTROL;
                 EXPECT_TRUE(
-                    micros_bootstrap_manifest_validate(
+                    bootstrap_manifest_validate(
                         &rs_manifest,
                         rs_expected,
                         6,
@@ -794,14 +794,14 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         10,
                         40,
                         &fixture->plan
-                    ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                    ) == BOOTSTRAP_ERROR_PROFILE
                 );
                 /* Reject RS notifying itself */
                 rs_profiles[9].kernel_operations = 0;
                 rs_profiles[9].notify_targets |=
                     UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS;
                 EXPECT_TRUE(
-                    micros_bootstrap_manifest_validate(
+                    bootstrap_manifest_validate(
                         &rs_manifest,
                         rs_expected,
                         6,
@@ -811,7 +811,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         10,
                         40,
                         &fixture->plan
-                    ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                    ) == BOOTSTRAP_ERROR_PROFILE
                 );
                 /* Reject RS calling VM */
                 rs_profiles[9].notify_targets =
@@ -820,7 +820,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM;
                 rs_expected[5].call_targets = rs_profiles[9].call_targets;
                 EXPECT_TRUE(
-                    micros_bootstrap_manifest_validate(
+                    bootstrap_manifest_validate(
                         &rs_manifest,
                         rs_expected,
                         6,
@@ -830,13 +830,13 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         10,
                         40,
                         &fixture->plan
-                    ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                    ) == BOOTSTRAP_ERROR_PROFILE
                 );
                 /* Verify canonical BLK profile acceptance and invalid BLK rejection */
                 {
                     struct micros_bootstrap_manifest blk_manifest = rs_manifest;
                     struct micros_bootstrap_expected_service blk_expected[7];
-                    struct micros_bootstrap_image_info blk_images[7];
+                    struct bootstrap_image_info blk_images[7];
                     struct micros_privilege_profile blk_profiles[11];
 
                     rs_profiles[9].call_targets =
@@ -898,7 +898,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     blk_profiles[5].call_targets |=
                         UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK;
                     EXPECT_TRUE(
-                        micros_bootstrap_manifest_validate(
+                        bootstrap_manifest_validate(
                             &blk_manifest,
                             blk_expected,
                             7,
@@ -908,7 +908,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                             11,
                             48,
                             &fixture->plan
-                        ) == MICROS_BOOTSTRAP_OK
+                        ) == BOOTSTRAP_OK
                     );
                     /* Verify RS IRQ_POLICY and BLK IRQ_CONTROL + VirtIO irq_mask acceptance & bounds */
                     blk_profiles[9].kernel_operations = KERNEL_OPERATION_IRQ_POLICY;
@@ -917,7 +917,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         | KERNEL_OPERATION_IRQ_CONTROL;
                     blk_profiles[10].irq_mask = IRQ_VIRTIO_MASK;
                     EXPECT_TRUE(
-                        micros_bootstrap_manifest_validate(
+                        bootstrap_manifest_validate(
                             &blk_manifest,
                             blk_expected,
                             7,
@@ -927,12 +927,12 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                             11,
                             48,
                             &fixture->plan
-                        ) == MICROS_BOOTSTRAP_OK
+                        ) == BOOTSTRAP_OK
                     );
                     /* Reject BLK requesting IRQ outside VirtIO range (e.g. UART IRQ 10) */
-                    blk_profiles[10].irq_mask = UINT32_C(1) << MICROS_BOOTSTRAP_UART_IRQ;
+                    blk_profiles[10].irq_mask = UINT32_C(1) << BOOTSTRAP_UART_IRQ;
                     EXPECT_TRUE(
-                        micros_bootstrap_manifest_validate(
+                        bootstrap_manifest_validate(
                             &blk_manifest,
                             blk_expected,
                             7,
@@ -942,7 +942,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                             11,
                             48,
                             &fixture->plan
-                        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                        ) == BOOTSTRAP_ERROR_PROFILE
                     );
                     /* Restore canonical BLK/RS before continuing */
                     blk_profiles[9].kernel_operations = 0;
@@ -952,7 +952,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     blk_profiles[6].call_targets |=
                         UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK;
                     EXPECT_TRUE(
-                        micros_bootstrap_manifest_validate(
+                        bootstrap_manifest_validate(
                             &blk_manifest,
                             blk_expected,
                             7,
@@ -962,14 +962,14 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                             11,
                             48,
                             &fixture->plan
-                        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                        ) == BOOTSTRAP_ERROR_PROFILE
                     );
                     /* Reject BLK missing BLK_CONTROL kernel operation */
                     blk_profiles[6].call_targets &=
                         ~(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK);
                     blk_profiles[10].kernel_operations = 0;
                     EXPECT_TRUE(
-                        micros_bootstrap_manifest_validate(
+                        bootstrap_manifest_validate(
                             &blk_manifest,
                             blk_expected,
                             7,
@@ -979,13 +979,13 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                             11,
                             48,
                             &fixture->plan
-                        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                        ) == BOOTSTRAP_ERROR_PROFILE
                     );
                     /* Verify canonical MFS profile acceptance and invalid MFS rejection */
                     {
                         struct micros_bootstrap_manifest mfs_manifest = blk_manifest;
                         struct micros_bootstrap_expected_service mfs_expected[7];
-                        struct micros_bootstrap_image_info mfs_images[7];
+                        struct bootstrap_image_info mfs_images[7];
                         struct micros_privilege_profile mfs_profiles[12];
 
                         blk_profiles[10].kernel_operations =
@@ -1034,7 +1034,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         mfs_profiles[5].call_targets |=
                             UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS;
                         EXPECT_TRUE(
-                            micros_bootstrap_manifest_validate(
+                            bootstrap_manifest_validate(
                                 &mfs_manifest,
                                 mfs_expected,
                                 7,
@@ -1044,13 +1044,13 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                                 12,
                                 48,
                                 &fixture->plan
-                            ) == MICROS_BOOTSTRAP_OK
+                            ) == BOOTSTRAP_OK
                         );
                         /* Reject APPLICATION targeting MFS directly */
                         mfs_profiles[6].call_targets |=
                             UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS;
                         EXPECT_TRUE(
-                            micros_bootstrap_manifest_validate(
+                            bootstrap_manifest_validate(
                                 &mfs_manifest,
                                 mfs_expected,
                                 7,
@@ -1060,7 +1060,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                                 12,
                                 48,
                                 &fixture->plan
-                            ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                            ) == BOOTSTRAP_ERROR_PROFILE
                         );
                         /* Reject MFS claiming kernel privilege */
                         mfs_profiles[6].call_targets &=
@@ -1072,10 +1072,10 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                                 ~(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK);
                             mfs_expected[5].call_targets = mfs_profiles[11].call_targets;
                             EXPECT_TRUE(
-                                micros_bootstrap_manifest_validate(
+                                bootstrap_manifest_validate(
                                     &mfs_manifest, mfs_expected, 7, mfs_images, 7,
                                     mfs_profiles, 12, 48, &fixture->plan
-                                ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                                ) == BOOTSTRAP_ERROR_PROFILE
                             );
                             mfs_expected[5].call_targets = calls;
                             mfs_profiles[11].call_targets = calls;
@@ -1083,7 +1083,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         mfs_profiles[11].kernel_operations =
                             KERNEL_OPERATION_DEVICE_CONTROL;
                         EXPECT_TRUE(
-                            micros_bootstrap_manifest_validate(
+                            bootstrap_manifest_validate(
                                 &mfs_manifest,
                                 mfs_expected,
                                 7,
@@ -1093,7 +1093,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                                 12,
                                 48,
                                 &fixture->plan
-                            ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+                            ) == BOOTSTRAP_ERROR_PROFILE
                         );
                     }
                 }
@@ -1115,7 +1115,7 @@ static bool reject_probe_role_and_application_profile(struct topology_fixture *f
         probe_expected[3].role_flags = MICROS_BOOTSTRAP_ROLE_PM;
         fixture->plan = fixture->sentinel;
         EXPECT_TRUE(
-            micros_bootstrap_manifest_validate(
+            bootstrap_manifest_validate(
                 &probe_manifest,
                 probe_expected,
                 4,
@@ -1125,7 +1125,7 @@ static bool reject_probe_role_and_application_profile(struct topology_fixture *f
                 8,
                 40,
                 &fixture->plan
-            ) == MICROS_BOOTSTRAP_ERROR_ROLE
+            ) == BOOTSTRAP_ERROR_ROLE
             && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
         );
     }
@@ -1153,7 +1153,7 @@ static bool reject_probe_role_and_application_profile(struct topology_fixture *f
         bootstrap_manifest_test_set_name(probe_expected[3].profile_name, "APPLICATION");
         fixture->plan = fixture->sentinel;
         EXPECT_TRUE(
-            micros_bootstrap_manifest_validate(
+            bootstrap_manifest_validate(
                 &probe_manifest,
                 probe_expected,
                 4,
@@ -1163,7 +1163,7 @@ static bool reject_probe_role_and_application_profile(struct topology_fixture *f
                 8,
                 40,
                 &fixture->plan
-            ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+            ) == BOOTSTRAP_ERROR_PROFILE
             && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
         );
     }
@@ -1180,7 +1180,7 @@ static bool reject_probe_authority(struct topology_fixture *fixture)
         probe_expected[3].call_targets = fixture->profiles[7].call_targets;
         fixture->plan = fixture->sentinel;
         EXPECT_TRUE(
-            micros_bootstrap_manifest_validate(
+            bootstrap_manifest_validate(
                 &fixture->manifest,
                 probe_expected,
                 4,
@@ -1190,7 +1190,7 @@ static bool reject_probe_authority(struct topology_fixture *fixture)
                 8,
                 40,
                 &fixture->plan
-            ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+            ) == BOOTSTRAP_ERROR_PROFILE
             && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
         );
     }
@@ -1198,7 +1198,7 @@ static bool reject_probe_authority(struct topology_fixture *fixture)
     fixture->profiles[7].kernel_operations = KERNEL_OPERATION_PM_CONTROL;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             4,
@@ -1208,7 +1208,7 @@ static bool reject_probe_authority(struct topology_fixture *fixture)
             8,
             40,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     return true;
@@ -1250,7 +1250,7 @@ static bool check_handoff_probe_configuration(struct topology_fixture *fixture)
     bootstrap_manifest_test_set_name(fixture->expected[2].service_name, "vm-handoff-probe");
     bootstrap_manifest_test_set_name(fixture->expected[2].profile_name, "VM_HANDOFF_PROBE");
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             3,
@@ -1260,13 +1260,13 @@ static bool check_handoff_probe_configuration(struct topology_fixture *fixture)
             3,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_OK
+        ) == BOOTSTRAP_OK
         && fixture->plan.pm_service_id == 0
     );
     fixture->manifest.entries[2].prerequisites = UINT64_C(1) << 2;
     fixture->expected[1].prerequisites = UINT64_C(1) << 2;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate_detailed(
+        bootstrap_manifest_validate_detailed(
             &fixture->manifest,
             fixture->expected,
             3,
@@ -1277,9 +1277,9 @@ static bool check_handoff_probe_configuration(struct topology_fixture *fixture)
             32,
             &fixture->plan,
             &fixture->diagnostic
-        ) == MICROS_BOOTSTRAP_ERROR_TOPOLOGY
+        ) == BOOTSTRAP_ERROR_TOPOLOGY
         && fixture->diagnostic.reason
-            == MICROS_BOOTSTRAP_DIAGNOSTIC_MANIFEST_CYCLE
+            == BOOTSTRAP_DIAGNOSTIC_MANIFEST_CYCLE
         && fixture->diagnostic.service_id == 2
         && fixture->diagnostic.detail == UINT64_C(6)
     );
@@ -1290,7 +1290,7 @@ static bool check_mfs_root_pm_rs_profile(struct topology_fixture *fixture)
 {
     struct micros_bootstrap_manifest mfs_manifest = fixture->valid_manifest;
     struct micros_bootstrap_expected_service mfs_expected[6];
-    struct micros_bootstrap_image_info mfs_images[6];
+    struct bootstrap_image_info mfs_images[6];
     struct micros_privilege_profile mfs_profiles[10];
 
     memset(mfs_expected, 0, sizeof(mfs_expected));
@@ -1356,18 +1356,18 @@ static bool check_mfs_root_pm_rs_profile(struct topology_fixture *fixture)
 
     /* 1. Accept PM optional TARGET(RS) under mfs_root when RS profile is present */
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &mfs_manifest, mfs_expected, 3, mfs_images, 3, mfs_profiles, 9, 40, &fixture->plan
-        ) == MICROS_BOOTSTRAP_OK
+        ) == BOOTSTRAP_OK
     );
 
     /* 2. Reject PM targeting non-RS optional service (e.g. MFS) under mfs_root */
     mfs_profiles[2].call_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS;
     mfs_expected[2].call_targets = mfs_profiles[2].call_targets;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &mfs_manifest, mfs_expected, 3, mfs_images, 3, mfs_profiles, 9, 40, &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
     );
 
     /* 3. Reject PM targeting RS under mfs_root when RS profile is absent */
@@ -1376,18 +1376,18 @@ static bool check_mfs_root_pm_rs_profile(struct topology_fixture *fixture)
         | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS);
     mfs_expected[2].call_targets = mfs_profiles[2].call_targets;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &mfs_manifest, mfs_expected, 3, mfs_images, 3, mfs_profiles, 8, 40, &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
     );
 
     /* 4. Accept PM without TARGET(RS) under mfs_root when RS profile is absent */
     mfs_profiles[2].call_targets = fixture->valid_profiles[2].call_targets;
     mfs_expected[2].call_targets = mfs_profiles[2].call_targets;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &mfs_manifest, mfs_expected, 3, mfs_images, 3, mfs_profiles, 8, 40, &fixture->plan
-        ) == MICROS_BOOTSTRAP_OK
+        ) == BOOTSTRAP_OK
     );
     return true;
 }

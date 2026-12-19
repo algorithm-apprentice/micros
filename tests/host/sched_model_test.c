@@ -41,9 +41,9 @@ static uint64_t rng_next(uint64_t *state)
     return x;
 }
 
-static micros_endpoint_t make_ep(uint16_t slot, uint32_t gen)
+static endpoint_t make_ep(uint16_t slot, uint32_t gen)
 {
-    return (gen << MICROS_ENDPOINT_SLOT_BITS) | (uint32_t)slot;
+    return (gen << ENDPOINT_SLOT_BITS) | (uint32_t)slot;
 }
 
 static uint32_t read_u32(const uint8_t *bytes)
@@ -76,7 +76,7 @@ static void write_u64(uint8_t *bytes, uint64_t value)
 
 static int64_t model_set_policy(
     void *context,
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     uint8_t priority,
     uint64_t quantum_ticks,
     uint32_t flags
@@ -84,26 +84,26 @@ static int64_t model_set_policy(
 {
     struct model_env *env = context;
     uint16_t slot =
-        (uint16_t)(target_endpoint & ((1u << MICROS_ENDPOINT_SLOT_BITS) - 1u));
-    uint32_t gen = target_endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+        (uint16_t)(target_endpoint & ((1u << ENDPOINT_SLOT_BITS) - 1u));
+    uint32_t gen = target_endpoint >> ENDPOINT_SLOT_BITS;
 
     (void)priority;
     (void)quantum_ticks;
     (void)flags;
     if (slot < 3 || slot >= MODEL_SLOT_POOL) {
-        return MICROS_SYSCALL_ABI_DEAD_ENDPOINT;
+        return SYSCALL_ABI_DEAD_ENDPOINT;
     }
     if (!env->kernel[slot].live_in_kernel || env->kernel[slot].generation != gen) {
-        return MICROS_SYSCALL_ABI_DEAD_ENDPOINT;
+        return SYSCALL_ABI_DEAD_ENDPOINT;
     }
     if (env->inject_transient_error) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static bool verify_reply(
-    const struct micros_ipc_message *rep,
+    const struct ipc_message *rep,
     uint32_t expected_req_type,
     enum sched_result expected_result,
     const struct ref_slot *expected_slot,
@@ -165,7 +165,7 @@ static bool verify_invariants(
         uint16_t s = sut->active_slots[i];
 
         if (
-            s >= MICROS_PROCESS_CAPACITY
+            s >= PROCESS_CAPACITY
             || !sut->slots[s].active
             || sut->slots[s].active_pos != i
         ) {
@@ -251,9 +251,9 @@ int main(void)
         .context = &env,
         .set_policy = model_set_policy,
     };
-    const micros_endpoint_t self_ep = make_ep(1, 1);
-    const micros_endpoint_t ctrl_ep = make_ep(2, 1);
-    const micros_endpoint_t unpriv_ep = make_ep(3, 1);
+    const endpoint_t self_ep = make_ep(1, 1);
+    const endpoint_t ctrl_ep = make_ep(2, 1);
+    const endpoint_t unpriv_ep = make_ep(3, 1);
     size_t step;
     size_t i;
 
@@ -275,9 +275,9 @@ int main(void)
         uint32_t query_gen = use_stale_gen
             ? (ref[slot].generation + 5)
             : ref[slot].generation;
-        struct micros_ipc_message req;
-        struct micros_ipc_message rep;
-        micros_endpoint_t target = make_ep(slot, env.kernel[slot].generation);
+        struct ipc_message req;
+        struct ipc_message rep;
+        endpoint_t target = make_ep(slot, env.kernel[slot].generation);
 
         env.inject_transient_error = (rng_next(&rng) % 16) == 0;
         memset(&req, 0, sizeof(req));

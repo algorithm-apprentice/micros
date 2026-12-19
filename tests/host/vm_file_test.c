@@ -3,8 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-static const micros_endpoint_t vfs = 0x1005;
-static const micros_endpoint_t application = 0x2007;
+static const endpoint_t vfs = 0x1005;
+static const endpoint_t application = 0x2007;
 
 #define CHECK(condition) do { \
     if (!(condition)) { \
@@ -21,14 +21,14 @@ struct test_context {
     bool stopped;
 };
 
-static enum vm_file_result prepare(void *opaque, micros_endpoint_t endpoint)
+static enum vm_file_result prepare(void *opaque, endpoint_t endpoint)
 {
     struct test_context *context = opaque;
 
     return endpoint == application && !context->mapped ? VM_FILE_OK : VM_FILE_STATE;
 }
 
-static enum vm_file_result install(void *opaque, micros_endpoint_t endpoint, micros_grant_t grant)
+static enum vm_file_result install(void *opaque, endpoint_t endpoint, grant_t grant)
 {
     struct test_context *context = opaque;
 
@@ -41,7 +41,7 @@ static enum vm_file_result install(void *opaque, micros_endpoint_t endpoint, mic
     return VM_FILE_OK;
 }
 
-static enum vm_file_result unmap(void *opaque, micros_endpoint_t endpoint, bool exiting)
+static enum vm_file_result unmap(void *opaque, endpoint_t endpoint, bool exiting)
 {
     struct test_context *context = opaque;
 
@@ -60,7 +60,7 @@ static void test_file_wire(void)
         .application = application, .grant = 64,
     };
     struct vm_file_request decoded;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     enum vm_file_result result;
 
     vm_file_encode_request(&message, &request);

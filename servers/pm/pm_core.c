@@ -80,18 +80,18 @@ bool pm_common_handles_equal(
     );
 }
 
-bool pm_common_endpoint_is_concrete(micros_endpoint_t endpoint)
+bool pm_common_endpoint_is_concrete(endpoint_t endpoint)
 {
-    uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+    uint32_t slot_mask = (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
     uint32_t slot = endpoint & slot_mask;
-    uint32_t generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+    uint32_t generation = endpoint >> ENDPOINT_SLOT_BITS;
 
     return (
-        endpoint != MICROS_ENDPOINT_NONE
-        && endpoint != MICROS_ENDPOINT_ANY
-        && slot < MICROS_PROCESS_CAPACITY
+        endpoint != ENDPOINT_NONE
+        && endpoint != ENDPOINT_ANY
+        && slot < PROCESS_CAPACITY
         && generation != 0
-        && generation <= MICROS_ENDPOINT_GENERATION_MAX
+        && generation <= ENDPOINT_GENERATION_MAX
     );
 }
 
@@ -105,8 +105,8 @@ void pm_common_clear_record(
     pm_common_zero_bytes(record, sizeof(*record));
     record->state = state;
     record->generation = generation;
-    record->endpoint = MICROS_ENDPOINT_NONE;
-    record->spawn.prepared_endpoint = MICROS_ENDPOINT_NONE;
+    record->endpoint = ENDPOINT_NONE;
+    record->spawn.prepared_endpoint = ENDPOINT_NONE;
 }
 
 struct pm_process_handle pm_common_record_handle(
@@ -254,8 +254,8 @@ enum pm_model_error pm_table_initialize(
     pm_common_zero_bytes(table, sizeof(*table));
     table->initialization_magic = PM_INITIALIZATION_MAGIC;
     for (index = 0; index < PM_PROCESS_CAPACITY; ++index) {
-        table->records[index].endpoint = MICROS_ENDPOINT_NONE;
-        table->records[index].spawn.prepared_endpoint = MICROS_ENDPOINT_NONE;
+        table->records[index].endpoint = ENDPOINT_NONE;
+        table->records[index].spawn.prepared_endpoint = ENDPOINT_NONE;
     }
     pm_container_table_init(table);
     return PM_MODEL_OK;
@@ -263,7 +263,7 @@ enum pm_model_error pm_table_initialize(
 
 enum pm_model_error pm_enable_runtime(
     struct pm_table *table,
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 )
 {
     enum pm_model_error error;
@@ -279,8 +279,8 @@ enum pm_model_error pm_enable_runtime(
         return PM_MODEL_ERROR_STATE;
     }
     if (
-        message->source != MICROS_ENDPOINT_NONE
-        || message->type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        message->source != ENDPOINT_NONE
+        || message->type != IPC_TYPE_KERNEL_NOTIFICATION
         || message->reply_token != 0
         || pm_common_read_u64_le(&message->payload[0])
             != KERNEL_EVENT_BOOTSTRAP_SEALED
@@ -313,7 +313,7 @@ enum pm_model_error pm_process_resolve(
 
 bool pm_common_find_running_by_endpoint_fast(
     const struct pm_table *table,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct pm_process_handle *process,
     uint64_t *pid
 )
@@ -341,7 +341,7 @@ bool pm_common_find_running_by_endpoint_fast(
 
 enum pm_model_error pm_core_find_running_by_endpoint_prevalidated(
     const struct pm_table *table,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct pm_process_handle *process,
     uint64_t *pid
 )
@@ -386,7 +386,7 @@ enum pm_model_error pm_core_find_running_by_endpoint_prevalidated(
 
 enum pm_model_error pm_find_running_by_endpoint(
     const struct pm_table *table,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct pm_process_handle *process,
     uint64_t *pid
 )

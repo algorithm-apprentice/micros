@@ -9,8 +9,8 @@
 #include "micros/syscall_abi.h"
 #include "micros/thread_control.h"
 
-struct micros_thread_control_request {
-    enum micros_thread_control_command command;
+struct thread_control_request {
+    enum thread_control_command command;
     uint64_t entry_pc;
     uint64_t stack_top;
     uint64_t arg0;
@@ -45,12 +45,12 @@ struct futex_waiter {
 struct micros_futex_table {
     uint64_t next_sequence;
     size_t active_count;
-    struct futex_waiter waiters[MICROS_THREAD_CAPACITY];
+    struct futex_waiter waiters[THREAD_CAPACITY];
 };
 
-enum micros_syscall_abi_result micros_thread_control_decode(
-    const struct micros_syscall_arguments *arguments,
-    struct micros_thread_control_request *request_out
+enum syscall_abi_result thread_control_decode(
+    const struct syscall_arguments *arguments,
+    struct thread_control_request *request_out
 );
 
 void futex_table_init(struct micros_futex_table *table);
@@ -104,7 +104,7 @@ size_t futex_expire_timeouts(
     size_t expired_capacity
 );
 
-bool micros_process_collect_live_threads(
+bool process_collect_live_threads(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     struct micros_thread_handle *threads_out,
@@ -112,20 +112,20 @@ bool micros_process_collect_live_threads(
     size_t *count_out
 );
 
-bool micros_process_find_first_live_thread(
+bool process_find_first_live_thread(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     struct micros_thread_handle *thread_out
 );
 
-bool micros_process_find_ipc_reply_thread(
+bool process_find_ipc_reply_thread(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     uint32_t callee_endpoint,
     struct micros_thread_handle *thread_out
 );
 
-bool micros_process_find_ipc_reply_thread_by_type(
+bool process_find_ipc_reply_thread_by_type(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     uint32_t callee_endpoint,

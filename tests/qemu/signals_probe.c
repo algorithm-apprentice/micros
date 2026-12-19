@@ -30,7 +30,7 @@ static bool write_line(const char *text)
         && ignored == VFS_RESULT_OK;
 }
 
-static void handle_usr1(uint32_t signo, struct micros_signal_frame *frame)
+static void handle_usr1(uint32_t signo, struct signal_frame *frame)
 {
     (void)frame;
     if (signo != MICROS_SIGUSR1) {
@@ -51,7 +51,7 @@ static void handle_usr1(uint32_t signo, struct micros_signal_frame *frame)
     }
 }
 
-static void handle_usr2(uint32_t signo, struct micros_signal_frame *frame)
+static void handle_usr2(uint32_t signo, struct signal_frame *frame)
 {
     (void)frame;
     if (signo != MICROS_SIGUSR2) {
@@ -61,7 +61,7 @@ static void handle_usr2(uint32_t signo, struct micros_signal_frame *frame)
     nested_order = nested_order * 10U + 2U;
 }
 
-static void handle_chld(uint32_t signo, struct micros_signal_frame *frame)
+static void handle_chld(uint32_t signo, struct signal_frame *frame)
 {
     (void)frame;
     if (signo == MICROS_SIGCHLD) {
@@ -69,7 +69,7 @@ static void handle_chld(uint32_t signo, struct micros_signal_frame *frame)
     }
 }
 
-static void handle_sigill(uint32_t signo, struct micros_signal_frame *frame)
+static void handle_sigill(uint32_t signo, struct signal_frame *frame)
 {
     if (signo == MICROS_SIGILL && frame != NULL) {
         caught_sigill = 1;
@@ -78,7 +78,7 @@ static void handle_sigill(uint32_t signo, struct micros_signal_frame *frame)
     }
 }
 
-static void handle_sigsegv(uint32_t signo, struct micros_signal_frame *frame)
+static void handle_sigsegv(uint32_t signo, struct signal_frame *frame)
 {
     struct micros_application_vm_result vm_res;
 
@@ -143,7 +143,7 @@ static bool check_basic_masks_nested_and_suspend(void)
         ) != MICROS_APPLICATION_CLIENT_OK
         || sa.result != PM_RESULT_OK
         || micros_application_sigprocmask(
-            MICROS_SIG_BLOCK, MICROS_SIGNAL_BIT(MICROS_SIGUSR2), &sm
+            MICROS_SIG_BLOCK, SIGNAL_BIT(MICROS_SIGUSR2), &sm
         ) != MICROS_APPLICATION_CLIENT_OK
         || sm.result != PM_RESULT_OK
         || sm.old_mask != 0
@@ -152,9 +152,9 @@ static bool check_basic_masks_nested_and_suspend(void)
         || usr2_count != 0
         || micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &sm) != MICROS_APPLICATION_CLIENT_OK
         || sm.result != PM_RESULT_OK
-        || (sm.pending_mask & MICROS_SIGNAL_BIT(MICROS_SIGUSR2)) == 0
+        || (sm.pending_mask & SIGNAL_BIT(MICROS_SIGUSR2)) == 0
         || micros_application_sigprocmask(
-            MICROS_SIG_UNBLOCK, MICROS_SIGNAL_BIT(MICROS_SIGUSR2), &sm
+            MICROS_SIG_UNBLOCK, SIGNAL_BIT(MICROS_SIGUSR2), &sm
         ) != MICROS_APPLICATION_CLIENT_OK
         || sm.result != PM_RESULT_OK
         || usr2_count != 1
@@ -186,7 +186,7 @@ static bool check_basic_masks_nested_and_suspend(void)
     usr1_count = 0;
     if (
         micros_application_sigprocmask(
-            MICROS_SIG_BLOCK, MICROS_SIGNAL_BIT(MICROS_SIGUSR1), &sm
+            MICROS_SIG_BLOCK, SIGNAL_BIT(MICROS_SIGUSR1), &sm
         ) != MICROS_APPLICATION_CLIENT_OK
         || sm.result != PM_RESULT_OK
         || micros_application_fork(&pm) != MICROS_APPLICATION_CLIENT_OK
@@ -214,7 +214,7 @@ static bool check_basic_masks_nested_and_suspend(void)
             || micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &sm)
                 != MICROS_APPLICATION_CLIENT_OK
             || sm.result != PM_RESULT_OK
-            || sm.old_mask != MICROS_SIGNAL_BIT(MICROS_SIGUSR1)
+            || sm.old_mask != SIGNAL_BIT(MICROS_SIGUSR1)
             || micros_application_sigprocmask(
                 MICROS_SIG_SETMASK, 0, &sm
             ) != MICROS_APPLICATION_CLIENT_OK
@@ -560,7 +560,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
      * exec resets caught handlers cleanly. */
     if (
         micros_application_sigprocmask(
-            MICROS_SIG_BLOCK, MICROS_SIGNAL_BIT(MICROS_SIGUSR2), &sm
+            MICROS_SIG_BLOCK, SIGNAL_BIT(MICROS_SIGUSR2), &sm
         ) != MICROS_APPLICATION_CLIENT_OK
         || sm.result != PM_RESULT_OK
         || micros_application_kill(0, MICROS_SIGUSR2, &pm) != MICROS_APPLICATION_CLIENT_OK
@@ -578,7 +578,7 @@ static bool check_fork_exec_and_hardware_fault_signals(void)
             micros_application_sigprocmask(MICROS_SIG_QUERY, 0, &sm)
                 != MICROS_APPLICATION_CLIENT_OK
             || sm.result != PM_RESULT_OK
-            || sm.old_mask != MICROS_SIGNAL_BIT(MICROS_SIGUSR2)
+            || sm.old_mask != SIGNAL_BIT(MICROS_SIGUSR2)
             || sm.pending_mask != 0
             || micros_application_sigaction(
                 MICROS_SIGUSR1, 0, NULL, 0, PM_SIGACTION_QUERY_ONLY, &sa

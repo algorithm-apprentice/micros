@@ -5,27 +5,27 @@
 
 static uint8_t file_page[VM_FILE_PAGE_SIZE];
 
-static size_t file_application_slot(micros_endpoint_t application)
+static size_t file_application_slot(endpoint_t application)
 {
-    return application & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1);
+    return application & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1);
 }
 
 static micros_runtime_result_t file_page_syscall(enum vm_file_operation operation,
-    micros_endpoint_t application, uint64_t physical, uintptr_t source)
+    endpoint_t application, uint64_t physical, uintptr_t source)
 {
     return micros_runtime_raw_syscall(operation, application, physical, source, 0, 0, 0,
-        MICROS_SYSCALL_ABI_VM_FILE);
+        SYSCALL_ABI_VM_FILE);
 }
 
-static bool file_record_matches_application(const struct micros_vm_state *state, micros_endpoint_t application)
+static bool file_record_matches_application(const struct micros_vm_state *state, endpoint_t application)
 {
     const struct vm_mapping_record *mapping = &state->mapping_records[file_application_slot(application)];
 
     return mapping->phase == VM_MAPPING_RECORD_ACTIVE
-        && mapping->process_generation == application >> MICROS_ENDPOINT_SLOT_BITS;
+        && mapping->process_generation == application >> ENDPOINT_SLOT_BITS;
 }
 
-static enum vm_file_result prepare_file(void *opaque, micros_endpoint_t application)
+static enum vm_file_result prepare_file(void *opaque, endpoint_t application)
 {
     const struct micros_vm_service *service = opaque;
     const struct micros_vm_state *state = service->state;
@@ -38,7 +38,7 @@ static enum vm_file_result prepare_file(void *opaque, micros_endpoint_t applicat
         ? VM_FILE_NO_SPACE : VM_FILE_OK;
 }
 
-static enum vm_file_result install_file(void *opaque, micros_endpoint_t application, micros_grant_t grant)
+static enum vm_file_result install_file(void *opaque, endpoint_t application, grant_t grant)
 {
     struct micros_vm_service *service = opaque;
     struct micros_vm_state *state = service->state;
@@ -58,7 +58,7 @@ static enum vm_file_result install_file(void *opaque, micros_endpoint_t applicat
     }
     status = micros_runtime_grant_copy_from(service->bindings.vfs, grant, 0,
         (uintptr_t)file_page, sizeof(file_page));
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         vm_core_zero_bytes(file_page, sizeof(file_page));
         return VM_FILE_IO;
     }
@@ -73,16 +73,16 @@ static enum vm_file_result install_file(void *opaque, micros_endpoint_t applicat
     status = file_page_syscall(VM_FILE_INSTALL_PAGE, application, physical,
         (uintptr_t)file_page);
     vm_core_zero_bytes(file_page, sizeof(file_page));
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         vm_core_release_frame_prevalidated(state, frame);
-        return status == MICROS_SYSCALL_ABI_CAPACITY ? VM_FILE_NO_SPACE : VM_FILE_STATE;
+        return status == SYSCALL_ABI_CAPACITY ? VM_FILE_NO_SPACE : VM_FILE_STATE;
     }
     state->file_pages[slot] = physical;
     state->boot_info->frame_states[frame] = VM_LOCAL_FRAME_PROCESS_WIRED;
     return VM_FILE_OK;
 }
 
-static enum vm_file_result unmap_file(void *opaque, micros_endpoint_t application, bool exiting)
+static enum vm_file_result unmap_file(void *opaque, endpoint_t application, bool exiting)
 {
     struct micros_vm_service *service = opaque;
     struct micros_vm_state *state = service->state;
@@ -106,10 +106,10 @@ static enum vm_file_result unmap_file(void *opaque, micros_endpoint_t applicatio
     }
     status = file_page_syscall(exiting ? VM_FILE_RELEASE_EXIT_PAGE : VM_FILE_REMOVE_PAGE,
         application, physical, 0);
-    if (status == MICROS_SYSCALL_ABI_STATE) {
+    if (status == SYSCALL_ABI_STATE) {
         return VM_FILE_STATE;
     }
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         __builtin_trap();
     }
     if (physical != 0) {
@@ -121,7 +121,7 @@ static enum vm_file_result unmap_file(void *opaque, micros_endpoint_t applicatio
 
 bool vm_file_serve(
     struct micros_vm_service *service, struct vm_file_pending *pending,
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 )
 {
     const struct vm_file_backend backend = {
@@ -129,7 +129,7 @@ bool vm_file_serve(
     };
     struct vm_file_request request = {0};
     enum vm_file_result result = VM_FILE_MALFORMED;
-    struct micros_ipc_message reply;
+    struct ipc_message reply;
     bool notify = false;
 
     if (message->reply_token == 0) {
@@ -140,8 +140,8 @@ bool vm_file_serve(
                                       &backend, service, &notify);
     }
     vm_file_encode_result(&reply, request.command, request.serial, result);
-    if (micros_runtime_reply(message->reply_token, &reply) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_reply(message->reply_token, &reply) != SYSCALL_ABI_OK) {
         return false;
     }
-    return !notify || micros_runtime_notify(service->bindings.vfs, VM_FILE_NOTIFY_VFS) == MICROS_SYSCALL_ABI_OK;
+    return !notify || micros_runtime_notify(service->bindings.vfs, VM_FILE_NOTIFY_VFS) == SYSCALL_ABI_OK;
 }

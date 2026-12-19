@@ -5,8 +5,8 @@
 #include "micros/bootstrap_control.h"
 
 struct endpoint_source_only_case {
-    micros_endpoint_t endpoints[2];
-    const struct micros_endpoint_record *record;
+    endpoint_t endpoints[2];
+    const struct endpoint_record *record;
     struct micros_thread *receiver;
     size_t index;
 };
@@ -19,8 +19,8 @@ static bool endpoint_test_source_only_prepare_acknowledgment(
     EXPECT_TRUE(endpoint_test_setup_lifecycle_fixture(fixture));
     for (work->index = 0; work->index < 2; ++work->index) {
         EXPECT_ERROR(
-            MICROS_ENDPOINT_OK,
-            micros_endpoint_reserve(
+            ENDPOINT_OK,
+            endpoint_reserve(
                 &fixture->registry,
                 &fixture->objects,
                 fixture->processes[work->index],
@@ -28,8 +28,8 @@ static bool endpoint_test_source_only_prepare_acknowledgment(
             )
         );
         EXPECT_ERROR(
-            MICROS_ENDPOINT_OK,
-            micros_endpoint_install_profile(
+            ENDPOINT_OK,
+            endpoint_install_profile(
                 &fixture->registry,
                 &fixture->objects,
                 fixture->processes[work->index],
@@ -37,8 +37,8 @@ static bool endpoint_test_source_only_prepare_acknowledgment(
             )
         );
         EXPECT_ERROR(
-            MICROS_ENDPOINT_OK,
-            micros_endpoint_activate(
+            ENDPOINT_OK,
+            endpoint_activate(
                 &fixture->registry,
                 &fixture->objects,
                 work->endpoints[work->index]
@@ -50,7 +50,7 @@ static bool endpoint_test_source_only_prepare_acknowledgment(
     work->receiver->ipc_delivery_pending = true;
     work->receiver->ipc_inbound_message.source = work->endpoints[0];
     work->receiver->ipc_inbound_message.type =
-        MICROS_BOOTSTRAP_MESSAGE_READY_ACK;
+        BOOTSTRAP_MESSAGE_READY_ACK;
     endpoint_test_write_u32_le(
         &work->receiver->ipc_inbound_message.payload[0],
         MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -76,33 +76,33 @@ static bool endpoint_test_source_only_seal_and_validate_source(
 )
 {
     EXPECT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_seal_source_only(
+        ENDPOINT_OK,
+        endpoint_seal_source_only(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[0]
         )
     );
     EXPECT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_registry_validate_objects(
+        ENDPOINT_OK,
+        endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
         )
     );
     work->receiver->ipc_inbound_message.type = UINT32_C(60);
     EXPECT_ERROR(
-        MICROS_ENDPOINT_ERROR_INVARIANT,
-        micros_endpoint_registry_validate_objects(
+        ENDPOINT_ERROR_INVARIANT,
+        endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
         )
     );
     work->receiver->ipc_inbound_message.type =
-        MICROS_BOOTSTRAP_MESSAGE_READY_ACK;
+        BOOTSTRAP_MESSAGE_READY_ACK;
     EXPECT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_registry_validate_objects(
+        ENDPOINT_OK,
+        endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
         )
@@ -116,19 +116,19 @@ static bool endpoint_test_source_only_reject_new_authority(
 )
 {
     EXPECT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_resolve_internal(
+        ENDPOINT_OK,
+        endpoint_resolve_internal(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[0],
             &work->record
         )
     );
-    EXPECT_TRUE(work->record->state == MICROS_ENDPOINT_STATE_SOURCE_ONLY);
-    work->record = (const struct micros_endpoint_record *)(uintptr_t)1;
+    EXPECT_TRUE(work->record->state == ENDPOINT_STATE_SOURCE_ONLY);
+    work->record = (const struct endpoint_record *)(uintptr_t)1;
     EXPECT_ERROR(
-        MICROS_ENDPOINT_ERROR_CLOSING,
-        micros_endpoint_resolve_active(
+        ENDPOINT_ERROR_CLOSING,
+        endpoint_resolve_active(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[0],
@@ -136,11 +136,11 @@ static bool endpoint_test_source_only_reject_new_authority(
         )
     );
     EXPECT_TRUE(
-        work->record == (const struct micros_endpoint_record *)(uintptr_t)1
+        work->record == (const struct endpoint_record *)(uintptr_t)1
     );
     EXPECT_ERROR(
-        MICROS_ENDPOINT_ERROR_CLOSING,
-        micros_endpoint_authorize_target(
+        ENDPOINT_ERROR_CLOSING,
+        endpoint_authorize_target(
             &fixture->registry,
             &fixture->objects,
             work->endpoints[1],
@@ -149,7 +149,7 @@ static bool endpoint_test_source_only_reject_new_authority(
         )
     );
     EXPECT_ERROR(
-        MICROS_ENDPOINT_ERROR_STATE,
+        ENDPOINT_ERROR_STATE,
         micros_endpoint_close(
             &fixture->registry,
             &fixture->objects,
@@ -172,7 +172,7 @@ static bool endpoint_test_source_only_drain_and_close(
         sizeof(work->receiver->ipc_inbound_message)
     );
     EXPECT_ERROR(
-        MICROS_ENDPOINT_OK,
+        ENDPOINT_OK,
         micros_endpoint_close(
             &fixture->registry,
             &fixture->objects,

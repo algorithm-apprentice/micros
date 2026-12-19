@@ -21,8 +21,8 @@ union vm_handoff_decoded_request {
     struct vm_fork_clone_request fork_clone;
 };
 
-static enum micros_syscall_abi_result decode_vm_handoff_request(
-    const struct micros_syscall_arguments *arguments,
+static enum syscall_abi_result decode_vm_handoff_request(
+    const struct syscall_arguments *arguments,
     union vm_handoff_decoded_request *request
 )
 {
@@ -30,9 +30,9 @@ static enum micros_syscall_abi_result decode_vm_handoff_request(
 
     if (
         vm_handoff_decode_command(arguments, &command)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     switch (command) {
     case VM_HANDOFF_READY:
@@ -88,75 +88,75 @@ static enum micros_syscall_abi_result decode_vm_handoff_request(
             &request->fork_clone
         );
     default:
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
 }
 
 bool syscall_decode_controls(
     struct micros_trap_frame *frame,
-    const struct micros_syscall_arguments *arguments
+    const struct syscall_arguments *arguments
 )
 {
-    struct micros_bootstrap_control_request bootstrap_request;
+    struct bootstrap_control_request bootstrap_request;
     union vm_handoff_decoded_request vm_handoff_request;
     struct micros_pm_control_request pm_control_request;
     struct micros_tty_control_request tty_control_request;
     struct micros_sched_control_request sched_control_request;
 
     if (
-        arguments->a7 == MICROS_SYSCALL_ABI_BOOTSTRAP_CONTROL
-        && micros_bootstrap_control_decode(
+        arguments->a7 == SYSCALL_ABI_BOOTSTRAP_CONTROL
+        && bootstrap_control_decode(
             arguments,
             &bootstrap_request
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         frame->a0 =
-            (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
+            (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
         return false;
     }
-    if (arguments->a7 == MICROS_SYSCALL_ABI_VM_HANDOFF) {
+    if (arguments->a7 == SYSCALL_ABI_VM_HANDOFF) {
         if (
             decode_vm_handoff_request(
                 arguments,
                 &vm_handoff_request
-            ) != MICROS_SYSCALL_ABI_OK
+            ) != SYSCALL_ABI_OK
         ) {
             frame->a0 =
-                (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
+                (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
             return false;
         }
     }
     if (
-        arguments->a7 == MICROS_SYSCALL_ABI_PM_CONTROL
+        arguments->a7 == SYSCALL_ABI_PM_CONTROL
         && pm_control_decode(
             arguments,
             &pm_control_request
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         frame->a0 =
-            (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
+            (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
         return false;
     }
     if (
-        arguments->a7 == MICROS_SYSCALL_ABI_TTY_CONTROL
+        arguments->a7 == SYSCALL_ABI_TTY_CONTROL
         && tty_control_decode(
             arguments,
             &tty_control_request
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         frame->a0 =
-            (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
+            (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
         return false;
     }
     if (
-        arguments->a7 == MICROS_SYSCALL_ABI_SCHED_CONTROL
+        arguments->a7 == SYSCALL_ABI_SCHED_CONTROL
         && sched_control_decode(
             arguments,
             &sched_control_request
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         frame->a0 =
-            (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
+            (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
         return false;
     }
     return true;

@@ -179,7 +179,7 @@ size_t vfs_vnode_user_count(
 
 bool vfs_find_process(
     const struct micros_vfs_state *state,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     size_t *process_slot
 )
 {
@@ -545,11 +545,11 @@ enum micros_vfs_result vfs_resolve_descriptor(
 enum vfs_core_error vfs_create_backend_grant(
     struct micros_vfs_state *state,
     const struct micros_vfs_io *io,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint8_t *local,
     size_t length,
     uint32_t permission,
-    micros_grant_t *grant,
+    grant_t *grant,
     enum micros_vfs_result *result
 )
 {
@@ -588,7 +588,7 @@ enum vfs_core_error vfs_create_backend_grant(
     }
     if (
         grant_result != VFS_BACKEND_GRANT_OK
-        || *grant == MICROS_GRANT_NONE
+        || *grant == GRANT_NONE
     ) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -598,13 +598,13 @@ enum vfs_core_error vfs_create_backend_grant(
 
 enum vfs_core_error vfs_revoke_backend_grant(
     const struct micros_vfs_io *io,
-    micros_grant_t grant
+    grant_t grant
 )
 {
     if (
         io == NULL
         || io->backend_grant_revoke == NULL
-        || grant == MICROS_GRANT_NONE
+        || grant == GRANT_NONE
         || io->backend_grant_revoke(
             io->context,
             grant

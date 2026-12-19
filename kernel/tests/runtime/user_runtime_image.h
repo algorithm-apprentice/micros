@@ -5,10 +5,10 @@
 #include <stdint.h>
 
 enum {
-    MICROS_USER_RUNTIME_IMAGE_SEGMENT_COUNT = 3,
+    USER_RUNTIME_IMAGE_SEGMENT_COUNT = 3,
 };
 
-struct micros_user_runtime_image_segment {
+struct user_runtime_image_segment {
     uint64_t virtual_address;
     uint64_t file_size;
     uint64_t memory_size;
@@ -19,8 +19,8 @@ struct micros_user_runtime_image_segment {
 struct micros_user_runtime_image {
     uint64_t entry;
     size_t segment_count;
-    struct micros_user_runtime_image_segment
-        segments[MICROS_USER_RUNTIME_IMAGE_SEGMENT_COUNT];
+    struct user_runtime_image_segment
+        segments[USER_RUNTIME_IMAGE_SEGMENT_COUNT];
     uint64_t config_address;
     uint64_t rodata_address;
     uint64_t rodata_fault_address;

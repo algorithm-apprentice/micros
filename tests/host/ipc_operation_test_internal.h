@@ -22,7 +22,7 @@ struct ipc_operation_test_context {
     struct micros_process_handle processes[OPERATION_PROCESS_COUNT];
     struct micros_thread_handle primary_threads[OPERATION_PROCESS_COUNT];
     struct micros_thread_handle destination_extra_thread;
-    micros_endpoint_t endpoints[OPERATION_PROCESS_COUNT];
+    endpoint_t endpoints[OPERATION_PROCESS_COUNT];
     struct micros_hart_handle hart;
 };
 
@@ -57,20 +57,20 @@ struct ipc_operation_test_context {
     } while (false)
 
 struct ipc_operation_test_context *ipc_operation_test_context_get(void);
-bool micros_ipc_operation_test_run(void);
+bool ipc_operation_test_run(void);
 bool ipc_operation_test_thread_handles_equal(
     struct micros_thread_handle left,
     struct micros_thread_handle right
 );
-struct micros_ipc_message ipc_operation_test_message_pattern(
+struct ipc_message ipc_operation_test_message_pattern(
     uint32_t source,
     uint32_t type,
     uint64_t reply_token,
     uint8_t payload_seed
 );
-struct micros_ipc_message ipc_operation_test_canonical_message(
-    const struct micros_ipc_message *message,
-    micros_endpoint_t source
+struct ipc_message ipc_operation_test_canonical_message(
+    const struct ipc_message *message,
+    endpoint_t source
 );
 bool ipc_operation_test_setup_operation_fixture(struct ipc_operation_test_context *context);
 bool ipc_operation_test_prepare_destination_extra_thread(struct ipc_operation_test_context *context);
@@ -78,14 +78,14 @@ bool ipc_operation_test_expect_send_failure_unchanged(
     struct ipc_operation_test_context *context,
     enum micros_ipc_error expected,
     struct micros_thread_handle sender,
-    micros_endpoint_t destination,
-    const struct micros_ipc_message *message
+    endpoint_t destination,
+    const struct ipc_message *message
 );
 bool ipc_operation_test_expect_receive_failure_unchanged(
     struct ipc_operation_test_context *context,
     enum micros_ipc_error expected,
     struct micros_thread_handle receiver,
-    micros_endpoint_t source,
+    endpoint_t source,
     uintptr_t receive_buffer
 );
 bool ipc_operation_test_make_current_held(

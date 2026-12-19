@@ -24,9 +24,9 @@
         } \
     } while (false)
 
-static micros_endpoint_t make_endpoint(uint16_t slot, uint32_t generation)
+static endpoint_t make_endpoint(uint16_t slot, uint32_t generation)
 {
-    return (generation << MICROS_ENDPOINT_SLOT_BITS) | (uint32_t)slot;
+    return (generation << ENDPOINT_SLOT_BITS) | (uint32_t)slot;
 }
 
 static uint32_t read_u32(const uint8_t *bytes)
@@ -59,7 +59,7 @@ static void write_u64(uint8_t *bytes, uint64_t value)
 
 struct fake_grant {
     bool active;
-    micros_endpoint_t grantor;
+    endpoint_t grantor;
     uint32_t permissions;
     uint8_t data[DS_VALUE_SIZE_MAX];
     size_t length;
@@ -67,7 +67,7 @@ struct fake_grant {
 
 struct fake_io {
     struct fake_grant grants[8];
-    micros_endpoint_t notified[64];
+    endpoint_t notified[64];
     size_t notify_count;
     bool reject_notify;
     bool fail_next_copy;
@@ -76,8 +76,8 @@ struct fake_io {
 static enum ds_io_result fake_copy(
     void *context,
     enum ds_copy_direction direction,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     uint8_t *local,
     size_t length
 )
@@ -85,8 +85,8 @@ static enum ds_io_result fake_copy(
     struct fake_io *io = context;
     struct fake_grant *slot;
     uint32_t needed = direction == DS_COPY_FROM_CALLER
-        ? MICROS_GRANT_PERMISSION_READ
-        : MICROS_GRANT_PERMISSION_WRITE;
+        ? GRANT_PERMISSION_READ
+        : GRANT_PERMISSION_WRITE;
 
     if (io->fail_next_copy) {
         io->fail_next_copy = false;
@@ -114,7 +114,7 @@ static enum ds_io_result fake_copy(
 
 static enum ds_io_result fake_notify(
     void *context,
-    micros_endpoint_t target
+    endpoint_t target
 )
 {
     struct fake_io *io = context;
@@ -128,10 +128,10 @@ static enum ds_io_result fake_notify(
     return DS_IO_OK;
 }
 
-static micros_grant_t set_grant(
+static grant_t set_grant(
     struct fake_io *io,
     size_t index,
-    micros_endpoint_t grantor,
+    endpoint_t grantor,
     uint32_t permissions,
     const void *data,
     size_t length
@@ -147,10 +147,10 @@ static micros_grant_t set_grant(
     if (data != NULL && length != 0) {
         memcpy(slot->data, data, length);
     }
-    return (micros_grant_t)(index + 1);
+    return (grant_t)(index + 1);
 }
 
-static enum ds_result reply_result(const struct micros_ipc_message *reply)
+static enum ds_result reply_result(const struct ipc_message *reply)
 {
     return (enum ds_result)(int32_t)read_u32(&reply->payload[8]);
 }
@@ -158,35 +158,35 @@ static enum ds_result reply_result(const struct micros_ipc_message *reply)
 static bool call_publish(
     struct micros_ds_state *state,
     struct fake_io *fio,
-    micros_endpoint_t caller,
+    endpoint_t caller,
     const char *key,
     uint32_t type,
     uint32_t flags,
-    micros_endpoint_t target_owner,
+    endpoint_t target_owner,
     uint64_t scalar_value,
     const void *mem_value,
     size_t mem_length,
-    struct micros_ipc_message *reply
+    struct ipc_message *reply
 )
 {
     struct micros_ds_io io = {fio, fake_copy, fake_notify};
-    struct micros_ipc_message req;
-    micros_grant_t kg = set_grant(
+    struct ipc_message req;
+    grant_t kg = set_grant(
         fio,
         0,
         caller,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         key,
         strlen(key)
     );
-    micros_grant_t vg = MICROS_GRANT_NONE;
+    grant_t vg = GRANT_NONE;
 
     if (type == DS_TYPE_MEM && mem_value != NULL) {
         vg = set_grant(
             fio,
             1,
             caller,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             mem_value,
             mem_length
         );
@@ -211,30 +211,30 @@ static bool call_publish(
 static bool call_retrieve(
     struct micros_ds_state *state,
     struct fake_io *fio,
-    micros_endpoint_t caller,
+    endpoint_t caller,
     const char *key,
     size_t value_capacity,
-    struct micros_ipc_message *reply
+    struct ipc_message *reply
 )
 {
     struct micros_ds_io io = {fio, fake_copy, fake_notify};
-    struct micros_ipc_message req;
-    micros_grant_t kg = set_grant(
+    struct ipc_message req;
+    grant_t kg = set_grant(
         fio,
         0,
         caller,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         key,
         strlen(key)
     );
-    micros_grant_t vg = MICROS_GRANT_NONE;
+    grant_t vg = GRANT_NONE;
 
     if (value_capacity != 0) {
         vg = set_grant(
             fio,
             1,
             caller,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             NULL,
             value_capacity
         );
@@ -255,19 +255,19 @@ static bool call_retrieve(
 static bool call_unpublish(
     struct micros_ds_state *state,
     struct fake_io *fio,
-    micros_endpoint_t caller,
+    endpoint_t caller,
     const char *key,
     uint32_t flags,
-    struct micros_ipc_message *reply
+    struct ipc_message *reply
 )
 {
     struct micros_ds_io io = {fio, fake_copy, fake_notify};
-    struct micros_ipc_message req;
-    micros_grant_t kg = set_grant(
+    struct ipc_message req;
+    grant_t kg = set_grant(
         fio,
         0,
         caller,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         key,
         strlen(key)
     );
@@ -287,19 +287,19 @@ static bool call_unpublish(
 static bool call_subscribe(
     struct micros_ds_state *state,
     struct fake_io *fio,
-    micros_endpoint_t caller,
+    endpoint_t caller,
     const char *pattern,
     uint32_t flags,
-    struct micros_ipc_message *reply
+    struct ipc_message *reply
 )
 {
     struct micros_ds_io io = {fio, fake_copy, fake_notify};
-    struct micros_ipc_message req;
-    micros_grant_t pg = set_grant(
+    struct ipc_message req;
+    grant_t pg = set_grant(
         fio,
         0,
         caller,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         pattern,
         strlen(pattern)
     );
@@ -319,13 +319,13 @@ static bool call_subscribe(
 static bool call_unsubscribe(
     struct micros_ds_state *state,
     struct fake_io *fio,
-    micros_endpoint_t caller,
+    endpoint_t caller,
     uint32_t sub_id,
-    struct micros_ipc_message *reply
+    struct ipc_message *reply
 )
 {
     struct micros_ds_io io = {fio, fake_copy, fake_notify};
-    struct micros_ipc_message req;
+    struct ipc_message req;
 
     memset(&req, 0, sizeof(req));
     req.source = caller;
@@ -340,18 +340,18 @@ static bool call_unsubscribe(
 static bool call_check(
     struct micros_ds_state *state,
     struct fake_io *fio,
-    micros_endpoint_t caller,
+    endpoint_t caller,
     size_t key_capacity,
-    struct micros_ipc_message *reply
+    struct ipc_message *reply
 )
 {
     struct micros_ds_io io = {fio, fake_copy, fake_notify};
-    struct micros_ipc_message req;
-    micros_grant_t kg = set_grant(
+    struct ipc_message req;
+    grant_t kg = set_grant(
         fio,
         0,
         caller,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         NULL,
         key_capacity
     );
@@ -370,13 +370,13 @@ static bool call_check(
 static bool call_purge(
     struct micros_ds_state *state,
     struct fake_io *fio,
-    micros_endpoint_t caller,
-    micros_endpoint_t target_owner,
-    struct micros_ipc_message *reply
+    endpoint_t caller,
+    endpoint_t target_owner,
+    struct ipc_message *reply
 )
 {
     struct micros_ds_io io = {fio, fake_copy, fake_notify};
-    struct micros_ipc_message req;
+    struct ipc_message req;
 
     memset(&req, 0, sizeof(req));
     req.source = caller;
@@ -393,13 +393,13 @@ static struct fake_io test_io;
 
 static bool test_types_ownership_and_replace(void)
 {
-    micros_endpoint_t ds_ep = make_endpoint(6, 1);
-    micros_endpoint_t ctrl = make_endpoint(2, 1);
-    micros_endpoint_t peer_a = make_endpoint(7, 1);
-    micros_endpoint_t peer_b = make_endpoint(8, 1);
-    micros_endpoint_t worker_v1 = make_endpoint(9, 1);
-    micros_endpoint_t worker_v2 = make_endpoint(9, 2);
-    struct micros_ipc_message reply;
+    endpoint_t ds_ep = make_endpoint(6, 1);
+    endpoint_t ctrl = make_endpoint(2, 1);
+    endpoint_t peer_a = make_endpoint(7, 1);
+    endpoint_t peer_b = make_endpoint(8, 1);
+    endpoint_t worker_v1 = make_endpoint(9, 1);
+    endpoint_t worker_v2 = make_endpoint(9, 2);
+    struct ipc_message reply;
     const char *blob = "ramfs-meta-v1";
 
     memset(&test_io, 0, sizeof(test_io));
@@ -421,7 +421,7 @@ static bool test_types_ownership_and_replace(void)
             "service.worker",
             DS_TYPE_ENDPOINT,
             DS_FLAG_PUBLIC,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             worker_v1,
             NULL,
             0,
@@ -439,7 +439,7 @@ static bool test_types_ownership_and_replace(void)
             "service.worker",
             DS_TYPE_ENDPOINT,
             DS_FLAG_PUBLIC,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             worker_v1,
             NULL,
             0,
@@ -455,7 +455,7 @@ static bool test_types_ownership_and_replace(void)
             "service.worker",
             DS_TYPE_ENDPOINT,
             DS_FLAG_PUBLIC | DS_FLAG_OVERWRITE,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             worker_v2,
             NULL,
             0,
@@ -487,7 +487,7 @@ static bool test_types_ownership_and_replace(void)
             "service.meta",
             DS_TYPE_MEM,
             DS_FLAG_PUBLIC,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             0,
             blob,
             strlen(blob),
@@ -521,7 +521,7 @@ static bool test_types_ownership_and_replace(void)
             "private.secret",
             DS_TYPE_U64,
             0,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             UINT64_C(0x1122334455667788),
             NULL,
             0,
@@ -570,7 +570,7 @@ static bool test_types_ownership_and_replace(void)
             "service.worker",
             DS_TYPE_ENDPOINT,
             DS_FLAG_PUBLIC | DS_FLAG_OVERWRITE,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             worker_v1,
             NULL,
             0,
@@ -588,12 +588,12 @@ static bool test_types_ownership_and_replace(void)
 
 static bool test_subscriptions_coalescing_overflow_and_purge(void)
 {
-    micros_endpoint_t ds_ep = make_endpoint(6, 1);
-    micros_endpoint_t ctrl = make_endpoint(2, 1);
-    micros_endpoint_t pub_g1 = make_endpoint(7, 1);
-    micros_endpoint_t pub_g2 = make_endpoint(7, 2);
-    micros_endpoint_t sub = make_endpoint(8, 1);
-    struct micros_ipc_message reply;
+    endpoint_t ds_ep = make_endpoint(6, 1);
+    endpoint_t ctrl = make_endpoint(2, 1);
+    endpoint_t pub_g1 = make_endpoint(7, 1);
+    endpoint_t pub_g2 = make_endpoint(7, 2);
+    endpoint_t sub = make_endpoint(8, 1);
+    struct ipc_message reply;
     uint32_t sub_id;
     size_t i;
 
@@ -611,7 +611,7 @@ static bool test_subscriptions_coalescing_overflow_and_purge(void)
             "service.tty",
             DS_TYPE_U32,
             DS_FLAG_PUBLIC,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             42,
             NULL,
             0,
@@ -678,7 +678,7 @@ static bool test_subscriptions_coalescing_overflow_and_purge(void)
                 "service.tty",
                 DS_TYPE_U32,
                 DS_FLAG_PUBLIC | DS_FLAG_OVERWRITE,
-                MICROS_ENDPOINT_NONE,
+                ENDPOINT_NONE,
                 100 + i,
                 NULL,
                 0,
@@ -703,7 +703,7 @@ static bool test_subscriptions_coalescing_overflow_and_purge(void)
             "service.keep",
             DS_TYPE_U32,
             DS_FLAG_PUBLIC,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             7,
             NULL,
             0,
@@ -743,7 +743,7 @@ static bool test_subscriptions_coalescing_overflow_and_purge(void)
                 key,
                 DS_TYPE_U32,
                 DS_FLAG_PUBLIC,
-                MICROS_ENDPOINT_NONE,
+                ENDPOINT_NONE,
                 (uint64_t)i,
                 NULL,
                 0,
@@ -771,12 +771,12 @@ static bool test_subscriptions_coalescing_overflow_and_purge(void)
 
 static bool test_protocol_errors_and_capacity(void)
 {
-    micros_endpoint_t ds_ep = make_endpoint(6, 1);
-    micros_endpoint_t ctrl = make_endpoint(2, 1);
-    micros_endpoint_t peer = make_endpoint(7, 1);
+    endpoint_t ds_ep = make_endpoint(6, 1);
+    endpoint_t ctrl = make_endpoint(2, 1);
+    endpoint_t peer = make_endpoint(7, 1);
     struct micros_ds_io io = {&test_io, fake_copy, fake_notify};
-    struct micros_ipc_message req;
-    struct micros_ipc_message reply;
+    struct ipc_message req;
+    struct ipc_message reply;
     size_t i;
 
     memset(&test_io, 0, sizeof(test_io));
@@ -816,7 +816,7 @@ static bool test_protocol_errors_and_capacity(void)
             "bad/key",
             DS_TYPE_U32,
             DS_FLAG_PUBLIC,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             1,
             NULL,
             0,
@@ -847,7 +847,7 @@ static bool test_protocol_errors_and_capacity(void)
                 key,
                 DS_TYPE_U32,
                 DS_FLAG_PUBLIC,
-                MICROS_ENDPOINT_NONE,
+                ENDPOINT_NONE,
                 (uint64_t)i,
                 NULL,
                 0,
@@ -863,7 +863,7 @@ static bool test_protocol_errors_and_capacity(void)
             "entry.overflow",
             DS_TYPE_U32,
             DS_FLAG_PUBLIC,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             0,
             NULL,
             0,
@@ -882,7 +882,7 @@ static bool test_protocol_errors_and_capacity(void)
             "entry.reused",
             DS_TYPE_U32,
             DS_FLAG_PUBLIC,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             99,
             NULL,
             0,
@@ -892,7 +892,7 @@ static bool test_protocol_errors_and_capacity(void)
 
     /* SUB_INITIAL queue overflow on >32 matching keys */
     {
-        micros_endpoint_t ovf_sub = make_endpoint(11, 1);
+        endpoint_t ovf_sub = make_endpoint(11, 1);
 
         EXPECT_TRUE(
             call_subscribe(
@@ -918,7 +918,7 @@ static bool test_protocol_errors_and_capacity(void)
 
     /* Per-client subscription capacity (8 max, 9th fails NO_SPACE) + reuse */
     {
-        micros_endpoint_t sub_cap = make_endpoint(12, 1);
+        endpoint_t sub_cap = make_endpoint(12, 1);
         uint32_t first_id = 0;
 
         for (i = 0; i < DS_SUBSCRIPTIONS_PER_CLIENT; ++i) {
@@ -973,7 +973,7 @@ static bool test_protocol_errors_and_capacity(void)
     /* Subscriber table capacity (16 max, 17th fails NO_SPACE) + reuse */
     {
         for (i = 0; i < DS_SUBSCRIBER_CAPACITY; ++i) {
-            micros_endpoint_t s_ep = make_endpoint((uint16_t)(16 + i), 1);
+            endpoint_t s_ep = make_endpoint((uint16_t)(16 + i), 1);
 
             EXPECT_TRUE(
                 call_subscribe(
@@ -1015,8 +1015,8 @@ static bool test_protocol_errors_and_capacity(void)
 
     /* Regression: PUBLIC -> PRIVATE update with type change must NOT leak new private type */
     {
-        micros_endpoint_t pub = make_endpoint(41, 1);
-        micros_endpoint_t watcher = make_endpoint(42, 1);
+        endpoint_t pub = make_endpoint(41, 1);
+        endpoint_t watcher = make_endpoint(42, 1);
         const char *secret_blob = "hidden";
 
         EXPECT_TRUE(
@@ -1036,7 +1036,7 @@ static bool test_protocol_errors_and_capacity(void)
                 "vis.key",
                 DS_TYPE_ENDPOINT,
                 DS_FLAG_PUBLIC,
-                MICROS_ENDPOINT_NONE,
+                ENDPOINT_NONE,
                 pub,
                 NULL,
                 0,
@@ -1054,7 +1054,7 @@ static bool test_protocol_errors_and_capacity(void)
                 "vis.key",
                 DS_TYPE_MEM,
                 DS_FLAG_OVERWRITE,
-                MICROS_ENDPOINT_NONE,
+                ENDPOINT_NONE,
                 0,
                 secret_blob,
                 strlen(secret_blob),

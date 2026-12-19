@@ -27,7 +27,7 @@ static void pc_copy_str(char *dst, size_t cap, const char *src)
     }
 }
 
-enum micros_syscall_abi_result platform_control_authorize(
+enum syscall_abi_result platform_control_authorize(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     struct micros_process_handle caller_process
@@ -37,31 +37,31 @@ enum micros_syscall_abi_result platform_control_authorize(
     const struct micros_privilege_profile *profile = NULL;
 
     if (registry == NULL || objects == NULL) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (
-        micros_process_resolve(objects, caller_process, &process)
+        process_resolve(objects, caller_process, &process)
             != KERNEL_OBJECT_OK
         || process == NULL
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (
         process->privilege_profile != MICROS_PRIVILEGE_PROFILE_VFS
-        || micros_privilege_profile_resolve(
+        || privilege_profile_resolve(
             registry,
             process->privilege_profile,
             &profile
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || profile == NULL
         || (profile->kernel_operations & KERNEL_OPERATION_PLATFORM_CONTROL) == 0U
     ) {
-        return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+        return SYSCALL_ABI_UNAUTHORIZED;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-enum micros_syscall_abi_result platform_control_fill_snapshot(
+enum syscall_abi_result platform_control_fill_snapshot(
     const struct micros_platform_info *platform,
     uint64_t boot_hart_id,
     uint32_t online_harts,
@@ -72,7 +72,7 @@ enum micros_syscall_abi_result platform_control_fill_snapshot(
     size_t slot_count;
 
     if (platform == NULL || out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     pc_clear_bytes(out, sizeof(*out));
     out->version = PLATFORM_SNAPSHOT_VERSION;
@@ -131,5 +131,5 @@ enum micros_syscall_abi_result platform_control_fill_snapshot(
         out->virtio_slots[i].size = platform->virtio_slots[i].size;
         out->virtio_slots[i].irq_source = platform->virtio_slots[i].irq_source;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }

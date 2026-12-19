@@ -999,7 +999,7 @@ enum vfs_core_error vfs_sandbox_handle_sync(
 )
 {
     uint32_t op = (uint32_t)(request->lifecycle_token & UINT64_C(0xffffffff));
-    micros_endpoint_t target = (micros_endpoint_t)(request->lifecycle_token >> 32);
+    endpoint_t target = (endpoint_t)(request->lifecycle_token >> 32);
 
     if (request->source != state->pm_endpoint) {
         vfs_prepare_control_result(request, VFS_CONTROL_RESULT_CALLER, action);

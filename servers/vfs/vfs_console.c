@@ -173,7 +173,7 @@ enum vfs_core_error vfs_console_handle_read(
     };
     struct vfs_tty_response response = {0};
     enum micros_vfs_result result;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
 
     if (tty_request.deadline != 0) {
         tty_request.flags |= TTY_READ_FLAG_DEADLINE;
@@ -190,7 +190,7 @@ enum vfs_core_error vfs_console_handle_read(
         vfs_validate_application_range(
             request,
             io,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &result
         ) != VFS_CORE_OK
     ) {
@@ -212,7 +212,7 @@ enum vfs_core_error vfs_console_handle_read(
             state->tty_endpoint,
             state->backend_page,
             request->count,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &grant,
             &result
         ) != VFS_CORE_OK
@@ -276,7 +276,7 @@ static enum vfs_core_error prepare_console_write_transfer(
     const struct vfs_request *request,
     const struct micros_vfs_io *io,
     struct vfs_tty_request *tty_request,
-    micros_grant_t *grant,
+    grant_t *grant,
     enum micros_vfs_result *result
 )
 {
@@ -315,7 +315,7 @@ static enum vfs_core_error prepare_console_write_transfer(
             state->tty_endpoint,
             state->backend_page,
             request->count,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             grant,
             result
         ) != VFS_CORE_OK
@@ -354,7 +354,7 @@ static enum vfs_core_error publish_console_write(
     const struct vfs_request *request,
     const struct vfs_tty_request *tty_request,
     const struct vfs_tty_response *response,
-    micros_grant_t grant,
+    grant_t grant,
     enum micros_vfs_result *immediate_result
 )
 {
@@ -372,7 +372,7 @@ static enum vfs_core_error publish_console_write(
             .open_file = (uint16_t)open_file_slot,
             .endpoint = request->source,
             .reply_token = request->reply_token,
-            .application_grant = MICROS_GRANT_NONE,
+            .application_grant = GRANT_NONE,
             .tty_grant = grant,
             .count = request->count,
             .request_id = tty_request->request_id,
@@ -399,11 +399,11 @@ enum vfs_core_error vfs_console_handle_write(
     struct vfs_tty_response response = {0};
     enum vfs_core_error error;
     enum micros_vfs_result result = VFS_RESULT_OK;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
 
     if (!allow_bg && state->console_tostop
         && vfs_is_background_tty(state, process_slot, &state->open_files[open_file_slot])) {
-        error = vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_READ, &result);
+        error = vfs_validate_application_range(request, io, GRANT_PERMISSION_READ, &result);
         if (error != VFS_CORE_OK || result != VFS_RESULT_OK) {
             if (error == VFS_CORE_OK) {
                 *immediate_result = result;
@@ -570,7 +570,7 @@ static enum vfs_core_error collect_tty_completion(
 
 enum vfs_core_error vfs_console_cancel_or_collect(
     struct micros_vfs_state *state,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     const struct micros_vfs_io *io,
     bool *debt,
     struct vfs_tty_response *completion
@@ -686,7 +686,7 @@ enum vfs_core_error vfs_console_cancel_or_collect(
 
 enum vfs_core_error vfs_console_cleanup_pending_operation(
     struct micros_vfs_state *state,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     const struct micros_vfs_io *io,
     bool *debt
 )
@@ -849,8 +849,8 @@ static enum vfs_core_error submit_test_drain(
                 .state =
                     VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE,
                 .reply_token = reply_token,
-                .application_grant = MICROS_GRANT_NONE,
-                .tty_grant = MICROS_GRANT_NONE,
+                .application_grant = GRANT_NONE,
+                .tty_grant = GRANT_NONE,
                 .request_id = request_id,
             };
         return VFS_CORE_OK;
@@ -914,7 +914,7 @@ enum vfs_core_error vfs_copy_tty_control_buffer(
 )
 {
     if (request->count < size || request->count > VFS_TRANSFER_MAX || request->grant == 0
-        || request->grant == MICROS_GRANT_NONE || request->grant_offset > UINT64_MAX - size) {
+        || request->grant == GRANT_NONE || request->grant_offset > UINT64_MAX - size) {
         action->result = VFS_RESULT_MALFORMED;
         return VFS_CORE_OK;
     }
@@ -987,7 +987,7 @@ static enum vfs_core_error control_attributes(
     }
     bool next_tostop = false;
     if (get) {
-        error = vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_WRITE, &action->result);
+        error = vfs_validate_application_range(request, io, GRANT_PERMISSION_WRITE, &action->result);
     } else {
         error = vfs_copy_tty_control_buffer(request, io, VFS_CLIENT_FROM_APPLICATION, state->client_page,
                                             request->count, action);
@@ -1003,7 +1003,7 @@ static enum vfs_core_error control_attributes(
     tty_request->count = request->count;
     error = vfs_create_backend_grant(
         state, io, state->tty_endpoint, state->client_page, request->count,
-        get ? MICROS_GRANT_PERMISSION_WRITE : MICROS_GRANT_PERMISSION_READ, &tty_request->grant, &grant_result
+        get ? GRANT_PERMISSION_WRITE : GRANT_PERMISSION_READ, &tty_request->grant, &grant_result
     );
     if (error != VFS_CORE_OK || grant_result != VFS_RESULT_OK) {
         state->client_page_owner = VFS_PAGE_FREE;
@@ -1174,7 +1174,7 @@ enum vfs_core_error vfs_tty_handle_ioctl(
     if (!variable_size
         && (size != request->count
             || (size != 0
-                ? (request->grant == 0 || request->grant == MICROS_GRANT_NONE
+                ? (request->grant == 0 || request->grant == GRANT_NONE
                    || request->grant_offset > UINT64_MAX - size)
                 : (request->grant != 0 || request->grant_offset > max_argument)))) {
         action->result = VFS_RESULT_MALFORMED;
@@ -1185,7 +1185,7 @@ enum vfs_core_error vfs_tty_handle_ioctl(
 
         if (size != 0) {
             enum vfs_core_error grant_error = vfs_validate_application_range(
-                request, io, MICROS_GRANT_PERMISSION_READ, &action->result
+                request, io, GRANT_PERMISSION_READ, &action->result
             );
 
             if (grant_error != VFS_CORE_OK || action->result != VFS_RESULT_OK) {

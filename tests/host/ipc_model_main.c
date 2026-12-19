@@ -1,11 +1,11 @@
 #include <stdbool.h>
 #include <stdio.h>
 
-bool micros_ipc_model_test_run(void);
-bool micros_endpoint_model_test_run(void);
-bool micros_ipc_close_model_test_run(void);
-bool micros_ipc_notify_model_test_run(void);
-bool micros_grant_model_test_run(void);
+bool ipc_model_test_run(void);
+bool endpoint_model_test_run(void);
+bool ipc_close_model_test_run(void);
+bool ipc_notify_model_test_run(void);
+bool grant_model_test_run(void);
 
 int main(void)
 {
@@ -15,23 +15,23 @@ int main(void)
     } tests[] = {
         {
             "endpoint lifecycle model",
-            micros_endpoint_model_test_run,
+            endpoint_model_test_run,
         },
         {
             "notification model",
-            micros_ipc_notify_model_test_run,
+            ipc_notify_model_test_run,
         },
         {
             "endpoint close scenarios",
-            micros_ipc_close_model_test_run,
+            ipc_close_model_test_run,
         },
         {
             "direct grant and checked copy model",
-            micros_grant_model_test_run,
+            grant_model_test_run,
         },
         {
             "persistent IPC acceptance model",
-            micros_ipc_model_test_run,
+            ipc_model_test_run,
         },
     };
     size_t index;

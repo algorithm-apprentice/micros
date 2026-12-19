@@ -24,17 +24,17 @@ void rs_service_test_handle_trap(
     struct micros_trap_frame *frame
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();
     const struct micros_endpoint_registry *registry =
-        micros_ipc_runtime_registry();
+        ipc_runtime_registry();
     const struct micros_grant_registry *grants =
-        micros_grant_runtime_registry();
+        grant_runtime_registry();
     const struct micros_kernel_objects *objects =
         kernel_object_runtime_registry();
-    const struct micros_bootstrap_binding *controller;
+    const struct bootstrap_binding *controller;
     const struct micros_privilege_profile *rs_profile = NULL;
     struct micros_thread_handle current;
     size_t index;
@@ -49,7 +49,7 @@ void rs_service_test_handle_trap(
     ) {
         return;
     }
-    controller = micros_bootstrap_control_find_binding(
+    controller = bootstrap_control_find_binding(
         bootstrap,
         MICROS_RS_TEST_CONTROLLER_SERVICE_ID
     );
@@ -81,22 +81,22 @@ void rs_service_test_handle_trap(
         vm == NULL
         || registry == NULL
         || grants == NULL
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
-        || micros_privilege_profile_resolve(
+        || privilege_profile_resolve(
             registry,
             MICROS_PRIVILEGE_PROFILE_RS,
             &rs_profile
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || rs_profile->kernel_operations != 0
         || objects->live_process_count != MICROS_RS_TEST_SERVICE_COUNT
         || grants->active_count != 0
-        || micros_bootstrap_runtime_validate() != MICROS_BOOTSTRAP_OK
+        || bootstrap_runtime_validate() != BOOTSTRAP_OK
         || vm_handoff_runtime_validate(bootstrap, registry, objects)
             != VM_HANDOFF_OK
         || micros_scheduler_core_validate(objects) != KERNEL_OBJECT_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
-        || micros_grant_runtime_validate() != MICROS_GRANT_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
+        || grant_runtime_validate() != GRANT_OK
         || frame_ownership_runtime_validate_metadata(objects)
             != FRAME_OWNERSHIP_OK
     ) {
@@ -105,7 +105,7 @@ void rs_service_test_handle_trap(
     for (index = 0; index < bootstrap->entry_count; ++index) {
         if (
             bootstrap->transitions.entries[index].state
-                != MICROS_BOOTSTRAP_SERVICE_READY
+                != BOOTSTRAP_SERVICE_READY
         ) {
             TRAP_PANIC(
                 hart->hardware_id,
@@ -117,7 +117,7 @@ void rs_service_test_handle_trap(
     {
         size_t reaped_workers = 0;
 
-        for (index = MICROS_RS_TEST_SERVICE_COUNT; index < MICROS_PROCESS_CAPACITY; ++index) {
+        for (index = MICROS_RS_TEST_SERVICE_COUNT; index < PROCESS_CAPACITY; ++index) {
             if (
                 objects->processes[index].slot_state == KERNEL_OBJECT_SLOT_FREE
                 && objects->processes[index].generation >= 1

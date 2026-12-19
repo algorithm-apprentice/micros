@@ -4,50 +4,50 @@
 #include "micros/scheduler.h"
 
 static bool release_completed_thread(
-    struct micros_user_execution_test_context *context,
+    struct user_execution_test_context *context,
     struct micros_kernel_objects *objects
 )
 {
     struct micros_user_context observed;
 
     return (
-        context->test_state == MICROS_USER_EXECUTION_TEST_SUPERVISOR
-        && micros_user_execution_inspect(
+        context->test_state == USER_EXECUTION_TEST_SUPERVISOR
+        && user_execution_inspect(
             context->test_thread,
             &observed
-        ) == MICROS_USER_EXECUTION_OK
+        ) == USER_EXECUTION_OK
         && observed.a0 == UINT64_C(0x0000000000000abd)
         && observed.a7 == 2
         && observed.sepc
-            == micros_user_execution_test_user_address_of(
+            == user_execution_test_user_address_of(
                 micros_user_execution_payload_second_ecall
             )
-        && micros_thread_scheduler_remove(
+        && thread_scheduler_remove(
             objects,
             context->test_thread
         ) == KERNEL_OBJECT_OK
-        && micros_user_execution_detach(context->test_thread)
-            == MICROS_USER_EXECUTION_OK
-        && micros_thread_release(objects, context->test_thread)
+        && user_execution_detach(context->test_thread)
+            == USER_EXECUTION_OK
+        && thread_release(objects, context->test_thread)
             == KERNEL_OBJECT_OK
     );
 }
 
 static bool create_replacement_thread(
-    struct micros_user_execution_test_context *context,
+    struct user_execution_test_context *context,
     struct micros_kernel_objects *objects
 )
 {
-    micros_user_execution_test_fill_stack(
+    user_execution_test_fill_stack(
         context->kernel_stack_bottom,
         UINT64_C(0xa5a5a5a5a5a5a5a5)
     );
-    micros_user_execution_test_fill_stack(
+    user_execution_test_fill_stack(
         context->second_kernel_stack_bottom,
         UINT64_C(0x5a5a5a5a5a5a5a5a)
     );
     return (
-        micros_thread_create(
+        thread_create(
             objects,
             context->test_process,
             &context->replacement_thread
@@ -60,60 +60,60 @@ static bool create_replacement_thread(
 }
 
 static bool stale_thread_operations_are_rejected(
-    struct micros_user_execution_test_context *context
+    struct user_execution_test_context *context
 )
 {
     struct micros_user_context observed;
     struct micros_user_context unchanged;
 
-    micros_user_execution_test_fill_context_pattern(
+    user_execution_test_fill_context_pattern(
         &unchanged,
         UINT64_C(0xdead0000)
     );
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &observed,
         &unchanged,
         sizeof(observed)
     );
     return (
-        micros_user_execution_test_snapshot_prepare_state(context)
-        && micros_user_execution_prepare(
+        user_execution_test_snapshot_prepare_state(context)
+        && user_execution_prepare(
             context->test_thread,
             &context->initial_context
-        ) == MICROS_USER_EXECUTION_ERROR_STALE
-        && micros_user_execution_inspect(
+        ) == USER_EXECUTION_ERROR_STALE
+        && user_execution_inspect(
             context->test_thread,
             &observed
-        ) == MICROS_USER_EXECUTION_ERROR_STALE
-        && micros_user_execution_test_bytes_equal(
+        ) == USER_EXECUTION_ERROR_STALE
+        && user_execution_test_bytes_equal(
             &observed,
             &unchanged,
             sizeof(observed)
         )
-        && micros_user_execution_detach(context->test_thread)
-            == MICROS_USER_EXECUTION_ERROR_STALE
-        && micros_user_execution_test_prepare_state_matches(context)
+        && user_execution_detach(context->test_thread)
+            == USER_EXECUTION_ERROR_STALE
+        && user_execution_test_prepare_state_matches(context)
     );
 }
 
 static bool replacement_thread_lifecycle_is_valid(
-    struct micros_user_execution_test_context *context,
+    struct user_execution_test_context *context,
     struct micros_kernel_objects *objects
 )
 {
     return (
-        micros_user_execution_prepare(
+        user_execution_prepare(
             context->replacement_thread,
             &context->initial_context
-        ) == MICROS_USER_EXECUTION_OK
-        && micros_user_execution_test_stack_has_value(
+        ) == USER_EXECUTION_OK
+        && user_execution_test_stack_has_value(
             context->kernel_stack_bottom,
             0
         )
-        && micros_user_execution_detach(
+        && user_execution_detach(
             context->replacement_thread
-        ) == MICROS_USER_EXECUTION_OK
-        && micros_thread_release(
+        ) == USER_EXECUTION_OK
+        && thread_release(
             objects,
             context->replacement_thread
         ) == KERNEL_OBJECT_OK
@@ -121,67 +121,67 @@ static bool replacement_thread_lifecycle_is_valid(
 }
 
 static bool second_thread_is_released(
-    struct micros_user_execution_test_context *context,
+    struct user_execution_test_context *context,
     struct micros_kernel_objects *objects
 )
 {
     return (
-        micros_user_execution_detach(context->second_thread)
-            == MICROS_USER_EXECUTION_OK
-        && micros_thread_release(objects, context->second_thread)
+        user_execution_detach(context->second_thread)
+            == USER_EXECUTION_OK
+        && thread_release(objects, context->second_thread)
             == KERNEL_OBJECT_OK
     );
 }
 
 static bool second_process_is_released(
-    struct micros_user_execution_test_context *context,
+    struct user_execution_test_context *context,
     struct micros_kernel_objects *objects
 )
 {
     uint64_t released;
 
     return (
-        micros_user_address_space_release_page(
+        user_address_space_release_page(
             context->second_process,
-            MICROS_USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS,
+            USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS,
             &released
-        ) == MICROS_USER_ADDRESS_SPACE_OK
+        ) == USER_ADDRESS_SPACE_OK
         && released == context->second_code_physical_address
-        && micros_user_address_space_release_page(
+        && user_address_space_release_page(
             context->second_process,
-            MICROS_USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS,
+            USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS,
             &released
-        ) == MICROS_USER_ADDRESS_SPACE_OK
+        ) == USER_ADDRESS_SPACE_OK
         && released == context->second_stack_physical_address
-        && micros_user_address_space_destroy(context->second_process)
-            == MICROS_USER_ADDRESS_SPACE_OK
-        && micros_process_release(objects, context->second_process)
+        && user_address_space_destroy(context->second_process)
+            == USER_ADDRESS_SPACE_OK
+        && process_release(objects, context->second_process)
             == KERNEL_OBJECT_OK
     );
 }
 
 static bool test_process_is_released(
-    struct micros_user_execution_test_context *context,
+    struct user_execution_test_context *context,
     struct micros_kernel_objects *objects
 )
 {
     uint64_t released;
 
     return (
-        micros_user_address_space_release_page(
+        user_address_space_release_page(
             context->test_process,
-            MICROS_USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS,
+            USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS,
             &released
-        ) == MICROS_USER_ADDRESS_SPACE_OK
+        ) == USER_ADDRESS_SPACE_OK
         && released == context->code_physical_address
-        && micros_user_address_space_release_page(
+        && user_address_space_release_page(
             context->test_process,
-            MICROS_USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS,
+            USER_EXECUTION_TEST_STACK_VIRTUAL_ADDRESS,
             &released
-        ) == MICROS_USER_ADDRESS_SPACE_OK
+        ) == USER_ADDRESS_SPACE_OK
         && released == context->stack_physical_address
-        && micros_user_address_space_destroy(context->test_process)
-            == MICROS_USER_ADDRESS_SPACE_OK
+        && user_address_space_destroy(context->test_process)
+            == USER_ADDRESS_SPACE_OK
         && frame_ownership_runtime_release_process(
             objects,
             context->test_process
@@ -190,7 +190,7 @@ static bool test_process_is_released(
 }
 
 static bool baseline_is_restored(
-    const struct micros_user_execution_test_context *context,
+    const struct user_execution_test_context *context,
     const struct micros_frame_ownership *ledger,
     struct micros_kernel_objects *objects
 )
@@ -206,8 +206,8 @@ static bool baseline_is_restored(
     );
 }
 
-bool micros_user_execution_test_finish(
-    struct micros_user_execution_test_context *context
+bool user_execution_test_finish(
+    struct user_execution_test_context *context
 )
 {
     const struct micros_frame_ownership *ledger =

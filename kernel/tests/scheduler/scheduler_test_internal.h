@@ -40,7 +40,7 @@ enum test_completion_kind {
 struct scheduler_test_context {
     struct micros_process_handle processes[2];
     struct micros_thread_handle threads[2];
-    micros_endpoint_t endpoints[2];
+    endpoint_t endpoints[2];
     struct micros_endpoint_registry *registry;
     struct micros_user_context prepared_contexts[2];
     uint64_t code_physical[2];
@@ -71,7 +71,7 @@ struct scheduler_test_context {
     uint64_t start_timer_attempts;
     enum test_completion_kind expected_completion[2];
     uint64_t expected_completion_result[2];
-    struct micros_ipc_message expected_message;
+    struct ipc_message expected_message;
     bool message_completion_deferred;
     bool message_completion_observed;
     bool captured_completion_observed;
@@ -182,7 +182,7 @@ bool scheduler_test_expect_message_completion(
     size_t thread_index
 );
 
-enum micros_scheduler_test_trap_action
+enum scheduler_test_trap_action
 scheduler_test_completion_test_mismatch(uint64_t stage);
 
 uint64_t scheduler_test_read_satp(void);

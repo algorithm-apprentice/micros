@@ -14,14 +14,14 @@ struct elf_spawn_vfs_result {
 };
 
 static bool elf_spawn_vfs_call(
-    struct micros_ipc_message *message, uint32_t request_type,
+    struct ipc_message *message, uint32_t request_type,
     struct elf_spawn_vfs_result *result
 )
 {
     struct elf_spawn_vfs_result candidate;
 
     if (
-        micros_runtime_call(micros_application_vfs_endpoint, message) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(micros_application_vfs_endpoint, message) != SYSCALL_ABI_OK
         || message->source != micros_application_vfs_endpoint
         || message->type != VFS_MESSAGE_RESULT || message->reply_token != 0
         || elf_spawn_client_read_u32(message->payload) != VFS_PROTOCOL_VERSION
@@ -53,20 +53,20 @@ static bool elf_spawn_vfs_transfer(
     size_t count, struct elf_spawn_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {0};
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    struct ipc_message message = {0};
+    grant_t grant = GRANT_NONE;
     uint32_t permission = type == VFS_MESSAGE_WRITE
-        ? MICROS_GRANT_PERMISSION_READ : MICROS_GRANT_PERMISSION_WRITE;
+        ? GRANT_PERMISSION_READ : GRANT_PERMISSION_WRITE;
     bool called;
     bool revoked;
 
     if (
         client == NULL || count == 0 || count > sizeof(client->bytes)
-        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || descriptor >= SPAWN_DESCRIPTOR_CAPACITY
         || micros_runtime_grant_create(
             micros_application_vfs_endpoint, (uintptr_t)client->bytes, count,
             permission, &grant
-        ) != MICROS_SYSCALL_ABI_OK || grant == MICROS_GRANT_NONE
+        ) != SYSCALL_ABI_OK || grant == GRANT_NONE
     ) {
         return false;
     }
@@ -76,12 +76,12 @@ static bool elf_spawn_vfs_transfer(
     elf_spawn_client_write_u32(message.payload + 12, grant);
     elf_spawn_client_write_u32(message.payload + 24, (uint32_t)count);
     called = elf_spawn_vfs_call(&message, type, result);
-    revoked = micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK;
+    revoked = micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK;
     return called && revoked && result->result == VFS_RESULT_OK
         && result->descriptor == 0 && result->mode == 0 && result->count <= count;
 }
 
-bool micros_elf_spawn_client_write(
+bool elf_spawn_client_write(
     struct micros_elf_spawn_client *client, uint32_t descriptor,
     const uint8_t *bytes, size_t size
 )
@@ -103,29 +103,29 @@ static bool elf_spawn_vfs_open_data(
     struct micros_elf_spawn_client *client, uint32_t *descriptor
 )
 {
-    struct micros_ipc_message message = {0};
+    struct ipc_message message = {0};
     struct elf_spawn_vfs_result result;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     size_t index;
     bool called;
     bool revoked;
 
-    for (index = 0; index < sizeof(MICROS_ELF_SPAWN_DATA_PATH); ++index) {
-        client->bytes[index] = (uint8_t)MICROS_ELF_SPAWN_DATA_PATH[index];
+    for (index = 0; index < sizeof(ELF_SPAWN_DATA_PATH); ++index) {
+        client->bytes[index] = (uint8_t)ELF_SPAWN_DATA_PATH[index];
     }
     if (micros_runtime_grant_create(
         micros_application_vfs_endpoint, (uintptr_t)client->bytes,
-        sizeof(MICROS_ELF_SPAWN_DATA_PATH), MICROS_GRANT_PERMISSION_READ, &grant
-    ) != MICROS_SYSCALL_ABI_OK || grant == MICROS_GRANT_NONE) {
+        sizeof(ELF_SPAWN_DATA_PATH), GRANT_PERMISSION_READ, &grant
+    ) != SYSCALL_ABI_OK || grant == GRANT_NONE) {
         return false;
     }
     message.type = VFS_MESSAGE_OPEN;
     elf_spawn_client_write_u32(message.payload, VFS_PROTOCOL_VERSION);
     elf_spawn_client_write_u32(message.payload + 8, grant);
-    elf_spawn_client_write_u32(message.payload + 12, sizeof(MICROS_ELF_SPAWN_DATA_PATH));
+    elf_spawn_client_write_u32(message.payload + 12, sizeof(ELF_SPAWN_DATA_PATH));
     elf_spawn_client_write_u32(message.payload + 24, VFS_OPEN_READ);
     called = elf_spawn_vfs_call(&message, VFS_MESSAGE_OPEN, &result);
-    revoked = micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK;
+    revoked = micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK;
     if (
         !called || !revoked || result.result != VFS_RESULT_OK
         || result.descriptor != 3 || result.mode != (UINT32_C(0x8000) | UINT32_C(0444))
@@ -139,7 +139,7 @@ static bool elf_spawn_vfs_open_data(
 
 static bool elf_spawn_vfs_close(uint32_t descriptor)
 {
-    struct micros_ipc_message message = {0};
+    struct ipc_message message = {0};
     struct elf_spawn_vfs_result result;
 
     message.type = VFS_MESSAGE_CLOSE;
@@ -150,7 +150,7 @@ static bool elf_spawn_vfs_close(uint32_t descriptor)
         && result.mode == 0 && result.count == 0 && result.position == 0;
 }
 
-bool micros_elf_spawn_client_read_data(struct micros_elf_spawn_client *client)
+bool elf_spawn_client_read_data(struct micros_elf_spawn_client *client)
 {
     struct elf_spawn_vfs_result result;
     uint32_t descriptor;
@@ -162,17 +162,17 @@ bool micros_elf_spawn_client_read_data(struct micros_elf_spawn_client *client)
     }
     read_ok = elf_spawn_vfs_transfer(
         client, VFS_MESSAGE_READ, descriptor, sizeof(client->bytes), &result
-    ) && result.count == sizeof(MICROS_ELF_SPAWN_DATA) - 1
-        && result.position == sizeof(MICROS_ELF_SPAWN_DATA) - 1
-        && elf_spawn_client_bytes_equal(client->bytes, MICROS_ELF_SPAWN_DATA,
-                                         sizeof(MICROS_ELF_SPAWN_DATA) - 1);
+    ) && result.count == sizeof(ELF_SPAWN_DATA) - 1
+        && result.position == sizeof(ELF_SPAWN_DATA) - 1
+        && elf_spawn_client_bytes_equal(client->bytes, ELF_SPAWN_DATA,
+                                         sizeof(ELF_SPAWN_DATA) - 1);
     closed = elf_spawn_vfs_close(descriptor);
     return read_ok && closed;
 }
 
-bool micros_elf_spawn_client_drain(void)
+bool elf_spawn_client_drain(void)
 {
-    struct micros_ipc_message message = {0};
+    struct ipc_message message = {0};
     struct elf_spawn_vfs_result result;
 
     message.type = VFS_TEST_MESSAGE_DRAIN;

@@ -15,7 +15,7 @@ struct micros_tty_diagnostic {
 
 bool tty_diagnostic_initialize(
     struct micros_tty_diagnostic *diagnostic,
-    micros_endpoint_t self_endpoint
+    endpoint_t self_endpoint
 );
 bool tty_diagnostic_progress(
     struct micros_tty_diagnostic *diagnostic,
@@ -24,7 +24,7 @@ bool tty_diagnostic_progress(
     bool notified
 );
 bool tty_diagnostic_notification(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     uint64_t *events
 );
 

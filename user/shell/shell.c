@@ -5,7 +5,7 @@
 #include "user/common/text.h"
 
 static char shell_line[256];
-static char shell_path[MICROS_SPAWN_PATH_SIZE_MAX];
+static char shell_path[SPAWN_PATH_SIZE_MAX];
 static uint8_t shell_error[288];
 
 static bool shell_write(
@@ -77,9 +77,9 @@ bool micros_shell_startup_valid(
 )
 {
     return argc == 1
-        && micros_user_command_arguments_valid(argc, argv, "sh")
-        && micros_user_environment_valid(envp, "PATH=/bin")
-        && micros_user_runtime_metadata_valid(false);
+        && user_command_arguments_valid(argc, argv, "sh")
+        && user_environment_valid(envp, "PATH=/bin")
+        && user_runtime_metadata_valid(false);
 }
 
 static int shell_run_command(
@@ -88,10 +88,10 @@ static int shell_run_command(
 )
 {
     static const char *const environment[] = {"PATH=/bin"};
-    static const struct micros_spawn_descriptor_action actions[] = {
-        {0, 0, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
-        {1, 1, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
-        {2, 2, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
+    static const struct spawn_descriptor_action actions[] = {
+        {0, 0, SPAWN_DESCRIPTOR_DUPLICATE},
+        {1, 1, SPAWN_DESCRIPTOR_DUPLICATE},
+        {2, 2, SPAWN_DESCRIPTOR_DUPLICATE},
     };
     struct micros_application_pm_result spawn_result;
     struct micros_application_pm_result wait_result;

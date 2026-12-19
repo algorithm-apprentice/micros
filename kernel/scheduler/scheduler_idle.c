@@ -17,7 +17,7 @@ static void preflight_idle_selection(
         objects == NULL
         || hart == NULL
         || hart->accounting_owner
-            != MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            != SCHEDULER_ACCOUNTING_KERNEL
     ) {
         micros_scheduler_idle_accounting_panic(hart);
     }
@@ -35,7 +35,7 @@ static void prepare_idle_timer_accounting(
             && !timer_prepare_return(hart)
         )
         || scheduler_runtime_preflight_kernel_interval(hart, accounting)
-            != MICROS_SCHEDULER_OK
+            != SCHEDULER_OK
     ) {
         micros_scheduler_idle_accounting_panic(hart);
     }
@@ -55,7 +55,7 @@ static void commit_idle_accounting(
         (struct micros_thread_handle){0, 0};
     __atomic_store_n(
         &hart->accounting_owner,
-        MICROS_SCHEDULER_ACCOUNTING_IDLE,
+        SCHEDULER_ACCOUNTING_IDLE,
         __ATOMIC_RELEASE
     );
     smp_rq_unlock(slot);
@@ -67,7 +67,7 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
         scheduler_runtime_state();
     struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
     struct micros_hart_handle hart_handle;
-    struct micros_scheduler_return_plan plan;
+    struct scheduler_return_plan plan;
     struct scheduler_accounting_commit accounting;
     struct scheduler_completion_commit completion;
     enum kernel_object_error error;
@@ -79,7 +79,7 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
     hart_slot = scheduler_runtime_hart_slot(hart);
 
 #ifdef MICROS_BUILD_SCHEDULER_TEST
-    micros_scheduler_test_note_selector_entry();
+    scheduler_test_note_selector_entry();
 #endif
     preflight_idle_selection(objects, hart);
     if (hart_handle.generation == 0U) {
@@ -104,11 +104,11 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
         if (error != KERNEL_OBJECT_OK) {
             micros_scheduler_idle_accounting_panic(hart);
         }
-        if (plan.action == MICROS_SCHEDULER_RETURN_ENTER_IDLE) {
+        if (plan.action == SCHEDULER_RETURN_ENTER_IDLE) {
             MICROS_OBJ02_RETURN_END(plan.selected);
             prepare_idle_timer_accounting(runtime, hart, &accounting);
             smp_rq_lock(hart_slot);
-            micros_scheduler_apply_return_plan(objects, &plan);
+            scheduler_apply_return_plan(objects, &plan);
             smp_rq_unlock(hart_slot);
             commit_idle_accounting(hart, &accounting);
             smp_dispatch_pending_work(objects, hart);
@@ -131,7 +131,7 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
         }
         if (
             smp_is_active()
-            && plan.selected.slot < MICROS_THREAD_CAPACITY
+            && plan.selected.slot < THREAD_CAPACITY
             && !smp_affinity_allows_slot(
                 objects->threads[plan.selected.slot].cpu_affinity_mask,
                 micros_smp_online_slot_mask(),
@@ -158,7 +158,7 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
                 objects,
                 hart,
                 plan.selected
-            ) != MICROS_SCHEDULER_OK
+            ) != SCHEDULER_OK
         ) {
             micros_scheduler_idle_accounting_panic(hart);
         }
@@ -173,7 +173,7 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
         }
         if (
             scheduler_runtime_load_selected_context(runtime, hart, plan.selected)
-                != MICROS_SCHEDULER_OK
+                != SCHEDULER_OK
         ) {
             micros_scheduler_idle_accounting_panic(hart);
         }
@@ -189,7 +189,7 @@ void micros_scheduler_idle_select(struct micros_hart *hart)
     MICROS_OBJ02_RETURN_END(plan.selected);
     prepare_idle_timer_accounting(runtime, hart, &accounting);
     smp_rq_lock(hart_slot);
-    micros_scheduler_apply_return_plan(objects, &plan);
+    scheduler_apply_return_plan(objects, &plan);
     smp_rq_unlock(hart_slot);
     perf_runtime_record_thread_enter(hart, plan.selected);
     scheduler_runtime_enter_selected_thread(

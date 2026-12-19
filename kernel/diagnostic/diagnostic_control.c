@@ -28,13 +28,13 @@ static uint64_t control_result(
 {
     switch (result) {
     case DIAGNOSTIC_CONTROL_OK:
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     case DIAGNOSTIC_CONTROL_ARGUMENT:
-        return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
+        return (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
     case DIAGNOSTIC_CONTROL_STATE:
-        return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
+        return (uint64_t)(int64_t)SYSCALL_ABI_STATE;
     case DIAGNOSTIC_CONTROL_MEMORY_FAULT:
-        return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        return (uint64_t)(int64_t)SYSCALL_ABI_MEMORY_FAULT;
     case DIAGNOSTIC_CONTROL_INVARIANT:
     default:
         panic_control(hart, frame);
@@ -52,14 +52,14 @@ static uint64_t register_reader(
     enum diagnostic_control_result result;
 
     if (diagnostic_reader.registered) {
-        return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
+        return (uint64_t)(int64_t)SYSCALL_ABI_STATE;
     }
     if (
         request->version != TTY_CONTROL_VERSION
         || request->service_id != state->service_id
         || request->endpoint != state->endpoint
     ) {
-        return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
+        return (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
     }
     if (!diagnostic_handoff_cursor(&cursor)) {
         panic_control(hart, frame);
@@ -90,10 +90,10 @@ static uint64_t read_history(
     enum diagnostic_control_result result;
 
     if (!diagnostic_reader.registered) {
-        return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
+        return (uint64_t)(int64_t)SYSCALL_ABI_STATE;
     }
     if (request->version != TTY_CONTROL_VERSION) {
-        return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
+        return (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
     }
     result = diagnostic_prepare_read(
         &diagnostic_reader, history, request->diagnostic_cursor, &span
@@ -103,7 +103,7 @@ static uint64_t read_history(
     }
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
     if (!diagnostic_test_before_read(request->diagnostic_cursor)) {
-        return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
+        return (uint64_t)(int64_t)SYSCALL_ABI_STATE;
     }
     /* The admitted fixture appends only after the original request preflight. */
     if (diagnostic_prepare_read(
@@ -116,7 +116,7 @@ static uint64_t read_history(
 #ifdef MICROS_BUILD_TTY_SERVICE_TEST
     diagnostic_test_after_read();
 #endif
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 uint64_t diagnostic_control_dispatch(
@@ -127,7 +127,7 @@ uint64_t diagnostic_control_dispatch(
 )
 {
     if (state->handoff.console_phase != TTY_CONSOLE_OWNED) {
-        return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_STATE;
+        return (uint64_t)(int64_t)SYSCALL_ABI_STATE;
     }
     if (request->command == TTY_CONTROL_DIAGNOSTIC_REGISTER) {
         return register_reader(hart, frame, request, state);
@@ -135,7 +135,7 @@ uint64_t diagnostic_control_dispatch(
     if (request->command == TTY_CONTROL_DIAGNOSTIC_READ) {
         return read_history(hart, frame, request);
     }
-    return (uint64_t)(int64_t)MICROS_SYSCALL_ABI_ARGUMENT;
+    return (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;
 }
 
 void diagnostic_notify_pending(struct micros_hart *hart, struct micros_trap_frame *frame)
@@ -143,29 +143,29 @@ void diagnostic_notify_pending(struct micros_hart *hart, struct micros_trap_fram
     const struct micros_tty_handoff_runtime_state *state;
     struct micros_endpoint_registry *registry;
     struct micros_kernel_objects *objects;
-    struct micros_ipc_kernel_notification_plan plan;
+    struct ipc_kernel_notification_plan plan;
     uint64_t rq_mask;
 
     if (!diagnostic_reader.registered || !diagnostic_notification_pending()) {
         return;
     }
     state = micros_tty_handoff_runtime_state();
-    registry = micros_ipc_runtime_authoritative_registry();
+    registry = ipc_runtime_authoritative_registry();
     objects = kernel_object_runtime_authoritative_registry();
     rq_mask = micros_smp_online_slot_mask();
 
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     smp_rq_lock_mask(rq_mask);
     if (
-        micros_ipc_prepare_kernel_notification(
+        ipc_prepare_kernel_notification(
             registry, objects, state->endpoint, KERNEL_EVENT_DIAGNOSTIC, &plan
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         smp_rq_unlock_mask(rq_mask);
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         panic_control(hart, frame);
     }
-    micros_ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
+    ipc_commit_kernel_notification_prevalidated(registry, objects, &plan);
     smp_rq_unlock_mask(rq_mask);
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     diagnostic_notification_committed();

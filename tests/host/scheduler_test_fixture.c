@@ -68,7 +68,7 @@ bool scheduler_host_setup_fixture(struct scheduler_host_fixture *fixture)
             UINT64_C(0x04000000),
             UINT64_C(0x04001000)
         ) != KERNEL_OBJECT_OK
-        || micros_process_create(&fixture->objects, &fixture->process)
+        || process_create(&fixture->objects, &fixture->process)
             != KERNEL_OBJECT_OK
     ) {
         return false;
@@ -82,16 +82,16 @@ bool scheduler_host_setup_fixture(struct scheduler_host_fixture *fixture)
             + index * UINT64_C(0x00008000);
 
         if (
-            micros_thread_create(
+            thread_create(
                 &fixture->objects,
                 fixture->process,
                 &fixture->threads[index]
             ) != KERNEL_OBJECT_OK
-            || micros_thread_attach_execution_context(
+            || thread_attach_execution_context(
                 &fixture->objects,
                 fixture->threads[index],
                 bottom,
-                bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
+                bottom + THREAD_KERNEL_STACK_SIZE,
                 &context
             ) != KERNEL_OBJECT_OK
         ) {

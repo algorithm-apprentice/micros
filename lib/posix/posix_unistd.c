@@ -101,7 +101,7 @@ ssize_t read(int fd, void *buf, size_t count)
     int slot = -1;
     sig_atomic_t signal_epoch = micros_posix_signal_epoch;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (count == 0) {
@@ -152,7 +152,7 @@ ssize_t micros_posix_write_chunk(
     uint32_t chunk;
     int slot = -1;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (count == 0) {
@@ -204,7 +204,7 @@ ssize_t pread(int fd, void *buf, size_t count, off_t offset)
     size_t chunk;
     int slot = -1;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (offset < 0) {
@@ -243,7 +243,7 @@ ssize_t pwrite(int fd, const void *buf, size_t count, off_t offset)
     size_t chunk;
     int slot = -1;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (offset < 0) {
@@ -282,7 +282,7 @@ int close(int fd)
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     err = micros_application_close((uint32_t)fd, &res);
@@ -305,7 +305,7 @@ off_t lseek(int fd, off_t offset, int whence)
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return (off_t)micros_posix_set_errno(EBADF);
     }
     if (whence != SEEK_SET && whence != SEEK_CUR && whence != SEEK_END) {
@@ -329,7 +329,7 @@ int dup(int oldfd)
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
 
-    if (oldfd < 0 || oldfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (oldfd < 0 || oldfd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     err = micros_application_dup((uint32_t)oldfd, 0, 0, &res);
@@ -355,8 +355,8 @@ int dup2(int oldfd, int newfd)
     enum micros_application_client_error err;
 
     if (
-        oldfd < 0 || oldfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
-        || newfd < 0 || newfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        oldfd < 0 || oldfd >= SPAWN_DESCRIPTOR_CAPACITY
+        || newfd < 0 || newfd >= SPAWN_DESCRIPTOR_CAPACITY
     ) {
         return micros_posix_set_errno(EBADF);
     }
@@ -384,9 +384,9 @@ int dup3(int oldfd, int newfd, int flags)
     }
     if (
         oldfd < 0
-        || oldfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || oldfd >= SPAWN_DESCRIPTOR_CAPACITY
         || newfd < 0
-        || newfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || newfd >= SPAWN_DESCRIPTOR_CAPACITY
     ) {
         return micros_posix_set_errno(EBADF);
     }
@@ -459,7 +459,7 @@ static int uni_sync_fd(int fd)
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     err = micros_application_fsync((uint32_t)fd, &res);
@@ -739,7 +739,7 @@ int ftruncate(int fd, off_t length)
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (length < 0) {
@@ -1161,7 +1161,7 @@ int fchdir(int fd)
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     err = micros_application_fchdir((uint32_t)fd, &res);
@@ -1395,7 +1395,7 @@ int fchown(int fd, uid_t owner, gid_t group)
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     err = micros_application_fchown((uint32_t)fd, owner, group, &res);
@@ -1596,7 +1596,7 @@ struct shebang_scratch {
     char line[128];
     char interp[128];
     char opt_arg[128];
-    const char *new_av[MICROS_SPAWN_ARGUMENT_CAPACITY];
+    const char *new_av[SPAWN_ARGUMENT_CAPACITY];
 };
 
 static __attribute__((noinline)) bool try_execve_shebang(
@@ -1665,7 +1665,7 @@ static __attribute__((noinline)) bool try_execve_shebang(
     }
     sb->new_av[new_argc++] = pathname;
     for (size_t i = 1U; i < argc; ++i) {
-        if (new_argc >= MICROS_SPAWN_ARGUMENT_CAPACITY) {
+        if (new_argc >= SPAWN_ARGUMENT_CAPACITY) {
             free(sb);
             *override_errno = E2BIG;
             return true;
@@ -1736,13 +1736,13 @@ int execve(const char *pathname, char *const argv[], char *const envp[])
         return -1;
     }
     while (av[argc] != NULL) {
-        if (argc >= MICROS_SPAWN_ARGUMENT_CAPACITY) {
+        if (argc >= SPAWN_ARGUMENT_CAPACITY) {
             return micros_posix_set_errno(E2BIG);
         }
         ++argc;
     }
     while (ev[envc] != NULL) {
-        if (envc >= MICROS_SPAWN_ENVIRONMENT_CAPACITY) {
+        if (envc >= SPAWN_ENVIRONMENT_CAPACITY) {
             return micros_posix_set_errno(E2BIG);
         }
         ++envc;
@@ -1819,17 +1819,17 @@ int fexecve(int fd, char *const argv[], char *const envp[])
     const char *const *av = argv != NULL ? (const char *const *)argv : empty_vec;
     const char *const *ev = envp != NULL ? (const char *const *)envp : empty_vec;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     while (av[argc] != NULL) {
-        if (argc >= MICROS_SPAWN_ARGUMENT_CAPACITY) {
+        if (argc >= SPAWN_ARGUMENT_CAPACITY) {
             return micros_posix_set_errno(E2BIG);
         }
         ++argc;
     }
     while (ev[envc] != NULL) {
-        if (envc >= MICROS_SPAWN_ENVIRONMENT_CAPACITY) {
+        if (envc >= SPAWN_ENVIRONMENT_CAPACITY) {
             return micros_posix_set_errno(E2BIG);
         }
         ++envc;
@@ -1905,10 +1905,10 @@ static __attribute__((noinline)) int execvp_sh_fallback(const char *path, char *
             ++argc;
         }
     }
-    if (2U + (need_dd ? 1U : 0U) + (argc > 1U ? argc - 1U : 0U) > MICROS_SPAWN_ARGUMENT_CAPACITY) {
+    if (2U + (need_dd ? 1U : 0U) + (argc > 1U ? argc - 1U : 0U) > SPAWN_ARGUMENT_CAPACITY) {
         return micros_posix_set_errno(E2BIG);
     }
-    sh_av = (char **)malloc((MICROS_SPAWN_ARGUMENT_CAPACITY + 1U) * sizeof(char *));
+    sh_av = (char **)malloc((SPAWN_ARGUMENT_CAPACITY + 1U) * sizeof(char *));
     if (sh_av == NULL) {
         return micros_posix_set_errno(ENOMEM);
     }
@@ -2200,7 +2200,7 @@ pid_t tcgetpgrp(int fd)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return (pid_t)micros_posix_set_errno(EBADF);
     }
     err = micros_application_tcgetpgrp((uint32_t)fd, &res);
@@ -2215,7 +2215,7 @@ int tcsetpgrp(int fd, pid_t pgrp)
     struct micros_application_pm_result res = {0};
     enum micros_application_client_error err;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (pgrp <= 0) {

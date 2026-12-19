@@ -2,17 +2,17 @@
 
 #include <string.h>
 
-static const micros_endpoint_t vfs_endpoint =
+static const endpoint_t vfs_endpoint =
     UINT32_C(0x00001006);
-static const micros_endpoint_t vm_endpoint =
+static const endpoint_t vm_endpoint =
     UINT32_C(0x00001002);
-static const micros_endpoint_t pm_endpoint =
+static const endpoint_t pm_endpoint =
     UINT32_C(0x00001003);
-static const micros_endpoint_t ramfs_endpoint =
+static const endpoint_t ramfs_endpoint =
     UINT32_C(0x00001005);
-static const micros_endpoint_t tty_endpoint =
+static const endpoint_t tty_endpoint =
     UINT32_C(0x00001004);
-static const micros_endpoint_t application_endpoint =
+static const endpoint_t application_endpoint =
     UINT32_C(0x00002007);
 
 static enum vfs_backend_status test_ramfs_call(
@@ -153,7 +153,7 @@ struct vfs_request vfs_core_test_path_request(
     selected.grant = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         (const uint8_t *)path,
         length
     );
@@ -165,7 +165,7 @@ struct vfs_request vfs_core_test_path_request(
 
 struct vfs_control_request vfs_core_test_exit_request(
     const struct vfs_core_test_context *context,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     return (struct vfs_control_request){
@@ -201,7 +201,7 @@ bool vfs_core_test_control_action_is_exact(
 
 bool vfs_core_test_state_names_endpoint(
     const struct micros_vfs_state *state,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     size_t process_slot;

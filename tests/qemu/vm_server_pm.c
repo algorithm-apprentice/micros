@@ -176,8 +176,8 @@ static bool pm_test_initialize_pages(
                 permissions[index],
                 VM_SCRATCH_VIRTUAL_ADDRESS,
                 0,
-                MICROS_SYSCALL_ABI_VM_HANDOFF
-            ) != MICROS_SYSCALL_ABI_OK
+                SYSCALL_ABI_VM_HANDOFF
+            ) != SYSCALL_ABI_OK
         ) {
             return false;
         }
@@ -193,8 +193,8 @@ static bool pm_test_initialize_pages(
                 VM_SCRATCH_VIRTUAL_ADDRESS,
                 0,
                 0,
-                MICROS_SYSCALL_ABI_VM_HANDOFF
-            ) != MICROS_SYSCALL_ABI_OK
+                SYSCALL_ABI_VM_HANDOFF
+            ) != SYSCALL_ABI_OK
         ) {
             return false;
         }
@@ -232,8 +232,8 @@ static bool pm_test_build_freeze_plan(
 
 static bool pm_test_load_child(
     struct vm_server_context *context,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply,
+    const struct ipc_message *request,
+    struct ipc_message *reply,
     uint32_t pm_endpoint
 )
 {
@@ -279,8 +279,8 @@ static bool pm_test_load_child(
             0,
             0,
             0,
-            MICROS_SYSCALL_ABI_VM_HANDOFF
-        ) != MICROS_SYSCALL_ABI_OK
+            SYSCALL_ABI_VM_HANDOFF
+        ) != SYSCALL_ABI_OK
         || begin_result.version != VM_LOAD_BEGIN_RESULT_VERSION
         || begin_result.size != VM_LOAD_BEGIN_RESULT_SIZE
         || begin_result.load_token == 0
@@ -311,8 +311,8 @@ static bool pm_test_load_child(
             VM_LOAD_FREEZE_RESULT_SIZE,
             0,
             0,
-            MICROS_SYSCALL_ABI_VM_HANDOFF
-        ) != MICROS_SYSCALL_ABI_OK
+            SYSCALL_ABI_VM_HANDOFF
+        ) != SYSCALL_ABI_OK
         || freeze_result.version != VM_LOAD_FREEZE_RESULT_VERSION
         || freeze_result.size != VM_LOAD_FREEZE_RESULT_SIZE
         || freeze_result.mapping_generation == 0
@@ -349,8 +349,8 @@ static bool pm_test_load_child(
 
 static bool pm_test_commit_child(
     struct vm_server_context *context,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    const struct ipc_message *request,
+    struct ipc_message *reply
 )
 {
     uint64_t load_token =
@@ -375,8 +375,8 @@ static bool pm_test_commit_child(
             0,
             0,
             0,
-            MICROS_SYSCALL_ABI_VM_HANDOFF
-        ) != MICROS_SYSCALL_ABI_OK
+            SYSCALL_ABI_VM_HANDOFF
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -392,8 +392,8 @@ static bool pm_test_commit_child(
 
 static bool pm_test_release_child(
     struct vm_server_context *context,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    const struct ipc_message *request,
+    struct ipc_message *reply
 )
 {
     uint64_t exit_token =
@@ -421,8 +421,8 @@ static bool pm_test_release_child(
             0,
             0,
             0,
-            MICROS_SYSCALL_ABI_VM_HANDOFF
-        ) != MICROS_SYSCALL_ABI_OK
+            SYSCALL_ABI_VM_HANDOFF
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -439,10 +439,10 @@ static bool pm_test_release_child(
 
 bool pm_test_serve_request(
     struct vm_server_context *context,
-    const struct micros_ipc_message *request
+    const struct ipc_message *request
 )
 {
-    struct micros_ipc_message reply;
+    struct ipc_message reply;
     int pm_index =
         vm_server_find_service(MICROS_PM_TEST_PM_SERVICE_ID);
     bool handled;
@@ -465,7 +465,7 @@ bool pm_test_serve_request(
     return (
         handled
         && micros_runtime_reply(request->reply_token, &reply)
-            == MICROS_SYSCALL_ABI_OK
+            == SYSCALL_ABI_OK
     );
 }
 

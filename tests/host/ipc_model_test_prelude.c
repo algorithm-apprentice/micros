@@ -6,7 +6,7 @@ struct acceptance_prelude_state {
     uint64_t token_three;
     uint64_t token_four;
     uint64_t token_five;
-    micros_endpoint_t old_endpoint;
+    endpoint_t old_endpoint;
     struct model_action malformed;
 };
 
@@ -35,10 +35,10 @@ static bool prelude_immediate_kernel_and_blocked_delivery(
     RUN(
         ipc_model_receive_action(
             2,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             *step
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
     RUN(
         ipc_model_send_action(
@@ -48,32 +48,32 @@ static bool prelude_immediate_kernel_and_blocked_delivery(
             *step,
             false
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 2), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 0), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 2), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 0), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), IPC_OK);
 
     RUN(
         ipc_model_kernel_notify_action(
             model->processes[1].primary_endpoint,
             UINT64_C(0x01)
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
     RUN(
         ipc_model_kernel_notify_action(
             model->processes[1].primary_endpoint,
             UINT64_C(0x04)
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
     RUN(
-        ipc_model_receive_action(2, MICROS_ENDPOINT_ANY, *step),
-        MICROS_IPC_OK
+        ipc_model_receive_action(2, ENDPOINT_ANY, *step),
+        IPC_OK
     );
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 2), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 2), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), IPC_OK);
 
     RUN(
         ipc_model_send_action(
@@ -83,16 +83,16 @@ static bool prelude_immediate_kernel_and_blocked_delivery(
             *step,
             false
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
     RUN(
-        ipc_model_receive_action(7, MICROS_ENDPOINT_ANY, *step),
-        MICROS_IPC_OK
+        ipc_model_receive_action(7, ENDPOINT_ANY, *step),
+        IPC_OK
     );
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 7), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 7), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 6), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 6), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 7), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 7), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 6), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 6), IPC_OK);
 
     return true;
 }
@@ -107,8 +107,8 @@ static bool prelude_concurrent_calls_and_request_return_rights(
 )
 {
     RUN(
-        ipc_model_receive_action(2, MICROS_ENDPOINT_ANY, *step),
-        MICROS_IPC_OK
+        ipc_model_receive_action(2, ENDPOINT_ANY, *step),
+        IPC_OK
     );
     RUN(
         ipc_model_call_action(
@@ -117,26 +117,26 @@ static bool prelude_concurrent_calls_and_request_return_rights(
             model->processes[1].primary_endpoint,
             *step
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
     state->token_one = model->threads[0].ipc_reply_token;
     RUN(
         ipc_model_reply_action(fixture, 3, state->token_one, *step),
-        MICROS_IPC_ERROR_REPLY_TOKEN
+        IPC_ERROR_REPLY_TOKEN
     );
     RUN(
         ipc_model_reply_receive_action(
             fixture,
             3,
             state->token_one,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             *step
         ),
-        MICROS_IPC_ERROR_REPLY_TOKEN
+        IPC_ERROR_REPLY_TOKEN
     );
     RUN(
-        ipc_model_receive_action(3, MICROS_ENDPOINT_ANY, *step),
-        MICROS_IPC_OK
+        ipc_model_receive_action(3, ENDPOINT_ANY, *step),
+        IPC_OK
     );
     RUN(
         ipc_model_call_action(
@@ -145,24 +145,24 @@ static bool prelude_concurrent_calls_and_request_return_rights(
             model->processes[1].primary_endpoint,
             *step
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
     state->token_two = model->threads[1].ipc_reply_token;
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 2), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 3), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 3), MICROS_IPC_OK);
-    RUN(ipc_model_reply_action(fixture, 2, state->token_two, *step), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 1), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 1), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), MICROS_IPC_OK);
-    RUN(ipc_model_reply_action(fixture, 3, state->token_one, *step), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 0), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 0), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 3), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 2), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 3), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 3), IPC_OK);
+    RUN(ipc_model_reply_action(fixture, 2, state->token_two, *step), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 1), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 1), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), IPC_OK);
+    RUN(ipc_model_reply_action(fixture, 3, state->token_one, *step), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 0), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 0), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 3), IPC_OK);
     RUN(
         ipc_model_reply_action(fixture, 3, state->token_one, *step),
-        MICROS_IPC_ERROR_REPLY_TOKEN
+        IPC_ERROR_REPLY_TOKEN
     );
 
     return true;
@@ -178,8 +178,8 @@ static bool prelude_reply_receive_then_later_sender(
 )
 {
     RUN(
-        ipc_model_receive_action(2, MICROS_ENDPOINT_ANY, *step),
-        MICROS_IPC_OK
+        ipc_model_receive_action(2, ENDPOINT_ANY, *step),
+        IPC_OK
     );
     RUN(
         ipc_model_call_action(
@@ -188,20 +188,20 @@ static bool prelude_reply_receive_then_later_sender(
             model->processes[1].primary_endpoint,
             *step
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
     state->token_three = model->threads[0].ipc_reply_token;
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 2), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 2), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), IPC_OK);
     RUN(
         ipc_model_reply_receive_action(
             fixture,
             2,
             state->token_three,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             *step
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
     RUN(
         ipc_model_send_action(
@@ -211,13 +211,13 @@ static bool prelude_reply_receive_then_later_sender(
             *step,
             false
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 0), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 0), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 2), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 4), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 0), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 0), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 2), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 4), IPC_OK);
 
     return true;
 }
@@ -232,8 +232,8 @@ static bool prelude_notifications_excluded_from_reply_wait(
 )
 {
     RUN(
-        ipc_model_receive_action(2, MICROS_ENDPOINT_ANY, *step),
-        MICROS_IPC_OK
+        ipc_model_receive_action(2, ENDPOINT_ANY, *step),
+        IPC_OK
     );
     RUN(
         ipc_model_call_action(
@@ -242,39 +242,39 @@ static bool prelude_notifications_excluded_from_reply_wait(
             model->processes[1].primary_endpoint,
             *step
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
     state->token_four = model->threads[0].ipc_reply_token;
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 2), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 2), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), IPC_OK);
     RUN(
         ipc_model_notify_action(
             4,
             model->processes[0].primary_endpoint,
             UINT64_C(0x01)
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 4), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 4), IPC_OK);
     RUN(
         ipc_model_notify_action(
             4,
             model->processes[0].primary_endpoint,
             UINT64_C(0x04)
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 4), MICROS_IPC_OK);
-    RUN(ipc_model_reply_action(fixture, 2, state->token_four, *step), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 0), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 0), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 4), IPC_OK);
+    RUN(ipc_model_reply_action(fixture, 2, state->token_four, *step), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 0), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 0), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 2), IPC_OK);
     RUN(
-        ipc_model_receive_action(0, MICROS_ENDPOINT_ANY, *step),
-        MICROS_IPC_OK
+        ipc_model_receive_action(0, ENDPOINT_ANY, *step),
+        IPC_OK
     );
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 0), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 0), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 0), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 0), IPC_OK);
 
     return true;
 }
@@ -295,7 +295,7 @@ static bool prelude_deadlock_and_matching_recovery(
             *step,
             false
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
     RUN(
         ipc_model_send_action(
@@ -305,16 +305,16 @@ static bool prelude_deadlock_and_matching_recovery(
             *step,
             false
         ),
-        MICROS_IPC_ERROR_DEADLOCK
+        IPC_ERROR_DEADLOCK
     );
     RUN(
-        ipc_model_receive_action(7, MICROS_ENDPOINT_ANY, *step),
-        MICROS_IPC_OK
+        ipc_model_receive_action(7, ENDPOINT_ANY, *step),
+        IPC_OK
     );
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 7), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 7), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 6), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 6), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 7), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 7), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 6), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 6), IPC_OK);
 
     return true;
 }
@@ -336,7 +336,7 @@ static bool prelude_authorization_and_malformed_requests(
             *step,
             false
         ),
-        MICROS_IPC_ERROR_UNAUTHORIZED
+        IPC_ERROR_UNAUTHORIZED
     );
     RUN(
         ipc_model_notify_action(
@@ -344,7 +344,7 @@ static bool prelude_authorization_and_malformed_requests(
             model->processes[1].primary_endpoint,
             0
         ),
-        MICROS_IPC_ERROR_ARGUMENT
+        IPC_ERROR_ARGUMENT
     );
     RUN(
         ipc_model_send_action(
@@ -354,11 +354,11 @@ static bool prelude_authorization_and_malformed_requests(
             *step,
             true
         ),
-        MICROS_IPC_ERROR_ARGUMENT
+        IPC_ERROR_ARGUMENT
     );
-    state->malformed = ipc_model_receive_action(0, MICROS_ENDPOINT_ANY, *step);
+    state->malformed = ipc_model_receive_action(0, ENDPOINT_ANY, *step);
     state->malformed.buffer |= 1;
-    RUN(state->malformed, MICROS_IPC_ERROR_ARGUMENT);
+    RUN(state->malformed, IPC_ERROR_ARGUMENT);
 
     return true;
 }
@@ -379,7 +379,7 @@ static bool prelude_close_reuse_and_stale_endpoint(
             model->processes[5].primary_endpoint,
             *step
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
     state->token_five = model->threads[6].ipc_reply_token;
     (void)state->token_five;
@@ -389,7 +389,7 @@ static bool prelude_close_reuse_and_stale_endpoint(
             model->processes[5].primary_endpoint,
             *step
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
     RUN(
         ipc_model_notify_action(
@@ -397,19 +397,19 @@ static bool prelude_close_reuse_and_stale_endpoint(
             model->processes[0].primary_endpoint,
             UINT64_C(0x10)
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 8), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 8), IPC_OK);
     state->old_endpoint = model->processes[5].primary_endpoint;
-    RUN(ipc_model_close_reuse_action(model, 5), MICROS_IPC_OK);
+    RUN(ipc_model_close_reuse_action(model, 5), IPC_OK);
     RUN(
         ipc_model_send_action(fixture, 0, state->old_endpoint, *step, false),
-        MICROS_IPC_ERROR_DEAD_ENDPOINT
+        IPC_ERROR_DEAD_ENDPOINT
     );
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 6), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 6), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 7), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 7), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 6), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 6), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 7), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 7), IPC_OK);
 
     return true;
 }
@@ -424,8 +424,8 @@ static bool prelude_reply_receive_immediate_queued_sender(
 )
 {
     RUN(
-        ipc_model_receive_action(7, MICROS_ENDPOINT_ANY, *step),
-        MICROS_IPC_OK
+        ipc_model_receive_action(7, ENDPOINT_ANY, *step),
+        IPC_OK
     );
     RUN(
         ipc_model_call_action(
@@ -434,11 +434,11 @@ static bool prelude_reply_receive_immediate_queued_sender(
             model->processes[4].primary_endpoint,
             *step
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
     state->token_five = model->threads[6].ipc_reply_token;
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 7), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 7), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 7), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 7), IPC_OK);
     RUN(
         ipc_model_send_action(
             fixture,
@@ -447,23 +447,23 @@ static bool prelude_reply_receive_immediate_queued_sender(
             *step,
             false
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
     RUN(
         ipc_model_reply_receive_action(
             fixture,
             7,
             state->token_five,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             *step
         ),
-        MICROS_IPC_OK
+        IPC_OK
     );
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 6), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 6), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 7), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 7), MICROS_IPC_OK);
-    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 8), MICROS_IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 6), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 6), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_DRAIN, 7), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 7), IPC_OK);
+    RUN(ipc_model_thread_action(MODEL_OPERATION_HOLD, 8), IPC_OK);
 
     return true;
 }

@@ -423,7 +423,7 @@ static bool blk_flush_all(
 }
 
 static void blk_format_reply(
-    struct micros_ipc_message *response,
+    struct ipc_message *response,
     uint32_t request_type,
     enum blk_result result,
     uint32_t aux0,
@@ -480,14 +480,14 @@ bool blk_state_initialize(
 static void blk_handle_read(
     struct micros_blk_state *state,
     const struct blk_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
     uint32_t flags = blk_read_u32_le(&request->payload[4]);
     uint64_t lba = blk_read_u64_le(&request->payload[8]);
     uint32_t sector_count = blk_read_u32_le(&request->payload[16]);
-    micros_grant_t grant = (micros_grant_t)blk_read_u32_le(&request->payload[20]);
+    grant_t grant = (grant_t)blk_read_u32_le(&request->payload[20]);
     uint64_t blk0;
     uint32_t off0;
     uint32_t cnt0;
@@ -500,7 +500,7 @@ static void blk_handle_read(
         flags != 0
         || sector_count == 0
         || sector_count > BLK_MAX_TRANSFER_SECTORS
-        || grant == MICROS_GRANT_NONE
+        || grant == GRANT_NONE
         || !blk_bytes_are_zero(&request->payload[24], 24)
     ) {
         blk_format_reply(response, BLK_MESSAGE_READ, BLK_RESULT_MALFORMED, 0, 0, 0, 0, 0);
@@ -576,14 +576,14 @@ static void blk_handle_read(
 static void blk_handle_write(
     struct micros_blk_state *state,
     const struct blk_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
     uint32_t flags = blk_read_u32_le(&request->payload[4]);
     uint64_t lba = blk_read_u64_le(&request->payload[8]);
     uint32_t sector_count = blk_read_u32_le(&request->payload[16]);
-    micros_grant_t grant = (micros_grant_t)blk_read_u32_le(&request->payload[20]);
+    grant_t grant = (grant_t)blk_read_u32_le(&request->payload[20]);
     uint64_t blk0;
     uint32_t off0;
     uint32_t cnt0;
@@ -598,7 +598,7 @@ static void blk_handle_write(
         (flags & ~BLK_WRITE_FLAG_FUA) != 0
         || sector_count == 0
         || sector_count > BLK_MAX_TRANSFER_SECTORS
-        || grant == MICROS_GRANT_NONE
+        || grant == GRANT_NONE
         || !blk_bytes_are_zero(&request->payload[24], 24)
     ) {
         blk_format_reply(response, BLK_MESSAGE_WRITE, BLK_RESULT_MALFORMED, 0, 0, 0, 0, 0);
@@ -696,8 +696,8 @@ static void blk_handle_write(
 void blk_handle_request(
     struct micros_blk_state *state,
     const struct blk_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
     uint32_t version;

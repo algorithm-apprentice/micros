@@ -6,17 +6,17 @@ static size_t model_build_request(struct elf_spawn_model_context *context)
     const char *path = context->operation == ELF_MODEL_MISSING_PATH ? "/absent" : "/app";
     const char *strings[3] = {path, "app", "A=B"};
     const size_t references[3] = {
-        MICROS_SPAWN_PATH_REFERENCE_OFFSET, MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET,
-        MICROS_SPAWN_ENVIRONMENT_REFERENCES_OFFSET,
+        SPAWN_PATH_REFERENCE_OFFSET, SPAWN_ARGUMENT_REFERENCES_OFFSET,
+        SPAWN_ENVIRONMENT_REFERENCES_OFFSET,
     };
-    size_t cursor = MICROS_SPAWN_REQUEST_HEADER_SIZE;
+    size_t cursor = SPAWN_REQUEST_HEADER_SIZE;
     size_t index;
 
     memset(bytes, 0, sizeof(context->vm->request));
-    vm_core_test_write_u32_le(&bytes[0], MICROS_SPAWN_REQUEST_VERSION);
-    vm_core_test_write_u32_le(&bytes[4], MICROS_SPAWN_REQUEST_HEADER_SIZE);
-    vm_core_test_write_u16_le(&bytes[MICROS_SPAWN_ARGUMENT_COUNT_OFFSET], 1);
-    vm_core_test_write_u16_le(&bytes[MICROS_SPAWN_ENVIRONMENT_COUNT_OFFSET], 1);
+    vm_core_test_write_u32_le(&bytes[0], SPAWN_REQUEST_VERSION);
+    vm_core_test_write_u32_le(&bytes[4], SPAWN_REQUEST_HEADER_SIZE);
+    vm_core_test_write_u16_le(&bytes[SPAWN_ARGUMENT_COUNT_OFFSET], 1);
+    vm_core_test_write_u16_le(&bytes[SPAWN_ENVIRONMENT_COUNT_OFFSET], 1);
     for (index = 0; index < 3; ++index) {
         size_t size = strlen(strings[index]) + 1;
 
@@ -27,26 +27,26 @@ static size_t model_build_request(struct elf_spawn_model_context *context)
     }
     vm_core_test_write_u32_le(&bytes[8], (uint32_t)cursor);
     if (context->operation != ELF_MODEL_INIT) {
-        vm_core_test_write_u16_le(&bytes[MICROS_SPAWN_DESCRIPTOR_ACTION_COUNT_OFFSET], 3);
+        vm_core_test_write_u16_le(&bytes[SPAWN_DESCRIPTOR_ACTION_COUNT_OFFSET], 3);
         for (index = 0; index < 3; ++index) {
-            size_t offset = MICROS_SPAWN_DESCRIPTOR_ACTIONS_OFFSET + index * 8;
+            size_t offset = SPAWN_DESCRIPTOR_ACTIONS_OFFSET + index * 8;
 
             vm_core_test_write_u16_le(&bytes[offset],
                 context->operation == ELF_MODEL_BAD_DESCRIPTOR && index == 0 ? 15 : (uint16_t)index);
             vm_core_test_write_u16_le(&bytes[offset + 2], (uint16_t)index);
-            vm_core_test_write_u32_le(&bytes[offset + 4], MICROS_SPAWN_DESCRIPTOR_DUPLICATE);
+            vm_core_test_write_u32_le(&bytes[offset + 4], SPAWN_DESCRIPTOR_DUPLICATE);
         }
     }
     return cursor;
 }
 
-static struct micros_ipc_message model_application_message(
+static struct ipc_message model_application_message(
     const struct elf_spawn_model_context *context, uint32_t type
 )
 {
     const struct elf_reference_process *parent = &context->reference.processes[context->parent];
-    struct micros_ipc_message message = {
-        .source = parent->kernel_generation << MICROS_ENDPOINT_SLOT_BITS | parent->kernel_slot,
+    struct ipc_message message = {
+        .source = parent->kernel_generation << ENDPOINT_SLOT_BITS | parent->kernel_slot,
         .type = type, .reply_token = context->operation_reply,
     };
 
@@ -63,7 +63,7 @@ static bool run_init(struct elf_spawn_model_context *context, size_t request_siz
             context->vm->request, request_size, &child) == PM_COORDINATOR_OK
         && elf_reference_apply_spawn(context)
         && child.pid == 1 && child.process.slot == 0 && child.process.generation == 1
-        && child.endpoint == (context->supplied_generation << MICROS_ENDPOINT_SLOT_BITS | context->supplied_slot)
+        && child.endpoint == (context->supplied_generation << ENDPOINT_SLOT_BITS | context->supplied_slot)
         && child.reserved == 0
     );
     return true;
@@ -71,11 +71,11 @@ static bool run_init(struct elf_spawn_model_context *context, size_t request_siz
 
 static bool run_spawn(struct elf_spawn_model_context *context)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct pm_coordinator_response response;
     enum pm_coordinator_error status;
     size_t request_size = model_build_request(context);
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     uint8_t magic = context->filesystem.nodes[context->executable_node].data[0];
 
     context->spawn_plan = elf_reference_plan_spawn(context, context->operation);
@@ -85,10 +85,10 @@ static bool run_spawn(struct elf_spawn_model_context *context)
     message = model_application_message(context, PM_MESSAGE_SPAWN);
     if (context->operation != ELF_MODEL_BAD_PARENT_GRANT) {
         grant = vfs_test_fixture_add_application_grant(
-            &context->filesystem, message.source, MICROS_GRANT_PERMISSION_READ,
+            &context->filesystem, message.source, GRANT_PERMISSION_READ,
             context->vm->request, request_size
         );
-        ELF_MODEL_EXPECT(context, grant != MICROS_GRANT_NONE);
+        ELF_MODEL_EXPECT(context, grant != GRANT_NONE);
     }
     vm_core_test_write_u32_le(&message.payload[8], grant);
     vm_core_test_write_u32_le(&message.payload[12], (uint32_t)request_size);
@@ -98,7 +98,7 @@ static bool run_spawn(struct elf_spawn_model_context *context)
     status = pm_coordinator_spawn_request(&context->coordinator, elf_model_pm_backend(),
                                                 context, &message, &response);
     context->filesystem.nodes[context->executable_node].data[0] = magic;
-    if (grant != MICROS_GRANT_NONE) {
+    if (grant != GRANT_NONE) {
         ELF_MODEL_EXPECT(context, vfs_test_fixture_revoke_application_grant(&context->filesystem, grant));
     }
     ELF_MODEL_EXPECT(context, status == PM_COORDINATOR_OK && elf_reference_apply_spawn(context));
@@ -112,7 +112,7 @@ static bool run_spawn(struct elf_spawn_model_context *context)
 
 static bool run_exit(struct elf_spawn_model_context *context)
 {
-    struct micros_ipc_message message = model_application_message(context, PM_MESSAGE_EXIT);
+    struct ipc_message message = model_application_message(context, PM_MESSAGE_EXIT);
     struct pm_coordinator_response response;
 
     vm_core_test_write_u32_le(&message.payload[8], (uint32_t)context->argument);
@@ -128,7 +128,7 @@ static bool run_exit(struct elf_spawn_model_context *context)
 
 static bool run_wait(struct elf_spawn_model_context *context)
 {
-    struct micros_ipc_message message = model_application_message(context, PM_MESSAGE_WAIT);
+    struct ipc_message message = model_application_message(context, PM_MESSAGE_WAIT);
     struct pm_coordinator_response response;
     enum micros_pm_result result;
     enum pm_coordinator_response_kind kind;
@@ -152,7 +152,7 @@ static bool run_wait(struct elf_spawn_model_context *context)
 
 static bool run_malformed_pm(struct elf_spawn_model_context *context)
 {
-    struct micros_ipc_message message = model_application_message(context, PM_MESSAGE_WAIT);
+    struct ipc_message message = model_application_message(context, PM_MESSAGE_WAIT);
     struct pm_coordinator_response response;
     enum micros_pm_result result = PM_RESULT_MALFORMED;
 
@@ -181,12 +181,12 @@ static bool run_invalid_control(struct elf_spawn_model_context *context)
 {
     bool vm = context->operation == ELF_MODEL_INVALID_VM;
     uint32_t command = vm ? VM_CONTROL_COMMIT_LOAD : VFS_CONTROL_PREPARE_DESCRIPTORS;
-    struct micros_ipc_message message = {
+    struct ipc_message message = {
         .source = ELF_MODEL_PM,
         .type = vm ? VM_MESSAGE_PM_CONTROL : VFS_MESSAGE_PM_CONTROL,
         .reply_token = context->operation_reply,
     };
-    struct micros_ipc_message reply;
+    struct ipc_message reply;
     int32_t expected = -1;
     size_t index;
 

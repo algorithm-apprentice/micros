@@ -1110,7 +1110,7 @@ int semop(int semid, struct sembuf *sops, size_t nsops)
             if (removed) {
                 return micros_posix_set_errno(EIDRM);
             }
-            if (fw == MICROS_SYSCALL_ABI_INTERRUPTED || micros_posix_signal_epoch != sig_epoch) {
+            if (fw == SYSCALL_ABI_INTERRUPTED || micros_posix_signal_epoch != sig_epoch) {
                 return micros_posix_set_errno(EINTR);
             }
         }
@@ -1462,7 +1462,7 @@ int msgsnd(int msqid, const void *msgp, size_t msgsz, int msgflg)
         if (removed) {
             return micros_posix_set_errno(EIDRM);
         }
-        if (fw == MICROS_SYSCALL_ABI_INTERRUPTED || micros_posix_signal_epoch != sig_epoch) {
+        if (fw == SYSCALL_ABI_INTERRUPTED || micros_posix_signal_epoch != sig_epoch) {
             return micros_posix_set_errno(EINTR);
         }
     }
@@ -1536,7 +1536,7 @@ ssize_t msgrcv(int msqid, void *msgp, size_t msgsz, long msgtyp, int msgflg)
         if (removed) {
             return micros_posix_set_errno(EIDRM);
         }
-        if (fw == MICROS_SYSCALL_ABI_INTERRUPTED || micros_posix_signal_epoch != sig_epoch) {
+        if (fw == SYSCALL_ABI_INTERRUPTED || micros_posix_signal_epoch != sig_epoch) {
             return micros_posix_set_errno(EINTR);
         }
     }

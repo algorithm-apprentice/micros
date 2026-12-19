@@ -16,7 +16,7 @@
 #define UART_INTERRUPT_ENABLE_TX_EMPTY UINT8_C(0x02)
 #define TTY_IRQ_CLAIM_ATTEMPTS UINT32_C(100000)
 
-static const struct micros_bootstrap_binding tty_test_binding = {
+static const struct bootstrap_binding tty_test_binding = {
     .service_id = TTY_SERVICE_ID,
     .process = {
         .slot = TTY_PROCESS_SLOT,
@@ -30,7 +30,7 @@ static const struct micros_bootstrap_binding tty_test_binding = {
     .endpoint = UINT32_C(0x00007003),
 };
 
-static const struct micros_bootstrap_manifest_entry tty_test_entry = {
+static const struct bootstrap_manifest_entry tty_test_entry = {
     .service_id = TTY_SERVICE_ID,
     .image_id = 104,
     .process_slot = TTY_PROCESS_SLOT,

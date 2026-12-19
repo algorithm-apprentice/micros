@@ -31,9 +31,9 @@ static bool ls_startup_valid(
     char *envp[]
 )
 {
-    return micros_user_command_arguments_valid(argc, argv, "ls")
-        && micros_user_environment_valid(envp, "PATH=/bin")
-        && micros_user_runtime_metadata_valid(false);
+    return user_command_arguments_valid(argc, argv, "ls")
+        && user_environment_valid(envp, "PATH=/bin")
+        && user_runtime_metadata_valid(false);
 }
 
 static bool ls_write_error(void)

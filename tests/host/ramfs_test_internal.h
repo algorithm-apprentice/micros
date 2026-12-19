@@ -61,16 +61,16 @@ void ramfs_test_reset_bus(
     struct ramfs_test_fixture *fixture
 );
 
-struct micros_ipc_message ramfs_test_request(uint32_t type);
+struct ipc_message ramfs_test_request(uint32_t type);
 
-struct micros_ipc_message ramfs_test_lookup_request(
+struct ipc_message ramfs_test_lookup_request(
     uint64_t start,
     uint64_t root,
     uint32_t length,
     uint64_t grant_offset
 );
 
-struct micros_ipc_message ramfs_test_create_request(
+struct ipc_message ramfs_test_create_request(
     uint32_t type,
     uint64_t parent,
     uint32_t mode,
@@ -78,7 +78,7 @@ struct micros_ipc_message ramfs_test_create_request(
     uint64_t grant_offset
 );
 
-struct micros_ipc_message ramfs_test_transfer_request(
+struct ipc_message ramfs_test_transfer_request(
     uint32_t type,
     uint64_t node,
     uint64_t file_offset,
@@ -86,28 +86,28 @@ struct micros_ipc_message ramfs_test_transfer_request(
     uint64_t grant_offset
 );
 
-struct micros_ipc_message ramfs_test_getdents_request(
+struct ipc_message ramfs_test_getdents_request(
     uint64_t node,
     uint64_t cursor,
     uint32_t count,
     uint64_t grant_offset
 );
 
-struct micros_ipc_message ramfs_test_putnode_request(
+struct ipc_message ramfs_test_putnode_request(
     uint64_t node,
     uint32_t count
 );
 
 bool ramfs_test_call_expect(
     struct ramfs_test_fixture *fixture,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     enum ramfs_result expected,
     struct ramfs_reply_action *action
 );
 
 bool ramfs_test_failure_preserves_state(
     struct ramfs_test_fixture *fixture,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     enum ramfs_result expected
 );
 
@@ -168,7 +168,7 @@ bool ramfs_test_putnode_and_handle_validation_are_exact(
 
 struct ramfs_test_fixture *ramfs_test_context(void);
 
-extern const micros_endpoint_t ramfs_test_vfs_endpoint;
+extern const endpoint_t ramfs_test_vfs_endpoint;
 
 extern const struct micros_ramfs_io ramfs_test_io;
 

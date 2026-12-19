@@ -129,7 +129,7 @@ static bool endpoint_model_cleanup_run(
                     &fixture->registry,
                     &fixture->objects,
                     run->model[run->step].endpoint
-                ) != MICROS_ENDPOINT_OK
+                ) != ENDPOINT_OK
             ) {
                 return endpoint_model_model_fail(
                     fixture,
@@ -141,9 +141,9 @@ static bool endpoint_model_cleanup_run(
             }
         }
         if (
-            micros_thread_release(&fixture->objects, run->model[run->step].thread)
+            thread_release(&fixture->objects, run->model[run->step].thread)
                 != KERNEL_OBJECT_OK
-            || micros_process_release(
+            || process_release(
                 &fixture->objects,
                 run->model[run->step].process
             ) != KERNEL_OBJECT_OK
@@ -158,8 +158,8 @@ static bool endpoint_model_cleanup_run(
         }
     }
     if (
-        micros_endpoint_registry_validate_objects(&fixture->registry, &fixture->objects)
-            != MICROS_ENDPOINT_OK
+        endpoint_registry_validate_objects(&fixture->registry, &fixture->objects)
+            != ENDPOINT_OK
         || fixture->objects.live_process_count != 0
         || fixture->objects.live_thread_count != 0
         || fixture->objects.registered_hart_count != 1
@@ -236,7 +236,7 @@ static bool endpoint_model_coverage_complete(
     return true;
 }
 
-bool micros_endpoint_model_test_run(void)
+bool endpoint_model_test_run(void)
 {
     struct endpoint_model_fixture *fixture = endpoint_model_context();
     const uint32_t seed = UINT32_C(0xe029cafe);

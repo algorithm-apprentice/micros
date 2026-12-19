@@ -86,8 +86,8 @@ static bool stream_across_spawn(void)
     }
     uint32_t reader = result.descriptor;
     uint32_t writer = result.mode;
-    struct micros_spawn_descriptor_action action = {
-        .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE, .source = (uint16_t)writer, .destination = 1,
+    struct spawn_descriptor_action action = {
+        .operation = SPAWN_DESCRIPTOR_DUPLICATE, .source = (uint16_t)writer, .destination = 1,
     };
 
     return fd_flags_are(reader, VFS_FD_CLOEXEC) && fd_flags_are(writer, VFS_FD_CLOEXEC)

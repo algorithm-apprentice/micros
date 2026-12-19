@@ -5,8 +5,8 @@
 #include "kernel/pm/pm_control_core.h"
 
 enum pm_control_error pm_control_runtime_prepare(
-    const struct micros_bootstrap_binding *binding,
-    const struct micros_bootstrap_manifest_entry *entry
+    const struct bootstrap_binding *binding,
+    const struct bootstrap_manifest_entry *entry
 );
 
 enum pm_control_error pm_control_runtime_reset(void);
@@ -19,17 +19,17 @@ struct pm_control_state *
 pm_control_runtime_authoritative_state(void);
 
 enum pm_control_error pm_control_runtime_validate(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 );
 enum pm_control_error pm_control_runtime_validate_vm_command(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 );
 
-enum micros_syscall_abi_result pm_control_runtime_clock_read(
+enum syscall_abi_result pm_control_runtime_clock_read(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     uint32_t endpoint,
@@ -37,7 +37,7 @@ enum micros_syscall_abi_result pm_control_runtime_clock_read(
     struct pm_clock_info *info_out
 );
 
-enum micros_syscall_abi_result pm_control_runtime_timer_arm(
+enum syscall_abi_result pm_control_runtime_timer_arm(
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
     uint64_t deadline_ns,

@@ -178,7 +178,7 @@ enum pm_model_error pm_exit_detach(
 
     record = &table->records[process.slot];
     table->endpoint_owners[record->endpoint & PM_ENDPOINT_SLOT_MASK] = 0;
-    record->endpoint = MICROS_ENDPOINT_NONE;
+    record->endpoint = ENDPOINT_NONE;
     record->exit_stage = PM_EXIT_STAGE_VM_RELEASE_PENDING;
     return PM_MODEL_OK;
 }

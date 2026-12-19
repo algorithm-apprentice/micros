@@ -9,11 +9,11 @@ static bool thread_has_no_ipc_flags(
 {
     return (
         thread->runtime_flags
-        & MICROS_THREAD_RTS_IPC_MASK
+        & THREAD_RTS_IPC_MASK
     ) == 0;
 }
 
-bool micros_endpoint_thread_ipc_state_is_valid(
+bool endpoint_thread_ipc_state_is_valid(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     struct micros_thread_handle handle
@@ -21,8 +21,8 @@ bool micros_endpoint_thread_ipc_state_is_valid(
 {
     const struct micros_thread *thread;
     const struct micros_process *process;
-    struct micros_endpoint_selection owner;
-    struct micros_endpoint_selection peer;
+    struct endpoint_selection owner;
+    struct endpoint_selection peer;
     uint16_t token_slot;
 
     if (
@@ -32,53 +32,53 @@ bool micros_endpoint_thread_ipc_state_is_valid(
         return false;
     }
     process = &objects->processes[thread->owner.slot];
-    if (process->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE) {
+    if (process->primary_endpoint == PROCESS_ENDPOINT_NONE) {
         return process->privilege_profile == 0
-            && micros_thread_ipc_state_is_clear(thread)
+            && thread_ipc_state_is_clear(thread)
             && thread_has_no_ipc_flags(thread);
     }
     if (
-        micros_endpoint_select(registry, objects, process->primary_endpoint, &owner)
-            != MICROS_ENDPOINT_OK
-        || (owner.record->state == MICROS_ENDPOINT_STATE_SOURCE_ONLY
+        endpoint_select(registry, objects, process->primary_endpoint, &owner)
+            != ENDPOINT_OK
+        || (owner.record->state == ENDPOINT_STATE_SOURCE_ONLY
             && (scheduler_core_thread_is_current(objects, handle)
-                || (thread->runtime_flags != MICROS_THREAD_RTS_INACTIVE
+                || (thread->runtime_flags != THREAD_RTS_INACTIVE
                     && thread->runtime_flags
-                        != (MICROS_THREAD_RTS_INACTIVE | MICROS_THREAD_RTS_IPC_REPLY))))
+                        != (THREAD_RTS_INACTIVE | THREAD_RTS_IPC_REPLY))))
     ) {
         return false;
     }
-    if (micros_thread_ipc_state_is_clear(thread)) {
+    if (thread_ipc_state_is_clear(thread)) {
         return thread_has_no_ipc_flags(thread);
     }
     if (thread->ipc_reply_token != 0
         && (thread->ipc_reply_token > registry->last_reply_token
-            || !micros_endpoint_reply_token_slot(thread->ipc_reply_token, &token_slot)
+            || !endpoint_reply_token_slot(thread->ipc_reply_token, &token_slot)
             || token_slot != handle.slot)) {
         return false;
     }
-    if (thread->ipc_queue_kind == MICROS_IPC_QUEUE_SENDER) {
-        return micros_endpoint_select(
+    if (thread->ipc_queue_kind == IPC_QUEUE_SENDER) {
+        return endpoint_select(
             registry, objects, thread->ipc_send_destination, &peer
-        ) == MICROS_ENDPOINT_OK && micros_endpoint_queue_member_is_valid(
-            registry, objects, &peer, handle, MICROS_IPC_QUEUE_SENDER, &thread
+        ) == ENDPOINT_OK && endpoint_queue_member_is_valid(
+            registry, objects, &peer, handle, IPC_QUEUE_SENDER, &thread
         );
     }
-    if (thread->ipc_queue_kind == MICROS_IPC_QUEUE_RECEIVER) {
-        return micros_endpoint_queue_member_is_valid(
-            registry, objects, &owner, handle, MICROS_IPC_QUEUE_RECEIVER, &thread
+    if (thread->ipc_queue_kind == IPC_QUEUE_RECEIVER) {
+        return endpoint_queue_member_is_valid(
+            registry, objects, &owner, handle, IPC_QUEUE_RECEIVER, &thread
         );
     }
-    if (thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE) {
+    if (thread->ipc_queue_kind != IPC_QUEUE_NONE) {
         return false;
     }
     if (thread->ipc_reply_token != 0) {
-        return micros_endpoint_select(
+        return endpoint_select(
                 registry, objects, thread->ipc_reply_callee, &peer
-            ) == MICROS_ENDPOINT_OK
+            ) == ENDPOINT_OK
             && endpoint_reply_wait_state_is_valid(registry, thread)
-            && (thread->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_STAGED
-                || micros_endpoint_staged_request_matches(
+            && (thread->ipc_reply_phase != IPC_REPLY_PHASE_STAGED
+                || endpoint_staged_request_matches(
                     registry, objects, thread->ipc_request_receiver, thread, owner.record
                 ));
     }
@@ -104,7 +104,7 @@ static bool profile_table_is_canonical(const struct micros_endpoint_registry *re
         }
         if (
             profile->id != i
-            || endpoint_canonicalize_profile(profile, &canonical) != MICROS_ENDPOINT_OK
+            || endpoint_canonicalize_profile(profile, &canonical) != ENDPOINT_OK
             || !endpoint_bytes_equal(profile, &canonical, sizeof(canonical))
         ) {
             return false;
@@ -138,32 +138,32 @@ static bool profile_table_is_canonical(const struct micros_endpoint_registry *re
 
 static bool endpoint_records_are_canonical(const struct micros_endpoint_registry *registry)
 {
-    for (size_t i = 0U; i < MICROS_PROCESS_CAPACITY; ++i) {
-        const struct micros_endpoint_record *endpoint = &registry->endpoints[i];
-        micros_endpoint_t expected_value;
+    for (size_t i = 0U; i < PROCESS_CAPACITY; ++i) {
+        const struct endpoint_record *endpoint = &registry->endpoints[i];
+        endpoint_t expected_value;
 
-        if (endpoint->state == MICROS_ENDPOINT_STATE_FREE) {
+        if (endpoint->state == ENDPOINT_STATE_FREE) {
             if (!endpoint_record_is_zero(endpoint)) {
                 return false;
             }
             continue;
         }
         if (
-            endpoint->state != MICROS_ENDPOINT_STATE_RESERVED
-            && endpoint->state != MICROS_ENDPOINT_STATE_ACTIVE
-            && endpoint->state != MICROS_ENDPOINT_STATE_SOURCE_ONLY
+            endpoint->state != ENDPOINT_STATE_RESERVED
+            && endpoint->state != ENDPOINT_STATE_ACTIVE
+            && endpoint->state != ENDPOINT_STATE_SOURCE_ONLY
         ) {
             return false;
         }
-        if (endpoint->state == MICROS_ENDPOINT_STATE_RESERVED && !endpoint_ipc_state_is_zero(endpoint)) {
+        if (endpoint->state == ENDPOINT_STATE_RESERVED && !endpoint_ipc_state_is_zero(endpoint)) {
             return false;
         }
         if (
-            (endpoint->state == MICROS_ENDPOINT_STATE_ACTIVE
-                || endpoint->state == MICROS_ENDPOINT_STATE_SOURCE_ONLY)
+            (endpoint->state == ENDPOINT_STATE_ACTIVE
+                || endpoint->state == ENDPOINT_STATE_SOURCE_ONLY)
             && (
                 (!endpoint_thread_handle_is_zero(endpoint->sender_head)
-                    && (endpoint->sender_head.slot >= MICROS_THREAD_CAPACITY
+                    && (endpoint->sender_head.slot >= THREAD_CAPACITY
                         || endpoint->sender_head.generation == 0U))
                 || !endpoint_queue_pair_is_shallow_valid(
                     endpoint->receiver_head, endpoint->receiver_tail
@@ -175,7 +175,7 @@ static bool endpoint_records_are_canonical(const struct micros_endpoint_registry
         }
         if (
             endpoint->owner.slot != i
-            || micros_endpoint_pack(endpoint->owner, &expected_value) != MICROS_ENDPOINT_OK
+            || endpoint_pack(endpoint->owner, &expected_value) != ENDPOINT_OK
             || endpoint->value != expected_value
         ) {
             return false;
@@ -184,7 +184,7 @@ static bool endpoint_records_are_canonical(const struct micros_endpoint_registry
     return true;
 }
 
-enum micros_endpoint_error micros_endpoint_registry_validate(
+enum micros_endpoint_error endpoint_registry_validate(
     const struct micros_endpoint_registry *registry
 )
 {
@@ -194,7 +194,7 @@ enum micros_endpoint_error micros_endpoint_registry_validate(
 #endif
     enum micros_endpoint_error error = endpoint_require_initialized(registry);
 
-    if (error != MICROS_ENDPOINT_OK) {
+    if (error != ENDPOINT_OK) {
         return error;
     }
     if (
@@ -204,35 +204,35 @@ enum micros_endpoint_error micros_endpoint_registry_validate(
         || !profile_table_is_canonical(registry)
         || !endpoint_records_are_canonical(registry)
     ) {
-        return MICROS_ENDPOINT_ERROR_INVARIANT;
+        return ENDPOINT_ERROR_INVARIANT;
     }
-    return MICROS_ENDPOINT_OK;
+    return ENDPOINT_OK;
 }
 
 static bool process_relationships_are_canonical(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    bool queued_threads[MICROS_THREAD_CAPACITY],
-    micros_endpoint_message_filter_fn filter_fn,
+    bool queued_threads[THREAD_CAPACITY],
+    endpoint_message_filter_fn filter_fn,
     const void *filter_context
 )
 {
     size_t index;
 
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
-        const struct micros_endpoint_record *endpoint =
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
+        const struct endpoint_record *endpoint =
             &registry->endpoints[index];
         const struct micros_process *process =
             &objects->processes[index];
         const struct micros_privilege_profile *unused_profile;
 
-        if (endpoint->state == MICROS_ENDPOINT_STATE_FREE) {
+        if (endpoint->state == ENDPOINT_STATE_FREE) {
             if (
                 process->slot_state
                     == KERNEL_OBJECT_SLOT_LIVE
                 && (
                     process->primary_endpoint
-                        != MICROS_PROCESS_ENDPOINT_NONE
+                        != PROCESS_ENDPOINT_NONE
                     || process->privilege_profile != 0
                 )
             ) {
@@ -252,23 +252,23 @@ static bool process_relationships_are_canonical(
             if (
                 process->privilege_profile
                     >= MICROS_PRIVILEGE_PROFILE_CAPACITY
-                || micros_privilege_profile_resolve(
+                || privilege_profile_resolve(
                     registry,
                     (uint8_t)process->privilege_profile,
                     &unused_profile
-                ) != MICROS_ENDPOINT_OK
+                ) != ENDPOINT_OK
             ) {
                 return false;
             }
         } else if (
-            endpoint->state == MICROS_ENDPOINT_STATE_ACTIVE
+            endpoint->state == ENDPOINT_STATE_ACTIVE
             || endpoint->state
-                == MICROS_ENDPOINT_STATE_SOURCE_ONLY
+                == ENDPOINT_STATE_SOURCE_ONLY
         ) {
             return false;
         }
         if (
-            endpoint->state == MICROS_ENDPOINT_STATE_SOURCE_ONLY
+            endpoint->state == ENDPOINT_STATE_SOURCE_ONLY
             && !endpoint_source_only_process_threads_are_valid(
                 registry,
                 objects,
@@ -279,9 +279,9 @@ static bool process_relationships_are_canonical(
         }
         if (
             (
-                endpoint->state == MICROS_ENDPOINT_STATE_ACTIVE
+                endpoint->state == ENDPOINT_STATE_ACTIVE
                 || endpoint->state
-                    == MICROS_ENDPOINT_STATE_SOURCE_ONLY
+                    == ENDPOINT_STATE_SOURCE_ONLY
             )
             && (
                 !endpoint_queue_is_valid(
@@ -290,7 +290,7 @@ static bool process_relationships_are_canonical(
                     endpoint,
                     endpoint->sender_head,
                     (struct micros_thread_handle){0, 0},
-                    MICROS_IPC_QUEUE_SENDER,
+                    IPC_QUEUE_SENDER,
                     queued_threads
                 )
                 || !endpoint_queue_is_valid(
@@ -299,7 +299,7 @@ static bool process_relationships_are_canonical(
                     endpoint,
                     endpoint->receiver_head,
                     endpoint->receiver_tail,
-                    MICROS_IPC_QUEUE_RECEIVER,
+                    IPC_QUEUE_RECEIVER,
                     queued_threads
                 )
                 || !endpoint_pending_notification_state_is_valid(
@@ -325,12 +325,12 @@ static bool process_relationships_are_canonical(
 static bool thread_relationships_are_canonical(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const bool queued_threads[MICROS_THREAD_CAPACITY]
+    const bool queued_threads[THREAD_CAPACITY]
 )
 {
     size_t index;
 
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         const struct micros_thread *thread = &objects->threads[index];
         struct micros_thread_handle handle = {(uint16_t)index, thread->generation};
         uint16_t token_slot;
@@ -338,11 +338,11 @@ static bool thread_relationships_are_canonical(
         if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
         }
-        if (thread->ipc_queue_kind == MICROS_IPC_QUEUE_NONE) {
+        if (thread->ipc_queue_kind == IPC_QUEUE_NONE) {
             if (
                 queued_threads[index]
                 || (
-                    micros_thread_ipc_state_is_clear(thread)
+                    thread_ipc_state_is_clear(thread)
                         ? !thread_has_no_ipc_flags(thread)
                         : (
                             !endpoint_reply_wait_state_is_valid(
@@ -370,16 +370,16 @@ static bool thread_relationships_are_canonical(
             }
         } else if (
             (
-                thread->ipc_queue_kind != MICROS_IPC_QUEUE_SENDER
+                thread->ipc_queue_kind != IPC_QUEUE_SENDER
                 && thread->ipc_queue_kind
-                    != MICROS_IPC_QUEUE_RECEIVER
+                    != IPC_QUEUE_RECEIVER
             )
             || !queued_threads[index]
         ) {
             return false;
         }
         if (thread->ipc_reply_token == 0) {
-            if (thread->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_NONE
+            if (thread->ipc_reply_phase != IPC_REPLY_PHASE_NONE
                 || !endpoint_thread_handle_is_zero(thread->ipc_request_receiver)) {
                 return false;
             }
@@ -389,10 +389,10 @@ static bool thread_relationships_are_canonical(
             registry->last_reply_token == 0
             || thread->ipc_reply_token
                 > registry->last_reply_token
-            || !micros_endpoint_reply_token_slot(thread->ipc_reply_token, &token_slot)
+            || !endpoint_reply_token_slot(thread->ipc_reply_token, &token_slot)
             || token_slot != index
-            || (thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_STAGED
-                && !micros_endpoint_staged_request_matches(
+            || (thread->ipc_reply_phase == IPC_REPLY_PHASE_STAGED
+                && !endpoint_staged_request_matches(
                     registry, objects, thread->ipc_request_receiver, thread,
                     &registry->endpoints[thread->owner.slot]
                 ))
@@ -404,10 +404,10 @@ static bool thread_relationships_are_canonical(
 }
 
 enum micros_endpoint_error
-micros_endpoint_registry_validate_objects_with_filter(
+endpoint_registry_validate_objects_with_filter(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    micros_endpoint_message_filter_fn filter_fn,
+    endpoint_message_filter_fn filter_fn,
     const void *filter_context
 )
 {
@@ -416,42 +416,42 @@ micros_endpoint_registry_validate_objects_with_filter(
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
     enum micros_endpoint_error endpoint_error;
-    bool queued_threads[MICROS_THREAD_CAPACITY];
+    bool queued_threads[THREAD_CAPACITY];
     size_t index;
 
     if (registry == NULL || objects == NULL) {
-        return MICROS_ENDPOINT_ERROR_ARGUMENT;
+        return ENDPOINT_ERROR_ARGUMENT;
     }
-    endpoint_error = micros_endpoint_registry_validate(registry);
-    if (endpoint_error != MICROS_ENDPOINT_OK) {
+    endpoint_error = endpoint_registry_validate(registry);
+    if (endpoint_error != ENDPOINT_OK) {
         return endpoint_error;
     }
     if (
         kernel_objects_validate(objects)
             != KERNEL_OBJECT_OK
     ) {
-        return MICROS_ENDPOINT_ERROR_INVARIANT;
+        return ENDPOINT_ERROR_INVARIANT;
     }
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         queued_threads[index] = false;
     }
 
     if (!process_relationships_are_canonical(
             registry, objects, queued_threads, filter_fn, filter_context
         )) {
-        return MICROS_ENDPOINT_ERROR_INVARIANT;
+        return ENDPOINT_ERROR_INVARIANT;
     }
     if (!thread_relationships_are_canonical(registry, objects, queued_threads)) {
-        return MICROS_ENDPOINT_ERROR_INVARIANT;
+        return ENDPOINT_ERROR_INVARIANT;
     }
-    return MICROS_ENDPOINT_OK;
+    return ENDPOINT_OK;
 }
 
-static micros_endpoint_message_filter_fn bound_runtime_filter_fn;
+static endpoint_message_filter_fn bound_runtime_filter_fn;
 static const void *bound_runtime_filter_context;
 
-void micros_endpoint_bind_runtime_message_filter(
-    micros_endpoint_message_filter_fn filter_fn,
+void endpoint_bind_runtime_message_filter(
+    endpoint_message_filter_fn filter_fn,
     const void *filter_context
 )
 {
@@ -459,12 +459,12 @@ void micros_endpoint_bind_runtime_message_filter(
     bound_runtime_filter_context = filter_context;
 }
 
-enum micros_endpoint_error micros_endpoint_registry_validate_objects(
+enum micros_endpoint_error endpoint_registry_validate_objects(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 )
 {
-    return micros_endpoint_registry_validate_objects_with_filter(
+    return endpoint_registry_validate_objects_with_filter(
         registry, objects, bound_runtime_filter_fn, bound_runtime_filter_context
     );
 }

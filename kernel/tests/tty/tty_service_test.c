@@ -373,7 +373,7 @@ _Noreturn void tty_service_test_launch(void)
     ready_count = 0;
     ready_retained_claim = false;
     evidence_invalid = false;
-    micros_bootstrap_runtime_launch(&runtime_config);
+    bootstrap_runtime_launch(&runtime_config);
 }
 
 _Noreturn void tty_service_test_handle_trap(
@@ -381,19 +381,19 @@ _Noreturn void tty_service_test_handle_trap(
     struct micros_trap_frame *frame
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();
     const struct micros_tty_handoff_runtime_state *tty =
         micros_tty_handoff_runtime_state();
     const struct micros_endpoint_registry *registry =
-        micros_ipc_runtime_registry();
+        ipc_runtime_registry();
     const struct micros_grant_registry *grants =
-        micros_grant_runtime_registry();
+        grant_runtime_registry();
     const struct micros_kernel_objects *objects =
         kernel_object_runtime_registry();
-    const struct micros_bootstrap_binding *vfs;
+    const struct bootstrap_binding *vfs;
     struct micros_thread_handle current;
     size_t index;
 
@@ -413,7 +413,7 @@ _Noreturn void tty_service_test_handle_trap(
         || frame->a2
             != sizeof(TTY_HANDOFF_TEST_INPUT_TRIGGER) - 1
         || frame->a3 != sizeof(TTY_HANDOFF_TEST_PASS) - 1
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || tty->handoff.console_phase != TTY_CONSOLE_OWNED
         || tty->handoff.route_phase != TTY_ROUTE_IDLE
@@ -430,8 +430,8 @@ _Noreturn void tty_service_test_handle_trap(
         || completion_count != claim_count
         || ready_count != 1
         || !ready_retained_claim
-        || micros_bootstrap_runtime_validate()
-            != MICROS_BOOTSTRAP_OK
+        || bootstrap_runtime_validate()
+            != BOOTSTRAP_OK
         || vm_handoff_runtime_validate(
             bootstrap,
             registry,
@@ -442,11 +442,11 @@ _Noreturn void tty_service_test_handle_trap(
             registry,
             objects
         ) != TTY_HANDOFF_OK
-        || micros_user_address_space_validate_tty_uart_mapping(
+        || user_address_space_validate_tty_uart_mapping(
             tty->process,
             tty->root_physical_address
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_grant_runtime_validate() != MICROS_GRANT_OK
+        ) != USER_ADDRESS_SPACE_OK
+        || grant_runtime_validate() != GRANT_OK
         || hart_current_thread(
             objects,
             kernel_object_runtime_boot_hart_handle(),
@@ -455,7 +455,7 @@ _Noreturn void tty_service_test_handle_trap(
     ) {
         test_failure(hart, frame, "tty-service-test-state");
     }
-    vfs = micros_bootstrap_control_find_binding(
+    vfs = bootstrap_control_find_binding(
         bootstrap,
         MICROS_TTY_HANDOFF_TEST_VFS_SERVICE_ID
     );
@@ -469,7 +469,7 @@ _Noreturn void tty_service_test_handle_trap(
     for (index = 0; index < bootstrap->entry_count; ++index) {
         if (
             bootstrap->transitions.entries[index].state
-                != MICROS_BOOTSTRAP_SERVICE_READY
+                != BOOTSTRAP_SERVICE_READY
         ) {
             test_failure(
                 hart,

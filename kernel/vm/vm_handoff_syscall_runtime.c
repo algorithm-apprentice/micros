@@ -41,7 +41,7 @@ bool vm_handoff_syscall_process_is_empty(const struct micros_process *process)
     return (
         process->live_thread_count == 0
         && process->address_space_root == 0
-        && process->primary_endpoint == MICROS_PROCESS_ENDPOINT_NONE
+        && process->primary_endpoint == PROCESS_ENDPOINT_NONE
         && process->privilege_profile == 0
         && !process->endpoint_lifecycle_consumed
     );
@@ -62,25 +62,25 @@ _Noreturn void vm_handoff_syscall_panic(
 
 enum micros_syscall_return vm_handoff_syscall_return_result(
     struct micros_trap_frame *frame,
-    enum micros_syscall_abi_result result
+    enum syscall_abi_result result
 )
 {
     frame->a0 = (uint64_t)(int64_t)result;
-    return MICROS_SYSCALL_RETURN_NORMAL;
+    return SYSCALL_RETURN_NORMAL;
 }
 
 bool vm_handoff_syscall_map_error(
     enum vm_handoff_error error,
-    enum micros_syscall_abi_result *result
+    enum syscall_abi_result *result
 )
 {
     switch (error) {
     case VM_HANDOFF_ERROR_ARGUMENT:
     case VM_HANDOFF_ERROR_SUMMARY:
-        *result = MICROS_SYSCALL_ABI_ARGUMENT;
+        *result = SYSCALL_ABI_ARGUMENT;
         return true;
     case VM_HANDOFF_ERROR_STATE:
-        *result = MICROS_SYSCALL_ABI_STATE;
+        *result = SYSCALL_ABI_STATE;
         return true;
     default:
         return false;
@@ -90,19 +90,19 @@ bool vm_handoff_syscall_map_error(
 _Noreturn void vm_handoff_syscall_fail(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    enum micros_bootstrap_diagnostic_reason reason,
+    enum bootstrap_diagnostic_reason reason,
     const struct vm_handoff_state *state
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
 
     if (
         state != NULL
         && bootstrap != NULL
-        && bootstrap->phase == MICROS_BOOTSTRAP_PHASE_RUNNING
+        && bootstrap->phase == BOOTSTRAP_PHASE_RUNNING
     ) {
-        micros_bootstrap_runtime_fail(
+        bootstrap_runtime_fail(
             reason,
             state->service_id,
             state->endpoint,
@@ -120,7 +120,7 @@ bool vm_handoff_syscall_vm_is_authorized(
 )
 {
     const struct micros_process *process;
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
 
     return (
         state != NULL
@@ -130,7 +130,7 @@ bool vm_handoff_syscall_vm_is_authorized(
         && context->process.generation == state->process.generation
         && context->current.slot == state->thread.slot
         && context->current.generation == state->thread.generation
-        && micros_process_resolve(
+        && process_resolve(
             objects,
             context->process,
             &process
@@ -139,25 +139,25 @@ bool vm_handoff_syscall_vm_is_authorized(
         && process->privilege_profile == state->profile_id
         && state->profile_id != 0
         && state->profile_id < MICROS_PRIVILEGE_PROFILE_CAPACITY
-        && micros_endpoint_resolve_active(
+        && endpoint_resolve_active(
             registry,
             objects,
             state->endpoint,
             &endpoint
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
         && endpoint->owner.slot == context->process.slot
         && endpoint->owner.generation
             == context->process.generation
-        && micros_privilege_profile_allows_kernel_operation(
+        && privilege_profile_allows_kernel_operation(
             registry,
             (uint8_t)state->profile_id,
             1
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
 }
 
 bool vm_handoff_syscall_vm_phase_is_ready(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct vm_handoff_state *state,
     const struct micros_frame_ownership *ownership
 )
@@ -168,7 +168,7 @@ bool vm_handoff_syscall_vm_phase_is_ready(
         bootstrap == NULL
         || state == NULL
         || ownership == NULL
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_RUNNING
+        || bootstrap->phase != BOOTSTRAP_PHASE_RUNNING
         || bootstrap->transitions.starting_service_id
             != state->service_id
         || state->phase != VM_HANDOFF_PHASE_PREPARED
@@ -182,19 +182,19 @@ bool vm_handoff_syscall_vm_phase_is_ready(
         index < bootstrap->transitions.entry_count;
         ++index
     ) {
-        const struct micros_bootstrap_runtime_entry *entry =
+        const struct bootstrap_runtime_entry *entry =
             &bootstrap->transitions.entries[index];
 
         if (entry->service_id == state->service_id) {
             return entry->state
-                == MICROS_BOOTSTRAP_SERVICE_STARTING;
+                == BOOTSTRAP_SERVICE_STARTING;
         }
     }
     return false;
 }
 
 bool vm_handoff_syscall_post_handoff_phase_is_ready(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct vm_handoff_state *state,
     const struct micros_frame_ownership *ownership
 )
@@ -203,7 +203,7 @@ bool vm_handoff_syscall_post_handoff_phase_is_ready(
         bootstrap != NULL
         && state != NULL
         && ownership != NULL
-        && bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED
+        && bootstrap->phase == BOOTSTRAP_PHASE_SEALED
         && state->phase == VM_HANDOFF_PHASE_HANDED_OFF
         && ownership->phase
             == FRAME_OWNERSHIP_PHASE_HANDED_OFF
@@ -243,7 +243,7 @@ enum reservation_check_result vm_handoff_syscall_check_reservation(
         return RESERVATION_CHECK_STATE;
     }
     if (
-        micros_process_resolve(
+        process_resolve(
             objects,
             pm->reserved_process,
             &process
@@ -276,8 +276,8 @@ enum vm_fixed_object_error vm_handoff_syscall_prepare_fixed_object(
         plan == NULL
         || size == 0U
         || user_address < MICROS_USER_VIRTUAL_BASE
-        || size > MICROS_USER_VIRTUAL_END - MICROS_USER_VIRTUAL_BASE
-        || user_address > MICROS_USER_VIRTUAL_END - size
+        || size > USER_VIRTUAL_END - MICROS_USER_VIRTUAL_BASE
+        || user_address > USER_VIRTUAL_END - size
     ) {
         return VM_FIXED_OBJECT_ERROR_MEMORY_FAULT;
     }
@@ -287,26 +287,26 @@ enum vm_fixed_object_error vm_handoff_syscall_prepare_fixed_object(
         uint32_t permissions = 0U;
         size_t contiguous = 0U;
         size_t chunk;
-        enum micros_user_address_space_error error;
+        enum user_address_space_error error;
 
         if (candidate.chunk_count >= VM_FIXED_OBJECT_CHUNK_CAPACITY) {
             return VM_FIXED_OBJECT_ERROR_INVARIANT;
         }
-        error = micros_user_address_space_translate(
+        error = user_address_space_translate(
             process, current, &physical_address, &permissions, &contiguous
         );
         if (
-            error == MICROS_USER_ADDRESS_SPACE_ERROR_RANGE
-            || error == MICROS_USER_ADDRESS_SPACE_ERROR_PERMISSION
-            || error == MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
-            || error == MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
-            || (error == MICROS_USER_ADDRESS_SPACE_OK
+            error == USER_ADDRESS_SPACE_ERROR_RANGE
+            || error == USER_ADDRESS_SPACE_ERROR_PERMISSION
+            || error == USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
+            || error == USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+            || (error == USER_ADDRESS_SPACE_OK
                 && (permissions & required_permission) != required_permission)
         ) {
             return VM_FIXED_OBJECT_ERROR_MEMORY_FAULT;
         }
         if (
-            error != MICROS_USER_ADDRESS_SPACE_OK
+            error != USER_ADDRESS_SPACE_OK
             || physical_address == 0U
             || contiguous == 0U
             || physical_address > UINTPTR_MAX

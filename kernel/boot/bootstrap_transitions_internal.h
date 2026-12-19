@@ -9,22 +9,22 @@ struct bootstrap_transition_plan {
     enum micros_bootstrap_phase phase;
     uint32_t controller_service_id;
     uint32_t starting_service_id;
-    struct micros_bootstrap_runtime_entry entry;
+    struct bootstrap_runtime_entry entry;
 };
 
-_Static_assert(sizeof(struct micros_bootstrap_runtime_entry) == 48,
+_Static_assert(sizeof(struct bootstrap_runtime_entry) == 48,
                "Bootstrap runtime entry layout changed");
 _Static_assert(sizeof(struct micros_bootstrap_runtime) <= 768,
                "Bootstrap runtime exceeds its storage bound");
 _Static_assert(sizeof(struct bootstrap_transition_plan) <= 64,
                "Bootstrap transition plan exceeds its storage bound");
 
-const struct micros_bootstrap_runtime_entry *bootstrap_runtime_find_entry(
+const struct bootstrap_runtime_entry *bootstrap_runtime_find_entry(
     const struct micros_bootstrap_runtime *runtime,
     uint32_t service_id
 );
 
-enum micros_bootstrap_error bootstrap_runtime_select_slot(
+enum bootstrap_error bootstrap_runtime_select_slot(
     const struct micros_bootstrap_runtime *runtime,
     uint32_t service_id,
     uint16_t *index
@@ -34,7 +34,7 @@ bool bootstrap_runtime_validate_index(
     const struct micros_bootstrap_runtime *runtime
 );
 
-enum micros_bootstrap_error bootstrap_runtime_prepare_release(
+enum bootstrap_error bootstrap_runtime_prepare_release(
     const struct micros_bootstrap_runtime *runtime,
     uint32_t service_id,
     uint64_t now,
@@ -43,14 +43,14 @@ enum micros_bootstrap_error bootstrap_runtime_prepare_release(
     struct bootstrap_transition_plan *plan
 );
 
-enum micros_bootstrap_error bootstrap_runtime_prepare_ready(
+enum bootstrap_error bootstrap_runtime_prepare_ready(
     const struct micros_bootstrap_runtime *runtime,
     uint32_t service_id,
     uint64_t now,
     struct bootstrap_transition_plan *plan
 );
 
-enum micros_bootstrap_error bootstrap_runtime_prepare_complete(
+enum bootstrap_error bootstrap_runtime_prepare_complete(
     const struct micros_bootstrap_runtime *runtime,
     struct bootstrap_transition_plan *plan
 );

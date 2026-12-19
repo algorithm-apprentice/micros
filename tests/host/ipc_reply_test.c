@@ -1,6 +1,6 @@
 #include "ipc_reply_test_internal.h"
 
-bool micros_ipc_reply_test_run(void)
+bool ipc_reply_test_run(void)
 {
     struct ipc_reply_test_context *fixture = ipc_reply_test_context_get();
     static const struct {

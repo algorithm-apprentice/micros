@@ -33,9 +33,9 @@ struct raw_capture {
     int64_t result;
     size_t calls;
     int write_argument;
-    const struct micros_ipc_message *expected_input;
-    struct micros_ipc_message input_snapshot;
-    struct micros_ipc_message output;
+    const struct ipc_message *expected_input;
+    struct ipc_message input_snapshot;
+    struct ipc_message output;
     bool input_observed;
 };
 
@@ -51,7 +51,7 @@ bool runtime_test_arguments_match(
     uint64_t a6,
     uint64_t a7
 );
-struct micros_ipc_message runtime_test_message_pattern(
+struct ipc_message runtime_test_message_pattern(
     uint32_t type,
     uint8_t seed
 );

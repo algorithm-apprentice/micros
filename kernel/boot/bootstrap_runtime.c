@@ -30,9 +30,9 @@ struct bootstrap_runtime_context *bootstrap_runtime_context(void)
 
 void bootstrap_runtime_set_preparation_diagnostic(
     struct bootstrap_runtime_context *runtime,
-    enum micros_bootstrap_diagnostic_reason reason,
+    enum bootstrap_diagnostic_reason reason,
     uint32_t service_id,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint64_t detail
 )
 {
@@ -101,34 +101,34 @@ _Noreturn void bootstrap_runtime_panic_runtime(const char *reason)
     MICROS_PANIC(hart == NULL ? 0U : hart->hardware_id, reason);
 }
 
-const struct micros_bootstrap_control_state *
+const struct bootstrap_control_state *
 micros_bootstrap_runtime_state(void)
 {
-    return runtime_context.bootstrap_state.phase == MICROS_BOOTSTRAP_PHASE_UNINITIALIZED
+    return runtime_context.bootstrap_state.phase == BOOTSTRAP_PHASE_UNINITIALIZED
         ? NULL
         : &runtime_context.bootstrap_state;
 }
 
-struct micros_bootstrap_control_state *
-micros_bootstrap_runtime_authoritative_state(void)
+struct bootstrap_control_state *
+bootstrap_runtime_authoritative_state(void)
 {
-    return runtime_context.bootstrap_state.phase == MICROS_BOOTSTRAP_PHASE_UNINITIALIZED
+    return runtime_context.bootstrap_state.phase == BOOTSTRAP_PHASE_UNINITIALIZED
         ? NULL
         : &runtime_context.bootstrap_state;
 }
 
-bool micros_bootstrap_runtime_is_active_controller(
+bool bootstrap_runtime_is_active_controller(
     struct micros_process_handle process
 )
 {
     return (
-        runtime_context.bootstrap_state.phase == MICROS_BOOTSTRAP_PHASE_RUNNING
+        runtime_context.bootstrap_state.phase == BOOTSTRAP_PHASE_RUNNING
         && runtime_context.bootstrap_state.controller_process.slot == process.slot
         && runtime_context.bootstrap_state.controller_process.generation == process.generation
     );
 }
 
-enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
+enum bootstrap_error bootstrap_runtime_validate(void)
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
     MICROS_TEST_WORK_HIT("boot02-runtime", MICROS_WORK_OWNER_KERNEL_BOOT,
@@ -139,7 +139,7 @@ enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
     struct micros_kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry =
-        micros_ipc_runtime_authoritative_registry();
+        ipc_runtime_authoritative_registry();
     const struct micros_tty_handoff_runtime_state *tty =
         micros_tty_handoff_runtime_state();
     const struct bootstrap_runtime_context *runtime =
@@ -148,13 +148,13 @@ enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
     if (
         objects == NULL
         || registry == NULL
-        || runtime->bootstrap_state.phase == MICROS_BOOTSTRAP_PHASE_UNINITIALIZED
-        || micros_bootstrap_control_validate(
+        || runtime->bootstrap_state.phase == BOOTSTRAP_PHASE_UNINITIALIZED
+        || bootstrap_control_validate(
             &runtime->bootstrap_state, registry, objects
-        ) != MICROS_BOOTSTRAP_OK
+        ) != BOOTSTRAP_OK
         || frame_ownership_runtime_validate_metadata(objects)
             != FRAME_OWNERSHIP_OK
-        || micros_grant_runtime_validate() != MICROS_GRANT_OK
+        || grant_runtime_validate() != GRANT_OK
         || (
             runtime->bootstrap_state.plan.console_service_id == 0U
                 ? micros_tty_handoff_runtime_state() != NULL
@@ -163,7 +163,7 @@ enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
                 ) != TTY_HANDOFF_OK
         )
     ) {
-        return MICROS_BOOTSTRAP_ERROR_INVARIANT;
+        return BOOTSTRAP_ERROR_INVARIANT;
     }
     if (
         runtime->bootstrap_state.plan.console_service_id != 0U
@@ -176,37 +176,37 @@ enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
             )
         )
     ) {
-        return MICROS_BOOTSTRAP_ERROR_INVARIANT;
+        return BOOTSTRAP_ERROR_INVARIANT;
     }
     for (size_t index = 0U; index < runtime->bootstrap_state.entry_count; ++index) {
         struct micros_user_context context;
 
         if (
-            micros_user_address_space_validate(
+            user_address_space_validate(
                 runtime->bootstrap_state.bindings[index].process
-            ) != MICROS_USER_ADDRESS_SPACE_OK
-            || micros_user_execution_inspect(
+            ) != USER_ADDRESS_SPACE_OK
+            || user_execution_inspect(
                 runtime->bootstrap_state.bindings[index].thread, &context
-            ) != MICROS_USER_EXECUTION_OK
-            || micros_user_execution_validate_context(
+            ) != USER_EXECUTION_OK
+            || user_execution_validate_context(
                 runtime->bootstrap_state.bindings[index].thread, &context
-            ) != MICROS_USER_EXECUTION_OK
+            ) != USER_EXECUTION_OK
         ) {
-            return MICROS_BOOTSTRAP_ERROR_INVARIANT;
+            return BOOTSTRAP_ERROR_INVARIANT;
         }
     }
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
-enum micros_bootstrap_error
-micros_bootstrap_runtime_validate_vm_prepared(void)
+enum bootstrap_error
+bootstrap_runtime_validate_vm_prepared(void)
 {
     const struct vm_handoff_state *handoff =
         vm_handoff_runtime_state();
     struct micros_kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry =
-        micros_ipc_runtime_authoritative_registry();
+        ipc_runtime_authoritative_registry();
     const struct bootstrap_runtime_context *runtime =
         bootstrap_runtime_context();
 
@@ -224,11 +224,11 @@ micros_bootstrap_runtime_validate_vm_prepared(void)
             runtime->bootstrap_state.entry_count,
             handoff->boot_info_address,
             &handoff->summary
-        ) != MICROS_BOOTSTRAP_OK
+        ) != BOOTSTRAP_OK
     ) {
-        return MICROS_BOOTSTRAP_ERROR_INVARIANT;
+        return BOOTSTRAP_ERROR_INVARIANT;
     }
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
 static struct micros_bootstrap_manifest platform_bound_manifest;
@@ -306,13 +306,13 @@ static const struct micros_bootstrap_runtime_config *bind_launch_config(
     );
 
     for (size_t i = 0; i < platform_bound_manifest.header.entry_count && i < MICROS_BOOTSTRAP_SERVICE_CAPACITY; ++i) {
-        struct micros_bootstrap_manifest_entry *e = &platform_bound_manifest.entries[i];
+        struct bootstrap_manifest_entry *e = &platform_bound_manifest.entries[i];
 
         if (
             (e->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
-            && e->device_base == MICROS_BOOTSTRAP_UART_BASE
-            && e->device_length == MICROS_BOOTSTRAP_UART_LENGTH
-            && e->irq_source == MICROS_BOOTSTRAP_UART_IRQ
+            && e->device_base == BOOTSTRAP_UART_BASE
+            && e->device_length == BOOTSTRAP_UART_LENGTH
+            && e->irq_source == BOOTSTRAP_UART_IRQ
         ) {
             e->device_base = uart_base;
             e->device_length = uart_len;
@@ -326,9 +326,9 @@ static const struct micros_bootstrap_runtime_config *bind_launch_config(
     for (size_t i = 0; i < config->expected_service_count; ++i) {
         if (
             (platform_bound_expected[i].role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER) != 0U
-            && platform_bound_expected[i].device_base == MICROS_BOOTSTRAP_UART_BASE
-            && platform_bound_expected[i].device_length == MICROS_BOOTSTRAP_UART_LENGTH
-            && platform_bound_expected[i].irq_source == MICROS_BOOTSTRAP_UART_IRQ
+            && platform_bound_expected[i].device_base == BOOTSTRAP_UART_BASE
+            && platform_bound_expected[i].device_length == BOOTSTRAP_UART_LENGTH
+            && platform_bound_expected[i].irq_source == BOOTSTRAP_UART_IRQ
         ) {
             platform_bound_expected[i].device_base = uart_base;
             platform_bound_expected[i].device_length = uart_len;
@@ -365,13 +365,13 @@ static const struct micros_bootstrap_runtime_config *bind_launch_config(
     return &platform_bound_config;
 }
 
-enum micros_bootstrap_error micros_bootstrap_runtime_prepare(
+enum bootstrap_error bootstrap_runtime_prepare(
     const struct micros_bootstrap_runtime_config *config
 )
 {
     struct bootstrap_runtime_context *runtime;
     const struct micros_frame_allocator *allocator;
-    enum micros_bootstrap_error error;
+    enum bootstrap_error error;
     uintptr_t saved_status;
 
     if (
@@ -382,7 +382,7 @@ enum micros_bootstrap_error micros_bootstrap_runtime_prepare(
         || config->profiles == NULL
         || config->scheduler_preemption_interval == 0
     ) {
-        return MICROS_BOOTSTRAP_ERROR_ARGUMENT;
+        return BOOTSTRAP_ERROR_ARGUMENT;
     }
     runtime = bootstrap_runtime_context();
     saved_status = riscv_irq_save();
@@ -391,7 +391,7 @@ enum micros_bootstrap_error micros_bootstrap_runtime_prepare(
         sizeof(runtime->preparation_diagnostic)
     );
     if (
-        runtime->bootstrap_state.phase != MICROS_BOOTSTRAP_PHASE_UNINITIALIZED
+        runtime->bootstrap_state.phase != BOOTSTRAP_PHASE_UNINITIALIZED
         || config->expected_service_count
             != config->manifest->header.entry_count
         || config->image_count
@@ -399,16 +399,16 @@ enum micros_bootstrap_error micros_bootstrap_runtime_prepare(
         || config->profile_count
             < config->manifest->header.entry_count
     ) {
-        error = MICROS_BOOTSTRAP_ERROR_STATE;
+        error = BOOTSTRAP_ERROR_STATE;
         goto done;
     }
     error = bootstrap_preparation_reset(runtime);
-    if (error != MICROS_BOOTSTRAP_OK) {
+    if (error != BOOTSTRAP_OK) {
         goto done;
     }
-    allocator = micros_bootstrap_frame_allocator();
+    allocator = bootstrap_frame_allocator();
     if (allocator == NULL) {
-        error = MICROS_BOOTSTRAP_ERROR_INVARIANT;
+        error = BOOTSTRAP_ERROR_INVARIANT;
         goto done;
     }
     error = bootstrap_preparation_validate_configuration(
@@ -416,7 +416,7 @@ enum micros_bootstrap_error micros_bootstrap_runtime_prepare(
         config,
         allocator
     );
-    if (error != MICROS_BOOTSTRAP_OK) {
+    if (error != BOOTSTRAP_OK) {
         goto done;
     }
     error = bootstrap_preparation_initialize_mechanisms(
@@ -424,15 +424,15 @@ enum micros_bootstrap_error micros_bootstrap_runtime_prepare(
         config,
         allocator
     );
-    if (error != MICROS_BOOTSTRAP_OK) {
+    if (error != BOOTSTRAP_OK) {
         goto done;
     }
     error = bootstrap_preparation_prepare_services(runtime, config);
-    if (error != MICROS_BOOTSTRAP_OK) {
+    if (error != BOOTSTRAP_OK) {
         goto done;
     }
     error = bootstrap_preparation_prepare_roles(runtime, config);
-    if (error != MICROS_BOOTSTRAP_OK) {
+    if (error != BOOTSTRAP_OK) {
         goto done;
     }
     error = bootstrap_preparation_prepare_control_state(runtime, config);
@@ -442,16 +442,16 @@ done:
     return error;
 }
 
-enum micros_bootstrap_error
-micros_bootstrap_runtime_publish_controller(void)
+enum bootstrap_error
+bootstrap_runtime_publish_controller(void)
 {
     struct micros_kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
     struct micros_endpoint_registry *registry =
-        micros_ipc_runtime_authoritative_registry();
+        ipc_runtime_authoritative_registry();
     struct bootstrap_runtime_context *runtime = bootstrap_runtime_context();
-    const struct micros_bootstrap_binding *controller;
-    const struct micros_bootstrap_manifest_entry *entry;
+    const struct bootstrap_binding *controller;
+    const struct bootstrap_manifest_entry *entry;
     struct micros_user_context context;
     struct micros_bootstrap_runtime transition_preflight;
     enum kernel_object_error scheduler_error;
@@ -466,56 +466,56 @@ micros_bootstrap_runtime_publish_controller(void)
         objects == NULL
         || registry == NULL
         || runtime->bootstrap_state.phase
-            != MICROS_BOOTSTRAP_PHASE_PREPARING
+            != BOOTSTRAP_PHASE_PREPARING
     ) {
         riscv_irq_restore(saved_status);
-        return MICROS_BOOTSTRAP_ERROR_STATE;
+        return BOOTSTRAP_ERROR_STATE;
     }
-    controller = micros_bootstrap_control_find_binding(
+    controller = bootstrap_control_find_binding(
         &runtime->bootstrap_state,
         runtime->bootstrap_state.plan.controller_service_id
     );
     if (controller == NULL) {
         riscv_irq_restore(saved_status);
-        return MICROS_BOOTSTRAP_ERROR_INVARIANT;
+        return BOOTSTRAP_ERROR_INVARIANT;
     }
     entry = &runtime->bootstrap_state.manifest.entries[
         controller->manifest_index
     ];
     if (
-        micros_bootstrap_control_validate(
+        bootstrap_control_validate(
             &runtime->bootstrap_state,
             registry,
             objects
-        ) != MICROS_BOOTSTRAP_OK
-        || micros_endpoint_preflight_publish(
+        ) != BOOTSTRAP_OK
+        || endpoint_preflight_publish(
             registry,
             objects,
             controller->endpoint,
             entry->profile_id
-        ) != MICROS_ENDPOINT_OK
-        || micros_thread_scheduler_admit_preflight(
+        ) != ENDPOINT_OK
+        || thread_scheduler_admit_preflight(
             objects,
             kernel_object_runtime_boot_hart_handle(),
             controller->thread,
             controller->scheduler_priority,
             controller->scheduler_quantum_counter_ticks
         ) != KERNEL_OBJECT_OK
-        || micros_user_execution_inspect(
+        || user_execution_inspect(
             controller->thread,
             &context
-        ) != MICROS_USER_EXECUTION_OK
-        || micros_user_execution_validate_context(
+        ) != USER_EXECUTION_OK
+        || user_execution_validate_context(
             controller->thread,
             &context
-        ) != MICROS_USER_EXECUTION_OK
-        || micros_bootstrap_runtime_initialize(
+        ) != USER_EXECUTION_OK
+        || bootstrap_runtime_initialize(
             &runtime->bootstrap_state.manifest,
             &runtime->bootstrap_state.plan,
             &transition_preflight
-        ) != MICROS_BOOTSTRAP_OK
-        || micros_scheduler_prepare_start_timer()
-            != MICROS_SCHEDULER_OK
+        ) != BOOTSTRAP_OK
+        || scheduler_prepare_start_timer()
+            != SCHEDULER_OK
     ) {
         bootstrap_preparation_rollback_preparation(
             runtime,
@@ -526,16 +526,16 @@ micros_bootstrap_runtime_publish_controller(void)
             sizeof(runtime->bootstrap_state)
         );
         riscv_irq_restore(saved_status);
-        return MICROS_BOOTSTRAP_ERROR_STATE;
+        return BOOTSTRAP_ERROR_STATE;
     }
 
-    micros_endpoint_commit_publish_prevalidated(
+    endpoint_commit_publish_prevalidated(
         registry,
         objects,
         controller->endpoint,
         entry->profile_id
     );
-    scheduler_error = micros_thread_scheduler_admit(
+    scheduler_error = thread_scheduler_admit(
         objects,
         kernel_object_runtime_boot_hart_handle(),
         controller->thread,
@@ -545,72 +545,72 @@ micros_bootstrap_runtime_publish_controller(void)
     );
     if (
         scheduler_error != KERNEL_OBJECT_OK
-        || micros_bootstrap_control_publish_controller(
+        || bootstrap_control_publish_controller(
             &runtime->bootstrap_state,
             registry,
             objects
-        ) != MICROS_BOOTSTRAP_OK
+        ) != BOOTSTRAP_OK
     ) {
         bootstrap_runtime_panic_runtime("bootstrap-controller-publication");
     }
     riscv_irq_restore(saved_status);
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
-_Noreturn void micros_bootstrap_runtime_launch(
+_Noreturn void bootstrap_runtime_launch(
     const struct micros_bootstrap_runtime_config *config
 )
 {
     uintptr_t saved_status = riscv_irq_save();
     const struct bootstrap_runtime_context *runtime =
         bootstrap_runtime_context();
-    const struct micros_bootstrap_binding *controller;
+    const struct bootstrap_binding *controller;
     uint32_t controller_service_id = 0;
-    micros_endpoint_t controller_endpoint = MICROS_ENDPOINT_NONE;
-    enum micros_bootstrap_error error =
-        micros_bootstrap_runtime_prepare(bind_launch_config(config));
+    endpoint_t controller_endpoint = ENDPOINT_NONE;
+    enum bootstrap_error error =
+        bootstrap_runtime_prepare(bind_launch_config(config));
 
-    if (error != MICROS_BOOTSTRAP_OK) {
-        micros_bootstrap_runtime_fail(
+    if (error != BOOTSTRAP_OK) {
+        bootstrap_runtime_fail(
             runtime->preparation_diagnostic.reason == 0
-                ? MICROS_BOOTSTRAP_DIAGNOSTIC_PREPARE
+                ? BOOTSTRAP_DIAGNOSTIC_PREPARE
                 : runtime->preparation_diagnostic.reason,
             runtime->preparation_diagnostic.service_id,
             runtime->preparation_diagnostic.endpoint == 0
-                ? MICROS_ENDPOINT_NONE
+                ? ENDPOINT_NONE
                 : runtime->preparation_diagnostic.endpoint,
             runtime->preparation_diagnostic.detail
         );
     }
     controller_service_id =
         runtime->bootstrap_state.plan.controller_service_id;
-    controller = micros_bootstrap_control_find_binding(
+    controller = bootstrap_control_find_binding(
         &runtime->bootstrap_state,
         controller_service_id
     );
     if (controller == NULL) {
-        micros_bootstrap_runtime_fail(
-            MICROS_BOOTSTRAP_DIAGNOSTIC_PREPARE,
+        bootstrap_runtime_fail(
+            BOOTSTRAP_DIAGNOSTIC_PREPARE,
             controller_service_id,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             0
         );
     }
     controller_endpoint = controller->endpoint;
     if (
-        micros_bootstrap_runtime_publish_controller()
-            != MICROS_BOOTSTRAP_OK
+        bootstrap_runtime_publish_controller()
+            != BOOTSTRAP_OK
     ) {
-        micros_bootstrap_runtime_fail(
-            MICROS_BOOTSTRAP_DIAGNOSTIC_PREPARE,
+        bootstrap_runtime_fail(
+            BOOTSTRAP_DIAGNOSTIC_PREPARE,
             controller_service_id,
             controller_endpoint,
             0
         );
     }
-    if (micros_scheduler_start() != MICROS_SCHEDULER_OK) {
-        micros_bootstrap_runtime_fail(
-            MICROS_BOOTSTRAP_DIAGNOSTIC_PREPARE,
+    if (scheduler_start() != SCHEDULER_OK) {
+        bootstrap_runtime_fail(
+            BOOTSTRAP_DIAGNOSTIC_PREPARE,
             controller_service_id,
             controller_endpoint,
             0

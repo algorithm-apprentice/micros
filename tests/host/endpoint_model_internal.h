@@ -36,8 +36,8 @@ struct model_slot {
     struct micros_process_handle process;
     struct micros_thread_handle thread;
     enum model_endpoint_phase endpoint_phase;
-    micros_endpoint_t endpoint;
-    micros_endpoint_t stale_endpoint;
+    endpoint_t endpoint;
+    endpoint_t stale_endpoint;
     uint8_t profile;
 };
 
@@ -200,6 +200,6 @@ bool endpoint_model_stale(
     struct endpoint_model_iteration *iteration
 );
 
-bool micros_endpoint_model_test_run(void);
+bool endpoint_model_test_run(void);
 
 #endif

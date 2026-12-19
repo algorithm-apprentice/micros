@@ -1,14 +1,14 @@
 #include "grant_test_internal.h"
 
 struct grant_test_precedence_case {
-    struct micros_grant_cancel_plan plan;
-    struct micros_grant_cancel_plan plan_sentinel;
+    struct grant_cancel_plan plan;
+    struct grant_cancel_plan plan_sentinel;
     struct micros_grant_record record;
     struct micros_grant_record record_sentinel;
     struct micros_grant_registry valid;
     struct micros_process_handle stale_process;
-    micros_grant_t grant;
-    micros_grant_t stale_grant;
+    grant_t grant;
+    grant_t stale_grant;
 };
 
 static bool grant_test_precedence_range_before_invariant(
@@ -18,7 +18,7 @@ static bool grant_test_precedence_range_before_invariant(
 {
     EXPECT_TRUE(grant_test_setup_fixture(fixture));
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_OK,
+        GRANT_OK,
         micros_grant_create(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
@@ -27,7 +27,7 @@ static bool grant_test_precedence_range_before_invariant(
             fixture->endpoints[1],
             MICROS_USER_VIRTUAL_BASE,
             64,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &work->grant
         )
     );
@@ -35,12 +35,12 @@ static bool grant_test_precedence_range_before_invariant(
     ++fixture->grant_registry.active_count;
     EXPECT_TRUE(grant_test_expect_create_failure_unchanged(
         fixture,
-        MICROS_GRANT_ERROR_RANGE,
+        GRANT_ERROR_RANGE,
         fixture->processes[0],
         fixture->endpoints[1],
-        MICROS_USER_VIRTUAL_END - 1,
+        USER_VIRTUAL_END - 1,
         2,
-        MICROS_GRANT_PERMISSION_READ
+        GRANT_PERMISSION_READ
     ));
     fixture->grant_registry = work->valid;
     return true;
@@ -54,8 +54,8 @@ static bool grant_test_precedence_record_output(
     memset(&work->record_sentinel, 0xa5, sizeof(work->record_sentinel));
     work->record = work->record_sentinel;
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_ERROR_UNAUTHORIZED,
-        micros_grant_inspect(
+        GRANT_ERROR_UNAUTHORIZED,
+        grant_inspect(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
@@ -65,10 +65,10 @@ static bool grant_test_precedence_record_output(
         )
     );
     EXPECT_TRUE(memcmp(&work->record, &work->record_sentinel, sizeof(work->record)) == 0);
-    fixture->grant_registry.active_count = MICROS_GRANT_CAPACITY + 1;
+    fixture->grant_registry.active_count = GRANT_CAPACITY + 1;
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_ERROR_INVARIANT,
-        micros_grant_registry_validate(
+        GRANT_ERROR_INVARIANT,
+        grant_registry_validate(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects
@@ -87,13 +87,13 @@ static bool grant_test_selected_count_scope(
 
     ++fixture->grant_registry.active_count;
     before = fixture->grant_registry;
-    EXPECT_GRANT_ERROR(MICROS_GRANT_OK, micros_grant_inspect(
+    EXPECT_GRANT_ERROR(GRANT_OK, grant_inspect(
         &fixture->grant_registry, &fixture->endpoint_registry, &fixture->objects,
         fixture->processes[0], work->grant, &work->record
     ));
     EXPECT_TRUE(grant_test_records_equal(&work->record, &work->valid.grants[0]));
     EXPECT_TRUE(memcmp(&before, &fixture->grant_registry, sizeof(before)) == 0);
-    EXPECT_GRANT_ERROR(MICROS_GRANT_ERROR_INVARIANT, micros_grant_registry_validate(
+    EXPECT_GRANT_ERROR(GRANT_ERROR_INVARIANT, grant_registry_validate(
         &fixture->grant_registry, &fixture->endpoint_registry, &fixture->objects
     ));
     fixture->grant_registry = work->valid;
@@ -108,12 +108,12 @@ static bool grant_test_precedence_stale_shape(
     work->stale_process = fixture->processes[0];
     ++work->stale_process.generation;
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_OK,
-        micros_grant_pack(1, 1, &work->stale_grant)
+        GRANT_OK,
+        grant_pack(1, 1, &work->stale_grant)
     );
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_ERROR_DEAD_ENDPOINT,
-        micros_grant_inspect(
+        GRANT_ERROR_DEAD_ENDPOINT,
+        grant_inspect(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
@@ -123,13 +123,13 @@ static bool grant_test_precedence_stale_shape(
         )
     );
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_ERROR_ARGUMENT,
-        micros_grant_inspect(
+        GRANT_ERROR_ARGUMENT,
+        grant_inspect(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->processes[0],
-            MICROS_GRANT_NONE,
+            GRANT_NONE,
             NULL
         )
     );
@@ -144,12 +144,12 @@ static bool grant_test_precedence_cancel_shape(
     memset(&work->plan_sentinel, 0xa5, sizeof(work->plan_sentinel));
     work->plan = work->plan_sentinel;
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_ERROR_ARGUMENT,
-        micros_grant_prepare_endpoint_cancel(
+        GRANT_ERROR_ARGUMENT,
+        grant_prepare_endpoint_cancel(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             &work->plan
         )
     );
@@ -161,8 +161,8 @@ static bool grant_test_precedence_cancel_shape(
     work->plan.endpoint = fixture->endpoints[0];
     work->plan.selected_slots[0] = UINT64_MAX;
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_ERROR_STATE,
-        micros_grant_commit_endpoint_cancel(
+        GRANT_ERROR_STATE,
+        grant_commit_endpoint_cancel(
             &fixture->grant_registry,
             &work->plan
         )
@@ -178,20 +178,20 @@ static bool grant_test_precedence_closed_endpoint(
 {
     EXPECT_TRUE(grant_test_setup_fixture(fixture));
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_OK,
-        micros_grant_pack(0, 1, &work->stale_grant)
+        GRANT_OK,
+        grant_pack(0, 1, &work->stale_grant)
     );
     EXPECT_TRUE(
-        micros_ipc_endpoint_close(
+        ipc_endpoint_close(
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->endpoints[0]
-        ) == MICROS_IPC_OK
+        ) == IPC_OK
     );
     work->record = work->record_sentinel;
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_ERROR_DEAD_ENDPOINT,
-        micros_grant_inspect(
+        GRANT_ERROR_DEAD_ENDPOINT,
+        grant_inspect(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
@@ -202,7 +202,7 @@ static bool grant_test_precedence_closed_endpoint(
     );
     EXPECT_TRUE(memcmp(&work->record, &work->record_sentinel, sizeof(work->record)) == 0);
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_ERROR_DEAD_ENDPOINT,
+        GRANT_ERROR_DEAD_ENDPOINT,
         micros_grant_revoke(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
@@ -242,11 +242,11 @@ bool grant_test_validator_rejects_corruption(void)
     struct grant_test_fixture *fixture = grant_test_context();
 
     struct micros_grant_registry valid;
-    micros_grant_t grant;
+    grant_t grant;
 
     EXPECT_TRUE(grant_test_setup_fixture(fixture));
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_OK,
+        GRANT_OK,
         micros_grant_create(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
@@ -255,7 +255,7 @@ bool grant_test_validator_rejects_corruption(void)
             fixture->endpoints[1],
             MICROS_USER_VIRTUAL_BASE,
             64,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &grant
         )
     );
@@ -266,8 +266,8 @@ bool grant_test_validator_rejects_corruption(void)
         fixture->grant_registry = valid; \
         statement; \
         EXPECT_GRANT_ERROR( \
-            MICROS_GRANT_ERROR_INVARIANT, \
-            micros_grant_registry_validate( \
+            GRANT_ERROR_INVARIANT, \
+            grant_registry_validate( \
                 &fixture->grant_registry, \
                 &fixture->endpoint_registry, \
                 &fixture->objects \
@@ -288,14 +288,14 @@ bool grant_test_validator_rejects_corruption(void)
     );
     EXPECT_CORRUPTION(
         fixture->grant_registry.grants[0].length =
-            MICROS_USER_VIRTUAL_END
+            USER_VIRTUAL_END
     );
     EXPECT_CORRUPTION(
         fixture->grant_registry.grants[1].grantor.slot = 1
     );
     EXPECT_CORRUPTION(
         fixture->grant_registry.grants[1].state =
-            MICROS_GRANT_SLOT_QUARANTINED
+            GRANT_SLOT_QUARANTINED
     );
 
 #undef EXPECT_CORRUPTION

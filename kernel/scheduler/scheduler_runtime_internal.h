@@ -37,8 +37,8 @@ struct scheduler_completion_commit {
     struct micros_thread *request_caller;
     struct micros_process_handle owner;
     uintptr_t receive_buffer;
-    struct micros_ipc_message message;
-    struct micros_ipc_buffer_plan buffer_plan;
+    struct ipc_message message;
+    struct ipc_buffer_plan buffer_plan;
     uint64_t abi_result;
 };
 
@@ -81,8 +81,8 @@ enum micros_scheduler_error scheduler_runtime_load_selected_context(
     struct micros_thread_handle thread
 );
 
-void micros_scheduler_secondary_hart_prepare(struct micros_hart *hart);
-bool micros_scheduler_try_bkl_free_timer_tick(
+void scheduler_secondary_hart_prepare(struct micros_hart *hart);
+bool scheduler_try_bkl_free_timer_tick(
     struct micros_hart *hart,
     const struct micros_trap_frame *frame
 );

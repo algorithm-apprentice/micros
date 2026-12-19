@@ -391,7 +391,7 @@ static bool validate_frozen_runtime(
         &scenario->state, &scenario->objects, &scenario->context->runtime_ownership,
         &scenario->context->runtime_vm
     ) == PM_CONTROL_OK);
-    scenario->context->runtime_vm.mappings[MICROS_PROCESS_CAPACITY - 1].entry_count = 255;
+    scenario->context->runtime_vm.mappings[PROCESS_CAPACITY - 1].entry_count = 255;
     EXPECT_TRUE(pm_control_runtime_validate_vm_reservation(
         &scenario->state, &scenario->objects, &scenario->context->runtime_ownership,
         &scenario->context->runtime_vm
@@ -400,7 +400,7 @@ static bool validate_frozen_runtime(
         &scenario->state, &scenario->objects, &scenario->context->runtime_ownership,
         &scenario->context->runtime_vm
     ) == PM_CONTROL_ERROR_INVARIANT);
-    scenario->context->runtime_vm.mappings[MICROS_PROCESS_CAPACITY - 1].entry_count = 0;
+    scenario->context->runtime_vm.mappings[PROCESS_CAPACITY - 1].entry_count = 0;
     process->address_space_root += FRAME_SIZE;
     EXPECT_TRUE(pm_control_runtime_validate_vm_reservation(
         &scenario->state, &scenario->objects, &scenario->context->runtime_ownership,

@@ -17,12 +17,12 @@ size_t kernel_object_test_model_lowest_free_process(
 {
     size_t index;
 
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         if (!model->processes[index].live) {
             return index;
         }
     }
-    return MICROS_PROCESS_CAPACITY;
+    return PROCESS_CAPACITY;
 }
 
 size_t kernel_object_test_model_lowest_free_thread(
@@ -31,12 +31,12 @@ size_t kernel_object_test_model_lowest_free_thread(
 {
     size_t index;
 
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         if (!model->threads[index].live) {
             return index;
         }
     }
-    return MICROS_THREAD_CAPACITY;
+    return THREAD_CAPACITY;
 }
 
 struct micros_process_handle kernel_object_test_model_process_handle(

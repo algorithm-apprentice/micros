@@ -5,30 +5,30 @@ volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
 static struct ds_test_client sub_client;
-static micros_endpoint_t controller_endpoint;
+static endpoint_t controller_endpoint;
 static volatile uint64_t subscriber_data_magic = UINT64_C(0x4453535542000001);
 
-static micros_endpoint_t make_ep(uint16_t slot, uint32_t gen)
+static endpoint_t make_ep(uint16_t slot, uint32_t gen)
 {
-    return (gen << MICROS_ENDPOINT_SLOT_BITS) | (uint32_t)slot;
+    return (gen << ENDPOINT_SLOT_BITS) | (uint32_t)slot;
 }
 
 static bool sync_controller(uint32_t phase_type)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = phase_type;
     return micros_runtime_call(controller_endpoint, &msg)
-            == MICROS_SYSCALL_ABI_OK
+            == SYSCALL_ABI_OK
         && msg.source == controller_endpoint
         && msg.type == DS_TEST_SYNC_ACK;
 }
 
 void micros_service_main(void)
 {
-    micros_endpoint_t worker_v1 = make_ep(12, 1);
-    micros_endpoint_t worker_v2 = make_ep(12, 2);
+    endpoint_t worker_v1 = make_ep(12, 1);
+    endpoint_t worker_v2 = make_ep(12, 2);
     struct ds_test_reply reply;
     uint32_t sub_service = 0;
     uint32_t sub_private = 0;
@@ -160,7 +160,7 @@ void micros_service_main(void)
             "service.ramfs",
             DS_TYPE_ENDPOINT,
             DS_FLAG_PUBLIC | DS_FLAG_OVERWRITE,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             worker_v2,
             NULL,
             0,
@@ -194,7 +194,7 @@ void micros_service_main(void)
             "service.worker",
             DS_TYPE_ENDPOINT,
             DS_FLAG_PUBLIC,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             worker_v1,
             NULL,
             0,
@@ -229,7 +229,7 @@ void micros_service_main(void)
             "service.worker",
             DS_TYPE_ENDPOINT,
             DS_FLAG_PUBLIC | DS_FLAG_OVERWRITE,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             worker_v1,
             NULL,
             0,
@@ -274,9 +274,9 @@ void micros_service_main(void)
 
     /* Park cleanly until kernel shuts down after controller report */
     for (;;) {
-        struct micros_ipc_message parked;
+        struct ipc_message parked;
 
         ds_test_clear(&parked, sizeof(parked));
-        (void)micros_runtime_receive(MICROS_ENDPOINT_ANY, &parked);
+        (void)micros_runtime_receive(ENDPOINT_ANY, &parked);
     }
 }

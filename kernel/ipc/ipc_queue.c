@@ -11,7 +11,7 @@ static bool resolve_queue_member(
     const struct micros_thread *thread;
 
     if (
-        micros_thread_resolve(objects, handle, &thread) != KERNEL_OBJECT_OK
+        thread_resolve(objects, handle, &thread) != KERNEL_OBJECT_OK
         || thread->ipc_queue_kind != kind
     ) {
         return false;
@@ -22,98 +22,98 @@ static bool resolve_queue_member(
 
 static enum micros_ipc_error resolve_queue_endpoints(
     const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_selection *destination,
+    const struct endpoint_selection *destination,
     enum micros_ipc_queue_kind kind,
     const struct micros_thread **head,
     const struct micros_thread **tail
 )
 {
-    struct micros_thread_handle first = kind == MICROS_IPC_QUEUE_SENDER
+    struct micros_thread_handle first = kind == IPC_QUEUE_SENDER
         ? destination->record->sender_head
         : destination->record->receiver_head;
-    struct micros_thread_handle last = kind == MICROS_IPC_QUEUE_SENDER
+    struct micros_thread_handle last = kind == IPC_QUEUE_SENDER
         ? (struct micros_thread_handle){0U, 0U}
         : destination->record->receiver_tail;
 
     if (ipc_thread_handle_is_zero(first)) {
         if (!ipc_thread_handle_is_zero(last)) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            return IPC_ERROR_INVARIANT;
         }
         *head = NULL;
         *tail = NULL;
-        return MICROS_IPC_OK;
+        return IPC_OK;
     }
     if (!resolve_queue_member(objects, first, kind, head)) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
-    if (kind == MICROS_IPC_QUEUE_SENDER) {
+    if (kind == IPC_QUEUE_SENDER) {
         *tail = NULL;
-        return MICROS_IPC_OK;
+        return IPC_OK;
     }
     if (ipc_thread_handles_equal(first, last)) {
         *tail = *head;
     } else if (!resolve_queue_member(objects, last, kind, tail)) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
     return ipc_thread_handle_is_zero((*tail)->ipc_next)
-        ? MICROS_IPC_OK
-        : MICROS_IPC_ERROR_INVARIANT;
+        ? IPC_OK
+        : IPC_ERROR_INVARIANT;
 }
 
 enum micros_ipc_error ipc_prepare_queue_append(
     const struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
-    const struct micros_endpoint_selection *destination,
+    const struct endpoint_selection *destination,
     enum micros_ipc_queue_kind kind,
     struct micros_thread **tail
 )
 {
     const struct micros_thread *first;
     const struct micros_thread *last;
-    struct micros_thread_handle handle = kind == MICROS_IPC_QUEUE_SENDER
+    struct micros_thread_handle handle = kind == IPC_QUEUE_SENDER
         ? destination->record->sender_head
         : destination->record->receiver_tail;
     enum micros_ipc_error error =
         resolve_queue_endpoints(objects, destination, kind, &first, &last);
 
     (void)registry;
-    if (error != MICROS_IPC_OK) {
+    if (error != IPC_OK) {
         return error;
     }
-    if (kind != MICROS_IPC_QUEUE_SENDER || first == NULL) {
+    if (kind != IPC_QUEUE_SENDER || first == NULL) {
         *tail = last == NULL ? NULL : &objects->threads[handle.slot];
-        return MICROS_IPC_OK;
+        return IPC_OK;
     }
-    for (size_t steps = 0U; steps < MICROS_THREAD_CAPACITY; ++steps) {
+    for (size_t steps = 0U; steps < THREAD_CAPACITY; ++steps) {
         const struct micros_thread *thread = first;
 
         if (steps != 0U && !resolve_queue_member(objects, handle, kind, &thread)) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            return IPC_ERROR_INVARIANT;
         }
         if (ipc_thread_handle_is_zero(thread->ipc_next)) {
             *tail = &objects->threads[handle.slot];
-            return MICROS_IPC_OK;
+            return IPC_OK;
         }
         handle = thread->ipc_next;
     }
-    return MICROS_IPC_ERROR_INVARIANT;
+    return IPC_ERROR_INVARIANT;
 }
 
 enum micros_ipc_error ipc_select_queue_filtered(
     const struct micros_endpoint_registry *registry,
-    const struct micros_ipc_filter_registry *filter_reg,
+    const struct ipc_filter_registry *filter_reg,
     const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_selection *destination,
+    const struct endpoint_selection *destination,
     enum micros_ipc_queue_kind kind,
-    micros_endpoint_t source,
+    endpoint_t source,
     uint32_t message_type,
     struct ipc_queue_selection *selection
 )
 {
-    struct micros_thread_handle first = kind == MICROS_IPC_QUEUE_SENDER
+    struct micros_thread_handle first = kind == IPC_QUEUE_SENDER
         ? destination->record->sender_head
         : destination->record->receiver_head;
-    struct micros_thread_handle last = kind == MICROS_IPC_QUEUE_SENDER
+    struct micros_thread_handle last = kind == IPC_QUEUE_SENDER
         ? (struct micros_thread_handle){0U, 0U}
         : destination->record->receiver_tail;
     struct micros_thread_handle current = first;
@@ -124,13 +124,13 @@ enum micros_ipc_error ipc_select_queue_filtered(
         resolve_queue_endpoints(objects, destination, kind, &head, &tail);
 
     (void)registry;
-    if (error != MICROS_IPC_OK || head == NULL) {
-        return error != MICROS_IPC_OK ? error : MICROS_IPC_ERROR_NOT_READY;
+    if (error != IPC_OK || head == NULL) {
+        return error != IPC_OK ? error : IPC_ERROR_NOT_READY;
     }
     if (
-        kind == MICROS_IPC_QUEUE_RECEIVER
+        kind == IPC_QUEUE_RECEIVER
         && filter_reg != NULL
-        && !micros_ipc_filter_allows(
+        && !ipc_filter_allows(
             filter_reg,
             destination->record->owner.slot,
             destination->record->value,
@@ -138,24 +138,24 @@ enum micros_ipc_error ipc_select_queue_filtered(
             message_type
         )
     ) {
-        return MICROS_IPC_ERROR_NOT_READY;
+        return IPC_ERROR_NOT_READY;
     }
-    for (size_t steps = 0U; steps < MICROS_THREAD_CAPACITY; ++steps) {
+    for (size_t steps = 0U; steps < THREAD_CAPACITY; ++steps) {
         const struct micros_thread *thread;
         bool matches;
 
         if (steps == 0U) {
             thread = head;
-        } else if (kind == MICROS_IPC_QUEUE_RECEIVER && ipc_thread_handles_equal(current, last)) {
+        } else if (kind == IPC_QUEUE_RECEIVER && ipc_thread_handles_equal(current, last)) {
             thread = tail;
         } else if (!resolve_queue_member(objects, current, kind, &thread)) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            return IPC_ERROR_INVARIANT;
         }
-        matches = kind == MICROS_IPC_QUEUE_SENDER
+        matches = kind == IPC_QUEUE_SENDER
             ? (
-                (source == MICROS_ENDPOINT_ANY || thread->ipc_outbound_message.source == source)
+                (source == ENDPOINT_ANY || thread->ipc_outbound_message.source == source)
                 && (filter_reg == NULL
-                    || micros_ipc_filter_allows(
+                    || ipc_filter_allows(
                         filter_reg,
                         destination->record->owner.slot,
                         destination->record->value,
@@ -163,33 +163,33 @@ enum micros_ipc_error ipc_select_queue_filtered(
                         thread->ipc_outbound_message.type
                     ))
             )
-            : (thread->ipc_receive_source == MICROS_ENDPOINT_ANY
+            : (thread->ipc_receive_source == ENDPOINT_ANY
                 || thread->ipc_receive_source == source);
         if (matches) {
             selection->previous = previous;
             selection->handle = current;
             selection->thread = thread;
-            return MICROS_IPC_OK;
+            return IPC_OK;
         }
         if (
-            kind == MICROS_IPC_QUEUE_SENDER
+            kind == IPC_QUEUE_SENDER
                 ? ipc_thread_handle_is_zero(thread->ipc_next)
                 : ipc_thread_handles_equal(current, last)
         ) {
-            return MICROS_IPC_ERROR_NOT_READY;
+            return IPC_ERROR_NOT_READY;
         }
         previous = current;
         current = thread->ipc_next;
     }
-    return MICROS_IPC_ERROR_INVARIANT;
+    return IPC_ERROR_INVARIANT;
 }
 
 enum micros_ipc_error ipc_select_queue(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_selection *destination,
+    const struct endpoint_selection *destination,
     enum micros_ipc_queue_kind kind,
-    micros_endpoint_t source,
+    endpoint_t source,
     struct ipc_queue_selection *selection
 )
 {

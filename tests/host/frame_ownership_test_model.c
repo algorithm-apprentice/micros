@@ -82,7 +82,7 @@ static struct frame_owner model_different_valid_owner(
         || owner.kind == FRAME_OWNER_VM_HIDDEN
     ) {
         owner.generation = owner.generation
-                == MICROS_PROCESS_GENERATION_MAX
+                == PROCESS_GENERATION_MAX
             ? owner.generation - UINT32_C(1)
             : owner.generation + UINT32_C(1);
         return owner;
@@ -277,7 +277,7 @@ static bool compare_model_index(
 )
 {
     struct model_frame_order order[TEST_FRAME_COUNT];
-    uint32_t previous[MICROS_PROCESS_CAPACITY] = {0};
+    uint32_t previous[PROCESS_CAPACITY] = {0};
     size_t count = 0;
     size_t index;
 
@@ -291,7 +291,7 @@ static bool compare_model_index(
         if (!model_owner_is_indexed(owner)) {
             context->model_ordinals[index] = 0;
         } else {
-            EXPECT_TRUE(owner.slot < MICROS_PROCESS_CAPACITY);
+            EXPECT_TRUE(owner.slot < PROCESS_CAPACITY);
             if (!model_owner_is_indexed(before) || before.slot != owner.slot || before.generation != owner.generation) {
                 context->model_ordinals[index] = ++context->model_next_ordinal;
             }

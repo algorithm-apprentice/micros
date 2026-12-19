@@ -270,11 +270,11 @@ struct vm_handoff_state {
     uint16_t vm_fault_count;
     uint16_t pm_fault_head;
     uint16_t pm_fault_count;
-    uint16_t vm_fault_queue[MICROS_PROCESS_CAPACITY];
-    uint16_t pm_fault_queue[MICROS_PROCESS_CAPACITY];
-    struct vm_fault_record faults[MICROS_PROCESS_CAPACITY];
+    uint16_t vm_fault_queue[PROCESS_CAPACITY];
+    uint16_t pm_fault_queue[PROCESS_CAPACITY];
+    struct vm_fault_record faults[PROCESS_CAPACITY];
     struct vm_load_transaction load;
-    struct vm_kernel_mapping_record mappings[MICROS_PROCESS_CAPACITY];
+    struct vm_kernel_mapping_record mappings[PROCESS_CAPACITY];
 };
 
 enum vm_handoff_error {
@@ -295,70 +295,70 @@ enum vm_self_fault_action {
     MICROS_VM_SELF_FAULT_SEALED,
 };
 
-enum micros_syscall_abi_result vm_handoff_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_handoff_decode(
+    const struct syscall_arguments *arguments,
     struct micros_vm_handoff_request *request
 );
 
-enum micros_syscall_abi_result vm_handoff_decode_command(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_handoff_decode_command(
+    const struct syscall_arguments *arguments,
     uint32_t *command
 );
 
-enum micros_syscall_abi_result
+enum syscall_abi_result
 vm_handoff_decode_tty_mapping(
-    const struct micros_syscall_arguments *arguments,
+    const struct syscall_arguments *arguments,
     struct vm_tty_mapping_request *request
 );
 
-enum micros_syscall_abi_result vm_load_begin_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_load_begin_decode(
+    const struct syscall_arguments *arguments,
     struct vm_load_begin_request *request
 );
 
-enum micros_syscall_abi_result vm_scratch_map_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_scratch_map_decode(
+    const struct syscall_arguments *arguments,
     struct vm_scratch_map_request *request
 );
 
-enum micros_syscall_abi_result vm_scratch_commit_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_scratch_commit_decode(
+    const struct syscall_arguments *arguments,
     struct vm_scratch_commit_request *request
 );
 
-enum micros_syscall_abi_result vm_load_freeze_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_load_freeze_decode(
+    const struct syscall_arguments *arguments,
     struct vm_load_freeze_request *request
 );
 
-enum micros_syscall_abi_result vm_load_abort_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_load_abort_decode(
+    const struct syscall_arguments *arguments,
     struct vm_load_abort_request *request
 );
 
-enum micros_syscall_abi_result vm_load_commit_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_load_commit_decode(
+    const struct syscall_arguments *arguments,
     struct vm_load_commit_request *request
 );
 
-enum micros_syscall_abi_result vm_exit_release_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_exit_release_decode(
+    const struct syscall_arguments *arguments,
     struct vm_exit_release_request *request
 );
 
-enum micros_syscall_abi_result vm_exec_swap_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_exec_swap_decode(
+    const struct syscall_arguments *arguments,
     struct vm_exec_swap_request *request
 );
 
-enum micros_syscall_abi_result vm_fork_clone_decode(
-    const struct micros_syscall_arguments *arguments,
+enum syscall_abi_result vm_fork_clone_decode(
+    const struct syscall_arguments *arguments,
     struct vm_fork_clone_request *request
 );
 
 bool vm_tty_mapping_matches(
     const struct vm_tty_mapping_request *request,
-    micros_endpoint_t tty_endpoint
+    endpoint_t tty_endpoint
 );
 
 enum vm_handoff_error vm_handoff_state_prepare(
@@ -559,12 +559,12 @@ void vm_handoff_remove_pm_fault_slot(
 
 enum vm_self_fault_action vm_self_fault_classify(
     enum micros_bootstrap_phase bootstrap_phase,
-    enum micros_bootstrap_service_state service_state
+    enum bootstrap_service_state service_state
 );
 
-struct micros_user_address_space_vm_scratch_authority;
+struct user_address_space_vm_scratch_authority;
 enum vm_handoff_error vm_handoff_inspect_scratch_binding(
     const struct vm_handoff_state *state,
-    struct micros_user_address_space_vm_scratch_authority *binding);
+    struct user_address_space_vm_scratch_authority *binding);
 
 #endif

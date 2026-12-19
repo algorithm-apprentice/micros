@@ -48,7 +48,7 @@ long ptrace(int request, pid_t pid, void *addr, void *data)
         || request == PTRACE_SYSCALL
     ) {
         wire_data = (uint64_t)(uintptr_t)data;
-        if (wire_data > MICROS_SIGNAL_MAX) {
+        if (wire_data > SIGNAL_MAX) {
             return micros_posix_set_errno(EIO);
         }
     } else if (request == PTRACE_SETOPTIONS) {

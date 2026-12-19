@@ -63,28 +63,28 @@ static uint32_t service_read_u32_le(const uint8_t *bytes)
     );
 }
 
-static bool endpoint_is_canonical(micros_endpoint_t endpoint)
+static bool endpoint_is_canonical(endpoint_t endpoint)
 {
     const uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
     uint32_t generation;
 
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
-        || (endpoint & slot_mask) >= MICROS_PROCESS_CAPACITY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
+        || (endpoint & slot_mask) >= PROCESS_CAPACITY
     ) {
         return false;
     }
-    generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+    generation = endpoint >> ENDPOINT_SLOT_BITS;
     return (
         generation != 0
-        && generation <= MICROS_ENDPOINT_GENERATION_MAX
+        && generation <= ENDPOINT_GENERATION_MAX
     );
 }
 
 static bool validate_configuration(
-    micros_endpoint_t *vfs_endpoint
+    endpoint_t *vfs_endpoint
 )
 {
     size_t index;
@@ -118,7 +118,7 @@ static bool validate_configuration(
         index < micros_bootstrap_service_config.service_count;
         ++index
     ) {
-        const volatile struct micros_bootstrap_service_endpoint *service =
+        const volatile struct bootstrap_service_endpoint *service =
             &micros_bootstrap_service_config.services[index];
 
         if (
@@ -167,10 +167,10 @@ static bool validate_configuration(
 
 static bool send_ready(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     clear_bytes(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     service_write_u32_le(
         &message.payload[0],
         MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -191,14 +191,14 @@ static bool send_ready(void)
         micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
     return (
         message.source
             == micros_bootstrap_service_config.launcher_endpoint
-        && message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
+        && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && service_read_u32_le(&message.payload[0])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -221,21 +221,21 @@ static enum ramfs_copy_result classify_copy_result(
 )
 {
     switch (result) {
-    case MICROS_SYSCALL_ABI_OK:
+    case SYSCALL_ABI_OK:
         return RAMFS_COPY_OK;
-    case MICROS_SYSCALL_ABI_ARGUMENT:
-    case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
-    case MICROS_SYSCALL_ABI_UNAUTHORIZED:
-    case MICROS_SYSCALL_ABI_STATE:
-    case MICROS_SYSCALL_ABI_MEMORY_FAULT:
-    case MICROS_SYSCALL_ABI_STALE_GRANT:
-    case MICROS_SYSCALL_ABI_RANGE:
+    case SYSCALL_ABI_ARGUMENT:
+    case SYSCALL_ABI_DEAD_ENDPOINT:
+    case SYSCALL_ABI_UNAUTHORIZED:
+    case SYSCALL_ABI_STATE:
+    case SYSCALL_ABI_MEMORY_FAULT:
+    case SYSCALL_ABI_STALE_GRANT:
+    case SYSCALL_ABI_RANGE:
         return RAMFS_COPY_REJECTED;
-    case MICROS_SYSCALL_ABI_DEADLOCK:
-    case MICROS_SYSCALL_ABI_REPLY_TOKEN:
-    case MICROS_SYSCALL_ABI_REPLY_TOKEN_EXHAUSTED:
-    case MICROS_SYSCALL_ABI_ENDPOINT_CLOSING:
-    case MICROS_SYSCALL_ABI_CAPACITY:
+    case SYSCALL_ABI_DEADLOCK:
+    case SYSCALL_ABI_REPLY_TOKEN:
+    case SYSCALL_ABI_REPLY_TOKEN_EXHAUSTED:
+    case SYSCALL_ABI_ENDPOINT_CLOSING:
+    case SYSCALL_ABI_CAPACITY:
     default:
         return RAMFS_COPY_INVARIANT;
     }
@@ -244,8 +244,8 @@ static enum ramfs_copy_result classify_copy_result(
 static enum ramfs_copy_result service_copy(
     void *context,
     enum ramfs_copy_direction direction,
-    micros_endpoint_t vfs_endpoint,
-    micros_grant_t grant,
+    endpoint_t vfs_endpoint,
+    grant_t grant,
     uint64_t grant_offset,
     uint8_t *local,
     size_t length
@@ -287,12 +287,12 @@ static enum ramfs_copy_result service_copy(
 
 void micros_service_main(void)
 {
-    micros_endpoint_t vfs_endpoint;
+    endpoint_t vfs_endpoint;
     const struct micros_ramfs_io io = {
         .copy = service_copy,
         .context = NULL,
     };
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         ramfs_service_data != RAMFS_SERVICE_DATA_MAGIC
@@ -311,15 +311,15 @@ void micros_service_main(void)
     clear_bytes(&message, sizeof(message));
     if (
         micros_runtime_receive(
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         __builtin_trap();
     }
     for (;;) {
         struct ramfs_reply_action action;
-        struct micros_ipc_message next;
+        struct ipc_message next;
 
         if (
             ramfs_handle_call(
@@ -337,9 +337,9 @@ void micros_service_main(void)
             micros_runtime_reply_receive(
                 action.reply_token,
                 &action.message,
-                MICROS_ENDPOINT_ANY,
+                ENDPOINT_ANY,
                 &next
-            ) != MICROS_SYSCALL_ABI_OK
+            ) != SYSCALL_ABI_OK
         ) {
             __builtin_trap();
         }

@@ -31,7 +31,7 @@ struct vfs_net_harness {
     bool fail_next_net_call;
     bool fail_next_socket_call;
     bool force_poll_in;
-    micros_endpoint_t ds_net_endpoint;
+    endpoint_t ds_net_endpoint;
     uint32_t net_fault_injected;
     uint32_t perf_fault_injected;
     uint8_t xfer[VFS_TRANSFER_MAX];
@@ -103,7 +103,7 @@ static void net_to_wire(const struct net_addr *a, struct vfs_socket_addr_wire *w
 
 static struct vfs_net_harness *g_active_harness = NULL;
 
-static bool harness_net_call(void *context, struct micros_ipc_message *msg)
+static bool harness_net_call(void *context, struct ipc_message *msg)
 {
     (void)context;
     struct vfs_net_harness *h = g_active_harness;
@@ -197,7 +197,7 @@ static bool harness_net_call(void *context, struct micros_ipc_message *msg)
 
         memset(&peer, 0, sizeof(peer));
         res = net_socket_accept(&h->net, handle, &nh, &peer);
-        if (res == VFS_RESULT_OK && grant != MICROS_GRANT_NONE) {
+        if (res == VFS_RESULT_OK && grant != GRANT_NONE) {
             memset(wire, 0, sizeof(*wire));
             net_to_wire(&peer, &wire->addr);
             memcpy(h->vfs.state.client_page, wire, sizeof(*wire));
@@ -405,7 +405,7 @@ static bool harness_query_net_bridge(void *ctx, uint8_t ns, struct net_bridge_sn
     return true;
 }
 
-static micros_endpoint_t harness_net_refresh(void *ctx, bool force_refresh)
+static endpoint_t harness_net_refresh(void *ctx, bool force_refresh)
 {
     (void)ctx;
     (void)force_refresh;
@@ -460,8 +460,8 @@ static bool init_harness(struct vfs_net_harness *h)
 
     memset(h, 0, sizeof(*h));
     CHECK(vfs_core_test_initialize_full(&h->vfs));
-    h->vfs.state.net_endpoint = (micros_endpoint_t)((1U << MICROS_ENDPOINT_SLOT_BITS) | 7U);
-    h->vfs.state.rs_endpoint = (micros_endpoint_t)((1U << MICROS_ENDPOINT_SLOT_BITS) | 10U);
+    h->vfs.state.net_endpoint = (endpoint_t)((1U << ENDPOINT_SLOT_BITS) | 7U);
+    h->vfs.state.rs_endpoint = (endpoint_t)((1U << ENDPOINT_SLOT_BITS) | 10U);
     h->vfs.fixture.net_endpoint = h->vfs.state.net_endpoint;
     h->ds_net_endpoint = h->vfs.state.net_endpoint;
     h->io = h->vfs.fixture.io;
@@ -499,18 +499,18 @@ static bool vfs_dispatch(
 
 static bool add_grant(
     struct vfs_net_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const void *data,
     size_t len,
     uint32_t perm,
-    micros_grant_t *out
+    grant_t *out
 )
 {
-    micros_grant_t g = vfs_test_fixture_add_application_grant(
+    grant_t g = vfs_test_fixture_add_application_grant(
         &h->vfs.fixture, ep, perm, (const uint8_t *)data, len
     );
 
-    if (g == MICROS_GRANT_NONE) {
+    if (g == GRANT_NONE) {
         return false;
     }
     *out = g;
@@ -523,8 +523,8 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     struct vfs_result_action act;
     struct vfs_socket_wire w;
     uint8_t buf[VFS_TRANSFER_MAX];
-    micros_endpoint_t p1;
-    micros_endpoint_t p2 = (micros_endpoint_t)((1U << MICROS_ENDPOINT_SLOT_BITS) | 10U);
+    endpoint_t p1;
+    endpoint_t p2 = (endpoint_t)((1U << ENDPOINT_SLOT_BITS) | 10U);
     enum vfs_trusted_result trusted = VFS_TRUSTED_OK;
 
     CHECK(init_harness(&h));
@@ -545,8 +545,8 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     memset(&w, 0, sizeof(w));
     w.opt_val[0] = 1U;
     w.data_len = 4U;
-    micros_grant_t g = MICROS_GRANT_NONE;
-    CHECK(add_grant(&h, p1, &w, sizeof(w), MICROS_GRANT_PERMISSION_READ, &g));
+    grant_t g = GRANT_NONE;
+    CHECK(add_grant(&h, p1, &w, sizeof(w), GRANT_PERMISSION_READ, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
     req.source = p1;
     req.descriptor = srv_fd;
@@ -558,7 +558,7 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
 
     memset(&w, 0, sizeof(w));
-    CHECK(add_grant(&h, p1, &w, sizeof(w), MICROS_GRANT_PERMISSION_WRITE, &g));
+    CHECK(add_grant(&h, p1, &w, sizeof(w), GRANT_PERMISSION_WRITE, &g));
     req.command = VFS_SOCKET_GETSOCKOPT;
     req.grant = g;
     CHECK(vfs_dispatch(&h, &req, &act) && act.result == VFS_RESULT_OK);
@@ -571,7 +571,7 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     w.addr.family = VFS_AF_INET6;
     w.addr.port = bswap16(7000U);
     w.addr.path[15] = 1U;
-    CHECK(add_grant(&h, p1, &w, sizeof(w), MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(&h, p1, &w, sizeof(w), GRANT_PERMISSION_READ, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
     req.source = p1;
     req.descriptor = srv_fd;
@@ -590,8 +590,8 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
 
     /* Blocking accept from p1 -> queues waiter (act.active == false) */
     memset(&w, 0, sizeof(w));
-    micros_grant_t acc_grant = MICROS_GRANT_NONE;
-    CHECK(add_grant(&h, p1, &w, sizeof(w), MICROS_GRANT_PERMISSION_WRITE, &acc_grant));
+    grant_t acc_grant = GRANT_NONE;
+    CHECK(add_grant(&h, p1, &w, sizeof(w), GRANT_PERMISSION_WRITE, &acc_grant));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
     req.source = p1;
     req.descriptor = srv_fd;
@@ -614,7 +614,7 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     cw.addr.family = VFS_AF_INET6;
     cw.addr.port = bswap16(7000U);
     cw.addr.path[15] = 1U;
-    CHECK(add_grant(&h, p2, &cw, sizeof(cw), MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(&h, p2, &cw, sizeof(cw), GRANT_PERMISSION_READ, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
     req.source = p2;
     req.descriptor = cli_fd;
@@ -636,7 +636,7 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
 
     /* p2 writes "hello-v6" via VFS WRITE, p1 reads via VFS READ */
     static const uint8_t payload[] = "hello-v6";
-    CHECK(add_grant(&h, p2, payload, 8U, MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(&h, p2, payload, 8U, GRANT_PERMISSION_READ, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_WRITE);
     req.source = p2;
     req.descriptor = cli_fd;
@@ -646,7 +646,7 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
 
     memset(buf, 0, sizeof(buf));
-    CHECK(add_grant(&h, p1, buf, 16U, MICROS_GRANT_PERMISSION_WRITE, &g));
+    CHECK(add_grant(&h, p1, buf, 16U, GRANT_PERMISSION_WRITE, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_READ);
     req.source = p1;
     req.descriptor = acc_fd;
@@ -680,7 +680,7 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     uint16_t csum = net_ipv4_checksum(icmp, 8U);
     icmp[2] = (uint8_t)(csum >> 8);
     icmp[3] = (uint8_t)csum;
-    CHECK(add_grant(&h, p1, buf, sizeof(*sw) + 8U, MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(&h, p1, buf, sizeof(*sw) + 8U, GRANT_PERMISSION_READ, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
     req.source = p1;
     req.descriptor = raw_fd;
@@ -691,7 +691,7 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
 
     memset(buf, 0, sizeof(buf));
-    CHECK(add_grant(&h, p1, buf, sizeof(*sw) + 64U, MICROS_GRANT_PERMISSION_WRITE, &g));
+    CHECK(add_grant(&h, p1, buf, sizeof(*sw) + 64U, GRANT_PERMISSION_WRITE, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
     req.source = p1;
     req.descriptor = raw_fd;
@@ -705,7 +705,7 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
 
     memset(buf, 0, sizeof(buf));
-    CHECK(add_grant(&h, p1, buf, sizeof(*sw) + 64U, MICROS_GRANT_PERMISSION_WRITE, &g));
+    CHECK(add_grant(&h, p1, buf, sizeof(*sw) + 64U, GRANT_PERMISSION_WRITE, &g));
     req.grant = g;
     CHECK(vfs_dispatch(&h, &req, &act) && act.result == VFS_RESULT_OK && act.transferred_count == 28U);
     memcpy(buf, vfs_test_fixture_application_bytes(&h.vfs.fixture, g), sizeof(*sw) + 28U);
@@ -735,14 +735,14 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     CHECK(vfs_dispatch(&h, &req, &act) && act.result == VFS_RESULT_PROTO_NO_SUPPORT);
 
     /* Start a real pending async TTY console read from p3 that retains state->backend_page */
-    micros_endpoint_t p3 = (micros_endpoint_t)((1U << MICROS_ENDPOINT_SLOT_BITS) | 11U);
+    endpoint_t p3 = (endpoint_t)((1U << ENDPOINT_SLOT_BITS) | 11U);
     uint8_t tty_buf[16];
-    micros_grant_t tty_grant = MICROS_GRANT_NONE;
+    grant_t tty_grant = GRANT_NONE;
 
     CHECK(vfs_attach_console(&h.vfs.state, p3, 0, &trusted) == VFS_CORE_OK
           && trusted == VFS_TRUSTED_OK);
     memset(tty_buf, 0, sizeof(tty_buf));
-    CHECK(add_grant(&h, p3, tty_buf, sizeof(tty_buf), MICROS_GRANT_PERMISSION_WRITE, &tty_grant));
+    CHECK(add_grant(&h, p3, tty_buf, sizeof(tty_buf), GRANT_PERMISSION_WRITE, &tty_grant));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_READ);
     req.source = p3;
     req.descriptor = 0U; /* stdin console */
@@ -753,7 +753,7 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     h.vfs.state.backend_page[0] = 0xA5U;
 
     static const uint8_t msg2[] = "tty-live";
-    CHECK(add_grant(&h, p2, msg2, 8U, MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(&h, p2, msg2, 8U, GRANT_PERMISSION_READ, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_WRITE);
     req.source = p2;
     req.descriptor = cli_fd;
@@ -764,7 +764,7 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
 
     /* Pre-validated bad (READ-only) write grant on RECV must fail GRANT without consuming "tty-live"! */
     memset(buf, 0, sizeof(buf));
-    CHECK(add_grant(&h, p1, buf, sizeof(*sw) + 16U, MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(&h, p1, buf, sizeof(*sw) + 16U, GRANT_PERMISSION_READ, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
     req.source = p1;
     req.descriptor = acc_fd;
@@ -777,7 +777,7 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
 
     /* Valid WRITE grant with max_fds = 4 still reads intact "tty-live" and leaves backend_page untouched! */
     memset(buf, 0, sizeof(buf));
-    CHECK(add_grant(&h, p1, buf, sizeof(*sw) + 16U, MICROS_GRANT_PERMISSION_WRITE, &g));
+    CHECK(add_grant(&h, p1, buf, sizeof(*sw) + 16U, GRANT_PERMISSION_WRITE, &g));
     req.grant = g;
     CHECK(vfs_dispatch(&h, &req, &act) && act.result == VFS_RESULT_OK && act.transferred_count == 8U);
     memcpy(buf, vfs_test_fixture_application_bytes(&h.vfs.fixture, g), sizeof(*sw) + 8U);
@@ -812,7 +812,7 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
 
 static bool dispatch_path_req(
     struct vfs_net_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint32_t msg_type,
     const char *path,
     uint32_t open_flags,
@@ -820,10 +820,10 @@ static bool dispatch_path_req(
     struct vfs_result_action *act
 )
 {
-    micros_grant_t pg = MICROS_GRANT_NONE;
+    grant_t pg = GRANT_NONE;
     size_t plen = strlen(path) + 1U;
 
-    CHECK(add_grant(h, ep, path, plen, MICROS_GRANT_PERMISSION_READ, &pg));
+    CHECK(add_grant(h, ep, path, plen, GRANT_PERMISSION_READ, &pg));
     struct vfs_request req = vfs_core_test_request(&h->vfs, msg_type);
     req.source = ep;
     req.grant = pg;
@@ -837,7 +837,7 @@ static bool dispatch_path_req(
 
 static bool read_proc_file(
     struct vfs_net_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const char *path,
     char *out,
     size_t cap
@@ -845,14 +845,14 @@ static bool read_proc_file(
 {
     struct vfs_request req;
     struct vfs_result_action act;
-    micros_grant_t g = MICROS_GRANT_NONE;
+    grant_t g = GRANT_NONE;
 
     CHECK(dispatch_path_req(h, ep, VFS_MESSAGE_OPEN, path, VFS_OPEN_READ, 0U, &act)
           && act.result == VFS_RESULT_OK);
     uint32_t fd = act.descriptor;
 
     memset(out, 0, cap);
-    CHECK(add_grant(h, ep, out, cap - 1U, MICROS_GRANT_PERMISSION_WRITE, &g));
+    CHECK(add_grant(h, ep, out, cap - 1U, GRANT_PERMISSION_WRITE, &g));
     req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_READ);
     req.source = ep;
     req.descriptor = fd;
@@ -873,14 +873,14 @@ static bool read_proc_file(
 
 static bool write_net_ctl(
     struct vfs_net_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const char *cmd,
     enum micros_vfs_result expect_res
 )
 {
     struct vfs_request req;
     struct vfs_result_action act;
-    micros_grant_t g = MICROS_GRANT_NONE;
+    grant_t g = GRANT_NONE;
 
     CHECK(dispatch_path_req(
         h, ep, VFS_MESSAGE_OPEN, "/proc/net/ctl",
@@ -889,7 +889,7 @@ static bool write_net_ctl(
     uint32_t fd = act.descriptor;
 
     size_t len = strlen(cmd);
-    CHECK(add_grant(h, ep, cmd, len, MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(h, ep, cmd, len, GRANT_PERMISSION_READ, &g));
     req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_WRITE);
     req.source = ep;
     req.descriptor = fd;
@@ -914,8 +914,8 @@ static bool test_proc_net_ctl_and_telemetry(void)
     struct vfs_request req;
     struct vfs_result_action act;
     char text[2048];
-    micros_endpoint_t root_ep;
-    micros_endpoint_t user_ep = (micros_endpoint_t)((1U << MICROS_ENDPOINT_SLOT_BITS) | 12U);
+    endpoint_t root_ep;
+    endpoint_t user_ep = (endpoint_t)((1U << ENDPOINT_SLOT_BITS) | 12U);
     enum vfs_trusted_result trusted = VFS_TRUSTED_OK;
 
     CHECK(init_harness(&h));
@@ -953,8 +953,8 @@ static bool test_proc_net_ctl_and_telemetry(void)
             h.vfs.state.processes[i].euid = 1000U;
         }
     }
-    micros_grant_t g = MICROS_GRANT_NONE;
-    CHECK(add_grant(&h, root_ep, "fw enable\n", 10U, MICROS_GRANT_PERMISSION_READ, &g));
+    grant_t g = GRANT_NONE;
+    CHECK(add_grant(&h, root_ep, "fw enable\n", 10U, GRANT_PERMISSION_READ, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_WRITE);
     req.source = root_ep;
     req.descriptor = ctl_fd;
@@ -1083,7 +1083,7 @@ static bool test_proc_net_ctl_and_telemetry(void)
 
     /* Stage N14: netns UNSHARE_NET, veth pair, namespace-scoped /proc/net, and NAT via /proc/net/ctl */
     {
-        micros_endpoint_t ct_ep = (micros_endpoint_t)((3U << MICROS_ENDPOINT_SLOT_BITS) | 9U);
+        endpoint_t ct_ep = (endpoint_t)((3U << ENDPOINT_SLOT_BITS) | 9U);
         CHECK(vfs_attach_console(&h.vfs.state, ct_ep, 0U, &trusted) == VFS_CORE_OK
               && trusted == VFS_TRUSTED_OK);
         struct vfs_control_request ureq = {
@@ -1144,8 +1144,8 @@ static bool test_proc_net_ctl_and_telemetry(void)
 
     /* Stage N14 regression: open NET socket (and accepted child) pins net_ns after process exits! */
     {
-        micros_endpoint_t ep_srv = (micros_endpoint_t)((4U << MICROS_ENDPOINT_SLOT_BITS) | 10U);
-        micros_endpoint_t ep_keep = (micros_endpoint_t)((4U << MICROS_ENDPOINT_SLOT_BITS) | 11U);
+        endpoint_t ep_srv = (endpoint_t)((4U << ENDPOINT_SLOT_BITS) | 10U);
+        endpoint_t ep_keep = (endpoint_t)((4U << ENDPOINT_SLOT_BITS) | 11U);
         struct vfs_control_result_action cact = {0};
 
         CHECK(vfs_attach_console(&h.vfs.state, ep_srv, 0U, &trusted) == VFS_CORE_OK
@@ -1181,12 +1181,12 @@ static bool test_proc_net_ctl_and_telemetry(void)
         uint32_t sfd = sact.descriptor;
 
         struct vfs_socket_wire w = {0};
-        micros_grant_t g = MICROS_GRANT_NONE;
+        grant_t g = GRANT_NONE;
         w.addr.family = VFS_AF_INET;
         w.addr.port = bswap16(7123U);
         w.addr.path[0] = 127U;
         w.addr.path[3] = 1U;
-        CHECK(add_grant(&h, ep_srv, &w, sizeof(w), MICROS_GRANT_PERMISSION_READ, &g));
+        CHECK(add_grant(&h, ep_srv, &w, sizeof(w), GRANT_PERMISSION_READ, &g));
         sreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
         sreq.source = ep_srv;
         sreq.descriptor = sfd;
@@ -1211,7 +1211,7 @@ static bool test_proc_net_ctl_and_telemetry(void)
         CHECK(vfs_dispatch(&h, &sreq, &sact) && sact.result == VFS_RESULT_OK);
         uint32_t cfd = sact.descriptor;
 
-        CHECK(add_grant(&h, ep_keep, &w, sizeof(w), MICROS_GRANT_PERMISSION_READ, &g));
+        CHECK(add_grant(&h, ep_keep, &w, sizeof(w), GRANT_PERMISSION_READ, &g));
         sreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
         sreq.source = ep_keep;
         sreq.descriptor = cfd;
@@ -1228,7 +1228,7 @@ static bool test_proc_net_ctl_and_telemetry(void)
               && cact.result == VFS_CONTROL_RESULT_OK);
 
         memset(&w, 0, sizeof(w));
-        CHECK(add_grant(&h, ep_srv, &w, sizeof(w), MICROS_GRANT_PERMISSION_WRITE, &g));
+        CHECK(add_grant(&h, ep_srv, &w, sizeof(w), GRANT_PERMISSION_WRITE, &g));
         sreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
         sreq.source = ep_srv;
         sreq.descriptor = sfd;
@@ -1264,7 +1264,7 @@ static bool test_proc_net_ctl_and_telemetry(void)
      * (2) /proc/net/{wg,fw,conntrack} in netns 1 emit exact canonical schemas
      * (3) "route add ... any" in netns 1 resolves to container's non-eth0 veth */
     {
-        micros_endpoint_t ep_c = (micros_endpoint_t)((5U << MICROS_ENDPOINT_SLOT_BITS) | 10U);
+        endpoint_t ep_c = (endpoint_t)((5U << ENDPOINT_SLOT_BITS) | 10U);
         struct vfs_control_result_action cact = {0};
 
         CHECK(vfs_attach_console(&h.vfs.state, ep_c, 0U, &trusted) == VFS_CORE_OK
@@ -1335,7 +1335,7 @@ static bool test_proc_net_ctl_and_telemetry(void)
 
 static bool write_proc_ctl(
     struct vfs_net_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const char *path,
     const char *cmd,
     enum micros_vfs_result expected
@@ -1343,7 +1343,7 @@ static bool write_proc_ctl(
 {
     struct vfs_result_action act;
     struct vfs_request req;
-    micros_grant_t g = MICROS_GRANT_NONE;
+    grant_t g = GRANT_NONE;
     size_t clen = strlen(cmd);
 
     CHECK(dispatch_path_req(h, ep, VFS_MESSAGE_OPEN, path,
@@ -1354,7 +1354,7 @@ static bool write_proc_ctl(
     }
     uint32_t fd = act.descriptor;
 
-    CHECK(add_grant(h, ep, cmd, clen, MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(h, ep, cmd, clen, GRANT_PERMISSION_READ, &g));
     req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_WRITE);
     req.source = ep;
     req.descriptor = fd;
@@ -1381,23 +1381,23 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
     struct vfs_request req;
     struct vfs_result_action act;
     struct vfs_socket_wire sw;
-    micros_grant_t g = MICROS_GRANT_NONE;
-    micros_endpoint_t root_ep;
-    micros_endpoint_t user_ep;
-    micros_endpoint_t net_gen1;
-    micros_endpoint_t net_gen2;
-    micros_endpoint_t net_gen3;
-    micros_endpoint_t net_gen4;
-    micros_endpoint_t net_gen5;
+    grant_t g = GRANT_NONE;
+    endpoint_t root_ep;
+    endpoint_t user_ep;
+    endpoint_t net_gen1;
+    endpoint_t net_gen2;
+    endpoint_t net_gen3;
+    endpoint_t net_gen4;
+    endpoint_t net_gen5;
 
     CHECK(init_harness(&h));
     root_ep = h.vfs.application_endpoint;
-    user_ep = (micros_endpoint_t)((1U << MICROS_ENDPOINT_SLOT_BITS) | 12U);
+    user_ep = (endpoint_t)((1U << ENDPOINT_SLOT_BITS) | 12U);
     net_gen1 = h.vfs.state.net_endpoint;
-    net_gen2 = (micros_endpoint_t)((2U << MICROS_ENDPOINT_SLOT_BITS) | 7U);
-    net_gen3 = (micros_endpoint_t)((3U << MICROS_ENDPOINT_SLOT_BITS) | 7U);
-    net_gen4 = (micros_endpoint_t)((4U << MICROS_ENDPOINT_SLOT_BITS) | 7U);
-    net_gen5 = (micros_endpoint_t)((5U << MICROS_ENDPOINT_SLOT_BITS) | 7U);
+    net_gen2 = (endpoint_t)((2U << ENDPOINT_SLOT_BITS) | 7U);
+    net_gen3 = (endpoint_t)((3U << ENDPOINT_SLOT_BITS) | 7U);
+    net_gen4 = (endpoint_t)((4U << ENDPOINT_SLOT_BITS) | 7U);
+    net_gen5 = (endpoint_t)((5U << ENDPOINT_SLOT_BITS) | 7U);
 
     CHECK(vfs_attach_console(&h.vfs.state, user_ep, 0U, &trusted) == VFS_CORE_OK
           && trusted == VFS_TRUSTED_OK);
@@ -1421,7 +1421,7 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
     sw.addr.family = VFS_AF_INET;
     sw.addr.port = bswap16(9090U);
     sw.addr.ipv4 = UINT32_C(0x0100007f);
-    CHECK(add_grant(&h, root_ep, &sw, sizeof(sw), MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(&h, root_ep, &sw, sizeof(sw), GRANT_PERMISSION_READ, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
     req.source = root_ep;
     req.descriptor = tcp_fd;
@@ -1468,11 +1468,11 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
     h.ds_net_endpoint = net_gen2;
     h.vfs.fixture.net_endpoint = net_gen2;
     {
-        struct micros_ipc_message nmsg;
+        struct ipc_message nmsg;
         struct vfs_service_reply_action ract;
 
         memset(&nmsg, 0, sizeof(nmsg));
-        nmsg.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
+        nmsg.type = IPC_TYPE_KERNEL_NOTIFICATION;
         nmsg.source = net_gen2;
         nmsg.payload[0] = (uint8_t)VFS_NET_EVENT_READY;
         CHECK(
@@ -1496,7 +1496,7 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
 
     /* Stale sockets report SO_ERROR == CONN_RESET (cleared on read) and ECONNRESET on I/O. */
     memset(&sw, 0, sizeof(sw));
-    CHECK(add_grant(&h, root_ep, &sw, sizeof(sw), MICROS_GRANT_PERMISSION_WRITE, &g));
+    CHECK(add_grant(&h, root_ep, &sw, sizeof(sw), GRANT_PERMISSION_WRITE, &g));
     req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
     req.source = root_ep;
     req.descriptor = tcp_fd;
@@ -1515,7 +1515,7 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
     {
         uint8_t b = 1U;
 
-        CHECK(add_grant(&h, root_ep, &b, 1U, MICROS_GRANT_PERMISSION_READ, &g));
+        CHECK(add_grant(&h, root_ep, &b, 1U, GRANT_PERMISSION_READ, &g));
         req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_WRITE);
         req.source = root_ep;
         req.descriptor = tcp_fd;
@@ -1539,11 +1539,11 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
     /* 3. RS RESTART notification rotates VFS net_endpoint cleanly to gen 3 without panicking. */
     h.ds_net_endpoint = net_gen3;
     {
-        struct micros_ipc_message rsmsg;
+        struct ipc_message rsmsg;
         struct vfs_service_reply_action ract;
 
         memset(&rsmsg, 0, sizeof(rsmsg));
-        rsmsg.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
+        rsmsg.type = IPC_TYPE_KERNEL_NOTIFICATION;
         rsmsg.source = h.vfs.state.rs_endpoint;
         rsmsg.payload[0] = (uint8_t)RS_EVENT_RESTART;
         CHECK(
@@ -1567,7 +1567,7 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
     {
         uint8_t b = 2U;
 
-        CHECK(add_grant(&h, root_ep, &b, 1U, MICROS_GRANT_PERMISSION_READ, &g));
+        CHECK(add_grant(&h, root_ep, &b, 1U, GRANT_PERMISSION_READ, &g));
         req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_WRITE);
         req.source = root_ep;
         req.descriptor = udp_fd;
@@ -1602,7 +1602,7 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
     /* 4.5. Regression (Finding 2): NET dies mid-vnet_wake_socket_waiters() on a blocked ACCEPT
      * waiter -> must NOT double-unlink (&sockets[-1] OOB write) or double-reply! */
     {
-        micros_endpoint_t net_gen6 = (micros_endpoint_t)((6U << MICROS_ENDPOINT_SLOT_BITS) | 7U);
+        endpoint_t net_gen6 = (endpoint_t)((6U << ENDPOINT_SLOT_BITS) | 7U);
 
         req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
         req.source = root_ep;
@@ -1616,7 +1616,7 @@ static bool test_vfs_net_reincarnation_and_fault_ctl(void)
         sw.addr.family = VFS_AF_INET;
         sw.addr.port = bswap16(9091U);
         sw.addr.ipv4 = UINT32_C(0x0100007f);
-        CHECK(add_grant(&h, root_ep, &sw, sizeof(sw), MICROS_GRANT_PERMISSION_READ, &g));
+        CHECK(add_grant(&h, root_ep, &sw, sizeof(sw), GRANT_PERMISSION_READ, &g));
         req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SOCKET);
         req.source = root_ep;
         req.descriptor = wfd;

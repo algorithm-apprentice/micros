@@ -142,9 +142,9 @@ struct vm_boot_summary vm_handoff_test_valid_summary(void)
     };
 }
 
-struct micros_syscall_arguments vm_handoff_test_valid_arguments(void)
+struct syscall_arguments vm_handoff_test_valid_arguments(void)
 {
-    return (struct micros_syscall_arguments){
+    return (struct syscall_arguments){
         .a0 = VM_HANDOFF_READY,
         .a1 = VM_BOOT_INFO_VERSION,
         .a2 = (UINT64_C(3) << 16) | 2,
@@ -152,13 +152,13 @@ struct micros_syscall_arguments vm_handoff_test_valid_arguments(void)
         .a4 = 3000,
         .a5 = 97,
         .a6 = UINT64_C(0x0123456789abcdef),
-        .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
+        .a7 = SYSCALL_ABI_VM_HANDOFF,
     };
 }
 
-struct micros_syscall_arguments vm_handoff_test_valid_tty_mapping_arguments(void)
+struct syscall_arguments vm_handoff_test_valid_tty_mapping_arguments(void)
 {
-    return (struct micros_syscall_arguments){
+    return (struct syscall_arguments){
         .a0 = VM_HANDOFF_MAP_TTY_UART,
         .a1 = TTY_MAPPING_VERSION,
         .a2 = TTY_SERVICE_ID,
@@ -168,7 +168,7 @@ struct micros_syscall_arguments vm_handoff_test_valid_tty_mapping_arguments(void
         .a6 = (
             (uint64_t)MICROS_TTY_UART_IRQ_SOURCE << 32
         ) | MICROS_TTY_UART_MAPPED_LENGTH,
-        .a7 = MICROS_SYSCALL_ABI_VM_HANDOFF,
+        .a7 = SYSCALL_ABI_VM_HANDOFF,
     };
 }
 
@@ -226,8 +226,8 @@ struct vm_load_freeze_plan vm_handoff_test_valid_freeze_plan(
             UINT64_C(0x00812000),
             UINT64_C(0x00813000),
         },
-        .entry = MICROS_USER_IMAGE_BASE,
-        .stack_pointer = MICROS_USER_STACK_TOP - 16,
+        .entry = USER_IMAGE_BASE,
+        .stack_pointer = USER_STACK_TOP - 16,
         .image_page_count = 3,
         .data_page_count = 4,
     };
@@ -241,7 +241,7 @@ struct vm_load_freeze_plan vm_handoff_test_valid_freeze_plan(
 }
 
 bool vm_handoff_test_decode_preserves_output(
-    struct micros_syscall_arguments arguments
+    struct syscall_arguments arguments
 )
 {
     struct micros_vm_handoff_request request;
@@ -251,13 +251,13 @@ bool vm_handoff_test_decode_preserves_output(
     request = sentinel;
     return (
         vm_handoff_decode(&arguments, &request)
-            == MICROS_SYSCALL_ABI_ARGUMENT
+            == SYSCALL_ABI_ARGUMENT
         && memcmp(&request, &sentinel, sizeof(request)) == 0
     );
 }
 
 bool vm_handoff_test_tty_mapping_decode_preserves_output(
-    struct micros_syscall_arguments arguments
+    struct syscall_arguments arguments
 )
 {
     struct vm_tty_mapping_request request;
@@ -267,7 +267,7 @@ bool vm_handoff_test_tty_mapping_decode_preserves_output(
     request = sentinel;
     return (
         vm_handoff_decode_tty_mapping(&arguments, &request)
-            == MICROS_SYSCALL_ABI_ARGUMENT
+            == SYSCALL_ABI_ARGUMENT
         && memcmp(&request, &sentinel, sizeof(request)) == 0
     );
 }
@@ -339,7 +339,7 @@ bool vm_handoff_test_begin_and_fill_load(
         && begin.result.process_generation == process.generation
         && vm_handoff_test_append_page(
             state,
-            MICROS_USER_IMAGE_BASE,
+            USER_IMAGE_BASE,
             UINT64_C(0x00800000),
             SV39_PERMISSION_USER
                 | SV39_PERMISSION_READ
@@ -347,13 +347,13 @@ bool vm_handoff_test_begin_and_fill_load(
         )
         && vm_handoff_test_append_page(
             state,
-            MICROS_USER_IMAGE_BASE + UINT64_C(0x1000),
+            USER_IMAGE_BASE + UINT64_C(0x1000),
             UINT64_C(0x00801000),
             SV39_PERMISSION_USER | SV39_PERMISSION_READ
         )
         && vm_handoff_test_append_page(
             state,
-            MICROS_USER_IMAGE_BASE + UINT64_C(0x2000),
+            USER_IMAGE_BASE + UINT64_C(0x2000),
             UINT64_C(0x00802000),
             SV39_PERMISSION_USER
                 | SV39_PERMISSION_READ
@@ -361,7 +361,7 @@ bool vm_handoff_test_begin_and_fill_load(
         )
         && vm_handoff_test_append_page(
             state,
-            MICROS_USER_STACK_TOP - UINT64_C(0x1000),
+            USER_STACK_TOP - UINT64_C(0x1000),
             UINT64_C(0x00803000),
             SV39_PERMISSION_USER
                 | SV39_PERMISSION_READ

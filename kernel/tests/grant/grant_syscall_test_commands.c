@@ -10,7 +10,7 @@ static bool grant_syscall_test_arm_ipc_notify(
         input->actor,
         input->context,
         input->command,
-        MICROS_SYSCALL_ABI_NOTIFY,
+        SYSCALL_ABI_NOTIFY,
         fixture->endpoints[GRANT_SYSCALL_GRANTEE],
         UINT64_C(5),
         0,
@@ -18,10 +18,10 @@ static bool grant_syscall_test_arm_ipc_notify(
         UINT64_C(0x4444444444444444),
         UINT64_C(0x5555555555555555),
         UINT64_C(0x6666666666666666),
-        MICROS_SYSCALL_ABI_OK,
+        SYSCALL_ABI_OK,
         false,
         false,
-        MICROS_SYSCALL_RETURN_CAPTURED
+        SYSCALL_RETURN_CAPTURED
     );
     return true;
 }
@@ -36,13 +36,13 @@ static bool grant_syscall_test_arm_create_read(
         uint64_t length = 256;
         uint64_t permissions =
             input->command == GRANT_COMMAND_CREATE_WRITE
-                ? MICROS_GRANT_PERMISSION_WRITE
-                : MICROS_GRANT_PERMISSION_READ;
+                ? GRANT_PERMISSION_WRITE
+                : GRANT_PERMISSION_READ;
 
         if (input->command == GRANT_COMMAND_CREATE_REMOTE_READ_ONLY) {
             base = TEST_READ_ONLY_ADDRESS;
             length = 64;
-            permissions = MICROS_GRANT_PERMISSION_WRITE;
+            permissions = GRANT_PERMISSION_WRITE;
         } else if (input->command == GRANT_COMMAND_CREATE_UNMAPPED) {
             base = TEST_UNMAPPED_ADDRESS;
             length = 64;
@@ -55,7 +55,7 @@ static bool grant_syscall_test_arm_create_read(
             input->actor,
             input->context,
             input->command,
-            MICROS_SYSCALL_ABI_GRANT_CREATE,
+            SYSCALL_ABI_GRANT_CREATE,
             fixture->endpoints[GRANT_SYSCALL_GRANTEE],
             base,
             length,
@@ -66,7 +66,7 @@ static bool grant_syscall_test_arm_create_read(
             0,
             true,
             false,
-            MICROS_SYSCALL_RETURN_NORMAL
+            SYSCALL_RETURN_NORMAL
         );
         return true;
     }
@@ -82,19 +82,19 @@ static bool grant_syscall_test_arm_create_upper_endpoint(
         input->actor,
         input->context,
         input->command,
-        MICROS_SYSCALL_ABI_GRANT_CREATE,
+        SYSCALL_ABI_GRANT_CREATE,
         (UINT64_C(1) << 32)
             | fixture->endpoints[GRANT_SYSCALL_GRANTEE],
         TEST_DATA_ADDRESS,
         64,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         0,
         0,
         0,
-        grant_syscall_test_abi_result(MICROS_SYSCALL_ABI_ARGUMENT),
+        grant_syscall_test_abi_result(SYSCALL_ABI_ARGUMENT),
         false,
         true,
-        MICROS_SYSCALL_RETURN_NORMAL
+        SYSCALL_RETURN_NORMAL
     );
     return true;
 }
@@ -109,19 +109,19 @@ static bool grant_syscall_test_arm_create_upper_permission(
         input->actor,
         input->context,
         input->command,
-        MICROS_SYSCALL_ABI_GRANT_CREATE,
+        SYSCALL_ABI_GRANT_CREATE,
         fixture->endpoints[GRANT_SYSCALL_GRANTEE],
         TEST_DATA_ADDRESS,
         64,
         (UINT64_C(1) << 32)
-            | MICROS_GRANT_PERMISSION_READ,
+            | GRANT_PERMISSION_READ,
         0,
         0,
         0,
-        grant_syscall_test_abi_result(MICROS_SYSCALL_ABI_ARGUMENT),
+        grant_syscall_test_abi_result(SYSCALL_ABI_ARGUMENT),
         false,
         true,
-        MICROS_SYSCALL_RETURN_NORMAL
+        SYSCALL_RETURN_NORMAL
     );
     return true;
 }
@@ -136,18 +136,18 @@ static bool grant_syscall_test_arm_create_unused(
         input->actor,
         input->context,
         input->command,
-        MICROS_SYSCALL_ABI_GRANT_CREATE,
+        SYSCALL_ABI_GRANT_CREATE,
         fixture->endpoints[GRANT_SYSCALL_GRANTEE],
         TEST_DATA_ADDRESS,
         64,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         1,
         0,
         0,
-        grant_syscall_test_abi_result(MICROS_SYSCALL_ABI_ARGUMENT),
+        grant_syscall_test_abi_result(SYSCALL_ABI_ARGUMENT),
         false,
         true,
-        MICROS_SYSCALL_RETURN_NORMAL
+        SYSCALL_RETURN_NORMAL
     );
     return true;
 }
@@ -158,7 +158,7 @@ static bool grant_syscall_test_arm_revoke_stale(
 )
 {
     {
-        micros_grant_t token = fixture->stale_grant;
+        grant_t token = fixture->stale_grant;
 
         if (input->command == GRANT_COMMAND_REVOKE_READ) {
             token = fixture->read_grant;
@@ -170,7 +170,7 @@ static bool grant_syscall_test_arm_revoke_stale(
             input->actor,
             input->context,
             input->command,
-            MICROS_SYSCALL_ABI_GRANT_REVOKE,
+            SYSCALL_ABI_GRANT_REVOKE,
             token,
             0,
             0,
@@ -178,10 +178,10 @@ static bool grant_syscall_test_arm_revoke_stale(
             0,
             0,
             0,
-            MICROS_SYSCALL_ABI_OK,
+            SYSCALL_ABI_OK,
             false,
             false,
-            MICROS_SYSCALL_RETURN_NORMAL
+            SYSCALL_RETURN_NORMAL
         );
         return true;
     }
@@ -197,7 +197,7 @@ static bool grant_syscall_test_arm_revoke_upper_token(
         input->actor,
         input->context,
         input->command,
-        MICROS_SYSCALL_ABI_GRANT_REVOKE,
+        SYSCALL_ABI_GRANT_REVOKE,
         (UINT64_C(1) << 32) | fixture->stale_grant,
         0,
         0,
@@ -205,10 +205,10 @@ static bool grant_syscall_test_arm_revoke_upper_token(
         0,
         0,
         0,
-        grant_syscall_test_abi_result(MICROS_SYSCALL_ABI_ARGUMENT),
+        grant_syscall_test_abi_result(SYSCALL_ABI_ARGUMENT),
         false,
         true,
-        MICROS_SYSCALL_RETURN_NORMAL
+        SYSCALL_RETURN_NORMAL
     );
     return true;
 }
@@ -223,7 +223,7 @@ static bool grant_syscall_test_arm_revoke_unused(
         input->actor,
         input->context,
         input->command,
-        MICROS_SYSCALL_ABI_GRANT_REVOKE,
+        SYSCALL_ABI_GRANT_REVOKE,
         fixture->stale_grant,
         1,
         0,
@@ -231,10 +231,10 @@ static bool grant_syscall_test_arm_revoke_unused(
         0,
         0,
         0,
-        grant_syscall_test_abi_result(MICROS_SYSCALL_ABI_ARGUMENT),
+        grant_syscall_test_abi_result(SYSCALL_ABI_ARGUMENT),
         false,
         true,
-        MICROS_SYSCALL_RETURN_NORMAL
+        SYSCALL_RETURN_NORMAL
     );
     return true;
 }
@@ -249,18 +249,18 @@ static bool grant_syscall_test_arm_validate_read(
         input->actor,
         input->context,
         input->command,
-        MICROS_SYSCALL_ABI_GRANT_VALIDATE,
+        SYSCALL_ABI_GRANT_VALIDATE,
         fixture->endpoints[GRANT_SYSCALL_GRANTOR],
         fixture->read_grant,
         32,
         64,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         0,
         0,
-        MICROS_SYSCALL_ABI_OK,
+        SYSCALL_ABI_OK,
         false,
         true,
-        MICROS_SYSCALL_RETURN_NORMAL
+        SYSCALL_RETURN_NORMAL
     );
     return true;
 }
@@ -275,18 +275,18 @@ static bool grant_syscall_test_arm_validate_zero(
         input->actor,
         input->context,
         input->command,
-        MICROS_SYSCALL_ABI_GRANT_VALIDATE,
+        SYSCALL_ABI_GRANT_VALIDATE,
         fixture->endpoints[GRANT_SYSCALL_GRANTOR],
         fixture->write_grant,
         256,
         0,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         0,
         0,
-        MICROS_SYSCALL_ABI_OK,
+        SYSCALL_ABI_OK,
         false,
         true,
-        MICROS_SYSCALL_RETURN_NORMAL
+        SYSCALL_RETURN_NORMAL
     );
     return true;
 }
@@ -301,18 +301,18 @@ static bool grant_syscall_test_arm_validate_wrong_direction(
         input->actor,
         input->context,
         input->command,
-        MICROS_SYSCALL_ABI_GRANT_VALIDATE,
+        SYSCALL_ABI_GRANT_VALIDATE,
         fixture->endpoints[GRANT_SYSCALL_GRANTOR],
         fixture->read_grant,
         0,
         1,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         0,
         0,
-        grant_syscall_test_abi_result(MICROS_SYSCALL_ABI_UNAUTHORIZED),
+        grant_syscall_test_abi_result(SYSCALL_ABI_UNAUTHORIZED),
         false,
         true,
-        MICROS_SYSCALL_RETURN_NORMAL
+        SYSCALL_RETURN_NORMAL
     );
     return true;
 }
@@ -327,18 +327,18 @@ static bool grant_syscall_test_arm_validate_unmapped(
         input->actor,
         input->context,
         input->command,
-        MICROS_SYSCALL_ABI_GRANT_VALIDATE,
+        SYSCALL_ABI_GRANT_VALIDATE,
         fixture->endpoints[GRANT_SYSCALL_GRANTOR],
         fixture->unmapped_grant,
         0,
         1,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         0,
         0,
-        grant_syscall_test_abi_result(MICROS_SYSCALL_ABI_MEMORY_FAULT),
+        grant_syscall_test_abi_result(SYSCALL_ABI_MEMORY_FAULT),
         false,
         true,
-        MICROS_SYSCALL_RETURN_NORMAL
+        SYSCALL_RETURN_NORMAL
     );
     return true;
 }
@@ -353,18 +353,18 @@ static bool grant_syscall_test_arm_validate_overflow_stale(
         input->actor,
         input->context,
         input->command,
-        MICROS_SYSCALL_ABI_GRANT_VALIDATE,
+        SYSCALL_ABI_GRANT_VALIDATE,
         fixture->endpoints[GRANT_SYSCALL_GRANTOR],
         fixture->stale_grant,
         UINT64_MAX,
         2,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         0,
         0,
-        grant_syscall_test_abi_result(MICROS_SYSCALL_ABI_RANGE),
+        grant_syscall_test_abi_result(SYSCALL_ABI_RANGE),
         false,
         true,
-        MICROS_SYSCALL_RETURN_NORMAL
+        SYSCALL_RETURN_NORMAL
     );
     return true;
 }
@@ -379,19 +379,19 @@ static bool grant_syscall_test_arm_validate_upper_permission(
         input->actor,
         input->context,
         input->command,
-        MICROS_SYSCALL_ABI_GRANT_VALIDATE,
+        SYSCALL_ABI_GRANT_VALIDATE,
         fixture->endpoints[GRANT_SYSCALL_GRANTOR],
         fixture->read_grant,
         0,
         1,
         (UINT64_C(1) << 32)
-            | MICROS_GRANT_PERMISSION_READ,
+            | GRANT_PERMISSION_READ,
         0,
         0,
-        grant_syscall_test_abi_result(MICROS_SYSCALL_ABI_ARGUMENT),
+        grant_syscall_test_abi_result(SYSCALL_ABI_ARGUMENT),
         false,
         true,
-        MICROS_SYSCALL_RETURN_NORMAL
+        SYSCALL_RETURN_NORMAL
     );
     return true;
 }
@@ -462,7 +462,7 @@ bool grant_syscall_test_arm_command(
 {
     uint64_t stale_endpoint =
         (uint64_t)fixture->endpoints[GRANT_SYSCALL_GRANTOR]
-        + (UINT64_C(1) << MICROS_ENDPOINT_SLOT_BITS);
+        + (UINT64_C(1) << ENDPOINT_SLOT_BITS);
 
     const struct grant_syscall_arming_input input = {
         .actor = actor,

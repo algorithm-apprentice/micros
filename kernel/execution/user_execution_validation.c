@@ -118,7 +118,7 @@ static bool status_is_valid_user_return(
     );
 }
 
-static enum micros_user_execution_error validate_user_mappings(
+static enum user_execution_error validate_user_mappings(
     struct micros_process_handle process,
     const struct micros_user_context *context
 )
@@ -134,30 +134,30 @@ static enum micros_user_execution_error validate_user_mappings(
         || context->sp == 0
         || context->sp % 16 != 0
     ) {
-        return MICROS_USER_EXECUTION_ERROR_CONTEXT;
+        return USER_EXECUTION_ERROR_CONTEXT;
     }
     pc_page = context->sepc
         & ~((uint64_t)SV39_PAGE_SIZE - 1);
     if (
-        micros_user_address_space_lookup(
+        user_address_space_lookup(
             process,
             pc_page,
             &physical_address,
             &permissions
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || (permissions & SV39_PERMISSION_EXECUTE) == 0
     ) {
-        return MICROS_USER_EXECUTION_ERROR_MAPPING;
+        return USER_EXECUTION_ERROR_MAPPING;
     }
     stack_page = (context->sp - 1)
         & ~((uint64_t)SV39_PAGE_SIZE - 1);
     if (
-        micros_user_address_space_lookup(
+        user_address_space_lookup(
             process,
             stack_page,
             &physical_address,
             &permissions
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || (
             permissions
             & (
@@ -170,36 +170,36 @@ static enum micros_user_execution_error validate_user_mappings(
                 | SV39_PERMISSION_WRITE
             )
     ) {
-        return MICROS_USER_EXECUTION_ERROR_MAPPING;
+        return USER_EXECUTION_ERROR_MAPPING;
     }
-    return MICROS_USER_EXECUTION_OK;
+    return USER_EXECUTION_OK;
 }
 
-enum micros_user_execution_error
-micros_user_execution_map_object_error(
+enum user_execution_error
+user_execution_map_object_error(
     enum kernel_object_error error
 )
 {
     switch (error) {
     case KERNEL_OBJECT_OK:
-        return MICROS_USER_EXECUTION_OK;
+        return USER_EXECUTION_OK;
     case KERNEL_OBJECT_ERROR_ARGUMENT:
-        return MICROS_USER_EXECUTION_ERROR_ARGUMENT;
+        return USER_EXECUTION_ERROR_ARGUMENT;
     case KERNEL_OBJECT_ERROR_NOT_INITIALIZED:
-        return MICROS_USER_EXECUTION_ERROR_NOT_INITIALIZED;
+        return USER_EXECUTION_ERROR_NOT_INITIALIZED;
     case KERNEL_OBJECT_ERROR_STALE:
-        return MICROS_USER_EXECUTION_ERROR_STALE;
+        return USER_EXECUTION_ERROR_STALE;
     case KERNEL_OBJECT_ERROR_STACK:
-        return MICROS_USER_EXECUTION_ERROR_STACK;
+        return USER_EXECUTION_ERROR_STACK;
     case KERNEL_OBJECT_ERROR_STATE:
-        return MICROS_USER_EXECUTION_ERROR_STATE;
+        return USER_EXECUTION_ERROR_STATE;
     default:
-        return MICROS_USER_EXECUTION_ERROR_INVARIANT;
+        return USER_EXECUTION_ERROR_INVARIANT;
     }
 }
 
-enum micros_user_execution_error
-micros_user_execution_resolve_thread_and_process(
+enum user_execution_error
+user_execution_resolve_thread_and_process(
     struct micros_thread_handle thread_handle,
     struct micros_kernel_objects **objects,
     const struct micros_thread **thread,
@@ -213,52 +213,52 @@ micros_user_execution_resolve_thread_and_process(
     enum kernel_object_error error;
 
     if (registry == NULL) {
-        return MICROS_USER_EXECUTION_ERROR_NOT_INITIALIZED;
+        return USER_EXECUTION_ERROR_NOT_INITIALIZED;
     }
-    error = micros_thread_resolve(
+    error = thread_resolve(
         registry,
         thread_handle,
         &resolved_thread
     );
     if (error != KERNEL_OBJECT_OK) {
-        return micros_user_execution_map_object_error(error);
+        return user_execution_map_object_error(error);
     }
-    error = micros_process_resolve(
+    error = process_resolve(
         registry,
         resolved_thread->owner,
         &resolved_process
     );
     if (error != KERNEL_OBJECT_OK) {
-        return micros_user_execution_map_object_error(error);
+        return user_execution_map_object_error(error);
     }
     *objects = registry;
     *thread = resolved_thread;
     *process = resolved_process;
-    return MICROS_USER_EXECUTION_OK;
+    return USER_EXECUTION_OK;
 }
 
-static enum micros_user_execution_error
+static enum user_execution_error
 validate_address_space_context(
     struct micros_process_handle process,
     const struct micros_user_context *context
 )
 {
-    enum micros_user_execution_error error;
+    enum user_execution_error error;
 
     if (
-        micros_user_address_space_validate(process)
-            != MICROS_USER_ADDRESS_SPACE_OK
+        user_address_space_validate(process)
+            != USER_ADDRESS_SPACE_OK
     ) {
-        return MICROS_USER_EXECUTION_ERROR_MAPPING;
+        return USER_EXECUTION_ERROR_MAPPING;
     }
     error = validate_user_mappings(process, context);
-    if (error != MICROS_USER_EXECUTION_OK) {
+    if (error != USER_EXECUTION_OK) {
         return error;
     }
-    return MICROS_USER_EXECUTION_OK;
+    return USER_EXECUTION_OK;
 }
 
-static enum micros_user_execution_error
+static enum user_execution_error
 finish_prepared_context(
     uint64_t live_status,
     const struct micros_user_context *source,
@@ -269,15 +269,15 @@ finish_prepared_context(
         (live_status & USER_SSTATUS_UXL_MASK)
             != USER_SSTATUS_UXL_64
     ) {
-        return MICROS_USER_EXECUTION_ERROR_CONTEXT;
+        return USER_EXECUTION_ERROR_CONTEXT;
     }
     copy_context(prepared, source);
     prepared->sstatus = derive_user_status(live_status);
-    return MICROS_USER_EXECUTION_OK;
+    return USER_EXECUTION_OK;
 }
 
-enum micros_user_execution_error
-micros_user_execution_prepare_post_handoff_context(
+enum user_execution_error
+user_execution_prepare_post_handoff_context(
     struct micros_process_handle process,
     const struct micros_user_context *initial_context,
     const struct vm_kernel_mapping_record *mapping,
@@ -285,10 +285,10 @@ micros_user_execution_prepare_post_handoff_context(
 )
 {
     struct micros_user_context canonical;
-    enum micros_user_execution_error error;
+    enum user_execution_error error;
 
     if (initial_context == NULL || mapping == NULL || prepared == NULL) {
-        return MICROS_USER_EXECUTION_ERROR_ARGUMENT;
+        return USER_EXECUTION_ERROR_ARGUMENT;
     }
     clear_bytes(&canonical, sizeof(canonical));
     canonical.sp = initial_context->sp;
@@ -303,13 +303,13 @@ micros_user_execution_prepare_post_handoff_context(
             sizeof(canonical)
         )
     ) {
-        return MICROS_USER_EXECUTION_ERROR_CONTEXT;
+        return USER_EXECUTION_ERROR_CONTEXT;
     }
-    if (micros_user_address_space_validate_pm_execution_mapping(process, mapping) != MICROS_USER_ADDRESS_SPACE_OK) {
-        return MICROS_USER_EXECUTION_ERROR_MAPPING;
+    if (user_address_space_validate_pm_execution_mapping(process, mapping) != USER_ADDRESS_SPACE_OK) {
+        return USER_EXECUTION_ERROR_MAPPING;
     }
     error = validate_user_mappings(process, initial_context);
-    if (error != MICROS_USER_EXECUTION_OK) {
+    if (error != USER_EXECUTION_OK) {
         return error;
     }
     return finish_prepared_context(
@@ -319,8 +319,8 @@ micros_user_execution_prepare_post_handoff_context(
     );
 }
 
-enum micros_user_execution_error
-micros_user_execution_prepare_post_handoff_fork_context(
+enum user_execution_error
+user_execution_prepare_post_handoff_fork_context(
     struct micros_process_handle process,
     const struct micros_user_context *parent_context,
     const struct vm_kernel_mapping_record *mapping,
@@ -328,23 +328,23 @@ micros_user_execution_prepare_post_handoff_fork_context(
 )
 {
     struct micros_user_context candidate;
-    enum micros_user_execution_error error;
+    enum user_execution_error error;
 
     if (parent_context == NULL || mapping == NULL || prepared == NULL) {
-        return MICROS_USER_EXECUTION_ERROR_ARGUMENT;
+        return USER_EXECUTION_ERROR_ARGUMENT;
     }
     if (parent_context->sstatus != 0) {
-        return MICROS_USER_EXECUTION_ERROR_CONTEXT;
+        return USER_EXECUTION_ERROR_CONTEXT;
     }
     if (
-        micros_user_address_space_validate_pm_execution_mapping(process, mapping)
-            != MICROS_USER_ADDRESS_SPACE_OK
+        user_address_space_validate_pm_execution_mapping(process, mapping)
+            != USER_ADDRESS_SPACE_OK
     ) {
-        return MICROS_USER_EXECUTION_ERROR_MAPPING;
+        return USER_EXECUTION_ERROR_MAPPING;
     }
     copy_context(&candidate, parent_context);
     error = validate_user_mappings(process, &candidate);
-    if (error != MICROS_USER_EXECUTION_OK) {
+    if (error != USER_EXECUTION_OK) {
         return error;
     }
     return finish_prepared_context(
@@ -354,23 +354,23 @@ micros_user_execution_prepare_post_handoff_fork_context(
     );
 }
 
-enum micros_user_execution_error
-micros_user_execution_prepare_bootstrap_context(
+enum user_execution_error
+user_execution_prepare_bootstrap_context(
     struct micros_process_handle process,
     const struct micros_user_context *initial_context,
     struct micros_user_context *prepared
 )
 {
-    enum micros_user_execution_error error;
+    enum user_execution_error error;
 
     if (initial_context == NULL || prepared == NULL) {
-        return MICROS_USER_EXECUTION_ERROR_ARGUMENT;
+        return USER_EXECUTION_ERROR_ARGUMENT;
     }
     if (initial_context->sstatus != 0) {
-        return MICROS_USER_EXECUTION_ERROR_CONTEXT;
+        return USER_EXECUTION_ERROR_CONTEXT;
     }
     error = validate_address_space_context(process, initial_context);
-    if (error != MICROS_USER_EXECUTION_OK) {
+    if (error != USER_EXECUTION_OK) {
         return error;
     }
     return finish_prepared_context(
@@ -380,8 +380,8 @@ micros_user_execution_prepare_bootstrap_context(
     );
 }
 
-enum micros_user_execution_error
-micros_user_execution_validate_trap_capture(
+enum user_execution_error
+user_execution_validate_trap_capture(
     struct micros_hart *hart,
     const struct micros_trap_frame *frame,
     struct micros_kernel_objects **objects,
@@ -402,13 +402,13 @@ micros_user_execution_validate_trap_capture(
         || objects == NULL
         || thread_handle == NULL
     ) {
-        return MICROS_USER_EXECUTION_ERROR_ARGUMENT;
+        return USER_EXECUTION_ERROR_ARGUMENT;
     }
     if (registry == NULL) {
-        return MICROS_USER_EXECUTION_ERROR_NOT_INITIALIZED;
+        return USER_EXECUTION_ERROR_NOT_INITIALIZED;
     }
     if ((frame->sstatus & RISCV_SSTATUS_SPP) != 0) {
-        return MICROS_USER_EXECUTION_ERROR_CONTEXT;
+        return USER_EXECUTION_ERROR_CONTEXT;
     }
     if (
         hart != &registry->harts[hart_handle.slot]
@@ -417,7 +417,7 @@ micros_user_execution_validate_trap_capture(
             hart_handle,
             thread_handle
         ) != KERNEL_OBJECT_OK
-        || micros_thread_resolve(
+        || thread_resolve(
             registry,
             *thread_handle,
             &thread
@@ -430,7 +430,7 @@ micros_user_execution_validate_trap_capture(
         || frame_address < thread->kernel_stack_bottom
         || frame_address >= thread->kernel_stack_top
         || sizeof(*frame) > thread->kernel_stack_top - frame_address
-        || micros_process_resolve(
+        || process_resolve(
             registry,
             thread->owner,
             &process
@@ -441,14 +441,14 @@ micros_user_execution_validate_trap_capture(
                 | (process->address_space_root >> 12)
             )
     ) {
-        return MICROS_USER_EXECUTION_ERROR_INVARIANT;
+        return USER_EXECUTION_ERROR_INVARIANT;
     }
     *objects = registry;
-    return MICROS_USER_EXECUTION_OK;
+    return USER_EXECUTION_OK;
 }
 
-enum micros_user_execution_error
-micros_user_execution_validate_return(
+enum user_execution_error
+user_execution_validate_return(
     struct micros_hart *hart,
     const struct micros_trap_frame *frame
 )
@@ -461,10 +461,10 @@ micros_user_execution_validate_return(
     const struct micros_thread *thread;
     const struct micros_process *process;
     uintptr_t frame_address = (uintptr_t)frame;
-    enum micros_user_execution_error error;
+    enum user_execution_error error;
 
     if (hart == NULL || frame == NULL) {
-        return MICROS_USER_EXECUTION_ERROR_ARGUMENT;
+        return USER_EXECUTION_ERROR_ARGUMENT;
     }
     if (
         objects == NULL
@@ -474,7 +474,7 @@ micros_user_execution_validate_return(
             hart_handle,
             &thread_handle
         ) != KERNEL_OBJECT_OK
-        || micros_thread_resolve(
+        || thread_resolve(
             objects,
             thread_handle,
             &thread
@@ -484,7 +484,7 @@ micros_user_execution_validate_return(
         || frame_address < thread->kernel_stack_bottom
         || frame_address >= thread->kernel_stack_top
         || sizeof(*frame) > thread->kernel_stack_top - frame_address
-        || micros_process_resolve(
+        || process_resolve(
             objects,
             thread->owner,
             &process
@@ -495,7 +495,7 @@ micros_user_execution_validate_return(
                 | (process->address_space_root >> 12)
             )
     ) {
-        return MICROS_USER_EXECUTION_ERROR_INVARIANT;
+        return USER_EXECUTION_ERROR_INVARIANT;
     }
     if (
         !status_is_valid_user_return(
@@ -503,7 +503,7 @@ micros_user_execution_validate_return(
             thread->user_context.sstatus
         )
     ) {
-        return MICROS_USER_EXECUTION_ERROR_CONTEXT;
+        return USER_EXECUTION_ERROR_CONTEXT;
     }
     {
         struct micros_user_context candidate;
@@ -520,8 +520,8 @@ micros_user_execution_validate_return(
     return error;
 }
 
-enum micros_user_execution_error
-micros_user_execution_validate_context(
+enum user_execution_error
+user_execution_validate_context(
     struct micros_thread_handle thread_handle,
     const struct micros_user_context *context
 )
@@ -533,21 +533,21 @@ micros_user_execution_validate_context(
     struct micros_kernel_objects *objects;
     const struct micros_thread *thread;
     const struct micros_process *process;
-    enum micros_user_execution_error error;
+    enum user_execution_error error;
     uintptr_t saved_status;
 
     if (context == NULL) {
-        return MICROS_USER_EXECUTION_ERROR_ARGUMENT;
+        return USER_EXECUTION_ERROR_ARGUMENT;
     }
     saved_status = riscv_irq_save();
-    error = micros_user_execution_resolve_thread_and_process(
+    error = user_execution_resolve_thread_and_process(
         thread_handle,
         &objects,
         &thread,
         &process
     );
     if (
-        error == MICROS_USER_EXECUTION_OK
+        error == USER_EXECUTION_OK
         && (
             !thread->context_attached
             || !status_is_valid_user_return(
@@ -556,12 +556,12 @@ micros_user_execution_validate_context(
             )
         )
     ) {
-        error = MICROS_USER_EXECUTION_ERROR_CONTEXT;
+        error = USER_EXECUTION_ERROR_CONTEXT;
     }
-    if (error == MICROS_USER_EXECUTION_OK) {
+    if (error == USER_EXECUTION_OK) {
         if (process->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION) {
             if ((context->sepc % 2) != 0) {
-                error = MICROS_USER_EXECUTION_ERROR_CONTEXT;
+                error = USER_EXECUTION_ERROR_CONTEXT;
             }
         } else {
             error = validate_user_mappings(thread->owner, context);

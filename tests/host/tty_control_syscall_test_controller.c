@@ -27,10 +27,10 @@ void micros_test_external_interrupt_enable(void)
     fixture->operation_stage = 6;
 }
 
-_Noreturn void micros_bootstrap_runtime_fail(
-    enum micros_bootstrap_diagnostic_reason reason,
+_Noreturn void bootstrap_runtime_fail(
+    enum bootstrap_diagnostic_reason reason,
     uint32_t service_id,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint64_t detail
 )
 {

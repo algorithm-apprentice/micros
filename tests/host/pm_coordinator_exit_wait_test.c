@@ -2,11 +2,11 @@
 #include "tests/host/pm_coordinator_spawn_fixture.h"
 #include "micros/tty.h"
 
-static struct micros_ipc_message exit_wait_test_message(
-    micros_endpoint_t source, uint32_t type, uint64_t token, uint64_t value
+static struct ipc_message exit_wait_test_message(
+    endpoint_t source, uint32_t type, uint64_t token, uint64_t value
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     memset(&message, 0, sizeof(message));
     message.source = source;
@@ -23,7 +23,7 @@ static struct micros_ipc_message exit_wait_test_message(
 
 static bool exit_wait_test_running_child(struct coordinator_spawn_fixture *fixture)
 {
-    struct micros_ipc_message request;
+    struct ipc_message request;
     struct pm_coordinator_response response;
 
     COORDINATOR_EXPECT(coordinator_spawn_fixture_initialize_parent(fixture));
@@ -39,7 +39,7 @@ static bool exit_wait_test_running_child(struct coordinator_spawn_fixture *fixtu
 bool test_coordinator_exit_and_blocked_wait(void)
 {
     struct coordinator_spawn_fixture fixture;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct pm_coordinator_response response;
     const uint32_t expected[] = {
         COORDINATOR_MOCK_EXIT_BEGIN, COORDINATOR_MOCK_VFS_EXIT,
@@ -89,7 +89,7 @@ bool test_coordinator_exit_failure_boundaries(void)
 
     for (index = 0; index < sizeof(failures) / sizeof(failures[0]); ++index) {
         struct coordinator_spawn_fixture fixture;
-        struct micros_ipc_message message;
+        struct ipc_message message;
         struct pm_coordinator_response response;
         struct pm_coordinator_response sentinel;
         struct pm_table snapshot;
@@ -132,7 +132,7 @@ bool test_coordinator_exit_failure_boundaries(void)
 bool test_coordinator_immediate_wait_reply_restore(void)
 {
     struct coordinator_spawn_fixture fixture;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct pm_coordinator_response response;
 
     COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
@@ -167,7 +167,7 @@ bool test_coordinator_immediate_wait_reply_restore(void)
 
 static bool exit_wait_test_add_child(
     struct pm_table *table, struct pm_process_handle parent,
-    micros_endpoint_t endpoint, struct pm_process_handle *child
+    endpoint_t endpoint, struct pm_process_handle *child
 )
 {
     uint64_t pid;
@@ -195,9 +195,9 @@ static bool coordinator_nested_reply_case(uint64_t failed_token)
     struct pm_process_handle a;
     struct pm_process_handle b;
     struct pm_wait_outcomes outcomes;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct pm_coordinator_response response;
-    const micros_endpoint_t base = UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS;
+    const endpoint_t base = UINT32_C(1) << ENDPOINT_SLOT_BITS;
 
     COORDINATOR_EXPECT(
         coordinator_spawn_fixture_initialize_parent(&fixture)
@@ -263,7 +263,7 @@ static bool coordinator_nested_reply_case(uint64_t failed_token)
 static bool coordinator_fault_exit_wakes_waiter(void)
 {
     struct coordinator_spawn_fixture fixture;
-    struct micros_ipc_message wait_msg;
+    struct ipc_message wait_msg;
     struct pm_coordinator_response response;
 
     COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
@@ -295,22 +295,22 @@ struct signal_mock_ctx {
     struct micros_pm_coordinator *coordinator;
     uint32_t stage_count;
     uint32_t replies_at_last_stage;
-    micros_endpoint_t last_stage_ep;
+    endpoint_t last_stage_ep;
     struct pm_signal_delivery last_stage;
     uint32_t stop_count;
     bool last_stop_value;
     uint32_t vfs_interrupt_count;
-    micros_endpoint_t last_vfs_interrupt_ep;
+    endpoint_t last_vfs_interrupt_ep;
     uint64_t last_vfs_interrupt_mode;
     uint32_t reply_count;
     uint64_t last_reply_token;
-    struct micros_ipc_message last_reply;
+    struct ipc_message last_reply;
     uint32_t kill_count;
     uint64_t return_saved_mask;
     micros_runtime_result_t next_return_status;
     bool stage_busy;
     int32_t check_tty_result;
-    micros_endpoint_t pending_bg_ttin_ep;
+    endpoint_t pending_bg_ttin_ep;
     uint64_t pending_bg_ttin_flags;
     uint32_t bg_ttin_reply_io_count;
     uint32_t bg_ttin_reply_eintr_count;
@@ -331,7 +331,7 @@ struct signal_mock_ctx {
 };
 
 static micros_runtime_result_t sig_mock_clock_read(
-    void *ctx_ptr, micros_endpoint_t ep, struct pm_clock_info *info
+    void *ctx_ptr, endpoint_t ep, struct pm_clock_info *info
 )
 {
     struct signal_mock_ctx *ctx = ctx_ptr;
@@ -342,7 +342,7 @@ static micros_runtime_result_t sig_mock_clock_read(
     info->monotonic_ns = ctx->mock_mono_ns;
     info->process_cpu_ns = ep != 0 ? ctx->mock_cpu_ns : 0;
     info->boot_ns = ctx->mock_boot_ns;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t sig_mock_timer_arm(void *ctx_ptr, uint64_t deadline_ns)
@@ -351,17 +351,17 @@ static micros_runtime_result_t sig_mock_timer_arm(void *ctx_ptr, uint64_t deadli
 
     ++ctx->arm_count;
     ctx->last_armed_ns = deadline_ns;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t sig_mock_stage(
-    void *ctx_ptr, micros_endpoint_t ep, const struct pm_signal_delivery *delivery
+    void *ctx_ptr, endpoint_t ep, const struct pm_signal_delivery *delivery
 )
 {
     struct signal_mock_ctx *ctx = ctx_ptr;
 
     if (ctx->stage_busy) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     ++ctx->stage_count;
     ctx->replies_at_last_stage = ctx->reply_count;
@@ -370,11 +370,11 @@ static micros_runtime_result_t sig_mock_stage(
     }
     ctx->last_stage_ep = ep;
     ctx->last_stage = *delivery;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t sig_mock_return(
-    void *ctx_ptr, micros_endpoint_t ep, uint64_t frame_sp,
+    void *ctx_ptr, endpoint_t ep, uint64_t frame_sp,
     struct pm_signal_return_result *res
 )
 {
@@ -382,28 +382,28 @@ static micros_runtime_result_t sig_mock_return(
 
     (void)ep;
     (void)frame_sp;
-    if (ctx->next_return_status != MICROS_SYSCALL_ABI_OK) {
+    if (ctx->next_return_status != SYSCALL_ABI_OK) {
         return ctx->next_return_status;
     }
     memset(res, 0, sizeof(*res));
     res->version = PM_SIGNAL_RETURN_VERSION;
     res->size = PM_SIGNAL_RETURN_SIZE;
     res->saved_mask = ctx->return_saved_mask;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static micros_runtime_result_t sig_mock_stop(void *ctx_ptr, micros_endpoint_t ep, bool stop)
+static micros_runtime_result_t sig_mock_stop(void *ctx_ptr, endpoint_t ep, bool stop)
 {
     struct signal_mock_ctx *ctx = ctx_ptr;
 
     (void)ep;
     ++ctx->stop_count;
     ctx->last_stop_value = stop;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t sig_mock_kill_begin(
-    void *ctx_ptr, micros_endpoint_t ep, struct pm_exit_begin_result *res
+    void *ctx_ptr, endpoint_t ep, struct pm_exit_begin_result *res
 )
 {
     struct signal_mock_ctx *ctx = ctx_ptr;
@@ -414,28 +414,28 @@ static micros_runtime_result_t sig_mock_kill_begin(
     res->version = PM_EXIT_BEGIN_VERSION;
     res->size = PM_EXIT_BEGIN_SIZE;
     res->exit_token = 800U + ctx->kill_count;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t sig_mock_exit_detach(
-    void *ctx_ptr, uint64_t token, micros_endpoint_t ep
+    void *ctx_ptr, uint64_t token, endpoint_t ep
 )
 {
     (void)ctx_ptr;
     (void)token;
     (void)ep;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t sig_mock_release(void *ctx_ptr, uint64_t token)
 {
     (void)ctx_ptr;
     (void)token;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t sig_mock_call(
-    void *ctx_ptr, micros_endpoint_t peer, struct micros_ipc_message *msg
+    void *ctx_ptr, endpoint_t peer, struct ipc_message *msg
 )
 {
     struct signal_mock_ctx *ctx = ctx_ptr;
@@ -520,11 +520,11 @@ static micros_runtime_result_t sig_mock_call(
         msg->payload[18] = (uint8_t)(out0 >> 16);
         msg->payload[19] = (uint8_t)(out0 >> 24);
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t sig_mock_reply(
-    void *ctx_ptr, uint64_t token, const struct micros_ipc_message *msg
+    void *ctx_ptr, uint64_t token, const struct ipc_message *msg
 )
 {
     struct signal_mock_ctx *ctx = ctx_ptr;
@@ -532,7 +532,7 @@ static micros_runtime_result_t sig_mock_reply(
     ++ctx->reply_count;
     ctx->last_reply_token = token;
     ctx->last_reply = *msg;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static void write_u32_sig(uint8_t *p, uint32_t v)
@@ -575,18 +575,18 @@ static bool coordinator_signal_full_lifecycle(void)
         .call = sig_mock_call,
         .reply = sig_mock_reply,
     };
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     struct pm_coordinator_response resp;
     struct pm_process_handle child3;
-    micros_endpoint_t ep1;
-    micros_endpoint_t ep2;
+    endpoint_t ep1;
+    endpoint_t ep2;
     const uint64_t handler_pc = UINT64_C(0x40001000);
     const uint64_t restorer_pc = UINT64_C(0x40001040);
 
     COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
     memset(&ctx, 0, sizeof(ctx));
     ctx.coordinator = &fixture.coordinator;
-    ctx.next_return_status = MICROS_SYSCALL_ABI_OK;
+    ctx.next_return_status = SYSCALL_ABI_OK;
     ep1 = fixture.table.records[0].endpoint;
     ep2 = fixture.table.records[1].endpoint;
 
@@ -601,7 +601,7 @@ static bool coordinator_signal_full_lifecycle(void)
     write_u32_sig(&msg.payload[12], MICROS_SIG_CATCH);
     write_u64_sig(&msg.payload[16], handler_pc);
     write_u64_sig(&msg.payload[24], restorer_pc);
-    write_u64_sig(&msg.payload[32], MICROS_SIGNAL_BIT(MICROS_SIGUSR2));
+    write_u64_sig(&msg.payload[32], SIGNAL_BIT(MICROS_SIGUSR2));
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -628,13 +628,13 @@ static bool coordinator_signal_full_lifecycle(void)
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], MICROS_SIG_BLOCK);
     write_u64_sig(&msg.payload[8],
-                  MICROS_SIGNAL_BIT(MICROS_SIGUSR1) | MICROS_SIGNAL_BIT(MICROS_SIGKILL));
+                  SIGNAL_BIT(MICROS_SIGUSR1) | SIGNAL_BIT(MICROS_SIGKILL));
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
         && read_u64_sig(&resp.message.payload[16]) == 0
-        && fixture.table.records[1].signals.mask == MICROS_SIGNAL_BIT(MICROS_SIGUSR1)
+        && fixture.table.records[1].signals.mask == SIGNAL_BIT(MICROS_SIGUSR1)
     );
 
     memset(&msg, 0, sizeof(msg));
@@ -649,7 +649,7 @@ static bool coordinator_signal_full_lifecycle(void)
             == PM_COORDINATOR_OK
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_OK
         && ctx.stage_count == 0
-        && (fixture.table.records[1].signals.pending & MICROS_SIGNAL_BIT(MICROS_SIGUSR1)) != 0
+        && (fixture.table.records[1].signals.pending & SIGNAL_BIT(MICROS_SIGUSR1)) != 0
     );
 
     /* 3. SIGSUSPEND with mask=0 unblocks SIGUSR1 -> stages handler with saved_mask=orig_mask,
@@ -669,17 +669,17 @@ static bool coordinator_signal_full_lifecycle(void)
         && ctx.last_stage.signo == MICROS_SIGUSR1
         && ctx.last_stage.handler_pc == handler_pc
         && ctx.last_stage.restorer_pc == restorer_pc
-        && ctx.last_stage.saved_mask == MICROS_SIGNAL_BIT(MICROS_SIGUSR1)
+        && ctx.last_stage.saved_mask == SIGNAL_BIT(MICROS_SIGUSR1)
         && ctx.reply_count == 1
         && ctx.last_reply_token == 1004
         && (int32_t)read_u32_sig(&ctx.last_reply.payload[8]) == PM_RESULT_INTERRUPTED
-        && (fixture.table.records[1].signals.caught & MICROS_SIGNAL_BIT(MICROS_SIGUSR1)) == 0
+        && (fixture.table.records[1].signals.caught & SIGNAL_BIT(MICROS_SIGUSR1)) == 0
         && fixture.table.records[1].signals.mask
-            == (MICROS_SIGNAL_BIT(MICROS_SIGUSR1) | MICROS_SIGNAL_BIT(MICROS_SIGUSR2))
+            == (SIGNAL_BIT(MICROS_SIGUSR1) | SIGNAL_BIT(MICROS_SIGUSR2))
     );
 
     /* 4. SIGRETURN restores saved_mask cleanly. */
-    ctx.return_saved_mask = MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+    ctx.return_saved_mask = SIGNAL_BIT(MICROS_SIGUSR1);
     memset(&msg, 0, sizeof(msg));
     msg.source = ep2;
     msg.type = PM_MESSAGE_SIGRETURN;
@@ -690,7 +690,7 @@ static bool coordinator_signal_full_lifecycle(void)
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && resp.kind == PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED
-        && fixture.table.records[1].signals.mask == MICROS_SIGNAL_BIT(MICROS_SIGUSR1)
+        && fixture.table.records[1].signals.mask == SIGNAL_BIT(MICROS_SIGUSR1)
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
 
@@ -784,7 +784,7 @@ static bool coordinator_signal_full_lifecycle(void)
     );
 
     /* Fork inherits SIGSEGV handler & mask, clears pending; Exec resets SIGSEGV to SIG_DFL! */
-    fixture.table.records[1].signals.pending = MICROS_SIGNAL_BIT(MICROS_SIGUSR2);
+    fixture.table.records[1].signals.pending = SIGNAL_BIT(MICROS_SIGUSR2);
     COORDINATOR_EXPECT(
         pm_fork_complete(
             &fixture.table,
@@ -792,7 +792,7 @@ static bool coordinator_signal_full_lifecycle(void)
             &fixture.table.records[1].command, 3, ep2 + 0x10U, 99, 77, &child3
         ) == PM_MODEL_OK
         && fixture.table.records[child3.slot].signals.pending == 0
-        && (fixture.table.records[child3.slot].signals.caught & MICROS_SIGNAL_BIT(MICROS_SIGSEGV)) != 0
+        && (fixture.table.records[child3.slot].signals.caught & SIGNAL_BIT(MICROS_SIGSEGV)) != 0
         && fixture.table.records[child3.slot].signals.mask == fixture.table.records[1].signals.mask
         && pm_exec_complete(
             &fixture.table, child3, 100, 78, &fixture.table.records[1].command
@@ -858,7 +858,7 @@ static bool coordinator_signal_full_lifecycle(void)
     );
 
     /* PID 1 bad SIGRETURN replies MALFORMED instead of invariant trap! */
-    ctx.next_return_status = MICROS_SYSCALL_ABI_MEMORY_FAULT;
+    ctx.next_return_status = SYSCALL_ABI_MEMORY_FAULT;
     memset(&msg, 0, sizeof(msg));
     msg.source = ep1;
     msg.type = PM_MESSAGE_SIGRETURN;
@@ -872,7 +872,7 @@ static bool coordinator_signal_full_lifecycle(void)
         && (int32_t)read_u32_sig(&resp.message.payload[8]) == PM_RESULT_MALFORMED
         && fixture.table.records[0].state == PM_PROCESS_RUNNING
     );
-    ctx.next_return_status = MICROS_SYSCALL_ABI_OK;
+    ctx.next_return_status = SYSCALL_ABI_OK;
 
     /* Stopped child defers SIGTERM until SIGCONT! */
     memset(&msg, 0, sizeof(msg));
@@ -893,10 +893,10 @@ static bool coordinator_signal_full_lifecycle(void)
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
         && fixture.table.records[1].state == PM_PROCESS_RUNNING
-        && (fixture.table.records[1].signals.pending & MICROS_SIGNAL_BIT(MICROS_SIGTERM)) != 0
+        && (fixture.table.records[1].signals.pending & SIGNAL_BIT(MICROS_SIGTERM)) != 0
     );
     /* Clear pending SIGTERM and resume ep2 to verify SA_NOCLDSTOP reset + SIGNAL_STACK kill. */
-    fixture.table.records[1].signals.pending &= ~MICROS_SIGNAL_BIT(MICROS_SIGTERM);
+    fixture.table.records[1].signals.pending &= ~SIGNAL_BIT(MICROS_SIGTERM);
     write_u32_sig(&msg.payload[4], MICROS_SIGCONT);
     msg.reply_token = 1019;
     COORDINATOR_EXPECT(
@@ -919,7 +919,7 @@ static bool coordinator_signal_full_lifecycle(void)
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
     );
-    fixture.table.records[0].signals.pending |= MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+    fixture.table.records[0].signals.pending |= SIGNAL_BIT(MICROS_SIGUSR1);
     msg = exit_wait_test_message(ep1, PM_MESSAGE_WAIT, 1021, 2);
     {
         uint32_t before_replies = ctx.reply_count;
@@ -990,19 +990,19 @@ static bool coordinator_job_control_lifecycle(void)
         .call = sig_mock_call,
         .reply = sig_mock_reply,
     };
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     struct pm_coordinator_response resp;
     struct pm_process_handle c3;
     struct pm_process_handle c4;
-    micros_endpoint_t ep1;
-    micros_endpoint_t ep2;
-    micros_endpoint_t ep3;
-    micros_endpoint_t ep4;
+    endpoint_t ep1;
+    endpoint_t ep2;
+    endpoint_t ep3;
+    endpoint_t ep4;
 
     COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
     memset(&ctx, 0, sizeof(ctx));
     ctx.coordinator = &fixture.coordinator;
-    ctx.next_return_status = MICROS_SYSCALL_ABI_OK;
+    ctx.next_return_status = SYSCALL_ABI_OK;
     ep1 = fixture.table.records[0].endpoint;
     ep2 = fixture.table.records[1].endpoint;
 
@@ -1203,7 +1203,7 @@ static bool pty_group_change_and_orphan_signals(void)
     ctx.coordinator = &fixture.coordinator;
     struct pm_process_record *leader = &fixture.table.records[1];
     struct pm_process_handle leader_handle = {.slot = 1, .generation = leader->generation};
-    struct micros_ipc_message request = exit_wait_test_message(leader->endpoint, PM_MESSAGE_SETSID, 3500, 0);
+    struct ipc_message request = exit_wait_test_message(leader->endpoint, PM_MESSAGE_SETSID, 3500, 0);
 
     COORDINATOR_EXPECT(pm_coordinator_job_request(&fixture.coordinator, &backend, &ctx, &request, &response)
         == PM_COORDINATOR_OK && leader->sid == 2 && leader->pgid == 2);
@@ -1225,12 +1225,12 @@ static bool pty_group_change_and_orphan_signals(void)
         == PM_COORDINATOR_OK && ctx.stop_count == 0 && ctx.last_stage_ep == leader->endpoint
         && ctx.last_stage.signo == MICROS_SIGTSTP);
 
-    micros_endpoint_t peer = leader->endpoint + 1U;
+    endpoint_t peer = leader->endpoint + 1U;
     COORDINATOR_EXPECT(pm_fork_complete(&fixture.table, leader_handle, &leader->command, 3, peer, 130, 80, &background)
         == PM_MODEL_OK);
     fixture.table.records[background.slot].pgid = 3;
-    fixture.table.records[background.slot].signals.mask = MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
-    leader->signals.ignored |= MICROS_SIGNAL_BIT(MICROS_SIGINT);
+    fixture.table.records[background.slot].signals.mask = SIGNAL_BIT(MICROS_SIGTTOU);
+    leader->signals.ignored |= SIGNAL_BIT(MICROS_SIGINT);
     request = exit_wait_test_message(peer, PM_MESSAGE_SIGACTION, 3502, 0);
     write_u32_sig(&request.payload[4], MICROS_SIGUSR1);
     write_u32_sig(&request.payload[12], MICROS_SIG_CATCH);
@@ -1238,7 +1238,7 @@ static bool pty_group_change_and_orphan_signals(void)
     write_u64_sig(&request.payload[24], MICROS_APPLICATION_ENTRY + 32);
     COORDINATOR_EXPECT(pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &request, &response)
         == PM_COORDINATOR_OK && read_u32_sig(&response.message.payload[8]) == PM_RESULT_OK);
-    fixture.table.records[background.slot].signals.pending = MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+    fixture.table.records[background.slot].signals.pending = SIGNAL_BIT(MICROS_SIGUSR1);
     ctx.pty_signals = TTY_EVENT_SIGINT;
     request = exit_wait_test_message(peer, PM_MESSAGE_TCSETPGRP, 3503, 0);
     write_u64_sig(&request.payload[8], 3);
@@ -1284,20 +1284,20 @@ static bool coordinator_job_control_edge_cases(void)
     struct pm_process_handle p3;
     struct pm_process_handle p4;
     struct pm_process_handle p5;
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     struct pm_coordinator_response resp;
-    micros_endpoint_t ep1;
-    micros_endpoint_t ep2;
-    micros_endpoint_t ep3;
-    micros_endpoint_t ep4;
-    micros_endpoint_t ep5;
+    endpoint_t ep1;
+    endpoint_t ep2;
+    endpoint_t ep3;
+    endpoint_t ep4;
+    endpoint_t ep5;
 
     memset(&ctx, 0, sizeof(ctx));
     /* 1. Early VFS notification before runtime_enabled is cleanly ignored (no invariant trap). */
     COORDINATOR_EXPECT(coordinator_spawn_fixture_initialize(&fixture));
     fixture.table.runtime_enabled = false;
     ctx.coordinator = &fixture.coordinator;
-    ctx.next_return_status = MICROS_SYSCALL_ABI_OK;
+    ctx.next_return_status = SYSCALL_ABI_OK;
     COORDINATOR_EXPECT(
         pm_table_validate(&fixture.table) == PM_MODEL_OK
         && pm_coordinator_vfs_notification(
@@ -1458,7 +1458,7 @@ static bool coordinator_job_control_edge_cases(void)
         && ctx.bg_ttin_reply_io_count == 2
         && ctx.bg_ttin_reply_allow_count == 0
     );
-    fixture.table.records[p4.slot].signals.ignored |= MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
+    fixture.table.records[p4.slot].signals.ignored |= SIGNAL_BIT(MICROS_SIGTTOU);
     ctx.pending_bg_ttin_ep = ep4;
     ctx.pending_bg_ttin_flags = VFS_BG_JOB_PTY | VFS_BG_JOB_TTOU;
     COORDINATOR_EXPECT(
@@ -1468,8 +1468,8 @@ static bool coordinator_job_control_edge_cases(void)
         && ctx.bg_ttin_reply_allow_count == 1
     );
     /* Console BG_TTOU on blocked SIGTTOU -> REPLY_ALLOW; PTY BG_TTOU with NOT_BG -> REPLY_ALLOW. */
-    fixture.table.records[p4.slot].signals.ignored &= ~MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
-    fixture.table.records[p4.slot].signals.mask |= MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
+    fixture.table.records[p4.slot].signals.ignored &= ~SIGNAL_BIT(MICROS_SIGTTOU);
+    fixture.table.records[p4.slot].signals.mask |= SIGNAL_BIT(MICROS_SIGTTOU);
     ctx.pending_bg_ttin_ep = ep4;
     ctx.pending_bg_ttin_flags = VFS_BG_JOB_TTOU;
     COORDINATOR_EXPECT(
@@ -1478,7 +1478,7 @@ static bool coordinator_job_control_edge_cases(void)
         ) == PM_COORDINATOR_OK
         && ctx.bg_ttin_reply_allow_count == 2
     );
-    fixture.table.records[p4.slot].signals.mask &= ~MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
+    fixture.table.records[p4.slot].signals.mask &= ~SIGNAL_BIT(MICROS_SIGTTOU);
     ctx.pending_bg_ttin_ep = ep4;
     ctx.pending_bg_ttin_flags = VFS_BG_JOB_PTY | VFS_BG_JOB_TTOU | VFS_BG_JOB_NOT_BG;
     COORDINATOR_EXPECT(
@@ -1541,8 +1541,8 @@ static bool coordinator_job_control_edge_cases(void)
     {
         struct pm_process_handle c7;
         struct pm_process_handle c8;
-        micros_endpoint_t ep7 = ep2 + 4U;
-        micros_endpoint_t ep8 = ep2 + 5U;
+        endpoint_t ep7 = ep2 + 4U;
+        endpoint_t ep8 = ep2 + 5U;
 
         COORDINATOR_EXPECT(
             pm_fork_complete(
@@ -1582,9 +1582,9 @@ static bool coordinator_job_control_edge_cases(void)
         struct pm_process_handle par;
         struct pm_process_handle ch_a;
         struct pm_process_handle ch_b;
-        micros_endpoint_t ep_par = ep2 + 6U;
-        micros_endpoint_t ep_a = ep2 + 7U;
-        micros_endpoint_t ep_b = ep2 + 8U;
+        endpoint_t ep_par = ep2 + 6U;
+        endpoint_t ep_a = ep2 + 7U;
+        endpoint_t ep_b = ep2 + 8U;
 
         COORDINATOR_EXPECT(
             pm_fork_complete(
@@ -1629,9 +1629,9 @@ static bool coordinator_job_control_edge_cases(void)
         struct pm_process_handle sl;
         struct pm_process_handle fg;
         struct pm_process_handle other;
-        micros_endpoint_t ep_sl = ep2 + 9U;
-        micros_endpoint_t ep_fg = ep2 + 10U;
-        micros_endpoint_t ep_ot = ep2 + 11U;
+        endpoint_t ep_sl = ep2 + 9U;
+        endpoint_t ep_fg = ep2 + 10U;
+        endpoint_t ep_ot = ep2 + 11U;
 
         COORDINATOR_EXPECT(
             pm_fork_complete(
@@ -1710,15 +1710,15 @@ static bool coordinator_credentials_lifecycle(void)
     };
     struct pm_process_handle p_init;
     struct pm_process_handle p3;
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     struct pm_coordinator_response resp;
-    micros_endpoint_t ep2;
-    micros_endpoint_t ep3;
+    endpoint_t ep2;
+    endpoint_t ep3;
 
     memset(&ctx, 0, sizeof(ctx));
     COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
     ctx.coordinator = &fixture.coordinator;
-    ctx.next_return_status = MICROS_SYSCALL_ABI_OK;
+    ctx.next_return_status = SYSCALL_ABI_OK;
     p_init = (struct pm_process_handle){
         .slot = 0, .generation = fixture.table.records[0].generation
     };
@@ -1983,10 +1983,10 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
     };
     struct pm_process_handle p_init;
     struct pm_process_handle p3;
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     struct pm_coordinator_response resp;
-    micros_endpoint_t ep2;
-    micros_endpoint_t ep3;
+    endpoint_t ep2;
+    endpoint_t ep3;
     uint32_t tid1;
     uint32_t tid2;
 
@@ -1995,7 +1995,7 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
     ctx.mock_cpu_ns = UINT64_C(123456700);
     COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
     ctx.coordinator = &fixture.coordinator;
-    ctx.next_return_status = MICROS_SYSCALL_ABI_OK;
+    ctx.next_return_status = SYSCALL_ABI_OK;
     p_init = (struct pm_process_handle){
         .slot = 0, .generation = fixture.table.records[0].generation
     };
@@ -2615,8 +2615,8 @@ static bool coordinator_clocks_and_timers_lifecycle(void)
         );
 
         /* (d) nanosleep with an already-pending unblocked caught signal replies EINTR immediately! */
-        fixture.table.records[p3.slot].signals.pending |= MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
-        fixture.table.records[p3.slot].signals.mask &= ~MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+        fixture.table.records[p3.slot].signals.pending |= SIGNAL_BIT(MICROS_SIGUSR1);
+        fixture.table.records[p3.slot].signals.mask &= ~SIGNAL_BIT(MICROS_SIGUSR1);
         ctx.arm_count = 0;
         memset(&msg, 0, sizeof(msg));
         msg.source = ep3;
@@ -2670,25 +2670,25 @@ struct som26_mock_ctx {
     uint64_t trace_syscall_mask;
 };
 
-static uint16_t som26_ep_slot(micros_endpoint_t ep)
+static uint16_t som26_ep_slot(endpoint_t ep)
 {
-    return (uint16_t)(ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
+    return (uint16_t)(ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U));
 }
 
-static micros_runtime_result_t som26_signal_stop(void *c, micros_endpoint_t ep, bool stop)
+static micros_runtime_result_t som26_signal_stop(void *c, endpoint_t ep, bool stop)
 {
     struct som26_mock_ctx *m = c;
     uint16_t s = som26_ep_slot(ep) % PM_PROCESS_CAPACITY;
 
     /* Mirror real kernel RTS_INACTIVE rejection on signal_stop while fault-claimed! */
     if ((m->fault_claimed_mask & (UINT64_C(1) << s)) != 0) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     return sig_mock_stop(&m->base, ep, stop);
 }
 
 static micros_runtime_result_t som26_signal_stage(
-    void *c, micros_endpoint_t ep, const struct pm_signal_delivery *d
+    void *c, endpoint_t ep, const struct pm_signal_delivery *d
 )
 {
     struct som26_mock_ctx *m = c;
@@ -2699,7 +2699,7 @@ static micros_runtime_result_t som26_signal_stage(
 }
 
 static micros_runtime_result_t som26_rusage_read(
-    void *c, micros_endpoint_t ep, struct pm_rusage_snapshot *out
+    void *c, endpoint_t ep, struct pm_rusage_snapshot *out
 )
 {
     struct som26_mock_ctx *m = c;
@@ -2708,11 +2708,11 @@ static micros_runtime_result_t som26_rusage_read(
     *out = m->mock_rusage[s % PM_PROCESS_CAPACITY];
     out->version = PM_RUSAGE_SNAPSHOT_VERSION;
     out->size = PM_RUSAGE_SNAPSHOT_SIZE;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t som26_trace_regs(
-    void *c, micros_endpoint_t ep, bool write, struct micros_user_context *regs
+    void *c, endpoint_t ep, bool write, struct micros_user_context *regs
 )
 {
     struct som26_mock_ctx *m = c;
@@ -2723,18 +2723,18 @@ static micros_runtime_result_t som26_trace_regs(
     } else {
         *regs = m->mock_regs[s];
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t som26_trace_mem(
-    void *c, micros_endpoint_t ep, uint32_t mode, uint64_t va, void *buf, uint32_t len
+    void *c, endpoint_t ep, uint32_t mode, uint64_t va, void *buf, uint32_t len
 )
 {
     struct som26_mock_ctx *m = c;
     (void)ep;
     m->last_trace_mem_mode = mode;
     if (va < MICROS_USER_VIRTUAL_BASE) {
-        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        return SYSCALL_ABI_MEMORY_FAULT;
     }
     if (mode != PM_TRACE_MEM_READ) {
         if (len == sizeof(uint64_t)) {
@@ -2747,20 +2747,20 @@ static micros_runtime_result_t som26_trace_mem(
             memset(buf, 0x5c, len);
         }
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static micros_runtime_result_t som26_trace_resume(void *c, micros_endpoint_t ep)
+static micros_runtime_result_t som26_trace_resume(void *c, endpoint_t ep)
 {
     struct som26_mock_ctx *m = c;
     uint16_t s = som26_ep_slot(ep) % PM_PROCESS_CAPACITY;
 
     m->fault_claimed_mask &= ~(UINT64_C(1) << s);
     ++m->trace_resume_count;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static micros_runtime_result_t som26_trace_syscall(void *c, micros_endpoint_t ep, bool enable)
+static micros_runtime_result_t som26_trace_syscall(void *c, endpoint_t ep, bool enable)
 {
     struct som26_mock_ctx *m = c;
     uint16_t s = som26_ep_slot(ep) % PM_PROCESS_CAPACITY;
@@ -2771,12 +2771,12 @@ static micros_runtime_result_t som26_trace_syscall(void *c, micros_endpoint_t ep
     } else {
         m->trace_syscall_mask &= ~(UINT64_C(1) << s);
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t som26_grant_create(
-    void *c, micros_endpoint_t grantee, uintptr_t base, size_t len, uint32_t perms,
-    micros_grant_t *out
+    void *c, endpoint_t grantee, uintptr_t base, size_t len, uint32_t perms,
+    grant_t *out
 )
 {
     struct som26_mock_ctx *m = c;
@@ -2787,18 +2787,18 @@ static micros_runtime_result_t som26_grant_create(
         m->last_core_size = (uint32_t)len;
     }
     *out = 0x101U;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static micros_runtime_result_t som26_grant_revoke(void *c, micros_grant_t g)
+static micros_runtime_result_t som26_grant_revoke(void *c, grant_t g)
 {
     (void)c;
     (void)g;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t som26_grant_copy_from(
-    void *c, micros_endpoint_t grantor, micros_grant_t grant, size_t off,
+    void *c, endpoint_t grantor, grant_t grant, size_t off,
     uintptr_t local, size_t len
 )
 {
@@ -2808,13 +2808,13 @@ static micros_runtime_result_t som26_grant_copy_from(
     (void)off;
     if (len == sizeof(struct micros_user_context)) {
         memcpy((void *)local, &m->grant_regs_buf, len);
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
-    return MICROS_SYSCALL_ABI_RANGE;
+    return SYSCALL_ABI_RANGE;
 }
 
 static micros_runtime_result_t som26_grant_copy_to(
-    void *c, micros_endpoint_t grantor, micros_grant_t grant, size_t off,
+    void *c, endpoint_t grantor, grant_t grant, size_t off,
     uintptr_t local, size_t len
 )
 {
@@ -2824,21 +2824,21 @@ static micros_runtime_result_t som26_grant_copy_to(
     (void)off;
     if (len == sizeof(struct pm_rusage_snapshot)) {
         if (m->fail_rusage_grant) {
-            return MICROS_SYSCALL_ABI_STALE_GRANT;
+            return SYSCALL_ABI_STALE_GRANT;
         }
         memcpy(&m->last_rusage_copied, (const void *)local, len);
         ++m->rusage_copy_count;
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
     if (len == sizeof(struct micros_user_context)) {
         memcpy(&m->grant_regs_buf, (const void *)local, len);
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
-    return MICROS_SYSCALL_ABI_RANGE;
+    return SYSCALL_ABI_RANGE;
 }
 
 static micros_runtime_result_t som26_call(
-    void *c, micros_endpoint_t peer, struct micros_ipc_message *msg
+    void *c, endpoint_t peer, struct ipc_message *msg
 )
 {
     struct som26_mock_ctx *m = c;
@@ -2857,7 +2857,7 @@ static micros_runtime_result_t som26_call(
                                 ? VFS_CONTROL_RESULT_ACCESS
                                 : VFS_CONTROL_RESULT_OK)
         );
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
     if (msg->type == VFS_MESSAGE_PM_CONTROL
         && read_u32_sig(&msg->payload[4]) == VFS_CONTROL_QUIESCE) {
@@ -2873,7 +2873,7 @@ static micros_runtime_result_t som26_call(
                                 ? VFS_CONTROL_RESULT_IO
                                 : VFS_CONTROL_RESULT_OK)
         );
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
     if (msg->type == VFS_MESSAGE_PM_CONTROL
         && read_u32_sig(&msg->payload[4]) == VFS_CONTROL_SYNC_RLIMIT) {
@@ -2897,7 +2897,7 @@ static micros_runtime_result_t som26_system_shutdown(void *c, uint32_t mode)
 
     ++m->system_shutdown_count;
     m->last_shutdown_mode = mode;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
@@ -2926,15 +2926,15 @@ static bool coordinator_ptrace_rusage_and_coredump_lifecycle(void)
         .call = som26_call,
         .reply = sig_mock_reply,
     };
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     struct pm_coordinator_response resp;
     struct pm_process_handle p2;
     struct pm_process_handle p3;
     struct pm_process_handle p4;
-    micros_endpoint_t ep1;
-    micros_endpoint_t ep2;
-    micros_endpoint_t ep3;
-    micros_endpoint_t ep4;
+    endpoint_t ep1;
+    endpoint_t ep2;
+    endpoint_t ep3;
+    endpoint_t ep4;
 
     memset(&ctx, 0, sizeof(ctx));
     COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
@@ -3393,14 +3393,14 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
         .call = som26_call,
         .reply = sig_mock_reply,
     };
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     struct pm_coordinator_response resp;
     struct pm_process_handle p2;
     struct pm_process_handle p3;
     struct pm_process_handle p4;
-    micros_endpoint_t ep2;
-    micros_endpoint_t ep3;
-    micros_endpoint_t ep4;
+    endpoint_t ep2;
+    endpoint_t ep3;
+    endpoint_t ep4;
 
     memset(&ctx, 0, sizeof(ctx));
     COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
@@ -3450,7 +3450,7 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
         ) == PM_COORDINATOR_OK
     );
     /* Queue lower-numbered unmasked SIGINT while trace-stopped */
-    fixture.table.records[p3.slot].signals.pending |= MICROS_SIGNAL_BIT(MICROS_SIGINT);
+    fixture.table.records[p3.slot].signals.pending |= SIGNAL_BIT(MICROS_SIGINT);
     ctx.base.stage_count = 0;
     memset(&msg, 0, sizeof(msg));
     msg.source = ep2;
@@ -3472,7 +3472,7 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
     /* H3b: Fault-stopped tracee resumed with SIGSTOP transitions cleanly to stopped (NOT killed!),
      * and masked caught SIGUSR1 is deferred (NOT killed!). */
     fixture.table.records[p3.slot].signals.pending = 0;
-    fixture.table.records[p3.slot].signals.mask = MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+    fixture.table.records[p3.slot].signals.mask = SIGNAL_BIT(MICROS_SIGUSR1);
     ctx.fault_claimed_mask |= (UINT64_C(1) << (som26_ep_slot(ep3) % PM_PROCESS_CAPACITY));
     COORDINATOR_EXPECT(
         pm_ptrace_stop_and_notify(
@@ -3487,7 +3487,7 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
             == PM_COORDINATOR_OK
         && fixture.table.records[p3.slot].state == PM_PROCESS_RUNNING
         && ctx.trace_resume_count == 1
-        && (fixture.table.records[p3.slot].signals.pending & MICROS_SIGNAL_BIT(MICROS_SIGUSR1)) != 0
+        && (fixture.table.records[p3.slot].signals.pending & SIGNAL_BIT(MICROS_SIGUSR1)) != 0
     );
     fixture.table.records[p3.slot].signals.pending = 0;
     fixture.table.records[p3.slot].signals.mask = 0;
@@ -3530,7 +3530,7 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
     }
 
     /* H4.1: Queued pending signal during trace-stop is delivered on PTRACE_DETACH(0), NOT stranded! */
-    fixture.table.records[p3.slot].signals.pending |= MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+    fixture.table.records[p3.slot].signals.pending |= SIGNAL_BIT(MICROS_SIGUSR1);
     ctx.base.stage_count = 0;
     msg.reply_token = 7006;
     write_u32_sig(&msg.payload[4], PM_PTRACE_DETACH);
@@ -3665,7 +3665,7 @@ static bool coordinator_ptrace_rusage_review_regressions(void)
      * when p2 exits, iterative loop cleans up both p3 and p5 cleanly! */
     {
         struct pm_process_handle p5;
-        micros_endpoint_t ep5 = ep2 + 3U;
+        endpoint_t ep5 = ep2 + 3U;
 
         COORDINATOR_EXPECT(
             pm_fork_complete(
@@ -3721,14 +3721,14 @@ static bool coordinator_production_shutdown_lifecycle(void)
         .call = som26_call,
         .reply = sig_mock_reply,
     };
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     struct pm_coordinator_response resp;
     struct pm_process_handle p2;
     struct pm_process_handle p3;
     struct pm_process_handle p4;
-    micros_endpoint_t ep2;
-    micros_endpoint_t ep3;
-    micros_endpoint_t ep4;
+    endpoint_t ep2;
+    endpoint_t ep3;
+    endpoint_t ep4;
 
     /* Scenario 1: non-root EPERM, orderly SIGTERM grace + SIG_IGN SIGKILL timeout escalation + BUSY */
     memset(&ctx, 0, sizeof(ctx));
@@ -3777,7 +3777,7 @@ static bool coordinator_production_shutdown_lifecycle(void)
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
     );
-    fixture.table.records[p4.slot].signals.ignored |= MICROS_SIGNAL_BIT(MICROS_SIGTERM);
+    fixture.table.records[p4.slot].signals.ignored |= SIGNAL_BIT(MICROS_SIGTERM);
 
     /* Root p2 shutdown rejected with BUSY if a spawn transaction is already pending */
     memset(&msg, 0, sizeof(msg));
@@ -3944,9 +3944,9 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
         .call = sig_mock_call,
         .reply = sig_mock_reply,
     };
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     struct pm_coordinator_response resp;
-    micros_endpoint_t ep;
+    endpoint_t ep;
     uint64_t pid;
 
     memset(&ctx, 0, sizeof(ctx));
@@ -3965,7 +3965,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     write_u32_sig(&msg.payload[4], MICROS_SIG_BLOCK);
     write_u64_sig(
         &msg.payload[8],
-        MICROS_SIGNAL_BIT(MICROS_SIGRTMIN) | MICROS_SIGNAL_BIT(MICROS_SIGRTMIN + 2U)
+        SIGNAL_BIT(MICROS_SIGRTMIN) | SIGNAL_BIT(MICROS_SIGRTMIN + 2U)
     );
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -4009,7 +4009,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
         write_u32_sig(&msg.payload[4], PM_SIGWAIT_HAS_TIMEOUT);
         write_u64_sig(
             &msg.payload[8],
-            MICROS_SIGNAL_BIT(MICROS_SIGRTMIN) | MICROS_SIGNAL_BIT(MICROS_SIGRTMIN + 2U)
+            SIGNAL_BIT(MICROS_SIGRTMIN) | SIGNAL_BIT(MICROS_SIGRTMIN + 2U)
         );
         COORDINATOR_EXPECT(
             pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -4031,7 +4031,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.reply_token = 9130;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_SIGWAIT_HAS_TIMEOUT);
-    write_u64_sig(&msg.payload[8], MICROS_SIGNAL_BIT(MICROS_SIGRTMIN));
+    write_u64_sig(&msg.payload[8], SIGNAL_BIT(MICROS_SIGRTMIN));
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -4045,7 +4045,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.reply_token = 9131;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_SIGWAIT_HAS_TIMEOUT);
-    write_u64_sig(&msg.payload[8], MICROS_SIGNAL_BIT(MICROS_SIGRTMIN));
+    write_u64_sig(&msg.payload[8], SIGNAL_BIT(MICROS_SIGRTMIN));
     write_u64_sig(&msg.payload[24], UINT64_C(10000000));
     ctx.reply_count = 0;
     ctx.arm_count = 0;
@@ -4123,7 +4123,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.reply_token = 9301;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], MICROS_SIG_UNBLOCK);
-    write_u64_sig(&msg.payload[8], MICROS_SIGNAL_BIT(MICROS_SIGRTMIN));
+    write_u64_sig(&msg.payload[8], SIGNAL_BIT(MICROS_SIGRTMIN));
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -4131,7 +4131,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
         && ctx.last_stage.signo == MICROS_SIGRTMIN
         && ctx.last_stage.si_code == MICROS_SI_QUEUE
         && ctx.last_stage.si_value == 0ULL
-        && (fixture.table.records[1].signals.pending & MICROS_SIGNAL_BIT(MICROS_SIGRTMIN)) != 0
+        && (fixture.table.records[1].signals.pending & SIGNAL_BIT(MICROS_SIGRTMIN)) != 0
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
 
@@ -4155,8 +4155,8 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     write_u32_sig(&msg.payload[4], MICROS_SIG_BLOCK);
     write_u64_sig(
         &msg.payload[8],
-        MICROS_SIGNAL_BIT(MICROS_SIGTSTP) | MICROS_SIGNAL_BIT(MICROS_SIGCONT)
-            | MICROS_SIGNAL_BIT(MICROS_SIGRTMIN)
+        SIGNAL_BIT(MICROS_SIGTSTP) | SIGNAL_BIT(MICROS_SIGCONT)
+            | SIGNAL_BIT(MICROS_SIGRTMIN)
     );
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -4188,7 +4188,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
-        && (fixture.table.records[1].signals.pending & MICROS_SIGNAL_BIT(MICROS_SIGTSTP)) == 0
+        && (fixture.table.records[1].signals.pending & SIGNAL_BIT(MICROS_SIGTSTP)) == 0
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
 
@@ -4211,7 +4211,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.reply_token = 9405;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_SIGWAIT_HAS_TIMEOUT);
-    write_u64_sig(&msg.payload[8], MICROS_SIGNAL_BIT(MICROS_SIGRTMIN));
+    write_u64_sig(&msg.payload[8], SIGNAL_BIT(MICROS_SIGRTMIN));
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -4230,7 +4230,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.type = PM_MESSAGE_SIGTIMEDWAIT;
     msg.reply_token = 9410;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
-    write_u64_sig(&msg.payload[8], MICROS_SIGNAL_BIT(MICROS_SIGCONT));
+    write_u64_sig(&msg.payload[8], SIGNAL_BIT(MICROS_SIGCONT));
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
@@ -4283,7 +4283,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
             == PM_COORDINATOR_OK
     );
-    fixture.table.records[1].signals.pending |= MICROS_SIGNAL_BIT(MICROS_SIGUSR1);
+    fixture.table.records[1].signals.pending |= SIGNAL_BIT(MICROS_SIGUSR1);
     ctx.stage_count = 0;
     ctx.reply_count = 0;
     ctx.arm_count = 0;
@@ -4293,7 +4293,7 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
     msg.reply_token = 9421;
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_SIGWAIT_HAS_TIMEOUT);
-    write_u64_sig(&msg.payload[8], MICROS_SIGNAL_BIT(MICROS_SIGRTMIN));
+    write_u64_sig(&msg.payload[8], SIGNAL_BIT(MICROS_SIGRTMIN));
     write_u64_sig(&msg.payload[24], UINT64_C(10000000));
     COORDINATOR_EXPECT(
         pm_coordinator_signal_request(&fixture.coordinator, &backend, &ctx, &msg, &resp)
@@ -4388,13 +4388,13 @@ static bool coordinator_rt_signals_and_sigtimedwait_lifecycle(void)
 
 struct prio_mock_ctx {
     uint32_t set_count;
-    micros_endpoint_t last_endpoint;
+    endpoint_t last_endpoint;
     uint8_t last_priority;
     micros_runtime_result_t force_result;
 };
 
 static micros_runtime_result_t prio_mock_set_priority(
-    void *context, micros_endpoint_t endpoint, uint8_t priority
+    void *context, endpoint_t endpoint, uint8_t priority
 )
 {
     struct prio_mock_ctx *ctx = context;
@@ -4402,7 +4402,7 @@ static micros_runtime_result_t prio_mock_set_priority(
     ++ctx->set_count;
     ctx->last_endpoint = endpoint;
     ctx->last_priority = priority;
-    return ctx->force_result != 0 ? ctx->force_result : MICROS_SYSCALL_ABI_OK;
+    return ctx->force_result != 0 ? ctx->force_result : SYSCALL_ABI_OK;
 }
 
 static bool coordinator_priority_lifecycle(void)
@@ -4412,11 +4412,11 @@ static bool coordinator_priority_lifecycle(void)
     const struct pm_coordinator_backend backend = {
         .set_priority = prio_mock_set_priority,
     };
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     struct pm_coordinator_response resp;
-    micros_endpoint_t ep1;
+    endpoint_t ep1;
     uint64_t pid1;
-    micros_endpoint_t ep2;
+    endpoint_t ep2;
     uint64_t pid2;
     uint8_t prev_kprio = 0;
 
@@ -4620,7 +4620,7 @@ static bool coordinator_priority_lifecycle(void)
     );
 
     /* Racing fault-killed target returning MICROS_SYSCALL_ABI_STATE from kernel must not crash PM. */
-    ctx.force_result = MICROS_SYSCALL_ABI_STATE;
+    ctx.force_result = SYSCALL_ABI_STATE;
     memset(&msg, 0, sizeof(msg));
     msg.source = ep1;
     msg.type = PM_MESSAGE_PRIORITY;
@@ -4657,11 +4657,11 @@ static bool coordinator_waitid_and_fexec_lifecycle(void)
         .call = sig_mock_call,
         .reply = sig_mock_reply,
     };
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     struct pm_coordinator_response resp;
     struct pm_request decoded;
-    micros_endpoint_t ep1;
-    micros_endpoint_t ep2;
+    endpoint_t ep1;
+    endpoint_t ep2;
     uint64_t pid2;
     struct pm_process_handle h2;
     bool died = false;
@@ -4741,7 +4741,7 @@ static bool coordinator_waitid_and_fexec_lifecycle(void)
         && pm_table_validate(&fixture.table) == PM_MODEL_OK
     );
     {
-        struct micros_ipc_message ex;
+        struct ipc_message ex;
 
         memset(&ex, 0, sizeof(ex));
         ex.source = ep2;
@@ -4821,7 +4821,7 @@ static bool coordinator_waitid_and_fexec_lifecycle(void)
     write_u32_sig(&msg.payload[0], PM_PROTOCOL_VERSION);
     write_u32_sig(&msg.payload[4], PM_EXEC_FLAG_FD);
     write_u32_sig(&msg.payload[8], 1U);
-    write_u32_sig(&msg.payload[12], MICROS_SPAWN_REQUEST_SIZE_MIN);
+    write_u32_sig(&msg.payload[12], SPAWN_REQUEST_SIZE_MIN);
     write_u32_sig(&msg.payload[16], 7U);
     COORDINATOR_EXPECT(
         pm_decode_request(&msg, &decoded) == PM_PROTOCOL_OK
@@ -4833,10 +4833,10 @@ static bool coordinator_waitid_and_fexec_lifecycle(void)
     {
         uint64_t vargs[5] = {
             1U, 1U, ep1,
-            ((uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32) | 1U,
+            ((uint64_t)SPAWN_REQUEST_SIZE_MIN << 32) | 1U,
             VFS_PREPARE_IMAGE_BY_FD | 7U,
         };
-        struct micros_ipc_message vmsg;
+        struct ipc_message vmsg;
 
         COORDINATOR_EXPECT(
             pm_coordinator_build_vfs_control(VFS_CONTROL_PREPARE_IMAGE, vargs, &vmsg)
@@ -4872,12 +4872,12 @@ static bool coordinator_rlimit_enforcement_and_sync_lifecycle(void)
         .call = som26_call,
         .reply = sig_mock_reply,
     };
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
     struct pm_coordinator_response resp;
     struct pm_process_handle p2;
     struct pm_process_handle p3;
-    micros_endpoint_t ep2;
-    micros_endpoint_t ep3;
+    endpoint_t ep2;
+    endpoint_t ep3;
 
     memset(&ctx, 0, sizeof(ctx));
     COORDINATOR_EXPECT(exit_wait_test_running_child(&fixture));
@@ -5045,7 +5045,7 @@ static bool coordinator_rlimit_enforcement_and_sync_lifecycle(void)
     /* 4. Public SPAWN from parent with lowered RLIMIT_AS & RLIMIT_DATA syncs concrete child endpoint to VM BEFORE activate! */
     {
         struct coordinator_spawn_fixture sp_fix;
-        struct micros_ipc_message sp_msg;
+        struct ipc_message sp_msg;
         struct pm_coordinator_response sp_resp;
 
         COORDINATOR_EXPECT(coordinator_spawn_fixture_initialize_parent(&sp_fix));
@@ -5064,7 +5064,7 @@ static bool coordinator_rlimit_enforcement_and_sync_lifecycle(void)
             && coordinator_spawn_fixture_result_code(&sp_resp.message) == PM_RESULT_OK
             && sp_fix.vm_rlimit_sync_count == 1U
             && sp_fix.vm_rlimit_sync_ep == sp_fix.table.records[1].endpoint
-            && sp_fix.vm_rlimit_sync_ep != MICROS_ENDPOINT_NONE
+            && sp_fix.vm_rlimit_sync_ep != ENDPOINT_NONE
             && sp_fix.vm_rlimit_sync_as == 1048576U
             && sp_fix.vm_rlimit_sync_data == 131072U
             && sp_fix.table.ext[1].rlim_as_cur == 1048576U

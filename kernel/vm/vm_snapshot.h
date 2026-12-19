@@ -14,17 +14,17 @@ struct vm_snapshot_result {
     uint16_t reserved;
 };
 
-enum micros_bootstrap_error vm_snapshot_prepare(
+enum bootstrap_error vm_snapshot_prepare(
     const struct micros_bootstrap_manifest *manifest,
-    const struct micros_bootstrap_binding *bindings,
+    const struct bootstrap_binding *bindings,
     size_t binding_count,
     const struct micros_bootstrap_image *image,
     struct vm_snapshot_result *result
 );
 
-enum micros_bootstrap_error vm_snapshot_validate_current(
+enum bootstrap_error vm_snapshot_validate_current(
     const struct micros_bootstrap_manifest *manifest,
-    const struct micros_bootstrap_binding *bindings,
+    const struct bootstrap_binding *bindings,
     size_t binding_count,
     uint64_t boot_info_address,
     const struct vm_boot_summary *expected

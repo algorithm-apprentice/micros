@@ -19,8 +19,8 @@ static bool test_all_vector_counts(void)
     uint16_t arguments;
     uint16_t environment;
 
-    for (arguments = 1; arguments <= MICROS_SPAWN_ARGUMENT_CAPACITY; ++arguments) {
-        for (environment = 0; environment <= MICROS_SPAWN_ENVIRONMENT_CAPACITY;
+    for (arguments = 1; arguments <= SPAWN_ARGUMENT_CAPACITY; ++arguments) {
+        for (environment = 0; environment <= SPAWN_ENVIRONMENT_CAPACITY;
              ++environment) {
             EXPECT_TRUE(application_test_prepare_stack(&fixture, arguments, environment));
             EXPECT_TRUE(application_test_decode_fixture(&fixture, arguments, environment));
@@ -74,7 +74,7 @@ static bool test_vector_shapes(void)
 {
     struct application_runtime_fixture fixture;
     uint8_t preserved[MICROS_APPLICATION_STACK_PAGE_SIZE];
-    uint64_t invalid_counts[] = {0, MICROS_SPAWN_ARGUMENT_CAPACITY + 1, UINT64_MAX};
+    uint64_t invalid_counts[] = {0, SPAWN_ARGUMENT_CAPACITY + 1, UINT64_MAX};
     size_t index;
 
     EXPECT_TRUE(application_test_prepare_stack(&fixture, 2, 1));
@@ -97,10 +97,10 @@ static bool test_vector_shapes(void)
         fixture.page, sizeof(fixture.page), fixture.plan.stack_pointer,
         MICROS_APPLICATION_STARTUP_ERROR_MALFORMED
     ));
-    EXPECT_TRUE(application_test_prepare_stack(&fixture, 1, MICROS_SPAWN_ENVIRONMENT_CAPACITY));
+    EXPECT_TRUE(application_test_prepare_stack(&fixture, 1, SPAWN_ENVIRONMENT_CAPACITY));
     spawn_abi_test_write_u64_le(
         &fixture.page[fixture.plan.environment_offset
-            + MICROS_SPAWN_ENVIRONMENT_CAPACITY * sizeof(uint64_t)],
+            + SPAWN_ENVIRONMENT_CAPACITY * sizeof(uint64_t)],
         MICROS_APPLICATION_STACK_BASE + fixture.plan.strings_offset
     );
     EXPECT_TRUE(application_test_expect_rejection(
@@ -115,9 +115,9 @@ static bool test_auxiliary_shape_and_values(void)
     struct application_runtime_fixture fixture;
     uint8_t preserved[MICROS_APPLICATION_STACK_PAGE_SIZE];
     uint64_t bad_endpoints[] = {
-        0, 1, MICROS_ENDPOINT_NONE, MICROS_ENDPOINT_ANY,
+        0, 1, ENDPOINT_NONE, ENDPOINT_ANY,
         UINT64_C(0x0000000100001002),
-        (UINT64_C(1) << MICROS_ENDPOINT_SLOT_BITS) | MICROS_PROCESS_CAPACITY,
+        (UINT64_C(1) << ENDPOINT_SLOT_BITS) | PROCESS_CAPACITY,
     };
     size_t index;
     size_t role;
@@ -244,10 +244,10 @@ static bool test_maximum_string_and_occupancy(void)
         .pid = UINT64_MAX,
     };
     spawn_abi_test_fill_plain_string(
-        context->boundary_arguments[0], MICROS_SPAWN_STRING_SIZE_MAX, 'x'
+        context->boundary_arguments[0], SPAWN_STRING_SIZE_MAX, 'x'
     );
     argument.bytes = context->boundary_arguments[0];
-    argument.size = MICROS_SPAWN_STRING_SIZE_MAX;
+    argument.size = SPAWN_STRING_SIZE_MAX;
     request_size = spawn_abi_test_build_spawn_request(
         context, &path, &argument, 1, NULL, 0, NULL, 0
     );

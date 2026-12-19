@@ -9,7 +9,7 @@
 #include "micros/ipc_core.h"
 #include "micros/sv39.h"
 
-static const struct micros_bootstrap_runtime_entry *
+static const struct bootstrap_runtime_entry *
 runtime_entry(
     const struct micros_bootstrap_runtime *runtime,
     uint32_t service_id
@@ -32,14 +32,14 @@ runtime_entry(
 }
 
 static enum tty_map_phase_result tty_map_phase(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct vm_handoff_state *vm,
     const struct micros_tty_handoff_runtime_state *tty,
     const struct micros_frame_ownership *ownership
 )
 {
-    const struct micros_bootstrap_runtime_entry *launcher_entry;
-    const struct micros_bootstrap_runtime_entry *tty_entry;
+    const struct bootstrap_runtime_entry *launcher_entry;
+    const struct bootstrap_runtime_entry *tty_entry;
 
     if (
         bootstrap == NULL
@@ -64,7 +64,7 @@ static enum tty_map_phase_result tty_map_phase(
         vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || ownership->phase
             != FRAME_OWNERSHIP_PHASE_HANDED_OFF
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_RUNNING
+        || bootstrap->phase != BOOTSTRAP_PHASE_RUNNING
         || tty->handoff.console_phase
             != TTY_CONSOLE_MAP_REQUESTED
         || tty->handoff.route_phase != TTY_ROUTE_DISABLED
@@ -89,14 +89,14 @@ static enum tty_map_phase_result tty_map_phase(
         return TTY_MAP_PHASE_INVARIANT;
     }
     if (
-        launcher_entry->state != MICROS_BOOTSTRAP_SERVICE_READY
+        launcher_entry->state != BOOTSTRAP_SERVICE_READY
         || launcher_entry->endpoint_state
-            != MICROS_BOOTSTRAP_ENDPOINT_ACTIVE
+            != BOOTSTRAP_ENDPOINT_ACTIVE
         || !launcher_entry->profile_installed
         || !launcher_entry->scheduler_assigned
-        || tty_entry->state != MICROS_BOOTSTRAP_SERVICE_PREPARED
+        || tty_entry->state != BOOTSTRAP_SERVICE_PREPARED
         || tty_entry->endpoint_state
-            != MICROS_BOOTSTRAP_ENDPOINT_RESERVED
+            != BOOTSTRAP_ENDPOINT_RESERVED
         || tty_entry->profile_installed
         || tty_entry->scheduler_assigned
         || tty_entry->ready_deadline != 0
@@ -112,51 +112,51 @@ static bool vm_console_event_state_is_clear(
     const struct micros_kernel_objects *objects
 )
 {
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_thread *thread;
 
     return (
         vm != NULL
-        && micros_endpoint_resolve_active(
+        && endpoint_resolve_active(
             registry,
             objects,
             vm->endpoint,
             &endpoint
-        ) == MICROS_ENDPOINT_OK
-        && micros_thread_resolve(
+        ) == ENDPOINT_OK
+        && thread_resolve(
             objects,
             vm->thread,
             &thread
         ) == KERNEL_OBJECT_OK
         && endpoint->pending_kernel_events == 0
-        && micros_thread_ipc_state_is_clear(thread)
+        && thread_ipc_state_is_clear(thread)
     );
 }
 
 static bool launcher_console_event_state_is_clear(
-    const struct micros_bootstrap_binding *launcher,
+    const struct bootstrap_binding *launcher,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 )
 {
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_thread *thread;
 
     return (
         launcher != NULL
-        && micros_endpoint_resolve_active(
+        && endpoint_resolve_active(
             registry,
             objects,
             launcher->endpoint,
             &endpoint
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
         && endpoint->pending_kernel_events == 0
-        && micros_thread_resolve(
+        && thread_resolve(
             objects,
             launcher->thread,
             &thread
         ) == KERNEL_OBJECT_OK
-        && !micros_ipc_thread_has_staged_kernel_notification(
+        && !ipc_thread_has_staged_kernel_notification(
             thread
         )
     );
@@ -169,16 +169,16 @@ static _Noreturn void fail_console_map(
     uint64_t detail
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
 
     if (
         tty != NULL
         && bootstrap != NULL
-        && bootstrap->phase == MICROS_BOOTSTRAP_PHASE_RUNNING
+        && bootstrap->phase == BOOTSTRAP_PHASE_RUNNING
     ) {
-        micros_bootstrap_runtime_fail(
-            MICROS_BOOTSTRAP_DIAGNOSTIC_CONSOLE_MAP_GATE,
+        bootstrap_runtime_fail(
+            BOOTSTRAP_DIAGNOSTIC_CONSOLE_MAP_GATE,
             tty->service_id,
             tty->endpoint,
             detail
@@ -191,24 +191,24 @@ enum micros_syscall_return vm_handoff_syscall_handle_ready(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     struct vm_handoff_state *state,
-    struct micros_bootstrap_control_state *bootstrap,
+    struct bootstrap_control_state *bootstrap,
     const struct micros_frame_ownership *ownership,
     const struct micros_vm_handoff_request *request
 )
 {
     if (!vm_handoff_syscall_vm_phase_is_ready(bootstrap, state, ownership)) {
-        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
+        return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_STATE);
     }
     if (
-        micros_bootstrap_runtime_validate()
-            != MICROS_BOOTSTRAP_OK
-        || micros_bootstrap_runtime_validate_vm_prepared()
-            != MICROS_BOOTSTRAP_OK
+        bootstrap_runtime_validate()
+            != BOOTSTRAP_OK
+        || bootstrap_runtime_validate_vm_prepared()
+            != BOOTSTRAP_OK
     ) {
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             state
         );
     }
@@ -216,41 +216,41 @@ enum micros_syscall_return vm_handoff_syscall_handle_ready(
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_READY_ROLE_GATE,
+            BOOTSTRAP_DIAGNOSTIC_READY_ROLE_GATE,
             state
         );
     }
     if (
-        micros_user_address_space_complete_wired_handoff()
-            != MICROS_USER_ADDRESS_SPACE_OK
+        user_address_space_complete_wired_handoff()
+            != USER_ADDRESS_SPACE_OK
     ) {
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_READY_ROLE_GATE,
+            BOOTSTRAP_DIAGNOSTIC_READY_ROLE_GATE,
             state
         );
     }
     vm_handoff_commit_prevalidated(state);
-    return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_OK);
+    return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_OK);
 }
 
-static const struct micros_bootstrap_binding *
+static const struct bootstrap_binding *
 require_tty_mapping_runtime(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
     struct vm_handoff_state *vm,
-    struct micros_bootstrap_control_state *bootstrap,
+    struct bootstrap_control_state *bootstrap,
     struct micros_endpoint_registry *registry,
     struct micros_tty_handoff_runtime_state *tty
 )
 {
-    const struct micros_bootstrap_binding *launcher;
+    const struct bootstrap_binding *launcher;
 
     if (
-        micros_bootstrap_runtime_validate()
-            != MICROS_BOOTSTRAP_OK
+        bootstrap_runtime_validate()
+            != BOOTSTRAP_OK
         || vm_handoff_runtime_validate(
             bootstrap,
             registry,
@@ -263,17 +263,17 @@ require_tty_mapping_runtime(
         ) != TTY_HANDOFF_OK
         || !plic_validate(PLIC_DISABLED)
         || !uart_console_handoff_is_quiesced()
-        || micros_user_address_space_validate(tty->process)
-            != MICROS_USER_ADDRESS_SPACE_OK
+        || user_address_space_validate(tty->process)
+            != USER_ADDRESS_SPACE_OK
     ) {
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             vm
         );
     }
-    launcher = micros_bootstrap_control_find_binding(
+    launcher = bootstrap_control_find_binding(
         bootstrap,
         bootstrap->plan.controller_service_id
     );
@@ -281,7 +281,7 @@ require_tty_mapping_runtime(
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             vm
         );
     }
@@ -295,7 +295,7 @@ static void require_clear_console_events(
     const struct vm_handoff_state *vm,
     const struct micros_endpoint_registry *registry,
     const struct micros_tty_handoff_runtime_state *tty,
-    const struct micros_bootstrap_binding *launcher
+    const struct bootstrap_binding *launcher
 )
 {
     if (!launcher_console_event_state_is_clear(
@@ -320,25 +320,25 @@ static void prepare_tty_mapping_plans(
     const struct micros_syscall_context *context,
     struct micros_endpoint_registry *registry,
     const struct micros_tty_handoff_runtime_state *tty,
-    const struct micros_bootstrap_binding *launcher,
+    const struct bootstrap_binding *launcher,
     const struct vm_tty_mapping_request *request,
-    struct micros_user_address_space_tty_uart_plan *mapping_plan,
+    struct user_address_space_tty_uart_plan *mapping_plan,
     struct tty_handoff *mapped_handoff,
-    struct micros_ipc_kernel_notification_plan *notification
+    struct ipc_kernel_notification_plan *notification
 )
 {
-    enum micros_user_address_space_error address_error;
+    enum user_address_space_error address_error;
     enum tty_handoff_error tty_error;
 
     if (!vm_tty_mapping_matches(request, tty->endpoint)) {
         fail_console_map(hart, frame, tty, UINT64_C(1));
     }
-    address_error = micros_user_address_space_prepare_tty_uart_mapping(
+    address_error = user_address_space_prepare_tty_uart_mapping(
         tty->process,
         tty->root_physical_address,
         mapping_plan
     );
-    if (address_error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (address_error != USER_ADDRESS_SPACE_OK) {
         fail_console_map(hart, frame, tty, (uint64_t)address_error);
     }
     tty_error = tty_handoff_runtime_prepare_mapped(
@@ -352,13 +352,13 @@ static void prepare_tty_mapping_plans(
             UINT64_C(0x100) | (uint64_t)tty_error
         );
     }
-    if (micros_ipc_prepare_kernel_notification(
+    if (ipc_prepare_kernel_notification(
         registry,
         context->objects,
         launcher->endpoint,
         KERNEL_EVENT_CONSOLE_MAPPED,
         notification
-    ) != MICROS_IPC_OK) {
+    ) != IPC_OK) {
         fail_console_map(hart, frame, tty, UINT64_C(0x200));
     }
 }
@@ -368,7 +368,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_tty_mapping(
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
     struct vm_handoff_state *vm,
-    struct micros_bootstrap_control_state *bootstrap,
+    struct bootstrap_control_state *bootstrap,
     struct micros_endpoint_registry *registry,
     const struct micros_frame_ownership *ownership,
     const struct vm_tty_mapping_request *request
@@ -376,10 +376,10 @@ enum micros_syscall_return vm_handoff_syscall_handle_tty_mapping(
 {
     struct micros_tty_handoff_runtime_state *tty =
         tty_handoff_runtime_authoritative_state();
-    const struct micros_bootstrap_binding *launcher;
-    struct micros_user_address_space_tty_uart_plan mapping_plan;
+    const struct bootstrap_binding *launcher;
+    struct user_address_space_tty_uart_plan mapping_plan;
     struct tty_handoff mapped_handoff;
-    struct micros_ipc_kernel_notification_plan notification;
+    struct ipc_kernel_notification_plan notification;
     enum tty_map_phase_result phase;
 
     vm_handoff_syscall_clear_bytes(
@@ -394,14 +394,14 @@ enum micros_syscall_return vm_handoff_syscall_handle_tty_mapping(
     if (phase == TTY_MAP_PHASE_STATE) {
         return vm_handoff_syscall_return_result(
             frame,
-            MICROS_SYSCALL_ABI_STATE
+            SYSCALL_ABI_STATE
         );
     }
     if (phase != TTY_MAP_PHASE_READY) {
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             vm
         );
     }
@@ -435,17 +435,17 @@ enum micros_syscall_return vm_handoff_syscall_handle_tty_mapping(
         &mapped_handoff,
         &notification
     );
-    micros_user_address_space_commit_tty_uart_mapping(&mapping_plan);
+    user_address_space_commit_tty_uart_mapping(&mapping_plan);
     tty_handoff_runtime_commit_mapped_prevalidated(
         &mapped_handoff
     );
-    micros_ipc_commit_kernel_notification_prevalidated(
+    ipc_commit_kernel_notification_prevalidated(
         registry,
         context->objects,
         &notification
     );
     return vm_handoff_syscall_return_result(
         frame,
-        MICROS_SYSCALL_ABI_OK
+        SYSCALL_ABI_OK
     );
 }

@@ -18,8 +18,8 @@ bool endpoint_test_validator_rejects_corruption(void)
         0, 0, 0, 0
     );
     EXPECT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_registry_initialize(&fixture->registry, profiles, 2)
+        ENDPOINT_OK,
+        endpoint_registry_initialize(&fixture->registry, profiles, 2)
     );
     snapshot = fixture->registry;
 
@@ -28,8 +28,8 @@ bool endpoint_test_validator_rejects_corruption(void)
         fixture->registry = snapshot; \
         statement; \
         EXPECT_ERROR( \
-            MICROS_ENDPOINT_ERROR_INVARIANT, \
-            micros_endpoint_registry_validate(&fixture->registry) \
+            ENDPOINT_ERROR_INVARIANT, \
+            endpoint_registry_validate(&fixture->registry) \
         ); \
     } while (false)
 
@@ -42,7 +42,7 @@ bool endpoint_test_validator_rejects_corruption(void)
             UINT32_C(1) << 3
     );
     EXPECT_CORRUPTION(
-        fixture->registry.endpoints[0].state = MICROS_ENDPOINT_STATE_RESERVED
+        fixture->registry.endpoints[0].state = ENDPOINT_STATE_RESERVED
     );
 
 #undef EXPECT_CORRUPTION
@@ -52,14 +52,14 @@ bool endpoint_test_validator_rejects_corruption(void)
 bool endpoint_test_relationship_validator_rejects_corruption(void)
 {
     struct endpoint_test_fixture *fixture = endpoint_test_context();
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     struct micros_endpoint_registry registry_snapshot;
     struct micros_kernel_objects objects_snapshot;
 
     EXPECT_TRUE(endpoint_test_setup_lifecycle_fixture(fixture));
     EXPECT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_reserve(
+        ENDPOINT_OK,
+        endpoint_reserve(
             &fixture->registry,
             &fixture->objects,
             fixture->processes[0],
@@ -67,8 +67,8 @@ bool endpoint_test_relationship_validator_rejects_corruption(void)
         )
     );
     EXPECT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_install_profile(
+        ENDPOINT_OK,
+        endpoint_install_profile(
             &fixture->registry,
             &fixture->objects,
             fixture->processes[0],
@@ -84,8 +84,8 @@ bool endpoint_test_relationship_validator_rejects_corruption(void)
         fixture->objects = objects_snapshot; \
         statement; \
         EXPECT_ERROR( \
-            MICROS_ENDPOINT_ERROR_INVARIANT, \
-            micros_endpoint_registry_validate_objects( \
+            ENDPOINT_ERROR_INVARIANT, \
+            endpoint_registry_validate_objects( \
                 &fixture->registry, \
                 &fixture->objects \
             ) \
@@ -96,11 +96,11 @@ bool endpoint_test_relationship_validator_rejects_corruption(void)
         ++fixture->registry.endpoints[fixture->processes[0].slot].owner.generation
     );
     EXPECT_RELATION_CORRUPTION(
-        fixture->registry.endpoints[fixture->processes[0].slot].value = MICROS_ENDPOINT_NONE
+        fixture->registry.endpoints[fixture->processes[0].slot].value = ENDPOINT_NONE
     );
     EXPECT_RELATION_CORRUPTION(
         fixture->objects.processes[fixture->processes[0].slot].primary_endpoint =
-            MICROS_ENDPOINT_NONE
+            ENDPOINT_NONE
     );
     EXPECT_RELATION_CORRUPTION(
         fixture->objects.processes[fixture->processes[0].slot]
@@ -112,7 +112,7 @@ bool endpoint_test_relationship_validator_rejects_corruption(void)
     );
     EXPECT_RELATION_CORRUPTION(
         fixture->registry.endpoints[fixture->processes[0].slot].state =
-            MICROS_ENDPOINT_STATE_ACTIVE;
+            ENDPOINT_STATE_ACTIVE;
         fixture->objects.processes[fixture->processes[0].slot].privilege_profile = 0
     );
 
@@ -124,79 +124,79 @@ bool endpoint_test_selected_queries_retain_local_authority(void)
 {
     struct endpoint_test_fixture *fixture = endpoint_test_context();
     const struct micros_privilege_profile *profile = NULL;
-    const struct micros_endpoint_record *record = NULL;
+    const struct endpoint_record *record = NULL;
     struct micros_process *process;
-    struct micros_endpoint_record *selected;
+    struct endpoint_record *selected;
     struct micros_endpoint_registry registry;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
 
     EXPECT_TRUE(endpoint_test_setup_lifecycle_fixture(fixture));
-    EXPECT_ERROR(MICROS_ENDPOINT_OK, micros_endpoint_reserve(
+    EXPECT_ERROR(ENDPOINT_OK, endpoint_reserve(
         &fixture->registry, &fixture->objects, fixture->processes[0], &endpoint
     ));
-    EXPECT_ERROR(MICROS_ENDPOINT_OK, micros_endpoint_install_profile(
+    EXPECT_ERROR(ENDPOINT_OK, endpoint_install_profile(
         &fixture->registry, &fixture->objects, fixture->processes[0], 1
     ));
-    EXPECT_ERROR(MICROS_ENDPOINT_OK, micros_endpoint_activate(
+    EXPECT_ERROR(ENDPOINT_OK, endpoint_activate(
         &fixture->registry, &fixture->objects, endpoint
     ));
     process = &fixture->objects.processes[fixture->processes[0].slot];
     selected = &fixture->registry.endpoints[fixture->processes[0].slot];
 
-    fixture->registry.endpoints[MICROS_PROCESS_CAPACITY - 1].value = 1;
+    fixture->registry.endpoints[PROCESS_CAPACITY - 1].value = 1;
     registry = fixture->registry;
-    EXPECT_ERROR(MICROS_ENDPOINT_OK, micros_privilege_profile_resolve(
+    EXPECT_ERROR(ENDPOINT_OK, privilege_profile_resolve(
         &fixture->registry, 1, &profile
     ));
     EXPECT_TRUE(profile == &fixture->registry.profiles[1]);
-    EXPECT_ERROR(MICROS_ENDPOINT_OK, micros_endpoint_resolve_active(
+    EXPECT_ERROR(ENDPOINT_OK, endpoint_resolve_active(
         &fixture->registry, &fixture->objects, endpoint, &record
     ));
     EXPECT_TRUE(record == selected);
-    EXPECT_ERROR(MICROS_ENDPOINT_OK, micros_endpoint_authorize_operation(
+    EXPECT_ERROR(ENDPOINT_OK, endpoint_authorize_operation(
         &fixture->registry, &fixture->objects, endpoint,
         MICROS_PRIVILEGE_OPERATION_RECEIVE
     ));
-    EXPECT_ERROR(MICROS_ENDPOINT_ERROR_INVARIANT, micros_endpoint_registry_validate_objects(
+    EXPECT_ERROR(ENDPOINT_ERROR_INVARIANT, endpoint_registry_validate_objects(
         &fixture->registry, &fixture->objects
     ));
     EXPECT_TRUE(memcmp(&registry, &fixture->registry, sizeof(registry)) == 0);
-    fixture->registry.endpoints[MICROS_PROCESS_CAPACITY - 1].value = 0;
+    fixture->registry.endpoints[PROCESS_CAPACITY - 1].value = 0;
 
     process->privilege_profile = UINT32_C(257);
-    EXPECT_ERROR(MICROS_ENDPOINT_ERROR_INVARIANT, micros_endpoint_registry_validate_objects(
+    EXPECT_ERROR(ENDPOINT_ERROR_INVARIANT, endpoint_registry_validate_objects(
         &fixture->registry, &fixture->objects
     ));
     process->privilege_profile = 1;
-    selected->owner.slot = MICROS_PROCESS_CAPACITY;
-    EXPECT_ERROR(MICROS_ENDPOINT_ERROR_INVARIANT, micros_endpoint_registry_validate_objects(
+    selected->owner.slot = PROCESS_CAPACITY;
+    EXPECT_ERROR(ENDPOINT_ERROR_INVARIANT, endpoint_registry_validate_objects(
         &fixture->registry, &fixture->objects
     ));
     selected->owner = fixture->processes[0];
-    selected->value = MICROS_ENDPOINT_NONE;
-    EXPECT_ERROR(MICROS_ENDPOINT_ERROR_STALE, micros_endpoint_resolve_active(
+    selected->value = ENDPOINT_NONE;
+    EXPECT_ERROR(ENDPOINT_ERROR_STALE, endpoint_resolve_active(
         &fixture->registry, &fixture->objects, endpoint, &record
     ));
-    EXPECT_ERROR(MICROS_ENDPOINT_ERROR_INVARIANT, micros_endpoint_registry_validate_objects(
+    EXPECT_ERROR(ENDPOINT_ERROR_INVARIANT, endpoint_registry_validate_objects(
         &fixture->registry, &fixture->objects
     ));
     selected->value = endpoint;
     fixture->registry.profiles[1].id = 2;
     profile = NULL;
-    EXPECT_ERROR(MICROS_ENDPOINT_ERROR_PROFILE, micros_privilege_profile_resolve(
+    EXPECT_ERROR(ENDPOINT_ERROR_PROFILE, privilege_profile_resolve(
         &fixture->registry, 1, &profile
     ));
     EXPECT_TRUE(profile == NULL);
-    EXPECT_ERROR(MICROS_ENDPOINT_ERROR_INVARIANT, micros_endpoint_registry_validate(
+    EXPECT_ERROR(ENDPOINT_ERROR_INVARIANT, endpoint_registry_validate(
         &fixture->registry
     ));
     fixture->registry.profiles[1].id = 1;
     fixture->registry.profiles[1].call_targets |= UINT32_C(1);
-    EXPECT_ERROR(MICROS_ENDPOINT_ERROR_INVARIANT, micros_endpoint_registry_validate(
+    EXPECT_ERROR(ENDPOINT_ERROR_INVARIANT, endpoint_registry_validate(
         &fixture->registry
     ));
     fixture->registry.profiles[1].call_targets &= ~UINT32_C(1);
-    EXPECT_ERROR(MICROS_ENDPOINT_OK, micros_endpoint_registry_validate_objects(
+    EXPECT_ERROR(ENDPOINT_OK, endpoint_registry_validate_objects(
         &fixture->registry, &fixture->objects
     ));
     return true;

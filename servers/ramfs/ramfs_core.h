@@ -47,7 +47,7 @@ enum ramfs_copy_result {
 
 struct micros_ramfs_request {
     uint32_t type;
-    micros_endpoint_t source;
+    endpoint_t source;
     uint64_t reply_token;
     uint64_t node;
     uint64_t start;
@@ -62,7 +62,7 @@ struct micros_ramfs_request {
     uint64_t atime_ns;
     uint64_t mtime_ns;
     uint64_t ctime_ns;
-    micros_grant_t grant;
+    grant_t grant;
     uint32_t length;
     uint32_t count;
 };
@@ -91,7 +91,7 @@ struct ramfs_node {
 
 struct micros_ramfs_state {
     uint64_t initialization_magic;
-    micros_endpoint_t vfs_endpoint;
+    endpoint_t vfs_endpoint;
     enum ramfs_phase phase;
     uint16_t node_count;
     uint16_t allocated_block_count;
@@ -108,8 +108,8 @@ typedef enum ramfs_copy_result
 (*ramfs_copy_fn)(
     void *context,
     enum ramfs_copy_direction direction,
-    micros_endpoint_t vfs_endpoint,
-    micros_grant_t grant,
+    endpoint_t vfs_endpoint,
+    grant_t grant,
     uint64_t grant_offset,
     uint8_t *local,
     size_t length
@@ -123,13 +123,13 @@ struct micros_ramfs_io {
 struct ramfs_reply_action {
     bool active;
     uint64_t reply_token;
-    struct micros_ipc_message message;
+    struct ipc_message message;
 };
 
 uint64_t ramfs_handle(uint16_t slot, uint32_t generation);
 
 enum ramfs_protocol_status ramfs_decode_request(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct micros_ramfs_request *request
 );
 
@@ -141,12 +141,12 @@ enum ramfs_core_error ramfs_build_result(
     uint64_t position,
     uint32_t count,
     uint32_t mode,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 
 enum ramfs_core_error ramfs_state_initialize(
     struct micros_ramfs_state *state,
-    micros_endpoint_t vfs_endpoint,
+    endpoint_t vfs_endpoint,
     const uint8_t *seed_image,
     size_t seed_image_size
 );
@@ -157,7 +157,7 @@ enum ramfs_core_error ramfs_state_validate(
 
 enum ramfs_core_error ramfs_handle_call(
     struct micros_ramfs_state *state,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     const struct micros_ramfs_io *io,
     struct ramfs_reply_action *action
 );

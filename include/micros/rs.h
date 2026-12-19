@@ -99,7 +99,7 @@ enum {
 struct rs_service_info {
     uint32_t version;
     uint32_t size;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint32_t instance_id;
     uint8_t state;
     uint8_t restart_count;

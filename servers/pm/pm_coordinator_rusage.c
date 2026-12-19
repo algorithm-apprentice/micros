@@ -22,12 +22,12 @@ static void rusage_write_u32_le(uint8_t *dst, uint32_t v)
 
 static bool rusage_grant_failure_expected(micros_runtime_result_t status)
 {
-    return status == MICROS_SYSCALL_ABI_ARGUMENT
-        || status == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
-        || status == MICROS_SYSCALL_ABI_UNAUTHORIZED
-        || status == MICROS_SYSCALL_ABI_MEMORY_FAULT
-        || status == MICROS_SYSCALL_ABI_STALE_GRANT
-        || status == MICROS_SYSCALL_ABI_RANGE;
+    return status == SYSCALL_ABI_ARGUMENT
+        || status == SYSCALL_ABI_DEAD_ENDPOINT
+        || status == SYSCALL_ABI_UNAUTHORIZED
+        || status == SYSCALL_ABI_MEMORY_FAULT
+        || status == SYSCALL_ABI_STALE_GRANT
+        || status == SYSCALL_ABI_RANGE;
 }
 
 static void counts_to_snapshot(
@@ -52,7 +52,7 @@ void pm_rusage_snapshot_process(
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint16_t slot,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     struct pm_rusage_snapshot snap;
@@ -68,7 +68,7 @@ void pm_rusage_snapshot_process(
         return;
     }
     pm_common_zero_bytes(&snap, sizeof(snap));
-    if (backend->rusage_read(backend_context, endpoint, &snap) != MICROS_SYSCALL_ABI_OK
+    if (backend->rusage_read(backend_context, endpoint, &snap) != SYSCALL_ABI_OK
         || snap.version != PM_RUSAGE_SNAPSHOT_VERSION
         || snap.size != PM_RUSAGE_SNAPSHOT_SIZE) {
         return;
@@ -91,7 +91,7 @@ enum pm_coordinator_error pm_rusage_copy_wait_grant(
     void *backend_context,
     uint16_t parent_slot,
     uint16_t child_slot,
-    micros_grant_t grant,
+    grant_t grant,
     bool *rejected_out
 )
 {
@@ -100,7 +100,7 @@ enum pm_coordinator_error pm_rusage_copy_wait_grant(
     micros_runtime_result_t status;
 
     *rejected_out = false;
-    if (grant == 0 || grant == MICROS_GRANT_NONE) {
+    if (grant == 0 || grant == GRANT_NONE) {
         return PM_COORDINATOR_OK;
     }
     if (backend == NULL || backend->grant_copy_to == NULL) {
@@ -113,7 +113,7 @@ enum pm_coordinator_error pm_rusage_copy_wait_grant(
         backend_context, table->records[parent_slot].endpoint, grant, 0,
         (uintptr_t)&snap, sizeof(snap)
     );
-    if (status == MICROS_SYSCALL_ABI_OK) {
+    if (status == SYSCALL_ABI_OK) {
         return PM_COORDINATOR_OK;
     }
     if (rusage_grant_failure_expected(status)) {
@@ -130,7 +130,7 @@ static void build_custom_reply(
     uint64_t v1,
     uint64_t v2,
     uint64_t v3,
-    struct micros_ipc_message *reply
+    struct ipc_message *reply
 )
 {
     pm_common_zero_bytes(reply, sizeof(*reply));
@@ -149,7 +149,7 @@ enum pm_coordinator_error pm_coordinator_rusage_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {
@@ -205,7 +205,7 @@ enum pm_coordinator_error pm_coordinator_rusage_request(
             backend_context, proc->endpoint, request.grant, 0,
             (uintptr_t)&snap, sizeof(snap)
         );
-        if (status != MICROS_SYSCALL_ABI_OK) {
+        if (status != SYSCALL_ABI_OK) {
             if (!rusage_grant_failure_expected(status)) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
@@ -228,7 +228,7 @@ enum pm_coordinator_error pm_coordinator_rlimit_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {
@@ -267,7 +267,7 @@ enum pm_coordinator_error pm_coordinator_rlimit_request(
         } else if (request.time_arg0 == PM_RLIMIT_NOFILE) {
             cur = ext->rlim_nofile_cur;
             max = ext->rlim_nofile_max;
-            ceiling = MICROS_SPAWN_DESCRIPTOR_CAPACITY;
+            ceiling = SPAWN_DESCRIPTOR_CAPACITY;
         } else if (request.time_arg0 == PM_RLIMIT_STACK) {
             cur = ext->rlim_stack_cur;
             max = ext->rlim_stack_max;
@@ -439,7 +439,7 @@ enum pm_coordinator_error pm_coordinator_priority_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {
@@ -547,7 +547,7 @@ enum pm_coordinator_error pm_coordinator_priority_request(
                     backend_context, rec->endpoint, kprio
                 );
 
-                if (st != MICROS_SYSCALL_ABI_OK && st != MICROS_SYSCALL_ABI_STATE) {
+                if (st != SYSCALL_ABI_OK && st != SYSCALL_ABI_STATE) {
                     rec->nice_value = prev_nice;
                     return PM_COORDINATOR_ERROR_INVARIANT;
                 }
@@ -581,7 +581,7 @@ enum pm_coordinator_error pm_coordinator_affinity_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {
@@ -635,7 +635,7 @@ enum pm_coordinator_error pm_coordinator_affinity_request(
         if (st <= 0) {
             build_custom_reply(
                 PM_MESSAGE_AFFINITY,
-                st == MICROS_SYSCALL_ABI_ARGUMENT ? PM_RESULT_MALFORMED : PM_RESULT_STATE,
+                st == SYSCALL_ABI_ARGUMENT ? PM_RESULT_MALFORMED : PM_RESULT_STATE,
                 0, 0, 0, 0, &response->message
             );
             return PM_COORDINATOR_OK;
@@ -674,7 +674,7 @@ enum pm_coordinator_error pm_coordinator_affinity_request(
         if (st <= 0) {
             build_custom_reply(
                 PM_MESSAGE_AFFINITY,
-                st == MICROS_SYSCALL_ABI_ARGUMENT ? PM_RESULT_MALFORMED : PM_RESULT_STATE,
+                st == SYSCALL_ABI_ARGUMENT ? PM_RESULT_MALFORMED : PM_RESULT_STATE,
                 0, 0, 0, 0, &response->message
             );
             return PM_COORDINATOR_OK;
@@ -722,7 +722,7 @@ bool pm_core_dump_try_write(
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle process,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint32_t signo
 )
 {
@@ -739,13 +739,13 @@ bool pm_core_dump_try_write(
     uint64_t note_off;
     uint64_t stack_off = 0;
     uint32_t total_size;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     struct pm_coordinator_control_result vfs_res;
     bool written = false;
 
     if (
         coordinator == NULL || backend == NULL
-        || !micros_signal_default_generates_core(signo)
+        || !signal_default_generates_core(signo)
         || backend->trace_regs == NULL
         || backend->grant_create == NULL
         || backend->grant_revoke == NULL
@@ -764,7 +764,7 @@ bool pm_core_dump_try_write(
         ppid = table->records[rec->parent.slot].pid;
     }
     pm_common_zero_bytes(&regs, sizeof(regs));
-    if (backend->trace_regs(backend_context, endpoint, false, &regs) != MICROS_SYSCALL_ABI_OK) {
+    if (backend->trace_regs(backend_context, endpoint, false, &regs) != SYSCALL_ABI_OK) {
         return false;
     }
 
@@ -779,7 +779,7 @@ bool pm_core_dump_try_write(
         backend->trace_mem != NULL
         && cap > stack_off_cand
         && regs.sp >= MICROS_USER_VIRTUAL_BASE
-        && regs.sp < MICROS_USER_VIRTUAL_END
+        && regs.sp < USER_VIRTUAL_END
     ) {
         uint64_t max_stack = cap - stack_off_cand;
 
@@ -799,7 +799,7 @@ bool pm_core_dump_try_write(
             && backend->trace_mem(
                    backend_context, endpoint, PM_TRACE_MEM_READ, aligned_sp,
                    buf + stack_off_cand, (uint32_t)want
-               ) == MICROS_SYSCALL_ABI_OK) {
+               ) == SYSCALL_ABI_OK) {
             phnum = 2;
             stack_va = aligned_sp;
             stack_off = stack_off_cand;
@@ -879,9 +879,9 @@ bool pm_core_dump_try_write(
     if (
         backend->grant_create(
             backend_context, coordinator->bindings.vfs, (uintptr_t)buf,
-            total_size, MICROS_GRANT_PERMISSION_READ, &grant
-        ) == MICROS_SYSCALL_ABI_OK
-        && grant != MICROS_GRANT_NONE
+            total_size, GRANT_PERMISSION_READ, &grant
+        ) == SYSCALL_ABI_OK
+        && grant != GRANT_NONE
     ) {
         uint64_t args[5] = {
             (uint64_t)endpoint,

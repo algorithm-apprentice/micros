@@ -99,7 +99,7 @@ enum kernel_object_error scheduler_core_resolve_thread_mutable(
     if (objects == NULL || thread == NULL) {
         return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
-    error = micros_thread_resolve(objects, handle, &resolved);
+    error = thread_resolve(objects, handle, &resolved);
     if (error != KERNEL_OBJECT_OK) {
         return error;
     }
@@ -136,7 +136,7 @@ bool scheduler_core_thread_is_current(
     const struct micros_hart *hart;
 
     return (
-        micros_thread_resolve(objects, thread, &selected) == KERNEL_OBJECT_OK
+        thread_resolve(objects, thread, &selected) == KERNEL_OBJECT_OK
         && selected->scheduler_assigned
         && hart_resolve(objects, selected->scheduler_hart, &hart) == KERNEL_OBJECT_OK
         && scheduler_core_thread_handles_equal(hart->current_thread, thread)
@@ -148,7 +148,7 @@ bool scheduler_core_hart_has_assigned_thread(
     struct micros_hart_handle hart_handle
 )
 {
-    for (size_t index = 0U; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (size_t index = 0U; index < THREAD_CAPACITY; ++index) {
         const struct micros_thread *thread = &objects->threads[index];
 
         if (
@@ -169,7 +169,7 @@ bool scheduler_core_add_overflows(uint64_t left, uint64_t right)
 
 void scheduler_core_bitmap_clear(uint64_t *bitmap)
 {
-    for (size_t index = 0U; index < (MICROS_THREAD_CAPACITY + 63U) / 64U; ++index) {
+    for (size_t index = 0U; index < (THREAD_CAPACITY + 63U) / 64U; ++index) {
         bitmap[index] = 0U;
     }
 }
@@ -210,17 +210,17 @@ enum kernel_object_error scheduler_core_preflight_thread(
     if (error != KERNEL_OBJECT_OK) {
         return error;
     }
-    error = micros_thread_resolve(objects, handle, &thread);
+    error = thread_resolve(objects, handle, &thread);
     if (error != KERNEL_OBJECT_OK) {
         return error;
     }
     if (
-        micros_process_resolve(objects, thread->owner, &process) != KERNEL_OBJECT_OK
+        process_resolve(objects, thread->owner, &process) != KERNEL_OBJECT_OK
         || (thread->context_attached
             && !kernel_object_stack_range_is_valid(
                 thread->kernel_stack_bottom,
                 thread->kernel_stack_top,
-                MICROS_THREAD_KERNEL_STACK_SIZE
+                THREAD_KERNEL_STACK_SIZE
             ))
     ) {
         return KERNEL_OBJECT_ERROR_INVARIANT;
@@ -260,7 +260,7 @@ enum kernel_object_error scheduler_core_preflight_queue_endpoints(
 )
 {
     (void)objects;
-    if (hart == NULL || priority >= MICROS_SCHEDULER_PRIORITY_COUNT) {
+    if (hart == NULL || priority >= SCHEDULER_PRIORITY_COUNT) {
         return KERNEL_OBJECT_ERROR_INVARIANT;
     }
     if (
@@ -307,17 +307,17 @@ enum kernel_object_error scheduler_core_queue_dequeue(
     uint8_t priority;
     size_t steps = 0U;
 
-    if (objects == NULL || hart == NULL || thread_handle.slot >= MICROS_THREAD_CAPACITY) {
+    if (objects == NULL || hart == NULL || thread_handle.slot >= THREAD_CAPACITY) {
         return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
     thread = &objects->threads[thread_handle.slot];
     priority = thread->scheduler_priority;
-    if (priority >= MICROS_SCHEDULER_PRIORITY_COUNT || !thread->ready_linked) {
+    if (priority >= SCHEDULER_PRIORITY_COUNT || !thread->ready_linked) {
         return KERNEL_OBJECT_ERROR_INVARIANT;
     }
     cursor = hart->ready_head[priority];
     while (!scheduler_core_thread_handle_is_null(cursor)) {
-        if (++steps > MICROS_THREAD_CAPACITY || cursor.slot >= MICROS_THREAD_CAPACITY) {
+        if (++steps > THREAD_CAPACITY || cursor.slot >= THREAD_CAPACITY) {
             return KERNEL_OBJECT_ERROR_INVARIANT;
         }
         if (scheduler_core_thread_handles_equal(cursor, thread_handle)) {
@@ -352,7 +352,7 @@ enum kernel_object_error scheduler_core_queue_pick(
 )
 {
     (void)objects;
-    for (size_t priority = 0U; priority < MICROS_SCHEDULER_PRIORITY_COUNT; ++priority) {
+    for (size_t priority = 0U; priority < SCHEDULER_PRIORITY_COUNT; ++priority) {
         if (!scheduler_core_thread_handle_is_null(hart->ready_head[priority])) {
             *result = hart->ready_head[priority];
             return KERNEL_OBJECT_OK;
@@ -373,7 +373,7 @@ static bool other_hart_is_in_kernel(
             other != target_hart
             && other->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && __atomic_load_n(&other->accounting_owner, __ATOMIC_ACQUIRE)
-                == MICROS_SCHEDULER_ACCOUNTING_KERNEL
+                == SCHEDULER_ACCOUNTING_KERNEL
         ) {
             return true;
         }
@@ -388,7 +388,7 @@ enum kernel_object_error scheduler_core_preflight_tail_enqueue(
     uint8_t priority
 )
 {
-    if (priority >= MICROS_SCHEDULER_PRIORITY_COUNT) {
+    if (priority >= SCHEDULER_PRIORITY_COUNT) {
         return KERNEL_OBJECT_ERROR_INVARIANT;
     }
     if (!scheduler_core_thread_handle_is_null(hart->current_thread)) {
@@ -400,7 +400,7 @@ enum kernel_object_error scheduler_core_preflight_tail_enqueue(
             && current->runtime_flags == 0U
             && current->scheduler_preemptible
             && current->scheduler_priority > priority
-            && hart->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_THREAD
+            && hart->accounting_owner == SCHEDULER_ACCOUNTING_THREAD
             && !other_hart_is_in_kernel(objects, hart)
         ) {
             return KERNEL_OBJECT_ERROR_STATE;
@@ -428,7 +428,7 @@ void scheduler_core_queue_enqueue_tail_prevalidated(
             && current->scheduler_preemptible
             && current->scheduler_priority > thread->scheduler_priority
         ) {
-            if (hart->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_THREAD) {
+            if (hart->accounting_owner == SCHEDULER_ACCOUNTING_THREAD) {
                 hart->reschedule_pending = true;
             } else {
                 uint8_t priority = current->scheduler_priority;
@@ -444,7 +444,7 @@ void scheduler_core_queue_enqueue_tail_prevalidated(
                 if (hart->ready_count > 0U) {
                     --hart->ready_count;
                 }
-                current->runtime_flags |= MICROS_THREAD_RTS_PREEMPTED;
+                current->runtime_flags |= THREAD_RTS_PREEMPTED;
             }
         }
     }

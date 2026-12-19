@@ -16,8 +16,8 @@ enum vm_scratch_authority_status {
 };
 
 enum vm_handoff_error vm_handoff_runtime_prepare(
-    const struct micros_bootstrap_binding *binding,
-    const struct micros_bootstrap_manifest_entry *entry,
+    const struct bootstrap_binding *binding,
+    const struct bootstrap_manifest_entry *entry,
     const struct micros_bootstrap_image *image,
     const struct vm_snapshot_result *snapshot
 );
@@ -31,33 +31,33 @@ struct vm_handoff_state *
 vm_handoff_runtime_authoritative_state(void);
 
 enum vm_handoff_error vm_handoff_runtime_validate(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 );
 enum vm_handoff_error vm_handoff_runtime_validate_command(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 );
 
 bool vm_handoff_runtime_role_ready(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     uint32_t service_id,
     struct micros_process_handle process,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 );
 
 enum vm_scratch_authority_status
 vm_handoff_runtime_scratch_authority(
-    struct micros_user_address_space_vm_scratch_authority
+    struct user_address_space_vm_scratch_authority
         *authority
 );
 
 enum vm_scratch_authority_status
 vm_handoff_runtime_inspect_scratch_binding(
-    struct micros_user_address_space_vm_scratch_authority *binding);
+    struct user_address_space_vm_scratch_authority *binding);
 
 #endif

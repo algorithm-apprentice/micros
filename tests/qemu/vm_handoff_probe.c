@@ -135,7 +135,7 @@ static bool validate_configuration(void)
             micros_bootstrap_service_config.services[index].service_id
                 != index + 1
             || micros_bootstrap_service_config.services[index].endpoint
-                == MICROS_ENDPOINT_NONE
+                == ENDPOINT_NONE
         ) {
             return false;
         }
@@ -145,11 +145,11 @@ static bool validate_configuration(void)
 
 static bool send_ready(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     size_t index;
 
     clear_bytes(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     write_u32_le(
         &message.payload[0],
         MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -171,10 +171,10 @@ static bool send_ready(void)
         micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || message.source
             != micros_bootstrap_service_config.launcher_endpoint
-        || message.type != MICROS_BOOTSTRAP_MESSAGE_READY_ACK
+        || message.type != BOOTSTRAP_MESSAGE_READY_ACK
         || message.reply_token != 0
         || read_u32_le(&message.payload[0])
             != MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -198,8 +198,8 @@ static bool send_ready(void)
 
 void micros_service_main(void)
 {
-    struct micros_ipc_message message;
-    micros_grant_t grant;
+    struct ipc_message message;
+    grant_t grant;
     int vm_index;
     size_t index;
 
@@ -225,10 +225,10 @@ void micros_service_main(void)
             micros_bootstrap_service_config.services[vm_index].endpoint,
             (uintptr_t)transfer_buffer.bytes,
             sizeof(transfer_buffer.bytes),
-            MICROS_GRANT_PERMISSION_READ
-                | MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_READ
+                | GRANT_PERMISSION_WRITE,
             &grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         __builtin_trap();
     }
@@ -247,7 +247,7 @@ void micros_service_main(void)
         micros_runtime_call(
             micros_bootstrap_service_config.services[vm_index].endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || message.type != VM_HANDOFF_TEST_REPLY
         || message.source
             != micros_bootstrap_service_config.services[vm_index].endpoint
@@ -271,7 +271,7 @@ void micros_service_main(void)
     }
     if (
         micros_runtime_grant_revoke(grant)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
         __builtin_trap();
     }

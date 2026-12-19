@@ -30,9 +30,9 @@ static uint64_t rng_next(uint64_t *state)
     return x * UINT64_C(2685821657736338717);
 }
 
-static micros_endpoint_t make_endpoint(uint16_t slot, uint32_t generation)
+static endpoint_t make_endpoint(uint16_t slot, uint32_t generation)
 {
-    return (generation << MICROS_ENDPOINT_SLOT_BITS) | (uint32_t)slot;
+    return (generation << ENDPOINT_SLOT_BITS) | (uint32_t)slot;
 }
 
 static uint32_t read_u32(const uint8_t *bytes)
@@ -69,7 +69,7 @@ struct ref_entry {
     uint8_t key_length;
     uint32_t type;
     uint32_t flags;
-    micros_endpoint_t owner;
+    endpoint_t owner;
     uint64_t revision;
     uint64_t scalar_value;
     uint8_t value[DS_VALUE_SIZE_MAX];
@@ -90,7 +90,7 @@ struct ref_event {
     uint8_t key_length;
     uint32_t kind;
     uint32_t entry_type;
-    micros_endpoint_t owner;
+    endpoint_t owner;
     uint64_t revision;
 };
 
@@ -98,7 +98,7 @@ struct ref_subscriber {
     bool active;
     bool notified;
     bool overflow;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     struct ref_sub_pattern subs[DS_SUBSCRIPTIONS_PER_CLIENT];
     size_t sub_count;
     struct ref_event events[DS_SUBSCRIBER_EVENT_CAPACITY];
@@ -107,8 +107,8 @@ struct ref_subscriber {
 };
 
 struct ref_model {
-    micros_endpoint_t self_endpoint;
-    micros_endpoint_t controller_endpoint;
+    endpoint_t self_endpoint;
+    endpoint_t controller_endpoint;
     uint64_t next_revision;
     uint32_t next_sub_gen;
     struct ref_entry entries[DS_ENTRY_CAPACITY];
@@ -123,15 +123,15 @@ struct io_harness {
     bool fail_key_grant;
     bool fail_val_grant;
     bool reject_notify;
-    micros_endpoint_t notify_log[32];
+    endpoint_t notify_log[32];
     size_t notify_count;
 };
 
 static enum ds_io_result harness_copy(
     void *context,
     enum ds_copy_direction direction,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     uint8_t *local,
     size_t length
 )
@@ -168,7 +168,7 @@ static enum ds_io_result harness_copy(
 
 static enum ds_io_result harness_notify(
     void *context,
-    micros_endpoint_t target
+    endpoint_t target
 )
 {
     struct io_harness *h = context;
@@ -185,8 +185,8 @@ static enum ds_io_result harness_notify(
 static bool ref_visible(
     const struct ref_model *ref,
     uint32_t flags,
-    micros_endpoint_t owner,
-    micros_endpoint_t viewer
+    endpoint_t owner,
+    endpoint_t viewer
 )
 {
     return (flags & DS_FLAG_PUBLIC) != 0
@@ -217,7 +217,7 @@ static void ref_enqueue(
     uint8_t key_len,
     uint32_t kind,
     uint32_t entry_type,
-    micros_endpoint_t owner,
+    endpoint_t owner,
     uint64_t revision
 )
 {
@@ -259,9 +259,9 @@ static void ref_dispatch_change(
     uint8_t key_len,
     uint32_t old_type,
     uint32_t new_type,
-    micros_endpoint_t old_owner,
+    endpoint_t old_owner,
     bool was_public,
-    micros_endpoint_t new_owner,
+    endpoint_t new_owner,
     bool is_public,
     bool exists_now,
     uint32_t kind,
@@ -292,7 +292,7 @@ static void ref_dispatch_change(
         if (!matched) {
             continue;
         }
-        vis_before = old_owner != MICROS_ENDPOINT_NONE
+        vis_before = old_owner != ENDPOINT_NONE
             && ref_visible(
                 ref,
                 was_public ? DS_FLAG_PUBLIC : 0,
@@ -351,7 +351,7 @@ static struct ref_entry *ref_find_entry(
 
 static struct ref_subscriber *ref_find_sub(
     struct ref_model *ref,
-    micros_endpoint_t ep
+    endpoint_t ep
 )
 {
     size_t i;
@@ -365,9 +365,9 @@ static struct ref_subscriber *ref_find_sub(
 }
 
 static bool notify_sets_equal(
-    const micros_endpoint_t *a,
+    const endpoint_t *a,
     size_t an,
-    const micros_endpoint_t *b,
+    const endpoint_t *b,
     size_t bn
 )
 {
@@ -416,12 +416,12 @@ static const char *const PATTERN_POOL[MODEL_PATTERN_POOL] = {
 
 static bool compare_reply(
     uint32_t step,
-    const struct micros_ipc_message *got,
+    const struct ipc_message *got,
     enum ds_result expected_result,
     uint32_t expected_aux0,
     uint32_t expected_aux1,
     uint32_t expected_aux2,
-    micros_endpoint_t expected_owner,
+    endpoint_t expected_owner,
     uint32_t expected_aux3,
     uint64_t expected_rev,
     uint64_t expected_scalar,
@@ -465,9 +465,9 @@ static bool compare_reply(
 int main(void)
 {
     uint64_t rng = MODEL_SEED;
-    micros_endpoint_t peers[MODEL_PEER_POOL];
-    micros_endpoint_t ds_ep = make_endpoint(6, 1);
-    micros_endpoint_t ctrl = make_endpoint(2, 1);
+    endpoint_t peers[MODEL_PEER_POOL];
+    endpoint_t ds_ep = make_endpoint(6, 1);
+    endpoint_t ctrl = make_endpoint(2, 1);
     uint32_t step;
 
     peers[0] = ctrl;
@@ -490,12 +490,12 @@ int main(void)
     for (step = 0; step < MODEL_STEPS; ++step) {
         uint64_t r = rng_next(&rng);
         uint32_t op = (uint32_t)(r % 7);
-        micros_endpoint_t caller = peers[(r >> 8) % MODEL_PEER_POOL];
+        endpoint_t caller = peers[(r >> 8) % MODEL_PEER_POOL];
         struct io_harness sut_io;
         struct io_harness ref_io;
         struct micros_ds_io ds_io = {&sut_io, harness_copy, harness_notify};
-        struct micros_ipc_message req;
-        struct micros_ipc_message reply;
+        struct ipc_message req;
+        struct ipc_message reply;
 
         memset(&sut_io, 0, sizeof(sut_io));
         memset(&ref_io, 0, sizeof(ref_io));
@@ -514,16 +514,16 @@ int main(void)
             uint8_t klen = (uint8_t)strlen(key);
             uint32_t etype = (uint32_t)(((r >> 40) % 4) + 1);
             uint32_t flags = (uint32_t)((r >> 44) & DS_PUBLISH_FLAG_MASK);
-            micros_endpoint_t target = (flags & DS_FLAG_REPLACE_OWNER)
+            endpoint_t target = (flags & DS_FLAG_REPLACE_OWNER)
                 ? peers[(r >> 48) % MODEL_PEER_POOL]
-                : MICROS_ENDPOINT_NONE;
+                : ENDPOINT_NONE;
             uint64_t scalar = 0;
             uint32_t vlen = 0;
             struct ref_entry *re;
             enum ds_result exp_res = DS_RESULT_OK;
             uint32_t exp_a0 = 0;
             uint32_t exp_a1 = 0;
-            micros_endpoint_t exp_owner = 0;
+            endpoint_t exp_owner = 0;
             uint64_t exp_rev = 0;
 
             memcpy(sut_io.key_buf, key, klen);
@@ -544,7 +544,7 @@ int main(void)
             write_u32(&req.payload[8], flags);
             write_u32(&req.payload[12], 1);
             write_u32(&req.payload[16], klen);
-            write_u32(&req.payload[20], etype == DS_TYPE_MEM ? 2 : MICROS_GRANT_NONE);
+            write_u32(&req.payload[20], etype == DS_TYPE_MEM ? 2 : GRANT_NONE);
             write_u32(&req.payload[24], vlen);
             write_u32(&req.payload[28], target);
             write_u64(&req.payload[32], scalar);
@@ -559,7 +559,7 @@ int main(void)
             } else if (ref_io.fail_key_grant) {
                 exp_res = DS_RESULT_GRANT;
             } else {
-                micros_endpoint_t new_owner =
+                endpoint_t new_owner =
                     (flags & DS_FLAG_REPLACE_OWNER) ? target : caller;
 
                 re = ref_find_entry(&ref, key, klen);
@@ -587,7 +587,7 @@ int main(void)
                 }
                 if (exp_res == DS_RESULT_OK) {
                     bool existed = re->active;
-                    micros_endpoint_t old_owner = existed ? re->owner : MICROS_ENDPOINT_NONE;
+                    endpoint_t old_owner = existed ? re->owner : ENDPOINT_NONE;
                     uint32_t old_type = existed ? re->type : DS_TYPE_NONE;
                     bool was_pub = existed && (re->flags & DS_FLAG_PUBLIC) != 0;
                     uint32_t kind = !existed
@@ -645,7 +645,7 @@ int main(void)
             struct ref_entry *re;
             enum ds_result exp_res = DS_RESULT_OK;
             uint32_t exp_a0 = 0, exp_a1 = 0, exp_a2 = 0;
-            micros_endpoint_t exp_owner = 0;
+            endpoint_t exp_owner = 0;
             uint64_t exp_rev = 0, exp_scalar = 0;
 
             memcpy(sut_io.key_buf, key, klen);
@@ -653,7 +653,7 @@ int main(void)
             write_u32(&req.payload[0], DS_PROTOCOL_VERSION);
             write_u32(&req.payload[8], 1);
             write_u32(&req.payload[12], klen);
-            write_u32(&req.payload[16], vcap != 0 ? 2 : MICROS_GRANT_NONE);
+            write_u32(&req.payload[16], vcap != 0 ? 2 : GRANT_NONE);
             write_u32(&req.payload[20], vcap);
 
             if (ds_handle_message(&sut, &ds_io, &req, &reply) != DS_MODEL_OK) {
@@ -735,7 +735,7 @@ int main(void)
                 } else if (!(flags & DS_FLAG_REPLACE_OWNER) && re->owner != caller) {
                     exp_res = DS_RESULT_ACCESS;
                 } else {
-                    micros_endpoint_t old_owner = re->owner;
+                    endpoint_t old_owner = re->owner;
                     bool was_pub = (re->flags & DS_FLAG_PUBLIC) != 0;
                     uint32_t etype = re->type;
 
@@ -750,7 +750,7 @@ int main(void)
                         DS_TYPE_NONE,
                         old_owner,
                         was_pub,
-                        MICROS_ENDPOINT_NONE,
+                        ENDPOINT_NONE,
                         false,
                         false,
                         DS_EVENT_UNPUBLISHED,
@@ -1088,7 +1088,7 @@ int main(void)
             }
         } else {
             /* PURGE_OWNER */
-            micros_endpoint_t target = peers[(r >> 32) % MODEL_PEER_POOL];
+            endpoint_t target = peers[(r >> 32) % MODEL_PEER_POOL];
             enum ds_result exp_res = DS_RESULT_OK;
             uint32_t removed_entries = 0;
             uint32_t removed_subs = 0;
@@ -1134,7 +1134,7 @@ int main(void)
                             DS_TYPE_NONE,
                             target,
                             was_pub,
-                            MICROS_ENDPOINT_NONE,
+                            ENDPOINT_NONE,
                             false,
                             false,
                             DS_EVENT_UNPUBLISHED,

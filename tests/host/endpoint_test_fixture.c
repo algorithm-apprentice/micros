@@ -98,11 +98,11 @@ bool endpoint_test_setup_lifecycle_fixture(struct endpoint_test_fixture *fixture
         0
     );
     if (
-        micros_endpoint_registry_initialize(
+        endpoint_registry_initialize(
             &fixture->registry,
             profiles,
             2
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || kernel_objects_initialize(&fixture->objects, 2, 1)
             != KERNEL_OBJECT_OK
         || hart_register(&fixture->objects, 0, &fixture->hart)
@@ -120,9 +120,9 @@ bool endpoint_test_setup_lifecycle_fixture(struct endpoint_test_fixture *fixture
     }
     for (index = 0; index < 2; ++index) {
         if (
-            micros_process_create(&fixture->objects, &fixture->processes[index])
+            process_create(&fixture->objects, &fixture->processes[index])
                 != KERNEL_OBJECT_OK
-            || micros_thread_create(
+            || thread_create(
                 &fixture->objects,
                 fixture->processes[index],
                 &fixture->threads[index]

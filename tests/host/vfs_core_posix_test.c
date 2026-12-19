@@ -24,7 +24,7 @@ static bool dispatch(
 }
 
 static bool fd_call(
-    struct vfs_core_test_context *context, micros_endpoint_t endpoint,
+    struct vfs_core_test_context *context, endpoint_t endpoint,
     uint32_t type, uint32_t fd, enum micros_vfs_result result
 )
 {
@@ -126,7 +126,7 @@ static bool shared_offset_and_flags(struct vfs_core_test_context *context)
     request.descriptor = writable;
     request.count = 1;
     request.grant = vfs_test_fixture_add_application_grant(&context->fixture, context->application_endpoint,
-        MICROS_GRANT_PERMISSION_READ, &byte, sizeof(byte));
+        GRANT_PERMISSION_READ, &byte, sizeof(byte));
     size_t backend_calls = context->fixture.ramfs_calls;
     CHECK(dispatch(context, &request, &action) && action.result == VFS_RESULT_RANGE
           && context->fixture.ramfs_calls == backend_calls);
@@ -143,7 +143,7 @@ static bool shared_offset_and_flags(struct vfs_core_test_context *context)
     request.descriptor = writable;
     request.count = sizeof(excess);
     request.grant = vfs_test_fixture_add_application_grant(&context->fixture, context->application_endpoint,
-        MICROS_GRANT_PERMISSION_READ, excess, sizeof(excess));
+        GRANT_PERMISSION_READ, excess, sizeof(excess));
     context->fixture.force_backend_grant_capacity = true;
     CHECK(dispatch(context, &request, &action) && action.result == VFS_RESULT_NO_SPACE);
     context->fixture.force_backend_grant_capacity = false;
@@ -195,11 +195,11 @@ static bool shared_offset_and_flags(struct vfs_core_test_context *context)
     return true;
 }
 
-static const micros_endpoint_t first_writer = UINT32_C(0x2008);
-static const micros_endpoint_t second_writer = UINT32_C(0x2009);
+static const endpoint_t first_writer = UINT32_C(0x2008);
+static const endpoint_t second_writer = UINT32_C(0x2009);
 
 static bool share_end(
-    struct vfs_core_test_context *context, uint32_t fd, micros_endpoint_t endpoint
+    struct vfs_core_test_context *context, uint32_t fd, endpoint_t endpoint
 )
 {
     enum vfs_trusted_result result;
@@ -212,7 +212,7 @@ static bool share_end(
 }
 
 static struct vfs_request transfer(
-    struct vfs_core_test_context *context, micros_endpoint_t endpoint, uint32_t fd,
+    struct vfs_core_test_context *context, endpoint_t endpoint, uint32_t fd,
     uint64_t token, const uint8_t *data, uint32_t count
 )
 {
@@ -224,11 +224,11 @@ static struct vfs_request transfer(
     request.reply_token = token;
     request.count = count;
     request.grant = vfs_test_fixture_add_application_grant(&context->fixture, endpoint,
-        data == NULL ? MICROS_GRANT_PERMISSION_WRITE : MICROS_GRANT_PERMISSION_READ, data, count);
+        data == NULL ? GRANT_PERMISSION_WRITE : GRANT_PERMISSION_READ, data, count);
     return request;
 }
 
-static bool exit_process(struct vfs_core_test_context *context, micros_endpoint_t endpoint)
+static bool exit_process(struct vfs_core_test_context *context, endpoint_t endpoint)
 {
     struct vfs_control_request request = vfs_core_test_exit_request(context, endpoint);
     struct vfs_control_result_action action;
@@ -248,7 +248,7 @@ static bool write_fifo_and_last_reader(struct vfs_core_test_context *context)
     uint32_t wr;
 
     CHECK(vfs_core_test_initialize_full(context));
-    micros_endpoint_t owner = context->application_endpoint;
+    endpoint_t owner = context->application_endpoint;
     request = vfs_core_test_request(context, VFS_MESSAGE_PIPE);
     request.argument = VFS_FD_CLOEXEC;
     CHECK(dispatch(context, &request, &action) && action.active
@@ -316,7 +316,7 @@ static bool exit_unlinks_waiter(struct vfs_core_test_context *context, bool owns
     enum vfs_trusted_result trusted;
 
     CHECK(vfs_core_test_initialize_full(context));
-    micros_endpoint_t owner = context->application_endpoint;
+    endpoint_t owner = context->application_endpoint;
     request = vfs_core_test_request(context, VFS_MESSAGE_PIPE);
     CHECK(dispatch(context, &request, &action) && action.result == VFS_RESULT_OK);
     uint32_t rd = action.descriptor;
@@ -352,7 +352,7 @@ static bool deferred_read_and_eof(struct vfs_core_test_context *context)
     const uint8_t byte = 'q';
 
     CHECK(vfs_core_test_initialize_full(context));
-    micros_endpoint_t owner = context->application_endpoint;
+    endpoint_t owner = context->application_endpoint;
     request = vfs_core_test_request(context, VFS_MESSAGE_PIPE);
     CHECK(dispatch(context, &request, &action) && action.result == VFS_RESULT_OK);
     uint32_t rd = action.descriptor;
@@ -364,7 +364,7 @@ static bool deferred_read_and_eof(struct vfs_core_test_context *context)
     CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, request.grant));
     request = transfer(context, second_writer, rd, 2, NULL, 1);
     CHECK(dispatch(context, &request, &action) && !action.active);
-    micros_grant_t read_grant = request.grant;
+    grant_t read_grant = request.grant;
     request = transfer(context, owner, wr, 3, &byte, 1);
     CHECK(dispatch(context, &request, &action) && action.active && action.transferred_count == 1
           && context->fixture.async_reply_count == 2
@@ -396,7 +396,7 @@ static bool pipe_progress_while_console_waits(struct vfs_core_test_context *cont
     const uint8_t byte = 't';
 
     CHECK(vfs_core_test_initialize_full(context));
-    micros_endpoint_t owner = context->application_endpoint;
+    endpoint_t owner = context->application_endpoint;
     request = vfs_core_test_request(context, VFS_MESSAGE_PIPE);
     CHECK(dispatch(context, &request, &action) && action.result == VFS_RESULT_OK);
     uint32_t rd = action.descriptor;
@@ -458,7 +458,7 @@ static bool pipe_queue_checks_selected_links(struct vfs_core_test_context *conte
     const uint8_t byte = 'v';
 
     CHECK(vfs_core_test_initialize_full(context));
-    micros_endpoint_t owner = context->application_endpoint;
+    endpoint_t owner = context->application_endpoint;
     request = vfs_core_test_request(context, VFS_MESSAGE_PIPE);
     CHECK(dispatch(context, &request, &action) && action.result == VFS_RESULT_OK);
     uint32_t rd = action.descriptor;
@@ -495,7 +495,7 @@ static bool pipe_queue_checks_selected_links(struct vfs_core_test_context *conte
 }
 
 static struct vfs_request path_request(
-    struct vfs_core_test_context *context, micros_endpoint_t endpoint, uint32_t type,
+    struct vfs_core_test_context *context, endpoint_t endpoint, uint32_t type,
     uint64_t token, const char *path
 )
 {
@@ -506,14 +506,14 @@ static struct vfs_request path_request(
     request.reply_token = token;
     request.path_length = (uint32_t)length;
     request.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, endpoint, MICROS_GRANT_PERMISSION_READ,
+        &context->fixture, endpoint, GRANT_PERMISSION_READ,
         (const uint8_t *)path, length
     );
     return request;
 }
 
 static struct vfs_request two_path_request(
-    struct vfs_core_test_context *context, micros_endpoint_t endpoint, uint32_t type,
+    struct vfs_core_test_context *context, endpoint_t endpoint, uint32_t type,
     uint64_t token, const char *old_path, const char *new_path
 )
 {
@@ -529,7 +529,7 @@ static struct vfs_request two_path_request(
     request.path_length = (uint32_t)old_len;
     request.count = (uint32_t)new_len;
     request.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, endpoint, MICROS_GRANT_PERMISSION_READ,
+        &context->fixture, endpoint, GRANT_PERMISSION_READ,
         packed, old_len + new_len
     );
     return request;
@@ -547,7 +547,7 @@ static bool flags_truncate_mutations_and_fsync(struct vfs_core_test_context *con
     const uint8_t one = 'Z';
 
     CHECK(vfs_core_test_initialize_full(context));
-    micros_endpoint_t owner = context->application_endpoint;
+    endpoint_t owner = context->application_endpoint;
 
     /* 1. O_CREAT | O_APPEND + F_GETFL/F_SETFL toggling O_APPEND and O_NONBLOCK. */
     req = path_request(context, owner, VFS_MESSAGE_OPEN, 100, "/log");
@@ -687,7 +687,7 @@ static bool named_fifo_rendezvous_and_lifecycle(struct vfs_core_test_context *co
     const uint8_t msg[] = "fifo-ok";
 
     CHECK(vfs_core_test_initialize_full(context));
-    micros_endpoint_t p1 = context->application_endpoint;
+    endpoint_t p1 = context->application_endpoint;
     CHECK(vfs_attach_console(&context->state, first_writer, 0, &trusted) == VFS_CORE_OK
           && trusted == VFS_TRUSTED_OK);
     CHECK(vfs_attach_console(&context->state, second_writer, 0, &trusted) == VFS_CORE_OK
@@ -816,7 +816,7 @@ static bool fake_notify_pm(void *context, uint64_t events)
     return fake_notify_pm_result;
 }
 
-static bool fake_file_pending_true(void *context, micros_endpoint_t application)
+static bool fake_file_pending_true(void *context, endpoint_t application)
 {
     (void)context;
     (void)application;
@@ -830,13 +830,13 @@ static bool fifo_session_reset_and_edge_cases(struct vfs_core_test_context *cont
     enum vfs_trusted_result trusted;
 
     CHECK(vfs_core_test_initialize_full(context));
-    micros_endpoint_t p1 = context->application_endpoint;
+    endpoint_t p1 = context->application_endpoint;
 
     /* Finding 4: closing all active FIFO ends while a new opener is parked clears stale bytes. */
     {
-        const micros_endpoint_t w2 = p1 + 0x10U;
-        const micros_endpoint_t w3 = p1 + 0x20U;
-        const micros_endpoint_t r4 = p1 + 0x30U;
+        const endpoint_t w2 = p1 + 0x10U;
+        const endpoint_t w3 = p1 + 0x20U;
+        const endpoint_t r4 = p1 + 0x30U;
         uint32_t fd_r1;
         uint32_t fd_w2;
         uint32_t fd_w3;
@@ -1014,7 +1014,7 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
     struct vfs_request req;
     struct vfs_result_action act;
     struct vfs_control_result_action ctrl_act;
-    micros_endpoint_t p1;
+    endpoint_t p1;
 
     CHECK(vfs_core_test_initialize_full(context));
     p1 = context->application_endpoint;
@@ -1252,7 +1252,7 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
         req.source = p1;
         req.reply_token = 270;
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+            &context->fixture, p1, GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE,
             sv_buf, sizeof(sv_buf)
         );
         req.path_length = 2;
@@ -1271,7 +1271,7 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
         memcpy(sv_buf, "/missing_sv", 12);
         req.reply_token = 271;
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+            &context->fixture, p1, GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE,
             sv_buf, sizeof(sv_buf)
         );
         req.path_length = 12;
@@ -1287,7 +1287,7 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
         req.reply_token = 272;
         req.descriptor = 0;
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, sv_buf, sizeof(sv_buf)
+            &context->fixture, p1, GRANT_PERMISSION_WRITE, sv_buf, sizeof(sv_buf)
         );
         req.count = sizeof(struct vfs_statvfs);
         CHECK(dispatch(context, &req, &act)
@@ -1313,7 +1313,7 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
             req.reply_token = 273 + di;
             req.grant = vfs_test_fixture_add_application_grant(
                 &context->fixture, p1,
-                MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+                GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE,
                 sv_buf, sizeof(sv_buf)
             );
             req.path_length = (uint32_t)plen;
@@ -1335,7 +1335,7 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
         req.reply_token = 276;
         req.grant = vfs_test_fixture_add_application_grant(
             &context->fixture, p1,
-            MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE,
             sv_buf, sizeof(sv_buf)
         );
         req.path_length = 11;
@@ -1350,7 +1350,7 @@ static bool console_interrupt_and_file_pending_test(struct vfs_core_test_context
 
 static bool sync_cred_ids(
     struct vfs_core_test_context *context,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint32_t ruid,
     uint32_t euid,
     uint32_t rgid,
@@ -1375,7 +1375,7 @@ static bool sync_cred_ids(
 
 static bool sync_cred_groups(
     struct vfs_core_test_context *context,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint8_t ngroups,
     uint32_t g0,
     uint32_t g1
@@ -1402,7 +1402,7 @@ static bool credentials_and_permissions_test(struct vfs_core_test_context *conte
 {
     struct vfs_request req;
     struct vfs_result_action act;
-    micros_endpoint_t p1;
+    endpoint_t p1;
     uint32_t fd;
 
     CHECK(vfs_core_test_initialize_full(context));
@@ -1696,13 +1696,13 @@ static bool pty_pair_lifecycle(struct vfs_core_test_context *context)
     struct vfs_result_action action;
     uint32_t master;
     uint32_t slave;
-    micros_endpoint_t peer = UINT32_C(0x0001100b);
+    endpoint_t peer = UINT32_C(0x0001100b);
 
     CHECK(pty_open_pair(context, &master, &slave));
     CHECK(share_end(context, slave, peer));
     struct vfs_request request = transfer(context, peer, slave, 706, NULL, 8);
     CHECK(dispatch(context, &request, &action) && !action.active);
-    micros_grant_t waiting = request.grant;
+    grant_t waiting = request.grant;
     request = transfer(context, context->application_endpoint, master, 707, (const uint8_t *)"p\r", 2);
     CHECK(dispatch(context, &request, &action) && action.result == VFS_RESULT_OK
           && action.transferred_count == 2 && context->fixture.async_reply_count == 1
@@ -1733,7 +1733,7 @@ static bool pty_overlong_line_delimiter(struct vfs_core_test_context *context)
     CHECK(share_end(context, slave, first_writer));
     request = transfer(context, first_writer, slave, 710, NULL, sizeof(long_line));
     CHECK(dispatch(context, &request, &action) && !action.active);
-    micros_grant_t read_grant = request.grant;
+    grant_t read_grant = request.grant;
 
     memset(long_line, 'x', sizeof(long_line) - 1);
     long_line[sizeof(long_line) - 1] = '\n';
@@ -1994,7 +1994,7 @@ static bool pty_manager_drain_and_flush(struct vfs_core_test_context *context)
     uint32_t slave;
 
     CHECK(pty_open_pair(context, &master, &slave));
-    const micros_endpoint_t endpoint = context->application_endpoint;
+    const endpoint_t endpoint = context->application_endpoint;
     tty_termios_init_default(&settings);
     settings.c_iflag = settings.c_oflag = settings.c_lflag = 0;
     struct vfs_request attributes = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
@@ -2002,7 +2002,7 @@ static bool pty_manager_drain_and_flush(struct vfs_core_test_context *context)
     attributes.descriptor = slave;
     attributes.count = sizeof(settings);
     attributes.grant = vfs_test_fixture_add_application_grant(&context->fixture, endpoint,
-        MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&settings, sizeof(settings));
+        GRANT_PERMISSION_READ, (const uint8_t *)&settings, sizeof(settings));
     CHECK(dispatch(context, &attributes, &action) && action.result == VFS_RESULT_OK);
     struct vfs_request request = transfer(context, endpoint, master, 733, (const uint8_t *)"s", 1);
     CHECK(dispatch(context, &request, &action) && action.result == VFS_RESULT_OK);
@@ -2051,7 +2051,7 @@ static bool pty_session_lifetime(struct vfs_core_test_context *context, bool clo
     const uint32_t rw = VFS_OPEN_READ | VFS_OPEN_WRITE;
 
     CHECK(pty_open_pair(context, &master, &slave));
-    const micros_endpoint_t owner = context->application_endpoint;
+    const endpoint_t owner = context->application_endpoint;
     struct vfs_control_request control = {
         .source = context->fixture.pm_endpoint, .version = VFS_PROTOCOL_VERSION,
         .child_endpoint = owner, .reply_token = 739, .command = VFS_CONTROL_SYNC_JOB_STATE,
@@ -2154,7 +2154,7 @@ static bool pty_signal_target_and_flush(struct vfs_core_test_context *context, b
     uint32_t slave;
 
     CHECK(pty_open_pair(context, &master, &slave));
-    const micros_endpoint_t owner = context->application_endpoint;
+    const endpoint_t owner = context->application_endpoint;
     struct vfs_control_request control = {
         .source = context->fixture.pm_endpoint, .version = VFS_PROTOCOL_VERSION,
         .child_endpoint = owner, .reply_token = 741, .command = VFS_CONTROL_SYNC_JOB_STATE,
@@ -2179,7 +2179,7 @@ static bool pty_signal_target_and_flush(struct vfs_core_test_context *context, b
         attributes.descriptor = slave;
         attributes.count = sizeof(settings);
         attributes.grant = vfs_test_fixture_add_application_grant(&context->fixture, owner,
-            MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&settings, sizeof(settings));
+            GRANT_PERMISSION_READ, (const uint8_t *)&settings, sizeof(settings));
         CHECK(dispatch(context, &attributes, &action) && action.result == VFS_RESULT_OK);
     }
     recorded_pm_notifications = 0;
@@ -2211,7 +2211,7 @@ static bool pty_signal_target_and_flush(struct vfs_core_test_context *context, b
         attributes.descriptor = slave;
         attributes.count = sizeof(settings);
         attributes.grant = vfs_test_fixture_add_application_grant(&context->fixture, owner,
-            MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&settings, sizeof(settings));
+            GRANT_PERMISSION_READ, (const uint8_t *)&settings, sizeof(settings));
         CHECK(dispatch(context, &attributes, &action) && action.result == VFS_RESULT_OK
               && context->fixture.async_reply_count == 1 && context->fixture.async_replies[0].reply_token == 743
               && context->fixture.async_replies[0].result == VFS_RESULT_OK
@@ -2263,7 +2263,7 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
     uint32_t slave;
 
     CHECK(pty_open_pair(context, &master, &slave));
-    const micros_endpoint_t owner = context->application_endpoint;
+    const endpoint_t owner = context->application_endpoint;
 
     /* Put owner in sid=50, pgid=50 and attach PTY as its controlling terminal. */
     struct vfs_control_request ctrl = {
@@ -2289,7 +2289,7 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
     req.descriptor = master;
     req.count = sizeof(ws);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&ws, sizeof(ws));
+        &context->fixture, owner, GRANT_PERMISSION_READ, (const uint8_t *)&ws, sizeof(ws));
     CHECK(dispatch(context, &req, &action) && action.result == VFS_RESULT_OK
           && recorded_pm_notifications == VFS_PM_EVENT_PTY);
     struct vfs_control_request pop_pty = {
@@ -2314,7 +2314,7 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
     req.descriptor = slave;
     req.count = sizeof(attrs);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+        &context->fixture, owner, GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
     CHECK(dispatch(context, &req, &action) && action.result == VFS_RESULT_OK);
 
     req = transfer(context, owner, slave, 812, (const uint8_t *)"ok", 2);
@@ -2360,7 +2360,7 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
     req.descriptor = slave;
     req.count = sizeof(attrs);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, owner, MICROS_GRANT_PERMISSION_WRITE, NULL, sizeof(attrs));
+        &context->fixture, owner, GRANT_PERMISSION_WRITE, NULL, sizeof(attrs));
     CHECK(dispatch(context, &req, &action) && action.result == VFS_RESULT_OK);
 
     /* Background PTY slave READ parks as BG_TTIN (PTY flag set, TTOU clear); REPLY_ALLOW rejected. */
@@ -2465,7 +2465,7 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
     req.descriptor = 1;
     req.count = sizeof(ws);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&ws, sizeof(ws));
+        &context->fixture, owner, GRANT_PERMISSION_READ, (const uint8_t *)&ws, sizeof(ws));
     CHECK(dispatch(context, &req, &action) && action.result == VFS_RESULT_OK
           && recorded_pm_notifications == VFS_PM_EVENT_SIGWINCH);
     recorded_pm_notifications = 0;
@@ -2478,7 +2478,7 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
     req.descriptor = 1;
     req.count = sizeof(attrs);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+        &context->fixture, owner, GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
     CHECK(dispatch(context, &req, &action) && action.result == VFS_RESULT_OK
           && context->state.console_tostop);
     ctrl.semantic_pid = 9;
@@ -2546,7 +2546,7 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
         req.command = VFS_TTY_IOCTL_PTSNAME;
         req.count = 16;
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, owner, MICROS_GRANT_PERMISSION_WRITE, NULL, 16);
+            &context->fixture, owner, GRANT_PERMISSION_WRITE, NULL, 16);
         CHECK(dispatch(context, &req, &action) && action.result == VFS_RESULT_MALFORMED);
         CHECK(fd_call(context, owner, VFS_MESSAGE_CLOSE, pr, VFS_RESULT_OK)
               && fd_call(context, owner, VFS_MESSAGE_CLOSE, pw, VFS_RESULT_OK));
@@ -2554,7 +2554,7 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
         /* (b) Background TCSETS with write-only grant -> immediate GRANT, no PM notification. */
         recorded_pm_notifications = 0;
         bad_grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, owner, MICROS_GRANT_PERMISSION_WRITE, NULL, sizeof(attrs));
+            &context->fixture, owner, GRANT_PERMISSION_WRITE, NULL, sizeof(attrs));
         req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
         req.descriptor = 1;
         req.command = VFS_TTY_IOCTL_TCSETS;
@@ -2622,7 +2622,7 @@ static bool pty_timed_reads_test(struct vfs_core_test_context *context)
     struct termios_wire attrs;
     uint32_t master;
     uint32_t slave;
-    const micros_endpoint_t owner = context->application_endpoint;
+    const endpoint_t owner = context->application_endpoint;
 
     CHECK(pty_open_pair(context, &master, &slave));
 
@@ -2637,7 +2637,7 @@ static bool pty_timed_reads_test(struct vfs_core_test_context *context)
     req.descriptor = slave;
     req.count = sizeof(attrs);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+        &context->fixture, owner, GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
     CHECK(dispatch(context, &req, &action) && action.result == VFS_RESULT_OK);
 
     context->fixture.tty_ticks = 500;
@@ -2678,7 +2678,7 @@ static bool pty_timed_reads_test(struct vfs_core_test_context *context)
     req.descriptor = slave;
     req.count = sizeof(attrs);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+        &context->fixture, owner, GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
     CHECK(dispatch(context, &req, &action) && action.result == VFS_RESULT_OK);
 
     CHECK(share_end(context, slave, first_writer));
@@ -2742,7 +2742,7 @@ static bool pty_timed_reads_test(struct vfs_core_test_context *context)
     req.descriptor = slave;
     req.count = sizeof(attrs);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+        &context->fixture, owner, GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
     CHECK(dispatch(context, &req, &action) && action.result == VFS_RESULT_OK);
     req = transfer(context, first_writer, slave, 915, NULL, 8);
     CHECK(dispatch(context, &req, &action) && !action.active);
@@ -2756,7 +2756,7 @@ static bool pty_timed_reads_test(struct vfs_core_test_context *context)
     req.descriptor = slave;
     req.count = sizeof(attrs);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+        &context->fixture, owner, GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
     CHECK(dispatch(context, &req, &action) && action.result == VFS_RESULT_OK
           && context->fixture.async_reply_count == 1
           && context->fixture.async_replies[0].reply_token == 915
@@ -2774,7 +2774,7 @@ static bool pty_timed_reads_test(struct vfs_core_test_context *context)
     req.descriptor = slave;
     req.count = sizeof(attrs);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+        &context->fixture, owner, GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
     CHECK(dispatch(context, &req, &action) && action.result == VFS_RESULT_OK);
     context->fixture.tty_ticks = 1000;
     req = transfer(context, owner, master, 917, (const uint8_t *)"x", 1);
@@ -2789,12 +2789,12 @@ static bool pty_timed_reads_test(struct vfs_core_test_context *context)
     req.descriptor = slave;
     req.count = sizeof(attrs);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+        &context->fixture, owner, GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
     CHECK(dispatch(context, &req, &action) && action.result == VFS_RESULT_OK);
     context->fixture.tty_ticks = 5000000;
     req = transfer(context, first_writer, slave, 919, NULL, 8);
     CHECK(dispatch(context, &req, &action) && !action.active);
-    micros_grant_t wake_grant = req.grant;
+    grant_t wake_grant = req.grant;
     attrs.c_cc[TERMIOS_VTIME] = 1;
     context->fixture.async_reply_count = 0;
     req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
@@ -2802,7 +2802,7 @@ static bool pty_timed_reads_test(struct vfs_core_test_context *context)
     req.descriptor = slave;
     req.count = sizeof(attrs);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, owner, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
+        &context->fixture, owner, GRANT_PERMISSION_READ, (const uint8_t *)&attrs, sizeof(attrs));
     CHECK(dispatch(context, &req, &action) && action.result == VFS_RESULT_OK
           && context->fixture.async_reply_count == 1
           && context->fixture.async_replies[0].reply_token == 919
@@ -2826,7 +2826,7 @@ static bool pty_timed_reads_test(struct vfs_core_test_context *context)
 
 static struct vfs_request readlink_request(
     struct vfs_core_test_context *context,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint64_t token,
     const char *path,
     uint32_t out_cap
@@ -2847,7 +2847,7 @@ static struct vfs_request readlink_request(
     req.count = out_cap;
     req.grant = vfs_test_fixture_add_application_grant(
         &context->fixture, ep,
-        MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE,
         buf, grant_size
     );
     return req;
@@ -2860,7 +2860,7 @@ static bool dispatch_and_revoke(
 {
     bool ok = dispatch(context, request, action);
 
-    if (request->grant != MICROS_GRANT_NONE && request->grant != 0) {
+    if (request->grant != GRANT_NONE && request->grant != 0) {
         ok = vfs_test_fixture_revoke_application_grant(&context->fixture, request->grant) && ok;
     }
     return ok;
@@ -2870,7 +2870,7 @@ static bool symlinks_test(struct vfs_core_test_context *context)
 {
     struct vfs_request req;
     struct vfs_result_action act;
-    const micros_endpoint_t p1 = context->application_endpoint;
+    const endpoint_t p1 = context->application_endpoint;
     uint32_t fd;
 
     CHECK(vfs_core_test_initialize_full(context));
@@ -3116,7 +3116,7 @@ static bool symlinks_test(struct vfs_core_test_context *context)
 }
 
 static struct vfs_request flock_request(
-    micros_endpoint_t ep, uint64_t token, uint32_t fd,
+    endpoint_t ep, uint64_t token, uint32_t fd,
     enum vfs_flock_command cmd, enum vfs_lock_type type,
     enum vfs_seek_whence whence, int64_t start, int64_t len
 )
@@ -3135,7 +3135,7 @@ static struct vfs_request flock_request(
 }
 
 static bool fork_test_process(
-    struct vfs_core_test_context *context, micros_endpoint_t parent, micros_endpoint_t child,
+    struct vfs_core_test_context *context, endpoint_t parent, endpoint_t child,
     uint64_t pid, uint64_t token
 )
 {
@@ -3160,9 +3160,9 @@ static bool advisory_record_locks_test(struct vfs_core_test_context *context)
 {
     struct vfs_request req;
     struct vfs_result_action act;
-    const micros_endpoint_t p1 = context->application_endpoint;
-    const micros_endpoint_t p2 = UINT32_C(0x0001100b);
-    const micros_endpoint_t p3 = UINT32_C(0x0001100c);
+    const endpoint_t p1 = context->application_endpoint;
+    const endpoint_t p2 = UINT32_C(0x0001100b);
+    const endpoint_t p3 = UINT32_C(0x0001100c);
     uint32_t fd_rw;
     uint32_t fd_ro;
     uint32_t fd_wo;
@@ -3170,7 +3170,7 @@ static bool advisory_record_locks_test(struct vfs_core_test_context *context)
 
     CHECK(vfs_core_test_initialize_full(context));
     context->state.processes[
-        p1 & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+        p1 & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)
     ].semantic_pid = UINT64_C(0x100000001);
 
     /* 1. Open mode checks, non-regular rejections, and range normalization (SEEK_CUR/END, negative l_len, overflow). */
@@ -3446,7 +3446,7 @@ static bool advisory_record_locks_randomized_model(struct vfs_core_test_context 
 {
     /* Bytes 0..31 represent offsets 0..31; byte 32 represents the [32..EOF] tail! */
     enum { MODEL_PROCS = 4, MODEL_BYTES = 32, MODEL_SLOTS = 33, MODEL_STEPS = 1200 };
-    const micros_endpoint_t eps[MODEL_PROCS] = {
+    const endpoint_t eps[MODEL_PROCS] = {
         context->application_endpoint,
         UINT32_C(0x0001100b),
         UINT32_C(0x0001100c),
@@ -3460,7 +3460,7 @@ static bool advisory_record_locks_randomized_model(struct vfs_core_test_context 
 
     CHECK(vfs_core_test_initialize_full(context));
     context->state.processes[
-        eps[0] & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+        eps[0] & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)
     ].semantic_pid = 1;
     req = path_request(context, eps[0], VFS_MESSAGE_OPEN, 1500, "/rmod");
     req.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE;
@@ -3569,7 +3569,7 @@ static bool advisory_record_locks_randomized_model(struct vfs_core_test_context 
 }
 
 static struct vfs_request poll_request(
-    micros_endpoint_t ep, uint64_t token, uint32_t want_in, uint32_t want_out,
+    endpoint_t ep, uint64_t token, uint32_t want_in, uint32_t want_out,
     uint32_t check_valid, uint32_t flags
 )
 {
@@ -3589,8 +3589,8 @@ static bool clofork_and_poll_test(struct vfs_core_test_context *context)
 {
     struct vfs_request req;
     struct vfs_result_action act;
-    const micros_endpoint_t p1 = context->application_endpoint;
-    const micros_endpoint_t p2 = UINT32_C(0x0001100b);
+    const endpoint_t p1 = context->application_endpoint;
+    const endpoint_t p2 = UINT32_C(0x0001100b);
     uint32_t fd_cf;
     uint32_t fd_keep;
     uint32_t fd_dup_cf;
@@ -3896,18 +3896,18 @@ static bool map_io_pins_and_pread_pwrite_test(struct vfs_core_test_context *cont
     struct vfs_result_action act;
     struct vfs_control_request ctrl;
     struct vfs_control_result_action cact;
-    micros_endpoint_t p1;
-    micros_endpoint_t p2;
+    endpoint_t p1;
+    endpoint_t p2;
     uint32_t rw_fd;
     uint32_t ro_fd;
     uint32_t pin_rw;
     uint32_t pin_ro;
     uint64_t ino;
-    micros_grant_t g;
+    grant_t g;
 
     CHECK(vfs_core_test_initialize_full(context));
     p1 = context->application_endpoint;
-    p2 = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 22U;
+    p2 = (UINT32_C(1) << ENDPOINT_SLOT_BITS) | 22U;
 
     /* Create /mapf with 8 bytes "ABCDEFGH". */
     req = vfs_core_test_path_request(
@@ -3921,7 +3921,7 @@ static bool map_io_pins_and_pread_pwrite_test(struct vfs_core_test_context *cont
 
     /* User-fd PREAD / PWRITE do NOT advance open_file->position (still 8)! */
     g = vfs_test_fixture_add_application_grant(
-        &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, NULL, 4
+        &context->fixture, p1, GRANT_PERMISSION_WRITE, NULL, 4
     );
     req = (struct vfs_request){
         .type = VFS_MESSAGE_MAP_IO, .version = VFS_PROTOCOL_VERSION,
@@ -3935,7 +3935,7 @@ static bool map_io_pins_and_pread_pwrite_test(struct vfs_core_test_context *cont
           && vfs_test_fixture_revoke_application_grant(&context->fixture, g));
 
     g = vfs_test_fixture_add_application_grant(
-        &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"xy", 2
+        &context->fixture, p1, GRANT_PERMISSION_READ, (const uint8_t *)"xy", 2
     );
     req = (struct vfs_request){
         .type = VFS_MESSAGE_MAP_IO, .version = VFS_PROTOCOL_VERSION,
@@ -3996,7 +3996,7 @@ static bool map_io_pins_and_pread_pwrite_test(struct vfs_core_test_context *cont
 
     /* Writing through read-only pin rejected with ACCESS. */
     g = vfs_test_fixture_add_application_grant(
-        &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"ZZZZ", 4
+        &context->fixture, p1, GRANT_PERMISSION_READ, (const uint8_t *)"ZZZZ", 4
     );
     req = (struct vfs_request){
         .type = VFS_MESSAGE_MAP_IO, .version = VFS_PROTOCOL_VERSION,
@@ -4008,7 +4008,7 @@ static bool map_io_pins_and_pread_pwrite_test(struct vfs_core_test_context *cont
 
     /* Writing 4 bytes at offset 6 with CLAMP_EOF on 8-byte file writes ONLY 2 bytes! */
     g = vfs_test_fixture_add_application_grant(
-        &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"9876", 4
+        &context->fixture, p1, GRANT_PERMISSION_READ, (const uint8_t *)"9876", 4
     );
     req = (struct vfs_request){
         .type = VFS_MESSAGE_MAP_IO, .version = VFS_PROTOCOL_VERSION,
@@ -4031,7 +4031,7 @@ static bool map_io_pins_and_pread_pwrite_test(struct vfs_core_test_context *cont
 
     /* Child reads back "AxyDEF98" through inherited pin_ro! */
     g = vfs_test_fixture_add_application_grant(
-        &context->fixture, p2, MICROS_GRANT_PERMISSION_WRITE, NULL, 8
+        &context->fixture, p2, GRANT_PERMISSION_WRITE, NULL, 8
     );
     req = (struct vfs_request){
         .type = VFS_MESSAGE_MAP_IO, .version = VFS_PROTOCOL_VERSION,
@@ -4072,8 +4072,8 @@ static bool map_io_pins_and_pread_pwrite_test(struct vfs_core_test_context *cont
 
 static bool write_core_control_test(struct vfs_core_test_context *context)
 {
-    micros_endpoint_t p1;
-    micros_endpoint_t pm;
+    endpoint_t p1;
+    endpoint_t pm;
     struct vfs_control_request ctrl = {0};
     struct vfs_control_result_action cact = {0};
     struct vfs_request req = {0};
@@ -4083,7 +4083,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
     };
     const uint8_t core_v2[8] = {0x7f, 'E', 'L', 'F', '_', 'V', '2', '!'};
     uint8_t readback[32] = {0};
-    micros_grant_t g;
+    grant_t g;
     uint32_t fd = 0;
 
     CHECK(vfs_core_test_initialize_full(context));
@@ -4098,7 +4098,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
 
     /* 1. WRITE_CORE creates ./core (0600 & ~umask) and writes exact bytes */
     g = vfs_test_fixture_add_application_grant(
-        &context->fixture, pm, MICROS_GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
+        &context->fixture, pm, GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
     );
     ctrl = (struct vfs_control_request){
         .version = VFS_PROTOCOL_VERSION,
@@ -4123,7 +4123,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
     req.descriptor = fd;
     req.count = sizeof(readback);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, readback, sizeof(readback)
+        &context->fixture, p1, GRANT_PERMISSION_WRITE, readback, sizeof(readback)
     );
     CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK
           && act.transferred_count == sizeof(core_v1)
@@ -4134,7 +4134,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
 
     /* 2. Overwriting existing regular ./core truncates cleanly to smaller size */
     g = vfs_test_fixture_add_application_grant(
-        &context->fixture, pm, MICROS_GRANT_PERMISSION_READ, core_v2, sizeof(core_v2)
+        &context->fixture, pm, GRANT_PERMISSION_READ, core_v2, sizeof(core_v2)
     );
     ctrl.reply_token = 5002;
     ctrl.request_grant = g;
@@ -4153,7 +4153,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
     req.descriptor = fd;
     req.count = sizeof(readback);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, readback, sizeof(readback)
+        &context->fixture, p1, GRANT_PERMISSION_WRITE, readback, sizeof(readback)
     );
     CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK
           && act.transferred_count == sizeof(core_v2)
@@ -4175,7 +4175,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
     req.descriptor = fd;
     req.count = 4;
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"SAFE", 4
+        &context->fixture, p1, GRANT_PERMISSION_READ, (const uint8_t *)"SAFE", 4
     );
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
     CHECK(fd_call(context, p1, VFS_MESSAGE_CLOSE, fd, VFS_RESULT_OK));
@@ -4183,7 +4183,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
 
     g = vfs_test_fixture_add_application_grant(
-        &context->fixture, pm, MICROS_GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
+        &context->fixture, pm, GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
     );
     ctrl.reply_token = 5004;
     ctrl.request_grant = g;
@@ -4203,7 +4203,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
     req.descriptor = fd;
     req.count = sizeof(readback);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, readback, sizeof(readback)
+        &context->fixture, p1, GRANT_PERMISSION_WRITE, readback, sizeof(readback)
     );
     CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK
           && act.transferred_count == 4
@@ -4218,7 +4218,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
     req = vfs_core_test_path_request(context, VFS_MESSAGE_MKDIR, "/coredir/core", 0, 0755);
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
     g = vfs_test_fixture_add_application_grant(
-        &context->fixture, pm, MICROS_GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
+        &context->fixture, pm, GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
     );
     ctrl.reply_token = 5005;
     ctrl.request_grant = g;
@@ -4243,7 +4243,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
     req.argument = 1000;
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
     g = vfs_test_fixture_add_application_grant(
-        &context->fixture, pm, MICROS_GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
+        &context->fixture, pm, GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
     );
     ctrl.reply_token = 5007;
     ctrl.request_grant = g;
@@ -4259,7 +4259,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
     req.count = 4;
     req.reply_token = 5008;
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, readback, sizeof(readback)
+        &context->fixture, p1, GRANT_PERMISSION_WRITE, readback, sizeof(readback)
     );
     CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK
           && act.transferred_count == 4
@@ -4280,7 +4280,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
     fd = act.descriptor;
     g = vfs_test_fixture_add_application_grant(
-        &context->fixture, pm, MICROS_GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
+        &context->fixture, pm, GRANT_PERMISSION_READ, core_v1, sizeof(core_v1)
     );
     ctrl.reply_token = 5010;
     ctrl.request_grant = g;
@@ -4297,7 +4297,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
     req.count = 4;
     req.reply_token = 5011;
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, readback, sizeof(readback)
+        &context->fixture, p1, GRANT_PERMISSION_WRITE, readback, sizeof(readback)
     );
     CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK
           && act.transferred_count == 4
@@ -4348,7 +4348,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
         req.descriptor = fd;
         req.count = sizeof(payload);
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, payload, sizeof(payload)
+            &context->fixture, p1, GRANT_PERMISSION_READ, payload, sizeof(payload)
         );
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_READ_ONLY
               && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
@@ -4363,7 +4363,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
         req.seek_offset = 0;
         req.count = sizeof(payload);
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, payload, sizeof(payload)
+            &context->fixture, p1, GRANT_PERMISSION_READ, payload, sizeof(payload)
         );
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_READ_ONLY
               && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
@@ -4388,7 +4388,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
         req.command = VFS_SOCKET_BIND;
         req.count = sizeof(w);
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&w, sizeof(w)
+            &context->fixture, p1, GRANT_PERMISSION_READ, (const uint8_t *)&w, sizeof(w)
         );
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_READ_ONLY
               && vfs_test_fixture_revoke_application_grant(&context->fixture, req.grant));
@@ -4418,7 +4418,7 @@ static bool write_core_control_test(struct vfs_core_test_context *context)
 
 static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context *context)
 {
-    micros_endpoint_t p1;
+    endpoint_t p1;
     struct vfs_request req;
     struct vfs_result_action act;
     uint32_t d1_fd = 0;
@@ -4491,7 +4491,7 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         req.path_length = 6;
         req.count = 4;
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, sym_pair, sizeof(sym_pair)
+            &context->fixture, p1, GRANT_PERMISSION_READ, sym_pair, sizeof(sym_pair)
         );
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
 
@@ -4504,7 +4504,7 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         req.count = 32;
         req.grant = vfs_test_fixture_add_application_grant(
             &context->fixture, p1,
-            MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(buf)
+            GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE, buf, sizeof(buf)
         );
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK
               && act.transferred_count == 5
@@ -4548,7 +4548,7 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         req.path_length = 6;
         req.count = 11;
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, ren_pair, sizeof(ren_pair)
+            &context->fixture, p1, GRANT_PERMISSION_READ, ren_pair, sizeof(ren_pair)
         );
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
 
@@ -4594,7 +4594,7 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         req.dirfd = d1_fd;
         req.path_length = 6;
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, buf, sizeof(ut) + 6
+            &context->fixture, p1, GRANT_PERMISSION_READ, buf, sizeof(ut) + 6
         );
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
 
@@ -4608,7 +4608,7 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         req.count = sizeof(struct vfs_stat_info);
         req.grant = vfs_test_fixture_add_application_grant(
             &context->fixture, p1,
-            MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(buf)
+            GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE, buf, sizeof(buf)
         );
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
         memcpy(&info, vfs_test_fixture_application_bytes(&context->fixture, req.grant), sizeof(info));
@@ -4632,7 +4632,7 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         req.descriptor = file_fd;
         req.count = sizeof(struct vfs_stat_info);
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(info)
+            &context->fixture, p1, GRANT_PERMISSION_WRITE, buf, sizeof(info)
         );
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
         memcpy(&info, vfs_test_fixture_application_bytes(&context->fixture, req.grant), sizeof(info));
@@ -4682,7 +4682,7 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         req.descriptor = file_fd;
         req.count = sizeof(struct vfs_stat_info);
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(info)
+            &context->fixture, p1, GRANT_PERMISSION_WRITE, buf, sizeof(info)
         );
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
         memcpy(&info, vfs_test_fixture_application_bytes(&context->fixture, req.grant), sizeof(info));
@@ -4715,7 +4715,7 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         req.descriptor = file_fd;
         req.count = sizeof(struct vfs_stat_info);
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(info)
+            &context->fixture, p1, GRANT_PERMISSION_WRITE, buf, sizeof(info)
         );
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
         memcpy(&info, vfs_test_fixture_application_bytes(&context->fixture, req.grant), sizeof(info));
@@ -4833,7 +4833,7 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         req.descriptor = xdir_fd;
         req.count = VFS_DIRECTORY_RECORD_SIZE;
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf,
+            &context->fixture, p1, GRANT_PERMISSION_WRITE, buf,
             VFS_DIRECTORY_RECORD_SIZE
         );
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_ACCESS);
@@ -4872,7 +4872,7 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         req.descriptor = xfile_fd;
         req.count = 8;
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, 8
+            &context->fixture, p1, GRANT_PERMISSION_WRITE, buf, 8
         );
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_ACCESS);
 
@@ -4920,7 +4920,7 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
         req.descriptor = file_fd;
         req.count = sizeof(struct vfs_stat_info);
         req.grant = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(info)
+            &context->fixture, p1, GRANT_PERMISSION_WRITE, buf, sizeof(info)
         );
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
         memcpy(&info, vfs_test_fixture_application_bytes(&context->fixture, req.grant), sizeof(info));
@@ -4936,14 +4936,14 @@ static bool dirfd_at_utimens_fchdir_and_flags_test(struct vfs_core_test_context 
 
 static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context *context)
 {
-    micros_endpoint_t p1;
-    micros_endpoint_t p2;
+    endpoint_t p1;
+    endpoint_t p2;
     struct vfs_request req;
     struct vfs_result_action act;
 
     CHECK(vfs_core_test_initialize_full(context));
     p1 = context->application_endpoint;
-    p2 = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 23U;
+    p2 = (UINT32_C(1) << ENDPOINT_SLOT_BITS) | 23U;
 
     /* 1. OFD record locks: same-process two-open conflict, dup sharing, fork inheritance,
      *    l_pid == -1 on GETLK, interaction with process locks, and release-on-last-OFD-close wakeup. */
@@ -5028,7 +5028,7 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
         uint32_t recv_fd;
         struct vfs_socket_wire w;
         uint8_t page[VFS_SOCKET_WIRE_HEADER_SIZE + 8];
-        micros_grant_t g;
+        grant_t g;
 
         req = vfs_core_test_request(context, VFS_MESSAGE_SOCKET);
         req.source = p1;
@@ -5052,7 +5052,7 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
         memcpy(page, &w, sizeof(w));
         page[VFS_SOCKET_WIRE_HEADER_SIZE] = 'X';
         g = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, page, VFS_SOCKET_WIRE_HEADER_SIZE + 1U
+            &context->fixture, p1, GRANT_PERMISSION_READ, page, VFS_SOCKET_WIRE_HEADER_SIZE + 1U
         );
         req = vfs_core_test_request(context, VFS_MESSAGE_SOCKET);
         req.source = p1;
@@ -5065,7 +5065,7 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
 
         memset(page, 0, sizeof(page));
         g = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, page, VFS_SOCKET_WIRE_HEADER_SIZE + 4U
+            &context->fixture, p1, GRANT_PERMISSION_WRITE, page, VFS_SOCKET_WIRE_HEADER_SIZE + 4U
         );
         req = vfs_core_test_request(context, VFS_MESSAGE_SOCKET);
         req.source = p1;
@@ -5107,7 +5107,7 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
         uint64_t dir_ino;
         uint64_t file_ino;
         uint8_t dbuf[512];
-        micros_grant_t g;
+        grant_t g;
 
         req = vfs_core_test_path_request(context, VFS_MESSAGE_MKDIR, "/pdir", 0, 0755);
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
@@ -5144,7 +5144,7 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
         /* count == 16 gets "." (reclen 16, d_type == 4, d_ino == dir_ino) */
         memset(dbuf, 0, sizeof(dbuf));
         g = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, dbuf, 16
+            &context->fixture, p1, GRANT_PERMISSION_WRITE, dbuf, 16
         );
         req = vfs_core_test_request(context, VFS_MESSAGE_GETDENTS);
         req.source = p1;
@@ -5170,7 +5170,7 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
         /* Next is ".." (16 bytes), then "alpha_file" (11+11=22 -> 24 bytes): count=16 gets "..",
          * next count=16 fails RANGE without losing "alpha_file"! */
         g = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, dbuf, 16
+            &context->fixture, p1, GRANT_PERMISSION_WRITE, dbuf, 16
         );
         req.reply_token = 6032;
         req.grant = g;
@@ -5180,7 +5180,7 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
         CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
 
         g = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, dbuf, 16
+            &context->fixture, p1, GRANT_PERMISSION_WRITE, dbuf, 16
         );
         req.reply_token = 6033;
         req.grant = g;
@@ -5189,7 +5189,7 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
 
         /* Now read with 256 bytes -> gets "alpha_file" with exact file_ino and DT_REG (8)! */
         g = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, dbuf, 256
+            &context->fixture, p1, GRANT_PERMISSION_WRITE, dbuf, 256
         );
         req.reply_token = 6034;
         req.grant = g;
@@ -5225,16 +5225,16 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
         uint32_t exec_fd;
         uint32_t wo_fd;
         uint32_t noexec_fd;
-        uint8_t sreq[MICROS_SPAWN_REQUEST_SIZE_MAX];
+        uint8_t sreq[SPAWN_REQUEST_SIZE_MAX];
         size_t sreq_size = 0;
         const char *const argv[1] = {"fexecve"};
-        micros_grant_t g;
+        grant_t g;
         struct vfs_control_request ctrl;
         struct vfs_control_result_action cact;
 
         CHECK(micros_spawn_request_build(
             sreq, sizeof(sreq), "/fexecve", argv, 1, NULL, 0, NULL, 0, &sreq_size
-        ) == MICROS_SPAWN_REQUEST_BUILD_OK);
+        ) == SPAWN_REQUEST_BUILD_OK);
 
         req = vfs_core_test_path_request(
             context, VFS_MESSAGE_OPEN, "/fexec_bin",
@@ -5264,7 +5264,7 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
 
         g = vfs_test_fixture_add_application_grant(
-            &context->fixture, context->state.pm_endpoint, MICROS_GRANT_PERMISSION_READ, sreq, sreq_size
+            &context->fixture, context->state.pm_endpoint, GRANT_PERMISSION_READ, sreq, sreq_size
         );
         ctrl = (struct vfs_control_request){
             .version = VFS_PROTOCOL_VERSION,
@@ -5327,7 +5327,7 @@ static bool issue8_ofd_clofork_getdents_fexec_test(struct vfs_core_test_context 
 
 static bool virtual_read_all(
     struct vfs_core_test_context *context,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint32_t fd,
     char *out,
     size_t cap,
@@ -5341,8 +5341,8 @@ static bool virtual_read_all(
         size_t ask = cap - 1U - total;
         if (ask == 0) break;
         if (ask > sizeof(buf)) ask = sizeof(buf);
-        micros_grant_t g = vfs_test_fixture_add_application_grant(
-            &context->fixture, ep, MICROS_GRANT_PERMISSION_WRITE, buf, ask
+        grant_t g = vfs_test_fixture_add_application_grant(
+            &context->fixture, ep, GRANT_PERMISSION_WRITE, buf, ask
         );
         struct vfs_request req = vfs_core_test_request(context, VFS_MESSAGE_READ);
         struct vfs_result_action act;
@@ -5514,18 +5514,18 @@ static bool mock_query_control_plane(
 
 static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
 {
-    micros_endpoint_t p1;
+    endpoint_t p1;
     struct vfs_request req;
     struct vfs_result_action act;
     uint32_t fd;
     uint8_t buf[512];
     char text[512];
     size_t text_len = 0;
-    micros_grant_t g;
+    grant_t g;
 
     CHECK(vfs_core_test_initialize_full(context));
     p1 = context->application_endpoint;
-    context->state.processes[p1 & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)].semantic_pid = 42;
+    context->state.processes[p1 & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)].semantic_pid = 42;
     context->fixture.tty_ticks = UINT64_C(123450000); /* 12.34 s */
 
     /* 1. /dev/null: O_WRONLY|O_CREAT|O_TRUNC shell redirection, write sink, read EOF, lseek 0, fstat, poll */
@@ -5539,7 +5539,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     CHECK(vfs_state_validate(&context->state) == VFS_CORE_OK);
 
     memset(buf, 'X', 128);
-    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_READ, buf, 128);
+    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, GRANT_PERMISSION_READ, buf, 128);
     req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
     req.descriptor = fd;
     req.grant = g;
@@ -5547,7 +5547,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK
           && act.transferred_count == 128U);
 
-    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, 32);
+    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, GRANT_PERMISSION_WRITE, buf, 32);
     req = vfs_core_test_request(context, VFS_MESSAGE_READ);
     req.descriptor = fd;
     req.grant = g;
@@ -5583,7 +5583,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
     fd = act.descriptor;
     memset(buf, 0xaa, 300);
-    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, 300);
+    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, GRANT_PERMISSION_WRITE, buf, 300);
     req = vfs_core_test_request(context, VFS_MESSAGE_READ);
     req.descriptor = fd;
     req.grant = g;
@@ -5600,7 +5600,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     );
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
     fd = act.descriptor;
-    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_READ, buf, 16);
+    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, GRANT_PERMISSION_READ, buf, 16);
     req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
     req.descriptor = fd;
     req.grant = g;
@@ -5615,7 +5615,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
     fd = act.descriptor;
     memcpy(buf, "seed-entropy-bytes", 18);
-    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_READ, buf, 18);
+    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, GRANT_PERMISSION_READ, buf, 18);
     req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
     req.descriptor = fd;
     req.grant = g;
@@ -5625,7 +5625,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
         uint8_t r1[32], r2[32];
         bool any_nz = false;
 
-        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, r1, 32);
+        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, GRANT_PERMISSION_WRITE, r1, 32);
         req = vfs_core_test_request(context, VFS_MESSAGE_READ);
         req.descriptor = fd;
         req.grant = g;
@@ -5634,7 +5634,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
         memcpy(r1, vfs_test_fixture_application_bytes(&context->fixture, g), 32);
         CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
 
-        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, r2, 32);
+        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, GRANT_PERMISSION_WRITE, r2, 32);
         req.grant = g;
         CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK && act.transferred_count == 32U);
         memcpy(r2, vfs_test_fixture_application_bytes(&context->fixture, g), 32);
@@ -5646,7 +5646,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
 
         memcpy(key_before, context->state.csprng_key, sizeof(key_before));
         g = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, big_rnd, sizeof(big_rnd)
+            &context->fixture, p1, GRANT_PERMISSION_WRITE, big_rnd, sizeof(big_rnd)
         );
         req.grant = g;
         req.count = sizeof(big_rnd);
@@ -5668,7 +5668,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     );
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
     fd = act.descriptor;
-    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(buf));
+    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, GRANT_PERMISSION_WRITE, buf, sizeof(buf));
     req = vfs_core_test_request(context, VFS_MESSAGE_GETDENTS);
     req.flags = VFS_GETDENTS_POSIX;
     req.descriptor = fd;
@@ -5892,8 +5892,8 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
         );
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
         uint32_t pnet_fd = act.descriptor;
-        micros_grant_t dg = vfs_test_fixture_add_application_grant(
-            &context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(buf)
+        grant_t dg = vfs_test_fixture_add_application_grant(
+            &context->fixture, p1, GRANT_PERMISSION_WRITE, buf, sizeof(buf)
         );
         req = vfs_core_test_request(context, VFS_MESSAGE_GETDENTS);
         req.flags = VFS_GETDENTS_POSIX;
@@ -5993,7 +5993,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     );
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
     fd = act.descriptor;
-    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(buf));
+    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, GRANT_PERMISSION_WRITE, buf, sizeof(buf));
     req = vfs_core_test_request(context, VFS_MESSAGE_GETDENTS);
     req.flags = VFS_GETDENTS_POSIX;
     req.descriptor = fd;
@@ -6037,8 +6037,8 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
     {
         enum vfs_trusted_result att = VFS_TRUSTED_BUSY;
         uint32_t slot2 = 24U;
-        micros_endpoint_t ep_old = (UINT32_C(2) << MICROS_ENDPOINT_SLOT_BITS) | slot2;
-        micros_endpoint_t ep_new = (UINT32_C(3) << MICROS_ENDPOINT_SLOT_BITS) | slot2;
+        endpoint_t ep_old = (UINT32_C(2) << ENDPOINT_SLOT_BITS) | slot2;
+        endpoint_t ep_new = (UINT32_C(3) << ENDPOINT_SLOT_BITS) | slot2;
         uint32_t st_fd;
 
         CHECK(vfs_attach_console(&context->state, ep_old, 0, &att) == VFS_CORE_OK
@@ -6197,7 +6197,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
             memcpy(ubuf, &ut, sizeof(ut));
             memcpy(ubuf + sizeof(ut), "/proc/version", 14);
             g = vfs_test_fixture_add_application_grant(
-                &context->fixture, p1, MICROS_GRANT_PERMISSION_READ, ubuf, sizeof(ut) + 14
+                &context->fixture, p1, GRANT_PERMISSION_READ, ubuf, sizeof(ut) + 14
             );
             req = vfs_core_test_request(context, VFS_MESSAGE_UTIMENS);
             req.grant = g;
@@ -6229,7 +6229,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
         );
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
         pts_fd = act.descriptor;
-        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(buf));
+        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, GRANT_PERMISSION_WRITE, buf, sizeof(buf));
         req = vfs_core_test_request(context, VFS_MESSAGE_GETDENTS);
         req.flags = VFS_GETDENTS_POSIX;
         req.descriptor = pts_fd;
@@ -6253,7 +6253,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
         /* Grant + unlock PTY 0, open /dev/pts/0, test root fchown(1000, 2000) and non-root rejection */
         {
             uint32_t slave_fd;
-            size_t p1_slot = p1 & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+            size_t p1_slot = p1 & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
 
             req = vfs_core_test_request(context, VFS_MESSAGE_TTY_IOCTL);
             req.descriptor = ptmx_fd;
@@ -6327,7 +6327,7 @@ static bool virtual_dev_and_procfs_test(struct vfs_core_test_context *context)
         );
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
         pts_fd = act.descriptor;
-        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(buf));
+        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, GRANT_PERMISSION_WRITE, buf, sizeof(buf));
         req = vfs_core_test_request(context, VFS_MESSAGE_GETDENTS);
         req.flags = VFS_GETDENTS_POSIX;
         req.descriptor = pts_fd;
@@ -6430,11 +6430,11 @@ static bool chroot_and_sticky_protections_test(struct vfs_core_test_context *con
 {
     struct vfs_request req;
     struct vfs_result_action act;
-    const micros_endpoint_t root_ep = context->application_endpoint;
-    const micros_endpoint_t alice_ep = UINT32_C(0x0001100c);
-    const micros_endpoint_t bob_ep = UINT32_C(0x0001100d);
-    const micros_endpoint_t jail_ep = UINT32_C(0x0001100e);
-    const micros_endpoint_t jail_child = UINT32_C(0x0001100f);
+    const endpoint_t root_ep = context->application_endpoint;
+    const endpoint_t alice_ep = UINT32_C(0x0001100c);
+    const endpoint_t bob_ep = UINT32_C(0x0001100d);
+    const endpoint_t jail_ep = UINT32_C(0x0001100e);
+    const endpoint_t jail_child = UINT32_C(0x0001100f);
     uint32_t fd;
 
     CHECK(vfs_core_test_initialize_full(context));
@@ -6736,8 +6736,8 @@ static bool chroot_and_sticky_protections_test(struct vfs_core_test_context *con
 
 static bool rlimit_enforcement_and_proc_limits_test(struct vfs_core_test_context *context)
 {
-    micros_endpoint_t p1 = context->application_endpoint;
-    micros_endpoint_t p2 = 0x00010018U;
+    endpoint_t p1 = context->application_endpoint;
+    endpoint_t p2 = 0x00010018U;
     struct vfs_control_request ctrl;
     struct vfs_control_result_action cact;
     struct vfs_request req;
@@ -6746,10 +6746,10 @@ static bool rlimit_enforcement_and_proc_limits_test(struct vfs_core_test_context
     size_t text_len = 0;
     uint8_t buf[512];
     uint32_t fd3, fd4, fd5, fd_lim;
-    micros_grant_t g;
+    grant_t g;
 
     CHECK(vfs_core_test_initialize_full(context));
-    context->state.processes[p1 & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)].semantic_pid = 51;
+    context->state.processes[p1 & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)].semantic_pid = 51;
 
     /* 1. Sync RLIMIT_NOFILE = (5, 16) -> open FDs 3, 4 succeed; 3rd open, pipe, dup, socket fail with DESCRIPTOR_LIMIT;
      *    dup2(1, 5) fails with DESCRIPTOR; F_DUPFD(target=5) fails with RANGE. */
@@ -6842,7 +6842,7 @@ static bool rlimit_enforcement_and_proc_limits_test(struct vfs_core_test_context
         static const uint8_t d6[6] = {'a', 'b', 'c', 'd', 'e', 'f'};
         static const uint8_t d8[8] = {'0', '1', '2', '3', '4', '5', '6', '7'};
 
-        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_READ, d6, sizeof(d6));
+        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, GRANT_PERMISSION_READ, d6, sizeof(d6));
         req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
         req.descriptor = fd3;
         req.grant = g;
@@ -6851,7 +6851,7 @@ static bool rlimit_enforcement_and_proc_limits_test(struct vfs_core_test_context
         CHECK(vfs_test_fixture_revoke_application_grant(&context->fixture, g));
 
         /* Straddling write (offset 6 + 8 > 10) clamps to 4 bytes! */
-        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_READ, d8, sizeof(d8));
+        g = vfs_test_fixture_add_application_grant(&context->fixture, p1, GRANT_PERMISSION_READ, d8, sizeof(d8));
         req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
         req.descriptor = fd3;
         req.grant = g;
@@ -6953,7 +6953,7 @@ static bool rlimit_enforcement_and_proc_limits_test(struct vfs_core_test_context
     );
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
     fd_lim = act.descriptor;
-    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, MICROS_GRANT_PERMISSION_WRITE, buf, sizeof(buf));
+    g = vfs_test_fixture_add_application_grant(&context->fixture, p1, GRANT_PERMISSION_WRITE, buf, sizeof(buf));
     req = vfs_core_test_request(context, VFS_MESSAGE_GETDENTS);
     req.flags = VFS_GETDENTS_POSIX;
     req.descriptor = fd_lim;
@@ -7001,7 +7001,7 @@ static bool rlimit_enforcement_and_proc_limits_test(struct vfs_core_test_context
 
 static struct vfs_request mount_wire_request(
     struct vfs_core_test_context *context,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint64_t token,
     const char *source,
     const char *target,
@@ -7039,7 +7039,7 @@ static struct vfs_request mount_wire_request(
     req.reply_token = token;
     req.path_length = (uint32_t)sizeof(wire);
     req.grant = vfs_test_fixture_add_application_grant(
-        &context->fixture, ep, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)&wire, sizeof(wire)
+        &context->fixture, ep, GRANT_PERMISSION_READ, (const uint8_t *)&wire, sizeof(wire)
     );
     return req;
 }
@@ -7048,13 +7048,13 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
 {
     struct vfs_request req;
     struct vfs_result_action act;
-    const micros_endpoint_t root_ep = context->application_endpoint;
-    const micros_endpoint_t alice_ep = UINT32_C(0x0001100c);
-    const micros_endpoint_t jail_ep = UINT32_C(0x0001100d);
+    const endpoint_t root_ep = context->application_endpoint;
+    const endpoint_t alice_ep = UINT32_C(0x0001100c);
+    const endpoint_t jail_ep = UINT32_C(0x0001100d);
     uint8_t page[4096];
     char text[1024];
     size_t text_len = 0U;
-    micros_grant_t g;
+    grant_t g;
     uint32_t fd;
     uint32_t fd2;
 
@@ -7073,7 +7073,7 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
     req.mode = 0644;
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
     fd = act.descriptor;
-    g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"HELLO", 5);
+    g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_READ, (const uint8_t *)"HELLO", 5);
     req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
     req.descriptor = fd;
     req.grant = g;
@@ -7084,7 +7084,7 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
     /* 1. Non-root mount/umount rejected with EPERM (ACCESS) */
     CHECK(fork_test_process(context, root_ep, alice_ep, 61, 6115));
     {
-        size_t aslot = alice_ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        size_t aslot = alice_ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
         context->state.processes[aslot].ruid = 1000U;
         context->state.processes[aslot].euid = 1000U;
     }
@@ -7119,7 +7119,7 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
 
         memset(sbuf, 0, sizeof(sbuf));
         memcpy(sbuf, "/", 2);
-        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, sbuf, sizeof(si_root));
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE, sbuf, sizeof(si_root));
         req = vfs_core_test_request(context, VFS_MESSAGE_STAT);
         req.grant = g;
         req.path_length = 2;
@@ -7130,7 +7130,7 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
 
         memset(sbuf, 0, sizeof(sbuf));
         memcpy(sbuf, "/mnt", 5);
-        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, sbuf, sizeof(si_mnt));
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE, sbuf, sizeof(si_mnt));
         req = vfs_core_test_request(context, VFS_MESSAGE_STAT);
         req.grant = g;
         req.path_length = 5;
@@ -7142,7 +7142,7 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
 
         memset(sbuf, 0, sizeof(sbuf));
         memcpy(sbuf, "/mnt", 5);
-        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, sbuf, sizeof(sv));
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE, sbuf, sizeof(sv));
         req = vfs_core_test_request(context, VFS_MESSAGE_STATVFS);
         req.grant = g;
         req.path_length = 5;
@@ -7160,14 +7160,14 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
     CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
     fd = act.descriptor;
     for (int blk = 0; blk < 2; ++blk) {
-        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ, page, sizeof(page));
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_READ, page, sizeof(page));
         req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
         req.descriptor = fd;
         req.grant = g;
         req.count = sizeof(page);
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK && act.transferred_count == sizeof(page));
     }
-    g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ, page, 16);
+    g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_READ, page, 16);
     req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
     req.descriptor = fd;
     req.grant = g;
@@ -7184,7 +7184,7 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
     CHECK(dispatch(context, &req, &act) && act.result == VFS_RESULT_OK);
     {
         uint8_t rbuf[16] = {0};
-        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_WRITE, rbuf, sizeof(rbuf));
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_WRITE, rbuf, sizeof(rbuf));
         req = vfs_core_test_request(context, VFS_MESSAGE_READ);
         req.descriptor = fd;
         req.grant = g;
@@ -7228,7 +7228,7 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
         req.open_flags = VFS_OPEN_READ | VFS_OPEN_DIRECTORY;
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
         fd2 = act.descriptor;
-        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_WRITE, dbuf, sizeof(dbuf));
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_WRITE, dbuf, sizeof(dbuf));
         req = vfs_core_test_request(context, VFS_MESSAGE_GETDENTS);
         req.flags = VFS_GETDENTS_POSIX;
         req.descriptor = fd2;
@@ -7284,7 +7284,7 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
 
         memset(sbuf, 0, sizeof(sbuf));
         memcpy(sbuf, "/mnt", 5);
-        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, sbuf, sizeof(sv));
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE, sbuf, sizeof(sv));
         req = vfs_core_test_request(context, VFS_MESSAGE_STATVFS);
         req.grant = g;
         req.path_length = 5;
@@ -7410,13 +7410,13 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
         req.mode = 0644;
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
         fd = act.descriptor;
-        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ, page, 4000);
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_READ, page, 4000);
         req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
         req.descriptor = fd;
         req.grant = g;
         req.count = 4000;
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK && act.transferred_count == 4000);
-        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ, page, 200);
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_READ, page, 200);
         req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
         req.descriptor = fd;
         req.grant = g;
@@ -7450,7 +7450,7 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
         size_t total_ents = 0U;
         for (int round = 0; round < 8; ++round) {
             uint8_t dbuf[4096];
-            g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_WRITE, dbuf, sizeof(dbuf));
+            g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_WRITE, dbuf, sizeof(dbuf));
             req = vfs_core_test_request(context, VFS_MESSAGE_GETDENTS);
             req.flags = VFS_GETDENTS_POSIX;
             req.descriptor = fd;
@@ -7506,7 +7506,7 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_NOT_FOUND);
         {
             uint8_t dbuf[256];
-            g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_WRITE, dbuf, sizeof(dbuf));
+            g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_WRITE, dbuf, sizeof(dbuf));
             req = vfs_core_test_request(context, VFS_MESSAGE_GETDENTS);
             req.flags = VFS_GETDENTS_POSIX;
             req.descriptor = fd;
@@ -7526,7 +7526,7 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
             struct vfs_statvfs sv = {0};
             uint8_t sbuf[128] = {0};
             memcpy(sbuf, "/run", 5);
-            g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, sbuf, sizeof(sv));
+            g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE, sbuf, sizeof(sv));
             req = vfs_core_test_request(context, VFS_MESSAGE_STATVFS);
             req.grant = g;
             req.path_length = 5;
@@ -7643,7 +7643,7 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
         {
             struct vfs_statvfs sv = {0};
             uint8_t sbuf[128] = {0};
-            g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_WRITE, sbuf, sizeof(sv));
+            g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_WRITE, sbuf, sizeof(sv));
             req = vfs_core_test_request(context, VFS_MESSAGE_FSTATVFS);
             req.descriptor = fd;
             req.grant = g;
@@ -7667,7 +7667,7 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
         req.mode = 0755;
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
         fd = act.descriptor;
-        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)"\x7f" "ELF", 4);
+        g = vfs_test_fixture_add_application_grant(&context->fixture, root_ep, GRANT_PERMISSION_READ, (const uint8_t *)"\x7f" "ELF", 4);
         req = vfs_core_test_request(context, VFS_MESSAGE_WRITE);
         req.descriptor = fd;
         req.grant = g;
@@ -7680,20 +7680,20 @@ static bool dynamic_mounts_tmpfs_bind_and_security_test(struct vfs_core_test_con
         req = mount_wire_request(context, root_ep, 6342, "/src", "/bind", "", VFS_MOUNT_BIND | VFS_MOUNT_NOSUID, "");
         CHECK(dispatch_and_revoke(context, &req, &act) && act.result == VFS_RESULT_OK);
         {
-            uint8_t sreq_bytes[MICROS_SPAWN_REQUEST_SIZE_MAX] = {0};
+            uint8_t sreq_bytes[SPAWN_REQUEST_SIZE_MAX] = {0};
             size_t sreq_size = 0U;
             const char *sargv[1] = {"suid_bin"};
-            const struct micros_spawn_descriptor_action sacts[3] = {
-                {0, 0, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
-                {1, 1, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
-                {2, 2, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
+            const struct spawn_descriptor_action sacts[3] = {
+                {0, 0, SPAWN_DESCRIPTOR_DUPLICATE},
+                {1, 1, SPAWN_DESCRIPTOR_DUPLICATE},
+                {2, 2, SPAWN_DESCRIPTOR_DUPLICATE},
             };
             CHECK(micros_spawn_request_build(
                 sreq_bytes, sizeof(sreq_bytes),
                 "/bind/suid_bin", sargv, 1U, NULL, 0U, sacts, 3U, &sreq_size
-            ) == MICROS_SPAWN_REQUEST_BUILD_OK);
-            micros_grant_t sg = vfs_test_fixture_add_application_grant(
-                &context->fixture, context->state.pm_endpoint, MICROS_GRANT_PERMISSION_READ,
+            ) == SPAWN_REQUEST_BUILD_OK);
+            grant_t sg = vfs_test_fixture_add_application_grant(
+                &context->fixture, context->state.pm_endpoint, GRANT_PERMISSION_READ,
                 sreq_bytes, sreq_size
             );
             struct vfs_control_request ctrl = {

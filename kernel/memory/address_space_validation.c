@@ -99,7 +99,7 @@ bool kernel_address_space_table_frame_is_valid(
     uint64_t allocated_word;
 
     if (allocator == NULL || ownership == NULL || !allocator->initialized
-        || allocator != micros_bootstrap_frame_allocator()
+        || allocator != bootstrap_frame_allocator()
         || ownership != frame_ownership_runtime_ledger()
         || ownership->allocator != allocator || ownership->allocator_identity != (uintptr_t)allocator
         || ownership->phase != FRAME_OWNERSHIP_PHASE_BOOTSTRAP
@@ -180,7 +180,7 @@ allocated_table_set_is_exact(const struct kernel_address_space_private_state *st
 static bool mark_reachable_table(const struct kernel_address_space_private_state *state,
                                  uint64_t index, bool *reachable) {
     if (!candidate_table_is_valid(
-            state, micros_bootstrap_frame_allocator(), frame_ownership_runtime_ledger(), index
+            state, bootstrap_frame_allocator(), frame_ownership_runtime_ledger(), index
         ) || reachable[index]) {
         return false;
     }

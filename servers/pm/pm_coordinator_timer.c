@@ -15,7 +15,7 @@ static void pm_tmr_build_reply(
     uint32_t out_u32,
     uint64_t val0,
     uint64_t val1,
-    struct micros_ipc_message *reply
+    struct ipc_message *reply
 )
 {
     pm_common_zero_bytes(reply, sizeof(*reply));
@@ -31,10 +31,10 @@ static void pm_tmr_build_reply(
 static bool pm_tmr_reply_failure_expected(micros_runtime_result_t status)
 {
     return (
-        status == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
-        || status == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING
-        || status == MICROS_SYSCALL_ABI_REPLY_TOKEN
-        || status == MICROS_SYSCALL_ABI_MEMORY_FAULT
+        status == SYSCALL_ABI_DEAD_ENDPOINT
+        || status == SYSCALL_ABI_ENDPOINT_CLOSING
+        || status == SYSCALL_ABI_REPLY_TOKEN
+        || status == SYSCALL_ABI_MEMORY_FAULT
     );
 }
 
@@ -55,7 +55,7 @@ static uint64_t pm_tmr_realtime_ns(uint64_t monotonic_ns, int64_t offset_ns)
 static enum pm_coordinator_error pm_tmr_read_clock(
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct pm_clock_info *info_out
 )
 {
@@ -63,7 +63,7 @@ static enum pm_coordinator_error pm_tmr_read_clock(
     if (
         backend == NULL
         || backend->clock_read == NULL
-        || backend->clock_read(backend_context, endpoint, info_out) != MICROS_SYSCALL_ABI_OK
+        || backend->clock_read(backend_context, endpoint, info_out) != SYSCALL_ABI_OK
         || info_out->version != PM_CLOCK_INFO_VERSION
         || info_out->size != PM_CLOCK_INFO_SIZE
         || info_out->boot_ns > (uint64_t)INT64_MAX
@@ -83,7 +83,7 @@ static enum pm_coordinator_error pm_tmr_sync_vfs_clock(
     uint64_t sync_args[5] = {(uint64_t)vfs_offset_ns, 0, 0, 0, 0};
     struct pm_coordinator_control_result sync_res;
 
-    if (coordinator->bindings.vfs == MICROS_ENDPOINT_NONE || backend->call == NULL) {
+    if (coordinator->bindings.vfs == ENDPOINT_NONE || backend->call == NULL) {
         return PM_COORDINATOR_OK;
     }
     if (pm_coordinator_vfs_exchange(
@@ -419,7 +419,7 @@ static enum pm_coordinator_error pm_tmr_arm_earliest(
     }
     if (force_arm || next_mono_ns != table->kernel_timer_deadline_ns) {
         if (backend->timer_arm == NULL
-            || backend->timer_arm(backend_context, next_mono_ns) != MICROS_SYSCALL_ABI_OK) {
+            || backend->timer_arm(backend_context, next_mono_ns) != SYSCALL_ABI_OK) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
         table->kernel_timer_deadline_ns = next_mono_ns;
@@ -585,7 +585,7 @@ static enum pm_coordinator_error pm_tmr_sweep_and_rearm(
                 }
             } else {
                 struct pm_process_record *rec = &table->records[pick_index];
-                struct micros_ipc_message reply;
+                struct ipc_message reply;
                 micros_runtime_result_t status;
                 uint64_t reply_token;
 
@@ -617,7 +617,7 @@ static enum pm_coordinator_error pm_tmr_sweep_and_rearm(
                     );
                 }
                 status = backend->reply(backend_context, reply_token, &reply);
-                if (status != MICROS_SYSCALL_ABI_OK && !pm_tmr_reply_failure_expected(status)) {
+                if (status != SYSCALL_ABI_OK && !pm_tmr_reply_failure_expected(status)) {
                     table->kernel_timer_deadline_ns = saved_deadline;
                     if (coordinator->shutdown_phase == PM_SHUTDOWN_PHASE_GRACE) {
                         coordinator->shutdown_deadline_ns = saved_shutdown_deadline;
@@ -709,7 +709,7 @@ enum pm_coordinator_error pm_timer_interrupt_sleep(
     uint8_t sleep_flags = rec->sleep_flags;
     uint64_t rem_sec = 0;
     uint64_t rem_nsec = 0;
-    struct micros_ipc_message reply;
+    struct ipc_message reply;
     micros_runtime_result_t status;
 
     if (reply_token == 0) {
@@ -738,7 +738,7 @@ enum pm_coordinator_error pm_timer_interrupt_sleep(
         PM_MESSAGE_NANOSLEEP, PM_RESULT_INTERRUPTED, 0, rem_sec, rem_nsec, &reply
     );
     status = backend->reply(backend_context, reply_token, &reply);
-    if (status != MICROS_SYSCALL_ABI_OK && !pm_tmr_reply_failure_expected(status)) {
+    if (status != SYSCALL_ABI_OK && !pm_tmr_reply_failure_expected(status)) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
     return pm_timer_rearm_kernel(coordinator, backend, backend_context);
@@ -913,7 +913,7 @@ static enum pm_coordinator_error pm_tmr_handle_clock(
         return PM_COORDINATOR_OK;
     }
     if (request->flags == PM_CLOCK_GETTIME) {
-        micros_endpoint_t ep = 0;
+        endpoint_t ep = 0;
         uint64_t ns;
 
         if ((clock_id & MICROS_CLOCK_TAG_MASK) == MICROS_CLOCK_PID_TAG) {
@@ -973,7 +973,7 @@ static enum pm_coordinator_error pm_tmr_handle_clock(
         uint64_t target_ns = request->time_val0 * MICROS_CLOCK_NS_PER_SEC + request->time_val1;
         uint64_t mono_ns = info.monotonic_ns;
         uint64_t real_ns;
-        struct micros_ipc_message ok_reply;
+        struct ipc_message ok_reply;
 
         if (mono_ns > (uint64_t)INT64_MAX || info.boot_ns > (uint64_t)INT64_MAX - mono_ns) {
             response->kind = PM_COORDINATOR_RESPONSE_REPLY;
@@ -997,7 +997,7 @@ static enum pm_coordinator_error pm_tmr_handle_clock(
             micros_runtime_result_t status =
                 backend->reply(backend_context, request->reply_token, &ok_reply);
 
-            if (status != MICROS_SYSCALL_ABI_OK && !pm_tmr_reply_failure_expected(status)) {
+            if (status != SYSCALL_ABI_OK && !pm_tmr_reply_failure_expected(status)) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
             err = pm_tmr_sweep_and_rearm(coordinator, backend, backend_context, false);
@@ -1388,7 +1388,7 @@ static enum pm_coordinator_error pm_tmr_handle_posix_timer(
             }
         }
         {
-            struct micros_ipc_message ok_reply;
+            struct ipc_message ok_reply;
 
             pm_tmr_build_reply(
                 PM_MESSAGE_TIMER, PM_RESULT_OK, 0, old_rem, old_int, &ok_reply
@@ -1397,7 +1397,7 @@ static enum pm_coordinator_error pm_tmr_handle_posix_timer(
                 micros_runtime_result_t status =
                     backend->reply(backend_context, request->reply_token, &ok_reply);
 
-                if (status != MICROS_SYSCALL_ABI_OK && !pm_tmr_reply_failure_expected(status)) {
+                if (status != SYSCALL_ABI_OK && !pm_tmr_reply_failure_expected(status)) {
                     return PM_COORDINATOR_ERROR_INVARIANT;
                 }
                 err = pm_tmr_sweep_and_rearm(coordinator, backend, backend_context, false);
@@ -1425,7 +1425,7 @@ enum pm_coordinator_error pm_coordinator_timer_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {

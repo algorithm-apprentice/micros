@@ -241,8 +241,8 @@ static bool occupied_spool_and_uncollected_completion(void)
 static enum tty_service_copy_result copy_vfs(
     void *context,
     enum tty_service_copy_direction direction,
-    micros_endpoint_t endpoint,
-    micros_grant_t grant,
+    endpoint_t endpoint,
+    grant_t grant,
     uint64_t offset,
     uint8_t *local,
     size_t length
@@ -269,7 +269,7 @@ static bool diagnostic_and_vfs_output_share_fifo(void)
     struct micros_tty_diagnostic diagnostic;
     struct tty_service_state service;
     struct tty_service_reply_action action;
-    struct micros_ipc_message request = {0};
+    struct ipc_message request = {0};
     unsigned copies = 0;
     const struct tty_service_io io = {.copy = copy_vfs, .context = &copies, .uart = &uart, .bus = &bus};
     uint64_t notification;
@@ -304,7 +304,7 @@ static bool pending_writer_defers_diagnostic_enqueue(void)
     struct tty_uart_output_effects effects;
     struct tty_service_reply_action action;
     struct tty_service_completion completion;
-    struct micros_ipc_message request = {0};
+    struct ipc_message request = {0};
     unsigned copies = 0;
     const struct tty_service_io io = {
         .copy = copy_vfs, .context = &copies, .uart = &uart, .bus = &bus,
@@ -375,13 +375,13 @@ static bool malformed_control_and_snapshots_do_not_advance(void)
 
 static bool exact_kernel_envelopes(void)
 {
-    struct micros_ipc_message message = {0};
+    struct ipc_message message = {0};
     uint64_t events;
     unsigned mask;
     unsigned mutation;
 
-    message.source = MICROS_ENDPOINT_NONE;
-    message.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
+    message.source = ENDPOINT_NONE;
+    message.type = IPC_TYPE_KERNEL_NOTIFICATION;
     for (mask = 0; mask <= 32; ++mask) {
         bool valid = mask == 8 || mask == 16 || mask == 24;
 
@@ -392,7 +392,7 @@ static bool exact_kernel_envelopes(void)
     }
     message.payload[0] = 24;
     for (mutation = 0; mutation < 4; ++mutation) {
-        struct micros_ipc_message changed = message;
+        struct ipc_message changed = message;
 
         switch (mutation) {
         case 0: changed.source = UINT32_C(0x1005); break;
@@ -413,7 +413,7 @@ static bool probe_deferral_preserves_then_completes_the_same_snapshot(void)
     struct tty_service_state service;
 
     DIAGNOSTIC_EXPECT(initialize(&diagnostic, &service));
-    raw.failure = MICROS_SYSCALL_ABI_STATE;
+    raw.failure = SYSCALL_ABI_STATE;
     DIAGNOSTIC_EXPECT(diagnostic_test_tty_transfer(&diagnostic) == DIAGNOSTIC_TEST_TRANSFER_DEFERRED);
     DIAGNOSTIC_EXPECT(raw.reads == 1 && diagnostic.previous == 9980);
     DIAGNOSTIC_EXPECT(diagnostic.length == 0 && diagnostic.offset == 0);
@@ -437,13 +437,13 @@ static bool probe_deferral_rejects_mutation_and_other_results(void)
 
     for (mutation = 1; mutation <= 6; ++mutation) {
         DIAGNOSTIC_EXPECT(initialize(&diagnostic, &service));
-        raw.failure = MICROS_SYSCALL_ABI_STATE;
+        raw.failure = SYSCALL_ABI_STATE;
         raw.failed_mutation = mutation;
         DIAGNOSTIC_EXPECT(diagnostic_test_tty_transfer(&diagnostic) == DIAGNOSTIC_TEST_TRANSFER_FAILED);
         DIAGNOSTIC_EXPECT(raw.reads == 1 && !service.pending_write.active && !service.write_completion.active);
     }
     for (result = -12; result <= 1; ++result) {
-        if (result == 0 || result == MICROS_SYSCALL_ABI_STATE) {
+        if (result == 0 || result == SYSCALL_ABI_STATE) {
             continue;
         }
         DIAGNOSTIC_EXPECT(initialize(&diagnostic, &service));

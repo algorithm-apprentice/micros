@@ -24,9 +24,9 @@
         } \
     } while (false)
 
-static micros_endpoint_t make_endpoint(uint16_t slot, uint32_t generation)
+static endpoint_t make_endpoint(uint16_t slot, uint32_t generation)
 {
-    return (generation << MICROS_ENDPOINT_SLOT_BITS) | (uint32_t)slot;
+    return (generation << ENDPOINT_SLOT_BITS) | (uint32_t)slot;
 }
 
 static uint32_t read_u32(const uint8_t *bytes)
@@ -60,16 +60,16 @@ static void write_u64(uint8_t *bytes, uint64_t value)
 struct mock_kernel_backend {
     int64_t next_result;
     size_t call_count;
-    micros_endpoint_t last_target;
+    endpoint_t last_target;
     uint8_t last_priority;
     uint64_t last_quantum;
     uint32_t last_flags;
-    micros_endpoint_t dead_endpoint;
+    endpoint_t dead_endpoint;
 };
 
 static int64_t mock_set_policy(
     void *context,
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     uint8_t priority,
     uint64_t quantum_ticks,
     uint32_t flags
@@ -82,21 +82,21 @@ static int64_t mock_set_policy(
     mock->last_priority = priority;
     mock->last_quantum = quantum_ticks;
     mock->last_flags = flags;
-    if (mock->dead_endpoint != MICROS_ENDPOINT_NONE && target_endpoint == mock->dead_endpoint) {
-        return MICROS_SYSCALL_ABI_DEAD_ENDPOINT;
+    if (mock->dead_endpoint != ENDPOINT_NONE && target_endpoint == mock->dead_endpoint) {
+        return SYSCALL_ABI_DEAD_ENDPOINT;
     }
     return mock->next_result;
 }
 
-static struct micros_ipc_message make_start_req(
-    micros_endpoint_t source,
-    micros_endpoint_t target,
+static struct ipc_message make_start_req(
+    endpoint_t source,
+    endpoint_t target,
     uint8_t max_prio,
     uint8_t init_prio,
     uint64_t quantum
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     memset(&msg, 0, sizeof(msg));
     msg.source = source;
@@ -109,12 +109,12 @@ static struct micros_ipc_message make_start_req(
     return msg;
 }
 
-static struct micros_ipc_message make_stop_req(
-    micros_endpoint_t source,
-    micros_endpoint_t target
+static struct ipc_message make_stop_req(
+    endpoint_t source,
+    endpoint_t target
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     memset(&msg, 0, sizeof(msg));
     msg.source = source;
@@ -124,15 +124,15 @@ static struct micros_ipc_message make_stop_req(
     return msg;
 }
 
-static struct micros_ipc_message make_nice_req(
-    micros_endpoint_t source,
-    micros_endpoint_t target,
+static struct ipc_message make_nice_req(
+    endpoint_t source,
+    endpoint_t target,
     uint8_t new_max,
     uint8_t new_prio,
     uint64_t quantum
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     memset(&msg, 0, sizeof(msg));
     msg.source = source;
@@ -145,12 +145,12 @@ static struct micros_ipc_message make_nice_req(
     return msg;
 }
 
-static struct micros_ipc_message make_query_req(
-    micros_endpoint_t source,
-    micros_endpoint_t target
+static struct ipc_message make_query_req(
+    endpoint_t source,
+    endpoint_t target
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     memset(&msg, 0, sizeof(msg));
     msg.source = source;
@@ -160,7 +160,7 @@ static struct micros_ipc_message make_query_req(
     return msg;
 }
 
-static enum sched_result reply_code(const struct micros_ipc_message *reply)
+static enum sched_result reply_code(const struct ipc_message *reply)
 {
     return (enum sched_result)(int32_t)read_u32(&reply->payload[8]);
 }
@@ -173,12 +173,12 @@ static bool test_validation_and_access(void)
         .context = &mock,
         .set_policy = mock_set_policy,
     };
-    const micros_endpoint_t self_ep = make_endpoint(5, 1);
-    const micros_endpoint_t ctrl_ep = make_endpoint(2, 1);
-    const micros_endpoint_t other_ep = make_endpoint(6, 1);
-    const micros_endpoint_t worker_ep = make_endpoint(7, 1);
-    struct micros_ipc_message req;
-    struct micros_ipc_message rep;
+    const endpoint_t self_ep = make_endpoint(5, 1);
+    const endpoint_t ctrl_ep = make_endpoint(2, 1);
+    const endpoint_t other_ep = make_endpoint(6, 1);
+    const endpoint_t worker_ep = make_endpoint(7, 1);
+    struct ipc_message req;
+    struct ipc_message rep;
 
     memset(&mock, 0, sizeof(mock));
     EXPECT_TRUE(sched_state_initialize(&state, self_ep, ctrl_ep));
@@ -238,27 +238,27 @@ static bool test_lifecycle_decay_balance_and_cleanup(void)
         .context = &mock,
         .set_policy = mock_set_policy,
     };
-    const micros_endpoint_t self_ep = make_endpoint(5, 1);
-    const micros_endpoint_t ctrl_ep = make_endpoint(2, 1);
-    const micros_endpoint_t other_ep = make_endpoint(6, 1);
-    const micros_endpoint_t worker_a = make_endpoint(7, 1);
-    const micros_endpoint_t worker_b = make_endpoint(8, 1);
-    struct micros_ipc_message req;
-    struct micros_ipc_message rep;
+    const endpoint_t self_ep = make_endpoint(5, 1);
+    const endpoint_t ctrl_ep = make_endpoint(2, 1);
+    const endpoint_t other_ep = make_endpoint(6, 1);
+    const endpoint_t worker_a = make_endpoint(7, 1);
+    const endpoint_t worker_b = make_endpoint(8, 1);
+    struct ipc_message req;
+    struct ipc_message rep;
     struct sched_quantum_event ev;
 
     memset(&mock, 0, sizeof(mock));
     EXPECT_TRUE(sched_state_initialize(&state, self_ep, ctrl_ep));
 
     /* Failure-atomic START when kernel rejects */
-    mock.next_result = MICROS_SYSCALL_ABI_STATE;
+    mock.next_result = SYSCALL_ABI_STATE;
     req = make_start_req(ctrl_ep, worker_a, 6, 6, 20000);
     sched_handle_request(&state, &backend, &req, &rep);
     EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_STATE);
     EXPECT_TRUE(state.active_count == 0);
 
     /* START worker A and worker B */
-    mock.next_result = MICROS_SYSCALL_ABI_OK;
+    mock.next_result = SYSCALL_ABI_OK;
     sched_handle_request(&state, &backend, &req, &rep);
     EXPECT_TRUE(reply_code(&rep) == SCHED_RESULT_OK);
     EXPECT_TRUE(mock.last_flags == SCHED_CONTROL_FLAG_MANAGE);
@@ -362,23 +362,23 @@ static int64_t mock_sched_query_load(void *ctx, struct micros_load_info *out)
     out->current_runnable = 3;
     out->sample_count = 42;
     out->avg_1m = 131072;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static struct micros_load_info mock_copied_load;
 
 static int64_t mock_sched_grant_copy_to(
-    void *ctx, micros_endpoint_t grantor, micros_grant_t grant, const void *src, size_t size
+    void *ctx, endpoint_t grantor, grant_t grant, const void *src, size_t size
 )
 {
     (void)ctx;
     (void)grantor;
     (void)grant;
     if (size != sizeof(mock_copied_load)) {
-        return MICROS_SYSCALL_ABI_RANGE;
+        return SYSCALL_ABI_RANGE;
     }
     memcpy(&mock_copied_load, src, size);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static bool test_query_load_ipc(void)
@@ -390,11 +390,11 @@ static bool test_query_load_ipc(void)
         .query_load = mock_sched_query_load,
         .grant_copy_to = mock_sched_grant_copy_to,
     };
-    struct micros_ipc_message req;
-    struct micros_ipc_message rep;
-    micros_endpoint_t self_ep = make_endpoint(6, 1);
-    micros_endpoint_t ctrl_ep = make_endpoint(3, 1);
-    micros_endpoint_t caller = make_endpoint(10, 1);
+    struct ipc_message req;
+    struct ipc_message rep;
+    endpoint_t self_ep = make_endpoint(6, 1);
+    endpoint_t ctrl_ep = make_endpoint(3, 1);
+    endpoint_t caller = make_endpoint(10, 1);
 
     /* set_policy must be non-null for handle_request */
     backend.set_policy = mock_set_policy;

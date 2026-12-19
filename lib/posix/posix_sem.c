@@ -220,7 +220,7 @@ static int sem_wait_core(
             sem_leave_wait_and_forward(s);
             return micros_posix_set_errno(EINTR);
         }
-        if (fres == MICROS_SYSCALL_ABI_TIMED_OUT && has_timeout) {
+        if (fres == SYSCALL_ABI_TIMED_OUT && has_timeout) {
             struct timespec now;
 
             if (clock_gettime(clock_id, &now) == 0

@@ -84,12 +84,12 @@ static uint32_t tty_service_read_u32_le(const uint8_t *bytes)
 }
 
 static bool validate_configuration(
-    micros_endpoint_t *vfs_endpoint,
+    endpoint_t *vfs_endpoint,
     bool *reincarnated_out
 )
 {
     size_t index;
-    micros_endpoint_t selected = MICROS_ENDPOINT_NONE;
+    endpoint_t selected = ENDPOINT_NONE;
     uint64_t flags = micros_bootstrap_service_config.reserved[0];
 
     if (
@@ -118,13 +118,13 @@ static bool validate_configuration(
         index < micros_bootstrap_service_config.service_count;
         ++index
     ) {
-        const volatile struct micros_bootstrap_service_endpoint *service =
+        const volatile struct bootstrap_service_endpoint *service =
             &micros_bootstrap_service_config.services[index];
 
         if (
             service->service_id != index + 1
-            || service->endpoint == MICROS_ENDPOINT_NONE
-            || service->endpoint == MICROS_ENDPOINT_ANY
+            || service->endpoint == ENDPOINT_NONE
+            || service->endpoint == ENDPOINT_ANY
         ) {
             return false;
         }
@@ -136,7 +136,7 @@ static bool validate_configuration(
         }
     }
     if (
-        (flags & ~MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U
+        (flags & ~BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U
         || micros_bootstrap_service_config.reserved[3] != 0U
         || !micros_console_config_unpack(
             micros_bootstrap_service_config.reserved[1],
@@ -148,17 +148,17 @@ static bool validate_configuration(
     }
     *vfs_endpoint = selected;
     if (reincarnated_out != NULL) {
-        *reincarnated_out = (flags & MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U;
+        *reincarnated_out = (flags & BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U;
     }
     return true;
 }
 
 static bool send_ready(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     tty_service_clear_bytes(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     tty_service_write_u32_le(
         &message.payload[0],
         MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -179,14 +179,14 @@ static bool send_ready(void)
         micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
     return (
         message.source
             == micros_bootstrap_service_config.launcher_endpoint
-        && message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
+        && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && tty_service_read_u32_le(&message.payload[0])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -209,21 +209,21 @@ static enum tty_service_copy_result classify_copy_result(
 )
 {
     switch (result) {
-    case MICROS_SYSCALL_ABI_OK:
+    case SYSCALL_ABI_OK:
         return TTY_SERVICE_COPY_OK;
-    case MICROS_SYSCALL_ABI_ARGUMENT:
-    case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
-    case MICROS_SYSCALL_ABI_UNAUTHORIZED:
-    case MICROS_SYSCALL_ABI_STATE:
-    case MICROS_SYSCALL_ABI_MEMORY_FAULT:
-    case MICROS_SYSCALL_ABI_STALE_GRANT:
-    case MICROS_SYSCALL_ABI_RANGE:
+    case SYSCALL_ABI_ARGUMENT:
+    case SYSCALL_ABI_DEAD_ENDPOINT:
+    case SYSCALL_ABI_UNAUTHORIZED:
+    case SYSCALL_ABI_STATE:
+    case SYSCALL_ABI_MEMORY_FAULT:
+    case SYSCALL_ABI_STALE_GRANT:
+    case SYSCALL_ABI_RANGE:
         return TTY_SERVICE_COPY_REJECTED;
-    case MICROS_SYSCALL_ABI_DEADLOCK:
-    case MICROS_SYSCALL_ABI_REPLY_TOKEN:
-    case MICROS_SYSCALL_ABI_REPLY_TOKEN_EXHAUSTED:
-    case MICROS_SYSCALL_ABI_ENDPOINT_CLOSING:
-    case MICROS_SYSCALL_ABI_CAPACITY:
+    case SYSCALL_ABI_DEADLOCK:
+    case SYSCALL_ABI_REPLY_TOKEN:
+    case SYSCALL_ABI_REPLY_TOKEN_EXHAUSTED:
+    case SYSCALL_ABI_ENDPOINT_CLOSING:
+    case SYSCALL_ABI_CAPACITY:
     default:
         return TTY_SERVICE_COPY_INVARIANT;
     }
@@ -232,8 +232,8 @@ static enum tty_service_copy_result classify_copy_result(
 static enum tty_service_copy_result service_copy(
     void *context,
     enum tty_service_copy_direction direction,
-    micros_endpoint_t vfs_endpoint,
-    micros_grant_t grant,
+    endpoint_t vfs_endpoint,
+    grant_t grant,
     uint64_t grant_offset,
     uint8_t *local,
     size_t length
@@ -278,7 +278,7 @@ static bool notify_vfs(uint64_t events)
     return (
         events == 0
         || (
-            tty_service.vfs_endpoint != MICROS_ENDPOINT_NONE
+            tty_service.vfs_endpoint != ENDPOINT_NONE
             && (
                 events
                 & ~(
@@ -291,7 +291,7 @@ static bool notify_vfs(uint64_t events)
             && micros_runtime_notify(
                 tty_service.vfs_endpoint,
                 events
-            ) == MICROS_SYSCALL_ABI_OK
+            ) == SYSCALL_ABI_OK
         )
     );
 }
@@ -316,7 +316,7 @@ static bool handle_irq(
     ) {
         return false;
     }
-    if (tty_control_irq_complete() != MICROS_SYSCALL_ABI_OK) {
+    if (tty_control_irq_complete() != SYSCALL_ABI_OK) {
         return false;
     }
     if (
@@ -373,7 +373,7 @@ static bool handle_irq(
 
 static bool handle_call(
     const struct tty_service_io *io,
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 )
 {
     struct tty_service_reply_action action;
@@ -413,7 +413,7 @@ static bool handle_call(
         || micros_runtime_reply(
             action.reply_token,
             &action.message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || tty_service_commit_reply(
             &tty_service,
             &action,
@@ -542,7 +542,7 @@ static bool prepare_ready_interrupt_race(
 
 void micros_service_main(void)
 {
-    micros_endpoint_t vfs_endpoint;
+    endpoint_t vfs_endpoint;
     struct micros_tty_uart_bus bus = {
         .read = tty_hw_bus_read,
         .write = tty_hw_bus_write,
@@ -556,7 +556,7 @@ void micros_service_main(void)
         .uart = &tty_uart,
         .bus = &bus,
     };
-    struct micros_ipc_message message;
+    struct ipc_message message;
     bool reincarnated = false;
 
     if (
@@ -591,7 +591,7 @@ void micros_service_main(void)
         ) != TTY_UART_OK
         || tty_control_commit(
             micros_bootstrap_service_config.self_endpoint
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || tty_service_commit_ownership(&tty_service)
             != TTY_SERVICE_OK
         || !tty_diagnostic_initialize(
@@ -613,7 +613,7 @@ void micros_service_main(void)
 
     tty_service_clear_bytes(&message, sizeof(message));
     if (
-        micros_runtime_receive(MICROS_ENDPOINT_ANY, &message) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_receive(ENDPOINT_ANY, &message) != SYSCALL_ABI_OK
         || !tty_diagnostic_notification(&message, &initial_events)
         || initial_events != (KERNEL_EVENT_TTY_IRQ | KERNEL_EVENT_DIAGNOSTIC)
         || !handle_irq(&bus, &io)
@@ -629,7 +629,7 @@ void micros_service_main(void)
         tty_service_clear_bytes(&message, sizeof(message));
         if (
             transfer != DIAGNOSTIC_TEST_TRANSFER_DEFERRED
-            || micros_runtime_receive(MICROS_ENDPOINT_ANY, &message) != MICROS_SYSCALL_ABI_OK
+            || micros_runtime_receive(ENDPOINT_ANY, &message) != SYSCALL_ABI_OK
             || !tty_diagnostic_notification(&message, &initial_events)
             || initial_events != KERNEL_EVENT_TTY_IRQ
             || !handle_irq(&bus, &io)
@@ -644,13 +644,13 @@ void micros_service_main(void)
         tty_service_clear_bytes(&message, sizeof(message));
         if (
             micros_runtime_receive(
-                MICROS_ENDPOINT_ANY,
+                ENDPOINT_ANY,
                 &message
-            ) != MICROS_SYSCALL_ABI_OK
+            ) != SYSCALL_ABI_OK
         ) {
             __builtin_trap();
         }
-        if (message.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
+        if (message.type == IPC_TYPE_KERNEL_NOTIFICATION) {
             if (
                 !tty_diagnostic_notification(&message, &diagnostic_events)
                 || (

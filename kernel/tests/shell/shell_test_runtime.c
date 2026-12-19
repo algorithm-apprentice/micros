@@ -28,8 +28,8 @@ bool init_shell_test_read_process(
     if (
         destination == NULL
         || address < MICROS_USER_VIRTUAL_BASE
-        || address >= MICROS_USER_VIRTUAL_END
-        || size > MICROS_USER_VIRTUAL_END - address
+        || address >= USER_VIRTUAL_END
+        || size > USER_VIRTUAL_END - address
     ) {
         return false;
     }
@@ -40,13 +40,13 @@ bool init_shell_test_read_process(
         size_t chunk;
 
         if (
-            micros_user_address_space_translate(
+            user_address_space_translate(
                 process,
                 address + offset,
                 &physical,
                 &permissions,
                 &contiguous
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
             || contiguous == 0
             || (permissions & required) != required
         ) {
@@ -54,7 +54,7 @@ bool init_shell_test_read_process(
         }
         chunk = size - offset < contiguous
             ? size - offset : contiguous;
-        micros_elf_spawn_resource_copy(
+        elf_spawn_resource_copy(
             output + offset,
             micros_phys_to_virt_const(physical),
             chunk
@@ -66,7 +66,7 @@ bool init_shell_test_read_process(
 
 bool init_shell_test_current_process(
     struct micros_process_handle *process,
-    micros_endpoint_t *endpoint
+    endpoint_t *endpoint
 )
 {
     const struct micros_kernel_objects *objects =
@@ -84,12 +84,12 @@ bool init_shell_test_current_process(
             kernel_object_runtime_current_hart_handle(),
             &current
         ) != KERNEL_OBJECT_OK
-        || micros_thread_resolve(
+        || thread_resolve(
             objects,
             current,
             &thread
         ) != KERNEL_OBJECT_OK
-        || micros_process_resolve(
+        || process_resolve(
             objects,
             thread->owner,
             &resolved
@@ -110,7 +110,7 @@ static bool init_shell_live_roots_valid(
 {
     size_t index;
 
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         const struct micros_process *process =
             &objects->processes[index];
         struct micros_process_handle handle = {
@@ -120,16 +120,16 @@ static bool init_shell_live_roots_valid(
 
         if (
             process->slot_state == KERNEL_OBJECT_SLOT_LIVE
-            && micros_user_address_space_validate(handle)
-                != MICROS_USER_ADDRESS_SPACE_OK
+            && user_address_space_validate(handle)
+                != USER_ADDRESS_SPACE_OK
         ) {
             return false;
         }
     }
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         const struct micros_thread *thread =
             &objects->threads[index];
-        struct micros_ipc_message ignored;
+        struct ipc_message ignored;
 
         if (
             thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
@@ -232,7 +232,7 @@ static bool init_shell_live_roots_valid(
             || ledger->owners[shared_index].slot != handle0.slot
             || ledger->owners[shared_index].generation != handle0.generation
             || frame_ownership_runtime_validate(objects) != FRAME_OWNERSHIP_OK
-            || micros_user_address_space_validate(handle0) != MICROS_USER_ADDRESS_SPACE_OK
+            || user_address_space_validate(handle0) != USER_ADDRESS_SPACE_OK
         ) {
             return false;
         }
@@ -263,12 +263,12 @@ static bool init_shell_live_roots_valid(
 
 bool init_shell_test_runtime_valid(void)
 {
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct micros_kernel_objects *objects =
         kernel_object_runtime_registry();
     const struct micros_endpoint_registry *endpoints =
-        micros_ipc_runtime_registry();
+        ipc_runtime_registry();
     const struct micros_tty_handoff_runtime_state *tty =
         micros_tty_handoff_runtime_state();
     size_t index;
@@ -278,15 +278,15 @@ bool init_shell_test_runtime_valid(void)
         || objects == NULL
         || endpoints == NULL
         || tty == NULL
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || bootstrap->entry_count
             != MICROS_INIT_SHELL_SERVICE_COUNT
-        || micros_bootstrap_runtime_validate()
-            != MICROS_BOOTSTRAP_OK
+        || bootstrap_runtime_validate()
+            != BOOTSTRAP_OK
         || kernel_object_runtime_validate()
             != KERNEL_OBJECT_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
-        || micros_grant_runtime_validate() != MICROS_GRANT_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
+        || grant_runtime_validate() != GRANT_OK
         || frame_ownership_runtime_validate(objects)
             != FRAME_OWNERSHIP_OK
         || vm_handoff_runtime_validate(
@@ -318,7 +318,7 @@ bool init_shell_test_runtime_valid(void)
     for (index = 0; index < bootstrap->entry_count; ++index) {
         if (
             bootstrap->transitions.entries[index].state
-                != MICROS_BOOTSTRAP_SERVICE_READY
+                != BOOTSTRAP_SERVICE_READY
         ) {
             return false;
         }

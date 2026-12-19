@@ -14,7 +14,7 @@ struct perf_state {
     uint32_t sampler_enabled;
     uint32_t sampler_period_ticks;
     uint32_t sampler_flags;
-    micros_endpoint_t sampler_target_endpoint;
+    endpoint_t sampler_target_endpoint;
     uint32_t ring_head;
     uint32_t ring_count;
     uint32_t reserved1;
@@ -83,7 +83,7 @@ void perf_record_timer_tick(
     uint64_t now_counter,
     uint64_t pc,
     uint64_t ra,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint8_t thread_slot,
     uint32_t sample_mode
 );

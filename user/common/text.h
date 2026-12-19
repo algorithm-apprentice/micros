@@ -1,5 +1,5 @@
-#ifndef MICROS_USER_COMMON_TEXT_H
-#define MICROS_USER_COMMON_TEXT_H
+#ifndef USER_COMMON_TEXT_H
+#define USER_COMMON_TEXT_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -46,23 +46,23 @@ int micros_text_compare(
     const uint8_t *right,
     size_t right_length
 );
-bool micros_user_endpoint_is_concrete(
-    micros_endpoint_t endpoint
+bool user_endpoint_is_concrete(
+    endpoint_t endpoint
 );
-bool micros_user_arguments_valid(
+bool user_arguments_valid(
     int argc,
     char *argv[],
     const char *name
 );
-bool micros_user_command_arguments_valid(
+bool user_command_arguments_valid(
     int argc,
     char *argv[],
     const char *name
 );
-bool micros_user_environment_valid(
+bool user_environment_valid(
     char *envp[],
     const char *expected
 );
-bool micros_user_runtime_metadata_valid(bool init);
+bool user_runtime_metadata_valid(bool init);
 
 #endif

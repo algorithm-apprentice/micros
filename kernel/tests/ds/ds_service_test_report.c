@@ -53,19 +53,19 @@ void ds_service_test_handle_trap(
     struct micros_trap_frame *frame
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();
     const struct micros_tty_handoff_runtime_state *tty =
         micros_tty_handoff_runtime_state();
     const struct micros_endpoint_registry *registry =
-        micros_ipc_runtime_registry();
+        ipc_runtime_registry();
     const struct micros_grant_registry *grants =
-        micros_grant_runtime_registry();
+        grant_runtime_registry();
     const struct micros_kernel_objects *objects =
         kernel_object_runtime_registry();
-    const struct micros_bootstrap_binding *controller;
+    const struct bootstrap_binding *controller;
     struct micros_thread_handle current;
     size_t index;
 
@@ -79,7 +79,7 @@ void ds_service_test_handle_trap(
     ) {
         return;
     }
-    controller = micros_bootstrap_control_find_binding(
+    controller = bootstrap_control_find_binding(
         bootstrap,
         MICROS_DS_TEST_CONTROLLER_SERVICE_ID
     );
@@ -103,7 +103,7 @@ void ds_service_test_handle_trap(
         || tty == NULL
         || registry == NULL
         || grants == NULL
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || tty->handoff.console_phase != TTY_CONSOLE_OWNED
         || tty->handoff.route_phase != TTY_ROUTE_IDLE
@@ -114,16 +114,16 @@ void ds_service_test_handle_trap(
         || !riscv_external_interrupt_is_enabled()
         || !plic_validate(PLIC_ENABLED)
         || grants->active_count != 0
-        || micros_bootstrap_runtime_validate() != MICROS_BOOTSTRAP_OK
+        || bootstrap_runtime_validate() != BOOTSTRAP_OK
         || vm_handoff_runtime_validate(bootstrap, registry, objects)
             != VM_HANDOFF_OK
         || micros_tty_handoff_runtime_validate(bootstrap, registry, objects)
             != TTY_HANDOFF_OK
-        || micros_user_address_space_validate_tty_uart_mapping(
+        || user_address_space_validate_tty_uart_mapping(
             tty->process,
             tty->root_physical_address
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_grant_runtime_validate() != MICROS_GRANT_OK
+        ) != USER_ADDRESS_SPACE_OK
+        || grant_runtime_validate() != GRANT_OK
         || !uart_is_physically_drained()
     ) {
         TRAP_PANIC(hart->hardware_id, "ds-service-test-state", frame);
@@ -131,7 +131,7 @@ void ds_service_test_handle_trap(
     for (index = 0; index < bootstrap->entry_count; ++index) {
         if (
             bootstrap->transitions.entries[index].state
-                != MICROS_BOOTSTRAP_SERVICE_READY
+                != BOOTSTRAP_SERVICE_READY
         ) {
             TRAP_PANIC(
                 hart->hardware_id,

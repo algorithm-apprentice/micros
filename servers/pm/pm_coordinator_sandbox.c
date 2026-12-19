@@ -27,11 +27,11 @@ static void build_sandbox_reply(
     uint64_t w0,
     uint64_t w1,
     uint64_t w2,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     pm_common_zero_bytes(message, sizeof(*message));
-    message->source = MICROS_ENDPOINT_NONE;
+    message->source = ENDPOINT_NONE;
     message->type = PM_MESSAGE_RESULT;
     sb_write_u32_le(&message->payload[0], PM_PROTOCOL_VERSION);
     sb_write_u32_le(&message->payload[4], request_type);
@@ -58,7 +58,7 @@ enum pm_coordinator_error pm_sandbox_sync_peers(
     const struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     const struct pm_sandbox_state *sb
 )
 {
@@ -116,7 +116,7 @@ enum pm_coordinator_error pm_sandbox_on_exec(
 )
 {
     struct pm_sandbox_state *sb = &coordinator->table->sandbox[slot];
-    micros_endpoint_t ep = coordinator->table->records[slot].endpoint;
+    endpoint_t ep = coordinator->table->records[slot].endpoint;
 
     if ((sb->flags & MICROS_SANDBOX_FLAG_EXEC_PLEDGE_ACTIVE) != 0U) {
         sb->flags |= MICROS_SANDBOX_FLAG_PLEDGE_ACTIVE;
@@ -140,7 +140,7 @@ enum pm_coordinator_error pm_sandbox_drain_vfs_kills(
     for (size_t iter = 0; iter < PM_PROCESS_CAPACITY; ++iter) {
         uint64_t args[5] = {VFS_SYNC_SANDBOX_POP_KILL, 0, 0, 0, 0};
         struct pm_coordinator_control_result res;
-        micros_endpoint_t victim_ep;
+        endpoint_t victim_ep;
         struct pm_process_handle victim;
         uint64_t victim_pid = 0;
 
@@ -156,7 +156,7 @@ enum pm_coordinator_error pm_sandbox_drain_vfs_kills(
         if (res.output[0] == 0U) {
             break;
         }
-        victim_ep = (micros_endpoint_t)res.output[0];
+        victim_ep = (endpoint_t)res.output[0];
         if (
             pm_core_find_running_by_endpoint_prevalidated(
                 coordinator->table, victim_ep, &victim, &victim_pid
@@ -183,7 +183,7 @@ enum pm_coordinator_error pm_sandbox_drain_vfs_kills(
 }
 
 static uint32_t pm_message_required_promise(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     const struct pm_process_record *caller
 )
 {
@@ -273,7 +273,7 @@ enum pm_coordinator_error pm_sandbox_enforce_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response,
     bool *blocked_out
 )
@@ -347,7 +347,7 @@ enum pm_coordinator_error pm_coordinator_sandbox_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {

@@ -15,17 +15,17 @@ struct test_string {
 };
 
 struct spawn_abi_test_context {
-    uint8_t request_bytes[MICROS_SPAWN_REQUEST_SIZE_MAX];
+    uint8_t request_bytes[SPAWN_REQUEST_SIZE_MAX];
     uint8_t elf_bytes[MICROS_APPLICATION_EXECUTABLE_SIZE_MAX + 1];
-    uint8_t boundary_path[MICROS_SPAWN_STRING_SIZE_MAX];
+    uint8_t boundary_path[SPAWN_STRING_SIZE_MAX];
     uint8_t boundary_arguments[
-        MICROS_SPAWN_ARGUMENT_CAPACITY
-    ][MICROS_SPAWN_STRING_SIZE_MAX];
+        SPAWN_ARGUMENT_CAPACITY
+    ][SPAWN_STRING_SIZE_MAX];
     uint8_t boundary_environment[
-        MICROS_SPAWN_ENVIRONMENT_CAPACITY
-    ][MICROS_SPAWN_STRING_SIZE_MAX];
-    uint8_t occupancy_arguments[8][MICROS_SPAWN_STRING_SIZE_MAX];
-    uint8_t occupancy_environment[8][MICROS_SPAWN_STRING_SIZE_MAX];
+        SPAWN_ENVIRONMENT_CAPACITY
+    ][SPAWN_STRING_SIZE_MAX];
+    uint8_t occupancy_arguments[8][SPAWN_STRING_SIZE_MAX];
+    uint8_t occupancy_environment[8][SPAWN_STRING_SIZE_MAX];
 };
 
 #define EXPECT_TRUE(expression) \
@@ -62,7 +62,7 @@ size_t spawn_abi_test_build_spawn_request(
     uint16_t argument_count,
     const struct test_string *environment,
     uint16_t environment_count,
-    const struct micros_spawn_descriptor_action *actions,
+    const struct spawn_descriptor_action *actions,
     uint16_t action_count
 );
 void spawn_abi_test_fill_plain_string(uint8_t *bytes, uint16_t size, uint8_t value);

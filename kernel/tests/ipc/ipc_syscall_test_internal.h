@@ -36,9 +36,9 @@
 #define IPC_SYSCALL_TEST_INBOUND_ADDRESS (IPC_SYSCALL_TEST_DATA_VIRTUAL_ADDRESS + UINT64_C(0x100))
 #define IPC_SYSCALL_TEST_TIMER_INTERVAL (UINT64_C(0x0000000010000000))
 #define IPC_SYSCALL_TEST_DEFERRED_TIMER_INTERVAL (UINT64_C(0x00100000))
-#define IPC_SYSCALL_TEST_SERVER_PRIORITY ((uint8_t)(MICROS_SCHEDULER_PRIORITY_DEFAULT_USER - 2))
-#define IPC_SYSCALL_TEST_PEER_PRIORITY ((uint8_t)(MICROS_SCHEDULER_PRIORITY_DEFAULT_USER - 1))
-#define IPC_SYSCALL_TEST_BACKGROUND_PRIORITY ((uint8_t)(MICROS_SCHEDULER_PRIORITY_DEFAULT_USER + 1))
+#define IPC_SYSCALL_TEST_SERVER_PRIORITY ((uint8_t)(SCHEDULER_PRIORITY_DEFAULT_USER - 2))
+#define IPC_SYSCALL_TEST_PEER_PRIORITY ((uint8_t)(SCHEDULER_PRIORITY_DEFAULT_USER - 1))
+#define IPC_SYSCALL_TEST_BACKGROUND_PRIORITY ((uint8_t)(SCHEDULER_PRIORITY_DEFAULT_USER + 1))
 
 enum {
     IPC_SYSCALL_CLIENT = 0,
@@ -86,8 +86,8 @@ struct ipc_thread_script {
 };
 
 struct ipc_negative_buffer_snapshot {
-    struct micros_ipc_message inbound;
-    struct micros_ipc_message outbound;
+    struct ipc_message inbound;
+    struct ipc_message outbound;
 };
 
 extern const unsigned char micros_ipc_syscall_test_payload_start[];
@@ -100,7 +100,7 @@ extern const unsigned char micros_ipc_syscall_test_supervisor_resume[];
 struct ipc_syscall_test_context {
     struct micros_process_handle processes[IPC_SYSCALL_PROCESS_COUNT];
     struct micros_thread_handle threads[IPC_SYSCALL_PROCESS_COUNT];
-    micros_endpoint_t endpoints[IPC_SYSCALL_PROCESS_COUNT];
+    endpoint_t endpoints[IPC_SYSCALL_PROCESS_COUNT];
     struct micros_endpoint_registry *registry;
     struct ipc_thread_script scripts[IPC_SYSCALL_PROCESS_COUNT];
     uint64_t code_physical[IPC_SYSCALL_PROCESS_COUNT];
@@ -163,13 +163,13 @@ void ipc_syscall_test_copy_to_user_buffer(
     struct ipc_syscall_test_context *fixture,
     size_t process_index,
     uint64_t user_address,
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 );
 void ipc_syscall_test_copy_from_user_buffer(
     struct ipc_syscall_test_context *fixture,
     size_t process_index,
     uint64_t user_address,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 bool ipc_syscall_test_command_has_stable_error(
     enum ipc_syscall_command command
@@ -195,7 +195,7 @@ bool ipc_syscall_test_message_matches(
     struct ipc_syscall_test_context *fixture,
     size_t process_index,
     uint64_t user_address,
-    micros_endpoint_t source,
+    endpoint_t source,
     uint32_t type,
     uint8_t seed,
     enum ipc_token_expectation token_expectation,
@@ -204,7 +204,7 @@ bool ipc_syscall_test_message_matches(
 bool ipc_syscall_test_notification_matches(
     struct ipc_syscall_test_context *fixture,
     size_t process_index,
-    micros_endpoint_t source,
+    endpoint_t source,
     uint64_t mask
 );
 void ipc_syscall_test_arm_command(
@@ -223,7 +223,7 @@ void ipc_syscall_test_arm_send(
     size_t thread_index,
     struct micros_user_context *context,
     enum ipc_syscall_command command,
-    micros_endpoint_t destination,
+    endpoint_t destination,
     uint32_t type,
     uint8_t seed
 );
@@ -232,14 +232,14 @@ void ipc_syscall_test_arm_receive(
     size_t thread_index,
     struct micros_user_context *context,
     enum ipc_syscall_command command,
-    micros_endpoint_t source
+    endpoint_t source
 );
 void ipc_syscall_test_arm_call(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
     struct micros_user_context *context,
     enum ipc_syscall_command command,
-    micros_endpoint_t destination,
+    endpoint_t destination,
     uint32_t type,
     uint8_t seed
 );
@@ -265,7 +265,7 @@ void ipc_syscall_test_arm_notify(
     size_t thread_index,
     struct micros_user_context *context,
     enum ipc_syscall_command command,
-    micros_endpoint_t destination,
+    endpoint_t destination,
     uint64_t mask
 );
 bool ipc_syscall_test_transition_after_return(

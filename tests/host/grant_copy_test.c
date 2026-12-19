@@ -16,9 +16,9 @@ static struct micros_grant_registry grant_registry;
 static struct micros_kernel_objects objects;
 static struct micros_process_handle processes[COPY_PROCESS_COUNT];
 static struct micros_thread_handle threads[COPY_PROCESS_COUNT];
-static micros_endpoint_t endpoints[COPY_PROCESS_COUNT];
+static endpoint_t endpoints[COPY_PROCESS_COUNT];
 
-bool micros_grant_copy_test_run(void);
+bool grant_copy_test_run(void);
 
 #define EXPECT_TRUE(expression) \
     do { \
@@ -62,8 +62,8 @@ static bool process_handles_equal(
 }
 
 static bool authority_equal(
-    const struct micros_grant_copy_authority *left,
-    const struct micros_grant_copy_authority *right
+    const struct grant_copy_authority *left,
+    const struct grant_copy_authority *right
 )
 {
     return (
@@ -91,13 +91,13 @@ static bool setup_fixture(void)
     memset(threads, 0, sizeof(threads));
     memset(endpoints, 0, sizeof(endpoints));
     if (
-        micros_endpoint_registry_initialize(
+        endpoint_registry_initialize(
             &endpoint_registry,
             &profile,
             1
-        ) != MICROS_ENDPOINT_OK
-        || micros_grant_registry_initialize(&grant_registry)
-            != MICROS_GRANT_OK
+        ) != ENDPOINT_OK
+        || grant_registry_initialize(&grant_registry)
+            != GRANT_OK
         || kernel_objects_initialize(&objects, 1, 1)
             != KERNEL_OBJECT_OK
     ) {
@@ -105,30 +105,30 @@ static bool setup_fixture(void)
     }
     for (index = 0; index < COPY_PROCESS_COUNT; ++index) {
         if (
-            micros_process_create(&objects, &processes[index])
+            process_create(&objects, &processes[index])
                 != KERNEL_OBJECT_OK
-            || micros_thread_create(
+            || thread_create(
                 &objects,
                 processes[index],
                 &threads[index]
             ) != KERNEL_OBJECT_OK
-            || micros_endpoint_reserve(
+            || endpoint_reserve(
                 &endpoint_registry,
                 &objects,
                 processes[index],
                 &endpoints[index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_install_profile(
+            ) != ENDPOINT_OK
+            || endpoint_install_profile(
                 &endpoint_registry,
                 &objects,
                 processes[index],
                 1
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_activate(
+            ) != ENDPOINT_OK
+            || endpoint_activate(
                 &endpoint_registry,
                 &objects,
                 endpoints[index]
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
         ) {
             return false;
         }
@@ -142,7 +142,7 @@ static bool create_grant(
     uintptr_t base,
     size_t length,
     uint32_t permissions,
-    micros_grant_t *grant
+    grant_t *grant
 )
 {
     return (
@@ -156,28 +156,28 @@ static bool create_grant(
             length,
             permissions,
             grant
-        ) == MICROS_GRANT_OK
+        ) == GRANT_OK
     );
 }
 
 static bool expect_authority_failure_unchanged(
     enum micros_grant_error expected,
     struct micros_process_handle grantee,
-    micros_endpoint_t grantor_endpoint,
-    micros_grant_t grant,
+    endpoint_t grantor_endpoint,
+    grant_t grant,
     size_t grant_offset,
     size_t length,
     uint32_t permission
 )
 {
-    struct micros_grant_copy_authority sentinel;
-    struct micros_grant_copy_authority observed;
+    struct grant_copy_authority sentinel;
+    struct grant_copy_authority observed;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     observed = sentinel;
     EXPECT_GRANT_ERROR(
         expected,
-        micros_grant_prepare_copy_authority(
+        grant_prepare_copy_authority(
             &grant_registry,
             &endpoint_registry,
             &objects,
@@ -195,10 +195,10 @@ static bool expect_authority_failure_unchanged(
 }
 
 struct grant_copy_authority_case {
-    struct micros_grant_copy_authority authority;
-    micros_grant_t read_grant;
-    micros_grant_t write_grant;
-    micros_grant_t both_grant;
+    struct grant_copy_authority authority;
+    grant_t read_grant;
+    grant_t write_grant;
+    grant_t both_grant;
 };
 
 static bool grant_copy_test_directional_grants(struct grant_copy_authority_case *work)
@@ -209,25 +209,25 @@ static bool grant_copy_test_directional_grants(struct grant_copy_authority_case 
             0,
             1,
             MICROS_USER_VIRTUAL_BASE + UINT64_C(0x1000),
-            MICROS_GRANT_COPY_MAX * 2,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_COPY_MAX * 2,
+            GRANT_PERMISSION_READ,
             &work->read_grant
         )
         && create_grant(
             0,
             1,
             MICROS_USER_VIRTUAL_BASE + UINT64_C(0x4000),
-            MICROS_GRANT_COPY_MAX,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_COPY_MAX,
+            GRANT_PERMISSION_WRITE,
             &work->write_grant
         )
         && create_grant(
             0,
             1,
             MICROS_USER_VIRTUAL_BASE + UINT64_C(0x6000),
-            MICROS_GRANT_COPY_MAX,
-            MICROS_GRANT_PERMISSION_READ
-                | MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_COPY_MAX,
+            GRANT_PERMISSION_READ
+                | GRANT_PERMISSION_WRITE,
             &work->both_grant
         )
     );
@@ -238,8 +238,8 @@ static bool grant_copy_test_authority_and_end_zero(struct grant_copy_authority_c
 {
     memset(&work->authority, 0, sizeof(work->authority));
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_OK,
-        micros_grant_prepare_copy_authority(
+        GRANT_OK,
+        grant_prepare_copy_authority(
             &grant_registry,
             &endpoint_registry,
             &objects,
@@ -247,8 +247,8 @@ static bool grant_copy_test_authority_and_end_zero(struct grant_copy_authority_c
             endpoints[0],
             work->read_grant,
             128,
-            MICROS_GRANT_COPY_MAX,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_COPY_MAX,
+            GRANT_PERMISSION_READ,
             &work->authority
         )
     );
@@ -257,22 +257,22 @@ static bool grant_copy_test_authority_and_end_zero(struct grant_copy_authority_c
         && process_handles_equal(work->authority.grantee, processes[1])
         && work->authority.remote_address
             == MICROS_USER_VIRTUAL_BASE + UINT64_C(0x1080)
-        && work->authority.length == MICROS_GRANT_COPY_MAX
+        && work->authority.length == GRANT_COPY_MAX
         && work->authority.required_permission
-            == MICROS_GRANT_PERMISSION_READ
+            == GRANT_PERMISSION_READ
     );
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_OK,
-        micros_grant_prepare_copy_authority(
+        GRANT_OK,
+        grant_prepare_copy_authority(
             &grant_registry,
             &endpoint_registry,
             &objects,
             processes[1],
             endpoints[0],
             work->both_grant,
-            MICROS_GRANT_COPY_MAX,
+            GRANT_COPY_MAX,
             0,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &work->authority
         )
     );
@@ -287,77 +287,77 @@ static bool grant_copy_test_authority_and_end_zero(struct grant_copy_authority_c
 static bool grant_copy_test_participant_bounds_shape(struct grant_copy_authority_case *work)
 {
     EXPECT_TRUE(expect_authority_failure_unchanged(
-        MICROS_GRANT_ERROR_UNAUTHORIZED,
+        GRANT_ERROR_UNAUTHORIZED,
         processes[1],
         endpoints[0],
         work->read_grant,
         0,
         1,
-        MICROS_GRANT_PERMISSION_WRITE
+        GRANT_PERMISSION_WRITE
     ));
     EXPECT_TRUE(expect_authority_failure_unchanged(
-        MICROS_GRANT_ERROR_UNAUTHORIZED,
+        GRANT_ERROR_UNAUTHORIZED,
         processes[2],
         endpoints[0]
-            + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS),
+            + (UINT32_C(1) << ENDPOINT_SLOT_BITS),
         work->read_grant,
         0,
         1,
-        MICROS_GRANT_PERMISSION_READ
+        GRANT_PERMISSION_READ
     ));
     EXPECT_TRUE(expect_authority_failure_unchanged(
-        MICROS_GRANT_ERROR_UNAUTHORIZED,
+        GRANT_ERROR_UNAUTHORIZED,
         processes[1],
         endpoints[2],
         work->read_grant,
         0,
         1,
-        MICROS_GRANT_PERMISSION_READ
+        GRANT_PERMISSION_READ
     ));
     EXPECT_TRUE(expect_authority_failure_unchanged(
-        MICROS_GRANT_ERROR_RANGE,
+        GRANT_ERROR_RANGE,
         processes[1],
         endpoints[0],
         work->write_grant,
-        MICROS_GRANT_COPY_MAX,
+        GRANT_COPY_MAX,
         1,
-        MICROS_GRANT_PERMISSION_WRITE
+        GRANT_PERMISSION_WRITE
     ));
     EXPECT_TRUE(expect_authority_failure_unchanged(
-        MICROS_GRANT_ERROR_RANGE,
+        GRANT_ERROR_RANGE,
         processes[1],
         endpoints[0],
         work->read_grant,
         0,
-        MICROS_GRANT_COPY_MAX + 1,
-        MICROS_GRANT_PERMISSION_READ
+        GRANT_COPY_MAX + 1,
+        GRANT_PERMISSION_READ
     ));
     EXPECT_TRUE(expect_authority_failure_unchanged(
-        MICROS_GRANT_ERROR_RANGE,
+        GRANT_ERROR_RANGE,
         processes[1],
         endpoints[0],
         work->read_grant,
         SIZE_MAX,
         1,
-        MICROS_GRANT_PERMISSION_READ
+        GRANT_PERMISSION_READ
     ));
     EXPECT_TRUE(expect_authority_failure_unchanged(
-        MICROS_GRANT_ERROR_ARGUMENT,
+        GRANT_ERROR_ARGUMENT,
         processes[1],
         endpoints[0],
-        MICROS_GRANT_NONE,
+        GRANT_NONE,
         0,
         1,
-        MICROS_GRANT_PERMISSION_READ
+        GRANT_PERMISSION_READ
     ));
     EXPECT_TRUE(expect_authority_failure_unchanged(
-        MICROS_GRANT_ERROR_ARGUMENT,
+        GRANT_ERROR_ARGUMENT,
         processes[1],
-        MICROS_ENDPOINT_NONE,
+        ENDPOINT_NONE,
         work->read_grant,
         0,
         1,
-        MICROS_GRANT_PERMISSION_READ
+        GRANT_PERMISSION_READ
     ));
     return true;
 }
@@ -371,33 +371,33 @@ static bool grant_copy_test_revoked_precedence(struct grant_copy_authority_case 
             &objects,
             processes[0],
             work->read_grant
-        ) == MICROS_GRANT_OK
+        ) == GRANT_OK
         && expect_authority_failure_unchanged(
-            MICROS_GRANT_ERROR_STALE_GRANT,
+            GRANT_ERROR_STALE_GRANT,
             processes[1],
             endpoints[0],
             work->read_grant,
             0,
             1,
-            MICROS_GRANT_PERMISSION_READ
+            GRANT_PERMISSION_READ
         )
         && expect_authority_failure_unchanged(
-            MICROS_GRANT_ERROR_RANGE,
+            GRANT_ERROR_RANGE,
             processes[1],
             endpoints[0],
             work->read_grant,
             SIZE_MAX,
             1,
-            MICROS_GRANT_PERMISSION_READ
+            GRANT_PERMISSION_READ
         )
         && expect_authority_failure_unchanged(
-            MICROS_GRANT_ERROR_STALE_GRANT,
+            GRANT_ERROR_STALE_GRANT,
             processes[1],
             endpoints[0],
             work->read_grant,
             0,
             0,
-            MICROS_GRANT_PERMISSION_READ
+            GRANT_PERMISSION_READ
         )
     );
     return true;
@@ -423,8 +423,8 @@ struct grant_copy_plan_case {
     unsigned char source[16];
     unsigned char destination[16];
     unsigned char unchanged[16];
-    struct micros_grant_copy_range_plan source_plan;
-    struct micros_grant_copy_range_plan destination_plan;
+    struct grant_copy_range_plan source_plan;
+    struct grant_copy_range_plan destination_plan;
     size_t index;
 };
 
@@ -436,20 +436,20 @@ static bool grant_copy_test_prepare_chunks(struct grant_copy_plan_case *work)
         work->unchanged[work->index] = work->destination[work->index];
     }
     work->source_plan.chunk_count = 2;
-    work->source_plan.chunks[0] = (struct micros_grant_copy_chunk){
+    work->source_plan.chunks[0] = (struct grant_copy_chunk){
         .physical_address = (uintptr_t)&work->source[0],
         .length = 5,
     };
-    work->source_plan.chunks[1] = (struct micros_grant_copy_chunk){
+    work->source_plan.chunks[1] = (struct grant_copy_chunk){
         .physical_address = (uintptr_t)&work->source[5],
         .length = 7,
     };
     work->destination_plan.chunk_count = 2;
-    work->destination_plan.chunks[0] = (struct micros_grant_copy_chunk){
+    work->destination_plan.chunks[0] = (struct grant_copy_chunk){
         .physical_address = (uintptr_t)&work->destination[0],
         .length = 3,
     };
-    work->destination_plan.chunks[1] = (struct micros_grant_copy_chunk){
+    work->destination_plan.chunks[1] = (struct grant_copy_chunk){
         .physical_address = (uintptr_t)&work->destination[3],
         .length = 9,
     };
@@ -459,14 +459,14 @@ static bool grant_copy_test_prepare_chunks(struct grant_copy_plan_case *work)
 static bool grant_copy_test_commit_bytes(struct grant_copy_plan_case *work)
 {
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_OK,
-        micros_grant_copy_plan_validate(
+        GRANT_OK,
+        grant_copy_plan_validate(
             &work->source_plan,
             &work->destination_plan,
             12
         )
     );
-    micros_grant_copy_commit(
+    grant_copy_commit(
         &work->source_plan,
         &work->destination_plan,
         12
@@ -483,26 +483,26 @@ static bool grant_copy_test_reject_physical_plans(struct grant_copy_plan_case *w
     memset(&work->source_plan, 0, sizeof(work->source_plan));
     memset(&work->destination_plan, 0, sizeof(work->destination_plan));
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_OK,
-        micros_grant_copy_plan_validate(
+        GRANT_OK,
+        grant_copy_plan_validate(
             &work->source_plan,
             &work->destination_plan,
             0
         )
     );
     work->source_plan.chunk_count = 1;
-    work->source_plan.chunks[0] = (struct micros_grant_copy_chunk){
+    work->source_plan.chunks[0] = (struct grant_copy_chunk){
         .physical_address = (uintptr_t)&work->source[0],
         .length = 8,
     };
     work->destination_plan.chunk_count = 1;
-    work->destination_plan.chunks[0] = (struct micros_grant_copy_chunk){
+    work->destination_plan.chunks[0] = (struct grant_copy_chunk){
         .physical_address = (uintptr_t)&work->source[4],
         .length = 8,
     };
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_ERROR_INVARIANT,
-        micros_grant_copy_plan_validate(
+        GRANT_ERROR_INVARIANT,
+        grant_copy_plan_validate(
             &work->source_plan,
             &work->destination_plan,
             8
@@ -512,8 +512,8 @@ static bool grant_copy_test_reject_physical_plans(struct grant_copy_plan_case *w
         (uintptr_t)&work->destination[0];
     work->source_plan.chunks[0].length = 7;
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_ERROR_INVARIANT,
-        micros_grant_copy_plan_validate(
+        GRANT_ERROR_INVARIANT,
+        grant_copy_plan_validate(
             &work->source_plan,
             &work->destination_plan,
             8
@@ -522,8 +522,8 @@ static bool grant_copy_test_reject_physical_plans(struct grant_copy_plan_case *w
     work->source_plan.chunks[0].length = 8;
     work->source_plan.chunks[0].physical_address = UINT64_MAX - 3;
     EXPECT_GRANT_ERROR(
-        MICROS_GRANT_ERROR_INVARIANT,
-        micros_grant_copy_plan_validate(
+        GRANT_ERROR_INVARIANT,
+        grant_copy_plan_validate(
             &work->source_plan,
             &work->destination_plan,
             8
@@ -535,8 +535,8 @@ static bool grant_copy_test_reject_physical_plans(struct grant_copy_plan_case *w
 static bool test_copy_plan_and_commit(void)
 {
     struct grant_copy_plan_case work;
-    work.source_plan = (struct micros_grant_copy_range_plan){0};
-    work.destination_plan = (struct micros_grant_copy_range_plan){0};
+    work.source_plan = (struct grant_copy_range_plan){0};
+    work.destination_plan = (struct grant_copy_range_plan){0};
 
     if (!grant_copy_test_prepare_chunks(&work)) {
         return false;
@@ -547,7 +547,7 @@ static bool test_copy_plan_and_commit(void)
     return grant_copy_test_reject_physical_plans(&work);
 }
 
-bool micros_grant_copy_test_run(void)
+bool grant_copy_test_run(void)
 {
     return (
         test_copy_authority_and_bounds()

@@ -21,23 +21,23 @@ static void copy_bytes(void *dst, const void *src, size_t size)
     }
 }
 
-enum micros_syscall_abi_result micros_thread_control_decode(
-    const struct micros_syscall_arguments *arguments,
-    struct micros_thread_control_request *request_out
+enum syscall_abi_result thread_control_decode(
+    const struct syscall_arguments *arguments,
+    struct thread_control_request *request_out
 )
 {
-    struct micros_thread_control_request req;
+    struct thread_control_request req;
 
     if (
         arguments == NULL
         || request_out == NULL
-        || arguments->a7 != MICROS_SYSCALL_ABI_THREAD_CONTROL
+        || arguments->a7 != SYSCALL_ABI_THREAD_CONTROL
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     zero_bytes(&req, sizeof(req));
     switch (arguments->a0) {
-    case MICROS_THREAD_CONTROL_CREATE:
+    case THREAD_CONTROL_CREATE:
         if (
             arguments->a1 == 0U
             || (arguments->a1 & 1U) != 0U
@@ -46,16 +46,16 @@ enum micros_syscall_abi_result micros_thread_control_decode(
             || (arguments->a5 != 0U && (arguments->a5 & 7U) != 0U)
             || arguments->a6 != 0U
         ) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
-        req.command = MICROS_THREAD_CONTROL_CREATE;
+        req.command = THREAD_CONTROL_CREATE;
         req.entry_pc = arguments->a1;
         req.stack_top = arguments->a2;
         req.arg0 = arguments->a3;
         req.tp_value = arguments->a4;
         req.output_address = arguments->a5;
         break;
-    case MICROS_THREAD_CONTROL_EXIT:
+    case THREAD_CONTROL_EXIT:
         if (
             (arguments->a1 != 0U && (arguments->a1 & 3U) != 0U)
             || arguments->a2 != 0U
@@ -64,12 +64,12 @@ enum micros_syscall_abi_result micros_thread_control_decode(
             || arguments->a5 != 0U
             || arguments->a6 != 0U
         ) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
-        req.command = MICROS_THREAD_CONTROL_EXIT;
+        req.command = THREAD_CONTROL_EXIT;
         req.clear_tid_address = arguments->a1;
         break;
-    case MICROS_THREAD_CONTROL_YIELD:
+    case THREAD_CONTROL_YIELD:
         if (
             arguments->a1 != 0U
             || arguments->a2 != 0U
@@ -78,11 +78,11 @@ enum micros_syscall_abi_result micros_thread_control_decode(
             || arguments->a5 != 0U
             || arguments->a6 != 0U
         ) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
-        req.command = MICROS_THREAD_CONTROL_YIELD;
+        req.command = THREAD_CONTROL_YIELD;
         break;
-    case MICROS_THREAD_CONTROL_FUTEX_WAIT:
+    case THREAD_CONTROL_FUTEX_WAIT:
         if (
             arguments->a1 == 0U
             || (arguments->a1 & 3U) != 0U
@@ -91,15 +91,15 @@ enum micros_syscall_abi_result micros_thread_control_decode(
             || arguments->a5 != 0U
             || arguments->a6 != 0U
         ) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
-        req.command = MICROS_THREAD_CONTROL_FUTEX_WAIT;
+        req.command = THREAD_CONTROL_FUTEX_WAIT;
         req.futex_uaddr = arguments->a1;
         req.futex_expected = (uint32_t)arguments->a2;
         req.futex_timeout_ns = arguments->a3;
         req.futex_flags = (uint32_t)arguments->a4;
         break;
-    case MICROS_THREAD_CONTROL_FUTEX_WAKE:
+    case THREAD_CONTROL_FUTEX_WAKE:
         if (
             arguments->a1 == 0U
             || (arguments->a1 & 3U) != 0U
@@ -109,15 +109,15 @@ enum micros_syscall_abi_result micros_thread_control_decode(
             || arguments->a5 != 0U
             || arguments->a6 != 0U
         ) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
-        req.command = MICROS_THREAD_CONTROL_FUTEX_WAKE;
+        req.command = THREAD_CONTROL_FUTEX_WAKE;
         req.futex_uaddr = arguments->a1;
         req.futex_max_wake = (uint32_t)arguments->a2;
         req.futex_flags = (uint32_t)arguments->a3;
         req.output_address = arguments->a4;
         break;
-    case MICROS_THREAD_CONTROL_SELF:
+    case THREAD_CONTROL_SELF:
         if (
             arguments->a1 == 0U
             || (arguments->a1 & 7U) != 0U
@@ -127,12 +127,12 @@ enum micros_syscall_abi_result micros_thread_control_decode(
             || arguments->a5 != 0U
             || arguments->a6 != 0U
         ) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
-        req.command = MICROS_THREAD_CONTROL_SELF;
+        req.command = THREAD_CONTROL_SELF;
         req.output_address = arguments->a1;
         break;
-    case MICROS_THREAD_CONTROL_TERMINATE_SIBLINGS:
+    case THREAD_CONTROL_TERMINATE_SIBLINGS:
         if (
             arguments->a1 != 0U
             || arguments->a2 != 0U
@@ -141,11 +141,11 @@ enum micros_syscall_abi_result micros_thread_control_decode(
             || arguments->a5 != 0U
             || arguments->a6 != 0U
         ) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
-        req.command = MICROS_THREAD_CONTROL_TERMINATE_SIBLINGS;
+        req.command = THREAD_CONTROL_TERMINATE_SIBLINGS;
         break;
-    case MICROS_THREAD_CONTROL_INTERRUPT:
+    case THREAD_CONTROL_INTERRUPT:
         if (
             arguments->a1 == 0U
             || (arguments->a1 >> 48) != 0U
@@ -155,12 +155,12 @@ enum micros_syscall_abi_result micros_thread_control_decode(
             || arguments->a5 != 0U
             || arguments->a6 != 0U
         ) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
-        req.command = MICROS_THREAD_CONTROL_INTERRUPT;
+        req.command = THREAD_CONTROL_INTERRUPT;
         req.target_thread_token = arguments->a1;
         break;
-    case MICROS_THREAD_CONTROL_CPUTIME:
+    case THREAD_CONTROL_CPUTIME:
         if (
             (arguments->a1 >> 48) != 0U
             || arguments->a2 == 0U
@@ -170,13 +170,13 @@ enum micros_syscall_abi_result micros_thread_control_decode(
             || arguments->a5 != 0U
             || arguments->a6 != 0U
         ) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
-        req.command = MICROS_THREAD_CONTROL_CPUTIME;
+        req.command = THREAD_CONTROL_CPUTIME;
         req.target_thread_token = arguments->a1;
         req.output_address = arguments->a2;
         break;
-    case MICROS_THREAD_CONTROL_GETCPU:
+    case THREAD_CONTROL_GETCPU:
         if (
             arguments->a1 != 0U
             || arguments->a2 != 0U
@@ -185,11 +185,11 @@ enum micros_syscall_abi_result micros_thread_control_decode(
             || arguments->a5 != 0U
             || arguments->a6 != 0U
         ) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
-        req.command = MICROS_THREAD_CONTROL_GETCPU;
+        req.command = THREAD_CONTROL_GETCPU;
         break;
-    case MICROS_THREAD_CONTROL_SET_AFFINITY:
+    case THREAD_CONTROL_SET_AFFINITY:
         if (
             arguments->a1 == 0U
             || arguments->a2 != 0U
@@ -198,12 +198,12 @@ enum micros_syscall_abi_result micros_thread_control_decode(
             || arguments->a5 != 0U
             || arguments->a6 != 0U
         ) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
-        req.command = MICROS_THREAD_CONTROL_SET_AFFINITY;
+        req.command = THREAD_CONTROL_SET_AFFINITY;
         req.affinity_mask = arguments->a1;
         break;
-    case MICROS_THREAD_CONTROL_GET_AFFINITY:
+    case THREAD_CONTROL_GET_AFFINITY:
         if (
             arguments->a1 != 0U
             || arguments->a2 != 0U
@@ -212,15 +212,15 @@ enum micros_syscall_abi_result micros_thread_control_decode(
             || arguments->a5 != 0U
             || arguments->a6 != 0U
         ) {
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
-        req.command = MICROS_THREAD_CONTROL_GET_AFFINITY;
+        req.command = THREAD_CONTROL_GET_AFFINITY;
         break;
     default:
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     copy_bytes(request_out, &req, sizeof(req));
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 void futex_table_init(struct micros_futex_table *table)
@@ -282,7 +282,7 @@ bool futex_wait_register(
 
     if (
         table == NULL
-        || thread.slot >= MICROS_THREAD_CAPACITY
+        || thread.slot >= THREAD_CAPACITY
         || thread.generation == 0U
     ) {
         return false;
@@ -312,7 +312,7 @@ bool futex_cancel_thread(
 
     if (
         table == NULL
-        || thread.slot >= MICROS_THREAD_CAPACITY
+        || thread.slot >= THREAD_CAPACITY
         || thread.generation == 0U
     ) {
         return false;
@@ -337,7 +337,7 @@ bool futex_thread_is_waiting(
 
     if (
         table == NULL
-        || thread.slot >= MICROS_THREAD_CAPACITY
+        || thread.slot >= THREAD_CAPACITY
         || thread.generation == 0U
     ) {
         return false;
@@ -354,7 +354,7 @@ bool futex_has_waiter(
     if (table == NULL || table->active_count == 0U) {
         return false;
     }
-    for (size_t i = 0; i < MICROS_THREAD_CAPACITY; ++i) {
+    for (size_t i = 0; i < THREAD_CAPACITY; ++i) {
         const struct futex_waiter *w = &table->waiters[i];
 
         if (w->active && futex_keys_equal(&w->key, &key)) {
@@ -378,21 +378,21 @@ size_t futex_wake(
         return 0U;
     }
     while (woken < max_wake && table->active_count > 0U) {
-        size_t best_index = MICROS_THREAD_CAPACITY;
+        size_t best_index = THREAD_CAPACITY;
         uint64_t best_seq = UINT64_MAX;
 
-        for (size_t i = 0; i < MICROS_THREAD_CAPACITY; ++i) {
+        for (size_t i = 0; i < THREAD_CAPACITY; ++i) {
             const struct futex_waiter *w = &table->waiters[i];
 
             if (!w->active || !futex_keys_equal(&w->key, &key)) {
                 continue;
             }
-            if (best_index == MICROS_THREAD_CAPACITY || w->sequence < best_seq) {
+            if (best_index == THREAD_CAPACITY || w->sequence < best_seq) {
                 best_index = i;
                 best_seq = w->sequence;
             }
         }
-        if (best_index == MICROS_THREAD_CAPACITY) {
+        if (best_index == THREAD_CAPACITY) {
             break;
         }
         if (woken_out != NULL && woken < woken_capacity) {
@@ -420,7 +420,7 @@ size_t futex_expire_timeouts(
     if (table == NULL || table->active_count == 0U) {
         return 0U;
     }
-    for (size_t i = 0; i < MICROS_THREAD_CAPACITY; ++i) {
+    for (size_t i = 0; i < THREAD_CAPACITY; ++i) {
         struct futex_waiter *w = &table->waiters[i];
 
         if (!w->active || w->deadline_ticks == 0U || now_ticks < w->deadline_ticks) {
@@ -439,7 +439,7 @@ size_t futex_expire_timeouts(
     return expired;
 }
 
-bool micros_process_collect_live_threads(
+bool process_collect_live_threads(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     struct micros_thread_handle *threads_out,
@@ -457,7 +457,7 @@ bool micros_process_collect_live_threads(
         objects == NULL
         || threads_out == NULL
         || count_out == NULL
-        || micros_process_resolve(objects, process, &proc) != KERNEL_OBJECT_OK
+        || process_resolve(objects, process, &proc) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
@@ -469,7 +469,7 @@ bool micros_process_collect_live_threads(
 
         if (
             capacity < 1U
-            || micros_thread_resolve(objects, proc->sole_thread, &sole)
+            || thread_resolve(objects, proc->sole_thread, &sole)
                 != KERNEL_OBJECT_OK
             || sole->owner.slot != process.slot
             || sole->owner.generation != process.generation
@@ -480,7 +480,7 @@ bool micros_process_collect_live_threads(
         *count_out = 1U;
         return true;
     }
-    for (size_t i = 0; i < MICROS_THREAD_CAPACITY; ++i) {
+    for (size_t i = 0; i < THREAD_CAPACITY; ++i) {
         const struct micros_thread *thread = &objects->threads[i];
 
         if (
@@ -505,7 +505,7 @@ bool micros_process_collect_live_threads(
     return true;
 }
 
-bool micros_process_find_first_live_thread(
+bool process_find_first_live_thread(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     struct micros_thread_handle *thread_out
@@ -519,7 +519,7 @@ bool micros_process_find_first_live_thread(
     if (
         objects == NULL
         || thread_out == NULL
-        || micros_process_resolve(objects, process, &proc) != KERNEL_OBJECT_OK
+        || process_resolve(objects, process, &proc) != KERNEL_OBJECT_OK
         || proc->live_thread_count == 0U
     ) {
         return false;
@@ -528,7 +528,7 @@ bool micros_process_find_first_live_thread(
         const struct micros_thread *sole;
 
         if (
-            micros_thread_resolve(objects, proc->sole_thread, &sole)
+            thread_resolve(objects, proc->sole_thread, &sole)
                 != KERNEL_OBJECT_OK
             || sole->owner.slot != process.slot
             || sole->owner.generation != process.generation
@@ -538,7 +538,7 @@ bool micros_process_find_first_live_thread(
         *thread_out = proc->sole_thread;
         return true;
     }
-    for (size_t i = 0; i < MICROS_THREAD_CAPACITY; ++i) {
+    for (size_t i = 0; i < THREAD_CAPACITY; ++i) {
         const struct micros_thread *thread = &objects->threads[i];
 
         if (
@@ -556,7 +556,7 @@ bool micros_process_find_first_live_thread(
     return false;
 }
 
-bool micros_process_find_ipc_reply_thread_by_type(
+bool process_find_ipc_reply_thread_by_type(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     uint32_t callee_endpoint,
@@ -572,7 +572,7 @@ bool micros_process_find_ipc_reply_thread_by_type(
     if (
         objects == NULL
         || thread_out == NULL
-        || micros_process_resolve(objects, process, &proc) != KERNEL_OBJECT_OK
+        || process_resolve(objects, process, &proc) != KERNEL_OBJECT_OK
         || proc->live_thread_count == 0U
     ) {
         return false;
@@ -581,7 +581,7 @@ bool micros_process_find_ipc_reply_thread_by_type(
         const struct micros_thread *sole;
 
         if (
-            micros_thread_resolve(objects, proc->sole_thread, &sole)
+            thread_resolve(objects, proc->sole_thread, &sole)
                 != KERNEL_OBJECT_OK
             || sole->owner.slot != process.slot
             || sole->owner.generation != process.generation
@@ -589,10 +589,10 @@ bool micros_process_find_ipc_reply_thread_by_type(
             return false;
         }
         if (
-            (sole->runtime_flags & MICROS_THREAD_RTS_IPC_REPLY) != 0U
+            (sole->runtime_flags & THREAD_RTS_IPC_REPLY) != 0U
             && sole->ipc_reply_callee == callee_endpoint
             && sole->ipc_reply_token != 0U
-            && sole->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_RETURNED
+            && sole->ipc_reply_phase == IPC_REPLY_PHASE_RETURNED
             && (expected_call_type == 0U || sole->ipc_call_type == 0U
                 || sole->ipc_call_type == expected_call_type)
         ) {
@@ -601,17 +601,17 @@ bool micros_process_find_ipc_reply_thread_by_type(
         }
         return false;
     }
-    for (size_t i = 0; i < MICROS_THREAD_CAPACITY; ++i) {
+    for (size_t i = 0; i < THREAD_CAPACITY; ++i) {
         const struct micros_thread *thread = &objects->threads[i];
 
         if (
             thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && thread->owner.slot == process.slot
             && thread->owner.generation == process.generation
-            && (thread->runtime_flags & MICROS_THREAD_RTS_IPC_REPLY) != 0U
+            && (thread->runtime_flags & THREAD_RTS_IPC_REPLY) != 0U
             && thread->ipc_reply_callee == callee_endpoint
             && thread->ipc_reply_token != 0U
-            && thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_RETURNED
+            && thread->ipc_reply_phase == IPC_REPLY_PHASE_RETURNED
             && (expected_call_type == 0U || thread->ipc_call_type == expected_call_type)
         ) {
             *thread_out = (struct micros_thread_handle){
@@ -624,14 +624,14 @@ bool micros_process_find_ipc_reply_thread_by_type(
     return false;
 }
 
-bool micros_process_find_ipc_reply_thread(
+bool process_find_ipc_reply_thread(
     const struct micros_kernel_objects *objects,
     struct micros_process_handle process,
     uint32_t callee_endpoint,
     struct micros_thread_handle *thread_out
 )
 {
-    return micros_process_find_ipc_reply_thread_by_type(
+    return process_find_ipc_reply_thread_by_type(
         objects, process, callee_endpoint, 0U, thread_out
     );
 }

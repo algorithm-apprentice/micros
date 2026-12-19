@@ -270,7 +270,7 @@ int socketpair(int domain, int type, int protocol, int socket_vector[2])
 
 int bind(int sockfd, const struct sockaddr *address, socklen_t address_len)
 {
-    if (sockfd < 0 || sockfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     int slot = -1;
@@ -291,7 +291,7 @@ int bind(int sockfd, const struct sockaddr *address, socklen_t address_len)
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_BIND, 0U,
-        MICROS_GRANT_PERMISSION_READ, sizeof(*wire), &res
+        GRANT_PERMISSION_READ, sizeof(*wire), &res
     );
     micros_posix_release_client(slot);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
@@ -302,7 +302,7 @@ int bind(int sockfd, const struct sockaddr *address, socklen_t address_len)
 
 int listen(int sockfd, int backlog)
 {
-    if (sockfd < 0 || sockfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     uint32_t bl = backlog <= 0 ? 1U : (uint32_t)backlog;
@@ -321,7 +321,7 @@ int accept4(int sockfd, struct sockaddr *restrict address, socklen_t *restrict a
 {
     uint32_t vfs_flags = 0;
 
-    if (sockfd < 0 || sockfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (!encode_sock_flags(flags, &vfs_flags)) {
@@ -351,7 +351,7 @@ int accept4(int sockfd, struct sockaddr *restrict address, socklen_t *restrict a
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_ACCEPT, vfs_flags,
-        MICROS_GRANT_PERMISSION_WRITE, sizeof(*wire), &res
+        GRANT_PERMISSION_WRITE, sizeof(*wire), &res
     );
     if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK
         && address != NULL && address_len != NULL) {
@@ -371,7 +371,7 @@ int accept(int sockfd, struct sockaddr *restrict address, socklen_t *restrict ad
 
 int connect(int sockfd, const struct sockaddr *address, socklen_t address_len)
 {
-    if (sockfd < 0 || sockfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     int slot = -1;
@@ -392,7 +392,7 @@ int connect(int sockfd, const struct sockaddr *address, socklen_t address_len)
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_CONNECT, 0U,
-        MICROS_GRANT_PERMISSION_READ, sizeof(*wire), &res
+        GRANT_PERMISSION_READ, sizeof(*wire), &res
     );
     micros_posix_release_client(slot);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
@@ -460,7 +460,7 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
     bool ok = false;
     uint32_t vfs_flags = map_send_flags(flags, &ok);
 
-    if (sockfd < 0 || sockfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (message == NULL) {
@@ -567,7 +567,7 @@ ssize_t sendmsg(int sockfd, const struct msghdr *message, int flags)
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_SEND, vfs_flags,
-        MICROS_GRANT_PERMISSION_READ, VFS_SOCKET_WIRE_HEADER_SIZE + copied, &res
+        GRANT_PERMISSION_READ, VFS_SOCKET_WIRE_HEADER_SIZE + copied, &res
     );
     micros_posix_release_client(slot);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
@@ -641,7 +641,7 @@ static ssize_t recvmsg_once(
     enum micros_application_client_error err = micros_application_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_RECV,
         vfs_flags | (max_fds << 16),
-        MICROS_GRANT_PERMISSION_WRITE, VFS_SOCKET_WIRE_HEADER_SIZE + cap, &res
+        GRANT_PERMISSION_WRITE, VFS_SOCKET_WIRE_HEADER_SIZE + cap, &res
     );
 
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
@@ -723,7 +723,7 @@ static ssize_t recvmsg_once(
 
 ssize_t recvmsg(int sockfd, struct msghdr *message, int flags)
 {
-    if (sockfd < 0 || sockfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (message == NULL) {
@@ -834,7 +834,7 @@ ssize_t recv(int sockfd, void *buffer, size_t length, int flags)
 
 int shutdown(int sockfd, int how)
 {
-    if (sockfd < 0 || sockfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (how != SHUT_RD && how != SHUT_WR && how != SHUT_RDWR) {
@@ -858,7 +858,7 @@ static int sock_getname(
     socklen_t *restrict address_len
 )
 {
-    if (sockfd < 0 || sockfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (address == NULL || address_len == NULL) {
@@ -873,7 +873,7 @@ static int sock_getname(
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err = micros_application_socket_call(
         client, (uint32_t)sockfd, cmd, 0U,
-        MICROS_GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire), &res
+        GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire), &res
     );
     if (err == MICROS_APPLICATION_CLIENT_OK && res.result == VFS_RESULT_OK) {
         const struct vfs_socket_wire *wire =
@@ -902,7 +902,7 @@ int getsockopt(
     void *restrict option_value, socklen_t *restrict option_len
 )
 {
-    if (sockfd < 0 || sockfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (option_value == NULL || option_len == NULL) {
@@ -921,7 +921,7 @@ int getsockopt(
     uint32_t arg = ((uint32_t)level << 16) | (uint32_t)option_name;
     enum micros_application_client_error err = micros_application_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_GETSOCKOPT, arg,
-        MICROS_GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire), &res
+        GRANT_PERMISSION_WRITE, sizeof(struct vfs_socket_wire), &res
     );
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {
         micros_posix_release_client(slot);
@@ -974,7 +974,7 @@ int setsockopt(
     const void *option_value, socklen_t option_len
 )
 {
-    if (sockfd < 0 || sockfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (sockfd < 0 || sockfd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (option_value == NULL) {
@@ -1036,7 +1036,7 @@ int setsockopt(
     uint32_t arg = ((uint32_t)level << 16) | (uint32_t)option_name;
     enum micros_application_client_error err = micros_application_socket_call(
         client, (uint32_t)sockfd, VFS_SOCKET_SETSOCKOPT, arg,
-        MICROS_GRANT_PERMISSION_READ, sizeof(*wire), &res
+        GRANT_PERMISSION_READ, sizeof(*wire), &res
     );
     micros_posix_release_client(slot);
     if (err != MICROS_APPLICATION_CLIENT_OK || res.result != VFS_RESULT_OK) {

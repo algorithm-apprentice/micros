@@ -1,6 +1,6 @@
 #include "kernel/scheduler/scheduler_core_private.h"
 
-enum kernel_object_error micros_thread_scheduler_admit_preflight(
+enum kernel_object_error thread_scheduler_admit_preflight(
     const struct micros_kernel_objects *objects,
     struct micros_hart_handle hart_handle,
     struct micros_thread_handle thread_handle,
@@ -15,10 +15,10 @@ enum kernel_object_error micros_thread_scheduler_admit_preflight(
     if (objects == NULL) {
         return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
-    if (priority >= MICROS_SCHEDULER_PRIORITY_COUNT || quantum_counter_ticks == 0U) {
+    if (priority >= SCHEDULER_PRIORITY_COUNT || quantum_counter_ticks == 0U) {
         return KERNEL_OBJECT_ERROR_POLICY;
     }
-    error = micros_thread_resolve(objects, thread_handle, &thread);
+    error = thread_resolve(objects, thread_handle, &thread);
     if (error != KERNEL_OBJECT_OK) {
         return error;
     }
@@ -29,16 +29,16 @@ enum kernel_object_error micros_thread_scheduler_admit_preflight(
     if (
         thread->scheduler_assigned
         || !thread->context_attached
-        || thread->runtime_flags != MICROS_THREAD_RTS_INACTIVE
+        || thread->runtime_flags != THREAD_RTS_INACTIVE
         || scheduler_core_thread_handles_equal(hart->current_thread, thread_handle)
-        || !micros_thread_ipc_state_is_clear(thread)
+        || !thread_ipc_state_is_clear(thread)
     ) {
         return KERNEL_OBJECT_ERROR_STATE;
     }
     return scheduler_core_preflight_tail_enqueue(objects, hart, thread_handle, priority);
 }
 
-void micros_thread_scheduler_commit_admit_prevalidated(
+void thread_scheduler_commit_admit_prevalidated(
     struct micros_kernel_objects *objects,
     struct micros_hart_handle hart_handle,
     struct micros_thread_handle thread_handle,
@@ -60,7 +60,7 @@ void micros_thread_scheduler_commit_admit_prevalidated(
     scheduler_core_queue_enqueue_tail_prevalidated(objects, hart, thread_handle);
 }
 
-enum kernel_object_error micros_thread_scheduler_admit(
+enum kernel_object_error thread_scheduler_admit(
     struct micros_kernel_objects *objects,
     struct micros_hart_handle hart_handle,
     struct micros_thread_handle thread_handle,
@@ -69,20 +69,20 @@ enum kernel_object_error micros_thread_scheduler_admit(
     bool preemptible
 )
 {
-    enum kernel_object_error error = micros_thread_scheduler_admit_preflight(
+    enum kernel_object_error error = thread_scheduler_admit_preflight(
         objects, hart_handle, thread_handle, priority, quantum_counter_ticks
     );
 
     if (error != KERNEL_OBJECT_OK) {
         return error;
     }
-    micros_thread_scheduler_commit_admit_prevalidated(
+    thread_scheduler_commit_admit_prevalidated(
         objects, hart_handle, thread_handle, priority, quantum_counter_ticks, preemptible
     );
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_thread_scheduler_hold(
+enum kernel_object_error thread_scheduler_hold(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread_handle
 )
@@ -95,7 +95,7 @@ enum kernel_object_error micros_thread_scheduler_hold(
     if (error != KERNEL_OBJECT_OK) {
         return error;
     }
-    if (!thread->scheduler_assigned || (thread->runtime_flags & MICROS_THREAD_RTS_INACTIVE) != 0U) {
+    if (!thread->scheduler_assigned || (thread->runtime_flags & THREAD_RTS_INACTIVE) != 0U) {
         return KERNEL_OBJECT_ERROR_STATE;
     }
     error = scheduler_core_resolve_hart_mutable(objects, thread->scheduler_hart, &hart);
@@ -104,7 +104,7 @@ enum kernel_object_error micros_thread_scheduler_hold(
     }
     if (
         scheduler_core_thread_handles_equal(hart->current_thread, thread_handle)
-        && hart->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_THREAD
+        && hart->accounting_owner == SCHEDULER_ACCOUNTING_THREAD
     ) {
         return KERNEL_OBJECT_ERROR_STATE;
     }
@@ -114,11 +114,11 @@ enum kernel_object_error micros_thread_scheduler_hold(
             return error;
         }
     }
-    thread->runtime_flags |= MICROS_THREAD_RTS_INACTIVE;
+    thread->runtime_flags |= THREAD_RTS_INACTIVE;
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_thread_scheduler_remove(
+enum kernel_object_error thread_scheduler_remove(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread_handle
 )
@@ -132,10 +132,10 @@ enum kernel_object_error micros_thread_scheduler_remove(
     }
     if (
         !thread->scheduler_assigned
-        || thread->runtime_flags != MICROS_THREAD_RTS_INACTIVE
+        || thread->runtime_flags != THREAD_RTS_INACTIVE
         || thread->ready_linked
         || scheduler_core_thread_is_current(objects, thread_handle)
-        || !micros_thread_ipc_state_is_clear(thread)
+        || !thread_ipc_state_is_clear(thread)
     ) {
         return KERNEL_OBJECT_ERROR_STATE;
     }
@@ -151,7 +151,7 @@ enum kernel_object_error micros_thread_scheduler_remove(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_thread_runtime_flags_set(
+enum kernel_object_error thread_runtime_flags_set(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread_handle,
     uint32_t flags
@@ -163,9 +163,9 @@ enum kernel_object_error micros_thread_runtime_flags_set(
 
     if (
         flags == 0U
-        || (flags & ~MICROS_THREAD_RTS_DEFINED_MASK) != 0U
-        || (flags & MICROS_THREAD_RTS_PREEMPTED) != 0U
-        || (flags & MICROS_THREAD_RTS_IPC_MASK) != 0U
+        || (flags & ~THREAD_RTS_DEFINED_MASK) != 0U
+        || (flags & THREAD_RTS_PREEMPTED) != 0U
+        || (flags & THREAD_RTS_IPC_MASK) != 0U
     ) {
         return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
@@ -185,7 +185,7 @@ enum kernel_object_error micros_thread_runtime_flags_set(
     }
     if (
         scheduler_core_thread_handles_equal(hart->current_thread, thread_handle)
-        && hart->accounting_owner == MICROS_SCHEDULER_ACCOUNTING_THREAD
+        && hart->accounting_owner == SCHEDULER_ACCOUNTING_THREAD
     ) {
         return KERNEL_OBJECT_ERROR_STATE;
     }
@@ -199,7 +199,7 @@ enum kernel_object_error micros_thread_runtime_flags_set(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_thread_runtime_flags_unset(
+enum kernel_object_error thread_runtime_flags_unset(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread_handle,
     uint32_t flags
@@ -212,9 +212,9 @@ enum kernel_object_error micros_thread_runtime_flags_unset(
 
     if (
         flags == 0U
-        || (flags & ~MICROS_THREAD_RTS_DEFINED_MASK) != 0U
-        || (flags & MICROS_THREAD_RTS_PREEMPTED) != 0U
-        || (flags & MICROS_THREAD_RTS_IPC_MASK) != 0U
+        || (flags & ~THREAD_RTS_DEFINED_MASK) != 0U
+        || (flags & THREAD_RTS_PREEMPTED) != 0U
+        || (flags & THREAD_RTS_IPC_MASK) != 0U
     ) {
         return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
@@ -248,7 +248,7 @@ enum kernel_object_error micros_thread_runtime_flags_unset(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_thread_install_policy(
+enum kernel_object_error thread_install_policy(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread_handle,
     uint8_t priority,
@@ -260,7 +260,7 @@ enum kernel_object_error micros_thread_install_policy(
     uint32_t resulting_flags;
     enum kernel_object_error error;
 
-    if (priority >= MICROS_SCHEDULER_PRIORITY_COUNT || quantum_counter_ticks == 0U) {
+    if (priority >= SCHEDULER_PRIORITY_COUNT || quantum_counter_ticks == 0U) {
         return KERNEL_OBJECT_ERROR_POLICY;
     }
     error = scheduler_core_resolve_thread_mutable(objects, thread_handle, &thread);
@@ -277,7 +277,7 @@ enum kernel_object_error micros_thread_install_policy(
     if (scheduler_core_thread_handles_equal(hart->current_thread, thread_handle)) {
         return KERNEL_OBJECT_ERROR_STATE;
     }
-    resulting_flags = thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
+    resulting_flags = thread->runtime_flags & ~THREAD_RTS_NO_QUANTUM;
     if (resulting_flags == 0U) {
         error = scheduler_core_preflight_tail_enqueue(objects, hart, thread_handle, priority);
         if (error != KERNEL_OBJECT_OK) {
@@ -300,7 +300,7 @@ enum kernel_object_error micros_thread_install_policy(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_thread_set_priority(
+enum kernel_object_error thread_set_priority(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread_handle,
     uint8_t priority
@@ -310,7 +310,7 @@ enum kernel_object_error micros_thread_set_priority(
     struct micros_hart *hart;
     enum kernel_object_error error;
 
-    if (priority >= MICROS_SCHEDULER_PRIORITY_COUNT) {
+    if (priority >= SCHEDULER_PRIORITY_COUNT) {
         return KERNEL_OBJECT_ERROR_POLICY;
     }
     error = scheduler_core_resolve_thread_mutable(objects, thread_handle, &thread);

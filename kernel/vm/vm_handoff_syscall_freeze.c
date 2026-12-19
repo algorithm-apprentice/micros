@@ -34,7 +34,7 @@ static enum vm_fixed_object_error prepare_freeze_fixed_objects(
             return error;
         }
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
     vm_handoff_syscall_read_fixed_object_prevalidated(
@@ -49,7 +49,7 @@ static enum vm_fixed_object_error prepare_freeze_fixed_objects(
     );
     if (error != VM_FIXED_OBJECT_OK && error != VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
     return error;
@@ -91,15 +91,15 @@ static enum reservation_check_result prepare_freeze_resources(
         &plans->ownership
     ) != FRAME_OWNERSHIP_OK) {
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
-    if (micros_user_address_space_prepare_vm_freeze(
+    if (user_address_space_prepare_vm_freeze(
         &plans->state.action,
         &plans->address
-    ) != MICROS_USER_ADDRESS_SPACE_OK) {
+    ) != USER_ADDRESS_SPACE_OK) {
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
     return RESERVATION_CHECK_OK;
@@ -118,7 +118,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_freeze(
     enum vm_fixed_object_error object_error;
     enum vm_handoff_error vm_error;
     enum reservation_check_result reservation;
-    enum micros_syscall_abi_result result;
+    enum syscall_abi_result result;
 
     vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
     object_error = prepare_freeze_fixed_objects(
@@ -127,7 +127,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_freeze(
     if (object_error == VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         return vm_handoff_syscall_return_result(
-            frame, MICROS_SYSCALL_ABI_MEMORY_FAULT
+            frame, SYSCALL_ABI_MEMORY_FAULT
         );
     }
     vm_error = vm_load_freeze_preflight(
@@ -142,7 +142,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_freeze(
             return vm_handoff_syscall_return_result(frame, result);
         }
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
     reservation = prepare_freeze_resources(
@@ -151,20 +151,20 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_freeze(
     if (reservation == RESERVATION_CHECK_STATE) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         return vm_handoff_syscall_return_result(
-            frame, MICROS_SYSCALL_ABI_STATE
+            frame, SYSCALL_ABI_STATE
         );
     }
     if (reservation != RESERVATION_CHECK_OK) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
-    micros_user_address_space_construct_vm_freeze_prevalidated(&plans->address);
+    user_address_space_construct_vm_freeze_prevalidated(&plans->address);
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     frame_ownership_runtime_vm_freeze_commit_prevalidated(&plans->ownership);
     smp_domain_lock_release(LOCK_DOMAIN_MM);
-    micros_user_address_space_install_vm_freeze_prevalidated(&plans->address);
+    user_address_space_install_vm_freeze_prevalidated(&plans->address);
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     vm_load_freeze_commit_prevalidated(state, &plans->state);
     smp_domain_lock_release(LOCK_DOMAIN_MM);
@@ -172,7 +172,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_load_freeze(
         &plans->output, &plans->state.result
     );
     vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-    return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_OK);
+    return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_OK);
 }
 
 /* ---- Exec swap syscall adapter ---- */
@@ -188,11 +188,11 @@ enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
     struct vm_exec_swap_command_plans *plans = &vm_handoff_syscall_plans()->exec_swap;
     enum vm_handoff_error vm_error;
     enum vm_fixed_object_error output_error;
-    enum micros_syscall_abi_result result;
+    enum syscall_abi_result result;
 
     if (pm == NULL) {
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
     if (
@@ -204,7 +204,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
         || request->staging_load_token != pm->exec.staging_load_token
         || request->staging_mapping_generation != pm->exec.staging_mapping_generation
     ) {
-        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
+        return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_STATE);
     }
 
     vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
@@ -226,7 +226,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
             return vm_handoff_syscall_return_result(frame, result);
         }
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
 
@@ -240,18 +240,18 @@ enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
     if (output_error == VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         return vm_handoff_syscall_return_result(
-            frame, MICROS_SYSCALL_ABI_MEMORY_FAULT
+            frame, SYSCALL_ABI_MEMORY_FAULT
         );
     }
     if (output_error != VM_FIXED_OBJECT_OK) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
 
     if (
-        micros_user_address_space_prepare_vm_exec_swap(
+        user_address_space_prepare_vm_exec_swap(
             plans->action.caller,
             plans->action.old_root_physical_address,
             plans->action.old_table_frames,
@@ -263,11 +263,11 @@ enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
             plans->action.new_entries,
             plans->action.new_entry_count,
             &plans->address_plan
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
     ) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
 
@@ -298,11 +298,11 @@ enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
     ) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
 
-    micros_user_address_space_commit_vm_exec_swap_prevalidated(&plans->address_plan);
+    user_address_space_commit_vm_exec_swap_prevalidated(&plans->address_plan);
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     frame_ownership_runtime_vm_release_process_commit_prevalidated(&plans->release_plan);
     frame_ownership_runtime_vm_rebind_process_commit_prevalidated(&plans->rebind_plan);
@@ -314,7 +314,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_exec_swap(
     );
 
     vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-    return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_OK);
+    return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_OK);
 }
 
 /* ---- Fork static-image clone syscall adapter ---- */
@@ -342,7 +342,7 @@ static enum vm_fixed_object_error prepare_fork_clone_fixed_objects(
             return error;
         }
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
     vm_handoff_syscall_read_fixed_object_prevalidated(
@@ -357,7 +357,7 @@ static enum vm_fixed_object_error prepare_fork_clone_fixed_objects(
     );
     if (error != VM_FIXED_OBJECT_OK && error != VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
     return error;
@@ -367,11 +367,11 @@ static bool resolve_fork_parent(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     const struct pm_control_state *pm,
-    micros_endpoint_t parent_endpoint,
+    endpoint_t parent_endpoint,
     struct micros_process_handle *parent_out
 )
 {
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_process *process;
     struct micros_thread_handle parent_thread_handle = {0, 0};
     const struct micros_thread *thread;
@@ -381,27 +381,27 @@ static bool resolve_fork_parent(
         registry == NULL
         || objects == NULL
         || pm == NULL
-        || micros_endpoint_resolve_active(registry, objects, parent_endpoint, &endpoint)
-            != MICROS_ENDPOINT_OK
-        || micros_process_resolve(objects, endpoint->owner, &process)
+        || endpoint_resolve_active(registry, objects, parent_endpoint, &endpoint)
+            != ENDPOINT_OK
+        || process_resolve(objects, endpoint->owner, &process)
             != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
-        || !micros_process_find_ipc_reply_thread(
+        || !process_find_ipc_reply_thread(
                objects, endpoint->owner, pm->endpoint, &parent_thread_handle
            )
-        || micros_thread_resolve(objects, parent_thread_handle, &thread)
+        || thread_resolve(objects, parent_thread_handle, &thread)
             != KERNEL_OBJECT_OK
         || !vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
     ) {
         return false;
     }
     flags = thread->runtime_flags
-        & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);
+        & ~(THREAD_RTS_NO_QUANTUM | THREAD_RTS_SIGNAL_STOP);
     if (
-        flags != MICROS_THREAD_RTS_IPC_REPLY
+        flags != THREAD_RTS_IPC_REPLY
         || thread->ipc_reply_callee != pm->endpoint
         || thread->ipc_reply_token == 0U
-        || thread->ipc_reply_phase != MICROS_IPC_REPLY_PHASE_RETURNED
+        || thread->ipc_reply_phase != IPC_REPLY_PHASE_RETURNED
         || thread->ipc_delivery_pending
     ) {
         return false;
@@ -443,17 +443,17 @@ static enum reservation_check_result prepare_fork_clone_resources(
         ) != FRAME_OWNERSHIP_OK
     ) {
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
     if (
-        micros_user_address_space_prepare_vm_fork_clone(
+        user_address_space_prepare_vm_fork_clone(
             &plans->clone.freeze.action,
             &plans->address
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
     ) {
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
     return RESERVATION_CHECK_OK;
@@ -474,7 +474,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_fork_clone(
     enum vm_fixed_object_error object_error;
     enum vm_handoff_error vm_error;
     enum reservation_check_result reservation;
-    enum micros_syscall_abi_result result;
+    enum syscall_abi_result result;
 
     vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
     object_error = prepare_fork_clone_fixed_objects(
@@ -483,21 +483,21 @@ enum micros_syscall_return vm_handoff_syscall_handle_fork_clone(
     if (object_error == VM_FIXED_OBJECT_ERROR_MEMORY_FAULT) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         return vm_handoff_syscall_return_result(
-            frame, MICROS_SYSCALL_ABI_MEMORY_FAULT
+            frame, SYSCALL_ABI_MEMORY_FAULT
         );
     }
     if (
         plans->request.version != VM_FORK_CLONE_PLAN_VERSION
         || plans->request.size != VM_FORK_CLONE_PLAN_SIZE
-        || plans->request.parent_endpoint == MICROS_ENDPOINT_NONE
-        || plans->request.parent_endpoint == MICROS_ENDPOINT_ANY
+        || plans->request.parent_endpoint == ENDPOINT_NONE
+        || plans->request.parent_endpoint == ENDPOINT_ANY
     ) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
+        return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_ARGUMENT);
     }
     if (!resolve_fork_parent(registry, context->objects, pm, plans->request.parent_endpoint, &parent)) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
+        return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_STATE);
     }
     vm_error = vm_fork_clone_preflight(
         state,
@@ -512,7 +512,7 @@ enum micros_syscall_return vm_handoff_syscall_handle_fork_clone(
             return vm_handoff_syscall_return_result(frame, result);
         }
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
     reservation = prepare_fork_clone_resources(
@@ -520,12 +520,12 @@ enum micros_syscall_return vm_handoff_syscall_handle_fork_clone(
     );
     if (reservation == RESERVATION_CHECK_STATE) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
+        return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_STATE);
     }
     if (reservation != RESERVATION_CHECK_OK) {
         vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
         vm_handoff_syscall_fail(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_AUTHORITY, state
         );
     }
 
@@ -536,11 +536,11 @@ enum micros_syscall_return vm_handoff_syscall_handle_fork_clone(
             SV39_PAGE_SIZE
         );
     }
-    micros_user_address_space_construct_vm_freeze_prevalidated(&plans->address);
+    user_address_space_construct_vm_freeze_prevalidated(&plans->address);
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     frame_ownership_runtime_vm_fork_clone_commit_prevalidated(&plans->ownership);
     smp_domain_lock_release(LOCK_DOMAIN_MM);
-    micros_user_address_space_install_vm_freeze_prevalidated(&plans->address);
+    user_address_space_install_vm_freeze_prevalidated(&plans->address);
     smp_domain_lock_acquire(LOCK_DOMAIN_MM);
     vm_fork_clone_commit_prevalidated(state, &plans->clone);
     smp_domain_lock_release(LOCK_DOMAIN_MM);
@@ -548,5 +548,5 @@ enum micros_syscall_return vm_handoff_syscall_handle_fork_clone(
         &plans->output, &plans->clone.freeze.result
     );
     vm_handoff_syscall_clear_bytes(plans, sizeof(*plans));
-    return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_OK);
+    return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_OK);
 }

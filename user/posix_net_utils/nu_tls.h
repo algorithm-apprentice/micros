@@ -1,5 +1,5 @@
-#ifndef MICROS_USER_POSIX_NET_UTILS_TLS_H
-#define MICROS_USER_POSIX_NET_UTILS_TLS_H
+#ifndef USER_POSIX_NET_UTILS_TLS_H
+#define USER_POSIX_NET_UTILS_TLS_H
 
 #include <signal.h>
 #include <stdbool.h>
@@ -8,7 +8,7 @@
 #include <sys/types.h>
 
 /* Linked pure-POSIX constant-time primitives from user/posix_ssh/ssh_{hash,curve25519}.c */
-#ifndef MICROS_USER_POSIX_SSH_CRYPTO_H
+#ifndef USER_POSIX_SSH_CRYPTO_H
 struct ssh_sha256_ctx {
     uint32_t state[8];
     uint64_t total_len;

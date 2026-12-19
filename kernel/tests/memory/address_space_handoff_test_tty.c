@@ -40,13 +40,13 @@ static bool verify_tty_stage_1101(
     );
     fixture->tty_map_plan = fixture->tty_map_sentinel;
     if (
-        micros_user_address_space_prepare_tty_uart_mapping(
+        user_address_space_prepare_tty_uart_mapping(
             fixture->processes[HANDOFF_GRANTOR],
             fixture->objects->processes[
                 fixture->processes[HANDOFF_GRANTOR].slot
             ].address_space_root,
             &fixture->tty_map_plan
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
+        ) != USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
         || !handoff_test_bytes_equal(fixture,
             &fixture->tty_map_plan,
             &fixture->tty_map_sentinel,
@@ -87,14 +87,14 @@ static bool verify_tty_stage_1102(
     *fixture->tty_uart_pte = fixture->saved_spare_pte;
     fixture->tty_map_plan = fixture->tty_map_sentinel;
     if (
-        micros_user_address_space_validate(
+        user_address_space_validate(
             fixture->processes[HANDOFF_GRANTEE]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_prepare_tty_uart_mapping(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_prepare_tty_uart_mapping(
             fixture->processes[HANDOFF_GRANTEE],
             fixture->tty_root,
             &fixture->tty_map_plan
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_CONFLICT
+        ) != USER_ADDRESS_SPACE_ERROR_CONFLICT
         || !handoff_test_bytes_equal(fixture,
             &fixture->tty_map_plan,
             &fixture->tty_map_sentinel,
@@ -115,38 +115,38 @@ static bool verify_tty_stage_1103(
 {
     fixture->failure_stage = UINT64_C(0x1103);
     if (
-        micros_user_address_space_activate(
+        user_address_space_activate(
             fixture->processes[HANDOFF_GRANTEE]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
     ) {
         return false;
     }
     fixture->tty_map_plan = fixture->tty_map_sentinel;
     if (
-        micros_user_address_space_prepare_tty_uart_mapping(
+        user_address_space_prepare_tty_uart_mapping(
             fixture->processes[HANDOFF_GRANTEE],
             fixture->tty_root,
             &fixture->tty_map_plan
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_STATE
+        ) != USER_ADDRESS_SPACE_ERROR_STATE
         || !handoff_test_bytes_equal(fixture,
             &fixture->tty_map_plan,
             &fixture->tty_map_sentinel,
             sizeof(fixture->tty_map_plan)
         )
-        || micros_user_address_space_activate_kernel()
-            != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_prepare_tty_uart_mapping(
+        || user_address_space_activate_kernel()
+            != USER_ADDRESS_SPACE_OK
+        || user_address_space_prepare_tty_uart_mapping(
             fixture->processes[HANDOFF_GRANTEE],
             fixture->tty_root,
             &fixture->tty_map_plan
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || tty_handoff_runtime_prepare_mapped(
             &fixture->mapped_handoff
         ) != TTY_HANDOFF_OK
     ) {
         return false;
     }
-    micros_user_address_space_commit_tty_uart_mapping(
+    user_address_space_commit_tty_uart_mapping(
         &fixture->tty_map_plan
     );
     tty_handoff_runtime_commit_mapped_prevalidated(
@@ -176,13 +176,13 @@ static bool verify_tty_stage_1104(
             &fixture->mapped_handoff_sentinel,
             sizeof(fixture->mapped_handoff)
         )
-        || micros_user_address_space_validate(
+        || user_address_space_validate(
             fixture->processes[HANDOFF_GRANTEE]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_validate_tty_uart_mapping(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_validate_tty_uart_mapping(
             fixture->processes[HANDOFF_GRANTEE],
             fixture->tty_root
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
     ) {
         return false;
     }
@@ -199,12 +199,12 @@ static bool verify_tty_stage_1105(
     fixture->failure_stage = UINT64_C(0x1105);
     fixture->permissions = UINT32_MAX;
     if (
-        micros_user_address_space_lookup(
+        user_address_space_lookup(
             fixture->processes[HANDOFF_GRANTEE],
             MICROS_TTY_UART_VIRTUAL_BASE,
             &fixture->physical_address,
             &fixture->permissions
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+        ) != USER_ADDRESS_SPACE_ERROR_OWNERSHIP
         || fixture->physical_address != UINT64_C(0xfeedfacefeedface)
         || fixture->permissions != UINT32_MAX
     ) {
@@ -223,13 +223,13 @@ static bool verify_tty_stage_1106(
     fixture->permissions = UINT32_MAX;
     fixture->contiguous = SIZE_MAX;
     if (
-        micros_user_address_space_translate(
+        user_address_space_translate(
             fixture->processes[HANDOFF_GRANTEE],
             MICROS_TTY_UART_VIRTUAL_BASE + 17,
             &fixture->physical_address,
             &fixture->permissions,
             &fixture->contiguous
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+        ) != USER_ADDRESS_SPACE_ERROR_OWNERSHIP
         || fixture->physical_address != UINT64_C(0xfacefeedfacefeed)
         || fixture->permissions != UINT32_MAX
         || fixture->contiguous != SIZE_MAX
@@ -249,13 +249,13 @@ static bool verify_tty_stage_1107(
     fixture->inventory_root = 0;
     fixture->inventory_count = 0;
     if (
-        micros_user_address_space_inventory(
+        user_address_space_inventory(
             fixture->processes[HANDOFF_GRANTEE],
             handoff_test_record_managed_mapping,
             &fixture->inventory,
             &fixture->inventory_root,
             &fixture->inventory_count
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || fixture->inventory_root != fixture->tty_root
         || fixture->inventory_count != HANDOFF_GRANTEE_MAPPING_COUNT + HANDOFF_SNAPSHOT_MAPPING_COUNT
         || fixture->inventory.count != fixture->inventory_count
@@ -279,12 +279,12 @@ static bool verify_tty_stage_1108(
 {
     fixture->failure_stage = UINT64_C(0x1108);
     if (
-        micros_ipc_buffer_snapshot(
+        ipc_buffer_snapshot(
             fixture->processes[HANDOFF_GRANTEE],
             MICROS_TTY_UART_VIRTUAL_BASE,
-            MICROS_IPC_BUFFER_READ,
+            IPC_BUFFER_READ,
             &fixture->observed_message
-        ) != MICROS_IPC_BUFFER_ERROR_INVARIANT
+        ) != IPC_BUFFER_ERROR_INVARIANT
         || !handoff_test_bytes_equal(fixture,
             &fixture->observed_message,
             &fixture->message,
@@ -317,9 +317,9 @@ static bool verify_tty_stage_1109(
     }
     *fixture->tty_uart_pte = fixture->saved_pte;
     if (
-        micros_user_address_space_validate(
+        user_address_space_validate(
             fixture->processes[HANDOFF_GRANTEE]
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+        ) != USER_ADDRESS_SPACE_ERROR_OWNERSHIP
     ) {
         return false;
     }
@@ -337,17 +337,17 @@ static bool verify_tty_stage_1109(
     }
     *fixture->tty_uart_pte = fixture->saved_pte;
     if (
-        micros_user_address_space_validate(
+        user_address_space_validate(
             fixture->processes[HANDOFF_GRANTEE]
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+        ) != USER_ADDRESS_SPACE_ERROR_OWNERSHIP
     ) {
         return false;
     }
     *fixture->tty_uart_pte = 0;
     if (
-        micros_user_address_space_validate(
+        user_address_space_validate(
             fixture->processes[HANDOFF_GRANTEE]
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+        ) != USER_ADDRESS_SPACE_ERROR_OWNERSHIP
     ) {
         return false;
     }
@@ -355,29 +355,29 @@ static bool verify_tty_stage_1109(
     fixture->saved_spare_pte = *fixture->tty_spare_pte;
     *fixture->tty_spare_pte = fixture->saved_uart_pte;
     if (
-        micros_user_address_space_validate(
+        user_address_space_validate(
             fixture->processes[HANDOFF_GRANTEE]
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+        ) != USER_ADDRESS_SPACE_ERROR_OWNERSHIP
     ) {
         return false;
     }
     *fixture->tty_spare_pte = fixture->saved_spare_pte;
     fixture->physical_address = UINT64_C(0x1122334455667788);
     if (
-        micros_user_address_space_release_page(
+        user_address_space_release_page(
             fixture->processes[HANDOFF_GRANTEE],
             MICROS_TTY_UART_VIRTUAL_BASE,
             &fixture->physical_address
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_PHASE
+        ) != USER_ADDRESS_SPACE_ERROR_PHASE
         || fixture->physical_address != UINT64_C(0x1122334455667788)
-        || micros_user_address_space_destroy(
+        || user_address_space_destroy(
             fixture->processes[HANDOFF_GRANTEE]
-        ) != MICROS_USER_ADDRESS_SPACE_ERROR_PHASE
+        ) != USER_ADDRESS_SPACE_ERROR_PHASE
         || *fixture->tty_uart_pte != fixture->saved_uart_pte
-        || micros_user_address_space_validate_tty_uart_mapping(
+        || user_address_space_validate_tty_uart_mapping(
             fixture->processes[HANDOFF_GRANTEE],
             fixture->tty_root
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
     ) {
         return false;
     }
@@ -395,18 +395,18 @@ static bool verify_tty_stage_1110(
         tty_handoff_runtime_authoritative_state();
     if (
         fixture->tty_runtime == NULL
-        || micros_endpoint_install_profile(
+        || endpoint_install_profile(
             fixture->endpoint_registry,
             fixture->objects,
             fixture->processes[HANDOFF_GRANTEE],
             MICROS_PRIVILEGE_PROFILE_TTY
-        ) != MICROS_ENDPOINT_OK
-        || micros_endpoint_activate(
+        ) != ENDPOINT_OK
+        || endpoint_activate(
             fixture->endpoint_registry,
             fixture->objects,
             fixture->endpoints[HANDOFF_GRANTEE]
-        ) != MICROS_ENDPOINT_OK
-        || micros_thread_scheduler_admit(
+        ) != ENDPOINT_OK
+        || thread_scheduler_admit(
             fixture->objects,
             kernel_object_runtime_boot_hart_handle(),
             fixture->threads[HANDOFF_GRANTEE],
@@ -420,9 +420,9 @@ static bool verify_tty_stage_1110(
         return false;
     }
     fixture->tty_bootstrap.transitions.entries[0].state =
-        MICROS_BOOTSTRAP_SERVICE_STARTING;
+        BOOTSTRAP_SERVICE_STARTING;
     fixture->tty_bootstrap.transitions.entries[0].endpoint_state =
-        MICROS_BOOTSTRAP_ENDPOINT_ACTIVE;
+        BOOTSTRAP_ENDPOINT_ACTIVE;
     fixture->tty_bootstrap.transitions.entries[0].profile_installed = true;
     fixture->tty_bootstrap.transitions.entries[0].scheduler_assigned = true;
     fixture->tty_bootstrap.transitions.entries[0].ready_deadline =
@@ -433,7 +433,7 @@ static bool verify_tty_stage_1110(
             fixture->endpoint_registry,
             fixture->objects
         ) != TTY_HANDOFF_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
     ) {
         return false;
     }
@@ -450,8 +450,8 @@ static bool verify_tty_stage_1110(
     fixture->grant_arguments.a0 = fixture->endpoints[HANDOFF_GRANTOR];
     fixture->grant_arguments.a1 = MICROS_TTY_UART_VIRTUAL_BASE;
     fixture->grant_arguments.a2 = MICROS_TTY_UART_MAPPED_LENGTH;
-    fixture->grant_arguments.a3 = MICROS_GRANT_PERMISSION_READ;
-    fixture->grant_arguments.a7 = MICROS_SYSCALL_ABI_GRANT_CREATE;
+    fixture->grant_arguments.a3 = GRANT_PERMISSION_READ;
+    fixture->grant_arguments.a7 = SYSCALL_ABI_GRANT_CREATE;
     if (
         !handoff_test_snapshot_state(fixture,
             fixture->ledger,
@@ -459,15 +459,15 @@ static bool verify_tty_stage_1110(
             fixture->endpoint_registry,
             fixture->grant_registry
         )
-        || micros_grant_handle_captured_user_ecall(
+        || grant_handle_captured_user_ecall(
             &fixture->grant_hart,
             &fixture->grant_frame,
             &fixture->grant_context,
             &fixture->grant_arguments
-        ) != MICROS_SYSCALL_RETURN_NORMAL
+        ) != SYSCALL_RETURN_NORMAL
         || fixture->grant_frame.a0
             != (uint64_t)(int64_t)
-                MICROS_SYSCALL_ABI_MEMORY_FAULT
+                SYSCALL_ABI_MEMORY_FAULT
         || !handoff_test_state_matches(fixture,
             fixture->ledger,
             fixture->objects,
@@ -496,9 +496,9 @@ static bool verify_tty_stage_1111(
             fixture->endpoints[HANDOFF_GRANTEE],
             TEST_DATA_SECOND_ADDRESS,
             32,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &fixture->device_copy_grant
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
     ) {
         return false;
     }
@@ -514,7 +514,7 @@ static bool verify_tty_stage_1111(
             0,
             MICROS_TTY_UART_VIRTUAL_BASE,
             16
-        ) != MICROS_GRANT_ERROR_INVARIANT
+        ) != GRANT_ERROR_INVARIANT
     ) {
         return false;
     }
@@ -540,7 +540,7 @@ static bool verify_tty_stage_1111(
             0,
             MICROS_TTY_UART_VIRTUAL_BASE,
             16
-        ) != MICROS_GRANT_ERROR_INVARIANT
+        ) != GRANT_ERROR_INVARIANT
     ) {
         return false;
     }
@@ -562,17 +562,17 @@ static bool verify_tty_stage_1111(
     fixture->grant_arguments.a1 = fixture->device_copy_grant;
     fixture->grant_arguments.a3 = MICROS_TTY_UART_VIRTUAL_BASE;
     fixture->grant_arguments.a4 = 16;
-    fixture->grant_arguments.a7 = MICROS_SYSCALL_ABI_GRANT_COPY_FROM;
+    fixture->grant_arguments.a7 = SYSCALL_ABI_GRANT_COPY_FROM;
     if (
-        micros_grant_handle_captured_user_ecall(
+        grant_handle_captured_user_ecall(
             &fixture->grant_hart,
             &fixture->grant_frame,
             &fixture->grant_context,
             &fixture->grant_arguments
-        ) != MICROS_SYSCALL_RETURN_NORMAL
+        ) != SYSCALL_RETURN_NORMAL
         || fixture->grant_frame.a0
             != (uint64_t)(int64_t)
-                MICROS_SYSCALL_ABI_MEMORY_FAULT
+                SYSCALL_ABI_MEMORY_FAULT
         || !handoff_test_state_matches(fixture,
             fixture->ledger,
             fixture->objects,
@@ -585,7 +585,7 @@ static bool verify_tty_stage_1111(
             fixture->objects,
             fixture->processes[HANDOFF_GRANTOR],
             fixture->device_copy_grant
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
     ) {
         return false;
     }

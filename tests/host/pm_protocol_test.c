@@ -2,11 +2,11 @@
 #include "micros/spawn.h"
 
 struct pm_protocol_case {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct pm_request request;
     struct pm_request sentinel;
-    struct micros_ipc_message result;
-    struct micros_ipc_message result_sentinel;
+    struct ipc_message result;
+    struct ipc_message result_sentinel;
 };
 
 static bool check_successful_requests(struct pm_protocol_case *context)
@@ -35,18 +35,18 @@ static bool check_successful_requests(struct pm_protocol_case *context)
         && context->request.child_pid == UINT64_C(45)
         && context->request.exit_code == 0
     );
-    context->message = pm_test_spawn_request(UINT32_C(0x1234), MICROS_SPAWN_REQUEST_SIZE_MIN);
+    context->message = pm_test_spawn_request(UINT32_C(0x1234), SPAWN_REQUEST_SIZE_MIN);
     EXPECT_TRUE(
         pm_decode_request(&context->message, &context->request)
             == PM_PROTOCOL_OK
         && context->request.type == PM_MESSAGE_SPAWN
         && context->request.flags == 0
         && context->request.grant == UINT32_C(0x1234)
-        && context->request.request_size == MICROS_SPAWN_REQUEST_SIZE_MIN
+        && context->request.request_size == SPAWN_REQUEST_SIZE_MIN
         && context->request.child_pid == 0
         && context->request.exit_code == 0
     );
-    context->message = pm_test_spawn_request(UINT32_MAX, MICROS_SPAWN_REQUEST_SIZE_MIN);
+    context->message = pm_test_spawn_request(UINT32_MAX, SPAWN_REQUEST_SIZE_MIN);
     EXPECT_TRUE(
         pm_decode_request(&context->message, &context->request)
             == PM_PROTOCOL_OK
@@ -88,7 +88,7 @@ static bool check_rejected_requests(struct pm_protocol_case *context)
             == PM_PROTOCOL_MALFORMED
         && memcmp(&context->request, &context->sentinel, sizeof(context->request)) == 0
     );
-    context->message = pm_test_spawn_request(1, MICROS_SPAWN_REQUEST_SIZE_MIN - 1);
+    context->message = pm_test_spawn_request(1, SPAWN_REQUEST_SIZE_MIN - 1);
     context->request = context->sentinel;
     EXPECT_TRUE(
         pm_decode_request(&context->message, &context->request)
@@ -102,7 +102,7 @@ static bool check_rejected_requests(struct pm_protocol_case *context)
             == PM_PROTOCOL_MALFORMED
         && memcmp(&context->request, &context->sentinel, sizeof(context->request)) == 0
     );
-    context->message = pm_test_spawn_request(1, MICROS_SPAWN_REQUEST_SIZE_MIN);
+    context->message = pm_test_spawn_request(1, SPAWN_REQUEST_SIZE_MIN);
     pm_test_write_u32_le(&context->message.payload[4], 1);
     context->request = context->sentinel;
     EXPECT_TRUE(
@@ -270,7 +270,7 @@ static bool check_spawn_results(struct pm_protocol_case *context)
 
 static bool check_job_control_protocol(struct pm_protocol_case *context)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     /* SETPGID valid & malformed trailing byte. */
     memset(&msg, 0, sizeof(msg));
@@ -629,7 +629,7 @@ static bool check_job_control_protocol(struct pm_protocol_case *context)
         && context->request.child_pid == 2
         && context->request.time_val1 == MICROS_SIGUSR1
     );
-    pm_test_write_u64_le(&msg.payload[24], MICROS_SIGNAL_MAX + 1);
+    pm_test_write_u64_le(&msg.payload[24], SIGNAL_MAX + 1);
     EXPECT_TRUE(pm_decode_request(&msg, &context->request) == PM_PROTOCOL_MALFORMED);
     pm_test_write_u32_le(&msg.payload[4], PM_PTRACE_SETOPTIONS);
     pm_test_write_u64_le(&msg.payload[24], PM_PTRACE_O_TRACESYSGOOD);

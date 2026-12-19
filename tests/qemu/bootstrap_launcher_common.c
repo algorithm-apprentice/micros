@@ -2,9 +2,9 @@
 
 volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
-const volatile uint64_t micros_bootstrap_launcher_rodata =
+const volatile uint64_t bootstrap_launcher_rodata =
     UINT64_C(0x4c41554e43484552);
-volatile uint64_t micros_bootstrap_launcher_data =
+volatile uint64_t bootstrap_launcher_data =
     UINT64_C(0x4253544c41554e43);
 
 uint32_t bootstrap_launcher_read_u32_le(const uint8_t *bytes)
@@ -42,7 +42,7 @@ bool bootstrap_launcher_bytes_are_zero(const void *storage, size_t size)
 }
 
 bool bootstrap_launcher_name_is_canonical(
-    const char name[MICROS_BOOTSTRAP_NAME_SIZE]
+    const char name[BOOTSTRAP_NAME_SIZE]
 )
 {
     bool terminated = false;
@@ -51,7 +51,7 @@ bool bootstrap_launcher_name_is_canonical(
     if (name[0] == '\0') {
         return false;
     }
-    for (index = 0; index < MICROS_BOOTSTRAP_NAME_SIZE; ++index) {
+    for (index = 0; index < BOOTSTRAP_NAME_SIZE; ++index) {
         if (name[index] == '\0') {
             terminated = true;
         } else if (terminated) {
@@ -62,13 +62,13 @@ bool bootstrap_launcher_name_is_canonical(
 }
 
 bool bootstrap_launcher_names_equal(
-    const char left[MICROS_BOOTSTRAP_NAME_SIZE],
-    const char right[MICROS_BOOTSTRAP_NAME_SIZE]
+    const char left[BOOTSTRAP_NAME_SIZE],
+    const char right[BOOTSTRAP_NAME_SIZE]
 )
 {
     size_t index;
 
-    for (index = 0; index < MICROS_BOOTSTRAP_NAME_SIZE; ++index) {
+    for (index = 0; index < BOOTSTRAP_NAME_SIZE; ++index) {
         if (left[index] != right[index]) {
             return false;
         }
@@ -76,7 +76,7 @@ bool bootstrap_launcher_names_equal(
     return true;
 }
 
-int bootstrap_launcher_find_config_endpoint(micros_endpoint_t endpoint)
+int bootstrap_launcher_find_config_endpoint(endpoint_t endpoint)
 {
     size_t index;
 

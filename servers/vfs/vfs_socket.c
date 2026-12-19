@@ -585,7 +585,7 @@ static enum vfs_core_error copy_wire_from_app(
     enum micros_vfs_result *result
 )
 {
-    if (request->grant == 0 || request->grant == MICROS_GRANT_NONE
+    if (request->grant == 0 || request->grant == GRANT_NONE
         || request->count != sizeof(*wire)) {
         *result = VFS_RESULT_MALFORMED;
         return VFS_CORE_OK;
@@ -617,7 +617,7 @@ static enum vfs_core_error copy_wire_to_app(
     enum micros_vfs_result *result
 )
 {
-    if (request->grant == 0 || request->grant == MICROS_GRANT_NONE
+    if (request->grant == 0 || request->grant == GRANT_NONE
         || request->count != sizeof(*wire)) {
         *result = VFS_RESULT_MALFORMED;
         return VFS_CORE_OK;

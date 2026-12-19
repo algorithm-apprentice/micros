@@ -1,13 +1,13 @@
 #include "ipc_reply_test_internal.h"
 
 struct reply_receive_blocks_and_later_receives_case {
-    struct micros_ipc_message request;
-    struct micros_ipc_message reply;
-    struct micros_ipc_message next;
-    struct micros_ipc_message reply_snapshot;
-    struct micros_ipc_message next_snapshot;
-    struct micros_ipc_message expected;
-    struct micros_endpoint_record *server_endpoint;
+    struct ipc_message request;
+    struct ipc_message reply;
+    struct ipc_message next;
+    struct ipc_message reply_snapshot;
+    struct ipc_message next_snapshot;
+    struct ipc_message expected;
+    struct endpoint_record *server_endpoint;
     struct micros_thread *caller;
     struct micros_thread *server;
     struct micros_thread *sender;
@@ -32,14 +32,14 @@ static bool reply_and_block_without_incoming_work(
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_reply_receive(
+        IPC_OK,
+        ipc_reply_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_SERVER],
             scenario->reply_token,
             &scenario->reply,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             scenario->receive_buffer
         )
     );
@@ -67,12 +67,12 @@ static bool reply_and_block_without_incoming_work(
             sizeof(scenario->expected)
         ) == 0
         && scenario->server->runtime_flags
-            == MICROS_THREAD_RTS_IPC_RECEIVE
+            == THREAD_RTS_IPC_RECEIVE
         && !scenario->server->ready_linked
         && scenario->server->ipc_queue_kind
-            == MICROS_IPC_QUEUE_RECEIVER
+            == IPC_QUEUE_RECEIVER
         && ipc_reply_test_thread_handle_is_zero(scenario->server->ipc_next)
-        && scenario->server->ipc_receive_source == MICROS_ENDPOINT_ANY
+        && scenario->server->ipc_receive_source == ENDPOINT_ANY
         && scenario->server->ipc_receive_buffer == scenario->receive_buffer
         && !scenario->server->ipc_delivery_pending
         && scenario->server_endpoint->receiver_head.slot
@@ -84,19 +84,19 @@ static bool reply_and_block_without_incoming_work(
         && scenario->server_endpoint->receiver_tail.generation
             == fixture->primary_threads[REPLY_PROCESS_SERVER].generation
         && memcmp(&scenario->reply, &scenario->reply_snapshot, sizeof(scenario->reply)) == 0
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
-    scenario->server->ipc_receive_source = MICROS_ENDPOINT_NONE;
+    scenario->server->ipc_receive_source = ENDPOINT_NONE;
     EXPECT_TRUE(
-        micros_endpoint_registry_validate_objects(
+        endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_ERROR_INVARIANT
+        ) == ENDPOINT_ERROR_INVARIANT
     );
-    scenario->server->ipc_receive_source = MICROS_ENDPOINT_ANY;
+    scenario->server->ipc_receive_source = ENDPOINT_ANY;
 
     return true;
 }
@@ -107,8 +107,8 @@ static bool wake_combined_receiver_with_later_send(
 )
 {
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_send(
+        IPC_OK,
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_OTHER_SERVER],
@@ -126,7 +126,7 @@ static bool wake_combined_receiver_with_later_send(
     EXPECT_TRUE(
         scenario->server->runtime_flags == 0
         && scenario->server->ready_linked
-        && scenario->server->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
+        && scenario->server->ipc_queue_kind == IPC_QUEUE_NONE
         && scenario->server->ipc_receive_source == 0
         && scenario->server->ipc_receive_buffer == scenario->receive_buffer
         && scenario->server->ipc_delivery_pending
@@ -143,12 +143,12 @@ static bool wake_combined_receiver_with_later_send(
         )
         && scenario->sender->runtime_flags == 0
         && scenario->sender->ready_linked
-        && micros_thread_ipc_state_is_clear(scenario->sender)
+        && thread_ipc_state_is_clear(scenario->sender)
         && memcmp(&scenario->next, &scenario->next_snapshot, sizeof(scenario->next)) == 0
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
@@ -176,14 +176,14 @@ bool test_reply_receive_blocks_and_later_receives(struct ipc_reply_test_context 
 }
 
 struct reply_receive_selects_specific_sender_atomically_case {
-    struct micros_ipc_message first_request;
-    struct micros_ipc_message second_request;
-    struct micros_ipc_message unmatched_message;
-    struct micros_ipc_message reply;
-    struct micros_ipc_message reply_snapshot;
-    struct micros_ipc_message expected_reply;
-    struct micros_ipc_message expected_request;
-    struct micros_endpoint_record *server_endpoint;
+    struct ipc_message first_request;
+    struct ipc_message second_request;
+    struct ipc_message unmatched_message;
+    struct ipc_message reply;
+    struct ipc_message reply_snapshot;
+    struct ipc_message expected_reply;
+    struct ipc_message expected_request;
+    struct endpoint_record *server_endpoint;
     struct micros_thread *first_caller;
     struct micros_thread *second_caller;
     struct micros_thread *server;
@@ -192,7 +192,7 @@ struct reply_receive_selects_specific_sender_atomically_case {
     uint64_t first_token;
     uint64_t second_token;
     uint64_t saved_token;
-    micros_endpoint_t saved_source;
+    endpoint_t saved_source;
 };
 
 static bool prepare_specific_sender_and_unmatched_fifo(
@@ -212,8 +212,8 @@ static bool prepare_specific_sender_and_unmatched_fifo(
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_send(
+        IPC_OK,
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_NO_REPLY_SERVER],
@@ -222,8 +222,8 @@ static bool prepare_specific_sender_and_unmatched_fifo(
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_call(
+        IPC_OK,
+        ipc_call(
             &fixture->registry,
             &fixture->objects,
             fixture->client_extra_thread,
@@ -252,8 +252,8 @@ static bool reply_and_consume_only_specific_sender(
 )
 {
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_reply_receive(
+        IPC_OK,
+        ipc_reply_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_SERVER],
@@ -291,7 +291,7 @@ static bool reply_and_consume_only_specific_sender(
         ) == 0
         && scenario->server->runtime_flags == 0
         && scenario->server->ready_linked
-        && scenario->server->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
+        && scenario->server->ipc_queue_kind == IPC_QUEUE_NONE
         && scenario->server->ipc_receive_source == 0
         && scenario->server->ipc_receive_buffer == scenario->receive_buffer
         && scenario->server->ipc_delivery_pending
@@ -301,19 +301,19 @@ static bool reply_and_consume_only_specific_sender(
             sizeof(scenario->expected_request)
         ) == 0
         && scenario->second_caller->runtime_flags
-            == MICROS_THREAD_RTS_IPC_REPLY
+            == THREAD_RTS_IPC_REPLY
         && !scenario->second_caller->ready_linked
         && scenario->second_caller->ipc_queue_kind
-            == MICROS_IPC_QUEUE_NONE
+            == IPC_QUEUE_NONE
         && scenario->second_caller->ipc_reply_token == scenario->second_token
         && scenario->second_caller->ipc_reply_callee
             == fixture->endpoints[REPLY_PROCESS_SERVER]
         && scenario->second_caller->ipc_receive_buffer
             == (uintptr_t)&scenario->second_request
         && scenario->unmatched_sender->runtime_flags
-            == MICROS_THREAD_RTS_IPC_SEND
+            == THREAD_RTS_IPC_SEND
         && scenario->unmatched_sender->ipc_queue_kind
-            == MICROS_IPC_QUEUE_SENDER
+            == IPC_QUEUE_SENDER
         && ipc_reply_test_thread_handle_is_zero(scenario->unmatched_sender->ipc_next)
         && scenario->server_endpoint->sender_head.slot
             == fixture->primary_threads[REPLY_PROCESS_NO_REPLY_SERVER].slot
@@ -322,10 +322,10 @@ static bool reply_and_consume_only_specific_sender(
                 REPLY_PROCESS_NO_REPLY_SERVER
             ].generation
         && memcmp(&scenario->reply, &scenario->reply_snapshot, sizeof(scenario->reply)) == 0
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
@@ -338,27 +338,27 @@ static bool validate_specific_reply_and_request_tokens(
     scenario->saved_token = scenario->first_caller->ipc_inbound_message.reply_token;
     scenario->first_caller->ipc_inbound_message.reply_token = scenario->first_token;
     EXPECT_TRUE(
-        micros_endpoint_registry_validate_objects(
+        endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_ERROR_INVARIANT
+        ) == ENDPOINT_ERROR_INVARIANT
     );
     scenario->first_caller->ipc_inbound_message.reply_token = scenario->saved_token;
     scenario->saved_source = scenario->server->ipc_inbound_message.source;
     scenario->server->ipc_inbound_message.source =
         fixture->endpoints[REPLY_PROCESS_RESERVED_SERVER];
     EXPECT_TRUE(
-        micros_endpoint_registry_validate_objects(
+        endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_ERROR_INVARIANT
+        ) == ENDPOINT_ERROR_INVARIANT
     );
     scenario->server->ipc_inbound_message.source = scenario->saved_source;
     EXPECT_TRUE(
-        micros_endpoint_registry_validate_objects(
+        endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
@@ -390,13 +390,13 @@ bool test_reply_receive_selects_specific_sender_atomically(struct ipc_reply_test
 
 bool test_reply_receive_requires_combined_operation(struct ipc_reply_test_context *fixture)
 {
-    struct micros_ipc_message request = ipc_reply_test_message_pattern(
+    struct ipc_message request = ipc_reply_test_message_pattern(
         0,
         UINT32_C(0x5801),
         0,
         UINT8_C(0x50)
     );
-    struct micros_ipc_message reply = ipc_reply_test_message_pattern(
+    struct ipc_message reply = ipc_reply_test_message_pattern(
         UINT32_C(0x44444444),
         UINT32_C(0x5802),
         UINT64_C(0x4444444444444444),
@@ -417,8 +417,8 @@ bool test_reply_receive_requires_combined_operation(struct ipc_reply_test_contex
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_reply_receive(
+        IPC_OK,
+        ipc_reply_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[
@@ -426,7 +426,7 @@ bool test_reply_receive_requires_combined_operation(struct ipc_reply_test_contex
             ],
             reply_token,
             &reply,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x62002000)
         )
     );
@@ -437,13 +437,13 @@ bool test_reply_receive_requires_combined_operation(struct ipc_reply_test_contex
     ];
     EXPECT_TRUE(
         server->runtime_flags
-            == MICROS_THREAD_RTS_IPC_RECEIVE
+            == THREAD_RTS_IPC_RECEIVE
         && server->ipc_queue_kind
-            == MICROS_IPC_QUEUE_RECEIVER
-        && micros_endpoint_registry_validate_objects(
+            == IPC_QUEUE_RECEIVER
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
 
     EXPECT_TRUE(
@@ -458,16 +458,16 @@ bool test_reply_receive_requires_combined_operation(struct ipc_reply_test_contex
         )
         && ipc_reply_test_expect_reply_receive_failure_unchanged(
             fixture,
-            MICROS_IPC_ERROR_UNAUTHORIZED,
+            IPC_ERROR_UNAUTHORIZED,
             fixture->primary_threads[REPLY_PROCESS_REPLY_ONLY_SERVER],
             reply_token,
             &reply,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x62002800)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
+        IPC_OK,
         micros_ipc_reply(
             &fixture->registry,
             &fixture->objects,
@@ -477,19 +477,19 @@ bool test_reply_receive_requires_combined_operation(struct ipc_reply_test_contex
         )
     );
     EXPECT_TRUE(
-        micros_endpoint_registry_validate_objects(
+        endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
 
 struct reply_receive_rejections_are_atomic_case {
-    union { uint64_t alignment; unsigned char bytes[sizeof(struct micros_ipc_message) + 1]; } misaligned_storage;
-    struct micros_ipc_message request;
-    struct micros_ipc_message reply;
-    struct micros_ipc_message kernel_reply;
+    union { uint64_t alignment; unsigned char bytes[sizeof(struct ipc_message) + 1]; } misaligned_storage;
+    struct ipc_message request;
+    struct ipc_message reply;
+    struct ipc_message kernel_reply;
     struct micros_endpoint_registry registry_snapshot;
     struct micros_kernel_objects objects_snapshot;
     uint64_t reply_token;
@@ -512,34 +512,34 @@ static bool reject_combined_source_and_receive_buffer(
         )
         && ipc_reply_test_expect_reply_receive_failure_unchanged(
             fixture,
-            MICROS_IPC_ERROR_ARGUMENT,
+            IPC_ERROR_ARGUMENT,
             fixture->primary_threads[REPLY_PROCESS_SERVER],
             scenario->reply_token,
             &scenario->reply,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             UINT64_C(0x62003000)
         )
         && ipc_reply_test_expect_reply_receive_failure_unchanged(
             fixture,
-            MICROS_IPC_ERROR_ARGUMENT,
+            IPC_ERROR_ARGUMENT,
             fixture->primary_threads[REPLY_PROCESS_SERVER],
             scenario->reply_token,
             &scenario->reply,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             0
         )
         && ipc_reply_test_expect_reply_receive_failure_unchanged(
             fixture,
-            MICROS_IPC_ERROR_ARGUMENT,
+            IPC_ERROR_ARGUMENT,
             fixture->primary_threads[REPLY_PROCESS_SERVER],
             scenario->reply_token,
             &scenario->reply,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x62003001)
         )
         && ipc_reply_test_expect_reply_receive_failure_unchanged(
             fixture,
-            MICROS_IPC_ERROR_STATE,
+            IPC_ERROR_STATE,
             fixture->primary_threads[REPLY_PROCESS_SERVER],
             scenario->reply_token,
             &scenario->reply,
@@ -555,28 +555,28 @@ static bool reject_combined_reply_buffer_and_preserve_token(
     struct reply_receive_rejections_are_atomic_case *scenario
 )
 {
-    scenario->kernel_reply.type |= MICROS_IPC_TYPE_KERNEL_MASK;
+    scenario->kernel_reply.type |= IPC_TYPE_KERNEL_MASK;
     EXPECT_TRUE(ipc_reply_test_expect_reply_receive_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_ARGUMENT,
+        IPC_ERROR_ARGUMENT,
         fixture->primary_threads[REPLY_PROCESS_SERVER],
         scenario->reply_token,
         &scenario->kernel_reply,
-        MICROS_ENDPOINT_ANY,
+        ENDPOINT_ANY,
         UINT64_C(0x62004000)
     ));
 
     scenario->registry_snapshot = fixture->registry;
     scenario->objects_snapshot = fixture->objects;
     EXPECT_IPC_ERROR(
-        MICROS_IPC_ERROR_ARGUMENT,
-        micros_ipc_reply_receive(
+        IPC_ERROR_ARGUMENT,
+        ipc_reply_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_SERVER],
             scenario->reply_token,
             NULL,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x62004800)
         )
     );
@@ -588,16 +588,16 @@ static bool reject_combined_reply_buffer_and_preserve_token(
 
     memset(&scenario->misaligned_storage, 0, sizeof(scenario->misaligned_storage));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_ERROR_ARGUMENT,
-        micros_ipc_reply_receive(
+        IPC_ERROR_ARGUMENT,
+        ipc_reply_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_SERVER],
             scenario->reply_token,
-            (const struct micros_ipc_message *)(
+            (const struct ipc_message *)(
                 (const void *)&scenario->misaligned_storage.bytes[1]
             ),
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x62005000)
         )
     );
@@ -633,19 +633,19 @@ bool test_reply_receive_rejections_are_atomic(struct ipc_reply_test_context *fix
 
 bool test_reply_receive_scheduler_failures_are_atomic(struct ipc_reply_test_context *fixture)
 {
-    struct micros_ipc_message request = ipc_reply_test_message_pattern(
+    struct ipc_message request = ipc_reply_test_message_pattern(
         0,
         UINT32_C(0x5a01),
         0,
         UINT8_C(0x90)
     );
-    struct micros_ipc_message queued = ipc_reply_test_message_pattern(
+    struct ipc_message queued = ipc_reply_test_message_pattern(
         0,
         UINT32_C(0x5a02),
         0,
         UINT8_C(0xa0)
     );
-    struct micros_ipc_message reply = ipc_reply_test_message_pattern(
+    struct ipc_message reply = ipc_reply_test_message_pattern(
         UINT32_C(0x66666666),
         UINT32_C(0x5a03),
         UINT64_C(0x6666666666666666),
@@ -671,11 +671,11 @@ bool test_reply_receive_scheduler_failures_are_atomic(struct ipc_reply_test_cont
         )
         && ipc_reply_test_expect_reply_receive_failure_unchanged(
             fixture,
-            MICROS_IPC_ERROR_STATE,
+            IPC_ERROR_STATE,
             fixture->primary_threads[REPLY_PROCESS_SERVER],
             reply_token,
             &reply,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x62005800)
         )
     );
@@ -683,13 +683,13 @@ bool test_reply_receive_scheduler_failures_are_atomic(struct ipc_reply_test_cont
         fixture->primary_threads[REPLY_PROCESS_CLIENT].slot
     ];
     EXPECT_TRUE(
-        caller->runtime_flags == MICROS_THREAD_RTS_IPC_REPLY
+        caller->runtime_flags == THREAD_RTS_IPC_REPLY
         && caller->ipc_reply_token == reply_token
         && !caller->ipc_delivery_pending
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
 
     EXPECT_TRUE(
@@ -704,8 +704,8 @@ bool test_reply_receive_scheduler_failures_are_atomic(struct ipc_reply_test_cont
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_send(
+        IPC_OK,
+        ipc_send(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[REPLY_PROCESS_OTHER_SERVER],
@@ -721,7 +721,7 @@ bool test_reply_receive_scheduler_failures_are_atomic(struct ipc_reply_test_cont
         )
         && ipc_reply_test_expect_reply_receive_failure_unchanged(
             fixture,
-            MICROS_IPC_ERROR_STATE,
+            IPC_ERROR_STATE,
             fixture->primary_threads[REPLY_PROCESS_SERVER],
             reply_token,
             &reply,
@@ -737,14 +737,14 @@ bool test_reply_receive_scheduler_failures_are_atomic(struct ipc_reply_test_cont
     ];
     EXPECT_TRUE(
         caller->ipc_reply_token == reply_token
-        && caller->runtime_flags == MICROS_THREAD_RTS_IPC_REPLY
+        && caller->runtime_flags == THREAD_RTS_IPC_REPLY
         && !caller->ipc_delivery_pending
-        && sender->runtime_flags == MICROS_THREAD_RTS_IPC_SEND
-        && sender->ipc_queue_kind == MICROS_IPC_QUEUE_SENDER
-        && micros_endpoint_registry_validate_objects(
+        && sender->runtime_flags == THREAD_RTS_IPC_SEND
+        && sender->ipc_queue_kind == IPC_QUEUE_SENDER
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }

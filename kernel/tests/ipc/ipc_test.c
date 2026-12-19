@@ -1,6 +1,6 @@
 #include "kernel/tests/ipc/ipc_test_internal.h"
 
-bool micros_ipc_runtime_run_self_test(void)
+bool ipc_runtime_run_self_test(void)
 {
     struct ipc_test_context *fixture = ipc_test_context_get();
     struct ipc_test_run_state state;

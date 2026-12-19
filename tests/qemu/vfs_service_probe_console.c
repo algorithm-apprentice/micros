@@ -3,7 +3,7 @@
 #include "tests/qemu/vfs_service_protocol.h"
 
 bool probe_test_console(struct vfs_service_probe_context *context,
-                        micros_endpoint_t vfs_endpoint) {
+                        endpoint_t vfs_endpoint) {
     static const uint8_t input_trigger[] = VFS_TEST_INPUT_TRIGGER;
     static const uint8_t expected_input[] = VFS_TEST_EXPECTED_INPUT;
     static const uint8_t pass_marker[] = MICROS_VFS_TEST_PASS;
@@ -23,8 +23,8 @@ bool probe_test_console(struct vfs_service_probe_context *context,
     return probe_write(context, vfs_endpoint, 1, pass_marker, sizeof(pass_marker) - 1);
 }
 
-bool probe_request_drain(micros_endpoint_t vfs_endpoint) {
-    struct micros_ipc_message message;
+bool probe_request_drain(endpoint_t vfs_endpoint) {
+    struct ipc_message message;
     struct probe_vfs_result result;
 
     probe_clear_bytes(&message, sizeof(message));

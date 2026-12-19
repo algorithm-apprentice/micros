@@ -4,7 +4,7 @@
 bool test_coordinator_public_spawn(void)
 {
     struct coordinator_spawn_fixture fixture;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct pm_coordinator_response response;
     struct pm_process_record parent;
 
@@ -48,7 +48,7 @@ bool test_coordinator_public_failure_results(void)
 
     for (index = 0; index < sizeof(failures) / sizeof(failures[0]); ++index) {
         struct coordinator_spawn_fixture fixture;
-        struct micros_ipc_message message;
+        struct ipc_message message;
         struct pm_coordinator_response response;
         enum micros_pm_result expected = PM_RESULT_NO_SPACE;
 
@@ -82,7 +82,7 @@ bool test_coordinator_public_failure_results(void)
 bool test_coordinator_public_preflight_results(void)
 {
     struct coordinator_spawn_fixture fixture;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct pm_coordinator_response response;
     struct pm_table snapshot;
 
@@ -156,7 +156,7 @@ bool test_coordinator_parent_loss_rollback(void)
 
     for (index = 0; index < sizeof(cancellations) / sizeof(cancellations[0]); ++index) {
         struct coordinator_spawn_fixture fixture;
-        struct micros_ipc_message message;
+        struct ipc_message message;
         struct pm_coordinator_response response;
 
         COORDINATOR_EXPECT(coordinator_spawn_fixture_initialize_parent(&fixture));
@@ -187,12 +187,12 @@ bool test_coordinator_parent_loss_during_rollback(void)
         COORDINATOR_MOCK_ABORT_DESCRIPTORS, COORDINATOR_MOCK_ABORT_LOAD,
         COORDINATOR_MOCK_RELEASE_IMAGE, COORDINATOR_MOCK_ABORT_RESERVED,
     };
-    const struct micros_ipc_message no_reply = {.source = MICROS_ENDPOINT_NONE};
+    const struct ipc_message no_reply = {.source = ENDPOINT_NONE};
     size_t index;
 
     for (index = 0; index < sizeof(cleanup) / sizeof(cleanup[0]); ++index) {
         struct coordinator_spawn_fixture fixture;
-        struct micros_ipc_message message;
+        struct ipc_message message;
         struct pm_coordinator_response response;
         struct pm_process_record parent;
 
@@ -228,7 +228,7 @@ bool test_coordinator_parent_loss_during_rollback(void)
 bool test_coordinator_public_capacity_and_unknown_grant(void)
 {
     struct coordinator_spawn_fixture fixture;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct pm_coordinator_response response;
     struct pm_coordinator_response sentinel;
     struct pm_table snapshot;
@@ -249,7 +249,7 @@ bool test_coordinator_public_capacity_and_unknown_grant(void)
         && memcmp(&fixture.table, &snapshot, sizeof(snapshot)) == 0
         && fixture.trace_count == 0
     );
-    fixture.parent_grant_status = MICROS_SYSCALL_ABI_OK;
+    fixture.parent_grant_status = SYSCALL_ABI_OK;
     for (index = 1; index < PM_PROCESS_CAPACITY; ++index) {
         fixture.table.records[index].generation = UINT32_MAX;
         fixture.table.records[index].state = PM_PROCESS_QUARANTINED;
@@ -271,7 +271,7 @@ bool test_coordinator_public_capacity_and_unknown_grant(void)
 struct exec_mock_env {
     struct pm_table table;
     struct micros_pm_coordinator coordinator;
-    uint8_t request_bytes[MICROS_SPAWN_REQUEST_SIZE_MAX];
+    uint8_t request_bytes[SPAWN_REQUEST_SIZE_MAX];
     size_t request_size;
     uint64_t expected_stack;
     int32_t vfs_prepare_result;
@@ -313,14 +313,14 @@ static micros_runtime_result_t exec_mock_reserve(
     struct exec_mock_env *env = ctx;
     ++env->reserve_calls;
     if (env->fail_reserve_capacity) {
-        return MICROS_SYSCALL_ABI_CAPACITY;
+        return SYSCALL_ABI_CAPACITY;
     }
     *result = (struct pm_reservation_result){
         .version = PM_RESERVATION_VERSION,
         .size = PM_RESERVATION_SIZE,
         .transaction = UINT64_C(0x4100) + env->reserve_calls,
     };
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t exec_mock_abort_reserved(void *ctx, uint64_t tx)
@@ -328,24 +328,24 @@ static micros_runtime_result_t exec_mock_abort_reserved(void *ctx, uint64_t tx)
     struct exec_mock_env *env = ctx;
     (void)tx;
     ++env->abort_reserved_calls;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t exec_mock_exec_begin(
-    void *ctx, micros_endpoint_t ep, uint64_t tx, uint64_t load, uint64_t gen
+    void *ctx, endpoint_t ep, uint64_t tx, uint64_t load, uint64_t gen
 )
 {
     struct exec_mock_env *env = ctx;
     if (ep != UINT32_C(0x00001007) || tx == 0 || load != UINT64_C(0x7708) || gen != UINT64_C(0x8801)) {
         env->violation = true;
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     ++env->exec_begin_calls;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t exec_mock_exec_finish(
-    void *ctx, micros_endpoint_t ep, uint64_t tx, uint64_t final_load, uint64_t gen,
+    void *ctx, endpoint_t ep, uint64_t tx, uint64_t final_load, uint64_t gen,
     bool stop_on_entry
 )
 {
@@ -353,14 +353,14 @@ static micros_runtime_result_t exec_mock_exec_finish(
     if (ep != UINT32_C(0x00001007) || tx == 0 || final_load != UINT64_C(0x9907)
         || gen != UINT64_C(0x8801) || stop_on_entry) {
         env->violation = true;
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     ++env->exec_finish_calls;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t exec_mock_grant_create(
-    void *ctx, micros_endpoint_t grantee, uintptr_t base, size_t len, uint32_t perms, micros_grant_t *grant
+    void *ctx, endpoint_t grantee, uintptr_t base, size_t len, uint32_t perms, grant_t *grant
 )
 {
     struct exec_mock_env *env = ctx;
@@ -370,40 +370,40 @@ static micros_runtime_result_t exec_mock_grant_create(
     (void)perms;
     ++env->grant_balance;
     *grant = 55;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static micros_runtime_result_t exec_mock_grant_revoke(void *ctx, micros_grant_t grant)
+static micros_runtime_result_t exec_mock_grant_revoke(void *ctx, grant_t grant)
 {
     struct exec_mock_env *env = ctx;
     if (grant != 55 || env->grant_balance == 0) {
         env->violation = true;
-        return MICROS_SYSCALL_ABI_STALE_GRANT;
+        return SYSCALL_ABI_STALE_GRANT;
     }
     --env->grant_balance;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t exec_mock_grant_copy_from(
-    void *ctx, micros_endpoint_t grantor, micros_grant_t grant, size_t off, uintptr_t dst, size_t len
+    void *ctx, endpoint_t grantor, grant_t grant, size_t off, uintptr_t dst, size_t len
 )
 {
     struct exec_mock_env *env = ctx;
     if (grantor != UINT32_C(0x00001007) || grant != 99 || off != 0 || len != env->request_size) {
-        return MICROS_SYSCALL_ABI_STALE_GRANT;
+        return SYSCALL_ABI_STALE_GRANT;
     }
     memcpy((void *)dst, env->request_bytes, len);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t exec_mock_call(
-    void *ctx, micros_endpoint_t peer, struct micros_ipc_message *msg
+    void *ctx, endpoint_t peer, struct ipc_message *msg
 )
 {
     struct exec_mock_env *env = ctx;
     uint64_t header = exec_mock_read_u64(&msg->payload[0]);
     uint32_t command = (uint32_t)(header >> 32);
-    struct micros_ipc_message reply;
+    struct ipc_message reply;
 
     memset(&reply, 0, sizeof(reply));
     reply.source = peer;
@@ -465,7 +465,7 @@ static micros_runtime_result_t exec_mock_call(
         env->violation = true;
     }
     *msg = reply;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static bool init_exec_mock_env(struct exec_mock_env *env, const char *path)
@@ -480,14 +480,14 @@ static bool init_exec_mock_env(struct exec_mock_env *env, const char *path)
     struct micros_spawn_stack_layout layout;
     struct pm_process_handle init_handle;
     struct pm_command_name init_cmd = {.length = 4, .bytes = "init"};
-    struct micros_ipc_message sealed_event;
+    struct ipc_message sealed_event;
     uint64_t pid = 0;
     uint64_t reply_token = 0;
 
     memset(env, 0, sizeof(*env));
     memset(&sealed_event, 0, sizeof(sealed_event));
-    sealed_event.source = MICROS_ENDPOINT_NONE;
-    sealed_event.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
+    sealed_event.source = ENDPOINT_NONE;
+    sealed_event.type = IPC_TYPE_KERNEL_NOTIFICATION;
     sealed_event.payload[0] = (uint8_t)KERNEL_EVENT_BOOTSTRAP_SEALED;
     COORDINATOR_EXPECT(
         pm_table_initialize(&env->table) == PM_MODEL_OK
@@ -508,10 +508,10 @@ static bool init_exec_mock_env(struct exec_mock_env *env, const char *path)
         && micros_spawn_request_build(
             env->request_bytes, sizeof(env->request_bytes), path, args, 1, NULL, 0, NULL, 0,
             &env->request_size
-        ) == MICROS_SPAWN_REQUEST_BUILD_OK
-        && micros_spawn_request_decode(env->request_bytes, env->request_size, &decoded)
-            == MICROS_SPAWN_REQUEST_OK
-        && micros_spawn_stack_layout_plan(&decoded, &layout) == MICROS_SPAWN_STACK_LAYOUT_OK
+        ) == SPAWN_REQUEST_BUILD_OK
+        && spawn_request_decode(env->request_bytes, env->request_size, &decoded)
+            == SPAWN_REQUEST_OK
+        && spawn_stack_layout_plan(&decoded, &layout) == SPAWN_STACK_LAYOUT_OK
     );
     env->expected_stack = MICROS_APPLICATION_STACK_TOP - layout.occupied_size;
     return true;
@@ -530,7 +530,7 @@ bool test_coordinator_exec_rollback_and_commit(void)
         .call = exec_mock_call,
     };
     struct exec_mock_env env;
-    struct micros_ipc_message req;
+    struct ipc_message req;
     struct pm_coordinator_response resp;
 
     /* 0. EXEC rejected with BUSY while shutdown is in progress (SOM-27). */
@@ -652,7 +652,7 @@ static micros_runtime_result_t fork_mock_reserve(
         .size = PM_RESERVATION_SIZE,
         .transaction = UINT64_C(0x501),
     };
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t fork_mock_abort_reserved(void *ctx, uint64_t tx)
@@ -662,12 +662,12 @@ static micros_runtime_result_t fork_mock_abort_reserved(void *ctx, uint64_t tx)
         env->violation = true;
     }
     ++env->abort_reserved_calls;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t fork_mock_prepare_fork(
     void *ctx, uint64_t tx, uint64_t load_token, uint64_t gen,
-    micros_endpoint_t parent_ep, uint64_t child_pid,
+    endpoint_t parent_ep, uint64_t child_pid,
     struct pm_prepared_result *result
 )
 {
@@ -678,7 +678,7 @@ static micros_runtime_result_t fork_mock_prepare_fork(
         || child_pid != 2) {
         env->violation = true;
     }
-    if (env->prepare_fork_result != MICROS_SYSCALL_ABI_OK) {
+    if (env->prepare_fork_result != SYSCALL_ABI_OK) {
         return env->prepare_fork_result;
     }
     *result = (struct pm_prepared_result){
@@ -687,7 +687,7 @@ static micros_runtime_result_t fork_mock_prepare_fork(
         .prepared_token = UINT64_C(0x8801),
         .endpoint = UINT32_C(0x00002008),
     };
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t fork_mock_abort_prepared(
@@ -700,7 +700,7 @@ static micros_runtime_result_t fork_mock_abort_prepared(
         env->violation = true;
     }
     ++env->abort_prepared_calls;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t fork_mock_activate(
@@ -713,11 +713,11 @@ static micros_runtime_result_t fork_mock_activate(
         env->violation = true;
     }
     ++env->activate_calls;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t fork_mock_call(
-    void *ctx, micros_endpoint_t peer, struct micros_ipc_message *msg
+    void *ctx, endpoint_t peer, struct ipc_message *msg
 )
 {
     struct fork_mock_env *env = ctx;
@@ -763,7 +763,7 @@ static micros_runtime_result_t fork_mock_call(
     } else {
         env->violation = true;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static bool init_fork_mock_env(struct fork_mock_env *env)
@@ -774,19 +774,19 @@ static bool init_fork_mock_env(struct fork_mock_env *env)
         .vfs = UINT32_C(0x00001005),
     };
     struct pm_process_handle parent;
-    struct micros_ipc_message sealed_event;
+    struct ipc_message sealed_event;
     uint64_t pid = 0;
     uint64_t reply_token = 0;
 
     memset(env, 0, sizeof(*env));
     memset(&sealed_event, 0, sizeof(sealed_event));
-    sealed_event.source = MICROS_ENDPOINT_NONE;
-    sealed_event.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
+    sealed_event.source = ENDPOINT_NONE;
+    sealed_event.type = IPC_TYPE_KERNEL_NOTIFICATION;
     sealed_event.payload[0] = (uint8_t)KERNEL_EVENT_BOOTSTRAP_SEALED;
     env->vm_fork_static_result = VM_CONTROL_RESULT_OK;
     env->vm_fork_dynamic_result = VM_CONTROL_RESULT_OK;
     env->vfs_fork_result = VFS_CONTROL_RESULT_OK;
-    env->prepare_fork_result = MICROS_SYSCALL_ABI_OK;
+    env->prepare_fork_result = SYSCALL_ABI_OK;
     COORDINATOR_EXPECT(
         pm_table_initialize(&env->table) == PM_MODEL_OK
         && pm_coordinator_initialize(&env->coordinator, &env->table, &bindings)
@@ -818,7 +818,7 @@ bool test_coordinator_fork_rollback_and_commit(void)
         .activate = fork_mock_activate,
         .call = fork_mock_call,
     };
-    struct micros_ipc_message req;
+    struct ipc_message req;
     struct pm_coordinator_response resp;
 
     memset(&req, 0, sizeof(req));
@@ -844,7 +844,7 @@ bool test_coordinator_fork_rollback_and_commit(void)
 
     /* 2. Kernel PREPARE_FORK STATE rolls back VM load + reservation cleanly. */
     COORDINATOR_EXPECT(init_fork_mock_env(&env));
-    env.prepare_fork_result = MICROS_SYSCALL_ABI_STATE;
+    env.prepare_fork_result = SYSCALL_ABI_STATE;
     COORDINATOR_EXPECT(
         pm_coordinator_fork_request(&env.coordinator, &backend, &env, &req, &resp)
             == PM_COORDINATOR_OK
@@ -919,7 +919,7 @@ bool test_coordinator_fork_rollback_and_commit(void)
 bool test_coordinator_parent_loss_after_publication(void)
 {
     struct coordinator_spawn_fixture fixture;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct pm_coordinator_response response;
     size_t index;
 

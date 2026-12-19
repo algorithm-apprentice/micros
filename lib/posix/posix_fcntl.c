@@ -179,7 +179,7 @@ int fcntl(int fd, int cmd, ...)
     enum micros_application_client_error err;
     int arg = 0;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (cmd == F_SETFD || cmd == F_SETFL || cmd == F_DUPFD
@@ -286,7 +286,7 @@ int fcntl(int fd, int cmd, ...)
                 && VFS_FD_CLOEXEC == 1U && VFS_FD_CLOFORK == 2U,
             "F_DUPFD_CLO* mapping"
         );
-        if (arg < 0 || arg >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+        if (arg < 0 || arg >= SPAWN_DESCRIPTOR_CAPACITY) {
             goto einval;
         }
         err = micros_application_dup((uint32_t)fd, (uint32_t)arg, dup_flags, &res);

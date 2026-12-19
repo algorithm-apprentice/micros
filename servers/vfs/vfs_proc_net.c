@@ -1508,7 +1508,7 @@ enum vfs_core_error vfs_proc_net_handle_ctl_write(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_READ, &result) != VFS_CORE_OK) {
+    if (vfs_validate_application_range(request, io, GRANT_PERMISSION_READ, &result) != VFS_CORE_OK) {
         return VFS_CORE_ERROR_INVARIANT;
     }
     if (result != VFS_RESULT_OK) {

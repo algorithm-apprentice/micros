@@ -16,10 +16,10 @@ struct ipc_close_thread_plan {
 
 struct ipc_endpoint_close_plan {
     struct micros_process_handle owner;
-    micros_endpoint_t endpoint;
-    struct ipc_close_thread_plan threads[MICROS_THREAD_CAPACITY];
-    struct micros_scheduler_ipc_transition
-        transitions[MICROS_THREAD_CAPACITY];
+    endpoint_t endpoint;
+    struct ipc_close_thread_plan threads[THREAD_CAPACITY];
+    struct scheduler_ipc_transition
+        transitions[THREAD_CAPACITY];
     size_t transition_count;
 };
 
@@ -29,28 +29,28 @@ static bool thread_mentions_closing_slot(
 )
 {
     return thread->owner.slot == slot
-        || micros_endpoint_names_slot(thread->ipc_send_destination, slot)
-        || micros_endpoint_names_slot(thread->ipc_receive_source, slot)
-        || micros_endpoint_names_slot(thread->ipc_reply_callee, slot)
-        || micros_endpoint_names_slot(thread->ipc_outbound_message.source, slot)
-        || micros_endpoint_names_slot(thread->ipc_inbound_message.source, slot);
+        || endpoint_names_slot(thread->ipc_send_destination, slot)
+        || endpoint_names_slot(thread->ipc_receive_source, slot)
+        || endpoint_names_slot(thread->ipc_reply_callee, slot)
+        || endpoint_names_slot(thread->ipc_outbound_message.source, slot)
+        || endpoint_names_slot(thread->ipc_inbound_message.source, slot);
 }
 
 static bool thread_has_staged_reference(
     const struct micros_thread *thread,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     return (
         thread->ipc_delivery_pending
-        && thread->ipc_staged_result == MICROS_IPC_OK
+        && thread->ipc_staged_result == IPC_OK
         && thread->ipc_inbound_message.source == endpoint
     );
 }
 
 static bool thread_has_endpoint_reference(
     const struct micros_thread *thread,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     return (
@@ -69,17 +69,17 @@ static enum micros_ipc_error add_close_transition(
 )
 {
     if (clear_flags == 0) {
-        return MICROS_IPC_OK;
+        return IPC_OK;
     }
-    if (plan->transition_count >= MICROS_THREAD_CAPACITY) {
-        return MICROS_IPC_ERROR_INVARIANT;
+    if (plan->transition_count >= THREAD_CAPACITY) {
+        return IPC_ERROR_INVARIANT;
     }
     plan->transitions[plan->transition_count].handle = handle;
     plan->transitions[plan->transition_count].clear_flags =
         clear_flags;
     plan->transitions[plan->transition_count].set_flags = 0;
     ++plan->transition_count;
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }
 
 static enum micros_ipc_error preflight_close_threads(
@@ -91,7 +91,7 @@ static enum micros_ipc_error preflight_close_threads(
     size_t index;
     size_t owned_count = 0;
 
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         const struct micros_thread *thread =
             &objects->threads[index];
         struct micros_thread_handle handle;
@@ -112,18 +112,18 @@ static enum micros_ipc_error preflight_close_threads(
         }
         handle.slot = (uint16_t)index;
         handle.generation = thread->generation;
-        pending_relation_checked = thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_STAGED
+        pending_relation_checked = thread->ipc_reply_phase == IPC_REPLY_PHASE_STAGED
             || !ipc_thread_handle_is_zero(thread->ipc_request_receiver);
         if (pending_relation_checked
-            && !micros_endpoint_thread_ipc_state_is_valid(registry, objects, handle)) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            && !endpoint_thread_ipc_state_is_valid(registry, objects, handle)) {
+            return IPC_ERROR_INVARIANT;
         }
         if (!thread_mentions_closing_slot(thread, plan->owner.slot)) {
             continue;
         }
         if (!pending_relation_checked
-            && !micros_endpoint_thread_ipc_state_is_valid(registry, objects, handle)) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            && !endpoint_thread_ipc_state_is_valid(registry, objects, handle)) {
+            return IPC_ERROR_INVARIANT;
         }
         owned = ipc_process_handles_equal(thread->owner, plan->owner);
         if (owned) {
@@ -132,13 +132,13 @@ static enum micros_ipc_error preflight_close_threads(
         queued_sender =
             (
                 thread->ipc_queue_kind
-                == MICROS_IPC_QUEUE_SENDER
+                == IPC_QUEUE_SENDER
             )
             && thread->ipc_send_destination == plan->endpoint;
         queued_receiver =
             (
                 thread->ipc_queue_kind
-                == MICROS_IPC_QUEUE_RECEIVER
+                == IPC_QUEUE_RECEIVER
             )
             && thread->ipc_receive_source == plan->endpoint;
         reply_wait =
@@ -147,32 +147,32 @@ static enum micros_ipc_error preflight_close_threads(
         staged_reference =
             thread_has_staged_reference(thread, plan->endpoint);
         clear_flags =
-            thread->runtime_flags & MICROS_THREAD_RTS_IPC_MASK;
+            thread->runtime_flags & THREAD_RTS_IPC_MASK;
 
         if (owned) {
             if (
                 ipc_thread_is_current(objects, handle)
                 || (
                     thread->ipc_delivery_pending
-                    && thread->ipc_staged_result == MICROS_IPC_OK
+                    && thread->ipc_staged_result == IPC_OK
                 )
                 || (
                     thread->runtime_flags
-                    & MICROS_THREAD_RTS_INACTIVE
+                    & THREAD_RTS_INACTIVE
                 ) == 0
                 || (
                     thread->runtime_flags
-                    & ~MICROS_THREAD_RTS_IPC_MASK
-                ) != MICROS_THREAD_RTS_INACTIVE
+                    & ~THREAD_RTS_IPC_MASK
+                ) != THREAD_RTS_INACTIVE
             ) {
-                return MICROS_IPC_ERROR_STATE;
+                return IPC_ERROR_STATE;
             }
-            if (!micros_thread_ipc_state_is_clear(thread)) {
+            if (!thread_ipc_state_is_clear(thread)) {
                 plan->threads[index].action =
                     IPC_CLOSE_THREAD_CLEAR;
             }
             plan->threads[index].remove_from_queue =
-                thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE;
+                thread->ipc_queue_kind != IPC_QUEUE_NONE;
         } else if (
             queued_sender
             || queued_receiver
@@ -183,14 +183,14 @@ static enum micros_ipc_error preflight_close_threads(
             plan->threads[index].remove_from_queue =
                 queued_sender || queued_receiver;
         } else if (staged_reference) {
-            return MICROS_IPC_ERROR_STATE;
+            return IPC_ERROR_STATE;
         }
         if (
             thread_has_endpoint_reference(thread, plan->endpoint)
             && plan->threads[index].action
                 == IPC_CLOSE_THREAD_NONE
         ) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            return IPC_ERROR_INVARIANT;
         }
         if (
             plan->threads[index].action
@@ -200,63 +200,63 @@ static enum micros_ipc_error preflight_close_threads(
             continue;
         }
         error = add_close_transition(plan, handle, clear_flags);
-        if (error != MICROS_IPC_OK) {
+        if (error != IPC_OK) {
             return error;
         }
     }
     return owned_count == objects->processes[plan->owner.slot].live_thread_count
-        ? MICROS_IPC_OK
-        : MICROS_IPC_ERROR_INVARIANT;
+        ? IPC_OK
+        : IPC_ERROR_INVARIANT;
 }
 
 static enum micros_ipc_error preflight_close_queue(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_record *endpoint,
+    const struct endpoint_record *endpoint,
     struct micros_thread_handle head,
     struct micros_thread_handle tail,
     enum micros_ipc_queue_kind kind,
-    bool seen[MICROS_THREAD_CAPACITY]
+    bool seen[THREAD_CAPACITY]
 )
 {
-    struct micros_endpoint_selection destination;
+    struct endpoint_selection destination;
     struct micros_thread_handle current = head;
     size_t steps;
 
     if (ipc_thread_handle_is_zero(head)) {
-        return kind == MICROS_IPC_QUEUE_SENDER || ipc_thread_handle_is_zero(tail)
-            ? MICROS_IPC_OK : MICROS_IPC_ERROR_INVARIANT;
+        return kind == IPC_QUEUE_SENDER || ipc_thread_handle_is_zero(tail)
+            ? IPC_OK : IPC_ERROR_INVARIANT;
     }
     if (
-        micros_endpoint_select(registry, objects, endpoint->value, &destination)
-            != MICROS_ENDPOINT_OK
+        endpoint_select(registry, objects, endpoint->value, &destination)
+            != ENDPOINT_OK
         || destination.record != endpoint
     ) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
-    for (steps = 0; steps < MICROS_THREAD_CAPACITY; ++steps) {
+    for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
         const struct micros_thread *thread;
 
         if (
-            current.slot >= MICROS_THREAD_CAPACITY
+            current.slot >= THREAD_CAPACITY
             || current.generation == 0
             || seen[current.slot]
-            || !micros_endpoint_queue_member_is_valid(
+            || !endpoint_queue_member_is_valid(
                 registry, objects, &destination, current, kind, &thread
             )
         ) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            return IPC_ERROR_INVARIANT;
         }
         seen[current.slot] = true;
-        if (kind == MICROS_IPC_QUEUE_SENDER
+        if (kind == IPC_QUEUE_SENDER
             ? ipc_thread_handle_is_zero(thread->ipc_next)
             : ipc_thread_handles_equal(current, tail)) {
             return ipc_thread_handle_is_zero(thread->ipc_next)
-                ? MICROS_IPC_OK : MICROS_IPC_ERROR_INVARIANT;
+                ? IPC_OK : IPC_ERROR_INVARIANT;
         }
         current = thread->ipc_next;
     }
-    return MICROS_IPC_ERROR_INVARIANT;
+    return IPC_ERROR_INVARIANT;
 }
 
 static enum micros_ipc_error preflight_close_queues(
@@ -265,13 +265,13 @@ static enum micros_ipc_error preflight_close_queues(
     const struct ipc_endpoint_close_plan *plan
 )
 {
-    bool seen[MICROS_THREAD_CAPACITY];
+    bool seen[THREAD_CAPACITY];
     size_t index;
 
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         seen[index] = false;
     }
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         enum micros_ipc_error error;
 
         error = preflight_close_queue(
@@ -280,10 +280,10 @@ static enum micros_ipc_error preflight_close_queues(
             &registry->endpoints[index],
             registry->endpoints[index].sender_head,
             (struct micros_thread_handle){0, 0},
-            MICROS_IPC_QUEUE_SENDER,
+            IPC_QUEUE_SENDER,
             seen
         );
-        if (error != MICROS_IPC_OK) {
+        if (error != IPC_OK) {
             return error;
         }
         error = preflight_close_queue(
@@ -292,22 +292,22 @@ static enum micros_ipc_error preflight_close_queues(
             &registry->endpoints[index],
             registry->endpoints[index].receiver_head,
             registry->endpoints[index].receiver_tail,
-            MICROS_IPC_QUEUE_RECEIVER,
+            IPC_QUEUE_RECEIVER,
             seen
         );
-        if (error != MICROS_IPC_OK) {
+        if (error != IPC_OK) {
             return error;
         }
     }
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         if (
             plan->threads[index].remove_from_queue
             && !seen[index]
         ) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            return IPC_ERROR_INVARIANT;
         }
     }
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }
 
 static enum micros_ipc_error preflight_close_notifications(
@@ -323,54 +323,54 @@ static enum micros_ipc_error preflight_close_notifications(
     if (!endpoint_pending_notification_state_is_valid(
         registry, objects, &registry->endpoints[plan->owner.slot]
     )) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
-        const struct micros_endpoint_record *destination =
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
+        const struct endpoint_record *destination =
             &registry->endpoints[index];
-        struct micros_endpoint_selection selected;
+        struct endpoint_selection selected;
         bool pending = (destination->pending_notification_sources & source_bit) != 0;
 
         if (
             pending != (destination->pending_events[plan->owner.slot] != 0)
             || (pending
-                && (micros_endpoint_select(
+                && (endpoint_select(
                     registry, objects, destination->value, &selected
-                ) != MICROS_ENDPOINT_OK
+                ) != ENDPOINT_OK
                     || selected.record != destination
-                    || (destination->state != MICROS_ENDPOINT_STATE_ACTIVE
-                        && destination->state != MICROS_ENDPOINT_STATE_SOURCE_ONLY)
+                    || (destination->state != ENDPOINT_STATE_ACTIVE
+                        && destination->state != ENDPOINT_STATE_SOURCE_ONLY)
                     || (registry->endpoints[plan->owner.slot].state
-                            != MICROS_ENDPOINT_STATE_ACTIVE
+                            != ENDPOINT_STATE_ACTIVE
                         && registry->endpoints[plan->owner.slot].state
-                            != MICROS_ENDPOINT_STATE_SOURCE_ONLY)))
+                            != ENDPOINT_STATE_SOURCE_ONLY)))
         ) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            return IPC_ERROR_INVARIANT;
         }
     }
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }
 
 static enum micros_ipc_error preflight_endpoint_close(
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct ipc_endpoint_close_plan *plan
 )
 {
-    const struct micros_endpoint_record *record;
+    const struct endpoint_record *record;
     enum micros_endpoint_error endpoint_error;
     enum micros_ipc_error error;
     unsigned char *plan_bytes;
     size_t index;
 
-    endpoint_error = micros_endpoint_resolve_internal(
+    endpoint_error = endpoint_resolve_internal(
         registry,
         objects,
         endpoint,
         &record
     );
-    if (endpoint_error != MICROS_ENDPOINT_OK) {
+    if (endpoint_error != ENDPOINT_OK) {
         return ipc_endpoint_error_to_ipc(endpoint_error);
     }
     plan_bytes = (unsigned char *)plan;
@@ -380,11 +380,11 @@ static enum micros_ipc_error preflight_endpoint_close(
     plan->owner = record->owner;
     plan->endpoint = endpoint;
     error = preflight_close_threads(registry, objects, plan);
-    if (error != MICROS_IPC_OK) {
+    if (error != IPC_OK) {
         return error;
     }
     error = preflight_close_queues(registry, objects, plan);
-    if (error != MICROS_IPC_OK) {
+    if (error != IPC_OK) {
         return error;
     }
     return preflight_close_notifications(registry, objects, plan);
@@ -402,7 +402,7 @@ static void commit_close_queue(
     struct micros_thread_handle retained_tail = {0, 0};
     size_t steps;
 
-    for (steps = 0; steps < MICROS_THREAD_CAPACITY; ++steps) {
+    for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
         struct micros_thread *thread;
         struct micros_thread_handle next;
 
@@ -437,7 +437,7 @@ static void clear_thread_ipc_state_for_close(
     struct micros_thread *thread
 )
 {
-    thread->ipc_queue_kind = MICROS_IPC_QUEUE_NONE;
+    thread->ipc_queue_kind = IPC_QUEUE_NONE;
     thread->ipc_next = (struct micros_thread_handle){0, 0};
     ipc_clear_message(&thread->ipc_outbound_message);
     thread->ipc_send_destination = 0;
@@ -445,10 +445,10 @@ static void clear_thread_ipc_state_for_close(
     thread->ipc_receive_buffer = 0;
     thread->ipc_delivery_pending = false;
     ipc_clear_message(&thread->ipc_inbound_message);
-    thread->ipc_staged_result = MICROS_IPC_OK;
+    thread->ipc_staged_result = IPC_OK;
     thread->ipc_reply_token = 0;
     thread->ipc_reply_callee = 0;
-    thread->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_NONE;
+    thread->ipc_reply_phase = IPC_REPLY_PHASE_NONE;
     thread->ipc_call_type = 0;
     thread->ipc_request_receiver = (struct micros_thread_handle){0, 0};
 }
@@ -459,7 +459,7 @@ static void stage_dead_endpoint_for_close(
 {
     clear_thread_ipc_state_for_close(thread);
     thread->ipc_delivery_pending = true;
-    thread->ipc_staged_result = MICROS_IPC_ERROR_DEAD_ENDPOINT;
+    thread->ipc_staged_result = IPC_ERROR_DEAD_ENDPOINT;
 }
 
 static void commit_endpoint_close(
@@ -471,8 +471,8 @@ static void commit_endpoint_close(
     uint64_t source_bit = UINT64_C(1) << plan->owner.slot;
     size_t index;
 
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
-        struct micros_endpoint_record *record =
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
+        struct endpoint_record *record =
             &registry->endpoints[index];
 
         commit_close_queue(
@@ -488,7 +488,7 @@ static void commit_endpoint_close(
             &record->receiver_tail
         );
     }
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         struct micros_thread *thread = &objects->threads[index];
 
         if (
@@ -503,8 +503,8 @@ static void commit_endpoint_close(
             stage_dead_endpoint_for_close(thread);
         }
     }
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
-        struct micros_endpoint_record *record =
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
+        struct endpoint_record *record =
             &registry->endpoints[index];
 
         record->pending_notification_sources &= ~source_bit;
@@ -516,22 +516,22 @@ static void commit_endpoint_close(
     registry->endpoints[
         plan->owner.slot
     ].pending_kernel_events = 0;
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         registry->endpoints[
             plan->owner.slot
         ].pending_events[index] = 0;
     }
-    micros_endpoint_close_commit_prevalidated(
+    endpoint_close_commit_prevalidated(
         registry,
         objects,
         plan->owner
     );
 }
 
-enum micros_ipc_error micros_ipc_endpoint_close(
+enum micros_ipc_error ipc_endpoint_close(
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     struct ipc_endpoint_close_plan plan;
@@ -539,7 +539,7 @@ enum micros_ipc_error micros_ipc_endpoint_close(
     enum micros_ipc_error error;
 
     if (registry == NULL || objects == NULL) {
-        return MICROS_IPC_ERROR_ARGUMENT;
+        return IPC_ERROR_ARGUMENT;
     }
     error = preflight_endpoint_close(
         registry,
@@ -547,11 +547,11 @@ enum micros_ipc_error micros_ipc_endpoint_close(
         endpoint,
         &plan
     );
-    if (error != MICROS_IPC_OK) {
+    if (error != IPC_OK) {
         return error;
     }
     if (plan.transition_count != 0) {
-        scheduler_error = micros_scheduler_commit_ipc_transitions(
+        scheduler_error = scheduler_commit_ipc_transitions(
             objects,
             plan.transitions,
             plan.transition_count
@@ -561,5 +561,5 @@ enum micros_ipc_error micros_ipc_endpoint_close(
         }
     }
     commit_endpoint_close(registry, objects, &plan);
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }

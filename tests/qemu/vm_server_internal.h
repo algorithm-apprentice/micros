@@ -26,9 +26,9 @@
 #elif defined(MICROS_BUILD_ELF_SPAWN_TEST)
 #include "tests/qemu/elf_spawn_protocol.h"
 #define MICROS_VM_HANDOFF_TEST_LAUNCHER_SERVICE_ID \
-    MICROS_ELF_SPAWN_LAUNCHER_SERVICE_ID
-#define MICROS_VM_HANDOFF_TEST_VM_SERVICE_ID MICROS_ELF_SPAWN_VM_SERVICE_ID
-#define MICROS_VM_HANDOFF_TEST_PROBE_SERVICE_ID MICROS_ELF_SPAWN_TTY_SERVICE_ID
+    ELF_SPAWN_LAUNCHER_SERVICE_ID
+#define MICROS_VM_HANDOFF_TEST_VM_SERVICE_ID ELF_SPAWN_VM_SERVICE_ID
+#define MICROS_VM_HANDOFF_TEST_PROBE_SERVICE_ID ELF_SPAWN_TTY_SERVICE_ID
 #define MICROS_VM_HANDOFF_TEST_SERVICE_COUNT MICROS_ELF_SPAWN_SERVICE_COUNT
 #define VM_TTY_HANDOFF_TEST
 #elif defined(MICROS_BUILD_INIT_SHELL) || defined(MICROS_BUILD_SHELL_TEST)
@@ -131,7 +131,7 @@
 #ifdef VM_TTY_HANDOFF_TEST
 struct vm_tty_mapping_descriptor {
     bool mapped;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint64_t virtual_base;
     uint64_t physical_base;
     uint32_t irq_source;
@@ -186,7 +186,7 @@ bool vm_server_send_ready(void);
 bool vm_server_complete_handoff(void);
 bool vm_server_configure_control(struct vm_server_context *context);
 bool vm_server_serve_control(
-    struct vm_server_context *context, const struct micros_ipc_message *request
+    struct vm_server_context *context, const struct ipc_message *request
 );
 void micros_vm_trigger_self_fault(void);
 
@@ -206,7 +206,7 @@ _Noreturn void micros_vm_scratch_preemption_stale_load(uint64_t virtual_address)
 #ifdef MICROS_PM_SERVICE_TEST
 bool pm_test_serve_request(
     struct vm_server_context *context,
-    const struct micros_ipc_message *request
+    const struct ipc_message *request
 );
 #endif
 

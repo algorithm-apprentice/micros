@@ -39,15 +39,15 @@ static bool kernel_object_test_prepare_corruption_snapshot(
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_process_create(fixture, &work->owner)
+        process_create(fixture, &work->owner)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_create(fixture, work->owner, &work->first)
+        thread_create(fixture, work->owner, &work->first)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_thread_create(fixture, work->owner, &work->second)
+        thread_create(fixture, work->owner, &work->second)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
@@ -88,7 +88,7 @@ static bool kernel_object_test_corrupt_generations_and_context(
     EXPECT_CORRUPTION(fixture->processes[work->owner.slot].generation = 0);
     EXPECT_CORRUPTION(
         fixture->processes[work->owner.slot].generation =
-            MICROS_PROCESS_GENERATION_MAX + 1
+            PROCESS_GENERATION_MAX + 1
     );
     EXPECT_CORRUPTION(fixture->threads[work->second.slot].generation = 0);
     EXPECT_CORRUPTION(

@@ -9,11 +9,11 @@ bool test_vm_service_configuration(struct vm_core_test_context *context)
         .self = TEST_VM_ENDPOINT, .pm = UINT32_C(0x1002), .vfs = UINT32_C(0x1005),
     };
     struct micros_vm_service_backend backend;
-    struct micros_ipc_message request;
-    struct micros_ipc_message reply;
+    struct ipc_message request;
+    struct ipc_message reply;
     const uint64_t arguments[5] = {
         101, 2, UINT64_C(1) << 32 | 11,
-        (uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32 | 12, 0,
+        (uint64_t)SPAWN_REQUEST_SIZE_MIN << 32 | 12, 0,
     };
 
     VM_SERVICE_EXPECT(vm_service_test_initialize(&fixture, context));
@@ -47,17 +47,17 @@ bool test_vm_service_configuration(struct vm_core_test_context *context)
 }
 
 static bool service_rejection_is_exact(
-    struct vm_service_test_fixture *fixture, const struct micros_ipc_message *request,
+    struct vm_service_test_fixture *fixture, const struct ipc_message *request,
     enum vm_control_result result
 )
 {
-    struct micros_ipc_message reply;
+    struct ipc_message reply;
 
     memset(&reply, 0xa5, sizeof(reply));
     VM_SERVICE_EXPECT(
         vm_service_handle_message(&fixture->service, vm_service_test_backend(), fixture,
                                          request, &reply) == VM_SERVICE_OK
-        && reply.type == VM_MESSAGE_PM_CONTROL_RESULT && reply.source == MICROS_ENDPOINT_NONE
+        && reply.type == VM_MESSAGE_PM_CONTROL_RESULT && reply.source == ENDPOINT_NONE
         && reply.reply_token == 0
         && vm_service_test_read_word(&reply.payload[0])
             == (vm_service_test_read_word(&request->payload[0]) & UINT64_C(0xffffffff00000000) | 1)
@@ -77,7 +77,7 @@ bool test_vm_service_protocol_boundaries(struct vm_core_test_context *context)
     const uint64_t exit[5] = {701, 195, 301, 2, 0};
     const uint64_t load[5] = {
         101, 2, UINT64_C(1) << 32 | 11,
-        (uint64_t)MICROS_SPAWN_REQUEST_SIZE_MIN << 32 | 12, 0,
+        (uint64_t)SPAWN_REQUEST_SIZE_MIN << 32 | 12, 0,
     };
     uint32_t command;
 
@@ -85,9 +85,9 @@ bool test_vm_service_protocol_boundaries(struct vm_core_test_context *context)
     for (command = VM_CONTROL_LOAD; command <= VM_CONTROL_EXIT_RELEASE; ++command) {
         const uint64_t *arguments = command == VM_CONTROL_EXIT_RELEASE ? exit
             : command == VM_CONTROL_LOAD ? load : frozen;
-        struct micros_ipc_message valid = vm_service_test_message(command, arguments);
-        struct micros_ipc_message request = valid;
-        struct micros_ipc_message reply;
+        struct ipc_message valid = vm_service_test_message(command, arguments);
+        struct ipc_message request = valid;
+        struct ipc_message reply;
         size_t offset;
 
         request.payload[0] = 2;
@@ -130,8 +130,8 @@ static bool service_stale_release_preserves_state(
     uint8_t frames[TEST_MANAGED_FRAME_COUNT];
     uint32_t phase = fixture->context->state.phase;
     size_t calls = fixture->aborts + fixture->load_commits + fixture->exits;
-    struct micros_ipc_message request = vm_service_test_message(command, arguments);
-    struct micros_ipc_message reply;
+    struct ipc_message request = vm_service_test_message(command, arguments);
+    struct ipc_message reply;
 
     memcpy(frames, fixture->context->boot_info.frame_states, sizeof(frames));
     VM_SERVICE_EXPECT(
@@ -153,8 +153,8 @@ bool test_vm_service_release_identity(struct vm_core_test_context *context)
 {
     struct vm_service_test_fixture fixture;
     const uint64_t exact[5] = {195, 301, 2, 0, 0};
-    struct micros_ipc_message request;
-    struct micros_ipc_message reply;
+    struct ipc_message request;
+    struct ipc_message reply;
     uint32_t command;
     size_t field;
 

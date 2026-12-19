@@ -408,8 +408,8 @@ static bool fork_clone_request_fields_are_valid(
     if (
         request->version != VM_FORK_CLONE_PLAN_VERSION
         || request->size != VM_FORK_CLONE_PLAN_SIZE
-        || request->parent_endpoint == MICROS_ENDPOINT_NONE
-        || request->parent_endpoint == MICROS_ENDPOINT_ANY
+        || request->parent_endpoint == ENDPOINT_NONE
+        || request->parent_endpoint == ENDPOINT_ANY
         || request->parent_load_token == 0U
         || request->child_load_token == 0U
         || request->entry_count < MICROS_APPLICATION_IMAGE_PAGE_MIN + 1U

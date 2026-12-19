@@ -97,7 +97,7 @@ int clock_gettime(clockid_t clockid, struct timespec *tp)
     if (clockid == CLOCK_THREAD_CPUTIME_ID) {
         uint64_t cpu_ns = 0U;
 
-        if (micros_runtime_thread_cputime(0U, &cpu_ns) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_thread_cputime(0U, &cpu_ns) != SYSCALL_ABI_OK) {
             return micros_posix_set_errno(EINVAL);
         }
         tim_ns_to_ts(cpu_ns, tp);

@@ -88,10 +88,10 @@ void ds_test_write_u64(uint8_t *bytes, uint64_t value)
 
 bool ds_test_send_ready(uint32_t expected_service_id)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     ds_test_clear(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     ds_test_write_u32(&message.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     ds_test_write_u32(&message.payload[4], expected_service_id);
     ds_test_write_u32(&message.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
@@ -103,12 +103,12 @@ bool ds_test_send_ready(uint32_t expected_service_id)
         micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
     return message.source == micros_bootstrap_service_config.launcher_endpoint
-        && message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
+        && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && ds_test_read_u32(&message.payload[0])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -122,9 +122,9 @@ bool ds_test_send_ready(uint32_t expected_service_id)
 }
 
 static bool decode_ds_reply(
-    micros_endpoint_t ds_endpoint,
+    endpoint_t ds_endpoint,
     uint32_t expected_request_type,
-    const struct micros_ipc_message *msg,
+    const struct ipc_message *msg,
     struct ds_test_reply *reply
 )
 {
@@ -153,7 +153,7 @@ bool ds_test_publish(
     const char *key,
     uint32_t entry_type,
     uint32_t flags,
-    micros_endpoint_t target_owner,
+    endpoint_t target_owner,
     uint64_t scalar_value,
     const uint8_t *mem_value,
     size_t mem_length,
@@ -161,9 +161,9 @@ bool ds_test_publish(
 )
 {
     size_t key_len = ds_test_strlen(key);
-    micros_grant_t kg = MICROS_GRANT_NONE;
-    micros_grant_t vg = MICROS_GRANT_NONE;
-    struct micros_ipc_message msg;
+    grant_t kg = GRANT_NONE;
+    grant_t vg = GRANT_NONE;
+    struct ipc_message msg;
     bool ok;
 
     ds_test_clear(client->key_page, sizeof(client->key_page));
@@ -173,9 +173,9 @@ bool ds_test_publish(
             client->ds_endpoint,
             (uintptr_t)client->key_page,
             key_len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &kg
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -187,9 +187,9 @@ bool ds_test_publish(
                 client->ds_endpoint,
                 (uintptr_t)client->value_page,
                 mem_length,
-                MICROS_GRANT_PERMISSION_READ,
+                GRANT_PERMISSION_READ,
                 &vg
-            ) != MICROS_SYSCALL_ABI_OK
+            ) != SYSCALL_ABI_OK
         ) {
             (void)micros_runtime_grant_revoke(kg);
             return false;
@@ -207,19 +207,19 @@ bool ds_test_publish(
     ds_test_write_u32(&msg.payload[28], target_owner);
     ds_test_write_u64(&msg.payload[32], scalar_value);
 
-    ok = micros_runtime_call(client->ds_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(client->ds_endpoint, &msg) == SYSCALL_ABI_OK
         && decode_ds_reply(
             client->ds_endpoint,
             DS_MESSAGE_PUBLISH,
             &msg,
             reply
         );
-    if (vg != MICROS_GRANT_NONE) {
-        if (micros_runtime_grant_revoke(vg) != MICROS_SYSCALL_ABI_OK) {
+    if (vg != GRANT_NONE) {
+        if (micros_runtime_grant_revoke(vg) != SYSCALL_ABI_OK) {
             ok = false;
         }
     }
-    if (micros_runtime_grant_revoke(kg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(kg) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -233,9 +233,9 @@ bool ds_test_retrieve(
 )
 {
     size_t key_len = ds_test_strlen(key);
-    micros_grant_t kg = MICROS_GRANT_NONE;
-    micros_grant_t vg = MICROS_GRANT_NONE;
-    struct micros_ipc_message msg;
+    grant_t kg = GRANT_NONE;
+    grant_t vg = GRANT_NONE;
+    struct ipc_message msg;
     bool ok;
 
     ds_test_clear(client->key_page, sizeof(client->key_page));
@@ -245,9 +245,9 @@ bool ds_test_retrieve(
             client->ds_endpoint,
             (uintptr_t)client->key_page,
             key_len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &kg
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -258,9 +258,9 @@ bool ds_test_retrieve(
                 client->ds_endpoint,
                 (uintptr_t)client->value_page,
                 value_capacity,
-                MICROS_GRANT_PERMISSION_WRITE,
+                GRANT_PERMISSION_WRITE,
                 &vg
-            ) != MICROS_SYSCALL_ABI_OK
+            ) != SYSCALL_ABI_OK
         ) {
             (void)micros_runtime_grant_revoke(kg);
             return false;
@@ -274,19 +274,19 @@ bool ds_test_retrieve(
     ds_test_write_u32(&msg.payload[16], vg);
     ds_test_write_u32(&msg.payload[20], (uint32_t)value_capacity);
 
-    ok = micros_runtime_call(client->ds_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(client->ds_endpoint, &msg) == SYSCALL_ABI_OK
         && decode_ds_reply(
             client->ds_endpoint,
             DS_MESSAGE_RETRIEVE,
             &msg,
             reply
         );
-    if (vg != MICROS_GRANT_NONE) {
-        if (micros_runtime_grant_revoke(vg) != MICROS_SYSCALL_ABI_OK) {
+    if (vg != GRANT_NONE) {
+        if (micros_runtime_grant_revoke(vg) != SYSCALL_ABI_OK) {
             ok = false;
         }
     }
-    if (micros_runtime_grant_revoke(kg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(kg) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -300,8 +300,8 @@ bool ds_test_unpublish(
 )
 {
     size_t key_len = ds_test_strlen(key);
-    micros_grant_t kg = MICROS_GRANT_NONE;
-    struct micros_ipc_message msg;
+    grant_t kg = GRANT_NONE;
+    struct ipc_message msg;
     bool ok;
 
     ds_test_clear(client->key_page, sizeof(client->key_page));
@@ -311,9 +311,9 @@ bool ds_test_unpublish(
             client->ds_endpoint,
             (uintptr_t)client->key_page,
             key_len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &kg
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -324,14 +324,14 @@ bool ds_test_unpublish(
     ds_test_write_u32(&msg.payload[8], kg);
     ds_test_write_u32(&msg.payload[12], (uint32_t)key_len);
 
-    ok = micros_runtime_call(client->ds_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(client->ds_endpoint, &msg) == SYSCALL_ABI_OK
         && decode_ds_reply(
             client->ds_endpoint,
             DS_MESSAGE_UNPUBLISH,
             &msg,
             reply
         );
-    if (micros_runtime_grant_revoke(kg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(kg) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -345,8 +345,8 @@ bool ds_test_subscribe(
 )
 {
     size_t pat_len = ds_test_strlen(pattern);
-    micros_grant_t pg = MICROS_GRANT_NONE;
-    struct micros_ipc_message msg;
+    grant_t pg = GRANT_NONE;
+    struct ipc_message msg;
     bool ok;
 
     ds_test_clear(client->key_page, sizeof(client->key_page));
@@ -356,9 +356,9 @@ bool ds_test_subscribe(
             client->ds_endpoint,
             (uintptr_t)client->key_page,
             pat_len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &pg
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -369,14 +369,14 @@ bool ds_test_subscribe(
     ds_test_write_u32(&msg.payload[8], pg);
     ds_test_write_u32(&msg.payload[12], (uint32_t)pat_len);
 
-    ok = micros_runtime_call(client->ds_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(client->ds_endpoint, &msg) == SYSCALL_ABI_OK
         && decode_ds_reply(
             client->ds_endpoint,
             DS_MESSAGE_SUBSCRIBE,
             &msg,
             reply
         );
-    if (micros_runtime_grant_revoke(pg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(pg) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -388,7 +388,7 @@ bool ds_test_unsubscribe(
     struct ds_test_reply *reply
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = DS_MESSAGE_UNSUBSCRIBE;
@@ -396,7 +396,7 @@ bool ds_test_unsubscribe(
     ds_test_write_u32(&msg.payload[8], subscription_id);
 
     return micros_runtime_call(client->ds_endpoint, &msg)
-            == MICROS_SYSCALL_ABI_OK
+            == SYSCALL_ABI_OK
         && decode_ds_reply(
             client->ds_endpoint,
             DS_MESSAGE_UNSUBSCRIBE,
@@ -411,8 +411,8 @@ bool ds_test_check(
     struct ds_test_reply *reply
 )
 {
-    micros_grant_t kg = MICROS_GRANT_NONE;
-    struct micros_ipc_message msg;
+    grant_t kg = GRANT_NONE;
+    struct ipc_message msg;
     bool ok;
 
     ds_test_clear(client->key_page, sizeof(client->key_page));
@@ -421,9 +421,9 @@ bool ds_test_check(
             client->ds_endpoint,
             (uintptr_t)client->key_page,
             key_capacity,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &kg
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -433,14 +433,14 @@ bool ds_test_check(
     ds_test_write_u32(&msg.payload[8], kg);
     ds_test_write_u32(&msg.payload[12], (uint32_t)key_capacity);
 
-    ok = micros_runtime_call(client->ds_endpoint, &msg) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(client->ds_endpoint, &msg) == SYSCALL_ABI_OK
         && decode_ds_reply(
             client->ds_endpoint,
             DS_MESSAGE_CHECK,
             &msg,
             reply
         );
-    if (micros_runtime_grant_revoke(kg) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(kg) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -448,11 +448,11 @@ bool ds_test_check(
 
 bool ds_test_purge_owner(
     struct ds_test_client *client,
-    micros_endpoint_t target_owner,
+    endpoint_t target_owner,
     struct ds_test_reply *reply
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     msg.type = DS_MESSAGE_PURGE_OWNER;
@@ -460,7 +460,7 @@ bool ds_test_purge_owner(
     ds_test_write_u32(&msg.payload[8], target_owner);
 
     return micros_runtime_call(client->ds_endpoint, &msg)
-            == MICROS_SYSCALL_ABI_OK
+            == SYSCALL_ABI_OK
         && decode_ds_reply(
             client->ds_endpoint,
             DS_MESSAGE_PURGE_OWNER,
@@ -471,17 +471,17 @@ bool ds_test_purge_owner(
 
 bool ds_test_wait_notify(struct ds_test_client *client)
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     ds_test_clear(&msg, sizeof(msg));
     if (
-        micros_runtime_receive(MICROS_ENDPOINT_ANY, &msg)
-            != MICROS_SYSCALL_ABI_OK
+        micros_runtime_receive(ENDPOINT_ANY, &msg)
+            != SYSCALL_ABI_OK
     ) {
         return false;
     }
     return msg.source == client->ds_endpoint
-        && msg.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        && msg.type == IPC_TYPE_KERNEL_NOTIFICATION
         && msg.reply_token == 0
         && ds_test_read_u64(&msg.payload[0]) == DS_NOTIFY_EVENT
         && ds_test_bytes_zero(&msg.payload[8], sizeof(msg.payload) - 8);

@@ -79,7 +79,7 @@ int fstat(int fd, struct stat *buf)
     struct micros_application_client *client;
     int slot = -1;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (buf == NULL) {
@@ -141,7 +141,7 @@ int fchmod(int fd, mode_t mode)
     struct micros_application_vfs_result res = {0};
     enum micros_application_client_error err;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     err = micros_application_fchmod((uint32_t)fd, mode & UINT32_C(07777), &res);
@@ -305,7 +305,7 @@ int futimens(int fd, const struct timespec times[2])
     struct vfs_utimens ut = {0};
     enum micros_application_client_error err;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (!stt_prepare_utimens(times, &ut)) {

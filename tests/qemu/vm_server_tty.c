@@ -8,7 +8,7 @@
 #ifdef VM_TTY_HANDOFF_TEST
 
 static bool vm_server_notification_is_canonical(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     uint64_t event_mask
 )
 {
@@ -16,8 +16,8 @@ static bool vm_server_notification_is_canonical(
     uint64_t observed = 0;
 
     if (
-        message->source != MICROS_ENDPOINT_NONE
-        || message->type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        message->source != ENDPOINT_NONE
+        || message->type != IPC_TYPE_KERNEL_NOTIFICATION
         || message->reply_token != 0
     ) {
         return false;
@@ -37,7 +37,7 @@ static bool vm_server_notification_is_canonical(
 
 bool vm_server_map_tty_uart(struct vm_server_context *context)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct platform_console_config console_cfg;
     int tty_index = vm_server_find_service(TTY_SERVICE_ID);
     uint64_t irq_and_length;
@@ -58,8 +58,8 @@ bool vm_server_map_tty_uart(struct vm_server_context *context)
         | (uint64_t)console_cfg.mapped_length;
     vm_server_clear_bytes(&message, sizeof(message));
     if (
-        micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
-            != MICROS_SYSCALL_ABI_OK
+        micros_runtime_receive(ENDPOINT_ANY, &message)
+            != SYSCALL_ABI_OK
         || !vm_server_notification_is_canonical(
             &message,
             KERNEL_EVENT_CONSOLE_MAP_REQUEST
@@ -73,8 +73,8 @@ bool vm_server_map_tty_uart(struct vm_server_context *context)
             MICROS_TTY_UART_VIRTUAL_BASE,
             console_cfg.physical_base,
             irq_and_length,
-            MICROS_SYSCALL_ABI_VM_HANDOFF
-        ) != MICROS_SYSCALL_ABI_OK
+            SYSCALL_ABI_VM_HANDOFF
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }

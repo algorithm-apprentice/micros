@@ -23,10 +23,10 @@ static bool init_shell_read_object(
 {
     const struct micros_init_shell_service_object *object =
         &micros_init_shell_test_objects[index];
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
-    const struct micros_bootstrap_binding *binding =
-        micros_bootstrap_control_find_binding(
+    const struct bootstrap_binding *binding =
+        bootstrap_control_find_binding(
             bootstrap,
             object->service_id
         );
@@ -49,10 +49,10 @@ static bool init_shell_read_vm_boot_info(
     struct micros_vm_boot_info *info
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
-    const struct micros_bootstrap_binding *binding =
-        micros_bootstrap_control_find_binding(bootstrap, 2);
+    const struct bootstrap_binding *binding =
+        bootstrap_control_find_binding(bootstrap, 2);
 
     return binding != NULL
         && init_shell_test_read_process(
@@ -75,8 +75,8 @@ static bool test_private_file_leaf(struct micros_process_handle process, uint64_
     uint32_t permissions;
 
     return vm != NULL && ownership != NULL
-        && micros_user_address_space_lookup(process, VM_FILE_ADDRESS, physical, &permissions)
-            == MICROS_USER_ADDRESS_SPACE_OK
+        && user_address_space_lookup(process, VM_FILE_ADDRESS, physical, &permissions)
+            == USER_ADDRESS_SPACE_OK
         /* Successful user lookup already requires the U bit. */
         && permissions == SV39_PERMISSION_READ
         && vm->mappings[process.slot].file_page == *physical
@@ -86,16 +86,16 @@ static bool test_private_file_leaf(struct micros_process_handle process, uint64_
 }
 
 static bool test_file_child_parent(
-    micros_endpoint_t child, uint64_t pid, micros_endpoint_t *parent
+    endpoint_t child, uint64_t pid, endpoint_t *parent
 )
 {
     const size_t table = offsetof(struct pm_service_context, process_table);
-    const size_t slot = child & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1);
+    const size_t slot = child & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1);
     struct pm_process_record child_record;
     struct pm_process_record parent_record;
     uint16_t child_ref;
 
-    if (slot >= MICROS_PROCESS_CAPACITY
+    if (slot >= PROCESS_CAPACITY
         || !init_shell_read_object(MICROS_INIT_SHELL_OBJECT_PM_CONTEXT,
             table + offsetof(struct pm_table, endpoint_owners) + slot * sizeof(child_ref),
             &child_ref, sizeof(child_ref))
@@ -119,19 +119,19 @@ static bool test_file_child_parent(
 bool init_shell_test_file_child_report(struct micros_hart *hart, struct micros_trap_frame *frame)
 {
     const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
-    const struct micros_endpoint_registry *registry = micros_ipc_runtime_registry();
-    const struct micros_endpoint_record *parent;
+    const struct micros_endpoint_registry *registry = ipc_runtime_registry();
+    const struct endpoint_record *parent;
     struct micros_process_handle child;
-    micros_endpoint_t child_endpoint;
-    micros_endpoint_t parent_endpoint;
+    endpoint_t child_endpoint;
+    endpoint_t parent_endpoint;
     uint64_t child_page;
     uint64_t parent_page;
 
     if (init_shell_test_context_get()->file_leaves_checked
         || objects == NULL || registry == NULL || !init_shell_test_current_process(&child, &child_endpoint)
         || !test_file_child_parent(child_endpoint, frame->a1, &parent_endpoint)
-        || micros_endpoint_resolve_active(registry, objects, parent_endpoint, &parent)
-            != MICROS_ENDPOINT_OK
+        || endpoint_resolve_active(registry, objects, parent_endpoint, &parent)
+            != ENDPOINT_OK
         || !test_private_file_leaf(child, &child_page) || !test_private_file_leaf(parent->owner, &parent_page)
         || child_page == parent_page) {
         TRAP_PANIC(hart->hardware_id, "mfs-root-file-leaves", frame);
@@ -164,7 +164,7 @@ static bool init_shell_mfs_refs_idle(void)
 #endif
 
 bool init_shell_test_capture_services(
-    struct micros_elf_spawn_service_resources *snapshot
+    struct elf_spawn_service_resources *snapshot
 )
 {
     return snapshot != NULL

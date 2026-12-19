@@ -20,7 +20,7 @@
 
 struct directory_test_case {
     struct vfs_request request;
-    micros_grant_t destination;
+    grant_t destination;
     uint8_t *records;
 };
 
@@ -70,7 +70,7 @@ static bool build_open_and_translate_first_records(
         vfs_test_fixture_add_application_grant(
             &context->fixture,
             context->application_endpoint,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             NULL,
             320
         );
@@ -134,7 +134,7 @@ static bool grant_failure_preserves_directory_cursor(
         && action.result == VFS_RESULT_GRANT
         && context->state.open_files[
             context->state.processes[
-                context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+                context->application_endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)
             ].descriptors[3] - 1
         ].position == 3
     );

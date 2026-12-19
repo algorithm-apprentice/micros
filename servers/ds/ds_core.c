@@ -2,8 +2,8 @@
 
 enum ds_model_error ds_initialize(
     struct micros_ds_state *state,
-    micros_endpoint_t self_endpoint,
-    micros_endpoint_t controller_endpoint
+    endpoint_t self_endpoint,
+    endpoint_t controller_endpoint
 )
 {
     uint16_t index;
@@ -27,7 +27,7 @@ enum ds_model_error ds_initialize(
     for (index = 0; index < DS_HASH_BUCKET_COUNT; ++index) {
         state->hash_buckets[index] = DS_INDEX_NONE;
     }
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         state->owner_heads[index] = DS_INDEX_NONE;
     }
     for (index = 0; index < DS_SUBSCRIBER_CAPACITY; ++index) {
@@ -76,7 +76,7 @@ uint16_t ds_lookup_entry(
 static void owner_list_insert(
     struct micros_ds_state *state,
     uint16_t entry_index,
-    micros_endpoint_t owner
+    endpoint_t owner
 )
 {
     uint16_t slot = ds_endpoint_slot(owner);
@@ -194,11 +194,11 @@ static enum ds_model_error handle_publish(
     enum ds_result key_status = DS_RESULT_OK;
     bool replace_owner = (request->flags & DS_FLAG_REPLACE_OWNER) != 0;
     bool overwrite = (request->flags & DS_FLAG_OVERWRITE) != 0;
-    micros_endpoint_t new_owner;
+    endpoint_t new_owner;
     uint16_t bucket = 0;
     uint16_t existing_index;
     struct ds_entry *entry;
-    micros_endpoint_t old_owner = MICROS_ENDPOINT_NONE;
+    endpoint_t old_owner = ENDPOINT_NONE;
     uint32_t old_type = DS_TYPE_NONE;
     bool was_public = false;
     bool is_public = (request->flags & DS_FLAG_PUBLIC) != 0;
@@ -389,7 +389,7 @@ static enum ds_model_error handle_retrieve(
         enum ds_io_result io_result;
 
         if (
-            request->value_grant == MICROS_GRANT_NONE
+            request->value_grant == GRANT_NONE
             || request->value_length < entry->value_length
         ) {
             reply->result = DS_RESULT_TOO_BIG;
@@ -442,7 +442,7 @@ static enum ds_model_error handle_unpublish(
     uint8_t key_copy[DS_KEY_BUFFER_SIZE];
     uint8_t key_length;
     uint32_t entry_type;
-    micros_endpoint_t old_owner;
+    endpoint_t old_owner;
     bool was_public;
     uint64_t revision;
 
@@ -494,7 +494,7 @@ static enum ds_model_error handle_unpublish(
         DS_TYPE_NONE,
         old_owner,
         was_public,
-        MICROS_ENDPOINT_NONE,
+        ENDPOINT_NONE,
         false,
         false,
         DS_EVENT_UNPUBLISHED,
@@ -571,7 +571,7 @@ static enum ds_model_error handle_purge_owner(
                 DS_TYPE_NONE,
                 request->target_owner,
                 was_public,
-                MICROS_ENDPOINT_NONE,
+                ENDPOINT_NONE,
                 false,
                 false,
                 DS_EVENT_UNPUBLISHED,
@@ -594,8 +594,8 @@ static enum ds_model_error handle_purge_owner(
 enum ds_model_error ds_handle_message(
     struct micros_ds_state *state,
     const struct micros_ds_io *io,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    const struct ipc_message *request,
+    struct ipc_message *reply
 )
 {
     struct ds_request decoded;

@@ -9,7 +9,7 @@ static bool endpoint_word_is_valid(uint64_t word)
 {
     return (
         word <= UINT32_MAX
-        && pm_common_endpoint_is_concrete((micros_endpoint_t)word)
+        && pm_common_endpoint_is_concrete((endpoint_t)word)
     );
 }
 
@@ -127,8 +127,8 @@ static bool vfs_arguments_are_valid(uint32_t command, const uint64_t arguments[5
     case VFS_CONTROL_PREPARE_IMAGE:
         return (
             arguments[1] != 0
-            && grant_pair_is_valid(arguments[3], MICROS_SPAWN_REQUEST_SIZE_MIN,
-                                   MICROS_SPAWN_REQUEST_SIZE_MAX)
+            && grant_pair_is_valid(arguments[3], SPAWN_REQUEST_SIZE_MIN,
+                                   SPAWN_REQUEST_SIZE_MAX)
             && (
                 (arguments[4] == 0 && endpoint_word_is_valid(arguments[2]))
                 || (arguments[4] == 1 && arguments[2] == 0)
@@ -196,15 +196,15 @@ static bool vm_arguments_are_valid(uint32_t command, const uint64_t arguments[5]
     case VM_CONTROL_LOAD:
         return (
             grant_pair_is_valid(arguments[2], 1, MICROS_APPLICATION_EXECUTABLE_SIZE_MAX)
-            && grant_pair_is_valid(arguments[3], MICROS_SPAWN_REQUEST_SIZE_MIN,
-                                   MICROS_SPAWN_REQUEST_SIZE_MAX)
+            && grant_pair_is_valid(arguments[3], SPAWN_REQUEST_SIZE_MIN,
+                                   SPAWN_REQUEST_SIZE_MAX)
             && arguments[4] == 0
         );
     case VM_CONTROL_EXEC_LOAD:
         return (
             grant_pair_is_valid(arguments[2], 1, MICROS_APPLICATION_EXECUTABLE_SIZE_MAX)
-            && grant_pair_is_valid(arguments[3], MICROS_SPAWN_REQUEST_SIZE_MIN,
-                                   MICROS_SPAWN_REQUEST_SIZE_MAX)
+            && grant_pair_is_valid(arguments[3], SPAWN_REQUEST_SIZE_MIN,
+                                   SPAWN_REQUEST_SIZE_MAX)
             && arguments[4] != 0
         );
     case VM_CONTROL_ABORT_LOAD:
@@ -228,14 +228,14 @@ static bool vm_arguments_are_valid(uint32_t command, const uint64_t arguments[5]
 
 static void build_control_message(
     uint32_t type, uint32_t version, uint32_t command, const uint64_t arguments[5],
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
     size_t index;
 
     pm_common_zero_bytes(&built, sizeof(built));
-    built.source = MICROS_ENDPOINT_NONE;
+    built.source = ENDPOINT_NONE;
     built.type = type;
     pm_common_write_u64_le(&built.payload[0], version | (uint64_t)command << 32);
     for (index = 0; index < 5; ++index) {
@@ -246,7 +246,7 @@ static void build_control_message(
 
 enum pm_coordinator_protocol_status
 pm_coordinator_build_vfs_control(
-    uint32_t command, const uint64_t arguments[5], struct micros_ipc_message *message
+    uint32_t command, const uint64_t arguments[5], struct ipc_message *message
 )
 {
     if (
@@ -264,7 +264,7 @@ pm_coordinator_build_vfs_control(
 
 enum pm_coordinator_protocol_status
 pm_coordinator_build_vm_control(
-    uint32_t command, const uint64_t arguments[5], struct micros_ipc_message *message
+    uint32_t command, const uint64_t arguments[5], struct ipc_message *message
 )
 {
     if (
@@ -293,8 +293,8 @@ static bool outputs_are_zero(const uint64_t output[4], size_t first)
 }
 
 static bool decode_control_envelope(
-    micros_endpoint_t peer, uint32_t type, uint32_t version, uint32_t command,
-    int32_t minimum, const struct micros_ipc_message *message,
+    endpoint_t peer, uint32_t type, uint32_t version, uint32_t command,
+    int32_t minimum, const struct ipc_message *message,
     struct pm_coordinator_control_result *decoded
 )
 {
@@ -341,8 +341,8 @@ static bool vfs_success_output_is_valid(
         return (
             result->output[0] != 0
             && grant_pair_is_valid(result->output[1], 1, MICROS_APPLICATION_EXECUTABLE_SIZE_MAX)
-            && grant_pair_is_valid(result->output[2], MICROS_SPAWN_REQUEST_SIZE_MIN,
-                                   MICROS_SPAWN_REQUEST_SIZE_MAX)
+            && grant_pair_is_valid(result->output[2], SPAWN_REQUEST_SIZE_MIN,
+                                   SPAWN_REQUEST_SIZE_MAX)
             && stack_ok
         );
     }
@@ -421,7 +421,7 @@ static bool vm_success_output_is_valid(
 
 enum pm_coordinator_protocol_status
 pm_coordinator_decode_vfs_result(
-    micros_endpoint_t peer, uint32_t command, const struct micros_ipc_message *message,
+    endpoint_t peer, uint32_t command, const struct ipc_message *message,
     struct pm_coordinator_control_result *result
 )
 {
@@ -448,7 +448,7 @@ pm_coordinator_decode_vfs_result(
 
 enum pm_coordinator_protocol_status
 pm_coordinator_decode_vm_result(
-    micros_endpoint_t peer, uint32_t command, const struct micros_ipc_message *message,
+    endpoint_t peer, uint32_t command, const struct ipc_message *message,
     struct pm_coordinator_control_result *result
 )
 {

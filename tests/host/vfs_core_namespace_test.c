@@ -63,7 +63,7 @@ bool vfs_core_namespace_path_grant_precedence_run(
 {
     struct vfs_request selected;
     struct vfs_result_action action;
-    micros_grant_t stale_path;
+    grant_t stale_path;
     size_t descriptor;
     static const uint8_t root_path[] = "/";
 
@@ -94,12 +94,12 @@ bool vfs_core_namespace_path_grant_precedence_run(
     stale_path = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         root_path,
         sizeof(root_path)
     );
     EXPECT_TRUE(
-        stale_path != MICROS_GRANT_NONE
+        stale_path != GRANT_NONE
         && vfs_test_fixture_revoke_application_grant(
             &context->fixture,
             stale_path
@@ -299,7 +299,7 @@ bool vfs_core_namespace_mutation_continue(
         ) == VFS_CORE_OK
         && action.result == VFS_RESULT_OK
         && context->state.processes[
-            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+            context->application_endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)
         ].working_directory_vnode != 1
     );
     selected = vfs_core_test_path_request(
@@ -335,7 +335,7 @@ bool vfs_core_namespace_mutation_finish(
             0
         );
     const size_t app_slot = context->application_endpoint
-        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
     struct vfs_result_action action;
 
     EXPECT_TRUE(

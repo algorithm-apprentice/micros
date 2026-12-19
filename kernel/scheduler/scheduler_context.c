@@ -36,21 +36,21 @@ enum micros_scheduler_error scheduler_runtime_map_object_error(
 {
     switch (error) {
     case KERNEL_OBJECT_OK:
-        return MICROS_SCHEDULER_OK;
+        return SCHEDULER_OK;
     case KERNEL_OBJECT_ERROR_ARGUMENT:
     case KERNEL_OBJECT_ERROR_POLICY:
-        return MICROS_SCHEDULER_ERROR_ARGUMENT;
+        return SCHEDULER_ERROR_ARGUMENT;
     case KERNEL_OBJECT_ERROR_NOT_INITIALIZED:
-        return MICROS_SCHEDULER_ERROR_NOT_INITIALIZED;
+        return SCHEDULER_ERROR_NOT_INITIALIZED;
     case KERNEL_OBJECT_ERROR_EMPTY:
-        return MICROS_SCHEDULER_ERROR_EMPTY;
+        return SCHEDULER_ERROR_EMPTY;
     case KERNEL_OBJECT_ERROR_STATE:
     case KERNEL_OBJECT_ERROR_STALE:
-        return MICROS_SCHEDULER_ERROR_STATE;
+        return SCHEDULER_ERROR_STATE;
     case KERNEL_OBJECT_ERROR_STACK:
-        return MICROS_SCHEDULER_ERROR_CONTEXT;
+        return SCHEDULER_ERROR_CONTEXT;
     default:
-        return MICROS_SCHEDULER_ERROR_INVARIANT;
+        return SCHEDULER_ERROR_INVARIANT;
     }
 }
 
@@ -86,26 +86,26 @@ enum micros_scheduler_error scheduler_runtime_validate_selected_thread(
 
     if (
         objects == NULL
-        || micros_thread_resolve(
+        || thread_resolve(
             objects,
             thread_handle,
             &thread
         ) != KERNEL_OBJECT_OK
         || !thread->scheduler_assigned
         || !thread->context_attached
-        || micros_process_resolve(
+        || process_resolve(
             objects,
             thread->owner,
             &process
         ) != KERNEL_OBJECT_OK
         || process->address_space_root == 0
-        || micros_user_address_space_prepare_activation(thread->owner, &root)
-            != MICROS_USER_ADDRESS_SPACE_OK
+        || user_address_space_prepare_activation(thread->owner, &root)
+            != USER_ADDRESS_SPACE_OK
     ) {
-        return MICROS_SCHEDULER_ERROR_CONTEXT;
+        return SCHEDULER_ERROR_CONTEXT;
     }
     runtime->selected_root[slot] = root;
-    return MICROS_SCHEDULER_OK;
+    return SCHEDULER_OK;
 }
 
 enum micros_scheduler_error scheduler_runtime_load_selected_context(
@@ -117,17 +117,17 @@ enum micros_scheduler_error scheduler_runtime_load_selected_context(
     size_t slot = scheduler_runtime_hart_slot(hart);
 
     return (
-        micros_user_execution_inspect(
+        user_execution_inspect(
             thread,
             &runtime->selected_context[slot]
-        ) == MICROS_USER_EXECUTION_OK
+        ) == USER_EXECUTION_OK
         && MICROS_OBJ02_VALIDATE_CONTEXT(
             thread,
             &runtime->selected_context[slot]
-        ) == MICROS_USER_EXECUTION_OK
+        ) == USER_EXECUTION_OK
     )
-        ? MICROS_SCHEDULER_OK
-        : MICROS_SCHEDULER_ERROR_CONTEXT;
+        ? SCHEDULER_OK
+        : SCHEDULER_ERROR_CONTEXT;
 }
 
 enum micros_scheduler_error scheduler_runtime_preflight_kernel_interval(
@@ -142,18 +142,18 @@ enum micros_scheduler_error scheduler_runtime_preflight_kernel_interval(
         hart == NULL
         || accounting == NULL
         || hart->accounting_owner
-            != MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            != SCHEDULER_ACCOUNTING_KERNEL
     ) {
-        return MICROS_SCHEDULER_ERROR_STATE;
+        return SCHEDULER_ERROR_STATE;
     }
     counter = riscv_read_time();
     delta = counter - hart->accounting_started_at;
     if (UINT64_MAX - hart->kernel_counter_ticks < delta) {
-        return MICROS_SCHEDULER_ERROR_INVARIANT;
+        return SCHEDULER_ERROR_INVARIANT;
     }
     accounting->counter = counter;
     accounting->kernel_total = hart->kernel_counter_ticks + delta;
-    return MICROS_SCHEDULER_OK;
+    return SCHEDULER_OK;
 }
 
 void scheduler_runtime_activate_prevalidated_root(
@@ -193,7 +193,7 @@ void scheduler_runtime_enter_selected_thread(
 
     scheduler_runtime_activate_prevalidated_root(hart, runtime->selected_root[slot], frame);
     if (frame != NULL) {
-        micros_user_execution_install_return_frame(
+        user_execution_install_return_frame(
             frame,
             &runtime->selected_context[slot],
             hart
@@ -203,7 +203,7 @@ void scheduler_runtime_enter_selected_thread(
         struct micros_kernel_objects *objects =
             kernel_object_runtime_authoritative_registry();
 
-        if (objects != NULL && selected.slot < MICROS_THREAD_CAPACITY) {
+        if (objects != NULL && selected.slot < THREAD_CAPACITY) {
             uint64_t kernel_delta = accounting->kernel_total - hart->kernel_counter_ticks;
             struct micros_thread *selected_thread = &objects->threads[selected.slot];
 
@@ -219,14 +219,14 @@ void scheduler_runtime_enter_selected_thread(
     hart->accounted_thread = selected;
     __atomic_store_n(
         &hart->accounting_owner,
-        MICROS_SCHEDULER_ACCOUNTING_THREAD,
+        SCHEDULER_ACCOUNTING_THREAD,
         __ATOMIC_RELEASE
     );
     smp_rq_unlock(slot);
 #ifdef MICROS_BUILD_SCHEDULER_TEST
     if (
         frame != NULL
-        && !micros_scheduler_test_after_user_return(
+        && !scheduler_test_after_user_return(
             hart,
             frame
         )

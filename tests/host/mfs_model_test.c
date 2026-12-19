@@ -12,7 +12,7 @@ static struct mfs_state state;
 static struct mfs_test_disk disk;
 static struct mfs_test_disk baseline;
 static struct mfs_backend backend;
-static struct micros_ipc_message reply;
+static struct ipc_message reply;
 static struct mfs_test_node root;
 static struct mfs_test_node parents[2];
 static const struct mfs_test_node no_node;
@@ -46,7 +46,7 @@ static uint32_t random_step(uint32_t *seed)
     return value;
 }
 
-static enum mfs_result call(struct micros_ipc_message request)
+static enum mfs_result call(struct ipc_message request)
 {
     return mfs_test_call(&state, &backend, &request, &reply);
 }
@@ -60,9 +60,9 @@ static void mount_volume(void)
 
 static enum mfs_result named(uint32_t type, struct mfs_test_node dir, char *name)
 {
-    struct micros_ipc_message request = mfs_test_request(type, dir);
+    struct ipc_message request = mfs_test_request(type, dir);
 
-    disk.grants[1] = (struct mfs_test_grant){name, strlen(name), MICROS_GRANT_PERMISSION_READ};
+    disk.grants[1] = (struct mfs_test_grant){name, strlen(name), GRANT_PERMISSION_READ};
     mfs_test_put32(request.payload + 16, 1);
     mfs_test_put32(request.payload + 20, (uint32_t)strlen(name));
     return call(request);
@@ -87,9 +87,9 @@ static void lookup_parents(void)
 
 static enum mfs_result rename_node(struct mfs_test_node from, struct mfs_test_node to, char *name)
 {
-    struct micros_ipc_message request = mfs_test_request(MFS_MESSAGE_RENAME, from);
+    struct ipc_message request = mfs_test_request(MFS_MESSAGE_RENAME, from);
 
-    disk.grants[1] = (struct mfs_test_grant){name, strlen(name), MICROS_GRANT_PERMISSION_READ};
+    disk.grants[1] = (struct mfs_test_grant){name, strlen(name), GRANT_PERMISSION_READ};
     mfs_test_put32(request.payload + 16, 1);
     mfs_test_put32(request.payload + 20, (uint32_t)strlen(name));
     mfs_test_put32(request.payload + 24, to.ino);
@@ -101,9 +101,9 @@ static enum mfs_result rename_node(struct mfs_test_node from, struct mfs_test_no
 
 static enum mfs_result transfer(uint32_t type, struct mfs_test_node node, uint8_t *data, uint32_t length)
 {
-    struct micros_ipc_message request = mfs_test_request(type, node);
+    struct ipc_message request = mfs_test_request(type, node);
     uint32_t permission = type == MFS_MESSAGE_WRITE
-        ? MICROS_GRANT_PERMISSION_READ : MICROS_GRANT_PERMISSION_WRITE;
+        ? GRANT_PERMISSION_READ : GRANT_PERMISSION_WRITE;
 
     disk.grants[1] = (struct mfs_test_grant){data, length, permission};
     mfs_test_put32(request.payload + 24, length);
@@ -257,7 +257,7 @@ static void mixed_model(void)
             CHECK(transfer(MFS_MESSAGE_WRITE, node, file->data, FILE_SIZE) == MFS_RESULT_OK);
         } else if (operation == 1) {
             uint32_t size = random_step(&seed) % (FILE_SIZE + 1);
-            struct micros_ipc_message request = mfs_test_request(MFS_MESSAGE_TRUNCATE, node);
+            struct ipc_message request = mfs_test_request(MFS_MESSAGE_TRUNCATE, node);
 
             mfs_test_put64(request.payload + 16, size);
             CHECK(call(request) == MFS_RESULT_OK);

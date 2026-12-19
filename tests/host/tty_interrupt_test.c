@@ -24,9 +24,9 @@ static const struct micros_thread_handle tty_thread = {
     .slot = 5,
     .generation = 9,
 };
-static const micros_endpoint_t tty_endpoint = UINT32_C(0x00007003);
+static const endpoint_t tty_endpoint = UINT32_C(0x00007003);
 
-static struct micros_bootstrap_control_state bootstrap;
+static struct bootstrap_control_state bootstrap;
 static struct micros_endpoint_registry registry;
 static struct micros_kernel_objects objects;
 static struct micros_tty_handoff_runtime_state tty_state;
@@ -37,8 +37,8 @@ static bool notification_committed;
 static bool order_violation;
 static int operation_stage;
 static uint64_t notified_events;
-static micros_endpoint_t notified_endpoint;
-static enum micros_bootstrap_diagnostic_reason failure_reason;
+static endpoint_t notified_endpoint;
+static enum bootstrap_diagnostic_reason failure_reason;
 static jmp_buf panic_target;
 static bool panic_armed;
 
@@ -51,8 +51,8 @@ static bool panic_armed;
 
 static void reset_fixture(uint32_t source)
 {
-    bootstrap = (struct micros_bootstrap_control_state){
-        .phase = MICROS_BOOTSTRAP_PHASE_RUNNING,
+    bootstrap = (struct bootstrap_control_state){
+        .phase = BOOTSTRAP_PHASE_RUNNING,
     };
     tty_state = (struct micros_tty_handoff_runtime_state){
         .service_id = TTY_SERVICE_ID,
@@ -84,8 +84,8 @@ static void reset_fixture(uint32_t source)
     order_violation = false;
     operation_stage = 0;
     notified_events = 0;
-    notified_endpoint = MICROS_ENDPOINT_NONE;
-    failure_reason = (enum micros_bootstrap_diagnostic_reason)0;
+    notified_endpoint = ENDPOINT_NONE;
+    failure_reason = (enum bootstrap_diagnostic_reason)0;
     panic_armed = false;
 }
 
@@ -161,7 +161,7 @@ static bool test_wrong_source_is_fatal_without_completion(void)
     return (
         claim_count == 1
         && !notification_committed
-        && failure_reason == MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT
+        && failure_reason == BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT
         && tty_state.handoff.route_phase == TTY_ROUTE_IDLE
     );
 }
@@ -185,7 +185,7 @@ static bool test_notification_failure_retains_claim(void)
     return (
         claim_count == 1
         && !notification_committed
-        && failure_reason == MICROS_BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT
+        && failure_reason == BOOTSTRAP_DIAGNOSTIC_SERVICE_FAULT
         && tty_state.handoff.route_phase
             == TTY_ROUTE_IN_SERVICE
         && tty_state.handoff.claimed_source
@@ -203,21 +203,21 @@ int main(void)
     ) ? 0 : 1;
 }
 
-const struct micros_bootstrap_control_state *
+const struct bootstrap_control_state *
 micros_bootstrap_runtime_state(void)
 {
     return &bootstrap;
 }
 
-enum micros_bootstrap_error micros_bootstrap_runtime_validate(void)
+enum bootstrap_error bootstrap_runtime_validate(void)
 {
     abort();
 }
 
-_Noreturn void micros_bootstrap_runtime_fail(
-    enum micros_bootstrap_diagnostic_reason reason,
+_Noreturn void bootstrap_runtime_fail(
+    enum bootstrap_diagnostic_reason reason,
     uint32_t service_id,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint64_t detail
 )
 {
@@ -238,7 +238,7 @@ kernel_object_runtime_authoritative_registry(void)
 }
 
 struct micros_endpoint_registry *
-micros_ipc_runtime_authoritative_registry(void)
+ipc_runtime_authoritative_registry(void)
 {
     return &registry;
 }
@@ -250,7 +250,7 @@ tty_handoff_runtime_authoritative_state(void)
 }
 
 enum tty_handoff_error micros_tty_handoff_runtime_validate(
-    const struct micros_bootstrap_control_state *state,
+    const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects
 )
@@ -298,12 +298,12 @@ void tty_handoff_runtime_commit_claim_prevalidated(
     operation_stage = 3;
 }
 
-enum micros_ipc_error micros_ipc_prepare_kernel_notification(
+enum micros_ipc_error ipc_prepare_kernel_notification(
     const struct micros_endpoint_registry *endpoint_registry,
     const struct micros_kernel_objects *kernel_objects,
-    micros_endpoint_t destination,
+    endpoint_t destination,
     uint64_t event_mask,
-    struct micros_ipc_kernel_notification_plan *plan
+    struct ipc_kernel_notification_plan *plan
 )
 {
     if (
@@ -315,25 +315,25 @@ enum micros_ipc_error micros_ipc_prepare_kernel_notification(
         || operation_stage != 3
     ) {
         order_violation = true;
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
     if (notification_should_fail) {
-        return MICROS_IPC_ERROR_STATE;
+        return IPC_ERROR_STATE;
     }
-    *plan = (struct micros_ipc_kernel_notification_plan){
+    *plan = (struct ipc_kernel_notification_plan){
         .active = true,
         .event_mask = event_mask,
     };
     notified_endpoint = destination;
     notified_events = event_mask;
     operation_stage = 4;
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }
 
-void micros_ipc_commit_kernel_notification_prevalidated(
+void ipc_commit_kernel_notification_prevalidated(
     struct micros_endpoint_registry *endpoint_registry,
     struct micros_kernel_objects *kernel_objects,
-    struct micros_ipc_kernel_notification_plan *plan
+    struct ipc_kernel_notification_plan *plan
 )
 {
     if (
@@ -383,8 +383,8 @@ void tty_owner_fault_record(void)
 {
 }
 
-enum micros_user_address_space_error
-micros_user_address_space_inspect_bootstrap_tty_uart(
+enum user_address_space_error
+user_address_space_inspect_bootstrap_tty_uart(
     struct micros_process_handle process,
     uint64_t expected_root_physical_address,
     bool mapped
@@ -396,8 +396,8 @@ micros_user_address_space_inspect_bootstrap_tty_uart(
         && process.generation == tty_process.generation
         && expected_root_physical_address
             == tty_state.root_physical_address
-    ) ? MICROS_USER_ADDRESS_SPACE_OK
-      : MICROS_USER_ADDRESS_SPACE_ERROR_INVARIANT;
+    ) ? USER_ADDRESS_SPACE_OK
+      : USER_ADDRESS_SPACE_ERROR_INVARIANT;
 }
 
 #include "kernel/smp/smp_runtime.h"

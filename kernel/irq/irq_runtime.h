@@ -24,7 +24,7 @@ void irq_runtime_dispatch_external(
     struct micros_trap_frame *frame
 );
 
-bool irq_runtime_detach_endpoint(micros_endpoint_t endpoint);
+bool irq_runtime_detach_endpoint(endpoint_t endpoint);
 
 void irq_runtime_panic_disable(void);
 

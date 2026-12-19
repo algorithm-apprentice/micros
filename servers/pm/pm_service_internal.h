@@ -73,24 +73,24 @@ _Noreturn void pm_service_run_self_test(struct pm_service_context *context);
 #ifndef MICROS_VM_SCRATCH_PREEMPTION_TEST
 enum pm_coordinator_response_kind pm_service_serve_request(
     struct pm_service_context *context,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    const struct ipc_message *request,
+    struct ipc_message *reply
 );
 enum pm_coordinator_response_kind
 pm_service_serve_process_list(
     struct pm_service_context *context,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    const struct ipc_message *request,
+    struct ipc_message *reply
 );
 enum pm_coordinator_response_kind
 pm_service_serve_load_info(
     struct pm_service_context *context,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    const struct ipc_message *request,
+    struct ipc_message *reply
 );
 #endif
 

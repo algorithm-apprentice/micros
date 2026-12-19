@@ -27,8 +27,8 @@ struct micros_rs_service {
     uint8_t missed_heartbeats;
     uint8_t label_length;
     uint16_t active_pos;
-    micros_endpoint_t endpoint;
-    micros_endpoint_t last_crashed_endpoint;
+    endpoint_t endpoint;
+    endpoint_t last_crashed_endpoint;
     uint32_t instance_id;
     uint32_t reserved1;
     uint64_t sched_quantum;
@@ -42,7 +42,7 @@ struct rs_dependency {
     bool wildcard;
     uint8_t label_length;
     uint8_t reserved0;
-    micros_endpoint_t subscriber;
+    endpoint_t subscriber;
     char label[RS_LABEL_BUFFER_SIZE];
 };
 
@@ -50,15 +50,15 @@ struct micros_rs_state {
     bool initialized;
     bool shutting_down;
     uint8_t reserved0[2];
-    micros_endpoint_t self_endpoint;
-    micros_endpoint_t admin_endpoint;
+    endpoint_t self_endpoint;
+    endpoint_t admin_endpoint;
     uint16_t service_count;
     uint16_t active_count;
     uint16_t dependency_count;
     uint16_t reserved1;
     uint16_t active_services[RS_SERVICE_CAPACITY];
     int16_t hash_table[RS_HASH_CAPACITY];
-    int16_t endpoint_index[MICROS_PROCESS_CAPACITY];
+    int16_t endpoint_index[PROCESS_CAPACITY];
     struct micros_rs_service services[RS_SERVICE_CAPACITY];
     struct rs_dependency dependencies[RS_DEPENDENCY_CAPACITY];
     struct rs_service_info list_scratch[RS_SERVICE_CAPACITY];
@@ -68,15 +68,15 @@ struct micros_rs_backend {
     void *context;
     bool (*copy_label_from_caller)(
         void *context,
-        micros_endpoint_t caller,
-        micros_grant_t grant,
+        endpoint_t caller,
+        grant_t grant,
         uint8_t *dst,
         size_t length
     );
     bool (*copy_to_caller)(
         void *context,
-        micros_endpoint_t caller,
-        micros_grant_t grant,
+        endpoint_t caller,
+        grant_t grant,
         const void *src,
         size_t length
     );
@@ -84,8 +84,8 @@ struct micros_rs_backend {
         void *context,
         const char *key,
         size_t key_len,
-        micros_endpoint_t owner,
-        micros_endpoint_t value,
+        endpoint_t owner,
+        endpoint_t value,
         bool replace_owner
     );
     bool (*ds_publish_u64)(
@@ -101,47 +101,47 @@ struct micros_rs_backend {
     );
     bool (*ds_purge_owner)(
         void *context,
-        micros_endpoint_t owner
+        endpoint_t owner
     );
     bool (*sched_start)(
         void *context,
-        micros_endpoint_t target,
+        endpoint_t target,
         uint8_t max_prio,
         uint8_t init_prio,
         uint64_t quantum
     );
     bool (*sched_stop)(
         void *context,
-        micros_endpoint_t target
+        endpoint_t target
     );
     void (*notify_dependency)(
         void *context,
-        micros_endpoint_t subscriber,
+        endpoint_t subscriber,
         uint64_t event_mask
     );
     bool (*hw_policy_apply)(
         void *context,
-        micros_endpoint_t target,
+        endpoint_t target,
         const struct rs_hw_policy *hw
     );
     void (*hw_policy_revoke)(
         void *context,
-        micros_endpoint_t target,
+        endpoint_t target,
         const struct rs_hw_policy *hw
     );
 };
 
 bool rs_state_initialize(
     struct micros_rs_state *state,
-    micros_endpoint_t self_endpoint,
-    micros_endpoint_t admin_endpoint
+    endpoint_t self_endpoint,
+    endpoint_t admin_endpoint
 );
 
 void rs_handle_request(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 );
 
 #endif

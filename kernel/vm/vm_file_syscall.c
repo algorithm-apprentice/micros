@@ -21,41 +21,41 @@ _Static_assert((VM_FILE_ADDRESS >> 21) == (MICROS_APPLICATION_ENTRY >> 21),
 
 static bool file_page_target_is_stopped(
     const struct micros_thread *thread,
-    micros_endpoint_t callee,
-    micros_endpoint_t vm_endpoint,
+    endpoint_t callee,
+    endpoint_t vm_endpoint,
     bool exiting,
     bool allow_any_non_vm_callee
 )
 {
-    uint32_t flags = thread->runtime_flags & ~MICROS_THREAD_RTS_NO_QUANTUM;
+    uint32_t flags = thread->runtime_flags & ~THREAD_RTS_NO_QUANTUM;
 
-    if (exiting && flags == MICROS_THREAD_RTS_INACTIVE && thread->ipc_reply_token == 0) {
+    if (exiting && flags == THREAD_RTS_INACTIVE && thread->ipc_reply_token == 0) {
         return true;
     }
-    uint32_t expected = MICROS_THREAD_RTS_IPC_REPLY | (exiting ? MICROS_THREAD_RTS_INACTIVE : 0);
+    uint32_t expected = THREAD_RTS_IPC_REPLY | (exiting ? THREAD_RTS_INACTIVE : 0);
 
     return flags == expected
         && (allow_any_non_vm_callee
             ? thread->ipc_reply_callee != vm_endpoint
             : thread->ipc_reply_callee == callee)
         && thread->ipc_reply_token != 0
-        && thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_RETURNED;
+        && thread->ipc_reply_phase == IPC_REPLY_PHASE_RETURNED;
 }
 
-static enum micros_syscall_abi_result file_page_transition(
-    const struct micros_syscall_context *context, const struct micros_syscall_arguments *args,
+static enum syscall_abi_result file_page_transition(
+    const struct micros_syscall_context *context, const struct syscall_arguments *args,
     struct vm_handoff_state *vm, const struct micros_endpoint_registry *registry,
-    micros_endpoint_t vfs, micros_endpoint_t pm
+    endpoint_t vfs, endpoint_t pm
 )
 {
     const bool install = args->a0 == VM_FILE_INSTALL_PAGE;
     const bool exiting = args->a0 == VM_FILE_RELEASE_EXIT_PAGE;
     const uint32_t permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ;
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_process *process;
     const struct micros_thread *thread;
     struct vm_kernel_mapping_record *mapping;
-    struct micros_user_address_space_runtime_view runtime;
+    struct user_address_space_runtime_view runtime;
     struct sv39_decoded_pte current;
     struct vm_fixed_object_plan source;
     uint64_t *leaf;
@@ -69,87 +69,87 @@ static enum micros_syscall_abi_result file_page_transition(
     const bool exec_teardown = exiting
         && pm_control != NULL
         && pm_control->exec.phase == PM_CONTROL_EXEC_ACTIVE
-        && pm_control->exec.caller_endpoint == (micros_endpoint_t)args->a1;
+        && pm_control->exec.caller_endpoint == (endpoint_t)args->a1;
 
     struct micros_thread_handle target_thread = {0, 0};
 
-    if (micros_endpoint_resolve_internal(registry, context->objects, (micros_endpoint_t)args->a1, &endpoint)
-            != MICROS_ENDPOINT_OK
+    if (endpoint_resolve_internal(registry, context->objects, (endpoint_t)args->a1, &endpoint)
+            != ENDPOINT_OK
         || endpoint->state
             != ((exiting && !exec_teardown)
-                ? MICROS_ENDPOINT_STATE_SOURCE_ONLY : MICROS_ENDPOINT_STATE_ACTIVE)
-        || micros_process_resolve(context->objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
+                ? ENDPOINT_STATE_SOURCE_ONLY : ENDPOINT_STATE_ACTIVE)
+        || process_resolve(context->objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
         || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (exiting) {
         target_thread = process->sole_thread;
-        if (micros_thread_resolve(context->objects, target_thread, &thread) != KERNEL_OBJECT_OK
+        if (thread_resolve(context->objects, target_thread, &thread) != KERNEL_OBJECT_OK
             || !vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
             || !file_page_target_is_stopped(thread, pm, vm->endpoint, true, !exec_teardown)) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
     } else {
-        if (!micros_process_find_ipc_reply_thread(
+        if (!process_find_ipc_reply_thread(
                 context->objects, endpoint->owner, vfs, &target_thread
             )
-            || micros_thread_resolve(context->objects, target_thread, &thread) != KERNEL_OBJECT_OK
+            || thread_resolve(context->objects, target_thread, &thread) != KERNEL_OBJECT_OK
             || !vm_handoff_syscall_process_handles_equal(thread->owner, endpoint->owner)
             || !file_page_target_is_stopped(thread, vfs, vm->endpoint, false, false)) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
     }
     if (exec_teardown) {
         if (!vm_handoff_syscall_process_handles_equal(pm_control->exec.caller, endpoint->owner)
             || pm_control->exec.caller_thread.slot != process->sole_thread.slot
             || pm_control->exec.caller_thread.generation != process->sole_thread.generation) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
     } else if (exiting) {
         if (pm_control == NULL || pm_control->exit.phase != PM_CONTROL_EXIT_STOPPED
-            || pm_control->exit.endpoint != (micros_endpoint_t)args->a1
+            || pm_control->exit.endpoint != (endpoint_t)args->a1
             || !vm_handoff_syscall_process_handles_equal(pm_control->exit.process, endpoint->owner)
             || pm_control->exit.thread.slot != process->sole_thread.slot
             || pm_control->exit.thread.generation != process->sole_thread.generation) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
     }
     mapping = &vm->mappings[endpoint->owner.slot];
     if (mapping->phase != VM_KERNEL_MAPPING_ACTIVE
         || !vm_handoff_syscall_process_handles_equal(mapping->process, endpoint->owner)
         || process->address_space_root != mapping->root_physical_address
-        || micros_user_address_space_active_root() != vm->root_physical_address
+        || user_address_space_active_root() != vm->root_physical_address
         || process->address_space_root == vm->root_physical_address
         || (install ? mapping->file_page != 0 : mapping->file_page != args->a2)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (install && mapping->entry_count == MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
-        return MICROS_SYSCALL_ABI_CAPACITY;
+        return SYSCALL_ABI_CAPACITY;
     }
-    if (micros_user_address_space_runtime_require_read(&runtime) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_locate_leaf_slot_locked(&runtime, endpoint->owner, VM_FILE_ADDRESS,
-               &current, &leaf, &leaf_table) != MICROS_USER_ADDRESS_SPACE_OK
-        || leaf_table != mapping->table_frames[MICROS_USER_ADDRESS_SPACE_VM_TABLE_IMAGE]) {
-        return MICROS_SYSCALL_ABI_STATE;
+    if (user_address_space_runtime_require_read(&runtime) != USER_ADDRESS_SPACE_OK
+        || user_address_space_locate_leaf_slot_locked(&runtime, endpoint->owner, VM_FILE_ADDRESS,
+               &current, &leaf, &leaf_table) != USER_ADDRESS_SPACE_OK
+        || leaf_table != mapping->table_frames[USER_ADDRESS_SPACE_VM_TABLE_IMAGE]) {
+        return SYSCALL_ABI_STATE;
     }
     physical = install ? args->a2 : mapping->file_page;
     if (install) {
         if (*leaf != 0 || sv39_make_leaf_pte(physical, permissions, &pte) != SV39_OK) {
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         if (vm_handoff_syscall_prepare_fixed_object(vm->process, args->a3,
                 VM_FILE_PAGE_SIZE, SV39_PERMISSION_READ, &source) != VM_FIXED_OBJECT_OK) {
-            return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+            return SYSCALL_ABI_MEMORY_FAULT;
         }
     } else if (physical == 0) {
-        return exiting && *leaf == 0 ? MICROS_SYSCALL_ABI_OK : MICROS_SYSCALL_ABI_STATE;
+        return exiting && *leaf == 0 ? SYSCALL_ABI_OK : SYSCALL_ABI_STATE;
     } else if (current.kind != SV39_PTE_LEAF || current.physical_address != physical
         || current.permissions != permissions) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (frame_ownership_runtime_file_page_preflight(endpoint->owner, physical, install, &frame)
         != FRAME_OWNERSHIP_OK) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (install) {
         vm_handoff_syscall_read_fixed_object_prevalidated(&source, micros_phys_to_virt(physical));
@@ -167,19 +167,19 @@ static enum micros_syscall_abi_result file_page_transition(
         frame_ownership_runtime_file_page_commit(endpoint->owner, frame, false);
         smp_domain_lock_release(LOCK_DOMAIN_MM);
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 enum micros_syscall_return vm_file_syscall_handle(
     struct micros_hart *hart, struct micros_trap_frame *frame,
-    const struct micros_syscall_arguments *args, const struct micros_syscall_context *context
+    const struct syscall_arguments *args, const struct micros_syscall_context *context
 )
 {
-    const struct micros_bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
-    const struct micros_endpoint_registry *registry = micros_ipc_runtime_registry();
+    const struct bootstrap_control_state *bootstrap = micros_bootstrap_runtime_state();
+    const struct micros_endpoint_registry *registry = ipc_runtime_registry();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
-    const struct micros_bootstrap_binding *vfs;
-    const struct micros_bootstrap_binding *pm;
+    const struct bootstrap_binding *vfs;
+    const struct bootstrap_binding *pm;
     const struct micros_privilege_profile *profile;
 
     (void)hart;
@@ -188,22 +188,22 @@ enum micros_syscall_return vm_file_syscall_handle(
         || args->a2 % VM_FILE_PAGE_SIZE != 0
         || (args->a0 == VM_FILE_INSTALL_PAGE ? args->a2 == 0 || args->a3 == 0 : args->a3 != 0)
         || (args->a0 == VM_FILE_REMOVE_PAGE && args->a2 == 0)) {
-        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
+        return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_ARGUMENT);
     }
     if (!vm_handoff_syscall_vm_is_authorized(vm, registry, context->objects, context)
-        || micros_privilege_profile_resolve(registry, MICROS_PRIVILEGE_PROFILE_VM, &profile) != MICROS_ENDPOINT_OK
+        || privilege_profile_resolve(registry, MICROS_PRIVILEGE_PROFILE_VM, &profile) != ENDPOINT_OK
         || (profile->kernel_operations & KERNEL_OPERATION_VM_FILE) == 0) {
-        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_UNAUTHORIZED);
+        return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_UNAUTHORIZED);
     }
     if (!vm_handoff_syscall_post_handoff_phase_is_ready(
             bootstrap, vm, frame_ownership_runtime_ledger()
         )) {
-        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
+        return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_STATE);
     }
-    vfs = micros_bootstrap_control_find_binding(bootstrap, VFS_SERVICE_ID);
-    pm = micros_bootstrap_control_find_binding(bootstrap, bootstrap->plan.pm_service_id);
+    vfs = bootstrap_control_find_binding(bootstrap, VFS_SERVICE_ID);
+    pm = bootstrap_control_find_binding(bootstrap, bootstrap->plan.pm_service_id);
     if (vfs == NULL || pm == NULL) {
-        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
+        return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_STATE);
     }
     return vm_handoff_syscall_return_result(frame,
         file_page_transition(context, args, vm, registry, vfs->endpoint, pm->endpoint));

@@ -32,15 +32,15 @@ enum ds_io_result {
 typedef enum ds_io_result (*ds_copy_fn)(
     void *context,
     enum ds_copy_direction direction,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     uint8_t *local,
     size_t length
 );
 
 typedef enum ds_io_result (*ds_notify_fn)(
     void *context,
-    micros_endpoint_t target
+    endpoint_t target
 );
 
 struct micros_ds_io {
@@ -55,7 +55,7 @@ struct ds_entry {
     uint16_t value_length;
     uint32_t type;
     uint32_t flags;
-    micros_endpoint_t owner;
+    endpoint_t owner;
     uint64_t revision;
     uint64_t scalar_value;
     uint16_t hash_bucket;
@@ -85,7 +85,7 @@ struct ds_event {
     uint8_t reserved0[3];
     uint32_t event_kind;
     uint32_t entry_type;
-    micros_endpoint_t owner;
+    endpoint_t owner;
     uint64_t revision;
     uint8_t key[DS_KEY_BUFFER_SIZE];
 };
@@ -95,7 +95,7 @@ struct ds_subscriber {
     bool notified;
     bool overflow;
     uint8_t reserved0;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint16_t subscription_count;
     uint16_t event_head;
     uint16_t event_count;
@@ -108,8 +108,8 @@ struct ds_subscriber {
 
 struct micros_ds_state {
     uint64_t initialization_magic;
-    micros_endpoint_t self_endpoint;
-    micros_endpoint_t controller_endpoint;
+    endpoint_t self_endpoint;
+    endpoint_t controller_endpoint;
     uint64_t next_revision;
     uint32_t next_subscription_generation;
     uint32_t active_entry_count;
@@ -117,7 +117,7 @@ struct micros_ds_state {
     uint16_t active_subscriber_count;
     uint32_t reserved0;
     uint16_t hash_buckets[DS_HASH_BUCKET_COUNT];
-    uint16_t owner_heads[MICROS_PROCESS_CAPACITY];
+    uint16_t owner_heads[PROCESS_CAPACITY];
     uint16_t active_subscribers[DS_SUBSCRIBER_CAPACITY];
     struct ds_entry entries[DS_ENTRY_CAPACITY];
     struct ds_subscriber subscribers[DS_SUBSCRIBER_CAPACITY];
@@ -127,8 +127,8 @@ struct micros_ds_state {
 
 enum ds_model_error ds_initialize(
     struct micros_ds_state *state,
-    micros_endpoint_t self_endpoint,
-    micros_endpoint_t controller_endpoint
+    endpoint_t self_endpoint,
+    endpoint_t controller_endpoint
 );
 
 enum ds_model_error micros_ds_validate(
@@ -138,8 +138,8 @@ enum ds_model_error micros_ds_validate(
 enum ds_model_error ds_handle_message(
     struct micros_ds_state *state,
     const struct micros_ds_io *io,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    const struct ipc_message *request,
+    struct ipc_message *reply
 );
 
 #endif

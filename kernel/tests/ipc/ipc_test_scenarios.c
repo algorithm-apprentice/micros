@@ -7,20 +7,20 @@ bool ipc_test_immediate_send(
 {
     ipc_test_fill_message(&fixture->send_messages[0], UINT32_C(0x1001), UINT8_C(0x10));
     if (
-        micros_ipc_receive(
+        ipc_receive(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_SERVER],
             state->endpoints[IPC_TEST_CLIENT],
             (uintptr_t)&fixture->receive_buffers[IPC_TEST_SERVER]
-        ) != MICROS_IPC_OK
-        || micros_ipc_send(
+        ) != IPC_OK
+        || ipc_send(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_CLIENT],
             state->endpoints[IPC_TEST_SERVER],
             &fixture->send_messages[0]
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return false;
     }
@@ -45,7 +45,7 @@ bool ipc_test_immediate_send(
             || !ipc_test_consume_staged(
                 state->objects,
                 state->threads[IPC_TEST_SERVER],
-                MICROS_IPC_OK,
+                IPC_OK,
                 &state->expected
             )
             || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_CLIENT])
@@ -66,27 +66,27 @@ bool ipc_test_blocked_send(
 {
     ipc_test_fill_message(&fixture->send_messages[1], UINT32_C(0x1002), UINT8_C(0x20));
     if (
-        micros_ipc_send(
+        ipc_send(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_PEER],
             state->endpoints[IPC_TEST_SERVER],
             &fixture->send_messages[1]
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
         || state->objects->threads[state->threads[IPC_TEST_PEER].slot].runtime_flags
-            != MICROS_THREAD_RTS_IPC_SEND
+            != THREAD_RTS_IPC_SEND
         || !ipc_test_thread_handles_equal(
             fixture->registry->endpoints[state->processes[IPC_TEST_SERVER].slot]
                 .sender_head,
             state->threads[IPC_TEST_PEER]
         )
-        || micros_ipc_receive(
+        || ipc_receive(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_SERVER],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             (uintptr_t)&fixture->receive_buffers[IPC_TEST_SERVER]
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return false;
     }
@@ -111,13 +111,13 @@ bool ipc_test_blocked_send(
             || !ipc_test_consume_staged(
                 state->objects,
                 state->threads[IPC_TEST_SERVER],
-                MICROS_IPC_OK,
+                IPC_OK,
                 &state->expected
             )
             || !ipc_test_consume_staged(
                 state->objects,
                 state->threads[IPC_TEST_PEER],
-                MICROS_IPC_OK,
+                IPC_OK,
                 NULL
             )
             || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_SERVER])
@@ -138,21 +138,21 @@ bool ipc_test_call_reply_and_stale_token(
 {
     ipc_test_fill_message(&fixture->send_messages[2], UINT32_C(0x2001), UINT8_C(0x30));
     if (
-        micros_ipc_receive(
+        ipc_receive(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_SERVER],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             (uintptr_t)&fixture->receive_buffers[IPC_TEST_SERVER]
-        ) != MICROS_IPC_OK
-        || micros_ipc_call(
+        ) != IPC_OK
+        || ipc_call(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_CLIENT],
             state->endpoints[IPC_TEST_SERVER],
             &fixture->send_messages[2],
             (uintptr_t)&fixture->send_messages[2]
-) != MICROS_IPC_OK
+) != IPC_OK
     ) {
         return false;
     }
@@ -170,11 +170,11 @@ bool ipc_test_call_reply_and_stale_token(
         || !ipc_test_bytes_equal(state->request, &state->expected, sizeof(state->expected))
         || state->objects->threads[
             state->threads[IPC_TEST_CLIENT].slot
-        ].runtime_flags != MICROS_THREAD_RTS_IPC_REPLY
+        ].runtime_flags != THREAD_RTS_IPC_REPLY
         || !ipc_test_consume_staged(
             state->objects,
             state->threads[IPC_TEST_SERVER],
-            MICROS_IPC_OK,
+            IPC_OK,
             &state->expected
         )
         || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_SERVER])
@@ -189,7 +189,7 @@ bool ipc_test_call_reply_and_stale_token(
             state->threads[IPC_TEST_SERVER],
             state->reply_token,
             &state->reply
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return false;
     }
@@ -202,7 +202,7 @@ bool ipc_test_call_reply_and_stale_token(
         !ipc_test_consume_staged(
             state->objects,
             state->threads[IPC_TEST_CLIENT],
-            MICROS_IPC_OK,
+            IPC_OK,
             &state->expected
         )
         || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_SERVER])
@@ -218,7 +218,7 @@ bool ipc_test_call_reply_and_stale_token(
             state->threads[IPC_TEST_SERVER],
             state->reply_token,
             &state->reply
-        ) != MICROS_IPC_ERROR_REPLY_TOKEN
+        ) != IPC_ERROR_REPLY_TOKEN
         || !ipc_test_state_matches_snapshot(fixture, state->objects)
     ) {
         return false;
@@ -235,21 +235,21 @@ bool ipc_test_prepare_combined_reply(
 {
     ipc_test_fill_message(&fixture->send_messages[3], UINT32_C(0x3001), UINT8_C(0x50));
     if (
-        micros_ipc_receive(
+        ipc_receive(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_SERVER],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             (uintptr_t)&fixture->receive_buffers[IPC_TEST_SERVER]
-        ) != MICROS_IPC_OK
-        || micros_ipc_call(
+        ) != IPC_OK
+        || ipc_call(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_CLIENT],
             state->endpoints[IPC_TEST_SERVER],
             &fixture->send_messages[3],
             (uintptr_t)&fixture->send_messages[3]
-) != MICROS_IPC_OK
+) != IPC_OK
     ) {
         return false;
     }
@@ -266,7 +266,7 @@ bool ipc_test_prepare_combined_reply(
         !ipc_test_consume_staged(
             state->objects,
             state->threads[IPC_TEST_SERVER],
-            MICROS_IPC_OK,
+            IPC_OK,
             &state->expected
         )
         || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_SERVER])
@@ -284,18 +284,18 @@ bool ipc_test_reply_receive_and_peer_send(
 {
     ipc_test_fill_message(&state->reply, UINT32_C(0x3002), UINT8_C(0x60));
     if (
-        micros_ipc_reply_receive(
+        ipc_reply_receive(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_SERVER],
             state->reply_token,
             &state->reply,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             (uintptr_t)&fixture->receive_buffers[IPC_TEST_SERVER]
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
         || state->objects->threads[
             state->threads[IPC_TEST_SERVER].slot
-        ].runtime_flags != MICROS_THREAD_RTS_IPC_RECEIVE
+        ].runtime_flags != THREAD_RTS_IPC_RECEIVE
         || !ipc_test_thread_handles_equal(
             fixture->registry->endpoints[state->processes[IPC_TEST_SERVER].slot]
                 .receiver_head,
@@ -306,13 +306,13 @@ bool ipc_test_reply_receive_and_peer_send(
     }
     ipc_test_fill_message(&fixture->send_messages[4], UINT32_C(0x3003), UINT8_C(0x70));
     if (
-        micros_ipc_send(
+        ipc_send(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_PEER],
             state->endpoints[IPC_TEST_SERVER],
             &fixture->send_messages[4]
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return false;
     }
@@ -325,7 +325,7 @@ bool ipc_test_reply_receive_and_peer_send(
         !ipc_test_consume_staged(
             state->objects,
             state->threads[IPC_TEST_CLIENT],
-            MICROS_IPC_OK,
+            IPC_OK,
             &state->expected
         )
         || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_CLIENT])
@@ -350,7 +350,7 @@ bool ipc_test_finish_combined_delivery(
         !ipc_test_consume_staged(
             state->objects,
             state->threads[IPC_TEST_SERVER],
-            MICROS_IPC_OK,
+            IPC_OK,
             &state->expected
         )
         || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_PEER])
@@ -369,21 +369,21 @@ static bool prepare_call_and_coalesce_peer_notifications(
 {
     ipc_test_fill_message(&fixture->send_messages[5], UINT32_C(0x4001), UINT8_C(0x80));
     if (
-        micros_ipc_receive(
+        ipc_receive(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_SERVER],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             (uintptr_t)&fixture->receive_buffers[IPC_TEST_SERVER]
-        ) != MICROS_IPC_OK
-        || micros_ipc_call(
+        ) != IPC_OK
+        || ipc_call(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_CLIENT],
             state->endpoints[IPC_TEST_SERVER],
             &fixture->send_messages[5],
             (uintptr_t)&fixture->send_messages[5]
-) != MICROS_IPC_OK
+) != IPC_OK
     ) {
         return false;
     }
@@ -400,29 +400,29 @@ static bool prepare_call_and_coalesce_peer_notifications(
         !ipc_test_consume_staged(
             state->objects,
             state->threads[IPC_TEST_SERVER],
-            MICROS_IPC_OK,
+            IPC_OK,
             &state->expected
         )
         || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_SERVER])
-        || micros_ipc_notify(
+        || ipc_notify(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_PEER],
             state->endpoints[IPC_TEST_CLIENT],
             UINT64_C(0x01)
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
         || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_PEER])
-        || micros_ipc_notify(
+        || ipc_notify(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_PEER],
             state->endpoints[IPC_TEST_CLIENT],
             UINT64_C(0x04)
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
         || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_PEER])
         || state->objects->threads[
             state->threads[IPC_TEST_CLIENT].slot
-        ].runtime_flags != MICROS_THREAD_RTS_IPC_REPLY
+        ].runtime_flags != THREAD_RTS_IPC_REPLY
         || state->objects->threads[
             state->threads[IPC_TEST_CLIENT].slot
         ].ipc_delivery_pending
@@ -448,7 +448,7 @@ static bool complete_reply_then_receive_pending_notification(
             state->threads[IPC_TEST_SERVER],
             state->reply_token,
             &state->reply
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return false;
     }
@@ -461,18 +461,18 @@ static bool complete_reply_then_receive_pending_notification(
         !ipc_test_consume_staged(
             state->objects,
             state->threads[IPC_TEST_CLIENT],
-            MICROS_IPC_OK,
+            IPC_OK,
             &state->expected
         )
         || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_SERVER])
         || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_CLIENT])
-        || micros_ipc_receive(
+        || ipc_receive(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_CLIENT],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             (uintptr_t)&fixture->receive_buffers[IPC_TEST_CLIENT]
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return false;
     }
@@ -487,7 +487,7 @@ static bool complete_reply_then_receive_pending_notification(
         || !ipc_test_consume_staged(
             state->objects,
             state->threads[IPC_TEST_CLIENT],
-            MICROS_IPC_OK,
+            IPC_OK,
             &state->objects->threads[
                 state->threads[IPC_TEST_CLIENT].slot
             ].ipc_inbound_message
@@ -518,69 +518,69 @@ bool ipc_test_kernel_notifications(
 )
 {
     if (
-        micros_ipc_inject_kernel_notification(
+        ipc_inject_kernel_notification(
             fixture->registry,
             state->objects,
             state->endpoints[IPC_TEST_CLIENT],
             UINT64_C(0x10)
-        ) != MICROS_IPC_OK
-        || micros_ipc_inject_kernel_notification(
+        ) != IPC_OK
+        || ipc_inject_kernel_notification(
             fixture->registry,
             state->objects,
             state->endpoints[IPC_TEST_CLIENT],
             UINT64_C(0x40)
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
         || fixture->registry->endpoints[state->processes[IPC_TEST_CLIENT].slot]
             .pending_kernel_events != UINT64_C(0x50)
-        || micros_ipc_receive(
+        || ipc_receive(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_CLIENT],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             (uintptr_t)&fixture->receive_buffers[IPC_TEST_CLIENT]
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
         || !ipc_test_notification_matches(
             &state->objects->threads[
                 state->threads[IPC_TEST_CLIENT].slot
             ].ipc_inbound_message,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             UINT64_C(0x50)
         )
         || !ipc_test_consume_staged(
             state->objects,
             state->threads[IPC_TEST_CLIENT],
-            MICROS_IPC_OK,
+            IPC_OK,
             &state->objects->threads[
                 state->threads[IPC_TEST_CLIENT].slot
             ].ipc_inbound_message
         )
         || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_CLIENT])
-        || micros_ipc_receive(
+        || ipc_receive(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_CLIENT],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             (uintptr_t)&fixture->receive_buffers[IPC_TEST_CLIENT]
-        ) != MICROS_IPC_OK
-        || micros_ipc_inject_kernel_notification(
+        ) != IPC_OK
+        || ipc_inject_kernel_notification(
             fixture->registry,
             state->objects,
             state->endpoints[IPC_TEST_CLIENT],
             UINT64_C(0x80)
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
         || fixture->registry->endpoints[state->processes[IPC_TEST_CLIENT].slot]
             .pending_kernel_events != 0
         || !ipc_test_notification_matches(
             &state->objects->threads[
                 state->threads[IPC_TEST_CLIENT].slot
             ].ipc_inbound_message,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             UINT64_C(0x80)
         )
         || !ipc_test_consume_staged(
             state->objects,
             state->threads[IPC_TEST_CLIENT],
-            MICROS_IPC_OK,
+            IPC_OK,
             &state->objects->threads[
                 state->threads[IPC_TEST_CLIENT].slot
             ].ipc_inbound_message
@@ -601,34 +601,34 @@ bool ipc_test_deadlock_and_matching_recovery(
 {
     ipc_test_fill_message(&fixture->send_messages[6], UINT32_C(0x5001), UINT8_C(0xa0));
     if (
-        micros_ipc_send(
+        ipc_send(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_CLIENT],
             state->endpoints[IPC_TEST_SERVER],
             &fixture->send_messages[6]
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return false;
     }
     ipc_test_snapshot_state(fixture, state->objects);
     ipc_test_fill_message(&fixture->send_messages[7], UINT32_C(0x5002), UINT8_C(0xb0));
     if (
-        micros_ipc_send(
+        ipc_send(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_SERVER],
             state->endpoints[IPC_TEST_CLIENT],
             &fixture->send_messages[7]
-        ) != MICROS_IPC_ERROR_DEADLOCK
+        ) != IPC_ERROR_DEADLOCK
         || !ipc_test_state_matches_snapshot(fixture, state->objects)
-        || micros_ipc_receive(
+        || ipc_receive(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_SERVER],
             state->endpoints[IPC_TEST_CLIENT],
             (uintptr_t)&fixture->receive_buffers[IPC_TEST_SERVER]
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         return false;
     }
@@ -641,13 +641,13 @@ bool ipc_test_deadlock_and_matching_recovery(
         !ipc_test_consume_staged(
             state->objects,
             state->threads[IPC_TEST_SERVER],
-            MICROS_IPC_OK,
+            IPC_OK,
             &state->expected
         )
         || !ipc_test_consume_staged(
             state->objects,
             state->threads[IPC_TEST_CLIENT],
-            MICROS_IPC_OK,
+            IPC_OK,
             NULL
         )
         || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_SERVER])
@@ -666,14 +666,14 @@ bool ipc_test_close_cancellation(
 {
     ipc_test_fill_message(&fixture->send_messages[0], UINT32_C(0x6001), UINT8_C(0xc0));
     if (
-        micros_ipc_call(
+        ipc_call(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_CLIENT],
             state->endpoints[IPC_TEST_SERVER],
             &fixture->send_messages[0],
             (uintptr_t)&fixture->send_messages[0]
-) != MICROS_IPC_OK
+) != IPC_OK
     ) {
         return false;
     }
@@ -682,26 +682,26 @@ bool ipc_test_close_cancellation(
     ].ipc_reply_token;
     if (
         state->close_token == 0
-        || micros_ipc_receive(
+        || ipc_receive(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_PEER],
             state->endpoints[IPC_TEST_SERVER],
             (uintptr_t)&fixture->receive_buffers[IPC_TEST_PEER]
-        ) != MICROS_IPC_OK
-        || micros_ipc_notify(
+        ) != IPC_OK
+        || ipc_notify(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_SERVER],
             state->endpoints[IPC_TEST_CLIENT],
             UINT64_C(0x20)
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
         || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_SERVER])
-        || micros_ipc_endpoint_close(
+        || ipc_endpoint_close(
             fixture->registry,
             state->objects,
             state->endpoints[IPC_TEST_SERVER]
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
         || state->objects->threads[
             state->threads[IPC_TEST_CLIENT].slot
         ].ipc_reply_token != 0
@@ -710,13 +710,13 @@ bool ipc_test_close_cancellation(
         || !ipc_test_consume_staged(
             state->objects,
             state->threads[IPC_TEST_CLIENT],
-            MICROS_IPC_ERROR_DEAD_ENDPOINT,
+            IPC_ERROR_DEAD_ENDPOINT,
             NULL
         )
         || !ipc_test_consume_staged(
             state->objects,
             state->threads[IPC_TEST_PEER],
-            MICROS_IPC_ERROR_DEAD_ENDPOINT,
+            IPC_ERROR_DEAD_ENDPOINT,
             NULL
         )
         || !ipc_test_hold_thread(state->objects, state->threads[IPC_TEST_CLIENT])
@@ -737,38 +737,38 @@ bool ipc_test_generation_reuse_and_stale_identity(
     if (
         !ipc_test_execution_state_matches(fixture, state->objects, state->processes, state->threads)
         || !ipc_test_cleanup_thread(state->objects, state->threads[IPC_TEST_SERVER])
-        || micros_user_address_space_destroy(
+        || user_address_space_destroy(
             state->processes[IPC_TEST_SERVER]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_process_release(
+        ) != USER_ADDRESS_SPACE_OK
+        || process_release(
             state->objects,
             state->processes[IPC_TEST_SERVER]
         ) != KERNEL_OBJECT_OK
-        || micros_process_create(state->objects, &state->replacement_process)
+        || process_create(state->objects, &state->replacement_process)
             != KERNEL_OBJECT_OK
         || state->replacement_process.slot
             != state->processes[IPC_TEST_SERVER].slot
         || state->replacement_process.generation
             != state->processes[IPC_TEST_SERVER].generation + 1
-        || micros_user_address_space_create(state->replacement_process)
-            != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_endpoint_reserve(
+        || user_address_space_create(state->replacement_process)
+            != USER_ADDRESS_SPACE_OK
+        || endpoint_reserve(
             fixture->registry,
             state->objects,
             state->replacement_process,
             &state->replacement_endpoint
-        ) != MICROS_ENDPOINT_OK
-        || micros_endpoint_install_profile(
+        ) != ENDPOINT_OK
+        || endpoint_install_profile(
             fixture->registry,
             state->objects,
             state->replacement_process,
             IPC_TEST_SERVER_PROFILE
-        ) != MICROS_ENDPOINT_OK
-        || micros_endpoint_activate(
+        ) != ENDPOINT_OK
+        || endpoint_activate(
             fixture->registry,
             state->objects,
             state->replacement_endpoint
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || !ipc_test_prepare_thread(
             fixture,
             state->objects,
@@ -790,13 +790,13 @@ bool ipc_test_generation_reuse_and_stale_identity(
     }
     ipc_test_snapshot_state(fixture, state->objects);
     if (
-        micros_ipc_send(
+        ipc_send(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_CLIENT],
             state->endpoints[IPC_TEST_SERVER],
             &fixture->send_messages[0]
-        ) != MICROS_IPC_ERROR_DEAD_ENDPOINT
+        ) != IPC_ERROR_DEAD_ENDPOINT
         || !ipc_test_state_matches_snapshot(fixture, state->objects)
     ) {
         return false;
@@ -805,13 +805,13 @@ bool ipc_test_generation_reuse_and_stale_identity(
     state->endpoints[IPC_TEST_SERVER] = state->replacement_endpoint;
     ipc_test_snapshot_state(fixture, state->objects);
     if (
-        micros_ipc_send(
+        ipc_send(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_CLIENT],
             state->endpoints[IPC_TEST_PEER],
             &fixture->send_messages[0]
-        ) != MICROS_IPC_ERROR_UNAUTHORIZED
+        ) != IPC_ERROR_UNAUTHORIZED
         || !ipc_test_state_matches_snapshot(fixture, state->objects)
     ) {
         return false;

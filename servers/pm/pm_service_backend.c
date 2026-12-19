@@ -25,7 +25,7 @@ static micros_runtime_result_t service_backend_prepare(
 
 static micros_runtime_result_t service_backend_prepare_fork(
     void *context, uint64_t transaction, uint64_t load_token, uint64_t generation,
-    micros_endpoint_t parent_endpoint, uint64_t child_pid,
+    endpoint_t parent_endpoint, uint64_t child_pid,
     struct pm_prepared_result *result
 )
 {
@@ -52,7 +52,7 @@ static micros_runtime_result_t service_backend_activate(
 }
 
 static micros_runtime_result_t service_backend_exit_begin(
-    void *context, micros_endpoint_t endpoint, struct pm_exit_begin_result *result
+    void *context, endpoint_t endpoint, struct pm_exit_begin_result *result
 )
 {
     (void)context;
@@ -60,7 +60,7 @@ static micros_runtime_result_t service_backend_exit_begin(
 }
 
 static micros_runtime_result_t service_backend_exit_detach(
-    void *context, uint64_t transaction, micros_endpoint_t endpoint
+    void *context, uint64_t transaction, endpoint_t endpoint
 )
 {
     (void)context;
@@ -74,7 +74,7 @@ static micros_runtime_result_t service_backend_release(void *context, uint64_t t
 }
 
 static micros_runtime_result_t service_backend_exec_begin(
-    void *context, micros_endpoint_t caller_endpoint, uint64_t reservation_token,
+    void *context, endpoint_t caller_endpoint, uint64_t reservation_token,
     uint64_t staging_load_token, uint64_t staging_mapping_generation
 )
 {
@@ -85,7 +85,7 @@ static micros_runtime_result_t service_backend_exec_begin(
 }
 
 static micros_runtime_result_t service_backend_exec_finish(
-    void *context, micros_endpoint_t caller_endpoint, uint64_t reservation_token,
+    void *context, endpoint_t caller_endpoint, uint64_t reservation_token,
     uint64_t final_load_token, uint64_t staging_mapping_generation, bool stop_on_entry
 )
 {
@@ -97,7 +97,7 @@ static micros_runtime_result_t service_backend_exec_finish(
 }
 
 static micros_runtime_result_t service_backend_signal_stage(
-    void *context, micros_endpoint_t endpoint, const struct pm_signal_delivery *delivery
+    void *context, endpoint_t endpoint, const struct pm_signal_delivery *delivery
 )
 {
     (void)context;
@@ -105,7 +105,7 @@ static micros_runtime_result_t service_backend_signal_stage(
 }
 
 static micros_runtime_result_t service_backend_signal_return(
-    void *context, micros_endpoint_t endpoint, uint64_t frame_sp,
+    void *context, endpoint_t endpoint, uint64_t frame_sp,
     struct pm_signal_return_result *result
 )
 {
@@ -114,7 +114,7 @@ static micros_runtime_result_t service_backend_signal_return(
 }
 
 static micros_runtime_result_t service_backend_signal_stop(
-    void *context, micros_endpoint_t endpoint, bool stop
+    void *context, endpoint_t endpoint, bool stop
 )
 {
     (void)context;
@@ -122,7 +122,7 @@ static micros_runtime_result_t service_backend_signal_stop(
 }
 
 static micros_runtime_result_t service_backend_kill_begin(
-    void *context, micros_endpoint_t endpoint, struct pm_exit_begin_result *result
+    void *context, endpoint_t endpoint, struct pm_exit_begin_result *result
 )
 {
     (void)context;
@@ -130,7 +130,7 @@ static micros_runtime_result_t service_backend_kill_begin(
 }
 
 static micros_runtime_result_t service_backend_clock_read(
-    void *context, micros_endpoint_t endpoint, struct pm_clock_info *result
+    void *context, endpoint_t endpoint, struct pm_clock_info *result
 )
 {
     (void)context;
@@ -144,7 +144,7 @@ static micros_runtime_result_t service_backend_timer_arm(void *context, uint64_t
 }
 
 static micros_runtime_result_t service_backend_rusage_read(
-    void *context, micros_endpoint_t endpoint, struct pm_rusage_snapshot *result
+    void *context, endpoint_t endpoint, struct pm_rusage_snapshot *result
 )
 {
     (void)context;
@@ -152,7 +152,7 @@ static micros_runtime_result_t service_backend_rusage_read(
 }
 
 static micros_runtime_result_t service_backend_trace_regs(
-    void *context, micros_endpoint_t endpoint, bool write, struct micros_user_context *regs
+    void *context, endpoint_t endpoint, bool write, struct micros_user_context *regs
 )
 {
     (void)context;
@@ -160,7 +160,7 @@ static micros_runtime_result_t service_backend_trace_regs(
 }
 
 static micros_runtime_result_t service_backend_trace_mem(
-    void *context, micros_endpoint_t endpoint, uint32_t mode, uint64_t target_va,
+    void *context, endpoint_t endpoint, uint32_t mode, uint64_t target_va,
     void *buffer, uint32_t length
 )
 {
@@ -169,7 +169,7 @@ static micros_runtime_result_t service_backend_trace_mem(
 }
 
 static micros_runtime_result_t service_backend_trace_resume(
-    void *context, micros_endpoint_t endpoint
+    void *context, endpoint_t endpoint
 )
 {
     (void)context;
@@ -177,7 +177,7 @@ static micros_runtime_result_t service_backend_trace_resume(
 }
 
 static micros_runtime_result_t service_backend_trace_syscall(
-    void *context, micros_endpoint_t endpoint, bool enable
+    void *context, endpoint_t endpoint, bool enable
 )
 {
     (void)context;
@@ -209,7 +209,7 @@ static micros_runtime_result_t service_backend_system_snapshot(
 }
 
 static micros_runtime_result_t service_backend_set_priority(
-    void *context, micros_endpoint_t endpoint, uint8_t priority
+    void *context, endpoint_t endpoint, uint8_t priority
 )
 {
     (void)context;
@@ -217,7 +217,7 @@ static micros_runtime_result_t service_backend_set_priority(
 }
 
 static micros_runtime_result_t service_backend_set_affinity(
-    void *context, micros_endpoint_t endpoint, uint64_t cpu_mask
+    void *context, endpoint_t endpoint, uint64_t cpu_mask
 )
 {
     (void)context;
@@ -225,7 +225,7 @@ static micros_runtime_result_t service_backend_set_affinity(
 }
 
 static micros_runtime_result_t service_backend_get_affinity(
-    void *context, micros_endpoint_t endpoint
+    void *context, endpoint_t endpoint
 )
 {
     (void)context;
@@ -233,22 +233,22 @@ static micros_runtime_result_t service_backend_get_affinity(
 }
 
 static micros_runtime_result_t service_backend_grant_create(
-    void *context, micros_endpoint_t grantee, uintptr_t base, size_t size,
-    uint32_t permissions, micros_grant_t *grant
+    void *context, endpoint_t grantee, uintptr_t base, size_t size,
+    uint32_t permissions, grant_t *grant
 )
 {
     (void)context;
     return micros_runtime_grant_create(grantee, base, size, permissions, grant);
 }
 
-static micros_runtime_result_t service_backend_grant_revoke(void *context, micros_grant_t grant)
+static micros_runtime_result_t service_backend_grant_revoke(void *context, grant_t grant)
 {
     (void)context;
     return micros_runtime_grant_revoke(grant);
 }
 
 static micros_runtime_result_t service_backend_reincarnate_core_service(
-    void *context, micros_endpoint_t old_endpoint, struct pm_reincarnate_result *result
+    void *context, endpoint_t old_endpoint, struct pm_reincarnate_result *result
 )
 {
     (void)context;
@@ -256,7 +256,7 @@ static micros_runtime_result_t service_backend_reincarnate_core_service(
 }
 
 static micros_runtime_result_t service_backend_grant_copy(
-    void *context, micros_endpoint_t grantor, micros_grant_t grant, size_t offset,
+    void *context, endpoint_t grantor, grant_t grant, size_t offset,
     uintptr_t local, size_t size
 )
 {
@@ -265,7 +265,7 @@ static micros_runtime_result_t service_backend_grant_copy(
 }
 
 static micros_runtime_result_t service_backend_grant_copy_to(
-    void *context, micros_endpoint_t grantor, micros_grant_t grant, size_t offset,
+    void *context, endpoint_t grantor, grant_t grant, size_t offset,
     uintptr_t local, size_t size
 )
 {
@@ -274,7 +274,7 @@ static micros_runtime_result_t service_backend_grant_copy_to(
 }
 
 static micros_runtime_result_t service_backend_call(
-    void *context, micros_endpoint_t peer, struct micros_ipc_message *message
+    void *context, endpoint_t peer, struct ipc_message *message
 )
 {
     (void)context;
@@ -282,14 +282,14 @@ static micros_runtime_result_t service_backend_call(
 }
 
 static micros_runtime_result_t service_backend_reply(
-    void *context, uint64_t token, const struct micros_ipc_message *message
+    void *context, uint64_t token, const struct ipc_message *message
 )
 {
     micros_runtime_result_t res = micros_runtime_reply(token, message);
 
     (void)context;
-    if (res == MICROS_SYSCALL_ABI_REPLY_TOKEN) {
-        return MICROS_SYSCALL_ABI_OK;
+    if (res == SYSCALL_ABI_REPLY_TOKEN) {
+        return SYSCALL_ABI_OK;
     }
     return res;
 }

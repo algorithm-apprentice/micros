@@ -101,8 +101,8 @@ static enum pm_model_error allocate_record(
     if (init_candidate || pm_common_handle_is_none(parent)) {
         table->ext[slot].rlim_core_cur = 0;
         table->ext[slot].rlim_core_max = PM_CORE_LIMIT_DEFAULT;
-        table->ext[slot].rlim_nofile_cur = MICROS_SPAWN_DESCRIPTOR_CAPACITY;
-        table->ext[slot].rlim_nofile_max = MICROS_SPAWN_DESCRIPTOR_CAPACITY;
+        table->ext[slot].rlim_nofile_cur = SPAWN_DESCRIPTOR_CAPACITY;
+        table->ext[slot].rlim_nofile_max = SPAWN_DESCRIPTOR_CAPACITY;
         table->ext[slot].rlim_stack_cur =
             (uint32_t)(MICROS_APPLICATION_STACK_TOP - MICROS_APPLICATION_STACK_BASE);
         table->ext[slot].rlim_stack_max =
@@ -429,7 +429,7 @@ enum pm_model_error pm_spawn_prepare_execution(
     struct pm_table *table,
     struct pm_process_handle child,
     uint64_t prepared_token,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     struct pm_process_record *record;
@@ -501,7 +501,7 @@ enum pm_model_error pm_spawn_commit_hidden(
 enum pm_model_error pm_spawn_prepare_activation(
     struct pm_table *table,
     struct pm_process_handle child,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct pm_spawn_activation_plan *plan
 )
 {
@@ -564,7 +564,7 @@ void pm_spawn_commit_activation(
     record->mapping_generation = plan->mapping_generation;
     record->spawn_stage = PM_SPAWN_NONE;
     pm_common_zero_bytes(&record->spawn, sizeof(record->spawn));
-    record->spawn.prepared_endpoint = MICROS_ENDPOINT_NONE;
+    record->spawn.prepared_endpoint = ENDPOINT_NONE;
     plan->table->endpoint_owners[plan->endpoint & PM_ENDPOINT_SLOT_MASK] = plan->child.slot + 1;
     pm_common_zero_bytes(&plan->table->spawning, sizeof(plan->table->spawning));
     if (plan->init_candidate) {
@@ -602,7 +602,7 @@ void pm_spawn_commit_activation(
 enum pm_model_error pm_spawn_activate(
     struct pm_table *table,
     struct pm_process_handle child,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint64_t *reply_token
 )
 {
@@ -672,7 +672,7 @@ enum pm_model_error pm_fork_complete(
     struct pm_process_handle parent,
     const struct pm_command_name *command,
     uint64_t child_pid,
-    micros_endpoint_t child_endpoint,
+    endpoint_t child_endpoint,
     uint64_t load_token,
     uint64_t mapping_generation,
     struct pm_process_handle *child

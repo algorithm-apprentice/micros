@@ -49,9 +49,9 @@ static bool ps_startup_valid(
     char *envp[]
 )
 {
-    return micros_user_command_arguments_valid(argc, argv, "ps")
+    return user_command_arguments_valid(argc, argv, "ps")
         && envp != NULL
-        && micros_user_runtime_metadata_valid(false);
+        && user_runtime_metadata_valid(false);
 }
 
 static int ps_write(

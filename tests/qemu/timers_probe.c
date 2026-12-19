@@ -41,7 +41,7 @@ static uint64_t ts_to_ns(const struct micros_application_time_result *tr)
     return tr->sec * MICROS_CLOCK_NS_PER_SEC + tr->nsec;
 }
 
-static void on_alarm(uint32_t signo, struct micros_signal_frame *frame)
+static void on_alarm(uint32_t signo, struct signal_frame *frame)
 {
     (void)frame;
     if (signo == MICROS_SIGALRM) {
@@ -49,7 +49,7 @@ static void on_alarm(uint32_t signo, struct micros_signal_frame *frame)
     }
 }
 
-static void on_order_signal(uint32_t signo, struct micros_signal_frame *frame)
+static void on_order_signal(uint32_t signo, struct signal_frame *frame)
 {
     uint32_t idx = order_count;
 
@@ -339,7 +339,7 @@ static bool check_itimer_posix_exec_and_ordering(void)
     order_count = 0;
     {
         uint64_t order_mask =
-            MICROS_SIGNAL_BIT(MICROS_SIGUSR1) | MICROS_SIGNAL_BIT(MICROS_SIGUSR2);
+            SIGNAL_BIT(MICROS_SIGUSR1) | SIGNAL_BIT(MICROS_SIGUSR2);
 
         if (
             micros_application_sigaction(

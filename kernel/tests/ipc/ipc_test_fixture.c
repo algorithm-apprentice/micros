@@ -2,7 +2,7 @@
 #include "kernel/endpoint/endpoint_internal.h"
 
 static struct ipc_test_context test_context;
-static const struct micros_ipc_message zero_message;
+static const struct ipc_message zero_message;
 
 struct ipc_test_context *ipc_test_context_get(void)
 {
@@ -83,7 +83,7 @@ static void fill_stack_pattern(struct ipc_test_context *fixture, size_t stack_in
 {
     size_t index;
 
-    for (index = 0; index < MICROS_THREAD_KERNEL_STACK_SIZE; ++index) {
+    for (index = 0; index < THREAD_KERNEL_STACK_SIZE; ++index) {
         fixture->ipc_test_stacks[stack_index][index] =
             (unsigned char)(UINT8_C(0x31) + stack_index + index);
     }
@@ -93,7 +93,7 @@ static bool stack_pattern_matches(struct ipc_test_context *fixture, size_t stack
 {
     size_t index;
 
-    for (index = 0; index < MICROS_THREAD_KERNEL_STACK_SIZE; ++index) {
+    for (index = 0; index < THREAD_KERNEL_STACK_SIZE; ++index) {
         if (
             fixture->ipc_test_stacks[stack_index][index]
                 != (unsigned char)(
@@ -124,9 +124,9 @@ bool ipc_test_snapshot_execution_state(
                 .address_space_root;
         if (
             fixture->root_snapshots[index] == 0
-            || micros_user_address_space_validate(processes[index])
-                != MICROS_USER_ADDRESS_SPACE_OK
-            || micros_thread_inspect_execution_context(
+            || user_address_space_validate(processes[index])
+                != USER_ADDRESS_SPACE_OK
+            || thread_inspect_execution_context(
                 objects,
                 threads[index],
                 &fixture->context_snapshots[index],
@@ -137,7 +137,7 @@ bool ipc_test_snapshot_execution_state(
                 != (uintptr_t)&fixture->ipc_test_stacks[index][0]
             || stack_top
                 != (uintptr_t)&fixture->ipc_test_stacks[index][
-                    MICROS_THREAD_KERNEL_STACK_SIZE
+                    THREAD_KERNEL_STACK_SIZE
                 ]
         ) {
             return false;
@@ -168,9 +168,9 @@ bool ipc_test_execution_state_matches(
         if (
             objects->processes[processes[index].slot]
                 .address_space_root != fixture->root_snapshots[index]
-            || micros_user_address_space_validate(processes[index])
-                != MICROS_USER_ADDRESS_SPACE_OK
-            || micros_thread_inspect_execution_context(
+            || user_address_space_validate(processes[index])
+                != USER_ADDRESS_SPACE_OK
+            || thread_inspect_execution_context(
                 objects,
                 threads[index],
                 &observed,
@@ -186,7 +186,7 @@ bool ipc_test_execution_state_matches(
                 != (uintptr_t)&fixture->ipc_test_stacks[index][0]
             || stack_top
                 != (uintptr_t)&fixture->ipc_test_stacks[index][
-                    MICROS_THREAD_KERNEL_STACK_SIZE
+                    THREAD_KERNEL_STACK_SIZE
                 ]
             || !stack_pattern_matches(fixture, index)
         ) {
@@ -197,7 +197,7 @@ bool ipc_test_execution_state_matches(
 }
 
 void ipc_test_fill_message(
-    struct micros_ipc_message *message,
+    struct ipc_message *message,
     uint32_t type,
     uint8_t seed
 )
@@ -205,7 +205,7 @@ void ipc_test_fill_message(
     size_t index;
 
     clear_bytes(message, sizeof(*message));
-    message->source = MICROS_ENDPOINT_ANY;
+    message->source = ENDPOINT_ANY;
     message->type = type;
     message->reply_token = UINT64_C(0xa5a5a5a5a5a5a5a5);
     for (index = 0; index < sizeof(message->payload); ++index) {
@@ -214,13 +214,13 @@ void ipc_test_fill_message(
     }
 }
 
-struct micros_ipc_message ipc_test_canonical_message(
-    const struct micros_ipc_message *source,
-    micros_endpoint_t source_endpoint,
+struct ipc_message ipc_test_canonical_message(
+    const struct ipc_message *source,
+    endpoint_t source_endpoint,
     uint64_t reply_token
 )
 {
-    struct micros_ipc_message result = *source;
+    struct ipc_message result = *source;
 
     result.source = source_endpoint;
     result.reply_token = reply_token;
@@ -228,7 +228,7 @@ struct micros_ipc_message ipc_test_canonical_message(
 }
 
 static uint64_t notification_event_mask(
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 )
 {
     uint64_t event_mask = 0;
@@ -242,8 +242,8 @@ static uint64_t notification_event_mask(
 }
 
 bool ipc_test_notification_matches(
-    const struct micros_ipc_message *message,
-    micros_endpoint_t source,
+    const struct ipc_message *message,
+    endpoint_t source,
     uint64_t event_mask
 )
 {
@@ -251,7 +251,7 @@ bool ipc_test_notification_matches(
 
     if (
         message->source != source
-        || message->type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        || message->type != IPC_TYPE_KERNEL_NOTIFICATION
         || message->reply_token != 0
         || notification_event_mask(message) != event_mask
     ) {
@@ -280,28 +280,28 @@ bool ipc_test_prepare_thread(
         (uintptr_t)&fixture->ipc_test_stacks[stack_index][0];
     uintptr_t stack_top =
         (uintptr_t)&fixture->ipc_test_stacks[stack_index][
-            MICROS_THREAD_KERNEL_STACK_SIZE
+            THREAD_KERNEL_STACK_SIZE
         ];
 
     return (
-        micros_thread_create(objects, process, thread)
+        thread_create(objects, process, thread)
             == KERNEL_OBJECT_OK
-        && micros_thread_attach_execution_context(
+        && thread_attach_execution_context(
             objects,
             *thread,
             stack_bottom,
             stack_top,
             &context
         ) == KERNEL_OBJECT_OK
-        && micros_thread_scheduler_admit(
+        && thread_scheduler_admit(
             objects,
             hart,
             *thread,
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             100,
             true
         ) == KERNEL_OBJECT_OK
-        && micros_thread_scheduler_hold(objects, *thread)
+        && thread_scheduler_hold(objects, *thread)
             == KERNEL_OBJECT_OK
     );
 }
@@ -318,7 +318,7 @@ bool ipc_test_hold_thread(
         resolved->runtime_flags == 0
         && resolved->ready_linked
         && !resolved->ipc_delivery_pending
-        && micros_thread_scheduler_hold(objects, thread)
+        && thread_scheduler_hold(objects, thread)
             == KERNEL_OBJECT_OK
     );
 }
@@ -327,7 +327,7 @@ bool ipc_test_consume_staged(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
     enum micros_ipc_error expected_result,
-    const struct micros_ipc_message *expected_message
+    const struct ipc_message *expected_message
 )
 {
     struct micros_thread *resolved = &objects->threads[thread.slot];
@@ -357,10 +357,10 @@ bool ipc_test_consume_staged(
     if (resolved->ipc_inbound_message.reply_token != 0) {
         struct micros_thread_handle caller;
 
-        if (!micros_endpoint_select_staged_request(test_context.registry, objects, thread, &caller)) {
+        if (!endpoint_select_staged_request(test_context.registry, objects, thread, &caller)) {
             return false;
         }
-        objects->threads[caller.slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED;
+        objects->threads[caller.slot].ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
         objects->threads[caller.slot].ipc_request_receiver = (struct micros_thread_handle){0, 0};
     }
     resolved->ipc_receive_buffer = 0;
@@ -369,7 +369,7 @@ bool ipc_test_consume_staged(
         &resolved->ipc_inbound_message,
         sizeof(resolved->ipc_inbound_message)
     );
-    resolved->ipc_staged_result = MICROS_IPC_OK;
+    resolved->ipc_staged_result = IPC_OK;
     return true;
 }
 
@@ -399,7 +399,7 @@ bool ipc_test_ready_queue_matches(
 {
     const struct micros_hart *resolved = &objects->harts[hart.slot];
     struct micros_thread_handle current =
-        resolved->ready_head[MICROS_SCHEDULER_PRIORITY_DEFAULT_USER];
+        resolved->ready_head[SCHEDULER_PRIORITY_DEFAULT_USER];
     size_t index;
 
     for (index = 0; index < thread_count; ++index) {
@@ -414,12 +414,12 @@ bool ipc_test_ready_queue_matches(
             thread_count == 0
                 ? ipc_test_thread_handle_is_zero(
                     resolved->ready_tail[
-                        MICROS_SCHEDULER_PRIORITY_DEFAULT_USER
+                        SCHEDULER_PRIORITY_DEFAULT_USER
                     ]
                 )
                 : ipc_test_thread_handles_equal(
                     resolved->ready_tail[
-                        MICROS_SCHEDULER_PRIORITY_DEFAULT_USER
+                        SCHEDULER_PRIORITY_DEFAULT_USER
                     ],
                     threads[thread_count - 1]
                 )
@@ -432,12 +432,12 @@ bool ipc_test_endpoint_records_are_clear(struct ipc_test_context *fixture)
     size_t index;
     size_t source;
 
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
-        const struct micros_endpoint_record *record =
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
+        const struct endpoint_record *record =
             &fixture->registry->endpoints[index];
 
         if (
-            record->state != MICROS_ENDPOINT_STATE_FREE
+            record->state != ENDPOINT_STATE_FREE
             || record->owner.slot != 0
             || record->owner.generation != 0
             || record->value != 0
@@ -449,7 +449,7 @@ bool ipc_test_endpoint_records_are_clear(struct ipc_test_context *fixture)
         ) {
             return false;
         }
-        for (source = 0; source < MICROS_PROCESS_CAPACITY; ++source) {
+        for (source = 0; source < PROCESS_CAPACITY; ++source) {
             if (record->pending_events[source] != 0) {
                 return false;
             }
@@ -464,11 +464,11 @@ bool ipc_test_cleanup_thread(
 )
 {
     return (
-        micros_thread_scheduler_remove(objects, thread)
+        thread_scheduler_remove(objects, thread)
             == KERNEL_OBJECT_OK
-        && micros_thread_detach_execution_context(objects, thread)
+        && thread_detach_execution_context(objects, thread)
             == KERNEL_OBJECT_OK
-        && micros_thread_release(objects, thread)
+        && thread_release(objects, thread)
             == KERNEL_OBJECT_OK
     );
 }

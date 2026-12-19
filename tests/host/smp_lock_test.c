@@ -309,26 +309,26 @@ static bool test_affinity_steal_and_migrate(void)
         ) == KERNEL_OBJECT_OK);
         objects.harts[i].trap_installed = true;
     }
-    CHECK(micros_process_create(&objects, &proc) == KERNEL_OBJECT_OK);
-    CHECK(micros_thread_create(&objects, proc, &t_cur) == KERNEL_OBJECT_OK);
-    CHECK(micros_thread_create(&objects, proc, &t_pinned) == KERNEL_OBJECT_OK);
-    CHECK(micros_thread_create(&objects, proc, &t_pair) == KERNEL_OBJECT_OK);
+    CHECK(process_create(&objects, &proc) == KERNEL_OBJECT_OK);
+    CHECK(thread_create(&objects, proc, &t_cur) == KERNEL_OBJECT_OK);
+    CHECK(thread_create(&objects, proc, &t_pinned) == KERNEL_OBJECT_OK);
+    CHECK(thread_create(&objects, proc, &t_pair) == KERNEL_OBJECT_OK);
 
     for (size_t k = 0U; k < 3U; ++k) {
         struct micros_thread_handle th = (k == 0U) ? t_cur : ((k == 1U) ? t_pinned : t_pair);
-        uintptr_t kbot = UINT64_C(0x82000000) + k * MICROS_THREAD_KERNEL_STACK_SIZE;
+        uintptr_t kbot = UINT64_C(0x82000000) + k * THREAD_KERNEL_STACK_SIZE;
 
-        CHECK(micros_thread_attach_execution_context(
-            &objects, th, kbot, kbot + MICROS_THREAD_KERNEL_STACK_SIZE, &uctx
+        CHECK(thread_attach_execution_context(
+            &objects, th, kbot, kbot + THREAD_KERNEL_STACK_SIZE, &uctx
         ) == KERNEL_OBJECT_OK);
-        CHECK(micros_thread_scheduler_admit(
-            &objects, harts[0], th, MICROS_SCHEDULER_PRIORITY_DEFAULT_USER, 100U, true
+        CHECK(thread_scheduler_admit(
+            &objects, harts[0], th, SCHEDULER_PRIORITY_DEFAULT_USER, 100U, true
         ) == KERNEL_OBJECT_OK);
     }
     objects.harts[0].current_thread = t_cur;
     objects.harts[0].trap.primary_stack_bottom = objects.threads[t_cur.slot].kernel_stack_bottom;
     objects.harts[0].trap.primary_stack_top = objects.threads[t_cur.slot].kernel_stack_top;
-    objects.harts[0].accounting_owner = MICROS_SCHEDULER_ACCOUNTING_THREAD;
+    objects.harts[0].accounting_owner = SCHEDULER_ACCOUNTING_THREAD;
     objects.harts[0].accounted_thread = t_cur;
     objects.threads[t_pinned.slot].cpu_affinity_mask = UINT64_C(1) << 2U; /* ONLY CPU 2 */
     objects.threads[t_pair.slot].cpu_affinity_mask = (UINT64_C(1) << 1U) | (UINT64_C(1) << 3U); /* CPU 1 or 3 */
@@ -361,32 +361,32 @@ static bool test_affinity_steal_and_migrate(void)
 static struct micros_lockstat_snapshot g_mock_ls;
 
 static int64_t mock_sched_set_policy(
-    void *ctx, micros_endpoint_t ep, uint8_t prio, uint64_t qt, uint32_t fl
+    void *ctx, endpoint_t ep, uint8_t prio, uint64_t qt, uint32_t fl
 )
 {
     (void)ctx; (void)ep; (void)prio; (void)qt; (void)fl;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static int64_t mock_sched_lockstat(void *ctx, struct micros_lockstat_snapshot *out)
 {
     (void)ctx;
     *out = g_mock_ls;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static struct micros_lockstat_snapshot g_copied_ls;
 
 static int64_t mock_sched_grant_copy_to(
-    void *ctx, micros_endpoint_t grantor, micros_grant_t grant, const void *src, size_t size
+    void *ctx, endpoint_t grantor, grant_t grant, const void *src, size_t size
 )
 {
     (void)ctx; (void)grantor; (void)grant;
     if (size != sizeof(g_copied_ls)) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     memcpy(&g_copied_ls, src, size);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static bool mock_vfs_query_lockstat(void *ctx, struct micros_lockstat_snapshot *out)
@@ -396,28 +396,28 @@ static bool mock_vfs_query_lockstat(void *ctx, struct micros_lockstat_snapshot *
     return true;
 }
 
-static uint64_t g_pm_ep_mask[MICROS_PROCESS_CAPACITY];
+static uint64_t g_pm_ep_mask[PROCESS_CAPACITY];
 
 static micros_runtime_result_t mock_pm_set_affinity(
-    void *ctx, micros_endpoint_t ep, uint64_t mask
+    void *ctx, endpoint_t ep, uint64_t mask
 )
 {
     (void)ctx;
-    uint32_t slot = ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+    uint32_t slot = ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
     uint64_t eff = mask & UINT64_C(0x0f);
-    if (eff == 0U || slot >= MICROS_PROCESS_CAPACITY) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+    if (eff == 0U || slot >= PROCESS_CAPACITY) {
+        return SYSCALL_ABI_ARGUMENT;
     }
     g_pm_ep_mask[slot] = eff;
     return (micros_runtime_result_t)eff;
 }
 
-static micros_runtime_result_t mock_pm_get_affinity(void *ctx, micros_endpoint_t ep)
+static micros_runtime_result_t mock_pm_get_affinity(void *ctx, endpoint_t ep)
 {
     (void)ctx;
-    uint32_t slot = ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
-    if (slot >= MICROS_PROCESS_CAPACITY) {
-        return MICROS_SYSCALL_ABI_STATE;
+    uint32_t slot = ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
+    if (slot >= PROCESS_CAPACITY) {
+        return SYSCALL_ABI_STATE;
     }
     return (micros_runtime_result_t)(g_pm_ep_mask[slot] != 0U ? g_pm_ep_mask[slot] : UINT64_C(0x0f));
 }
@@ -425,28 +425,28 @@ static micros_runtime_result_t mock_pm_get_affinity(void *ctx, micros_endpoint_t
 static bool test_decode_lockstat_vfs_and_pm_affinity(void)
 {
     /* 4a. Thread control decode for GETCPU / SET_AFFINITY / GET_AFFINITY */
-    struct micros_syscall_arguments args;
-    struct micros_thread_control_request treq;
+    struct syscall_arguments args;
+    struct thread_control_request treq;
 
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_THREAD_CONTROL;
-    args.a0 = MICROS_THREAD_CONTROL_GETCPU;
-    CHECK(micros_thread_control_decode(&args, &treq) == MICROS_SYSCALL_ABI_OK);
-    CHECK(treq.command == MICROS_THREAD_CONTROL_GETCPU);
+    args.a7 = SYSCALL_ABI_THREAD_CONTROL;
+    args.a0 = THREAD_CONTROL_GETCPU;
+    CHECK(thread_control_decode(&args, &treq) == SYSCALL_ABI_OK);
+    CHECK(treq.command == THREAD_CONTROL_GETCPU);
     args.a1 = 1U;
-    CHECK(micros_thread_control_decode(&args, &treq) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &treq) == SYSCALL_ABI_ARGUMENT);
 
-    args.a0 = MICROS_THREAD_CONTROL_SET_AFFINITY;
+    args.a0 = THREAD_CONTROL_SET_AFFINITY;
     args.a1 = 0U;
-    CHECK(micros_thread_control_decode(&args, &treq) == MICROS_SYSCALL_ABI_ARGUMENT);
+    CHECK(thread_control_decode(&args, &treq) == SYSCALL_ABI_ARGUMENT);
     args.a1 = 0x5U;
-    CHECK(micros_thread_control_decode(&args, &treq) == MICROS_SYSCALL_ABI_OK);
-    CHECK(treq.command == MICROS_THREAD_CONTROL_SET_AFFINITY && treq.affinity_mask == 0x5U);
+    CHECK(thread_control_decode(&args, &treq) == SYSCALL_ABI_OK);
+    CHECK(treq.command == THREAD_CONTROL_SET_AFFINITY && treq.affinity_mask == 0x5U);
 
-    args.a0 = MICROS_THREAD_CONTROL_GET_AFFINITY;
+    args.a0 = THREAD_CONTROL_GET_AFFINITY;
     args.a1 = 0U;
-    CHECK(micros_thread_control_decode(&args, &treq) == MICROS_SYSCALL_ABI_OK);
-    CHECK(treq.command == MICROS_THREAD_CONTROL_GET_AFFINITY);
+    CHECK(thread_control_decode(&args, &treq) == SYSCALL_ABI_OK);
+    CHECK(treq.command == THREAD_CONTROL_GET_AFFINITY);
 
     /* 4a-bis. Per-key futex waiter check for BKL-free FUTEX_WAKE fast path */
     {
@@ -468,11 +468,11 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     /* 4b. SCHED_CONTROL decode + SCHED IPC handler for MICROS_SCHED_MESSAGE_LOCKSTAT */
     struct micros_sched_control_request sreq;
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
+    args.a7 = SYSCALL_ABI_SCHED_CONTROL;
     args.a0 = SCHED_CONTROL_LOCKSTAT;
     args.a1 = UINT64_C(0x40010000);
     args.a2 = sizeof(struct micros_lockstat_snapshot);
-    CHECK(sched_control_decode(&args, &sreq) == MICROS_SYSCALL_ABI_OK);
+    CHECK(sched_control_decode(&args, &sreq) == SYSCALL_ABI_OK);
     CHECK(sreq.command == SCHED_CONTROL_LOCKSTAT);
 
     memset(&g_mock_ls, 0, sizeof(g_mock_ls));
@@ -494,15 +494,15 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     g_mock_ls.locks[LOCK_DOMAIN_RQ_BASE + 2U].rank = LOCK_RANK_RQ;
 
     static struct micros_sched_state sched_st;
-    micros_endpoint_t sched_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 4U);
-    micros_endpoint_t ctl_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 1U);
+    endpoint_t sched_ep = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 4U);
+    endpoint_t ctl_ep = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 1U);
     CHECK(sched_state_initialize(&sched_st, sched_ep, ctl_ep));
     struct sched_backend sbe = {
         .set_policy = mock_sched_set_policy,
         .lockstat_query = mock_sched_lockstat,
         .grant_copy_to = mock_sched_grant_copy_to,
     };
-    struct micros_ipc_message req = {0}, resp = {0};
+    struct ipc_message req = {0}, resp = {0};
     req.source = ctl_ep;
     req.type = SCHED_MESSAGE_LOCKSTAT;
     wr32(&req.payload[0], SCHED_PROTOCOL_VERSION);
@@ -522,11 +522,11 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
         const char *path = "/proc/lockstat";
         struct vfs_request oreq = vfs_core_test_request(&vfs, VFS_MESSAGE_OPEN);
         struct vfs_result_action oact = {0};
-        micros_grant_t g = vfs_test_fixture_add_application_grant(
-            &vfs.fixture, vfs.application_endpoint, MICROS_GRANT_PERMISSION_READ,
+        grant_t g = vfs_test_fixture_add_application_grant(
+            &vfs.fixture, vfs.application_endpoint, GRANT_PERMISSION_READ,
             (const uint8_t *)path, strlen(path) + 1U
         );
-        CHECK(g != MICROS_GRANT_NONE);
+        CHECK(g != GRANT_NONE);
         oreq.source = vfs.application_endpoint;
         oreq.grant = g;
         oreq.path_length = (uint32_t)(strlen(path) + 1U);
@@ -538,8 +538,8 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
 
         uint8_t rbuf[1024];
         memset(rbuf, 0, sizeof(rbuf));
-        micros_grant_t rg = vfs_test_fixture_add_application_grant(
-            &vfs.fixture, vfs.application_endpoint, MICROS_GRANT_PERMISSION_WRITE,
+        grant_t rg = vfs_test_fixture_add_application_grant(
+            &vfs.fixture, vfs.application_endpoint, GRANT_PERMISSION_WRITE,
             rbuf, sizeof(rbuf) - 1U
         );
         struct vfs_request rreq = vfs_core_test_request(&vfs, VFS_MESSAGE_READ);
@@ -570,16 +570,16 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     static struct pm_table table;
     static struct micros_pm_coordinator coord;
     struct pm_coordinator_bindings bindings = {
-        .self = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 1U),
-        .vm = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 2U),
-        .vfs = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 3U),
+        .self = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 1U),
+        .vm = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 2U),
+        .vfs = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 3U),
     };
     const struct pm_coordinator_backend pm_be = {
         .set_affinity = mock_pm_set_affinity,
         .get_affinity = mock_pm_get_affinity,
     };
-    micros_endpoint_t init_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 7U);
-    micros_endpoint_t user_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 8U);
+    endpoint_t init_ep = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 7U);
+    endpoint_t user_ep = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 8U);
     struct pm_process_handle init_h = {0}, user_h = {0};
     struct pm_command_name cmd_init = {.length = 4U, .bytes = "init"};
     struct pm_command_name cmd_app = {.length = 3U, .bytes = "app"};

@@ -33,87 +33,87 @@ _Static_assert(
     "the user runtime result must remain 64 bits"
 );
 _Static_assert(
-    sizeof(micros_endpoint_t) == 4,
+    sizeof(endpoint_t) == 4,
     "the endpoint ABI must remain 32 bits"
 );
 _Static_assert(
-    sizeof(micros_grant_t) == 4,
+    sizeof(grant_t) == 4,
     "the grant ABI must remain 32 bits"
 );
 _Static_assert(
-    sizeof(struct micros_ipc_message) == 64,
+    sizeof(struct ipc_message) == 64,
     "the IPC message ABI must remain 64 bytes"
 );
 _Static_assert(
-    _Alignof(struct micros_ipc_message) == 8,
+    _Alignof(struct ipc_message) == 8,
     "the IPC message ABI must remain eight-byte aligned"
 );
 
 void micros_service_main(void);
 
 micros_runtime_result_t micros_runtime_send(
-    micros_endpoint_t destination,
-    const struct micros_ipc_message *message
+    endpoint_t destination,
+    const struct ipc_message *message
 );
 
 micros_runtime_result_t micros_runtime_receive(
-    micros_endpoint_t source,
-    struct micros_ipc_message *message
+    endpoint_t source,
+    struct ipc_message *message
 );
 
 micros_runtime_result_t micros_runtime_call(
-    micros_endpoint_t destination,
-    struct micros_ipc_message *message
+    endpoint_t destination,
+    struct ipc_message *message
 );
 
 micros_runtime_result_t micros_runtime_reply(
     uint64_t reply_token,
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 );
 
 micros_runtime_result_t micros_runtime_reply_receive(
     uint64_t reply_token,
-    const struct micros_ipc_message *reply_message,
-    micros_endpoint_t source,
-    struct micros_ipc_message *receive_message
+    const struct ipc_message *reply_message,
+    endpoint_t source,
+    struct ipc_message *receive_message
 );
 
 micros_runtime_result_t micros_runtime_notify(
-    micros_endpoint_t destination,
+    endpoint_t destination,
     uint64_t event_mask
 );
 
 micros_runtime_result_t micros_runtime_grant_create(
-    micros_endpoint_t grantee,
+    endpoint_t grantee,
     uintptr_t base,
     size_t length,
     uint32_t permissions,
-    micros_grant_t *grant_out
+    grant_t *grant_out
 );
 
 micros_runtime_result_t micros_runtime_grant_revoke(
-    micros_grant_t grant
+    grant_t grant
 );
 
 micros_runtime_result_t micros_runtime_grant_copy_from(
-    micros_endpoint_t grantor,
-    micros_grant_t grant,
+    endpoint_t grantor,
+    grant_t grant,
     size_t grant_offset,
     uintptr_t local_address,
     size_t length
 );
 
 micros_runtime_result_t micros_runtime_grant_copy_to(
-    micros_endpoint_t grantor,
-    micros_grant_t grant,
+    endpoint_t grantor,
+    grant_t grant,
     size_t grant_offset,
     uintptr_t local_address,
     size_t length
 );
 
 micros_runtime_result_t micros_runtime_grant_validate(
-    micros_endpoint_t grantor,
-    micros_grant_t grant,
+    endpoint_t grantor,
+    grant_t grant,
     size_t grant_offset,
     size_t length,
     uint32_t required_permission
@@ -133,7 +133,7 @@ micros_runtime_result_t micros_runtime_irq_reenable(irq_hook_t hook);
 micros_runtime_result_t micros_runtime_irq_mask(irq_hook_t hook);
 
 micros_runtime_result_t micros_runtime_irq_set_policy(
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     uint32_t allowed_irq_mask
 );
 
@@ -153,37 +153,37 @@ micros_runtime_result_t micros_runtime_irq_get_affinity(
 );
 
 micros_runtime_result_t micros_runtime_sendnb(
-    micros_endpoint_t destination,
-    const struct micros_ipc_message *message
+    endpoint_t destination,
+    const struct ipc_message *message
 );
 
 micros_runtime_result_t micros_runtime_senda(
-    struct micros_ipc_async_entry *entries,
+    struct ipc_async_entry *entries,
     size_t count
 );
 
 micros_runtime_result_t micros_runtime_senda_cancel(
-    micros_ipc_async_id_t async_id
+    ipc_async_id_t async_id
 );
 
 micros_runtime_result_t micros_runtime_senda_cancel_dest(
-    micros_endpoint_t destination
+    endpoint_t destination
 );
 
 micros_runtime_result_t micros_runtime_senda_status(
-    struct micros_ipc_async_status *status_out
+    struct ipc_async_status *status_out
 );
 
 micros_runtime_result_t micros_runtime_ipc_filter_add(
     uint32_t filter_type,
-    const struct micros_ipc_filter_element *elements,
+    const struct ipc_filter_element *elements,
     size_t count
 );
 
 micros_runtime_result_t micros_runtime_ipc_filter_clear(void);
 
 micros_runtime_result_t micros_runtime_ipc_filter_status(
-    struct micros_ipc_filter_status *status_out
+    struct ipc_filter_status *status_out
 );
 
 micros_runtime_result_t micros_runtime_ipc_filter_set_alarm(
@@ -191,34 +191,34 @@ micros_runtime_result_t micros_runtime_ipc_filter_set_alarm(
 );
 
 micros_runtime_result_t micros_runtime_receive_timed(
-    micros_endpoint_t source,
+    endpoint_t source,
     uint32_t msg_type,
     bool match_type,
     uint64_t timeout_ns,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 
 micros_runtime_result_t micros_runtime_grant_ext_create(
-    const struct micros_grant_ext_create *desc,
-    micros_grant_ext_t *grant_out
+    const struct grant_ext_create *desc,
+    grant_ext_t *grant_out
 );
 
 micros_runtime_result_t micros_runtime_grant_ext_revoke(
-    micros_grant_ext_t grant
+    grant_ext_t grant
 );
 
 micros_runtime_result_t micros_runtime_grant_ext_inspect(
-    micros_grant_ext_t grant,
-    struct micros_grant_ext_info *info_out
+    grant_ext_t grant,
+    struct grant_ext_info *info_out
 );
 
 micros_runtime_result_t micros_runtime_grant_ext_vsafecopy(
-    struct micros_grant_vec_entry *entries,
+    struct grant_vec_entry *entries,
     size_t count
 );
 
 micros_runtime_result_t micros_runtime_grant_ext_validate(
-    micros_endpoint_t remote_endpoint,
+    endpoint_t remote_endpoint,
     uint64_t grant,
     uint64_t grant_offset,
     uint64_t length,
@@ -254,7 +254,7 @@ micros_runtime_result_t micros_runtime_futex_wake(
 );
 
 micros_runtime_result_t micros_runtime_thread_self(
-    struct micros_thread_self_info *info_out
+    struct thread_self_info *info_out
 );
 
 micros_runtime_result_t micros_runtime_thread_terminate_siblings(void);
@@ -281,7 +281,7 @@ micros_runtime_result_t micros_runtime_device_query_slots(
 );
 
 micros_runtime_result_t micros_runtime_device_set_policy(
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     const struct device_policy_spec *spec
 );
 

@@ -5,7 +5,7 @@
 static bool signal_user_pc_is_valid(uint64_t pc)
 {
     return pc >= MICROS_USER_VIRTUAL_BASE
-        && pc < MICROS_USER_VIRTUAL_END
+        && pc < USER_VIRTUAL_END
         && (pc % 2U) == 0;
 }
 
@@ -59,7 +59,7 @@ void pm_signal_reset_on_exec(struct pm_table *table, uint16_t slot)
 {
     struct pm_signal_state *signals = &table->records[slot].signals;
     uint16_t owner = (uint16_t)(slot + 1U);
-    bool reset_chld = (signals->caught & MICROS_SIGNAL_BIT(MICROS_SIGCHLD)) != 0;
+    bool reset_chld = (signals->caught & SIGNAL_BIT(MICROS_SIGCHLD)) != 0;
 
     signals->caught = 0;
     signals->sigsuspend_saved_mask = 0;
@@ -140,7 +140,7 @@ void pm_signal_reset_handler_to_default(
     uint32_t signo
 )
 {
-    uint64_t bit = MICROS_SIGNAL_BIT(signo);
+    uint64_t bit = SIGNAL_BIT(signo);
     struct pm_sigaction_entry *entry = find_handler_mutable(table, slot, signo);
 
     table->records[slot].signals.caught &= ~bit;
@@ -166,7 +166,7 @@ enum micros_pm_result pm_signal_apply_sigaction(
 {
     struct pm_signal_state *signals = &table->records[slot].signals;
     uint32_t signo = request->signal_number;
-    uint64_t bit = MICROS_SIGNAL_BIT(signo);
+    uint64_t bit = SIGNAL_BIT(signo);
     struct pm_sigaction_entry *existing = find_handler_mutable(table, slot, signo);
     bool query_only = (request->flags & PM_SIGACTION_QUERY_ONLY) != 0;
     uint32_t sa_flags = request->flags & MICROS_SA_DEFINED_MASK;
@@ -191,7 +191,7 @@ enum micros_pm_result pm_signal_apply_sigaction(
     if (query_only) {
         return PM_RESULT_OK;
     }
-    if (micros_signal_is_uncatchable(signo)) {
+    if (signal_is_uncatchable(signo)) {
         return PM_RESULT_MALFORMED;
     }
     if (request->signal_disposition == MICROS_SIG_CATCH) {
@@ -214,7 +214,7 @@ enum micros_pm_result pm_signal_apply_sigaction(
             .signo = (uint8_t)signo,
             .flags = (uint8_t)sa_flags,
             .reserved = 0,
-            .sa_mask = request->signal_mask & MICROS_SIGNAL_ALL_MASK & ~MICROS_SIGNAL_UNCATCHABLE_MASK,
+            .sa_mask = request->signal_mask & SIGNAL_ALL_MASK & ~SIGNAL_UNCATCHABLE_MASK,
             .handler_pc = request->signal_handler_pc,
             .restorer_pc = request->signal_restorer_pc,
         };
@@ -231,7 +231,7 @@ enum micros_pm_result pm_signal_apply_sigaction(
             pm_signal_queue_discard_signo(table, slot, signo);
         } else {
             signals->ignored &= ~bit;
-            if (micros_signal_default_action(signo) == MICROS_SIGNAL_DEFAULT_IGNORE) {
+            if (signal_default_action(signo) == SIGNAL_DEFAULT_IGNORE) {
                 signals->pending &= ~bit;
                 pm_signal_queue_discard_signo(table, slot, signo);
             }
@@ -257,7 +257,7 @@ void pm_signal_apply_sigprocmask(
 )
 {
     struct pm_signal_state *signals = &table->records[slot].signals;
-    uint64_t sanitized = mask & MICROS_SIGNAL_ALL_MASK & ~MICROS_SIGNAL_UNCATCHABLE_MASK;
+    uint64_t sanitized = mask & SIGNAL_ALL_MASK & ~SIGNAL_UNCATCHABLE_MASK;
 
     *old_mask = signals->mask;
     switch (how) {
@@ -453,8 +453,8 @@ void pm_signal_queue_discard_mask(
     for (size_t i = 0; i < PM_SIGQUEUE_CAPACITY; ++i) {
         if (
             table->sigqueue[i].owner_slot == owner
-            && micros_signal_is_valid(table->sigqueue[i].signo)
-            && (mask & MICROS_SIGNAL_BIT(table->sigqueue[i].signo)) != 0
+            && signal_is_valid(table->sigqueue[i].signo)
+            && (mask & SIGNAL_BIT(table->sigqueue[i].signo)) != 0
         ) {
             pm_common_zero_bytes(&table->sigqueue[i], sizeof(table->sigqueue[i]));
         }
@@ -510,12 +510,12 @@ bool pm_signal_record_is_valid(
         return false;
     }
     if (
-        (s->mask & (~MICROS_SIGNAL_ALL_MASK | MICROS_SIGNAL_UNCATCHABLE_MASK)) != 0
-        || (s->pending & ~MICROS_SIGNAL_ALL_MASK) != 0
-        || (s->ignored & (~MICROS_SIGNAL_ALL_MASK | MICROS_SIGNAL_UNCATCHABLE_MASK)) != 0
-        || (s->caught & (~MICROS_SIGNAL_ALL_MASK | MICROS_SIGNAL_UNCATCHABLE_MASK)) != 0
+        (s->mask & (~SIGNAL_ALL_MASK | SIGNAL_UNCATCHABLE_MASK)) != 0
+        || (s->pending & ~SIGNAL_ALL_MASK) != 0
+        || (s->ignored & (~SIGNAL_ALL_MASK | SIGNAL_UNCATCHABLE_MASK)) != 0
+        || (s->caught & (~SIGNAL_ALL_MASK | SIGNAL_UNCATCHABLE_MASK)) != 0
         || (s->ignored & s->caught) != 0
-        || (s->sigsuspend_saved_mask & (~MICROS_SIGNAL_ALL_MASK | MICROS_SIGNAL_UNCATCHABLE_MASK)) != 0
+        || (s->sigsuspend_saved_mask & (~SIGNAL_ALL_MASK | SIGNAL_UNCATCHABLE_MASK)) != 0
         || (s->flags & ~PM_SIGNAL_FLAG_DEFINED_MASK) != 0
         || !pm_common_bytes_are_zero(s->reserved, sizeof(s->reserved))
     ) {
@@ -537,18 +537,18 @@ bool pm_signal_record_is_valid(
         return false;
     }
     if ((s->flags & PM_SIGNAL_FLAG_STOPPED) != 0) {
-        if (record->reaper || !micros_signal_is_valid(s->stop_signal)
-            || micros_signal_default_action(s->stop_signal) != MICROS_SIGNAL_DEFAULT_STOP) {
+        if (record->reaper || !signal_is_valid(s->stop_signal)
+            || signal_default_action(s->stop_signal) != SIGNAL_DEFAULT_STOP) {
             return false;
         }
     } else if (s->stop_signal != 0 || (s->flags & PM_SIGNAL_FLAG_STOP_UNREPORTED) != 0) {
         return false;
     }
-    if (s->deferred_kill_signal != 0 && !micros_signal_is_valid(s->deferred_kill_signal)) {
+    if (s->deferred_kill_signal != 0 && !signal_is_valid(s->deferred_kill_signal)) {
         return false;
     }
-    for (uint32_t sig = MICROS_SIGNAL_MIN; sig <= MICROS_SIGNAL_MAX; ++sig) {
-        if ((s->caught & MICROS_SIGNAL_BIT(sig)) != 0
+    for (uint32_t sig = SIGNAL_MIN; sig <= SIGNAL_MAX; ++sig) {
+        if ((s->caught & SIGNAL_BIT(sig)) != 0
             && pm_signal_find_handler(table, slot, sig) == NULL) {
             return false;
         }
@@ -578,18 +578,18 @@ bool pm_signal_pool_is_valid(const struct pm_table *table)
         slot = (uint16_t)(entry->owner_slot - 1U);
         if (
             table->records[slot].state != PM_PROCESS_RUNNING
-            || !micros_signal_is_valid(entry->signo)
-            || micros_signal_is_uncatchable(entry->signo)
+            || !signal_is_valid(entry->signo)
+            || signal_is_uncatchable(entry->signo)
             || (entry->flags & ~MICROS_SA_DEFINED_MASK) != 0
             || entry->reserved != 0
             || (entry->sa_mask
-                & (~MICROS_SIGNAL_ALL_MASK | MICROS_SIGNAL_UNCATCHABLE_MASK)) != 0
+                & (~SIGNAL_ALL_MASK | SIGNAL_UNCATCHABLE_MASK)) != 0
             || !signal_user_pc_is_valid(entry->handler_pc)
             || !signal_user_pc_is_valid(entry->restorer_pc)
         ) {
             return false;
         }
-        bit = MICROS_SIGNAL_BIT(entry->signo);
+        bit = SIGNAL_BIT(entry->signo);
         if ((table->records[slot].signals.caught & bit) == 0 || (seen[slot] & bit) != 0) {
             return false;
         }
@@ -620,13 +620,13 @@ bool pm_signal_pool_is_valid(const struct pm_table *table)
 
         if (
             table->records[slot].state != PM_PROCESS_RUNNING
-            || !micros_signal_is_valid(q->signo)
+            || !signal_is_valid(q->signo)
             || !micros_si_code_is_valid(q->si_code)
             || q->reserved0 != 0
             || q->reserved1 != 0
             || q->seq == 0
             || q->seq > table->next_sigqueue_seq
-            || (table->records[slot].signals.pending & MICROS_SIGNAL_BIT(q->signo)) == 0
+            || (table->records[slot].signals.pending & SIGNAL_BIT(q->signo)) == 0
         ) {
             return false;
         }
@@ -699,7 +699,7 @@ bool pm_timer_pool_is_valid(const struct pm_table *table)
                 && (entry->timer_id == 0
                     || ((entry->flags & PM_TIMER_FLAG_SIGEV_NONE) != 0
                         ? entry->signo != 0
-                        : !micros_signal_is_valid(entry->signo))))
+                        : !signal_is_valid(entry->signo))))
             || ((entry->flags & PM_TIMER_FLAG_ARMED) == 0
                 && (entry->deadline_ns != 0 || entry->interval_ns != 0
                     || (entry->flags & PM_TIMER_FLAG_ABSTIME) != 0))

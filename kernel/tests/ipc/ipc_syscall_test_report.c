@@ -13,12 +13,12 @@ static bool hold_syscall_fixture_threads(
         if (
             (
                 objects->threads[fixture->threads[index].slot].runtime_flags
-                & MICROS_THREAD_RTS_INACTIVE
+                & THREAD_RTS_INACTIVE
             ) == 0
-            && micros_thread_runtime_flags_set(
+            && thread_runtime_flags_set(
                 objects,
                 fixture->threads[index],
-                MICROS_THREAD_RTS_INACTIVE
+                THREAD_RTS_INACTIVE
             ) != KERNEL_OBJECT_OK
         ) {
             (*failure_stage) = UINT64_C(0x80) + index;
@@ -38,16 +38,16 @@ static bool close_syscall_fixture_endpoints(
 
     for (index = 0; index < IPC_SYSCALL_PROCESS_COUNT; ++index) {
         enum micros_ipc_error close_error =
-            micros_ipc_endpoint_close(
+            ipc_endpoint_close(
                 fixture->registry,
                 objects,
                 fixture->endpoints[index]
             );
 
-        if (close_error != MICROS_IPC_OK) {
+        if (close_error != IPC_OK) {
             const struct micros_thread *thread =
                 &objects->threads[fixture->threads[index].slot];
-            const struct micros_endpoint_record *endpoint =
+            const struct endpoint_record *endpoint =
                 &fixture->registry->endpoints[fixture->processes[index].slot];
 
             uart_write("MICROS_TEST_FAILURE close flags=");
@@ -133,7 +133,7 @@ _Noreturn void micros_ipc_syscall_test_finish(void)
     }
     failure_stage = 4;
     if (
-        micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        ipc_runtime_validate() != ENDPOINT_OK
         || kernel_objects_validate(objects)
             != KERNEL_OBJECT_OK
         || frame_ownership_runtime_validate(objects)

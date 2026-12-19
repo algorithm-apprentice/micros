@@ -84,18 +84,18 @@ static void write_u64_le(uint8_t *bytes, uint64_t value)
     }
 }
 
-static bool endpoint_is_canonical(micros_endpoint_t endpoint)
+static bool endpoint_is_canonical(endpoint_t endpoint)
 {
     uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
-    uint32_t generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
+    uint32_t generation = endpoint >> ENDPOINT_SLOT_BITS;
 
     return (
-        endpoint != MICROS_ENDPOINT_NONE
-        && endpoint != MICROS_ENDPOINT_ANY
-        && (endpoint & slot_mask) < MICROS_PROCESS_CAPACITY
+        endpoint != ENDPOINT_NONE
+        && endpoint != ENDPOINT_ANY
+        && (endpoint & slot_mask) < PROCESS_CAPACITY
         && generation != 0
-        && generation <= MICROS_ENDPOINT_GENERATION_MAX
+        && generation <= ENDPOINT_GENERATION_MAX
     );
 }
 
@@ -289,7 +289,7 @@ static bool ramfs_request_is_exact(
             && request->cursor == 0
             && request->mode == 0
             && request->grant != 0
-            && request->grant != MICROS_GRANT_NONE
+            && request->grant != GRANT_NONE
             && request->length >= 2
             && request->length <= RAMFS_PATH_MAX
             && request->count == 0
@@ -315,7 +315,7 @@ static bool ramfs_request_is_exact(
                             : RAMFS_MODE_SOCKET))
             )
             && request->grant != 0
-            && request->grant != MICROS_GRANT_NONE
+            && request->grant != GRANT_NONE
             && request->length >= 2
             && request->length <= RAMFS_NAME_MAX + 1
             && request->count == 0
@@ -330,7 +330,7 @@ static bool ramfs_request_is_exact(
             && request->cursor == 0
             && request->mode == 0
             && request->grant != 0
-            && request->grant != MICROS_GRANT_NONE
+            && request->grant != GRANT_NONE
             && request->length >= 2
             && request->length <= RAMFS_NAME_MAX + 1
             && request->count == 0
@@ -344,7 +344,7 @@ static bool ramfs_request_is_exact(
             && request->cursor == 0
             && request->mode == 0
             && request->grant != 0
-            && request->grant != MICROS_GRANT_NONE
+            && request->grant != GRANT_NONE
             && request->length >= 2
             && request->length <= RAMFS_NAME_MAX + 1
             && request->count >= 2
@@ -415,7 +415,7 @@ static bool ramfs_request_is_exact(
             && request->cursor == 0
             && request->mode == 0
             && request->grant != 0
-            && request->grant != MICROS_GRANT_NONE
+            && request->grant != GRANT_NONE
             && request->length >= 2
             && request->length <= RAMFS_NAME_MAX + 1
             && request->count >= 1
@@ -430,7 +430,7 @@ static bool ramfs_request_is_exact(
             && request->cursor == 0
             && request->mode == 0
             && request->grant != 0
-            && request->grant != MICROS_GRANT_NONE
+            && request->grant != GRANT_NONE
             && request->length == 0
             && request->count >= 1
             && request->count <= RAMFS_TRANSFER_MAX
@@ -450,7 +450,7 @@ static bool ramfs_request_is_exact(
             && request->cursor == 0
             && request->mode == 0
             && request->grant != 0
-            && request->grant != MICROS_GRANT_NONE
+            && request->grant != GRANT_NONE
             && request->length == 0
             && request->count >= 1
             && request->count <= RAMFS_TRANSFER_MAX
@@ -464,7 +464,7 @@ static bool ramfs_request_is_exact(
             && request->cursor <= RAMFS_DIRECTORY_CURSOR_END
             && request->mode == 0
             && request->grant != 0
-            && request->grant != MICROS_GRANT_NONE
+            && request->grant != GRANT_NONE
             && request->length == 0
             && request->count
                 >= RAMFS_DIRECTORY_RECORD_SIZE
@@ -656,7 +656,7 @@ static bool tty_request_is_exact(
     case VFS_TTY_GET_TERMIOS:
     case VFS_TTY_SET_TERMIOS:
         return request->count == sizeof(struct termios_wire)
-            && request->grant != 0 && request->grant != MICROS_GRANT_NONE
+            && request->grant != 0 && request->grant != GRANT_NONE
             && request->flags <= (request->operation == VFS_TTY_GET_TERMIOS
                                   ? 0 : TERMIOS_TCSAFLUSH);
     case VFS_TTY_FLUSH:
@@ -708,7 +708,7 @@ static bool validate_configuration_shape(
         return false;
     }
     for (index = 0; index < service_count; ++index) {
-        const volatile struct micros_bootstrap_service_endpoint *service =
+        const volatile struct bootstrap_service_endpoint *service =
             &config->services[index];
 
         if (
@@ -840,7 +840,7 @@ bool vfs_service_validate_full_os_configuration(
 bool vfs_service_validate_test_configuration(
     const volatile struct micros_bootstrap_service_config *config,
     struct vfs_service_endpoints *endpoints,
-    micros_endpoint_t *application_endpoint
+    endpoint_t *application_endpoint
 )
 {
     if (
@@ -881,7 +881,7 @@ static bool decode_path_dirfds(
 }
 
 enum vfs_protocol_status vfs_service_decode_request(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct vfs_request *request
 )
 {
@@ -892,7 +892,7 @@ enum vfs_protocol_status vfs_service_decode_request(
     if (message == NULL || request == NULL) {
         return VFS_PROTOCOL_INVARIANT;
     }
-    if ((message->type & MICROS_IPC_TYPE_KERNEL_MASK) != 0) {
+    if ((message->type & IPC_TYPE_KERNEL_MASK) != 0) {
         return VFS_PROTOCOL_INVARIANT;
     }
     if (!vfs_application_type_is_known(message->type)) {
@@ -1214,8 +1214,8 @@ enum vfs_protocol_status vfs_service_decode_request(
 
 enum vfs_control_protocol_status
 vfs_service_decode_pm_control(
-    micros_endpoint_t pm_endpoint,
-    const struct micros_ipc_message *message,
+    endpoint_t pm_endpoint,
+    const struct ipc_message *message,
     struct vfs_control_request *request
 )
 {
@@ -1421,16 +1421,16 @@ vfs_service_decode_pm_control(
         if (
             decoded.lifecycle_token == 0
             || decoded.lifecycle_token > UINT32_MAX
-            || !endpoint_is_canonical((micros_endpoint_t)decoded.lifecycle_token)
+            || !endpoint_is_canonical((endpoint_t)decoded.lifecycle_token)
             || grant == 0
-            || grant == MICROS_GRANT_NONE
+            || grant == GRANT_NONE
             || core_size == 0
             || core_size > VFS_TRANSFER_MAX
             || !bytes_are_zero(&message->payload[24], 24)
         ) {
             return VFS_CONTROL_PROTOCOL_MALFORMED;
         }
-        decoded.child_endpoint = (micros_endpoint_t)decoded.lifecycle_token;
+        decoded.child_endpoint = (endpoint_t)decoded.lifecycle_token;
         decoded.request_grant = grant;
         decoded.request_size = core_size;
         break;
@@ -1466,10 +1466,10 @@ vfs_service_decode_pm_control(
 
 enum vfs_service_error vfs_service_build_result(
     const struct vfs_result_action *result,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
 
     if (
         result == NULL
@@ -1477,7 +1477,7 @@ enum vfs_service_error vfs_service_build_result(
         || !result->active
         || result->reply_token == 0
         || (
-            result->request_type & MICROS_IPC_TYPE_KERNEL_MASK
+            result->request_type & IPC_TYPE_KERNEL_MASK
         ) != 0
         || !vfs_result_is_defined(result->result)
     ) {
@@ -1575,18 +1575,18 @@ static bool pm_control_result_is_canonical(
         return (
             result->image_token != 0
             && result->executable_grant != 0
-            && result->executable_grant != MICROS_GRANT_NONE
+            && result->executable_grant != GRANT_NONE
             && result->executable_size != 0
             && result->executable_size
                 <= MICROS_APPLICATION_EXECUTABLE_SIZE_MAX
             && result->request_grant != 0
-            && result->request_grant != MICROS_GRANT_NONE
+            && result->request_grant != GRANT_NONE
             && result->request_grant
                 != result->executable_grant
             && result->request_size
-                >= MICROS_SPAWN_REQUEST_SIZE_MIN
+                >= SPAWN_REQUEST_SIZE_MIN
             && result->request_size
-                <= MICROS_SPAWN_REQUEST_SIZE_MAX
+                <= SPAWN_REQUEST_SIZE_MAX
             && result->descriptor_token == 0
             && rewritten_stack_is_valid(result->rewritten_stack)
         );
@@ -1654,7 +1654,7 @@ static bool pm_control_result_is_canonical(
 
 static void encode_pm_control_result_payload(
     const struct vfs_control_result_action *result,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     if (result->result != VFS_CONTROL_RESULT_OK) {
@@ -1711,10 +1711,10 @@ static void encode_pm_control_result_payload(
 enum vfs_service_error
 vfs_service_build_pm_control_result(
     const struct vfs_control_result_action *result,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
 
     if (
         result == NULL
@@ -1751,10 +1751,10 @@ vfs_service_build_pm_control_result(
 
 enum vfs_service_error vfs_service_build_ramfs_call(
     const struct vfs_ramfs_request *request,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
     uint32_t type;
 
     if (request == NULL || message == NULL) {
@@ -1887,9 +1887,9 @@ enum vfs_service_error vfs_service_build_ramfs_call(
 }
 
 enum vfs_service_error vfs_service_decode_ramfs_result(
-    micros_endpoint_t ramfs_endpoint,
+    endpoint_t ramfs_endpoint,
     const struct vfs_ramfs_request *request,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct vfs_ramfs_response *response
 )
 {
@@ -1954,10 +1954,10 @@ enum vfs_service_error vfs_service_decode_ramfs_result(
 
 enum vfs_service_error vfs_service_build_tty_call(
     const struct vfs_tty_request *request,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
     uint32_t type;
 
     if (request == NULL || message == NULL) {
@@ -1984,9 +1984,9 @@ enum vfs_service_error vfs_service_build_tty_call(
 }
 
 enum vfs_service_error vfs_service_decode_tty_result(
-    micros_endpoint_t tty_endpoint,
+    endpoint_t tty_endpoint,
     const struct vfs_tty_request *request,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct vfs_tty_response *response
 )
 {
@@ -2147,7 +2147,7 @@ static enum vfs_service_error publish_control_result(
 
 static enum vfs_service_error dispatch_pm_control_message(
     struct micros_vfs_state *state,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     const struct micros_vfs_io *io,
     struct vfs_control_result_action *result
 )
@@ -2195,20 +2195,20 @@ static enum vfs_service_error dispatch_pm_control_message(
 
 static enum vfs_service_error dispatch_tty_notification(
     struct micros_vfs_state *state,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     const struct micros_vfs_io *io,
     struct vfs_result_action *result
 )
 {
-    const uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U;
+    const uint32_t slot_mask = (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U;
     uint64_t events = read_u64_le(&message->payload[0]);
 
     if (
         message->source != state->tty_endpoint
         && endpoint_is_canonical(message->source)
         && (message->source & slot_mask) == (state->tty_endpoint & slot_mask)
-        && (message->source >> MICROS_ENDPOINT_SLOT_BITS)
-            > (state->tty_endpoint >> MICROS_ENDPOINT_SLOT_BITS)
+        && (message->source >> ENDPOINT_SLOT_BITS)
+            > (state->tty_endpoint >> ENDPOINT_SLOT_BITS)
         && io != NULL
         && io->tty_refresh_endpoint != NULL
     ) {
@@ -2253,7 +2253,7 @@ static enum vfs_service_error dispatch_tty_notification(
 static enum vfs_service_error
 dispatch_application_message(
     struct micros_vfs_state *state,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     const struct micros_vfs_io *io,
     struct vfs_result_action *result
 )
@@ -2310,7 +2310,7 @@ dispatch_application_message(
 
 enum vfs_service_error vfs_service_handle_message(
     struct micros_vfs_state *state,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     const struct micros_vfs_io *io,
     struct vfs_service_reply_action *action
 )
@@ -2341,8 +2341,8 @@ enum vfs_service_error vfs_service_handle_message(
         }
         return publish_control_result(&control_result, action);
     }
-    if (message->type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
-        uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U;
+    if (message->type == IPC_TYPE_KERNEL_NOTIFICATION) {
+        uint32_t slot_mask = (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U;
 
         if (
             state->net_endpoint != 0U
@@ -2350,8 +2350,8 @@ enum vfs_service_error vfs_service_handle_message(
             && (message->source & slot_mask) == (state->net_endpoint & slot_mask)
         ) {
             uint64_t events = read_u64_le(&message->payload[0]);
-            uint32_t src_gen = message->source >> MICROS_ENDPOINT_SLOT_BITS;
-            uint32_t cur_gen = state->net_endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+            uint32_t src_gen = message->source >> ENDPOINT_SLOT_BITS;
+            uint32_t cur_gen = state->net_endpoint >> ENDPOINT_SLOT_BITS;
 
             if (
                 message->reply_token != 0
@@ -2393,13 +2393,13 @@ enum vfs_service_error vfs_service_handle_message(
                 && state->net_endpoint != 0U
                 && io->net_refresh_endpoint != NULL
             ) {
-                micros_endpoint_t refreshed = io->net_refresh_endpoint(io->context, false);
+                endpoint_t refreshed = io->net_refresh_endpoint(io->context, false);
 
                 if (
                     endpoint_is_canonical(refreshed)
                     && (refreshed & slot_mask) == (state->net_endpoint & slot_mask)
-                    && (refreshed >> MICROS_ENDPOINT_SLOT_BITS)
-                        > (state->net_endpoint >> MICROS_ENDPOINT_SLOT_BITS)
+                    && (refreshed >> ENDPOINT_SLOT_BITS)
+                        > (state->net_endpoint >> ENDPOINT_SLOT_BITS)
                 ) {
                     if (
                         vfs_handle_net_endpoint_rotated(

@@ -20,51 +20,51 @@ bool scheduler_test_reserve_process(
 )
 {
     if (
-        micros_process_create(objects, &fixture->processes[index])
+        process_create(objects, &fixture->processes[index])
             != KERNEL_OBJECT_OK
-        || micros_endpoint_reserve(
+        || endpoint_reserve(
             fixture->registry,
             objects,
             fixture->processes[index],
             &fixture->endpoints[index]
-        ) != MICROS_ENDPOINT_OK
-        || micros_endpoint_install_profile(
+        ) != ENDPOINT_OK
+        || endpoint_install_profile(
             fixture->registry,
             objects,
             fixture->processes[index],
             1
-        ) != MICROS_ENDPOINT_OK
-        || micros_endpoint_activate(
+        ) != ENDPOINT_OK
+        || endpoint_activate(
             fixture->registry,
             objects,
             fixture->endpoints[index]
-        ) != MICROS_ENDPOINT_OK
-        || micros_user_address_space_create(fixture->processes[index])
-            != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != ENDPOINT_OK
+        || user_address_space_create(fixture->processes[index])
+            != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             fixture->processes[index],
             TEST_CODE_VIRTUAL_ADDRESS,
             code_permissions,
             &fixture->code_physical[index]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             fixture->processes[index],
             TEST_COUNTER_VIRTUAL_ADDRESS,
             data_permissions,
             &fixture->counter_physical[index]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             fixture->processes[index],
             TEST_STACK_VIRTUAL_ADDRESS,
             data_permissions,
             &fixture->stack_physical[index]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_thread_create(
+        ) != USER_ADDRESS_SPACE_OK
+        || thread_create(
             objects,
             fixture->processes[index],
             &fixture->threads[index]
         ) != KERNEL_OBJECT_OK
-        || !micros_user_execution_test_stack_bounds(
+        || !user_execution_test_stack_bounds(
             fixture->threads[index],
             &fixture->kernel_stack_bottom[index],
             &fixture->kernel_stack_top[index]
@@ -98,14 +98,14 @@ bool scheduler_test_prepare_process_image(
     fixture->prepared_contexts[index].t1 = 1;
     fixture->prepared_contexts[index].sstatus = 0;
     if (
-        micros_user_execution_prepare(
+        user_execution_prepare(
             fixture->threads[index],
             &fixture->prepared_contexts[index]
-        ) != MICROS_USER_EXECUTION_OK
-        || micros_user_execution_inspect(
+        ) != USER_EXECUTION_OK
+        || user_execution_inspect(
             fixture->threads[index],
             &fixture->prepared_contexts[index]
-        ) != MICROS_USER_EXECUTION_OK
+        ) != USER_EXECUTION_OK
     ) {
         return false;
     }
@@ -115,18 +115,18 @@ bool scheduler_test_prepare_process_image(
 bool scheduler_test_admit_threads(struct scheduler_test_context *fixture)
 {
     if (
-        micros_scheduler_initialize(TEST_TIMER_INTERVAL)
-            != MICROS_SCHEDULER_OK
-        || micros_scheduler_admit(
+        scheduler_initialize(TEST_TIMER_INTERVAL)
+            != SCHEDULER_OK
+        || scheduler_admit(
             fixture->threads[0],
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             TEST_QUANTUM
-        ) != MICROS_SCHEDULER_OK
-        || micros_scheduler_admit(
+        ) != SCHEDULER_OK
+        || scheduler_admit(
             fixture->threads[1],
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             TEST_QUANTUM
-        ) != MICROS_SCHEDULER_OK
+        ) != SCHEDULER_OK
     ) {
         return false;
     }
@@ -141,7 +141,7 @@ bool scheduler_test_prove_malformed_completion(
     objects->threads[fixture->threads[1].slot].ipc_receive_buffer =
         TEST_IPC_BUFFER_VIRTUAL_ADDRESS;
     if (
-        !micros_scheduler_test_rejects_malformed_completion(
+        !scheduler_test_rejects_malformed_completion(
             fixture->threads[1]
         )
     ) {
@@ -157,12 +157,12 @@ bool scheduler_test_stage_start_completion(
 )
 {
     if (
-        micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        ipc_runtime_validate() != ENDPOINT_OK
         || !scheduler_test_expect_no_message_completion(
             fixture,
             objects,
             0,
-            MICROS_IPC_OK,
+            IPC_OK,
             TEST_COMPLETION_START
         )
     ) {
@@ -179,7 +179,7 @@ bool scheduler_test_prove_start_program_failure(
     timer_test_fail_next_program();
     if (
         !scheduler_test_snapshot_start_state(fixture, objects)
-        || micros_scheduler_start() != MICROS_SCHEDULER_ERROR_TIMER
+        || scheduler_start() != SCHEDULER_ERROR_TIMER
         || !scheduler_test_start_state_matches(fixture, objects)
     ) {
         return false;

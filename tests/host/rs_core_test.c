@@ -26,9 +26,9 @@
         } \
     } while (false)
 
-static micros_endpoint_t make_ep(uint16_t slot, uint32_t gen)
+static endpoint_t make_ep(uint16_t slot, uint32_t gen)
 {
-    return (gen << MICROS_ENDPOINT_SLOT_BITS) | (uint32_t)slot;
+    return (gen << ENDPOINT_SLOT_BITS) | (uint32_t)slot;
 }
 
 static uint32_t read_u32(const uint8_t *b)
@@ -61,12 +61,12 @@ static void write_u64(uint8_t *b, uint64_t v)
 struct mock_ds_entry {
     bool in_use;
     char key[DS_KEY_BUFFER_SIZE];
-    micros_endpoint_t owner;
+    endpoint_t owner;
     uint64_t value;
 };
 
 struct mock_rs_env {
-    micros_endpoint_t rs_ep;
+    endpoint_t rs_ep;
     const char *grant_label;
     const struct rs_hw_policy *grant_hw;
     bool fail_grant;
@@ -76,8 +76,8 @@ struct mock_rs_env {
     bool fail_hw_apply;
     size_t hw_apply_calls;
     size_t hw_revoke_calls;
-    micros_endpoint_t last_hw_apply_ep;
-    micros_endpoint_t last_hw_revoke_ep;
+    endpoint_t last_hw_apply_ep;
+    endpoint_t last_hw_revoke_ep;
     struct rs_hw_policy last_hw_policy;
     size_t ds_publish_ep_calls;
     size_t ds_publish_u64_calls;
@@ -86,12 +86,12 @@ struct mock_rs_env {
     size_t sched_start_calls;
     size_t sched_stop_calls;
     size_t notify_calls;
-    micros_endpoint_t last_ds_owner;
-    micros_endpoint_t last_ds_value;
-    micros_endpoint_t last_purged_owner;
-    micros_endpoint_t last_sched_start_ep;
-    micros_endpoint_t last_sched_stop_ep;
-    micros_endpoint_t last_notified_sub;
+    endpoint_t last_ds_owner;
+    endpoint_t last_ds_value;
+    endpoint_t last_purged_owner;
+    endpoint_t last_sched_start_ep;
+    endpoint_t last_sched_stop_ep;
+    endpoint_t last_notified_sub;
     uint64_t last_notified_mask;
     uint64_t last_ds_u64;
     char last_unpublish_key[DS_KEY_BUFFER_SIZE];
@@ -131,7 +131,7 @@ static void mock_ds_put(
     struct mock_rs_env *env,
     const char *key,
     size_t len,
-    micros_endpoint_t owner,
+    endpoint_t owner,
     uint64_t value
 )
 {
@@ -157,8 +157,8 @@ static void mock_ds_put(
 
 static bool mock_copy_label(
     void *ctx,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     uint8_t *dst,
     size_t len
 )
@@ -183,7 +183,7 @@ static bool mock_copy_label(
 
 static bool mock_hw_apply(
     void *ctx,
-    micros_endpoint_t target,
+    endpoint_t target,
     const struct rs_hw_policy *hw
 )
 {
@@ -200,7 +200,7 @@ static bool mock_hw_apply(
 
 static void mock_hw_revoke(
     void *ctx,
-    micros_endpoint_t target,
+    endpoint_t target,
     const struct rs_hw_policy *hw
 )
 {
@@ -215,8 +215,8 @@ static bool mock_ds_pub_ep(
     void *ctx,
     const char *key,
     size_t key_len,
-    micros_endpoint_t owner,
-    micros_endpoint_t value,
+    endpoint_t owner,
+    endpoint_t value,
     bool replace_owner
 )
 {
@@ -266,7 +266,7 @@ static bool mock_ds_unpub(void *ctx, const char *key, size_t key_len)
     return true;
 }
 
-static bool mock_ds_purge(void *ctx, micros_endpoint_t owner)
+static bool mock_ds_purge(void *ctx, endpoint_t owner)
 {
     struct mock_rs_env *env = ctx;
     size_t i;
@@ -283,7 +283,7 @@ static bool mock_ds_purge(void *ctx, micros_endpoint_t owner)
 
 static bool mock_sched_start(
     void *ctx,
-    micros_endpoint_t target,
+    endpoint_t target,
     uint8_t max_p,
     uint8_t init_p,
     uint64_t quantum
@@ -302,7 +302,7 @@ static bool mock_sched_start(
     return true;
 }
 
-static bool mock_sched_stop(void *ctx, micros_endpoint_t target)
+static bool mock_sched_stop(void *ctx, endpoint_t target)
 {
     struct mock_rs_env *env = ctx;
 
@@ -311,7 +311,7 @@ static bool mock_sched_stop(void *ctx, micros_endpoint_t target)
     return true;
 }
 
-static void mock_notify(void *ctx, micros_endpoint_t sub, uint64_t mask)
+static void mock_notify(void *ctx, endpoint_t sub, uint64_t mask)
 {
     struct mock_rs_env *env = ctx;
 
@@ -337,15 +337,15 @@ static struct micros_rs_backend make_backend(struct mock_rs_env *env)
     return backend;
 }
 
-static enum rs_result reply_res(const struct micros_ipc_message *rep)
+static enum rs_result reply_res(const struct ipc_message *rep)
 {
     return (enum rs_result)(int32_t)read_u32(&rep->payload[8]);
 }
 
-static struct micros_ipc_message make_up(
-    micros_endpoint_t src,
+static struct ipc_message make_up(
+    endpoint_t src,
     size_t label_len,
-    micros_endpoint_t init_ep,
+    endpoint_t init_ep,
     uint8_t policy,
     uint8_t max_restarts,
     uint8_t max_p,
@@ -354,7 +354,7 @@ static struct micros_ipc_message make_up(
     uint32_t hb_limit
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     memset(&msg, 0, sizeof(msg));
     msg.source = src;
@@ -387,15 +387,15 @@ static bool test_preserve_and_discard_lifecycle(void)
         .sched_stop = mock_sched_stop,
         .notify_dependency = mock_notify,
     };
-    const micros_endpoint_t rs_ep = make_ep(5, 1);
-    const micros_endpoint_t admin_ep = make_ep(2, 1);
-    const micros_endpoint_t dep_ep = make_ep(6, 1);
-    const micros_endpoint_t w1 = make_ep(7, 1);
-    const micros_endpoint_t w2 = make_ep(7, 2);
-    const micros_endpoint_t e1 = make_ep(8, 1);
-    const micros_endpoint_t e2 = make_ep(8, 2);
-    struct micros_ipc_message req;
-    struct micros_ipc_message rep;
+    const endpoint_t rs_ep = make_ep(5, 1);
+    const endpoint_t admin_ep = make_ep(2, 1);
+    const endpoint_t dep_ep = make_ep(6, 1);
+    const endpoint_t w1 = make_ep(7, 1);
+    const endpoint_t w2 = make_ep(7, 2);
+    const endpoint_t e1 = make_ep(8, 1);
+    const endpoint_t e2 = make_ep(8, 2);
+    struct ipc_message req;
+    struct ipc_message rep;
 
     memset(&env, 0, sizeof(env));
     env.rs_ep = rs_ep;
@@ -547,7 +547,7 @@ static bool test_preserve_and_discard_lifecycle(void)
 
     /* Second crash exceeds max_restarts=1 -> FAILED + MICROS_RS_EVENT_FAILED */
     write_u32(&req.payload[16], e2);
-    write_u32(&req.payload[20], MICROS_ENDPOINT_NONE);
+    write_u32(&req.payload[20], ENDPOINT_NONE);
     rs_handle_request(&st, &backend, &req, &rep);
     EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
     EXPECT_TRUE(rep.payload[12] == RS_STATE_FAILED);
@@ -575,12 +575,12 @@ static bool test_preserve_failed_purges_state_and_reup_clean(void)
     struct micros_rs_state st;
     struct mock_rs_env env;
     struct micros_rs_backend backend;
-    struct micros_ipc_message req;
-    struct micros_ipc_message rep;
-    micros_endpoint_t rs_ep = make_ep(7, 1);
-    micros_endpoint_t admin_ep = make_ep(3, 1);
-    micros_endpoint_t w1 = make_ep(8, 1);
-    micros_endpoint_t w2 = make_ep(8, 2);
+    struct ipc_message req;
+    struct ipc_message rep;
+    endpoint_t rs_ep = make_ep(7, 1);
+    endpoint_t admin_ep = make_ep(3, 1);
+    endpoint_t w1 = make_ep(8, 1);
+    endpoint_t w2 = make_ep(8, 2);
 
     memset(&env, 0, sizeof(env));
     env.rs_ep = rs_ep;
@@ -613,7 +613,7 @@ static bool test_preserve_failed_purges_state_and_reup_clean(void)
     write_u32(&req.payload[8], 1);
     write_u32(&req.payload[12], 6);
     write_u32(&req.payload[16], w1);
-    write_u32(&req.payload[20], MICROS_ENDPOINT_NONE);
+    write_u32(&req.payload[20], ENDPOINT_NONE);
     rs_handle_request(&st, &backend, &req, &rep);
     EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
     EXPECT_TRUE(rep.payload[12] == RS_STATE_FAILED);
@@ -652,12 +652,12 @@ static bool test_ready_rollback_and_preserve_restart_no_redundant_republish(void
     struct micros_rs_state st;
     struct mock_rs_env env;
     struct micros_rs_backend backend;
-    struct micros_ipc_message req;
-    struct micros_ipc_message rep;
-    micros_endpoint_t rs_ep = make_ep(7, 1);
-    micros_endpoint_t admin_ep = make_ep(3, 1);
-    micros_endpoint_t w1 = make_ep(8, 1);
-    micros_endpoint_t w2 = make_ep(8, 2);
+    struct ipc_message req;
+    struct ipc_message rep;
+    endpoint_t rs_ep = make_ep(7, 1);
+    endpoint_t admin_ep = make_ep(3, 1);
+    endpoint_t w1 = make_ep(8, 1);
+    endpoint_t w2 = make_ep(8, 2);
     size_t u64_calls_before;
 
     memset(&env, 0, sizeof(env));
@@ -738,11 +738,11 @@ static bool test_dead_dependency_subscriber_purged_and_densely_packed(void)
     struct micros_rs_state st;
     struct mock_rs_env env;
     struct micros_rs_backend backend;
-    struct micros_ipc_message req;
-    struct micros_ipc_message rep;
-    micros_endpoint_t rs_ep = make_ep(7, 1);
-    micros_endpoint_t admin_ep = make_ep(3, 1);
-    micros_endpoint_t persistent_sub = make_ep(6, 1);
+    struct ipc_message req;
+    struct ipc_message rep;
+    endpoint_t rs_ep = make_ep(7, 1);
+    endpoint_t admin_ep = make_ep(3, 1);
+    endpoint_t persistent_sub = make_ep(6, 1);
     uint32_t gen;
 
     memset(&env, 0, sizeof(env));
@@ -764,7 +764,7 @@ static bool test_dead_dependency_subscriber_purged_and_densely_packed(void)
 
     /* Cycle a managed service subscribing & crashing/stopping 80 times (> 64 capacity) */
     for (gen = 1; gen <= 80; ++gen) {
-        micros_endpoint_t ep = make_ep(9, gen);
+        endpoint_t ep = make_ep(9, gen);
 
         env.grant_label = "churn";
         req = make_up(admin_ep, 5, ep, RS_POLICY_DISCARD, 0, 0, 0, 0, 0);
@@ -792,7 +792,7 @@ static bool test_dead_dependency_subscriber_purged_and_densely_packed(void)
             write_u32(&req.payload[8], 1);
             write_u32(&req.payload[12], 5);
             write_u32(&req.payload[16], ep);
-            write_u32(&req.payload[20], MICROS_ENDPOINT_NONE);
+            write_u32(&req.payload[20], ENDPOINT_NONE);
         } else {
             req.type = RS_MESSAGE_DOWN;
             write_u32(&req.payload[0], RS_PROTOCOL_VERSION);
@@ -814,12 +814,12 @@ static bool test_rs_shutdown_reverse_dependency_and_auth(void)
     struct micros_rs_state st;
     struct mock_rs_env env;
     struct micros_rs_backend backend;
-    struct micros_ipc_message req;
-    struct micros_ipc_message rep;
-    micros_endpoint_t rs_ep = make_ep(7, 1);
-    micros_endpoint_t admin_ep = make_ep(3, 1);
-    micros_endpoint_t blk_ep = make_ep(8, 1);
-    micros_endpoint_t mfs_ep = make_ep(9, 1);
+    struct ipc_message req;
+    struct ipc_message rep;
+    endpoint_t rs_ep = make_ep(7, 1);
+    endpoint_t admin_ep = make_ep(3, 1);
+    endpoint_t blk_ep = make_ep(8, 1);
+    endpoint_t mfs_ep = make_ep(9, 1);
 
     memset(&env, 0, sizeof(env));
     env.rs_ep = rs_ep;
@@ -898,7 +898,7 @@ static struct rs_service_info mock_rs_listed[RS_SERVICE_CAPACITY];
 static size_t mock_rs_listed_bytes;
 
 static bool mock_rs_copy_to_caller(
-    void *ctx, micros_endpoint_t caller, micros_grant_t grant, const void *src, size_t len
+    void *ctx, endpoint_t caller, grant_t grant, const void *src, size_t len
 )
 {
     (void)ctx;
@@ -917,12 +917,12 @@ static bool test_rs_list_services(void)
     struct micros_rs_state st;
     struct mock_rs_env env;
     struct micros_rs_backend backend;
-    struct micros_ipc_message req;
-    struct micros_ipc_message rep;
-    micros_endpoint_t rs_ep = make_ep(7, 1);
-    micros_endpoint_t admin_ep = make_ep(3, 1);
-    micros_endpoint_t blk_ep = make_ep(8, 1);
-    micros_endpoint_t mfs_ep = make_ep(9, 1);
+    struct ipc_message req;
+    struct ipc_message rep;
+    endpoint_t rs_ep = make_ep(7, 1);
+    endpoint_t admin_ep = make_ep(3, 1);
+    endpoint_t blk_ep = make_ep(8, 1);
+    endpoint_t mfs_ep = make_ep(9, 1);
 
     memset(&env, 0, sizeof(env));
     env.rs_ep = rs_ep;
@@ -967,14 +967,14 @@ static bool test_rs_admin_ready_supervision_lifecycle(void)
     struct micros_rs_state st;
     struct mock_rs_env env;
     struct micros_rs_backend backend;
-    struct micros_ipc_message req;
-    struct micros_ipc_message rep;
-    micros_endpoint_t rs_ep = make_ep(11, 1);
-    micros_endpoint_t admin_ep = make_ep(3, 1);
-    micros_endpoint_t dep_ep = make_ep(6, 1);
-    micros_endpoint_t w1 = make_ep(12, 1);
-    micros_endpoint_t w2 = make_ep(12, 2);
-    micros_endpoint_t w3 = make_ep(12, 3);
+    struct ipc_message req;
+    struct ipc_message rep;
+    endpoint_t rs_ep = make_ep(11, 1);
+    endpoint_t admin_ep = make_ep(3, 1);
+    endpoint_t dep_ep = make_ep(6, 1);
+    endpoint_t w1 = make_ep(12, 1);
+    endpoint_t w2 = make_ep(12, 2);
+    endpoint_t w3 = make_ep(12, 3);
 
     memset(&env, 0, sizeof(env));
     env.rs_ep = rs_ep;
@@ -1024,7 +1024,7 @@ static bool test_rs_admin_ready_supervision_lifecycle(void)
     write_u32(&req.payload[8], 1);
     write_u32(&req.payload[12], 3);
     write_u32(&req.payload[16], w1);
-    write_u32(&req.payload[20], MICROS_ENDPOINT_NONE);
+    write_u32(&req.payload[20], ENDPOINT_NONE);
     rs_handle_request(&st, &backend, &req, &rep);
     EXPECT_TRUE(reply_res(&rep) == RS_RESULT_OK);
     EXPECT_TRUE(rep.payload[12] == RS_STATE_RESTARTING);
@@ -1036,7 +1036,7 @@ static bool test_rs_admin_ready_supervision_lifecycle(void)
     write_u32(&req.payload[20], w2);
     rs_handle_request(&st, &backend, &req, &rep);
     EXPECT_TRUE(reply_res(&rep) == RS_RESULT_BACKEND);
-    EXPECT_TRUE(st.services[0].state == RS_STATE_RESTARTING && st.services[0].endpoint == MICROS_ENDPOINT_NONE);
+    EXPECT_TRUE(st.services[0].state == RS_STATE_RESTARTING && st.services[0].endpoint == ENDPOINT_NONE);
     env.fail_sched_start = false;
 
     /* Phase 2 succeeds -> RUNNING with w2, rotated DS entry, RESTART notify */
@@ -1073,13 +1073,13 @@ static bool test_rs_dynamic_hw_driver_policy(void)
     struct micros_rs_state st;
     struct mock_rs_env env;
     struct micros_rs_backend backend;
-    struct micros_ipc_message req;
-    struct micros_ipc_message rep;
+    struct ipc_message req;
+    struct ipc_message rep;
     struct rs_hw_policy hw;
-    micros_endpoint_t rs_ep = make_ep(11, 1);
-    micros_endpoint_t admin_ep = make_ep(3, 1);
-    micros_endpoint_t d1 = make_ep(14, 1);
-    micros_endpoint_t d2 = make_ep(14, 2);
+    endpoint_t rs_ep = make_ep(11, 1);
+    endpoint_t admin_ep = make_ep(3, 1);
+    endpoint_t d1 = make_ep(14, 1);
+    endpoint_t d2 = make_ep(14, 2);
 
     memset(&env, 0, sizeof(env));
     env.rs_ep = rs_ep;

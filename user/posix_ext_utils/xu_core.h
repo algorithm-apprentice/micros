@@ -1,5 +1,5 @@
-#ifndef MICROS_USER_POSIX_EXT_UTILS_XU_CORE_H
-#define MICROS_USER_POSIX_EXT_UTILS_XU_CORE_H
+#ifndef USER_POSIX_EXT_UTILS_XU_CORE_H
+#define USER_POSIX_EXT_UTILS_XU_CORE_H
 
 #include <stdbool.h>
 #include <stddef.h>

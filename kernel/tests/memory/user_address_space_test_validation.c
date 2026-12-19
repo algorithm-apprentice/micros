@@ -4,19 +4,19 @@
 #include "arch/riscv64/platform.h"
 #include "micros/sv39.h"
 
-bool micros_user_address_space_test_root_matches_kernel(
-    const struct micros_user_address_space_test_context *context,
+bool user_address_space_test_root_matches_kernel(
+    const struct user_address_space_test_context *context,
     struct micros_process_handle process,
     uint64_t *process_root
 )
 {
-    const struct micros_user_address_space_test_page_table *kernel_root;
-    const struct micros_user_address_space_test_page_table *root;
+    const struct user_address_space_test_page_table *kernel_root;
+    const struct user_address_space_test_page_table *root;
     uint64_t root_address;
     size_t index;
 
     if (context == NULL || context->kernel_report == NULL
-        || !micros_user_address_space_test_resolve_process_root(
+        || !user_address_space_test_resolve_process_root(
             context->objects,
             process,
             &root_address
@@ -25,10 +25,10 @@ bool micros_user_address_space_test_root_matches_kernel(
             == context->kernel_report->root_physical_address) {
         return false;
     }
-    kernel_root = micros_user_address_space_test_table_at(
+    kernel_root = user_address_space_test_table_at(
         context->kernel_report->root_physical_address
     );
-    root = micros_user_address_space_test_table_at(root_address);
+    root = user_address_space_test_table_at(root_address);
     for (index = 0; index < SV39_TABLE_ENTRY_COUNT; ++index) {
         if (root->entries[index] != kernel_root->entries[index]) {
             return false;
@@ -40,17 +40,17 @@ bool micros_user_address_space_test_root_matches_kernel(
     return true;
 }
 
-bool micros_user_address_space_test_validate_kernel_roots(
-    struct micros_user_address_space_test_context *context
+bool user_address_space_test_validate_kernel_roots(
+    struct user_address_space_test_context *context
 )
 {
     if (context == NULL
-        || !micros_user_address_space_test_root_matches_kernel(
+        || !user_address_space_test_root_matches_kernel(
             context,
             context->process_one,
             &context->process_one_root
         )
-        || !micros_user_address_space_test_root_matches_kernel(
+        || !user_address_space_test_root_matches_kernel(
             context,
             context->process_two,
             &context->process_two_root
@@ -59,13 +59,13 @@ bool micros_user_address_space_test_validate_kernel_roots(
         return false;
     }
     return (
-        micros_user_address_space_test_frame_has_exact_owner(
+        user_address_space_test_frame_has_exact_owner(
             context->ledger,
             context->process_one_root,
             FRAME_OWNER_PROCESS_PAGE_TABLE,
             context->process_one
         )
-        && micros_user_address_space_test_frame_has_exact_owner(
+        && user_address_space_test_frame_has_exact_owner(
             context->ledger,
             context->process_two_root,
             FRAME_OWNER_PROCESS_PAGE_TABLE,
@@ -81,25 +81,25 @@ static void write_selected_field(const char *name, uint64_t value)
 }
 
 static bool poisoned_table_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     bool poison_root
 )
 {
     struct micros_process *process =
         &context->objects->processes[context->process_one.slot];
-    struct micros_user_address_space_test_page_table *root =
-        micros_user_address_space_test_table_at(context->process_one_root);
-    const size_t root_index = micros_user_address_space_test_root_index(
-        MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS
+    struct user_address_space_test_page_table *root =
+        user_address_space_test_table_at(context->process_one_root);
+    const size_t root_index = user_address_space_test_root_index(
+        USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS
     );
     uint64_t saved_entry = root->entries[root_index];
     uint64_t physical_address = UINT64_C(0xfeedfacefeedface);
     uint32_t permissions = UINT32_MAX;
-    uint64_t before_satp = micros_user_address_space_test_read_satp();
+    uint64_t before_satp = user_address_space_test_read_satp();
     uint64_t after_satp;
     uint64_t poison_entry;
-    enum micros_user_address_space_error lookup;
-    enum micros_user_address_space_error activation;
+    enum user_address_space_error lookup;
+    enum user_address_space_error activation;
     bool poison_unchanged;
     bool state_unchanged;
     bool outputs_unchanged;
@@ -107,8 +107,8 @@ static bool poisoned_table_is_rejected(
     if (before_satp != (RISCV_SATP_MODE_SV39
             | (context->kernel_report->root_physical_address >> 12))
         || sv39_make_table_pte(UINT64_C(0x1000), &poison_entry) != SV39_OK
-        || !micros_user_address_space_test_snapshot_runtime(
-            context, context->process_one, MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS
+        || !user_address_space_test_snapshot_runtime(
+            context, context->process_one, USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS
         )) {
         return false;
     }
@@ -117,18 +117,18 @@ static bool poisoned_table_is_rejected(
     } else {
         root->entries[root_index] = poison_entry;
     }
-    lookup = micros_user_address_space_lookup(
-        context->process_one, MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
+    lookup = user_address_space_lookup(
+        context->process_one, USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
         &physical_address, &permissions
     );
-    activation = micros_user_address_space_activate(context->process_one);
-    after_satp = micros_user_address_space_test_read_satp();
+    activation = user_address_space_activate(context->process_one);
+    after_satp = user_address_space_test_read_satp();
     poison_unchanged = poison_root
         ? process->address_space_root == UINT64_C(0x1000)
         : root->entries[root_index] == poison_entry;
     process->address_space_root = context->process_one_root;
     root->entries[root_index] = saved_entry;
-    state_unchanged = micros_user_address_space_test_snapshot_matches(context);
+    state_unchanged = user_address_space_test_snapshot_matches(context);
     outputs_unchanged = physical_address == UINT64_C(0xfeedfacefeedface)
         && permissions == UINT32_MAX;
     uart_write("MEM04_TABLE version=1");
@@ -142,48 +142,48 @@ static bool poisoned_table_is_rejected(
     write_selected_field(" outputs_unchanged=", outputs_unchanged);
     uart_write("\n");
     uart_flush();
-    return lookup == MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
-        && activation == MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+    return lookup == USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+        && activation == USER_ADDRESS_SPACE_ERROR_OWNERSHIP
         && before_satp == after_satp
         && poison_unchanged && state_unchanged && outputs_unchanged;
 }
 
 static bool corrupted_tree_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t virtual_address,
-    enum micros_user_address_space_error expected_error,
+    enum user_address_space_error expected_error,
     uint32_t case_id
 )
 {
-    uint64_t before_satp = micros_user_address_space_test_read_satp();
+    uint64_t before_satp = user_address_space_test_read_satp();
     uint64_t after_satp;
     uint64_t restored_satp;
     uint64_t process_satp = RISCV_SATP_MODE_SV39 | (context->process_one_root >> 12);
-    enum micros_user_address_space_error diagnostic;
-    enum micros_user_address_space_error activation;
-    enum micros_user_address_space_error destroy;
+    enum user_address_space_error diagnostic;
+    enum user_address_space_error activation;
+    enum user_address_space_error destroy;
     bool state_unchanged;
 
     if (before_satp != (RISCV_SATP_MODE_SV39
             | (context->kernel_report->root_physical_address >> 12))
-        || !micros_user_address_space_test_snapshot_runtime(
+        || !user_address_space_test_snapshot_runtime(
             context, context->process_one, virtual_address
         )) {
         return false;
     }
-    diagnostic = micros_user_address_space_validate(context->process_one);
-    state_unchanged = micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == before_satp;
-    activation = micros_user_address_space_activate(context->process_one);
-    after_satp = micros_user_address_space_test_read_satp();
-    state_unchanged = micros_user_address_space_test_snapshot_matches(context) && state_unchanged;
-    if (micros_user_address_space_activate_kernel() != MICROS_USER_ADDRESS_SPACE_OK) {
+    diagnostic = user_address_space_validate(context->process_one);
+    state_unchanged = user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == before_satp;
+    activation = user_address_space_activate(context->process_one);
+    after_satp = user_address_space_test_read_satp();
+    state_unchanged = user_address_space_test_snapshot_matches(context) && state_unchanged;
+    if (user_address_space_activate_kernel() != USER_ADDRESS_SPACE_OK) {
         return false;
     }
-    restored_satp = micros_user_address_space_test_read_satp();
-    destroy = micros_user_address_space_destroy(context->process_one);
-    state_unchanged = micros_user_address_space_test_snapshot_matches(context)
-        && micros_user_address_space_test_read_satp() == restored_satp && state_unchanged;
+    restored_satp = user_address_space_test_read_satp();
+    destroy = user_address_space_destroy(context->process_one);
+    state_unchanged = user_address_space_test_snapshot_matches(context)
+        && user_address_space_test_read_satp() == restored_satp && state_unchanged;
     uart_write("MEM04_ACTIVATION version=2");
     write_selected_field(" case=", case_id);
     write_selected_field(" diagnostic=", diagnostic);
@@ -197,12 +197,12 @@ static bool corrupted_tree_is_rejected(
     uart_write("\n");
     uart_flush();
     return diagnostic == expected_error && destroy == expected_error
-        && activation == MICROS_USER_ADDRESS_SPACE_OK && after_satp == process_satp
+        && activation == USER_ADDRESS_SPACE_OK && after_satp == process_satp
         && restored_satp == before_satp && state_unchanged;
 }
 
 static bool foreign_owner_leaf_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t *leaf,
     uint64_t original_pte,
     uint32_t permissions
@@ -222,8 +222,8 @@ static bool foreign_owner_leaf_is_rejected(
     *leaf = corrupted_pte;
     rejected = corrupted_tree_is_rejected(
         context,
-        MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
-        MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+        USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
+        USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
         0
     );
     if (rejected) {
@@ -233,7 +233,7 @@ static bool foreign_owner_leaf_is_rejected(
 }
 
 static bool page_table_leaf_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t *leaf,
     uint64_t original_pte,
     uint32_t permissions
@@ -253,8 +253,8 @@ static bool page_table_leaf_is_rejected(
     *leaf = corrupted_pte;
     rejected = corrupted_tree_is_rejected(
         context,
-        MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
-        MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+        USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
+        USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
         1
     );
     if (rejected) {
@@ -264,7 +264,7 @@ static bool page_table_leaf_is_rejected(
 }
 
 static bool malformed_leaf_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t *leaf,
     uint64_t original_pte
 )
@@ -274,8 +274,8 @@ static bool malformed_leaf_is_rejected(
     *leaf = (UINT64_C(1) << 63) | UINT64_C(1);
     rejected = corrupted_tree_is_rejected(
         context,
-        MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
-        MICROS_USER_ADDRESS_SPACE_ERROR_PTE,
+        USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
+        USER_ADDRESS_SPACE_ERROR_PTE,
         2
     );
     if (rejected) {
@@ -285,7 +285,7 @@ static bool malformed_leaf_is_rejected(
 }
 
 static bool alias_leaf_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t original_pte
 )
 {
@@ -293,10 +293,10 @@ static bool alias_leaf_is_rejected(
     uint64_t original_alias_pte;
     bool rejected;
 
-    if (!micros_user_address_space_test_resolve_leaf_entry(
+    if (!user_address_space_test_resolve_leaf_entry(
             context->objects,
             context->process_one,
-            MICROS_USER_ADDRESS_SPACE_TEST_ALIAS_VIRTUAL_ADDRESS,
+            USER_ADDRESS_SPACE_TEST_ALIAS_VIRTUAL_ADDRESS,
             &alias_leaf
         )) {
         return false;
@@ -305,8 +305,8 @@ static bool alias_leaf_is_rejected(
     *alias_leaf = original_pte;
     rejected = corrupted_tree_is_rejected(
         context,
-        MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
-        MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+        USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
+        USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
         3
     );
     if (rejected) {
@@ -316,7 +316,7 @@ static bool alias_leaf_is_rejected(
 }
 
 static bool unreachable_owned_frame_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     uint64_t *leaf,
     uint64_t original_pte
 )
@@ -326,8 +326,8 @@ static bool unreachable_owned_frame_is_rejected(
     *leaf = 0;
     rejected = corrupted_tree_is_rejected(
         context,
-        MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
-        MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
+        USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
+        USER_ADDRESS_SPACE_ERROR_OWNERSHIP,
         4
     );
     if (rejected) {
@@ -365,91 +365,91 @@ struct release_observation {
 };
 
 static bool create_isolated_release_case(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     struct isolated_release_case *test
 )
 {
     test->free_before = context->ledger->allocator->free_frame_count;
     test->owned_before = context->ledger->owned_frame_count;
-    if (micros_process_create(context->objects, &test->process) != KERNEL_OBJECT_OK
-        || micros_user_address_space_create(test->process) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+    if (process_create(context->objects, &test->process) != KERNEL_OBJECT_OK
+        || user_address_space_create(test->process) != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             test->process, MICROS_USER_VIRTUAL_BASE,
             SV39_PERMISSION_READ | SV39_PERMISSION_WRITE, &test->frame
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || !micros_user_address_space_test_resolve_process_root(context->objects, test->process, &test->root)
-        || !micros_user_address_space_test_resolve_leaf_entry(
+        ) != USER_ADDRESS_SPACE_OK
+        || !user_address_space_test_resolve_process_root(context->objects, test->process, &test->root)
+        || !user_address_space_test_resolve_leaf_entry(
             context->objects, test->process, MICROS_USER_VIRTUAL_BASE, &test->leaf
         )
-        || !micros_user_address_space_test_resolve_leaf_entry(
+        || !user_address_space_test_resolve_leaf_entry(
             context->objects, test->process, MICROS_USER_VIRTUAL_BASE + SV39_PAGE_SIZE, &test->alias
         )
         || *test->alias != 0) {
         return false;
     }
     test->original_pte = *test->leaf;
-    micros_user_address_space_test_fill_page(test->frame, UINT64_C(0x5a5a5a5a5a5a5a5a));
+    user_address_space_test_fill_page(test->frame, UINT64_C(0x5a5a5a5a5a5a5a5a));
     return true;
 }
 
 static bool cleanup_isolated_release_case(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     const struct isolated_release_case *test
 )
 {
     const struct micros_process *resolved;
 
-    return micros_user_address_space_destroy(test->process) == MICROS_USER_ADDRESS_SPACE_OK
+    return user_address_space_destroy(test->process) == USER_ADDRESS_SPACE_OK
         && frame_ownership_runtime_release_process(context->objects, test->process) == KERNEL_OBJECT_OK
-        && micros_process_resolve(context->objects, test->process, &resolved) == KERNEL_OBJECT_ERROR_STALE
+        && process_resolve(context->objects, test->process, &resolved) == KERNEL_OBJECT_ERROR_STALE
         && context->ledger->allocator->free_frame_count == test->free_before
         && context->ledger->owned_frame_count == test->owned_before
         && frame_ownership_runtime_validate(context->objects) == FRAME_OWNERSHIP_OK;
 }
 
 static bool isolated_table_is_rejected(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     bool poison_root
 )
 {
     struct isolated_release_case test;
-    struct micros_user_address_space_test_page_table *root;
+    struct user_address_space_test_page_table *root;
     uint64_t saved_entry;
     uint64_t poison_entry;
     uint64_t output = UINT64_C(0xfeedfacefeedface);
     uint64_t before_satp;
     uint64_t after_satp;
-    enum micros_user_address_space_error release;
-    enum micros_user_address_space_error destroy;
+    enum user_address_space_error release;
+    enum user_address_space_error destroy;
     bool poison_unchanged;
     bool state_unchanged;
     bool cleanup_complete;
 
     if (!create_isolated_release_case(context, &test)
         || sv39_make_table_pte(UINT64_C(0x1000), &poison_entry) != SV39_OK
-        || !micros_user_address_space_test_snapshot_runtime(context, test.process, MICROS_USER_VIRTUAL_BASE)) {
+        || !user_address_space_test_snapshot_runtime(context, test.process, MICROS_USER_VIRTUAL_BASE)) {
         return false;
     }
-    const size_t root_index = micros_user_address_space_test_root_index(
+    const size_t root_index = user_address_space_test_root_index(
         MICROS_USER_VIRTUAL_BASE
     );
-    root = micros_user_address_space_test_table_at(test.root);
+    root = user_address_space_test_table_at(test.root);
     saved_entry = root->entries[root_index];
-    before_satp = micros_user_address_space_test_read_satp();
+    before_satp = user_address_space_test_read_satp();
     if (poison_root) {
         context->objects->processes[test.process.slot].address_space_root = UINT64_C(0x1000);
     } else {
         root->entries[root_index] = poison_entry;
     }
-    release = micros_user_address_space_release_page(test.process, MICROS_USER_VIRTUAL_BASE, &output);
-    destroy = micros_user_address_space_destroy(test.process);
-    after_satp = micros_user_address_space_test_read_satp();
+    release = user_address_space_release_page(test.process, MICROS_USER_VIRTUAL_BASE, &output);
+    destroy = user_address_space_destroy(test.process);
+    after_satp = user_address_space_test_read_satp();
     poison_unchanged = poison_root
         ? context->objects->processes[test.process.slot].address_space_root == UINT64_C(0x1000)
         : root->entries[root_index] == poison_entry;
     context->objects->processes[test.process.slot].address_space_root = test.root;
     root->entries[root_index] = saved_entry;
-    state_unchanged = micros_user_address_space_test_snapshot_matches(context);
+    state_unchanged = user_address_space_test_snapshot_matches(context);
     cleanup_complete = cleanup_isolated_release_case(context, &test);
     uart_write("MEM05_TABLE version=1");
     write_selected_field(" case=", poison_root ? 0 : 1);
@@ -463,14 +463,14 @@ static bool isolated_table_is_rejected(
     write_selected_field(" cleanup_complete=", cleanup_complete);
     uart_write("\n");
     uart_flush();
-    return release == MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
-        && destroy == MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+    return release == USER_ADDRESS_SPACE_ERROR_OWNERSHIP
+        && destroy == USER_ADDRESS_SPACE_ERROR_OWNERSHIP
         && before_satp == after_satp && poison_unchanged && state_unchanged
         && output == UINT64_C(0xfeedfacefeedface) && cleanup_complete;
 }
 
 static bool inject_isolated_release_corruption(
-    const struct micros_user_address_space_test_context *context,
+    const struct user_address_space_test_context *context,
     struct isolated_release_case *test,
     unsigned int case_id
 )
@@ -519,7 +519,7 @@ static bool released_frame_index(
 }
 
 static bool expect_isolated_release_delta(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     const struct isolated_release_case *test
 )
 {
@@ -553,14 +553,14 @@ static bool expect_isolated_release_delta(
 }
 
 static bool isolated_tables_match(
-    const struct micros_user_address_space_test_context *context
+    const struct user_address_space_test_context *context
 )
 {
     size_t index;
 
     for (index = 0; index < context->tree_snapshot_count; ++index) {
-        if (!micros_user_address_space_test_bytes_equal(
-            micros_user_address_space_test_table_at(context->tree_snapshot_addresses[index]),
+        if (!user_address_space_test_bytes_equal(
+            user_address_space_test_table_at(context->tree_snapshot_addresses[index]),
             &context->tree_snapshots[index], sizeof(context->tree_snapshots[index])
         )) {
             return false;
@@ -570,13 +570,13 @@ static bool isolated_tables_match(
 }
 
 static bool isolated_user_data_matches(
-    const struct micros_user_address_space_test_context *context
+    const struct user_address_space_test_context *context
 )
 {
     size_t index;
 
     for (index = 0; index < context->user_snapshot_count; ++index) {
-        if (!micros_user_address_space_test_bytes_equal(
+        if (!user_address_space_test_bytes_equal(
             micros_phys_to_virt_const(context->user_snapshot_addresses[index]),
             context->user_frame_snapshots[index], SV39_PAGE_SIZE
         )) {
@@ -587,18 +587,18 @@ static bool isolated_user_data_matches(
 }
 
 static bool isolated_metadata_matches(
-    const struct micros_user_address_space_test_context *context
+    const struct user_address_space_test_context *context
 )
 {
     size_t common_size = offsetof(struct micros_frame_ownership, handoff_targets)
         + sizeof(context->ledger->handoff_targets);
 
     /* Native MEM05 models check exact index deltas; the target checks its complete validity. */
-    return micros_user_address_space_test_bytes_equal(&context->ownership_snapshot, context->ledger, common_size)
-        && micros_user_address_space_test_bytes_equal(
+    return user_address_space_test_bytes_equal(&context->ownership_snapshot, context->ledger, common_size)
+        && user_address_space_test_bytes_equal(
             &context->allocator_snapshot, context->ledger->allocator, sizeof(context->allocator_snapshot)
         )
-        && micros_user_address_space_test_bytes_equal(
+        && user_address_space_test_bytes_equal(
             &context->objects_snapshot, context->objects, sizeof(context->objects_snapshot)
         )
         && frame_ownership_validate(context->ledger) == FRAME_OWNERSHIP_OK;
@@ -632,43 +632,43 @@ static void write_release_observation(
 }
 
 static bool isolated_release_is_scoped(
-    struct micros_user_address_space_test_context *context,
+    struct user_address_space_test_context *context,
     unsigned int case_id
 )
 {
     struct isolated_release_case test;
     struct release_observation observation;
     struct frame_owner owner;
-    enum micros_user_address_space_error expected =
-        case_id == 2 ? MICROS_USER_ADDRESS_SPACE_ERROR_PTE
-        : case_id == 3 ? MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
-        : case_id == 4 ? MICROS_USER_ADDRESS_SPACE_OK
-        : MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
+    enum user_address_space_error expected =
+        case_id == 2 ? USER_ADDRESS_SPACE_ERROR_PTE
+        : case_id == 3 ? USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
+        : case_id == 4 ? USER_ADDRESS_SPACE_OK
+        : USER_ADDRESS_SPACE_ERROR_OWNERSHIP;
 
     if (!create_isolated_release_case(context, &test)
         || !inject_isolated_release_corruption(context, &test, case_id)
-        || !micros_user_address_space_test_snapshot_runtime(context, test.process, MICROS_USER_VIRTUAL_BASE)
+        || !user_address_space_test_snapshot_runtime(context, test.process, MICROS_USER_VIRTUAL_BASE)
         || frame_ownership_lookup(context->ledger, test.frame, &owner) != FRAME_OWNERSHIP_OK) {
         return false;
     }
     observation.owner_before = owner.kind;
-    observation.before_satp = micros_user_address_space_test_read_satp();
+    observation.before_satp = user_address_space_test_read_satp();
     observation.selected_before = *test.leaf;
     observation.output = UINT64_C(0xfeedfacefeedface);
-    observation.diagnostic = micros_user_address_space_validate(test.process);
-    if (!micros_user_address_space_test_snapshot_matches(context)) {
+    observation.diagnostic = user_address_space_validate(test.process);
+    if (!user_address_space_test_snapshot_matches(context)) {
         return false;
     }
-    observation.release = micros_user_address_space_release_page(test.process, MICROS_USER_VIRTUAL_BASE, &observation.output);
-    observation.after_satp = micros_user_address_space_test_read_satp();
+    observation.release = user_address_space_release_page(test.process, MICROS_USER_VIRTUAL_BASE, &observation.output);
+    observation.after_satp = user_address_space_test_read_satp();
     observation.selected_after = *test.leaf;
-    observation.state_unchanged = micros_user_address_space_test_snapshot_matches(context);
+    observation.state_unchanged = user_address_space_test_snapshot_matches(context);
     if (frame_ownership_lookup(context->ledger, test.frame, &owner) != FRAME_OWNERSHIP_OK) {
         return false;
     }
     observation.owner_after = owner.kind;
     observation.data_unchanged = isolated_user_data_matches(context);
-    if (observation.release == MICROS_USER_ADDRESS_SPACE_OK) {
+    if (observation.release == USER_ADDRESS_SPACE_OK) {
         observation.effect_matches = case_id == 4
             && expect_isolated_release_delta(context, &test)
             && isolated_metadata_matches(context) && isolated_tables_match(context)
@@ -687,14 +687,14 @@ static bool isolated_release_is_scoped(
     }
     observation.cleanup_complete = cleanup_isolated_release_case(context, &test);
     write_release_observation(case_id, test.frame, &observation);
-    return observation.diagnostic == (case_id == 2 ? MICROS_USER_ADDRESS_SPACE_ERROR_PTE : MICROS_USER_ADDRESS_SPACE_ERROR_OWNERSHIP)
+    return observation.diagnostic == (case_id == 2 ? USER_ADDRESS_SPACE_ERROR_PTE : USER_ADDRESS_SPACE_ERROR_OWNERSHIP)
         && observation.release == expected && observation.before_satp == observation.after_satp
         && observation.effect_matches && observation.unrelated_unchanged
         && observation.data_unchanged && observation.cleanup_complete;
 }
 
 static bool isolated_release_cases_pass(
-    struct micros_user_address_space_test_context *context
+    struct user_address_space_test_context *context
 )
 {
     unsigned int case_id;
@@ -710,8 +710,8 @@ static bool isolated_release_cases_pass(
     return true;
 }
 
-bool micros_user_address_space_test_reject_corruption(
-    struct micros_user_address_space_test_context *context
+bool user_address_space_test_reject_corruption(
+    struct user_address_space_test_context *context
 )
 {
     const uint32_t permissions
@@ -720,10 +720,10 @@ bool micros_user_address_space_test_reject_corruption(
     uint64_t original_pte;
 
     if (context == NULL
-        || !micros_user_address_space_test_resolve_leaf_entry(
+        || !user_address_space_test_resolve_leaf_entry(
             context->objects,
             context->process_one,
-            MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
+            USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
             &leaf
         )) {
         return false;
@@ -746,10 +746,10 @@ bool micros_user_address_space_test_reject_corruption(
         )
         && malformed_leaf_is_rejected(context, leaf, original_pte)
         && alias_leaf_is_rejected(context, original_pte)
-        && micros_user_address_space_test_resolve_leaf_entry(
+        && user_address_space_test_resolve_leaf_entry(
             context->objects,
             context->process_one,
-            MICROS_USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
+            USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS,
             &leaf
         )
         && unreachable_owned_frame_is_rejected(

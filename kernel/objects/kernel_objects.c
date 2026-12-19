@@ -50,15 +50,15 @@ static void clear_bytes(void *storage, size_t size)
 bool kernel_object_process_handle_is_valid(struct micros_process_handle handle)
 {
     return (
-        handle.slot < MICROS_PROCESS_CAPACITY
+        handle.slot < PROCESS_CAPACITY
         && handle.generation != 0U
-        && handle.generation <= MICROS_PROCESS_GENERATION_MAX
+        && handle.generation <= PROCESS_GENERATION_MAX
     );
 }
 
 bool kernel_object_thread_handle_is_valid(struct micros_thread_handle handle)
 {
-    return handle.slot < MICROS_THREAD_CAPACITY && handle.generation != 0U;
+    return handle.slot < THREAD_CAPACITY && handle.generation != 0U;
 }
 
 bool kernel_object_hart_handle_is_valid(struct micros_hart_handle handle)
@@ -84,8 +84,8 @@ bool kernel_object_process_thread_index_is_valid(
 
     if (
         objects->max_threads_per_process == 0U
-        || objects->max_threads_per_process > MICROS_THREAD_CAPACITY
-        || objects->live_thread_count > MICROS_THREAD_CAPACITY
+        || objects->max_threads_per_process > THREAD_CAPACITY
+        || objects->live_thread_count > THREAD_CAPACITY
         || process->live_thread_count > objects->max_threads_per_process
         || process->live_thread_count > objects->live_thread_count
     ) {
@@ -185,7 +185,7 @@ enum kernel_object_error kernel_object_resolve_hart_mutable(
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_process_next_generation(
+enum kernel_object_error process_next_generation(
     uint16_t slot,
     uint32_t current_generation,
     uint32_t *next_generation
@@ -196,24 +196,24 @@ enum kernel_object_error micros_process_next_generation(
 
     if (
         next_generation == NULL
-        || slot >= (UINT16_C(1) << MICROS_PROCESS_SLOT_BITS)
-        || current_generation > MICROS_PROCESS_GENERATION_MAX
+        || slot >= (UINT16_C(1) << PROCESS_SLOT_BITS)
+        || current_generation > PROCESS_GENERATION_MAX
     ) {
         return KERNEL_OBJECT_ERROR_ARGUMENT;
     }
-    if (current_generation == MICROS_PROCESS_GENERATION_MAX) {
+    if (current_generation == PROCESS_GENERATION_MAX) {
         return KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
     }
     candidate = current_generation + 1U;
-    endpoint = (candidate << MICROS_PROCESS_SLOT_BITS) | slot;
-    if (endpoint == MICROS_PROCESS_ENDPOINT_NONE || endpoint == MICROS_PROCESS_ENDPOINT_ANY) {
+    endpoint = (candidate << PROCESS_SLOT_BITS) | slot;
+    if (endpoint == PROCESS_ENDPOINT_NONE || endpoint == PROCESS_ENDPOINT_ANY) {
         return KERNEL_OBJECT_ERROR_GENERATION_EXHAUSTED;
     }
     *next_generation = candidate;
     return KERNEL_OBJECT_OK;
 }
 
-enum kernel_object_error micros_thread_next_generation(
+enum kernel_object_error thread_next_generation(
     uint32_t current_generation,
     uint32_t *next_generation
 )
@@ -277,23 +277,23 @@ void kernel_object_clear_thread_scheduler_metadata(struct micros_thread *thread)
     clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
 }
 
-bool micros_thread_ipc_state_is_clear(const struct micros_thread *thread)
+bool thread_ipc_state_is_clear(const struct micros_thread *thread)
 {
     if (thread == NULL) {
         return false;
     }
     return (
-        thread->ipc_queue_kind == MICROS_IPC_QUEUE_NONE
+        thread->ipc_queue_kind == IPC_QUEUE_NONE
         && thread->ipc_next.slot == 0U
         && thread->ipc_next.generation == 0U
         && thread->ipc_send_destination == 0U
         && thread->ipc_receive_source == 0U
         && thread->ipc_receive_buffer == 0U
         && !thread->ipc_delivery_pending
-        && thread->ipc_staged_result == MICROS_IPC_OK
+        && thread->ipc_staged_result == IPC_OK
         && thread->ipc_reply_token == 0U
         && thread->ipc_reply_callee == 0U
-        && thread->ipc_reply_phase == MICROS_IPC_REPLY_PHASE_NONE
+        && thread->ipc_reply_phase == IPC_REPLY_PHASE_NONE
         && thread->ipc_call_type == 0U
         && thread->ipc_request_receiver.slot == 0U
         && thread->ipc_request_receiver.generation == 0U
@@ -312,7 +312,7 @@ bool kernel_object_thread_resources_are_clear(const struct micros_thread *thread
         && thread->kernel_stack_top == 0U
         && kernel_object_user_context_is_zero(&thread->user_context)
         && thread_scheduler_metadata_is_zero(thread)
-        && micros_thread_ipc_state_is_clear(thread)
+        && thread_ipc_state_is_clear(thread)
         && !thread->signal_frame_pending
         && thread->syscall_trace_flags == 0U
         && bytes_are_zero(&thread->signal_delivery, sizeof(thread->signal_delivery))
@@ -321,7 +321,7 @@ bool kernel_object_thread_resources_are_clear(const struct micros_thread *thread
 
 void kernel_object_clear_thread_ipc_state(struct micros_thread *thread)
 {
-    thread->ipc_queue_kind = MICROS_IPC_QUEUE_NONE;
+    thread->ipc_queue_kind = IPC_QUEUE_NONE;
     thread->ipc_next = (struct micros_thread_handle){0U, 0U};
     clear_bytes(&thread->ipc_outbound_message, sizeof(thread->ipc_outbound_message));
     thread->ipc_send_destination = 0U;
@@ -329,10 +329,10 @@ void kernel_object_clear_thread_ipc_state(struct micros_thread *thread)
     thread->ipc_receive_buffer = 0U;
     thread->ipc_delivery_pending = false;
     clear_bytes(&thread->ipc_inbound_message, sizeof(thread->ipc_inbound_message));
-    thread->ipc_staged_result = MICROS_IPC_OK;
+    thread->ipc_staged_result = IPC_OK;
     thread->ipc_reply_token = 0U;
     thread->ipc_reply_callee = 0U;
-    thread->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_NONE;
+    thread->ipc_reply_phase = IPC_REPLY_PHASE_NONE;
     thread->ipc_call_type = 0U;
     thread->ipc_request_receiver = (struct micros_thread_handle){0U, 0U};
 }
@@ -450,7 +450,7 @@ enum kernel_object_error kernel_objects_initialize(
     }
     if (
         max_threads_per_process == 0U
-        || max_threads_per_process > MICROS_THREAD_CAPACITY
+        || max_threads_per_process > THREAD_CAPACITY
         || max_harts == 0U
         || max_harts > HART_CAPACITY
     ) {
@@ -465,8 +465,8 @@ enum kernel_object_error kernel_objects_initialize(
     objects->initialization_magic = KERNEL_OBJECTS_MAGIC;
     objects->max_threads_per_process = max_threads_per_process;
     objects->max_harts = max_harts;
-    for (size_t i = 0U; i < MICROS_PROCESS_CAPACITY; ++i) {
-        objects->processes[i].primary_endpoint = MICROS_PROCESS_ENDPOINT_NONE;
+    for (size_t i = 0U; i < PROCESS_CAPACITY; ++i) {
+        objects->processes[i].primary_endpoint = PROCESS_ENDPOINT_NONE;
     }
     return KERNEL_OBJECT_OK;
 }

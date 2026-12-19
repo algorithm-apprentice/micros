@@ -100,10 +100,10 @@ static enum mfs_result copy_component(
 )
 {
     const uint8_t *payload = request->message->payload;
-    micros_grant_t grant = mfs_read_u32_le(payload + offset);
+    grant_t grant = mfs_read_u32_le(payload + offset);
     uint32_t length = mfs_read_u32_le(payload + offset + 4);
 
-    if (grant == MICROS_GRANT_NONE || length == 0 || length > sizeof(name->bytes)) {
+    if (grant == GRANT_NONE || length == 0 || length > sizeof(name->bytes)) {
         return MFS_RESULT_MALFORMED;
     }
     if (!request->backend->copy_from_caller(request->backend->context, request->message->source,
@@ -303,9 +303,9 @@ enum mfs_result mfs_initialize_directory(struct mfs_request *request, uint32_t i
 
 static enum mfs_result copy_symlink_target(struct mfs_request *request, uint32_t length)
 {
-    micros_grant_t grant = mfs_read_u32_le(request->message->payload + 24);
+    grant_t grant = mfs_read_u32_le(request->message->payload + 24);
 
-    if (grant == MICROS_GRANT_NONE || length == 0 || length > MICROS_MFS_SYMLINK_MAX) {
+    if (grant == GRANT_NONE || length == 0 || length > MICROS_MFS_SYMLINK_MAX) {
         return MFS_RESULT_MALFORMED;
     }
     if (!request->backend->copy_from_caller(request->backend->context, request->message->source,
@@ -714,7 +714,7 @@ enum mfs_result mfs_getdents(struct mfs_request *request)
     const uint8_t *payload = request->message->payload;
     uint32_t flags = mfs_read_u32_le(payload + 4);
     uint32_t cursor = mfs_read_u32_le(payload + 16);
-    micros_grant_t grant = mfs_read_u32_le(payload + 20);
+    grant_t grant = mfs_read_u32_le(payload + 20);
     uint32_t capacity = mfs_read_u32_le(payload + 24);
     bool ext = (flags & MFS_GETDENTS_FLAG_EXT) != 0;
     size_t rec_size = ext ? MFS_DIRENT_EXT_SIZE : MFS_DIRENT_SIZE;
@@ -724,7 +724,7 @@ enum mfs_result mfs_getdents(struct mfs_request *request)
     enum mfs_result result;
 
     if ((flags & ~MFS_GETDENTS_FLAG_EXT) != 0 || !mfs_bytes_are_zero(payload + 28, 20)
-        || grant == MICROS_GRANT_NONE || capacity < rec_size
+        || grant == GRANT_NONE || capacity < rec_size
         || capacity > MFS_TRANSFER_MAX) {
         return MFS_RESULT_MALFORMED;
     }

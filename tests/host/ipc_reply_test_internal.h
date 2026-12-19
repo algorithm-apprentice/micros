@@ -25,7 +25,7 @@ struct ipc_reply_test_context {
     struct micros_thread_handle primary_threads[REPLY_PROCESS_COUNT];
     struct micros_thread_handle client_extra_thread;
     struct micros_thread_handle server_extra_thread;
-    micros_endpoint_t endpoints[REPLY_PROCESS_COUNT];
+    endpoint_t endpoints[REPLY_PROCESS_COUNT];
     struct micros_hart_handle hart;
 };
 
@@ -60,30 +60,30 @@ struct ipc_reply_test_context {
     } while (false)
 
 struct ipc_reply_test_context *ipc_reply_test_context_get(void);
-bool micros_ipc_reply_test_run(void);
+bool ipc_reply_test_run(void);
 bool ipc_reply_test_thread_handle_is_zero(struct micros_thread_handle handle);
-struct micros_ipc_message ipc_reply_test_message_pattern(
+struct ipc_message ipc_reply_test_message_pattern(
     uint32_t source,
     uint32_t type,
     uint64_t reply_token,
     uint8_t payload_seed
 );
-struct micros_ipc_message ipc_reply_test_canonical_reply(
-    const struct micros_ipc_message *message,
-    micros_endpoint_t source
+struct ipc_message ipc_reply_test_canonical_reply(
+    const struct ipc_message *message,
+    endpoint_t source
 );
 bool ipc_reply_test_setup_reply_fixture(struct ipc_reply_test_context *fixture);
 bool ipc_reply_test_prepare_server_extra_thread(struct ipc_reply_test_context *fixture);
 bool ipc_reply_test_clear_staged_request(
     struct ipc_reply_test_context *fixture,
     struct micros_thread_handle receiver_handle,
-    struct micros_ipc_message *delivered
+    struct ipc_message *delivered
 );
 bool ipc_reply_test_stage_delivered_call(
     struct ipc_reply_test_context *fixture,
     struct micros_thread_handle caller,
     size_t server_index,
-    struct micros_ipc_message *request,
+    struct ipc_message *request,
     uintptr_t receive_buffer,
     uint64_t *reply_token
 );
@@ -91,7 +91,7 @@ bool ipc_reply_test_prepare_delivered_call(
     struct ipc_reply_test_context *fixture,
     struct micros_thread_handle caller,
     size_t server_index,
-    struct micros_ipc_message *request,
+    struct ipc_message *request,
     uintptr_t receive_buffer,
     uint64_t *reply_token
 );
@@ -105,23 +105,23 @@ bool ipc_reply_test_expect_reply_failure_unchanged(
     enum micros_ipc_error expected,
     struct micros_thread_handle replier,
     uint64_t reply_token,
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 );
 bool ipc_reply_test_expect_reply_receive_failure_unchanged(
     struct ipc_reply_test_context *fixture,
     enum micros_ipc_error expected,
     struct micros_thread_handle replier,
     uint64_t reply_token,
-    const struct micros_ipc_message *reply_message,
-    micros_endpoint_t source,
+    const struct ipc_message *reply_message,
+    endpoint_t source,
     uintptr_t receive_buffer
 );
 bool ipc_reply_test_expect_send_failure_unchanged(
     struct ipc_reply_test_context *fixture,
     enum micros_ipc_error expected,
     struct micros_thread_handle sender,
-    micros_endpoint_t destination,
-    const struct micros_ipc_message *message
+    endpoint_t destination,
+    const struct ipc_message *message
 );
 bool test_reply_requires_request_return(struct ipc_reply_test_context *fixture);
 bool test_staged_call_tokens_are_unique(struct ipc_reply_test_context *fixture);

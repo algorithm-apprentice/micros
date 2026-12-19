@@ -4,9 +4,9 @@
 #include "arch/riscv64/trap_context.h"
 #include "micros/kernel_object_runtime.h"
 
-static struct micros_user_execution_test_context test_context;
+static struct user_execution_test_context test_context;
 
-void micros_user_execution_test_copy_bytes(
+void user_execution_test_copy_bytes(
     void *destination,
     const void *source,
     size_t size
@@ -21,7 +21,7 @@ void micros_user_execution_test_copy_bytes(
     }
 }
 
-bool micros_user_execution_test_bytes_equal(
+bool user_execution_test_bytes_equal(
     const void *left,
     const void *right,
     size_t size
@@ -39,14 +39,14 @@ bool micros_user_execution_test_bytes_equal(
     return true;
 }
 
-struct micros_user_execution_test_context *
-micros_user_execution_test_context(void)
+struct user_execution_test_context *
+user_execution_test_context(void)
 {
     return &test_context;
 }
 
-bool micros_user_execution_test_acquire(
-    struct micros_user_execution_test_context *context
+bool user_execution_test_acquire(
+    struct user_execution_test_context *context
 )
 {
     unsigned char *bytes;
@@ -75,7 +75,7 @@ bool micros_user_execution_test_acquire(
     return true;
 }
 
-void micros_user_execution_test_fill_context_pattern(
+void user_execution_test_fill_context_pattern(
     struct micros_user_context *context,
     uint64_t base
 )
@@ -92,19 +92,19 @@ void micros_user_execution_test_fill_context_pattern(
     ) {
         words[index] = base + index;
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         context,
         words,
         sizeof(*context)
     );
 }
 
-uint64_t micros_user_execution_test_user_address_of(
+uint64_t user_execution_test_user_address_of(
     const unsigned char *payload_symbol
 )
 {
     return (
-        MICROS_USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS
+        USER_EXECUTION_TEST_CODE_VIRTUAL_ADDRESS
         + (
             (uintptr_t)payload_symbol
             - (uintptr_t)micros_user_execution_payload_start
@@ -112,7 +112,7 @@ uint64_t micros_user_execution_test_user_address_of(
     );
 }
 
-uint64_t micros_user_execution_test_read_sstatus(void)
+uint64_t user_execution_test_read_sstatus(void)
 {
     uint64_t status;
 
@@ -120,7 +120,7 @@ uint64_t micros_user_execution_test_read_sstatus(void)
     return status;
 }
 
-void micros_user_execution_test_write_sstatus(uint64_t status)
+void user_execution_test_write_sstatus(uint64_t status)
 {
     __asm__ volatile(
         "csrw sstatus, %0"
@@ -130,7 +130,7 @@ void micros_user_execution_test_write_sstatus(uint64_t status)
     );
 }
 
-uint64_t micros_user_execution_test_read_satp(void)
+uint64_t user_execution_test_read_satp(void)
 {
     uint64_t satp;
 
@@ -138,8 +138,8 @@ uint64_t micros_user_execution_test_read_satp(void)
     return satp;
 }
 
-bool micros_user_execution_test_snapshot_prepare_state(
-    struct micros_user_execution_test_context *context
+bool user_execution_test_snapshot_prepare_state(
+    struct user_execution_test_context *context
 )
 {
     if (
@@ -151,36 +151,36 @@ bool micros_user_execution_test_snapshot_prepare_state(
             <= context->kernel_stack_bottom
         || context->kernel_stack_top
                 - context->kernel_stack_bottom
-            != MICROS_THREAD_KERNEL_STACK_SIZE
+            != THREAD_KERNEL_STACK_SIZE
         || context->second_kernel_stack_top
             <= context->second_kernel_stack_bottom
         || context->second_kernel_stack_top
                 - context->second_kernel_stack_bottom
-            != MICROS_THREAD_KERNEL_STACK_SIZE
+            != THREAD_KERNEL_STACK_SIZE
     ) {
         return false;
     }
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &context->ownership_snapshot,
         context->ledger,
         sizeof(context->ownership_snapshot)
     );
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &context->allocator_snapshot,
         context->ledger->allocator,
         sizeof(context->allocator_snapshot)
     );
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         &context->objects_snapshot,
         context->objects,
         sizeof(context->objects_snapshot)
     );
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         context->kernel_stack_snapshot,
         (const void *)(uintptr_t)context->kernel_stack_bottom,
         sizeof(context->kernel_stack_snapshot)
     );
-    micros_user_execution_test_copy_bytes(
+    user_execution_test_copy_bytes(
         context->second_kernel_stack_snapshot,
         (const void *)(uintptr_t)
             context->second_kernel_stack_bottom,
@@ -189,8 +189,8 @@ bool micros_user_execution_test_snapshot_prepare_state(
     return true;
 }
 
-bool micros_user_execution_test_prepare_state_matches(
-    const struct micros_user_execution_test_context *context
+bool user_execution_test_prepare_state_matches(
+    const struct user_execution_test_context *context
 )
 {
     return (
@@ -198,27 +198,27 @@ bool micros_user_execution_test_prepare_state_matches(
         && context->ledger != NULL
         && context->ledger->allocator != NULL
         && context->objects != NULL
-        && micros_user_execution_test_bytes_equal(
+        && user_execution_test_bytes_equal(
             context->ledger,
             &context->ownership_snapshot,
             sizeof(context->ownership_snapshot)
         )
-        && micros_user_execution_test_bytes_equal(
+        && user_execution_test_bytes_equal(
             context->ledger->allocator,
             &context->allocator_snapshot,
             sizeof(context->allocator_snapshot)
         )
-        && micros_user_execution_test_bytes_equal(
+        && user_execution_test_bytes_equal(
             context->objects,
             &context->objects_snapshot,
             sizeof(context->objects_snapshot)
         )
-        && micros_user_execution_test_bytes_equal(
+        && user_execution_test_bytes_equal(
             (const void *)(uintptr_t)context->kernel_stack_bottom,
             context->kernel_stack_snapshot,
             sizeof(context->kernel_stack_snapshot)
         )
-        && micros_user_execution_test_bytes_equal(
+        && user_execution_test_bytes_equal(
             (const void *)(uintptr_t)
                 context->second_kernel_stack_bottom,
             context->second_kernel_stack_snapshot,
@@ -227,7 +227,7 @@ bool micros_user_execution_test_prepare_state_matches(
     );
 }
 
-void micros_user_execution_test_fill_stack(
+void user_execution_test_fill_stack(
     uint64_t stack_bottom,
     uint64_t value
 )
@@ -237,14 +237,14 @@ void micros_user_execution_test_fill_stack(
 
     for (
         index = 0;
-        index < MICROS_THREAD_KERNEL_STACK_SIZE / sizeof(uint64_t);
+        index < THREAD_KERNEL_STACK_SIZE / sizeof(uint64_t);
         ++index
     ) {
         words[index] = value;
     }
 }
 
-bool micros_user_execution_test_stack_has_value(
+bool user_execution_test_stack_has_value(
     uint64_t stack_bottom,
     uint64_t value
 )
@@ -255,7 +255,7 @@ bool micros_user_execution_test_stack_has_value(
 
     for (
         index = 0;
-        index < MICROS_THREAD_KERNEL_STACK_SIZE / sizeof(uint64_t);
+        index < THREAD_KERNEL_STACK_SIZE / sizeof(uint64_t);
         ++index
     ) {
         if (words[index] != value) {
@@ -265,8 +265,8 @@ bool micros_user_execution_test_stack_has_value(
     return true;
 }
 
-bool micros_user_execution_test_context_has_valid_status(
-    const struct micros_user_execution_test_context *context,
+bool user_execution_test_context_has_valid_status(
+    const struct user_execution_test_context *context,
     const struct micros_user_context *user_context
 )
 {
@@ -275,11 +275,11 @@ bool micros_user_execution_test_context_has_valid_status(
         | RISCV_SSTATUS_SPIE
         | RISCV_SSTATUS_SPP
         | MICROS_RISCV_SSTATUS_SUM
-        | MICROS_USER_EXECUTION_TEST_SSTATUS_UBE
-        | MICROS_USER_EXECUTION_TEST_SSTATUS_VS
-        | MICROS_USER_EXECUTION_TEST_SSTATUS_FS
-        | MICROS_USER_EXECUTION_TEST_SSTATUS_XS
-        | MICROS_USER_EXECUTION_TEST_SSTATUS_MXR;
+        | USER_EXECUTION_TEST_SSTATUS_UBE
+        | USER_EXECUTION_TEST_SSTATUS_VS
+        | USER_EXECUTION_TEST_SSTATUS_FS
+        | USER_EXECUTION_TEST_SSTATUS_XS
+        | USER_EXECUTION_TEST_SSTATUS_MXR;
     uint64_t expected;
 
     if (context == NULL || user_context == NULL) {
@@ -287,13 +287,13 @@ bool micros_user_execution_test_context_has_valid_status(
     }
     expected = (
         context->live_sstatus_before_prepare
-        & ~(control_mask | MICROS_USER_EXECUTION_TEST_SSTATUS_SD)
+        & ~(control_mask | USER_EXECUTION_TEST_SSTATUS_SD)
     ) | RISCV_SSTATUS_SPIE;
     return (
         user_context->sstatus == expected
         && (
             user_context->sstatus
-            & MICROS_USER_EXECUTION_TEST_SSTATUS_UXL_MASK
-        ) == MICROS_USER_EXECUTION_TEST_SSTATUS_UXL_64
+            & USER_EXECUTION_TEST_SSTATUS_UXL_MASK
+        ) == USER_EXECUTION_TEST_SSTATUS_UXL_64
     );
 }

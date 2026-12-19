@@ -20,7 +20,7 @@ static bool probe_directory_record_matches(const uint8_t *record, const char *na
 }
 
 bool probe_enumerate_root(struct vfs_service_probe_context *context,
-                          micros_endpoint_t vfs_endpoint) {
+                          endpoint_t vfs_endpoint) {
     static const char *const names[] = {".", "..", "etc", "tmp"};
     struct probe_vfs_result result;
     uint32_t descriptor;
@@ -60,7 +60,7 @@ struct filesystem_probe_scenario {
 };
 
 static bool probe_read_seeded_motd(struct vfs_service_probe_context *context,
-                                   micros_endpoint_t vfs_endpoint) {
+                                   endpoint_t vfs_endpoint) {
     static const uint8_t motd[] = VFS_TEST_MOTD;
     struct probe_vfs_result result;
 
@@ -75,7 +75,7 @@ static bool probe_read_seeded_motd(struct vfs_service_probe_context *context,
 }
 
 static bool probe_create_note(struct vfs_service_probe_context *context,
-                              micros_endpoint_t vfs_endpoint,
+                              endpoint_t vfs_endpoint,
                               struct filesystem_probe_scenario *scenario) {
     if (!probe_path_call(context, vfs_endpoint, VFS_MESSAGE_MKDIR, "tmp",
                          VFS_TEST_DIRECTORY_PERMISSIONS, &scenario->result) ||
@@ -92,7 +92,7 @@ static bool probe_create_note(struct vfs_service_probe_context *context,
 }
 
 static bool probe_write_and_close_note(struct vfs_service_probe_context *context,
-                                       micros_endpoint_t vfs_endpoint,
+                                       endpoint_t vfs_endpoint,
                                        const struct filesystem_probe_scenario *scenario) {
     static const uint8_t note[] = VFS_TEST_NOTE_DATA;
     struct probe_vfs_result result;
@@ -106,7 +106,7 @@ static bool probe_write_and_close_note(struct vfs_service_probe_context *context
 }
 
 static bool probe_read_note_absolute(struct vfs_service_probe_context *context,
-                                     micros_endpoint_t vfs_endpoint) {
+                                     endpoint_t vfs_endpoint) {
     static const uint8_t note[] = VFS_TEST_NOTE_DATA;
     struct probe_vfs_result result;
 
@@ -118,7 +118,7 @@ static bool probe_read_note_absolute(struct vfs_service_probe_context *context,
 }
 
 static bool probe_read_note_relative(struct vfs_service_probe_context *context,
-                                     micros_endpoint_t vfs_endpoint) {
+                                     endpoint_t vfs_endpoint) {
     static const uint8_t note[] = VFS_TEST_NOTE_DATA;
     struct probe_vfs_result result;
 
@@ -132,7 +132,7 @@ static bool probe_read_note_relative(struct vfs_service_probe_context *context,
 }
 
 static bool probe_restore_root(struct vfs_service_probe_context *context,
-                               micros_endpoint_t vfs_endpoint) {
+                               endpoint_t vfs_endpoint) {
     struct probe_vfs_result result;
 
     return probe_path_call(context, vfs_endpoint, VFS_MESSAGE_CHDIR, "/", 0, &result) &&
@@ -140,7 +140,7 @@ static bool probe_restore_root(struct vfs_service_probe_context *context,
 }
 
 bool probe_test_filesystem(struct vfs_service_probe_context *context,
-                           micros_endpoint_t vfs_endpoint) {
+                           endpoint_t vfs_endpoint) {
     struct filesystem_probe_scenario scenario = {0};
 
     return probe_read_seeded_motd(context, vfs_endpoint) &&

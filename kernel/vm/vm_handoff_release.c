@@ -216,14 +216,14 @@ bool vm_handoff_pop_pm_fault_exit(
         return false;
     }
     slot = state->pm_fault_queue[state->pm_fault_head];
-    if (slot >= MICROS_PROCESS_CAPACITY) {
+    if (slot >= PROCESS_CAPACITY) {
         return false;
     }
     fault = &state->faults[slot];
     if (fault->state != VM_FAULT_STATE_KILLED) {
         return false;
     }
-    state->pm_fault_head = (uint16_t)((state->pm_fault_head + 1U) % MICROS_PROCESS_CAPACITY);
+    state->pm_fault_head = (uint16_t)((state->pm_fault_head + 1U) % PROCESS_CAPACITY);
     --state->pm_fault_count;
     fault->state = VM_FAULT_STATE_PM_CLAIMED;
     *info = (struct pm_fault_exit_info){
@@ -243,11 +243,11 @@ void vm_handoff_remove_pm_fault_slot(
 {
     uint16_t write_offset = 0U;
 
-    if (state == NULL || target_slot >= MICROS_PROCESS_CAPACITY) {
+    if (state == NULL || target_slot >= PROCESS_CAPACITY) {
         return;
     }
     for (uint16_t i = 0U; i < state->pm_fault_count; ++i) {
-        uint16_t src = (uint16_t)((state->pm_fault_head + i) % MICROS_PROCESS_CAPACITY);
+        uint16_t src = (uint16_t)((state->pm_fault_head + i) % PROCESS_CAPACITY);
         uint16_t queued = state->pm_fault_queue[src];
 
         if (queued == target_slot) {
@@ -255,7 +255,7 @@ void vm_handoff_remove_pm_fault_slot(
         }
         if (write_offset != i) {
             uint16_t dst = (uint16_t)(
-                (state->pm_fault_head + write_offset) % MICROS_PROCESS_CAPACITY
+                (state->pm_fault_head + write_offset) % PROCESS_CAPACITY
             );
 
             state->pm_fault_queue[dst] = queued;
@@ -263,7 +263,7 @@ void vm_handoff_remove_pm_fault_slot(
         ++write_offset;
     }
     for (uint16_t i = write_offset; i < state->pm_fault_count; ++i) {
-        uint16_t clear_idx = (uint16_t)((state->pm_fault_head + i) % MICROS_PROCESS_CAPACITY);
+        uint16_t clear_idx = (uint16_t)((state->pm_fault_head + i) % PROCESS_CAPACITY);
 
         state->pm_fault_queue[clear_idx] = 0U;
     }

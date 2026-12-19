@@ -19,7 +19,7 @@ static bool preflight_user_context(
         || frame == NULL
         || thread_index >= 2
         || hart->accounting_owner
-            != MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            != SCHEDULER_ACCOUNTING_KERNEL
         || !scheduler_test_user_registers_match(fixture, thread_index, hart, frame)
         || !scheduler_test_observe_completion(fixture, objects, thread_index)
     ) {
@@ -28,7 +28,7 @@ static bool preflight_user_context(
     return true;
 }
 
-static enum micros_scheduler_test_trap_action start_idle_external(
+static enum scheduler_test_trap_action start_idle_external(
     struct scheduler_test_context *fixture,
     struct micros_kernel_objects *objects,
     size_t thread_index
@@ -41,18 +41,18 @@ static enum micros_scheduler_test_trap_action start_idle_external(
         || fixture->selector_entry_count
             != fixture->selector_entries_before_spurious + 1
         || !scheduler_test_arm_external_interrupt(fixture, TEST_EXTERNAL_IDLE)
-        || micros_thread_scheduler_hold(
+        || thread_scheduler_hold(
             objects,
             fixture->threads[0]
         ) != KERNEL_OBJECT_OK
     ) {
-        return MICROS_SCHEDULER_TEST_MISMATCH;
+        return SCHEDULER_TEST_MISMATCH;
     }
     fixture->idle_external_started = true;
-    return MICROS_SCHEDULER_TEST_CONTINUE;
+    return SCHEDULER_TEST_CONTINUE;
 }
 
-static enum micros_scheduler_test_trap_action resume_supervisor(
+static enum scheduler_test_trap_action resume_supervisor(
     struct scheduler_test_context *fixture,
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
@@ -65,12 +65,12 @@ static enum micros_scheduler_test_trap_action resume_supervisor(
         || !fixture->idle_external_completion_observed
         || fixture->selector_entry_count
             != fixture->selector_entries_before_spurious + 2
-        || micros_scheduler_test_prepare_supervisor_return(
+        || scheduler_test_prepare_supervisor_return(
             hart,
             frame
-        ) != MICROS_SCHEDULER_OK
+        ) != SCHEDULER_OK
     ) {
-        return MICROS_SCHEDULER_TEST_MISMATCH;
+        return SCHEDULER_TEST_MISMATCH;
     }
     frame->sp = micros_scheduler_test_saved_state[1];
     frame->sepc =
@@ -78,10 +78,10 @@ static enum micros_scheduler_test_trap_action resume_supervisor(
     frame->sstatus &= ~control_mask;
     frame->sstatus |= RISCV_SSTATUS_SPP;
     fixture->supervisor_returned = true;
-    return MICROS_SCHEDULER_TEST_RETURN_SUPERVISOR;
+    return SCHEDULER_TEST_RETURN_SUPERVISOR;
 }
 
-static enum micros_scheduler_test_trap_action stage_message_completion(
+static enum scheduler_test_trap_action stage_message_completion(
     struct scheduler_test_context *fixture,
     struct micros_kernel_objects *objects,
     struct micros_trap_frame *frame,
@@ -102,37 +102,37 @@ static enum micros_scheduler_test_trap_action stage_message_completion(
         return scheduler_test_completion_test_mismatch(1);
     }
     frame->sepc += 4;
-    return MICROS_SCHEDULER_TEST_CONTINUE;
+    return SCHEDULER_TEST_CONTINUE;
 }
 
-static enum micros_scheduler_test_trap_action stage_captured_completion(
+static enum scheduler_test_trap_action stage_captured_completion(
     struct scheduler_test_context *fixture,
     struct micros_kernel_objects *objects,
     size_t thread_index
 )
 {
-    struct micros_scheduler_current_ipc_guard guard = {0};
+    struct scheduler_current_ipc_guard guard = {0};
     struct micros_user_context context;
 
     if (
-        micros_user_execution_inspect(
+        user_execution_inspect(
             fixture->threads[thread_index],
             &context
-        ) != MICROS_USER_EXECUTION_OK
+        ) != USER_EXECUTION_OK
     ) {
         return scheduler_test_completion_test_mismatch(2);
     }
     context.sepc += 4;
     if (
-        micros_user_execution_store_context(
+        user_execution_store_context(
             fixture->threads[thread_index],
             &context
-        ) != MICROS_USER_EXECUTION_OK
+        ) != USER_EXECUTION_OK
     ) {
         return scheduler_test_completion_test_mismatch(3);
     }
     if (
-        micros_scheduler_begin_current_ipc(
+        scheduler_begin_current_ipc(
             objects,
             kernel_object_runtime_boot_hart_handle(),
             &guard
@@ -141,10 +141,10 @@ static enum micros_scheduler_test_trap_action stage_captured_completion(
         return scheduler_test_completion_test_mismatch(4);
     }
     if (
-        micros_thread_runtime_flags_unset(
+        thread_runtime_flags_unset(
             objects,
             fixture->threads[thread_index],
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         ) != KERNEL_OBJECT_OK
     ) {
         return scheduler_test_completion_test_mismatch(5);
@@ -154,24 +154,24 @@ static enum micros_scheduler_test_trap_action stage_captured_completion(
             fixture,
             objects,
             thread_index,
-            MICROS_IPC_OK,
+            IPC_OK,
             TEST_COMPLETION_CAPTURED
         )
     ) {
         return scheduler_test_completion_test_mismatch(6);
     }
     if (
-        micros_scheduler_commit_current_ipc(
+        scheduler_commit_current_ipc(
             objects,
             &guard
         ) != KERNEL_OBJECT_OK
     ) {
         return scheduler_test_completion_test_mismatch(7);
     }
-    return MICROS_SCHEDULER_TEST_CAPTURED_USER_RETURN;
+    return SCHEDULER_TEST_CAPTURED_USER_RETURN;
 }
 
-static enum micros_scheduler_test_trap_action handle_user_ecall(
+static enum scheduler_test_trap_action handle_user_ecall(
     struct scheduler_test_context *fixture,
     struct micros_kernel_objects *objects,
     struct micros_hart *hart,
@@ -198,7 +198,7 @@ static enum micros_scheduler_test_trap_action handle_user_ecall(
         || frame->sepc
             != scheduler_test_user_address_of(micros_scheduler_payload_ecall)
     ) {
-        return MICROS_SCHEDULER_TEST_MISMATCH;
+        return SCHEDULER_TEST_MISMATCH;
     }
     ++fixture->ecall_count[thread_index];
     if (fixture->idle_woke_thread && !fixture->idle_external_started) {
@@ -214,10 +214,10 @@ static enum micros_scheduler_test_trap_action handle_user_ecall(
         return stage_captured_completion(fixture, objects, thread_index);
     }
     frame->sepc += 4;
-    return MICROS_SCHEDULER_TEST_CONTINUE;
+    return SCHEDULER_TEST_CONTINUE;
 }
 
-static enum micros_scheduler_test_trap_action handle_user_timer(
+static enum scheduler_test_trap_action handle_user_timer(
     struct scheduler_test_context *fixture,
     struct micros_kernel_objects *objects,
     struct micros_trap_frame *frame,
@@ -229,7 +229,7 @@ static enum micros_scheduler_test_trap_action handle_user_timer(
         (frame->scause & TEST_SCAUSE_INTERRUPT) == 0
         || cause_code != TEST_INTERRUPT_SUPERVISOR_TIMER
     ) {
-        return MICROS_SCHEDULER_TEST_MISMATCH;
+        return SCHEDULER_TEST_MISMATCH;
     }
     ++fixture->timer_trap_count;
     if (
@@ -241,11 +241,11 @@ static enum micros_scheduler_test_trap_action handle_user_timer(
                 fixture,
                 objects,
                 thread_index,
-                MICROS_IPC_ERROR_DEAD_ENDPOINT,
+                IPC_ERROR_DEAD_ENDPOINT,
                 TEST_COMPLETION_ERROR
             )
         ) {
-            return MICROS_SCHEDULER_TEST_MISMATCH;
+            return SCHEDULER_TEST_MISMATCH;
         }
         fixture->error_completion_staged = true;
     }
@@ -255,10 +255,10 @@ static enum micros_scheduler_test_trap_action handle_user_timer(
         && !fixture->user_external_started
     ) {
         if (!scheduler_test_arm_external_interrupt(fixture, TEST_EXTERNAL_USER)) {
-            return MICROS_SCHEDULER_TEST_MISMATCH;
+            return SCHEDULER_TEST_MISMATCH;
         }
         fixture->user_external_started = true;
-        return MICROS_SCHEDULER_TEST_CONTINUE;
+        return SCHEDULER_TEST_CONTINUE;
     }
     if (
         fixture->switch_count >= 6
@@ -269,26 +269,26 @@ static enum micros_scheduler_test_trap_action handle_user_timer(
         size_t other = thread_index == 0 ? 1 : 0;
 
         if (
-            micros_thread_scheduler_hold(
+            thread_scheduler_hold(
                 objects,
                 fixture->threads[thread_index]
             ) != KERNEL_OBJECT_OK
-            || micros_thread_scheduler_hold(
+            || thread_scheduler_hold(
                 objects,
                 fixture->threads[other]
             ) != KERNEL_OBJECT_OK
         ) {
-            return MICROS_SCHEDULER_TEST_MISMATCH;
+            return SCHEDULER_TEST_MISMATCH;
         }
         fixture->idle_requested = true;
         fixture->selector_entries_before_spurious = fixture->selector_entry_count;
         micros_scheduler_test_idle_bypass_once = 1;
     }
-    return MICROS_SCHEDULER_TEST_CONTINUE;
+    return SCHEDULER_TEST_CONTINUE;
 }
 
-enum micros_scheduler_test_trap_action
-micros_scheduler_test_handle_user_trap(
+enum scheduler_test_trap_action
+scheduler_test_handle_user_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     bool user_timer
@@ -303,14 +303,14 @@ micros_scheduler_test_handle_user_trap(
     uint64_t counter;
 
     if (!preflight_user_context(fixture, objects, hart, frame, thread_index)) {
-        return MICROS_SCHEDULER_TEST_MISMATCH;
+        return SCHEDULER_TEST_MISMATCH;
     }
     cause_code = frame->scause & TEST_SCAUSE_CODE_MASK;
     counter = *(const volatile uint64_t *)micros_phys_to_virt_const(
         fixture->counter_physical[thread_index]
     );
     if (counter < fixture->previous_counter[thread_index]) {
-        return MICROS_SCHEDULER_TEST_MISMATCH;
+        return SCHEDULER_TEST_MISMATCH;
     }
     fixture->previous_counter[thread_index] = counter;
     if (!user_timer) {

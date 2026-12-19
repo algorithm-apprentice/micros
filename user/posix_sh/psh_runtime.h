@@ -1,5 +1,5 @@
-#ifndef MICROS_USER_POSIX_SH_RUNTIME_H
-#define MICROS_USER_POSIX_SH_RUNTIME_H
+#ifndef USER_POSIX_SH_RUNTIME_H
+#define USER_POSIX_SH_RUNTIME_H
 
 #include <signal.h>
 #include <stdbool.h>

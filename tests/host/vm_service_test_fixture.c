@@ -14,7 +14,7 @@ uint64_t vm_service_test_read_word(const uint8_t *bytes)
 }
 
 static micros_runtime_result_t service_test_copy(
-    void *opaque, micros_endpoint_t grantor, micros_grant_t grant,
+    void *opaque, endpoint_t grantor, grant_t grant,
     size_t offset, uintptr_t destination, size_t size
 )
 {
@@ -33,17 +33,17 @@ static micros_runtime_result_t service_test_copy(
             expected = fixture->context->state.executable_header;
             if (offset != 0 || size != expected_header || destination != (uintptr_t)expected) {
                 fixture->violation = true;
-                return MICROS_SYSCALL_ABI_ARGUMENT;
+                return SYSCALL_ABI_ARGUMENT;
             }
         } else if (fixture->context->state.phase == VM_LOADER_LOADING) {
             expected = fixture->context->state.executable_page;
             if (destination != (uintptr_t)expected) {
                 fixture->violation = true;
-                return MICROS_SYSCALL_ABI_ARGUMENT;
+                return SYSCALL_ABI_ARGUMENT;
             }
         } else {
             fixture->violation = true;
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
     } else if (grant == 12) {
         size_t expected_header = fixture->executable_size < VM_ELF_HEADER_BYTES
@@ -55,26 +55,26 @@ static micros_runtime_result_t service_test_copy(
         if (offset != 0 || destination != (uintptr_t)expected
             || fixture->copied_executable != expected_header) {
             fixture->violation = true;
-            return MICROS_SYSCALL_ABI_ARGUMENT;
+            return SYSCALL_ABI_ARGUMENT;
         }
     } else {
         fixture->violation = true;
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     if (grantor != UINT32_C(0x1005) || size > 4096 || offset > limit || size > limit - offset) {
         fixture->violation = true;
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     ++fixture->copies;
     if (fixture->failure == VM_SERVICE_TEST_FAIL_COPY
         && (fixture->failure_copy == 0 || fixture->copies == fixture->failure_copy)) {
-        return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+        return SYSCALL_ABI_MEMORY_FAULT;
     }
     memcpy((void *)destination, &source[offset], size);
     if (grant == 11) {
         fixture->copied_executable += size;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t service_test_begin(
@@ -92,11 +92,11 @@ static micros_runtime_result_t service_test_begin(
         || memcmp(fixture->context->state.request_bytes, fixture->context->request,
                   fixture->request_size) != 0) {
         fixture->violation = true;
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     ++fixture->begins;
     if (fixture->failure == VM_SERVICE_TEST_FAIL_BEGIN) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     memset(result, 0, sizeof(*result));
     result->version = VM_LOAD_BEGIN_RESULT_VERSION;
@@ -108,13 +108,13 @@ static micros_runtime_result_t service_test_begin(
     case 1: result->version = 2; break;
     case 2: result->size = 31; break;
     case 3: result->load_token = 0; break;
-    case 4: result->process_slot = MICROS_PROCESS_CAPACITY; break;
+    case 4: result->process_slot = PROCESS_CAPACITY; break;
     case 5: result->process_generation = 0; break;
     case 6: result->reserved0 = 1; break;
     case 7: result->reserved1 = 1; break;
     default: break;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t service_test_map(
@@ -141,14 +141,14 @@ static micros_runtime_result_t service_test_map(
         || (page->kind == VM_LOAD_PAGE_STACK && (page->file_size != 0 || page->file_offset != 0))
         || page->file_size > MICROS_APPLICATION_STACK_PAGE_SIZE) {
         fixture->violation = true;
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (fixture->failure == VM_SERVICE_TEST_FAIL_MAP && fixture->maps == fixture->failure_page) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     fixture->mapped = true;
     ++fixture->maps;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static uint8_t *service_test_scratch(void *opaque)
@@ -215,17 +215,17 @@ static micros_runtime_result_t service_test_scratch_commit(
         || fixture->context->state.transaction.scratch_filled != 1
         || !service_test_page_is_correct(fixture)) {
         fixture->violation = true;
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (
         fixture->failure == VM_SERVICE_TEST_FAIL_SCRATCH_COMMIT
         && fixture->commits == fixture->failure_page
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     fixture->mapped = false;
     ++fixture->commits;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t service_test_freeze(
@@ -246,7 +246,7 @@ static micros_runtime_result_t service_test_freeze(
         || plan->reserved[0] != 0 || plan->reserved[1] != 0
         || plan->page_plan_digest != vm_core_test_expected_page_digest(fixture->context)) {
         fixture->violation = true;
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     for (size_t index = 0; index < 4; ++index) {
         uint64_t expected_table = image_pages == 3
@@ -255,12 +255,12 @@ static micros_runtime_result_t service_test_freeze(
 
         if (plan->table_frames[index] != expected_table) {
             fixture->violation = true;
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
     }
     ++fixture->freezes;
     if (fixture->failure == VM_SERVICE_TEST_FAIL_FREEZE) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     fixture->frozen = true;
     memset(result, 0, sizeof(*result));
@@ -275,7 +275,7 @@ static micros_runtime_result_t service_test_freeze(
     case 5: result->reserved[1] = 1; break;
     default: break;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t service_test_abort(void *opaque, uint64_t token, uint64_t generation)
@@ -284,14 +284,14 @@ static micros_runtime_result_t service_test_abort(void *opaque, uint64_t token, 
 
     if (!fixture->frozen || fixture->active || token != 195 || generation != 301) {
         fixture->violation = true;
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     ++fixture->aborts;
     if (fixture->failure == VM_SERVICE_TEST_FAIL_ABORT) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     fixture->frozen = false;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t service_test_commit(void *opaque, uint64_t token, uint64_t generation)
@@ -300,15 +300,15 @@ static micros_runtime_result_t service_test_commit(void *opaque, uint64_t token,
 
     if (!fixture->frozen || fixture->active || token != 195 || generation != 301) {
         fixture->violation = true;
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     ++fixture->load_commits;
     if (fixture->failure == VM_SERVICE_TEST_FAIL_COMMIT) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     fixture->frozen = false;
     fixture->active = true;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t service_test_exit(
@@ -320,14 +320,14 @@ static micros_runtime_result_t service_test_exit(
     if (!fixture->active || exit_token != 701 || token != 195 || generation != 301
         || fixture->context->state.phase != VM_LOADER_EXIT_RELEASING) {
         fixture->violation = true;
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     ++fixture->exits;
     if (fixture->failure == VM_SERVICE_TEST_FAIL_EXIT) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     fixture->active = false;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 const struct micros_vm_service_backend *vm_service_test_backend(void)
@@ -363,16 +363,16 @@ bool vm_service_test_initialize(
     fixture->request_size = vm_core_test_build_request(context);
     fixture->executable_size = vm_core_test_build_elf(context, 1, 1, 1);
     VM_SERVICE_EXPECT(
-        fixture->request_size >= MICROS_SPAWN_REQUEST_SIZE_MIN
+        fixture->request_size >= SPAWN_REQUEST_SIZE_MIN
         && vm_service_initialize(&fixture->service, &context->state, &bindings)
             == VM_SERVICE_OK
     );
     return true;
 }
 
-struct micros_ipc_message vm_service_test_message(uint32_t command, const uint64_t arguments[5])
+struct ipc_message vm_service_test_message(uint32_t command, const uint64_t arguments[5])
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     size_t index;
 
     memset(&message, 0, sizeof(message));
@@ -392,8 +392,8 @@ bool vm_service_test_load(struct vm_service_test_fixture *fixture)
         101, 2, (uint64_t)fixture->executable_size << 32 | 11,
         (uint64_t)fixture->request_size << 32 | 12, 0,
     };
-    struct micros_ipc_message request = vm_service_test_message(VM_CONTROL_LOAD, arguments);
-    struct micros_ipc_message reply;
+    struct ipc_message request = vm_service_test_message(VM_CONTROL_LOAD, arguments);
+    struct ipc_message reply;
     uint64_t token;
     size_t index;
 
@@ -401,7 +401,7 @@ bool vm_service_test_load(struct vm_service_test_fixture *fixture)
         vm_service_handle_message(&fixture->service, vm_service_test_backend(), fixture,
                                          &request, &reply) == VM_SERVICE_OK
         && !fixture->violation && reply.type == VM_MESSAGE_PM_CONTROL_RESULT
-        && reply.source == MICROS_ENDPOINT_NONE && reply.reply_token == 0
+        && reply.source == ENDPOINT_NONE && reply.reply_token == 0
         && fixture->maps == 4 && fixture->commits == 4 && fixture->copies == 5
         && !fixture->mapped && fixture->frozen
         && fixture->context->state.phase == VM_LOADER_FROZEN

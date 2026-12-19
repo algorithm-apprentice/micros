@@ -87,7 +87,7 @@ static bool io_waiter_owner_is_valid(
         || waiter->count > VFS_PIPE_BUF
         || waiter->reply_token == 0
         || waiter->grant == 0
-        || waiter->grant == MICROS_GRANT_NONE
+        || waiter->grant == GRANT_NONE
         || UINT64_MAX - waiter->grant_offset < waiter->count
         || process->state != VFS_PROCESS_ACTIVE
         || process->endpoint != waiter->endpoint
@@ -673,13 +673,13 @@ enum vfs_core_error vfs_pipe_handle_transfer(
     if ((read && pipe->writer_count == 0 && pipe->count == 0) || (!read && pipe->reader_count == 0)) {
         return transfer_ready(state, pipe, request, io, action);
     }
-    if (request->grant == 0 || request->grant == MICROS_GRANT_NONE
+    if (request->grant == 0 || request->grant == GRANT_NONE
         || UINT64_MAX - request->grant_offset < request->count) {
         vfs_prepare_result(request, VFS_RESULT_GRANT, action);
         return VFS_CORE_OK;
     }
     error = vfs_validate_application_range(request, io,
-        read ? MICROS_GRANT_PERMISSION_WRITE : MICROS_GRANT_PERMISSION_READ, &result);
+        read ? GRANT_PERMISSION_WRITE : GRANT_PERMISSION_READ, &result);
     if (error != VFS_CORE_OK) {
         return error;
     }

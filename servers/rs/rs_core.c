@@ -58,24 +58,24 @@ static void rs_write_u64_le(uint8_t *bytes, uint64_t value)
 }
 
 static bool rs_unpack_canonical_endpoint(
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint16_t *slot_out
 )
 {
     const uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
     uint32_t slot;
     uint32_t gen;
 
-    if (endpoint == MICROS_ENDPOINT_NONE || endpoint == MICROS_ENDPOINT_ANY) {
+    if (endpoint == ENDPOINT_NONE || endpoint == ENDPOINT_ANY) {
         return false;
     }
     slot = endpoint & slot_mask;
-    gen = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+    gen = endpoint >> ENDPOINT_SLOT_BITS;
     if (
-        slot >= MICROS_PROCESS_CAPACITY
+        slot >= PROCESS_CAPACITY
         || gen == 0
-        || gen > MICROS_ENDPOINT_GENERATION_MAX
+        || gen > ENDPOINT_GENERATION_MAX
     ) {
         return false;
     }
@@ -222,7 +222,7 @@ static void rs_hash_insert(
 
 static int16_t rs_find_service_by_endpoint(
     const struct micros_rs_state *state,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     uint16_t proc_slot;
@@ -247,7 +247,7 @@ static int16_t rs_find_service_by_endpoint(
 static void rs_bind_endpoint(
     struct micros_rs_state *state,
     int16_t svc_idx,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     uint16_t proc_slot;
@@ -264,7 +264,7 @@ static void rs_unbind_endpoint(
 )
 {
     uint16_t proc_slot;
-    micros_endpoint_t current = state->services[svc_idx].endpoint;
+    endpoint_t current = state->services[svc_idx].endpoint;
 
     if (
         rs_unpack_canonical_endpoint(current, &proc_slot)
@@ -272,12 +272,12 @@ static void rs_unbind_endpoint(
     ) {
         state->endpoint_index[proc_slot] = -1;
     }
-    state->services[svc_idx].endpoint = MICROS_ENDPOINT_NONE;
+    state->services[svc_idx].endpoint = ENDPOINT_NONE;
 }
 
 static bool rs_endpoint_is_bound(
     const struct micros_rs_state *state,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     int16_t ignore_svc_idx
 )
 {
@@ -291,7 +291,7 @@ static bool rs_endpoint_is_bound(
     return existing >= 0
         && existing != ignore_svc_idx
         && state->services[existing].in_use
-        && state->services[existing].endpoint != MICROS_ENDPOINT_NONE;
+        && state->services[existing].endpoint != ENDPOINT_NONE;
 }
 
 static void rs_active_add(struct micros_rs_state *state, uint16_t svc_idx)
@@ -332,12 +332,12 @@ static void rs_active_remove(struct micros_rs_state *state, uint16_t svc_idx)
 
 static void rs_purge_dependency_subscriber(
     struct micros_rs_state *state,
-    micros_endpoint_t subscriber
+    endpoint_t subscriber
 )
 {
     uint16_t i = 0;
 
-    if (subscriber == MICROS_ENDPOINT_NONE) {
+    if (subscriber == ENDPOINT_NONE) {
         return;
     }
     while (i < state->dependency_count) {
@@ -409,7 +409,7 @@ static uint32_t rs_count_dependencies(
 }
 
 static void rs_format_reply(
-    struct micros_ipc_message *response,
+    struct ipc_message *response,
     uint32_t request_type,
     enum rs_result result,
     const struct micros_rs_service *svc,
@@ -435,15 +435,15 @@ static void rs_format_reply(
 
 static bool rs_copy_validated_label(
     const struct micros_rs_backend *backend,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     uint32_t length,
     bool allow_wildcard,
     char label_out[RS_LABEL_BUFFER_SIZE],
     enum rs_result *error_out
 )
 {
-    if (length == 0 || length > RS_LABEL_MAX_LENGTH || grant == MICROS_GRANT_NONE) {
+    if (length == 0 || length > RS_LABEL_MAX_LENGTH || grant == GRANT_NONE) {
         *error_out = RS_RESULT_MALFORMED;
         return false;
     }
@@ -474,11 +474,11 @@ static void rs_cleanup_dead_instance(
 )
 {
     struct micros_rs_service *svc = &state->services[svc_idx];
-    micros_endpoint_t old_ep = svc->endpoint;
+    endpoint_t old_ep = svc->endpoint;
     char key_buf[DS_KEY_BUFFER_SIZE];
     size_t key_len;
 
-    if (old_ep != MICROS_ENDPOINT_NONE) {
+    if (old_ep != ENDPOINT_NONE) {
         if (svc->has_hw_policy && backend->hw_policy_revoke != NULL) {
             backend->hw_policy_revoke(backend->context, old_ep, &svc->hw_policy);
         }
@@ -556,8 +556,8 @@ static void rs_transition_to_failed(
 
 bool rs_state_initialize(
     struct micros_rs_state *state,
-    micros_endpoint_t self_endpoint,
-    micros_endpoint_t admin_endpoint
+    endpoint_t self_endpoint,
+    endpoint_t admin_endpoint
 )
 {
     size_t i;
@@ -577,7 +577,7 @@ bool rs_state_initialize(
     for (i = 0; i < RS_HASH_CAPACITY; ++i) {
         state->hash_table[i] = RS_HASH_EMPTY;
     }
-    for (i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+    for (i = 0; i < PROCESS_CAPACITY; ++i) {
         state->endpoint_index[i] = -1;
     }
     return true;
@@ -587,7 +587,7 @@ static bool rs_publish_and_sched_start(
     const struct micros_rs_backend *backend,
     const char *label,
     size_t label_len,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint8_t sched_max_prio,
     uint8_t sched_init_prio,
     uint64_t sched_quantum
@@ -672,19 +672,19 @@ static bool rs_hw_policy_is_valid(const struct rs_hw_policy *hw)
 static void rs_handle_up(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
     uint32_t up_flags;
     bool auto_ready;
     bool has_hw_policy;
-    micros_grant_t label_grant;
+    grant_t label_grant;
     uint32_t label_len;
-    micros_grant_t hw_grant = MICROS_GRANT_NONE;
+    grant_t hw_grant = GRANT_NONE;
     uint32_t hw_len = 0U;
     struct rs_hw_policy hw_policy;
-    micros_endpoint_t initial_ep;
+    endpoint_t initial_ep;
     uint8_t state_policy;
     uint8_t max_restarts;
     uint8_t sched_max_prio;
@@ -712,9 +712,9 @@ static void rs_handle_up(
         return;
     }
     auto_ready = (up_flags & RS_UP_FLAG_ADMIN_READY) != 0;
-    label_grant = (micros_grant_t)rs_read_u32_le(&request->payload[8]);
+    label_grant = (grant_t)rs_read_u32_le(&request->payload[8]);
     label_len = rs_read_u32_le(&request->payload[12]);
-    initial_ep = (micros_endpoint_t)rs_read_u32_le(&request->payload[16]);
+    initial_ep = (endpoint_t)rs_read_u32_le(&request->payload[16]);
     state_policy = request->payload[20];
     max_restarts = request->payload[21];
     sched_max_prio = request->payload[22];
@@ -723,9 +723,9 @@ static void rs_handle_up(
     heartbeat_limit = rs_read_u32_le(&request->payload[32]);
     rs_clear_bytes(&hw_policy, sizeof(hw_policy));
     if (has_hw_policy) {
-        hw_grant = (micros_grant_t)rs_read_u32_le(&request->payload[36]);
+        hw_grant = (grant_t)rs_read_u32_le(&request->payload[36]);
         hw_len = rs_read_u32_le(&request->payload[40]);
-        if (hw_grant == MICROS_GRANT_NONE || hw_len != sizeof(hw_policy)) {
+        if (hw_grant == GRANT_NONE || hw_len != sizeof(hw_policy)) {
             rs_format_reply(response, RS_MESSAGE_UP, RS_RESULT_MALFORMED, NULL, 0);
             return;
         }
@@ -865,8 +865,8 @@ static void rs_handle_up(
         svc = &state->services[svc_idx];
         rs_clear_bytes(svc, sizeof(*svc));
         svc->in_use = true;
-        svc->endpoint = MICROS_ENDPOINT_NONE;
-        svc->last_crashed_endpoint = MICROS_ENDPOINT_NONE;
+        svc->endpoint = ENDPOINT_NONE;
+        svc->last_crashed_endpoint = ENDPOINT_NONE;
         svc->label_length = (uint8_t)label_len;
         for (i = 0; i < label_len; ++i) {
             svc->label[i] = label[i];
@@ -889,7 +889,7 @@ static void rs_handle_up(
     svc->missed_heartbeats = 0;
     svc->checkpoint = 0;
     svc->has_checkpoint = false;
-    svc->last_crashed_endpoint = MICROS_ENDPOINT_NONE;
+    svc->last_crashed_endpoint = ENDPOINT_NONE;
     ++svc->instance_id;
     rs_bind_endpoint(state, svc_idx, initial_ep);
     rs_active_add(state, (uint16_t)svc_idx);
@@ -908,8 +908,8 @@ static void rs_handle_up(
 static void rs_handle_ready(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
     uint32_t instance_id;
@@ -1071,7 +1071,7 @@ static void rs_handle_ready(
     svc->has_checkpoint = next_has_checkpoint;
     svc->state = RS_STATE_RUNNING;
     svc->missed_heartbeats = 0;
-    svc->last_crashed_endpoint = MICROS_ENDPOINT_NONE;
+    svc->last_crashed_endpoint = ENDPOINT_NONE;
     (void)rs_notify_dependencies(
         state,
         backend,
@@ -1091,8 +1091,8 @@ static void rs_handle_ready(
 static void rs_handle_heartbeat(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
     uint32_t flags;
@@ -1162,15 +1162,15 @@ static void rs_handle_heartbeat(
 static void rs_handle_crash_report(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
     uint32_t reason;
-    micros_grant_t label_grant;
+    grant_t label_grant;
     uint32_t label_len;
-    micros_endpoint_t crashed_ep;
-    micros_endpoint_t replacement_ep;
+    endpoint_t crashed_ep;
+    endpoint_t replacement_ep;
     char label[RS_LABEL_BUFFER_SIZE];
     enum rs_result err = RS_RESULT_OK;
     int16_t svc_idx;
@@ -1186,10 +1186,10 @@ static void rs_handle_crash_report(
         return;
     }
     reason = rs_read_u32_le(&request->payload[4]);
-    label_grant = (micros_grant_t)rs_read_u32_le(&request->payload[8]);
+    label_grant = (grant_t)rs_read_u32_le(&request->payload[8]);
     label_len = rs_read_u32_le(&request->payload[12]);
-    crashed_ep = (micros_endpoint_t)rs_read_u32_le(&request->payload[16]);
-    replacement_ep = (micros_endpoint_t)rs_read_u32_le(&request->payload[20]);
+    crashed_ep = (endpoint_t)rs_read_u32_le(&request->payload[16]);
+    replacement_ep = (endpoint_t)rs_read_u32_le(&request->payload[20]);
 
     if (
         (
@@ -1202,7 +1202,7 @@ static void rs_handle_crash_report(
         rs_format_reply(response, RS_MESSAGE_CRASH_REPORT, RS_RESULT_MALFORMED, NULL, 0);
         return;
     }
-    if (replacement_ep != MICROS_ENDPOINT_NONE) {
+    if (replacement_ep != ENDPOINT_NONE) {
         if (
             !rs_unpack_canonical_endpoint(replacement_ep, NULL)
             || replacement_ep == state->self_endpoint
@@ -1244,13 +1244,13 @@ static void rs_handle_crash_report(
     }
     if (
         svc->state == RS_STATE_RESTARTING
-        && svc->endpoint == MICROS_ENDPOINT_NONE
+        && svc->endpoint == ENDPOINT_NONE
     ) {
         if (svc->last_crashed_endpoint != crashed_ep) {
             rs_format_reply(response, RS_MESSAGE_CRASH_REPORT, RS_RESULT_STALE, svc, 0);
             return;
         }
-        if (replacement_ep == MICROS_ENDPOINT_NONE) {
+        if (replacement_ep == ENDPOINT_NONE) {
             rs_format_reply(response, RS_MESSAGE_CRASH_REPORT, RS_RESULT_STATE, svc, 0);
             return;
         }
@@ -1260,7 +1260,7 @@ static void rs_handle_crash_report(
         return;
     }
     if (
-        replacement_ep != MICROS_ENDPOINT_NONE
+        replacement_ep != ENDPOINT_NONE
         && rs_endpoint_is_bound(state, replacement_ep, svc_idx)
     ) {
         rs_format_reply(response, RS_MESSAGE_CRASH_REPORT, RS_RESULT_EXISTS, svc, 0);
@@ -1283,7 +1283,7 @@ static void rs_handle_crash_report(
     if (!already_tripped_by_watchdog) {
         ++svc->instance_id;
     }
-    if (replacement_ep != MICROS_ENDPOINT_NONE) {
+    if (replacement_ep != ENDPOINT_NONE) {
         if (svc->has_hw_policy && backend->hw_policy_apply != NULL) {
             if (!backend->hw_policy_apply(backend->context, replacement_ep, &svc->hw_policy)) {
                 rs_format_reply(
@@ -1314,7 +1314,7 @@ static void rs_handle_crash_report(
             }
             rs_bind_endpoint(state, svc_idx, replacement_ep);
             svc->state = RS_STATE_RUNNING;
-            svc->last_crashed_endpoint = MICROS_ENDPOINT_NONE;
+            svc->last_crashed_endpoint = ENDPOINT_NONE;
             (void)rs_notify_dependencies(
                 state,
                 backend,
@@ -1333,8 +1333,8 @@ static void rs_handle_crash_report(
 static void rs_handle_heartbeat_tick(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
     uint32_t ticks;
@@ -1398,7 +1398,7 @@ static void rs_stop_service_slot(
     char key_buf[DS_KEY_BUFFER_SIZE];
     size_t key_len;
 
-    if (svc->endpoint != MICROS_ENDPOINT_NONE) {
+    if (svc->endpoint != ENDPOINT_NONE) {
         if (svc->has_hw_policy && backend->hw_policy_revoke != NULL) {
             backend->hw_policy_revoke(backend->context, svc->endpoint, &svc->hw_policy);
         }
@@ -1437,7 +1437,7 @@ static void rs_stop_service_slot(
     svc->has_checkpoint = false;
     svc->has_hw_policy = false;
     rs_clear_bytes(&svc->hw_policy, sizeof(svc->hw_policy));
-    svc->last_crashed_endpoint = MICROS_ENDPOINT_NONE;
+    svc->last_crashed_endpoint = ENDPOINT_NONE;
     rs_active_remove(state, svc_idx);
     (void)rs_notify_dependencies(
         state,
@@ -1483,8 +1483,8 @@ static bool rs_service_has_active_dependent(
 static void rs_handle_shutdown(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
     uint32_t stopped_count = 0;
@@ -1524,11 +1524,11 @@ static void rs_handle_shutdown(
 static void rs_handle_down(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
-    micros_grant_t label_grant;
+    grant_t label_grant;
     uint32_t label_len;
     char label[RS_LABEL_BUFFER_SIZE];
     enum rs_result err = RS_RESULT_OK;
@@ -1546,7 +1546,7 @@ static void rs_handle_down(
         rs_format_reply(response, RS_MESSAGE_DOWN, RS_RESULT_MALFORMED, NULL, 0);
         return;
     }
-    label_grant = (micros_grant_t)rs_read_u32_le(&request->payload[8]);
+    label_grant = (grant_t)rs_read_u32_le(&request->payload[8]);
     label_len = rs_read_u32_le(&request->payload[12]);
     if (
         !rs_copy_validated_label(
@@ -1580,11 +1580,11 @@ static void rs_handle_down(
 static void rs_handle_subscribe_dep(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
-    micros_grant_t label_grant;
+    grant_t label_grant;
     uint32_t label_len;
     char label[RS_LABEL_BUFFER_SIZE];
     enum rs_result err = RS_RESULT_OK;
@@ -1598,7 +1598,7 @@ static void rs_handle_subscribe_dep(
         rs_format_reply(response, RS_MESSAGE_SUBSCRIBE_DEP, RS_RESULT_MALFORMED, NULL, 0);
         return;
     }
-    label_grant = (micros_grant_t)rs_read_u32_le(&request->payload[8]);
+    label_grant = (grant_t)rs_read_u32_le(&request->payload[8]);
     label_len = rs_read_u32_le(&request->payload[12]);
     if (
         !rs_copy_validated_label(
@@ -1666,11 +1666,11 @@ static void rs_handle_subscribe_dep(
 static void rs_handle_query(
     const struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
-    micros_grant_t label_grant;
+    grant_t label_grant;
     uint32_t label_len;
     char label[RS_LABEL_BUFFER_SIZE];
     enum rs_result err = RS_RESULT_OK;
@@ -1683,7 +1683,7 @@ static void rs_handle_query(
         rs_format_reply(response, RS_MESSAGE_QUERY, RS_RESULT_MALFORMED, NULL, 0);
         return;
     }
-    label_grant = (micros_grant_t)rs_read_u32_le(&request->payload[8]);
+    label_grant = (grant_t)rs_read_u32_le(&request->payload[8]);
     label_len = rs_read_u32_le(&request->payload[12]);
     if (
         !rs_copy_validated_label(
@@ -1716,11 +1716,11 @@ static void rs_handle_query(
 static void rs_handle_list(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
-    micros_grant_t grant;
+    grant_t grant;
     uint32_t buffer_size;
     uint32_t capacity;
     uint32_t count = 0;
@@ -1733,11 +1733,11 @@ static void rs_handle_list(
         rs_format_reply(response, RS_MESSAGE_LIST, RS_RESULT_MALFORMED, NULL, 0);
         return;
     }
-    grant = (micros_grant_t)rs_read_u32_le(&request->payload[8]);
+    grant = (grant_t)rs_read_u32_le(&request->payload[8]);
     buffer_size = rs_read_u32_le(&request->payload[12]);
     if (
         grant == 0
-        || grant == MICROS_GRANT_NONE
+        || grant == GRANT_NONE
         || buffer_size < RS_SERVICE_INFO_SIZE
         || (buffer_size % RS_SERVICE_INFO_SIZE) != 0
         || buffer_size > RS_SERVICE_CAPACITY * RS_SERVICE_INFO_SIZE
@@ -1795,8 +1795,8 @@ static void rs_handle_list(
 void rs_handle_request(
     struct micros_rs_state *state,
     const struct micros_rs_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
     uint32_t version;

@@ -108,9 +108,9 @@ static bool validate_configuration(void)
             micros_bootstrap_service_config.services[index].service_id
                 != index + 1
             || micros_bootstrap_service_config.services[index].endpoint
-                == MICROS_ENDPOINT_NONE
+                == ENDPOINT_NONE
             || micros_bootstrap_service_config.services[index].endpoint
-                == MICROS_ENDPOINT_ANY
+                == ENDPOINT_ANY
         ) {
             return false;
         }
@@ -124,10 +124,10 @@ static bool validate_configuration(void)
 
 static bool send_ready(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     clear_bytes(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     write_u32_le(
         &message.payload[0],
         MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -148,14 +148,14 @@ static bool send_ready(void)
         micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
     return (
         message.source
             == micros_bootstrap_service_config.launcher_endpoint
-        && message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
+        && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && read_u32_le(&message.payload[0])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -175,8 +175,8 @@ static bool send_ready(void)
 
 static bool reserve_process(uint64_t *transaction)
 {
-    struct micros_ipc_message message;
-    micros_endpoint_t pm_endpoint =
+    struct ipc_message message;
+    endpoint_t pm_endpoint =
         micros_bootstrap_service_config.services[
             MICROS_VM_SCRATCH_PREEMPTION_PM_SERVICE_ID - 1
         ].endpoint;
@@ -189,7 +189,7 @@ static bool reserve_process(uint64_t *transaction)
     );
     if (
         micros_runtime_call(pm_endpoint, &message)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || message.source != pm_endpoint
         || message.type
             != VM_SCRATCH_PREEMPTION_RESERVATION
@@ -209,8 +209,8 @@ static bool reserve_process(uint64_t *transaction)
 
 static _Noreturn void start_vm(uint64_t transaction)
 {
-    struct micros_ipc_message message;
-    micros_endpoint_t vm_endpoint =
+    struct ipc_message message;
+    endpoint_t vm_endpoint =
         micros_bootstrap_service_config.services[
             MICROS_VM_SCRATCH_PREEMPTION_VM_SERVICE_ID - 1
         ].endpoint;
@@ -224,7 +224,7 @@ static _Noreturn void start_vm(uint64_t transaction)
     write_u64_le(&message.payload[8], transaction);
     if (
         micros_runtime_call(vm_endpoint, &message)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
         __builtin_trap();
     }

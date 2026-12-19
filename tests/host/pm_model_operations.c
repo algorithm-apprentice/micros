@@ -52,7 +52,7 @@ static bool model_reserve_spawn(struct pm_model_context *context)
         context->reference.records[slot].pid = context->reference.last_pid;
         context->reference.records[slot].reply_token = reply_token;
         context->reference.records[slot].endpoint
-            = MICROS_ENDPOINT_NONE;
+            = ENDPOINT_NONE;
     }
     return true;
 }
@@ -60,7 +60,7 @@ static bool model_reserve_spawn(struct pm_model_context *context)
 static bool activate_selected_spawn(
     struct pm_model_context *context,
     struct pm_model_record *record,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     uint64_t reply_token = 0;
@@ -85,7 +85,7 @@ static bool advance_selected_spawn(struct pm_model_context *context, uint16_t sl
     struct pm_model_record *record
         = &context->reference.records[slot];
     uint64_t token = UINT64_C(0x100000) + context->step;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
 
     context->operation_trace[context->step] |= (uint32_t)slot << 16;
     if (
@@ -149,7 +149,7 @@ static bool advance_selected_spawn(struct pm_model_context *context, uint16_t sl
     ) {
         endpoint = (
             record->handle.generation
-            << MICROS_ENDPOINT_SLOT_BITS
+            << ENDPOINT_SLOT_BITS
         ) | record->handle.slot;
         PM_MODEL_EXPECT(context,
             pm_spawn_prepare_execution(
@@ -177,7 +177,7 @@ static bool advance_selected_spawn(struct pm_model_context *context, uint16_t sl
     } else {
         endpoint = (
             record->handle.generation
-            << MICROS_ENDPOINT_SLOT_BITS
+            << ENDPOINT_SLOT_BITS
         ) | record->handle.slot;
         return activate_selected_spawn(context, record, endpoint);
     }
@@ -293,7 +293,7 @@ static bool model_advance_exit(struct pm_model_context *context, uint64_t choice
             );
             record->exit_stage
                 = PM_EXIT_STAGE_VM_RELEASE_PENDING;
-            record->endpoint = MICROS_ENDPOINT_NONE;
+            record->endpoint = ENDPOINT_NONE;
         } else if (
             record->exit_stage
             == PM_EXIT_STAGE_VM_RELEASE_PENDING

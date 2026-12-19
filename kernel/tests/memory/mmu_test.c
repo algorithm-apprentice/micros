@@ -254,7 +254,7 @@ static bool mapping_leaf_domain(
     struct mapping_test_observation *observation
 )
 {
-    const struct micros_frame_allocator *allocator = micros_bootstrap_frame_allocator();
+    const struct micros_frame_allocator *allocator = bootstrap_frame_allocator();
     const uint64_t va_base = (uintptr_t)__kernel_start;
     const uint64_t boundaries[] = {
         (uintptr_t)__kernel_text_start, (uintptr_t)__kernel_text_end,
@@ -489,7 +489,7 @@ static bool mapping_range_covered(
 
 static bool mapping_complete_cover(uint64_t root)
 {
-    const struct micros_frame_allocator *allocator = micros_bootstrap_frame_allocator();
+    const struct micros_frame_allocator *allocator = bootstrap_frame_allocator();
     const uint64_t va_base = (uintptr_t)__kernel_start;
     const uint64_t text_start = (uintptr_t)__kernel_text_start;
     const uint64_t rodata_start = (uintptr_t)__kernel_rodata_start;
@@ -553,7 +553,7 @@ static bool mapping_complete_cover(uint64_t root)
 static bool mapping_resources_equal(const struct mapping_test_resources *original)
 {
     const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
-    const struct micros_frame_allocator *allocator = micros_bootstrap_frame_allocator();
+    const struct micros_frame_allocator *allocator = bootstrap_frame_allocator();
     const struct kernel_address_space_report *report = kernel_address_space_report();
     uint64_t index;
 
@@ -703,7 +703,7 @@ static void mapping_print_observation(const struct mapping_test_observation *obs
 
 static bool mapping_test_run(void)
 {
-    const struct micros_frame_allocator *allocator = micros_bootstrap_frame_allocator();
+    const struct micros_frame_allocator *allocator = bootstrap_frame_allocator();
     const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
     const struct kernel_address_space_report *report = kernel_address_space_report();
     struct mapping_test_resources original;

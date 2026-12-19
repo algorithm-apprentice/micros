@@ -10,7 +10,7 @@ static bool snapshot_range_valid(uint64_t address, uint64_t length)
 {
     return (
         length == DIAGNOSTIC_SNAPSHOT_SIZE
-        && address >= MICROS_USER_IMAGE_BASE
+        && address >= USER_IMAGE_BASE
         && (address % SV39_PAGE_SIZE) == 0U
         && address <= MICROS_TTY_UART_VIRTUAL_BASE - DIAGNOSTIC_SNAPSHOT_SIZE
     );
@@ -53,7 +53,7 @@ enum diagnostic_control_result diagnostic_register(
     for (unsigned i = 0U; i < 3U; ++i) {
         uint32_t permissions;
         size_t contiguous;
-        enum micros_user_address_space_error error = micros_user_address_space_translate(
+        enum user_address_space_error error = user_address_space_translate(
             process,
             virtual_base + (uint64_t)i * SV39_PAGE_SIZE,
             &pages[i],
@@ -62,12 +62,12 @@ enum diagnostic_control_result diagnostic_register(
         );
 
         if (
-            error == MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
-            || error == MICROS_USER_ADDRESS_SPACE_ERROR_PERMISSION
+            error == USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
+            || error == USER_ADDRESS_SPACE_ERROR_PERMISSION
         ) {
             return DIAGNOSTIC_CONTROL_MEMORY_FAULT;
         }
-        if (error != MICROS_USER_ADDRESS_SPACE_OK) {
+        if (error != USER_ADDRESS_SPACE_OK) {
             return DIAGNOSTIC_CONTROL_INVARIANT;
         }
         if ((permissions & SV39_PERMISSION_WRITE) == 0U) {

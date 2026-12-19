@@ -39,8 +39,8 @@ static volatile uint64_t rs_service_data = RS_SERVICE_DATA_MAGIC;
 static uint8_t rs_ds_key_buffer[DS_KEY_BUFFER_SIZE];
 
 struct rs_service_env {
-    micros_endpoint_t ds_endpoint;
-    micros_endpoint_t sched_endpoint;
+    endpoint_t ds_endpoint;
+    endpoint_t sched_endpoint;
 };
 
 static void rs_svc_clear_bytes(void *storage, size_t size)
@@ -87,33 +87,33 @@ static void rs_svc_write_u64_le(uint8_t *bytes, uint64_t value)
     rs_svc_write_u32_le(bytes + 4, (uint32_t)(value >> 32));
 }
 
-static bool rs_svc_endpoint_is_canonical(micros_endpoint_t endpoint)
+static bool rs_svc_endpoint_is_canonical(endpoint_t endpoint)
 {
     const uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
     uint32_t generation;
 
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
-        || (endpoint & slot_mask) >= MICROS_PROCESS_CAPACITY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
+        || (endpoint & slot_mask) >= PROCESS_CAPACITY
     ) {
         return false;
     }
-    generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
-    return generation != 0 && generation <= MICROS_ENDPOINT_GENERATION_MAX;
+    generation = endpoint >> ENDPOINT_SLOT_BITS;
+    return generation != 0 && generation <= ENDPOINT_GENERATION_MAX;
 }
 
 static bool rs_svc_validate_configuration(
-    micros_endpoint_t *admin_endpoint,
+    endpoint_t *admin_endpoint,
     struct rs_service_env *env
 )
 {
     size_t i;
     size_t j;
-    micros_endpoint_t selected_admin = MICROS_ENDPOINT_NONE;
-    micros_endpoint_t selected_ds = MICROS_ENDPOINT_NONE;
-    micros_endpoint_t selected_sched = MICROS_ENDPOINT_NONE;
+    endpoint_t selected_admin = ENDPOINT_NONE;
+    endpoint_t selected_ds = ENDPOINT_NONE;
+    endpoint_t selected_sched = ENDPOINT_NONE;
 
     if (
         admin_endpoint == NULL
@@ -138,7 +138,7 @@ static bool rs_svc_validate_configuration(
         return false;
     }
     for (i = 0; i < micros_bootstrap_service_config.service_count; ++i) {
-        const volatile struct micros_bootstrap_service_endpoint *svc =
+        const volatile struct bootstrap_service_endpoint *svc =
             &micros_bootstrap_service_config.services[i];
 
         if (
@@ -225,10 +225,10 @@ static bool rs_svc_validate_configuration(
 
 static bool rs_svc_send_ready(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     rs_svc_clear_bytes(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     rs_svc_write_u32_le(&message.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     rs_svc_write_u32_le(
         &message.payload[4],
@@ -243,12 +243,12 @@ static bool rs_svc_send_ready(void)
         micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
     return message.source == micros_bootstrap_service_config.launcher_endpoint
-        && message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
+        && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && rs_svc_read_u32_le(&message.payload[0])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -267,8 +267,8 @@ static bool rs_svc_send_ready(void)
 
 static bool rs_backend_copy_label(
     void *context,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     uint8_t *dst,
     size_t length
 )
@@ -280,7 +280,7 @@ static bool rs_backend_copy_label(
         0,
         (uintptr_t)dst,
         length
-    ) == MICROS_SYSCALL_ABI_OK;
+    ) == SYSCALL_ABI_OK;
 }
 
 static bool rs_backend_ds_publish_scalar(
@@ -289,16 +289,16 @@ static bool rs_backend_ds_publish_scalar(
     size_t key_len,
     uint32_t entry_type,
     uint32_t flags,
-    micros_endpoint_t target_owner,
+    endpoint_t target_owner,
     uint64_t scalar_value
 )
 {
-    micros_grant_t key_grant = MICROS_GRANT_NONE;
-    struct micros_ipc_message message;
+    grant_t key_grant = GRANT_NONE;
+    struct ipc_message message;
     size_t i;
     bool ok;
 
-    if (env->ds_endpoint == MICROS_ENDPOINT_NONE) {
+    if (env->ds_endpoint == ENDPOINT_NONE) {
         return true;
     }
     if (key_len == 0 || key_len >= DS_KEY_BUFFER_SIZE) {
@@ -313,9 +313,9 @@ static bool rs_backend_ds_publish_scalar(
             env->ds_endpoint,
             (uintptr_t)rs_ds_key_buffer,
             key_len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &key_grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -326,18 +326,18 @@ static bool rs_backend_ds_publish_scalar(
     rs_svc_write_u32_le(&message.payload[8], flags);
     rs_svc_write_u32_le(&message.payload[12], key_grant);
     rs_svc_write_u32_le(&message.payload[16], (uint32_t)key_len);
-    rs_svc_write_u32_le(&message.payload[20], MICROS_GRANT_NONE);
+    rs_svc_write_u32_le(&message.payload[20], GRANT_NONE);
     rs_svc_write_u32_le(&message.payload[24], 0);
     rs_svc_write_u32_le(&message.payload[28], target_owner);
     rs_svc_write_u64_le(&message.payload[32], scalar_value);
 
-    ok = micros_runtime_call(env->ds_endpoint, &message) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(env->ds_endpoint, &message) == SYSCALL_ABI_OK
         && message.source == env->ds_endpoint
         && message.type == DS_MESSAGE_RESULT
         && rs_svc_read_u32_le(&message.payload[0]) == DS_PROTOCOL_VERSION
         && rs_svc_read_u32_le(&message.payload[4]) == DS_MESSAGE_PUBLISH
         && (int32_t)rs_svc_read_u32_le(&message.payload[8]) == DS_RESULT_OK;
-    if (micros_runtime_grant_revoke(key_grant) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(key_grant) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -362,11 +362,11 @@ static bool rs_backend_ds_retrieve_sched(struct rs_service_env *env)
 {
     static const char k_sched[] = "service.sched";
     const size_t key_len = sizeof(k_sched) - 1U;
-    micros_grant_t key_grant = MICROS_GRANT_NONE;
-    struct micros_ipc_message message;
+    grant_t key_grant = GRANT_NONE;
+    struct ipc_message message;
     bool ok;
 
-    if (env == NULL || env->ds_endpoint == MICROS_ENDPOINT_NONE) {
+    if (env == NULL || env->ds_endpoint == ENDPOINT_NONE) {
         return false;
     }
     rs_svc_clear_bytes(rs_ds_key_buffer, sizeof(rs_ds_key_buffer));
@@ -378,9 +378,9 @@ static bool rs_backend_ds_retrieve_sched(struct rs_service_env *env)
             env->ds_endpoint,
             (uintptr_t)rs_ds_key_buffer,
             key_len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &key_grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -390,9 +390,9 @@ static bool rs_backend_ds_retrieve_sched(struct rs_service_env *env)
     rs_svc_write_u32_le(&message.payload[4], 0U);
     rs_svc_write_u32_le(&message.payload[8], key_grant);
     rs_svc_write_u32_le(&message.payload[12], (uint32_t)key_len);
-    rs_svc_write_u32_le(&message.payload[16], MICROS_GRANT_NONE);
+    rs_svc_write_u32_le(&message.payload[16], GRANT_NONE);
     rs_svc_write_u32_le(&message.payload[20], 0U);
-    ok = micros_runtime_call(env->ds_endpoint, &message) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(env->ds_endpoint, &message) == SYSCALL_ABI_OK
         && message.source == env->ds_endpoint
         && message.type == DS_MESSAGE_RESULT
         && message.reply_token == 0U
@@ -420,8 +420,8 @@ static bool rs_backend_ds_publish_endpoint(
     void *context,
     const char *key,
     size_t key_len,
-    micros_endpoint_t owner,
-    micros_endpoint_t value,
+    endpoint_t owner,
+    endpoint_t value,
     bool replace_owner
 )
 {
@@ -434,7 +434,7 @@ static bool rs_backend_ds_publish_endpoint(
         key_len,
         DS_TYPE_ENDPOINT,
         flags,
-        replace_owner ? owner : MICROS_ENDPOINT_NONE,
+        replace_owner ? owner : ENDPOINT_NONE,
         (uint64_t)value
     );
 
@@ -471,13 +471,13 @@ static bool rs_backend_ds_unpublish(
 )
 {
     const struct rs_service_env *env = context;
-    micros_grant_t key_grant = MICROS_GRANT_NONE;
-    struct micros_ipc_message message;
+    grant_t key_grant = GRANT_NONE;
+    struct ipc_message message;
     size_t i;
     int32_t res;
     bool ok;
 
-    if (env->ds_endpoint == MICROS_ENDPOINT_NONE) {
+    if (env->ds_endpoint == ENDPOINT_NONE) {
         return true;
     }
     if (key_len == 0 || key_len >= DS_KEY_BUFFER_SIZE) {
@@ -492,9 +492,9 @@ static bool rs_backend_ds_unpublish(
             env->ds_endpoint,
             (uintptr_t)rs_ds_key_buffer,
             key_len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &key_grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -505,7 +505,7 @@ static bool rs_backend_ds_unpublish(
     rs_svc_write_u32_le(&message.payload[8], key_grant);
     rs_svc_write_u32_le(&message.payload[12], (uint32_t)key_len);
 
-    ok = micros_runtime_call(env->ds_endpoint, &message) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(env->ds_endpoint, &message) == SYSCALL_ABI_OK
         && message.source == env->ds_endpoint
         && message.type == DS_MESSAGE_RESULT
         && rs_svc_read_u32_le(&message.payload[0]) == DS_PROTOCOL_VERSION
@@ -514,7 +514,7 @@ static bool rs_backend_ds_unpublish(
         res = (int32_t)rs_svc_read_u32_le(&message.payload[8]);
         ok = (res == DS_RESULT_OK || res == DS_RESULT_NOT_FOUND);
     }
-    if (micros_runtime_grant_revoke(key_grant) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(key_grant) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -522,20 +522,20 @@ static bool rs_backend_ds_unpublish(
 
 static bool rs_backend_ds_purge_owner(
     void *context,
-    micros_endpoint_t owner
+    endpoint_t owner
 )
 {
     const struct rs_service_env *env = context;
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
-    if (env->ds_endpoint == MICROS_ENDPOINT_NONE) {
+    if (env->ds_endpoint == ENDPOINT_NONE) {
         return true;
     }
     rs_svc_clear_bytes(&message, sizeof(message));
     message.type = DS_MESSAGE_PURGE_OWNER;
     rs_svc_write_u32_le(&message.payload[0], DS_PROTOCOL_VERSION);
     rs_svc_write_u32_le(&message.payload[8], owner);
-    return micros_runtime_call(env->ds_endpoint, &message) == MICROS_SYSCALL_ABI_OK
+    return micros_runtime_call(env->ds_endpoint, &message) == SYSCALL_ABI_OK
         && message.source == env->ds_endpoint
         && message.type == DS_MESSAGE_RESULT
         && rs_svc_read_u32_le(&message.payload[0]) == DS_PROTOCOL_VERSION
@@ -545,16 +545,16 @@ static bool rs_backend_ds_purge_owner(
 
 static bool rs_backend_sched_start(
     void *context,
-    micros_endpoint_t target,
+    endpoint_t target,
     uint8_t max_prio,
     uint8_t init_prio,
     uint64_t quantum
 )
 {
     struct rs_service_env *env = context;
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
-    if (env->sched_endpoint == MICROS_ENDPOINT_NONE) {
+    if (env->sched_endpoint == ENDPOINT_NONE) {
         return true;
     }
     for (int attempt = 0; attempt < 2; ++attempt) {
@@ -570,13 +570,13 @@ static bool rs_backend_sched_start(
         status = micros_runtime_call(env->sched_endpoint, &message);
         if (
             attempt == 0
-            && (status == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
-                || status == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING)
+            && (status == SYSCALL_ABI_DEAD_ENDPOINT
+                || status == SYSCALL_ABI_ENDPOINT_CLOSING)
             && rs_backend_ds_retrieve_sched(env)
         ) {
             continue;
         }
-        return status == MICROS_SYSCALL_ABI_OK
+        return status == SYSCALL_ABI_OK
             && message.source == env->sched_endpoint
             && message.type == SCHED_MESSAGE_RESULT
             && rs_svc_read_u32_le(&message.payload[0])
@@ -590,14 +590,14 @@ static bool rs_backend_sched_start(
 
 static bool rs_backend_sched_stop(
     void *context,
-    micros_endpoint_t target
+    endpoint_t target
 )
 {
     struct rs_service_env *env = context;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     int32_t res;
 
-    if (env->sched_endpoint == MICROS_ENDPOINT_NONE) {
+    if (env->sched_endpoint == ENDPOINT_NONE) {
         return true;
     }
     for (int attempt = 0; attempt < 2; ++attempt) {
@@ -610,14 +610,14 @@ static bool rs_backend_sched_stop(
         status = micros_runtime_call(env->sched_endpoint, &message);
         if (
             attempt == 0
-            && (status == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
-                || status == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING)
+            && (status == SYSCALL_ABI_DEAD_ENDPOINT
+                || status == SYSCALL_ABI_ENDPOINT_CLOSING)
             && rs_backend_ds_retrieve_sched(env)
         ) {
             continue;
         }
         if (
-            status != MICROS_SYSCALL_ABI_OK
+            status != SYSCALL_ABI_OK
             || message.source != env->sched_endpoint
             || message.type != SCHED_MESSAGE_RESULT
             || rs_svc_read_u32_le(&message.payload[0])
@@ -636,20 +636,20 @@ static bool rs_backend_sched_stop(
 
 static bool rs_backend_copy_to_caller(
     void *context,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     const void *src,
     size_t length
 )
 {
     (void)context;
     return micros_runtime_grant_copy_to(caller, grant, 0, (uintptr_t)src, length)
-        == MICROS_SYSCALL_ABI_OK;
+        == SYSCALL_ABI_OK;
 }
 
 static void rs_backend_notify_dependency(
     void *context,
-    micros_endpoint_t subscriber,
+    endpoint_t subscriber,
     uint64_t event_mask
 )
 {
@@ -659,7 +659,7 @@ static void rs_backend_notify_dependency(
 
 static bool rs_backend_hw_policy_apply(
     void *context,
-    micros_endpoint_t target,
+    endpoint_t target,
     const struct rs_hw_policy *hw
 )
 {
@@ -682,13 +682,13 @@ static bool rs_backend_hw_policy_apply(
             spec.windows[0].quiesce_offset = hw->quiesce_offset;
             spec.windows[0].quiesce_value = hw->quiesce_value;
         }
-        if (micros_runtime_device_set_policy(target, &spec) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_device_set_policy(target, &spec) != SYSCALL_ABI_OK) {
             return false;
         }
         applied_dev = true;
     }
     if (hw->irq_mask != 0U) {
-        if (micros_runtime_irq_set_policy(target, hw->irq_mask) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_irq_set_policy(target, hw->irq_mask) != SYSCALL_ABI_OK) {
             if (applied_dev) {
                 struct device_policy_spec empty;
 
@@ -704,7 +704,7 @@ static bool rs_backend_hw_policy_apply(
 
 static void rs_backend_hw_policy_revoke(
     void *context,
-    micros_endpoint_t target,
+    endpoint_t target,
     const struct rs_hw_policy *hw
 )
 {
@@ -726,10 +726,10 @@ static void rs_backend_hw_policy_revoke(
 
 void micros_service_main(void)
 {
-    micros_endpoint_t admin_endpoint = MICROS_ENDPOINT_NONE;
+    endpoint_t admin_endpoint = ENDPOINT_NONE;
     struct rs_service_env env = {
-        .ds_endpoint = MICROS_ENDPOINT_NONE,
-        .sched_endpoint = MICROS_ENDPOINT_NONE,
+        .ds_endpoint = ENDPOINT_NONE,
+        .sched_endpoint = ENDPOINT_NONE,
     };
     const struct micros_rs_backend backend = {
         .context = &env,
@@ -745,8 +745,8 @@ void micros_service_main(void)
         .hw_policy_apply = rs_backend_hw_policy_apply,
         .hw_policy_revoke = rs_backend_hw_policy_revoke,
     };
-    struct micros_ipc_message message;
-    struct micros_ipc_message reply;
+    struct ipc_message message;
+    struct ipc_message reply;
     static const char rs_ds_key[] = "service.rs";
 
     if (
@@ -763,7 +763,7 @@ void micros_service_main(void)
             sizeof(rs_ds_key) - 1,
             DS_TYPE_ENDPOINT,
             DS_FLAG_PUBLIC,
-            MICROS_ENDPOINT_NONE,
+            ENDPOINT_NONE,
             (uint64_t)micros_bootstrap_service_config.self_endpoint
         )
         || !rs_svc_send_ready()
@@ -773,20 +773,20 @@ void micros_service_main(void)
 
     rs_svc_clear_bytes(&message, sizeof(message));
     if (
-        micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
-            != MICROS_SYSCALL_ABI_OK
+        micros_runtime_receive(ENDPOINT_ANY, &message)
+            != SYSCALL_ABI_OK
     ) {
         __builtin_trap();
     }
     for (;;) {
-        struct micros_ipc_message next;
+        struct ipc_message next;
         uint64_t reply_token;
 
         if (message.reply_token == 0) {
             rs_svc_clear_bytes(&message, sizeof(message));
             if (
-                micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
-                    != MICROS_SYSCALL_ABI_OK
+                micros_runtime_receive(ENDPOINT_ANY, &message)
+                    != SYSCALL_ABI_OK
             ) {
                 __builtin_trap();
             }
@@ -799,14 +799,14 @@ void micros_service_main(void)
             micros_runtime_result_t rr = micros_runtime_reply_receive(
                 reply_token,
                 &reply,
-                MICROS_ENDPOINT_ANY,
+                ENDPOINT_ANY,
                 &next
             );
 
-            if (rr == MICROS_SYSCALL_ABI_REPLY_TOKEN) {
-                rr = micros_runtime_receive(MICROS_ENDPOINT_ANY, &next);
+            if (rr == SYSCALL_ABI_REPLY_TOKEN) {
+                rr = micros_runtime_receive(ENDPOINT_ANY, &next);
             }
-            if (rr != MICROS_SYSCALL_ABI_OK) {
+            if (rr != SYSCALL_ABI_OK) {
                 __builtin_trap();
             }
         }

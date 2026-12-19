@@ -35,7 +35,7 @@ void record_operation(struct vfs_model *selected, enum model_operation operation
     selected->trace[selected->step] = (uint32_t)operation << 24 | (detail & UINT32_C(0x00ffffff));
 }
 
-struct vfs_request model_request(uint32_t type, micros_endpoint_t source,
+struct vfs_request model_request(uint32_t type, endpoint_t source,
                                         uint64_t reply_token) {
     struct vfs_request request = {
         .type = type,
@@ -48,13 +48,13 @@ struct vfs_request model_request(uint32_t type, micros_endpoint_t source,
 }
 
 struct vfs_request model_path_request(struct vfs_model *selected, uint32_t type,
-                                             micros_endpoint_t endpoint, uint64_t reply_token,
+                                             endpoint_t endpoint, uint64_t reply_token,
                                              const char *path, uint32_t open_flags, uint32_t mode) {
     struct vfs_request request = model_request(type, endpoint, reply_token);
     size_t length = strlen(path) + 1;
 
     request.grant = vfs_test_fixture_add_application_grant(
-        &selected->fixture, endpoint, MICROS_GRANT_PERMISSION_READ, (const uint8_t *)path, length);
+        &selected->fixture, endpoint, GRANT_PERMISSION_READ, (const uint8_t *)path, length);
     request.path_length = (uint32_t)length;
     request.open_flags = open_flags;
     request.mode = mode;

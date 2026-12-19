@@ -7,7 +7,7 @@ struct file_transfer {
     uint32_t length;
     uint64_t offset;
     uint64_t timestamp;
-    micros_grant_t grant;
+    grant_t grant;
 };
 
 static enum mfs_result decode_transfer(struct mfs_request *request, struct file_transfer *transfer)
@@ -20,7 +20,7 @@ static enum mfs_result decode_transfer(struct mfs_request *request, struct file_
     transfer->grant = mfs_read_u32_le(payload + 28);
     transfer->timestamp = mfs_read_u64_le(payload + 32);
     if (mfs_read_u32_le(payload + 4) != 0 || !mfs_bytes_are_zero(payload + 40, 8)
-        || transfer->grant == MICROS_GRANT_NONE || transfer->length == 0
+        || transfer->grant == GRANT_NONE || transfer->length == 0
         || transfer->length > MFS_TRANSFER_MAX) {
         return MFS_RESULT_MALFORMED;
     }
@@ -36,7 +36,7 @@ static enum mfs_result decode_transfer(struct mfs_request *request, struct file_
 }
 
 static enum mfs_result read_to_grant(
-    struct mfs_request *request, uint32_t ino, uint64_t offset, uint32_t length, micros_grant_t grant
+    struct mfs_request *request, uint32_t ino, uint64_t offset, uint32_t length, grant_t grant
 )
 {
     enum mfs_result result = mfs_read_file(request, ino, offset, length);
@@ -103,14 +103,14 @@ enum mfs_result mfs_write(struct mfs_request *request)
 enum mfs_result mfs_readlink(struct mfs_request *request)
 {
     const uint8_t *payload = request->message->payload;
-    micros_grant_t grant = mfs_read_u32_le(payload + 16);
+    grant_t grant = mfs_read_u32_le(payload + 16);
     uint32_t length = mfs_read_u32_le(payload + 20);
     uint32_t ino;
     uint64_t size;
     enum mfs_result result;
 
     if (mfs_read_u32_le(payload + 4) != 0 || !mfs_bytes_are_zero(payload + 24, 24)
-        || grant == MICROS_GRANT_NONE || length == 0 || length > MFS_TRANSFER_MAX) {
+        || grant == GRANT_NONE || length == 0 || length > MFS_TRANSFER_MAX) {
         return MFS_RESULT_MALFORMED;
     }
     result = mfs_get_node(request, 8, &ino);
@@ -164,7 +164,7 @@ enum mfs_result mfs_truncate(struct mfs_request *request)
 enum mfs_result mfs_stat(struct mfs_request *request)
 {
     const uint8_t *payload = request->message->payload;
-    micros_grant_t grant = mfs_read_u32_le(payload + 16);
+    grant_t grant = mfs_read_u32_le(payload + 16);
     uint32_t ino;
     uint64_t blocks;
     struct micros_mfs_stat stat;
@@ -172,7 +172,7 @@ enum mfs_result mfs_stat(struct mfs_request *request)
     enum mfs_result result;
 
     if (mfs_read_u32_le(payload + 4) != 0 || !mfs_bytes_are_zero(payload + 24, 24)
-        || grant == MICROS_GRANT_NONE || mfs_read_u32_le(payload + 20) != sizeof(stat)) {
+        || grant == GRANT_NONE || mfs_read_u32_le(payload + 20) != sizeof(stat)) {
         return MFS_RESULT_MALFORMED;
     }
     result = mfs_get_node(request, 8, &ino);
@@ -280,7 +280,7 @@ enum mfs_result mfs_swap_map(struct mfs_request *request)
 {
     const uint8_t *payload = request->message->payload;
     uint32_t chunk_pages = mfs_read_u32_le(payload + 16);
-    micros_grant_t grant = mfs_read_u32_le(payload + 20);
+    grant_t grant = mfs_read_u32_le(payload + 20);
     uint32_t byte_len = mfs_read_u32_le(payload + 24);
     uint32_t start_slot = mfs_read_u32_le(payload + 28);
     uint32_t total_slots = mfs_read_u32_le(payload + 32);
@@ -291,7 +291,7 @@ enum mfs_result mfs_swap_map(struct mfs_request *request)
 
     if (mfs_read_u32_le(payload + 4) != 0
         || !mfs_bytes_are_zero(payload + 36, 12)
-        || grant == MICROS_GRANT_NONE
+        || grant == GRANT_NONE
         || chunk_pages == 0U
         || byte_len != chunk_pages * 4U) {
         return MFS_RESULT_MALFORMED;

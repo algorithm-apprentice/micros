@@ -89,8 +89,8 @@ struct lifecycle_model_thread {
 };
 
 struct lifecycle_model {
-    struct lifecycle_model_process processes[MICROS_PROCESS_CAPACITY];
-    struct lifecycle_model_thread threads[MICROS_THREAD_CAPACITY];
+    struct lifecycle_model_process processes[PROCESS_CAPACITY];
+    struct lifecycle_model_thread threads[THREAD_CAPACITY];
     size_t process_count;
     size_t thread_count;
 };

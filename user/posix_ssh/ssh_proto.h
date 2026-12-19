@@ -1,5 +1,5 @@
-#ifndef MICROS_USER_POSIX_SSH_PROTO_H
-#define MICROS_USER_POSIX_SSH_PROTO_H
+#ifndef USER_POSIX_SSH_PROTO_H
+#define USER_POSIX_SSH_PROTO_H
 
 #include "user/posix_ssh/ssh_crypto.h"
 

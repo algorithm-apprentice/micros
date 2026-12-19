@@ -181,7 +181,7 @@ bool smp_select_idle_hart(
 
 static bool smp_bitmap_test(const uint64_t *bitmap, size_t slot)
 {
-    if (bitmap == NULL || slot >= MICROS_THREAD_CAPACITY) {
+    if (bitmap == NULL || slot >= THREAD_CAPACITY) {
         return false;
     }
     return (bitmap[slot / 64U] & (UINT64_C(1) << (slot % 64U))) != 0U;
@@ -215,15 +215,15 @@ static bool select_steal_candidate_from_victim(
     if (victim->current_thread.generation == 0U && victim->ready_count < 2U) {
         return false;
     }
-    for (uint8_t prio = 0; prio < MICROS_SCHEDULER_PRIORITY_COUNT; ++prio) {
+    for (uint8_t prio = 0; prio < SCHEDULER_PRIORITY_COUNT; ++prio) {
         struct micros_thread_handle cursor = victim->ready_head[prio];
         size_t steps = 0U;
 
-        while (cursor.generation != 0U && steps < MICROS_THREAD_CAPACITY) {
+        while (cursor.generation != 0U && steps < THREAD_CAPACITY) {
             const struct micros_thread *thread;
 
             ++steps;
-            if (cursor.slot >= MICROS_THREAD_CAPACITY) {
+            if (cursor.slot >= THREAD_CAPACITY) {
                 break;
             }
             thread = &objects->threads[cursor.slot];
@@ -263,7 +263,7 @@ bool smp_select_steal_candidate_filtered(
 )
 {
     bool found = false;
-    uint8_t best_prio = MICROS_SCHEDULER_PRIORITY_COUNT;
+    uint8_t best_prio = SCHEDULER_PRIORITY_COUNT;
     uint32_t best_load = 0U;
     size_t best_victim = 0U;
     struct micros_thread_handle best_thread = {0, 0};
@@ -272,7 +272,7 @@ bool smp_select_steal_candidate_filtered(
         return false;
     }
     for (size_t slot = 0; slot < HART_CAPACITY; ++slot) {
-        uint8_t prio = MICROS_SCHEDULER_PRIORITY_COUNT;
+        uint8_t prio = SCHEDULER_PRIORITY_COUNT;
         struct micros_thread_handle candidate = {0, 0};
 
         if (!select_steal_candidate_from_victim(
@@ -441,7 +441,7 @@ bool smp_migrate_thread_to_hart(
     if (
         objects == NULL
         || thread_handle.generation == 0U
-        || thread_handle.slot >= MICROS_THREAD_CAPACITY
+        || thread_handle.slot >= THREAD_CAPACITY
         || target_hart_handle.generation == 0U
         || target_hart_handle.slot >= HART_CAPACITY
     ) {

@@ -18,17 +18,17 @@ _Static_assert(
     "hart accounting-owner offset mismatch"
 );
 _Static_assert(
-    sizeof(enum micros_scheduler_accounting_owner)
+    sizeof(enum scheduler_accounting_owner)
         == sizeof(uint32_t),
     "hart accounting-owner size mismatch"
 );
 _Static_assert(
-    MICROS_SCHEDULER_ACCOUNTING_KERNEL
+    SCHEDULER_ACCOUNTING_KERNEL
         == MICROS_SCHEDULER_ACCOUNTING_KERNEL_VALUE,
     "kernel accounting-owner value mismatch"
 );
 _Static_assert(
-    MICROS_SCHEDULER_ACCOUNTING_IDLE
+    SCHEDULER_ACCOUNTING_IDLE
         == MICROS_SCHEDULER_ACCOUNTING_IDLE_VALUE,
     "idle accounting-owner value mismatch"
 );

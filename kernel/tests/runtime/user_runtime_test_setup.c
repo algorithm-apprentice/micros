@@ -21,11 +21,11 @@ bool user_runtime_test_preflight(
         ledger == NULL
         || objects == NULL
         || micros_user_runtime_test_image.entry
-            != MICROS_USER_IMAGE_BASE
+            != USER_IMAGE_BASE
         || micros_user_runtime_test_image.segment_count
-            != MICROS_USER_RUNTIME_IMAGE_SEGMENT_COUNT
+            != USER_RUNTIME_IMAGE_SEGMENT_COUNT
         || micros_user_runtime_test_image.image_end
-            > MICROS_USER_STACK_TOP - SV39_PAGE_SIZE
+            > USER_STACK_TOP - SV39_PAGE_SIZE
     ) {
         return false;
     }
@@ -44,18 +44,18 @@ bool user_runtime_test_initialize_mechanisms(
 )
 {
     if (
-        micros_ipc_runtime_initialize(
+        ipc_runtime_initialize(
             profiles,
             profile_count
-        ) != MICROS_ENDPOINT_OK
-        || micros_grant_runtime_initialize() != MICROS_GRANT_OK
+        ) != ENDPOINT_OK
+        || grant_runtime_initialize() != GRANT_OK
         || (
             runtime->endpoint_registry =
-                micros_ipc_runtime_authoritative_registry()
+                ipc_runtime_authoritative_registry()
         ) == NULL
         || (
             runtime->grant_registry =
-                micros_grant_runtime_authoritative_registry()
+                grant_runtime_authoritative_registry()
         ) == NULL
     ) {
         return false;
@@ -72,25 +72,25 @@ bool user_runtime_test_prepare_identities(
 
     for (actor = 0; actor < USER_RUNTIME_PROCESS_COUNT; ++actor) {
         if (
-            micros_process_create(objects, &runtime->processes[actor])
+            process_create(objects, &runtime->processes[actor])
                 != KERNEL_OBJECT_OK
-            || micros_endpoint_reserve(
+            || endpoint_reserve(
                 runtime->endpoint_registry,
                 objects,
                 runtime->processes[actor],
                 &runtime->endpoints[actor]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_install_profile(
+            ) != ENDPOINT_OK
+            || endpoint_install_profile(
                 runtime->endpoint_registry,
                 objects,
                 runtime->processes[actor],
                 (uint8_t)(actor + 1)
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_activate(
+            ) != ENDPOINT_OK
+            || endpoint_activate(
                 runtime->endpoint_registry,
                 objects,
                 runtime->endpoints[actor]
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
         ) {
             return false;
         }
@@ -106,21 +106,21 @@ static bool user_runtime_test_prepare_process(
 {
     struct micros_user_context context;
     uint64_t stack_address =
-        MICROS_USER_STACK_TOP - SV39_PAGE_SIZE;
+        USER_STACK_TOP - SV39_PAGE_SIZE;
 
     if (
-        micros_user_address_space_create(runtime->processes[actor])
-            != MICROS_USER_ADDRESS_SPACE_OK
+        user_address_space_create(runtime->processes[actor])
+            != USER_ADDRESS_SPACE_OK
         || !user_runtime_test_allocate_image_pages(runtime, actor)
         || !user_runtime_test_copy_image_segments(runtime, actor)
         || !user_runtime_test_verify_loaded_pages(runtime, actor)
-        || micros_user_address_space_allocate_page(
+        || user_address_space_allocate_page(
             runtime->processes[actor],
             stack_address,
             SV39_PERMISSION_READ
                 | SV39_PERMISSION_WRITE,
             &runtime->images[actor].stack_physical
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
     ) {
         return false;
     }
@@ -140,7 +140,7 @@ static bool user_runtime_test_prepare_process(
         )
         || !user_runtime_test_patch_configuration(runtime, actor)
         || !user_runtime_test_snapshot_writable_pages(runtime, actor)
-        || micros_thread_create(
+        || thread_create(
             objects,
             runtime->processes[actor],
             &runtime->threads[actor]
@@ -150,7 +150,7 @@ static bool user_runtime_test_prepare_process(
     }
     user_runtime_test_clear_bytes(&context, sizeof(context));
     context.ra = UINT64_C(0x7111111111111111) + actor;
-    context.sp = MICROS_USER_STACK_TOP;
+    context.sp = USER_STACK_TOP;
     context.gp = UINT64_C(0x3333333333333333);
     context.tp = UINT64_C(0x4444444444444444);
     context.t0 = UINT64_C(0x7555555555555555) + actor;
@@ -160,8 +160,8 @@ static bool user_runtime_test_prepare_process(
     context.sstatus = 0;
     context.sepc = micros_user_runtime_test_image.entry;
     return (
-        micros_user_execution_prepare(runtime->threads[actor], &context)
-            == MICROS_USER_EXECUTION_OK
+        user_execution_prepare(runtime->threads[actor], &context)
+            == USER_EXECUTION_OK
     );
 }
 
@@ -189,25 +189,25 @@ bool user_runtime_test_admit_threads(
 )
 {
     if (
-        micros_scheduler_initialize(interval)
-            != MICROS_SCHEDULER_OK
-        || micros_scheduler_admit(
+        scheduler_initialize(interval)
+            != SCHEDULER_OK
+        || scheduler_admit(
             runtime->threads[USER_RUNTIME_SERVER],
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             UINT64_MAX
-        ) != MICROS_SCHEDULER_OK
-        || micros_scheduler_admit(
+        ) != SCHEDULER_OK
+        || scheduler_admit(
             runtime->threads[USER_RUNTIME_PEER],
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             UINT64_MAX
-        ) != MICROS_SCHEDULER_OK
-        || micros_scheduler_admit(
+        ) != SCHEDULER_OK
+        || scheduler_admit(
             runtime->threads[USER_RUNTIME_CLIENT],
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             UINT64_MAX
-        ) != MICROS_SCHEDULER_OK
-        || micros_grant_runtime_validate() != MICROS_GRANT_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        ) != SCHEDULER_OK
+        || grant_runtime_validate() != GRANT_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
         || kernel_objects_validate(objects)
             != KERNEL_OBJECT_OK
         || frame_ownership_runtime_validate(objects)

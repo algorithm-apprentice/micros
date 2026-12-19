@@ -3,7 +3,7 @@
 #include "lib/runtime/raw_syscall.h"
 
 static micros_runtime_result_t vm_backend_copy(
-    void *context, micros_endpoint_t grantor, micros_grant_t grant,
+    void *context, endpoint_t grantor, grant_t grant,
     size_t offset, uintptr_t destination, size_t size
 )
 {
@@ -18,7 +18,7 @@ static micros_runtime_result_t vm_backend_begin(
     (void)context;
     return micros_runtime_raw_syscall(
         VM_LOAD_BEGIN, reservation, (uintptr_t)result, sizeof(*result),
-        0, 0, 0, MICROS_SYSCALL_ABI_VM_HANDOFF
+        0, 0, 0, SYSCALL_ABI_VM_HANDOFF
     );
 }
 
@@ -29,7 +29,7 @@ static micros_runtime_result_t vm_backend_map(
     (void)context;
     return micros_runtime_raw_syscall(
         VM_SCRATCH_MAP, token, page->virtual_address, page->physical_address,
-        page->permissions, VM_SCRATCH_VIRTUAL_ADDRESS, 0, MICROS_SYSCALL_ABI_VM_HANDOFF
+        page->permissions, VM_SCRATCH_VIRTUAL_ADDRESS, 0, SYSCALL_ABI_VM_HANDOFF
     );
 }
 
@@ -46,7 +46,7 @@ static micros_runtime_result_t vm_backend_scratch_commit(
     (void)context;
     return micros_runtime_raw_syscall(
         VM_SCRATCH_COMMIT, token, page->virtual_address, page->physical_address,
-        VM_SCRATCH_VIRTUAL_ADDRESS, 0, 0, MICROS_SYSCALL_ABI_VM_HANDOFF
+        VM_SCRATCH_VIRTUAL_ADDRESS, 0, 0, SYSCALL_ABI_VM_HANDOFF
     );
 }
 
@@ -58,7 +58,7 @@ static micros_runtime_result_t vm_backend_freeze(
     (void)context;
     return micros_runtime_raw_syscall(
         VM_LOAD_FREEZE, (uintptr_t)plan, sizeof(*plan), (uintptr_t)result,
-        sizeof(*result), 0, 0, MICROS_SYSCALL_ABI_VM_HANDOFF
+        sizeof(*result), 0, 0, SYSCALL_ABI_VM_HANDOFF
     );
 }
 
@@ -66,7 +66,7 @@ static micros_runtime_result_t vm_backend_abort(void *context, uint64_t token, u
 {
     (void)context;
     return micros_runtime_raw_syscall(
-        VM_LOAD_ABORT, token, generation, 0, 0, 0, 0, MICROS_SYSCALL_ABI_VM_HANDOFF
+        VM_LOAD_ABORT, token, generation, 0, 0, 0, 0, SYSCALL_ABI_VM_HANDOFF
     );
 }
 
@@ -74,7 +74,7 @@ static micros_runtime_result_t vm_backend_commit(void *context, uint64_t token, 
 {
     (void)context;
     return micros_runtime_raw_syscall(
-        VM_LOAD_COMMIT, token, generation, 0, 0, 0, 0, MICROS_SYSCALL_ABI_VM_HANDOFF
+        VM_LOAD_COMMIT, token, generation, 0, 0, 0, 0, SYSCALL_ABI_VM_HANDOFF
     );
 }
 
@@ -85,12 +85,12 @@ static micros_runtime_result_t vm_backend_exit(
     (void)context;
     return micros_runtime_raw_syscall(
         VM_EXIT_RELEASE, exit_token, token, generation,
-        0, 0, 0, MICROS_SYSCALL_ABI_VM_HANDOFF
+        0, 0, 0, SYSCALL_ABI_VM_HANDOFF
     );
 }
 
 static micros_runtime_result_t vm_backend_exec_swap(
-    void *context, micros_endpoint_t caller_endpoint, uint64_t staging_load_token,
+    void *context, endpoint_t caller_endpoint, uint64_t staging_load_token,
     uint64_t staging_mapping_generation, struct vm_exec_swap_result *result
 )
 {
@@ -98,7 +98,7 @@ static micros_runtime_result_t vm_backend_exec_swap(
     return micros_runtime_raw_syscall(
         VM_EXEC_SWAP, caller_endpoint, staging_load_token,
         staging_mapping_generation, (uintptr_t)result, sizeof(*result),
-        0, MICROS_SYSCALL_ABI_VM_HANDOFF
+        0, SYSCALL_ABI_VM_HANDOFF
     );
 }
 
@@ -110,12 +110,12 @@ static micros_runtime_result_t vm_backend_fork_clone_static(
     (void)context;
     return micros_runtime_raw_syscall(
         VM_FORK_CLONE_STATIC, (uintptr_t)plan, sizeof(*plan),
-        (uintptr_t)result, sizeof(*result), 0, 0, MICROS_SYSCALL_ABI_VM_HANDOFF
+        (uintptr_t)result, sizeof(*result), 0, 0, SYSCALL_ABI_VM_HANDOFF
     );
 }
 
 static enum vm_service_error vm_backend_fork_clone_dynamic_noop(
-    void *context, micros_endpoint_t parent_endpoint,
+    void *context, endpoint_t parent_endpoint,
     uint64_t child_load_token, uint64_t child_mapping_generation,
     enum vm_control_result *result
 )
@@ -132,7 +132,7 @@ static enum vm_service_error vm_backend_fork_clone_dynamic_noop(
 }
 
 static enum vm_service_error vm_backend_sync_rlimit_noop(
-    void *context, micros_endpoint_t target_endpoint,
+    void *context, endpoint_t target_endpoint,
     uint64_t rlim_as_bytes, uint64_t rlim_data_bytes,
     enum vm_control_result *result
 )
@@ -149,7 +149,7 @@ static enum vm_service_error vm_backend_sync_rlimit_noop(
 }
 
 static enum vm_service_error vm_backend_sync_sandbox_noop(
-    void *context, micros_endpoint_t target_endpoint,
+    void *context, endpoint_t target_endpoint,
     uint32_t sandbox_flags, uint32_t sandbox_promises,
     enum vm_control_result *result
 )
@@ -166,7 +166,7 @@ static enum vm_service_error vm_backend_sync_sandbox_noop(
 }
 
 static enum vm_service_error vm_backend_sync_cgroup_noop(
-    void *context, uint32_t sub_op, micros_endpoint_t target_endpoint,
+    void *context, uint32_t sub_op, endpoint_t target_endpoint,
     uint64_t arg1, uint64_t arg2,
     enum vm_control_result *result,
     uint64_t outputs[4]

@@ -15,18 +15,18 @@ static enum vm_service_error service_copy_inputs(
 
     if (
         backend->copy_from(context, service->bindings.vfs,
-                           (micros_grant_t)request->arguments[2], 0,
+                           (grant_t)request->arguments[2], 0,
                            (uintptr_t)state->executable_header, header_size)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
         vm_service_clear_bytes(state->executable_header, sizeof(state->executable_header));
         return VM_SERVICE_ERROR_INVARIANT;
     }
     if (
         backend->copy_from(context, service->bindings.vfs,
-                           (micros_grant_t)request->arguments[3], 0,
+                           (grant_t)request->arguments[3], 0,
                            (uintptr_t)state->request_bytes, request_size)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
         vm_service_clear_bytes(state->executable_header, sizeof(state->executable_header));
         vm_service_clear_bytes(state->request_bytes, sizeof(state->request_bytes));
@@ -47,7 +47,7 @@ static enum vm_service_error service_bind_load(
     vm_service_clear_bytes(&result, sizeof(result));
     if (
         backend->load_begin(context, state->transaction.process_reservation_token, &result)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || result.version != VM_LOAD_BEGIN_RESULT_VERSION
         || result.size != VM_LOAD_BEGIN_RESULT_SIZE
         || result.reserved0 != 0 || result.reserved1 != 0 || result.load_token == 0
@@ -62,7 +62,7 @@ static enum vm_service_error service_bind_load(
 
 static enum vm_service_error service_fill_pages(
     struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
-    void *context, micros_grant_t executable_grant
+    void *context, grant_t executable_grant
 )
 {
     struct micros_vm_state *state = service->state;
@@ -82,7 +82,7 @@ static enum vm_service_error service_fill_pages(
                     context, service->bindings.vfs, executable_grant,
                     (size_t)page.file_offset, (uintptr_t)state->executable_page,
                     page.file_size
-                ) != MICROS_SYSCALL_ABI_OK
+                ) != SYSCALL_ABI_OK
             ) {
                 vm_service_clear_bytes(state->executable_page, sizeof(state->executable_page));
                 return VM_SERVICE_ERROR_INVARIANT;
@@ -91,7 +91,7 @@ static enum vm_service_error service_fill_pages(
         }
         if (
             backend->scratch_map(context, state->transaction.load_token, &page)
-                != MICROS_SYSCALL_ABI_OK
+                != SYSCALL_ABI_OK
             || vm_load_scratch_mapped(state, page.page_index) != VM_CORE_OK
         ) {
             if (image_bytes != NULL) {
@@ -106,7 +106,7 @@ static enum vm_service_error service_fill_pages(
                 scratch, MICROS_APPLICATION_STACK_PAGE_SIZE
             ) != VM_CORE_OK
             || backend->scratch_commit(context, state->transaction.load_token, &page)
-                != MICROS_SYSCALL_ABI_OK
+                != SYSCALL_ABI_OK
             || vm_load_scratch_committed(state, page.page_index) != VM_CORE_OK
         ) {
             if (image_bytes != NULL) {
@@ -145,7 +145,7 @@ static enum vm_service_error service_freeze_load(
     input.data_page_count = plan.data_page_count;
     input.page_plan_digest = plan.page_plan_digest;
     if (
-        backend->freeze(context, &input, &output) != MICROS_SYSCALL_ABI_OK
+        backend->freeze(context, &input, &output) != SYSCALL_ABI_OK
         || output.version != VM_LOAD_FREEZE_RESULT_VERSION
         || output.size != VM_LOAD_FREEZE_RESULT_SIZE
         || output.reserved[0] != 0 || output.reserved[1] != 0
@@ -194,7 +194,7 @@ static enum vm_service_error service_fork_static(
     uint64_t reservation = request->arguments[0];
     uint64_t child_pid = request->arguments[1];
     uint64_t parent_load_token = request->arguments[2];
-    micros_endpoint_t parent_endpoint = (micros_endpoint_t)request->arguments[3];
+    endpoint_t parent_endpoint = (endpoint_t)request->arguments[3];
     size_t parent_slot = vm_load_token_slot(parent_load_token);
     struct vm_fork_clone_plan clone_plan;
     struct vm_load_freeze_result freeze_output;
@@ -215,7 +215,7 @@ static enum vm_service_error service_fork_static(
     if (
         state->mapping_records[parent_slot].phase != VM_MAPPING_RECORD_ACTIVE
         || state->mapping_records[parent_slot].load_token != parent_load_token
-        || ((state->mapping_records[parent_slot].process_generation << MICROS_ENDPOINT_SLOT_BITS)
+        || ((state->mapping_records[parent_slot].process_generation << ENDPOINT_SLOT_BITS)
             | state->mapping_records[parent_slot].process_slot) != parent_endpoint
     ) {
         *result = VM_CONTROL_RESULT_STATE;
@@ -232,7 +232,7 @@ static enum vm_service_error service_fork_static(
         service_bind_load(state, backend, backend_context) != VM_SERVICE_OK
         || vm_fork_load_plan(state, parent_endpoint, &clone_plan) != VM_CORE_OK
         || backend->fork_clone_static(backend_context, &clone_plan, &freeze_output)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || freeze_output.version != VM_LOAD_FREEZE_RESULT_VERSION
         || freeze_output.size != VM_LOAD_FREEZE_RESULT_SIZE
         || freeze_output.reserved[0] != 0
@@ -305,7 +305,7 @@ enum vm_service_error vm_service_load(
     if (
         service_bind_load(state, backend, backend_context) != VM_SERVICE_OK
         || service_fill_pages(service, backend, backend_context,
-                              (micros_grant_t)request->arguments[2]) != VM_SERVICE_OK
+                              (grant_t)request->arguments[2]) != VM_SERVICE_OK
         || service_freeze_load(state, backend, backend_context) != VM_SERVICE_OK
     ) {
         return VM_SERVICE_ERROR_INVARIANT;

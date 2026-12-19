@@ -29,8 +29,8 @@ static bool spawn_request_align_size_16(
     return true;
 }
 
-enum micros_spawn_stack_layout_error
-micros_spawn_stack_layout_plan(
+enum spawn_stack_layout_error
+spawn_stack_layout_plan(
     const struct micros_spawn_request *request,
     struct micros_spawn_stack_layout *layout
 )
@@ -52,11 +52,11 @@ micros_spawn_stack_layout_plan(
         || layout == NULL
         || request->argument_count == 0
         || request->argument_count
-            > MICROS_SPAWN_ARGUMENT_CAPACITY
+            > SPAWN_ARGUMENT_CAPACITY
         || request->environment_count
-            > MICROS_SPAWN_ENVIRONMENT_CAPACITY
+            > SPAWN_ENVIRONMENT_CAPACITY
     ) {
-        return MICROS_SPAWN_STACK_LAYOUT_ERROR_ARGUMENT;
+        return SPAWN_STACK_LAYOUT_ERROR_ARGUMENT;
     }
     if (
         !spawn_request_add_size(
@@ -66,7 +66,7 @@ micros_spawn_stack_layout_plan(
             &relative_offset
         )
     ) {
-        return MICROS_SPAWN_STACK_LAYOUT_ERROR_TOO_BIG;
+        return SPAWN_STACK_LAYOUT_ERROR_TOO_BIG;
     }
     candidate.environment_offset = (uint32_t)relative_offset;
     if (
@@ -81,7 +81,7 @@ micros_spawn_stack_layout_plan(
             &relative_offset
         )
     ) {
-        return MICROS_SPAWN_STACK_LAYOUT_ERROR_TOO_BIG;
+        return SPAWN_STACK_LAYOUT_ERROR_TOO_BIG;
     }
     candidate.auxiliary_offset = (uint32_t)relative_offset;
     if (
@@ -91,21 +91,21 @@ micros_spawn_stack_layout_plan(
             &relative_offset
         )
     ) {
-        return MICROS_SPAWN_STACK_LAYOUT_ERROR_TOO_BIG;
+        return SPAWN_STACK_LAYOUT_ERROR_TOO_BIG;
     }
     candidate.strings_offset = (uint32_t)relative_offset;
     for (index = 0; index < request->argument_count; ++index) {
         if (
             request->arguments[index].size == 0
             || request->arguments[index].size
-                > MICROS_SPAWN_STRING_SIZE_MAX
+                > SPAWN_STRING_SIZE_MAX
             || !spawn_request_add_size(
                 strings_size,
                 request->arguments[index].size,
                 &strings_size
             )
         ) {
-            return MICROS_SPAWN_STACK_LAYOUT_ERROR_ARGUMENT;
+            return SPAWN_STACK_LAYOUT_ERROR_ARGUMENT;
         }
     }
     for (
@@ -116,14 +116,14 @@ micros_spawn_stack_layout_plan(
         if (
             request->environment[index].size == 0
             || request->environment[index].size
-                > MICROS_SPAWN_STRING_SIZE_MAX
+                > SPAWN_STRING_SIZE_MAX
             || !spawn_request_add_size(
                 strings_size,
                 request->environment[index].size,
                 &strings_size
             )
         ) {
-            return MICROS_SPAWN_STACK_LAYOUT_ERROR_ARGUMENT;
+            return SPAWN_STACK_LAYOUT_ERROR_ARGUMENT;
         }
     }
     if (
@@ -139,10 +139,10 @@ micros_spawn_stack_layout_plan(
         || occupied_size > MICROS_APPLICATION_STACK_OCCUPIED_MAX
         || occupied_size > MICROS_APPLICATION_STACK_PAGE_SIZE
     ) {
-        return MICROS_SPAWN_STACK_LAYOUT_ERROR_TOO_BIG;
+        return SPAWN_STACK_LAYOUT_ERROR_TOO_BIG;
     }
     candidate.frame_size = (uint32_t)relative_offset;
     candidate.occupied_size = (uint32_t)occupied_size;
     *layout = candidate;
-    return MICROS_SPAWN_STACK_LAYOUT_OK;
+    return SPAWN_STACK_LAYOUT_OK;
 }

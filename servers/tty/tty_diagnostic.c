@@ -15,7 +15,7 @@ static uint32_t tty_diagnostic_read_u32(const uint8_t *bytes)
 
 bool tty_diagnostic_initialize(
     struct micros_tty_diagnostic *diagnostic,
-    micros_endpoint_t self_endpoint
+    endpoint_t self_endpoint
 )
 {
     micros_runtime_result_t result;
@@ -125,7 +125,7 @@ bool tty_diagnostic_progress(
 }
 
 bool tty_diagnostic_notification(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     uint64_t *events
 )
 {
@@ -134,8 +134,8 @@ bool tty_diagnostic_notification(
 
     if (
         message == NULL || events == NULL
-        || message->source != MICROS_ENDPOINT_NONE
-        || message->type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION || message->reply_token != 0
+        || message->source != ENDPOINT_NONE
+        || message->type != IPC_TYPE_KERNEL_NOTIFICATION || message->reply_token != 0
     ) {
         return false;
     }

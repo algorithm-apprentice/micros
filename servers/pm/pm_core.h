@@ -82,7 +82,7 @@ enum pm_spawn_rollback_resource {
 struct pm_request {
     uint32_t type;
     uint32_t flags;
-    micros_endpoint_t source;
+    endpoint_t source;
     uint32_t reserved;
     uint64_t reply_token;
     uint64_t child_pid;
@@ -121,7 +121,7 @@ struct pm_spawn_resources {
     uint64_t vfs_descriptor_token;
     uint64_t kernel_prepared_token;
     uint64_t pm_vfs_commit_token;
-    micros_endpoint_t prepared_endpoint;
+    endpoint_t prepared_endpoint;
     bool rollback_active;
     bool rollback_parent_lost;
     uint16_t reserved0;
@@ -138,7 +138,7 @@ struct pm_spawn_rollback_action {
     uint64_t token;
     uint64_t secondary_token;
     uint64_t reply_token;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint32_t reserved2;
 };
 
@@ -280,7 +280,7 @@ struct pm_process_record {
     bool init_candidate;
     bool reaper;
     uint16_t reserved0;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint64_t load_token;
     uint64_t mapping_generation;
     enum pm_spawn_stage spawn_stage;
@@ -456,7 +456,7 @@ struct pm_table {
     struct pm_process_handle reaper;
     uint64_t allocation_origin;
     struct pm_process_handle spawning;
-    uint16_t endpoint_owners[MICROS_PROCESS_CAPACITY];
+    uint16_t endpoint_owners[PROCESS_CAPACITY];
     struct pm_process_record
         records[PM_PROCESS_CAPACITY];
     struct pm_sigaction_entry
@@ -491,7 +491,7 @@ _Static_assert(
 );
 
 enum pm_protocol_status pm_decode_request(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_request *request
 );
 
@@ -539,7 +539,7 @@ enum pm_model_error pm_build_result(
     uint64_t child_pid,
     enum pm_exit_kind exit_kind,
     int32_t exit_code,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 
 uint8_t pm_nice_to_kernel_priority(int8_t nice_value);
@@ -547,7 +547,7 @@ uint8_t pm_nice_to_kernel_priority(int8_t nice_value);
 enum pm_model_error pm_build_process_list_result(
     enum micros_pm_result result,
     uint32_t record_count,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 
 enum pm_model_error pm_build_service_result(
@@ -558,8 +558,8 @@ enum pm_model_error pm_build_service_result(
     uint8_t max_restarts,
     uint8_t state_policy,
     uint32_t instance_id,
-    micros_endpoint_t endpoint,
-    struct micros_ipc_message *message
+    endpoint_t endpoint,
+    struct ipc_message *message
 );
 
 enum pm_model_error pm_build_sigaction_result(
@@ -569,7 +569,7 @@ enum pm_model_error pm_build_sigaction_result(
     uint64_t old_handler_pc,
     uint64_t old_restorer_pc,
     uint64_t old_mask,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 
 enum pm_model_error pm_build_cred_result(
@@ -581,21 +581,21 @@ enum pm_model_error pm_build_cred_result(
     uint32_t rgid,
     uint32_t egid,
     uint32_t sgid,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 
 enum pm_model_error pm_build_groups_result(
     enum micros_pm_result result,
     uint32_t ngroups,
     const uint32_t groups[MICROS_CRED_GROUPS_MAX],
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 
 enum pm_model_error pm_build_sigprocmask_result(
     enum micros_pm_result result,
     uint64_t old_mask,
     uint64_t pending_mask,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 
 enum pm_model_error pm_build_sigwait_result(
@@ -605,7 +605,7 @@ enum pm_model_error pm_build_sigwait_result(
     uint32_t si_pid,
     uint32_t si_uid,
     uint64_t si_value,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 
 enum pm_model_error pm_table_initialize(
@@ -622,7 +622,7 @@ enum pm_model_error pm_table_validate_metadata(
 
 enum pm_model_error pm_enable_runtime(
     struct pm_table *table,
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 );
 
 enum pm_model_error pm_begin_init(
@@ -684,7 +684,7 @@ enum pm_model_error pm_spawn_prepare_execution(
     struct pm_table *table,
     struct pm_process_handle child,
     uint64_t prepared_token,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 );
 
 enum pm_model_error pm_spawn_commit_hidden(
@@ -696,7 +696,7 @@ enum pm_model_error pm_spawn_commit_hidden(
 enum pm_model_error pm_spawn_activate(
     struct pm_table *table,
     struct pm_process_handle child,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint64_t *reply_token
 );
 
@@ -713,7 +713,7 @@ enum pm_model_error pm_fork_complete(
     struct pm_process_handle parent,
     const struct pm_command_name *command,
     uint64_t child_pid,
-    micros_endpoint_t child_endpoint,
+    endpoint_t child_endpoint,
     uint64_t load_token,
     uint64_t mapping_generation,
     struct pm_process_handle *child
@@ -735,7 +735,7 @@ enum pm_model_error pm_spawn_rollback_ack(
     enum pm_spawn_rollback_resource resource,
     uint64_t token,
     uint64_t secondary_token,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct pm_spawn_rollback_action *action
 );
 
@@ -791,7 +791,7 @@ enum pm_model_error pm_wait_reply_complete(
 
 enum pm_model_error pm_find_running_by_endpoint(
     const struct pm_table *table,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct pm_process_handle *process,
     uint64_t *pid
 );

@@ -263,7 +263,7 @@ static void grant_syscall_test_normalize_objects(struct micros_kernel_objects *o
 {
     size_t index;
 
-    for (index = 0; index < MICROS_THREAD_CAPACITY; ++index) {
+    for (index = 0; index < THREAD_CAPACITY; ++index) {
         grant_syscall_test_fill_bytes(
             &objects->threads[index].user_context,
             0,
@@ -282,7 +282,7 @@ static void grant_syscall_test_normalize_objects(struct micros_kernel_objects *o
         objects->harts[index].trap.entry_t1 = 0;
         objects->harts[index].trap.entry_t2 = 0;
         objects->harts[index].accounting_owner =
-            MICROS_SCHEDULER_ACCOUNTING_NONE;
+            SCHEDULER_ACCOUNTING_NONE;
         objects->harts[index].accounting_started_at = 0;
         objects->harts[index].accounted_thread =
             (struct micros_thread_handle){0};
@@ -712,7 +712,7 @@ bool grant_syscall_test_scheduler_state_valid(
             !after_return
             || (
                 hart->accounting_owner
-                    == MICROS_SCHEDULER_ACCOUNTING_THREAD
+                    == SCHEDULER_ACCOUNTING_THREAD
                 && hart->accounted_thread.slot
                     == fixture->threads[actor].slot
                 && hart->accounted_thread.generation

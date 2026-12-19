@@ -12,7 +12,7 @@
 
 enum {
     ELF_MODEL_FIRST_PROCESS = 6,
-    ELF_MODEL_NO_SLOT = MICROS_PROCESS_CAPACITY,
+    ELF_MODEL_NO_SLOT = PROCESS_CAPACITY,
     ELF_MODEL_TRACE_CAPACITY = 8448,
     ELF_MODEL_STAGE_CAPACITY = 32,
     ELF_MODEL_PM = 0x1002,
@@ -174,7 +174,7 @@ struct elf_spawn_model_context {
     struct micros_vfs_state vfs;
     struct vfs_test_fixture filesystem;
     struct elf_reference_state reference;
-    struct elf_model_kernel_process kernel[MICROS_PROCESS_CAPACITY];
+    struct elf_model_kernel_process kernel[PROCESS_CAPACITY];
     enum elf_model_frame_owner frame_owners[TEST_MANAGED_FRAME_COUNT];
     uint8_t initial_frames[TEST_MANAGED_FRAME_COUNT];
     struct vfs_spawn_transaction idle_vfs_spawn;
@@ -242,19 +242,19 @@ void elf_model_cancel_at(struct elf_spawn_model_context *context, uint32_t stage
 const struct pm_coordinator_backend *elf_model_pm_backend(void);
 const struct micros_vm_service_backend *elf_model_vm_backend(void);
 micros_runtime_result_t elf_model_grant_create(
-    void *context, micros_endpoint_t grantee, uintptr_t base, size_t length,
-    uint32_t permissions, micros_grant_t *grant
+    void *context, endpoint_t grantee, uintptr_t base, size_t length,
+    uint32_t permissions, grant_t *grant
 );
-micros_runtime_result_t elf_model_grant_revoke(void *context, micros_grant_t grant);
+micros_runtime_result_t elf_model_grant_revoke(void *context, grant_t grant);
 micros_runtime_result_t elf_model_parent_copy(
-    void *context, micros_endpoint_t grantor, micros_grant_t grant,
+    void *context, endpoint_t grantor, grant_t grant,
     size_t offset, uintptr_t destination, size_t length
 );
 micros_runtime_result_t elf_model_call(
-    void *context, micros_endpoint_t peer, struct micros_ipc_message *message
+    void *context, endpoint_t peer, struct ipc_message *message
 );
 micros_runtime_result_t elf_model_reply(
-    void *context, uint64_t token, const struct micros_ipc_message *message
+    void *context, uint64_t token, const struct ipc_message *message
 );
 bool elf_model_run_operation(
     struct elf_spawn_model_context *context, enum elf_model_operation operation,

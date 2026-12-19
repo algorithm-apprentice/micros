@@ -5,7 +5,7 @@
 #include "micros/kernel_object_runtime.h"
 #include "micros/sv39.h"
 
-_Noreturn void micros_scheduler_invalid_runtime_run_self_test(void)
+_Noreturn void scheduler_invalid_runtime_run_self_test(void)
 {
     struct scheduler_invalid_test_context *fixture =
         scheduler_invalid_test_state();
@@ -64,7 +64,7 @@ failure:
 
 void micros_scheduler_test_start_production(void)
 {
-    enum micros_scheduler_error error = micros_scheduler_start();
+    enum micros_scheduler_error error = scheduler_start();
 
     uart_write("MICROS_TEST_FAILURE scheduler-start-returned error=");
     uart_write_hex64((uint64_t)error);

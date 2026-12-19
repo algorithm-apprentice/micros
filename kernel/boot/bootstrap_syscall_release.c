@@ -11,90 +11,90 @@
 #include "kernel/vm/vm_handoff_runtime.h"
 #include "micros/frame_ownership_runtime.h"
 
-static enum micros_bootstrap_error service_ready_state(
-    const struct micros_bootstrap_control_state *state,
+static enum bootstrap_error service_ready_state(
+    const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     uint32_t service_id
 )
 {
-    struct micros_bootstrap_service_selection selected;
-    enum micros_bootstrap_error error = micros_bootstrap_control_select_service(
+    struct bootstrap_service_selection selected;
+    enum bootstrap_error error = bootstrap_control_select_service(
         state, registry, objects, service_id, &selected
     );
 
-    if (error != MICROS_BOOTSTRAP_OK || !bootstrap_syscall_root_is_owned(selected.binding)) {
-        return MICROS_BOOTSTRAP_ERROR_INVARIANT;
+    if (error != BOOTSTRAP_OK || !bootstrap_syscall_root_is_owned(selected.binding)) {
+        return BOOTSTRAP_ERROR_INVARIANT;
     }
-    return selected.runtime->state == MICROS_BOOTSTRAP_SERVICE_READY
-        ? MICROS_BOOTSTRAP_OK : MICROS_BOOTSTRAP_ERROR_STATE;
+    return selected.runtime->state == BOOTSTRAP_SERVICE_READY
+        ? BOOTSTRAP_OK : BOOTSTRAP_ERROR_STATE;
 }
 
 static bool console_event_state_is_clear(
-    const struct micros_bootstrap_control_state *state,
+    const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects
 )
 {
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_thread *thread;
 
     return (
-        micros_endpoint_resolve_active(
+        endpoint_resolve_active(
             registry,
             objects,
             state->controller_endpoint,
             &endpoint
-        ) == MICROS_ENDPOINT_OK
-        && micros_thread_resolve(
+        ) == ENDPOINT_OK
+        && thread_resolve(
             objects,
             state->controller_thread,
             &thread
         ) == KERNEL_OBJECT_OK
         && endpoint->pending_kernel_events == 0
-        && micros_thread_ipc_state_is_clear(thread)
+        && thread_ipc_state_is_clear(thread)
     );
 }
 
 static bool kernel_notification_destination_is_clear(
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
-    micros_endpoint_t endpoint_value,
+    endpoint_t endpoint_value,
     struct micros_thread_handle thread_handle
 )
 {
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_thread *thread;
 
     return (
-        micros_endpoint_resolve_active(
+        endpoint_resolve_active(
             registry,
             objects,
             endpoint_value,
             &endpoint
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
         && endpoint->pending_kernel_events == 0
-        && micros_thread_resolve(
+        && thread_resolve(
             objects,
             thread_handle,
             &thread
         ) == KERNEL_OBJECT_OK
-        && !micros_ipc_thread_has_staged_kernel_notification(
+        && !ipc_thread_has_staged_kernel_notification(
             thread
         )
     );
 }
 
-static enum micros_syscall_abi_result prepare_console_begin_identity(
+static enum syscall_abi_result prepare_console_begin_identity(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_bootstrap_control_request *request,
-    const struct micros_bootstrap_control_state *state,
+    const struct bootstrap_control_request *request,
+    const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     const struct micros_tty_handoff_runtime_state **tty_result,
-    const struct micros_bootstrap_manifest_entry **entry_result,
-    const struct micros_bootstrap_binding **vm_binding_result,
+    const struct bootstrap_manifest_entry **entry_result,
+    const struct bootstrap_binding **vm_binding_result,
     uint64_t *now
 )
 {
@@ -104,25 +104,25 @@ static enum micros_syscall_abi_result prepare_console_begin_identity(
         vm_handoff_runtime_state();
     const struct micros_tty_handoff_runtime_state *tty =
         micros_tty_handoff_runtime_state();
-    const struct micros_bootstrap_binding *tty_binding;
-    const struct micros_bootstrap_binding *vm_binding;
-    const struct micros_bootstrap_manifest_entry *tty_entry;
-    const struct micros_bootstrap_runtime_entry *tty_transition;
-    enum micros_bootstrap_error vm_ready;
-    enum micros_bootstrap_error pm_ready;
+    const struct bootstrap_binding *tty_binding;
+    const struct bootstrap_binding *vm_binding;
+    const struct bootstrap_manifest_entry *tty_entry;
+    const struct bootstrap_runtime_entry *tty_transition;
+    enum bootstrap_error vm_ready;
+    enum bootstrap_error pm_ready;
 
     *now = riscv_read_time();
     if (
         request->service_id != state->plan.console_service_id
         || request->service_id != TTY_SERVICE_ID
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
-    tty_binding = micros_bootstrap_control_find_binding(
+    tty_binding = bootstrap_control_find_binding(
         state,
         request->service_id
     );
-    vm_binding = micros_bootstrap_control_find_binding(
+    vm_binding = bootstrap_control_find_binding(
         state,
         state->plan.vm_service_id
     );
@@ -141,9 +141,9 @@ static enum micros_syscall_abi_result prepare_console_begin_identity(
         bootstrap_syscall_fail_active_bootstrap(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
+            BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
             request->service_id,
-            MICROS_ENDPOINT_NONE
+            ENDPOINT_NONE
         );
     }
     tty_entry =
@@ -153,19 +153,19 @@ static enum micros_syscall_abi_result prepare_console_begin_identity(
             != FRAME_OWNERSHIP_PHASE_HANDED_OFF
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     vm_ready = service_ready_state(state, registry, objects, state->plan.vm_service_id);
     pm_ready = service_ready_state(state, registry, objects, state->plan.pm_service_id);
-    if (vm_ready == MICROS_BOOTSTRAP_ERROR_INVARIANT || pm_ready == MICROS_BOOTSTRAP_ERROR_INVARIANT) {
+    if (vm_ready == BOOTSTRAP_ERROR_INVARIANT || pm_ready == BOOTSTRAP_ERROR_INVARIANT) {
         bootstrap_syscall_fail_active_bootstrap(
-            hart, frame, MICROS_BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
-            request->service_id, MICROS_ENDPOINT_NONE
+            hart, frame, BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
+            request->service_id, ENDPOINT_NONE
         );
     }
     if (
-        vm_ready != MICROS_BOOTSTRAP_OK
-        || pm_ready != MICROS_BOOTSTRAP_OK
+        vm_ready != BOOTSTRAP_OK
+        || pm_ready != BOOTSTRAP_OK
         || state->transitions.next_order_index
             >= state->transitions.entry_count
         || state->transitions.ordered_service_ids[
@@ -173,9 +173,9 @@ static enum micros_syscall_abi_result prepare_console_begin_identity(
         ] != request->service_id
         || tty_transition == NULL
         || tty_transition->state
-            != MICROS_BOOTSTRAP_SERVICE_PREPARED
+            != BOOTSTRAP_SERVICE_PREPARED
         || tty_transition->endpoint_state
-            != MICROS_BOOTSTRAP_ENDPOINT_RESERVED
+            != BOOTSTRAP_ENDPOINT_RESERVED
         || tty_transition->profile_installed
         || tty_transition->scheduler_assigned
         || tty_transition->ready_deadline != 0
@@ -188,24 +188,24 @@ static enum micros_syscall_abi_result prepare_console_begin_identity(
         || tty->handoff.deadline_armed
         || state->transitions.starting_service_id != 0
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     *tty_result = tty;
     *entry_result = tty_entry;
     *vm_binding_result = vm_binding;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static void validate_console_begin_runtime(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
-    const struct micros_bootstrap_control_request *request,
-    const struct micros_bootstrap_control_state *state,
+    const struct bootstrap_control_request *request,
+    const struct bootstrap_control_state *state,
     const struct micros_endpoint_registry *registry
 )
 {
-    const struct micros_bootstrap_binding *vm = micros_bootstrap_control_find_binding(
+    const struct bootstrap_binding *vm = bootstrap_control_find_binding(
         state, state->plan.vm_service_id
     );
 
@@ -223,47 +223,47 @@ static void validate_console_begin_runtime(
         bootstrap_syscall_fail_active_bootstrap(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
+            BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
             request->service_id,
-            MICROS_ENDPOINT_NONE
+            ENDPOINT_NONE
         );
     }
 }
 
-static enum micros_syscall_abi_result
+static enum syscall_abi_result
 prepare_console_begin_mapping_deadline(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_bootstrap_control_request *request,
+    const struct bootstrap_control_request *request,
     const struct micros_tty_handoff_runtime_state *tty,
-    const struct micros_bootstrap_manifest_entry *tty_entry,
+    const struct bootstrap_manifest_entry *tty_entry,
     uint64_t now,
     struct tty_handoff *begin
 )
 {
-    enum micros_user_address_space_error address_error;
+    enum user_address_space_error address_error;
     enum tty_handoff_error tty_error;
 
     address_error =
-        micros_user_address_space_inspect_bootstrap_tty_uart(
+        user_address_space_inspect_bootstrap_tty_uart(
             tty->process,
             tty->root_physical_address,
             false
         );
     if (
-        address_error == MICROS_USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
-        || address_error == MICROS_USER_ADDRESS_SPACE_ERROR_CONFLICT
-        || address_error == MICROS_USER_ADDRESS_SPACE_ERROR_STATE
+        address_error == USER_ADDRESS_SPACE_ERROR_NOT_MAPPED
+        || address_error == USER_ADDRESS_SPACE_ERROR_CONFLICT
+        || address_error == USER_ADDRESS_SPACE_ERROR_STATE
     ) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
-    if (address_error != MICROS_USER_ADDRESS_SPACE_OK) {
+    if (address_error != USER_ADDRESS_SPACE_OK) {
         bootstrap_syscall_fail_active_bootstrap(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
+            BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
             request->service_id,
-            MICROS_ENDPOINT_NONE
+            ENDPOINT_NONE
         );
     }
     tty_error = tty_handoff_runtime_prepare_begin(
@@ -272,31 +272,31 @@ prepare_console_begin_mapping_deadline(
         begin
     );
     if (tty_error == TTY_HANDOFF_ERROR_RANGE) {
-        return MICROS_SYSCALL_ABI_RANGE;
+        return SYSCALL_ABI_RANGE;
     }
     if (tty_error == TTY_HANDOFF_ERROR_STATE) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (tty_error != TTY_HANDOFF_OK) {
         bootstrap_syscall_fail_active_bootstrap(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
+            BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
             request->service_id,
-            MICROS_ENDPOINT_NONE
+            ENDPOINT_NONE
         );
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static void prepare_console_begin_notification(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
-    const struct micros_bootstrap_control_request *request,
+    const struct bootstrap_control_request *request,
     const struct micros_endpoint_registry *registry,
-    const struct micros_bootstrap_binding *vm_binding,
-    struct micros_ipc_kernel_notification_plan *notification
+    const struct bootstrap_binding *vm_binding,
+    struct ipc_kernel_notification_plan *notification
 )
 {
     enum micros_ipc_error ipc_error;
@@ -314,25 +314,25 @@ static void prepare_console_begin_notification(
         bootstrap_syscall_fail_active_bootstrap(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
+            BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
             request->service_id,
-            MICROS_ENDPOINT_NONE
+            ENDPOINT_NONE
         );
     }
-    ipc_error = micros_ipc_prepare_kernel_notification(
+    ipc_error = ipc_prepare_kernel_notification(
         registry,
         context->objects,
         vm_binding->endpoint,
         KERNEL_EVENT_CONSOLE_MAP_REQUEST,
         notification
     );
-    if (ipc_error != MICROS_IPC_OK) {
+    if (ipc_error != IPC_OK) {
         bootstrap_syscall_fail_active_bootstrap(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
+            BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
             request->service_id,
-            MICROS_ENDPOINT_NONE
+            ENDPOINT_NONE
         );
     }
 }
@@ -341,17 +341,17 @@ enum micros_syscall_return bootstrap_syscall_handle_console_begin(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
-    const struct micros_bootstrap_control_request *request,
-    struct micros_bootstrap_control_state *state,
+    const struct bootstrap_control_request *request,
+    struct bootstrap_control_state *state,
     struct micros_endpoint_registry *registry
 )
 {
-    struct micros_ipc_kernel_notification_plan notification;
+    struct ipc_kernel_notification_plan notification;
     struct tty_handoff begin;
     const struct micros_tty_handoff_runtime_state *tty;
-    const struct micros_bootstrap_manifest_entry *tty_entry;
-    const struct micros_bootstrap_binding *vm_binding;
-    enum micros_syscall_abi_result result;
+    const struct bootstrap_manifest_entry *tty_entry;
+    const struct bootstrap_binding *vm_binding;
+    enum syscall_abi_result result;
     uint64_t now;
 
     result = prepare_console_begin_identity(
@@ -366,7 +366,7 @@ enum micros_syscall_return bootstrap_syscall_handle_console_begin(
         &vm_binding,
         &now
     );
-    if (result != MICROS_SYSCALL_ABI_OK) {
+    if (result != SYSCALL_ABI_OK) {
         return bootstrap_syscall_return_result(frame, result);
     }
     validate_console_begin_runtime(
@@ -386,7 +386,7 @@ enum micros_syscall_return bootstrap_syscall_handle_console_begin(
         now,
         &begin
     );
-    if (result != MICROS_SYSCALL_ABI_OK) {
+    if (result != SYSCALL_ABI_OK) {
         return bootstrap_syscall_return_result(frame, result);
     }
     prepare_console_begin_notification(
@@ -407,7 +407,7 @@ enum micros_syscall_return bootstrap_syscall_handle_console_begin(
     tty_handoff_runtime_commit_begin_phase_prevalidated(
         &begin
     );
-    micros_ipc_commit_kernel_notification_prevalidated(
+    ipc_commit_kernel_notification_prevalidated(
         registry,
         context->objects,
         &notification
@@ -418,14 +418,14 @@ enum micros_syscall_return bootstrap_syscall_handle_console_begin(
         bootstrap_syscall_fail_active_bootstrap(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
+            BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
             request->service_id,
-            MICROS_ENDPOINT_NONE
+            ENDPOINT_NONE
         );
     }
     return bootstrap_syscall_return_result(
         frame,
-        MICROS_SYSCALL_ABI_OK
+        SYSCALL_ABI_OK
     );
 }
 
@@ -433,21 +433,21 @@ static enum micros_syscall_return finish_release(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     uint32_t service_id,
-    enum micros_bootstrap_error error
+    enum bootstrap_error error
 )
 {
     if (
-        error != MICROS_BOOTSTRAP_OK
-        && error != MICROS_BOOTSTRAP_ERROR_ARGUMENT
-        && error != MICROS_BOOTSTRAP_ERROR_RANGE
-        && error != MICROS_BOOTSTRAP_ERROR_STATE
+        error != BOOTSTRAP_OK
+        && error != BOOTSTRAP_ERROR_ARGUMENT
+        && error != BOOTSTRAP_ERROR_RANGE
+        && error != BOOTSTRAP_ERROR_STATE
     ) {
         bootstrap_syscall_fail_active_bootstrap(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
+            BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
             service_id,
-            MICROS_ENDPOINT_NONE
+            ENDPOINT_NONE
         );
     }
     return bootstrap_syscall_return_result(
@@ -460,23 +460,23 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
-    const struct micros_bootstrap_control_request *request,
-    struct micros_bootstrap_control_state *state,
+    const struct bootstrap_control_request *request,
+    struct bootstrap_control_state *state,
     struct micros_endpoint_registry *registry
 )
 {
-    const struct micros_bootstrap_binding *binding =
-        micros_bootstrap_control_find_binding(
+    const struct bootstrap_binding *binding =
+        bootstrap_control_find_binding(
             state,
             request->service_id
         );
-    const struct micros_bootstrap_manifest_entry *entry =
+    const struct bootstrap_manifest_entry *entry =
         binding == NULL
             ? NULL
             : &state->manifest.entries[binding->manifest_index];
     const struct micros_tty_handoff_runtime_state *tty;
     struct tty_handoff released;
-    enum micros_bootstrap_error error;
+    enum bootstrap_error error;
     enum tty_handoff_error tty_error;
     bool console = (
         entry != NULL
@@ -487,9 +487,9 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
     );
     uint64_t now = riscv_read_time();
 
-    micros_bootstrap_runtime_check_deadline(now);
+    bootstrap_runtime_check_deadline(now);
     if (!console) {
-        error = micros_bootstrap_control_release(
+        error = bootstrap_control_release(
             state,
             registry,
             context->objects,
@@ -511,7 +511,7 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
         if (tty_error == TTY_HANDOFF_ERROR_STATE) {
             return bootstrap_syscall_return_result(
                 frame,
-                MICROS_SYSCALL_ABI_STATE
+                SYSCALL_ABI_STATE
             );
         }
         if (
@@ -520,11 +520,11 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
             || tty->service_id != request->service_id
             || !uart_console_handoff_is_quiesced()
             || !plic_validate(PLIC_DISABLED)
-            || micros_user_address_space_inspect_bootstrap_tty_uart(
+            || user_address_space_inspect_bootstrap_tty_uart(
                 tty->process,
                 tty->root_physical_address,
                 true
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
             || !console_event_state_is_clear(
                 state,
                 registry,
@@ -534,12 +534,12 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
             bootstrap_syscall_fail_active_bootstrap(
                 hart,
                 frame,
-                MICROS_BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
+                BOOTSTRAP_DIAGNOSTIC_RELEASE_TRANSITION,
                 request->service_id,
-                MICROS_ENDPOINT_NONE
+                ENDPOINT_NONE
             );
         }
-        error = micros_bootstrap_control_release_console(
+        error = bootstrap_control_release_console(
             state,
             registry,
             context->objects,
@@ -549,7 +549,7 @@ enum micros_syscall_return bootstrap_syscall_handle_release(
             released.deadline,
             true
         );
-        if (error == MICROS_BOOTSTRAP_OK) {
+        if (error == BOOTSTRAP_OK) {
             tty_handoff_runtime_commit_release_prevalidated(
                 &released
             );

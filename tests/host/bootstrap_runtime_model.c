@@ -6,8 +6,8 @@ struct model_transition {
     enum model_operation operation;
     uint32_t service_id;
     uint64_t now;
-    enum micros_bootstrap_error expected_error;
-    enum micros_bootstrap_error actual_error;
+    enum bootstrap_error expected_error;
+    enum bootstrap_error actual_error;
     bool compare_error;
 };
 
@@ -72,7 +72,7 @@ static void print_model_failure(
 static bool dispatch_reset_initialize_and_release(
     size_t step,
     const struct micros_bootstrap_manifest *manifest,
-    const struct micros_bootstrap_manifest_plan *plan,
+    const struct bootstrap_manifest_plan *plan,
     struct reference_runtime *reference,
     struct micros_bootstrap_runtime *runtime,
     struct model_transition *transition
@@ -91,7 +91,7 @@ static bool dispatch_reset_initialize_and_release(
         transition->operation = MODEL_INITIALIZE;
         transition->expected_error =
             bootstrap_runtime_reference_initialize(reference);
-        transition->actual_error = micros_bootstrap_runtime_initialize(
+        transition->actual_error = bootstrap_runtime_initialize(
             manifest,
             plan,
             runtime
@@ -105,7 +105,7 @@ static bool dispatch_reset_initialize_and_release(
             transition->service_id,
             10
         );
-        transition->actual_error = micros_bootstrap_runtime_release(
+        transition->actual_error = bootstrap_runtime_release(
             runtime,
             transition->service_id,
             10
@@ -119,7 +119,7 @@ static bool dispatch_reset_initialize_and_release(
             transition->service_id,
             10
         );
-        transition->actual_error = micros_bootstrap_runtime_release(
+        transition->actual_error = bootstrap_runtime_release(
             runtime,
             transition->service_id,
             10
@@ -136,7 +136,7 @@ static bool dispatch_reset_initialize_and_release(
             transition->service_id,
             transition->now
         );
-        transition->actual_error = micros_bootstrap_runtime_release(
+        transition->actual_error = bootstrap_runtime_release(
             runtime,
             transition->service_id,
             transition->now
@@ -165,7 +165,7 @@ static bool dispatch_repeated_release_and_foreign_ready(
             transition->service_id,
             transition->now
         );
-        transition->actual_error = micros_bootstrap_runtime_release(
+        transition->actual_error = bootstrap_runtime_release(
             runtime,
             transition->service_id,
             transition->now
@@ -180,7 +180,7 @@ static bool dispatch_repeated_release_and_foreign_ready(
             transition->service_id,
             transition->now
         );
-        transition->actual_error = micros_bootstrap_runtime_accept_ready(
+        transition->actual_error = bootstrap_runtime_accept_ready(
             runtime,
             transition->service_id,
             transition->now
@@ -195,7 +195,7 @@ static bool dispatch_repeated_release_and_foreign_ready(
             transition->service_id,
             transition->now
         );
-        transition->actual_error = micros_bootstrap_runtime_accept_ready(
+        transition->actual_error = bootstrap_runtime_accept_ready(
             runtime,
             transition->service_id,
             transition->now
@@ -226,7 +226,7 @@ static bool dispatch_deadline_ready_and_sealing(
             transition->service_id,
             transition->now
         );
-        transition->actual_error = micros_bootstrap_runtime_accept_ready(
+        transition->actual_error = bootstrap_runtime_accept_ready(
             runtime,
             transition->service_id,
             transition->now
@@ -238,7 +238,7 @@ static bool dispatch_deadline_ready_and_sealing(
         transition->expected_error =
             bootstrap_runtime_reference_complete(reference);
         transition->actual_error =
-            micros_bootstrap_runtime_complete(runtime);
+            bootstrap_runtime_complete(runtime);
         break;
     case 14:
         transition->operation = MODEL_RELEASE;
@@ -248,7 +248,7 @@ static bool dispatch_deadline_ready_and_sealing(
             transition->service_id,
             0
         );
-        transition->actual_error = micros_bootstrap_runtime_release(
+        transition->actual_error = bootstrap_runtime_release(
             runtime,
             transition->service_id,
             0
@@ -274,10 +274,10 @@ static bool classify_trace_and_compare(
     uint32_t ready_source;
     uint32_t ready_payload;
     bool ready_shape;
-    enum micros_bootstrap_ready_class expected_class;
-    enum micros_bootstrap_ready_class actual_class;
-    enum micros_bootstrap_error expected_error = transition->expected_error;
-    enum micros_bootstrap_error actual_error = transition->actual_error;
+    enum bootstrap_ready_class expected_class;
+    enum bootstrap_ready_class actual_class;
+    enum bootstrap_error expected_error = transition->expected_error;
+    enum bootstrap_error actual_error = transition->actual_error;
     bool compare_error = transition->compare_error;
 
     switch (random_value & UINT64_C(3)) {
@@ -304,7 +304,7 @@ static bool classify_trace_and_compare(
         ready_payload,
         ready_shape
     );
-    actual_class = micros_bootstrap_classify_ready(
+    actual_class = bootstrap_classify_ready(
         runtime,
         ready_source,
         ready_payload,
@@ -347,7 +347,7 @@ bool test_replayable_runtime_model(void)
 {
     static const uint64_t seed = UINT64_C(0x42535452504c4159);
     struct micros_bootstrap_manifest manifest;
-    const struct micros_bootstrap_manifest_plan plan = {
+    const struct bootstrap_manifest_plan plan = {
         .entry_count = 2,
         .total_user_page_limit = 7,
         .controller_service_id = 1,
@@ -370,8 +370,8 @@ bool test_replayable_runtime_model(void)
             .operation = MODEL_RESET,
             .service_id = 0,
             .now = 0,
-            .expected_error = MICROS_BOOTSTRAP_OK,
-            .actual_error = MICROS_BOOTSTRAP_OK,
+            .expected_error = BOOTSTRAP_OK,
+            .actual_error = BOOTSTRAP_OK,
             .compare_error = true,
         };
 

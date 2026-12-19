@@ -618,7 +618,7 @@ static bool stable_service_profiles_match(
         );
 }
 
-enum micros_bootstrap_error bootstrap_manifest_validate_profile_table(
+enum bootstrap_error bootstrap_manifest_validate_profile_table(
     const struct micros_privilege_profile *profiles,
     size_t profile_count
 )
@@ -629,7 +629,7 @@ enum micros_bootstrap_error bootstrap_manifest_validate_profile_table(
         profile_count == 0
         || profile_count > MICROS_PRIVILEGE_PROFILE_CAPACITY
     ) {
-        return MICROS_BOOTSTRAP_ERROR_PROFILE;
+        return BOOTSTRAP_ERROR_PROFILE;
     }
     for (index = 0; index < profile_count; ++index) {
         const struct micros_privilege_profile *profile =
@@ -668,7 +668,7 @@ enum micros_bootstrap_error bootstrap_manifest_validate_profile_table(
                 ) == 0
             )
         ) {
-            return MICROS_BOOTSTRAP_ERROR_PROFILE;
+            return BOOTSTRAP_ERROR_PROFILE;
         }
         for (
             character_index = 0;
@@ -680,7 +680,7 @@ enum micros_bootstrap_error bootstrap_manifest_validate_profile_table(
                 (unsigned char)profile->name[character_index];
 
             if (character < 0x20 || character > 0x7e) {
-                return MICROS_BOOTSTRAP_ERROR_PROFILE;
+                return BOOTSTRAP_ERROR_PROFILE;
             }
         }
         for (other = 0; other < index; ++other) {
@@ -691,14 +691,14 @@ enum micros_bootstrap_error bootstrap_manifest_validate_profile_table(
                     profile->name
                 )
             ) {
-                return MICROS_BOOTSTRAP_ERROR_PROFILE;
+                return BOOTSTRAP_ERROR_PROFILE;
             }
         }
     }
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
-static enum micros_bootstrap_error validate_controller_profile(
+static enum bootstrap_error validate_controller_profile(
     const struct micros_privilege_profile *profiles,
     size_t profile_count,
     uint8_t controller_profile_id
@@ -712,7 +712,7 @@ static enum micros_bootstrap_error validate_controller_profile(
         );
 
     if (controller == NULL) {
-        return MICROS_BOOTSTRAP_ERROR_PROFILE;
+        return BOOTSTRAP_ERROR_PROFILE;
     }
     if (
         controller->operations
@@ -726,12 +726,12 @@ static enum micros_bootstrap_error validate_controller_profile(
         || controller->kernel_operations
             != KERNEL_OPERATION_BOOTSTRAP_CONTROL
     ) {
-        return MICROS_BOOTSTRAP_ERROR_PROFILE;
+        return BOOTSTRAP_ERROR_PROFILE;
     }
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
-static enum micros_bootstrap_error validate_profile_target_closure(
+static enum bootstrap_error validate_profile_target_closure(
     const struct micros_privilege_profile *profiles,
     size_t profile_count,
     uint32_t *installed_profile_targets
@@ -751,11 +751,11 @@ static enum micros_bootstrap_error validate_profile_target_closure(
                 | profiles[index].notify_targets
             ) & ~targets
         ) {
-            return MICROS_BOOTSTRAP_ERROR_PROFILE;
+            return BOOTSTRAP_ERROR_PROFILE;
         }
     }
     *installed_profile_targets = targets;
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
 static struct role_profile_ids find_role_profile_ids(
@@ -795,7 +795,7 @@ static struct role_profile_ids find_role_profile_ids(
     return roles;
 }
 
-static enum micros_bootstrap_error validate_standard_profile_operations(
+static enum bootstrap_error validate_standard_profile_operations(
     const struct micros_privilege_profile *profiles,
     size_t profile_count,
     uint8_t controller_profile_id,
@@ -820,7 +820,7 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
             )
         )
     ) {
-        return MICROS_BOOTSTRAP_ERROR_PROFILE;
+        return BOOTSTRAP_ERROR_PROFILE;
     }
     for (index = 0; index < profile_count; ++index) {
         if (profiles[index].id == MICROS_PRIVILEGE_PROFILE_RS) {
@@ -830,7 +830,7 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
                     & ~(KERNEL_OPERATION_IRQ_POLICY
                         | KERNEL_OPERATION_DEVICE_POLICY)) != 0
             ) {
-                return MICROS_BOOTSTRAP_ERROR_PROFILE;
+                return BOOTSTRAP_ERROR_PROFILE;
             }
             continue;
         }
@@ -853,7 +853,7 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
                         || profiles[index].irq_mask != 0
                     )
             ) {
-                return MICROS_BOOTSTRAP_ERROR_PROFILE;
+                return BOOTSTRAP_ERROR_PROFILE;
             }
             continue;
         }
@@ -865,7 +865,7 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
                 || profiles[index].irq_mask == 0
                 || (profiles[index].irq_mask & ~platform_virtio_irq_mask()) != 0
             ) {
-                return MICROS_BOOTSTRAP_ERROR_PROFILE;
+                return BOOTSTRAP_ERROR_PROFILE;
             }
             continue;
         }
@@ -876,7 +876,7 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
                     & ~(KERNEL_OPERATION_PLATFORM_CONTROL
                         | KERNEL_OPERATION_DEVICE_CONTROL)) != 0
             ) {
-                return MICROS_BOOTSTRAP_ERROR_PROFILE;
+                return BOOTSTRAP_ERROR_PROFILE;
             }
             continue;
         }
@@ -909,13 +909,13 @@ static enum micros_bootstrap_error validate_standard_profile_operations(
             || profiles[index].kernel_operations
                 != expected_kernel_operations
         ) {
-            return MICROS_BOOTSTRAP_ERROR_PROFILE;
+            return BOOTSTRAP_ERROR_PROFILE;
         }
     }
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
-static enum micros_bootstrap_error validate_console_profile(
+static enum bootstrap_error validate_console_profile(
     const struct micros_privilege_profile *profile,
     uint8_t console_profile_id,
     uint32_t controller_target,
@@ -952,13 +952,13 @@ static enum micros_bootstrap_error validate_console_profile(
         || profile->kernel_operations
             != KERNEL_OPERATION_TTY_CONTROL
     ) {
-        return MICROS_BOOTSTRAP_ERROR_PROFILE;
+        return BOOTSTRAP_ERROR_PROFILE;
     }
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
-static enum micros_bootstrap_error validate_entry_role_profile_id(
-    const struct micros_bootstrap_manifest_entry *entry
+static enum bootstrap_error validate_entry_role_profile_id(
+    const struct bootstrap_manifest_entry *entry
 )
 {
     if (
@@ -978,13 +978,13 @@ static enum micros_bootstrap_error validate_entry_role_profile_id(
             && entry->profile_id != MICROS_PRIVILEGE_PROFILE_PM
         )
     ) {
-        return MICROS_BOOTSTRAP_ERROR_PROFILE;
+        return BOOTSTRAP_ERROR_PROFILE;
     }
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
-static enum micros_bootstrap_error validate_service_profile_operations(
-    const struct micros_bootstrap_manifest_entry *entry,
+static enum bootstrap_error validate_service_profile_operations(
+    const struct bootstrap_manifest_entry *entry,
     const struct micros_privilege_profile *profile,
     uint32_t controller_target,
     uint32_t installed_profile_targets
@@ -1222,12 +1222,12 @@ static enum micros_bootstrap_error validate_service_profile_operations(
              )
         )
     ) {
-        return MICROS_BOOTSTRAP_ERROR_PROFILE;
+        return BOOTSTRAP_ERROR_PROFILE;
     }
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
-static enum micros_bootstrap_error validate_entry_profile_relationships(
+static enum bootstrap_error validate_entry_profile_relationships(
     const struct micros_bootstrap_manifest *manifest,
     const struct micros_privilege_profile *profiles,
     size_t profile_count,
@@ -1246,10 +1246,10 @@ static enum micros_bootstrap_error validate_entry_profile_relationships(
     size_t index;
 
     for (index = 0; index < manifest->header.entry_count; ++index) {
-        const struct micros_bootstrap_manifest_entry *entry =
+        const struct bootstrap_manifest_entry *entry =
             &manifest->entries[index];
         const struct micros_privilege_profile *profile;
-        enum micros_bootstrap_error error;
+        enum bootstrap_error error;
 
         if (entry->profile_id == controller_profile_id) {
             if (
@@ -1258,7 +1258,7 @@ static enum micros_bootstrap_error validate_entry_profile_relationships(
                     & MICROS_BOOTSTRAP_ROLE_CONTROLLER
                 ) == 0
             ) {
-                return MICROS_BOOTSTRAP_ERROR_PROFILE;
+                return BOOTSTRAP_ERROR_PROFILE;
             }
             continue;
         }
@@ -1279,13 +1279,13 @@ static enum micros_bootstrap_error validate_entry_profile_relationships(
                 controller_target,
                 ds_present
             );
-            if (error != MICROS_BOOTSTRAP_OK) {
+            if (error != BOOTSTRAP_OK) {
                 return error;
             }
             continue;
         }
         error = validate_entry_role_profile_id(entry);
-        if (error != MICROS_BOOTSTRAP_OK) {
+        if (error != BOOTSTRAP_OK) {
             return error;
         }
         profile = bootstrap_manifest_find_profile(
@@ -1299,14 +1299,14 @@ static enum micros_bootstrap_error validate_entry_profile_relationships(
             controller_target,
             installed_profile_targets
         );
-        if (error != MICROS_BOOTSTRAP_OK) {
+        if (error != BOOTSTRAP_OK) {
             return error;
         }
     }
-    return MICROS_BOOTSTRAP_OK;
+    return BOOTSTRAP_OK;
 }
 
-enum micros_bootstrap_error
+enum bootstrap_error
 bootstrap_manifest_validate_profile_relationships(
     const struct micros_bootstrap_manifest *manifest,
     const struct micros_privilege_profile *profiles,
@@ -1316,14 +1316,14 @@ bootstrap_manifest_validate_profile_relationships(
 {
     struct role_profile_ids roles;
     uint32_t installed_profile_targets;
-    enum micros_bootstrap_error error;
+    enum bootstrap_error error;
 
     error = validate_controller_profile(
         profiles,
         profile_count,
         controller_profile_id
     );
-    if (error != MICROS_BOOTSTRAP_OK) {
+    if (error != BOOTSTRAP_OK) {
         return error;
     }
     error = validate_profile_target_closure(
@@ -1331,7 +1331,7 @@ bootstrap_manifest_validate_profile_relationships(
         profile_count,
         &installed_profile_targets
     );
-    if (error != MICROS_BOOTSTRAP_OK) {
+    if (error != BOOTSTRAP_OK) {
         return error;
     }
     roles = find_role_profile_ids(manifest);
@@ -1341,7 +1341,7 @@ bootstrap_manifest_validate_profile_relationships(
         controller_profile_id,
         &roles
     );
-    if (error != MICROS_BOOTSTRAP_OK) {
+    if (error != BOOTSTRAP_OK) {
         return error;
     }
     return validate_entry_profile_relationships(

@@ -54,31 +54,31 @@ size_t vfs_service_test_build_control_spawn_request(uint8_t *bytes, const char *
     static const char argument[] = "child";
     size_t path_size = strlen(path) + 1;
     size_t argument_size = sizeof(argument);
-    size_t cursor = MICROS_SPAWN_REQUEST_HEADER_SIZE;
+    size_t cursor = SPAWN_REQUEST_HEADER_SIZE;
 
-    memset(bytes, 0, MICROS_SPAWN_REQUEST_SIZE_MAX);
-    vfs_service_test_write_u32_le(&bytes[0], MICROS_SPAWN_REQUEST_VERSION);
-    vfs_service_test_write_u32_le(&bytes[4], MICROS_SPAWN_REQUEST_HEADER_SIZE);
-    bytes[MICROS_SPAWN_ARGUMENT_COUNT_OFFSET] = 1;
-    bytes[MICROS_SPAWN_PATH_REFERENCE_OFFSET] = (uint8_t)cursor;
-    bytes[MICROS_SPAWN_PATH_REFERENCE_OFFSET + 1] = (uint8_t)(cursor >> 8);
-    bytes[MICROS_SPAWN_PATH_REFERENCE_OFFSET + 2] = (uint8_t)path_size;
-    bytes[MICROS_SPAWN_PATH_REFERENCE_OFFSET + 3] = (uint8_t)(path_size >> 8);
+    memset(bytes, 0, SPAWN_REQUEST_SIZE_MAX);
+    vfs_service_test_write_u32_le(&bytes[0], SPAWN_REQUEST_VERSION);
+    vfs_service_test_write_u32_le(&bytes[4], SPAWN_REQUEST_HEADER_SIZE);
+    bytes[SPAWN_ARGUMENT_COUNT_OFFSET] = 1;
+    bytes[SPAWN_PATH_REFERENCE_OFFSET] = (uint8_t)cursor;
+    bytes[SPAWN_PATH_REFERENCE_OFFSET + 1] = (uint8_t)(cursor >> 8);
+    bytes[SPAWN_PATH_REFERENCE_OFFSET + 2] = (uint8_t)path_size;
+    bytes[SPAWN_PATH_REFERENCE_OFFSET + 3] = (uint8_t)(path_size >> 8);
     memcpy(&bytes[cursor], path, path_size);
     cursor += path_size;
-    bytes[MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET] = (uint8_t)cursor;
-    bytes[MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET + 1] = (uint8_t)(cursor >> 8);
-    bytes[MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET + 2] = (uint8_t)argument_size;
-    bytes[MICROS_SPAWN_ARGUMENT_REFERENCES_OFFSET + 3] = (uint8_t)(argument_size >> 8);
+    bytes[SPAWN_ARGUMENT_REFERENCES_OFFSET] = (uint8_t)cursor;
+    bytes[SPAWN_ARGUMENT_REFERENCES_OFFSET + 1] = (uint8_t)(cursor >> 8);
+    bytes[SPAWN_ARGUMENT_REFERENCES_OFFSET + 2] = (uint8_t)argument_size;
+    bytes[SPAWN_ARGUMENT_REFERENCES_OFFSET + 3] = (uint8_t)(argument_size >> 8);
     memcpy(&bytes[cursor], argument, argument_size);
     cursor += argument_size;
     vfs_service_test_write_u32_le(&bytes[8], (uint32_t)cursor);
     return cursor;
 }
 
-struct micros_ipc_message
+struct ipc_message
 vfs_service_test_request_message(const struct vfs_service_test_context *context, uint32_t type) {
-    struct micros_ipc_message message = {
+    struct ipc_message message = {
         .source = context->application_endpoint,
         .type = type,
         .reply_token = UINT64_C(0x55),
@@ -88,10 +88,10 @@ vfs_service_test_request_message(const struct vfs_service_test_context *context,
     return message;
 }
 
-struct micros_ipc_message
+struct ipc_message
 vfs_service_test_pm_control_message(const struct vfs_service_test_context *context,
                                     enum vfs_control_command command) {
-    struct micros_ipc_message message = {
+    struct ipc_message message = {
         .source = context->pm_endpoint,
         .type = VFS_MESSAGE_PM_CONTROL,
         .reply_token = UINT64_C(0x66),

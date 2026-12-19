@@ -63,28 +63,28 @@ static uint32_t read_u32_le(const uint8_t *bytes)
         | ((uint32_t)bytes[3] << 24);
 }
 
-static bool endpoint_is_canonical(micros_endpoint_t endpoint)
+static bool endpoint_is_canonical(endpoint_t endpoint)
 {
     const uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
     uint32_t generation;
 
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
-        || (endpoint & slot_mask) >= MICROS_PROCESS_CAPACITY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
+        || (endpoint & slot_mask) >= PROCESS_CAPACITY
     ) {
         return false;
     }
-    generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
-    return generation != 0 && generation <= MICROS_ENDPOINT_GENERATION_MAX;
+    generation = endpoint >> ENDPOINT_SLOT_BITS;
+    return generation != 0 && generation <= ENDPOINT_GENERATION_MAX;
 }
 
-static bool validate_configuration(micros_endpoint_t *controller_endpoint)
+static bool validate_configuration(endpoint_t *controller_endpoint)
 {
     size_t index;
     size_t other;
-    micros_endpoint_t selected = MICROS_ENDPOINT_NONE;
+    endpoint_t selected = ENDPOINT_NONE;
 
     if (
         controller_endpoint == NULL
@@ -112,7 +112,7 @@ static bool validate_configuration(micros_endpoint_t *controller_endpoint)
         index < micros_bootstrap_service_config.service_count;
         ++index
     ) {
-        const volatile struct micros_bootstrap_service_endpoint *service =
+        const volatile struct bootstrap_service_endpoint *service =
             &micros_bootstrap_service_config.services[index];
 
         if (
@@ -167,10 +167,10 @@ static bool validate_configuration(micros_endpoint_t *controller_endpoint)
 
 static bool send_ready(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     clear_bytes(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     write_u32_le(&message.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(
         &message.payload[4],
@@ -185,12 +185,12 @@ static bool send_ready(void)
         micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
     return message.source == micros_bootstrap_service_config.launcher_endpoint
-        && message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
+        && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && read_u32_le(&message.payload[0]) == MICROS_BOOTSTRAP_MANIFEST_VERSION
         && read_u32_le(&message.payload[4])
@@ -207,16 +207,16 @@ static enum ds_io_result classify_copy_result(
 )
 {
     switch (result) {
-    case MICROS_SYSCALL_ABI_OK:
+    case SYSCALL_ABI_OK:
         return DS_IO_OK;
-    case MICROS_SYSCALL_ABI_ARGUMENT:
-    case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
-    case MICROS_SYSCALL_ABI_UNAUTHORIZED:
-    case MICROS_SYSCALL_ABI_STATE:
-    case MICROS_SYSCALL_ABI_MEMORY_FAULT:
-    case MICROS_SYSCALL_ABI_STALE_GRANT:
-    case MICROS_SYSCALL_ABI_RANGE:
-    case MICROS_SYSCALL_ABI_ENDPOINT_CLOSING:
+    case SYSCALL_ABI_ARGUMENT:
+    case SYSCALL_ABI_DEAD_ENDPOINT:
+    case SYSCALL_ABI_UNAUTHORIZED:
+    case SYSCALL_ABI_STATE:
+    case SYSCALL_ABI_MEMORY_FAULT:
+    case SYSCALL_ABI_STALE_GRANT:
+    case SYSCALL_ABI_RANGE:
+    case SYSCALL_ABI_ENDPOINT_CLOSING:
         return DS_IO_REJECTED;
     default:
         return DS_IO_INVARIANT;
@@ -226,8 +226,8 @@ static enum ds_io_result classify_copy_result(
 static enum ds_io_result service_copy(
     void *context,
     enum ds_copy_direction direction,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     uint8_t *local,
     size_t length
 )
@@ -262,7 +262,7 @@ static enum ds_io_result service_copy(
 
 static enum ds_io_result service_notify(
     void *context,
-    micros_endpoint_t target
+    endpoint_t target
 )
 {
     micros_runtime_result_t result;
@@ -270,12 +270,12 @@ static enum ds_io_result service_notify(
     (void)context;
     result = micros_runtime_notify(target, DS_NOTIFY_EVENT);
     switch (result) {
-    case MICROS_SYSCALL_ABI_OK:
+    case SYSCALL_ABI_OK:
         return DS_IO_OK;
-    case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
-    case MICROS_SYSCALL_ABI_UNAUTHORIZED:
-    case MICROS_SYSCALL_ABI_ENDPOINT_CLOSING:
-    case MICROS_SYSCALL_ABI_STATE:
+    case SYSCALL_ABI_DEAD_ENDPOINT:
+    case SYSCALL_ABI_UNAUTHORIZED:
+    case SYSCALL_ABI_ENDPOINT_CLOSING:
+    case SYSCALL_ABI_STATE:
         return DS_IO_REJECTED;
     default:
         return DS_IO_INVARIANT;
@@ -284,14 +284,14 @@ static enum ds_io_result service_notify(
 
 void micros_service_main(void)
 {
-    micros_endpoint_t controller_endpoint;
+    endpoint_t controller_endpoint;
     const struct micros_ds_io io = {
         .context = NULL,
         .copy = service_copy,
         .notify = service_notify,
     };
-    struct micros_ipc_message message;
-    struct micros_ipc_message reply;
+    struct ipc_message message;
+    struct ipc_message reply;
 
     if (
         ds_service_data != DS_SERVICE_DATA_MAGIC
@@ -308,20 +308,20 @@ void micros_service_main(void)
 
     clear_bytes(&message, sizeof(message));
     if (
-        micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
-            != MICROS_SYSCALL_ABI_OK
+        micros_runtime_receive(ENDPOINT_ANY, &message)
+            != SYSCALL_ABI_OK
     ) {
         __builtin_trap();
     }
     for (;;) {
-        struct micros_ipc_message next;
+        struct ipc_message next;
         uint64_t reply_token;
 
-        if (message.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION) {
+        if (message.type == IPC_TYPE_KERNEL_NOTIFICATION) {
             clear_bytes(&message, sizeof(message));
             if (
-                micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
-                    != MICROS_SYSCALL_ABI_OK
+                micros_runtime_receive(ENDPOINT_ANY, &message)
+                    != SYSCALL_ABI_OK
             ) {
                 __builtin_trap();
             }
@@ -340,14 +340,14 @@ void micros_service_main(void)
             micros_runtime_result_t rr = micros_runtime_reply_receive(
                 reply_token,
                 &reply,
-                MICROS_ENDPOINT_ANY,
+                ENDPOINT_ANY,
                 &next
             );
 
-            if (rr == MICROS_SYSCALL_ABI_REPLY_TOKEN) {
-                rr = micros_runtime_receive(MICROS_ENDPOINT_ANY, &next);
+            if (rr == SYSCALL_ABI_REPLY_TOKEN) {
+                rr = micros_runtime_receive(ENDPOINT_ANY, &next);
             }
-            if (rr != MICROS_SYSCALL_ABI_OK) {
+            if (rr != SYSCALL_ABI_OK) {
                 __builtin_trap();
             }
         }

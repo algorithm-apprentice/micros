@@ -157,19 +157,19 @@ int micros_text_compare(
     return left_length < right_length ? -1 : 1;
 }
 
-bool micros_user_endpoint_is_concrete(
-    micros_endpoint_t endpoint
+bool user_endpoint_is_concrete(
+    endpoint_t endpoint
 )
 {
     uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
-    uint32_t generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
+    uint32_t generation = endpoint >> ENDPOINT_SLOT_BITS;
 
-    return endpoint != MICROS_ENDPOINT_NONE
-        && endpoint != MICROS_ENDPOINT_ANY
-        && (endpoint & slot_mask) < MICROS_PROCESS_CAPACITY
+    return endpoint != ENDPOINT_NONE
+        && endpoint != ENDPOINT_ANY
+        && (endpoint & slot_mask) < PROCESS_CAPACITY
         && generation != 0
-        && generation <= MICROS_ENDPOINT_GENERATION_MAX;
+        && generation <= ENDPOINT_GENERATION_MAX;
 }
 
 static bool user_arguments_shape_valid(
@@ -182,7 +182,7 @@ static bool user_arguments_shape_valid(
 
     if (
         argc < 1
-        || argc > MICROS_SPAWN_ARGUMENT_CAPACITY
+        || argc > SPAWN_ARGUMENT_CAPACITY
         || argv == NULL
         || argv[argc] != NULL
         || name == NULL
@@ -196,7 +196,7 @@ static bool user_arguments_shape_valid(
             argv[index] == NULL
             || !micros_text_length(
                 argv[index],
-                MICROS_SPAWN_STRING_SIZE_MAX,
+                SPAWN_STRING_SIZE_MAX,
                 &length
             )
             || (index == 0 && length == 0)
@@ -207,7 +207,7 @@ static bool user_arguments_shape_valid(
     return true;
 }
 
-bool micros_user_arguments_valid(
+bool user_arguments_valid(
     int argc,
     char *argv[],
     const char *name
@@ -217,7 +217,7 @@ bool micros_user_arguments_valid(
         && micros_text_equal(argv[0], name);
 }
 
-bool micros_user_command_arguments_valid(
+bool user_command_arguments_valid(
     int argc,
     char *argv[],
     const char *name
@@ -238,7 +238,7 @@ bool micros_user_command_arguments_valid(
     return micros_text_equal(base, name);
 }
 
-bool micros_user_environment_valid(
+bool user_environment_valid(
     char *envp[],
     const char *expected
 )
@@ -250,13 +250,13 @@ bool micros_user_environment_valid(
         && envp[1] == NULL
         && micros_text_length(
             envp[0],
-            MICROS_SPAWN_STRING_SIZE_MAX,
+            SPAWN_STRING_SIZE_MAX,
             &length
         )
         && micros_text_equal(envp[0], expected);
 }
 
-bool micros_user_runtime_metadata_valid(bool init)
+bool user_runtime_metadata_valid(bool init)
 {
     return (
             init
@@ -265,10 +265,10 @@ bool micros_user_runtime_metadata_valid(bool init)
         )
         && micros_application_page_size
             == MICROS_APPLICATION_STACK_PAGE_SIZE
-        && micros_user_endpoint_is_concrete(
+        && user_endpoint_is_concrete(
             micros_application_pm_endpoint
         )
-        && micros_user_endpoint_is_concrete(
+        && user_endpoint_is_concrete(
             micros_application_vfs_endpoint
         )
         && micros_application_pm_endpoint

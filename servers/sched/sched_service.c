@@ -93,33 +93,33 @@ static void service_write_u64_le(uint8_t *bytes, uint64_t value)
     service_write_u32_le(bytes + 4, (uint32_t)(value >> 32));
 }
 
-static bool endpoint_is_canonical(micros_endpoint_t endpoint)
+static bool endpoint_is_canonical(endpoint_t endpoint)
 {
     const uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
     uint32_t generation;
 
     if (
-        endpoint == MICROS_ENDPOINT_NONE
-        || endpoint == MICROS_ENDPOINT_ANY
-        || (endpoint & slot_mask) >= MICROS_PROCESS_CAPACITY
+        endpoint == ENDPOINT_NONE
+        || endpoint == ENDPOINT_ANY
+        || (endpoint & slot_mask) >= PROCESS_CAPACITY
     ) {
         return false;
     }
-    generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
-    return generation != 0 && generation <= MICROS_ENDPOINT_GENERATION_MAX;
+    generation = endpoint >> ENDPOINT_SLOT_BITS;
+    return generation != 0 && generation <= ENDPOINT_GENERATION_MAX;
 }
 
 static bool validate_configuration(
-    micros_endpoint_t *controller_endpoint,
-    micros_endpoint_t *ds_endpoint,
+    endpoint_t *controller_endpoint,
+    endpoint_t *ds_endpoint,
     bool *reincarnated_out
 )
 {
     size_t index;
     size_t other;
-    micros_endpoint_t selected_controller = MICROS_ENDPOINT_NONE;
-    micros_endpoint_t selected_ds = MICROS_ENDPOINT_NONE;
+    endpoint_t selected_controller = ENDPOINT_NONE;
+    endpoint_t selected_ds = ENDPOINT_NONE;
     uint64_t flags = micros_bootstrap_service_config.reserved[0];
 
     if (
@@ -149,7 +149,7 @@ static bool validate_configuration(
         index < micros_bootstrap_service_config.service_count;
         ++index
     ) {
-        const volatile struct micros_bootstrap_service_endpoint *service =
+        const volatile struct bootstrap_service_endpoint *service =
             &micros_bootstrap_service_config.services[index];
 
         if (
@@ -188,7 +188,7 @@ static bool validate_configuration(
             return false;
         }
     }
-    if ((flags & ~MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U) {
+    if ((flags & ~BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U) {
         return false;
     }
     for (
@@ -219,24 +219,24 @@ static bool validate_configuration(
     *controller_endpoint = selected_controller;
     *ds_endpoint = selected_ds;
     if (reincarnated_out != NULL) {
-        *reincarnated_out = (flags & MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U;
+        *reincarnated_out = (flags & BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U;
     }
     return true;
 }
 
 static bool publish_endpoint_to_ds(
-    micros_endpoint_t ds_endpoint,
-    micros_endpoint_t self_endpoint
+    endpoint_t ds_endpoint,
+    endpoint_t self_endpoint
 )
 {
     static const char key[] = "service.sched";
     const size_t key_len = sizeof(key) - 1;
-    micros_grant_t key_grant = MICROS_GRANT_NONE;
-    struct micros_ipc_message message;
+    grant_t key_grant = GRANT_NONE;
+    struct ipc_message message;
     size_t index;
     bool ok;
 
-    if (ds_endpoint == MICROS_ENDPOINT_NONE) {
+    if (ds_endpoint == ENDPOINT_NONE) {
         return true;
     }
     clear_bytes(sched_ds_key_buffer, sizeof(sched_ds_key_buffer));
@@ -248,9 +248,9 @@ static bool publish_endpoint_to_ds(
             ds_endpoint,
             (uintptr_t)sched_ds_key_buffer,
             key_len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &key_grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -261,18 +261,18 @@ static bool publish_endpoint_to_ds(
     service_write_u32_le(&message.payload[8], DS_FLAG_PUBLIC | DS_FLAG_OVERWRITE);
     service_write_u32_le(&message.payload[12], key_grant);
     service_write_u32_le(&message.payload[16], (uint32_t)key_len);
-    service_write_u32_le(&message.payload[20], MICROS_GRANT_NONE);
+    service_write_u32_le(&message.payload[20], GRANT_NONE);
     service_write_u32_le(&message.payload[24], 0);
-    service_write_u32_le(&message.payload[28], MICROS_ENDPOINT_NONE);
+    service_write_u32_le(&message.payload[28], ENDPOINT_NONE);
     service_write_u64_le(&message.payload[32], (uint64_t)self_endpoint);
 
-    ok = micros_runtime_call(ds_endpoint, &message) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(ds_endpoint, &message) == SYSCALL_ABI_OK
         && message.source == ds_endpoint
         && message.type == DS_MESSAGE_RESULT
         && service_read_u32_le(&message.payload[0]) == DS_PROTOCOL_VERSION
         && service_read_u32_le(&message.payload[4]) == DS_MESSAGE_PUBLISH
         && (int32_t)service_read_u32_le(&message.payload[8]) == DS_RESULT_OK;
-    if (micros_runtime_grant_revoke(key_grant) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(key_grant) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -280,10 +280,10 @@ static bool publish_endpoint_to_ds(
 
 static bool send_ready(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     clear_bytes(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     service_write_u32_le(&message.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     service_write_u32_le(
         &message.payload[4],
@@ -298,12 +298,12 @@ static bool send_ready(void)
         micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
     return message.source == micros_bootstrap_service_config.launcher_endpoint
-        && message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
+        && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && service_read_u32_le(&message.payload[0])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -318,17 +318,17 @@ static bool send_ready(void)
 }
 
 static void publish_u64_to_ds(
-    micros_endpoint_t ds_endpoint,
+    endpoint_t ds_endpoint,
     const char *key,
     size_t key_len,
     uint64_t value
 )
 {
-    micros_grant_t key_grant = MICROS_GRANT_NONE;
-    struct micros_ipc_message message;
+    grant_t key_grant = GRANT_NONE;
+    struct ipc_message message;
     size_t i;
 
-    if (ds_endpoint == MICROS_ENDPOINT_NONE || key_len == 0 || key_len > DS_KEY_MAX) {
+    if (ds_endpoint == ENDPOINT_NONE || key_len == 0 || key_len > DS_KEY_MAX) {
         return;
     }
     clear_bytes(sched_ds_key_buffer, sizeof(sched_ds_key_buffer));
@@ -340,9 +340,9 @@ static void publish_u64_to_ds(
             ds_endpoint,
             (uintptr_t)sched_ds_key_buffer,
             key_len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &key_grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return;
     }
@@ -353,9 +353,9 @@ static void publish_u64_to_ds(
     service_write_u32_le(&message.payload[8], DS_FLAG_PUBLIC | DS_FLAG_OVERWRITE);
     service_write_u32_le(&message.payload[12], key_grant);
     service_write_u32_le(&message.payload[16], (uint32_t)key_len);
-    service_write_u32_le(&message.payload[20], MICROS_GRANT_NONE);
+    service_write_u32_le(&message.payload[20], GRANT_NONE);
     service_write_u32_le(&message.payload[24], 0);
-    service_write_u32_le(&message.payload[28], MICROS_ENDPOINT_NONE);
+    service_write_u32_le(&message.payload[28], ENDPOINT_NONE);
     service_write_u64_le(&message.payload[32], value);
     (void)micros_runtime_call(ds_endpoint, &message);
     (void)micros_runtime_grant_revoke(key_grant);
@@ -378,7 +378,7 @@ static int64_t backend_perf_control(
     uint32_t op,
     uint32_t period_ticks,
     uint32_t flags,
-    micros_endpoint_t target_endpoint
+    endpoint_t target_endpoint
 )
 {
     (void)context;
@@ -418,8 +418,8 @@ static int64_t backend_lockstat_query(
 
 static int64_t backend_grant_copy_to(
     void *context,
-    micros_endpoint_t grantor,
-    micros_grant_t grant,
+    endpoint_t grantor,
+    grant_t grant,
     const void *src,
     size_t size
 )
@@ -430,7 +430,7 @@ static int64_t backend_grant_copy_to(
 
 static int64_t backend_set_policy(
     void *context,
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     uint8_t priority,
     uint64_t quantum_ticks,
     uint32_t flags
@@ -449,7 +449,7 @@ static void drain_quantum_events(const struct sched_backend *backend)
 {
     size_t count;
 
-    for (count = 0; count < MICROS_PROCESS_CAPACITY; ++count) {
+    for (count = 0; count < PROCESS_CAPACITY; ++count) {
         struct sched_quantum_event event;
         micros_runtime_result_t result;
 
@@ -467,12 +467,12 @@ static void drain_quantum_events(const struct sched_backend *backend)
                 );
 
             result = sched_control_poll_event_syscall(&event);
-            if (result != MICROS_SYSCALL_ABI_OK) {
+            if (result != SYSCALL_ABI_OK) {
                 break;
             }
             if (
-                ro_res == MICROS_SYSCALL_ABI_MEMORY_FAULT
-                && unmapped_res == MICROS_SYSCALL_ABI_MEMORY_FAULT
+                ro_res == SYSCALL_ABI_MEMORY_FAULT
+                && unmapped_res == SYSCALL_ABI_MEMORY_FAULT
             ) {
                 sched_test_poll_fault_verified = true;
             }
@@ -481,7 +481,7 @@ static void drain_quantum_events(const struct sched_backend *backend)
         }
 #endif
         result = sched_control_poll_event_syscall(&event);
-        if (result != MICROS_SYSCALL_ABI_OK) {
+        if (result != SYSCALL_ABI_OK) {
             break;
         }
         sched_handle_no_quantum(&sched_state, backend, &event);
@@ -490,8 +490,8 @@ static void drain_quantum_events(const struct sched_backend *backend)
 
 void micros_service_main(void)
 {
-    micros_endpoint_t controller_endpoint = MICROS_ENDPOINT_NONE;
-    micros_endpoint_t ds_endpoint = MICROS_ENDPOINT_NONE;
+    endpoint_t controller_endpoint = ENDPOINT_NONE;
+    endpoint_t ds_endpoint = ENDPOINT_NONE;
     const struct sched_backend backend = {
         .context = NULL,
         .set_policy = backend_set_policy,
@@ -502,8 +502,8 @@ void micros_service_main(void)
         .perf_drain = backend_perf_drain,
         .lockstat_query = backend_lockstat_query,
     };
-    struct micros_ipc_message message;
-    struct micros_ipc_message reply;
+    struct ipc_message message;
+    struct ipc_message reply;
 
     bool reincarnated = false;
 
@@ -517,7 +517,7 @@ void micros_service_main(void)
         )
         || sched_control_attach_syscall(
             MICROS_SCHED_CONFIGURED_BALANCE_TICKS
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || (!reincarnated
             && (!publish_endpoint_to_ds(
                     ds_endpoint,
@@ -530,18 +530,18 @@ void micros_service_main(void)
 
     clear_bytes(&message, sizeof(message));
     if (
-        micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
-            != MICROS_SYSCALL_ABI_OK
+        micros_runtime_receive(ENDPOINT_ANY, &message)
+            != SYSCALL_ABI_OK
     ) {
         __builtin_trap();
     }
     for (;;) {
-        struct micros_ipc_message next;
+        struct ipc_message next;
         uint64_t reply_token;
 
         if (
-            message.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
-            && message.source == MICROS_ENDPOINT_NONE
+            message.type == IPC_TYPE_KERNEL_NOTIFICATION
+            && message.source == ENDPOINT_NONE
             && message.reply_token == 0
         ) {
             uint64_t events = service_read_u64_le(&message.payload[0]);
@@ -563,8 +563,8 @@ void micros_service_main(void)
 
                 sched_balance_queues(&sched_state, &backend);
                 if (
-                    ds_endpoint != MICROS_ENDPOINT_NONE
-                    && sched_control_query_load_syscall(&load_info) == MICROS_SYSCALL_ABI_OK
+                    ds_endpoint != ENDPOINT_NONE
+                    && sched_control_query_load_syscall(&load_info) == SYSCALL_ABI_OK
                 ) {
                     static const char k_runnable[] = "sched.load.runnable";
                     static const char k_samples[] = "sched.load.samples";
@@ -579,8 +579,8 @@ void micros_service_main(void)
             }
             clear_bytes(&message, sizeof(message));
             if (
-                micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
-                    != MICROS_SYSCALL_ABI_OK
+                micros_runtime_receive(ENDPOINT_ANY, &message)
+                    != SYSCALL_ABI_OK
             ) {
                 __builtin_trap();
             }
@@ -589,8 +589,8 @@ void micros_service_main(void)
         if (message.reply_token == 0) {
             clear_bytes(&message, sizeof(message));
             if (
-                micros_runtime_receive(MICROS_ENDPOINT_ANY, &message)
-                    != MICROS_SYSCALL_ABI_OK
+                micros_runtime_receive(ENDPOINT_ANY, &message)
+                    != SYSCALL_ABI_OK
             ) {
                 __builtin_trap();
             }
@@ -617,9 +617,9 @@ void micros_service_main(void)
                 micros_runtime_reply_receive(
                     reply_token,
                     &reply,
-                    MICROS_ENDPOINT_ANY,
+                    ENDPOINT_ANY,
                     &next
-                ) != MICROS_SYSCALL_ABI_OK
+                ) != SYSCALL_ABI_OK
             ) {
                 __builtin_trap();
             }
@@ -639,7 +639,7 @@ void micros_service_main(void)
             service_write_u32_le(&reply.payload[4], message.type);
             service_write_u32_le(
                 &reply.payload[8],
-                detach_res == MICROS_SYSCALL_ABI_OK
+                detach_res == SYSCALL_ABI_OK
                     ? (uint32_t)SCHED_RESULT_OK
                     : (uint32_t)(int32_t)SCHED_RESULT_STATE
             );
@@ -648,9 +648,9 @@ void micros_service_main(void)
                 micros_runtime_reply_receive(
                     reply_token,
                     &reply,
-                    MICROS_ENDPOINT_ANY,
+                    ENDPOINT_ANY,
                     &next
-                ) != MICROS_SYSCALL_ABI_OK
+                ) != SYSCALL_ABI_OK
             ) {
                 __builtin_trap();
             }
@@ -664,14 +664,14 @@ void micros_service_main(void)
             micros_runtime_result_t rr = micros_runtime_reply_receive(
                 reply_token,
                 &reply,
-                MICROS_ENDPOINT_ANY,
+                ENDPOINT_ANY,
                 &next
             );
 
-            if (rr == MICROS_SYSCALL_ABI_REPLY_TOKEN) {
-                rr = micros_runtime_receive(MICROS_ENDPOINT_ANY, &next);
+            if (rr == SYSCALL_ABI_REPLY_TOKEN) {
+                rr = micros_runtime_receive(ENDPOINT_ANY, &next);
             }
-            if (rr != MICROS_SYSCALL_ABI_OK) {
+            if (rr != SYSCALL_ABI_OK) {
                 __builtin_trap();
             }
         }

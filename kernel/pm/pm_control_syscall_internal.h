@@ -16,7 +16,7 @@ struct micros_pm_control_syscall_runtime {
     struct micros_trap_frame *frame;
     const struct micros_syscall_context *context;
     struct pm_control_state *state;
-    struct micros_bootstrap_control_state *bootstrap;
+    struct bootstrap_control_state *bootstrap;
     struct micros_endpoint_registry *registry;
     struct micros_kernel_objects *objects;
     struct vm_handoff_state *handoff;
@@ -38,7 +38,7 @@ _Noreturn void pm_control_syscall_fail(
 
 enum micros_syscall_return pm_control_syscall_return_result(
     const struct micros_pm_control_syscall_runtime *runtime,
-    enum micros_syscall_abi_result result
+    enum syscall_abi_result result
 );
 
 enum pm_control_output_error

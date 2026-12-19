@@ -104,42 +104,42 @@ bool application_client_string_size(
 }
 
 micros_runtime_result_t application_client_runtime_call(
-    micros_endpoint_t endpoint,
-    struct micros_ipc_message *message
+    endpoint_t endpoint,
+    struct ipc_message *message
 )
 {
     if (message == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     for (int attempt = 0; attempt < 8; ++attempt) {
         micros_runtime_result_t status = micros_runtime_call(endpoint, message);
 
-        if (status != MICROS_SYSCALL_ABI_MEMORY_FAULT) {
+        if (status != SYSCALL_ABI_MEMORY_FAULT) {
             return status;
         }
         application_client_pin_buffer(
             (uintptr_t)message,
             sizeof(*message),
-            MICROS_GRANT_PERMISSION_WRITE
+            GRANT_PERMISSION_WRITE
         );
     }
-    return MICROS_SYSCALL_ABI_MEMORY_FAULT;
+    return SYSCALL_ABI_MEMORY_FAULT;
 }
 
 enum micros_application_client_error application_client_pm_call(
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
     return application_client_runtime_call(
         micros_application_pm_endpoint,
         message
-    ) == MICROS_SYSCALL_ABI_OK
+    ) == SYSCALL_ABI_OK
         ? MICROS_APPLICATION_CLIENT_OK
         : MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
 }
 
 enum micros_application_client_error application_client_vfs_call(
-    struct micros_ipc_message *message,
+    struct ipc_message *message,
     uint32_t request_type,
     struct micros_application_vfs_result *result
 )
@@ -153,7 +153,7 @@ enum micros_application_client_error application_client_vfs_call(
         || application_client_runtime_call(
             micros_application_vfs_endpoint,
             message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return message == NULL || result == NULL
             ? MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT
@@ -241,7 +241,7 @@ enum micros_application_client_error micros_application_write_all(
 
     if (
         client == NULL
-        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || descriptor >= SPAWN_DESCRIPTOR_CAPACITY
         || (count != 0 && bytes == NULL)
         || result == NULL
     ) {

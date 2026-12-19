@@ -10,7 +10,7 @@ static void initialize_validation_witnesses(
 
     for (
         thread_index = 0;
-        thread_index < MICROS_THREAD_CAPACITY;
+        thread_index < THREAD_CAPACITY;
         ++thread_index
     ) {
         seen[thread_index] = false;
@@ -26,13 +26,13 @@ static enum kernel_object_error validate_hart_accounting(
 {
     if (
         hart->accounting_owner
-            > MICROS_SCHEDULER_ACCOUNTING_IDLE
+            > SCHEDULER_ACCOUNTING_IDLE
     ) {
         return KERNEL_OBJECT_ERROR_INVARIANT;
     }
     if (
         hart->accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_NONE
+            == SCHEDULER_ACCOUNTING_NONE
         && (
             hart->accounting_started_at != 0
             || hart->kernel_counter_ticks != 0
@@ -43,7 +43,7 @@ static enum kernel_object_error validate_hart_accounting(
     }
     if (
         hart->accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_THREAD
+            == SCHEDULER_ACCOUNTING_THREAD
     ) {
         if (
             scheduler_core_thread_handle_is_null(hart->current_thread)
@@ -52,7 +52,7 @@ static enum kernel_object_error validate_hart_accounting(
                 hart->accounted_thread
             )
             || hart->current_thread.slot
-                >= MICROS_THREAD_CAPACITY
+                >= THREAD_CAPACITY
             || objects->threads[
                 hart->current_thread.slot
             ].runtime_flags != 0
@@ -64,7 +64,7 @@ static enum kernel_object_error validate_hart_accounting(
     }
     if (
         hart->accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_IDLE
+            == SCHEDULER_ACCOUNTING_IDLE
         && !scheduler_core_thread_handle_is_null(hart->current_thread)
     ) {
         return KERNEL_OBJECT_ERROR_INVARIANT;
@@ -91,7 +91,7 @@ static enum kernel_object_error validate_hart_queues(
 
     for (
         priority = 0;
-        priority < MICROS_SCHEDULER_PRIORITY_COUNT;
+        priority < SCHEDULER_PRIORITY_COUNT;
         ++priority
     ) {
         struct micros_thread_handle cursor =
@@ -110,8 +110,8 @@ static enum kernel_object_error validate_hart_queues(
             const struct micros_thread *thread;
 
             if (
-                ++steps > MICROS_THREAD_CAPACITY
-                || cursor.slot >= MICROS_THREAD_CAPACITY
+                ++steps > THREAD_CAPACITY
+                || cursor.slot >= THREAD_CAPACITY
                 || seen[cursor.slot]
             ) {
                 return KERNEL_OBJECT_ERROR_INVARIANT;
@@ -232,7 +232,7 @@ static enum kernel_object_error validate_harts(
 
             if (
                 hart->current_thread.slot
-                    >= MICROS_THREAD_CAPACITY
+                    >= THREAD_CAPACITY
                 || current_seen[hart->current_thread.slot]
             ) {
                 return KERNEL_OBJECT_ERROR_INVARIANT;
@@ -271,7 +271,7 @@ static enum kernel_object_error validate_threads(
 
     for (
         thread_index = 0;
-        thread_index < MICROS_THREAD_CAPACITY;
+        thread_index < THREAD_CAPACITY;
         ++thread_index
     ) {
         const struct micros_thread *thread =
@@ -284,7 +284,7 @@ static enum kernel_object_error validate_threads(
         if (!thread->scheduler_assigned) {
             if (
                 thread->runtime_flags
-                    != MICROS_THREAD_RTS_INACTIVE
+                    != THREAD_RTS_INACTIVE
                 || thread->scheduler_preemptible
                 || thread->sched_managed
                 || thread->sched_event_queued
@@ -302,10 +302,10 @@ static enum kernel_object_error validate_threads(
         if (
             (
                 thread->runtime_flags
-                & ~MICROS_THREAD_RTS_DEFINED_MASK
+                & ~THREAD_RTS_DEFINED_MASK
             ) != 0
             || thread->scheduler_priority
-                >= MICROS_SCHEDULER_PRIORITY_COUNT
+                >= SCHEDULER_PRIORITY_COUNT
             || hart_resolve(
                 objects,
                 thread->scheduler_hart,
@@ -324,7 +324,7 @@ static enum kernel_object_error validate_threads(
             || (
                 (
                     thread->runtime_flags
-                    & MICROS_THREAD_RTS_PREEMPTED
+                    & THREAD_RTS_PREEMPTED
                 ) != 0
                 && !current_seen[thread_index]
             )
@@ -339,8 +339,8 @@ enum kernel_object_error micros_scheduler_core_validate(
     const struct micros_kernel_objects *objects
 )
 {
-    bool seen[MICROS_THREAD_CAPACITY];
-    bool current_seen[MICROS_THREAD_CAPACITY];
+    bool seen[THREAD_CAPACITY];
+    bool current_seen[THREAD_CAPACITY];
     enum kernel_object_error error;
 
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)

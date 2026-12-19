@@ -49,9 +49,9 @@ bool spawn_fixture_step(struct coordinator_spawn_fixture *fixture, uint32_t step
     return valid;
 }
 
-static micros_endpoint_t spawn_fixture_endpoint(const struct coordinator_spawn_fixture *fixture)
+static endpoint_t spawn_fixture_endpoint(const struct coordinator_spawn_fixture *fixture)
 {
-    return (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS)
+    return (UINT32_C(1) << ENDPOINT_SLOT_BITS)
         | (fixture->init_mode ? UINT32_C(6) : UINT32_C(7));
 }
 
@@ -62,17 +62,17 @@ static micros_runtime_result_t spawn_fixture_reserve(void *context, struct pm_re
     if (!spawn_fixture_step(fixture, COORDINATOR_MOCK_RESERVE,
         !fixture->kernel_reserved && fixture->table.records[fixture->child_slot].spawn_stage
             == PM_SPAWN_PM_RECORD_RESERVED)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (fixture->fail_step == COORDINATOR_MOCK_RESERVE) {
-        return MICROS_SYSCALL_ABI_CAPACITY;
+        return SYSCALL_ABI_CAPACITY;
     }
     memset(result, 0, sizeof(*result));
     result->version = PM_RESERVATION_VERSION;
     result->size = PM_RESERVATION_SIZE;
     result->transaction = 101;
     fixture->kernel_reserved = true;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t spawn_fixture_abort_reserved(void *context, uint64_t transaction)
@@ -82,10 +82,10 @@ static micros_runtime_result_t spawn_fixture_abort_reserved(void *context, uint6
     if (!spawn_fixture_step(fixture, COORDINATOR_MOCK_ABORT_RESERVED,
         transaction == 101 && fixture->kernel_reserved && !fixture->image_live
             && !fixture->mappings_frozen && !fixture->execution_live)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     fixture->kernel_reserved = false;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t spawn_fixture_prepare(
@@ -100,10 +100,10 @@ static micros_runtime_result_t spawn_fixture_prepare(
             && fixture->descriptors_live && fixture->mappings_frozen
             && fixture->table.records[fixture->child_slot].spawn_stage
                 == PM_SPAWN_VFS_DESCRIPTORS_PREPARED)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (fixture->fail_step == COORDINATOR_MOCK_PREPARE_EXECUTION) {
-        return MICROS_SYSCALL_ABI_CAPACITY;
+        return SYSCALL_ABI_CAPACITY;
     }
     memset(result, 0, sizeof(*result));
     result->version = PM_PREPARED_VERSION;
@@ -111,7 +111,7 @@ static micros_runtime_result_t spawn_fixture_prepare(
     result->prepared_token = 401;
     result->endpoint = spawn_fixture_endpoint(fixture);
     fixture->execution_live = true;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t spawn_fixture_abort_prepared(
@@ -125,10 +125,10 @@ static micros_runtime_result_t spawn_fixture_abort_prepared(
         transaction == 101 && load_token == 201 && mapping_generation == 301
             && prepared_token == 401 && fixture->execution_live
             && !fixture->hidden_live && !fixture->published)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     fixture->execution_live = false;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t spawn_fixture_activate(
@@ -144,19 +144,19 @@ static micros_runtime_result_t spawn_fixture_activate(
             && fixture->table.records[fixture->child_slot].state == PM_PROCESS_SPAWNING
             && fixture->table.records[fixture->child_slot].spawn_stage
                 == PM_SPAWN_PM_VFS_COMMITTED)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (fixture->fail_step == COORDINATOR_MOCK_ACTIVATE) {
-        return MICROS_SYSCALL_ABI_CAPACITY;
+        return SYSCALL_ABI_CAPACITY;
     }
     fixture->published = true;
     fixture->kernel_reserved = false;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t spawn_fixture_grant_create(
-    void *context, micros_endpoint_t grantee, uintptr_t base, size_t length,
-    uint32_t permissions, micros_grant_t *grant
+    void *context, endpoint_t grantee, uintptr_t base, size_t length,
+    uint32_t permissions, grant_t *grant
 )
 {
     struct coordinator_spawn_fixture *fixture = context;
@@ -165,31 +165,31 @@ static micros_runtime_result_t spawn_fixture_grant_create(
         fixture->kernel_reserved && !fixture->grant_live
             && grantee == fixture->coordinator.bindings.vfs
             && base == (uintptr_t)fixture->coordinator.request_bytes
-            && length == fixture->request_size && permissions == MICROS_GRANT_PERMISSION_READ)) {
-        return MICROS_SYSCALL_ABI_STATE;
+            && length == fixture->request_size && permissions == GRANT_PERMISSION_READ)) {
+        return SYSCALL_ABI_STATE;
     }
     if (fixture->fail_step == COORDINATOR_MOCK_GRANT_CREATE) {
-        return MICROS_SYSCALL_ABI_CAPACITY;
+        return SYSCALL_ABI_CAPACITY;
     }
     *grant = UINT32_C(0x100);
     fixture->grant_live = true;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static micros_runtime_result_t spawn_fixture_grant_revoke(void *context, micros_grant_t grant)
+static micros_runtime_result_t spawn_fixture_grant_revoke(void *context, grant_t grant)
 {
     struct coordinator_spawn_fixture *fixture = context;
 
     if (!spawn_fixture_step(fixture, COORDINATOR_MOCK_GRANT_REVOKE,
         grant == UINT32_C(0x100) && fixture->grant_live)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     fixture->grant_live = false;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 void spawn_fixture_result(
-    struct micros_ipc_message *message, micros_endpoint_t peer,
+    struct ipc_message *message, endpoint_t peer,
     uint32_t type, uint32_t command, int32_t result
 )
 {
@@ -201,7 +201,7 @@ void spawn_fixture_result(
 }
 
 static micros_runtime_result_t spawn_fixture_vfs_call(
-    struct coordinator_spawn_fixture *fixture, struct micros_ipc_message *message
+    struct coordinator_spawn_fixture *fixture, struct ipc_message *message
 )
 {
     uint32_t command = (uint32_t)(spawn_fixture_read_word(&message->payload[0]) >> 32);
@@ -255,10 +255,10 @@ static micros_runtime_result_t spawn_fixture_vfs_call(
         break;
     default:
         fixture->violation = true;
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (!spawn_fixture_step(fixture, step, valid)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     spawn_fixture_result(message, fixture->coordinator.bindings.vfs,
                          VFS_MESSAGE_PM_CONTROL_RESULT, command,
@@ -267,7 +267,7 @@ static micros_runtime_result_t spawn_fixture_vfs_call(
                                 ? VFS_CONTROL_RESULT_IO : VFS_CONTROL_RESULT_NO_SPACE)
                             : VFS_CONTROL_RESULT_OK);
     if (fixture->fail_step == step) {
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
     if (step == COORDINATOR_MOCK_PREPARE_IMAGE) {
         fixture->image_live = true;
@@ -290,11 +290,11 @@ static micros_runtime_result_t spawn_fixture_vfs_call(
         fixture->image_live = false;
         fixture->hidden_live = false;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t spawn_fixture_vm_call(
-    struct coordinator_spawn_fixture *fixture, struct micros_ipc_message *message
+    struct coordinator_spawn_fixture *fixture, struct ipc_message *message
 )
 {
     uint32_t command = (uint32_t)(spawn_fixture_read_word(&message->payload[0]) >> 32);
@@ -313,17 +313,17 @@ static micros_runtime_result_t spawn_fixture_vm_call(
         if (!fixture->mappings_frozen || fixture->published || words[0] == 0
             || words[0] > UINT32_MAX || words[3] != 0 || words[4] != 0) {
             fixture->violation = true;
-            return MICROS_SYSCALL_ABI_STATE;
+            return SYSCALL_ABI_STATE;
         }
         ++fixture->vm_rlimit_sync_count;
-        fixture->vm_rlimit_sync_ep = (micros_endpoint_t)words[0];
+        fixture->vm_rlimit_sync_ep = (endpoint_t)words[0];
         fixture->vm_rlimit_sync_as = words[1];
         fixture->vm_rlimit_sync_data = words[2];
         spawn_fixture_result(
             message, fixture->coordinator.bindings.vm,
             VM_MESSAGE_PM_CONTROL_RESULT, command, VM_CONTROL_RESULT_OK
         );
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
     if (command == VM_CONTROL_LOAD) {
         step = COORDINATOR_MOCK_LOAD;
@@ -347,17 +347,17 @@ static micros_runtime_result_t spawn_fixture_vm_call(
             && words[3] == 0 && words[4] == 0;
     } else {
         fixture->violation = true;
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (!spawn_fixture_step(fixture, step, valid)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     spawn_fixture_result(message, fixture->coordinator.bindings.vm,
                          VM_MESSAGE_PM_CONTROL_RESULT, command,
                          fixture->fail_step == step ? VM_CONTROL_RESULT_EXECUTABLE
                             : VM_CONTROL_RESULT_OK);
     if (fixture->fail_step == step) {
-        return MICROS_SYSCALL_ABI_OK;
+        return SYSCALL_ABI_OK;
     }
     if (step == COORDINATOR_MOCK_LOAD) {
         fixture->mappings_frozen = true;
@@ -371,11 +371,11 @@ static micros_runtime_result_t spawn_fixture_vm_call(
     } else {
         fixture->mappings_frozen = false;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t spawn_fixture_call(
-    void *context, micros_endpoint_t peer, struct micros_ipc_message *message
+    void *context, endpoint_t peer, struct ipc_message *message
 )
 {
     struct coordinator_spawn_fixture *fixture = context;
@@ -389,11 +389,11 @@ static micros_runtime_result_t spawn_fixture_call(
         return spawn_fixture_vm_call(fixture, message);
     }
     fixture->violation = true;
-    return MICROS_SYSCALL_ABI_STATE;
+    return SYSCALL_ABI_STATE;
 }
 
 static micros_runtime_result_t spawn_fixture_copy_parent(
-    void *context, micros_endpoint_t grantor, micros_grant_t grant,
+    void *context, endpoint_t grantor, grant_t grant,
     size_t offset, uintptr_t local_address, size_t length
 )
 {
@@ -406,16 +406,16 @@ static micros_runtime_result_t spawn_fixture_copy_parent(
         || length != fixture->request_size
     ) {
         fixture->violation = true;
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (fixture->parent_grant_error) {
-        return MICROS_SYSCALL_ABI_UNAUTHORIZED;
+        return SYSCALL_ABI_UNAUTHORIZED;
     }
-    if (fixture->parent_grant_status != MICROS_SYSCALL_ABI_OK) {
+    if (fixture->parent_grant_status != SYSCALL_ABI_OK) {
         return fixture->parent_grant_status;
     }
     memcpy((void *)local_address, fixture->request, length);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 const struct pm_coordinator_backend *coordinator_spawn_fixture_backend(void)
@@ -442,20 +442,20 @@ const struct pm_coordinator_backend *coordinator_spawn_fixture_backend(void)
 bool coordinator_spawn_fixture_initialize(struct coordinator_spawn_fixture *fixture)
 {
     struct pm_coordinator_bindings bindings = {
-        .self = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(2),
-        .vm = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(1),
-        .vfs = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(5),
+        .self = (UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(2),
+        .vm = (UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(1),
+        .vfs = (UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(5),
         .rs = 0,
     };
-    struct micros_ipc_message event;
+    struct ipc_message event;
 
     memset(fixture, 0, sizeof(*fixture));
     fixture->init_mode = true;
     fixture->expected_pid = 1;
     fixture->expected_spawn_token = 1;
     memset(&event, 0, sizeof(event));
-    event.source = MICROS_ENDPOINT_NONE;
-    event.type = MICROS_IPC_TYPE_KERNEL_NOTIFICATION;
+    event.source = ENDPOINT_NONE;
+    event.type = IPC_TYPE_KERNEL_NOTIFICATION;
     event.payload[0] = (uint8_t)KERNEL_EVENT_BOOTSTRAP_SEALED;
     COORDINATOR_EXPECT(
         pm_table_initialize(&fixture->table) == PM_MODEL_OK
@@ -463,21 +463,21 @@ bool coordinator_spawn_fixture_initialize(struct coordinator_spawn_fixture *fixt
             == PM_COORDINATOR_OK
         && pm_enable_runtime(&fixture->table, &event) == PM_MODEL_OK
     );
-    fixture->request_size = MICROS_SPAWN_REQUEST_HEADER_SIZE + 15;
-    spawn_fixture_write_u32(&fixture->request[0], MICROS_SPAWN_REQUEST_VERSION);
-    spawn_fixture_write_u32(&fixture->request[4], MICROS_SPAWN_REQUEST_HEADER_SIZE);
+    fixture->request_size = SPAWN_REQUEST_HEADER_SIZE + 15;
+    spawn_fixture_write_u32(&fixture->request[0], SPAWN_REQUEST_VERSION);
+    spawn_fixture_write_u32(&fixture->request[4], SPAWN_REQUEST_HEADER_SIZE);
     spawn_fixture_write_u32(&fixture->request[8], (uint32_t)fixture->request_size);
     spawn_fixture_write_u32(
         &fixture->request[16],
-        (uint32_t)MICROS_SPAWN_REQUEST_HEADER_SIZE | UINT32_C(10) << 16
+        (uint32_t)SPAWN_REQUEST_HEADER_SIZE | UINT32_C(10) << 16
     );
     fixture->request[24] = 1;
     spawn_fixture_write_u32(
         &fixture->request[32],
-        (uint32_t)(MICROS_SPAWN_REQUEST_HEADER_SIZE + 10) | UINT32_C(5) << 16
+        (uint32_t)(SPAWN_REQUEST_HEADER_SIZE + 10) | UINT32_C(5) << 16
     );
-    memcpy(&fixture->request[MICROS_SPAWN_REQUEST_HEADER_SIZE], "/bin/init", 10);
-    memcpy(&fixture->request[MICROS_SPAWN_REQUEST_HEADER_SIZE + 10], "init", 5);
+    memcpy(&fixture->request[SPAWN_REQUEST_HEADER_SIZE], "/bin/init", 10);
+    memcpy(&fixture->request[SPAWN_REQUEST_HEADER_SIZE + 10], "init", 5);
     return true;
 }
 
@@ -486,7 +486,7 @@ bool coordinator_spawn_fixture_initialize_parent(struct coordinator_spawn_fixtur
     struct pm_process_handle parent;
     uint64_t pid;
     uint64_t reply_token;
-    micros_endpoint_t endpoint = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | UINT32_C(6);
+    endpoint_t endpoint = (UINT32_C(1) << ENDPOINT_SLOT_BITS) | UINT32_C(6);
 
     COORDINATOR_EXPECT(coordinator_spawn_fixture_initialize(fixture));
     COORDINATOR_EXPECT(
@@ -511,11 +511,11 @@ bool coordinator_spawn_fixture_initialize_parent(struct coordinator_spawn_fixtur
     return true;
 }
 
-struct micros_ipc_message coordinator_spawn_fixture_request(
+struct ipc_message coordinator_spawn_fixture_request(
     const struct coordinator_spawn_fixture *fixture
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     memset(&message, 0, sizeof(message));
     message.type = PM_MESSAGE_SPAWN;
@@ -527,7 +527,7 @@ struct micros_ipc_message coordinator_spawn_fixture_request(
     return message;
 }
 
-int32_t coordinator_spawn_fixture_result_code(const struct micros_ipc_message *message)
+int32_t coordinator_spawn_fixture_result_code(const struct ipc_message *message)
 {
     uint64_t word = spawn_fixture_read_word(&message->payload[8]) & UINT32_MAX;
     int64_t result = (int64_t)word;
@@ -538,7 +538,7 @@ int32_t coordinator_spawn_fixture_result_code(const struct micros_ipc_message *m
     return (int32_t)result;
 }
 
-uint64_t coordinator_spawn_fixture_result_pid(const struct micros_ipc_message *message)
+uint64_t coordinator_spawn_fixture_result_pid(const struct ipc_message *message)
 {
     return spawn_fixture_read_word(&message->payload[16]);
 }

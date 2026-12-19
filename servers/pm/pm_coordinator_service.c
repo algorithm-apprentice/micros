@@ -81,12 +81,12 @@ static struct pm_supervised_service *svc_find_free_slot(
 static bool svc_grant_failure_is_expected(micros_runtime_result_t status)
 {
     switch (status) {
-    case MICROS_SYSCALL_ABI_ARGUMENT:
-    case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
-    case MICROS_SYSCALL_ABI_UNAUTHORIZED:
-    case MICROS_SYSCALL_ABI_MEMORY_FAULT:
-    case MICROS_SYSCALL_ABI_STALE_GRANT:
-    case MICROS_SYSCALL_ABI_RANGE:
+    case SYSCALL_ABI_ARGUMENT:
+    case SYSCALL_ABI_DEAD_ENDPOINT:
+    case SYSCALL_ABI_UNAUTHORIZED:
+    case SYSCALL_ABI_MEMORY_FAULT:
+    case SYSCALL_ABI_STALE_GRANT:
+    case SYSCALL_ABI_RANGE:
         return true;
     default:
         return false;
@@ -102,7 +102,7 @@ static enum pm_coordinator_error svc_reply_raw(
     uint8_t max_restarts,
     uint8_t state_policy,
     uint32_t instance_id,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     struct pm_coordinator_response *response
 )
 {
@@ -157,11 +157,11 @@ static bool svc_call_rs_with_label(
     void *backend_context,
     const struct pm_supervised_service *svc,
     uint32_t msg_type,
-    struct micros_ipc_message *msg,
+    struct ipc_message *msg,
     int32_t *rs_result_out
 )
 {
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     micros_runtime_result_t call_status;
     bool ok;
 
@@ -179,11 +179,11 @@ static bool svc_call_rs_with_label(
             coordinator->bindings.rs,
             (uintptr_t)svc->label,
             svc->label_length,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || grant == 0U
-        || grant == MICROS_GRANT_NONE
+        || grant == GRANT_NONE
     ) {
         return false;
     }
@@ -194,7 +194,7 @@ static bool svc_call_rs_with_label(
 
     call_status = backend->call(backend_context, coordinator->bindings.rs, msg);
     (void)backend->grant_revoke(backend_context, grant);
-    ok = call_status == MICROS_SYSCALL_ABI_OK
+    ok = call_status == SYSCALL_ABI_OK
         && msg->source == coordinator->bindings.rs
         && msg->type == RS_MESSAGE_RESULT
         && msg->reply_token == 0U
@@ -211,12 +211,12 @@ static bool svc_rs_up(
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_supervised_service *svc,
-    micros_endpoint_t initial_ep,
-    struct micros_ipc_message *reply_out,
+    endpoint_t initial_ep,
+    struct ipc_message *reply_out,
     int32_t *rs_result_out
 )
 {
-    micros_grant_t hw_grant = MICROS_GRANT_NONE;
+    grant_t hw_grant = GRANT_NONE;
     uint32_t up_flags = RS_UP_FLAG_ADMIN_READY;
     bool ok;
 
@@ -231,11 +231,11 @@ static bool svc_rs_up(
                 coordinator->bindings.rs,
                 (uintptr_t)&svc->hw_policy,
                 sizeof(svc->hw_policy),
-                MICROS_GRANT_PERMISSION_READ,
+                GRANT_PERMISSION_READ,
                 &hw_grant
-            ) != MICROS_SYSCALL_ABI_OK
+            ) != SYSCALL_ABI_OK
             || hw_grant == 0U
-            || hw_grant == MICROS_GRANT_NONE
+            || hw_grant == GRANT_NONE
         ) {
             return false;
         }
@@ -251,7 +251,7 @@ static bool svc_rs_up(
         coordinator, backend, backend_context, svc,
         RS_MESSAGE_UP, reply_out, rs_result_out
     );
-    if (hw_grant != MICROS_GRANT_NONE) {
+    if (hw_grant != GRANT_NONE) {
         (void)backend->grant_revoke(backend_context, hw_grant);
     }
     return ok;
@@ -263,9 +263,9 @@ static bool svc_rs_crash_report(
     void *backend_context,
     const struct pm_supervised_service *svc,
     uint32_t reason,
-    micros_endpoint_t crashed_ep,
-    micros_endpoint_t replacement_ep,
-    struct micros_ipc_message *reply_out,
+    endpoint_t crashed_ep,
+    endpoint_t replacement_ep,
+    struct ipc_message *reply_out,
     int32_t *rs_result_out
 )
 {
@@ -287,7 +287,7 @@ static bool svc_rs_down(
     int32_t *rs_result_out
 )
 {
-    struct micros_ipc_message msg;
+    struct ipc_message msg;
 
     pm_common_zero_bytes(&msg, sizeof(msg));
     return svc_call_rs_with_label(
@@ -357,15 +357,15 @@ static enum pm_coordinator_error svc_spawn_incarnation(
     const struct pm_supervised_service *svc,
     struct pm_process_handle *child_out,
     uint64_t *pid_out,
-    micros_endpoint_t *endpoint_out,
+    endpoint_t *endpoint_out,
     enum micros_pm_result *rejection_out
 )
 {
     static const char *const default_envp[1] = {"PATH=/bin:/sbin"};
-    static const struct micros_spawn_descriptor_action default_actions[3] = {
-        {0, 0, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
-        {1, 1, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
-        {2, 2, MICROS_SPAWN_DESCRIPTOR_DUPLICATE},
+    static const struct spawn_descriptor_action default_actions[3] = {
+        {0, 0, SPAWN_DESCRIPTOR_DUPLICATE},
+        {1, 1, SPAWN_DESCRIPTOR_DUPLICATE},
+        {2, 2, SPAWN_DESCRIPTOR_DUPLICATE},
     };
     const char *path = NULL;
     const char *argv[PM_SERVICE_MAX_ARGC];
@@ -412,7 +412,7 @@ static enum pm_coordinator_error svc_spawn_incarnation(
             default_actions,
             3U,
             &spawn_size
-        ) != MICROS_SPAWN_REQUEST_BUILD_OK
+        ) != SPAWN_REQUEST_BUILD_OK
     ) {
         pm_common_zero_bytes(coordinator->request_bytes, sizeof(coordinator->request_bytes));
         *rejection_out = PM_RESULT_TOO_BIG;
@@ -587,9 +587,9 @@ static enum pm_coordinator_error svc_handle_up(
     bool had_prev = false;
     struct pm_process_handle child;
     uint64_t pid = 0U;
-    micros_endpoint_t ep = MICROS_ENDPOINT_NONE;
+    endpoint_t ep = ENDPOINT_NONE;
     enum micros_pm_result rejection = PM_RESULT_OK;
-    struct micros_ipc_message rs_reply;
+    struct ipc_message rs_reply;
     int32_t rs_res = 0;
     enum pm_coordinator_error err;
     micros_runtime_result_t cp_status;
@@ -609,7 +609,7 @@ static enum pm_coordinator_error svc_handle_up(
         (uintptr_t)coordinator->request_bytes,
         request->request_size
     );
-    if (cp_status != MICROS_SYSCALL_ABI_OK) {
+    if (cp_status != SYSCALL_ABI_OK) {
         pm_common_zero_bytes(coordinator->request_bytes, sizeof(coordinator->request_bytes));
         if (!svc_grant_failure_is_expected(cp_status)) {
             return PM_COORDINATOR_ERROR_INVARIANT;
@@ -796,7 +796,7 @@ static enum pm_coordinator_error svc_handle_label_op(
         (uintptr_t)label,
         request->request_size
     );
-    if (cp_status != MICROS_SYSCALL_ABI_OK) {
+    if (cp_status != SYSCALL_ABI_OK) {
         if (!svc_grant_failure_is_expected(cp_status)) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
@@ -937,7 +937,7 @@ enum pm_coordinator_error pm_coordinator_service_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {
@@ -986,14 +986,14 @@ static enum pm_coordinator_error svc_register_one_core(
     void *backend_context,
     const char *label,
     size_t label_len,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     struct pm_supervised_service *slot;
-    struct micros_ipc_message rs_reply;
+    struct ipc_message rs_reply;
     int32_t rs_res = 0;
 
-    if (endpoint == 0U || endpoint == MICROS_ENDPOINT_NONE) {
+    if (endpoint == 0U || endpoint == ENDPOINT_NONE) {
         return PM_COORDINATOR_OK;
     }
     if (svc_find_by_label(coordinator, label, label_len) != NULL) {
@@ -1077,7 +1077,7 @@ enum pm_coordinator_error pm_coordinator_register_core_services(
 
 bool pm_service_on_core_fault(
     struct micros_pm_coordinator *coordinator,
-    micros_endpoint_t faulted_endpoint
+    endpoint_t faulted_endpoint
 )
 {
     if (coordinator == NULL || faulted_endpoint == 0U) {
@@ -1108,7 +1108,7 @@ bool pm_service_on_core_fault(
 void pm_service_on_process_exit(
     struct micros_pm_coordinator *coordinator,
     struct pm_process_handle exited_process,
-    micros_endpoint_t exited_endpoint
+    endpoint_t exited_endpoint
 )
 {
     struct pm_supervised_service *slot = NULL;
@@ -1194,9 +1194,9 @@ enum pm_coordinator_error pm_service_drain_pending_restarts(
         coordinator->pending_reincarnate = false;
         for (size_t i = 0U; i < PM_SUPERVISED_CAPACITY; ++i) {
             struct pm_supervised_service *slot = &coordinator->supervised[i];
-            micros_endpoint_t exited_endpoint;
+            endpoint_t exited_endpoint;
             uint32_t reason;
-            struct micros_ipc_message rs_reply;
+            struct ipc_message rs_reply;
             int32_t rs_res = 0;
 
             if (!slot->in_use || !slot->pending_reincarnate) {
@@ -1230,7 +1230,7 @@ enum pm_coordinator_error pm_service_drain_pending_restarts(
                     if (
                         svc_rs_crash_report(
                             coordinator, backend, backend_context, slot,
-                            reason, exited_endpoint, MICROS_ENDPOINT_NONE, &rs_reply, &rs_res
+                            reason, exited_endpoint, ENDPOINT_NONE, &rs_reply, &rs_res
                         )
                         && rs_res == RS_RESULT_OK
                     ) {
@@ -1246,8 +1246,8 @@ enum pm_coordinator_error pm_service_drain_pending_restarts(
                 /* Reincarnate FIRST so exited_endpoint is guaranteed closed before RS runs
                  * DS_PURGE_OWNER(exited_endpoint) + DS_PUBLISH(new_ep) in one atomic CRASH_REPORT. */
                 struct pm_reincarnate_result reinc;
-                micros_runtime_result_t rstat = MICROS_SYSCALL_ABI_STATE;
-                micros_endpoint_t new_ep = MICROS_ENDPOINT_NONE;
+                micros_runtime_result_t rstat = SYSCALL_ABI_STATE;
+                endpoint_t new_ep = ENDPOINT_NONE;
 
                 pm_common_zero_bytes(&reinc, sizeof(reinc));
                 if (backend->reincarnate_core_service != NULL) {
@@ -1255,16 +1255,16 @@ enum pm_coordinator_error pm_service_drain_pending_restarts(
                         rstat = backend->reincarnate_core_service(
                             backend_context, exited_endpoint, &reinc
                         );
-                        if (rstat != MICROS_SYSCALL_ABI_WOULD_BLOCK) {
+                        if (rstat != SYSCALL_ABI_WOULD_BLOCK) {
                             break;
                         }
                     }
                 }
                 if (
-                    rstat != MICROS_SYSCALL_ABI_OK
+                    rstat != SYSCALL_ABI_OK
                     || reinc.version != PM_REINCARNATE_RESULT_VERSION
                     || reinc.size != PM_REINCARNATE_RESULT_SIZE
-                    || reinc.endpoint == MICROS_ENDPOINT_NONE
+                    || reinc.endpoint == ENDPOINT_NONE
                     || reinc.endpoint == exited_endpoint
                 ) {
                     if (reason == RS_CRASH_MANUAL) {
@@ -1327,7 +1327,7 @@ enum pm_coordinator_error pm_service_drain_pending_restarts(
             if (
                 !svc_rs_crash_report(
                     coordinator, backend, backend_context, slot,
-                    reason, exited_endpoint, MICROS_ENDPOINT_NONE, &rs_reply, &rs_res
+                    reason, exited_endpoint, ENDPOINT_NONE, &rs_reply, &rs_res
                 )
                 || rs_res != RS_RESULT_OK
             ) {
@@ -1349,7 +1349,7 @@ enum pm_coordinator_error pm_service_drain_pending_restarts(
             {
                 struct pm_process_handle new_child;
                 uint64_t new_pid = 0U;
-                micros_endpoint_t new_ep = MICROS_ENDPOINT_NONE;
+                endpoint_t new_ep = ENDPOINT_NONE;
                 enum micros_pm_result rejection = PM_RESULT_OK;
                 enum pm_coordinator_error err;
 
@@ -1433,7 +1433,7 @@ void pm_service_on_shutdown(
         && coordinator->bindings.rs != 0U
         && backend->call != NULL
     ) {
-        struct micros_ipc_message msg;
+        struct ipc_message msg;
 
         pm_common_zero_bytes(&msg, sizeof(msg));
         msg.type = RS_MESSAGE_SHUTDOWN;

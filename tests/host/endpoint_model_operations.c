@@ -25,16 +25,16 @@ static bool endpoint_model_authorize_reply_receive(
         || run->model[iteration->slot].endpoint_phase
             != MODEL_ENDPOINT_ACTIVE
     ) {
-        *expected = MICROS_ENDPOINT_ERROR_STATE;
+        *expected = ENDPOINT_ERROR_STATE;
     } else if (run->model[iteration->slot].profile == 2) {
-        *expected = MICROS_ENDPOINT_OK;
+        *expected = ENDPOINT_OK;
     } else {
-        *expected = MICROS_ENDPOINT_ERROR_UNAUTHORIZED;
+        *expected = ENDPOINT_ERROR_UNAUTHORIZED;
     }
     if (iteration->slot == MODEL_SLOT_COUNT) {
         return true;
     }
-    *error = micros_endpoint_authorize_operation(
+    *error = endpoint_authorize_operation(
         &fixture->registry,
         &fixture->objects,
         run->model[iteration->slot].endpoint,
@@ -50,10 +50,10 @@ static bool endpoint_model_authorize_reply_receive(
             "operation authorization diverged"
         );
     }
-    if (*error == MICROS_ENDPOINT_OK) {
+    if (*error == ENDPOINT_OK) {
         ++run->coverage.reply_receive_allowed;
     } else if (
-        *error == MICROS_ENDPOINT_ERROR_UNAUTHORIZED
+        *error == ENDPOINT_ERROR_UNAUTHORIZED
     ) {
         ++run->coverage.reply_receive_denied;
     } else {
@@ -78,16 +78,16 @@ static bool endpoint_model_authorize_reply(
         || run->model[iteration->slot].endpoint_phase
             != MODEL_ENDPOINT_ACTIVE
     ) {
-        *expected = MICROS_ENDPOINT_ERROR_STATE;
+        *expected = ENDPOINT_ERROR_STATE;
     } else if (run->model[iteration->slot].profile == 2) {
-        *expected = MICROS_ENDPOINT_OK;
+        *expected = ENDPOINT_OK;
     } else {
-        *expected = MICROS_ENDPOINT_ERROR_UNAUTHORIZED;
+        *expected = ENDPOINT_ERROR_UNAUTHORIZED;
     }
     if (iteration->slot == MODEL_SLOT_COUNT) {
         return true;
     }
-    *error = micros_endpoint_authorize_operation(
+    *error = endpoint_authorize_operation(
         &fixture->registry,
         &fixture->objects,
         run->model[iteration->slot].endpoint,
@@ -103,10 +103,10 @@ static bool endpoint_model_authorize_reply(
             "operation authorization diverged"
         );
     }
-    if (*error == MICROS_ENDPOINT_OK) {
+    if (*error == ENDPOINT_OK) {
         ++run->coverage.reply_allowed;
     } else if (
-        *error == MICROS_ENDPOINT_ERROR_UNAUTHORIZED
+        *error == ENDPOINT_ERROR_UNAUTHORIZED
     ) {
         ++run->coverage.reply_denied;
     } else {
@@ -186,7 +186,7 @@ static bool endpoint_model_authorize_selected_target(
         || run->model[target].endpoint_phase
             != MODEL_ENDPOINT_ACTIVE
     ) {
-        *expected = MICROS_ENDPOINT_ERROR_STATE;
+        *expected = ENDPOINT_ERROR_STATE;
     } else if (
         endpoint_model_target_is_allowed(
             run->model[iteration->slot].profile,
@@ -194,11 +194,11 @@ static bool endpoint_model_authorize_selected_target(
             run->model[target].profile
         )
     ) {
-        *expected = MICROS_ENDPOINT_OK;
+        *expected = ENDPOINT_OK;
     } else {
-        *expected = MICROS_ENDPOINT_ERROR_UNAUTHORIZED;
+        *expected = ENDPOINT_ERROR_UNAUTHORIZED;
     }
-    *error = micros_endpoint_authorize_target(
+    *error = endpoint_authorize_target(
         &fixture->registry,
         &fixture->objects,
         run->model[iteration->slot].endpoint,
@@ -215,7 +215,7 @@ static bool endpoint_model_authorize_selected_target(
             "authorization result diverged"
         );
     }
-    if (*error == MICROS_ENDPOINT_OK) {
+    if (*error == ENDPOINT_OK) {
         ++run->coverage.authorize_allowed;
         if (
             authorization_operation
@@ -223,7 +223,7 @@ static bool endpoint_model_authorize_selected_target(
         ) {
             ++run->coverage.notify_allowed;
         }
-    } else if (*error == MICROS_ENDPOINT_ERROR_UNAUTHORIZED) {
+    } else if (*error == ENDPOINT_ERROR_UNAUTHORIZED) {
         ++run->coverage.authorize_denied;
         if (
             authorization_operation
@@ -254,12 +254,12 @@ bool endpoint_model_create(
         struct micros_thread_handle thread;
 
         if (
-            micros_process_create(&fixture->objects, &process)
+            process_create(&fixture->objects, &process)
                 != KERNEL_OBJECT_OK
             || process.slot != iteration->slot
             || process.generation
                 != run->model[iteration->slot].generation + 1
-            || micros_thread_create(
+            || thread_create(
                 &fixture->objects,
                 process,
                 &thread
@@ -296,12 +296,12 @@ bool endpoint_model_reserve(
 {
     iteration->slot = endpoint_model_find_slot(run->model, iteration->value, endpoint_model_slot_is_live);
     if (iteration->slot != MODEL_SLOT_COUNT) {
-        micros_endpoint_t endpoint = MICROS_ENDPOINT_ANY;
+        endpoint_t endpoint = ENDPOINT_ANY;
         bool allowed =
             run->model[iteration->slot].endpoint_phase
                 == MODEL_ENDPOINT_UNUSED;
         enum micros_endpoint_error error =
-            micros_endpoint_reserve(
+            endpoint_reserve(
                 &fixture->registry,
                 &fixture->objects,
                 run->model[iteration->slot].process,
@@ -312,10 +312,10 @@ bool endpoint_model_reserve(
             error
                 != (
                     allowed
-                        ? MICROS_ENDPOINT_OK
-                        : MICROS_ENDPOINT_ERROR_STATE
+                        ? ENDPOINT_OK
+                        : ENDPOINT_ERROR_STATE
                 )
-            || (!allowed && endpoint != MICROS_ENDPOINT_ANY)
+            || (!allowed && endpoint != ENDPOINT_ANY)
         ) {
             return endpoint_model_model_fail(
                 fixture,
@@ -357,12 +357,12 @@ bool endpoint_model_install(
             installable
                 ? (
                     profile <= 2
-                        ? MICROS_ENDPOINT_OK
-                        : MICROS_ENDPOINT_ERROR_PROFILE
+                        ? ENDPOINT_OK
+                        : ENDPOINT_ERROR_PROFILE
                 )
-                : MICROS_ENDPOINT_ERROR_STATE;
+                : ENDPOINT_ERROR_STATE;
         enum micros_endpoint_error error =
-            micros_endpoint_install_profile(
+            endpoint_install_profile(
                 &fixture->registry,
                 &fixture->objects,
                 run->model[iteration->slot].process,
@@ -379,7 +379,7 @@ bool endpoint_model_install(
                 "profile installation diverged"
             );
         }
-        if (error == MICROS_ENDPOINT_OK) {
+        if (error == ENDPOINT_OK) {
             run->model[iteration->slot].endpoint_phase =
                 MODEL_ENDPOINT_PROFILED;
             run->model[iteration->slot].profile = profile;
@@ -389,7 +389,7 @@ bool endpoint_model_install(
                 ++run->coverage.install_server;
             }
         } else if (
-            error == MICROS_ENDPOINT_ERROR_PROFILE
+            error == ENDPOINT_ERROR_PROFILE
         ) {
             ++run->coverage.install_invalid;
         }
@@ -410,7 +410,7 @@ bool endpoint_model_activate(
             run->model[iteration->slot].endpoint_phase
                 == MODEL_ENDPOINT_PROFILED;
         enum micros_endpoint_error error =
-            micros_endpoint_activate(
+            endpoint_activate(
                 &fixture->registry,
                 &fixture->objects,
                 run->model[iteration->slot].endpoint
@@ -420,8 +420,8 @@ bool endpoint_model_activate(
             error
                 != (
                     allowed
-                        ? MICROS_ENDPOINT_OK
-                        : MICROS_ENDPOINT_ERROR_STATE
+                        ? ENDPOINT_OK
+                        : ENDPOINT_ERROR_STATE
                 )
         ) {
             return endpoint_model_model_fail(
@@ -515,7 +515,7 @@ bool endpoint_model_close(
                 &fixture->registry,
                 &fixture->objects,
                 run->model[iteration->slot].endpoint
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
         ) {
             return endpoint_model_model_fail(
                 fixture,
@@ -544,11 +544,11 @@ bool endpoint_model_release(
     iteration->slot = endpoint_model_find_slot(run->model, iteration->value, endpoint_model_slot_is_releasable);
     if (iteration->slot != MODEL_SLOT_COUNT) {
         if (
-            micros_thread_release(
+            thread_release(
                 &fixture->objects,
                 run->model[iteration->slot].thread
             ) != KERNEL_OBJECT_OK
-            || micros_process_release(
+            || process_release(
                 &fixture->objects,
                 run->model[iteration->slot].process
             ) != KERNEL_OBJECT_OK
@@ -585,19 +585,19 @@ bool endpoint_model_stale(
         endpoint_model_slot_has_stale_endpoint
     );
     if (iteration->slot != MODEL_SLOT_COUNT) {
-        const struct micros_endpoint_record *record =
-            (const struct micros_endpoint_record *)(uintptr_t)1;
+        const struct endpoint_record *record =
+            (const struct endpoint_record *)(uintptr_t)1;
 
         if (
-            micros_endpoint_resolve_internal(
+            endpoint_resolve_internal(
                 &fixture->registry,
                 &fixture->objects,
                 run->model[iteration->slot].stale_endpoint,
                 &record
-            ) != MICROS_ENDPOINT_ERROR_STALE
+            ) != ENDPOINT_ERROR_STALE
             || record
                 != (
-                    const struct micros_endpoint_record *
+                    const struct endpoint_record *
                 )(uintptr_t)1
         ) {
             return endpoint_model_model_fail(

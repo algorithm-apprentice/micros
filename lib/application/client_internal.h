@@ -26,7 +26,7 @@ void application_client_write_u32(uint8_t *bytes, uint32_t value);
 void application_client_write_u64(uint8_t *bytes, uint64_t value);
 
 static inline uint32_t application_client_payload_read_u32(
-    const struct micros_ipc_message *message, size_t offset
+    const struct ipc_message *message, size_t offset
 )
 {
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
@@ -47,7 +47,7 @@ static inline uint32_t application_client_payload_read_u32(
 }
 
 static inline uint64_t application_client_payload_read_u64(
-    const struct micros_ipc_message *message, size_t offset
+    const struct ipc_message *message, size_t offset
 )
 {
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
@@ -68,7 +68,7 @@ static inline uint64_t application_client_payload_read_u64(
 }
 
 static inline void application_client_payload_write_u32(
-    struct micros_ipc_message *message, size_t offset, uint32_t value
+    struct ipc_message *message, size_t offset, uint32_t value
 )
 {
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
@@ -87,7 +87,7 @@ static inline void application_client_payload_write_u32(
 }
 
 static inline void application_client_payload_write_u64(
-    struct micros_ipc_message *message, size_t offset, uint64_t value
+    struct ipc_message *message, size_t offset, uint64_t value
 )
 {
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
@@ -123,7 +123,7 @@ static inline void application_client_pin_buffer(
     while (offset < length) {
         volatile uint8_t *p = (volatile uint8_t *)(base + offset);
 
-        if ((permissions & MICROS_GRANT_PERMISSION_WRITE) != 0U) {
+        if ((permissions & GRANT_PERMISSION_WRITE) != 0U) {
             *p = *p;
         } else {
             (void)*p;
@@ -136,7 +136,7 @@ static inline void application_client_pin_buffer(
     {
         volatile uint8_t *last = (volatile uint8_t *)(base + length - 1U);
 
-        if ((permissions & MICROS_GRANT_PERMISSION_WRITE) != 0U) {
+        if ((permissions & GRANT_PERMISSION_WRITE) != 0U) {
             *last = *last;
         } else {
             (void)*last;
@@ -145,14 +145,14 @@ static inline void application_client_pin_buffer(
 }
 
 micros_runtime_result_t application_client_runtime_call(
-    micros_endpoint_t endpoint,
-    struct micros_ipc_message *message
+    endpoint_t endpoint,
+    struct ipc_message *message
 );
 enum micros_application_client_error application_client_pm_call(
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 enum micros_application_client_error application_client_vfs_call(
-    struct micros_ipc_message *message,
+    struct ipc_message *message,
     uint32_t request_type,
     struct micros_application_vfs_result *result
 );

@@ -4,11 +4,11 @@ bool kernel_object_model_test_create_process_and_thread(
     struct kernel_object_model_test_work *work
 )
 {
-    work->error = micros_process_create(work->objects, &work->first_process);
+    work->error = process_create(work->objects, &work->first_process);
     if (work->error != KERNEL_OBJECT_OK) {
         return false;
     }
-    work->error = micros_thread_create(
+    work->error = thread_create(
         work->objects,
         work->first_process,
         &work->thread
@@ -16,7 +16,7 @@ bool kernel_object_model_test_create_process_and_thread(
     if (work->error != KERNEL_OBJECT_OK) {
         return false;
     }
-    work->error = micros_thread_create(
+    work->error = thread_create(
         work->objects,
         work->first_process,
         &work->unchanged_thread
@@ -38,7 +38,7 @@ bool kernel_object_model_test_attach_and_select_thread(
     const struct micros_user_context *context
 )
 {
-    work->error = micros_thread_attach_execution_context(
+    work->error = thread_attach_execution_context(
         work->objects,
         work->thread,
         stack_bottom,
@@ -48,11 +48,11 @@ bool kernel_object_model_test_attach_and_select_thread(
     if (work->error != KERNEL_OBJECT_OK) {
         return false;
     }
-    work->error = micros_thread_scheduler_admit(
+    work->error = thread_scheduler_admit(
         work->objects,
         work->hart_handle,
         work->thread,
-        MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+        SCHEDULER_PRIORITY_DEFAULT_USER,
         100,
         true
     );
@@ -81,7 +81,7 @@ bool kernel_object_model_test_attach_and_select_thread(
         return false;
     }
     if (
-        micros_thread_release(work->objects, work->thread)
+        thread_release(work->objects, work->thread)
         != KERNEL_OBJECT_ERROR_STATE
     ) {
         return false;
@@ -94,23 +94,23 @@ bool kernel_object_model_test_retire_thread_and_process(
 )
 {
     if (
-        micros_thread_scheduler_hold(work->objects, work->thread)
+        thread_scheduler_hold(work->objects, work->thread)
             != KERNEL_OBJECT_OK
         || hart_plan_user_return(
             work->objects,
             work->hart_handle,
             &work->plan
         ) != KERNEL_OBJECT_OK
-        || work->plan.action != MICROS_SCHEDULER_RETURN_ENTER_IDLE
+        || work->plan.action != SCHEDULER_RETURN_ENTER_IDLE
         || hart_commit_user_return(work->objects, &work->plan)
             != KERNEL_OBJECT_OK
-        || micros_thread_scheduler_remove(work->objects, work->thread)
+        || thread_scheduler_remove(work->objects, work->thread)
             != KERNEL_OBJECT_OK
-        || micros_thread_detach_execution_context(work->objects, work->thread)
+        || thread_detach_execution_context(work->objects, work->thread)
             != KERNEL_OBJECT_OK
-        || micros_thread_release(work->objects, work->thread)
+        || thread_release(work->objects, work->thread)
             != KERNEL_OBJECT_OK
-        || micros_process_release(work->objects, work->first_process)
+        || process_release(work->objects, work->first_process)
             != KERNEL_OBJECT_OK
     ) {
         return false;
@@ -123,18 +123,18 @@ bool kernel_object_model_test_verify_process_reuse(
 )
 {
     if (
-        micros_process_create(work->objects, &work->replacement_process)
+        process_create(work->objects, &work->replacement_process)
             != KERNEL_OBJECT_OK
         || work->replacement_process.slot != work->first_process.slot
         || work->replacement_process.generation
             != work->first_process.generation + 1
-        || micros_process_resolve(
+        || process_resolve(
             work->objects,
             work->first_process,
             &work->resolved_process
         ) != KERNEL_OBJECT_ERROR_STALE
         || work->resolved_process != NULL
-        || micros_process_release(work->objects, work->replacement_process)
+        || process_release(work->objects, work->replacement_process)
             != KERNEL_OBJECT_OK
         || work->objects->live_process_count != 0
         || work->objects->live_thread_count != 0

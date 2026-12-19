@@ -5,7 +5,7 @@
 /* ---- Coordinator initialization, instance validation, and request snapshots ---- */
 
 static bool optional_binding_is_valid(
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const struct pm_coordinator_bindings *bindings
 )
 {
@@ -109,23 +109,23 @@ enum pm_coordinator_step pm_coordinator_prepare_snapshot(
 )
 {
     struct micros_spawn_request request;
-    enum micros_spawn_stack_layout_error error;
+    enum spawn_stack_layout_error error;
 
     if (
-        bytes == NULL || size < MICROS_SPAWN_REQUEST_SIZE_MIN
-        || size > MICROS_SPAWN_REQUEST_SIZE_MAX
-        || micros_spawn_request_decode(bytes, size, &request) != MICROS_SPAWN_REQUEST_OK
+        bytes == NULL || size < SPAWN_REQUEST_SIZE_MIN
+        || size > SPAWN_REQUEST_SIZE_MAX
+        || spawn_request_decode(bytes, size, &request) != SPAWN_REQUEST_OK
         || (init && (request.descriptor_action_count != 0 || bytes[request.path.offset] != '/'))
     ) {
         *rejection = PM_RESULT_MALFORMED;
         return PM_COORDINATOR_REJECTED;
     }
-    error = micros_spawn_stack_layout_plan(&request, layout);
-    if (error == MICROS_SPAWN_STACK_LAYOUT_ERROR_TOO_BIG) {
+    error = spawn_stack_layout_plan(&request, layout);
+    if (error == SPAWN_STACK_LAYOUT_ERROR_TOO_BIG) {
         *rejection = PM_RESULT_TOO_BIG;
         return PM_COORDINATOR_REJECTED;
     }
-    if (error != MICROS_SPAWN_STACK_LAYOUT_OK) {
+    if (error != SPAWN_STACK_LAYOUT_OK) {
         return PM_COORDINATOR_CORRUPT;
     }
     if (bytes != coordinator->request_bytes) {
@@ -164,12 +164,12 @@ void pm_coordinator_no_reply_response(
 {
     pm_common_zero_bytes(response, sizeof(*response));
     response->kind = kind;
-    response->message.source = MICROS_ENDPOINT_NONE;
+    response->message.source = ENDPOINT_NONE;
 }
 
 enum pm_coordinator_step pm_coordinator_preflight_call(
     const struct micros_pm_coordinator *coordinator, uint32_t expected_type,
-    const struct micros_ipc_message *message, struct pm_request *request,
+    const struct ipc_message *message, struct pm_request *request,
     struct pm_process_handle *caller, enum micros_pm_result *rejection
 )
 {
@@ -270,13 +270,13 @@ enum pm_coordinator_error pm_coordinator_vfs_exchange(
     const uint64_t arguments[5], struct pm_coordinator_control_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         pm_coordinator_build_vfs_control(command, arguments, &message)
             != PM_COORDINATOR_PROTOCOL_OK
         || backend->call(context, coordinator->bindings.vfs, &message)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || pm_coordinator_decode_vfs_result(
             coordinator->bindings.vfs, command, &message, result
         ) != PM_COORDINATOR_PROTOCOL_OK
@@ -305,13 +305,13 @@ enum pm_coordinator_error pm_coordinator_vm_exchange(
     const uint64_t arguments[5], struct pm_coordinator_control_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         pm_coordinator_build_vm_control(command, arguments, &message)
             != PM_COORDINATOR_PROTOCOL_OK
         || backend->call(context, coordinator->bindings.vm, &message)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || pm_coordinator_decode_vm_result(
             coordinator->bindings.vm, command, &message, result
         ) != PM_COORDINATOR_PROTOCOL_OK
@@ -405,7 +405,7 @@ enum pm_coordinator_error pm_coordinator_spawn_init(
     spawn.backend = backend;
     spawn.context = backend_context;
     spawn.init = true;
-    spawn.parent_endpoint = MICROS_ENDPOINT_NONE;
+    spawn.parent_endpoint = ENDPOINT_NONE;
     spawn.request_size = request_size;
     spawn.expected_stack = MICROS_APPLICATION_STACK_TOP - layout.occupied_size;
     model_error = pm_begin_init_named(
@@ -466,12 +466,12 @@ static enum pm_coordinator_error build_spawn_response(
 static bool parent_grant_failure_is_expected(micros_runtime_result_t status)
 {
     switch (status) {
-    case MICROS_SYSCALL_ABI_ARGUMENT:
-    case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
-    case MICROS_SYSCALL_ABI_UNAUTHORIZED:
-    case MICROS_SYSCALL_ABI_MEMORY_FAULT:
-    case MICROS_SYSCALL_ABI_STALE_GRANT:
-    case MICROS_SYSCALL_ABI_RANGE:
+    case SYSCALL_ABI_ARGUMENT:
+    case SYSCALL_ABI_DEAD_ENDPOINT:
+    case SYSCALL_ABI_UNAUTHORIZED:
+    case SYSCALL_ABI_MEMORY_FAULT:
+    case SYSCALL_ABI_STALE_GRANT:
+    case SYSCALL_ABI_RANGE:
         return true;
     default:
         return false;
@@ -491,7 +491,7 @@ static enum pm_coordinator_step copy_parent_request(
         spawn->context, request->source, request->grant, 0,
         (uintptr_t)spawn->coordinator->request_bytes, request->request_size
     );
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         if (!parent_grant_failure_is_expected(status)) {
             return PM_COORDINATOR_CORRUPT;
         }
@@ -532,7 +532,7 @@ static enum pm_coordinator_error finish_public_spawn(
     if (lost) {
         pm_common_zero_bytes(&built, sizeof(built));
         built.kind = PM_COORDINATOR_RESPONSE_PARENT_LOST;
-        built.message.source = MICROS_ENDPOINT_NONE;
+        built.message.source = ENDPOINT_NONE;
         pm_common_copy_bytes(response, &built, sizeof(*response));
         return PM_COORDINATOR_OK;
     }
@@ -620,7 +620,7 @@ enum pm_coordinator_error pm_coordinator_spawn_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {

@@ -8,7 +8,7 @@ static struct elf_model_kernel_process *load_process(
 {
     size_t slot;
 
-    for (slot = ELF_MODEL_FIRST_PROCESS; slot < MICROS_PROCESS_CAPACITY; ++slot) {
+    for (slot = ELF_MODEL_FIRST_PROCESS; slot < PROCESS_CAPACITY; ++slot) {
         if (context->kernel[slot].phase != ELF_KERNEL_FREE && context->kernel[slot].load == token) {
             return &context->kernel[slot];
         }
@@ -26,7 +26,7 @@ static size_t model_frame_index(uint64_t physical)
 }
 
 static micros_runtime_result_t model_vm_copy(
-    void *opaque, micros_endpoint_t grantor, micros_grant_t grant,
+    void *opaque, endpoint_t grantor, grant_t grant,
     size_t offset, uintptr_t destination, size_t length
 )
 {
@@ -36,12 +36,12 @@ static micros_runtime_result_t model_vm_copy(
 
     if (!elf_model_kernel_require(context, grantor == ELF_MODEL_VFS
         && record != NULL && record->active && record->endpoint == ELF_MODEL_VM
-        && record->permission == MICROS_GRANT_PERMISSION_READ
+        && record->permission == GRANT_PERMISSION_READ
         && length <= 4096 && offset <= record->length && length <= record->length - offset)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     memcpy((void *)destination, &record->local[offset], length);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t model_vm_begin(
@@ -52,17 +52,17 @@ static micros_runtime_result_t model_vm_begin(
     struct elf_model_kernel_process *process;
     uint64_t token = context->last_load;
 
-    if (!elf_model_kernel_require(context, context->kernel_slot < MICROS_PROCESS_CAPACITY)) {
-        return MICROS_SYSCALL_ABI_STATE;
+    if (!elf_model_kernel_require(context, context->kernel_slot < PROCESS_CAPACITY)) {
+        return SYSCALL_ABI_STATE;
     }
     process = &context->kernel[context->kernel_slot];
     if (!elf_model_kernel_require(context,
         process->phase == ELF_KERNEL_RESERVED && process->reservation == reservation)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     do {
         if (token == UINT64_MAX) {
-            return MICROS_SYSCALL_ABI_CAPACITY;
+            return SYSCALL_ABI_CAPACITY;
         }
         ++token;
     } while (token % 64 != context->kernel_slot);
@@ -76,7 +76,7 @@ static micros_runtime_result_t model_vm_begin(
     result->load_token = process->load;
     result->process_slot = (uint16_t)context->kernel_slot;
     result->process_generation = process->generation;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t model_vm_map(
@@ -97,7 +97,7 @@ static micros_runtime_result_t model_vm_map(
         && index < 4 && !process->scratch_mapped && page->page_index == index
         && page->virtual_address == address && page->permissions == permissions
         && frame < TEST_MANAGED_FRAME_COUNT && context->frame_owners[frame] == ELF_FRAME_FREE)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     process->page_frames[index] = (uint32_t)frame;
     process->page_addresses[index] = address;
@@ -105,7 +105,7 @@ static micros_runtime_result_t model_vm_map(
     ++process->page_count;
     process->scratch_mapped = true;
     context->frame_owners[frame] = ELF_FRAME_TRANSFERABLE;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static uint8_t *model_vm_scratch(void *opaque)
@@ -125,10 +125,10 @@ static micros_runtime_result_t model_vm_scratch_commit(
     if (!elf_model_kernel_require(context, process != NULL && process->phase == ELF_KERNEL_LOADING
         && process->scratch_mapped && process->page_count == page->page_index + 1
         && process->page_frames[page->page_index] == model_frame_index(page->physical_address))) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     process->scratch_mapped = false;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static uint64_t kernel_digest_word(uint64_t digest, uint64_t word, size_t bytes)
@@ -196,7 +196,7 @@ static micros_runtime_result_t model_vm_freeze(
         && plan->stack_pointer == UINT64_C(0x7fffff60) && plan->image_page_count == 3
         && plan->data_page_count == 4 && plan->reserved[0] == 0 && plan->reserved[1] == 0
         && kernel_table_plan_is_valid(context, plan) && plan->page_plan_digest == kernel_page_digest(process))) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     for (index = 0; index < 4; ++index) {
         process->table_frames[index] = (uint32_t)model_frame_index(plan->table_frames[index]);
@@ -210,7 +210,7 @@ static micros_runtime_result_t model_vm_freeze(
     result->version = VM_LOAD_FREEZE_RESULT_VERSION;
     result->size = VM_LOAD_FREEZE_RESULT_SIZE;
     result->mapping_generation = process->mapping;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static void kernel_release_frames(
@@ -234,7 +234,7 @@ static micros_runtime_result_t model_vm_abort(void *opaque, uint64_t token, uint
 
     if (!elf_model_kernel_require(context, process != NULL
         && process->phase == ELF_KERNEL_FROZEN && process->mapping == mapping)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     kernel_release_frames(context, process);
     reservation = process->reservation;
@@ -243,7 +243,7 @@ static micros_runtime_result_t model_vm_abort(void *opaque, uint64_t token, uint
     process->phase = ELF_KERNEL_RESERVED;
     process->reservation = reservation;
     process->generation = generation;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static micros_runtime_result_t model_vm_commit(void *opaque, uint64_t token, uint64_t mapping)
@@ -254,7 +254,7 @@ static micros_runtime_result_t model_vm_commit(void *opaque, uint64_t token, uin
     return elf_model_kernel_require(context, process != NULL
         && process->phase == ELF_KERNEL_ACTIVE && process->mapping == mapping
         && process->reservation == 0 && process->prepared == 0)
-        ? MICROS_SYSCALL_ABI_OK : MICROS_SYSCALL_ABI_STATE;
+        ? SYSCALL_ABI_OK : SYSCALL_ABI_STATE;
 }
 
 static micros_runtime_result_t model_vm_exit(
@@ -267,7 +267,7 @@ static micros_runtime_result_t model_vm_exit(
 
     if (!elf_model_kernel_require(context, process != NULL && process->phase == ELF_KERNEL_DETACHED
         && process->exit == exit_token && process->mapping == mapping)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     kernel_release_frames(context, process);
     generation = process->generation;
@@ -275,7 +275,7 @@ static micros_runtime_result_t model_vm_exit(
     process->phase = ELF_KERNEL_EMPTY;
     process->generation = generation;
     process->exit = exit_token;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 const struct micros_vm_service_backend *elf_model_vm_backend(void)

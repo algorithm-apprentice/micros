@@ -19,7 +19,7 @@ static enum pm_coordinator_error rollback_fork_staging(
     uint64_t fork_token,
     uint64_t child_pid,
     bool vfs_cloned,
-    micros_endpoint_t child_endpoint,
+    endpoint_t child_endpoint,
     uint64_t prepared_token,
     uint64_t child_load_token,
     uint64_t child_mapping_generation,
@@ -45,7 +45,7 @@ static enum pm_coordinator_error rollback_fork_staging(
             backend->abort_prepared(
                 backend_context, reservation_token, child_load_token,
                 child_mapping_generation, prepared_token
-            ) != MICROS_SYSCALL_ABI_OK
+            ) != SYSCALL_ABI_OK
         ) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
@@ -67,7 +67,7 @@ static enum pm_coordinator_error rollback_fork_staging(
         }
     }
     if (reservation_token != 0) {
-        if (backend->abort_reserved(backend_context, reservation_token) != MICROS_SYSCALL_ABI_OK) {
+        if (backend->abort_reserved(backend_context, reservation_token) != SYSCALL_ABI_OK) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
     }
@@ -82,7 +82,7 @@ static enum pm_coordinator_error finish_fork_rejection(
     uint64_t fork_token,
     uint64_t child_pid,
     bool vfs_cloned,
-    micros_endpoint_t child_endpoint,
+    endpoint_t child_endpoint,
     uint64_t prepared_token,
     uint64_t child_load_token,
     uint64_t child_mapping_generation,
@@ -146,7 +146,7 @@ enum pm_coordinator_error pm_coordinator_fork_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {
@@ -169,9 +169,9 @@ enum pm_coordinator_error pm_coordinator_fork_request(
     uint64_t child_load_token = 0;
     uint64_t child_mapping_generation = 0;
     uint64_t prepared_token = 0;
-    micros_endpoint_t child_endpoint = MICROS_ENDPOINT_NONE;
+    endpoint_t child_endpoint = ENDPOINT_NONE;
     bool vfs_cloned = false;
-    micros_endpoint_t parent_endpoint;
+    endpoint_t parent_endpoint;
     uint64_t parent_load_token;
 
     if (
@@ -237,14 +237,14 @@ enum pm_coordinator_error pm_coordinator_fork_request(
     /* Phase 1: Reserve kernel process slot for child. */
     pm_common_zero_bytes(&reservation, sizeof(reservation));
     status = backend->reserve(backend_context, &reservation);
-    if (status == MICROS_SYSCALL_ABI_CAPACITY) {
+    if (status == SYSCALL_ABI_CAPACITY) {
         return pm_coordinator_reply_response(
             PM_MESSAGE_FORK, request.reply_token, PM_RESULT_NO_SPACE, 0,
             PM_EXIT_NONE, 0, response
         );
     }
     if (
-        status != MICROS_SYSCALL_ABI_OK
+        status != SYSCALL_ABI_OK
         || reservation.version != PM_RESERVATION_VERSION
         || reservation.size != PM_RESERVATION_SIZE
         || reservation.transaction == 0
@@ -292,8 +292,8 @@ enum pm_coordinator_error pm_coordinator_fork_request(
         pm_container_predict_child_ns_pid(coordinator->table, parent.slot, child_pid),
         &prepared
     );
-    if (status == MICROS_SYSCALL_ABI_CAPACITY || status == MICROS_SYSCALL_ABI_STATE) {
-        rejection = status == MICROS_SYSCALL_ABI_CAPACITY
+    if (status == SYSCALL_ABI_CAPACITY || status == SYSCALL_ABI_STATE) {
+        rejection = status == SYSCALL_ABI_CAPACITY
             ? PM_RESULT_NO_SPACE : PM_RESULT_STATE;
         return finish_fork_rejection(
             coordinator, backend, backend_context, request.reply_token,
@@ -303,7 +303,7 @@ enum pm_coordinator_error pm_coordinator_fork_request(
         );
     }
     if (
-        status != MICROS_SYSCALL_ABI_OK
+        status != SYSCALL_ABI_OK
         || prepared.version != PM_PREPARED_VERSION
         || prepared.size != PM_PREPARED_SIZE
         || prepared.prepared_token == 0
@@ -392,7 +392,7 @@ enum pm_coordinator_error pm_coordinator_fork_request(
         backend->activate(
             backend_context, reservation_token, child_load_token,
             child_mapping_generation, prepared_token
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }

@@ -21,8 +21,8 @@ static void initialize_service_states(
         if (manifest_index < 0) {
             bootstrap_launcher_fail(
                 0,
-                MICROS_ENDPOINT_NONE,
-                MICROS_BOOTSTRAP_FAILURE_AUTHORITY,
+                ENDPOINT_NONE,
+                BOOTSTRAP_FAILURE_AUTHORITY,
                 0
             );
         }
@@ -33,7 +33,7 @@ static void initialize_service_states(
 }
 
 static void begin_console_if_needed(
-    const struct micros_bootstrap_manifest_entry *entry,
+    const struct bootstrap_manifest_entry *entry,
     uint32_t service_id
 )
 {
@@ -43,23 +43,23 @@ static void begin_console_if_needed(
             & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
         ) != 0
     ) {
-        struct micros_ipc_message mapped = {0};
+        struct ipc_message mapped = {0};
 
         if (
-            micros_bootstrap_launcher_console_begin(service_id)
-                != MICROS_SYSCALL_ABI_OK
+            bootstrap_launcher_console_begin(service_id)
+                != SYSCALL_ABI_OK
             || micros_runtime_receive(
-                MICROS_ENDPOINT_ANY,
+                ENDPOINT_ANY,
                 &mapped
-            ) != MICROS_SYSCALL_ABI_OK
+            ) != SYSCALL_ABI_OK
             || !bootstrap_launcher_console_mapped_notification_is_canonical(
                 &mapped
             )
         ) {
             bootstrap_launcher_fail(
                 service_id,
-                MICROS_ENDPOINT_NONE,
-                MICROS_BOOTSTRAP_FAILURE_CONSOLE_PROTOCOL,
+                ENDPOINT_NONE,
+                BOOTSTRAP_FAILURE_CONSOLE_PROTOCOL,
                 0
             );
         }
@@ -75,14 +75,14 @@ static void release_and_accept_service(
         launcher->manifest,
         service_id
     );
-    struct micros_ipc_message message = {0};
+    struct ipc_message message = {0};
     int64_t result;
 
     if (expected_index < 0) {
         bootstrap_launcher_fail(
             service_id,
-            MICROS_ENDPOINT_NONE,
-            MICROS_BOOTSTRAP_FAILURE_AUTHORITY,
+            ENDPOINT_NONE,
+            BOOTSTRAP_FAILURE_AUTHORITY,
             0
         );
     }
@@ -92,44 +92,44 @@ static void release_and_accept_service(
     );
     if (
         bootstrap_launcher_bootstrap_control(
-            MICROS_BOOTSTRAP_COMMAND_RELEASE,
+            BOOTSTRAP_COMMAND_RELEASE,
             service_id,
             0,
             0,
             0
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         bootstrap_launcher_fail(
             service_id,
-            MICROS_ENDPOINT_NONE,
-            MICROS_BOOTSTRAP_FAILURE_RELEASE_TRANSITION,
+            ENDPOINT_NONE,
+            BOOTSTRAP_FAILURE_RELEASE_TRANSITION,
             0
         );
     }
     launcher->state[expected_index] = LAUNCHER_SERVICE_STARTING;
-    result = micros_runtime_receive(MICROS_ENDPOINT_ANY, &message);
-    if (result != MICROS_SYSCALL_ABI_OK) {
+    result = micros_runtime_receive(ENDPOINT_ANY, &message);
+    if (result != SYSCALL_ABI_OK) {
         bootstrap_launcher_fail(
             service_id,
-            MICROS_ENDPOINT_NONE,
-            MICROS_BOOTSTRAP_FAILURE_RELEASE_TRANSITION,
+            ENDPOINT_NONE,
+            BOOTSTRAP_FAILURE_RELEASE_TRANSITION,
             0
         );
     }
     bootstrap_launcher_validate_ready_message(launcher, service_id, &message);
     if (
         bootstrap_launcher_bootstrap_control(
-            MICROS_BOOTSTRAP_COMMAND_ACCEPT_READY,
+            BOOTSTRAP_COMMAND_ACCEPT_READY,
             service_id,
             message.source,
             message.reply_token,
             0
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         bootstrap_launcher_fail(
             service_id,
-            MICROS_ENDPOINT_NONE,
-            MICROS_BOOTSTRAP_FAILURE_RELEASE_TRANSITION,
+            ENDPOINT_NONE,
+            BOOTSTRAP_FAILURE_RELEASE_TRANSITION,
             0
         );
     }
@@ -143,11 +143,11 @@ void micros_service_main(void)
 
     launcher.manifest =
         (const struct micros_bootstrap_manifest *)(uintptr_t)
-            MICROS_BOOTSTRAP_MANIFEST_VIEW;
+            BOOTSTRAP_MANIFEST_VIEW;
     if (
-        micros_bootstrap_launcher_rodata
+        bootstrap_launcher_rodata
             != UINT64_C(0x4c41554e43484552)
-        || micros_bootstrap_launcher_data
+        || bootstrap_launcher_data
             != UINT64_C(0x4253544c41554e43)
         || !bootstrap_launcher_validate_manifest(
             launcher.manifest,
@@ -157,8 +157,8 @@ void micros_service_main(void)
     ) {
         bootstrap_launcher_fail(
             0,
-            MICROS_ENDPOINT_NONE,
-            MICROS_BOOTSTRAP_FAILURE_AUTHORITY,
+            ENDPOINT_NONE,
+            BOOTSTRAP_FAILURE_AUTHORITY,
             0
         );
     }
@@ -171,7 +171,7 @@ void micros_service_main(void)
         release_and_accept_service(&launcher, launcher.order[order_index]);
     }
     (void)bootstrap_launcher_bootstrap_control(
-        MICROS_BOOTSTRAP_COMMAND_COMPLETE,
+        BOOTSTRAP_COMMAND_COMPLETE,
         0,
         0,
         0,
@@ -179,8 +179,8 @@ void micros_service_main(void)
     );
     bootstrap_launcher_fail(
         0,
-        MICROS_ENDPOINT_NONE,
-        MICROS_BOOTSTRAP_FAILURE_COMPLETION,
+        ENDPOINT_NONE,
+        BOOTSTRAP_FAILURE_COMPLETION,
         0
     );
 }

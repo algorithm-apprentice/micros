@@ -32,75 +32,75 @@ struct micros_bootstrap_runtime_config {
     uint64_t scheduler_preemption_interval;
 };
 
-enum micros_bootstrap_error micros_bootstrap_runtime_prepare(
+enum bootstrap_error bootstrap_runtime_prepare(
     const struct micros_bootstrap_runtime_config *config
 );
 
-enum micros_bootstrap_error
-micros_bootstrap_runtime_publish_controller(void);
+enum bootstrap_error
+bootstrap_runtime_publish_controller(void);
 
-_Noreturn void micros_bootstrap_runtime_launch(
+_Noreturn void bootstrap_runtime_launch(
     const struct micros_bootstrap_runtime_config *config
 );
 
-const struct micros_bootstrap_control_state *
+const struct bootstrap_control_state *
 micros_bootstrap_runtime_state(void);
 
-struct micros_bootstrap_control_state *
-micros_bootstrap_runtime_authoritative_state(void);
+struct bootstrap_control_state *
+bootstrap_runtime_authoritative_state(void);
 
-enum micros_bootstrap_error micros_bootstrap_runtime_validate(void);
+enum bootstrap_error bootstrap_runtime_validate(void);
 
-enum micros_bootstrap_error
-micros_bootstrap_runtime_validate_vm_prepared(void);
+enum bootstrap_error
+bootstrap_runtime_validate_vm_prepared(void);
 
-bool micros_bootstrap_runtime_is_active_controller(
+bool bootstrap_runtime_is_active_controller(
     struct micros_process_handle process
 );
 
-_Noreturn void micros_bootstrap_runtime_fail(
-    enum micros_bootstrap_diagnostic_reason reason,
+_Noreturn void bootstrap_runtime_fail(
+    enum bootstrap_diagnostic_reason reason,
     uint32_t service_id,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint64_t detail
 );
 
-void micros_bootstrap_runtime_record_failure(
-    enum micros_bootstrap_diagnostic_reason reason,
+void bootstrap_runtime_record_failure(
+    enum bootstrap_diagnostic_reason reason,
     uint32_t service_id,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint64_t detail
 );
 
-void micros_bootstrap_runtime_check_deadline(uint64_t now);
+void bootstrap_runtime_check_deadline(uint64_t now);
 
-bool micros_bootstrap_runtime_teardown_faulted_core_service(
+bool bootstrap_runtime_teardown_faulted_core_service(
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,
     struct micros_grant_registry *grants,
     const struct micros_hart *current_hart,
     struct micros_process_handle proc_handle,
     struct micros_thread_handle thread_handle,
-    micros_endpoint_t old_endpoint,
+    endpoint_t old_endpoint,
     uint8_t profile_id
 );
 
-void micros_bootstrap_runtime_teardown_faulted_core_endpoint(
+void bootstrap_runtime_teardown_faulted_core_endpoint(
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,
     struct micros_grant_registry *grants,
     const struct micros_hart *current_hart,
-    micros_endpoint_t old_endpoint
+    endpoint_t old_endpoint
 );
 
-enum micros_syscall_abi_result micros_bootstrap_runtime_reincarnate_core_service(
+enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,
     struct micros_grant_registry *grants,
     struct vm_handoff_state *vm,
     struct micros_hart *current_hart,
-    micros_endpoint_t old_endpoint,
-    micros_endpoint_t *new_endpoint_out
+    endpoint_t old_endpoint,
+    endpoint_t *new_endpoint_out
 );
 
 #endif

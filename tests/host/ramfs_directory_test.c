@@ -4,7 +4,7 @@
 
 struct ramfs_directory_case {
     struct ramfs_reply_action action;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     uint64_t root;
     uint64_t file;
 };

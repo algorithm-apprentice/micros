@@ -803,7 +803,7 @@ enum vfs_core_error vfs_socket_handle_send(
     uint32_t msg_flags = request->argument;
 
     if ((msg_flags & ~VFS_MSG_SEND_MASK) != 0
-        || request->grant == 0 || request->grant == MICROS_GRANT_NONE
+        || request->grant == 0 || request->grant == GRANT_NONE
         || request->count < VFS_SOCKET_WIRE_HEADER_SIZE
         || request->count > VFS_TRANSFER_MAX) {
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
@@ -983,7 +983,7 @@ enum vfs_core_error vfs_socket_handle_recv(
     if ((msg_flags & ~VFS_MSG_RECV_MASK) != 0
         || (request->argument >> 24) != 0
         || max_fds > VFS_SOCKET_SCM_RIGHTS_MAX
-        || request->grant == 0 || request->grant == MICROS_GRANT_NONE
+        || request->grant == 0 || request->grant == GRANT_NONE
         || request->count < VFS_SOCKET_WIRE_HEADER_SIZE
         || request->count > VFS_TRANSFER_MAX) {
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
@@ -992,7 +992,7 @@ enum vfs_core_error vfs_socket_handle_recv(
     if (io == NULL || io->client_copy == NULL || state->client_page_owner != VFS_PAGE_FREE) {
         return VFS_CORE_ERROR_INVARIANT;
     }
-    if (vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_WRITE, &val_res)
+    if (vfs_validate_application_range(request, io, GRANT_PERMISSION_WRITE, &val_res)
         != VFS_CORE_OK) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -1114,7 +1114,7 @@ enum vfs_core_error vfs_socket_handle_rw(
 
         vfs_zero_bytes(&plan, sizeof(plan));
 
-        if (vfs_validate_application_range(request, io, MICROS_GRANT_PERMISSION_WRITE, &val_res)
+        if (vfs_validate_application_range(request, io, GRANT_PERMISSION_WRITE, &val_res)
             != VFS_CORE_OK) {
             return VFS_CORE_ERROR_INVARIANT;
         }

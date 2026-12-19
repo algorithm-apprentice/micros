@@ -38,7 +38,7 @@ extern const unsigned char micros_ipc_syscall_panic_payload_end[];
 
 static struct micros_process_handle processes[IPC_PANIC_PROCESS_COUNT];
 static struct micros_thread_handle threads[IPC_PANIC_PROCESS_COUNT];
-static micros_endpoint_t endpoints[IPC_PANIC_PROCESS_COUNT];
+static endpoint_t endpoints[IPC_PANIC_PROCESS_COUNT];
 static struct micros_endpoint_registry *registry;
 static uint64_t code_physical[IPC_PANIC_PROCESS_COUNT];
 static uint64_t data_physical[IPC_PANIC_PROCESS_COUNT];
@@ -66,7 +66,7 @@ static void copy_bytes(void *destination, const void *source, size_t size)
     }
 }
 
-bool micros_ipc_syscall_panic_test_before_return(
+bool ipc_syscall_panic_test_before_return(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     enum micros_syscall_return syscall_return
@@ -77,21 +77,21 @@ bool micros_ipc_syscall_panic_test_before_return(
     if (hart == NULL || frame == NULL) {
         return false;
     }
-    if (frame->a7 == MICROS_IPC_ABI_RECEIVE) {
+    if (frame->a7 == IPC_ABI_RECEIVE) {
         return (
             !buffer_invalidated
-            && syscall_return == MICROS_SYSCALL_RETURN_CAPTURED
+            && syscall_return == SYSCALL_RETURN_CAPTURED
         );
     }
     if (
-        frame->a7 != MICROS_IPC_ABI_SEND
-        || syscall_return != MICROS_SYSCALL_RETURN_CAPTURED
+        frame->a7 != IPC_ABI_SEND
+        || syscall_return != SYSCALL_RETURN_CAPTURED
         || buffer_invalidated
-        || micros_user_address_space_release_page(
+        || user_address_space_release_page(
             processes[IPC_PANIC_CLIENT],
             TEST_DATA_VIRTUAL_ADDRESS,
             &released
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || released != data_physical[IPC_PANIC_CLIENT]
     ) {
         return false;
@@ -115,57 +115,57 @@ static bool prepare_process(
         SV39_PERMISSION_READ
         | SV39_PERMISSION_WRITE;
     struct micros_user_context context;
-    struct micros_ipc_message *message;
+    struct ipc_message *message;
     uintptr_t kernel_stack_bottom;
     uintptr_t kernel_stack_top;
     size_t payload_index;
 
     if (
-        micros_process_create(objects, &processes[index])
+        process_create(objects, &processes[index])
             != KERNEL_OBJECT_OK
-        || micros_endpoint_reserve(
+        || endpoint_reserve(
             registry,
             objects,
             processes[index],
             &endpoints[index]
-        ) != MICROS_ENDPOINT_OK
-        || micros_endpoint_install_profile(
+        ) != ENDPOINT_OK
+        || endpoint_install_profile(
             registry,
             objects,
             processes[index],
             profile_id
-        ) != MICROS_ENDPOINT_OK
-        || micros_endpoint_activate(
+        ) != ENDPOINT_OK
+        || endpoint_activate(
             registry,
             objects,
             endpoints[index]
-        ) != MICROS_ENDPOINT_OK
-        || micros_user_address_space_create(processes[index])
-            != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != ENDPOINT_OK
+        || user_address_space_create(processes[index])
+            != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             processes[index],
             TEST_CODE_VIRTUAL_ADDRESS,
             code_permissions,
             &code_physical[index]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             processes[index],
             TEST_DATA_VIRTUAL_ADDRESS,
             data_permissions,
             &data_physical[index]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             processes[index],
             TEST_STACK_VIRTUAL_ADDRESS,
             data_permissions,
             &stack_physical[index]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_thread_create(
+        ) != USER_ADDRESS_SPACE_OK
+        || thread_create(
             objects,
             processes[index],
             &threads[index]
         ) != KERNEL_OBJECT_OK
-        || !micros_user_execution_test_stack_bounds(
+        || !user_execution_test_stack_bounds(
             threads[index],
             &kernel_stack_bottom,
             &kernel_stack_top
@@ -189,12 +189,12 @@ static bool prepare_process(
     context.sp =
         TEST_STACK_VIRTUAL_ADDRESS + SV39_PAGE_SIZE;
     if (index == IPC_PANIC_CLIENT) {
-        context.a0 = MICROS_ENDPOINT_ANY;
+        context.a0 = ENDPOINT_ANY;
         context.a1 =
             TEST_DATA_VIRTUAL_ADDRESS + TEST_RECEIVE_OFFSET;
-        context.a7 = MICROS_IPC_ABI_RECEIVE;
+        context.a7 = IPC_ABI_RECEIVE;
     } else {
-        message = (struct micros_ipc_message *)micros_phys_to_virt(
+        message = (struct ipc_message *)micros_phys_to_virt(
             data_physical[index]
         );
         message->type = UINT32_C(0x7201);
@@ -208,15 +208,15 @@ static bool prepare_process(
         }
         context.a0 = endpoints[IPC_PANIC_CLIENT];
         context.a1 = TEST_DATA_VIRTUAL_ADDRESS;
-        context.a7 = MICROS_IPC_ABI_SEND;
+        context.a7 = IPC_ABI_SEND;
     }
-    return micros_user_execution_prepare(
+    return user_execution_prepare(
         threads[index],
         &context
-    ) == MICROS_USER_EXECUTION_OK;
+    ) == USER_EXECUTION_OK;
 }
 
-_Noreturn void micros_ipc_syscall_panic_runtime_run_self_test(void)
+_Noreturn void ipc_syscall_panic_runtime_run_self_test(void)
 {
     static const struct micros_privilege_profile profiles[] = {
         {
@@ -247,14 +247,14 @@ _Noreturn void micros_ipc_syscall_panic_runtime_run_self_test(void)
         || objects == NULL
         || payload_size == 0
         || payload_size > SV39_PAGE_SIZE
-        || micros_ipc_runtime_initialize(
+        || ipc_runtime_initialize(
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         goto failure;
     }
-    registry = micros_ipc_runtime_authoritative_registry();
+    registry = ipc_runtime_authoritative_registry();
     if (registry == NULL) {
         goto failure;
     }
@@ -273,24 +273,24 @@ _Noreturn void micros_ipc_syscall_panic_runtime_run_self_test(void)
     }
     __asm__ volatile("fence.i" : : : "memory");
     if (
-        micros_scheduler_initialize(TEST_TIMER_INTERVAL)
-            != MICROS_SCHEDULER_OK
-        || micros_scheduler_admit(
+        scheduler_initialize(TEST_TIMER_INTERVAL)
+            != SCHEDULER_OK
+        || scheduler_admit(
             threads[IPC_PANIC_CLIENT],
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER - 1,
+            SCHEDULER_PRIORITY_DEFAULT_USER - 1,
             UINT64_MAX
-        ) != MICROS_SCHEDULER_OK
-        || micros_scheduler_admit(
+        ) != SCHEDULER_OK
+        || scheduler_admit(
             threads[IPC_PANIC_SERVER],
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             UINT64_MAX
-        ) != MICROS_SCHEDULER_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        ) != SCHEDULER_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
     ) {
         goto failure;
     }
     (void)saved_status;
-    (void)micros_scheduler_start();
+    (void)scheduler_start();
 
 failure:
     riscv_irq_restore(saved_status);

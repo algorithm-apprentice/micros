@@ -285,16 +285,16 @@ static bool vm_boot_permissions_are_valid(uint8_t permissions)
 static bool vm_boot_endpoint_is_valid(uint32_t endpoint)
 {
     uint32_t slot_mask =
-        (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+        (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
     uint32_t slot = endpoint & slot_mask;
-    uint32_t generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+    uint32_t generation = endpoint >> ENDPOINT_SLOT_BITS;
 
     return (
-        endpoint != MICROS_ENDPOINT_NONE
-        && endpoint != MICROS_ENDPOINT_ANY
-        && slot < MICROS_PROCESS_CAPACITY
+        endpoint != ENDPOINT_NONE
+        && endpoint != ENDPOINT_ANY
+        && slot < PROCESS_CAPACITY
         && generation != 0
-        && generation <= MICROS_ENDPOINT_GENERATION_MAX
+        && generation <= ENDPOINT_GENERATION_MAX
     );
 }
 
@@ -306,7 +306,7 @@ static bool vm_boot_endpoint_matches_process(
 {
     return endpoint
         == (
-            (process_generation << MICROS_ENDPOINT_SLOT_BITS)
+            (process_generation << ENDPOINT_SLOT_BITS)
             | process_slot
         );
 }
@@ -495,9 +495,9 @@ static enum vm_boot_error vm_boot_validate_address_spaces(
             space->service_id == 0
             || space->service_id > VM_SERVICE_ID_MAX
             || !vm_boot_endpoint_is_valid(space->endpoint)
-            || space->process_slot >= MICROS_PROCESS_CAPACITY
+            || space->process_slot >= PROCESS_CAPACITY
             || space->process_generation == 0
-            || space->process_generation > MICROS_PROCESS_GENERATION_MAX
+            || space->process_generation > PROCESS_GENERATION_MAX
             || !vm_boot_endpoint_matches_process(
                 space->endpoint,
                 space->process_slot,
@@ -578,11 +578,11 @@ static enum vm_boot_error vm_boot_validate_mappings(
             if (
                 mapping->process_slot != space->process_slot
                 || mapping->process_generation != space->process_generation
-                || mapping->process_generation > MICROS_PROCESS_GENERATION_MAX
+                || mapping->process_generation > PROCESS_GENERATION_MAX
                 || !vm_boot_permissions_are_valid(mapping->permissions)
                 || mapping->virtual_address % FRAME_SIZE != 0
                 || mapping->virtual_address < MICROS_USER_VIRTUAL_BASE
-                || mapping->virtual_address >= MICROS_USER_VIRTUAL_END
+                || mapping->virtual_address >= USER_VIRTUAL_END
                 || !vm_boot_physical_to_frame_index(info, mapping->physical_address, &frame_index)
                 || mapping->role != (expected_state == VM_FRAME_SELF_WIRED
                                     ? VM_MAPPING_SELF_WIRED : VM_MAPPING_SERVICE_WIRED)

@@ -40,10 +40,10 @@ struct sched_control_fixture {
     struct micros_thread_handle sched_thread;
     struct micros_thread_handle worker_a_thread;
     struct micros_thread_handle worker_b_thread;
-    micros_endpoint_t launcher_ep;
-    micros_endpoint_t sched_ep;
-    micros_endpoint_t worker_a_ep;
-    micros_endpoint_t worker_b_ep;
+    endpoint_t launcher_ep;
+    endpoint_t sched_ep;
+    endpoint_t worker_a_ep;
+    endpoint_t worker_b_ep;
 };
 
 static struct sched_control_fixture fixture_storage;
@@ -56,7 +56,7 @@ static bool create_proc_thread(
     size_t slot_index,
     struct micros_process_handle *proc_out,
     struct micros_thread_handle *thread_out,
-    micros_endpoint_t *ep_out
+    endpoint_t *ep_out
 )
 {
     struct micros_user_context context;
@@ -65,31 +65,31 @@ static bool create_proc_thread(
 
     memset(&context, 0, sizeof(context));
     EXPECT_TRUE(
-        micros_process_create(&f->objects, proc_out)
+        process_create(&f->objects, proc_out)
             == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
-        micros_endpoint_reserve(&f->registry, &f->objects, *proc_out, ep_out)
-            == MICROS_ENDPOINT_OK
+        endpoint_reserve(&f->registry, &f->objects, *proc_out, ep_out)
+            == ENDPOINT_OK
     );
     EXPECT_TRUE(
-        micros_endpoint_install_profile(
+        endpoint_install_profile(
             &f->registry,
             &f->objects,
             *proc_out,
             profile_id
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     EXPECT_TRUE(
-        micros_endpoint_activate(&f->registry, &f->objects, *ep_out)
-            == MICROS_ENDPOINT_OK
+        endpoint_activate(&f->registry, &f->objects, *ep_out)
+            == ENDPOINT_OK
     );
     EXPECT_TRUE(
-        micros_thread_create(&f->objects, *proc_out, thread_out)
+        thread_create(&f->objects, *proc_out, thread_out)
             == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
-        micros_thread_attach_execution_context(
+        thread_attach_execution_context(
             &f->objects,
             *thread_out,
             stack_bottom,
@@ -98,7 +98,7 @@ static bool create_proc_thread(
         ) == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
-        micros_thread_scheduler_admit(
+        thread_scheduler_admit(
             &f->objects,
             f->hart,
             *thread_out,
@@ -144,11 +144,11 @@ static bool setup_fixture(struct sched_control_fixture *f)
 
     memset(f, 0, sizeof(*f));
     EXPECT_TRUE(
-        micros_endpoint_registry_initialize(
+        endpoint_registry_initialize(
             &f->registry,
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     EXPECT_TRUE(
         kernel_objects_initialize(&f->objects, 1, 1)
@@ -169,7 +169,7 @@ static bool setup_fixture(struct sched_control_fixture *f)
         ) == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
-        micros_scheduler_accounting_initialize(&f->objects, f->hart, 100)
+        scheduler_accounting_initialize(&f->objects, f->hart, 100)
             == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
@@ -226,16 +226,16 @@ static bool setup_fixture(struct sched_control_fixture *f)
 
 static bool test_decode(void)
 {
-    struct micros_syscall_arguments args;
+    struct syscall_arguments args;
     struct micros_sched_control_request req;
 
     /* Valid ATTACH */
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
+    args.a7 = SYSCALL_ABI_SCHED_CONTROL;
     args.a0 = SCHED_CONTROL_ATTACH;
     args.a1 = 16;
     EXPECT_TRUE(
-        sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK
+        sched_control_decode(&args, &req) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(req.command == SCHED_CONTROL_ATTACH);
     EXPECT_TRUE(req.balance_interval_ticks == 16);
@@ -243,24 +243,24 @@ static bool test_decode(void)
     /* Reject zero balance interval and non-zero reserved arg */
     args.a1 = 0;
     EXPECT_TRUE(
-        sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT
+        sched_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT
     );
     args.a1 = 16;
     args.a2 = 1;
     EXPECT_TRUE(
-        sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT
+        sched_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT
     );
 
     /* Valid SET_POLICY */
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
+    args.a7 = SYSCALL_ABI_SCHED_CONTROL;
     args.a0 = SCHED_CONTROL_SET_POLICY;
     args.a1 = 0x10002u;
     args.a2 = 7;
     args.a3 = 20000;
     args.a4 = SCHED_CONTROL_FLAG_MANAGE;
     EXPECT_TRUE(
-        sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK
+        sched_control_decode(&args, &req) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(req.priority == 7);
     EXPECT_TRUE(req.quantum_counter_ticks == 20000);
@@ -269,70 +269,70 @@ static bool test_decode(void)
     /* Reject priority < 5 (SCHED server priority protection) */
     args.a2 = SCHED_SERVER_PRIORITY;
     EXPECT_TRUE(
-        sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT
+        sched_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT
     );
     /* Reject mutually exclusive flags */
     args.a2 = 7;
     args.a4 =
         SCHED_CONTROL_FLAG_MANAGE | SCHED_CONTROL_FLAG_UNMANAGE;
     EXPECT_TRUE(
-        sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT
+        sched_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT
     );
     /* Reject quantum below min */
     args.a4 = 0;
     args.a3 = SCHED_QUANTUM_TICKS_MIN - 1;
     EXPECT_TRUE(
-        sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT
+        sched_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT
     );
 
     /* Valid POLL_EVENT */
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
+    args.a7 = SYSCALL_ABI_SCHED_CONTROL;
     args.a0 = SCHED_CONTROL_POLL_EVENT;
     args.a1 = 0x40001000u;
     args.a2 = SCHED_QUANTUM_EVENT_SIZE;
     EXPECT_TRUE(
-        sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK
+        sched_control_decode(&args, &req) == SYSCALL_ABI_OK
     );
     /* Reject misaligned buffer and wrong size */
     args.a1 = 0x40001004u;
     EXPECT_TRUE(
-        sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT
+        sched_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT
     );
     args.a1 = 0x40001000u;
     args.a2 = 16;
     EXPECT_TRUE(
-        sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT
+        sched_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT
     );
 
     /* Valid DETACH */
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
+    args.a7 = SYSCALL_ABI_SCHED_CONTROL;
     args.a0 = SCHED_CONTROL_DETACH;
     EXPECT_TRUE(
-        sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK
+        sched_control_decode(&args, &req) == SYSCALL_ABI_OK
     );
 
     /* Valid QUERY_LOAD (5) + malformed alignment/size/trailing args */
     memset(&args, 0, sizeof(args));
-    args.a7 = MICROS_SYSCALL_ABI_SCHED_CONTROL;
+    args.a7 = SYSCALL_ABI_SCHED_CONTROL;
     args.a0 = SCHED_CONTROL_QUERY_LOAD;
     args.a1 = 0x40002000u;
     args.a2 = LOAD_INFO_SIZE;
     EXPECT_TRUE(
-        sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_OK
+        sched_control_decode(&args, &req) == SYSCALL_ABI_OK
         && req.command == SCHED_CONTROL_QUERY_LOAD
         && req.user_buffer == args.a1
         && req.user_buffer_size == LOAD_INFO_SIZE
     );
     args.a1 = 0x40002004u;
-    EXPECT_TRUE(sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    EXPECT_TRUE(sched_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
     args.a1 = 0x40002000u;
     args.a2 = 128;
-    EXPECT_TRUE(sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    EXPECT_TRUE(sched_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
     args.a2 = LOAD_INFO_SIZE;
     args.a3 = 1;
-    EXPECT_TRUE(sched_control_decode(&args, &req) == MICROS_SYSCALL_ABI_ARGUMENT);
+    EXPECT_TRUE(sched_control_decode(&args, &req) == SYSCALL_ABI_ARGUMENT);
     return true;
 }
 
@@ -347,7 +347,7 @@ static bool test_authority_and_policy(void)
     EXPECT_TRUE(
         sched_control_attach(
             &f->state, &f->objects, &f->registry, f->worker_a_proc, f->worker_a_ep, 8
-        ) == MICROS_SYSCALL_ABI_UNAUTHORIZED
+        ) == SYSCALL_ABI_UNAUTHORIZED
     );
     EXPECT_TRUE(
         !sched_control_can_quiesce_target(
@@ -359,30 +359,30 @@ static bool test_authority_and_policy(void)
         && sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->worker_a_proc,
             f->worker_b_ep, 7, 25000, SCHED_CONTROL_FLAG_MANAGE
-        ) == MICROS_SYSCALL_ABI_UNAUTHORIZED
+        ) == SYSCALL_ABI_UNAUTHORIZED
     );
     EXPECT_TRUE(
         sched_control_peek_event(
             &f->state, &f->objects, &f->registry, f->worker_a_proc, &ev
-        ) == MICROS_SYSCALL_ABI_UNAUTHORIZED
+        ) == SYSCALL_ABI_UNAUTHORIZED
         && sched_control_authorize_load_query(
             &f->objects, &f->registry, f->worker_a_proc
-        ) == MICROS_SYSCALL_ABI_UNAUTHORIZED
+        ) == SYSCALL_ABI_UNAUTHORIZED
         && sched_control_authorize_load_query(
             &f->objects, &f->registry, f->sched_proc
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(
         sched_control_detach(
             &f->state, &f->objects, &f->registry, f->worker_a_proc, false
-        ) == MICROS_SYSCALL_ABI_UNAUTHORIZED
+        ) == SYSCALL_ABI_UNAUTHORIZED
     );
 
     /* Authorized SCHED attach + double-attach rejected */
     EXPECT_TRUE(
         sched_control_attach(
             &f->state, &f->objects, &f->registry, f->sched_proc, f->sched_ep, 4
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
         && sched_control_can_quiesce_target(
             &f->state, &f->objects, &f->registry, f->sched_proc, f->worker_b_ep
         )
@@ -396,7 +396,7 @@ static bool test_authority_and_policy(void)
     EXPECT_TRUE(
         sched_control_attach(
             &f->state, &f->objects, &f->registry, f->sched_proc, f->sched_ep, 4
-        ) == MICROS_SYSCALL_ABI_STATE
+        ) == SYSCALL_ABI_STATE
     );
 
     /* Reject targeting SCHED itself or bootstrap launcher */
@@ -404,22 +404,22 @@ static bool test_authority_and_policy(void)
         sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->sched_proc,
             f->sched_ep, 6, 25000, SCHED_CONTROL_FLAG_MANAGE
-        ) == MICROS_SYSCALL_ABI_UNAUTHORIZED
+        ) == SYSCALL_ABI_UNAUTHORIZED
     );
     EXPECT_TRUE(
         sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->sched_proc,
             f->launcher_ep, 6, 25000, SCHED_CONTROL_FLAG_MANAGE
-        ) == MICROS_SYSCALL_ABI_UNAUTHORIZED
+        ) == SYSCALL_ABI_UNAUTHORIZED
     );
 
     /* Reject stale generation endpoint */
     EXPECT_TRUE(
         sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->sched_proc,
-            f->worker_a_ep + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS),
+            f->worker_a_ep + (UINT32_C(1) << ENDPOINT_SLOT_BITS),
             6, 25000, SCHED_CONTROL_FLAG_MANAGE
-        ) == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
+        ) == SYSCALL_ABI_DEAD_ENDPOINT
     );
 
     /* Manage worker A at priority 6, quantum 25000 */
@@ -427,7 +427,7 @@ static bool test_authority_and_policy(void)
         sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->sched_proc,
             f->worker_a_ep, 6, 25000, SCHED_CONTROL_FLAG_MANAGE
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].sched_managed);
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].scheduler_priority == 6);
@@ -438,14 +438,14 @@ static bool test_authority_and_policy(void)
 
     /* Reject targeting inactive thread */
     EXPECT_TRUE(
-        micros_thread_scheduler_hold(&f->objects, f->worker_b_thread)
+        thread_scheduler_hold(&f->objects, f->worker_b_thread)
             == KERNEL_OBJECT_OK
     );
     EXPECT_TRUE(
         sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->sched_proc,
             f->worker_b_ep, 7, 25000, SCHED_CONTROL_FLAG_MANAGE
-        ) == MICROS_SYSCALL_ABI_STATE
+        ) == SYSCALL_ABI_STATE
     );
     return true;
 }
@@ -481,13 +481,13 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(
         sched_control_attach(
             &f->state, &f->objects, &f->registry, f->sched_proc, f->sched_ep, 3
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(
         sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->sched_proc,
             f->worker_a_ep, 6, 20000, SCHED_CONTROL_FLAG_MANAGE
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
 
     /* Unmanaged worker B running out of quantum does NOT notify SCHED */
@@ -517,12 +517,12 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(
         sched_control_on_thread_quantum(
             &f->state, &f->objects, f->worker_a_thread, &notify
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(notify);
     EXPECT_TRUE(
         (f->objects.threads[f->worker_a_thread.slot].runtime_flags
-            & MICROS_THREAD_RTS_NO_QUANTUM) != 0
+            & THREAD_RTS_NO_QUANTUM) != 0
     );
     EXPECT_TRUE(!f->objects.threads[f->worker_a_thread.slot].ready_linked);
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].sched_event_queued);
@@ -535,7 +535,7 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(
         sched_control_on_thread_quantum(
             &f->state, &f->objects, f->worker_a_thread, &notify
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(!notify);
     EXPECT_TRUE(f->state.event_count == 1);
@@ -545,7 +545,7 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(
         sched_control_peek_event(
             &f->state, &f->objects, &f->registry, f->sched_proc, &ev
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(ev.version == SCHED_CONTROL_VERSION);
     EXPECT_TRUE(ev.size == SCHED_QUANTUM_EVENT_SIZE);
@@ -556,13 +556,13 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(
         sched_control_pop_event(
             &f->state, &f->objects, &f->registry, f->sched_proc
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(!f->objects.threads[f->worker_a_thread.slot].sched_event_queued);
     EXPECT_TRUE(
         sched_control_peek_event(
             &f->state, &f->objects, &f->registry, f->sched_proc, &ev
-        ) == MICROS_SYSCALL_ABI_STATE
+        ) == SYSCALL_ABI_STATE
     );
 
     /* Renew at decayed priority 7 */
@@ -570,7 +570,7 @@ static bool test_quantum_exhaustion_and_fallback(void)
         sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->sched_proc,
             f->worker_a_ep, 7, 20000, 0
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].runtime_flags == 0);
     EXPECT_TRUE(f->objects.threads[f->worker_a_thread.slot].ready_linked);
@@ -593,7 +593,7 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(
         sched_control_on_thread_quantum(
             &f->state, &f->objects, f->worker_a_thread, &notify
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
         && notify
         && f->state.event_count == 1
         && f->objects.threads[f->worker_a_thread.slot].sched_event_queued
@@ -607,8 +607,8 @@ static bool test_quantum_exhaustion_and_fallback(void)
     /* Subsequent renewal + quantum expiry re-queues cleanly without hanging. */
     set_current_thread(f, f->sched_thread);
     EXPECT_TRUE(
-        micros_thread_runtime_flags_unset(
-            &f->objects, f->worker_a_thread, MICROS_THREAD_RTS_NO_QUANTUM
+        thread_runtime_flags_unset(
+            &f->objects, f->worker_a_thread, THREAD_RTS_NO_QUANTUM
         ) == KERNEL_OBJECT_OK
     );
 
@@ -618,7 +618,7 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(
         sched_control_on_thread_quantum(
             &f->state, &f->objects, f->worker_a_thread, &notify
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(notify);
     /* Switch current_thread away (e.g. idle or another thread) and force fallback */
@@ -626,7 +626,7 @@ static bool test_quantum_exhaustion_and_fallback(void)
     EXPECT_TRUE(
         sched_control_detach(
             &f->state, &f->objects, &f->registry, f->sched_proc, true
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(!f->state.attached);
     EXPECT_TRUE(!f->objects.threads[f->worker_a_thread.slot].sched_managed);
@@ -643,20 +643,20 @@ static bool test_quantum_exhaustion_and_fallback(void)
 static bool test_preempted_outgoing_quantum(void)
 {
     struct sched_control_fixture *f = &fixture_storage;
-    struct micros_scheduler_return_plan plan;
+    struct scheduler_return_plan plan;
     bool notify = false;
 
     EXPECT_TRUE(setup_fixture(f));
     EXPECT_TRUE(
         sched_control_attach(
             &f->state, &f->objects, &f->registry, f->sched_proc, f->sched_ep, 8
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(
         sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->sched_proc,
             f->worker_a_ep, 6, 20000, SCHED_CONTROL_FLAG_MANAGE
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
 
     /*
@@ -664,26 +664,26 @@ static bool test_preempted_outgoing_quantum(void)
      * (e.g. kernel notification woke SCHED before select_user_return).
      */
     EXPECT_TRUE(
-        micros_thread_runtime_flags_set(
+        thread_runtime_flags_set(
             &f->objects,
             f->worker_a_thread,
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         ) == KERNEL_OBJECT_OK
     );
     f->objects.threads[f->worker_a_thread.slot].runtime_flags =
-        MICROS_THREAD_RTS_PREEMPTED;
+        THREAD_RTS_PREEMPTED;
     f->objects.threads[f->worker_a_thread.slot].remaining_counter_ticks = 0;
     set_current_thread(f, f->worker_a_thread);
 
     EXPECT_TRUE(
         sched_control_on_thread_quantum(
             &f->state, &f->objects, f->worker_a_thread, &notify
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(notify);
     EXPECT_TRUE(
         f->objects.threads[f->worker_a_thread.slot].runtime_flags
-            == (MICROS_THREAD_RTS_PREEMPTED | MICROS_THREAD_RTS_NO_QUANTUM)
+            == (THREAD_RTS_PREEMPTED | THREAD_RTS_NO_QUANTUM)
     );
     EXPECT_TRUE(
         hart_plan_user_return(&f->objects, f->hart, &plan)
@@ -697,7 +697,7 @@ static bool test_preempted_outgoing_quantum(void)
     );
     EXPECT_TRUE(
         f->objects.threads[f->worker_a_thread.slot].runtime_flags
-            == MICROS_THREAD_RTS_NO_QUANTUM
+            == THREAD_RTS_NO_QUANTUM
     );
     EXPECT_TRUE(!f->objects.threads[f->worker_a_thread.slot].ready_linked);
     EXPECT_TRUE(
@@ -713,29 +713,29 @@ static bool test_preempted_outgoing_quantum(void)
         sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->sched_proc,
             f->worker_b_ep, 6, 20000, SCHED_CONTROL_FLAG_MANAGE
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(
-        micros_thread_runtime_flags_set(
+        thread_runtime_flags_set(
             &f->objects,
             f->worker_b_thread,
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         ) == KERNEL_OBJECT_OK
     );
     f->objects.threads[f->worker_b_thread.slot].runtime_flags =
-        MICROS_THREAD_RTS_IPC_REPLY;
+        THREAD_RTS_IPC_REPLY;
     f->objects.threads[f->worker_b_thread.slot].remaining_counter_ticks = 0;
     set_current_thread(f, (struct micros_thread_handle){0, 0});
     notify = false;
     EXPECT_TRUE(
         sched_control_on_thread_quantum(
             &f->state, &f->objects, f->worker_b_thread, &notify
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(notify);
     EXPECT_TRUE(
         f->objects.threads[f->worker_b_thread.slot].runtime_flags
-            == (MICROS_THREAD_RTS_IPC_REPLY | MICROS_THREAD_RTS_NO_QUANTUM)
+            == (THREAD_RTS_IPC_REPLY | THREAD_RTS_NO_QUANTUM)
     );
     EXPECT_TRUE(f->objects.threads[f->worker_b_thread.slot].sched_event_queued);
     return true;
@@ -744,7 +744,7 @@ static bool test_preempted_outgoing_quantum(void)
 static bool test_review_regressions(void)
 {
     struct sched_control_fixture *f = &fixture_storage;
-    struct micros_scheduler_return_plan plan;
+    struct scheduler_return_plan plan;
     struct sched_quantum_event ev;
     bool notify = false;
     size_t i;
@@ -755,60 +755,60 @@ static bool test_review_regressions(void)
     EXPECT_TRUE(
         sched_control_attach(
             &f->state, &f->objects, &f->registry, f->sched_proc, f->sched_ep, 4
-        ) == MICROS_SYSCALL_ABI_STATE
+        ) == SYSCALL_ABI_STATE
     );
     f->objects.threads[f->sched_thread.slot].scheduler_priority =
         SCHED_SERVER_PRIORITY;
     EXPECT_TRUE(
         sched_control_attach(
             &f->state, &f->objects, &f->registry, f->sched_proc, f->sched_ep, 4
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
 
     /* Finding 4: SOURCE_ONLY -> ENDPOINT_CLOSING, RESERVED -> DEAD_ENDPOINT */
     f->registry.endpoints[f->worker_a_proc.slot].state =
-        MICROS_ENDPOINT_STATE_SOURCE_ONLY;
+        ENDPOINT_STATE_SOURCE_ONLY;
     EXPECT_TRUE(
         sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->sched_proc,
             f->worker_a_ep, 6, 20000, SCHED_CONTROL_FLAG_MANAGE
-        ) == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING
+        ) == SYSCALL_ABI_ENDPOINT_CLOSING
     );
     f->registry.endpoints[f->worker_a_proc.slot].state =
-        MICROS_ENDPOINT_STATE_RESERVED;
+        ENDPOINT_STATE_RESERVED;
     EXPECT_TRUE(
         sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->sched_proc,
             f->worker_a_ep, 6, 20000, SCHED_CONTROL_FLAG_MANAGE
-        ) == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
+        ) == SYSCALL_ABI_DEAD_ENDPOINT
     );
     f->registry.endpoints[f->worker_a_proc.slot].state =
-        MICROS_ENDPOINT_STATE_ACTIVE;
+        ENDPOINT_STATE_ACTIVE;
 
     /* 2. Finding 2: set_policy removes stale queued event and preserves others */
     EXPECT_TRUE(
         sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->sched_proc,
             f->worker_a_ep, 6, 20000, SCHED_CONTROL_FLAG_MANAGE
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(
         sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->sched_proc,
             f->worker_b_ep, 7, 20000, SCHED_CONTROL_FLAG_MANAGE
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     f->objects.threads[f->worker_a_thread.slot].remaining_counter_ticks = 0;
     EXPECT_TRUE(
         sched_control_on_thread_quantum(
             &f->state, &f->objects, f->worker_a_thread, &notify
-        ) == MICROS_SYSCALL_ABI_OK && notify
+        ) == SYSCALL_ABI_OK && notify
     );
     f->objects.threads[f->worker_b_thread.slot].remaining_counter_ticks = 0;
     EXPECT_TRUE(
         sched_control_on_thread_quantum(
             &f->state, &f->objects, f->worker_b_thread, &notify
-        ) == MICROS_SYSCALL_ABI_OK && notify
+        ) == SYSCALL_ABI_OK && notify
     );
     EXPECT_TRUE(f->state.event_count == 2);
     /* Installing policy on A purges A's queued event, leaving only B's event */
@@ -816,33 +816,33 @@ static bool test_review_regressions(void)
         sched_control_set_policy(
             &f->state, &f->objects, &f->registry, f->sched_proc,
             f->worker_a_ep, 5, 20000, 0
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(!f->objects.threads[f->worker_a_thread.slot].sched_event_queued);
     EXPECT_TRUE(f->state.event_count == 1);
     EXPECT_TRUE(
         sched_control_peek_event(
             &f->state, &f->objects, &f->registry, f->sched_proc, &ev
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(ev.endpoint == f->worker_b_ep);
     EXPECT_TRUE(ev.remaining_events == 0);
     EXPECT_TRUE(
         sched_control_pop_event(
             &f->state, &f->objects, &f->registry, f->sched_proc
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
 
     /* 3. Finding 3: ring compaction evicts dead/stale events when full */
-    for (i = 0; i < MICROS_PROCESS_CAPACITY; ++i) {
+    for (i = 0; i < PROCESS_CAPACITY; ++i) {
         f->state.events[i].version = SCHED_CONTROL_VERSION;
         f->state.events[i].size = SCHED_QUANTUM_EVENT_SIZE;
         /* Stale generation endpoint not matching any live process */
         f->state.events[i].endpoint =
-            (UINT32_C(99) << MICROS_ENDPOINT_SLOT_BITS) | (uint32_t)i;
+            (UINT32_C(99) << ENDPOINT_SLOT_BITS) | (uint32_t)i;
     }
     f->state.event_head = 5;
-    f->state.event_count = MICROS_PROCESS_CAPACITY;
+    f->state.event_count = PROCESS_CAPACITY;
     f->objects.threads[f->worker_a_thread.slot].remaining_counter_ticks = 0;
     EXPECT_TRUE(
         sched_control_prepare_thread_quantum(
@@ -853,7 +853,7 @@ static bool test_review_regressions(void)
     EXPECT_TRUE(
         sched_control_on_thread_quantum(
             &f->state, &f->objects, f->worker_a_thread, &notify
-        ) == MICROS_SYSCALL_ABI_OK && notify
+        ) == SYSCALL_ABI_OK && notify
     );
     EXPECT_TRUE(f->state.event_count == 1);
 
@@ -861,17 +861,17 @@ static bool test_review_regressions(void)
     set_current_thread(f, f->worker_a_thread);
     EXPECT_TRUE(
         f->objects.threads[f->worker_a_thread.slot].runtime_flags
-            == MICROS_THREAD_RTS_NO_QUANTUM
+            == THREAD_RTS_NO_QUANTUM
     );
     EXPECT_TRUE(
         sched_control_detach(
             &f->state, &f->objects, &f->registry, f->sched_proc, true
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
     );
     EXPECT_TRUE(!f->state.attached);
     EXPECT_TRUE(
         f->objects.threads[f->worker_a_thread.slot].runtime_flags
-            == MICROS_THREAD_RTS_PREEMPTED
+            == THREAD_RTS_PREEMPTED
     );
     EXPECT_TRUE(
         micros_scheduler_core_validate(&f->objects) == KERNEL_OBJECT_OK

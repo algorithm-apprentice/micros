@@ -15,7 +15,7 @@ struct pm_control_test_context *pm_control_test_context_get(void)
 uint32_t pm_control_test_process_endpoint(struct micros_process_handle process)
 {
     return (
-        process.generation << MICROS_ENDPOINT_SLOT_BITS
+        process.generation << ENDPOINT_SLOT_BITS
     ) | process.slot;
 }
 
@@ -33,13 +33,13 @@ bool pm_control_test_initialize_fixture(
     return (
         kernel_objects_initialize(objects, 1, 1)
             == KERNEL_OBJECT_OK
-        && micros_process_create_at(objects, 0, &process)
+        && process_create_at(objects, 0, &process)
             == KERNEL_OBJECT_OK
-        && micros_process_create_at(objects, 1, &process)
+        && process_create_at(objects, 1, &process)
             == KERNEL_OBJECT_OK
-        && micros_process_create_at(objects, 2, &pm_process)
+        && process_create_at(objects, 2, &pm_process)
             == KERNEL_OBJECT_OK
-        && micros_thread_create(objects, pm_process, &pm_thread)
+        && thread_create(objects, pm_process, &pm_thread)
             == KERNEL_OBJECT_OK
         && pm_control_state_prepare(
             state,

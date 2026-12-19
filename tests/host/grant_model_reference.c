@@ -47,7 +47,7 @@ bool grant_test_registries_equal(
     ) {
         return false;
     }
-    for (index = 0; index < MICROS_GRANT_CAPACITY; ++index) {
+    for (index = 0; index < GRANT_CAPACITY; ++index) {
         if (!grant_test_records_equal(
             &left->grants[index],
             &right->grants[index]
@@ -55,7 +55,7 @@ bool grant_test_registries_equal(
             return false;
         }
     }
-    for (index = 0; index < MICROS_PROCESS_CAPACITY; ++index) {
+    for (index = 0; index < PROCESS_CAPACITY; ++index) {
         if (left->participants[index].endpoint != right->participants[index].endpoint
             || left->participants[index].head != right->participants[index].head) {
             return false;
@@ -64,63 +64,63 @@ bool grant_test_registries_equal(
     return true;
 }
 
-static micros_grant_t reference_token(const struct micros_grant_registry *expected, size_t slot)
+static grant_t reference_token(const struct micros_grant_registry *expected, size_t slot)
 {
-    return (expected->grants[slot].generation << MICROS_GRANT_SLOT_BITS) | (uint32_t)slot;
+    return (expected->grants[slot].generation << GRANT_SLOT_BITS) | (uint32_t)slot;
 }
 
 void grant_test_model_project_indexes(
     struct micros_grant_registry *expected, const struct grant_model_index *index
 )
 {
-    const struct micros_grant_link empty = {MICROS_GRANT_NONE, MICROS_GRANT_NONE};
+    const struct grant_link empty = {GRANT_NONE, GRANT_NONE};
 
-    expected->free_head = index->free_count == 0 ? MICROS_GRANT_NONE
+    expected->free_head = index->free_count == 0 ? GRANT_NONE
         : reference_token(expected, index->free_slots[index->free_count - 1]);
-    for (size_t slot = 0; slot < MICROS_PROCESS_CAPACITY; ++slot) {
-        expected->participants[slot] = (struct micros_grant_endpoint_index){MICROS_ENDPOINT_NONE, MICROS_GRANT_NONE};
+    for (size_t slot = 0; slot < PROCESS_CAPACITY; ++slot) {
+        expected->participants[slot] = (struct grant_endpoint_index){ENDPOINT_NONE, GRANT_NONE};
     }
-    for (size_t slot = 0; slot < MICROS_GRANT_CAPACITY; ++slot) {
-        expected->grants[slot].free_next = MICROS_GRANT_NONE;
+    for (size_t slot = 0; slot < GRANT_CAPACITY; ++slot) {
+        expected->grants[slot].free_next = GRANT_NONE;
         expected->grants[slot].grantor_link = empty;
         expected->grants[slot].grantee_link = empty;
     }
     for (size_t position = 1; position < index->free_count; ++position) {
         expected->grants[index->free_slots[position]].free_next = reference_token(expected, index->free_slots[position - 1]);
     }
-    for (size_t slot = 0; slot < MICROS_GRANT_CAPACITY; ++slot) {
+    for (size_t slot = 0; slot < GRANT_CAPACITY; ++slot) {
         struct micros_grant_record *record = &expected->grants[slot];
 
-        if (record->state != MICROS_GRANT_SLOT_ACTIVE) {
+        if (record->state != GRANT_SLOT_ACTIVE) {
             continue;
         }
         for (size_t role = 0; role < 2; ++role) {
-            micros_endpoint_t endpoint = role == 0 ? record->grantor_endpoint : record->grantee_endpoint;
-            struct micros_grant_link *link = role == 0 ? &record->grantor_link : &record->grantee_link;
-            size_t previous = MICROS_GRANT_CAPACITY, next = MICROS_GRANT_CAPACITY;
+            endpoint_t endpoint = role == 0 ? record->grantor_endpoint : record->grantee_endpoint;
+            struct grant_link *link = role == 0 ? &record->grantor_link : &record->grantee_link;
+            size_t previous = GRANT_CAPACITY, next = GRANT_CAPACITY;
 
-            for (size_t other = 0; other < MICROS_GRANT_CAPACITY; ++other) {
+            for (size_t other = 0; other < GRANT_CAPACITY; ++other) {
                 const struct micros_grant_record *candidate = &expected->grants[other];
 
-                if (candidate->state != MICROS_GRANT_SLOT_ACTIVE
+                if (candidate->state != GRANT_SLOT_ACTIVE
                     || (candidate->grantor_endpoint != endpoint && candidate->grantee_endpoint != endpoint)) {
                     continue;
                 }
                 if (index->publication[other] > index->publication[slot]
-                    && (previous == MICROS_GRANT_CAPACITY || index->publication[other] < index->publication[previous])) {
+                    && (previous == GRANT_CAPACITY || index->publication[other] < index->publication[previous])) {
                     previous = other;
                 }
                 if (index->publication[other] < index->publication[slot]
-                    && (next == MICROS_GRANT_CAPACITY || index->publication[other] > index->publication[next])) {
+                    && (next == GRANT_CAPACITY || index->publication[other] > index->publication[next])) {
                     next = other;
                 }
             }
-            link->previous = previous == MICROS_GRANT_CAPACITY ? MICROS_GRANT_NONE : reference_token(expected, previous);
-            link->next = next == MICROS_GRANT_CAPACITY ? MICROS_GRANT_NONE : reference_token(expected, next);
-            if (previous == MICROS_GRANT_CAPACITY) {
-                size_t owner = endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1);
+            link->previous = previous == GRANT_CAPACITY ? GRANT_NONE : reference_token(expected, previous);
+            link->next = next == GRANT_CAPACITY ? GRANT_NONE : reference_token(expected, next);
+            if (previous == GRANT_CAPACITY) {
+                size_t owner = endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1);
 
-                expected->participants[owner] = (struct micros_grant_endpoint_index){endpoint, reference_token(expected, slot)};
+                expected->participants[owner] = (struct grant_endpoint_index){endpoint, reference_token(expected, slot)};
             }
         }
     }
@@ -133,10 +133,10 @@ void grant_test_model_initialize_reference(
     memset(expected, 0, sizeof(*expected));
     memset(index, 0, sizeof(*index));
     expected->initialization_magic = magic;
-    index->free_count = MICROS_GRANT_CAPACITY;
-    for (size_t slot = 0; slot < MICROS_GRANT_CAPACITY; ++slot) {
+    index->free_count = GRANT_CAPACITY;
+    for (size_t slot = 0; slot < GRANT_CAPACITY; ++slot) {
         expected->grants[slot].generation = 1;
-        index->free_slots[MICROS_GRANT_CAPACITY - 1 - slot] = (uint16_t)slot;
+        index->free_slots[GRANT_CAPACITY - 1 - slot] = (uint16_t)slot;
     }
     grant_test_model_project_indexes(expected, index);
 }
@@ -147,11 +147,11 @@ void grant_test_model_retire_reference(
 {
     struct micros_grant_record *record = &expected->grants[slot];
     uint32_t generation = record->generation;
-    bool terminal = generation == MICROS_GRANT_GENERATION_MAX
-        || (slot == MICROS_GRANT_CAPACITY - 1 && generation == MICROS_GRANT_GENERATION_MAX - 1);
+    bool terminal = generation == GRANT_GENERATION_MAX
+        || (slot == GRANT_CAPACITY - 1 && generation == GRANT_GENERATION_MAX - 1);
 
     memset(record, 0, sizeof(*record));
-    record->state = terminal ? MICROS_GRANT_SLOT_QUARANTINED : MICROS_GRANT_SLOT_FREE;
+    record->state = terminal ? GRANT_SLOT_QUARANTINED : GRANT_SLOT_FREE;
     record->generation = terminal ? generation : generation + 1;
     if (!terminal) {
         index->free_slots[index->free_count++] = (uint16_t)slot;
@@ -197,7 +197,7 @@ void grant_test_record_model_trace(
     enum grant_model_operation operation,
     size_t grantor,
     size_t grantee,
-    micros_grant_t grant,
+    grant_t grant,
     size_t offset,
     size_t length,
     uint32_t permission,
@@ -266,12 +266,12 @@ bool grant_test_model_fail(
 
 bool grant_test_cancel_plan_matches_reference(
     struct grant_test_fixture *fixture,
-    const struct micros_grant_cancel_plan *plan,
+    const struct grant_cancel_plan *plan,
     const struct micros_grant_registry *model,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
-    uint64_t selected_slots[MICROS_GRANT_MASK_WORDS] = {0};
+    uint64_t selected_slots[GRANT_MASK_WORDS] = {0};
     size_t index;
 
     if (
@@ -281,11 +281,11 @@ bool grant_test_cancel_plan_matches_reference(
     ) {
         return false;
     }
-    for (index = 0; index < MICROS_GRANT_CAPACITY; ++index) {
+    for (index = 0; index < GRANT_CAPACITY; ++index) {
         const struct micros_grant_record *record =
             &model->grants[index];
         bool selected = (
-            record->state == MICROS_GRANT_SLOT_ACTIVE
+            record->state == GRANT_SLOT_ACTIVE
             && (
                 record->grantor_endpoint == endpoint
                 || record->grantee_endpoint == endpoint

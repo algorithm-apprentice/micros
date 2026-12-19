@@ -123,7 +123,7 @@ bool grant_syscall_test_validate_command_effect(
     const struct micros_trap_frame *frame
 )
 {
-    const struct micros_endpoint_record *grantee_endpoint;
+    const struct endpoint_record *grantee_endpoint;
 
     switch (command) {
     case GRANT_COMMAND_IPC_NOTIFY:
@@ -142,26 +142,26 @@ bool grant_syscall_test_validate_command_effect(
             ] == UINT64_C(5)
         );
     case GRANT_COMMAND_CREATE_READ:
-        fixture->read_grant = (micros_grant_t)frame->a0;
+        fixture->read_grant = (grant_t)frame->a0;
         return true;
     case GRANT_COMMAND_CREATE_WRITE:
-        fixture->write_grant = (micros_grant_t)frame->a0;
+        fixture->write_grant = (grant_t)frame->a0;
         return fixture->write_grant != fixture->read_grant;
     case GRANT_COMMAND_CREATE_REMOTE_READ_ONLY:
-        fixture->remote_read_only_grant = (micros_grant_t)frame->a0;
+        fixture->remote_read_only_grant = (grant_t)frame->a0;
         return (
             fixture->remote_read_only_grant != fixture->read_grant
             && fixture->remote_read_only_grant != fixture->write_grant
         );
     case GRANT_COMMAND_CREATE_UNMAPPED:
-        fixture->unmapped_grant = (micros_grant_t)frame->a0;
+        fixture->unmapped_grant = (grant_t)frame->a0;
         return (
             fixture->unmapped_grant != fixture->read_grant
             && fixture->unmapped_grant != fixture->write_grant
             && fixture->unmapped_grant != fixture->remote_read_only_grant
         );
     case GRANT_COMMAND_CREATE_STALE:
-        fixture->stale_grant = (micros_grant_t)frame->a0;
+        fixture->stale_grant = (grant_t)frame->a0;
         return (
             fixture->stale_grant != fixture->read_grant
             && fixture->stale_grant != fixture->write_grant
@@ -179,7 +179,7 @@ bool grant_syscall_test_validate_command_effect(
     case GRANT_COMMAND_REVOKE_STALE:
     case GRANT_COMMAND_REVOKE_READ:
     case GRANT_COMMAND_REVOKE_WRITE:
-        return frame->a0 == MICROS_SYSCALL_ABI_OK;
+        return frame->a0 == SYSCALL_ABI_OK;
     case GRANT_COMMAND_COPY_REUSED_ENDPOINT:
         return (
             actor == GRANT_SYSCALL_GRANTEE

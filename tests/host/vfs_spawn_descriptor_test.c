@@ -27,28 +27,28 @@ struct descriptor_prepare_case {
 
 static bool prepare_descriptor_image(struct vfs_spawn_test_context *context,
                                      struct descriptor_prepare_case *test_case) {
-    static const struct micros_spawn_descriptor_action actions[] = {
+    static const struct spawn_descriptor_action actions[] = {
         {
             .source = 0,
             .destination = 0,
-            .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE,
+            .operation = SPAWN_DESCRIPTOR_DUPLICATE,
         },
         {
             .source = 1,
             .destination = 1,
-            .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE,
+            .operation = SPAWN_DESCRIPTOR_DUPLICATE,
         },
         {
             .source = 1,
             .destination = 2,
-            .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE,
+            .operation = SPAWN_DESCRIPTOR_DUPLICATE,
         },
     };
     struct vfs_control_request request;
     size_t request_size;
 
     const size_t parent_slot = context->parent_endpoint
-        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
 
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     vfs_spawn_test_fill_executable(context, 64);
@@ -184,7 +184,7 @@ prepare_capacity_image_and_fill_public_processes(struct vfs_spawn_test_context *
     size_t request_size;
     size_t index;
     const size_t parent_slot = context->parent_endpoint
-        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
 
     EXPECT_TRUE(vfs_spawn_test_initialize_fixture(context));
     vfs_spawn_test_fill_executable(context, 64);
@@ -217,7 +217,7 @@ static bool
 reserve_hidden_process_and_prove_public_capacity(struct vfs_spawn_test_context *context,
                                                  struct descriptor_capacity_case *test_case) {
     enum vfs_trusted_result trusted_result;
-    const micros_endpoint_t final_endpoint = UINT32_C(0x0000303f);
+    const endpoint_t final_endpoint = UINT32_C(0x0000303f);
     struct vfs_control_request commit;
 
     /* VFS01: PREPARE_DESCRIPTORS retains only the descriptor/root/cwd plan without
@@ -239,7 +239,7 @@ reserve_hidden_process_and_prove_public_capacity(struct vfs_spawn_test_context *
     commit = vfs_spawn_test_hidden_request(
         context, VFS_CONTROL_COMMIT_HIDDEN, UINT64_C(0x114),
         test_case->image_token, test_case->action.descriptor_token,
-        final_endpoint + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS)
+        final_endpoint + (UINT32_C(1) << ENDPOINT_SLOT_BITS)
     );
     context->snapshot = context->state;
     EXPECT_TRUE(vfs_handle_control(&context->state, &commit, &context->fixture.io,
@@ -267,11 +267,11 @@ abort_reservation_and_fill_final_process_slot(struct vfs_spawn_test_context *con
 static bool
 descriptor_capacity_failure_is_atomic_and_releasable(struct vfs_spawn_test_context *context,
                                                      struct descriptor_capacity_case *test_case) {
-    static const struct micros_spawn_descriptor_action alias_actions[] = {
-        { .source = 0, .destination = 0, .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE },
-        { .source = 1, .destination = 1, .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE },
-        { .source = 1, .destination = 2, .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE },
-        { .source = 1, .destination = 3, .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE },
+    static const struct spawn_descriptor_action alias_actions[] = {
+        { .source = 0, .destination = 0, .operation = SPAWN_DESCRIPTOR_DUPLICATE },
+        { .source = 1, .destination = 1, .operation = SPAWN_DESCRIPTOR_DUPLICATE },
+        { .source = 1, .destination = 2, .operation = SPAWN_DESCRIPTOR_DUPLICATE },
+        { .source = 1, .destination = 3, .operation = SPAWN_DESCRIPTOR_DUPLICATE },
     };
     struct vfs_control_request request;
     struct vfs_control_request descriptors;
@@ -281,7 +281,7 @@ descriptor_capacity_failure_is_atomic_and_releasable(struct vfs_spawn_test_conte
     size_t request_size;
     uint64_t image_token;
     const size_t parent_slot = context->parent_endpoint
-        & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
     uint16_t write_ref;
 
     (void)test_case;
@@ -389,16 +389,16 @@ bool vfs_spawn_descriptor_token_exhaustion_run(struct vfs_spawn_test_context *co
 }
 
 bool vfs_spawn_descriptor_state_corruption_run(struct vfs_spawn_test_context *context) {
-    static const struct micros_spawn_descriptor_action actions[] = {
+    static const struct spawn_descriptor_action actions[] = {
         {
             .source = 0,
             .destination = 4,
-            .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE,
+            .operation = SPAWN_DESCRIPTOR_DUPLICATE,
         },
         {
             .source = 1,
             .destination = 5,
-            .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE,
+            .operation = SPAWN_DESCRIPTOR_DUPLICATE,
         },
     };
     struct vfs_control_request request;
@@ -450,11 +450,11 @@ bool vfs_spawn_descriptor_state_corruption_run(struct vfs_spawn_test_context *co
 }
 
 bool vfs_spawn_descriptor_failures_run(struct vfs_spawn_test_context *context) {
-    static const struct micros_spawn_descriptor_action missing[] = {
+    static const struct spawn_descriptor_action missing[] = {
         {
             .source = 15,
             .destination = 0,
-            .operation = MICROS_SPAWN_DESCRIPTOR_DUPLICATE,
+            .operation = SPAWN_DESCRIPTOR_DUPLICATE,
         },
     };
     struct vfs_control_request request;

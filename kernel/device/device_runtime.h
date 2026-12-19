@@ -12,7 +12,7 @@ struct device_core_state *device_runtime_state(void);
 
 const struct device_detach_ops *device_runtime_detach_ops(void);
 
-void device_runtime_detach_endpoint(micros_endpoint_t endpoint);
+void device_runtime_detach_endpoint(endpoint_t endpoint);
 
 bool device_runtime_classify_mmio_leaf(
     struct micros_process_handle process,

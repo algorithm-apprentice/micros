@@ -3,6 +3,6 @@
 
 #include <stdint.h>
 
-int64_t micros_bootstrap_launcher_console_begin(uint32_t service_id);
+int64_t bootstrap_launcher_console_begin(uint32_t service_id);
 
 #endif

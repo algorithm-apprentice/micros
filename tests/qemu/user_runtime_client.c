@@ -1,11 +1,11 @@
 #include "tests/qemu/user_runtime_service_internal.h"
 
 struct user_runtime_client_context {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     volatile uint64_t canary_before;
     volatile uint64_t canary_after;
-    micros_grant_t read_grant;
-    micros_grant_t write_grant;
+    grant_t read_grant;
+    grant_t write_grant;
     uint64_t probe_result;
     size_t index;
 };
@@ -32,7 +32,7 @@ static uint64_t user_runtime_service_client_raw_send(
 {
     user_runtime_service_fill_message(
         &role->message,
-        MICROS_USER_RUNTIME_TEST_MESSAGE_INITIAL,
+        USER_RUNTIME_TEST_MESSAGE_INITIAL,
         UINT8_C(0x10)
     );
     role->probe_result = micros_user_runtime_test_raw_send_probe(
@@ -43,7 +43,7 @@ static uint64_t user_runtime_service_client_raw_send(
         return UINT64_C(0x2100) + role->probe_result;
     }
     micros_user_runtime_test_config.status |=
-        MICROS_USER_RUNTIME_TEST_STATUS_REGISTERS;
+        USER_RUNTIME_TEST_STATUS_REGISTERS;
     return user_runtime_service_client_calls(role, read_expected);
 }
 
@@ -54,20 +54,20 @@ static uint64_t user_runtime_service_client_calls(
 {
     user_runtime_service_fill_message(
         &role->message,
-        MICROS_USER_RUNTIME_TEST_MESSAGE_CALL_ONE,
+        USER_RUNTIME_TEST_MESSAGE_CALL_ONE,
         UINT8_C(0x20)
     );
     if (
         micros_runtime_call(
             micros_user_runtime_test_config.server_endpoint,
             &role->message
-        ) != MICROS_SYSCALL_ABI_OK
-        || role->canary_before != MICROS_USER_RUNTIME_TEST_CANARY_BEFORE
-        || role->canary_after != MICROS_USER_RUNTIME_TEST_CANARY_AFTER
+        ) != SYSCALL_ABI_OK
+        || role->canary_before != USER_RUNTIME_TEST_CANARY_BEFORE
+        || role->canary_after != USER_RUNTIME_TEST_CANARY_AFTER
         || !user_runtime_service_message_matches(
             &role->message,
             micros_user_runtime_test_config.server_endpoint,
-            MICROS_USER_RUNTIME_TEST_MESSAGE_CALL_ONE_REPLY,
+            USER_RUNTIME_TEST_MESSAGE_CALL_ONE_REPLY,
             UINT8_C(0x30),
             false
         )
@@ -76,18 +76,18 @@ static uint64_t user_runtime_service_client_calls(
     }
     user_runtime_service_fill_message(
         &role->message,
-        MICROS_USER_RUNTIME_TEST_MESSAGE_CALL_TWO,
+        USER_RUNTIME_TEST_MESSAGE_CALL_TWO,
         UINT8_C(0x40)
     );
     if (
         micros_runtime_call(
             micros_user_runtime_test_config.server_endpoint,
             &role->message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || !user_runtime_service_message_matches(
             &role->message,
             micros_user_runtime_test_config.server_endpoint,
-            MICROS_USER_RUNTIME_TEST_MESSAGE_CALL_TWO_REPLY,
+            USER_RUNTIME_TEST_MESSAGE_CALL_TWO_REPLY,
             UINT8_C(0x50),
             false
         )
@@ -95,7 +95,7 @@ static uint64_t user_runtime_service_client_calls(
         return UINT64_C(0x203);
     }
     micros_user_runtime_test_config.status |=
-        MICROS_USER_RUNTIME_TEST_STATUS_IPC;
+        USER_RUNTIME_TEST_STATUS_IPC;
     return user_runtime_service_client_grants(role, read_expected);
 }
 
@@ -104,34 +104,34 @@ static uint64_t user_runtime_service_client_grants(
     const uint8_t *read_expected
 )
 {
-    micros_user_runtime_test_write_region.before =
-        MICROS_USER_RUNTIME_TEST_CANARY_BEFORE;
-    micros_user_runtime_test_write_region.after =
-        MICROS_USER_RUNTIME_TEST_CANARY_AFTER;
+    user_runtime_test_write_region.before =
+        USER_RUNTIME_TEST_CANARY_BEFORE;
+    user_runtime_test_write_region.after =
+        USER_RUNTIME_TEST_CANARY_AFTER;
     for (role->index = 0; role->index < TEST_TRANSFER_SIZE; ++role->index) {
-        micros_user_runtime_test_write_region.bytes[role->index] = 0;
+        user_runtime_test_write_region.bytes[role->index] = 0;
     }
     if (
         micros_runtime_grant_create(
             micros_user_runtime_test_config.server_endpoint,
-            (uintptr_t)micros_user_runtime_test_read_region.bytes,
+            (uintptr_t)user_runtime_test_read_region.bytes,
             TEST_TRANSFER_SIZE,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &role->read_grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || micros_runtime_grant_create(
             micros_user_runtime_test_config.server_endpoint,
-            (uintptr_t)micros_user_runtime_test_write_region.bytes,
+            (uintptr_t)user_runtime_test_write_region.bytes,
             TEST_TRANSFER_SIZE,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &role->write_grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return UINT64_C(0x204);
     }
     user_runtime_service_fill_message(
         &role->message,
-        MICROS_USER_RUNTIME_TEST_MESSAGE_GRANTS,
+        USER_RUNTIME_TEST_MESSAGE_GRANTS,
         UINT8_C(0x60)
     );
     user_runtime_service_put_u32(role->message.payload, role->read_grant);
@@ -140,24 +140,24 @@ static uint64_t user_runtime_service_client_grants(
         micros_runtime_send(
             micros_user_runtime_test_config.server_endpoint,
             &role->message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || micros_runtime_receive(
             micros_user_runtime_test_config.server_endpoint,
             &role->message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || !user_runtime_service_message_matches(
             &role->message,
             micros_user_runtime_test_config.server_endpoint,
-            MICROS_USER_RUNTIME_TEST_MESSAGE_COPY_DONE,
+            USER_RUNTIME_TEST_MESSAGE_COPY_DONE,
             UINT8_C(0x70),
             false
         )
-        || micros_user_runtime_test_write_region.before
-            != MICROS_USER_RUNTIME_TEST_CANARY_BEFORE
-        || micros_user_runtime_test_write_region.after
-            != MICROS_USER_RUNTIME_TEST_CANARY_AFTER
+        || user_runtime_test_write_region.before
+            != USER_RUNTIME_TEST_CANARY_BEFORE
+        || user_runtime_test_write_region.after
+            != USER_RUNTIME_TEST_CANARY_AFTER
         || !user_runtime_service_bytes_equal(
-            micros_user_runtime_test_read_region.bytes,
+            user_runtime_test_read_region.bytes,
             read_expected,
             TEST_TRANSFER_SIZE
         )
@@ -166,7 +166,7 @@ static uint64_t user_runtime_service_client_grants(
     }
     for (role->index = 0; role->index < TEST_TRANSFER_SIZE; ++role->index) {
         if (
-            micros_user_runtime_test_write_region.bytes[role->index]
+            user_runtime_test_write_region.bytes[role->index]
                 != (uint8_t)(UINT8_C(0xd0) + role->index)
         ) {
             return UINT64_C(0x206);
@@ -181,15 +181,15 @@ static uint64_t user_runtime_service_client_revoke_stale(
 {
     if (
         micros_runtime_grant_revoke(role->read_grant)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || micros_runtime_grant_revoke(role->write_grant)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
         return UINT64_C(0x207);
     }
     user_runtime_service_fill_message(
         &role->message,
-        MICROS_USER_RUNTIME_TEST_MESSAGE_RETRY,
+        USER_RUNTIME_TEST_MESSAGE_RETRY,
         UINT8_C(0x80)
     );
     user_runtime_service_put_u32(role->message.payload, role->read_grant);
@@ -197,15 +197,15 @@ static uint64_t user_runtime_service_client_revoke_stale(
         micros_runtime_send(
             micros_user_runtime_test_config.server_endpoint,
             &role->message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || micros_runtime_receive(
             micros_user_runtime_test_config.server_endpoint,
             &role->message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || !user_runtime_service_message_matches(
             &role->message,
             micros_user_runtime_test_config.server_endpoint,
-            MICROS_USER_RUNTIME_TEST_MESSAGE_STALE_DONE,
+            USER_RUNTIME_TEST_MESSAGE_STALE_DONE,
             UINT8_C(0x90),
             false
         )
@@ -220,24 +220,24 @@ static uint64_t user_runtime_service_client_complete(
 )
 {
     micros_user_runtime_test_config.status |=
-        MICROS_USER_RUNTIME_TEST_STATUS_GRANTS
-        | MICROS_USER_RUNTIME_TEST_STATUS_COMPLETE;
+        USER_RUNTIME_TEST_STATUS_GRANTS
+        | USER_RUNTIME_TEST_STATUS_COMPLETE;
     user_runtime_service_fill_message(
         &role->message,
-        MICROS_USER_RUNTIME_TEST_MESSAGE_CLIENT_DONE,
+        USER_RUNTIME_TEST_MESSAGE_CLIENT_DONE,
         UINT8_C(0xb0)
     );
     if (
         micros_runtime_send(
             micros_user_runtime_test_config.server_endpoint,
             &role->message
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return UINT64_C(0x209);
     }
     if (
-        micros_runtime_receive(MICROS_ENDPOINT_ANY, &role->message)
-            == MICROS_SYSCALL_ABI_OK
+        micros_runtime_receive(ENDPOINT_ANY, &role->message)
+            == SYSCALL_ABI_OK
     ) {
         return UINT64_C(0x20a);
     }
@@ -254,9 +254,9 @@ uint64_t user_runtime_service_run_client(void)
     };
     struct user_runtime_client_context role;
 
-    role.canary_before = MICROS_USER_RUNTIME_TEST_CANARY_BEFORE;
-    role.canary_after = MICROS_USER_RUNTIME_TEST_CANARY_AFTER;
-    role.read_grant = MICROS_GRANT_NONE;
-    role.write_grant = MICROS_GRANT_NONE;
+    role.canary_before = USER_RUNTIME_TEST_CANARY_BEFORE;
+    role.canary_after = USER_RUNTIME_TEST_CANARY_AFTER;
+    role.read_grant = GRANT_NONE;
+    role.write_grant = GRANT_NONE;
     return user_runtime_service_client_raw_send(&role, read_expected);
 }

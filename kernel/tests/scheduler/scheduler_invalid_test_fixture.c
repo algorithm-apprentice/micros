@@ -30,34 +30,34 @@ bool scheduler_invalid_test_reserve_process(
 )
 {
     if (
-        micros_process_create(objects, &fixture->processes[index])
+        process_create(objects, &fixture->processes[index])
             != KERNEL_OBJECT_OK
-        || micros_user_address_space_create(fixture->processes[index])
-            != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        || user_address_space_create(fixture->processes[index])
+            != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             fixture->processes[index],
             TEST_CODE_VIRTUAL_ADDRESS,
             code_permissions,
             &fixture->code_physical[index]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             fixture->processes[index],
             TEST_COUNTER_VIRTUAL_ADDRESS,
             stack_permissions,
             &fixture->counter_physical[index]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             fixture->processes[index],
             TEST_STACK_VIRTUAL_ADDRESS,
             stack_permissions,
             &fixture->stack_physical[index]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_thread_create(
+        ) != USER_ADDRESS_SPACE_OK
+        || thread_create(
             objects,
             fixture->processes[index],
             &fixture->threads[index]
         ) != KERNEL_OBJECT_OK
-        || !micros_user_execution_test_stack_bounds(
+        || !user_execution_test_stack_bounds(
             fixture->threads[index],
             &fixture->kernel_stack_bottom[index],
             &fixture->kernel_stack_top[index]
@@ -93,10 +93,10 @@ bool scheduler_invalid_test_prepare_image(
     context.t1 = 1;
     context.sstatus = 0;
     if (
-        micros_user_execution_prepare(
+        user_execution_prepare(
             fixture->threads[index],
             &context
-        ) != MICROS_USER_EXECUTION_OK
+        ) != USER_EXECUTION_OK
     ) {
         return false;
     }
@@ -108,18 +108,18 @@ bool scheduler_invalid_test_admit_threads(
 )
 {
     if (
-        micros_scheduler_initialize(TEST_TIMER_INTERVAL)
-            != MICROS_SCHEDULER_OK
-        || micros_scheduler_admit(
+        scheduler_initialize(TEST_TIMER_INTERVAL)
+            != SCHEDULER_OK
+        || scheduler_admit(
             fixture->threads[0],
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             TEST_QUANTUM
-        ) != MICROS_SCHEDULER_OK
-        || micros_scheduler_admit(
+        ) != SCHEDULER_OK
+        || scheduler_admit(
             fixture->threads[1],
-            MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+            SCHEDULER_PRIORITY_DEFAULT_USER,
             TEST_QUANTUM
-        ) != MICROS_SCHEDULER_OK
+        ) != SCHEDULER_OK
     ) {
         return false;
     }

@@ -5,9 +5,9 @@
 
 _Static_assert(sizeof(int) == sizeof(int32_t), "application main returns a 32-bit code");
 
-micros_endpoint_t micros_application_pm_endpoint;
-micros_endpoint_t micros_application_vfs_endpoint;
-micros_endpoint_t micros_application_vm_endpoint;
+endpoint_t micros_application_pm_endpoint;
+endpoint_t micros_application_vfs_endpoint;
+endpoint_t micros_application_vm_endpoint;
 uint64_t micros_application_pid;
 /* Preserve writable file-backed data even when the application defines none. */
 uint64_t micros_application_page_size
@@ -65,7 +65,7 @@ _Noreturn void micros_application_start(uint64_t stack_pointer)
 
 _Noreturn void micros_application_exit(int32_t code)
 {
-    struct micros_ipc_message message = {0};
+    struct ipc_message message = {0};
     micros_runtime_result_t result;
 
     message.type = PM_MESSAGE_EXIT;
@@ -73,7 +73,7 @@ _Noreturn void micros_application_exit(int32_t code)
     write_u32_le(&message.payload[8], (uint32_t)code);
     for (int attempt = 0; attempt < 8; ++attempt) {
         result = micros_runtime_call(micros_application_pm_endpoint, &message);
-        if (result != MICROS_SYSCALL_ABI_MEMORY_FAULT) {
+        if (result != SYSCALL_ABI_MEMORY_FAULT) {
             break;
         }
         volatile uint8_t *first = (volatile uint8_t *)&message;

@@ -49,7 +49,7 @@ static const char *route_phase_name(
 
 void tty_owner_fault_record(void)
 {
-    const struct micros_bootstrap_control_state *bootstrap =
+    const struct bootstrap_control_state *bootstrap =
         micros_bootstrap_runtime_state();
     const struct micros_tty_handoff_runtime_state *state =
         micros_tty_handoff_runtime_state();
@@ -58,7 +58,7 @@ void tty_owner_fault_record(void)
     if (
         owner_fault_emitted
         || bootstrap == NULL
-        || bootstrap->phase != MICROS_BOOTSTRAP_PHASE_SEALED
+        || bootstrap->phase != BOOTSTRAP_PHASE_SEALED
         || state == NULL
         || state->handoff.console_phase == TTY_CONSOLE_EARLY
     ) {

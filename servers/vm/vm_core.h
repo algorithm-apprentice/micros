@@ -11,7 +11,7 @@
 
 enum {
     VM_PAGE_TABLE_FRAME_COUNT = 4,
-    VM_MAPPING_RECORD_CAPACITY = MICROS_PROCESS_CAPACITY,
+    VM_MAPPING_RECORD_CAPACITY = PROCESS_CAPACITY,
     VM_MAPPING_ENTRY_CAPACITY =
         MICROS_APPLICATION_RESIDENT_PAGE_MAX
             + VM_PAGE_TABLE_FRAME_COUNT,
@@ -169,7 +169,7 @@ struct micros_vm_state {
     uint32_t free_page_cache[VM_FREE_PAGE_CACHE_CAPACITY];
     uint8_t executable_header[VM_ELF_HEADER_STORAGE_SIZE];
     uint8_t executable_page[MICROS_APPLICATION_STACK_PAGE_SIZE];
-    uint8_t request_bytes[MICROS_SPAWN_REQUEST_SIZE_MAX];
+    uint8_t request_bytes[SPAWN_REQUEST_SIZE_MAX];
     struct vm_elf_plan scratch_elf_plan;
     uint64_t scratch_data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
 };

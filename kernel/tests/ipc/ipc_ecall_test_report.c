@@ -1,6 +1,6 @@
 #include "kernel/tests/ipc/ipc_ecall_test_internal.h"
 
-bool micros_ipc_ecall_core_test_finish_trap(
+bool ipc_ecall_core_test_finish_trap(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 )
@@ -9,7 +9,7 @@ bool micros_ipc_ecall_core_test_finish_trap(
     struct micros_kernel_objects *objects =
         kernel_object_runtime_test_registry();
     const struct micros_thread *thread;
-    const struct micros_endpoint_record *server;
+    const struct endpoint_record *server;
     const uint64_t control =
         *(const volatile uint64_t *)micros_phys_to_virt_const(
             fixture->data_physical + IPC_ECALL_TEST_CONTROL_OFFSET
@@ -54,10 +54,10 @@ bool micros_ipc_ecall_core_test_finish_trap(
             server->pending_notification_sources
             & (UINT64_C(1) << fixture->processes[IPC_ECALL_CLIENT].slot)
         ) == 0
-        || micros_scheduler_test_prepare_supervisor_return(
+        || scheduler_test_prepare_supervisor_return(
             hart,
             frame
-        ) != MICROS_SCHEDULER_OK
+        ) != SCHEDULER_OK
     ) {
         return false;
     }
@@ -77,13 +77,13 @@ static bool detach_ecall_client_execution(
 {
     (*failure_stage) = 2;
     if (
-        micros_thread_scheduler_remove(
+        thread_scheduler_remove(
             objects,
             fixture->client_thread
         ) != KERNEL_OBJECT_OK
-        || micros_user_execution_detach(fixture->client_thread)
-            != MICROS_USER_EXECUTION_OK
-        || micros_thread_release(objects, fixture->client_thread)
+        || user_execution_detach(fixture->client_thread)
+            != USER_EXECUTION_OK
+        || thread_release(objects, fixture->client_thread)
             != KERNEL_OBJECT_OK
     ) {
         return false;
@@ -101,27 +101,27 @@ static bool release_ecall_client_image_and_process(
 
     (*failure_stage) = 3;
     if (
-        micros_user_address_space_release_page(
+        user_address_space_release_page(
             fixture->processes[IPC_ECALL_CLIENT],
             IPC_ECALL_TEST_CODE_VIRTUAL_ADDRESS,
             &released
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || released != fixture->code_physical
-        || micros_user_address_space_release_page(
+        || user_address_space_release_page(
             fixture->processes[IPC_ECALL_CLIENT],
             IPC_ECALL_TEST_DATA_VIRTUAL_ADDRESS,
             &released
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || released != fixture->data_physical
-        || micros_user_address_space_release_page(
+        || user_address_space_release_page(
             fixture->processes[IPC_ECALL_CLIENT],
             IPC_ECALL_TEST_STACK_VIRTUAL_ADDRESS,
             &released
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || released != fixture->stack_physical
-        || micros_user_address_space_destroy(
+        || user_address_space_destroy(
             fixture->processes[IPC_ECALL_CLIENT]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
         || frame_ownership_runtime_release_process(
             objects,
             fixture->processes[IPC_ECALL_CLIENT]
@@ -145,16 +145,16 @@ _Noreturn void micros_ipc_ecall_core_test_finish(void)
         ledger == NULL
         || objects == NULL
         || fixture->registry == NULL
-        || micros_ipc_endpoint_close(
+        || ipc_endpoint_close(
             fixture->registry,
             objects,
             fixture->endpoints[IPC_ECALL_CLIENT]
-        ) != MICROS_IPC_OK
-        || micros_ipc_endpoint_close(
+        ) != IPC_OK
+        || ipc_endpoint_close(
             fixture->registry,
             objects,
             fixture->endpoints[IPC_ECALL_SERVER]
-        ) != MICROS_IPC_OK
+        ) != IPC_OK
     ) {
         goto failure;
     }
@@ -185,7 +185,7 @@ _Noreturn void micros_ipc_ecall_core_test_finish(void)
     }
     failure_stage = 6;
     if (
-        micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        ipc_runtime_validate() != ENDPOINT_OK
         || kernel_objects_validate(objects)
             != KERNEL_OBJECT_OK
         || frame_ownership_runtime_validate(objects)

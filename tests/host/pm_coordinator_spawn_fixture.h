@@ -61,11 +61,11 @@ struct coordinator_spawn_fixture {
     uint64_t reply_pids[4];
     size_t reply_count;
     uint64_t fail_reply;
-    micros_endpoint_t exit_endpoint;
+    endpoint_t exit_endpoint;
     uint64_t exit_load;
     uint64_t exit_mapping;
     uint32_t vm_rlimit_sync_count;
-    micros_endpoint_t vm_rlimit_sync_ep;
+    endpoint_t vm_rlimit_sync_ep;
     uint64_t vm_rlimit_sync_as;
     uint64_t vm_rlimit_sync_data;
 };
@@ -74,32 +74,32 @@ void spawn_fixture_write_word(uint8_t *bytes, uint64_t value);
 uint64_t spawn_fixture_read_word(const uint8_t *bytes);
 bool spawn_fixture_step(struct coordinator_spawn_fixture *fixture, uint32_t step, bool valid);
 void spawn_fixture_result(
-    struct micros_ipc_message *message, micros_endpoint_t peer,
+    struct ipc_message *message, endpoint_t peer,
     uint32_t type, uint32_t command, int32_t result
 );
 micros_runtime_result_t coordinator_exit_fixture_begin(
-    void *context, micros_endpoint_t endpoint, struct pm_exit_begin_result *result
+    void *context, endpoint_t endpoint, struct pm_exit_begin_result *result
 );
 micros_runtime_result_t coordinator_exit_fixture_detach(
-    void *context, uint64_t transaction, micros_endpoint_t endpoint
+    void *context, uint64_t transaction, endpoint_t endpoint
 );
 micros_runtime_result_t coordinator_exit_fixture_release(void *context, uint64_t transaction);
 micros_runtime_result_t coordinator_exit_fixture_reply(
-    void *context, uint64_t token, const struct micros_ipc_message *message
+    void *context, uint64_t token, const struct ipc_message *message
 );
 micros_runtime_result_t coordinator_exit_fixture_vfs(
-    struct coordinator_spawn_fixture *fixture, struct micros_ipc_message *message
+    struct coordinator_spawn_fixture *fixture, struct ipc_message *message
 );
 micros_runtime_result_t coordinator_exit_fixture_vm(
-    struct coordinator_spawn_fixture *fixture, struct micros_ipc_message *message
+    struct coordinator_spawn_fixture *fixture, struct ipc_message *message
 );
 bool coordinator_spawn_fixture_initialize(struct coordinator_spawn_fixture *fixture);
 bool coordinator_spawn_fixture_initialize_parent(struct coordinator_spawn_fixture *fixture);
-struct micros_ipc_message coordinator_spawn_fixture_request(
+struct ipc_message coordinator_spawn_fixture_request(
     const struct coordinator_spawn_fixture *fixture
 );
-int32_t coordinator_spawn_fixture_result_code(const struct micros_ipc_message *message);
-uint64_t coordinator_spawn_fixture_result_pid(const struct micros_ipc_message *message);
+int32_t coordinator_spawn_fixture_result_code(const struct ipc_message *message);
+uint64_t coordinator_spawn_fixture_result_pid(const struct ipc_message *message);
 const struct pm_coordinator_backend *coordinator_spawn_fixture_backend(void);
 bool coordinator_spawn_fixture_resources_are_empty(const struct coordinator_spawn_fixture *fixture);
 

@@ -1,5 +1,5 @@
-#ifndef MICROS_USER_SHELL_INTERNAL_H
-#define MICROS_USER_SHELL_INTERNAL_H
+#ifndef USER_SHELL_INTERNAL_H
+#define USER_SHELL_INTERNAL_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -20,7 +20,7 @@ enum micros_shell_resolve_result {
 
 struct micros_shell_command {
     size_t argument_count;
-    char *arguments[MICROS_SPAWN_ARGUMENT_CAPACITY];
+    char *arguments[SPAWN_ARGUMENT_CAPACITY];
 };
 
 bool micros_shell_startup_valid(
@@ -35,7 +35,7 @@ enum micros_shell_parse_result micros_shell_parse_line(
 );
 enum micros_shell_resolve_result micros_shell_resolve_path(
     const char *command,
-    char path[MICROS_SPAWN_PATH_SIZE_MAX]
+    char path[SPAWN_PATH_SIZE_MAX]
 );
 int micros_shell_run(
     struct micros_application_client *client

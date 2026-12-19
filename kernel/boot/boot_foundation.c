@@ -127,7 +127,7 @@ void boot_initialize_objects(struct boot_context *boot)
         MICROS_PANIC(boot->hart_id, "trap-install");
     }
     device_runtime_reset();
-    micros_thread_control_runtime_reset();
+    thread_control_runtime_reset();
     boot->kernel_objects = kernel_object_runtime_registry();
     boot->boot_hart = kernel_object_runtime_boot_hart();
     if (boot->kernel_objects == NULL || boot->boot_hart == NULL) {
@@ -212,12 +212,12 @@ void boot_discover_memory(struct boot_context *boot, uintptr_t fdt_address)
 void boot_initialize_memory(struct boot_context *boot)
 {
     if (
-        micros_bootstrap_memory_initialize(&boot->memory_map)
+        bootstrap_memory_initialize(&boot->memory_map)
         != FRAME_ALLOCATOR_OK
     ) {
         MICROS_PANIC(boot->hart_id, "frame-allocator-init");
     }
-    boot->frame_allocator = micros_bootstrap_frame_allocator();
+    boot->frame_allocator = bootstrap_frame_allocator();
     if (boot->frame_allocator == NULL) {
         MICROS_PANIC(boot->hart_id, "frame-allocator-state");
     }

@@ -82,8 +82,8 @@ static bool constructs_valid_process_owners(void)
     static const struct micros_process_handle valid_processes[] = {
         {0, 1},
         {
-            MICROS_PROCESS_CAPACITY - 1,
-            MICROS_PROCESS_GENERATION_MAX,
+            PROCESS_CAPACITY - 1,
+            PROCESS_GENERATION_MAX,
         },
     };
     struct frame_owner owner;
@@ -176,8 +176,8 @@ static bool rejects_invalid_process_owners(void)
     };
     static const struct micros_process_handle invalid_processes[] = {
         {0, 0},
-        {MICROS_PROCESS_CAPACITY, 1},
-        {0, MICROS_PROCESS_GENERATION_MAX + UINT32_C(1)},
+        {PROCESS_CAPACITY, 1},
+        {0, PROCESS_GENERATION_MAX + UINT32_C(1)},
     };
     const struct micros_process_handle valid_process = {0, 1};
     struct frame_owner owner;
@@ -368,14 +368,14 @@ bool frame_ownership_test_rejects_invalid_raw_owner_records(
         {1, 0, FRAME_OWNER_KERNEL_RETAINED, 0},
         {0, 0, FRAME_OWNER_PROCESS_USER, 0},
         {
-            MICROS_PROCESS_GENERATION_MAX + UINT32_C(1),
+            PROCESS_GENERATION_MAX + UINT32_C(1),
             0,
             FRAME_OWNER_PROCESS_USER,
             0,
         },
         {
             1,
-            MICROS_PROCESS_CAPACITY,
+            PROCESS_CAPACITY,
             FRAME_OWNER_PROCESS_USER,
             0,
         },

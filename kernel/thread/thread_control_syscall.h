@@ -9,21 +9,21 @@
 #include "micros/endpoint.h"
 #include "micros/kernel_objects.h"
 
-void micros_thread_control_runtime_reset(void);
+void thread_control_runtime_reset(void);
 
-void micros_thread_control_check_futex_timeouts(
+void thread_control_check_futex_timeouts(
     struct micros_kernel_objects *objects,
     const struct micros_hart *current_hart,
     uint64_t now_ticks
 );
 
-bool micros_thread_control_cancel_futex_for_signal(
+bool thread_control_cancel_futex_for_signal(
     struct micros_kernel_objects *objects,
     struct micros_thread_handle thread,
     const struct micros_hart *current_hart
 );
 
-bool micros_thread_control_terminate_other_threads(
+bool thread_control_terminate_other_threads(
     struct micros_kernel_objects *objects,
     struct micros_endpoint_registry *registry,
     struct vm_handoff_state *vm,
@@ -32,18 +32,18 @@ bool micros_thread_control_terminate_other_threads(
     const struct micros_hart *current_hart
 );
 
-bool micros_thread_control_futex_has_active_waiters(void);
+bool thread_control_futex_has_active_waiters(void);
 
-bool micros_thread_control_try_bkl_free_ecall(
+bool thread_control_try_bkl_free_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame
 );
 
-enum micros_syscall_return micros_thread_control_handle_captured_user_ecall(
+enum micros_syscall_return thread_control_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
-    const struct micros_syscall_arguments *arguments
+    const struct syscall_arguments *arguments
 );
 
 #endif

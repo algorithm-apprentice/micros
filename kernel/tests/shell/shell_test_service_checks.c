@@ -2,7 +2,7 @@
 
 static const struct vfs_process_record *init_shell_vfs_process(
     const struct micros_vfs_state *state,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     size_t index;
@@ -26,7 +26,7 @@ static bool init_shell_command_is_init(
     static const uint8_t expected[] = {'i', 'n', 'i', 't'};
 
     return command->length == sizeof(expected)
-        && micros_elf_spawn_resource_bytes_equal(
+        && elf_spawn_resource_bytes_equal(
             command->bytes,
             expected,
             sizeof(expected)
@@ -35,7 +35,7 @@ static bool init_shell_command_is_init(
 
 static bool init_shell_only_init_pm(
     const struct pm_table *table,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     size_t index;
@@ -69,7 +69,7 @@ static bool init_shell_only_init_pm(
 
 static bool init_shell_only_init_vfs(
     const struct micros_vfs_state *state,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 )
 {
     const struct vfs_process_record *init =
@@ -191,8 +191,8 @@ static bool init_shell_terminal_empty(
 }
 
 bool init_shell_test_services_idle(
-    const struct micros_elf_spawn_service_resources *snapshot,
-    micros_endpoint_t endpoint
+    const struct elf_spawn_service_resources *snapshot,
+    endpoint_t endpoint
 )
 {
     size_t index;

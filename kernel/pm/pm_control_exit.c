@@ -17,7 +17,7 @@ static enum pm_control_error resolve_running_process(
     const struct micros_endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint_value,
-    const struct micros_endpoint_record **endpoint,
+    const struct endpoint_record **endpoint,
     const struct micros_process **process,
     const struct vm_kernel_mapping_record **record
 )
@@ -29,22 +29,22 @@ static enum pm_control_error resolve_running_process(
         || state->prepared.token != 0
         || state->exit.phase != PM_CONTROL_EXIT_NONE
         || state->exec.phase != PM_CONTROL_EXEC_NONE
-        || endpoint_value == MICROS_ENDPOINT_NONE
-        || endpoint_value == MICROS_ENDPOINT_ANY
+        || endpoint_value == ENDPOINT_NONE
+        || endpoint_value == ENDPOINT_ANY
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || vm->load.phase != VM_LOAD_PHASE_IDLE
     ) {
         return PM_CONTROL_ERROR_STATE;
     }
-    endpoint_error = micros_endpoint_resolve_active(registry, objects, endpoint_value, endpoint);
-    if (endpoint_error != MICROS_ENDPOINT_OK) {
-        return endpoint_error == MICROS_ENDPOINT_ERROR_INVARIANT
+    endpoint_error = endpoint_resolve_active(registry, objects, endpoint_value, endpoint);
+    if (endpoint_error != ENDPOINT_OK) {
+        return endpoint_error == ENDPOINT_ERROR_INVARIANT
             ? PM_CONTROL_ERROR_INVARIANT : PM_CONTROL_ERROR_STATE;
     }
     if (pm_control_process_handles_equal((*endpoint)->owner, state->process)) {
         return PM_CONTROL_ERROR_STATE;
     }
-    if (micros_process_resolve(objects, (*endpoint)->owner, process) != KERNEL_OBJECT_OK) {
+    if (process_resolve(objects, (*endpoint)->owner, process) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     if ((*process)->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
@@ -89,7 +89,7 @@ static bool blocked_exit_thread_is_valid(
         || !thread->context_attached
         || !thread->scheduler_assigned
         || !thread->scheduler_preemptible
-        || thread->scheduler_priority >= MICROS_SCHEDULER_PRIORITY_COUNT
+        || thread->scheduler_priority >= SCHEDULER_PRIORITY_COUNT
         || thread->scheduler_hart.slot >= HART_CAPACITY
         || objects->harts[thread->scheduler_hart.slot].slot_state
             != KERNEL_OBJECT_SLOT_LIVE
@@ -98,7 +98,7 @@ static bool blocked_exit_thread_is_valid(
         || thread->quantum_counter_ticks == 0
         || thread->ready_linked
         || !pm_control_thread_handle_is_zero(thread->ready_next)
-        || thread->ipc_queue_kind != MICROS_IPC_QUEUE_NONE
+        || thread->ipc_queue_kind != IPC_QUEUE_NONE
         || !pm_control_thread_handle_is_zero(thread->ipc_next)
         || !pm_control_bytes_are_zero(
             &thread->ipc_outbound_message, sizeof(thread->ipc_outbound_message)
@@ -109,20 +109,20 @@ static bool blocked_exit_thread_is_valid(
         || !pm_control_bytes_are_zero(
             &thread->ipc_inbound_message, sizeof(thread->ipc_inbound_message)
         )
-        || thread->ipc_staged_result != MICROS_IPC_OK
+        || thread->ipc_staged_result != IPC_OK
     ) {
         return false;
     }
     flags = thread->runtime_flags
-        & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_SIGNAL_STOP);
-    if (flags == (MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_INACTIVE)) {
+        & ~(THREAD_RTS_NO_QUANTUM | THREAD_RTS_SIGNAL_STOP);
+    if (flags == (THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE)) {
         return thread->ipc_receive_buffer == 0
             && thread->ipc_reply_token == 0
             && thread->ipc_reply_callee == 0
             && vm->faults[process_slot].state == VM_FAULT_STATE_PM_CLAIMED
             && vm->faults[process_slot].endpoint == endpoint_value;
     }
-    return flags == MICROS_THREAD_RTS_IPC_REPLY
+    return flags == THREAD_RTS_IPC_REPLY
         && thread->ipc_receive_buffer != 0
         && thread->ipc_receive_buffer % 8 == 0
         && thread->ipc_reply_token != 0
@@ -141,7 +141,7 @@ static enum pm_control_error running_application_resolve(
     uint64_t *mapping_generation
 )
 {
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct micros_process *process;
     const struct vm_kernel_mapping_record *record;
     const struct micros_thread *thread;
@@ -157,7 +157,7 @@ static enum pm_control_error running_application_resolve(
     *thread_handle = process->sole_thread;
     if (scheduler_core_preflight_thread(objects, *thread_handle, &thread) != KERNEL_OBJECT_OK
         || !pm_control_process_handles_equal(thread->owner, endpoint->owner)
-        || !micros_endpoint_thread_ipc_state_is_valid(registry, objects, *thread_handle)) {
+        || !endpoint_thread_ipc_state_is_valid(registry, objects, *thread_handle)) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
     if (!blocked_exit_thread_is_valid(state, objects, vm, endpoint->owner.slot, endpoint_value, thread)) {
@@ -205,7 +205,7 @@ enum pm_control_error pm_control_exit_begin_preflight(
         pm_control_validate_selected_objects(state, objects)
             != PM_CONTROL_OK
         || endpoint_preflight_registry(registry)
-            != MICROS_ENDPOINT_OK
+            != ENDPOINT_OK
         || vm_handoff_validate_selected(vm)
             != VM_HANDOFF_OK
         || !pm_control_application_profile_is_exact(registry)
@@ -225,11 +225,11 @@ enum pm_control_error pm_control_exit_begin_preflight(
     if (error != PM_CONTROL_OK) {
         return error;
     }
-    endpoint_error = micros_endpoint_preflight_source_only_for_teardown(
+    endpoint_error = endpoint_preflight_source_only_for_teardown(
         registry, objects, endpoint
     );
-    if (endpoint_error != MICROS_ENDPOINT_OK) {
-        return endpoint_error == MICROS_ENDPOINT_ERROR_INVARIANT
+    if (endpoint_error != ENDPOINT_OK) {
+        return endpoint_error == ENDPOINT_ERROR_INVARIANT
             ? PM_CONTROL_ERROR_INVARIANT : PM_CONTROL_ERROR_STATE;
     }
     candidate.endpoint = endpoint;
@@ -251,13 +251,13 @@ void pm_control_exit_begin_commit_prevalidated(
     struct micros_thread *thread =
         &objects->threads[plan->thread.slot];
 
-    micros_endpoint_commit_source_only_prevalidated(
+    endpoint_commit_source_only_prevalidated(
         registry,
         plan->endpoint
     );
     thread->runtime_flags =
-        (thread->runtime_flags & ~(MICROS_THREAD_RTS_NO_QUANTUM | MICROS_THREAD_RTS_PAGEFAULT | MICROS_THREAD_RTS_SIGNAL_STOP))
-        | MICROS_THREAD_RTS_INACTIVE;
+        (thread->runtime_flags & ~(THREAD_RTS_NO_QUANTUM | THREAD_RTS_PAGEFAULT | THREAD_RTS_SIGNAL_STOP))
+        | THREAD_RTS_INACTIVE;
     thread->signal_frame_pending = false;
     thread->syscall_trace_flags = 0;
     pm_control_clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
@@ -282,14 +282,14 @@ static enum pm_control_error validate_stopped_exit(
     uint32_t endpoint_value
 )
 {
-    const struct micros_endpoint_record *endpoint;
+    const struct endpoint_record *endpoint;
     const struct vm_kernel_mapping_record *record;
 
     if (
         pm_control_validate_selected_objects(state, objects)
             != PM_CONTROL_OK
         || endpoint_preflight_registry(registry)
-            != MICROS_ENDPOINT_OK
+            != ENDPOINT_OK
         || vm_handoff_validate_selected(vm)
             != VM_HANDOFF_OK
     ) {
@@ -304,18 +304,18 @@ static enum pm_control_error validate_stopped_exit(
         return PM_CONTROL_ERROR_STATE;
     }
     if (
-        micros_endpoint_resolve_internal(
+        endpoint_resolve_internal(
             registry,
             objects,
             endpoint_value,
             &endpoint
-        ) != MICROS_ENDPOINT_OK
-        || endpoint->state != MICROS_ENDPOINT_STATE_SOURCE_ONLY
+        ) != ENDPOINT_OK
+        || endpoint->state != ENDPOINT_STATE_SOURCE_ONLY
         || !pm_control_process_handles_equal(
             endpoint->owner,
             state->exit.process
         )
-        || !micros_endpoint_thread_ipc_state_is_valid(registry, objects, state->exit.thread)
+        || !endpoint_thread_ipc_state_is_valid(registry, objects, state->exit.thread)
         || !vm_handoff_selected_record_is_valid(vm, state->exit.process.slot)
     ) {
         return PM_CONTROL_ERROR_INVARIANT;
@@ -375,7 +375,7 @@ enum pm_control_error pm_control_exit_detach_preflight(
     if (exit_error != PM_CONTROL_OK) {
         return exit_error;
     }
-    generation_error = micros_thread_next_generation(
+    generation_error = thread_next_generation(
         state->exit.thread.generation,
         &unused_generation
     );
@@ -486,7 +486,7 @@ pm_control_release_exited_preflight(
         return PM_CONTROL_ERROR_STATE;
     }
     if (
-        micros_process_resolve(
+        process_resolve(
             objects,
             state->exit.process,
             &process
@@ -494,7 +494,7 @@ pm_control_release_exited_preflight(
         || process->live_thread_count != 0
         || process->address_space_root != 0
         || process->primary_endpoint
-            != MICROS_PROCESS_ENDPOINT_NONE
+            != PROCESS_ENDPOINT_NONE
         || process->privilege_profile != 0
         || !process->endpoint_lifecycle_consumed
         || !pm_control_bytes_are_zero(
@@ -508,7 +508,7 @@ pm_control_release_exited_preflight(
         > (objects->live_process_count - 1) * objects->max_threads_per_process) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
-    generation_error = micros_process_next_generation(
+    generation_error = process_next_generation(
         state->exit.process.slot,
         state->exit.process.generation,
         &unused_generation
@@ -544,7 +544,7 @@ void pm_control_release_exited_commit_prevalidated(
     process->live_thread_count = 0;
     process->sole_thread = (struct micros_thread_handle){0, 0};
     process->address_space_root = 0;
-    process->primary_endpoint = MICROS_PROCESS_ENDPOINT_NONE;
+    process->primary_endpoint = PROCESS_ENDPOINT_NONE;
     process->privilege_profile = 0;
     process->endpoint_lifecycle_consumed = false;
     process->exited_thread_cpu_ticks = 0;

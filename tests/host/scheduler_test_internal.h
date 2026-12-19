@@ -71,7 +71,7 @@ bool scheduler_host_test_accounting_owners_are_separate(void);
 bool scheduler_host_test_trap_accounting_uses_minimal_route(void);
 bool scheduler_host_test_corrupt_queue_state_is_rejected(void);
 
-bool micros_scheduler_model_test_run(void);
-bool micros_ipc_current_guard_test_run(void);
+bool scheduler_model_test_run(void);
+bool ipc_current_guard_test_run(void);
 
 #endif

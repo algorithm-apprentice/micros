@@ -51,10 +51,10 @@ static bool test_sandbox_parsers(void)
 
 static uint64_t g_vm_next_pa = UINT64_C(0x90000000);
 
-static bool vm_mock_resolve(void *ctx, micros_endpoint_t ep, uint16_t *slot_out)
+static bool vm_mock_resolve(void *ctx, endpoint_t ep, uint16_t *slot_out)
 {
     (void)ctx;
-    *slot_out = (uint16_t)(ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U));
+    *slot_out = (uint16_t)(ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U));
     return true;
 }
 
@@ -72,24 +72,24 @@ static void vm_mock_free(void *ctx, uint64_t pa)
     (void)pa;
 }
 
-static enum micros_syscall_abi_result vm_mock_ok_tbl(void *c, micros_endpoint_t e, uint32_t m, uint64_t p)
+static enum syscall_abi_result vm_mock_ok_tbl(void *c, endpoint_t e, uint32_t m, uint64_t p)
 {
-    (void)c; (void)e; (void)m; (void)p; return MICROS_SYSCALL_ABI_OK;
+    (void)c; (void)e; (void)m; (void)p; return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result vm_mock_ok_map(void *c, micros_endpoint_t e, uint64_t v, uint64_t p, uint32_t pr, uint32_t fl)
+static enum syscall_abi_result vm_mock_ok_map(void *c, endpoint_t e, uint64_t v, uint64_t p, uint32_t pr, uint32_t fl)
 {
-    (void)c; (void)e; (void)v; (void)p; (void)pr; (void)fl; return MICROS_SYSCALL_ABI_OK;
+    (void)c; (void)e; (void)v; (void)p; (void)pr; (void)fl; return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result vm_mock_ok_prot(void *c, micros_endpoint_t e, uint64_t v, uint64_t p, uint32_t pr)
+static enum syscall_abi_result vm_mock_ok_prot(void *c, endpoint_t e, uint64_t v, uint64_t p, uint32_t pr)
 {
-    (void)c; (void)e; (void)v; (void)p; (void)pr; return MICROS_SYSCALL_ABI_OK;
+    (void)c; (void)e; (void)v; (void)p; (void)pr; return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result vm_mock_ok_unmap(void *c, micros_endpoint_t e, uint64_t v, uint64_t p, uint32_t fl)
+static enum syscall_abi_result vm_mock_ok_unmap(void *c, endpoint_t e, uint64_t v, uint64_t p, uint32_t fl)
 {
-    (void)c; (void)e; (void)v; (void)p; (void)fl; return MICROS_SYSCALL_ABI_OK;
+    (void)c; (void)e; (void)v; (void)p; (void)fl; return SYSCALL_ABI_OK;
 }
 
 static bool test_vm_prot_exec_pledge(void)
@@ -105,8 +105,8 @@ static bool test_vm_prot_exec_pledge(void)
         .protect_page = vm_mock_ok_prot,
         .unmap_page = vm_mock_ok_unmap,
     };
-    micros_endpoint_t ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 5U);
-    struct micros_ipc_message req, rep;
+    endpoint_t ep = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 5U);
+    struct ipc_message req, rep;
     struct vm_user_reply reply;
     uint64_t addr = 0U;
 
@@ -202,22 +202,22 @@ static bool init_vfs_sb(struct vfs_sb_harness *h)
 
 static bool add_grant(
     struct vfs_sb_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const void *buf,
     size_t len,
     uint32_t perm,
-    micros_grant_t *out
+    grant_t *out
 )
 {
     *out = vfs_test_fixture_add_application_grant(
         &h->vfs.fixture, ep, perm, (const uint8_t *)buf, len
     );
-    return *out != MICROS_GRANT_NONE;
+    return *out != GRANT_NONE;
 }
 
 static bool dispatch_path(
     struct vfs_sb_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     uint32_t type,
     const char *path,
     uint32_t open_flags,
@@ -226,10 +226,10 @@ static bool dispatch_path(
 )
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, type);
-    micros_grant_t g = MICROS_GRANT_NONE;
+    grant_t g = GRANT_NONE;
     size_t plen = strlen(path) + 1U;
 
-    CHECK(add_grant(h, ep, path, plen, MICROS_GRANT_PERMISSION_READ, &g));
+    CHECK(add_grant(h, ep, path, plen, GRANT_PERMISSION_READ, &g));
     req.source = ep;
     req.grant = g;
     req.path_length = (uint32_t)plen;
@@ -242,7 +242,7 @@ static bool dispatch_path(
 
 static bool dispatch_unveil(
     struct vfs_sb_harness *h,
-    micros_endpoint_t ep,
+    endpoint_t ep,
     const char *path,
     uint32_t perms,
     uint32_t flags,
@@ -250,19 +250,19 @@ static bool dispatch_unveil(
 )
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_UNVEIL);
-    micros_grant_t g = MICROS_GRANT_NONE;
+    grant_t g = GRANT_NONE;
 
     req.source = ep;
     req.mode = perms;
     req.command = flags;
     if (path != NULL) {
         size_t plen = strlen(path) + 1U;
-        CHECK(add_grant(h, ep, path, plen, MICROS_GRANT_PERMISSION_READ, &g));
+        CHECK(add_grant(h, ep, path, plen, GRANT_PERMISSION_READ, &g));
         req.grant = g;
         req.path_length = (uint32_t)plen;
     }
     CHECK(vfs_handle_request(&h->vfs.state, &req, &h->io, act) == VFS_CORE_OK);
-    if (g != MICROS_GRANT_NONE) {
+    if (g != GRANT_NONE) {
         CHECK(vfs_test_fixture_revoke_application_grant(&h->vfs.fixture, g));
     }
     return true;
@@ -270,7 +270,7 @@ static bool dispatch_unveil(
 
 static bool sync_vfs_sandbox(
     struct vfs_sb_harness *h,
-    micros_endpoint_t target,
+    endpoint_t target,
     uint32_t flags,
     uint32_t promises,
     uint32_t exec_promises
@@ -292,7 +292,7 @@ static bool sync_vfs_sandbox(
     return true;
 }
 
-static bool close_fd(struct vfs_sb_harness *h, micros_endpoint_t ep, uint32_t fd)
+static bool close_fd(struct vfs_sb_harness *h, endpoint_t ep, uint32_t fd)
 {
     struct vfs_request req = vfs_core_test_request(&h->vfs, VFS_MESSAGE_CLOSE);
     struct vfs_result_action act = {0};
@@ -308,7 +308,7 @@ static bool test_vfs_unveil_and_pledge(void)
 {
     static struct vfs_sb_harness h;
     struct vfs_result_action act;
-    micros_endpoint_t ep;
+    endpoint_t ep;
     size_t pslot = 0U;
 
     CHECK(init_vfs_sb(&h));
@@ -338,12 +338,12 @@ static bool test_vfs_unveil_and_pledge(void)
         const char *l = "/tmp/esc";
         size_t tlen = strlen(t) + 1U;
         size_t llen = strlen(l) + 1U;
-        micros_grant_t g = MICROS_GRANT_NONE;
+        grant_t g = GRANT_NONE;
         struct vfs_request req = vfs_core_test_request(&h.vfs, VFS_MESSAGE_SYMLINK);
 
         memcpy(pair, t, tlen);
         memcpy(pair + tlen, l, llen);
-        CHECK(add_grant(&h, ep, pair, tlen + llen, MICROS_GRANT_PERMISSION_READ, &g));
+        CHECK(add_grant(&h, ep, pair, tlen + llen, GRANT_PERMISSION_READ, &g));
         req.source = ep;
         req.grant = g;
         req.path_length = (uint32_t)tlen;
@@ -412,14 +412,14 @@ static bool test_vfs_unveil_and_pledge(void)
     {
         /* statvfs on non-unveiled /proc/version must also fail with NOT_FOUND! */
         uint8_t svbuf[128] = {0};
-        micros_grant_t sg = MICROS_GRANT_NONE;
+        grant_t sg = GRANT_NONE;
         struct vfs_request svreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_STATVFS);
         const char *vp = "/proc/version";
         size_t vlen = strlen(vp) + 1U;
 
         memcpy(svbuf, vp, vlen);
         CHECK(add_grant(&h, ep, svbuf, sizeof(struct vfs_statvfs),
-                        MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, &sg));
+                        GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE, &sg));
         svreq.source = ep;
         svreq.grant = sg;
         svreq.path_length = (uint32_t)vlen;
@@ -435,11 +435,11 @@ static bool test_vfs_unveil_and_pledge(void)
     {
         uint32_t fd = act.descriptor;
         char sbuf[512];
-        micros_grant_t rg = MICROS_GRANT_NONE;
+        grant_t rg = GRANT_NONE;
         struct vfs_request rreq = vfs_core_test_request(&h.vfs, VFS_MESSAGE_READ);
 
         memset(sbuf, 0, sizeof(sbuf));
-        CHECK(add_grant(&h, ep, sbuf, sizeof(sbuf) - 1U, MICROS_GRANT_PERMISSION_WRITE, &rg));
+        CHECK(add_grant(&h, ep, sbuf, sizeof(sbuf) - 1U, GRANT_PERMISSION_WRITE, &rg));
         rreq.source = ep;
         rreq.descriptor = fd;
         rreq.grant = rg;
@@ -554,7 +554,7 @@ static bool test_vfs_unveil_and_pledge(void)
     {
         static struct vfs_sb_harness h2;
         CHECK(init_vfs_sb(&h2));
-        micros_endpoint_t ep2 = h2.vfs.application_endpoint;
+        endpoint_t ep2 = h2.vfs.application_endpoint;
 
         CHECK(dispatch_path(&h2, ep2, VFS_MESSAGE_MKDIR, "/tmp", 0U, 0755U, &act)
               && (act.result == VFS_RESULT_OK || act.result == VFS_RESULT_EXISTS));
@@ -582,10 +582,10 @@ static bool test_vfs_unveil_and_pledge(void)
         ));
         {
             uint8_t zero_b[2] = {'0', '\n'};
-            micros_grant_t wg = MICROS_GRANT_NONE;
+            grant_t wg = GRANT_NONE;
             struct vfs_request wreq = vfs_core_test_request(&h2.vfs, VFS_MESSAGE_WRITE);
 
-            CHECK(add_grant(&h2, ep2, zero_b, sizeof(zero_b), MICROS_GRANT_PERMISSION_READ, &wg));
+            CHECK(add_grant(&h2, ep2, zero_b, sizeof(zero_b), GRANT_PERMISSION_READ, &wg));
             wreq.source = ep2;
             wreq.descriptor = aslr_fd;
             wreq.grant = wg;
@@ -604,12 +604,12 @@ static bool test_vfs_unveil_and_pledge(void)
             const char *l = "/tmp/ln_sec";
             size_t tlen = strlen(t) + 1U;
             size_t llen = strlen(l) + 1U;
-            micros_grant_t g = MICROS_GRANT_NONE;
+            grant_t g = GRANT_NONE;
             struct vfs_request req = vfs_core_test_request(&h2.vfs, VFS_MESSAGE_SYMLINK);
 
             memcpy(pair, t, tlen);
             memcpy(pair + tlen, l, llen);
-            CHECK(add_grant(&h2, ep2, pair, tlen + llen, MICROS_GRANT_PERMISSION_READ, &g));
+            CHECK(add_grant(&h2, ep2, pair, tlen + llen, GRANT_PERMISSION_READ, &g));
             req.source = ep2;
             req.grant = g;
             req.path_length = (uint32_t)tlen;
@@ -647,13 +647,13 @@ static bool test_pm_sandbox_policy(void)
     static struct pm_table table;
     static struct micros_pm_coordinator coord;
     struct pm_coordinator_bindings bindings = {
-        .self = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 1U),
-        .vm = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 2U),
-        .vfs = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 3U),
+        .self = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 1U),
+        .vm = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 2U),
+        .vfs = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 3U),
     };
-    micros_endpoint_t init_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 7U);
-    micros_endpoint_t proc_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 8U);
-    struct micros_ipc_message msg = {0};
+    endpoint_t init_ep = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 7U);
+    endpoint_t proc_ep = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 8U);
+    struct ipc_message msg = {0};
     struct pm_coordinator_response resp = {0};
     struct pm_process_handle init_h = {0}, child_h = {0};
     struct pm_command_name cmd_init = {.length = 4U, .bytes = "init"};
@@ -791,7 +791,7 @@ static bool test_pm_sandbox_policy(void)
 
     /* Fork inherits sandbox state verbatim */
     struct pm_process_handle grand_h = {0};
-    micros_endpoint_t grand_ep = (micros_endpoint_t)((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) | 9U);
+    endpoint_t grand_ep = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 9U);
     CHECK(pm_fork_complete(&table, child_h, &cmd_app, 3U, grand_ep, 300U, 3U, &grand_h) == PM_MODEL_OK);
     CHECK(table.sandbox[grand_h.slot].flags == table.sandbox[cslot].flags
           && table.sandbox[grand_h.slot].promises == table.sandbox[cslot].promises

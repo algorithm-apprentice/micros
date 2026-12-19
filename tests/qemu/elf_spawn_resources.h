@@ -22,23 +22,23 @@ enum {
      * Bootstrap services (such as VM with the 128 MiB pool store) may span
      * more than one 2 MiB Sv39 L0 image region (> 4 page tables per service).
      */
-    MICROS_ELF_SPAWN_EXTRA_SERVICE_TABLES = 8,
-    MICROS_ELF_SPAWN_TABLE_CAPACITY =
+    ELF_SPAWN_EXTRA_SERVICE_TABLES = 8,
+    ELF_SPAWN_TABLE_CAPACITY =
 #ifdef MICROS_BUILD_SHELL_TEST
         (MICROS_INIT_SHELL_SERVICE_COUNT + 1) * VM_LOAD_PAGE_TABLE_FRAME_COUNT
-            + MICROS_ELF_SPAWN_EXTRA_SERVICE_TABLES,
+            + ELF_SPAWN_EXTRA_SERVICE_TABLES,
 #else
         (MICROS_ELF_SPAWN_SERVICE_COUNT + 1) * VM_LOAD_PAGE_TABLE_FRAME_COUNT
-            + MICROS_ELF_SPAWN_EXTRA_SERVICE_TABLES,
+            + ELF_SPAWN_EXTRA_SERVICE_TABLES,
 #endif
 };
 
-struct micros_elf_spawn_page_table {
+struct elf_spawn_page_table {
     uint64_t physical_address;
     uint64_t entries[FRAME_SIZE / sizeof(uint64_t)];
 };
 
-struct micros_elf_spawn_kernel_resources {
+struct elf_spawn_kernel_resources {
     struct micros_kernel_objects objects;
     struct micros_endpoint_registry endpoints;
     struct micros_grant_registry grants;
@@ -48,10 +48,10 @@ struct micros_elf_spawn_kernel_resources {
     struct pm_control_state pm;
     uint32_t table_count;
     uint32_t reserved;
-    struct micros_elf_spawn_page_table tables[MICROS_ELF_SPAWN_TABLE_CAPACITY];
+    struct elf_spawn_page_table tables[ELF_SPAWN_TABLE_CAPACITY];
 };
 
-struct micros_elf_spawn_service_resources {
+struct elf_spawn_service_resources {
     struct pm_table pm;
     struct micros_pm_coordinator coordinator;
     struct micros_vm_state vm;
@@ -63,26 +63,26 @@ struct micros_elf_spawn_service_resources {
 };
 
 struct micros_elf_spawn_resources {
-    struct micros_elf_spawn_kernel_resources kernel;
-    struct micros_elf_spawn_service_resources services;
+    struct elf_spawn_kernel_resources kernel;
+    struct elf_spawn_service_resources services;
 };
 
-bool micros_elf_spawn_resource_bytes_equal(
+bool elf_spawn_resource_bytes_equal(
     const void *left, const void *right, size_t size
 );
-void micros_elf_spawn_resource_copy(void *destination, const void *source, size_t size);
-bool micros_elf_spawn_same_kernel_resources(
-    const struct micros_elf_spawn_kernel_resources *baseline,
-    const struct micros_elf_spawn_kernel_resources *current
+void elf_spawn_resource_copy(void *destination, const void *source, size_t size);
+bool elf_spawn_same_kernel_resources(
+    const struct elf_spawn_kernel_resources *baseline,
+    const struct elf_spawn_kernel_resources *current
 );
-bool micros_elf_spawn_same_service_resources(
-    const struct micros_elf_spawn_service_resources *baseline,
-    const struct micros_elf_spawn_service_resources *current
+bool elf_spawn_same_service_resources(
+    const struct elf_spawn_service_resources *baseline,
+    const struct elf_spawn_service_resources *current
 );
 #ifdef MICROS_BUILD_SHELL_TEST
 bool micros_shell_same_service_resources(
-    const struct micros_elf_spawn_service_resources *baseline,
-    const struct micros_elf_spawn_service_resources *current
+    const struct elf_spawn_service_resources *baseline,
+    const struct elf_spawn_service_resources *current
 );
 #endif
 

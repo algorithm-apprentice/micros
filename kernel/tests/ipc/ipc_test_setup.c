@@ -61,16 +61,16 @@ static bool initialize_trusted_ipc_authority_and_runtime(
         || state->baseline_threads != 0
         || state->baseline_harts != 1
         || !ipc_test_thread_handle_is_zero(state->boot_hart->current_thread)
-        || micros_ipc_runtime_registry() != NULL
-        || micros_ipc_runtime_initialize(
+        || ipc_runtime_registry() != NULL
+        || ipc_runtime_initialize(
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
         || (
             fixture->registry =
-                micros_ipc_runtime_authoritative_registry()
+                ipc_runtime_authoritative_registry()
         ) == NULL
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
     ) {
         return false;
     }
@@ -89,32 +89,32 @@ static bool prepare_trusted_ipc_processes(
     };
     for (state->index = 0; state->index < IPC_TEST_PROCESS_COUNT; ++state->index) {
         if (
-            micros_process_create(state->objects, &state->processes[state->index])
+            process_create(state->objects, &state->processes[state->index])
                 != KERNEL_OBJECT_OK
-            || micros_user_address_space_create(state->processes[state->index])
-                != MICROS_USER_ADDRESS_SPACE_OK
-            || micros_endpoint_reserve(
+            || user_address_space_create(state->processes[state->index])
+                != USER_ADDRESS_SPACE_OK
+            || endpoint_reserve(
                 fixture->registry,
                 state->objects,
                 state->processes[state->index],
                 &state->endpoints[state->index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_thread_create(
+            ) != ENDPOINT_OK
+            || thread_create(
                 state->objects,
                 state->processes[state->index],
                 &state->threads[state->index]
             ) != KERNEL_OBJECT_OK
-            || micros_endpoint_install_profile(
+            || endpoint_install_profile(
                 fixture->registry,
                 state->objects,
                 state->processes[state->index],
                 profile_ids[state->index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_activate(
+            ) != ENDPOINT_OK
+            || endpoint_activate(
                 fixture->registry,
                 state->objects,
                 state->endpoints[state->index]
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
         ) {
             return false;
         }
@@ -134,26 +134,26 @@ static bool prepare_trusted_ipc_execution(
             (uintptr_t)&fixture->ipc_test_stacks[state->index][0];
         uintptr_t stack_top =
             (uintptr_t)&fixture->ipc_test_stacks[state->index][
-                MICROS_THREAD_KERNEL_STACK_SIZE
+                THREAD_KERNEL_STACK_SIZE
             ];
 
         if (
-            micros_thread_attach_execution_context(
+            thread_attach_execution_context(
                 state->objects,
                 state->threads[state->index],
                 stack_bottom,
                 stack_top,
                 &context
             ) != KERNEL_OBJECT_OK
-            || micros_thread_scheduler_admit(
+            || thread_scheduler_admit(
                 state->objects,
                 state->hart,
                 state->threads[state->index],
-                MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+                SCHEDULER_PRIORITY_DEFAULT_USER,
                 100,
                 true
             ) != KERNEL_OBJECT_OK
-            || micros_thread_scheduler_hold(
+            || thread_scheduler_hold(
                 state->objects,
                 state->threads[state->index]
             ) != KERNEL_OBJECT_OK
@@ -162,8 +162,8 @@ static bool prepare_trusted_ipc_execution(
         }
     }
     if (
-        micros_endpoint_registry_validate_objects(fixture->registry, state->objects)
-            != MICROS_ENDPOINT_OK
+        endpoint_registry_validate_objects(fixture->registry, state->objects)
+            != ENDPOINT_OK
         || !ipc_test_ready_queue_matches(state->objects, state->hart, NULL, 0)
         || !ipc_test_snapshot_execution_state(fixture, state->objects, state->processes, state->threads)
     ) {

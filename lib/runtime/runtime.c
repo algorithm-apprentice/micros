@@ -27,8 +27,8 @@ static micros_runtime_result_t runtime_syscall(
 }
 
 micros_runtime_result_t micros_runtime_send(
-    micros_endpoint_t destination,
-    const struct micros_ipc_message *message
+    endpoint_t destination,
+    const struct ipc_message *message
 )
 {
     return runtime_syscall(
@@ -39,13 +39,13 @@ micros_runtime_result_t micros_runtime_send(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_SEND
+        SYSCALL_ABI_SEND
     );
 }
 
 micros_runtime_result_t micros_runtime_receive(
-    micros_endpoint_t source,
-    struct micros_ipc_message *message
+    endpoint_t source,
+    struct ipc_message *message
 )
 {
     return runtime_syscall(
@@ -56,13 +56,13 @@ micros_runtime_result_t micros_runtime_receive(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_RECEIVE
+        SYSCALL_ABI_RECEIVE
     );
 }
 
 micros_runtime_result_t micros_runtime_call(
-    micros_endpoint_t destination,
-    struct micros_ipc_message *message
+    endpoint_t destination,
+    struct ipc_message *message
 )
 {
     return runtime_syscall(
@@ -73,13 +73,13 @@ micros_runtime_result_t micros_runtime_call(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_CALL
+        SYSCALL_ABI_CALL
     );
 }
 
 micros_runtime_result_t micros_runtime_reply(
     uint64_t reply_token,
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 )
 {
     return runtime_syscall(
@@ -90,15 +90,15 @@ micros_runtime_result_t micros_runtime_reply(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_REPLY
+        SYSCALL_ABI_REPLY
     );
 }
 
 micros_runtime_result_t micros_runtime_reply_receive(
     uint64_t reply_token,
-    const struct micros_ipc_message *reply_message,
-    micros_endpoint_t source,
-    struct micros_ipc_message *receive_message
+    const struct ipc_message *reply_message,
+    endpoint_t source,
+    struct ipc_message *receive_message
 )
 {
     return runtime_syscall(
@@ -109,12 +109,12 @@ micros_runtime_result_t micros_runtime_reply_receive(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_REPLY_RECEIVE
+        SYSCALL_ABI_REPLY_RECEIVE
     );
 }
 
 micros_runtime_result_t micros_runtime_notify(
-    micros_endpoint_t destination,
+    endpoint_t destination,
     uint64_t event_mask
 )
 {
@@ -126,22 +126,22 @@ micros_runtime_result_t micros_runtime_notify(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_NOTIFY
+        SYSCALL_ABI_NOTIFY
     );
 }
 
 micros_runtime_result_t micros_runtime_grant_create(
-    micros_endpoint_t grantee,
+    endpoint_t grantee,
     uintptr_t base,
     size_t length,
     uint32_t permissions,
-    micros_grant_t *grant_out
+    grant_t *grant_out
 )
 {
     micros_runtime_result_t result;
 
     if (grant_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     result = runtime_syscall(
         (uint64_t)grantee,
@@ -151,17 +151,17 @@ micros_runtime_result_t micros_runtime_grant_create(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_GRANT_CREATE
+        SYSCALL_ABI_GRANT_CREATE
     );
     if (result < 0) {
         return result;
     }
-    *grant_out = (micros_grant_t)(uint64_t)result;
-    return MICROS_SYSCALL_ABI_OK;
+    *grant_out = (grant_t)(uint64_t)result;
+    return SYSCALL_ABI_OK;
 }
 
 micros_runtime_result_t micros_runtime_grant_revoke(
-    micros_grant_t grant
+    grant_t grant
 )
 {
     return runtime_syscall(
@@ -172,13 +172,13 @@ micros_runtime_result_t micros_runtime_grant_revoke(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_GRANT_REVOKE
+        SYSCALL_ABI_GRANT_REVOKE
     );
 }
 
 micros_runtime_result_t micros_runtime_grant_copy_from(
-    micros_endpoint_t grantor,
-    micros_grant_t grant,
+    endpoint_t grantor,
+    grant_t grant,
     size_t grant_offset,
     uintptr_t local_address,
     size_t length
@@ -192,13 +192,13 @@ micros_runtime_result_t micros_runtime_grant_copy_from(
         (uint64_t)length,
         0,
         0,
-        MICROS_SYSCALL_ABI_GRANT_COPY_FROM
+        SYSCALL_ABI_GRANT_COPY_FROM
     );
 }
 
 micros_runtime_result_t micros_runtime_grant_copy_to(
-    micros_endpoint_t grantor,
-    micros_grant_t grant,
+    endpoint_t grantor,
+    grant_t grant,
     size_t grant_offset,
     uintptr_t local_address,
     size_t length
@@ -212,13 +212,13 @@ micros_runtime_result_t micros_runtime_grant_copy_to(
         (uint64_t)length,
         0,
         0,
-        MICROS_SYSCALL_ABI_GRANT_COPY_TO
+        SYSCALL_ABI_GRANT_COPY_TO
     );
 }
 
 micros_runtime_result_t micros_runtime_grant_validate(
-    micros_endpoint_t grantor,
-    micros_grant_t grant,
+    endpoint_t grantor,
+    grant_t grant,
     size_t grant_offset,
     size_t length,
     uint32_t required_permission
@@ -232,7 +232,7 @@ micros_runtime_result_t micros_runtime_grant_validate(
         (uint64_t)required_permission,
         0,
         0,
-        MICROS_SYSCALL_ABI_GRANT_VALIDATE
+        SYSCALL_ABI_GRANT_VALIDATE
     );
 }
 
@@ -244,7 +244,7 @@ micros_runtime_result_t micros_runtime_irq_register(
 )
 {
     if (hook_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
         IRQ_CONTROL_REGISTER,
@@ -254,7 +254,7 @@ micros_runtime_result_t micros_runtime_irq_register(
         (uint64_t)(uintptr_t)hook_out,
         0,
         0,
-        MICROS_SYSCALL_ABI_IRQ_CONTROL
+        SYSCALL_ABI_IRQ_CONTROL
     );
 }
 
@@ -268,7 +268,7 @@ micros_runtime_result_t micros_runtime_irq_unregister(irq_hook_t hook)
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_IRQ_CONTROL
+        SYSCALL_ABI_IRQ_CONTROL
     );
 }
 
@@ -282,7 +282,7 @@ micros_runtime_result_t micros_runtime_irq_reenable(irq_hook_t hook)
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_IRQ_CONTROL
+        SYSCALL_ABI_IRQ_CONTROL
     );
 }
 
@@ -296,12 +296,12 @@ micros_runtime_result_t micros_runtime_irq_mask(irq_hook_t hook)
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_IRQ_CONTROL
+        SYSCALL_ABI_IRQ_CONTROL
     );
 }
 
 micros_runtime_result_t micros_runtime_irq_set_policy(
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     uint32_t allowed_irq_mask
 )
 {
@@ -313,7 +313,7 @@ micros_runtime_result_t micros_runtime_irq_set_policy(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_IRQ_CONTROL
+        SYSCALL_ABI_IRQ_CONTROL
     );
 }
 
@@ -323,7 +323,7 @@ micros_runtime_result_t micros_runtime_irq_query(
 )
 {
     if (info_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
         IRQ_CONTROL_QUERY,
@@ -333,7 +333,7 @@ micros_runtime_result_t micros_runtime_irq_query(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_IRQ_CONTROL
+        SYSCALL_ABI_IRQ_CONTROL
     );
 }
 
@@ -350,7 +350,7 @@ micros_runtime_result_t micros_runtime_irq_set_affinity(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_IRQ_CONTROL
+        SYSCALL_ABI_IRQ_CONTROL
     );
 }
 
@@ -360,7 +360,7 @@ micros_runtime_result_t micros_runtime_irq_get_affinity(
 )
 {
     if (info_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
         IRQ_CONTROL_GET_AFFINITY,
@@ -370,17 +370,17 @@ micros_runtime_result_t micros_runtime_irq_get_affinity(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_IRQ_CONTROL
+        SYSCALL_ABI_IRQ_CONTROL
     );
 }
 
 micros_runtime_result_t micros_runtime_sendnb(
-    micros_endpoint_t destination,
-    const struct micros_ipc_message *message
+    endpoint_t destination,
+    const struct ipc_message *message
 )
 {
     if (message == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
         (uint64_t)destination,
@@ -390,98 +390,98 @@ micros_runtime_result_t micros_runtime_sendnb(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_SENDNB
+        SYSCALL_ABI_SENDNB
     );
 }
 
 micros_runtime_result_t micros_runtime_senda(
-    struct micros_ipc_async_entry *entries,
+    struct ipc_async_entry *entries,
     size_t count
 )
 {
-    if (entries == NULL || count == 0 || count > MICROS_IPC_ASYNC_BATCH_MAX) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+    if (entries == NULL || count == 0 || count > IPC_ASYNC_BATCH_MAX) {
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_IPC_SENDA_SUBMIT,
+        IPC_SENDA_SUBMIT,
         (uint64_t)(uintptr_t)entries,
         (uint64_t)count,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_SENDA
+        SYSCALL_ABI_SENDA
     );
 }
 
 micros_runtime_result_t micros_runtime_senda_cancel(
-    micros_ipc_async_id_t async_id
+    ipc_async_id_t async_id
 )
 {
     return runtime_syscall(
-        MICROS_IPC_SENDA_CANCEL,
+        IPC_SENDA_CANCEL,
         async_id,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_SENDA
+        SYSCALL_ABI_SENDA
     );
 }
 
 micros_runtime_result_t micros_runtime_senda_cancel_dest(
-    micros_endpoint_t destination
+    endpoint_t destination
 )
 {
     return runtime_syscall(
-        MICROS_IPC_SENDA_CANCEL_DEST,
+        IPC_SENDA_CANCEL_DEST,
         (uint64_t)destination,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_SENDA
+        SYSCALL_ABI_SENDA
     );
 }
 
 micros_runtime_result_t micros_runtime_senda_status(
-    struct micros_ipc_async_status *status_out
+    struct ipc_async_status *status_out
 )
 {
     if (status_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_IPC_SENDA_STATUS,
+        IPC_SENDA_STATUS,
         (uint64_t)(uintptr_t)status_out,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_SENDA
+        SYSCALL_ABI_SENDA
     );
 }
 
 micros_runtime_result_t micros_runtime_ipc_filter_add(
     uint32_t filter_type,
-    const struct micros_ipc_filter_element *elements,
+    const struct ipc_filter_element *elements,
     size_t count
 )
 {
     uint64_t cmd;
 
-    if (elements == NULL || count == 0 || count > MICROS_IPC_FILTER_MAX_ELEMENTS) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+    if (elements == NULL || count == 0 || count > IPC_FILTER_MAX_ELEMENTS) {
+        return SYSCALL_ABI_ARGUMENT;
     }
-    if (filter_type == MICROS_IPC_FILTER_TYPE_BLACKLIST) {
-        cmd = MICROS_IPC_FILTER_ADD_BLACKLIST;
-    } else if (filter_type == MICROS_IPC_FILTER_TYPE_WHITELIST) {
-        cmd = MICROS_IPC_FILTER_ADD_WHITELIST;
+    if (filter_type == IPC_FILTER_TYPE_BLACKLIST) {
+        cmd = IPC_FILTER_ADD_BLACKLIST;
+    } else if (filter_type == IPC_FILTER_TYPE_WHITELIST) {
+        cmd = IPC_FILTER_ADD_WHITELIST;
     } else {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
         cmd,
@@ -491,40 +491,40 @@ micros_runtime_result_t micros_runtime_ipc_filter_add(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_IPC_FILTER
+        SYSCALL_ABI_IPC_FILTER
     );
 }
 
 micros_runtime_result_t micros_runtime_ipc_filter_clear(void)
 {
     return runtime_syscall(
-        MICROS_IPC_FILTER_CLEAR,
+        IPC_FILTER_CLEAR,
         0,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_IPC_FILTER
+        SYSCALL_ABI_IPC_FILTER
     );
 }
 
 micros_runtime_result_t micros_runtime_ipc_filter_status(
-    struct micros_ipc_filter_status *status_out
+    struct ipc_filter_status *status_out
 )
 {
     if (status_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_IPC_FILTER_STATUS,
+        IPC_FILTER_STATUS,
         (uint64_t)(uintptr_t)status_out,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_IPC_FILTER
+        SYSCALL_ABI_IPC_FILTER
     );
 }
 
@@ -533,174 +533,174 @@ micros_runtime_result_t micros_runtime_ipc_filter_set_alarm(
 )
 {
     return runtime_syscall(
-        MICROS_IPC_FILTER_SET_ALARM,
+        IPC_FILTER_SET_ALARM,
         timeout_ns,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_IPC_FILTER
+        SYSCALL_ABI_IPC_FILTER
     );
 }
 
 micros_runtime_result_t micros_runtime_receive_timed(
-    micros_endpoint_t source,
+    endpoint_t source,
     uint32_t msg_type,
     bool match_type,
     uint64_t timeout_ns,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_filter_status st;
+    struct ipc_filter_status st;
     bool installed_filter = false;
     micros_runtime_result_t res;
 
     if (
         message == NULL
         || timeout_ns == 0
-        || source == MICROS_ENDPOINT_NONE
+        || source == ENDPOINT_NONE
         || (!match_type && msg_type != 0)
     ) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
-    st = (struct micros_ipc_filter_status){0};
+    st = (struct ipc_filter_status){0};
     res = micros_runtime_ipc_filter_status(&st);
-    if (res != MICROS_SYSCALL_ABI_OK) {
+    if (res != SYSCALL_ABI_OK) {
         return res;
     }
     if (st.active_filters != 0) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
-    if (source != MICROS_ENDPOINT_ANY || match_type) {
-        struct micros_ipc_filter_element els[2];
+    if (source != ENDPOINT_ANY || match_type) {
+        struct ipc_filter_element els[2];
 
-        els[0] = (struct micros_ipc_filter_element){
-            .flags = (source != MICROS_ENDPOINT_ANY ? MICROS_IPC_FILTER_MATCH_SOURCE : 0U)
-                | (match_type ? MICROS_IPC_FILTER_MATCH_TYPE : 0U),
-            .source = source != MICROS_ENDPOINT_ANY ? source : 0U,
+        els[0] = (struct ipc_filter_element){
+            .flags = (source != ENDPOINT_ANY ? IPC_FILTER_MATCH_SOURCE : 0U)
+                | (match_type ? IPC_FILTER_MATCH_TYPE : 0U),
+            .source = source != ENDPOINT_ANY ? source : 0U,
             .msg_type = match_type ? msg_type : 0U,
             .reserved = 0U,
         };
-        els[1] = (struct micros_ipc_filter_element){
-            .flags = MICROS_IPC_FILTER_MATCH_SOURCE | MICROS_IPC_FILTER_MATCH_TYPE,
-            .source = MICROS_ENDPOINT_NONE,
-            .msg_type = MICROS_IPC_TYPE_KERNEL_ALARM,
+        els[1] = (struct ipc_filter_element){
+            .flags = IPC_FILTER_MATCH_SOURCE | IPC_FILTER_MATCH_TYPE,
+            .source = ENDPOINT_NONE,
+            .msg_type = IPC_TYPE_KERNEL_ALARM,
             .reserved = 0U,
         };
-        res = micros_runtime_ipc_filter_add(MICROS_IPC_FILTER_TYPE_WHITELIST, els, 2U);
-        if (res != MICROS_SYSCALL_ABI_OK) {
+        res = micros_runtime_ipc_filter_add(IPC_FILTER_TYPE_WHITELIST, els, 2U);
+        if (res != SYSCALL_ABI_OK) {
             return res;
         }
         installed_filter = true;
     }
     res = micros_runtime_ipc_filter_set_alarm(timeout_ns);
-    if (res != MICROS_SYSCALL_ABI_OK) {
+    if (res != SYSCALL_ABI_OK) {
         if (installed_filter) {
             (void)micros_runtime_ipc_filter_clear();
         }
         return res;
     }
-    res = micros_runtime_receive(MICROS_ENDPOINT_ANY, message);
+    res = micros_runtime_receive(ENDPOINT_ANY, message);
     (void)micros_runtime_ipc_filter_set_alarm(0);
     if (installed_filter) {
         (void)micros_runtime_ipc_filter_clear();
     }
     if (
-        res == MICROS_SYSCALL_ABI_OK
-        && message->source == MICROS_ENDPOINT_NONE
-        && message->type == MICROS_IPC_TYPE_KERNEL_ALARM
+        res == SYSCALL_ABI_OK
+        && message->source == ENDPOINT_NONE
+        && message->type == IPC_TYPE_KERNEL_ALARM
     ) {
-        return MICROS_SYSCALL_ABI_TIMED_OUT;
+        return SYSCALL_ABI_TIMED_OUT;
     }
     return res;
 }
 
 micros_runtime_result_t micros_runtime_grant_ext_create(
-    const struct micros_grant_ext_create *desc,
-    micros_grant_ext_t *grant_out
+    const struct grant_ext_create *desc,
+    grant_ext_t *grant_out
 )
 {
     micros_runtime_result_t res;
 
     if (desc == NULL || grant_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     res = runtime_syscall(
-        MICROS_GRANT_EXT_CREATE,
+        GRANT_EXT_CREATE,
         (uint64_t)(uintptr_t)desc,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_GRANT_EXT
+        SYSCALL_ABI_GRANT_EXT
     );
     if (res < 0) {
         return res;
     }
-    *grant_out = (micros_grant_ext_t)res;
-    return MICROS_SYSCALL_ABI_OK;
+    *grant_out = (grant_ext_t)res;
+    return SYSCALL_ABI_OK;
 }
 
 micros_runtime_result_t micros_runtime_grant_ext_revoke(
-    micros_grant_ext_t grant
+    grant_ext_t grant
 )
 {
     return runtime_syscall(
-        MICROS_GRANT_EXT_REVOKE,
+        GRANT_EXT_REVOKE,
         grant,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_GRANT_EXT
+        SYSCALL_ABI_GRANT_EXT
     );
 }
 
 micros_runtime_result_t micros_runtime_grant_ext_inspect(
-    micros_grant_ext_t grant,
-    struct micros_grant_ext_info *info_out
+    grant_ext_t grant,
+    struct grant_ext_info *info_out
 )
 {
     if (info_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_GRANT_EXT_INSPECT,
+        GRANT_EXT_INSPECT,
         grant,
         (uint64_t)(uintptr_t)info_out,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_GRANT_EXT
+        SYSCALL_ABI_GRANT_EXT
     );
 }
 
 micros_runtime_result_t micros_runtime_grant_ext_vsafecopy(
-    struct micros_grant_vec_entry *entries,
+    struct grant_vec_entry *entries,
     size_t count
 )
 {
-    if (entries == NULL || count == 0 || count > MICROS_GRANT_EXT_VECT_MAX) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+    if (entries == NULL || count == 0 || count > GRANT_EXT_VECT_MAX) {
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_GRANT_EXT_VSAFECOPY,
+        GRANT_EXT_VSAFECOPY,
         (uint64_t)(uintptr_t)entries,
         (uint64_t)count,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_GRANT_EXT
+        SYSCALL_ABI_GRANT_EXT
     );
 }
 
 micros_runtime_result_t micros_runtime_grant_ext_validate(
-    micros_endpoint_t remote_endpoint,
+    endpoint_t remote_endpoint,
     uint64_t grant,
     uint64_t grant_offset,
     uint64_t length,
@@ -708,14 +708,14 @@ micros_runtime_result_t micros_runtime_grant_ext_validate(
 )
 {
     return runtime_syscall(
-        MICROS_GRANT_EXT_VALIDATE,
+        GRANT_EXT_VALIDATE,
         (uint64_t)remote_endpoint,
         grant,
         grant_offset,
         length,
         (uint64_t)required_permissions,
         0,
-        MICROS_SYSCALL_ABI_GRANT_EXT
+        SYSCALL_ABI_GRANT_EXT
     );
 }
 
@@ -728,14 +728,14 @@ micros_runtime_result_t micros_runtime_thread_create(
 )
 {
     return runtime_syscall(
-        MICROS_THREAD_CONTROL_CREATE,
+        THREAD_CONTROL_CREATE,
         (uint64_t)entry_pc,
         (uint64_t)stack_top,
         (uint64_t)arg0,
         (uint64_t)tp_value,
         (uint64_t)(uintptr_t)token_out,
         0,
-        MICROS_SYSCALL_ABI_THREAD_CONTROL
+        SYSCALL_ABI_THREAD_CONTROL
     );
 }
 
@@ -744,28 +744,28 @@ micros_runtime_result_t micros_runtime_thread_exit(
 )
 {
     return runtime_syscall(
-        MICROS_THREAD_CONTROL_EXIT,
+        THREAD_CONTROL_EXIT,
         (uint64_t)(uintptr_t)clear_tid_addr,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_THREAD_CONTROL
+        SYSCALL_ABI_THREAD_CONTROL
     );
 }
 
 micros_runtime_result_t micros_runtime_thread_yield(void)
 {
     return runtime_syscall(
-        MICROS_THREAD_CONTROL_YIELD,
+        THREAD_CONTROL_YIELD,
         0,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_THREAD_CONTROL
+        SYSCALL_ABI_THREAD_CONTROL
     );
 }
 
@@ -777,17 +777,17 @@ micros_runtime_result_t micros_runtime_futex_wait(
 )
 {
     if (uaddr == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_THREAD_CONTROL_FUTEX_WAIT,
+        THREAD_CONTROL_FUTEX_WAIT,
         (uint64_t)(uintptr_t)uaddr,
         (uint64_t)expected,
         timeout_ns,
         (uint64_t)flags,
         0,
         0,
-        MICROS_SYSCALL_ABI_THREAD_CONTROL
+        SYSCALL_ABI_THREAD_CONTROL
     );
 }
 
@@ -799,50 +799,50 @@ micros_runtime_result_t micros_runtime_futex_wake(
 )
 {
     if (uaddr == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_THREAD_CONTROL_FUTEX_WAKE,
+        THREAD_CONTROL_FUTEX_WAKE,
         (uint64_t)(uintptr_t)uaddr,
         (uint64_t)max_wake,
         (uint64_t)flags,
         (uint64_t)(uintptr_t)woken_out,
         0,
         0,
-        MICROS_SYSCALL_ABI_THREAD_CONTROL
+        SYSCALL_ABI_THREAD_CONTROL
     );
 }
 
 micros_runtime_result_t micros_runtime_thread_self(
-    struct micros_thread_self_info *info_out
+    struct thread_self_info *info_out
 )
 {
     if (info_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_THREAD_CONTROL_SELF,
+        THREAD_CONTROL_SELF,
         (uint64_t)(uintptr_t)info_out,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_THREAD_CONTROL
+        SYSCALL_ABI_THREAD_CONTROL
     );
 }
 
 micros_runtime_result_t micros_runtime_thread_terminate_siblings(void)
 {
     return runtime_syscall(
-        MICROS_THREAD_CONTROL_TERMINATE_SIBLINGS,
+        THREAD_CONTROL_TERMINATE_SIBLINGS,
         0,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_THREAD_CONTROL
+        SYSCALL_ABI_THREAD_CONTROL
     );
 }
 
@@ -851,14 +851,14 @@ micros_runtime_result_t micros_runtime_thread_interrupt(
 )
 {
     return runtime_syscall(
-        MICROS_THREAD_CONTROL_INTERRUPT,
+        THREAD_CONTROL_INTERRUPT,
         target_thread_token,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_THREAD_CONTROL
+        SYSCALL_ABI_THREAD_CONTROL
     );
 }
 
@@ -868,31 +868,31 @@ micros_runtime_result_t micros_runtime_thread_cputime(
 )
 {
     if (cpu_ns_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_THREAD_CONTROL_CPUTIME,
+        THREAD_CONTROL_CPUTIME,
         target_thread_token,
         (uint64_t)(uintptr_t)cpu_ns_out,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_THREAD_CONTROL
+        SYSCALL_ABI_THREAD_CONTROL
     );
 }
 
 micros_runtime_result_t micros_runtime_thread_getcpu(void)
 {
     return runtime_syscall(
-        MICROS_THREAD_CONTROL_GETCPU,
+        THREAD_CONTROL_GETCPU,
         0,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_THREAD_CONTROL
+        SYSCALL_ABI_THREAD_CONTROL
     );
 }
 
@@ -901,31 +901,31 @@ micros_runtime_result_t micros_runtime_thread_set_affinity(
 )
 {
     if (cpu_mask == 0U) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
-        MICROS_THREAD_CONTROL_SET_AFFINITY,
+        THREAD_CONTROL_SET_AFFINITY,
         cpu_mask,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_THREAD_CONTROL
+        SYSCALL_ABI_THREAD_CONTROL
     );
 }
 
 micros_runtime_result_t micros_runtime_thread_get_affinity(void)
 {
     return runtime_syscall(
-        MICROS_THREAD_CONTROL_GET_AFFINITY,
+        THREAD_CONTROL_GET_AFFINITY,
         0,
         0,
         0,
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_THREAD_CONTROL
+        SYSCALL_ABI_THREAD_CONTROL
     );
 }
 
@@ -934,7 +934,7 @@ micros_runtime_result_t micros_runtime_device_query_slots(
 )
 {
     if (snapshot_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
         DEVICE_CONTROL_QUERY_SLOTS,
@@ -944,17 +944,17 @@ micros_runtime_result_t micros_runtime_device_query_slots(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+        SYSCALL_ABI_DEVICE_CONTROL
     );
 }
 
 micros_runtime_result_t micros_runtime_device_set_policy(
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     const struct device_policy_spec *spec
 )
 {
     if (spec == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
         DEVICE_CONTROL_SET_POLICY,
@@ -964,7 +964,7 @@ micros_runtime_result_t micros_runtime_device_set_policy(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+        SYSCALL_ABI_DEVICE_CONTROL
     );
 }
 
@@ -973,7 +973,7 @@ micros_runtime_result_t micros_runtime_device_query_policy(
 )
 {
     if (spec_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
         DEVICE_CONTROL_QUERY_POLICY,
@@ -983,7 +983,7 @@ micros_runtime_result_t micros_runtime_device_query_policy(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+        SYSCALL_ABI_DEVICE_CONTROL
     );
 }
 
@@ -993,7 +993,7 @@ micros_runtime_result_t micros_runtime_device_mmio_map(
 )
 {
     if (req == NULL || virtual_base_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     *virtual_base_out = 0U;
     return runtime_syscall(
@@ -1004,7 +1004,7 @@ micros_runtime_result_t micros_runtime_device_mmio_map(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+        SYSCALL_ABI_DEVICE_CONTROL
     );
 }
 
@@ -1020,7 +1020,7 @@ micros_runtime_result_t micros_runtime_device_mmio_unmap(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+        SYSCALL_ABI_DEVICE_CONTROL
     );
 }
 
@@ -1031,7 +1031,7 @@ micros_runtime_result_t micros_runtime_device_dma_pin(
 )
 {
     if (physical_addresses_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     return runtime_syscall(
         DEVICE_CONTROL_DMA_PIN,
@@ -1041,7 +1041,7 @@ micros_runtime_result_t micros_runtime_device_dma_pin(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+        SYSCALL_ABI_DEVICE_CONTROL
     );
 }
 
@@ -1058,7 +1058,7 @@ micros_runtime_result_t micros_runtime_device_dma_unpin(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+        SYSCALL_ABI_DEVICE_CONTROL
     );
 }
 
@@ -1067,7 +1067,7 @@ micros_runtime_result_t micros_runtime_device_clock_ms(
 )
 {
     if (ms_out == NULL) {
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
     *ms_out = 0U;
     return runtime_syscall(
@@ -1078,6 +1078,6 @@ micros_runtime_result_t micros_runtime_device_clock_ms(
         0,
         0,
         0,
-        MICROS_SYSCALL_ABI_DEVICE_CONTROL
+        SYSCALL_ABI_DEVICE_CONTROL
     );
 }

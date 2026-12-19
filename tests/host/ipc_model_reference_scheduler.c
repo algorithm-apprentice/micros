@@ -36,7 +36,7 @@ static bool model_ready_remove(
         ipc_model_thread_handle(model, thread_slot);
     size_t steps;
 
-    for (steps = 0; steps < MICROS_THREAD_CAPACITY; ++steps) {
+    for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
         struct micros_thread_handle next;
 
         if (ipc_model_thread_handle_is_zero(current)) {
@@ -83,17 +83,17 @@ enum micros_ipc_error ipc_model_apply_transitions(
         uint32_t resulting_flags;
 
         if (
-            transition->thread_slot >= MICROS_THREAD_CAPACITY
+            transition->thread_slot >= THREAD_CAPACITY
             || transition->clear_flags == 0
         ) {
-            return MICROS_IPC_ERROR_INVARIANT;
+            return IPC_ERROR_INVARIANT;
         }
         for (other = 0; other < index; ++other) {
             if (
                 transitions[other].thread_slot
                     == transition->thread_slot
             ) {
-                return MICROS_IPC_ERROR_INVARIANT;
+                return IPC_ERROR_INVARIANT;
             }
         }
         thread = &model->threads[transition->thread_slot];
@@ -109,7 +109,7 @@ enum micros_ipc_error ipc_model_apply_transitions(
                 & transition->set_flags
             ) != 0
         ) {
-            return MICROS_IPC_ERROR_STATE;
+            return IPC_ERROR_STATE;
         }
         resulting_flags =
             (
@@ -131,7 +131,7 @@ enum micros_ipc_error ipc_model_apply_transitions(
                 )
             )
         ) {
-            return MICROS_IPC_ERROR_STATE;
+            return IPC_ERROR_STATE;
         }
     }
     for (index = 0; index < transition_count; ++index) {
@@ -150,7 +150,7 @@ enum micros_ipc_error ipc_model_apply_transitions(
             model_ready_append(model, transition->thread_slot);
         }
     }
-    return MICROS_IPC_OK;
+    return IPC_OK;
 }
 
 enum micros_ipc_error ipc_model_hold_thread(
@@ -160,8 +160,8 @@ enum micros_ipc_error ipc_model_hold_thread(
 {
     struct model_thread *thread;
 
-    if (thread_slot >= MICROS_THREAD_CAPACITY) {
-        return MICROS_IPC_ERROR_ARGUMENT;
+    if (thread_slot >= THREAD_CAPACITY) {
+        return IPC_ERROR_ARGUMENT;
     }
     thread = &model->threads[thread_slot];
     if (
@@ -170,11 +170,11 @@ enum micros_ipc_error ipc_model_hold_thread(
         || thread->runtime_flags != 0
         || !thread->ready_linked
     ) {
-        return MICROS_IPC_ERROR_STATE;
+        return IPC_ERROR_STATE;
     }
     if (!model_ready_remove(model, thread_slot)) {
-        return MICROS_IPC_ERROR_INVARIANT;
+        return IPC_ERROR_INVARIANT;
     }
-    thread->runtime_flags = MICROS_THREAD_RTS_INACTIVE;
-    return MICROS_IPC_OK;
+    thread->runtime_flags = THREAD_RTS_INACTIVE;
+    return IPC_OK;
 }

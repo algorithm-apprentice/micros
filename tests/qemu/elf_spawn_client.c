@@ -58,11 +58,11 @@ bool elf_spawn_client_bytes_zero(const uint8_t *bytes, size_t size)
 }
 
 static bool elf_spawn_decode_pm_result(
-    const struct micros_ipc_message *message, uint32_t request_type,
-    struct micros_elf_spawn_pm_result *result
+    const struct ipc_message *message, uint32_t request_type,
+    struct elf_spawn_pm_result *result
 )
 {
-    struct micros_elf_spawn_pm_result candidate = {0};
+    struct elf_spawn_pm_result candidate = {0};
 
     if (
         message->source != micros_application_pm_endpoint
@@ -99,27 +99,27 @@ static bool elf_spawn_decode_pm_result(
     return true;
 }
 
-bool micros_elf_spawn_client_spawn(
+bool elf_spawn_client_spawn(
     struct micros_elf_spawn_client *client,
-    enum micros_elf_spawn_request_kind kind,
-    struct micros_elf_spawn_pm_result *result
+    enum elf_spawn_request_kind kind,
+    struct elf_spawn_pm_result *result
 )
 {
-    struct micros_ipc_message message = {0};
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    struct ipc_message message = {0};
+    grant_t grant = GRANT_NONE;
     size_t size;
     bool called;
     bool revoked;
 
     if (
         client == NULL || result == NULL
-        || kind == MICROS_ELF_SPAWN_REQUEST_INIT
-        || !micros_elf_spawn_build_request(client->bytes, sizeof(client->bytes), kind, &size)
+        || kind == ELF_SPAWN_REQUEST_INIT
+        || !elf_spawn_build_request(client->bytes, sizeof(client->bytes), kind, &size)
         || micros_runtime_grant_create(
             micros_application_pm_endpoint, (uintptr_t)client->bytes, size,
-            MICROS_GRANT_PERMISSION_READ, &grant
-        ) != MICROS_SYSCALL_ABI_OK
-        || grant == MICROS_GRANT_NONE
+            GRANT_PERMISSION_READ, &grant
+        ) != SYSCALL_ABI_OK
+        || grant == GRANT_NONE
     ) {
         return false;
     }
@@ -127,15 +127,15 @@ bool micros_elf_spawn_client_spawn(
     elf_spawn_client_write_u32(message.payload, PM_PROTOCOL_VERSION);
     elf_spawn_client_write_u32(message.payload + 8, grant);
     elf_spawn_client_write_u32(message.payload + 12, (uint32_t)size);
-    called = micros_runtime_call(micros_application_pm_endpoint, &message) == MICROS_SYSCALL_ABI_OK;
-    revoked = micros_runtime_grant_revoke(grant) == MICROS_SYSCALL_ABI_OK;
+    called = micros_runtime_call(micros_application_pm_endpoint, &message) == SYSCALL_ABI_OK;
+    revoked = micros_runtime_grant_revoke(grant) == SYSCALL_ABI_OK;
     return called && revoked && elf_spawn_decode_pm_result(&message, PM_MESSAGE_SPAWN, result);
 }
 
-bool micros_elf_spawn_client_wait(uint64_t pid, struct micros_elf_spawn_pm_result *result)
+bool elf_spawn_client_wait(uint64_t pid, struct elf_spawn_pm_result *result)
 {
-    struct micros_ipc_message message = {0};
-    struct micros_elf_spawn_pm_result candidate;
+    struct ipc_message message = {0};
+    struct elf_spawn_pm_result candidate;
 
     if (pid == 0 || result == NULL) {
         return false;
@@ -144,7 +144,7 @@ bool micros_elf_spawn_client_wait(uint64_t pid, struct micros_elf_spawn_pm_resul
     elf_spawn_client_write_u32(message.payload, PM_PROTOCOL_VERSION);
     elf_spawn_client_write_u64(message.payload + 8, pid);
     if (
-        micros_runtime_call(micros_application_pm_endpoint, &message) != MICROS_SYSCALL_ABI_OK
+        micros_runtime_call(micros_application_pm_endpoint, &message) != SYSCALL_ABI_OK
         || !elf_spawn_decode_pm_result(&message, PM_MESSAGE_WAIT, &candidate)
         || (candidate.result == PM_RESULT_OK && candidate.pid != pid)
     ) {
@@ -154,33 +154,33 @@ bool micros_elf_spawn_client_wait(uint64_t pid, struct micros_elf_spawn_pm_resul
     return true;
 }
 
-bool micros_elf_spawn_client_startup(int argc, char *argv[], char *envp[], bool init)
+bool elf_spawn_client_startup(int argc, char *argv[], char *envp[], bool init)
 {
     if (
         argc != (init ? 1 : 2) || argv == NULL || envp == NULL
         || argv[0] == NULL || envp[0] == NULL || envp[1] != NULL
         || argv[argc] != NULL
-        || micros_application_pid != (uint64_t)(init ? MICROS_ELF_SPAWN_INIT_PID
-                                                    : MICROS_ELF_SPAWN_CHILD_PID)
+        || micros_application_pid != (uint64_t)(init ? ELF_SPAWN_INIT_PID
+                                                    : ELF_SPAWN_CHILD_PID)
         || micros_application_page_size != MICROS_APPLICATION_STACK_PAGE_SIZE
         || micros_application_pm_endpoint == micros_application_vfs_endpoint
     ) {
         return false;
     }
     if (init) {
-        if (!elf_spawn_client_bytes_equal(argv[0], MICROS_ELF_SPAWN_INIT_ARGUMENT,
-                                          sizeof(MICROS_ELF_SPAWN_INIT_ARGUMENT))) {
+        if (!elf_spawn_client_bytes_equal(argv[0], ELF_SPAWN_INIT_ARGUMENT,
+                                          sizeof(ELF_SPAWN_INIT_ARGUMENT))) {
             return false;
         }
     } else if (
         argv[1] == NULL
-        || !elf_spawn_client_bytes_equal(argv[0], MICROS_ELF_SPAWN_CHILD_ARGUMENT,
-                                         sizeof(MICROS_ELF_SPAWN_CHILD_ARGUMENT))
-        || !elf_spawn_client_bytes_equal(argv[1], MICROS_ELF_SPAWN_CHILD_SECOND_ARGUMENT,
-                                         sizeof(MICROS_ELF_SPAWN_CHILD_SECOND_ARGUMENT))
+        || !elf_spawn_client_bytes_equal(argv[0], ELF_SPAWN_CHILD_ARGUMENT,
+                                         sizeof(ELF_SPAWN_CHILD_ARGUMENT))
+        || !elf_spawn_client_bytes_equal(argv[1], ELF_SPAWN_CHILD_SECOND_ARGUMENT,
+                                         sizeof(ELF_SPAWN_CHILD_SECOND_ARGUMENT))
     ) {
         return false;
     }
-    return elf_spawn_client_bytes_equal(envp[0], MICROS_ELF_SPAWN_ENVIRONMENT,
-                                        sizeof(MICROS_ELF_SPAWN_ENVIRONMENT));
+    return elf_spawn_client_bytes_equal(envp[0], ELF_SPAWN_ENVIRONMENT,
+                                        sizeof(ELF_SPAWN_ENVIRONMENT));
 }

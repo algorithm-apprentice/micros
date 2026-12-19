@@ -50,7 +50,7 @@ struct mfs_state {
     bool initialized;
     bool mounted;
     bool failed;
-    micros_endpoint_t client;
+    endpoint_t client;
     uint32_t device_blocks;
     struct mfs_superblock sb;
     union mfs_block metadata[MFS_FIRST_DATA_BLOCK - 1];
@@ -81,15 +81,15 @@ struct mfs_backend {
     void *context;
     bool (*copy_from_caller)(
         void *context,
-        micros_endpoint_t caller,
-        micros_grant_t grant,
+        endpoint_t caller,
+        grant_t grant,
         uint8_t *dst,
         size_t length
     );
     bool (*copy_to_caller)(
         void *context,
-        micros_endpoint_t caller,
-        micros_grant_t grant,
+        endpoint_t caller,
+        grant_t grant,
         const uint8_t *src,
         size_t length
     );
@@ -110,7 +110,7 @@ struct mfs_backend {
 bool mfs_state_initialize(
     struct mfs_state *state,
     uint32_t device_blocks,
-    micros_endpoint_t client
+    endpoint_t client
 );
 
 void mfs_invalidate_cache(struct mfs_state *state);
@@ -118,8 +118,8 @@ void mfs_invalidate_cache(struct mfs_state *state);
 void mfs_handle_request(
     struct mfs_state *state,
     const struct mfs_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 );
 
 #endif

@@ -12,7 +12,7 @@ static void ptrace_write_u32_le(uint8_t *dst, uint32_t v)
 static void ptrace_build_reply(
     enum micros_pm_result result,
     uint64_t word_out,
-    struct micros_ipc_message *reply
+    struct ipc_message *reply
 )
 {
     pm_common_zero_bytes(reply, sizeof(*reply));
@@ -26,19 +26,19 @@ static void ptrace_build_reply(
 
 static bool ptrace_reply_failure_expected(micros_runtime_result_t status)
 {
-    return status == MICROS_SYSCALL_ABI_REPLY_TOKEN
-        || status == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
-        || status == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING;
+    return status == SYSCALL_ABI_REPLY_TOKEN
+        || status == SYSCALL_ABI_DEAD_ENDPOINT
+        || status == SYSCALL_ABI_ENDPOINT_CLOSING;
 }
 
 static bool ptrace_grant_failure_expected(micros_runtime_result_t status)
 {
-    return status == MICROS_SYSCALL_ABI_ARGUMENT
-        || status == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
-        || status == MICROS_SYSCALL_ABI_UNAUTHORIZED
-        || status == MICROS_SYSCALL_ABI_MEMORY_FAULT
-        || status == MICROS_SYSCALL_ABI_STALE_GRANT
-        || status == MICROS_SYSCALL_ABI_RANGE;
+    return status == SYSCALL_ABI_ARGUMENT
+        || status == SYSCALL_ABI_DEAD_ENDPOINT
+        || status == SYSCALL_ABI_UNAUTHORIZED
+        || status == SYSCALL_ABI_MEMORY_FAULT
+        || status == SYSCALL_ABI_STALE_GRANT
+        || status == SYSCALL_ABI_RANGE;
 }
 
 bool pm_ptrace_is_traced(const struct pm_table *table, uint16_t slot)
@@ -127,7 +127,7 @@ static enum pm_coordinator_error ptrace_stop_internal(
         }
         if (
             backend->signal_stop(backend_context, target->endpoint, true)
-                != MICROS_SYSCALL_ABI_OK
+                != SYSCALL_ABI_OK
         ) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
@@ -158,7 +158,7 @@ static enum pm_coordinator_error ptrace_stop_internal(
     ext->trace_event_msg = event_msg;
 
     if (pm_wait_notify_tracer_stop(table, target_handle, (int32_t)signo, &outcome)) {
-        struct micros_ipc_message reply;
+        struct ipc_message reply;
         micros_runtime_result_t status;
 
         uint64_t vis_child_pid = pm_container_visible_pid(
@@ -177,7 +177,7 @@ static enum pm_coordinator_error ptrace_stop_internal(
         }
         pm_coordinator_attach_waitid_info(&outcome, &reply);
         status = backend->reply(backend_context, outcome.reply_token, &reply);
-        if (status != MICROS_SYSCALL_ABI_OK && !ptrace_reply_failure_expected(status)) {
+        if (status != SYSCALL_ABI_OK && !ptrace_reply_failure_expected(status)) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
     }
@@ -258,7 +258,7 @@ static enum pm_coordinator_error ptrace_wake_orphaned_tracer_wait(
     }
     {
         uint64_t token = tracer->wait.reply_token;
-        struct micros_ipc_message reply;
+        struct ipc_message reply;
         micros_runtime_result_t status;
 
         pm_common_clear_wait(&tracer->wait);
@@ -272,7 +272,7 @@ static enum pm_coordinator_error ptrace_wake_orphaned_tracer_wait(
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
         status = backend->reply(backend_context, token, &reply);
-        if (status != MICROS_SYSCALL_ABI_OK && !ptrace_reply_failure_expected(status)) {
+        if (status != SYSCALL_ABI_OK && !ptrace_reply_failure_expected(status)) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
     }
@@ -333,7 +333,7 @@ enum pm_coordinator_error pm_ptrace_on_tracer_exit(
             if ((was_syscall || was_syscall_stop) && backend->trace_syscall != NULL) {
                 if (
                     backend->trace_syscall(backend_context, rec->endpoint, false)
-                        != MICROS_SYSCALL_ABI_OK
+                        != SYSCALL_ABI_OK
                 ) {
                     coordinator->ptrace_exit_pending_mask = 0;
                     coordinator->ptrace_exit_active = false;
@@ -348,7 +348,7 @@ enum pm_coordinator_error pm_ptrace_on_tracer_exit(
                     if (
                         backend->trace_resume == NULL
                         || backend->trace_resume(backend_context, rec->endpoint)
-                            != MICROS_SYSCALL_ABI_OK
+                            != SYSCALL_ABI_OK
                     ) {
                         coordinator->ptrace_exit_pending_mask = 0;
                         coordinator->ptrace_exit_active = false;
@@ -384,7 +384,7 @@ enum pm_coordinator_error pm_ptrace_on_tracer_exit(
 
                     if (backend->signal_stop == NULL
                         || backend->signal_stop(backend_context, rec->endpoint, false)
-                            != MICROS_SYSCALL_ABI_OK) {
+                            != SYSCALL_ABI_OK) {
                         coordinator->ptrace_exit_pending_mask = 0;
                         coordinator->ptrace_exit_active = false;
                         return PM_COORDINATOR_ERROR_INVARIANT;
@@ -441,7 +441,7 @@ static enum pm_coordinator_error ptrace_resume_tracee(
     if (backend->trace_syscall != NULL && (enable_syscall || was_syscall)) {
         if (
             backend->trace_syscall(backend_context, target->endpoint, enable_syscall)
-                != MICROS_SYSCALL_ABI_OK
+                != SYSCALL_ABI_OK
         ) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
@@ -462,7 +462,7 @@ static enum pm_coordinator_error ptrace_resume_tracee(
         }
         if (backend->trace_resume == NULL
             || backend->trace_resume(backend_context, target->endpoint)
-                != MICROS_SYSCALL_ABI_OK) {
+                != SYSCALL_ABI_OK) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
         return pm_coordinator_deliver_pending_signals(
@@ -474,7 +474,7 @@ static enum pm_coordinator_error ptrace_resume_tracee(
     if ((target->signals.flags & PM_SIGNAL_FLAG_STOPPED) == 0) {
         if (backend->signal_stop == NULL
             || backend->signal_stop(backend_context, target->endpoint, false)
-                != MICROS_SYSCALL_ABI_OK) {
+                != SYSCALL_ABI_OK) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
     }
@@ -493,7 +493,7 @@ enum pm_coordinator_error pm_coordinator_ptrace_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {
@@ -619,7 +619,7 @@ enum pm_coordinator_error pm_coordinator_ptrace_request(
         if (was_syscall && backend->trace_syscall != NULL) {
             if (
                 backend->trace_syscall(backend_context, target->endpoint, false)
-                    != MICROS_SYSCALL_ABI_OK
+                    != SYSCALL_ABI_OK
             ) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
@@ -643,7 +643,7 @@ enum pm_coordinator_error pm_coordinator_ptrace_request(
         ) {
             if (backend->signal_stop == NULL
                 || backend->signal_stop(backend_context, target->endpoint, false)
-                    != MICROS_SYSCALL_ABI_OK) {
+                    != SYSCALL_ABI_OK) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
         }
@@ -732,14 +732,14 @@ enum pm_coordinator_error pm_coordinator_ptrace_request(
             backend_context, target->endpoint, mode, request.time_val0,
             &word, (uint32_t)sizeof(word)
         );
-        if (status == MICROS_SYSCALL_ABI_OK) {
+        if (status == SYSCALL_ABI_OK) {
             ptrace_build_reply(PM_RESULT_OK, write ? 0 : word, &response->message);
             return PM_COORDINATOR_OK;
         }
         if (
-            status == MICROS_SYSCALL_ABI_MEMORY_FAULT
-            || status == MICROS_SYSCALL_ABI_ARGUMENT
-            || status == MICROS_SYSCALL_ABI_STATE
+            status == SYSCALL_ABI_MEMORY_FAULT
+            || status == SYSCALL_ABI_ARGUMENT
+            || status == SYSCALL_ABI_STATE
         ) {
             ptrace_build_reply(PM_RESULT_IO, 0, &response->message);
             return PM_COORDINATOR_OK;
@@ -765,7 +765,7 @@ enum pm_coordinator_error pm_coordinator_ptrace_request(
                 backend_context, caller->endpoint, request.grant, 0,
                 (uintptr_t)&regs, sizeof(regs)
             );
-            if (status != MICROS_SYSCALL_ABI_OK) {
+            if (status != SYSCALL_ABI_OK) {
                 if (!ptrace_grant_failure_expected(status)) {
                     return PM_COORDINATOR_ERROR_INVARIANT;
                 }
@@ -773,11 +773,11 @@ enum pm_coordinator_error pm_coordinator_ptrace_request(
                 return PM_COORDINATOR_OK;
             }
             status = backend->trace_regs(backend_context, target->endpoint, true, &regs);
-            if (status == MICROS_SYSCALL_ABI_ARGUMENT || status == MICROS_SYSCALL_ABI_STATE) {
+            if (status == SYSCALL_ABI_ARGUMENT || status == SYSCALL_ABI_STATE) {
                 ptrace_build_reply(PM_RESULT_MALFORMED, 0, &response->message);
                 return PM_COORDINATOR_OK;
             }
-            if (status != MICROS_SYSCALL_ABI_OK) {
+            if (status != SYSCALL_ABI_OK) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
             ptrace_build_reply(PM_RESULT_OK, 0, &response->message);
@@ -788,18 +788,18 @@ enum pm_coordinator_error pm_coordinator_ptrace_request(
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
         status = backend->trace_regs(backend_context, target->endpoint, false, &regs);
-        if (status == MICROS_SYSCALL_ABI_STATE) {
+        if (status == SYSCALL_ABI_STATE) {
             ptrace_build_reply(PM_RESULT_STATE, 0, &response->message);
             return PM_COORDINATOR_OK;
         }
-        if (status != MICROS_SYSCALL_ABI_OK) {
+        if (status != SYSCALL_ABI_OK) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
         status = backend->grant_copy_to(
             backend_context, caller->endpoint, request.grant, 0,
             (uintptr_t)&regs, sizeof(regs)
         );
-        if (status != MICROS_SYSCALL_ABI_OK) {
+        if (status != SYSCALL_ABI_OK) {
             if (!ptrace_grant_failure_expected(status)) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }

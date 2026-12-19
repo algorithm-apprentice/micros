@@ -6,10 +6,10 @@
 struct tty_contract_fixture {
     struct micros_bootstrap_manifest manifest;
     struct micros_bootstrap_expected_service expected[6];
-    struct micros_bootstrap_image_info images[6];
+    struct bootstrap_image_info images[6];
     struct micros_privilege_profile profiles[7];
-    struct micros_bootstrap_manifest_plan plan;
-    struct micros_bootstrap_manifest_plan sentinel;
+    struct bootstrap_manifest_plan plan;
+    struct bootstrap_manifest_plan sentinel;
 };
 
 static void initialize_tty_entries(struct tty_contract_fixture *fixture)
@@ -30,7 +30,7 @@ static void initialize_tty_entries(struct tty_contract_fixture *fixture)
     fixture->manifest.header.manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE;
 
     for (index = 0; index < 4; ++index) {
-        struct micros_bootstrap_manifest_entry *entry =
+        struct bootstrap_manifest_entry *entry =
             &fixture->manifest.entries[index];
 
         entry->service_id = (uint32_t)index + 1;
@@ -54,16 +54,16 @@ static void initialize_tty_entries(struct tty_contract_fixture *fixture)
                 .prerequisites = entry->prerequisites,
             };
         fixture->images[index] =
-            (struct micros_bootstrap_image_info){
+            (struct bootstrap_image_info){
                 .version = MICROS_BOOTSTRAP_IMAGE_VERSION,
                 .image_id = entry->image_id,
-                .entry = MICROS_USER_IMAGE_BASE,
+                .entry = USER_IMAGE_BASE,
                 .config_address =
-                    MICROS_USER_IMAGE_BASE + 0x1000,
+                    USER_IMAGE_BASE + 0x1000,
                 .config_size =
                     sizeof(struct micros_bootstrap_service_config),
                 .page_count = 2,
-                .image_end = MICROS_USER_IMAGE_BASE + 0x2000,
+                .image_end = USER_IMAGE_BASE + 0x2000,
                 .config_initially_zero = true,
             };
     }
@@ -95,7 +95,7 @@ static void initialize_tty_roles(struct tty_contract_fixture *fixture)
     fixture->expected[1].call_targets =
         UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER;
     fixture->images[1].vm_boot_info_address =
-        MICROS_USER_IMAGE_BASE + 0x2000;
+        USER_IMAGE_BASE + 0x2000;
     fixture->images[1].vm_boot_info_size = MICROS_VM_BOOT_INFO_SIZE;
     fixture->images[1].vm_boot_info_initially_zero = true;
 
@@ -192,7 +192,7 @@ static bool accept_standard_profiles(struct tty_contract_fixture *fixture)
                     UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RAMFS
                 )
             )
-        && micros_bootstrap_manifest_validate(
+        && bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             4,
@@ -202,7 +202,7 @@ static bool accept_standard_profiles(struct tty_contract_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_OK
+        ) == BOOTSTRAP_OK
         && fixture->plan.console_service_id == 4
         && fixture->plan.ordered_service_ids[3] == 4
     );
@@ -216,7 +216,7 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
     fixture->profiles[4].operations &=
         ~MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             4,
@@ -226,7 +226,7 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     fixture->profiles[4] = bootstrap_manifest_test_profile(5, "RAMFS");
@@ -234,7 +234,7 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
     fixture->profiles[5].call_targets &=
         ~(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RAMFS);
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             4,
@@ -244,7 +244,7 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     fixture->profiles[5] = bootstrap_manifest_test_profile(6, "VFS");
@@ -252,7 +252,7 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
     fixture->profiles[5].operations |= MICROS_PRIVILEGE_OPERATION_NOTIFY;
     fixture->profiles[5].notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             4,
@@ -262,13 +262,13 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_OK
+        ) == BOOTSTRAP_OK
     );
     /* VFS NOTIFY to non-PM target (TTY) rejected. */
     fixture->plan = fixture->sentinel;
     fixture->profiles[5].notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_TTY;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             4,
@@ -278,14 +278,14 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     /* VFS NOTIFY without notify_targets rejected. */
     fixture->plan = fixture->sentinel;
     fixture->profiles[5].notify_targets = 0;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             4,
@@ -295,7 +295,7 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     /* VFS notify_targets without NOTIFY op rejected. */
@@ -303,7 +303,7 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
     fixture->profiles[5].operations &= ~MICROS_PRIVILEGE_OPERATION_NOTIFY;
     fixture->profiles[5].notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             4,
@@ -313,7 +313,7 @@ static bool reject_io_profiles(struct tty_contract_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     fixture->profiles[5] = bootstrap_manifest_test_profile(6, "VFS");
@@ -326,7 +326,7 @@ static bool reject_console_role_and_image(struct tty_contract_fixture *fixture)
     fixture->plan = fixture->sentinel;
     fixture->manifest.entries[3].stack_page_count = 2;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             4,
@@ -336,7 +336,7 @@ static bool reject_console_role_and_image(struct tty_contract_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_ROLE
+        ) == BOOTSTRAP_ERROR_ROLE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     fixture->manifest.entries[3].stack_page_count = 1;
@@ -344,7 +344,7 @@ static bool reject_console_role_and_image(struct tty_contract_fixture *fixture)
     fixture->images[3].image_end = MICROS_TTY_UART_VIRTUAL_BASE + 0x1000;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             4,
@@ -354,10 +354,10 @@ static bool reject_console_role_and_image(struct tty_contract_fixture *fixture)
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_IMAGE
+        ) == BOOTSTRAP_ERROR_IMAGE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
-    fixture->images[3].image_end = MICROS_USER_IMAGE_BASE + 0x2000;
+    fixture->images[3].image_end = USER_IMAGE_BASE + 0x2000;
     return true;
 }
 
@@ -368,7 +368,7 @@ static bool reject_console_targets_and_prerequisites(
     fixture->profiles[3].notify_targets = 0;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             4,
@@ -378,7 +378,7 @@ static bool reject_console_targets_and_prerequisites(
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     fixture->profiles[3] = bootstrap_manifest_test_profile(4, "TTY");
@@ -387,7 +387,7 @@ static bool reject_console_targets_and_prerequisites(
         ~(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_TTY);
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             4,
@@ -397,7 +397,7 @@ static bool reject_console_targets_and_prerequisites(
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_PROFILE
+        ) == BOOTSTRAP_ERROR_PROFILE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     fixture->profiles[5] = bootstrap_manifest_test_profile(6, "VFS");
@@ -406,7 +406,7 @@ static bool reject_console_targets_and_prerequisites(
     fixture->expected[3].prerequisites = UINT64_C(1);
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             4,
@@ -416,7 +416,7 @@ static bool reject_console_targets_and_prerequisites(
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_ERROR_ROLE
+        ) == BOOTSTRAP_ERROR_ROLE
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     fixture->manifest.entries[3].prerequisites = UINT64_C(1) << 2;
@@ -429,7 +429,7 @@ static bool accept_six_service_configuration(struct tty_contract_fixture *fixtur
     fixture->manifest.header.entry_count = 6;
     fixture->manifest.header.total_user_page_limit = 19;
     fixture->manifest.entries[4] =
-        (struct micros_bootstrap_manifest_entry){
+        (struct bootstrap_manifest_entry){
             .service_id = 5,
             .image_id = 105,
             .process_slot = 4,
@@ -457,7 +457,7 @@ static bool accept_six_service_configuration(struct tty_contract_fixture *fixtur
     fixture->images[4].image_id = 105;
 
     fixture->manifest.entries[5] =
-        (struct micros_bootstrap_manifest_entry){
+        (struct bootstrap_manifest_entry){
             .service_id = 6,
             .image_id = 106,
             .process_slot = 5,
@@ -491,7 +491,7 @@ static bool accept_six_service_configuration(struct tty_contract_fixture *fixtur
     fixture->images[5].image_id = 106;
 
     EXPECT_TRUE(
-        micros_bootstrap_manifest_validate(
+        bootstrap_manifest_validate(
             &fixture->manifest,
             fixture->expected,
             6,
@@ -501,7 +501,7 @@ static bool accept_six_service_configuration(struct tty_contract_fixture *fixtur
             7,
             32,
             &fixture->plan
-        ) == MICROS_BOOTSTRAP_OK
+        ) == BOOTSTRAP_OK
         && fixture->plan.ordered_service_ids[4] == 5
         && fixture->plan.ordered_service_ids[5] == 6
     );

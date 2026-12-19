@@ -8,8 +8,8 @@ static bool pm_service_vm_load(
     uint64_t *mapping_generation
 )
 {
-    struct micros_ipc_message message;
-    micros_endpoint_t vm_endpoint =
+    struct ipc_message message;
+    endpoint_t vm_endpoint =
         micros_bootstrap_service_config.services[
             MICROS_PM_TEST_VM_SERVICE_ID - 1
         ].endpoint;
@@ -30,7 +30,7 @@ static bool pm_service_vm_load(
     pm_service_write_u64_le(&message.payload[8], transaction);
     if (
         micros_runtime_call(vm_endpoint, &message)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || message.source != vm_endpoint
         || message.type != PM_TEST_VM_LOADED
         || message.reply_token != 0
@@ -55,8 +55,8 @@ static bool pm_service_vm_commit(
     uint64_t mapping_generation
 )
 {
-    struct micros_ipc_message message;
-    micros_endpoint_t vm_endpoint =
+    struct ipc_message message;
+    endpoint_t vm_endpoint =
         micros_bootstrap_service_config.services[
             MICROS_PM_TEST_VM_SERVICE_ID - 1
         ].endpoint;
@@ -74,7 +74,7 @@ static bool pm_service_vm_commit(
     );
     if (
         micros_runtime_call(vm_endpoint, &message)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || message.source != vm_endpoint
         || message.type != PM_TEST_VM_COMMITTED
         || message.reply_token != 0
@@ -100,8 +100,8 @@ static bool pm_service_vm_exit_release(
     uint64_t mapping_generation
 )
 {
-    struct micros_ipc_message message;
-    micros_endpoint_t vm_endpoint =
+    struct ipc_message message;
+    endpoint_t vm_endpoint =
         micros_bootstrap_service_config.services[
             MICROS_PM_TEST_VM_SERVICE_ID - 1
         ].endpoint;
@@ -120,7 +120,7 @@ static bool pm_service_vm_exit_release(
     );
     if (
         micros_runtime_call(vm_endpoint, &message)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || message.source != vm_endpoint
         || message.type != PM_TEST_VM_EXIT_RELEASED
         || message.reply_token != 0
@@ -145,7 +145,7 @@ struct pm_self_test {
     struct pm_prepared_result preserved_prepared;
     struct pm_exit_begin_result exit_begin;
     struct pm_exit_begin_result preserved_exit;
-    struct micros_ipc_message child_request;
+    struct ipc_message child_request;
     uint64_t load_token;
     uint64_t mapping_generation;
 };
@@ -175,7 +175,7 @@ static bool reserve_and_load_child(struct pm_self_test *scenario)
 {
     return !(
         pm_control_reserve(&scenario->reservation)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || scenario->reservation.version != PM_RESERVATION_VERSION
         || scenario->reservation.size != PM_RESERVATION_SIZE
         || scenario->reservation.transaction == 0
@@ -197,7 +197,7 @@ static bool prepare_abort_and_reprepare_child(struct pm_self_test *scenario)
             scenario->load_token,
             scenario->mapping_generation,
             &scenario->preserved_prepared
-        ) != MICROS_SYSCALL_ABI_STATE
+        ) != SYSCALL_ABI_STATE
         || !pm_service_bytes_have_value(
             &scenario->preserved_prepared,
             sizeof(scenario->preserved_prepared),
@@ -208,12 +208,12 @@ static bool prepare_abort_and_reprepare_child(struct pm_self_test *scenario)
             scenario->load_token,
             scenario->mapping_generation,
             &scenario->first_prepared
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || scenario->first_prepared.version != PM_PREPARED_VERSION
         || scenario->first_prepared.size != PM_PREPARED_SIZE
         || scenario->first_prepared.prepared_token == 0
-        || scenario->first_prepared.endpoint == MICROS_ENDPOINT_NONE
-        || scenario->first_prepared.endpoint == MICROS_ENDPOINT_ANY
+        || scenario->first_prepared.endpoint == ENDPOINT_NONE
+        || scenario->first_prepared.endpoint == ENDPOINT_ANY
         || scenario->first_prepared.reserved0 != 0
         || scenario->first_prepared.reserved1 != 0
         || pm_control_abort_prepared(
@@ -221,25 +221,25 @@ static bool prepare_abort_and_reprepare_child(struct pm_self_test *scenario)
             scenario->load_token,
             scenario->mapping_generation,
             scenario->first_prepared.prepared_token + 1
-        ) != MICROS_SYSCALL_ABI_STATE
+        ) != SYSCALL_ABI_STATE
         || pm_control_abort_prepared(
             scenario->reservation.transaction,
             scenario->load_token,
             scenario->mapping_generation,
             scenario->first_prepared.prepared_token
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || pm_control_prepare_execution(
             scenario->reservation.transaction,
             scenario->load_token,
             scenario->mapping_generation,
             &scenario->prepared
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || scenario->prepared.version != PM_PREPARED_VERSION
         || scenario->prepared.size != PM_PREPARED_SIZE
         || scenario->prepared.prepared_token
             <= scenario->first_prepared.prepared_token
-        || scenario->prepared.endpoint == MICROS_ENDPOINT_NONE
-        || scenario->prepared.endpoint == MICROS_ENDPOINT_ANY
+        || scenario->prepared.endpoint == ENDPOINT_NONE
+        || scenario->prepared.endpoint == ENDPOINT_ANY
         || scenario->prepared.reserved0 != 0
         || scenario->prepared.reserved1 != 0
     );
@@ -255,18 +255,18 @@ static bool activate_commit_and_capture_child_exit(struct pm_self_test *scenario
             scenario->load_token,
             scenario->mapping_generation,
             scenario->prepared.prepared_token + 1
-        ) != MICROS_SYSCALL_ABI_STATE
+        ) != SYSCALL_ABI_STATE
         || pm_control_activate(
             scenario->reservation.transaction,
             scenario->load_token,
             scenario->mapping_generation,
             scenario->prepared.prepared_token
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || !pm_service_vm_commit(scenario->load_token, scenario->mapping_generation)
         || micros_runtime_receive(
             scenario->prepared.endpoint,
             &scenario->child_request
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || scenario->child_request.source != scenario->prepared.endpoint
         || scenario->child_request.type != PM_MESSAGE_EXIT
         || scenario->child_request.reply_token == 0
@@ -285,9 +285,9 @@ static bool begin_child_exit_with_preservation(struct pm_self_test *scenario)
     return !(
         pm_control_exit_begin(
             scenario->prepared.endpoint
-                + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS),
+                + (UINT32_C(1) << ENDPOINT_SLOT_BITS),
             &scenario->preserved_exit
-        ) != MICROS_SYSCALL_ABI_STATE
+        ) != SYSCALL_ABI_STATE
         || !pm_service_bytes_have_value(
             &scenario->preserved_exit,
             sizeof(scenario->preserved_exit),
@@ -296,7 +296,7 @@ static bool begin_child_exit_with_preservation(struct pm_self_test *scenario)
         || pm_control_exit_begin(
             scenario->prepared.endpoint,
             &scenario->exit_begin
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || scenario->exit_begin.version != PM_EXIT_BEGIN_VERSION
         || scenario->exit_begin.size != PM_EXIT_BEGIN_SIZE
         || scenario->exit_begin.exit_token == 0
@@ -311,14 +311,14 @@ static bool detach_release_and_validate_child(struct pm_service_context *context
         pm_control_exit_detach(
             scenario->exit_begin.exit_token + 1,
             scenario->prepared.endpoint
-        ) != MICROS_SYSCALL_ABI_STATE
+        ) != SYSCALL_ABI_STATE
         || pm_control_exit_detach(
             scenario->exit_begin.exit_token,
             scenario->prepared.endpoint
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || pm_control_release_exited_process(
             scenario->exit_begin.exit_token
-        ) != MICROS_SYSCALL_ABI_STATE
+        ) != SYSCALL_ABI_STATE
         || !pm_service_vm_exit_release(
             scenario->exit_begin.exit_token,
             scenario->load_token,
@@ -326,9 +326,9 @@ static bool detach_release_and_validate_child(struct pm_service_context *context
         )
         || pm_control_release_exited_process(
             scenario->exit_begin.exit_token
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || pm_control_abort(scenario->reservation.transaction)
-            != MICROS_SYSCALL_ABI_STATE
+            != SYSCALL_ABI_STATE
         || pm_table_validate(&context->process_table)
             != PM_MODEL_OK
     );

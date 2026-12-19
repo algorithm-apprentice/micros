@@ -12,7 +12,7 @@ uintptr_t micros_user_runtime_test_saved_sp;
 uintptr_t micros_user_runtime_test_saved_gp;
 uintptr_t micros_user_runtime_test_saved_tp;
 
-_Noreturn void micros_user_runtime_runtime_run_self_test(void)
+_Noreturn void user_runtime_runtime_run_self_test(void)
 {
     static const struct micros_privilege_profile profiles[] = {
         {
@@ -89,7 +89,7 @@ _Noreturn void micros_user_runtime_runtime_run_self_test(void)
           "=r"(micros_user_runtime_test_saved_tp)
     );
     (void)saved_status;
-    (void)micros_scheduler_start();
+    (void)scheduler_start();
 
 failure:
     riscv_irq_restore(saved_status);

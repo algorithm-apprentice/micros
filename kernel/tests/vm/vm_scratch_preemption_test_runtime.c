@@ -39,7 +39,7 @@ uint64_t vm_scratch_test_expected_satp(uint64_t root)
 
 bool vm_scratch_test_current_is(
     const struct micros_hart *hart,
-    const struct micros_bootstrap_binding *binding
+    const struct bootstrap_binding *binding
 )
 {
     return (
@@ -52,7 +52,7 @@ bool vm_scratch_test_current_is(
 }
 
 bool vm_scratch_test_runtime_is_valid(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct vm_handoff_state *handoff,
     const struct pm_control_state *control,
     const struct micros_endpoint_registry *registry,
@@ -65,7 +65,7 @@ bool vm_scratch_test_runtime_is_valid(
         && control != NULL
         && registry != NULL
         && objects != NULL
-        && bootstrap->phase == MICROS_BOOTSTRAP_PHASE_SEALED
+        && bootstrap->phase == BOOTSTRAP_PHASE_SEALED
         && handoff->phase == VM_HANDOFF_PHASE_HANDED_OFF
         && handoff->load.phase == VM_LOAD_PHASE_LOADING
         && handoff->load.scratch_phase
@@ -75,7 +75,7 @@ bool vm_scratch_test_runtime_is_valid(
         && control->active_transaction != 0
         && handoff->load.load_token != 0
         && handoff->load.scratch.virtual_address
-            == MICROS_USER_IMAGE_BASE
+            == USER_IMAGE_BASE
         && handoff->load.scratch.permissions
             == (
                 SV39_PERMISSION_USER
@@ -83,8 +83,8 @@ bool vm_scratch_test_runtime_is_valid(
                 | SV39_PERMISSION_EXECUTE
             )
         && handoff->load.scratch.physical_address != 0
-        && micros_bootstrap_runtime_validate()
-            == MICROS_BOOTSTRAP_OK
+        && bootstrap_runtime_validate()
+            == BOOTSTRAP_OK
         && vm_handoff_runtime_validate(
             bootstrap,
             registry,
@@ -95,7 +95,7 @@ bool vm_scratch_test_runtime_is_valid(
             registry,
             objects
         ) == PM_CONTROL_OK
-        && micros_grant_runtime_validate() == MICROS_GRANT_OK
+        && grant_runtime_validate() == GRANT_OK
         && frame_ownership_runtime_validate(objects)
             == FRAME_OWNERSHIP_OK
     );

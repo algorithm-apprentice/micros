@@ -109,11 +109,11 @@ bool endpoint_model_setup_fixture(struct endpoint_model_fixture *fixture)
     memset(fixture->trace, 0, sizeof(fixture->trace));
     fixture->trace_count = 0;
     return (
-        micros_endpoint_registry_initialize(
+        endpoint_registry_initialize(
             &fixture->registry,
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
         && kernel_objects_initialize(&fixture->objects, 1, 1)
             == KERNEL_OBJECT_OK
         && hart_register(&fixture->objects, 0, &fixture->hart)

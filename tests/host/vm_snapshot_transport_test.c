@@ -41,11 +41,11 @@ static bool capture_chunk(void *opaque, uint64_t offset, const uint8_t *bytes, s
     return true;
 }
 
-enum micros_user_address_space_error micros_user_address_space_snapshot_visit_prevalidated(
+enum user_address_space_error user_address_space_snapshot_visit_prevalidated(
     struct micros_process_handle process,
     uint64_t root,
     size_t count,
-    micros_user_mapping_visitor visitor,
+    user_mapping_visitor visitor,
     void *context
 )
 {
@@ -62,12 +62,12 @@ enum micros_user_address_space_error micros_user_address_space_snapshot_visit_pr
             const struct vm_mapping *mapping = &reference->mappings[index];
 
             if (!visitor(context, mapping->virtual_address, mapping->physical_address, mapping->permissions)) {
-                return MICROS_USER_ADDRESS_SPACE_ERROR_RANGE;
+                return USER_ADDRESS_SPACE_ERROR_RANGE;
             }
         }
-        return MICROS_USER_ADDRESS_SPACE_OK;
+        return USER_ADDRESS_SPACE_OK;
     }
-    return MICROS_USER_ADDRESS_SPACE_ERROR_STATE;
+    return USER_ADDRESS_SPACE_ERROR_STATE;
 }
 
 static bool make_dense_reference(

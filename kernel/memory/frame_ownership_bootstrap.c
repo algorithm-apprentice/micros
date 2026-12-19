@@ -197,7 +197,7 @@ collect_process_release_summary(
     uint32_t *slot_count
 )
 {
-    struct micros_process_frame_index process_index;
+    struct process_frame_index process_index;
     struct frame_owner owner;
     enum frame_ownership_error error;
     uint64_t frame_index;

@@ -15,11 +15,11 @@ static enum micros_syscall_return handle_prepare_execution(
 {
     struct pm_control_prepare_plan prepare;
     struct pm_control_execution_binding binding;
-    struct micros_user_execution_binding execution;
+    struct user_execution_binding execution;
     struct pm_control_output_plan output;
     enum pm_control_output_error output_error;
     enum pm_control_error control_error;
-    enum micros_user_execution_error execution_error;
+    enum user_execution_error execution_error;
 
     output_error = pm_control_syscall_prepare_output(
         runtime,
@@ -29,7 +29,7 @@ static enum micros_syscall_return handle_prepare_execution(
     if (output_error == PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT) {
         return pm_control_syscall_return_result(
             runtime,
-            MICROS_SYSCALL_ABI_MEMORY_FAULT
+            SYSCALL_ABI_MEMORY_FAULT
         );
     }
     if (output_error != PM_CONTROL_OUTPUT_OK) {
@@ -59,13 +59,13 @@ static enum micros_syscall_return handle_prepare_execution(
         if (control_error == PM_CONTROL_ERROR_STATE) {
             return pm_control_syscall_return_result(
                 runtime,
-                MICROS_SYSCALL_ABI_STATE
+                SYSCALL_ABI_STATE
             );
         }
         if (control_error == PM_CONTROL_ERROR_CAPACITY) {
             return pm_control_syscall_return_result(
                 runtime,
-                MICROS_SYSCALL_ABI_CAPACITY
+                SYSCALL_ABI_CAPACITY
             );
         }
         if (control_error != PM_CONTROL_OK || !slot_empty) {
@@ -73,14 +73,14 @@ static enum micros_syscall_return handle_prepare_execution(
         }
     }
     execution_error =
-        micros_user_execution_preflight_post_handoff(
+        user_execution_preflight_post_handoff(
             prepare.process,
             prepare.thread,
             &prepare.initial_context,
             &runtime->handoff->mappings[prepare.process.slot],
             &execution
         );
-    if (execution_error != MICROS_USER_EXECUTION_OK) {
+    if (execution_error != USER_EXECUTION_OK) {
         pm_control_syscall_fail(runtime);
     }
     binding.thread = execution.thread;
@@ -92,7 +92,7 @@ static enum micros_syscall_return handle_prepare_execution(
         &execution.context,
         sizeof(binding.context)
     );
-    micros_user_execution_commit_post_handoff_prevalidated(
+    user_execution_commit_post_handoff_prevalidated(
         &execution
     );
     smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
@@ -114,7 +114,7 @@ static enum micros_syscall_return handle_prepare_execution(
     );
     return pm_control_syscall_return_result(
         runtime,
-        MICROS_SYSCALL_ABI_OK
+        SYSCALL_ABI_OK
     );
 }
 
@@ -144,7 +144,7 @@ static enum micros_syscall_return handle_abort_prepared(
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         return pm_control_syscall_return_result(
             runtime,
-            MICROS_SYSCALL_ABI_STATE
+            SYSCALL_ABI_STATE
         );
     }
     if (control_error != PM_CONTROL_OK) {
@@ -163,7 +163,7 @@ static enum micros_syscall_return handle_abort_prepared(
     smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     return pm_control_syscall_return_result(
         runtime,
-        MICROS_SYSCALL_ABI_OK
+        SYSCALL_ABI_OK
     );
 }
 
@@ -174,20 +174,20 @@ static enum micros_syscall_return handle_prepare_fork(
 {
     struct pm_control_prepare_plan prepare;
     struct pm_control_execution_binding binding;
-    struct micros_user_execution_binding execution;
+    struct user_execution_binding execution;
     struct pm_control_output_plan output;
-    struct micros_ipc_buffer_plan reply_buffer;
+    struct ipc_buffer_plan reply_buffer;
     enum pm_control_output_error output_error;
     enum pm_control_error control_error;
-    enum micros_user_execution_error execution_error;
-    enum micros_ipc_buffer_error buffer_error;
+    enum user_execution_error execution_error;
+    enum ipc_buffer_error buffer_error;
 
     output_error = pm_control_syscall_prepare_output(
         runtime, request->output_address, &output
     );
     if (output_error == PM_CONTROL_OUTPUT_ERROR_MEMORY_FAULT) {
         return pm_control_syscall_return_result(
-            runtime, MICROS_SYSCALL_ABI_MEMORY_FAULT
+            runtime, SYSCALL_ABI_MEMORY_FAULT
         );
     }
     if (output_error != PM_CONTROL_OUTPUT_OK) {
@@ -218,19 +218,19 @@ static enum micros_syscall_return handle_prepare_fork(
         smp_domain_lock_release(LOCK_DOMAIN_GRANT);
         if (control_error == PM_CONTROL_ERROR_STATE) {
             return pm_control_syscall_return_result(
-                runtime, MICROS_SYSCALL_ABI_STATE
+                runtime, SYSCALL_ABI_STATE
             );
         }
         if (control_error == PM_CONTROL_ERROR_CAPACITY) {
             return pm_control_syscall_return_result(
-                runtime, MICROS_SYSCALL_ABI_CAPACITY
+                runtime, SYSCALL_ABI_CAPACITY
             );
         }
         if (control_error != PM_CONTROL_OK || !slot_empty) {
             pm_control_syscall_fail(runtime);
         }
     }
-    execution_error = micros_user_execution_preflight_post_handoff_fork(
+    execution_error = user_execution_preflight_post_handoff_fork(
         prepare.process,
         prepare.thread,
         &prepare.initial_context,
@@ -238,27 +238,27 @@ static enum micros_syscall_return handle_prepare_fork(
         &execution
     );
     if (
-        execution_error == MICROS_USER_EXECUTION_ERROR_MAPPING
-        || execution_error == MICROS_USER_EXECUTION_ERROR_CONTEXT
+        execution_error == USER_EXECUTION_ERROR_MAPPING
+        || execution_error == USER_EXECUTION_ERROR_CONTEXT
     ) {
         return pm_control_syscall_return_result(
-            runtime, MICROS_SYSCALL_ABI_STATE
+            runtime, SYSCALL_ABI_STATE
         );
     }
-    if (execution_error != MICROS_USER_EXECUTION_OK) {
+    if (execution_error != USER_EXECUTION_OK) {
         pm_control_syscall_fail(runtime);
     }
-    buffer_error = micros_ipc_buffer_prepare_write(
+    buffer_error = ipc_buffer_prepare_write(
         prepare.process,
         prepare.fork_receive_buffer,
         &reply_buffer
     );
-    if (buffer_error == MICROS_IPC_BUFFER_ERROR_MESSAGE_FAULT) {
+    if (buffer_error == IPC_BUFFER_ERROR_MESSAGE_FAULT) {
         return pm_control_syscall_return_result(
-            runtime, MICROS_SYSCALL_ABI_STATE
+            runtime, SYSCALL_ABI_STATE
         );
     }
-    if (buffer_error != MICROS_IPC_BUFFER_OK) {
+    if (buffer_error != IPC_BUFFER_OK) {
         pm_control_syscall_fail(runtime);
     }
     binding.thread = execution.thread;
@@ -270,8 +270,8 @@ static enum micros_syscall_return handle_prepare_fork(
         &execution.context,
         sizeof(binding.context)
     );
-    micros_ipc_buffer_commit_write(&reply_buffer, &prepare.fork_child_reply);
-    micros_user_execution_commit_post_handoff_prevalidated(&execution);
+    ipc_buffer_commit_write(&reply_buffer, &prepare.fork_child_reply);
+    user_execution_commit_post_handoff_prevalidated(&execution);
     smp_domain_lock_acquire(LOCK_DOMAIN_GRANT);
     smp_domain_lock_acquire(LOCK_DOMAIN_IPC);
     pm_control_prepare_commit_prevalidated(
@@ -285,32 +285,32 @@ static enum micros_syscall_return handle_prepare_fork(
     smp_domain_lock_release(LOCK_DOMAIN_IPC);
     smp_domain_lock_release(LOCK_DOMAIN_GRANT);
     {
-        const struct micros_endpoint_record *pep = NULL;
+        const struct endpoint_record *pep = NULL;
         if (
-            micros_endpoint_resolve_active(
+            endpoint_resolve_active(
                 runtime->registry, runtime->objects, prepare.fork_parent_endpoint, &pep
-            ) == MICROS_ENDPOINT_OK
+            ) == ENDPOINT_OK
             && pep != NULL
-            && pep->owner.slot < MICROS_PROCESS_CAPACITY
-            && prepare.process.slot < MICROS_PROCESS_CAPACITY
-            && prepare.thread.slot < MICROS_THREAD_CAPACITY
+            && pep->owner.slot < PROCESS_CAPACITY
+            && prepare.process.slot < PROCESS_CAPACITY
+            && prepare.thread.slot < THREAD_CAPACITY
         ) {
             const struct micros_process *pproc = &runtime->objects->processes[pep->owner.slot];
             struct micros_thread_handle fork_thread = {0, 0};
             uint64_t inherited = pproc->default_cpu_affinity;
 
             if (
-                micros_process_find_ipc_reply_thread_by_type(
+                process_find_ipc_reply_thread_by_type(
                     runtime->objects, pep->owner, runtime->state->endpoint,
                     PM_MESSAGE_FORK, &fork_thread
                 )
-                && fork_thread.slot < MICROS_THREAD_CAPACITY
+                && fork_thread.slot < THREAD_CAPACITY
             ) {
                 inherited = runtime->objects->threads[fork_thread.slot].cpu_affinity_mask;
             } else if (
                 pproc->live_thread_count == 1U
                 && pproc->sole_thread.generation != 0U
-                && pproc->sole_thread.slot < MICROS_THREAD_CAPACITY
+                && pproc->sole_thread.slot < THREAD_CAPACITY
             ) {
                 inherited = runtime->objects->threads[pproc->sole_thread.slot].cpu_affinity_mask;
             }
@@ -321,7 +321,7 @@ static enum micros_syscall_return handle_prepare_fork(
     riscv_publish_instructions();
     pm_control_output_commit_prevalidated(&output, &prepare.result);
     return pm_control_syscall_return_result(
-        runtime, MICROS_SYSCALL_ABI_OK
+        runtime, SYSCALL_ABI_OK
     );
 }
 

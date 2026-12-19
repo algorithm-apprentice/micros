@@ -210,14 +210,14 @@ bool pm_service_validate_configuration(void)
         index < micros_bootstrap_service_config.service_count;
         ++index
     ) {
-        micros_endpoint_t endpoint =
+        endpoint_t endpoint =
             micros_bootstrap_service_config.services[index].endpoint;
 
         if (
             micros_bootstrap_service_config.services[index].service_id
                 != index + 1
-            || endpoint == MICROS_ENDPOINT_NONE
-            || endpoint == MICROS_ENDPOINT_ANY
+            || endpoint == ENDPOINT_NONE
+            || endpoint == ENDPOINT_ANY
         ) {
             return false;
         }

@@ -18,16 +18,16 @@ static bool job_backend_is_complete(const struct pm_coordinator_backend *backend
 
 static bool job_reply_failure_is_expected(micros_runtime_result_t status)
 {
-    return status == MICROS_SYSCALL_ABI_REPLY_TOKEN
-        || status == MICROS_SYSCALL_ABI_DEAD_ENDPOINT
-        || status == MICROS_SYSCALL_ABI_ENDPOINT_CLOSING;
+    return status == SYSCALL_ABI_REPLY_TOKEN
+        || status == SYSCALL_ABI_DEAD_ENDPOINT
+        || status == SYSCALL_ABI_ENDPOINT_CLOSING;
 }
 
 static enum pm_coordinator_error sync_job_state_to_vfs(
     const struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     uint64_t target_pgid,
     uint64_t target_sid,
     bool has_ctty,
@@ -163,7 +163,7 @@ enum pm_coordinator_error pm_job_post_signal_to_pgrp(
     uint32_t signo,
     struct pm_process_handle caller_handle,
     uint64_t caller_reply_token,
-    const struct micros_ipc_message *caller_reply_msg,
+    const struct ipc_message *caller_reply_msg,
     bool check_permission,
     bool *caller_reply_consumed,
     uint32_t *matched_count,
@@ -294,7 +294,7 @@ enum pm_coordinator_error pm_job_post_signal_to_pgrp(
             micros_runtime_result_t rep_status =
                 backend->reply(backend_context, caller_reply_token, caller_reply_msg);
 
-            if (rep_status != MICROS_SYSCALL_ABI_OK && !job_reply_failure_is_expected(rep_status)) {
+            if (rep_status != SYSCALL_ABI_OK && !job_reply_failure_is_expected(rep_status)) {
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
             if (caller_reply_consumed != NULL) {
@@ -417,7 +417,7 @@ static enum pm_coordinator_error wake_parent_wait_if_no_matching_child(
 )
 {
     struct pm_process_record *parent;
-    struct micros_ipc_message reply;
+    struct ipc_message reply;
     uint64_t reply_token;
     micros_runtime_result_t status;
 
@@ -448,7 +448,7 @@ static enum pm_coordinator_error wake_parent_wait_if_no_matching_child(
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
     status = backend->reply(backend_context, reply_token, &reply);
-    if (status != MICROS_SYSCALL_ABI_OK && !job_reply_failure_is_expected(status)) {
+    if (status != SYSCALL_ABI_OK && !job_reply_failure_is_expected(status)) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
     return PM_COORDINATOR_OK;
@@ -905,10 +905,10 @@ static enum pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
         );
     }
     if (rec->pgid != foreground) {
-        uint64_t ttou_bit = MICROS_SIGNAL_BIT(MICROS_SIGTTOU);
+        uint64_t ttou_bit = SIGNAL_BIT(MICROS_SIGTTOU);
 
         if ((rec->signals.ignored & ttou_bit) == 0 && (rec->signals.mask & ttou_bit) == 0) {
-            struct micros_ipc_message eintr_reply;
+            struct ipc_message eintr_reply;
             bool consumed = false;
 
             if (pm_job_is_pgrp_orphaned(table, rec->pgid, rec->sid)) {
@@ -962,7 +962,7 @@ static enum pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
                 return PM_COORDINATOR_ERROR_INVARIANT;
             }
             if (check_res.output[2] != 0) {
-                struct micros_ipc_message reply;
+                struct ipc_message reply;
 
                 if (check_res.output[0] != rec->sid || check_res.output[1] != foreground
                     || pm_build_result(request->type, PM_RESULT_OK,
@@ -972,7 +972,7 @@ static enum pm_coordinator_error handle_tcgetpgrp_or_tcsetpgrp(
                 /* Finish the committed call before a signal can stop or exit its caller. */
                 micros_runtime_result_t status = backend->reply(backend_context, request->reply_token, &reply);
 
-                if (status != MICROS_SYSCALL_ABI_OK && !job_reply_failure_is_expected(status)) {
+                if (status != SYSCALL_ABI_OK && !job_reply_failure_is_expected(status)) {
                     return PM_COORDINATOR_ERROR_INVARIANT;
                 }
                 pm_coordinator_no_reply_response(PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
@@ -1003,7 +1003,7 @@ enum pm_coordinator_error pm_coordinator_job_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {
@@ -1120,7 +1120,7 @@ static enum pm_coordinator_error drain_bg_ttin_waiters(
     for (size_t iter = 0; iter < PM_PROCESS_CAPACITY; ++iter) {
         uint64_t peek_args[5];
         struct pm_coordinator_control_result peek_res;
-        micros_endpoint_t ep;
+        endpoint_t ep;
         struct pm_process_handle target;
         uint64_t pid = 0;
         uint64_t reply_args[5];
@@ -1149,14 +1149,14 @@ static enum pm_coordinator_error drain_bg_ttin_waiters(
         if (peek_res.output[0] == 0) {
             return PM_COORDINATOR_OK;
         }
-        ep = (micros_endpoint_t)peek_res.output[0];
+        ep = (endpoint_t)peek_res.output[0];
         job_flags = peek_res.output[1];
         is_pty = (job_flags & VFS_BG_JOB_PTY) != 0;
         is_ttou = (job_flags & VFS_BG_JOB_TTOU) != 0;
         if (pm_core_find_running_by_endpoint_prevalidated(table, ep, &target, &pid) == PM_MODEL_OK) {
             const struct pm_process_record *rec = &table->records[target.slot];
             uint32_t signo = is_ttou ? MICROS_SIGTTOU : MICROS_SIGTTIN;
-            uint64_t sig_bit = MICROS_SIGNAL_BIT(signo);
+            uint64_t sig_bit = SIGNAL_BIT(signo);
             bool not_bg = is_pty
                 ? ((job_flags & VFS_BG_JOB_NOT_BG) != 0)
                 : (!rec->has_ctty

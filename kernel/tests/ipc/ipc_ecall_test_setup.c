@@ -16,38 +16,38 @@ static bool prepare_ecall_runtime_and_endpoints(
     fixture->baseline_threads = state->objects->live_thread_count;
     fixture->baseline_harts = state->objects->registered_hart_count;
     if (
-        micros_ipc_runtime_initialize(
+        ipc_runtime_initialize(
             ipc_ecall_test_profiles,
             sizeof(ipc_ecall_test_profiles) / sizeof(ipc_ecall_test_profiles[0])
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         return false;
     }
-    fixture->registry = micros_ipc_runtime_authoritative_registry();
+    fixture->registry = ipc_runtime_authoritative_registry();
     if (fixture->registry == NULL) {
         return false;
     }
     for (state->index = 0; state->index < IPC_ECALL_PROCESS_COUNT; ++state->index) {
         if (
-            micros_process_create(state->objects, &fixture->processes[state->index])
+            process_create(state->objects, &fixture->processes[state->index])
                 != KERNEL_OBJECT_OK
-            || micros_endpoint_reserve(
+            || endpoint_reserve(
                 fixture->registry,
                 state->objects,
                 fixture->processes[state->index],
                 &fixture->endpoints[state->index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_install_profile(
+            ) != ENDPOINT_OK
+            || endpoint_install_profile(
                 fixture->registry,
                 state->objects,
                 fixture->processes[state->index],
                 ipc_ecall_test_profile_ids[state->index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_activate(
+            ) != ENDPOINT_OK
+            || endpoint_activate(
                 fixture->registry,
                 state->objects,
                 fixture->endpoints[state->index]
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
         ) {
             return false;
         }
@@ -70,33 +70,33 @@ static bool prepare_ecall_client_image_and_thread(
     if (
         state->payload_size == 0
         || state->payload_size > SV39_PAGE_SIZE
-        || micros_user_address_space_create(
+        || user_address_space_create(
             fixture->processes[IPC_ECALL_CLIENT]
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             fixture->processes[IPC_ECALL_CLIENT],
             IPC_ECALL_TEST_CODE_VIRTUAL_ADDRESS,
             code_permissions,
             &fixture->code_physical
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             fixture->processes[IPC_ECALL_CLIENT],
             IPC_ECALL_TEST_DATA_VIRTUAL_ADDRESS,
             data_permissions,
             &fixture->data_physical
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             fixture->processes[IPC_ECALL_CLIENT],
             IPC_ECALL_TEST_STACK_VIRTUAL_ADDRESS,
             data_permissions,
             &fixture->stack_physical
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_thread_create(
+        ) != USER_ADDRESS_SPACE_OK
+        || thread_create(
             state->objects,
             fixture->processes[IPC_ECALL_CLIENT],
             &fixture->client_thread
         ) != KERNEL_OBJECT_OK
-        || !micros_user_execution_test_stack_bounds(
+        || !user_execution_test_stack_bounds(
             fixture->client_thread,
             &state->kernel_stack_bottom,
             &state->kernel_stack_top
@@ -120,7 +120,7 @@ static bool prepare_ecall_payload_and_context(
         state->payload_size
     );
     ipc_ecall_test_clear_bytes(micros_phys_to_virt(fixture->data_physical), SV39_PAGE_SIZE);
-    state->message = (struct micros_ipc_message *)micros_phys_to_virt(fixture->data_physical);
+    state->message = (struct ipc_message *)micros_phys_to_virt(fixture->data_physical);
     state->message->type = UINT32_C(0x7101);
     for (state->index = 0; state->index < sizeof(state->message->payload); ++state->index) {
         state->message->payload[state->index] = (uint8_t)(UINT8_C(0x40) + state->index);
@@ -138,11 +138,11 @@ static bool prepare_ecall_payload_and_context(
     state->context.a4 = IPC_ECALL_TEST_A4;
     state->context.a5 = IPC_ECALL_TEST_A5;
     state->context.a6 = IPC_ECALL_TEST_A6;
-    state->context.a7 = MICROS_IPC_ABI_NOTIFY;
+    state->context.a7 = IPC_ABI_NOTIFY;
     if (
-        micros_user_execution_prepare(fixture->client_thread, &state->context)
-            != MICROS_USER_EXECUTION_OK
-        || micros_ipc_runtime_validate() != MICROS_ENDPOINT_OK
+        user_execution_prepare(fixture->client_thread, &state->context)
+            != USER_EXECUTION_OK
+        || ipc_runtime_validate() != ENDPOINT_OK
     ) {
         return false;
     }

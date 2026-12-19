@@ -38,7 +38,7 @@ static bool endpoint_model_live_process_and_thread_match(
         || fixture->objects.threads[expected->thread.slot].owner.generation
             != expected->process.generation
         || fixture->objects.threads[expected->thread.slot].runtime_flags
-            != MICROS_THREAD_RTS_INACTIVE
+            != THREAD_RTS_INACTIVE
         || fixture->objects.threads[expected->thread.slot].scheduler_assigned
     ) {
         return endpoint_model_model_fail(
@@ -56,7 +56,7 @@ static bool endpoint_model_phase_matches(
     const struct endpoint_model_fixture *fixture,
     const struct model_slot *expected,
     const struct micros_process *process,
-    const struct micros_endpoint_record *endpoint,
+    const struct endpoint_record *endpoint,
     size_t step,
     enum model_operation operation,
     uint32_t value
@@ -64,9 +64,9 @@ static bool endpoint_model_phase_matches(
 {
     if (expected->endpoint_phase == MODEL_ENDPOINT_UNUSED) {
         if (
-            endpoint->state != MICROS_ENDPOINT_STATE_FREE
+            endpoint->state != ENDPOINT_STATE_FREE
             || process->primary_endpoint
-                != MICROS_PROCESS_ENDPOINT_NONE
+                != PROCESS_ENDPOINT_NONE
             || process->privilege_profile != 0
             || process->endpoint_lifecycle_consumed
         ) {
@@ -82,9 +82,9 @@ static bool endpoint_model_phase_matches(
     }
     if (expected->endpoint_phase == MODEL_ENDPOINT_CLOSED) {
         if (
-            endpoint->state != MICROS_ENDPOINT_STATE_FREE
+            endpoint->state != ENDPOINT_STATE_FREE
             || process->primary_endpoint
-                != MICROS_PROCESS_ENDPOINT_NONE
+                != PROCESS_ENDPOINT_NONE
             || process->privilege_profile != 0
             || !process->endpoint_lifecycle_consumed
         ) {
@@ -117,8 +117,8 @@ static bool endpoint_model_phase_matches(
     }
     if (
         expected->endpoint_phase == MODEL_ENDPOINT_ACTIVE
-            ? endpoint->state != MICROS_ENDPOINT_STATE_ACTIVE
-            : endpoint->state != MICROS_ENDPOINT_STATE_RESERVED
+            ? endpoint->state != ENDPOINT_STATE_ACTIVE
+            : endpoint->state != ENDPOINT_STATE_RESERVED
     ) {
         return endpoint_model_model_fail(
             fixture,
@@ -144,8 +144,8 @@ bool endpoint_model_validate_model(
     size_t index;
 
     if (
-        micros_endpoint_registry_validate_objects(&fixture->registry, &fixture->objects)
-            != MICROS_ENDPOINT_OK
+        endpoint_registry_validate_objects(&fixture->registry, &fixture->objects)
+            != ENDPOINT_OK
         || fixture->registry.last_reply_token != 0
     ) {
         return endpoint_model_model_fail(
@@ -160,7 +160,7 @@ bool endpoint_model_validate_model(
         const struct model_slot *expected = &model[index];
         const struct micros_process *process =
             &fixture->objects.processes[index];
-        const struct micros_endpoint_record *endpoint =
+        const struct endpoint_record *endpoint =
             &fixture->registry.endpoints[index];
 
         if (!expected->process_live) {
@@ -168,7 +168,7 @@ bool endpoint_model_validate_model(
                 process->slot_state
                     != KERNEL_OBJECT_SLOT_FREE
                 || process->generation != expected->generation
-                || endpoint->state != MICROS_ENDPOINT_STATE_FREE
+                || endpoint->state != ENDPOINT_STATE_FREE
             ) {
                 return endpoint_model_model_fail(
                     fixture,

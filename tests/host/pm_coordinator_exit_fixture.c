@@ -1,7 +1,7 @@
 #include "tests/host/pm_coordinator_spawn_fixture.h"
 
 micros_runtime_result_t coordinator_exit_fixture_begin(
-    void *context, micros_endpoint_t endpoint, struct pm_exit_begin_result *result
+    void *context, endpoint_t endpoint, struct pm_exit_begin_result *result
 )
 {
     struct coordinator_spawn_fixture *fixture = context;
@@ -10,10 +10,10 @@ micros_runtime_result_t coordinator_exit_fixture_begin(
     if (!spawn_fixture_step(fixture, COORDINATOR_MOCK_EXIT_BEGIN,
         fixture->published && fixture->execution_live && !fixture->stopped
             && record->state == PM_PROCESS_RUNNING && record->endpoint == endpoint)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (fixture->fail_step == COORDINATOR_MOCK_EXIT_BEGIN) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     memset(result, 0, sizeof(*result));
     result->version = PM_EXIT_BEGIN_VERSION;
@@ -24,11 +24,11 @@ micros_runtime_result_t coordinator_exit_fixture_begin(
     fixture->exit_mapping = record->mapping_generation;
     fixture->stopped = true;
     fixture->exit_token_live = true;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 micros_runtime_result_t coordinator_exit_fixture_vfs(
-    struct coordinator_spawn_fixture *fixture, struct micros_ipc_message *message
+    struct coordinator_spawn_fixture *fixture, struct ipc_message *message
 )
 {
     const struct pm_process_record *record = &fixture->table.records[fixture->child_slot];
@@ -42,7 +42,7 @@ micros_runtime_result_t coordinator_exit_fixture_vfs(
             && spawn_fixture_read_word(&message->payload[24]) == record->pid
             && spawn_fixture_read_word(&message->payload[32]) == 0
             && spawn_fixture_read_word(&message->payload[40]) == 0)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     spawn_fixture_result(message, fixture->coordinator.bindings.vfs,
                          VFS_MESSAGE_PM_CONTROL_RESULT, VFS_CONTROL_EXIT_PROCESS,
@@ -52,11 +52,11 @@ micros_runtime_result_t coordinator_exit_fixture_vfs(
         fixture->vfs_process_live = false;
         fixture->descriptors_live = false;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 micros_runtime_result_t coordinator_exit_fixture_detach(
-    void *context, uint64_t transaction, micros_endpoint_t endpoint
+    void *context, uint64_t transaction, endpoint_t endpoint
 )
 {
     struct coordinator_spawn_fixture *fixture = context;
@@ -66,18 +66,18 @@ micros_runtime_result_t coordinator_exit_fixture_detach(
         transaction == 701 && endpoint == fixture->exit_endpoint && fixture->stopped
             && !fixture->vfs_process_live && !fixture->descriptors_live
             && fixture->execution_live && record->exit_stage == PM_EXIT_STAGE_STOPPED)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (fixture->fail_step == COORDINATOR_MOCK_EXIT_DETACH) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     fixture->execution_live = false;
     fixture->published = false;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 micros_runtime_result_t coordinator_exit_fixture_vm(
-    struct coordinator_spawn_fixture *fixture, struct micros_ipc_message *message
+    struct coordinator_spawn_fixture *fixture, struct ipc_message *message
 )
 {
     const struct pm_process_record *record = &fixture->table.records[fixture->child_slot];
@@ -91,7 +91,7 @@ micros_runtime_result_t coordinator_exit_fixture_vm(
             && spawn_fixture_read_word(&message->payload[24]) == fixture->exit_mapping
             && spawn_fixture_read_word(&message->payload[32]) == record->pid
             && spawn_fixture_read_word(&message->payload[40]) == 0)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     spawn_fixture_result(message, fixture->coordinator.bindings.vm,
                          VM_MESSAGE_PM_CONTROL_RESULT, VM_CONTROL_EXIT_RELEASE,
@@ -100,7 +100,7 @@ micros_runtime_result_t coordinator_exit_fixture_vm(
     if (fixture->fail_step != COORDINATOR_MOCK_VM_EXIT) {
         fixture->vm_committed = false;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 micros_runtime_result_t coordinator_exit_fixture_release(void *context, uint64_t transaction)
@@ -113,18 +113,18 @@ micros_runtime_result_t coordinator_exit_fixture_release(void *context, uint64_t
             && !fixture->execution_live && !fixture->vm_committed && !fixture->vfs_process_live
             && record->exit_stage == PM_EXIT_STAGE_KERNEL_PROCESS_EMPTY
             && record->load_token == 0 && record->mapping_generation == 0)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (fixture->fail_step == COORDINATOR_MOCK_RELEASE_PROCESS) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     fixture->exit_token_live = false;
     fixture->stopped = false;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 micros_runtime_result_t coordinator_exit_fixture_reply(
-    void *context, uint64_t token, const struct micros_ipc_message *message
+    void *context, uint64_t token, const struct ipc_message *message
 )
 {
     struct coordinator_spawn_fixture *fixture = context;
@@ -134,10 +134,10 @@ micros_runtime_result_t coordinator_exit_fixture_reply(
             && (uint32_t)spawn_fixture_read_word(&message->payload[4]) == PM_MESSAGE_WAIT
             && coordinator_spawn_fixture_result_code(message) == PM_RESULT_OK
             && fixture->reply_count < sizeof(fixture->replies) / sizeof(fixture->replies[0]))) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     fixture->replies[fixture->reply_count] = token;
     fixture->reply_pids[fixture->reply_count] = coordinator_spawn_fixture_result_pid(message);
     ++fixture->reply_count;
-    return token == fixture->fail_reply ? MICROS_SYSCALL_ABI_REPLY_TOKEN : MICROS_SYSCALL_ABI_OK;
+    return token == fixture->fail_reply ? SYSCALL_ABI_REPLY_TOKEN : SYSCALL_ABI_OK;
 }

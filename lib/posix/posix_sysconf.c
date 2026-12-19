@@ -185,7 +185,7 @@ int sched_setaffinity(pid_t pid, size_t cpusetsize, const cpu_set_t *mask)
 
         if (r <= 0) {
             return micros_posix_set_errno(
-                r == MICROS_SYSCALL_ABI_UNAUTHORIZED ? EPERM : EINVAL
+                r == SYSCALL_ABI_UNAUTHORIZED ? EPERM : EINVAL
             );
         }
         return 0;
@@ -220,7 +220,7 @@ int sched_getaffinity(pid_t pid, size_t cpusetsize, cpu_set_t *mask)
 
         if (r <= 0) {
             return micros_posix_set_errno(
-                r == MICROS_SYSCALL_ABI_UNAUTHORIZED ? EPERM : EINVAL
+                r == SYSCALL_ABI_UNAUTHORIZED ? EPERM : EINVAL
             );
         }
         mask->__bits[0] = (unsigned long)r;

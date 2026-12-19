@@ -28,7 +28,7 @@ struct pm_coordinator_spawn {
     uint64_t request_grant;
     size_t request_size;
     enum micros_pm_result rejection;
-    micros_endpoint_t parent_endpoint;
+    endpoint_t parent_endpoint;
     uint64_t parent_reply_token;
     uint64_t exec_setid;
     uint64_t exec_owner;
@@ -47,7 +47,7 @@ enum pm_coordinator_step pm_coordinator_prepare_snapshot(
 );
 enum pm_coordinator_step pm_coordinator_preflight_call(
     const struct micros_pm_coordinator *coordinator, uint32_t expected_type,
-    const struct micros_ipc_message *message, struct pm_request *request,
+    const struct ipc_message *message, struct pm_request *request,
     struct pm_process_handle *caller, enum micros_pm_result *rejection
 );
 enum pm_coordinator_error pm_coordinator_reply_response(
@@ -73,7 +73,7 @@ enum pm_coordinator_error pm_coordinator_vm_exchange(
 );
 void pm_coordinator_attach_waitid_info(
     const struct pm_wait_outcome *outcome,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 enum pm_coordinator_error pm_coordinator_complete_wait_outcomes(
     struct micros_pm_coordinator *coordinator,
@@ -162,7 +162,7 @@ enum pm_coordinator_error pm_coordinator_flush_caller_signals(
     void *backend_context,
     struct pm_process_handle caller,
     uint64_t reply_token,
-    const struct micros_ipc_message *reply_message,
+    const struct ipc_message *reply_message,
     bool *reply_consumed
 );
 enum pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
@@ -196,7 +196,7 @@ enum pm_coordinator_error pm_job_post_signal_to_pgrp(
     uint32_t signo,
     struct pm_process_handle caller_handle,
     uint64_t caller_reply_token,
-    const struct micros_ipc_message *caller_reply_msg,
+    const struct ipc_message *caller_reply_msg,
     bool check_permission,
     bool *caller_reply_consumed,
     uint32_t *matched_count,
@@ -226,7 +226,7 @@ enum pm_coordinator_error pm_sandbox_sync_peers(
     const struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    micros_endpoint_t target_endpoint,
+    endpoint_t target_endpoint,
     const struct pm_sandbox_state *sb
 );
 enum pm_coordinator_error pm_sandbox_on_exec(
@@ -244,7 +244,7 @@ enum pm_coordinator_error pm_sandbox_enforce_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response,
     bool *blocked_out
 );
@@ -283,7 +283,7 @@ void pm_rusage_snapshot_process(
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint16_t slot,
-    micros_endpoint_t endpoint
+    endpoint_t endpoint
 );
 
 enum pm_coordinator_error pm_rusage_copy_wait_grant(
@@ -292,7 +292,7 @@ enum pm_coordinator_error pm_rusage_copy_wait_grant(
     void *backend_context,
     uint16_t parent_slot,
     uint16_t child_slot,
-    micros_grant_t grant,
+    grant_t grant,
     bool *rejected_out
 );
 
@@ -301,7 +301,7 @@ bool pm_core_dump_try_write(
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle process,
-    micros_endpoint_t endpoint,
+    endpoint_t endpoint,
     uint32_t signo
 );
 
@@ -361,11 +361,11 @@ enum pm_coordinator_error pm_shutdown_on_timer_tick(
 void pm_service_on_process_exit(
     struct micros_pm_coordinator *coordinator,
     struct pm_process_handle exited_process,
-    micros_endpoint_t exited_endpoint
+    endpoint_t exited_endpoint
 );
 bool pm_service_on_core_fault(
     struct micros_pm_coordinator *coordinator,
-    micros_endpoint_t faulted_endpoint
+    endpoint_t faulted_endpoint
 );
 enum pm_coordinator_error pm_service_drain_pending_restarts(
     struct micros_pm_coordinator *coordinator,
@@ -381,7 +381,7 @@ enum pm_coordinator_error pm_container_sync_proc_before_activate(
     const struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    micros_endpoint_t child_endpoint,
+    endpoint_t child_endpoint,
     uint64_t child_global_pid,
     uint64_t child_ns_pid,
     uint8_t uts_ns,

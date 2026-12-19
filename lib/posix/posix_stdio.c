@@ -558,7 +558,7 @@ FILE *fdopen(int fd, const char *mode)
     FILE *slot = NULL;
     uint8_t *buf;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         errno = EBADF;
         return NULL;
     }
@@ -1371,7 +1371,7 @@ int vdprintf(int fd, const char *restrict fmt, va_list ap)
     va_list ap_copy;
     int needed;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     va_copy(ap_copy, ap);

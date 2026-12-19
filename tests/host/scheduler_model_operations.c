@@ -19,17 +19,17 @@ static bool apply_hold(
     if (
         thread->assigned
         && model->harts[hart].accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_THREAD
+            == SCHEDULER_ACCOUNTING_THREAD
     ) {
         return true;
     }
-    error = micros_thread_scheduler_hold(
+    error = thread_scheduler_hold(
         &fixture->objects,
         fixture->threads[slot]
     );
     if (
         thread->assigned
-        && (thread->flags & MICROS_THREAD_RTS_INACTIVE) == 0
+        && (thread->flags & THREAD_RTS_INACTIVE) == 0
     ) {
         if (error != KERNEL_OBJECT_OK) {
             MODEL_FAIL(step, operation, value, "unexpected error");
@@ -45,7 +45,7 @@ static bool apply_hold(
         } else {
             ++model->coverage.flag_additional;
         }
-        thread->flags |= MICROS_THREAD_RTS_INACTIVE;
+        thread->flags |= THREAD_RTS_INACTIVE;
     } else if (error != KERNEL_OBJECT_ERROR_STATE) {
         MODEL_FAIL(step, operation, value, "wrong rejection");
     }
@@ -71,30 +71,30 @@ static bool apply_wake(
     if (
         thread->assigned
         && model->harts[hart].accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_THREAD
+            == SCHEDULER_ACCOUNTING_THREAD
     ) {
         return true;
     }
-    error = micros_thread_runtime_flags_unset(
+    error = thread_runtime_flags_unset(
         &fixture->objects,
         fixture->threads[slot],
-        MICROS_THREAD_RTS_INACTIVE
+        THREAD_RTS_INACTIVE
     );
     if (
         thread->assigned
-        && (thread->flags & MICROS_THREAD_RTS_INACTIVE) != 0
+        && (thread->flags & THREAD_RTS_INACTIVE) != 0
         && (
             model->harts[hart].current != slot
             || (
                 thread->flags
-                & ~MICROS_THREAD_RTS_INACTIVE
+                & ~THREAD_RTS_INACTIVE
             ) != 0
         )
     ) {
         if (error != KERNEL_OBJECT_OK) {
             MODEL_FAIL(step, operation, value, "unexpected error");
         }
-        thread->flags &= ~MICROS_THREAD_RTS_INACTIVE;
+        thread->flags &= ~THREAD_RTS_INACTIVE;
         if (thread->flags == 0) {
             scheduler_model_queue_tail(
                 model,
@@ -134,14 +134,14 @@ static bool apply_set_no_quantum(
     if (
         thread->assigned
         && model->harts[hart].accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_THREAD
+            == SCHEDULER_ACCOUNTING_THREAD
     ) {
         return true;
     }
-    error = micros_thread_runtime_flags_set(
+    error = thread_runtime_flags_set(
         &fixture->objects,
         fixture->threads[slot],
-        MICROS_THREAD_RTS_NO_QUANTUM
+        THREAD_RTS_NO_QUANTUM
     );
     if (thread->assigned) {
         if (error != KERNEL_OBJECT_OK) {
@@ -158,7 +158,7 @@ static bool apply_set_no_quantum(
         } else {
             ++model->coverage.flag_additional;
         }
-        thread->flags |= MICROS_THREAD_RTS_NO_QUANTUM;
+        thread->flags |= THREAD_RTS_NO_QUANTUM;
     } else if (error != KERNEL_OBJECT_ERROR_STATE) {
         MODEL_FAIL(step, operation, value, "wrong rejection");
     }
@@ -184,30 +184,30 @@ static bool apply_clear_no_quantum(
     if (
         thread->assigned
         && model->harts[hart].accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_THREAD
+            == SCHEDULER_ACCOUNTING_THREAD
     ) {
         return true;
     }
-    error = micros_thread_runtime_flags_unset(
+    error = thread_runtime_flags_unset(
         &fixture->objects,
         fixture->threads[slot],
-        MICROS_THREAD_RTS_NO_QUANTUM
+        THREAD_RTS_NO_QUANTUM
     );
     if (
         thread->assigned
-        && (thread->flags & MICROS_THREAD_RTS_NO_QUANTUM) != 0
+        && (thread->flags & THREAD_RTS_NO_QUANTUM) != 0
         && (
             model->harts[hart].current != slot
             || (
                 thread->flags
-                & ~MICROS_THREAD_RTS_NO_QUANTUM
+                & ~THREAD_RTS_NO_QUANTUM
             ) != 0
         )
     ) {
         if (error != KERNEL_OBJECT_OK) {
             MODEL_FAIL(step, operation, value, "unexpected error");
         }
-        thread->flags &= ~MICROS_THREAD_RTS_NO_QUANTUM;
+        thread->flags &= ~THREAD_RTS_NO_QUANTUM;
         if (thread->flags == 0) {
             scheduler_model_queue_tail(
                 model,
@@ -243,7 +243,7 @@ static bool apply_return(
     *operation_out = operation;
     if (
         model->harts[hart].accounting_owner
-            != MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            != SCHEDULER_ACCOUNTING_KERNEL
     ) {
         return true;
     }
@@ -268,7 +268,7 @@ static bool apply_enter_thread(
     operation = "enter-thread";
     *operation_out = operation;
     model->harts[hart].counter += 1 + (value & 15U);
-    error = micros_scheduler_account_enter_thread(
+    error = scheduler_account_enter_thread(
         &fixture->objects,
         fixture->harts[hart],
         model->harts[hart].current == MODEL_NONE
@@ -278,7 +278,7 @@ static bool apply_enter_thread(
     );
     if (
         model->harts[hart].accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            == SCHEDULER_ACCOUNTING_KERNEL
         && model->harts[hart].current != MODEL_NONE
         && model->threads[
             model->harts[hart].current
@@ -293,7 +293,7 @@ static bool apply_enter_thread(
         }
         model->harts[hart].kernel_ticks += delta;
         model->harts[hart].accounting_owner =
-            MICROS_SCHEDULER_ACCOUNTING_THREAD;
+            SCHEDULER_ACCOUNTING_THREAD;
         model->harts[hart].accounting_started_at =
             model->harts[hart].counter;
         model->harts[hart].accounted_thread =
@@ -320,14 +320,14 @@ static bool apply_user_trap(
     operation = "user-trap";
     *operation_out = operation;
     model->harts[hart].counter += 1 + (value & 31U);
-    error = micros_scheduler_account_user_trap(
+    error = scheduler_account_user_trap(
         &fixture->objects,
         fixture->harts[hart],
         model->harts[hart].counter
     );
     if (
         model->harts[hart].accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_THREAD
+            == SCHEDULER_ACCOUNTING_THREAD
     ) {
         size_t accounted =
             model->harts[hart].accounted_thread;
@@ -343,7 +343,7 @@ static bool apply_user_trap(
                 ? 0
                 : model->threads[accounted].remaining - delta;
         model->harts[hart].accounting_owner =
-            MICROS_SCHEDULER_ACCOUNTING_KERNEL;
+            SCHEDULER_ACCOUNTING_KERNEL;
         model->harts[hart].accounting_started_at =
             model->harts[hart].counter;
         model->harts[hart].accounted_thread = MODEL_NONE;
@@ -369,14 +369,14 @@ static bool apply_enter_idle(
     operation = "enter-idle";
     *operation_out = operation;
     model->harts[hart].counter += 1 + (value & 7U);
-    error = micros_scheduler_account_enter_idle(
+    error = scheduler_account_enter_idle(
         &fixture->objects,
         fixture->harts[hart],
         model->harts[hart].counter
     );
     if (
         model->harts[hart].accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_KERNEL
+            == SCHEDULER_ACCOUNTING_KERNEL
         && model->harts[hart].current == MODEL_NONE
     ) {
         uint64_t delta =
@@ -388,7 +388,7 @@ static bool apply_enter_idle(
         }
         model->harts[hart].kernel_ticks += delta;
         model->harts[hart].accounting_owner =
-            MICROS_SCHEDULER_ACCOUNTING_IDLE;
+            SCHEDULER_ACCOUNTING_IDLE;
         model->harts[hart].accounting_started_at =
             model->harts[hart].counter;
         ++model->coverage.kernel_to_idle;
@@ -413,14 +413,14 @@ static bool apply_idle_trap(
     operation = "idle-trap";
     *operation_out = operation;
     model->harts[hart].counter += 1 + (value & 7U);
-    error = micros_scheduler_account_idle_trap(
+    error = scheduler_account_idle_trap(
         &fixture->objects,
         fixture->harts[hart],
         model->harts[hart].counter
     );
     if (
         model->harts[hart].accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_IDLE
+            == SCHEDULER_ACCOUNTING_IDLE
     ) {
         uint64_t delta =
             model->harts[hart].counter
@@ -431,7 +431,7 @@ static bool apply_idle_trap(
         }
         model->harts[hart].idle_ticks += delta;
         model->harts[hart].accounting_owner =
-            MICROS_SCHEDULER_ACCOUNTING_KERNEL;
+            SCHEDULER_ACCOUNTING_KERNEL;
         model->harts[hart].accounting_started_at =
             model->harts[hart].counter;
         ++model->coverage.idle_to_kernel;
@@ -463,11 +463,11 @@ static bool apply_policy(
     if (
         thread->assigned
         && model->harts[hart].accounting_owner
-            == MICROS_SCHEDULER_ACCOUNTING_THREAD
+            == SCHEDULER_ACCOUNTING_THREAD
     ) {
         return true;
     }
-    error = micros_thread_install_policy(
+    error = thread_install_policy(
         &fixture->objects,
         fixture->threads[slot],
         priority,
@@ -496,7 +496,7 @@ static bool apply_policy(
         thread->priority = priority;
         thread->quantum = quantum;
         thread->remaining = quantum;
-        thread->flags &= ~MICROS_THREAD_RTS_NO_QUANTUM;
+        thread->flags &= ~THREAD_RTS_NO_QUANTUM;
         if (thread->flags == 0) {
             scheduler_model_queue_tail(model, hart, priority, slot);
         }

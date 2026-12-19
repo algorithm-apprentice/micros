@@ -18,7 +18,7 @@ bool tty_handoff_test_run(void);
 struct tty_handoff_test_fixture {
     struct micros_process runtime_process;
     struct micros_thread runtime_thread;
-    struct micros_endpoint_record runtime_endpoint;
+    struct endpoint_record runtime_endpoint;
     struct micros_process_handle runtime_process_handle;
     struct micros_thread_handle runtime_thread_handle;
 };

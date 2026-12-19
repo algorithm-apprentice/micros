@@ -99,7 +99,7 @@ static bool blk_svc_validate_config(bool *reincarnated_out)
             < MICROS_BLK_CONFIGURED_SERVICE_ID
         || micros_bootstrap_service_config.service_count
             > MICROS_BOOTSTRAP_SERVICE_CAPACITY
-        || (flags & ~MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U
+        || (flags & ~BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U
     ) {
         return false;
     }
@@ -112,17 +112,17 @@ static bool blk_svc_validate_config(bool *reincarnated_out)
         }
     }
     if (reincarnated_out != NULL) {
-        *reincarnated_out = (flags & MICROS_BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U;
+        *reincarnated_out = (flags & BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U;
     }
     return true;
 }
 
 static bool blk_svc_send_ready(void)
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     blk_svc_clear(&message, sizeof(message));
-    message.type = MICROS_BOOTSTRAP_MESSAGE_READY;
+    message.type = BOOTSTRAP_MESSAGE_READY;
     blk_svc_write_u32_le(&message.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
     blk_svc_write_u32_le(&message.payload[4], MICROS_BLK_CONFIGURED_SERVICE_ID);
     blk_svc_write_u32_le(&message.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
@@ -133,9 +133,9 @@ static bool blk_svc_send_ready(void)
     return micros_runtime_call(
             micros_bootstrap_service_config.launcher_endpoint,
             &message
-        ) == MICROS_SYSCALL_ABI_OK
+        ) == SYSCALL_ABI_OK
         && message.source == micros_bootstrap_service_config.launcher_endpoint
-        && message.type == MICROS_BOOTSTRAP_MESSAGE_READY_ACK
+        && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && blk_svc_read_u32_le(&message.payload[0])
             == MICROS_BOOTSTRAP_MANIFEST_VERSION
@@ -149,16 +149,16 @@ static bool blk_svc_send_ready(void)
         && blk_svc_bytes_zero(&message.payload[20], 28);
 }
 
-static bool blk_svc_publish_ds(micros_endpoint_t ds_endpoint)
+static bool blk_svc_publish_ds(endpoint_t ds_endpoint)
 {
     static const char key[] = "service.blk";
     const size_t key_len = sizeof(key) - 1;
-    micros_grant_t key_grant = MICROS_GRANT_NONE;
-    struct micros_ipc_message message;
+    grant_t key_grant = GRANT_NONE;
+    struct ipc_message message;
     size_t i;
     bool ok;
 
-    if (ds_endpoint == MICROS_ENDPOINT_NONE) {
+    if (ds_endpoint == ENDPOINT_NONE) {
         return true;
     }
     blk_svc_clear(blk_ds_key_buffer, sizeof(blk_ds_key_buffer));
@@ -170,9 +170,9 @@ static bool blk_svc_publish_ds(micros_endpoint_t ds_endpoint)
             ds_endpoint,
             (uintptr_t)blk_ds_key_buffer,
             key_len,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &key_grant
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return false;
     }
@@ -186,18 +186,18 @@ static bool blk_svc_publish_ds(micros_endpoint_t ds_endpoint)
     );
     blk_svc_write_u32_le(&message.payload[12], key_grant);
     blk_svc_write_u32_le(&message.payload[16], (uint32_t)key_len);
-    blk_svc_write_u32_le(&message.payload[20], MICROS_GRANT_NONE);
+    blk_svc_write_u32_le(&message.payload[20], GRANT_NONE);
     blk_svc_write_u32_le(&message.payload[24], 0);
-    blk_svc_write_u32_le(&message.payload[28], MICROS_ENDPOINT_NONE);
+    blk_svc_write_u32_le(&message.payload[28], ENDPOINT_NONE);
     blk_svc_write_u64_le(
         &message.payload[32],
         (uint64_t)micros_bootstrap_service_config.self_endpoint
     );
-    ok = micros_runtime_call(ds_endpoint, &message) == MICROS_SYSCALL_ABI_OK
+    ok = micros_runtime_call(ds_endpoint, &message) == SYSCALL_ABI_OK
         && message.source == ds_endpoint
         && message.type == DS_MESSAGE_RESULT
         && (int32_t)blk_svc_read_u32_le(&message.payload[8]) == DS_RESULT_OK;
-    if (micros_runtime_grant_revoke(key_grant) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_grant_revoke(key_grant) != SYSCALL_ABI_OK) {
         ok = false;
     }
     return ok;
@@ -205,8 +205,8 @@ static bool blk_svc_publish_ds(micros_endpoint_t ds_endpoint)
 
 static bool blk_backend_copy_from_caller(
     void *context,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     uint8_t *dst,
     size_t length
 )
@@ -218,13 +218,13 @@ static bool blk_backend_copy_from_caller(
             0,
             (uintptr_t)dst,
             length
-        ) == MICROS_SYSCALL_ABI_OK;
+        ) == SYSCALL_ABI_OK;
 }
 
 static bool blk_backend_copy_to_caller(
     void *context,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     const uint8_t *src,
     size_t length
 )
@@ -236,7 +236,7 @@ static bool blk_backend_copy_to_caller(
             0,
             (uintptr_t)src,
             length
-        ) == MICROS_SYSCALL_ABI_OK;
+        ) == SYSCALL_ABI_OK;
 }
 
 static void blk_svc_copy(void *dst, const void *src, size_t len)
@@ -254,7 +254,7 @@ static bool blk_hw_probe_and_init(struct blk_device_info *info_out)
     struct device_slot_snapshot snap;
 
     blk_svc_clear(&snap, sizeof(snap));
-    if (micros_runtime_device_query_slots(&snap) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_device_query_slots(&snap) != SYSCALL_ABI_OK) {
         return false;
     }
     /* Scan descending so QEMU virt's first CLI -device virtio-blk-device (highest MMIO slot)
@@ -282,7 +282,7 @@ static bool blk_hw_probe_and_init(struct blk_device_info *info_out)
         req.length = entry->length;
         req.quiesce_offset = DEVICE_QUIESCE_NONE;
         req.quiesce_value = 0U;
-        if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK) {
             continue;
         }
         magic = virtio_user_mmio_read32(NULL, (uintptr_t)va, VIRTIO_MMIO_REG_MAGIC_VALUE);
@@ -300,7 +300,7 @@ static bool blk_hw_probe_and_init(struct blk_device_info *info_out)
         req.quiesce_offset = VIRTIO_MMIO_REG_STATUS;
         req.quiesce_value = 0U;
         va = 0U;
-        if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK) {
             continue;
         }
         blk_virtio_dma = (struct virtio_blk_dma *)virtio_align_page(blk_virtio_dma_raw);
@@ -312,7 +312,7 @@ static bool blk_hw_probe_and_init(struct blk_device_info *info_out)
                 blk_dma_region.va_base,
                 blk_dma_region.page_count,
                 blk_dma_region.pas
-            ) != MICROS_SYSCALL_ABI_OK
+            ) != SYSCALL_ABI_OK
         ) {
             (void)micros_runtime_device_mmio_unmap(va);
             return false;
@@ -395,7 +395,7 @@ static bool blk_backend_hw_flush(void *context)
 void micros_service_main(void)
 {
     struct blk_device_info info;
-    micros_endpoint_t ds_endpoint = MICROS_ENDPOINT_NONE;
+    endpoint_t ds_endpoint = ENDPOINT_NONE;
     const struct blk_backend backend = {
         .context = NULL,
         .copy_from_caller = blk_backend_copy_from_caller,
@@ -404,8 +404,8 @@ void micros_service_main(void)
         .hw_write = blk_backend_hw_write,
         .hw_flush = blk_backend_hw_flush,
     };
-    struct micros_ipc_message request;
-    struct micros_ipc_message response;
+    struct ipc_message request;
+    struct ipc_message response;
     bool have_reply = false;
     bool reincarnated = false;
     uint64_t reply_token = 0;
@@ -443,19 +443,19 @@ void micros_service_main(void)
             status = micros_runtime_reply_receive(
                 reply_token,
                 &response,
-                MICROS_ENDPOINT_ANY,
+                ENDPOINT_ANY,
                 &request
             );
             have_reply = false;
             reply_token = 0;
         } else {
-            status = micros_runtime_receive(MICROS_ENDPOINT_ANY, &request);
+            status = micros_runtime_receive(ENDPOINT_ANY, &request);
         }
-        if (status != MICROS_SYSCALL_ABI_OK) {
+        if (status != SYSCALL_ABI_OK) {
             __builtin_trap();
         }
         if (
-            request.type == MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+            request.type == IPC_TYPE_KERNEL_NOTIFICATION
             || request.reply_token == 0
         ) {
             continue;

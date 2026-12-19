@@ -19,7 +19,7 @@ bool kernel_object_runtime_run_self_test(void)
     uintptr_t saved_status;
     bool passed = false;
     static unsigned char thread_stack[
-        MICROS_THREAD_KERNEL_STACK_SIZE
+        THREAD_KERNEL_STACK_SIZE
     ] __attribute__((aligned(TRAP_STACK_ALIGNMENT)));
     static struct micros_user_context context;
 

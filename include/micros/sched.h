@@ -13,7 +13,7 @@ enum {
     MICROS_SCHED_RESIDENT_PAGE_LIMIT = 32,
     SCHED_SERVER_PRIORITY = 4,
     SCHED_USER_PRIORITY_MIN = 5,
-    SCHED_USER_PRIORITY_MAX = MICROS_SCHEDULER_PRIORITY_LOWEST,
+    SCHED_USER_PRIORITY_MAX = SCHEDULER_PRIORITY_LOWEST,
     SCHED_QUANTUM_EVENT_SIZE = 32,
 };
 
@@ -65,7 +65,7 @@ enum sched_result {
 struct sched_quantum_event {
     uint32_t version;
     uint32_t size;
-    micros_endpoint_t endpoint;
+    endpoint_t endpoint;
     uint8_t priority;
     uint8_t reserved0[3];
     uint64_t quantum_ticks;

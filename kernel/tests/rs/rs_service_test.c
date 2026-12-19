@@ -2,5 +2,5 @@
 
 _Noreturn void rs_service_test_launch(void)
 {
-    micros_bootstrap_runtime_launch(&rs_test_runtime_config);
+    bootstrap_runtime_launch(&rs_test_runtime_config);
 }

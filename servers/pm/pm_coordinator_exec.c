@@ -17,12 +17,12 @@ static bool exec_backend_is_complete(const struct pm_coordinator_backend *backen
 static bool caller_grant_failure_is_expected(micros_runtime_result_t status)
 {
     switch (status) {
-    case MICROS_SYSCALL_ABI_ARGUMENT:
-    case MICROS_SYSCALL_ABI_DEAD_ENDPOINT:
-    case MICROS_SYSCALL_ABI_UNAUTHORIZED:
-    case MICROS_SYSCALL_ABI_MEMORY_FAULT:
-    case MICROS_SYSCALL_ABI_STALE_GRANT:
-    case MICROS_SYSCALL_ABI_RANGE:
+    case SYSCALL_ABI_ARGUMENT:
+    case SYSCALL_ABI_DEAD_ENDPOINT:
+    case SYSCALL_ABI_UNAUTHORIZED:
+    case SYSCALL_ABI_MEMORY_FAULT:
+    case SYSCALL_ABI_STALE_GRANT:
+    case SYSCALL_ABI_RANGE:
         return true;
     default:
         return false;
@@ -53,7 +53,7 @@ static enum pm_coordinator_error rollback_exec_staging(
         }
     }
     if (reservation_token != 0) {
-        if (backend->abort_reserved(backend_context, reservation_token) != MICROS_SYSCALL_ABI_OK) {
+        if (backend->abort_reserved(backend_context, reservation_token) != SYSCALL_ABI_OK) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
     }
@@ -146,7 +146,7 @@ enum pm_coordinator_error pm_coordinator_exec_request(
     struct micros_pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_coordinator_response *response
 )
 {
@@ -159,7 +159,7 @@ enum pm_coordinator_error pm_coordinator_exec_request(
     struct pm_reservation_result reservation;
     struct pm_coordinator_control_result vfs_result;
     struct pm_coordinator_control_result vm_result;
-    micros_grant_t vfs_grant = 0;
+    grant_t vfs_grant = 0;
     enum micros_pm_result rejection = PM_RESULT_STATE;
     enum pm_coordinator_step step;
     micros_runtime_result_t status;
@@ -171,7 +171,7 @@ enum pm_coordinator_error pm_coordinator_exec_request(
     uint64_t final_load_token = 0;
     uint64_t old_load_token;
     uint64_t caller_pid;
-    micros_endpoint_t caller_endpoint;
+    endpoint_t caller_endpoint;
 
     if (
         coordinator == NULL
@@ -223,7 +223,7 @@ enum pm_coordinator_error pm_coordinator_exec_request(
         backend_context, request.source, request.grant, 0,
         (uintptr_t)coordinator->request_bytes, request.request_size
     );
-    if (status != MICROS_SYSCALL_ABI_OK) {
+    if (status != SYSCALL_ABI_OK) {
         pm_common_zero_bytes(coordinator->request_bytes, sizeof(coordinator->request_bytes));
         if (!caller_grant_failure_is_expected(status)) {
             return PM_COORDINATOR_ERROR_INVARIANT;
@@ -234,9 +234,9 @@ enum pm_coordinator_error pm_coordinator_exec_request(
         );
     }
     if (
-        micros_spawn_request_decode(
+        spawn_request_decode(
             coordinator->request_bytes, request.request_size, &decoded_spawn
-        ) != MICROS_SPAWN_REQUEST_OK
+        ) != SPAWN_REQUEST_OK
         || decoded_spawn.descriptor_action_count != 0
     ) {
         pm_common_zero_bytes(coordinator->request_bytes, sizeof(coordinator->request_bytes));
@@ -269,14 +269,14 @@ enum pm_coordinator_error pm_coordinator_exec_request(
     /* Phase 2: Reserve hidden staging process slot S in kernel. */
     pm_common_zero_bytes(&reservation, sizeof(reservation));
     status = backend->reserve(backend_context, &reservation);
-    if (status == MICROS_SYSCALL_ABI_CAPACITY) {
+    if (status == SYSCALL_ABI_CAPACITY) {
         return finish_exec_rejection(
             coordinator, backend, backend_context, request.reply_token,
             0, 0, 0, PM_RESULT_NO_SPACE, response
         );
     }
     if (
-        status != MICROS_SYSCALL_ABI_OK
+        status != SYSCALL_ABI_OK
         || reservation.version != PM_RESERVATION_VERSION
         || reservation.size != PM_RESERVATION_SIZE
         || reservation.transaction == 0
@@ -294,15 +294,15 @@ enum pm_coordinator_error pm_coordinator_exec_request(
     status = backend->grant_create(
         backend_context, coordinator->bindings.vfs,
         (uintptr_t)coordinator->request_bytes, request.request_size,
-        MICROS_GRANT_PERMISSION_READ, &vfs_grant
+        GRANT_PERMISSION_READ, &vfs_grant
     );
-    if (status == MICROS_SYSCALL_ABI_CAPACITY) {
+    if (status == SYSCALL_ABI_CAPACITY) {
         return finish_exec_rejection(
             coordinator, backend, backend_context, request.reply_token,
             exec_token, 0, reservation_token, PM_RESULT_NO_SPACE, response
         );
     }
-    if (status != MICROS_SYSCALL_ABI_OK || vfs_grant == 0) {
+    if (status != SYSCALL_ABI_OK || vfs_grant == 0) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
     {
@@ -320,7 +320,7 @@ enum pm_coordinator_error pm_coordinator_exec_request(
             VFS_CONTROL_PREPARE_IMAGE, vfs_args, &vfs_result
         );
 
-        if (backend->grant_revoke(backend_context, vfs_grant) != MICROS_SYSCALL_ABI_OK) {
+        if (backend->grant_revoke(backend_context, vfs_grant) != SYSCALL_ABI_OK) {
             return PM_COORDINATOR_ERROR_INVARIANT;
         }
         if (exchange_error != PM_COORDINATOR_OK) {
@@ -387,7 +387,7 @@ enum pm_coordinator_error pm_coordinator_exec_request(
         backend->exec_begin(
             backend_context, caller_endpoint, reservation_token,
             staging_load_token, staging_mapping_generation
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }
@@ -468,7 +468,7 @@ enum pm_coordinator_error pm_coordinator_exec_request(
             backend_context, caller_endpoint, reservation_token,
             final_load_token, staging_mapping_generation,
             pm_ptrace_is_traced(coordinator->table, caller.slot)
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         return PM_COORDINATOR_ERROR_INVARIANT;
     }

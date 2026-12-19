@@ -57,21 +57,21 @@ bool handoff_test_setup_runtime(
     if (
         fixture->objects == NULL
         || fixture->ledger == NULL
-        || micros_ipc_runtime_registry() != NULL
-        || micros_grant_runtime_registry() != NULL
-        || micros_ipc_runtime_initialize(
+        || ipc_runtime_registry() != NULL
+        || grant_runtime_registry() != NULL
+        || ipc_runtime_initialize(
             profiles,
             sizeof(profiles) / sizeof(profiles[0])
         )
-            != MICROS_ENDPOINT_OK
-        || micros_grant_runtime_initialize() != MICROS_GRANT_OK
+            != ENDPOINT_OK
+        || grant_runtime_initialize() != GRANT_OK
         || (
             fixture->endpoint_registry =
-                micros_ipc_runtime_authoritative_registry()
+                ipc_runtime_authoritative_registry()
         ) == NULL
         || (
             fixture->grant_registry =
-                micros_grant_runtime_authoritative_registry()
+                grant_runtime_authoritative_registry()
         ) == NULL
     ) {
         return false;
@@ -92,7 +92,7 @@ static bool create_reserved_processes(
         ++process_index
     ) {
         if (
-            micros_process_create(
+            process_create(
                 fixture->objects,
                 &fixture->reserved_processes[process_index]
             ) != KERNEL_OBJECT_OK
@@ -116,13 +116,13 @@ static bool create_live_processes(
         ++process_index
     ) {
         if (
-            micros_process_create(
+            process_create(
                 fixture->objects,
                 &fixture->processes[process_index]
             ) != KERNEL_OBJECT_OK
-            || micros_user_address_space_create(
+            || user_address_space_create(
                 fixture->processes[process_index]
-            ) != MICROS_USER_ADDRESS_SPACE_OK
+            ) != USER_ADDRESS_SPACE_OK
         ) {
             return false;
         }
@@ -132,13 +132,13 @@ static bool create_live_processes(
             ++page_index
         ) {
             if (
-                micros_user_address_space_allocate_page(
+                user_address_space_allocate_page(
                     fixture->processes[process_index],
                     TEST_CODE_ADDRESS
                         + page_index * SV39_PAGE_SIZE,
                     page_permissions[page_index],
                     &fixture->user_physical[process_index][page_index]
-                ) != MICROS_USER_ADDRESS_SPACE_OK
+                ) != USER_ADDRESS_SPACE_OK
             ) {
                 return false;
             }
@@ -151,28 +151,28 @@ static bool create_live_processes(
             );
         }
         if (
-            micros_thread_create(
+            thread_create(
                 fixture->objects,
                 fixture->processes[process_index],
                 &fixture->threads[process_index]
             ) != KERNEL_OBJECT_OK
-            || micros_endpoint_reserve(
+            || endpoint_reserve(
                 fixture->endpoint_registry,
                 fixture->objects,
                 fixture->processes[process_index],
                 &fixture->endpoints[process_index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_install_profile(
+            ) != ENDPOINT_OK
+            || endpoint_install_profile(
                 fixture->endpoint_registry,
                 fixture->objects,
                 fixture->processes[process_index],
                 1
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_activate(
+            ) != ENDPOINT_OK
+            || endpoint_activate(
                 fixture->endpoint_registry,
                 fixture->objects,
                 fixture->endpoints[process_index]
-            ) != MICROS_ENDPOINT_OK
+            ) != ENDPOINT_OK
         ) {
             return false;
         }
@@ -186,20 +186,20 @@ static bool prepare_tty_bootstrap_fixture(
 {
     if (
         fixture->processes[HANDOFF_GRANTEE].slot != TTY_PROCESS_SLOT
-        || micros_user_address_space_allocate_page(
+        || user_address_space_allocate_page(
             fixture->processes[HANDOFF_GRANTEE],
             TEST_TTY_SPARE_ADDRESS,
             SV39_PERMISSION_READ
                 | SV39_PERMISSION_WRITE,
             &fixture->tty_spare_physical
-        ) != MICROS_USER_ADDRESS_SPACE_OK
-        || micros_user_address_space_allocate_page(
+        ) != USER_ADDRESS_SPACE_OK
+        || user_address_space_allocate_page(
             fixture->processes[HANDOFF_GRANTEE],
             TEST_TTY_STACK_ADDRESS,
             SV39_PERMISSION_READ
                 | SV39_PERMISSION_WRITE,
             &fixture->tty_stack_physical
-        ) != MICROS_USER_ADDRESS_SPACE_OK
+        ) != USER_ADDRESS_SPACE_OK
     ) {
         return false;
     }
@@ -223,7 +223,7 @@ static bool prepare_tty_bootstrap_fixture(
     ].address_space_root;
     fixture->tty_binding.endpoint = fixture->endpoints[HANDOFF_GRANTEE];
     fixture->tty_binding.scheduler_priority =
-        MICROS_SCHEDULER_PRIORITY_DEFAULT_USER;
+        SCHEDULER_PRIORITY_DEFAULT_USER;
     fixture->tty_binding.scheduler_preemptible = true;
     fixture->tty_binding.scheduler_quantum_counter_ticks = UINT64_MAX;
     fixture->tty_entry.service_id = TTY_SERVICE_ID;
@@ -250,10 +250,10 @@ static bool prepare_tty_bootstrap_fixture(
     fixture->tty_bootstrap.transitions.entry_count = 1;
     fixture->tty_bootstrap.transitions.service_slots[TTY_SERVICE_ID] = 1;
     fixture->tty_bootstrap.transitions.entries[0] =
-        (struct micros_bootstrap_runtime_entry){
+        (struct bootstrap_runtime_entry){
             .service_id = TTY_SERVICE_ID,
-            .state = MICROS_BOOTSTRAP_SERVICE_PREPARED,
-            .endpoint_state = MICROS_BOOTSTRAP_ENDPOINT_RESERVED,
+            .state = BOOTSTRAP_SERVICE_PREPARED,
+            .endpoint_state = BOOTSTRAP_ENDPOINT_RESERVED,
         };
     if (
         tty_handoff_runtime_reset()
@@ -276,12 +276,12 @@ static bool create_empty_process(
 )
 {
     if (
-        micros_process_create(fixture->objects, &fixture->empty_process)
+        process_create(fixture->objects, &fixture->empty_process)
             != KERNEL_OBJECT_OK
         || fixture->objects->processes[fixture->empty_process.slot].address_space_root != 0
         || fixture->objects->processes[fixture->empty_process.slot].live_thread_count != 0
         || fixture->objects->processes[fixture->empty_process.slot].primary_endpoint
-            != MICROS_PROCESS_ENDPOINT_NONE
+            != PROCESS_ENDPOINT_NONE
     ) {
         return false;
     }
@@ -325,10 +325,10 @@ bool handoff_test_setup_execution_and_grants(
             fixture->payload_size
         );
         if (
-            micros_user_execution_prepare(
+            user_execution_prepare(
                 fixture->threads[process_index],
                 &fixture->contexts[process_index]
-            ) != MICROS_USER_EXECUTION_OK
+            ) != USER_EXECUTION_OK
         ) {
             return false;
         }
@@ -344,9 +344,9 @@ bool handoff_test_setup_execution_and_grants(
             fixture->endpoints[HANDOFF_GRANTEE],
             TEST_DATA_SECOND_ADDRESS - 64,
             256,
-            MICROS_GRANT_PERMISSION_READ,
+            GRANT_PERMISSION_READ,
             &fixture->read_grant
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
         || micros_grant_create(
             fixture->grant_registry,
             fixture->endpoint_registry,
@@ -355,9 +355,9 @@ bool handoff_test_setup_execution_and_grants(
             fixture->endpoints[HANDOFF_GRANTEE],
             TEST_DATA_SECOND_ADDRESS - 64,
             256,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             &fixture->write_grant
-        ) != MICROS_GRANT_OK
+        ) != GRANT_OK
     ) {
         return false;
     }

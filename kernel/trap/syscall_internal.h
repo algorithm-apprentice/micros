@@ -10,12 +10,12 @@ _Noreturn void syscall_panic_syscall(
 );
 bool syscall_decode_controls(
     struct micros_trap_frame *frame,
-    const struct micros_syscall_arguments *arguments
+    const struct syscall_arguments *arguments
 );
 void syscall_resolve_context(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
-    const struct micros_syscall_arguments *arguments,
+    const struct syscall_arguments *arguments,
     struct micros_syscall_context *context
 );
 

@@ -276,7 +276,7 @@ static bool release_exit_into_wait_result(struct exit_wait_case *context)
             == PM_MODEL_OK
         && context->record->exit_stage
             == PM_EXIT_STAGE_VM_RELEASE_PENDING
-        && context->record->endpoint == MICROS_ENDPOINT_NONE
+        && context->record->endpoint == ENDPOINT_NONE
         && context->record->load_token == 13
         && context->record->mapping_generation == 14
         && pm_exit_release_process(

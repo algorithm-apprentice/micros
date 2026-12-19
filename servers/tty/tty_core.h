@@ -34,8 +34,8 @@ enum tty_protocol_status {
 struct micros_tty_request {
     uint32_t type;
     uint32_t flags;
-    micros_endpoint_t source;
-    micros_grant_t grant;
+    endpoint_t source;
+    grant_t grant;
     uint64_t reply_token;
     uint64_t request_id;
     uint64_t grant_offset;
@@ -67,7 +67,7 @@ _Static_assert(sizeof(struct micros_tty_state) <= 6784, "bounded terminal state"
 _Static_assert(sizeof(struct tty_effects) <= 8, "bounded echo description");
 
 enum tty_protocol_status tty_decode_request(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct micros_tty_request *request
 );
 
@@ -76,10 +76,10 @@ enum tty_core_error tty_build_result(
     enum micros_tty_result result,
     uint64_t request_id,
     uint64_t transferred_count,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 );
 
-void tty_result_set_read_timing(struct micros_ipc_message *message, uint32_t timing, uint64_t deadline);
+void tty_result_set_read_timing(struct ipc_message *message, uint32_t timing, uint64_t deadline);
 
 enum tty_core_error tty_state_initialize(
     struct micros_tty_state *state

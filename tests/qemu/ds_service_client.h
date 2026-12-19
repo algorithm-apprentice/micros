@@ -14,7 +14,7 @@
 #include "micros/runtime.h"
 
 struct ds_test_client {
-    micros_endpoint_t ds_endpoint;
+    endpoint_t ds_endpoint;
     uint8_t key_page[DS_KEY_BUFFER_SIZE];
     uint8_t value_page[DS_VALUE_SIZE_MAX];
 };
@@ -24,7 +24,7 @@ struct ds_test_reply {
     uint32_t aux0;
     uint32_t aux1;
     uint32_t aux2;
-    micros_endpoint_t owner;
+    endpoint_t owner;
     uint32_t aux3;
     uint64_t revision;
     uint64_t scalar_value;
@@ -48,7 +48,7 @@ bool ds_test_publish(
     const char *key,
     uint32_t entry_type,
     uint32_t flags,
-    micros_endpoint_t target_owner,
+    endpoint_t target_owner,
     uint64_t scalar_value,
     const uint8_t *mem_value,
     size_t mem_length,
@@ -90,7 +90,7 @@ bool ds_test_check(
 
 bool ds_test_purge_owner(
     struct ds_test_client *client,
-    micros_endpoint_t target_owner,
+    endpoint_t target_owner,
     struct ds_test_reply *reply
 );
 

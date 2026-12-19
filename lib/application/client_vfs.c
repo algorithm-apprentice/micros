@@ -10,9 +10,9 @@ enum micros_application_client_error micros_application_map_file(
     uint32_t descriptor, uint64_t offset, struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_MAP_FILE};
+    struct ipc_message message = {.type = VFS_MESSAGE_MAP_FILE};
 
-    if (result == NULL || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+    if (result == NULL || descriptor >= SPAWN_DESCRIPTOR_CAPACITY
         || offset % VM_FILE_PAGE_SIZE != 0) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
@@ -26,7 +26,7 @@ enum micros_application_client_error micros_application_unmap_file(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_UNMAP_FILE};
+    struct ipc_message message = {.type = VFS_MESSAGE_UNMAP_FILE};
 
     application_client_write_u32(message.payload, VFS_PROTOCOL_VERSION);
     return application_client_vfs_call(&message, VFS_MESSAGE_UNMAP_FILE, result);
@@ -34,7 +34,7 @@ enum micros_application_client_error micros_application_unmap_file(
 
 static enum micros_application_client_error application_client_vfs_grant_call(
     struct micros_application_client *client,
-    struct micros_ipc_message *message,
+    struct ipc_message *message,
     size_t grant_field,
     size_t page_offset,
     size_t grant_length,
@@ -43,7 +43,7 @@ static enum micros_application_client_error application_client_vfs_grant_call(
 )
 {
     struct micros_application_vfs_result candidate;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     enum micros_application_client_error error;
     bool revoked;
     uint32_t request_type = message->type;
@@ -55,7 +55,7 @@ static enum micros_application_client_error application_client_vfs_grant_call(
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     for (int attempt = 0; attempt < 2; ++attempt) {
-        grant = MICROS_GRANT_NONE;
+        grant = GRANT_NONE;
         if (
             micros_runtime_grant_create(
                 micros_application_vfs_endpoint,
@@ -63,8 +63,8 @@ static enum micros_application_client_error application_client_vfs_grant_call(
                 grant_length,
                 permissions,
                 &grant
-            ) != MICROS_SYSCALL_ABI_OK
-            || grant == MICROS_GRANT_NONE
+            ) != SYSCALL_ABI_OK
+            || grant == GRANT_NONE
         ) {
             return MICROS_APPLICATION_CLIENT_ERROR_RUNTIME;
         }
@@ -75,7 +75,7 @@ static enum micros_application_client_error application_client_vfs_grant_call(
             grant_length,
             permissions
         );
-        struct micros_ipc_message sent = *message;
+        struct ipc_message sent = *message;
         application_client_payload_write_u32(&sent, grant_field, grant);
         error = application_client_vfs_call(
             &sent,
@@ -83,7 +83,7 @@ static enum micros_application_client_error application_client_vfs_grant_call(
             &candidate
         );
         revoked = micros_runtime_grant_revoke(grant)
-            == MICROS_SYSCALL_ABI_OK;
+            == SYSCALL_ABI_OK;
         if (!revoked) {
             return MICROS_APPLICATION_CLIENT_ERROR_INVARIANT;
         }
@@ -111,14 +111,14 @@ static enum micros_application_client_error path_call_at(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = type};
+    struct ipc_message message = {.type = type};
     struct micros_application_vfs_result candidate;
     size_t path_size;
 
     if (
         client == NULL
         || result == NULL
-        || (has_dirfd && dirfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY)
+        || (has_dirfd && dirfd >= SPAWN_DESCRIPTOR_CAPACITY)
         || !application_client_string_size(
             path,
             VFS_PATH_MAX,
@@ -144,7 +144,7 @@ static enum micros_application_client_error path_call_at(
         application_client_payload_write_u32(&message, 24, mode);
     }
     enum micros_application_client_error error = application_client_vfs_grant_call(
-        client, &message, 8, 0, path_size, MICROS_GRANT_PERMISSION_READ, &candidate);
+        client, &message, 8, 0, path_size, GRANT_PERMISSION_READ, &candidate);
     application_client_clear(client->page, path_size);
     if (error == MICROS_APPLICATION_CLIENT_OK) {
         *result = candidate;
@@ -193,7 +193,7 @@ enum micros_application_client_error micros_application_statat_info(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_STAT};
+    struct ipc_message message = {.type = VFS_MESSAGE_STAT};
     struct micros_application_vfs_result candidate;
     size_t path_size;
     size_t grant_size;
@@ -204,7 +204,7 @@ enum micros_application_client_error micros_application_statat_info(
         client == NULL
         || info_out == NULL
         || result == NULL
-        || (has_dirfd && dirfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY)
+        || (has_dirfd && dirfd >= SPAWN_DESCRIPTOR_CAPACITY)
         || !application_client_string_size(path, VFS_PATH_MAX, &path_size)
         || path_size == 1
     ) {
@@ -223,7 +223,7 @@ enum micros_application_client_error micros_application_statat_info(
     application_client_write_u32(&message.payload[24], (uint32_t)sizeof(*info_out));
     error = application_client_vfs_grant_call(
         client, &message, 8, 0, grant_size,
-        MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, &candidate
+        GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE, &candidate
     );
     if (error == MICROS_APPLICATION_CLIENT_OK && candidate.result == VFS_RESULT_OK) {
         application_client_copy(info_out, client->page, sizeof(*info_out));
@@ -246,7 +246,7 @@ static enum micros_application_client_error path_mode_call_at(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = type};
+    struct ipc_message message = {.type = type};
     struct micros_application_vfs_result candidate;
     size_t path_size;
     enum micros_application_client_error error;
@@ -254,7 +254,7 @@ static enum micros_application_client_error path_mode_call_at(
     if (
         client == NULL
         || result == NULL
-        || (has_dirfd && dirfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY)
+        || (has_dirfd && dirfd >= SPAWN_DESCRIPTOR_CAPACITY)
         || !application_client_string_size(path, VFS_PATH_MAX, &path_size)
         || path_size == 1
     ) {
@@ -270,7 +270,7 @@ static enum micros_application_client_error path_mode_call_at(
     application_client_payload_write_u32(&message, 12, (uint32_t)path_size);
     application_client_payload_write_u32(&message, 24, mode);
     error = application_client_vfs_grant_call(
-        client, &message, 8, 0, path_size, MICROS_GRANT_PERMISSION_READ, &candidate
+        client, &message, 8, 0, path_size, GRANT_PERMISSION_READ, &candidate
     );
     application_client_clear(client->page, path_size);
     if (error == MICROS_APPLICATION_CLIENT_OK) {
@@ -292,7 +292,7 @@ static enum micros_application_client_error two_path_call_at(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = type};
+    struct ipc_message message = {.type = type};
     struct micros_application_vfs_result candidate;
     size_t old_size;
     size_t new_size;
@@ -301,8 +301,8 @@ static enum micros_application_client_error two_path_call_at(
     if (
         client == NULL
         || result == NULL
-        || (has_old_dirfd && old_dirfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY)
-        || (has_new_dirfd && new_dirfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY)
+        || (has_old_dirfd && old_dirfd >= SPAWN_DESCRIPTOR_CAPACITY)
+        || (has_new_dirfd && new_dirfd >= SPAWN_DESCRIPTOR_CAPACITY)
         || !application_client_string_size(old_path, VFS_TRANSFER_MAX, &old_size)
         || old_size == 1
         || !application_client_string_size(new_path, VFS_TRANSFER_MAX, &new_size)
@@ -326,7 +326,7 @@ static enum micros_application_client_error two_path_call_at(
     application_client_payload_write_u32(&message, 12, (uint32_t)old_size);
     application_client_payload_write_u32(&message, 24, (uint32_t)new_size);
     error = application_client_vfs_grant_call(
-        client, &message, 8, 0, old_size + new_size, MICROS_GRANT_PERMISSION_READ, &candidate
+        client, &message, 8, 0, old_size + new_size, GRANT_PERMISSION_READ, &candidate
     );
     application_client_clear(client->page, old_size + new_size);
     if (error == MICROS_APPLICATION_CLIENT_OK) {
@@ -398,7 +398,7 @@ enum micros_application_client_error micros_application_mount(
 )
 {
     struct vfs_mount_wire wire;
-    struct micros_ipc_message message;
+    struct ipc_message message;
     enum micros_application_client_error error;
 
     if (client == NULL || target == NULL || result == NULL) {
@@ -424,7 +424,7 @@ enum micros_application_client_error micros_application_mount(
     application_client_write_u32(&message.payload[0], VFS_PROTOCOL_VERSION);
     application_client_write_u32(&message.payload[12], (uint32_t)sizeof(wire));
     error = application_client_vfs_grant_call(
-        client, &message, 8, 0, sizeof(wire), MICROS_GRANT_PERMISSION_READ, result
+        client, &message, 8, 0, sizeof(wire), GRANT_PERMISSION_READ, result
     );
     application_client_clear(client->page, sizeof(wire));
     return error;
@@ -468,7 +468,7 @@ enum micros_application_client_error micros_application_blkctl(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     enum micros_application_client_error error;
 
     if (client == NULL || wire == NULL || result == NULL) {
@@ -481,7 +481,7 @@ enum micros_application_client_error micros_application_blkctl(
     application_client_write_u32(&message.payload[12], (uint32_t)sizeof(*wire));
     error = application_client_vfs_grant_call(
         client, &message, 8, 0, sizeof(*wire),
-        MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, result
+        GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE, result
     );
     if (error == MICROS_APPLICATION_CLIENT_OK && result->result == VFS_RESULT_OK) {
         application_client_copy(wire, client->page, sizeof(*wire));
@@ -605,7 +605,7 @@ enum micros_application_client_error micros_application_readlinkat(
     const char *path, size_t count, struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_READLINK};
+    struct ipc_message message = {.type = VFS_MESSAGE_READLINK};
     struct micros_application_vfs_result candidate;
     size_t path_size;
     size_t grant_size;
@@ -614,7 +614,7 @@ enum micros_application_client_error micros_application_readlinkat(
     if (
         client == NULL
         || result == NULL
-        || (has_dirfd && dirfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY)
+        || (has_dirfd && dirfd >= SPAWN_DESCRIPTOR_CAPACITY)
         || count == 0
         || !application_client_string_size(path, VFS_PATH_MAX, &path_size)
         || path_size == 1
@@ -635,7 +635,7 @@ enum micros_application_client_error micros_application_readlinkat(
     application_client_write_u32(&message.payload[24], (uint32_t)count);
     error = application_client_vfs_grant_call(
         client, &message, 8, 0, grant_size,
-        MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, &candidate
+        GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE, &candidate
     );
     if (error != MICROS_APPLICATION_CLIENT_OK) {
         application_client_clear(client->page, grant_size);
@@ -665,7 +665,7 @@ enum micros_application_client_error micros_application_truncate(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_TRUNCATE};
+    struct ipc_message message = {.type = VFS_MESSAGE_TRUNCATE};
     struct micros_application_vfs_result candidate;
     size_t path_size;
     enum micros_application_client_error error;
@@ -683,7 +683,7 @@ enum micros_application_client_error micros_application_truncate(
     application_client_write_u32(&message.payload[12], (uint32_t)path_size);
     application_client_write_u64(&message.payload[24], (uint64_t)length);
     error = application_client_vfs_grant_call(
-        client, &message, 8, 0, path_size, MICROS_GRANT_PERMISSION_READ, &candidate
+        client, &message, 8, 0, path_size, GRANT_PERMISSION_READ, &candidate
     );
     application_client_clear(client->page, path_size);
     if (error == MICROS_APPLICATION_CLIENT_OK) {
@@ -697,10 +697,10 @@ enum micros_application_client_error micros_application_close(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
-        descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        descriptor >= SPAWN_DESCRIPTOR_CAPACITY
         || result == NULL
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -721,7 +721,7 @@ static enum micros_application_client_error descriptor_call(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = type};
+    struct ipc_message message = {.type = type};
 
     application_client_payload_write_u32(&message, 0, VFS_PROTOCOL_VERSION);
     application_client_payload_write_u32(&message, 8, descriptor);
@@ -766,7 +766,7 @@ enum micros_application_client_error micros_application_dup3(
     uint32_t descriptor, uint32_t target, uint32_t flags, struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_DUP2};
+    struct ipc_message message = {.type = VFS_MESSAGE_DUP2};
 
     if (result == NULL || (flags & ~VFS_FD_DEFINED_MASK) != 0) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -834,7 +834,7 @@ enum micros_application_client_error micros_application_flock(
     int64_t start, int64_t length, struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_FLOCK};
+    struct ipc_message message = {.type = VFS_MESSAGE_FLOCK};
     struct micros_application_vfs_result reply;
     enum micros_application_client_error error;
 
@@ -874,7 +874,7 @@ enum micros_application_client_error micros_application_poll(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_POLL};
+    struct ipc_message message = {.type = VFS_MESSAGE_POLL};
 
     if (result == NULL || (flags & ~VFS_POLL_BLOCK) != 0) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -907,7 +907,7 @@ enum micros_application_client_error micros_application_fstat_info(
     struct vfs_stat_info *info_out, struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_FSTAT};
+    struct ipc_message message = {.type = VFS_MESSAGE_FSTAT};
     struct micros_application_vfs_result candidate;
     enum micros_application_client_error error;
 
@@ -915,7 +915,7 @@ enum micros_application_client_error micros_application_fstat_info(
         client == NULL
         || info_out == NULL
         || result == NULL
-        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || descriptor >= SPAWN_DESCRIPTOR_CAPACITY
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
@@ -924,7 +924,7 @@ enum micros_application_client_error micros_application_fstat_info(
     application_client_write_u32(&message.payload[8], descriptor);
     application_client_write_u32(&message.payload[24], (uint32_t)sizeof(*info_out));
     error = application_client_vfs_grant_call(
-        client, &message, 12, 0, sizeof(*info_out), MICROS_GRANT_PERMISSION_WRITE, &candidate
+        client, &message, 12, 0, sizeof(*info_out), GRANT_PERMISSION_WRITE, &candidate
     );
     if (error == MICROS_APPLICATION_CLIENT_OK && candidate.result == VFS_RESULT_OK) {
         application_client_copy(info_out, client->page, sizeof(*info_out));
@@ -940,7 +940,7 @@ enum micros_application_client_error micros_application_fchdir(
     uint32_t descriptor, struct micros_application_vfs_result *result
 )
 {
-    if (result == NULL || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (result == NULL || descriptor >= SPAWN_DESCRIPTOR_CAPACITY) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     return descriptor_call(VFS_MESSAGE_FCHDIR, descriptor, 0, 0, result);
@@ -972,14 +972,14 @@ static enum micros_application_client_error application_client_transfer(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_vfs_result candidate;
     enum micros_application_client_error error;
 
     if (
         client == NULL
         || result == NULL
-        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || descriptor >= SPAWN_DESCRIPTOR_CAPACITY
         || count == 0
         || page_offset > sizeof(client->page)
         || count > sizeof(client->page) - page_offset
@@ -1039,7 +1039,7 @@ enum micros_application_client_error application_client_write_staged(
         descriptor,
         page_offset,
         count,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         0,
         0,
         result
@@ -1058,7 +1058,7 @@ enum micros_application_client_error micros_application_read_before(
     if (
         client == NULL
         || result == NULL
-        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || descriptor >= SPAWN_DESCRIPTOR_CAPACITY
         || count == 0
         || count > sizeof(client->page)
     ) {
@@ -1071,7 +1071,7 @@ enum micros_application_client_error micros_application_read_before(
         descriptor,
         0,
         count,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         deadline,
         interbyte_deciseconds,
         result
@@ -1092,12 +1092,12 @@ enum micros_application_client_error micros_application_tty_ioctl(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_TTY_IOCTL};
+    struct ipc_message message = {.type = VFS_MESSAGE_TTY_IOCTL};
 
-    if (result == NULL || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY || count > VFS_TRANSFER_MAX
+    if (result == NULL || descriptor >= SPAWN_DESCRIPTOR_CAPACITY || count > VFS_TRANSFER_MAX
         || (count != 0 && (client == NULL || argument != 0
-                          || (permission != MICROS_GRANT_PERMISSION_READ
-                              && permission != MICROS_GRANT_PERMISSION_WRITE)))) {
+                          || (permission != GRANT_PERMISSION_READ
+                              && permission != GRANT_PERMISSION_WRITE)))) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_write_u32(message.payload, VFS_PROTOCOL_VERSION);
@@ -1116,7 +1116,7 @@ enum micros_application_client_error micros_application_tty_ioctl(
     if (error != MICROS_APPLICATION_CLIENT_OK) {
         return error;
     }
-    if (candidate.count > count || (permission == MICROS_GRANT_PERMISSION_READ && candidate.count != 0)) {
+    if (candidate.count > count || (permission == GRANT_PERMISSION_READ && candidate.count != 0)) {
         return MICROS_APPLICATION_CLIENT_ERROR_PROTOCOL;
     }
     *result = candidate;
@@ -1138,7 +1138,7 @@ enum micros_application_client_error micros_application_write(
     if (
         client == NULL
         || result == NULL
-        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || descriptor >= SPAWN_DESCRIPTOR_CAPACITY
         || bytes == NULL
         || count == 0
         || count > sizeof(client->page)
@@ -1185,7 +1185,7 @@ enum micros_application_client_error micros_application_getdents(
     if (
         client == NULL
         || result == NULL
-        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || descriptor >= SPAWN_DESCRIPTOR_CAPACITY
         || count == 0
         || count > sizeof(client->page)
     ) {
@@ -1198,7 +1198,7 @@ enum micros_application_client_error micros_application_getdents(
         descriptor,
         0,
         count,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         0,
         0,
         result
@@ -1212,13 +1212,13 @@ enum micros_application_client_error micros_application_getdents_posix(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_vfs_result candidate;
     enum micros_application_client_error error;
 
     if (
         result == NULL
-        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || descriptor >= SPAWN_DESCRIPTOR_CAPACITY
         || count > VFS_TRANSFER_MAX
         || (count != 0 && client == NULL)
     ) {
@@ -1235,7 +1235,7 @@ enum micros_application_client_error micros_application_getdents_posix(
     } else {
         application_client_clear(client->page, count);
         error = application_client_vfs_grant_call(
-            client, &message, 12, 0, count, MICROS_GRANT_PERMISSION_WRITE, &candidate
+            client, &message, 12, 0, count, GRANT_PERMISSION_WRITE, &candidate
         );
     }
     if (error != MICROS_APPLICATION_CLIENT_OK) {
@@ -1259,7 +1259,7 @@ enum micros_application_client_error micros_application_socket_call(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_SOCKET};
+    struct ipc_message message = {.type = VFS_MESSAGE_SOCKET};
 
     if (result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1288,7 +1288,7 @@ enum micros_application_client_error micros_application_umask(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL || (mask & ~VFS_MODE_PERMISSIONS) != 0) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1335,11 +1335,11 @@ enum micros_application_client_error micros_application_fchmod(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         result == NULL
-        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || descriptor >= SPAWN_DESCRIPTOR_CAPACITY
         || (mode & ~VFS_MODE_PERMISSIONS) != 0
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1363,7 +1363,7 @@ enum micros_application_client_error micros_application_fchownat(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_CHOWN};
+    struct ipc_message message = {.type = VFS_MESSAGE_CHOWN};
     struct micros_application_vfs_result candidate;
     size_t path_size;
     uint32_t msg_flags = nofollow ? VFS_PATH_NOFOLLOW : 0U;
@@ -1372,7 +1372,7 @@ enum micros_application_client_error micros_application_fchownat(
     if (
         client == NULL
         || result == NULL
-        || (has_dirfd && dirfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY)
+        || (has_dirfd && dirfd >= SPAWN_DESCRIPTOR_CAPACITY)
         || !application_client_string_size(path, VFS_PATH_MAX, &path_size)
         || path_size == 1
     ) {
@@ -1389,7 +1389,7 @@ enum micros_application_client_error micros_application_fchownat(
     application_client_write_u32(&message.payload[24], uid);
     application_client_write_u32(&message.payload[28], gid);
     error = application_client_vfs_grant_call(
-        client, &message, 8, 0, path_size, MICROS_GRANT_PERMISSION_READ, &candidate
+        client, &message, 8, 0, path_size, GRANT_PERMISSION_READ, &candidate
     );
     application_client_clear(client->page, path_size);
     if (error == MICROS_APPLICATION_CLIENT_OK) {
@@ -1416,9 +1416,9 @@ enum micros_application_client_error micros_application_fchown(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
-    if (result == NULL || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (result == NULL || descriptor >= SPAWN_DESCRIPTOR_CAPACITY) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
     application_client_clear(&message, sizeof(message));
@@ -1465,7 +1465,7 @@ enum micros_application_client_error micros_application_utimensat(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_UTIMENS};
+    struct ipc_message message = {.type = VFS_MESSAGE_UTIMENS};
     struct micros_application_vfs_result candidate;
     size_t path_size;
     size_t total;
@@ -1477,7 +1477,7 @@ enum micros_application_client_error micros_application_utimensat(
         || utimens == NULL
         || result == NULL
         || utimens->reserved != 0
-        || (has_dirfd && dirfd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY)
+        || (has_dirfd && dirfd >= SPAWN_DESCRIPTOR_CAPACITY)
         || !application_client_string_size(
             path, VFS_PATH_MAX - sizeof(*utimens), &path_size
         )
@@ -1496,7 +1496,7 @@ enum micros_application_client_error micros_application_utimensat(
     application_client_write_u32(&message.payload[4], msg_flags);
     application_client_write_u32(&message.payload[12], (uint32_t)path_size);
     error = application_client_vfs_grant_call(
-        client, &message, 8, 0, total, MICROS_GRANT_PERMISSION_READ, &candidate
+        client, &message, 8, 0, total, GRANT_PERMISSION_READ, &candidate
     );
     application_client_clear(client->page, total);
     if (error == MICROS_APPLICATION_CLIENT_OK) {
@@ -1511,12 +1511,12 @@ enum micros_application_client_error micros_application_futimens(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         utimens == NULL
         || result == NULL
-        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || descriptor >= SPAWN_DESCRIPTOR_CAPACITY
         || utimens->reserved != 0
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1537,11 +1537,11 @@ enum micros_application_client_error micros_application_map_auth_pin(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         result == NULL
-        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || descriptor >= SPAWN_DESCRIPTOR_CAPACITY
         || (flags & ~VFS_MAP_IO_AUTH_DEFINED_MASK) != 0
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1560,7 +1560,7 @@ enum micros_application_client_error micros_application_map_unpin(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL || pin_id >= VFS_MAP_PIN_CAPACITY) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1582,11 +1582,11 @@ enum micros_application_client_error micros_application_map_pread(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_vfs_result candidate;
     enum micros_application_client_error error;
     uint32_t limit = (flags & VFS_MAP_IO_USER_FD) != 0
-        ? MICROS_SPAWN_DESCRIPTOR_CAPACITY : VFS_MAP_PIN_CAPACITY;
+        ? SPAWN_DESCRIPTOR_CAPACITY : VFS_MAP_PIN_CAPACITY;
 
     if (
         result == NULL
@@ -1610,7 +1610,7 @@ enum micros_application_client_error micros_application_map_pread(
         return application_client_vfs_call(&message, message.type, result);
     }
     error = application_client_vfs_grant_call(
-        client, &message, 20, 0, count, MICROS_GRANT_PERMISSION_WRITE, &candidate
+        client, &message, 20, 0, count, GRANT_PERMISSION_WRITE, &candidate
     );
     if (error != MICROS_APPLICATION_CLIENT_OK) {
         return error;
@@ -1632,11 +1632,11 @@ enum micros_application_client_error micros_application_map_pwrite(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_vfs_result candidate;
     enum micros_application_client_error error;
     uint32_t limit = (flags & VFS_MAP_IO_USER_FD) != 0
-        ? MICROS_SPAWN_DESCRIPTOR_CAPACITY : VFS_MAP_PIN_CAPACITY;
+        ? SPAWN_DESCRIPTOR_CAPACITY : VFS_MAP_PIN_CAPACITY;
 
     if (
         result == NULL
@@ -1663,7 +1663,7 @@ enum micros_application_client_error micros_application_map_pwrite(
         application_client_copy(client->page, bytes, count);
     }
     error = application_client_vfs_grant_call(
-        client, &message, 20, 0, count, MICROS_GRANT_PERMISSION_READ, &candidate
+        client, &message, 20, 0, count, GRANT_PERMISSION_READ, &candidate
     );
     application_client_clear(client->page, count);
     if (error != MICROS_APPLICATION_CLIENT_OK) {
@@ -1684,7 +1684,7 @@ enum micros_application_client_error micros_application_map_populate(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (
         result == NULL
@@ -1709,7 +1709,7 @@ enum micros_application_client_error micros_application_sync(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
 
     if (result == NULL) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
@@ -1727,7 +1727,7 @@ enum micros_application_client_error micros_application_statvfs(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_STATVFS};
+    struct ipc_message message = {.type = VFS_MESSAGE_STATVFS};
     struct micros_application_vfs_result candidate;
     size_t path_size;
     size_t grant_size;
@@ -1750,7 +1750,7 @@ enum micros_application_client_error micros_application_statvfs(
     application_client_write_u32(&message.payload[24], (uint32_t)sizeof(*out));
     error = application_client_vfs_grant_call(
         client, &message, 8, 0, grant_size,
-        MICROS_GRANT_PERMISSION_READ | MICROS_GRANT_PERMISSION_WRITE, &candidate
+        GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE, &candidate
     );
     if (error == MICROS_APPLICATION_CLIENT_OK && candidate.result == VFS_RESULT_OK) {
         if (candidate.count != sizeof(*out)) {
@@ -1773,7 +1773,7 @@ enum micros_application_client_error micros_application_fstatvfs(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message = {.type = VFS_MESSAGE_FSTATVFS};
+    struct ipc_message message = {.type = VFS_MESSAGE_FSTATVFS};
     struct micros_application_vfs_result candidate;
     enum micros_application_client_error error;
 
@@ -1781,7 +1781,7 @@ enum micros_application_client_error micros_application_fstatvfs(
         client == NULL
         || out == NULL
         || result == NULL
-        || descriptor >= MICROS_SPAWN_DESCRIPTOR_CAPACITY
+        || descriptor >= SPAWN_DESCRIPTOR_CAPACITY
     ) {
         return MICROS_APPLICATION_CLIENT_ERROR_ARGUMENT;
     }
@@ -1790,7 +1790,7 @@ enum micros_application_client_error micros_application_fstatvfs(
     application_client_write_u32(&message.payload[8], descriptor);
     application_client_write_u32(&message.payload[24], (uint32_t)sizeof(*out));
     error = application_client_vfs_grant_call(
-        client, &message, 12, 0, sizeof(*out), MICROS_GRANT_PERMISSION_WRITE, &candidate
+        client, &message, 12, 0, sizeof(*out), GRANT_PERMISSION_WRITE, &candidate
     );
     if (error == MICROS_APPLICATION_CLIENT_OK && candidate.result == VFS_RESULT_OK) {
         if (candidate.count != sizeof(*out)) {
@@ -1814,7 +1814,7 @@ enum micros_application_client_error micros_application_vfs_unveil(
     struct micros_application_vfs_result *result
 )
 {
-    struct micros_ipc_message message;
+    struct ipc_message message;
     struct micros_application_vfs_result candidate;
     size_t path_size = 0U;
     enum micros_application_client_error error;
@@ -1836,7 +1836,7 @@ enum micros_application_client_error micros_application_vfs_unveil(
     application_client_copy(client->page, path, path_size);
     application_client_write_u32(&message.payload[12], (uint32_t)path_size);
     error = application_client_vfs_grant_call(
-        client, &message, 8, 0, path_size, MICROS_GRANT_PERMISSION_READ, &candidate
+        client, &message, 8, 0, path_size, GRANT_PERMISSION_READ, &candidate
     );
     application_client_clear(client->page, path_size);
     if (error == MICROS_APPLICATION_CLIENT_OK) {

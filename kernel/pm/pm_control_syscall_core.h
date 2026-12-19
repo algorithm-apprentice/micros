@@ -69,19 +69,19 @@ pm_control_syscall_authority_classify(
     const struct pm_control_state *state,
     size_t bootstrap_entry_count,
     uint32_t planned_pm_service_id,
-    const struct micros_bootstrap_binding *binding,
-    const struct micros_bootstrap_manifest_entry *entry,
+    const struct bootstrap_binding *binding,
+    const struct bootstrap_manifest_entry *entry,
     const struct micros_syscall_context *context,
     const struct micros_process *caller_process,
     const struct micros_thread *caller_thread,
-    const struct micros_endpoint_record *endpoint,
+    const struct endpoint_record *endpoint,
     const struct micros_privilege_profile *profile
 );
 
 enum pm_control_authority_result
 pm_control_syscall_authority_resolve(
     const struct pm_control_state *state,
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct micros_endpoint_registry *registry,
     const struct micros_kernel_objects *objects,
     const struct micros_syscall_context *context

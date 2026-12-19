@@ -42,7 +42,7 @@ static bool exit_kind_is_defined(enum pm_exit_kind kind)
 }
 
 enum pm_protocol_status pm_decode_request(
-    const struct micros_ipc_message *message,
+    const struct ipc_message *message,
     struct pm_request *request
 )
 {
@@ -123,7 +123,7 @@ enum pm_protocol_status pm_decode_request(
             (flags & ~PM_WAIT_DEFINED_MASK) != 0
             || !pm_common_bytes_are_zero(&message->payload[16], 8)
             || !pm_common_bytes_are_zero(&message->payload[28], 20)
-            || (want_rusage && (rusage_grant == 0 || rusage_grant == MICROS_GRANT_NONE))
+            || (want_rusage && (rusage_grant == 0 || rusage_grant == GRANT_NONE))
             || (!want_rusage && rusage_grant != 0)
             || (want_rusage && (flags & PM_WAIT_NOWAIT) != 0)
         ) {
@@ -134,7 +134,7 @@ enum pm_protocol_status pm_decode_request(
 
         if (
             (flags != PM_RUSAGE_SELF && flags != PM_RUSAGE_CHILDREN)
-            || grant == MICROS_GRANT_NONE
+            || grant == GRANT_NONE
             || !pm_common_bytes_are_zero(&message->payload[12], 36)
         ) {
             return PM_PROTOCOL_MALFORMED;
@@ -227,12 +227,12 @@ enum pm_protocol_status pm_decode_request(
         case PM_CONTAINER_GET_INFO:
             if (val0 != 0U || val1 != 0U
                 || (arg0 == 0U && arg1 != 0U)
-                || (arg0 != 0U && (arg0 == MICROS_GRANT_NONE || arg1 != UTS_HOSTNAME_MAX))) {
+                || (arg0 != 0U && (arg0 == GRANT_NONE || arg1 != UTS_HOSTNAME_MAX))) {
                 return PM_PROTOCOL_MALFORMED;
             }
             break;
         case PM_CONTAINER_SETHOSTNAME:
-            if (arg0 == 0U || arg0 == MICROS_GRANT_NONE
+            if (arg0 == 0U || arg0 == GRANT_NONE
                 || arg1 == 0U || arg1 >= UTS_HOSTNAME_MAX
                 || val0 != 0U || val1 != 0U) {
                 return PM_PROTOCOL_MALFORMED;
@@ -240,28 +240,28 @@ enum pm_protocol_status pm_decode_request(
             break;
         case PM_CONTAINER_CGROUP_CREATE:
         case PM_CONTAINER_CGROUP_DELETE:
-            if (arg0 == 0U || arg0 == MICROS_GRANT_NONE
+            if (arg0 == 0U || arg0 == GRANT_NONE
                 || arg1 == 0U || arg1 >= MICROS_CGROUP_NAME_MAX
                 || val0 != 0U || val1 != 0U) {
                 return PM_PROTOCOL_MALFORMED;
             }
             break;
         case PM_CONTAINER_CGROUP_SET_LIMIT:
-            if (arg0 == 0U || arg0 == MICROS_GRANT_NONE
+            if (arg0 == 0U || arg0 == GRANT_NONE
                 || arg1 != sizeof(struct cgroup_limit_wire)
                 || val0 != 0U || val1 != 0U) {
                 return PM_PROTOCOL_MALFORMED;
             }
             break;
         case PM_CONTAINER_CGROUP_ATTACH:
-            if (arg0 == 0U || arg0 == MICROS_GRANT_NONE
+            if (arg0 == 0U || arg0 == GRANT_NONE
                 || arg1 == 0U || arg1 >= MICROS_CGROUP_NAME_MAX
                 || val1 != 0U) {
                 return PM_PROTOCOL_MALFORMED;
             }
             break;
         case PM_CONTAINER_CGROUP_QUERY:
-            if (arg0 == 0U || arg0 == MICROS_GRANT_NONE
+            if (arg0 == 0U || arg0 == GRANT_NONE
                 || arg1 != sizeof(struct cgroup_snapshot)
                 || val0 != 0U || val1 != 0U) {
                 return PM_PROTOCOL_MALFORMED;
@@ -322,7 +322,7 @@ enum pm_protocol_status pm_decode_request(
             || flags == PM_PTRACE_DETACH
             || flags == PM_PTRACE_SYSCALL
         ) {
-            if (target_pid == 0 || addr != 0 || data > MICROS_SIGNAL_MAX || grant != 0) {
+            if (target_pid == 0 || addr != 0 || data > SIGNAL_MAX || grant != 0) {
                 return PM_PROTOCOL_MALFORMED;
             }
         } else if (flags == PM_PTRACE_SETOPTIONS) {
@@ -340,7 +340,7 @@ enum pm_protocol_status pm_decode_request(
         } else {
             /* GETREGS / SETREGS */
             if (target_pid == 0 || addr != 0 || data != 0
-                || grant == 0 || grant == MICROS_GRANT_NONE) {
+                || grant == 0 || grant == GRANT_NONE) {
                 return PM_PROTOCOL_MALFORMED;
             }
         }
@@ -349,7 +349,7 @@ enum pm_protocol_status pm_decode_request(
         uint64_t target_id = pm_common_read_u64_le(&message->payload[8]);
 
         if (
-            flags > MICROS_SIGNAL_MAX
+            flags > SIGNAL_MAX
             || scope > PM_KILL_TARGET_ALL
             || (scope == PM_KILL_TARGET_ALL && target_id != 0)
             || !pm_common_bytes_are_zero(&message->payload[20], 28)
@@ -388,10 +388,10 @@ enum pm_protocol_status pm_decode_request(
         bool query_only = (sa_flags & PM_SIGACTION_QUERY_ONLY) != 0;
 
         if (
-            !micros_signal_is_valid(flags)
+            !signal_is_valid(flags)
             || (sa_flags & ~(MICROS_SA_DEFINED_MASK | PM_SIGACTION_QUERY_ONLY)) != 0
             || disp > MICROS_SIG_CATCH
-            || (sa_mask & ~MICROS_SIGNAL_ALL_MASK) != 0
+            || (sa_mask & ~SIGNAL_ALL_MASK) != 0
             || !pm_common_bytes_are_zero(&message->payload[40], 8)
             || (query_only
                 && (disp != 0 || handler_pc != 0 || restorer_pc != 0
@@ -401,7 +401,7 @@ enum pm_protocol_status pm_decode_request(
                     || restorer_pc == 0 || (restorer_pc % 2U) != 0))
             || (!query_only && disp != MICROS_SIG_CATCH
                 && (handler_pc != 0 || restorer_pc != 0 || sa_mask != 0))
-            || (!query_only && micros_signal_is_uncatchable(flags))
+            || (!query_only && signal_is_uncatchable(flags))
         ) {
             return PM_PROTOCOL_MALFORMED;
         }
@@ -410,7 +410,7 @@ enum pm_protocol_status pm_decode_request(
 
         if (
             flags > MICROS_SIG_SETMASK
-            || (mask & ~MICROS_SIGNAL_ALL_MASK) != 0
+            || (mask & ~SIGNAL_ALL_MASK) != 0
             || (flags == MICROS_SIG_QUERY && mask != 0)
             || !pm_common_bytes_are_zero(&message->payload[16], 32)
         ) {
@@ -421,7 +421,7 @@ enum pm_protocol_status pm_decode_request(
 
         if (
             flags != 0
-            || (mask & ~MICROS_SIGNAL_ALL_MASK) != 0
+            || (mask & ~SIGNAL_ALL_MASK) != 0
             || !pm_common_bytes_are_zero(&message->payload[16], 32)
         ) {
             return PM_PROTOCOL_MALFORMED;
@@ -432,7 +432,7 @@ enum pm_protocol_status pm_decode_request(
         uint64_t target_pid = pm_common_read_u64_le(&message->payload[16]);
 
         if (
-            (flags != 0 && !micros_signal_is_valid(flags))
+            (flags != 0 && !signal_is_valid(flags))
             || !micros_si_code_is_valid(si_code)
             || pad != 0
             || target_pid == 0
@@ -447,7 +447,7 @@ enum pm_protocol_status pm_decode_request(
 
         if (
             (flags & ~PM_SIGWAIT_HAS_TIMEOUT) != 0
-            || (mask & ~MICROS_SIGNAL_ALL_MASK) != 0
+            || (mask & ~SIGNAL_ALL_MASK) != 0
             || !pm_common_bytes_are_zero(&message->payload[32], 16)
             || ((flags & PM_SIGWAIT_HAS_TIMEOUT) == 0 && (sec != 0 || nsec != 0))
             || ((flags & PM_SIGWAIT_HAS_TIMEOUT) != 0
@@ -579,7 +579,7 @@ enum pm_protocol_status pm_decode_request(
             if (
                 (arg0 != MICROS_CLOCK_REALTIME && arg0 != MICROS_CLOCK_MONOTONIC)
                 || (arg1 != 0 && arg1 != TIMER_SIGEV_NONE
-                    && !micros_signal_is_valid(arg1))
+                    && !signal_is_valid(arg1))
                 || val_ns != 0
             ) {
                 return PM_PROTOCOL_MALFORMED;
@@ -638,7 +638,7 @@ enum pm_protocol_status pm_decode_request(
 
         if (
             grant == 0
-            || grant == MICROS_GRANT_NONE
+            || grant == GRANT_NONE
             || !pm_common_bytes_are_zero(&message->payload[24], 24)
         ) {
             return PM_PROTOCOL_MALFORMED;
@@ -680,8 +680,8 @@ enum pm_protocol_status pm_decode_request(
 
         if (
             (!is_fexec && flags != 0)
-            || request_size < MICROS_SPAWN_REQUEST_SIZE_MIN
-            || request_size > MICROS_SPAWN_REQUEST_SIZE_MAX
+            || request_size < SPAWN_REQUEST_SIZE_MIN
+            || request_size > SPAWN_REQUEST_SIZE_MAX
             || (!is_fexec && !pm_common_bytes_are_zero(&message->payload[16], 32))
             || (is_fexec && !pm_common_bytes_are_zero(&message->payload[20], 28))
         ) {
@@ -694,7 +694,7 @@ enum pm_protocol_status pm_decode_request(
         if (
             (flags & ~PM_LOAD_INFO_FLAG_SYSCONF) != 0U
             || grant == 0
-            || grant == MICROS_GRANT_NONE
+            || grant == GRANT_NONE
             || req_size != LOAD_INFO_SIZE
             || !pm_common_bytes_are_zero(&message->payload[16], 32)
         ) {
@@ -841,14 +841,14 @@ enum pm_model_error pm_build_result(
     uint64_t child_pid,
     enum pm_exit_kind exit_kind,
     int32_t exit_code,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
 
     if (
         message == NULL
-        || (request_type & MICROS_IPC_TYPE_KERNEL_MASK) != 0
+        || (request_type & IPC_TYPE_KERNEL_MASK) != 0
         || request_type == PM_MESSAGE_PROCESS_LIST
         || !result_is_defined(result)
         || !exit_kind_is_defined(exit_kind)
@@ -936,10 +936,10 @@ enum pm_model_error pm_build_result(
 enum pm_model_error pm_build_process_list_result(
     enum micros_pm_result result,
     uint32_t record_count,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
 
     if (
         message == NULL
@@ -986,11 +986,11 @@ enum pm_model_error pm_build_service_result(
     uint8_t max_restarts,
     uint8_t state_policy,
     uint32_t instance_id,
-    micros_endpoint_t endpoint,
-    struct micros_ipc_message *message
+    endpoint_t endpoint,
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
 
     if (message == NULL || !result_is_defined(result)) {
         return PM_MODEL_ERROR_ARGUMENT;
@@ -1020,10 +1020,10 @@ enum pm_model_error pm_build_sigaction_result(
     uint64_t old_handler_pc,
     uint64_t old_restorer_pc,
     uint64_t old_mask,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
 
     if (
         message == NULL
@@ -1056,10 +1056,10 @@ enum pm_model_error pm_build_sigprocmask_result(
     enum micros_pm_result result,
     uint64_t old_mask,
     uint64_t pending_mask,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
 
     if (
         message == NULL
@@ -1088,10 +1088,10 @@ enum pm_model_error pm_build_sigwait_result(
     uint32_t si_pid,
     uint32_t si_uid,
     uint64_t si_value,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
 
     if (
         message == NULL
@@ -1099,7 +1099,7 @@ enum pm_model_error pm_build_sigwait_result(
         || (result != PM_RESULT_OK
             && (signo != 0 || si_code != 0 || si_pid != 0 || si_uid != 0 || si_value != 0))
         || (result == PM_RESULT_OK
-            && (!micros_signal_is_valid(signo) || !micros_si_code_is_valid(si_code)))
+            && (!signal_is_valid(signo) || !micros_si_code_is_valid(si_code)))
     ) {
         return PM_MODEL_ERROR_ARGUMENT;
     }
@@ -1128,10 +1128,10 @@ enum pm_model_error pm_build_cred_result(
     uint32_t rgid,
     uint32_t egid,
     uint32_t sgid,
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
 
     if (
         message == NULL
@@ -1165,10 +1165,10 @@ enum pm_model_error pm_build_groups_result(
     enum micros_pm_result result,
     uint32_t ngroups,
     const uint32_t groups[MICROS_CRED_GROUPS_MAX],
-    struct micros_ipc_message *message
+    struct ipc_message *message
 )
 {
-    struct micros_ipc_message built;
+    struct ipc_message built;
 
     if (
         message == NULL

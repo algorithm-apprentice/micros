@@ -83,8 +83,8 @@ static enum mfs_result dispatch(struct mfs_request *request)
 void mfs_handle_request(
     struct mfs_state *state,
     const struct mfs_backend *backend,
-    const struct micros_ipc_message *request,
-    struct micros_ipc_message *response
+    const struct ipc_message *request,
+    struct ipc_message *response
 )
 {
     struct mfs_request call;
@@ -142,15 +142,15 @@ void mfs_handle_request(
 }
 
 bool mfs_state_initialize(
-    struct mfs_state *state, uint32_t device_blocks, micros_endpoint_t client
+    struct mfs_state *state, uint32_t device_blocks, endpoint_t client
 )
 {
-    const uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
+    const uint32_t slot_mask = (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
 
     if (state == NULL || device_blocks < MFS_MIN_TOTAL_BLOCKS
         || device_blocks > MFS_MAX_TOTAL_BLOCKS
-        || (client & slot_mask) >= MICROS_PROCESS_CAPACITY
-        || (client >> MICROS_ENDPOINT_SLOT_BITS) == 0) {
+        || (client & slot_mask) >= PROCESS_CAPACITY
+        || (client >> ENDPOINT_SLOT_BITS) == 0) {
         return false;
     }
     micros_runtime_memset(state, 0, sizeof(*state));

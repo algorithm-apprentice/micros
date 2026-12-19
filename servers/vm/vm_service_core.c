@@ -38,14 +38,14 @@ static bool service_request_shape_is_valid(const struct vm_service_request *requ
 
     if (request->command == VM_CONTROL_SYNC_RLIMIT) {
         return arguments[0] <= UINT32_MAX
-            && arguments[0] != MICROS_ENDPOINT_NONE
-            && arguments[0] != MICROS_ENDPOINT_ANY
+            && arguments[0] != ENDPOINT_NONE
+            && arguments[0] != ENDPOINT_ANY
             && arguments[3] == 0 && arguments[4] == 0;
     }
     if (request->command == VM_CONTROL_SYNC_SANDBOX) {
         return arguments[0] <= UINT32_MAX
-            && arguments[0] != MICROS_ENDPOINT_NONE
-            && arguments[0] != MICROS_ENDPOINT_ANY
+            && arguments[0] != ENDPOINT_NONE
+            && arguments[0] != ENDPOINT_ANY
             && arguments[1] <= UINT32_MAX
             && arguments[2] <= UINT32_MAX
             && arguments[3] == 0 && arguments[4] == 0;
@@ -56,8 +56,8 @@ static bool service_request_shape_is_valid(const struct vm_service_request *requ
     }
     if (request->command == VM_CONTROL_UPDATE_BLK) {
         return arguments[0] <= UINT32_MAX
-            && arguments[0] != MICROS_ENDPOINT_NONE
-            && arguments[0] != MICROS_ENDPOINT_ANY
+            && arguments[0] != ENDPOINT_NONE
+            && arguments[0] != ENDPOINT_ANY
             && arguments[1] == 0 && arguments[2] == 0
             && arguments[3] == 0 && arguments[4] == 0;
     }
@@ -68,12 +68,12 @@ static bool service_request_shape_is_valid(const struct vm_service_request *requ
     case VM_CONTROL_LOAD:
         return (uint32_t)arguments[2] != 0 && (arguments[2] >> 32) != 0
             && (uint32_t)arguments[3] != 0
-            && (arguments[3] >> 32) >= MICROS_SPAWN_REQUEST_SIZE_MIN
+            && (arguments[3] >> 32) >= SPAWN_REQUEST_SIZE_MIN
             && arguments[4] == 0;
     case VM_CONTROL_EXEC_LOAD:
         return (uint32_t)arguments[2] != 0 && (arguments[2] >> 32) != 0
             && (uint32_t)arguments[3] != 0
-            && (arguments[3] >> 32) >= MICROS_SPAWN_REQUEST_SIZE_MIN
+            && (arguments[3] >> 32) >= SPAWN_REQUEST_SIZE_MIN
             && arguments[4] != 0;
     case VM_CONTROL_ABORT_LOAD:
     case VM_CONTROL_COMMIT_LOAD:
@@ -82,19 +82,19 @@ static bool service_request_shape_is_valid(const struct vm_service_request *requ
         return arguments[2] != 0 && arguments[3] != 0 && arguments[4] == 0;
     case VM_CONTROL_EXEC_COMMIT:
         return arguments[0] <= UINT32_MAX
-            && arguments[0] != MICROS_ENDPOINT_NONE
-            && arguments[0] != MICROS_ENDPOINT_ANY
+            && arguments[0] != ENDPOINT_NONE
+            && arguments[0] != ENDPOINT_ANY
             && arguments[2] != 0 && arguments[3] != 0 && arguments[4] != 0;
     case VM_CONTROL_FORK_STATIC:
         return arguments[2] != 0
             && arguments[3] <= UINT32_MAX
-            && arguments[3] != MICROS_ENDPOINT_NONE
-            && arguments[3] != MICROS_ENDPOINT_ANY
+            && arguments[3] != ENDPOINT_NONE
+            && arguments[3] != ENDPOINT_ANY
             && arguments[4] == 0;
     case VM_CONTROL_FORK_DYNAMIC:
         return arguments[0] <= UINT32_MAX
-            && arguments[0] != MICROS_ENDPOINT_NONE
-            && arguments[0] != MICROS_ENDPOINT_ANY
+            && arguments[0] != ENDPOINT_NONE
+            && arguments[0] != ENDPOINT_ANY
             && arguments[2] != 0 && arguments[3] != 0 && arguments[4] == 0;
     default:
         return false;
@@ -102,7 +102,7 @@ static bool service_request_shape_is_valid(const struct vm_service_request *requ
 }
 
 static enum vm_control_result service_decode_request(
-    const struct micros_vm_service *service, const struct micros_ipc_message *message,
+    const struct micros_vm_service *service, const struct ipc_message *message,
     struct vm_service_request *request
 )
 {
@@ -128,14 +128,14 @@ static enum vm_control_result service_decode_request(
 
 static void service_build_reply(
     uint32_t command, enum vm_control_result result, const uint64_t outputs[4],
-    struct micros_ipc_message *reply
+    struct ipc_message *reply
 )
 {
-    struct micros_ipc_message candidate;
+    struct ipc_message candidate;
     size_t index;
 
     vm_service_clear_bytes(&candidate, sizeof(candidate));
-    candidate.source = MICROS_ENDPOINT_NONE;
+    candidate.source = ENDPOINT_NONE;
     candidate.type = VM_MESSAGE_PM_CONTROL_RESULT;
     service_write_word(&candidate.payload[0],
                        VM_CONTROL_PROTOCOL_VERSION | (uint64_t)command << 32);
@@ -176,7 +176,7 @@ static enum vm_service_error service_release_frozen(
     kernel_result = request->command == VM_CONTROL_ABORT_LOAD
         ? backend->abort_load(context, token, generation)
         : backend->commit_load(context, token, generation);
-    if (kernel_result != MICROS_SYSCALL_ABI_OK) {
+    if (kernel_result != SYSCALL_ABI_OK) {
         return VM_SERVICE_ERROR_INVARIANT;
     }
     local_result = request->command == VM_CONTROL_ABORT_LOAD
@@ -192,7 +192,7 @@ static enum vm_service_error service_exec_commit(
     enum vm_control_result *result, uint64_t outputs[4]
 )
 {
-    micros_endpoint_t caller_endpoint = (micros_endpoint_t)request->arguments[0];
+    endpoint_t caller_endpoint = (endpoint_t)request->arguments[0];
     uint64_t staging_load_token = request->arguments[1];
     uint64_t staging_mapping_generation = request->arguments[2];
     uint64_t semantic_pid = request->arguments[3];
@@ -220,7 +220,7 @@ static enum vm_service_error service_exec_commit(
         caller_record->phase != VM_MAPPING_RECORD_ACTIVE
         || caller_record->load_token != old_load_token
         || caller_record->semantic_pid != semantic_pid
-        || ((caller_record->process_generation << MICROS_ENDPOINT_SLOT_BITS)
+        || ((caller_record->process_generation << ENDPOINT_SLOT_BITS)
             | caller_record->process_slot) != caller_endpoint
     ) {
         *result = VM_CONTROL_RESULT_STATE;
@@ -230,7 +230,7 @@ static enum vm_service_error service_exec_commit(
         backend->exec_swap(
             context, caller_endpoint, staging_load_token,
             staging_mapping_generation, &swap_result
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
         || swap_result.version != VM_EXEC_SWAP_RESULT_VERSION
         || swap_result.size != VM_EXEC_SWAP_RESULT_SIZE
         || swap_result.final_load_token == 0
@@ -255,7 +255,7 @@ static enum vm_service_error service_fork_dynamic(
     enum vm_control_result *result
 )
 {
-    micros_endpoint_t parent_endpoint = (micros_endpoint_t)request->arguments[0];
+    endpoint_t parent_endpoint = (endpoint_t)request->arguments[0];
     uint64_t parent_load_token = request->arguments[1];
     uint64_t child_load_token = request->arguments[2];
     uint64_t child_mapping_generation = request->arguments[3];
@@ -277,7 +277,7 @@ static enum vm_service_error service_fork_dynamic(
     if (
         parent_record->phase != VM_MAPPING_RECORD_ACTIVE
         || parent_record->load_token != parent_load_token
-        || ((parent_record->process_generation << MICROS_ENDPOINT_SLOT_BITS)
+        || ((parent_record->process_generation << ENDPOINT_SLOT_BITS)
             | parent_record->process_slot) != parent_endpoint
     ) {
         *result = VM_CONTROL_RESULT_STATE;
@@ -308,14 +308,14 @@ static enum vm_service_error service_release(
         );
     }
     if (request->command == VM_CONTROL_UPDATE_BLK) {
-        micros_endpoint_t new_blk = (micros_endpoint_t)request->arguments[0];
-        uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U;
-        uint32_t gen = new_blk >> MICROS_ENDPOINT_SLOT_BITS;
+        endpoint_t new_blk = (endpoint_t)request->arguments[0];
+        uint32_t slot_mask = (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U;
+        uint32_t gen = new_blk >> ENDPOINT_SLOT_BITS;
 
         if (
-            (new_blk & slot_mask) >= MICROS_PROCESS_CAPACITY
+            (new_blk & slot_mask) >= PROCESS_CAPACITY
             || gen == 0U
-            || gen > MICROS_ENDPOINT_GENERATION_MAX
+            || gen > ENDPOINT_GENERATION_MAX
             || new_blk == service->bindings.self
             || new_blk == service->bindings.pm
             || new_blk == service->bindings.vfs
@@ -329,7 +329,7 @@ static enum vm_service_error service_release(
     }
     if (request->command == VM_CONTROL_SYNC_CGROUP) {
         uint32_t sub_op = (uint32_t)(request->arguments[0] & UINT64_C(0xffffffff));
-        micros_endpoint_t ep = (micros_endpoint_t)(request->arguments[0] >> 32);
+        endpoint_t ep = (endpoint_t)(request->arguments[0] >> 32);
 
         return backend->sync_cgroup(
             backend_context, sub_op, ep,
@@ -339,15 +339,15 @@ static enum vm_service_error service_release(
     }
     if (request->command == VM_CONTROL_SYNC_RLIMIT
         || request->command == VM_CONTROL_SYNC_SANDBOX) {
-        micros_endpoint_t ep = (micros_endpoint_t)request->arguments[0];
-        size_t slot = ep & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U);
+        endpoint_t ep = (endpoint_t)request->arguments[0];
+        size_t slot = ep & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
 
         if (
             slot >= VM_MAPPING_RECORD_CAPACITY
             || (service->state->mapping_records[slot].phase != VM_MAPPING_RECORD_ACTIVE
                 && service->state->mapping_records[slot].phase != VM_MAPPING_RECORD_FROZEN)
             || service->state->mapping_records[slot].process_generation
-                != (ep >> MICROS_ENDPOINT_SLOT_BITS)
+                != (ep >> ENDPOINT_SLOT_BITS)
         ) {
             *result = VM_CONTROL_RESULT_STATE;
             return VM_SERVICE_OK;
@@ -379,7 +379,7 @@ static enum vm_service_error service_release(
         error != VM_CORE_OK
         || backend->exit_release(backend_context, request->arguments[0],
                                  action.load_token, action.mapping_generation)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
         || vm_exit_release_complete(service->state, &action) != VM_CORE_OK
     ) {
         return VM_SERVICE_ERROR_INVARIANT;
@@ -389,20 +389,20 @@ static enum vm_service_error service_release(
 
 /* ---- Service initialization & IPC dispatch ---- */
 
-static bool service_endpoint_is_concrete(micros_endpoint_t endpoint)
+static bool service_endpoint_is_concrete(endpoint_t endpoint)
 {
-    uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1;
-    uint32_t generation = endpoint >> MICROS_ENDPOINT_SLOT_BITS;
+    uint32_t slot_mask = (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1;
+    uint32_t generation = endpoint >> ENDPOINT_SLOT_BITS;
 
-    return endpoint != MICROS_ENDPOINT_NONE && endpoint != MICROS_ENDPOINT_ANY
-        && (endpoint & slot_mask) < MICROS_PROCESS_CAPACITY
-        && generation != 0 && generation <= MICROS_ENDPOINT_GENERATION_MAX;
+    return endpoint != ENDPOINT_NONE && endpoint != ENDPOINT_ANY
+        && (endpoint & slot_mask) < PROCESS_CAPACITY
+        && generation != 0 && generation <= ENDPOINT_GENERATION_MAX;
 }
 
 static bool service_bindings_are_valid(const struct vm_service_bindings *bindings)
 {
     bool blk_ok = bindings->blk == 0U
-        || bindings->blk == MICROS_ENDPOINT_NONE
+        || bindings->blk == ENDPOINT_NONE
         || (service_endpoint_is_concrete(bindings->blk)
             && bindings->blk != bindings->self
             && bindings->blk != bindings->pm
@@ -488,8 +488,8 @@ static bool service_backend_is_complete(
 
 enum vm_service_error vm_service_handle_message(
     struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
-    void *backend_context, const struct micros_ipc_message *request,
-    struct micros_ipc_message *reply
+    void *backend_context, const struct ipc_message *request,
+    struct ipc_message *reply
 )
 {
     struct vm_service_request decoded;

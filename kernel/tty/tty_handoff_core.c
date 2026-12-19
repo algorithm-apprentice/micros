@@ -29,9 +29,9 @@ static bool console_phase_has_device_mapping(enum tty_console_phase phase)
 static bool process_is_valid(struct micros_process_handle process)
 {
     return (
-        process.slot < MICROS_PROCESS_CAPACITY
+        process.slot < PROCESS_CAPACITY
         && process.generation != 0U
-        && process.generation <= MICROS_PROCESS_GENERATION_MAX
+        && process.generation <= PROCESS_GENERATION_MAX
     );
 }
 

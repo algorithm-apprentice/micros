@@ -5,15 +5,15 @@
 
 #include "kernel/ipc/ipc_async.h"
 
-void micros_ipc_async_runtime_initialize(void);
+void ipc_async_runtime_initialize(void);
 
-const struct micros_ipc_async_registry *micros_ipc_async_runtime_registry(void);
+const struct ipc_async_registry *ipc_async_runtime_registry(void);
 
-struct micros_ipc_async_registry *
-micros_ipc_async_runtime_authoritative_registry(void);
+struct ipc_async_registry *
+ipc_async_runtime_authoritative_registry(void);
 
-bool micros_ipc_async_runtime_validate(void);
+bool ipc_async_runtime_validate(void);
 
-bool micros_ipc_async_runtime_close_endpoint(micros_endpoint_t endpoint);
+bool ipc_async_runtime_close_endpoint(endpoint_t endpoint);
 
 #endif

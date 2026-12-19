@@ -169,7 +169,7 @@ static enum vfs_core_error prepare_regular_read_transfer(
     const struct vfs_request *request,
     const struct micros_vfs_io *io,
     struct vfs_ramfs_request *ramfs_request,
-    micros_grant_t *grant,
+    grant_t *grant,
     enum micros_vfs_result *result,
     struct vfs_result_action *action
 )
@@ -178,7 +178,7 @@ static enum vfs_core_error prepare_regular_read_transfer(
         vfs_validate_application_range(
             request,
             io,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             result
         ) != VFS_CORE_OK
     ) {
@@ -190,7 +190,7 @@ static enum vfs_core_error prepare_regular_read_transfer(
     }
     state->backend_page_owner = VFS_PAGE_SYNCHRONOUS;
     if (vfs_node_is_tmpfs(ramfs_request->node)) {
-        *grant = MICROS_GRANT_NONE;
+        *grant = GRANT_NONE;
         ramfs_request->direct_buf = state->backend_page;
         return VFS_CORE_OK;
     }
@@ -201,7 +201,7 @@ static enum vfs_core_error prepare_regular_read_transfer(
             state->ramfs_endpoint,
             state->backend_page,
             request->count,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             grant,
             result
         ) != VFS_CORE_OK
@@ -223,7 +223,7 @@ static enum vfs_core_error call_regular_read_backend(
     const struct vfs_request *request,
     const struct micros_vfs_io *io,
     const struct vfs_ramfs_request *ramfs_request,
-    micros_grant_t grant,
+    grant_t grant,
     struct vfs_ramfs_response *response
 )
 {
@@ -231,7 +231,7 @@ static enum vfs_core_error call_regular_read_backend(
         &state->vnodes[open_file->vnode - 1];
 
     bool called = vfs_backend_call(state, io, ramfs_request, response) == VFS_BACKEND_OK;
-    if ((grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
+    if ((grant != GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
         || !called) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -397,7 +397,7 @@ enum vfs_core_error vfs_io_handle_regular_read(
     struct vfs_ramfs_response response;
     enum micros_vfs_result result;
     enum vfs_core_error error;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
 
     vfs_zero_bytes(&ramfs_request, sizeof(ramfs_request));
     ramfs_request.operation = VFS_RAMFS_READ;
@@ -486,7 +486,7 @@ enum vfs_core_error vfs_io_handle_regular_write(
     struct vfs_ramfs_response response;
     enum micros_vfs_result result;
     enum vfs_client_result copy_result;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     uint64_t expected_position;
     uint64_t expected_size;
 
@@ -547,7 +547,7 @@ enum vfs_core_error vfs_io_handle_regular_write(
     }
     if (vfs_node_is_tmpfs(vnode->node)) {
         ramfs_request.direct_buf = state->backend_page;
-        grant = MICROS_GRANT_NONE;
+        grant = GRANT_NONE;
     } else {
         if (
             vfs_create_backend_grant(
@@ -556,7 +556,7 @@ enum vfs_core_error vfs_io_handle_regular_write(
                 state->ramfs_endpoint,
                 state->backend_page,
                 write_count,
-                MICROS_GRANT_PERMISSION_READ,
+                GRANT_PERMISSION_READ,
                 &grant,
                 &result
             ) != VFS_CORE_OK
@@ -571,7 +571,7 @@ enum vfs_core_error vfs_io_handle_regular_write(
         ramfs_request.grant = grant;
     }
     bool called = vfs_backend_call(state, io, &ramfs_request, &response) == VFS_BACKEND_OK;
-    if ((grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
+    if ((grant != GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
         || !called) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -854,7 +854,7 @@ static enum vfs_core_error prepare_getdents_transfer(
     const struct micros_vfs_io *io,
     struct vfs_ramfs_request *ramfs_request,
     size_t *backend_count,
-    micros_grant_t *grant,
+    grant_t *grant,
     enum micros_vfs_result *result,
     struct vfs_result_action *action
 )
@@ -881,7 +881,7 @@ static enum vfs_core_error prepare_getdents_transfer(
             vfs_validate_application_range(
                 request,
                 io,
-                MICROS_GRANT_PERMISSION_WRITE,
+                GRANT_PERMISSION_WRITE,
                 result
             ) != VFS_CORE_OK
         ) {
@@ -896,7 +896,7 @@ static enum vfs_core_error prepare_getdents_transfer(
     }
     state->backend_page_owner = VFS_PAGE_SYNCHRONOUS;
     if (is_tmpfs) {
-        *grant = MICROS_GRANT_NONE;
+        *grant = GRANT_NONE;
         ramfs_request->direct_buf = state->backend_page;
         ramfs_request->count = (uint32_t)*backend_count;
         return VFS_CORE_OK;
@@ -908,7 +908,7 @@ static enum vfs_core_error prepare_getdents_transfer(
             state->ramfs_endpoint,
             state->backend_page,
             *backend_count,
-            MICROS_GRANT_PERMISSION_WRITE,
+            GRANT_PERMISSION_WRITE,
             grant,
             result
         ) != VFS_CORE_OK
@@ -931,14 +931,14 @@ static enum vfs_core_error call_getdents_backend(
     const struct micros_vfs_io *io,
     const struct vfs_ramfs_request *ramfs_request,
     size_t backend_count,
-    micros_grant_t grant,
+    grant_t grant,
     struct vfs_ramfs_response *response
 )
 {
     bool posix_mode = (ramfs_request->attr_mask & MFS_GETDENTS_FLAG_EXT) != 0;
     bool is_tmpfs = vfs_node_is_tmpfs(ramfs_request->node);
     bool called = vfs_backend_call(state, io, ramfs_request, response) == VFS_BACKEND_OK;
-    if ((grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
+    if ((grant != GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
         || !called) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -1052,7 +1052,7 @@ enum vfs_core_error vfs_io_handle_getdents(
     struct vfs_ramfs_response response;
     enum micros_vfs_result result;
     enum vfs_core_error error;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
     size_t backend_count;
     size_t application_count;
 
@@ -1463,7 +1463,7 @@ static enum vfs_core_error map_io_pread(
     struct vfs_ramfs_response response;
     enum micros_vfs_result result = VFS_RESULT_OK;
     enum vfs_core_error error;
-    micros_grant_t grant = MICROS_GRANT_NONE;
+    grant_t grant = GRANT_NONE;
 
     vfs_zero_bytes(&ramfs_req, sizeof(ramfs_req));
     ramfs_req.operation = VFS_RAMFS_READ;
@@ -1485,7 +1485,7 @@ static enum vfs_core_error map_io_pread(
         return error;
     }
     bool called = vfs_backend_call(state, io, &ramfs_req, &response) == VFS_BACKEND_OK;
-    if ((grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
+    if ((grant != GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
         || !called) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -1572,7 +1572,7 @@ static enum vfs_core_error map_io_pwrite(
     if (write_count != 0) {
         struct vfs_ramfs_request ramfs_req;
         struct vfs_ramfs_response response;
-        micros_grant_t grant = MICROS_GRANT_NONE;
+        grant_t grant = GRANT_NONE;
 
         vfs_zero_bytes(&ramfs_req, sizeof(ramfs_req));
         ramfs_req.operation = VFS_RAMFS_WRITE;
@@ -1605,11 +1605,11 @@ static enum vfs_core_error map_io_pwrite(
         }
         if (vfs_node_is_tmpfs(vnode->node)) {
             ramfs_req.direct_buf = state->backend_page;
-            grant = MICROS_GRANT_NONE;
+            grant = GRANT_NONE;
         } else {
             if (vfs_create_backend_grant(
                     state, io, state->ramfs_endpoint, state->backend_page, write_count,
-                    MICROS_GRANT_PERMISSION_READ, &grant, &result
+                    GRANT_PERMISSION_READ, &grant, &result
                 ) != VFS_CORE_OK) {
                 return VFS_CORE_ERROR_INVARIANT;
             }
@@ -1621,7 +1621,7 @@ static enum vfs_core_error map_io_pwrite(
             ramfs_req.grant = grant;
         }
         bool called = vfs_backend_call(state, io, &ramfs_req, &response) == VFS_BACKEND_OK;
-        if ((grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
+        if ((grant != GRANT_NONE && vfs_revoke_backend_grant(io, grant) != VFS_CORE_OK)
             || !called) {
             return VFS_CORE_ERROR_INVARIANT;
         }
@@ -1779,7 +1779,7 @@ enum vfs_core_error vfs_io_handle_map_io(
 
         if ((request->argument & ~allowed) != 0
             || (request->count == 0 ? (request->grant != 0 || request->grant_offset != 0)
-                                    : (request->grant == 0 || request->grant == MICROS_GRANT_NONE))) {
+                                    : (request->grant == 0 || request->grant == GRANT_NONE))) {
             vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
             return VFS_CORE_OK;
         }
@@ -1896,7 +1896,7 @@ enum vfs_core_error vfs_io_handle_map_io(
     }
     if (request->command == VFS_MAP_IO_POPULATE) {
         enum micros_vfs_result result = VFS_RESULT_OK;
-        micros_grant_t vm_grant = MICROS_GRANT_NONE;
+        grant_t vm_grant = GRANT_NONE;
         int32_t vm_res = VM_USER_RESULT_STATE;
 
         if ((request->argument & ~VFS_MAP_IO_POPULATE_OVERWRITE) != 0
@@ -1936,7 +1936,7 @@ enum vfs_core_error vfs_io_handle_map_io(
                 ? (uint32_t)(vnode->size - offset) : VFS_TRANSFER_MAX;
             struct vfs_ramfs_request rreq;
             struct vfs_ramfs_response rresp;
-            micros_grant_t fs_grant = MICROS_GRANT_NONE;
+            grant_t fs_grant = GRANT_NONE;
 
             vfs_zero_bytes(&rreq, sizeof(rreq));
             rreq.operation = VFS_RAMFS_READ;
@@ -1948,11 +1948,11 @@ enum vfs_core_error vfs_io_handle_map_io(
 
             if (vfs_node_is_tmpfs(vnode->node)) {
                 rreq.direct_buf = state->backend_page;
-                fs_grant = MICROS_GRANT_NONE;
+                fs_grant = GRANT_NONE;
             } else {
                 if (vfs_create_backend_grant(
                         state, io, state->ramfs_endpoint, state->backend_page, to_read,
-                        MICROS_GRANT_PERMISSION_WRITE, &fs_grant, &result
+                        GRANT_PERMISSION_WRITE, &fs_grant, &result
                     ) != VFS_CORE_OK) {
                     return VFS_CORE_ERROR_INVARIANT;
                 }
@@ -1964,7 +1964,7 @@ enum vfs_core_error vfs_io_handle_map_io(
                 rreq.grant = fs_grant;
             }
             bool called = vfs_backend_call(state, io, &rreq, &rresp) == VFS_BACKEND_OK;
-            if ((fs_grant != MICROS_GRANT_NONE && vfs_revoke_backend_grant(io, fs_grant) != VFS_CORE_OK)
+            if ((fs_grant != GRANT_NONE && vfs_revoke_backend_grant(io, fs_grant) != VFS_CORE_OK)
                 || !called) {
                 return VFS_CORE_ERROR_INVARIANT;
             }
@@ -1991,7 +1991,7 @@ enum vfs_core_error vfs_io_handle_map_io(
         }
         if (vfs_create_backend_grant(
                 state, io, state->vm_endpoint, state->backend_page, VFS_TRANSFER_MAX,
-                MICROS_GRANT_PERMISSION_READ, &vm_grant, &result
+                GRANT_PERMISSION_READ, &vm_grant, &result
             ) != VFS_CORE_OK) {
             return VFS_CORE_ERROR_INVARIANT;
         }

@@ -8,18 +8,18 @@ struct endpoint_qemu_work {
     struct micros_kernel_objects *objects;
     struct micros_endpoint_registry *registry;
     struct micros_grant_registry *grant_registry;
-    struct micros_grant_cancel_plan cancel_plan;
+    struct grant_cancel_plan cancel_plan;
     struct micros_grant_record grant_record;
     struct micros_process_handle processes[2];
     struct micros_process_handle replacement_process;
     struct micros_thread_handle threads[2];
     struct micros_thread_handle replacement_thread;
-    micros_endpoint_t endpoints[2];
-    micros_endpoint_t replacement_endpoint;
-    micros_grant_t read_grant;
-    micros_grant_t write_grant;
-    micros_grant_t revoked_grant;
-    const struct micros_endpoint_record *record;
+    endpoint_t endpoints[2];
+    endpoint_t replacement_endpoint;
+    grant_t read_grant;
+    grant_t write_grant;
+    grant_t revoked_grant;
+    const struct endpoint_record *record;
     size_t baseline_processes;
     size_t baseline_threads;
     size_t baseline_harts;
@@ -41,6 +41,6 @@ bool endpoint_qemu_close_commit_and_reuse(struct endpoint_qemu_work *work);
 
 bool endpoint_qemu_reject_stale_and_cleanup(struct endpoint_qemu_work *work);
 
-bool micros_endpoint_runtime_run_self_test(void);
+bool endpoint_runtime_run_self_test(void);
 
 #endif

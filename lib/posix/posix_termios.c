@@ -28,7 +28,7 @@ static int terminal_operation(
     int slot;
     sig_atomic_t signal_epoch = micros_posix_signal_epoch;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
     if (size != 0) {
@@ -52,7 +52,7 @@ static int terminal_operation(
         }
         error = micros_application_tty_ioctl(
             client, (uint32_t)fd, command, argument, size,
-            input != NULL ? MICROS_GRANT_PERMISSION_READ : MICROS_GRANT_PERMISSION_WRITE, &result
+            input != NULL ? GRANT_PERMISSION_READ : GRANT_PERMISSION_WRITE, &result
         );
         if (error != MICROS_APPLICATION_CLIENT_OK || result.result != VFS_RESULT_TRY_DRAIN) {
             break;
@@ -277,7 +277,7 @@ int ioctl(int fd, unsigned long request, ...)
 {
     va_list arguments;
 
-    if (fd < 0 || fd >= MICROS_SPAWN_DESCRIPTOR_CAPACITY) {
+    if (fd < 0 || fd >= SPAWN_DESCRIPTOR_CAPACITY) {
         return micros_posix_set_errno(EBADF);
     }
 

@@ -1,7 +1,7 @@
 #include "kernel/tests/spawn/elf_spawn_test_internal.h"
 
 static const struct vfs_process_record *elf_spawn_vfs_process(
-    const struct micros_vfs_state *state, micros_endpoint_t endpoint
+    const struct micros_vfs_state *state, endpoint_t endpoint
 )
 {
     size_t index;
@@ -16,7 +16,7 @@ static const struct vfs_process_record *elf_spawn_vfs_process(
 }
 
 static bool elf_spawn_only_init_pm(
-    const struct pm_table *table, micros_endpoint_t endpoint
+    const struct pm_table *table, endpoint_t endpoint
 )
 {
     size_t index;
@@ -26,7 +26,7 @@ static bool elf_spawn_only_init_pm(
         const struct pm_process_record *record = &table->records[index];
 
         if (record->state == PM_PROCESS_RUNNING) {
-            if (record->pid != MICROS_ELF_SPAWN_INIT_PID || !record->reaper
+            if (record->pid != ELF_SPAWN_INIT_PID || !record->reaper
                 || record->endpoint != endpoint || record->wait.active || record->reap_pending) {
                 return false;
             }
@@ -42,7 +42,7 @@ static bool elf_spawn_only_init_pm(
 }
 
 static bool elf_spawn_only_init_vfs(
-    const struct micros_vfs_state *state, micros_endpoint_t endpoint
+    const struct micros_vfs_state *state, endpoint_t endpoint
 )
 {
     const struct vfs_process_record *init = elf_spawn_vfs_process(state, endpoint);
@@ -102,7 +102,7 @@ static bool elf_spawn_only_init_vm(const struct micros_vm_state *state)
 
         if (record->phase != VM_MAPPING_RECORD_UNUSED) {
             if (record->phase != VM_MAPPING_RECORD_ACTIVE
-                || record->semantic_pid != MICROS_ELF_SPAWN_INIT_PID) {
+                || record->semantic_pid != ELF_SPAWN_INIT_PID) {
                 return false;
             }
             ++mappings;
@@ -120,7 +120,7 @@ static bool elf_spawn_terminal_empty(const struct tty_service_state *tty)
 }
 
 bool elf_spawn_test_services_idle(
-    const struct micros_elf_spawn_service_resources *snapshot, micros_endpoint_t endpoint
+    const struct elf_spawn_service_resources *snapshot, endpoint_t endpoint
 )
 {
     size_t index;
@@ -149,8 +149,8 @@ bool elf_spawn_test_services_idle(
 }
 
 bool elf_spawn_test_child_descriptors(
-    const struct micros_elf_spawn_service_resources *snapshot,
-    micros_endpoint_t parent_endpoint, micros_endpoint_t child_endpoint
+    const struct elf_spawn_service_resources *snapshot,
+    endpoint_t parent_endpoint, endpoint_t child_endpoint
 )
 {
     const struct vfs_process_record *parent =

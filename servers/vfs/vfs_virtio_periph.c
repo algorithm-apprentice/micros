@@ -58,7 +58,7 @@ static uint32_t vfs_rng_irq_source;
 static uint64_t vfs_rng_bytes_generated;
 
 static bool vfs_rng_driver_active;
-static micros_endpoint_t vfs_rng_driver_endpoint;
+static endpoint_t vfs_rng_driver_endpoint;
 static uint8_t vfs_rng_driver_pool[VFS_RNG_DRIVER_POOL_CAP];
 static size_t vfs_rng_driver_head;
 static size_t vfs_rng_driver_len;
@@ -118,7 +118,7 @@ static bool vp_ensure_p9_dma_pinned(void)
             vfs_p9_dma_region.va_base,
             vfs_p9_dma_region.page_count,
             vfs_p9_dma_region.pas
-        ) != MICROS_SYSCALL_ABI_OK
+        ) != SYSCALL_ABI_OK
     ) {
         vp_clear(&vfs_p9_dma_region, sizeof(vfs_p9_dma_region));
         return false;
@@ -137,7 +137,7 @@ static void vp_ensure_probed(void)
     }
     vfs_periph_probed = true;
     vp_clear(&snap, sizeof(snap));
-    if (micros_runtime_device_query_slots(&snap) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_device_query_slots(&snap) != SYSCALL_ABI_OK) {
         return;
     }
     vfs_slot_count = snap.slot_count <= FDT_MAX_VIRTIO_SLOTS
@@ -183,7 +183,7 @@ static void vp_ensure_probed(void)
         req.length = entry->length;
         req.quiesce_offset = DEVICE_QUIESCE_NONE;
         req.quiesce_value = 0U;
-        if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
+        if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK) {
             ss->flags |= PLATFORM_VIRTIO_SLOT_FLAG_BOUND;
             continue;
         }
@@ -223,7 +223,7 @@ static void vp_ensure_probed(void)
             req.quiesce_offset = VIRTIO_MMIO_REG_STATUS;
             req.quiesce_value = 0U;
             va = 0U;
-            if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
+            if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK) {
                 continue;
             }
             if (
@@ -255,7 +255,7 @@ static void vp_ensure_probed(void)
             req.quiesce_offset = VIRTIO_MMIO_REG_STATUS;
             req.quiesce_value = 0U;
             va = 0U;
-            if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
+            if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK) {
                 continue;
             }
             vp_clear(&vfs_blk_dma_regions[idx], sizeof(vfs_blk_dma_regions[idx]));
@@ -267,7 +267,7 @@ static void vp_ensure_probed(void)
                     vfs_blk_dma_regions[idx].va_base,
                     vfs_blk_dma_regions[idx].page_count,
                     vfs_blk_dma_regions[idx].pas
-                ) != MICROS_SYSCALL_ABI_OK
+                ) != SYSCALL_ABI_OK
             ) {
                 (void)micros_runtime_device_mmio_unmap(va);
                 continue;
@@ -317,7 +317,7 @@ void vfs_periph_overlay_platform_snapshot(struct platform_snapshot *snap)
     }
     vp_ensure_probed();
     vp_clear(&live_slots, sizeof(live_slots));
-    if (micros_runtime_device_query_slots(&live_slots) == MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_device_query_slots(&live_slots) == SYSCALL_ABI_OK) {
         have_live = true;
     }
     if (vfs_rng_present || vfs_rng_driver_active) {
@@ -352,13 +352,13 @@ static void vp_wipe_volatile(void *dst, size_t len)
 }
 
 bool vfs_periph_rng_driver_feed(
-    micros_endpoint_t driver_ep,
+    endpoint_t driver_ep,
     const uint8_t *buf,
     size_t len
 )
 {
     if (
-        driver_ep == MICROS_ENDPOINT_NONE
+        driver_ep == ENDPOINT_NONE
         || buf == NULL
         || len == 0U
         || len > PLATFORM_ENTROPY_MAX_BYTES
@@ -387,9 +387,9 @@ bool vfs_periph_rng_driver_feed(
     return true;
 }
 
-uint32_t vfs_periph_rng_driver_need(micros_endpoint_t driver_ep)
+uint32_t vfs_periph_rng_driver_need(endpoint_t driver_ep)
 {
-    if (driver_ep == MICROS_ENDPOINT_NONE) {
+    if (driver_ep == ENDPOINT_NONE) {
         return 0U;
     }
     if (!vfs_rng_driver_active || vfs_rng_driver_endpoint != driver_ep) {
@@ -401,12 +401,12 @@ uint32_t vfs_periph_rng_driver_need(micros_endpoint_t driver_ep)
     return 0U;
 }
 
-void vfs_periph_rng_driver_detach(micros_endpoint_t driver_ep)
+void vfs_periph_rng_driver_detach(endpoint_t driver_ep)
 {
     if (vfs_rng_driver_active && vfs_rng_driver_endpoint == driver_ep) {
         vp_wipe_volatile(vfs_rng_driver_pool, sizeof(vfs_rng_driver_pool));
         vfs_rng_driver_active = false;
-        vfs_rng_driver_endpoint = MICROS_ENDPOINT_NONE;
+        vfs_rng_driver_endpoint = ENDPOINT_NONE;
         vfs_rng_driver_head = 0U;
         vfs_rng_driver_len = 0U;
     }
@@ -447,7 +447,7 @@ bool vfs_periph_read_hw_entropy(uint8_t *buf, size_t len)
     req.length = 4096U;
     req.quiesce_offset = VIRTIO_MMIO_REG_STATUS;
     req.quiesce_value = 0U;
-    if (micros_runtime_device_mmio_map(&req, &va) != MICROS_SYSCALL_ABI_OK) {
+    if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK) {
         return false;
     }
     struct virtio_rng_dma *rng_dma = &vp_dma_storage()->rng;
@@ -456,7 +456,7 @@ bool vfs_periph_read_hw_entropy(uint8_t *buf, size_t len)
     dma_reg.page_count = sizeof(*rng_dma) / VIRTIO_DMA_PAGE_SIZE;
     if (
         micros_runtime_device_dma_pin(dma_reg.va_base, dma_reg.page_count, dma_reg.pas)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
         (void)micros_runtime_device_mmio_unmap(va);
         return false;

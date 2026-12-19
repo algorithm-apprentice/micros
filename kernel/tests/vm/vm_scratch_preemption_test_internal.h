@@ -46,10 +46,10 @@ uint64_t vm_scratch_test_read_satp(void);
 uint64_t vm_scratch_test_expected_satp(uint64_t root);
 bool vm_scratch_test_current_is(
     const struct micros_hart *hart,
-    const struct micros_bootstrap_binding *binding
+    const struct bootstrap_binding *binding
 );
 bool vm_scratch_test_runtime_is_valid(
-    const struct micros_bootstrap_control_state *bootstrap,
+    const struct bootstrap_control_state *bootstrap,
     const struct vm_handoff_state *handoff,
     const struct pm_control_state *control,
     const struct micros_endpoint_registry *registry,

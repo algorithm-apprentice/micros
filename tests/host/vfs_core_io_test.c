@@ -50,7 +50,7 @@ static bool open_seeded_file(
         && action.transferred_count == 0
         && action.position == 0
         && context->state.processes[
-            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+            context->application_endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)
         ].descriptors[3] != 0
         && context->fixture.backend_grant_count == 0
         && vfs_state_validate(&context->state)
@@ -65,14 +65,14 @@ static bool read_capacity_data_grant_and_eof_are_exact(
 {
     struct vfs_request selected;
     struct vfs_result_action action;
-    micros_grant_t destination;
+    grant_t destination;
     size_t position;
     size_t ramfs_calls;
 
     destination = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         NULL,
         16
     );
@@ -85,7 +85,7 @@ static bool read_capacity_data_grant_and_eof_are_exact(
     selected.count = 6;
     position = context->state.open_files[
         context->state.processes[
-            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+            context->application_endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)
         ].descriptors[3] - 1
     ].position;
     ramfs_calls = context->fixture.ramfs_calls;
@@ -100,7 +100,7 @@ static bool read_capacity_data_grant_and_eof_are_exact(
         && action.result == VFS_RESULT_NO_SPACE
         && context->state.open_files[
             context->state.processes[
-                context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+                context->application_endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)
             ].descriptors[3] - 1
         ].position == position
         && context->fixture.ramfs_calls == ramfs_calls
@@ -130,7 +130,7 @@ static bool read_capacity_data_grant_and_eof_are_exact(
     );
     position = context->state.open_files[
         context->state.processes[
-            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+            context->application_endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)
         ].descriptors[3] - 1
     ].position;
     EXPECT_TRUE(
@@ -147,7 +147,7 @@ static bool read_capacity_data_grant_and_eof_are_exact(
         && action.result == VFS_RESULT_GRANT
         && context->state.open_files[
             context->state.processes[
-                context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+                context->application_endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)
             ].descriptors[3] - 1
         ].position == position
     );
@@ -274,7 +274,7 @@ static bool close_releases_backend_reference(
         ) == VFS_CORE_OK
         && action.result == VFS_RESULT_OK
         && context->state.processes[
-            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+            context->application_endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)
         ].descriptors[3] == 0
         && context->fixture.putnode_calls == putnode_calls + 1
         && context->fixture.last_putnode
@@ -373,7 +373,7 @@ static bool invalid_read_result_is_rejected(
 {
     struct vfs_request selected;
     struct vfs_result_action action;
-    micros_grant_t grant;
+    grant_t grant;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     selected = vfs_core_test_path_request(
@@ -395,7 +395,7 @@ static bool invalid_read_result_is_rejected(
     grant = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         NULL,
         4
     );
@@ -428,7 +428,7 @@ static bool corrupt_read_count_is_rejected(
 {
     struct vfs_request selected;
     struct vfs_result_action action;
-    micros_grant_t grant;
+    grant_t grant;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     selected = vfs_core_test_path_request(
@@ -450,7 +450,7 @@ static bool corrupt_read_count_is_rejected(
     grant = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         NULL,
         4
     );
@@ -479,7 +479,7 @@ static bool invalid_write_result_is_rejected(
 {
     struct vfs_request selected;
     struct vfs_result_action action;
-    micros_grant_t grant;
+    grant_t grant;
     static const uint8_t byte = UINT8_C(0x5a);
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
@@ -502,7 +502,7 @@ static bool invalid_write_result_is_rejected(
     grant = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         &byte,
         1
     );
@@ -535,7 +535,7 @@ static bool invalid_getdents_result_is_rejected(
 {
     struct vfs_request selected;
     struct vfs_result_action action;
-    micros_grant_t grant;
+    grant_t grant;
 
     EXPECT_TRUE(vfs_core_test_initialize_full(context));
     selected = vfs_core_test_path_request(
@@ -557,7 +557,7 @@ static bool invalid_getdents_result_is_rejected(
     grant = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         NULL,
         VFS_DIRECTORY_RECORD_SIZE
     );
@@ -602,7 +602,7 @@ bool vfs_core_io_namespace_mutation_write(
 {
     struct vfs_request selected;
     struct vfs_result_action action;
-    micros_grant_t source;
+    grant_t source;
     size_t open_file_slot;
     uint64_t original_position;
     uint64_t original_size;
@@ -611,7 +611,7 @@ bool vfs_core_io_namespace_mutation_write(
     source = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_READ,
+        GRANT_PERMISSION_READ,
         contents,
         sizeof(contents) - 1
     );
@@ -636,7 +636,7 @@ bool vfs_core_io_namespace_mutation_write(
     );
     open_file_slot =
         context->state.processes[
-            context->application_endpoint & ((UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U)
+            context->application_endpoint & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U)
         ].descriptors[3] - 1;
     original_position =
         context->state.open_files[open_file_slot].position;
@@ -686,13 +686,13 @@ bool vfs_core_io_namespace_mutation_read(
 {
     struct vfs_request selected;
     struct vfs_result_action action;
-    micros_grant_t destination;
+    grant_t destination;
     static const uint8_t contents[] = "hello";
 
     destination = vfs_test_fixture_add_application_grant(
         &context->fixture,
         context->application_endpoint,
-        MICROS_GRANT_PERMISSION_WRITE,
+        GRANT_PERMISSION_WRITE,
         NULL,
         sizeof(contents) - 1
     );
@@ -762,7 +762,7 @@ bool vfs_core_io_backend_reference_cleanup_run(
             0
         );
         EXPECT_TRUE(
-            selected.grant != MICROS_GRANT_NONE
+            selected.grant != GRANT_NONE
             && vfs_handle_request(
                 &context->state,
                 &selected,
@@ -795,7 +795,7 @@ bool vfs_core_io_backend_reference_cleanup_run(
         0
     );
     EXPECT_TRUE(
-        selected.grant != MICROS_GRANT_NONE
+        selected.grant != GRANT_NONE
         && vfs_handle_request(
             &context->state,
             &selected,
@@ -837,7 +837,7 @@ bool vfs_core_io_backend_reference_cleanup_run(
             0
         );
         EXPECT_TRUE(
-            selected.grant != MICROS_GRANT_NONE
+            selected.grant != GRANT_NONE
             && vfs_handle_request(
                 &context->state,
                 &selected,

@@ -102,7 +102,7 @@ int main(int argc, char **argv)
     for (int attempt = 0; attempt < 500; ++attempt) {
         memset(&policy, 0, sizeof(policy));
         if (
-            micros_runtime_device_query_policy(&policy) == MICROS_SYSCALL_ABI_OK
+            micros_runtime_device_query_policy(&policy) == SYSCALL_ABI_OK
             && policy.window_count != 0U
             && policy.max_dma_pages != 0U
         ) {
@@ -122,19 +122,19 @@ int main(int argc, char **argv)
     map_req.quiesce_offset = policy.windows[0].quiesce_offset;
     map_req.quiesce_value = policy.windows[0].quiesce_value;
     {
-        micros_runtime_result_t map_rc = MICROS_SYSCALL_ABI_STATE;
+        micros_runtime_result_t map_rc = SYSCALL_ABI_STATE;
 
         for (int attempt = 0; attempt < 200; ++attempt) {
             map_rc = micros_runtime_device_mmio_map(&map_req, &mapped_va);
-            if (map_rc == MICROS_SYSCALL_ABI_OK) {
+            if (map_rc == SYSCALL_ABI_OK) {
                 break;
             }
-            if (map_rc != MICROS_SYSCALL_ABI_STATE) {
+            if (map_rc != SYSCALL_ABI_STATE) {
                 break;
             }
             sleep_ms(1L);
         }
-        if (map_rc != MICROS_SYSCALL_ABI_OK) {
+        if (map_rc != SYSCALL_ABI_OK) {
             return 11;
         }
     }
@@ -146,7 +146,7 @@ int main(int argc, char **argv)
     dma_reg.page_count = sizeof(*dma) / VIRTIO_DMA_PAGE_SIZE;
     if (
         micros_runtime_device_dma_pin(dma_reg.va_base, dma_reg.page_count, dma_reg.pas)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
         (void)micros_runtime_device_mmio_unmap(mapped_va);
         return 12;

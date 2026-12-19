@@ -8,7 +8,7 @@ static bool transition_client_send_one(
 )
 {
     if (
-        micros_thread_install_policy(
+        thread_install_policy(
             objects,
             fixture->threads[IPC_SYSCALL_SERVER],
             IPC_SYSCALL_TEST_SERVER_PRIORITY,
@@ -60,7 +60,7 @@ static bool transition_server_receive_send_one(
         thread_index,
         context,
         IPC_COMMAND_SERVER_WAIT_CALL_ONE,
-        MICROS_ENDPOINT_ANY
+        ENDPOINT_ANY
     );
     return true;
 }
@@ -108,7 +108,7 @@ static bool transition_server_reply_one(
         thread_index,
         context,
         IPC_COMMAND_SERVER_WAIT_CALL_TWO,
-        MICROS_ENDPOINT_ANY
+        ENDPOINT_ANY
     );
     return true;
 }
@@ -195,7 +195,7 @@ static bool transition_client_call_two(
             NULL
         )
     ) {
-        struct micros_ipc_message observed;
+        struct ipc_message observed;
 
         ipc_syscall_test_copy_from_user_buffer(
             fixture,
@@ -219,15 +219,15 @@ static bool transition_client_call_two(
         thread_index,
         context,
         IPC_COMMAND_CLIENT_WAIT_SERVER_CALL,
-        MICROS_ENDPOINT_ANY
+        ENDPOINT_ANY
     );
     {
         enum kernel_object_error admit_error =
-            micros_thread_scheduler_admit(
+            thread_scheduler_admit(
                 objects,
                 kernel_object_runtime_boot_hart_handle(),
                 fixture->threads[IPC_SYSCALL_PEER],
-                MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+                SCHEDULER_PRIORITY_DEFAULT_USER,
                 UINT64_MAX,
                 true
             );
@@ -296,7 +296,7 @@ static bool transition_server_reply_receive_two(
         return false;
     }
     if (
-        micros_thread_install_policy(
+        thread_install_policy(
             objects,
             fixture->threads[IPC_SYSCALL_PEER],
             IPC_SYSCALL_TEST_PEER_PRIORITY,
@@ -362,7 +362,7 @@ static bool transition_peer_notify_two(
         thread_index,
         context,
         IPC_COMMAND_PEER_BLOCK,
-        MICROS_ENDPOINT_ANY
+        ENDPOINT_ANY
     );
     return true;
 }
@@ -424,7 +424,7 @@ static bool transition_server_call_client(
         thread_index,
         context,
         IPC_COMMAND_SERVER_RECEIVE_NOTIFY,
-        MICROS_ENDPOINT_ANY
+        ENDPOINT_ANY
     );
     return true;
 }
@@ -447,7 +447,7 @@ static bool transition_server_receive_notify(
         return false;
     }
     if (
-        micros_thread_install_policy(
+        thread_install_policy(
             objects,
             fixture->threads[IPC_SYSCALL_PEER],
             IPC_SYSCALL_TEST_BACKGROUND_PRIORITY,
@@ -487,7 +487,7 @@ static bool transition_server_wake_peer(
         thread_index,
         context,
         IPC_COMMAND_SERVER_BLOCK_FINAL,
-        MICROS_ENDPOINT_ANY
+        ENDPOINT_ANY
     );
     return true;
 }
@@ -516,7 +516,7 @@ static bool transition_client_reply_three(
         UINT64_C(8)
     );
     fixture->scripts[thread_index].expected_result =
-        (uint64_t)(int64_t)MICROS_IPC_ABI_UNAUTHORIZED;
+        (uint64_t)(int64_t)IPC_ABI_UNAUTHORIZED;
     return true;
 }
 
@@ -531,14 +531,14 @@ static bool transition_client_error_unauthorized(
         thread_index,
         context,
         IPC_COMMAND_CLIENT_ERROR_ARGUMENT,
-        MICROS_IPC_ABI_SEND,
+        IPC_ABI_SEND,
         UINT64_C(1) << 32,
         IPC_SYSCALL_TEST_OUTBOUND_ADDRESS,
         0,
         0
     );
     fixture->scripts[thread_index].expected_result =
-        (uint64_t)(int64_t)MICROS_IPC_ABI_ARGUMENT;
+        (uint64_t)(int64_t)IPC_ABI_ARGUMENT;
     return true;
 }
 
@@ -553,7 +553,7 @@ static bool transition_client_error_argument(
         thread_index,
         context,
         IPC_COMMAND_CLIENT_ERROR_FAULT,
-        MICROS_IPC_ABI_SEND,
+        IPC_ABI_SEND,
         fixture->endpoints[IPC_SYSCALL_SERVER],
         IPC_SYSCALL_TEST_STACK_VIRTUAL_ADDRESS
             + SV39_PAGE_SIZE,
@@ -561,7 +561,7 @@ static bool transition_client_error_argument(
         0
     );
     fixture->scripts[thread_index].expected_result =
-        (uint64_t)(int64_t)MICROS_IPC_ABI_MESSAGE_FAULT;
+        (uint64_t)(int64_t)IPC_ABI_MESSAGE_FAULT;
     return true;
 }
 
@@ -590,8 +590,8 @@ static bool transition_client_error_fault(
             fixture->registry,
             objects,
             fixture->threads[IPC_SYSCALL_CLIENT],
-            MICROS_IPC_ERROR_DEAD_ENDPOINT
-        ) != MICROS_IPC_OK
+            IPC_ERROR_DEAD_ENDPOINT
+        ) != IPC_OK
     ) {
         return ipc_syscall_test_test_mismatch(
             UINT64_C(0xf31),
@@ -605,7 +605,7 @@ static bool transition_client_error_fault(
         sizeof(fixture->timer_expected_context)
     );
     fixture->timer_expected_context.a0 =
-        (uint64_t)(int64_t)MICROS_IPC_ABI_DEAD_ENDPOINT;
+        (uint64_t)(int64_t)IPC_ABI_DEAD_ENDPOINT;
     fixture->timer_expected_context.sepc =
         ipc_syscall_test_user_address_of(
             micros_ipc_syscall_test_payload_spin

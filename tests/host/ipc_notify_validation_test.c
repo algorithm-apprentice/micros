@@ -2,13 +2,13 @@
 
 bool test_reply_receive_pending_failure_is_atomic(struct ipc_notify_test_context *fixture)
 {
-    struct micros_ipc_message request = ipc_notify_test_message_pattern(
+    struct ipc_message request = ipc_notify_test_message_pattern(
         0,
         UINT32_C(0x4401),
         0,
         UINT8_C(0x90)
     );
-    struct micros_ipc_message reply = ipc_notify_test_message_pattern(
+    struct ipc_message reply = ipc_notify_test_message_pattern(
         0,
         UINT32_C(0x4402),
         0,
@@ -22,18 +22,18 @@ bool test_reply_receive_pending_failure_is_atomic(struct ipc_notify_test_context
 
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SERVER],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x6000c000)
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_call(
+        IPC_OK,
+        ipc_call(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
@@ -59,8 +59,8 @@ bool test_reply_receive_pending_failure_is_atomic(struct ipc_notify_test_context
         )
     );
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_notify(
+        IPC_OK,
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW],
@@ -71,14 +71,14 @@ bool test_reply_receive_pending_failure_is_atomic(struct ipc_notify_test_context
     registry_snapshot = fixture->registry;
     objects_snapshot = fixture->objects;
     EXPECT_IPC_ERROR(
-        MICROS_IPC_ERROR_STATE,
-        micros_ipc_reply_receive(
+        IPC_ERROR_STATE,
+        ipc_reply_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SERVER],
             reply_token,
             &reply,
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x6000d000)
         )
     );
@@ -92,10 +92,10 @@ bool test_reply_receive_pending_failure_is_atomic(struct ipc_notify_test_context
         && fixture->objects.threads[
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION].slot
         ].ipc_reply_token == reply_token
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     return true;
 }
@@ -118,8 +118,8 @@ static bool check_pending_notification_close_dependencies(
 {
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_notify(
+        IPC_OK,
+        ipc_notify(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW],
@@ -132,15 +132,15 @@ static bool check_pending_notification_close_dependencies(
             fixture,
             fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW]
         )
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     scenario->pending_registry = fixture->registry;
     scenario->pending_objects = fixture->objects;
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_ERROR_STATE,
+        ENDPOINT_ERROR_STATE,
         micros_endpoint_close(
             &fixture->registry,
             &fixture->objects,
@@ -153,7 +153,7 @@ static bool check_pending_notification_close_dependencies(
         &scenario->pending_objects
     ));
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_ERROR_STATE,
+        ENDPOINT_ERROR_STATE,
         micros_endpoint_close(
             &fixture->registry,
             &fixture->objects,
@@ -180,8 +180,8 @@ static bool reject_pending_event_corruption_then_stage_delivery(
         fixture->objects = scenario->pending_objects; \
         statement; \
         EXPECT_ENDPOINT_ERROR( \
-            MICROS_ENDPOINT_ERROR_INVARIANT, \
-            micros_endpoint_registry_validate_objects( \
+            ENDPOINT_ERROR_INVARIANT, \
+            endpoint_registry_validate_objects( \
                 &fixture->registry, \
                 &fixture->objects \
             ) \
@@ -203,7 +203,7 @@ static bool reject_pending_event_corruption_then_stage_delivery(
     EXPECT_PENDING_CORRUPTION(
         fixture->registry.endpoints[
             fixture->processes[NOTIFY_PROCESS_SOURCE_LOW].slot
-        ].state = MICROS_ENDPOINT_STATE_RESERVED
+        ].state = ENDPOINT_STATE_RESERVED
     );
     EXPECT_PENDING_CORRUPTION(
         fixture->registry.endpoints[
@@ -219,20 +219,20 @@ static bool reject_pending_event_corruption_then_stage_delivery(
     fixture->registry = scenario->pending_registry;
     fixture->objects = scenario->pending_objects;
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receive(
+        IPC_OK,
+        ipc_receive(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60008000)
         )
     );
     EXPECT_TRUE(
-        micros_endpoint_registry_validate_objects(
+        endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     scenario->staged_registry = fixture->registry;
     scenario->staged_objects = fixture->objects;
@@ -257,8 +257,8 @@ static bool reject_staged_notification_corruption(
         ]; \
         statement; \
         EXPECT_ENDPOINT_ERROR( \
-            MICROS_ENDPOINT_ERROR_INVARIANT, \
-            micros_endpoint_registry_validate_objects( \
+            ENDPOINT_ERROR_INVARIANT, \
+            endpoint_registry_validate_objects( \
                 &fixture->registry, \
                 &fixture->objects \
             ) \
@@ -267,7 +267,7 @@ static bool reject_staged_notification_corruption(
 
     EXPECT_STAGED_CORRUPTION(
         scenario->receiver->ipc_inbound_message.type =
-            MICROS_IPC_TYPE_KERNEL_MASK | UINT32_C(2)
+            IPC_TYPE_KERNEL_MASK | UINT32_C(2)
     );
     EXPECT_STAGED_CORRUPTION(
         scenario->receiver->ipc_inbound_message.reply_token = 1
@@ -280,7 +280,7 @@ static bool reject_staged_notification_corruption(
     );
     EXPECT_STAGED_CORRUPTION(
         scenario->receiver->ipc_inbound_message.source +=
-            UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS
+            UINT32_C(1) << ENDPOINT_SLOT_BITS
     );
 
 #undef EXPECT_STAGED_CORRUPTION
@@ -300,15 +300,15 @@ static bool reject_close_until_staged_event_is_drained(
             fixture,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION]
         )
-        && micros_endpoint_registry_validate_objects(
+        && endpoint_registry_validate_objects(
             &fixture->registry,
             &fixture->objects
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
     );
     scenario->held_registry = fixture->registry;
     scenario->held_objects = fixture->objects;
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_ERROR_STATE,
+        ENDPOINT_ERROR_STATE,
         micros_endpoint_close(
             &fixture->registry,
             &fixture->objects,
@@ -330,11 +330,11 @@ static bool reject_close_until_staged_event_is_drained(
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
             NULL
         )
-        && scenario->receiver->runtime_flags == MICROS_THREAD_RTS_INACTIVE
-        && micros_thread_ipc_state_is_clear(scenario->receiver)
+        && scenario->receiver->runtime_flags == THREAD_RTS_INACTIVE
+        && thread_ipc_state_is_clear(scenario->receiver)
     );
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_OK,
+        ENDPOINT_OK,
         micros_endpoint_close(
             &fixture->registry,
             &fixture->objects,
@@ -359,50 +359,50 @@ bool test_notification_validators_and_close_preflight(struct ipc_notify_test_con
 
 bool test_notify_rejections_preserve_state(struct ipc_notify_test_context *fixture)
 {
-    micros_endpoint_t stale_destination;
+    endpoint_t stale_destination;
 
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     stale_destination =
         fixture->endpoints[NOTIFY_PROCESS_DESTINATION]
-        + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS);
+        + (UINT32_C(1) << ENDPOINT_SLOT_BITS);
     EXPECT_TRUE(ipc_notify_test_expect_notify_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_ARGUMENT,
+        IPC_ERROR_ARGUMENT,
         fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW],
         fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
         0
     ));
     EXPECT_TRUE(ipc_notify_test_expect_notify_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_UNAUTHORIZED,
+        IPC_ERROR_UNAUTHORIZED,
         fixture->primary_threads[NOTIFY_PROCESS_NO_NOTIFY],
         fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
         1
     ));
     EXPECT_TRUE(ipc_notify_test_expect_notify_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_UNAUTHORIZED,
+        IPC_ERROR_UNAUTHORIZED,
         fixture->primary_threads[NOTIFY_PROCESS_ISOLATED_NOTIFY],
         fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
         1
     ));
     EXPECT_TRUE(ipc_notify_test_expect_notify_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_STATE,
+        IPC_ERROR_STATE,
         fixture->primary_threads[NOTIFY_PROCESS_RESERVED],
         fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
         1
     ));
     EXPECT_TRUE(ipc_notify_test_expect_notify_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_STATE,
+        IPC_ERROR_STATE,
         fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW],
         fixture->endpoints[NOTIFY_PROCESS_RESERVED],
         1
     ));
     EXPECT_TRUE(ipc_notify_test_expect_notify_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_DEAD_ENDPOINT,
+        IPC_ERROR_DEAD_ENDPOINT,
         fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW],
         stale_destination,
         1
@@ -416,7 +416,7 @@ bool test_notify_rejections_preserve_state(struct ipc_notify_test_context *fixtu
         )
         && ipc_notify_test_expect_notify_failure_unchanged(
             fixture,
-            MICROS_IPC_ERROR_STATE,
+            IPC_ERROR_STATE,
             fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW],
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
             1
@@ -426,10 +426,10 @@ bool test_notify_rejections_preserve_state(struct ipc_notify_test_context *fixtu
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     fixture->objects.threads[
         fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW].slot
-    ].owner.slot = MICROS_PROCESS_CAPACITY;
+    ].owner.slot = PROCESS_CAPACITY;
     EXPECT_TRUE(ipc_notify_test_expect_notify_failure_unchanged(
         fixture,
-        MICROS_IPC_ERROR_INVARIANT,
+        IPC_ERROR_INVARIANT,
         fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW],
         fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
         1
@@ -441,12 +441,12 @@ bool test_notify_scheduler_failure_is_atomic(struct ipc_notify_test_context *fix
 {
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
     EXPECT_IPC_ERROR(
-        MICROS_IPC_OK,
-        micros_ipc_receiver_enqueue(
+        IPC_OK,
+        ipc_receiver_enqueue(
             &fixture->registry,
             &fixture->objects,
             fixture->primary_threads[NOTIFY_PROCESS_DESTINATION],
-            MICROS_ENDPOINT_ANY,
+            ENDPOINT_ANY,
             UINT64_C(0x60009000)
         )
     );
@@ -457,7 +457,7 @@ bool test_notify_scheduler_failure_is_atomic(struct ipc_notify_test_context *fix
         )
         && ipc_notify_test_expect_notify_failure_unchanged(
             fixture,
-            MICROS_IPC_ERROR_STATE,
+            IPC_ERROR_STATE,
             fixture->primary_threads[NOTIFY_PROCESS_SOURCE_LOW],
             fixture->endpoints[NOTIFY_PROCESS_DESTINATION],
             UINT64_C(0x80)

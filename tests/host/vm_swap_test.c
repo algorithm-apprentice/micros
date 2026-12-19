@@ -18,11 +18,11 @@
 enum {
     SWAP_TEST_FRAMES = 64,
     SWAP_TEST_DISK_BLOCKS = 128,
-    SWAP_TEST_VFS_EP = (1U << MICROS_ENDPOINT_SLOT_BITS) | 5,
+    SWAP_TEST_VFS_EP = (1U << ENDPOINT_SLOT_BITS) | 5,
     SWAP_TEST_APP_SLOT = 6,
-    SWAP_TEST_APP_EP = (1U << MICROS_ENDPOINT_SLOT_BITS) | SWAP_TEST_APP_SLOT,
+    SWAP_TEST_APP_EP = (1U << ENDPOINT_SLOT_BITS) | SWAP_TEST_APP_SLOT,
     SWAP_TEST_CHILD_SLOT = 7,
-    SWAP_TEST_CHILD_EP = (2U << MICROS_ENDPOINT_SLOT_BITS) | SWAP_TEST_CHILD_SLOT,
+    SWAP_TEST_CHILD_EP = (2U << ENDPOINT_SLOT_BITS) | SWAP_TEST_CHILD_SLOT,
 };
 
 struct swap_env {
@@ -34,7 +34,7 @@ struct swap_env {
     bool app_active;
     bool child_active;
     uint64_t grant_pinned_va;
-    micros_endpoint_t grant_pinned_ep;
+    endpoint_t grant_pinned_ep;
     bool fail_next_swap_write;
     bool fail_next_swap_read_stale;
     bool fail_next_load_page;
@@ -119,7 +119,7 @@ static bool cb_has_free_frames(void *ctx, size_t count)
     return e->free_frames >= count;
 }
 
-static bool cb_resolve_app(void *ctx, micros_endpoint_t ep, uint16_t *slot)
+static bool cb_resolve_app(void *ctx, endpoint_t ep, uint16_t *slot)
 {
     const struct swap_env *e = ctx;
     if (e->app_active && ep == SWAP_TEST_APP_EP) {
@@ -133,7 +133,7 @@ static bool cb_resolve_app(void *ctx, micros_endpoint_t ep, uint16_t *slot)
     return false;
 }
 
-static bool cb_slot_to_ep(void *ctx, uint16_t slot, micros_endpoint_t *ep_out)
+static bool cb_slot_to_ep(void *ctx, uint16_t slot, endpoint_t *ep_out)
 {
     const struct swap_env *e = ctx;
     if (e->app_active && slot == SWAP_TEST_APP_SLOT) {
@@ -147,29 +147,29 @@ static bool cb_slot_to_ep(void *ctx, uint16_t slot, micros_endpoint_t *ep_out)
     return false;
 }
 
-static enum micros_syscall_abi_result cb_install_table(
-    void *ctx, micros_endpoint_t ep, uint32_t mid, uint64_t pa)
+static enum syscall_abi_result cb_install_table(
+    void *ctx, endpoint_t ep, uint32_t mid, uint64_t pa)
 {
     (void)ctx; (void)ep; (void)mid; (void)pa;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result cb_remove_table(
-    void *ctx, micros_endpoint_t ep, uint32_t mid, uint64_t pa)
+static enum syscall_abi_result cb_remove_table(
+    void *ctx, endpoint_t ep, uint32_t mid, uint64_t pa)
 {
     (void)ctx; (void)ep; (void)mid; (void)pa;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result cb_map_page(
-    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot, uint32_t flags)
+static enum syscall_abi_result cb_map_page(
+    void *ctx, endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot, uint32_t flags)
 {
     struct swap_env *e = ctx;
     size_t idx = 0;
 
     (void)va; (void)prot;
     if (!env_pa_idx(pa, &idx)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (flags == VM_DYNAMIC_MAP_ZERO_NEW) {
         memset(e->ram[idx], 0, VM_DYNAMIC_PAGE_SIZE);
@@ -177,92 +177,92 @@ static enum micros_syscall_abi_result cb_map_page(
         ++e->restore_calls;
     }
     e->last_mapped_pa[ep == SWAP_TEST_CHILD_EP ? 1 : 0] = pa;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result cb_protect_page(
-    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot)
+static enum syscall_abi_result cb_protect_page(
+    void *ctx, endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot)
 {
     (void)ctx; (void)ep; (void)va; (void)pa; (void)prot;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result cb_unmap_page(
-    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t pa, uint32_t flags)
+static enum syscall_abi_result cb_unmap_page(
+    void *ctx, endpoint_t ep, uint64_t va, uint64_t pa, uint32_t flags)
 {
     (void)ctx; (void)ep; (void)va; (void)pa; (void)flags;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result cb_fault_resume(
-    void *ctx, micros_endpoint_t ep, uint64_t token)
+static enum syscall_abi_result cb_fault_resume(
+    void *ctx, endpoint_t ep, uint64_t token)
 {
     (void)ctx; (void)ep; (void)token;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result cb_fault_kill(
-    void *ctx, micros_endpoint_t ep, uint64_t token, uint32_t cause)
+static enum syscall_abi_result cb_fault_kill(
+    void *ctx, endpoint_t ep, uint64_t token, uint32_t cause)
 {
     struct swap_env *e = ctx;
     (void)ep; (void)token;
     ++e->kill_calls;
     e->last_kill_cause = cause;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result cb_exit_unmap(
+static enum syscall_abi_result cb_exit_unmap(
     void *ctx, uint64_t et, uint64_t lt, uint64_t gen, uint64_t va, uint64_t pa, uint32_t flags)
 {
     (void)ctx; (void)et; (void)lt; (void)gen; (void)va; (void)pa; (void)flags;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result cb_exit_rm_tbl(
+static enum syscall_abi_result cb_exit_rm_tbl(
     void *ctx, uint64_t et, uint64_t lt, uint64_t gen, uint32_t mid, uint64_t pa)
 {
     (void)ctx; (void)et; (void)lt; (void)gen; (void)mid; (void)pa;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result cb_fork_tbl(
+static enum syscall_abi_result cb_fork_tbl(
     void *ctx, uint64_t lt, uint64_t gen, uint32_t mid, uint64_t pa)
 {
     (void)ctx; (void)lt; (void)gen; (void)mid; (void)pa;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result cb_fork_share(
-    void *ctx, micros_endpoint_t pep, uint64_t lt, uint64_t gen, uint64_t va, uint64_t pa, uint32_t flags)
+static enum syscall_abi_result cb_fork_share(
+    void *ctx, endpoint_t pep, uint64_t lt, uint64_t gen, uint64_t va, uint64_t pa, uint32_t flags)
 {
     (void)ctx; (void)pep; (void)lt; (void)gen; (void)va; (void)pa; (void)flags;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result cb_cow_split(
-    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t old_pa, uint64_t new_pa, uint32_t prot, uint32_t flags)
+static enum syscall_abi_result cb_cow_split(
+    void *ctx, endpoint_t ep, uint64_t va, uint64_t old_pa, uint64_t new_pa, uint32_t prot, uint32_t flags)
 {
     struct swap_env *e = ctx;
     size_t oi = 0, ni = 0;
 
     (void)ep; (void)va; (void)prot; (void)flags;
     if (!env_pa_idx(old_pa, &oi) || !env_pa_idx(new_pa, &ni)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (ni != oi) {
         memcpy(e->ram[ni], e->ram[oi], VM_DYNAMIC_PAGE_SIZE);
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static bool cb_is_vfs(void *ctx, micros_endpoint_t ep)
+static bool cb_is_vfs(void *ctx, endpoint_t ep)
 {
     (void)ctx;
     return ep == SWAP_TEST_VFS_EP;
 }
 
-static enum micros_syscall_abi_result cb_load_page(
-    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot, uint32_t flags)
+static enum syscall_abi_result cb_load_page(
+    void *ctx, endpoint_t ep, uint64_t va, uint64_t pa, uint32_t prot, uint32_t flags)
 {
     struct swap_env *e = ctx;
     size_t idx = 0;
@@ -270,31 +270,31 @@ static enum micros_syscall_abi_result cb_load_page(
     (void)ep; (void)va; (void)prot; (void)flags;
     if (e->fail_next_load_page) {
         e->fail_next_load_page = false;
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     if (!env_pa_idx(pa, &idx)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     memcpy(e->ram[idx], e->xfer_page, VM_DYNAMIC_PAGE_SIZE);
     memset(e->xfer_page, 0, VM_DYNAMIC_PAGE_SIZE);
     e->last_mapped_pa[ep == SWAP_TEST_CHILD_EP ? 1 : 0] = pa;
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result cb_age_page(
-    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t pa)
+static enum syscall_abi_result cb_age_page(
+    void *ctx, endpoint_t ep, uint64_t va, uint64_t pa)
 {
     struct swap_env *e = ctx;
     (void)pa;
     ++e->age_calls;
     if (e->grant_pinned_va != 0U && ep == e->grant_pinned_ep && va == e->grant_pinned_va) {
-        return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+        return SYSCALL_ABI_WOULD_BLOCK;
     }
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
-static enum micros_syscall_abi_result cb_evict_page(
-    void *ctx, micros_endpoint_t ep, uint64_t va, uint64_t pa, uint32_t flags)
+static enum syscall_abi_result cb_evict_page(
+    void *ctx, endpoint_t ep, uint64_t va, uint64_t pa, uint32_t flags)
 {
     struct swap_env *e = ctx;
     size_t idx = 0;
@@ -302,14 +302,14 @@ static enum micros_syscall_abi_result cb_evict_page(
     (void)flags;
     ++e->evict_calls;
     if (e->grant_pinned_va != 0U && ep == e->grant_pinned_ep && va == e->grant_pinned_va) {
-        return MICROS_SYSCALL_ABI_WOULD_BLOCK;
+        return SYSCALL_ABI_WOULD_BLOCK;
     }
     if (!env_pa_idx(pa, &idx)) {
-        return MICROS_SYSCALL_ABI_STATE;
+        return SYSCALL_ABI_STATE;
     }
     memcpy(e->xfer_page, e->ram[idx], VM_DYNAMIC_PAGE_SIZE);
     memset(e->ram[idx], 0, VM_DYNAMIC_PAGE_SIZE);
-    return MICROS_SYSCALL_ABI_OK;
+    return SYSCALL_ABI_OK;
 }
 
 static bool cb_swap_write(void *ctx, uint32_t blk)
@@ -350,7 +350,7 @@ static bool cb_swap_read(void *ctx, uint32_t blk, bool *stale_out)
 }
 
 static bool cb_copy_from_bytes(
-    void *ctx, micros_endpoint_t ep, uint32_t grant, void *dst, size_t len)
+    void *ctx, endpoint_t ep, uint32_t grant, void *dst, size_t len)
 {
     struct swap_env *e = ctx;
     (void)ep;
@@ -366,7 +366,7 @@ static bool cb_copy_from_bytes(
 }
 
 static bool cb_copy_to_grant(
-    void *ctx, micros_endpoint_t ep, uint32_t grant, const void *src, size_t len)
+    void *ctx, endpoint_t ep, uint32_t grant, const void *src, size_t len)
 {
     struct swap_env *e = ctx;
     (void)ep;
@@ -419,7 +419,7 @@ static const struct vm_dynamic_backend g_backend = {
 
 static bool do_swapon(uint32_t pages)
 {
-    struct micros_ipc_message req, rep;
+    struct ipc_message req, rep;
     struct vm_user_reply dec;
 
     memset(&g_env.staged_swap_req, 0, sizeof(g_env.staged_swap_req));
@@ -438,7 +438,7 @@ static bool do_swapon(uint32_t pages)
 
 static enum vm_user_result do_swapoff(void)
 {
-    struct micros_ipc_message req, rep;
+    struct ipc_message req, rep;
     struct vm_user_reply dec;
 
     vm_user_encode_swap_ctl(VM_SWAP_CTL_OFF, 0U, 0U, &req);
@@ -452,7 +452,7 @@ static enum vm_user_result do_swapoff(void)
 
 static bool do_set_limit(uint32_t limit)
 {
-    struct micros_ipc_message req, rep;
+    struct ipc_message req, rep;
     struct vm_user_reply dec;
 
     vm_user_encode_swap_ctl(VM_SWAP_CTL_SET_LIMIT, limit, 0U, &req);
@@ -461,9 +461,9 @@ static bool do_set_limit(uint32_t limit)
     return vm_user_decode_reply(&rep, &dec) && dec.result == VM_USER_RESULT_OK;
 }
 
-static bool do_mmap(micros_endpoint_t ep, uint64_t pages, uint64_t *base_out)
+static bool do_mmap(endpoint_t ep, uint64_t pages, uint64_t *base_out)
 {
-    struct micros_ipc_message req, rep;
+    struct ipc_message req, rep;
     struct vm_user_reply dec;
 
     vm_user_encode_mmap(
@@ -480,7 +480,7 @@ static bool do_mmap(micros_endpoint_t ep, uint64_t pages, uint64_t *base_out)
     return true;
 }
 
-static bool do_fault(micros_endpoint_t ep, uint64_t va, bool write)
+static bool do_fault(endpoint_t ep, uint64_t va, bool write)
 {
     struct vm_page_fault_info f = {
         .version = VM_PAGE_FAULT_INFO_VERSION,
@@ -565,7 +565,7 @@ static bool test_overcommit_and_byte_exact_swap(void)
 static bool test_clock_hot_vs_cold_and_mlock_and_grant_pin(void)
 {
     uint64_t base = 0;
-    struct micros_ipc_message req, rep;
+    struct ipc_message req, rep;
     struct vm_user_reply dec;
 
     env_init(64);
@@ -755,7 +755,7 @@ static bool test_io_rollback_fork_swapoff_and_oom(void)
     CHECK(g_store.stat_oom_kills == 1U);
 
     /* 4. Duplicate disk blocks rejected on SWAPON & QUERY_STATS snapshot matches. */
-    struct micros_ipc_message req, rep;
+    struct ipc_message req, rep;
     struct vm_user_reply dec;
 
     memset(&g_env.staged_swap_req, 0, sizeof(g_env.staged_swap_req));
@@ -786,7 +786,7 @@ static bool test_io_rollback_fork_swapoff_and_oom(void)
 static bool test_review_regressions(void)
 {
     uint64_t base = 0;
-    struct micros_ipc_message req, rep;
+    struct ipc_message req, rep;
     struct vm_user_reply dec;
 
     /* R1: Failed swap_write_block + failed load_page rollback (concurrent victim exit/detach)
@@ -904,7 +904,7 @@ static bool test_review_regressions(void)
 
 static bool test_chunked_64mib_swap_and_heapsort_dedup(void)
 {
-    struct micros_ipc_message req, rep;
+    struct ipc_message req, rep;
     struct vm_user_reply dec;
 
     env_init(16);

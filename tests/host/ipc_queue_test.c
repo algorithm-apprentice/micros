@@ -16,10 +16,10 @@ static struct micros_endpoint_registry registry;
 static struct micros_kernel_objects objects;
 static struct micros_process_handle processes[QUEUE_PROCESS_COUNT];
 static struct micros_thread_handle threads[QUEUE_PROCESS_COUNT];
-static micros_endpoint_t endpoints[QUEUE_PROCESS_COUNT];
+static endpoint_t endpoints[QUEUE_PROCESS_COUNT];
 static struct micros_hart_handle hart;
 
-bool micros_ipc_queue_test_run(void);
+bool ipc_queue_test_run(void);
 
 #define EXPECT_TRUE(expression) \
     do { \
@@ -85,8 +85,8 @@ static bool setup_queue_fixture(void)
     memset(&registry, 0, sizeof(registry));
     memset(&objects, 0, sizeof(objects));
     if (
-        micros_endpoint_registry_initialize(&registry, &profile, 1)
-            != MICROS_ENDPOINT_OK
+        endpoint_registry_initialize(&registry, &profile, 1)
+            != ENDPOINT_OK
         || kernel_objects_initialize(&objects, 1, 1)
             != KERNEL_OBJECT_OK
         || hart_register(&objects, 0, &hart)
@@ -110,46 +110,46 @@ static bool setup_queue_fixture(void)
             + index * UINT64_C(0x00008000);
 
         if (
-            micros_process_create(&objects, &processes[index])
+            process_create(&objects, &processes[index])
                 != KERNEL_OBJECT_OK
-            || micros_thread_create(
+            || thread_create(
                 &objects,
                 processes[index],
                 &threads[index]
             ) != KERNEL_OBJECT_OK
-            || micros_endpoint_reserve(
+            || endpoint_reserve(
                 &registry,
                 &objects,
                 processes[index],
                 &endpoints[index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_install_profile(
+            ) != ENDPOINT_OK
+            || endpoint_install_profile(
                 &registry,
                 &objects,
                 processes[index],
                 1
-            ) != MICROS_ENDPOINT_OK
-            || micros_endpoint_activate(
+            ) != ENDPOINT_OK
+            || endpoint_activate(
                 &registry,
                 &objects,
                 endpoints[index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_thread_attach_execution_context(
+            ) != ENDPOINT_OK
+            || thread_attach_execution_context(
                 &objects,
                 threads[index],
                 stack_bottom,
-                stack_bottom + MICROS_THREAD_KERNEL_STACK_SIZE,
+                stack_bottom + THREAD_KERNEL_STACK_SIZE,
                 &context
             ) != KERNEL_OBJECT_OK
-            || micros_thread_scheduler_admit(
+            || thread_scheduler_admit(
                 &objects,
                 hart,
                 threads[index],
-                MICROS_SCHEDULER_PRIORITY_DEFAULT_USER,
+                SCHEDULER_PRIORITY_DEFAULT_USER,
                 100,
                 true
             ) != KERNEL_OBJECT_OK
-            || micros_thread_scheduler_hold(
+            || thread_scheduler_hold(
                 &objects,
                 threads[index]
             ) != KERNEL_OBJECT_OK
@@ -168,18 +168,18 @@ static void construct_valid_queues(void)
         &objects.threads[threads[1].slot];
     struct micros_thread *receiver =
         &objects.threads[threads[3].slot];
-    struct micros_endpoint_record *sender_queue =
+    struct endpoint_record *sender_queue =
         &registry.endpoints[processes[2].slot];
-    struct micros_endpoint_record *receiver_queue =
+    struct endpoint_record *receiver_queue =
         &registry.endpoints[processes[3].slot];
     uint64_t first_token = ipc_fixture_next_token(0, threads[0].slot);
     uint64_t second_token = ipc_fixture_next_token(first_token, threads[2].slot);
 
     registry.last_reply_token = second_token;
     first_sender->runtime_flags =
-        MICROS_THREAD_RTS_IPC_SEND
-        | MICROS_THREAD_RTS_IPC_REPLY;
-    first_sender->ipc_queue_kind = MICROS_IPC_QUEUE_SENDER;
+        THREAD_RTS_IPC_SEND
+        | THREAD_RTS_IPC_REPLY;
+    first_sender->ipc_queue_kind = IPC_QUEUE_SENDER;
     first_sender->ipc_next = threads[1];
     first_sender->ipc_send_destination = endpoints[2];
     first_sender->ipc_outbound_message.source = endpoints[0];
@@ -189,10 +189,10 @@ static void construct_valid_queues(void)
     first_sender->ipc_receive_buffer = UINT64_C(0x40001000);
     first_sender->ipc_reply_token = first_token;
     first_sender->ipc_reply_callee = endpoints[2];
-    first_sender->ipc_reply_phase = MICROS_IPC_REPLY_PHASE_QUEUED;
+    first_sender->ipc_reply_phase = IPC_REPLY_PHASE_QUEUED;
 
-    second_sender->runtime_flags = MICROS_THREAD_RTS_IPC_SEND;
-    second_sender->ipc_queue_kind = MICROS_IPC_QUEUE_SENDER;
+    second_sender->runtime_flags = THREAD_RTS_IPC_SEND;
+    second_sender->ipc_queue_kind = IPC_QUEUE_SENDER;
     second_sender->ipc_send_destination = endpoints[2];
     second_sender->ipc_outbound_message.source = endpoints[1];
     second_sender->ipc_outbound_message.type = 20;
@@ -200,21 +200,21 @@ static void construct_valid_queues(void)
 
     sender_queue->sender_head = threads[0];
 
-    receiver->runtime_flags = MICROS_THREAD_RTS_IPC_RECEIVE;
-    receiver->ipc_queue_kind = MICROS_IPC_QUEUE_RECEIVER;
-    receiver->ipc_receive_source = MICROS_ENDPOINT_ANY;
+    receiver->runtime_flags = THREAD_RTS_IPC_RECEIVE;
+    receiver->ipc_queue_kind = IPC_QUEUE_RECEIVER;
+    receiver->ipc_receive_source = ENDPOINT_ANY;
     receiver->ipc_receive_buffer = UINT64_C(0x40000000);
 
     receiver_queue->receiver_head = threads[3];
     receiver_queue->receiver_tail = threads[3];
 
     objects.threads[threads[2].slot].runtime_flags =
-        MICROS_THREAD_RTS_IPC_REPLY;
+        THREAD_RTS_IPC_REPLY;
     objects.threads[threads[2].slot].ipc_receive_buffer =
         UINT64_C(0x40002000);
     objects.threads[threads[2].slot].ipc_reply_token = second_token;
     objects.threads[threads[2].slot].ipc_reply_callee = endpoints[0];
-    objects.threads[threads[2].slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_RETURNED;
+    objects.threads[threads[2].slot].ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
 }
 
 static bool test_valid_queue_topology(void)
@@ -225,21 +225,21 @@ static bool test_valid_queue_topology(void)
     EXPECT_TRUE(setup_queue_fixture());
     construct_valid_queues();
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_registry_validate_objects(
+        ENDPOINT_OK,
+        endpoint_registry_validate_objects(
             &registry,
             &objects
         )
     );
     EXPECT_TRUE(
-        micros_thread_scheduler_hold(
+        thread_scheduler_hold(
             &objects,
             threads[0]
         ) == KERNEL_OBJECT_OK
     );
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_registry_validate_objects(
+        ENDPOINT_OK,
+        endpoint_registry_validate_objects(
             &registry,
             &objects
         )
@@ -247,7 +247,7 @@ static bool test_valid_queue_topology(void)
     registry_snapshot = registry;
     objects_snapshot = objects;
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_ERROR_STATE,
+        ENDPOINT_ERROR_STATE,
         micros_endpoint_close(
             &registry,
             &objects,
@@ -263,7 +263,7 @@ static bool test_valid_queue_topology(void)
         && memcmp(&objects, &objects_snapshot, sizeof(objects)) == 0
     );
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_ERROR_STATE,
+        ENDPOINT_ERROR_STATE,
         micros_endpoint_close(
             &registry,
             &objects,
@@ -297,8 +297,8 @@ static bool test_queue_validator_rejects_corruption(void)
         objects = objects_snapshot; \
         statement; \
         EXPECT_ENDPOINT_ERROR( \
-            MICROS_ENDPOINT_ERROR_INVARIANT, \
-            micros_endpoint_registry_validate_objects( \
+            ENDPOINT_ERROR_INVARIANT, \
+            endpoint_registry_validate_objects( \
                 &registry, \
                 &objects \
             ) \
@@ -317,11 +317,11 @@ static bool test_queue_validator_rejects_corruption(void)
     );
     EXPECT_QUEUE_CORRUPTION(
         objects.threads[threads[0].slot].ipc_queue_kind =
-            MICROS_IPC_QUEUE_RECEIVER
+            IPC_QUEUE_RECEIVER
     );
     EXPECT_QUEUE_CORRUPTION(
         objects.threads[threads[0].slot].runtime_flags &=
-            ~MICROS_THREAD_RTS_IPC_SEND
+            ~THREAD_RTS_IPC_SEND
     );
     EXPECT_QUEUE_CORRUPTION(
         objects.threads[threads[0].slot].ipc_send_destination =
@@ -329,7 +329,7 @@ static bool test_queue_validator_rejects_corruption(void)
     );
     EXPECT_QUEUE_CORRUPTION(
         objects.threads[threads[0].slot]
-            .ipc_outbound_message.type |= MICROS_IPC_TYPE_KERNEL_MASK
+            .ipc_outbound_message.type |= IPC_TYPE_KERNEL_MASK
     );
     EXPECT_QUEUE_CORRUPTION(
         registry.endpoints[processes[3].slot].receiver_head =
@@ -337,17 +337,17 @@ static bool test_queue_validator_rejects_corruption(void)
     );
     EXPECT_QUEUE_CORRUPTION(
         objects.threads[threads[3].slot].ipc_receive_source =
-            endpoints[2] + (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS)
+            endpoints[2] + (UINT32_C(1) << ENDPOINT_SLOT_BITS)
     );
     EXPECT_QUEUE_CORRUPTION(
         objects.threads[threads[2].slot].runtime_flags =
-            MICROS_THREAD_RTS_IPC_SEND;
+            THREAD_RTS_IPC_SEND;
         objects.threads[threads[2].slot].ipc_receive_buffer = 0;
         objects.threads[threads[2].slot].ipc_reply_token = 0;
         objects.threads[threads[2].slot].ipc_reply_callee = 0;
-        objects.threads[threads[2].slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_NONE;
+        objects.threads[threads[2].slot].ipc_reply_phase = IPC_REPLY_PHASE_NONE;
         objects.threads[threads[2].slot].ipc_queue_kind =
-            MICROS_IPC_QUEUE_SENDER;
+            IPC_QUEUE_SENDER;
         objects.threads[threads[2].slot].ipc_send_destination =
             endpoints[2];
         objects.threads[threads[2].slot]
@@ -355,11 +355,11 @@ static bool test_queue_validator_rejects_corruption(void)
     );
     EXPECT_QUEUE_CORRUPTION(
         objects.threads[threads[2].slot].runtime_flags =
-            MICROS_THREAD_RTS_IPC_SEND;
+            THREAD_RTS_IPC_SEND;
         objects.threads[threads[2].slot].ipc_receive_buffer = 0;
         objects.threads[threads[2].slot].ipc_reply_token = 0;
         objects.threads[threads[2].slot].ipc_reply_callee = 0;
-        objects.threads[threads[2].slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_NONE
+        objects.threads[threads[2].slot].ipc_reply_phase = IPC_REPLY_PHASE_NONE
     );
     EXPECT_QUEUE_CORRUPTION(
         registry.endpoints[processes[3].slot].receiver_head =
@@ -369,7 +369,7 @@ static bool test_queue_validator_rejects_corruption(void)
     );
     EXPECT_QUEUE_CORRUPTION(
         objects.threads[threads[1].slot].runtime_flags |=
-            MICROS_THREAD_RTS_IPC_REPLY;
+            THREAD_RTS_IPC_REPLY;
         objects.threads[threads[1].slot]
             .ipc_outbound_message.reply_token = objects.threads[threads[0].slot].ipc_reply_token;
         objects.threads[threads[1].slot].ipc_receive_buffer =
@@ -377,20 +377,20 @@ static bool test_queue_validator_rejects_corruption(void)
         objects.threads[threads[1].slot].ipc_reply_token = objects.threads[threads[0].slot].ipc_reply_token;
         objects.threads[threads[1].slot].ipc_reply_callee =
             endpoints[2];
-        objects.threads[threads[1].slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_QUEUED
+        objects.threads[threads[1].slot].ipc_reply_phase = IPC_REPLY_PHASE_QUEUED
     );
     EXPECT_QUEUE_CORRUPTION(
         objects.threads[threads[2].slot].runtime_flags =
-            MICROS_THREAD_RTS_IPC_RECEIVE;
+            THREAD_RTS_IPC_RECEIVE;
         objects.threads[threads[2].slot].ipc_receive_buffer =
             UINT64_C(0x40004000);
         objects.threads[threads[2].slot].ipc_receive_source =
-            MICROS_ENDPOINT_ANY;
+            ENDPOINT_ANY;
         objects.threads[threads[2].slot].ipc_reply_token = 0;
         objects.threads[threads[2].slot].ipc_reply_callee = 0;
-        objects.threads[threads[2].slot].ipc_reply_phase = MICROS_IPC_REPLY_PHASE_NONE;
+        objects.threads[threads[2].slot].ipc_reply_phase = IPC_REPLY_PHASE_NONE;
         objects.threads[threads[2].slot].ipc_queue_kind =
-            MICROS_IPC_QUEUE_RECEIVER;
+            IPC_QUEUE_RECEIVER;
         registry.endpoints[processes[2].slot].receiver_head =
             threads[2];
         registry.endpoints[processes[2].slot].receiver_tail =
@@ -406,20 +406,20 @@ static bool test_close_rejects_foreign_waiter(void)
     struct micros_endpoint_registry registry_snapshot;
     struct micros_kernel_objects objects_snapshot;
     struct micros_thread *receiver;
-    struct micros_endpoint_record *receiver_queue;
+    struct endpoint_record *receiver_queue;
 
     EXPECT_TRUE(setup_queue_fixture());
     receiver = &objects.threads[threads[3].slot];
     receiver_queue = &registry.endpoints[processes[3].slot];
-    receiver->runtime_flags = MICROS_THREAD_RTS_IPC_RECEIVE;
-    receiver->ipc_queue_kind = MICROS_IPC_QUEUE_RECEIVER;
+    receiver->runtime_flags = THREAD_RTS_IPC_RECEIVE;
+    receiver->ipc_queue_kind = IPC_QUEUE_RECEIVER;
     receiver->ipc_receive_source = endpoints[2];
     receiver->ipc_receive_buffer = UINT64_C(0x40005000);
     receiver_queue->receiver_head = threads[3];
     receiver_queue->receiver_tail = threads[3];
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_registry_validate_objects(
+        ENDPOINT_OK,
+        endpoint_registry_validate_objects(
             &registry,
             &objects
         )
@@ -427,7 +427,7 @@ static bool test_close_rejects_foreign_waiter(void)
     registry_snapshot = registry;
     objects_snapshot = objects;
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_ERROR_STATE,
+        ENDPOINT_ERROR_STATE,
         micros_endpoint_close(
             &registry,
             &objects,
@@ -453,10 +453,10 @@ static bool test_staged_delivery_state(void)
 
     EXPECT_TRUE(setup_queue_fixture());
     EXPECT_TRUE(
-        micros_thread_runtime_flags_unset(
+        thread_runtime_flags_unset(
             &objects,
             threads[0],
-            MICROS_THREAD_RTS_INACTIVE
+            THREAD_RTS_INACTIVE
         ) == KERNEL_OBJECT_OK
     );
     delivered = &objects.threads[threads[0].slot];
@@ -466,8 +466,8 @@ static bool test_staged_delivery_state(void)
     delivered->ipc_inbound_message.type = 60;
     delivered->ipc_inbound_message.payload[0] = 6;
     EXPECT_ENDPOINT_ERROR(
-        MICROS_ENDPOINT_OK,
-        micros_endpoint_registry_validate_objects(
+        ENDPOINT_OK,
+        endpoint_registry_validate_objects(
             &registry,
             &objects
         )
@@ -481,8 +481,8 @@ static bool test_staged_delivery_state(void)
         objects = objects_snapshot; \
         statement; \
         EXPECT_ENDPOINT_ERROR( \
-            MICROS_ENDPOINT_ERROR_INVARIANT, \
-            micros_endpoint_registry_validate_objects( \
+            ENDPOINT_ERROR_INVARIANT, \
+            endpoint_registry_validate_objects( \
                 &registry, \
                 &objects \
             ) \
@@ -491,12 +491,12 @@ static bool test_staged_delivery_state(void)
 
     EXPECT_STAGED_CORRUPTION(
         objects.threads[threads[0].slot]
-            .ipc_inbound_message.type |= MICROS_IPC_TYPE_KERNEL_MASK
+            .ipc_inbound_message.type |= IPC_TYPE_KERNEL_MASK
     );
     EXPECT_STAGED_CORRUPTION(
         objects.threads[threads[0].slot]
             .ipc_inbound_message.source +=
-                UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS
+                UINT32_C(1) << ENDPOINT_SLOT_BITS
     );
     EXPECT_STAGED_CORRUPTION(
         objects.threads[threads[0].slot].ipc_delivery_pending = false
@@ -511,14 +511,14 @@ static bool test_staged_delivery_state(void)
     );
     EXPECT_STAGED_CORRUPTION(
         objects.threads[threads[0].slot].runtime_flags |=
-            MICROS_THREAD_RTS_IPC_RECEIVE
+            THREAD_RTS_IPC_RECEIVE
     );
 
 #undef EXPECT_STAGED_CORRUPTION
     return true;
 }
 
-bool micros_ipc_queue_test_run(void)
+bool ipc_queue_test_run(void)
 {
     return (
         test_valid_queue_topology()

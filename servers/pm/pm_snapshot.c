@@ -61,11 +61,11 @@ enum pm_model_error pm_command_name_build(
     if (
         request_bytes == NULL
         || command == NULL
-        || micros_spawn_request_decode(
+        || spawn_request_decode(
             request_bytes,
             request_size,
             &request
-        ) != MICROS_SPAWN_REQUEST_OK
+        ) != SPAWN_REQUEST_OK
     ) {
         return PM_MODEL_ERROR_ARGUMENT;
     }
@@ -375,8 +375,8 @@ enum pm_model_error pm_system_snapshot_build_for_caller(
 )
 {
     struct pm_snapshot_entry entries[PM_PROCESS_RECORD_CAPACITY];
-    int16_t slot_to_krec[MICROS_PROCESS_CAPACITY];
-    const uint32_t slot_mask = (UINT32_C(1) << MICROS_ENDPOINT_SLOT_BITS) - 1U;
+    int16_t slot_to_krec[PROCESS_CAPACITY];
+    const uint32_t slot_mask = (UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U;
     uint32_t pm_count = 0;
     uint32_t out_count = 0;
     bool busy = false;
@@ -465,14 +465,14 @@ enum pm_model_error pm_system_snapshot_build_for_caller(
     }
 
     /* Build O(1) endpoint-slot -> kernel_snapshot index table. */
-    for (size_t s = 0; s < MICROS_PROCESS_CAPACITY; ++s) {
+    for (size_t s = 0; s < PROCESS_CAPACITY; ++s) {
         slot_to_krec[s] = -1;
     }
     for (uint32_t i = 0; i < kernel_snapshot->record_count; ++i) {
         uint32_t ep = kernel_snapshot->records[i].endpoint;
         uint32_t slot = ep & slot_mask;
 
-        if (ep != MICROS_ENDPOINT_NONE && ep != MICROS_ENDPOINT_ANY && slot < MICROS_PROCESS_CAPACITY) {
+        if (ep != ENDPOINT_NONE && ep != ENDPOINT_ANY && slot < PROCESS_CAPACITY) {
             slot_to_krec[slot] = (int16_t)i;
         }
     }
@@ -538,11 +538,11 @@ enum pm_model_error pm_system_snapshot_build_for_caller(
 
         if (
             rec->state == PM_PROCESS_RUNNING
-            && rec->endpoint != MICROS_ENDPOINT_NONE
-            && rec->endpoint != MICROS_ENDPOINT_ANY
+            && rec->endpoint != ENDPOINT_NONE
+            && rec->endpoint != ENDPOINT_ANY
         ) {
             uint32_t slot = rec->endpoint & slot_mask;
-            if (slot < MICROS_PROCESS_CAPACITY && slot_to_krec[slot] >= 0) {
+            if (slot < PROCESS_CAPACITY && slot_to_krec[slot] >= 0) {
                 const struct kernel_process_info *cand =
                     &kernel_snapshot->records[slot_to_krec[slot]];
                 if (cand->endpoint == rec->endpoint) {

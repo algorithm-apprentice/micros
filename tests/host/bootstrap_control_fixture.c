@@ -4,22 +4,22 @@
 #include "micros/scheduler_core.h"
 
 struct control_fixture_preparation {
-    struct micros_bootstrap_manifest_plan plan;
+    struct bootstrap_manifest_plan plan;
     struct micros_privilege_profile profiles[3];
     struct micros_process_handle processes[3];
     struct micros_thread_handle threads[3];
-    micros_endpoint_t endpoints[3];
+    endpoint_t endpoints[3];
     size_t service_count;
 };
 
 static void set_name(
-    char output[MICROS_BOOTSTRAP_NAME_SIZE],
+    char output[BOOTSTRAP_NAME_SIZE],
     const char *name
 )
 {
     size_t length = strlen(name);
 
-    memset(output, 0, MICROS_BOOTSTRAP_NAME_SIZE);
+    memset(output, 0, BOOTSTRAP_NAME_SIZE);
     memcpy(output, name, length);
 }
 
@@ -60,9 +60,9 @@ static void initialize_manifest(
     bool include_pm
 )
 {
-    struct micros_bootstrap_manifest_entry *launcher;
-    struct micros_bootstrap_manifest_entry *pm;
-    struct micros_bootstrap_manifest_entry *vm;
+    struct bootstrap_manifest_entry *launcher;
+    struct bootstrap_manifest_entry *pm;
+    struct bootstrap_manifest_entry *vm;
 
     memset(manifest, 0, sizeof(*manifest));
     manifest->header.magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC;
@@ -160,11 +160,11 @@ static bool create_control_objects(
             UINT64_C(0x02000000),
             UINT64_C(0x02001000)
         ) != KERNEL_OBJECT_OK
-        || micros_endpoint_registry_initialize(
+        || endpoint_registry_initialize(
             registry,
             preparation->profiles,
             preparation->service_count
-        ) != MICROS_ENDPOINT_OK
+        ) != ENDPOINT_OK
     ) {
         return false;
     }
@@ -177,29 +177,29 @@ static bool create_control_objects(
             + index * UINT64_C(0x8000);
 
         if (
-            micros_process_create(objects, &preparation->processes[index])
+            process_create(objects, &preparation->processes[index])
                 != KERNEL_OBJECT_OK
-            || micros_process_attach_address_space(
+            || process_attach_address_space(
                 objects,
                 preparation->processes[index],
                 root
             ) != KERNEL_OBJECT_OK
-            || micros_endpoint_reserve(
+            || endpoint_reserve(
                 registry,
                 objects,
                 preparation->processes[index],
                 &preparation->endpoints[index]
-            ) != MICROS_ENDPOINT_OK
-            || micros_thread_create(
+            ) != ENDPOINT_OK
+            || thread_create(
                 objects,
                 preparation->processes[index],
                 &preparation->threads[index]
             ) != KERNEL_OBJECT_OK
-            || micros_thread_attach_execution_context(
+            || thread_attach_execution_context(
                 objects,
                 preparation->threads[index],
                 stack,
-                stack + MICROS_THREAD_KERNEL_STACK_SIZE,
+                stack + THREAD_KERNEL_STACK_SIZE,
                 &context
             ) != KERNEL_OBJECT_OK
         ) {
@@ -210,12 +210,12 @@ static bool create_control_objects(
 }
 
 static void initialize_control_bindings(
-    struct micros_bootstrap_binding bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY],
+    struct bootstrap_binding bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY],
     const struct control_fixture_preparation *preparation,
     bool include_pm
 )
 {
-    bindings[0] = (struct micros_bootstrap_binding){
+    bindings[0] = (struct bootstrap_binding){
         .manifest_index = 0,
         .service_id = 2,
         .process = preparation->processes[1],
@@ -227,7 +227,7 @@ static void initialize_control_bindings(
         .scheduler_preemptible = true,
         .scheduler_quantum_counter_ticks = 100,
     };
-    bindings[1] = (struct micros_bootstrap_binding){
+    bindings[1] = (struct bootstrap_binding){
         .manifest_index = 1,
         .service_id = 1,
         .process = preparation->processes[0],
@@ -240,7 +240,7 @@ static void initialize_control_bindings(
         .scheduler_quantum_counter_ticks = 100,
     };
     if (include_pm) {
-        bindings[2] = (struct micros_bootstrap_binding){
+        bindings[2] = (struct bootstrap_binding){
             .manifest_index = 2,
             .service_id = 3,
             .process = preparation->processes[2],
@@ -256,36 +256,36 @@ static void initialize_control_bindings(
 }
 
 static bool publish_control_fixture(
-    struct micros_bootstrap_control_state *state,
+    struct bootstrap_control_state *state,
     struct micros_bootstrap_manifest *manifest,
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
     struct micros_hart_handle hart,
-    const struct micros_bootstrap_binding bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY],
+    const struct bootstrap_binding bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY],
     const struct control_fixture_preparation *preparation
 )
 {
     return (
-        micros_bootstrap_control_state_prepare(
+        bootstrap_control_state_prepare(
             state,
             manifest,
             &preparation->plan,
             bindings,
             preparation->service_count
-        ) == MICROS_BOOTSTRAP_OK
-        && micros_bootstrap_control_validate(
+        ) == BOOTSTRAP_OK
+        && bootstrap_control_validate(
             state,
             registry,
             objects
-        ) == MICROS_BOOTSTRAP_OK
-        && micros_endpoint_preflight_publish(
+        ) == BOOTSTRAP_OK
+        && endpoint_preflight_publish(
             registry,
             objects,
             bindings[1].endpoint,
             1
-        ) == MICROS_ENDPOINT_OK
+        ) == ENDPOINT_OK
         && (
-            micros_endpoint_commit_publish_prevalidated(
+            endpoint_commit_publish_prevalidated(
                 registry,
                 objects,
                 bindings[1].endpoint,
@@ -293,7 +293,7 @@ static bool publish_control_fixture(
             ),
             true
         )
-        && micros_thread_scheduler_admit(
+        && thread_scheduler_admit(
             objects,
             hart,
             bindings[1].thread,
@@ -301,21 +301,21 @@ static bool publish_control_fixture(
             bindings[1].scheduler_quantum_counter_ticks,
             bindings[1].scheduler_preemptible
         ) == KERNEL_OBJECT_OK
-        && micros_bootstrap_control_publish_controller(
+        && bootstrap_control_publish_controller(
             state,
             registry,
             objects
-        ) == MICROS_BOOTSTRAP_OK
+        ) == BOOTSTRAP_OK
     );
 }
 
 bool bootstrap_control_test_setup_control_fixture(
-    struct micros_bootstrap_control_state *state,
+    struct bootstrap_control_state *state,
     struct micros_bootstrap_manifest *manifest,
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
     struct micros_hart_handle *hart,
-    struct micros_bootstrap_binding
+    struct bootstrap_binding
         bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY],
     bool include_pm
 )
@@ -356,19 +356,19 @@ bool bootstrap_control_test_setup_control_fixture(
 }
 
 bool bootstrap_control_test_release_and_accept_ready(
-    struct micros_bootstrap_control_state *state,
+    struct bootstrap_control_state *state,
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
     struct micros_hart_handle hart,
-    const struct micros_bootstrap_binding *binding,
+    const struct bootstrap_binding *binding,
     uint64_t release_counter,
     uint64_t ready_counter
 )
 {
-    struct micros_bootstrap_ready_plan plan;
+    struct bootstrap_ready_plan plan;
 
     if (
-        micros_bootstrap_control_release(
+        bootstrap_control_release(
             state,
             registry,
             objects,
@@ -376,8 +376,8 @@ bool bootstrap_control_test_release_and_accept_ready(
             binding->service_id,
             release_counter,
             true
-        ) != MICROS_BOOTSTRAP_OK
-        || micros_bootstrap_control_prepare_ready(
+        ) != BOOTSTRAP_OK
+        || bootstrap_control_prepare_ready(
             state,
             registry,
             objects,
@@ -386,21 +386,21 @@ bool bootstrap_control_test_release_and_accept_ready(
             ready_counter,
             true,
             &plan
-        ) != MICROS_BOOTSTRAP_OK
+        ) != BOOTSTRAP_OK
     ) {
         return false;
     }
-    micros_bootstrap_control_commit_ready_prevalidated(state, &plan);
+    bootstrap_control_commit_ready_prevalidated(state, &plan);
     return true;
 }
 
 bool bootstrap_control_test_setup_ready_pm_fixture(
-    struct micros_bootstrap_control_state *state,
+    struct bootstrap_control_state *state,
     struct micros_bootstrap_manifest *manifest,
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
     struct micros_hart_handle *hart,
-    struct micros_bootstrap_binding
+    struct bootstrap_binding
         bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY]
 )
 {
@@ -432,39 +432,39 @@ bool bootstrap_control_test_setup_ready_pm_fixture(
             110,
             209
         )
-        && micros_bootstrap_control_validate(
+        && bootstrap_control_validate(
             state,
             registry,
             objects
-        ) == MICROS_BOOTSTRAP_OK
+        ) == BOOTSTRAP_OK
     );
 }
 
 bool bootstrap_control_test_commit_complete_for_test(
-    struct micros_bootstrap_control_state *state,
+    struct bootstrap_control_state *state,
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
-    const struct micros_bootstrap_binding *controller,
-    struct micros_bootstrap_complete_plan *plan
+    const struct bootstrap_binding *controller,
+    struct bootstrap_complete_plan *plan
 )
 {
     if (
-        micros_thread_scheduler_hold(
+        thread_scheduler_hold(
             objects,
             controller->thread
         ) != KERNEL_OBJECT_OK
-        || micros_thread_scheduler_remove(
+        || thread_scheduler_remove(
             objects,
             controller->thread
         ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
-    micros_endpoint_commit_source_only_prevalidated(
+    endpoint_commit_source_only_prevalidated(
         registry,
         controller->endpoint
     );
-    micros_bootstrap_control_commit_complete_prevalidated(
+    bootstrap_control_commit_complete_prevalidated(
         state,
         registry,
         objects,
@@ -474,34 +474,34 @@ bool bootstrap_control_test_commit_complete_for_test(
 }
 
 bool bootstrap_control_test_commit_current_complete_for_test(
-    struct micros_bootstrap_control_state *state,
+    struct bootstrap_control_state *state,
     struct micros_endpoint_registry *registry,
     struct micros_kernel_objects *objects,
     struct micros_hart_handle hart,
-    const struct micros_bootstrap_binding *controller,
-    struct micros_bootstrap_complete_plan *plan
+    const struct bootstrap_binding *controller,
+    struct bootstrap_complete_plan *plan
 )
 {
-    struct micros_scheduler_current_ipc_guard guard = {0};
+    struct scheduler_current_ipc_guard guard = {0};
 
     if (
-        micros_scheduler_begin_current_ipc(
+        scheduler_begin_current_ipc(
             objects,
             hart,
             &guard
         ) != KERNEL_OBJECT_OK
-        || micros_thread_scheduler_remove(
+        || thread_scheduler_remove(
             objects,
             controller->thread
         ) != KERNEL_OBJECT_OK
     ) {
         return false;
     }
-    micros_endpoint_commit_source_only_prevalidated(
+    endpoint_commit_source_only_prevalidated(
         registry,
         controller->endpoint
     );
-    micros_bootstrap_control_commit_complete_prevalidated(
+    bootstrap_control_commit_complete_prevalidated(
         state,
         registry,
         objects,
@@ -540,14 +540,14 @@ static uint64_t read_u64_le(const unsigned char *bytes)
 }
 
 bool bootstrap_control_test_sealed_notification_matches(
-    const struct micros_ipc_message *message
+    const struct ipc_message *message
 )
 {
     size_t index;
 
     if (
-        message->source != MICROS_ENDPOINT_NONE
-        || message->type != MICROS_IPC_TYPE_KERNEL_NOTIFICATION
+        message->source != ENDPOINT_NONE
+        || message->type != IPC_TYPE_KERNEL_NOTIFICATION
         || message->reply_token != 0
         || read_u64_le(message->payload)
             != KERNEL_EVENT_BOOTSTRAP_SEALED

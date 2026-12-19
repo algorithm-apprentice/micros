@@ -4,8 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-static enum micros_syscall_abi_result decode_request(
-    const struct micros_syscall_arguments *arguments,
+static enum syscall_abi_result decode_request(
+    const struct syscall_arguments *arguments,
     uint32_t command,
     union vm_decoded_request *request
 )
@@ -64,13 +64,13 @@ static enum micros_syscall_abi_result decode_request(
             &request->fork_clone
         );
     default:
-        return MICROS_SYSCALL_ABI_ARGUMENT;
+        return SYSCALL_ABI_ARGUMENT;
     }
 }
 
 struct vm_handoff_syscall_authorities {
     struct vm_handoff_state *state;
-    struct micros_bootstrap_control_state *bootstrap;
+    struct bootstrap_control_state *bootstrap;
     struct micros_endpoint_registry *registry;
     const struct micros_frame_ownership *ownership;
     const struct pm_control_state *pm;
@@ -85,7 +85,7 @@ static void require_current_vm_thread(
     const struct micros_thread *current_thread;
 
     if (
-        micros_thread_resolve(
+        thread_resolve(
             context->objects,
             context->current,
             &current_thread
@@ -112,9 +112,9 @@ static bool acquire_vm_authorities(
     authorities->state =
         vm_handoff_runtime_authoritative_state();
     authorities->bootstrap =
-        micros_bootstrap_runtime_authoritative_state();
+        bootstrap_runtime_authoritative_state();
     authorities->registry =
-        micros_ipc_runtime_authoritative_registry();
+        ipc_runtime_authoritative_registry();
     if (
         !vm_handoff_syscall_vm_is_authorized(
             authorities->state,
@@ -138,7 +138,7 @@ static bool acquire_vm_authorities(
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             authorities->state
         );
     }
@@ -199,7 +199,7 @@ static void require_post_handoff_runtime(
         vm_handoff_syscall_fail(
             hart,
             frame,
-            MICROS_BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
+            BOOTSTRAP_DIAGNOSTIC_AUTHORITY,
             authorities->state
         );
     }
@@ -291,7 +291,7 @@ static enum micros_syscall_return dispatch_dynamic_command(
     default:
         return vm_handoff_syscall_return_result(
             frame,
-            MICROS_SYSCALL_ABI_ARGUMENT
+            SYSCALL_ABI_ARGUMENT
         );
     }
 }
@@ -301,7 +301,7 @@ vm_handoff_handle_captured_user_ecall(
     struct micros_hart *hart,
     struct micros_trap_frame *frame,
     const struct micros_syscall_context *context,
-    const struct micros_syscall_arguments *arguments
+    const struct syscall_arguments *arguments
 )
 {
     union vm_decoded_request request;
@@ -325,15 +325,15 @@ vm_handoff_handle_captured_user_ecall(
     }
     if (
         vm_handoff_decode_command(arguments, &command)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
-        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
+        return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_ARGUMENT);
     }
     if (
         decode_request(arguments, command, &request)
-            != MICROS_SYSCALL_ABI_OK
+            != SYSCALL_ABI_OK
     ) {
-        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_ARGUMENT);
+        return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_ARGUMENT);
     }
     require_current_vm_thread(hart, frame, context);
     if (!acquire_vm_authorities(
@@ -344,7 +344,7 @@ vm_handoff_handle_captured_user_ecall(
     )) {
         return vm_handoff_syscall_return_result(
             frame,
-            MICROS_SYSCALL_ABI_UNAUTHORIZED
+            SYSCALL_ABI_UNAUTHORIZED
         );
     }
     if (
@@ -367,7 +367,7 @@ vm_handoff_handle_captured_user_ecall(
             authorities.ownership
         )
     ) {
-        return vm_handoff_syscall_return_result(frame, MICROS_SYSCALL_ABI_STATE);
+        return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_STATE);
     }
     require_post_handoff_runtime(hart, frame, context, &authorities);
     return dispatch_dynamic_command(

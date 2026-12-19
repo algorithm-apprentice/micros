@@ -54,8 +54,8 @@ struct model_env {
 
 static bool m_copy_from(
     void *ctx,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     uint8_t *dst,
     size_t len
 )
@@ -70,8 +70,8 @@ static bool m_copy_from(
 
 static bool m_copy_to(
     void *ctx,
-    micros_endpoint_t caller,
-    micros_grant_t grant,
+    endpoint_t caller,
+    grant_t grant,
     const uint8_t *src,
     size_t len
 )
@@ -246,8 +246,8 @@ int main(void)
     for (step = 0; step < MODEL_STEPS; ++step) {
         uint64_t op = rng_next(&rng) % 10;
         uint64_t fault = rng_next(&rng) % 32;
-        struct micros_ipc_message req;
-        struct micros_ipc_message rep;
+        struct ipc_message req;
+        struct ipc_message rep;
         int32_t res;
 
         env.fail_mode = (fault >= 1 && fault <= 3) ? (uint8_t)fault : 0;
