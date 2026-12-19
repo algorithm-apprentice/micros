@@ -9,8 +9,8 @@ bool test_low_level_enqueue_rejects_reply_tokens(struct ipc_call_test_context *f
         0,
         UINT8_C(0x4f)
     );
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
 
     EXPECT_TRUE(ipc_call_test_setup_call_fixture(fixture));
     fixture->registry.last_reply_token = 41;
@@ -71,7 +71,7 @@ bool test_token_exhaustion_is_preflighted(struct ipc_call_test_context *fixture)
         0,
         UINT8_C(0x60)
     );
-    const struct micros_thread *first_caller;
+    const struct thread *first_caller;
     uint64_t final_token;
 
     for (uint16_t slot = 0; slot < THREAD_CAPACITY; ++slot) {
@@ -137,9 +137,9 @@ struct call_rejection_case {
     struct ipc_message request;
     struct ipc_message kernel_request;
     endpoint_t stale_destination;
-    struct micros_thread_handle stale_caller;
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct thread_handle stale_caller;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
     struct scheduler_return_plan plan;
     _Alignas(struct ipc_message)
         unsigned char unaligned_storage[sizeof(struct ipc_message) + 1];
@@ -328,7 +328,7 @@ static bool reject_call_corruption_and_null_registry(
 {
     EXPECT_TRUE(ipc_call_test_setup_call_fixture(fixture));
     fixture->registry.endpoints[CALL_PROCESS_SERVER].sender_head =
-        (struct micros_thread_handle){
+        (struct thread_handle){
             THREAD_CAPACITY - 1,
             UINT32_C(0x55aa55aa),
         };
@@ -386,10 +386,10 @@ bool test_staged_call_token_binding_is_validated(struct ipc_call_test_context *f
         0,
         UINT8_C(0x7f)
     );
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
-    struct micros_thread *caller;
-    struct micros_thread *receiver;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
+    struct thread *caller;
+    struct thread *receiver;
     struct endpoint_record *server;
 
     EXPECT_TRUE(ipc_call_test_setup_call_fixture(fixture));
@@ -485,7 +485,7 @@ bool test_allocator_validator_rejects_unissued_token(struct ipc_call_test_contex
         0,
         UINT8_C(0x80)
     );
-    struct micros_thread *caller;
+    struct thread *caller;
 
     EXPECT_TRUE(ipc_call_test_setup_call_fixture(fixture));
     EXPECT_IPC_ERROR(

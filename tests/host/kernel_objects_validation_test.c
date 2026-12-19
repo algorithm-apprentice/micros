@@ -1,12 +1,12 @@
 #include "kernel_objects_test_internal.h"
 
 struct kernel_object_test_corruption_work {
-    struct micros_process_handle owner;
-    struct micros_thread_handle first;
-    struct micros_thread_handle second;
-    struct micros_hart_handle hart_zero;
-    struct micros_hart_handle hart_one;
-    struct micros_kernel_objects snapshot;
+    struct process_handle owner;
+    struct thread_handle first;
+    struct thread_handle second;
+    struct hart_handle hart_zero;
+    struct hart_handle hart_one;
+    struct kernel_objects snapshot;
 };
 
 #define EXPECT_CORRUPTION(statement) \
@@ -20,7 +20,7 @@ struct kernel_object_test_corruption_work {
     } while (false)
 
 static bool kernel_object_test_prepare_corruption_snapshot(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_corruption_work *work
 )
 {
@@ -58,7 +58,7 @@ static bool kernel_object_test_prepare_corruption_snapshot(
 }
 
 static bool kernel_object_test_corrupt_relationships_and_counts(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_corruption_work *work
 )
 {
@@ -81,7 +81,7 @@ static bool kernel_object_test_corrupt_relationships_and_counts(
 }
 
 static bool kernel_object_test_corrupt_generations_and_context(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_corruption_work *work
 )
 {
@@ -108,7 +108,7 @@ static bool kernel_object_test_corrupt_generations_and_context(
 }
 
 static bool kernel_object_test_corrupt_released_payload_and_hart(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_corruption_work *work
 )
 {
@@ -149,13 +149,13 @@ static bool kernel_object_test_corrupt_released_payload_and_hart(
 
 bool kernel_object_test_validator_rejects_corrupt_relationships(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
+    struct kernel_objects *fixture = kernel_object_test_registry();
     struct kernel_object_test_corruption_work work;
-    work.owner = (struct micros_process_handle){0};
-    work.first = (struct micros_thread_handle){0};
-    work.second = (struct micros_thread_handle){0};
-    work.hart_zero = (struct micros_hart_handle){0};
-    work.hart_one = (struct micros_hart_handle){0};
+    work.owner = (struct process_handle){0};
+    work.first = (struct thread_handle){0};
+    work.second = (struct thread_handle){0};
+    work.hart_zero = (struct hart_handle){0};
+    work.hart_one = (struct hart_handle){0};
 
     if (!kernel_object_test_prepare_corruption_snapshot(fixture, &work)) {
         return false;

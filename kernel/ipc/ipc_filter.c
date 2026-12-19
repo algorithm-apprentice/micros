@@ -57,7 +57,7 @@ static void canonicalize_alarm_message(struct ipc_message *message)
 
 static bool filter_source_is_canonical(endpoint_t source)
 {
-    struct micros_process_handle proc;
+    struct process_handle proc;
 
     if (source == ENDPOINT_NONE) {
         return true;
@@ -115,16 +115,16 @@ static bool filter_bind_endpoint_slot(
     return true;
 }
 
-static enum micros_ipc_error resolve_filter_authorized_endpoint(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+static enum ipc_error resolve_filter_authorized_endpoint(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t caller_endpoint,
     const struct endpoint_record **record_out
 )
 {
     const struct endpoint_record *rec = NULL;
-    const struct micros_process *proc = NULL;
-    enum micros_endpoint_error ep_err;
+    const struct process *proc = NULL;
+    enum endpoint_error ep_err;
 
     ep_err = endpoint_resolve_active(registry, objects, caller_endpoint, &rec);
     if (ep_err != ENDPOINT_OK) {
@@ -135,7 +135,7 @@ static enum micros_ipc_error resolve_filter_authorized_endpoint(
         return IPC_ERROR_INVARIANT;
     }
     ep_err = privilege_profile_allows_operation(
-        registry, (uint8_t)proc->privilege_profile, MICROS_PRIVILEGE_OPERATION_IPC_FILTER
+        registry, (uint8_t)proc->privilege_profile, PRIVILEGE_OPERATION_IPC_FILTER
     );
     if (ep_err != ENDPOINT_OK) {
         return ipc_endpoint_error_to_ipc(ep_err);
@@ -225,10 +225,10 @@ bool ipc_filter_endpoint_predicate(
     );
 }
 
-enum micros_ipc_error ipc_filter_add(
+enum ipc_error ipc_filter_add(
     struct ipc_filter_registry *filter_reg,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t caller_endpoint,
     uint32_t filter_type,
     const struct ipc_filter_element *elements,
@@ -236,7 +236,7 @@ enum micros_ipc_error ipc_filter_add(
 )
 {
     const struct endpoint_record *rec = NULL;
-    enum micros_ipc_error auth_err;
+    enum ipc_error auth_err;
     struct ipc_filter_endpoint *ep;
     uint16_t slot_ref;
     struct ipc_filter_slot *slot;
@@ -354,16 +354,16 @@ static bool reclaim_endpoint_filter_chain(
     return true;
 }
 
-enum micros_ipc_error ipc_filter_clear(
+enum ipc_error ipc_filter_clear(
     struct ipc_filter_registry *filter_reg,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t caller_endpoint,
     size_t *cleared_out
 )
 {
     const struct endpoint_record *rec = NULL;
-    enum micros_ipc_error auth_err;
+    enum ipc_error auth_err;
     struct ipc_filter_endpoint *ep;
     size_t cleared = 0;
 
@@ -399,16 +399,16 @@ enum micros_ipc_error ipc_filter_clear(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_filter_status(
+enum ipc_error ipc_filter_status(
     const struct ipc_filter_registry *filter_reg,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t caller_endpoint,
     struct ipc_filter_status *status_out
 )
 {
     const struct endpoint_record *rec = NULL;
-    enum micros_ipc_error auth_err;
+    enum ipc_error auth_err;
     const struct ipc_filter_endpoint *ep;
 
     if (filter_reg == NULL || registry == NULL || objects == NULL
@@ -448,17 +448,17 @@ enum micros_ipc_error ipc_filter_status(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_filter_set_alarm(
+enum ipc_error ipc_filter_set_alarm(
     struct ipc_filter_registry *filter_reg,
-    struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t caller_endpoint,
     uint64_t timeout_ns,
     uint64_t now_counter
 )
 {
     const struct endpoint_record *rec = NULL;
-    enum micros_ipc_error auth_err;
+    enum ipc_error auth_err;
     struct ipc_filter_endpoint *ep;
     uint16_t slot;
 
@@ -511,8 +511,8 @@ enum micros_ipc_error ipc_filter_set_alarm(
 
 size_t ipc_filter_check_alarms(
     struct ipc_filter_registry *filter_reg,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     uint64_t now_counter
 )
 {
@@ -531,7 +531,7 @@ size_t ipc_filter_check_alarms(
         struct endpoint_selection dest;
         struct ipc_queue_selection receiver;
         struct ipc_message alarm_msg;
-        enum micros_ipc_error sel_err;
+        enum ipc_error sel_err;
 
         pending &= pending - UINT64_C(1);
         if (ep->alarm_armed == 0 || now_counter < ep->alarm_deadline) {
@@ -561,7 +561,7 @@ size_t ipc_filter_check_alarms(
                     objects, receiver.handle, THREAD_RTS_IPC_RECEIVE, &wake
                 ) == KERNEL_OBJECT_OK) {
                 struct endpoint_record *dest_rec = &registry->endpoints[slot];
-                struct micros_thread *recv_thread = &objects->threads[receiver.handle.slot];
+                struct thread *recv_thread = &objects->threads[receiver.handle.slot];
                 uintptr_t recv_buf = recv_thread->ipc_receive_buffer;
 
                 scheduler_commit_ipc_wake_prevalidated(objects, &wake);
@@ -570,7 +570,7 @@ size_t ipc_filter_check_alarms(
                     &dest_rec->receiver_head, &dest_rec->receiver_tail
                 );
                 recv_thread->ipc_queue_kind = IPC_QUEUE_NONE;
-                recv_thread->ipc_next = (struct micros_thread_handle){0, 0};
+                recv_thread->ipc_next = (struct thread_handle){0, 0};
                 recv_thread->ipc_receive_source = 0;
                 ipc_stage_delivery(recv_thread, recv_buf, &alarm_msg);
                 ep->alarm_pending = 0;
@@ -589,7 +589,7 @@ size_t ipc_filter_check_alarms(
     return fired;
 }
 
-enum micros_ipc_error ipc_filter_find_pending_alarm(
+enum ipc_error ipc_filter_find_pending_alarm(
     const struct ipc_filter_registry *filter_reg,
     uint16_t destination_slot,
     endpoint_t destination_endpoint,
@@ -642,7 +642,7 @@ bool ipc_filter_close_endpoint(
     endpoint_t closing_endpoint
 )
 {
-    struct micros_process_handle owner_proc;
+    struct process_handle owner_proc;
     struct ipc_filter_endpoint *ep;
 
     if (filter_reg == NULL || filter_reg->magic != IPC_FILTER_REGISTRY_MAGIC) {
@@ -674,8 +674,8 @@ bool ipc_filter_close_endpoint(
 
 bool ipc_filter_registry_validate(
     const struct ipc_filter_registry *filter_reg,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
     uint32_t free_seen = 0;
@@ -789,14 +789,14 @@ bool ipc_filter_registry_validate(
             }
         }
         if (ep->alarm_pending != 0 && registry != NULL && objects != NULL) {
-            struct micros_thread_handle rcur = registry->endpoints[p].receiver_head;
+            struct thread_handle rcur = registry->endpoints[p].receiver_head;
             size_t rsteps = 0;
 
             while (rcur.slot != 0 || rcur.generation != 0) {
                 if (rcur.slot >= THREAD_CAPACITY || rsteps >= THREAD_CAPACITY) {
                     return false;
                 }
-                const struct micros_thread *rt = &objects->threads[rcur.slot];
+                const struct thread *rt = &objects->threads[rcur.slot];
 
                 if (rt->ipc_receive_source == ENDPOINT_ANY
                     && ipc_filter_allows(

@@ -28,14 +28,14 @@
 
 bool test_state_preparation(void)
 {
-    struct micros_kernel_objects objects;
+    struct kernel_objects objects;
     struct pm_control_state state;
     struct pm_control_state sentinel;
-    struct micros_process_handle process = {
+    struct process_handle process = {
         .slot = 2,
         .generation = 1,
     };
-    struct micros_thread_handle thread = {
+    struct thread_handle thread = {
         .slot = 4,
         .generation = 1,
     };
@@ -47,7 +47,7 @@ bool test_state_preparation(void)
             &state,
             3,
             pm_control_test_process_endpoint(process),
-            MICROS_PRIVILEGE_PROFILE_PM,
+            PRIVILEGE_PROFILE_PM,
             process,
             thread
         ) == PM_CONTROL_ERROR_STORAGE
@@ -59,7 +59,7 @@ bool test_state_preparation(void)
             &state,
             2,
             pm_control_test_process_endpoint(process),
-            MICROS_PRIVILEGE_PROFILE_PM,
+            PRIVILEGE_PROFILE_PM,
             process,
             thread
         ) == PM_CONTROL_ERROR_ARGUMENT
@@ -67,7 +67,7 @@ bool test_state_preparation(void)
             &state,
             3,
             ENDPOINT_NONE,
-            MICROS_PRIVILEGE_PROFILE_PM,
+            PRIVILEGE_PROFILE_PM,
             process,
             thread
         ) == PM_CONTROL_ERROR_ARGUMENT
@@ -75,7 +75,7 @@ bool test_state_preparation(void)
             &state,
             3,
             pm_control_test_process_endpoint(process),
-            MICROS_PRIVILEGE_PROFILE_APPLICATION,
+            PRIVILEGE_PROFILE_APPLICATION,
             process,
             thread
         ) == PM_CONTROL_ERROR_ARGUMENT
@@ -84,12 +84,12 @@ bool test_state_preparation(void)
 }
 
 static bool reserve_initial_process(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct pm_control_state *state,
     struct pm_control_reserve_plan *reserve
 )
 {
-    const struct micros_process *process;
+    const struct process *process;
 
     EXPECT_TRUE(
         pm_control_reserve_preflight(
@@ -138,14 +138,14 @@ static bool reserve_initial_process(
 }
 
 static bool duplicate_reserve_preserves_state(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct pm_control_state *state
 )
 {
     struct pm_control_reserve_plan reserve;
     struct pm_control_reserve_plan sentinel;
     struct pm_control_state state_snapshot = *state;
-    struct micros_kernel_objects objects_snapshot = *objects;
+    struct kernel_objects objects_snapshot = *objects;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     reserve = sentinel;
@@ -163,14 +163,14 @@ static bool duplicate_reserve_preserves_state(
 }
 
 static bool abort_count_corruption_preserves_state(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct pm_control_state *state
 )
 {
     struct pm_control_abort_plan abort;
     struct pm_control_abort_plan sentinel;
     struct pm_control_state state_snapshot = *state;
-    struct micros_kernel_objects objects_snapshot;
+    struct kernel_objects objects_snapshot;
     const size_t process_count = objects->live_process_count;
 
     EXPECT_TRUE(objects->max_threads_per_process == 1 && objects->live_thread_count == 1);
@@ -195,7 +195,7 @@ static bool abort_count_corruption_preserves_state(
 }
 
 static bool abort_and_reuse_process(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct pm_control_state *state
 )
 {
@@ -271,7 +271,7 @@ static bool abort_and_reuse_process(
 
 bool test_reserve_abort_lifecycle(void)
 {
-    struct micros_kernel_objects objects;
+    struct kernel_objects objects;
     struct pm_control_state state;
     struct pm_control_reserve_plan reserve;
 
@@ -286,7 +286,7 @@ bool test_reserve_abort_lifecycle(void)
 
 bool test_rotating_kernel_process_slots(void)
 {
-    struct micros_kernel_objects objects;
+    struct kernel_objects objects;
     struct pm_control_state state;
     struct pm_control_reserve_plan reserve;
     struct pm_control_abort_plan abort;
@@ -322,7 +322,7 @@ bool test_rotating_kernel_process_slots(void)
 
 bool test_kernel_cursor_preflight_and_wrap(void)
 {
-    struct micros_kernel_objects objects, before_objects;
+    struct kernel_objects objects, before_objects;
     struct pm_control_state state, before_state;
     struct pm_control_reserve_plan plan, first, sentinel;
     struct pm_control_abort_plan abort;
@@ -378,8 +378,8 @@ bool test_kernel_cursor_preflight_and_wrap(void)
 
 bool test_capacity_and_quarantine(void)
 {
-    struct micros_kernel_objects objects;
-    struct micros_kernel_objects snapshot;
+    struct kernel_objects objects;
+    struct kernel_objects snapshot;
     struct pm_control_state state;
     struct pm_control_state state_snapshot;
     struct pm_control_reserve_plan reserve;
@@ -476,8 +476,8 @@ bool test_capacity_and_quarantine(void)
 
 bool test_invariant_rejection(void)
 {
-    struct micros_kernel_objects objects;
-    struct micros_kernel_objects before_objects;
+    struct kernel_objects objects;
+    struct kernel_objects before_objects;
     struct pm_control_state state;
     struct pm_control_state before_state;
     struct pm_control_reserve_plan reserve;

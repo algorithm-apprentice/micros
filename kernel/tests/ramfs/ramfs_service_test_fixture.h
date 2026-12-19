@@ -6,7 +6,7 @@
 #include "micros/tty.h"
 #include "tests/qemu/ramfs_service_protocol.h"
 
-extern const struct micros_bootstrap_manifest
+extern const struct bootstrap_manifest
     ramfs_service_test_manifest;
 extern const struct bootstrap_image
     ramfs_service_test_images[

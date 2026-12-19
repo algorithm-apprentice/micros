@@ -106,7 +106,7 @@ static struct device_policy_record *find_policy_mut(
     return NULL;
 }
 
-static bool profile_has_static_device_control(const struct micros_privilege_profile *profile)
+static bool profile_has_static_device_control(const struct privilege_profile *profile)
 {
     return profile != NULL
         && (profile->kernel_operations & KERNEL_OPERATION_DEVICE_CONTROL) != 0U;
@@ -114,7 +114,7 @@ static bool profile_has_static_device_control(const struct micros_privilege_prof
 
 static uint32_t endpoint_dma_limit(
     const struct device_core_state *state,
-    const struct micros_privilege_profile *profile,
+    const struct privilege_profile *profile,
     endpoint_t endpoint
 )
 {
@@ -289,7 +289,7 @@ void device_core_set_timebase(
 
 bool device_core_caller_has_access(
     const struct device_core_state *state,
-    const struct micros_privilege_profile *profile,
+    const struct privilege_profile *profile,
     endpoint_t endpoint
 )
 {
@@ -305,7 +305,7 @@ bool device_core_caller_has_access(
 }
 
 bool device_core_caller_has_policy_authority(
-    const struct micros_privilege_profile *profile
+    const struct privilege_profile *profile
 )
 {
     return profile != NULL
@@ -449,7 +449,7 @@ enum syscall_abi_result device_core_set_policy(
 
 enum syscall_abi_result device_core_query_policy(
     const struct device_core_state *state,
-    const struct micros_privilege_profile *profile,
+    const struct privilege_profile *profile,
     endpoint_t caller_endpoint,
     struct device_policy_spec *spec_out
 )
@@ -494,8 +494,8 @@ enum syscall_abi_result device_core_query_policy(
 
 enum syscall_abi_result device_core_prepare_mmio_map(
     const struct device_core_state *state,
-    const struct micros_privilege_profile *profile,
-    struct micros_process_handle process,
+    const struct privilege_profile *profile,
+    struct process_handle process,
     endpoint_t endpoint,
     const struct device_mmio_map_request *req,
     size_t *binding_slot_out,
@@ -613,7 +613,7 @@ enum syscall_abi_result device_core_prepare_mmio_map(
 void device_core_commit_mmio_map(
     struct device_core_state *state,
     size_t binding_slot,
-    struct micros_process_handle process,
+    struct process_handle process,
     endpoint_t endpoint,
     uint64_t virtual_base,
     const struct device_mmio_map_request *req
@@ -655,7 +655,7 @@ void device_core_abort_mmio_map(
 
 enum syscall_abi_result device_core_unmap_mmio(
     struct device_core_state *state,
-    struct micros_process_handle process,
+    struct process_handle process,
     endpoint_t endpoint,
     uint64_t virtual_base,
     const struct device_detach_ops *detach_ops
@@ -681,8 +681,8 @@ enum syscall_abi_result device_core_unmap_mmio(
 
 enum syscall_abi_result device_core_dma_pin_batch(
     struct device_core_state *state,
-    const struct micros_privilege_profile *profile,
-    struct micros_process_handle process,
+    const struct privilege_profile *profile,
+    struct process_handle process,
     endpoint_t endpoint,
     uint64_t virtual_base,
     size_t page_count,
@@ -758,7 +758,7 @@ enum syscall_abi_result device_core_dma_pin_batch(
 
 enum syscall_abi_result device_core_dma_unpin_batch(
     struct device_core_state *state,
-    struct micros_process_handle process,
+    struct process_handle process,
     endpoint_t endpoint,
     uint64_t virtual_base,
     size_t page_count
@@ -836,7 +836,7 @@ void device_core_detach_endpoint(
 
 bool device_core_classify_mmio_leaf(
     const struct device_core_state *state,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     uint64_t physical_address,
     uint32_t permissions
@@ -876,7 +876,7 @@ bool device_core_classify_mmio_leaf(
 
 bool device_core_page_is_dma_pinned(
     const struct device_core_state *state,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address
 )
 {

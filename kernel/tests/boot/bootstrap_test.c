@@ -21,7 +21,7 @@
 #define MICROS_TEST_SCAUSE_INTERRUPT (UINT64_C(1) << 63)
 #define MICROS_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
 
-static const struct micros_bootstrap_expected_service expected_services[] = {
+static const struct bootstrap_expected_service expected_services[] = {
     {
         .service_id = BOOTSTRAP_TEST_LAUNCHER_SERVICE_ID,
         .image_id = 101,
@@ -29,7 +29,7 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
         .profile_id = 1,
         .service_name = "bootstrap-launcher",
         .profile_name = "BOOTSTRAP_LAUNCHER",
-        .role_flags = MICROS_BOOTSTRAP_ROLE_CONTROLLER,
+        .role_flags = BOOTSTRAP_ROLE_CONTROLLER,
     },
     {
         .service_id = BOOTSTRAP_TEST_FIRST_SERVICE_ID,
@@ -53,13 +53,13 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
     },
 };
 
-static const struct micros_privilege_profile profiles[] = {
+static const struct privilege_profile profiles[] = {
     {
         .id = 1,
         .name = "BOOTSTRAP_LAUNCHER",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_REPLY,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_REPLY,
         .kernel_operations =
             KERNEL_OPERATION_BOOTSTRAP_CONTROL,
     },
@@ -67,16 +67,16 @@ static const struct micros_privilege_profile profiles[] = {
         .id = 2,
         .name = "BOOTSTRAP_PROBE_A",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL,
         .call_targets = UINT32_C(1) << 1,
     },
     {
         .id = 3,
         .name = "BOOTSTRAP_PROBE_B",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL,
         .call_targets = UINT32_C(1) << 1,
     },
 };
@@ -120,8 +120,8 @@ static const struct bootstrap_runtime_config runtime_config = {
 };
 
 #ifdef MICROS_BUILD_BOOTSTRAP_MANIFEST_PANIC_TEST
-static struct micros_bootstrap_manifest cycle_manifest;
-static struct micros_bootstrap_expected_service
+static struct bootstrap_manifest cycle_manifest;
+static struct bootstrap_expected_service
         cycle_expected_services[BOOTSTRAP_TEST_SERVICE_COUNT];
 static struct bootstrap_runtime_config cycle_runtime_config;
 
@@ -138,8 +138,8 @@ static void copy_bytes(void *destination, const void *source, size_t size)
 #endif
 
 static _Noreturn void test_failure(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const char *reason
 )
 {
@@ -151,7 +151,7 @@ static _Noreturn void test_failure(
 }
 
 static bool copy_user_bytes(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t address,
     void *output,
     size_t size
@@ -187,7 +187,7 @@ static bool copy_user_bytes(
             : contiguous;
         for (index = 0; index < chunk; ++index) {
             bytes[copied + index] =
-                ((const uint8_t *)micros_phys_to_virt_const(physical))[index];
+                ((const uint8_t *)phys_to_virt_const(physical))[index];
         }
         copied += chunk;
     }
@@ -231,9 +231,9 @@ static bool configuration_is_exact(
             &config,
             sizeof(config)
         )
-        || config.version != MICROS_BOOTSTRAP_MANIFEST_VERSION
+        || config.version != BOOTSTRAP_MANIFEST_VERSION
         || config.manifest_version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || config.service_id != binding->service_id
         || config.self_endpoint != binding->endpoint
         || config.launcher_endpoint
@@ -266,7 +266,7 @@ static bool configuration_is_exact(
     }
     for (
         index = config.service_count;
-        index < MICROS_BOOTSTRAP_SERVICE_CAPACITY;
+        index < BOOTSTRAP_SERVICE_CAPACITY;
         ++index
     ) {
         if (
@@ -318,19 +318,19 @@ _Noreturn void bootstrap_test_launch(void)
 }
 
 _Noreturn void bootstrap_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     const struct bootstrap_control_state *state =
         bootstrap_runtime_state();
-    const struct micros_endpoint_registry *registry =
+    const struct endpoint_registry *registry =
         ipc_runtime_registry();
     const struct bootstrap_binding *launcher;
     const struct bootstrap_binding *last;
     const struct endpoint_record *endpoint;
-    const struct micros_thread *launcher_thread;
-    struct micros_thread_handle current;
+    const struct thread *launcher_thread;
+    struct thread_handle current;
     size_t index;
 
     if (

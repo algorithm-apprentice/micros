@@ -6,8 +6,8 @@
 
 _Noreturn void ds_service_test_launch(void);
 void ds_service_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
 #endif

@@ -18,8 +18,8 @@ static void clear_bytes(void *storage, size_t size)
 }
 
 static bool process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return (
@@ -29,8 +29,8 @@ static bool process_handles_equal(
 }
 
 static bool thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return (
@@ -54,10 +54,10 @@ enum vm_handoff_error vm_handoff_runtime_prepare(
         || snapshot->reserved != 0
         || binding->service_id != entry->service_id
         || binding->process.slot != entry->process_slot
-        || (entry->role_flags & MICROS_BOOTSTRAP_ROLE_VM) == 0
+        || (entry->role_flags & BOOTSTRAP_ROLE_VM) == 0
         || image->image_id != entry->image_id
         || image->vm_boot_info_address == 0
-        || image->vm_boot_info_size != MICROS_VM_BOOT_INFO_SIZE
+        || image->vm_boot_info_size != VM_BOOT_INFO_SIZE
     ) {
         return VM_HANDOFF_ERROR_ARGUMENT;
     }
@@ -106,8 +106,8 @@ vm_handoff_runtime_authoritative_state(void)
 
 enum vm_handoff_error vm_handoff_runtime_validate(
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
@@ -118,10 +118,10 @@ enum vm_handoff_error vm_handoff_runtime_validate(
                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     const struct bootstrap_binding *binding;
     const struct bootstrap_manifest_entry *entry;
-    const struct micros_process *process;
-    const struct micros_thread *thread;
+    const struct process *process;
+    const struct thread *thread;
     const struct endpoint_record *endpoint;
-    const struct micros_frame_ownership *ownership =
+    const struct frame_ownership *ownership =
         frame_ownership_runtime_ledger();
     enum frame_ownership_phase expected_ownership_phase;
 
@@ -150,7 +150,7 @@ enum vm_handoff_error vm_handoff_runtime_validate(
         : FRAME_OWNERSHIP_PHASE_HANDED_OFF;
     if (
         bootstrap->plan.vm_service_id != handoff_state.service_id
-        || (entry->role_flags & MICROS_BOOTSTRAP_ROLE_VM) == 0
+        || (entry->role_flags & BOOTSTRAP_ROLE_VM) == 0
         || entry->image_id != handoff_state.image_id
         || entry->profile_id != handoff_state.profile_id
         || binding->endpoint != handoff_state.endpoint
@@ -208,13 +208,13 @@ enum vm_handoff_error vm_handoff_runtime_validate(
 
 enum vm_handoff_error vm_handoff_runtime_validate_command(
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
     VM01_WORK_HIT("vm01-command-selected", MICROS_WORK_OWNER_KERNEL_VM,
                         MICROS_WORK_KIND_INDEX_PROBE, 1);
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     struct bootstrap_service_selection selected;
     struct frame_owner root;
 
@@ -225,7 +225,7 @@ enum vm_handoff_error vm_handoff_runtime_validate_command(
             bootstrap, registry, objects, handoff_state.service_id, &selected
         ) != BOOTSTRAP_OK
         || bootstrap->plan.vm_service_id != handoff_state.service_id
-        || selected.manifest->role_flags != MICROS_BOOTSTRAP_ROLE_VM
+        || selected.manifest->role_flags != BOOTSTRAP_ROLE_VM
         || selected.manifest->image_id != handoff_state.image_id
         || selected.manifest->profile_id != handoff_state.profile_id
         || selected.binding->root != handoff_state.root_physical_address
@@ -246,14 +246,14 @@ enum vm_handoff_error vm_handoff_runtime_validate_command(
 
 bool vm_handoff_runtime_role_ready(
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t service_id,
-    struct micros_process_handle process,
+    struct process_handle process,
     endpoint_t endpoint
 )
 {
-    const struct micros_frame_ownership *ownership =
+    const struct frame_ownership *ownership =
         frame_ownership_runtime_ledger();
     struct bootstrap_service_selection selected;
     struct frame_owner root_owner;
@@ -272,7 +272,7 @@ bool vm_handoff_runtime_role_ready(
             bootstrap, registry, objects, service_id, &selected
         ) == BOOTSTRAP_OK
         && bootstrap->plan.vm_service_id == service_id
-        && selected.manifest->role_flags == MICROS_BOOTSTRAP_ROLE_VM
+        && selected.manifest->role_flags == BOOTSTRAP_ROLE_VM
         && selected.manifest->image_id == handoff_state.image_id
         && selected.manifest->profile_id == handoff_state.profile_id
         && selected.binding->root == handoff_state.root_physical_address

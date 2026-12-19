@@ -34,16 +34,16 @@ static const struct bootstrap_manifest_entry tty_test_entry = {
     .service_id = TTY_SERVICE_ID,
     .image_id = 104,
     .process_slot = TTY_PROCESS_SLOT,
-    .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
-    .role_flags = MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER,
-    .device_base = MICROS_TTY_UART_PHYSICAL_BASE,
-    .device_length = MICROS_TTY_UART_MAPPED_LENGTH,
-    .irq_source = MICROS_TTY_UART_IRQ_SOURCE,
+    .profile_id = PRIVILEGE_PROFILE_TTY,
+    .role_flags = BOOTSTRAP_ROLE_CONSOLE_OWNER,
+    .device_base = TTY_UART_PHYSICAL_BASE,
+    .device_length = TTY_UART_MAPPED_LENGTH,
+    .irq_source = TTY_UART_IRQ_SOURCE,
 };
 
 static volatile uint8_t *uart_registers(void)
 {
-    return (volatile uint8_t *)micros_mmio_phys_to_virt(
+    return (volatile uint8_t *)mmio_phys_to_virt(
         platform_uart_physical_base()
     );
 }
@@ -77,7 +77,7 @@ static void uart_console_test_prepare_handoff(
         || tty_handoff_runtime_prepare_mapped(&work->candidate)
             != TTY_HANDOFF_OK
     ) {
-        MICROS_PANIC(hart_id, "uart-console-preflight");
+        KERNEL_PANIC(hart_id, "uart-console-preflight");
     }
     tty_handoff_runtime_commit_mapped_prevalidated(
         &work->candidate
@@ -87,7 +87,7 @@ static void uart_console_test_prepare_handoff(
             != TTY_HANDOFF_OK
         || !uart_console_begin_preflight()
     ) {
-        MICROS_PANIC(hart_id, "uart-console-preflight");
+        KERNEL_PANIC(hart_id, "uart-console-preflight");
     }
     tty_handoff_runtime_commit_release_prevalidated(
         &work->candidate
@@ -105,16 +105,16 @@ static void uart_console_test_quiesce_console(
         work->registers[UART_INTERRUPT_ENABLE_OFFSET]
             != UART_INTERRUPT_ENABLE_TEST_VALUE
     ) {
-        MICROS_PANIC(hart_id, "uart-console-ier-write");
+        KERNEL_PANIC(hart_id, "uart-console-ier-write");
     }
 
     uart_console_begin_quiesce_prevalidated();
     if (work->registers[UART_INTERRUPT_ENABLE_OFFSET] != 0) {
-        MICROS_PANIC(hart_id, "uart-console-ier-disable");
+        KERNEL_PANIC(hart_id, "uart-console-ier-disable");
     }
     uart_console_handoff_commit_prevalidated();
     if (!uart_console_handoff_is_quiesced()) {
-        MICROS_PANIC(hart_id, "uart-console-handoff");
+        KERNEL_PANIC(hart_id, "uart-console-handoff");
     }
 
     work->registers[UART_INTERRUPT_ENABLE_OFFSET] =
@@ -124,7 +124,7 @@ static void uart_console_test_quiesce_console(
         !uart_console_handoff_is_active()
         || uart_console_handoff_is_quiesced()
     ) {
-        MICROS_PANIC(hart_id, "uart-console-owned-programming");
+        KERNEL_PANIC(hart_id, "uart-console-owned-programming");
     }
 }
 
@@ -138,7 +138,7 @@ static void uart_console_test_publish_irq_route(
             != TTY_HANDOFF_OK
         || !plic_prepare_tty_enable(&work->plic_plan)
     ) {
-        MICROS_PANIC(hart_id, "uart-console-route-preflight");
+        KERNEL_PANIC(hart_id, "uart-console-route-preflight");
     }
     work->timer_was_enabled = riscv_timer_interrupt_is_enabled();
     work->irq_was_enabled = riscv_irq_is_enabled();
@@ -158,7 +158,7 @@ static void uart_console_test_publish_irq_route(
         || riscv_timer_interrupt_is_enabled() != work->timer_was_enabled
         || riscv_irq_is_enabled() != work->irq_was_enabled
     ) {
-        MICROS_PANIC(hart_id, "uart-console-route-commit");
+        KERNEL_PANIC(hart_id, "uart-console-route-commit");
     }
 }
 
@@ -172,24 +172,24 @@ static void uart_console_test_claim_and_retain(
     riscv_mmio_fence();
     if (
         tty_handoff_runtime_prepare_claim(
-            MICROS_TTY_UART_IRQ_SOURCE,
+            TTY_UART_IRQ_SOURCE,
             &work->candidate
         ) != TTY_HANDOFF_OK
     ) {
-        MICROS_PANIC(hart_id, "uart-console-claim-preflight");
+        KERNEL_PANIC(hart_id, "uart-console-claim-preflight");
     }
     for (work->attempt = 0; work->attempt < TTY_IRQ_CLAIM_ATTEMPTS; ++work->attempt) {
         if (!plic_claim(&work->source)) {
-            MICROS_PANIC(hart_id, "uart-console-claim");
+            KERNEL_PANIC(hart_id, "uart-console-claim");
         }
         if (work->source != 0) {
             break;
         }
     }
     if (
-        work->source != MICROS_TTY_UART_IRQ_SOURCE
+        work->source != TTY_UART_IRQ_SOURCE
     ) {
-        MICROS_PANIC(hart_id, "uart-console-claim-source");
+        KERNEL_PANIC(hart_id, "uart-console-claim-source");
     }
     tty_handoff_runtime_commit_claim_prevalidated(
         &work->candidate
@@ -200,9 +200,9 @@ static void uart_console_test_claim_and_retain(
         || work->state->handoff.route_phase
             != TTY_ROUTE_IN_SERVICE
         || work->state->handoff.claimed_source
-            != MICROS_TTY_UART_IRQ_SOURCE
+            != TTY_UART_IRQ_SOURCE
     ) {
-        MICROS_PANIC(hart_id, "uart-console-claim-state");
+        KERNEL_PANIC(hart_id, "uart-console-claim-state");
     }
     work->source = UINT32_MAX;
     if (
@@ -211,7 +211,7 @@ static void uart_console_test_claim_and_retain(
         || work->state->handoff.route_phase
             != TTY_ROUTE_IN_SERVICE
     ) {
-        MICROS_PANIC(hart_id, "uart-console-claim-retained");
+        KERNEL_PANIC(hart_id, "uart-console-claim-retained");
     }
     work->registers[UART_INTERRUPT_ENABLE_OFFSET] = 0;
     riscv_mmio_fence();
@@ -224,12 +224,12 @@ static void uart_console_test_complete_and_seize(
 {
     if (
         tty_handoff_runtime_prepare_complete(
-            MICROS_TTY_UART_IRQ_SOURCE,
+            TTY_UART_IRQ_SOURCE,
             &work->candidate
         ) != TTY_HANDOFF_OK
-        || !plic_complete(MICROS_TTY_UART_IRQ_SOURCE)
+        || !plic_complete(TTY_UART_IRQ_SOURCE)
     ) {
-        MICROS_PANIC(hart_id, "uart-console-complete");
+        KERNEL_PANIC(hart_id, "uart-console-complete");
     }
     tty_handoff_runtime_commit_complete_prevalidated(
         &work->candidate
@@ -240,7 +240,7 @@ static void uart_console_test_complete_and_seize(
         || work->state->handoff.route_phase != TTY_ROUTE_IDLE
         || work->state->handoff.claimed_source != 0
     ) {
-        MICROS_PANIC(hart_id, "uart-console-complete-state");
+        KERNEL_PANIC(hart_id, "uart-console-complete-state");
     }
     panic_seize();
     work->state = tty_handoff_runtime_state();
@@ -252,7 +252,7 @@ static void uart_console_test_complete_and_seize(
         || riscv_external_interrupt_is_enabled()
         || !uart_console_panic_is_active()
     ) {
-        MICROS_PANIC(hart_id, "uart-console-panic-seize");
+        KERNEL_PANIC(hart_id, "uart-console-panic-seize");
     }
 }
 
@@ -285,5 +285,5 @@ _Noreturn void uart_console_runtime_run_self_test(
         SBI_RESET_TYPE_SHUTDOWN,
         SBI_RESET_REASON_NONE
     );
-    MICROS_PANIC(hart_id, "uart-console-reset-returned");
+    KERNEL_PANIC(hart_id, "uart-console-reset-returned");
 }

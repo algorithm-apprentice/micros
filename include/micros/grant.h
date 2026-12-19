@@ -28,7 +28,7 @@ enum grant_slot_state {
     GRANT_SLOT_QUARANTINED,
 };
 
-enum micros_grant_error {
+enum grant_error {
     GRANT_OK = 0,
     GRANT_ERROR_ARGUMENT,
     GRANT_ERROR_ALREADY_INITIALIZED,
@@ -54,13 +54,13 @@ struct grant_endpoint_index {
     grant_t head;
 };
 
-struct micros_grant_record {
+struct grant_record {
     enum grant_slot_state state;
     uint32_t generation;
     grant_t free_next;
     struct grant_link grantor_link;
     struct grant_link grantee_link;
-    struct micros_process_handle grantor;
+    struct process_handle grantor;
     endpoint_t grantor_endpoint;
     endpoint_t grantee_endpoint;
     uintptr_t base;
@@ -68,11 +68,11 @@ struct micros_grant_record {
     uint32_t permissions;
 };
 
-struct micros_grant_registry {
+struct grant_registry {
     uint64_t initialization_magic;
     size_t active_count;
     grant_t free_head;
-    struct micros_grant_record grants[GRANT_CAPACITY];
+    struct grant_record grants[GRANT_CAPACITY];
     struct grant_endpoint_index participants[PROCESS_CAPACITY];
 };
 
@@ -97,38 +97,38 @@ _Static_assert(
         | (uint32_t)(GRANT_CAPACITY - 1)) == GRANT_NONE,
     "grant generation ceiling aligns with MICROS_GRANT_NONE"
 );
-_Static_assert(sizeof(struct micros_grant_record) <= 72, "grant record index storage is bounded");
+_Static_assert(sizeof(struct grant_record) <= 72, "grant record index storage is bounded");
 _Static_assert(sizeof(struct grant_endpoint_index) <= 8, "grant endpoint roots are bounded");
-_Static_assert(sizeof(struct micros_grant_registry) <= 19008, "grant registry index storage is bounded");
+_Static_assert(sizeof(struct grant_registry) <= 19008, "grant registry index storage is bounded");
 _Static_assert(sizeof(struct grant_cancel_plan) <= 1088, "grant cancellation storage is bounded");
 
-enum micros_grant_error grant_pack(
+enum grant_error grant_pack(
     size_t slot,
     uint32_t generation,
     grant_t *grant
 );
 
-enum micros_grant_error grant_unpack(
+enum grant_error grant_unpack(
     grant_t grant,
     size_t *slot,
     uint32_t *generation
 );
 
-enum micros_grant_error grant_registry_initialize(
-    struct micros_grant_registry *registry
+enum grant_error grant_registry_initialize(
+    struct grant_registry *registry
 );
 
-enum micros_grant_error grant_registry_validate(
-    const struct micros_grant_registry *registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects
+enum grant_error grant_registry_validate(
+    const struct grant_registry *registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects
 );
 
-enum micros_grant_error micros_grant_create(
-    struct micros_grant_registry *registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantor,
+enum grant_error grant_create(
+    struct grant_registry *registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantor,
     endpoint_t grantee,
     uintptr_t base,
     size_t length,
@@ -136,33 +136,33 @@ enum micros_grant_error micros_grant_create(
     grant_t *grant
 );
 
-enum micros_grant_error grant_inspect(
-    const struct micros_grant_registry *registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantor,
+enum grant_error grant_inspect(
+    const struct grant_registry *registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantor,
     grant_t grant,
-    struct micros_grant_record *record
+    struct grant_record *record
 );
 
-enum micros_grant_error micros_grant_revoke(
-    struct micros_grant_registry *registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle grantor,
+enum grant_error grant_revoke(
+    struct grant_registry *registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle grantor,
     grant_t grant
 );
 
-enum micros_grant_error grant_prepare_endpoint_cancel(
-    const struct micros_grant_registry *registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
+enum grant_error grant_prepare_endpoint_cancel(
+    const struct grant_registry *registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint,
     struct grant_cancel_plan *plan
 );
 
-enum micros_grant_error grant_commit_endpoint_cancel(
-    struct micros_grant_registry *registry,
+enum grant_error grant_commit_endpoint_cancel(
+    struct grant_registry *registry,
     struct grant_cancel_plan *plan
 );
 

@@ -10,8 +10,8 @@
 #include "micros/user_execution.h"
 
 static void trap_capture_user_context(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     if (
@@ -40,8 +40,8 @@ static void trap_capture_user_context(
 }
 
 static bool trap_route_user_faults(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool user_timer,
     bool user_external,
     uint64_t cause_code
@@ -75,8 +75,8 @@ static bool trap_route_user_faults(
 }
 
 static bool trap_route_user_ecalls(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool user_timer,
     uint64_t cause_code
 )
@@ -108,8 +108,8 @@ static bool trap_route_user_ecalls(
 }
 
 static bool trap_route_user_fixture_return(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool user_timer
 )
 {
@@ -139,8 +139,8 @@ static bool trap_route_user_fixture_return(
 }
 
 void trap_handle_user_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum trap_interrupt_route interrupt_route,
     uint64_t cause_code
 )
@@ -154,7 +154,7 @@ void trap_handle_user_trap(
 
     trap_capture_user_context(hart, frame);
     if (user_software) {
-        struct micros_hart_handle hh =
+        struct hart_handle hh =
             kernel_object_runtime_hart_handle(hart);
 
         riscv_software_interrupt_clear();

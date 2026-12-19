@@ -78,7 +78,7 @@ static void initialize_boot_header(
 {
     info->header.version = VM_BOOT_INFO_VERSION;
     info->header.header_size = VM_BOOT_HEADER_SIZE;
-    info->header.total_size = MICROS_VM_BOOT_INFO_SIZE;
+    info->header.total_size = VM_BOOT_INFO_SIZE;
     info->header.physical_range_size =
         VM_PHYSICAL_RANGE_SIZE;
     info->header.managed_range_size =
@@ -157,7 +157,7 @@ static void initialize_boot_mappings(struct micros_vm_boot_info *info)
         .permissions =
             VM_PERMISSION_READ | VM_PERMISSION_EXECUTE,
         .role = VM_MAPPING_SELF_WIRED,
-        .virtual_address = MICROS_USER_VIRTUAL_BASE,
+        .virtual_address = USER_VIRTUAL_BASE,
         .physical_address = vm_core_test_frame_address(1),
     };
     info->mappings[1] = (struct vm_mapping){
@@ -166,7 +166,7 @@ static void initialize_boot_mappings(struct micros_vm_boot_info *info)
         .permissions =
             VM_PERMISSION_READ | VM_PERMISSION_WRITE,
         .role = VM_MAPPING_SELF_WIRED,
-        .virtual_address = MICROS_USER_VIRTUAL_BASE + FRAME_SIZE,
+        .virtual_address = USER_VIRTUAL_BASE + FRAME_SIZE,
         .physical_address = vm_core_test_frame_address(2),
     };
     info->mappings[2] = (struct vm_mapping){
@@ -175,7 +175,7 @@ static void initialize_boot_mappings(struct micros_vm_boot_info *info)
         .permissions =
             VM_PERMISSION_READ | VM_PERMISSION_EXECUTE,
         .role = VM_MAPPING_SERVICE_WIRED,
-        .virtual_address = MICROS_USER_VIRTUAL_BASE,
+        .virtual_address = USER_VIRTUAL_BASE,
         .physical_address = vm_core_test_frame_address(4),
     };
 }
@@ -469,7 +469,7 @@ bool vm_core_test_run_to_frozen(
         !vm_core_test_prepare_minimal_load(context)
         || vm_load_bind(
             &context->state,
-            (struct micros_process_handle){2, 7},
+            (struct process_handle){2, 7},
             UINT64_C(0x2202)
         ) != VM_CORE_OK
     ) {
@@ -477,7 +477,7 @@ bool vm_core_test_run_to_frozen(
     }
     for (
         page_index = 0;
-        page_index < MICROS_APPLICATION_RESIDENT_PAGE_MAX;
+        page_index < APPLICATION_RESIDENT_PAGE_MAX;
         ++page_index
     ) {
         if (

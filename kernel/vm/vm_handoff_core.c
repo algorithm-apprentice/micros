@@ -67,7 +67,7 @@ bool vm_handoff_pointer_is_aligned(const void *pointer, size_t alignment)
     return (uintptr_t)pointer % alignment == 0;
 }
 
-bool vm_handoff_process_is_valid(struct micros_process_handle process)
+bool vm_handoff_process_is_valid(struct process_handle process)
 {
     return (
         process.slot < PROCESS_CAPACITY
@@ -76,7 +76,7 @@ bool vm_handoff_process_is_valid(struct micros_process_handle process)
     );
 }
 
-bool vm_handoff_thread_is_valid(struct micros_thread_handle thread)
+bool vm_handoff_thread_is_valid(struct thread_handle thread)
 {
     return (
         thread.slot < THREAD_CAPACITY
@@ -85,8 +85,8 @@ bool vm_handoff_thread_is_valid(struct micros_thread_handle thread)
 }
 
 bool vm_handoff_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return (
@@ -103,7 +103,7 @@ bool vm_handoff_address_is_page_aligned(uint64_t address)
 bool vm_handoff_user_page_is_valid(uint64_t virtual_address)
 {
     return (
-        virtual_address >= MICROS_USER_VIRTUAL_BASE
+        virtual_address >= USER_VIRTUAL_BASE
         && virtual_address < USER_VIRTUAL_END
         && virtual_address % FRAME_SIZE == 0
     );
@@ -160,7 +160,7 @@ uint64_t vm_handoff_next_nonzero_token(uint64_t previous)
 
 bool vm_handoff_endpoint_matches_process(
     uint32_t endpoint,
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     return (
@@ -231,7 +231,7 @@ static bool record_entries_have_loading_layout(
     int group = 0;
     size_t index;
 
-    if (record->entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
+    if (record->entry_count > APPLICATION_RESIDENT_PAGE_MAX) {
         return false;
     }
     for (index = 0; index < record->entry_count; ++index) {
@@ -281,7 +281,7 @@ static bool record_entries_have_loading_layout(
     }
     for (
         index = record->entry_count;
-        index < MICROS_APPLICATION_RESIDENT_PAGE_MAX;
+        index < APPLICATION_RESIDENT_PAGE_MAX;
         ++index
     ) {
         if (
@@ -304,7 +304,7 @@ static bool loading_record_has_valid_selected_prefix(
     size_t index;
     int group;
 
-    if (record->entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
+    if (record->entry_count > APPLICATION_RESIDENT_PAGE_MAX) {
         return false;
     }
     if (record->entry_count == 0) {
@@ -335,7 +335,7 @@ bool vm_handoff_loading_record_can_append(
     if (
         !loading_record_has_valid_selected_prefix(record)
         || !vm_handoff_mapping_entry_is_valid(entry)
-        || record->entry_count >= MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        || record->entry_count >= APPLICATION_RESIDENT_PAGE_MAX
     ) {
         return false;
     }
@@ -389,7 +389,7 @@ static bool record_entries_have_frozen_layout(
 
     if (
         record->entry_count < MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
-        || record->entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        || record->entry_count > APPLICATION_RESIDENT_PAGE_MAX
         || !record_entries_have_loading_layout(record)
     ) {
         return false;
@@ -485,7 +485,7 @@ bool vm_handoff_record_contains_physical_address(
 
 enum vm_handoff_error vm_handoff_frame_membership_prevalidated(
     const struct vm_handoff_state *state,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t physical_address,
     bool *present
 )
@@ -566,7 +566,7 @@ static bool record_frames_are_unique(
 {
     struct vm_key_view keys;
 
-    if (record->entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+    if (record->entry_count > APPLICATION_RESIDENT_PAGE_MAX
         || table_count > VM_LOAD_PAGE_TABLE_FRAME_COUNT
         || !vm_keys_begin64(&keys)) {
         return false;
@@ -654,7 +654,7 @@ bool vm_handoff_record_header_is_valid(
         );
     }
     if (
-        record->entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        record->entry_count > APPLICATION_RESIDENT_PAGE_MAX
         || !vm_handoff_process_is_valid(record->process)
         || record->process.slot != slot
         || vm_handoff_process_handles_equal(record->process, state->process)
@@ -662,7 +662,7 @@ bool vm_handoff_record_header_is_valid(
         || vm_load_token_slot(record->load_token) != slot
         || record->load_token > state->last_load_token
         || (record->file_page != 0 && (record->phase != VM_KERNEL_MAPPING_ACTIVE
-            || record->entry_count >= MICROS_APPLICATION_RESIDENT_PAGE_MAX
+            || record->entry_count >= APPLICATION_RESIDENT_PAGE_MAX
             || !vm_handoff_address_is_page_aligned(record->file_page)))
         || record->dynamic_reserved != 0
         || ((record->dynamic_page_count != 0
@@ -772,14 +772,14 @@ bool vm_handoff_identity_is_valid(
             )
             && state->image_id != 0
             && state->profile_id != 0
-            && state->profile_id < MICROS_PRIVILEGE_PROFILE_CAPACITY
+            && state->profile_id < PRIVILEGE_PROFILE_CAPACITY
             && vm_handoff_thread_is_valid(state->thread)
             && state->root_physical_address != 0
             && state->root_physical_address % FRAME_SIZE == 0
             && state->boot_info_address != 0
             && state->boot_info_address
                 % VM_BOOT_INFO_ALIGNMENT == 0
-            && state->boot_info_size == MICROS_VM_BOOT_INFO_SIZE
+            && state->boot_info_size == VM_BOOT_INFO_SIZE
             && state->reserved == 0
             && vm_handoff_summary_is_valid(&state->summary)
             && state->last_mapping_generation
@@ -1110,7 +1110,7 @@ static bool scratch_binding_record_is_valid(const struct vm_handoff_state *state
         && vm_handoff_bytes_are_zero(record->table_frames, sizeof(record->table_frames))
         && record->entry == 0
         && record->stack_pointer == 0
-        && record->entry_count < MICROS_APPLICATION_RESIDENT_PAGE_MAX;
+        && record->entry_count < APPLICATION_RESIDENT_PAGE_MAX;
 }
 
 static bool scratch_binding_load_is_valid(const struct vm_handoff_state *state)
@@ -1214,7 +1214,7 @@ uint64_t vm_load_page_plan_digest(
         || image_page_count < MICROS_APPLICATION_IMAGE_PAGE_MIN
         || image_page_count > MICROS_APPLICATION_IMAGE_PAGE_MAX
         || data_page_count != image_page_count + 1
-        || data_page_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        || data_page_count > APPLICATION_RESIDENT_PAGE_MAX
     ) {
         return 0;
     }

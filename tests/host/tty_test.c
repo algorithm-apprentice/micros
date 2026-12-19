@@ -118,10 +118,10 @@ static bool test_protocol_contract(void)
         && TTY_WRITE_CAPACITY == 4096
         && MICROS_TTY_UART_VIRTUAL_BASE
             == UINT64_C(0x000000007fffe000)
-        && MICROS_TTY_UART_PHYSICAL_BASE
+        && TTY_UART_PHYSICAL_BASE
             == UINT64_C(0x0000000010000000)
-        && MICROS_TTY_UART_MAPPED_LENGTH == UINT64_C(0x1000)
-        && MICROS_TTY_UART_IRQ_SOURCE == 10
+        && TTY_UART_MAPPED_LENGTH == UINT64_C(0x1000)
+        && TTY_UART_IRQ_SOURCE == 10
     );
     EXPECT_TRUE(
         tty_decode_request(&message, &request)

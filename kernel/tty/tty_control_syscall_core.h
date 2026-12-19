@@ -16,8 +16,8 @@ enum tty_control_authority_result
 tty_control_syscall_authority_resolve(
     const struct tty_handoff_runtime_state *state,
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct syscall_context *context
 );
 

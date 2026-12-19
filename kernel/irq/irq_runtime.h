@@ -6,8 +6,8 @@
 
 #include "kernel/irq/irq_core.h"
 
-struct micros_hart;
-struct micros_trap_frame;
+struct hart;
+struct trap_frame;
 
 void irq_runtime_initialize(void);
 
@@ -20,8 +20,8 @@ bool irq_runtime_handles_source(uint32_t source);
 bool irq_runtime_has_enabled_sources(void);
 
 void irq_runtime_dispatch_external(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
 bool irq_runtime_detach_endpoint(endpoint_t endpoint);

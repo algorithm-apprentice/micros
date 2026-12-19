@@ -492,7 +492,7 @@ enum pm_model_error pm_system_snapshot_build_for_caller(
 
         if (
             krec->privilege_profile == 0
-            || krec->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
+            || krec->privilege_profile == PRIVILEGE_PROFILE_APPLICATION
         ) {
             continue;
         }
@@ -586,7 +586,7 @@ enum pm_model_error pm_system_snapshot_build_for_caller(
             rec->endpoint,
             prio,
             tcount,
-            MICROS_PRIVILEGE_PROFILE_APPLICATION,
+            PRIVILEGE_PROFILE_APPLICATION,
             cpu_ms,
             rss_kib,
             rec->command.bytes,

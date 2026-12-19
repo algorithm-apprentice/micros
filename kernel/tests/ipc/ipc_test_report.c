@@ -82,7 +82,7 @@ bool ipc_test_validate_final_baseline(
         return false;
     }
     if (
-        micros_scheduler_core_validate(state->objects)
+        scheduler_core_validate(state->objects)
             != KERNEL_OBJECT_OK
     ) {
         state->failure_stage = UINT64_C(0x1106);

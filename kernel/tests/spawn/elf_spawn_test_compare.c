@@ -34,11 +34,11 @@ bool elf_spawn_resource_bytes_equal(
 
 static bool profile_is_reincarnatable(uint32_t profile)
 {
-    return profile == MICROS_PRIVILEGE_PROFILE_BLK
-        || profile == MICROS_PRIVILEGE_PROFILE_TTY
-        || profile == MICROS_PRIVILEGE_PROFILE_MFS
-        || profile == MICROS_PRIVILEGE_PROFILE_NET
-        || profile == MICROS_PRIVILEGE_PROFILE_SCHED;
+    return profile == PRIVILEGE_PROFILE_BLK
+        || profile == PRIVILEGE_PROFILE_TTY
+        || profile == PRIVILEGE_PROFILE_MFS
+        || profile == PRIVILEGE_PROFILE_NET
+        || profile == PRIVILEGE_PROFILE_SCHED;
 }
 
 static bool same_or_rotated_endpoint(
@@ -60,7 +60,7 @@ static bool same_or_rotated_endpoint(
 }
 
 static bool same_process(
-    const struct micros_process *a, const struct micros_process *b
+    const struct process *a, const struct process *b
 )
 {
     bool allow_rotation = a->slot_state == KERNEL_OBJECT_SLOT_LIVE
@@ -87,10 +87,10 @@ static bool same_process(
 #define SAME_HANDLE(a, b) ((a).slot == (b).slot && (a).generation == (b).generation)
 
 static bool same_thread(
-    const struct micros_kernel_objects *obj_a,
-    const struct micros_kernel_objects *obj_b,
-    const struct micros_thread *a,
-    const struct micros_thread *b,
+    const struct kernel_objects *obj_a,
+    const struct kernel_objects *obj_b,
+    const struct thread *a,
+    const struct thread *b,
     bool multi_hart
 )
 {
@@ -147,8 +147,8 @@ static bool same_thread(
 }
 
 static bool same_hart(
-    const struct micros_hart *a,
-    const struct micros_hart *b,
+    const struct hart *a,
+    const struct hart *b,
     bool multi_hart
 )
 {
@@ -195,8 +195,8 @@ static bool same_hart(
 }
 
 static bool same_endpoints(
-    const struct micros_kernel_objects *obj_a,
-    const struct micros_kernel_objects *obj_b,
+    const struct kernel_objects *obj_a,
+    const struct kernel_objects *obj_b,
     const struct endpoint_record *a,
     const struct endpoint_record *b
 )
@@ -251,7 +251,7 @@ static bool same_endpoints(
 }
 
 static bool same_objects(
-    const struct micros_kernel_objects *a, const struct micros_kernel_objects *b
+    const struct kernel_objects *a, const struct kernel_objects *b
 )
 {
     size_t index;
@@ -260,8 +260,8 @@ static bool same_objects(
     uint32_t ready_b = 0;
     size_t active_a = 0;
     size_t active_b = 0;
-    struct micros_thread_handle running_a = {0, 0};
-    struct micros_thread_handle running_b = {0, 0};
+    struct thread_handle running_a = {0, 0};
+    struct thread_handle running_b = {0, 0};
 
     if (
         a->initialization_magic != b->initialization_magic
@@ -312,7 +312,7 @@ static bool same_objects(
     return true;
 }
 
-static bool idle_grant_index_is_valid(const struct micros_grant_registry *registry)
+static bool idle_grant_index_is_valid(const struct grant_registry *registry)
 {
     uint64_t free_slots[GRANT_MASK_WORDS] = {0};
     uint64_t seen[GRANT_MASK_WORDS] = {0};
@@ -323,7 +323,7 @@ static bool idle_grant_index_is_valid(const struct micros_grant_registry *regist
         return false;
     }
     for (size_t slot = 0; slot < GRANT_CAPACITY; ++slot) {
-        const struct micros_grant_record *record = &registry->grants[slot];
+        const struct grant_record *record = &registry->grants[slot];
         const unsigned char *bytes = (const unsigned char *)record;
 
         if (record->generation == 0 || record->generation > GRANT_GENERATION_MAX
@@ -331,7 +331,7 @@ static bool idle_grant_index_is_valid(const struct micros_grant_registry *regist
             || record->grantee_link.previous != GRANT_NONE || record->grantee_link.next != GRANT_NONE) {
             return false;
         }
-        for (size_t byte = offsetof(struct micros_grant_record, grantor); byte < sizeof(*record); ++byte) {
+        for (size_t byte = offsetof(struct grant_record, grantor); byte < sizeof(*record); ++byte) {
             if (bytes[byte] != 0) {
                 return false;
             }
@@ -356,7 +356,7 @@ static bool idle_grant_index_is_valid(const struct micros_grant_registry *regist
     while (cursor != GRANT_NONE) {
         size_t slot = cursor & slot_mask;
         uint32_t generation = cursor >> GRANT_SLOT_BITS;
-        const struct micros_grant_record *record;
+        const struct grant_record *record;
         uint64_t bit;
 
         if (slot >= GRANT_CAPACITY || generation == 0) {
@@ -374,7 +374,7 @@ static bool idle_grant_index_is_valid(const struct micros_grant_registry *regist
 }
 
 static bool same_grants(
-    const struct micros_grant_registry *a, const struct micros_grant_registry *b
+    const struct grant_registry *a, const struct grant_registry *b
 )
 {
     size_t index;
@@ -386,8 +386,8 @@ static bool same_grants(
         return false;
     }
     for (index = 0; index < GRANT_CAPACITY; ++index) {
-        const struct micros_grant_record *baseline = &a->grants[index];
-        const struct micros_grant_record *current = &b->grants[index];
+        const struct grant_record *baseline = &a->grants[index];
+        const struct grant_record *current = &b->grants[index];
 
         if (
             baseline->state != current->state
@@ -402,10 +402,10 @@ static bool same_grants(
 }
 
 static bool same_frame_owners(
-    const struct micros_kernel_objects *obj_a,
-    const struct micros_kernel_objects *obj_b,
-    const struct micros_frame_ownership *a,
-    const struct micros_frame_ownership *b
+    const struct kernel_objects *obj_a,
+    const struct kernel_objects *obj_b,
+    const struct frame_ownership *a,
+    const struct frame_ownership *b
 )
 {
     size_t count = a->managed_frame_count;
@@ -413,7 +413,7 @@ static bool same_frame_owners(
     if (
         count > FRAME_ALLOCATOR_MAX_MANAGED_FRAMES
         || !elf_spawn_resource_bytes_equal(
-            a, b, offsetof(struct micros_frame_ownership, owners)
+            a, b, offsetof(struct frame_ownership, owners)
         )
         || !elf_spawn_resource_bytes_equal(
             a->handoff_targets, b->handoff_targets, count

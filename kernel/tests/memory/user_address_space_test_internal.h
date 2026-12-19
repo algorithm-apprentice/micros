@@ -26,15 +26,15 @@ static inline size_t user_address_space_test_root_index(uint64_t virtual_address
 }
 
 #define USER_ADDRESS_SPACE_TEST_USER_VIRTUAL_ADDRESS \
-    MICROS_USER_VIRTUAL_BASE
+    USER_VIRTUAL_BASE
 #define USER_ADDRESS_SPACE_TEST_REUSE_VIRTUAL_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + SV39_PAGE_SIZE)
+    (USER_VIRTUAL_BASE + SV39_PAGE_SIZE)
 #define USER_ADDRESS_SPACE_TEST_ALIAS_VIRTUAL_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + (2 * SV39_PAGE_SIZE))
+    (USER_VIRTUAL_BASE + (2 * SV39_PAGE_SIZE))
 #define USER_ADDRESS_SPACE_TEST_GUARD_VIRTUAL_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + (3 * SV39_PAGE_SIZE))
+    (USER_VIRTUAL_BASE + (3 * SV39_PAGE_SIZE))
 #define USER_ADDRESS_SPACE_TEST_ACTIVE_VIRTUAL_ADDRESS \
-    (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00400000))
+    (USER_VIRTUAL_BASE + UINT64_C(0x00400000))
 
 struct user_address_space_test_page_table {
     uint64_t entries[SV39_TABLE_ENTRY_COUNT];
@@ -47,9 +47,9 @@ enum user_address_space_test_sum_fault_state {
 };
 
 struct user_address_space_test_context {
-    struct micros_frame_ownership ownership_snapshot;
-    struct micros_frame_allocator allocator_snapshot;
-    struct micros_kernel_objects objects_snapshot;
+    struct frame_ownership ownership_snapshot;
+    struct frame_allocator allocator_snapshot;
+    struct kernel_objects objects_snapshot;
     struct user_address_space_test_page_table tree_snapshots
         [USER_ADDRESS_SPACE_TEST_TREE_FRAME_CAPACITY];
     uint64_t tree_snapshot_addresses
@@ -65,12 +65,12 @@ struct user_address_space_test_context {
         sum_fault_state;
     volatile uint64_t sum_fault_virtual_address;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_frame_ownership *ledger;
-    struct micros_kernel_objects *objects;
-    struct micros_process_handle process_one;
-    struct micros_process_handle process_two;
-    struct micros_process_handle replacement_process;
-    struct micros_thread_handle thread;
+    const struct frame_ownership *ledger;
+    struct kernel_objects *objects;
+    struct process_handle process_one;
+    struct process_handle process_two;
+    struct process_handle replacement_process;
+    struct thread_handle thread;
     uint64_t baseline_free;
     uint64_t baseline_owned;
     uint64_t process_one_root;
@@ -116,27 +116,27 @@ user_address_space_test_table_at(uint64_t physical_address);
 uint64_t user_address_space_test_read_satp(void);
 
 bool user_address_space_test_resolve_process_root(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    const struct kernel_objects *objects,
+    struct process_handle process,
     uint64_t *root
 );
 
 bool user_address_space_test_resolve_leaf_entry(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    const struct kernel_objects *objects,
+    struct process_handle process,
     uint64_t virtual_address,
     uint64_t **leaf_entry
 );
 
 bool user_address_space_test_root_matches_kernel(
     const struct user_address_space_test_context *context,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t *process_root
 );
 
 bool user_address_space_test_snapshot_runtime(
     struct user_address_space_test_context *context,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address
 );
 
@@ -158,10 +158,10 @@ void user_address_space_test_fill_page(
 );
 
 bool user_address_space_test_frame_has_exact_owner(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t physical_address,
     enum frame_owner_kind kind,
-    struct micros_process_handle process
+    struct process_handle process
 );
 
 bool user_address_space_test_create_roots(

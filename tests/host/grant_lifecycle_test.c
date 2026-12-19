@@ -71,9 +71,9 @@ bool grant_test_token_boundaries(void)
 }
 
 struct grant_test_create_case {
-    struct micros_grant_record observed;
-    struct micros_grant_record sentinel;
-    struct micros_grant_registry snapshot;
+    struct grant_record observed;
+    struct grant_record sentinel;
+    struct grant_registry snapshot;
     grant_t first;
     grant_t second;
 };
@@ -87,13 +87,13 @@ static bool grant_test_create_shape_and_setup(
     work->snapshot = fixture->grant_registry;
     EXPECT_GRANT_ERROR(
         GRANT_ERROR_ARGUMENT,
-        micros_grant_create(
+        grant_create(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->processes[0],
             fixture->endpoints[1],
-            MICROS_USER_VIRTUAL_BASE + UINT64_C(0x1000),
+            USER_VIRTUAL_BASE + UINT64_C(0x1000),
             128,
             GRANT_PERMISSION_READ,
             NULL
@@ -110,13 +110,13 @@ static bool grant_test_create_record(
 {
     EXPECT_GRANT_ERROR(
         GRANT_OK,
-        micros_grant_create(
+        grant_create(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->processes[0],
             fixture->endpoints[1],
-            MICROS_USER_VIRTUAL_BASE + UINT64_C(0x1000),
+            USER_VIRTUAL_BASE + UINT64_C(0x1000),
             128,
             GRANT_PERMISSION_READ,
             &work->first
@@ -142,7 +142,7 @@ static bool grant_test_create_record(
         && work->observed.grantor_endpoint == fixture->endpoints[0]
         && work->observed.grantee_endpoint == fixture->endpoints[1]
         && work->observed.base
-            == MICROS_USER_VIRTUAL_BASE + UINT64_C(0x1000)
+            == USER_VIRTUAL_BASE + UINT64_C(0x1000)
         && work->observed.length == 128
         && work->observed.permissions == GRANT_PERMISSION_READ
     );
@@ -172,7 +172,7 @@ static bool grant_test_create_foreign_denials(
     work->snapshot = fixture->grant_registry;
     EXPECT_GRANT_ERROR(
         GRANT_ERROR_UNAUTHORIZED,
-        micros_grant_revoke(
+        grant_revoke(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
@@ -191,7 +191,7 @@ static bool grant_test_create_revoke_and_reuse(
 {
     EXPECT_GRANT_ERROR(
         GRANT_OK,
-        micros_grant_revoke(
+        grant_revoke(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
@@ -218,13 +218,13 @@ static bool grant_test_create_revoke_and_reuse(
     );
     EXPECT_GRANT_ERROR(
         GRANT_OK,
-        micros_grant_create(
+        grant_create(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->processes[0],
             fixture->endpoints[1],
-            MICROS_USER_VIRTUAL_BASE + UINT64_C(0x2000),
+            USER_VIRTUAL_BASE + UINT64_C(0x2000),
             64,
             GRANT_PERMISSION_WRITE,
             &work->second
@@ -241,34 +241,34 @@ static bool grant_test_lifo_reuse(struct grant_test_fixture *fixture)
 
     EXPECT_TRUE(grant_test_setup_fixture(fixture));
     for (size_t slot = 0; slot < 3; ++slot) {
-        EXPECT_GRANT_ERROR(GRANT_OK, micros_grant_create(
+        EXPECT_GRANT_ERROR(GRANT_OK, grant_create(
             &fixture->grant_registry, &fixture->endpoint_registry, &fixture->objects,
             fixture->processes[0], fixture->endpoints[1],
-            MICROS_USER_VIRTUAL_BASE + slot * 64, 64, GRANT_PERMISSION_READ, &grants[slot]
+            USER_VIRTUAL_BASE + slot * 64, 64, GRANT_PERMISSION_READ, &grants[slot]
         ));
         EXPECT_TRUE(grants[slot] == grant_token(1, slot));
     }
-    EXPECT_GRANT_ERROR(GRANT_OK, micros_grant_revoke(
+    EXPECT_GRANT_ERROR(GRANT_OK, grant_revoke(
         &fixture->grant_registry, &fixture->endpoint_registry, &fixture->objects,
         fixture->processes[0], grants[0]
     ));
-    EXPECT_GRANT_ERROR(GRANT_OK, micros_grant_revoke(
+    EXPECT_GRANT_ERROR(GRANT_OK, grant_revoke(
         &fixture->grant_registry, &fixture->endpoint_registry, &fixture->objects,
         fixture->processes[0], grants[2]
     ));
-    EXPECT_GRANT_ERROR(GRANT_OK, micros_grant_create(
+    EXPECT_GRANT_ERROR(GRANT_OK, grant_create(
         &fixture->grant_registry, &fixture->endpoint_registry, &fixture->objects,
         fixture->processes[0], fixture->endpoints[1],
-        MICROS_USER_VIRTUAL_BASE, 64, GRANT_PERMISSION_READ, &created
+        USER_VIRTUAL_BASE, 64, GRANT_PERMISSION_READ, &created
     ));
     if (created != grant_token(2, 2)) {
         fprintf(stderr, "GRANT02_LIFO expected=%u actual=%u\n", grant_token(2, 2), created);
         return false;
     }
-    EXPECT_GRANT_ERROR(GRANT_OK, micros_grant_create(
+    EXPECT_GRANT_ERROR(GRANT_OK, grant_create(
         &fixture->grant_registry, &fixture->endpoint_registry, &fixture->objects,
         fixture->processes[0], fixture->endpoints[1],
-        MICROS_USER_VIRTUAL_BASE, 64, GRANT_PERMISSION_READ, &created
+        USER_VIRTUAL_BASE, 64, GRANT_PERMISSION_READ, &created
     ));
     EXPECT_TRUE(created == grant_token(2, 0));
     return true;
@@ -309,7 +309,7 @@ bool grant_test_create_failures_and_capacity(void)
         GRANT_ERROR_ARGUMENT,
         fixture->processes[0],
         ENDPOINT_ANY,
-        MICROS_USER_VIRTUAL_BASE,
+        USER_VIRTUAL_BASE,
         1,
         GRANT_PERMISSION_READ
     ));
@@ -318,7 +318,7 @@ bool grant_test_create_failures_and_capacity(void)
         GRANT_ERROR_UNAUTHORIZED,
         fixture->processes[0],
         fixture->endpoints[0],
-        MICROS_USER_VIRTUAL_BASE,
+        USER_VIRTUAL_BASE,
         1,
         GRANT_PERMISSION_READ
     ));
@@ -327,7 +327,7 @@ bool grant_test_create_failures_and_capacity(void)
         GRANT_ERROR_ARGUMENT,
         fixture->processes[0],
         fixture->endpoints[1],
-        MICROS_USER_VIRTUAL_BASE,
+        USER_VIRTUAL_BASE,
         1,
         0
     ));
@@ -345,7 +345,7 @@ bool grant_test_create_failures_and_capacity(void)
         GRANT_ERROR_DEAD_ENDPOINT,
         fixture->processes[0],
         stale,
-        MICROS_USER_VIRTUAL_BASE,
+        USER_VIRTUAL_BASE,
         1,
         GRANT_PERMISSION_READ
     ));
@@ -355,13 +355,13 @@ bool grant_test_create_failures_and_capacity(void)
 
         EXPECT_GRANT_ERROR(
             GRANT_OK,
-            micros_grant_create(
+            grant_create(
                 &fixture->grant_registry,
                 &fixture->endpoint_registry,
                 &fixture->objects,
                 fixture->processes[0],
                 fixture->endpoints[1],
-                MICROS_USER_VIRTUAL_BASE
+                USER_VIRTUAL_BASE
                     + index * UINT64_C(0x100),
                 16,
                 GRANT_PERMISSION_READ,
@@ -374,7 +374,7 @@ bool grant_test_create_failures_and_capacity(void)
         GRANT_ERROR_CAPACITY,
         fixture->processes[0],
         fixture->endpoints[1],
-        MICROS_USER_VIRTUAL_BASE + UINT64_C(0x10000),
+        USER_VIRTUAL_BASE + UINT64_C(0x10000),
         16,
         GRANT_PERMISSION_READ
     ));
@@ -410,13 +410,13 @@ bool grant_test_terminal_generation_quarantines(void)
     );
     EXPECT_GRANT_ERROR(
         GRANT_OK,
-        micros_grant_create(
+        grant_create(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->processes[0],
             fixture->endpoints[1],
-            MICROS_USER_VIRTUAL_BASE,
+            USER_VIRTUAL_BASE,
             1,
             GRANT_PERMISSION_READ,
             &grant
@@ -424,7 +424,7 @@ bool grant_test_terminal_generation_quarantines(void)
     );
     EXPECT_GRANT_ERROR(
         GRANT_OK,
-        micros_grant_revoke(
+        grant_revoke(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
@@ -441,7 +441,7 @@ bool grant_test_terminal_generation_quarantines(void)
     );
     EXPECT_GRANT_ERROR(
         GRANT_ERROR_STALE_GRANT,
-        micros_grant_revoke(
+        grant_revoke(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
@@ -455,10 +455,10 @@ bool grant_test_terminal_generation_quarantines(void)
 struct grant_test_cancel_case {
     struct grant_cancel_plan plan;
     struct grant_cancel_plan corrupted;
-    struct micros_grant_registry snapshot;
-    struct micros_grant_registry foreign_registry;
-    struct micros_grant_record observed;
-    struct micros_process_handle old_process;
+    struct grant_registry snapshot;
+    struct grant_registry foreign_registry;
+    struct grant_record observed;
+    struct process_handle old_process;
     grant_t from_closing;
     grant_t to_closing;
     grant_t unrelated;
@@ -472,13 +472,13 @@ static bool grant_test_cancel_create_participants(
     EXPECT_TRUE(grant_test_setup_fixture(fixture));
     EXPECT_GRANT_ERROR(
         GRANT_OK,
-        micros_grant_create(
+        grant_create(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->processes[0],
             fixture->endpoints[1],
-            MICROS_USER_VIRTUAL_BASE,
+            USER_VIRTUAL_BASE,
             64,
             GRANT_PERMISSION_READ,
             &work->from_closing
@@ -486,13 +486,13 @@ static bool grant_test_cancel_create_participants(
     );
     EXPECT_GRANT_ERROR(
         GRANT_OK,
-        micros_grant_create(
+        grant_create(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->processes[1],
             fixture->endpoints[0],
-            MICROS_USER_VIRTUAL_BASE + UINT64_C(0x1000),
+            USER_VIRTUAL_BASE + UINT64_C(0x1000),
             64,
             GRANT_PERMISSION_WRITE,
             &work->to_closing
@@ -500,13 +500,13 @@ static bool grant_test_cancel_create_participants(
     );
     EXPECT_GRANT_ERROR(
         GRANT_OK,
-        micros_grant_create(
+        grant_create(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->processes[1],
             fixture->endpoints[2],
-            MICROS_USER_VIRTUAL_BASE + UINT64_C(0x2000),
+            USER_VIRTUAL_BASE + UINT64_C(0x2000),
             64,
             GRANT_PERMISSION_READ,
             &work->unrelated
@@ -684,20 +684,20 @@ bool grant_test_failed_ipc_close_preserves_cancel_plan(void)
 
     struct grant_cancel_plan plan;
     struct grant_cancel_plan plan_snapshot;
-    struct micros_grant_registry registry_snapshot;
+    struct grant_registry registry_snapshot;
     struct micros_user_context context = grant_test_context_pattern(UINT64_C(0x9000));
     grant_t grant;
 
     EXPECT_TRUE(grant_test_setup_fixture(fixture));
     EXPECT_GRANT_ERROR(
         GRANT_OK,
-        micros_grant_create(
+        grant_create(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->processes[0],
             fixture->endpoints[1],
-            MICROS_USER_VIRTUAL_BASE,
+            USER_VIRTUAL_BASE,
             64,
             GRANT_PERMISSION_READ,
             &grant
@@ -731,7 +731,7 @@ bool grant_test_failed_ipc_close_preserves_cancel_plan(void)
         ) == KERNEL_OBJECT_OK
         && thread_scheduler_hold(&fixture->objects, fixture->threads[0])
             == KERNEL_OBJECT_OK
-        && micros_ipc_stage_no_message_completion(
+        && ipc_stage_thread_no_message_completion(
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->threads[0],

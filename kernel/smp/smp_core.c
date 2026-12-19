@@ -132,7 +132,7 @@ bool smp_affinity_canonicalize(
 }
 
 bool smp_select_idle_hart_for_mask(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uint64_t online_slot_mask,
     uint64_t allowed_mask,
     size_t exclude_slot,
@@ -146,7 +146,7 @@ bool smp_select_idle_hart_for_mask(
     }
     eff_mask = smp_affinity_effective_mask(allowed_mask, online_slot_mask);
     for (size_t slot = 0; slot < HART_CAPACITY; ++slot) {
-        const struct micros_hart *hart = &objects->harts[slot];
+        const struct hart *hart = &objects->harts[slot];
 
         if (slot == exclude_slot) {
             continue;
@@ -168,7 +168,7 @@ bool smp_select_idle_hart_for_mask(
 }
 
 bool smp_select_idle_hart(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uint64_t online_slot_mask,
     size_t exclude_slot,
     size_t *target_slot_out
@@ -188,16 +188,16 @@ static bool smp_bitmap_test(const uint64_t *bitmap, size_t slot)
 }
 
 static bool select_steal_candidate_from_victim(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uint64_t online_slot_mask,
     size_t thief_slot,
     size_t slot,
     const uint64_t *quiesce_bitmap,
     uint8_t *prio_out,
-    struct micros_thread_handle *thread_out
+    struct thread_handle *thread_out
 )
 {
-    const struct micros_hart *victim;
+    const struct hart *victim;
 
     if (
         objects == NULL
@@ -216,11 +216,11 @@ static bool select_steal_candidate_from_victim(
         return false;
     }
     for (uint8_t prio = 0; prio < SCHEDULER_PRIORITY_COUNT; ++prio) {
-        struct micros_thread_handle cursor = victim->ready_head[prio];
+        struct thread_handle cursor = victim->ready_head[prio];
         size_t steps = 0U;
 
         while (cursor.generation != 0U && steps < THREAD_CAPACITY) {
-            const struct micros_thread *thread;
+            const struct thread *thread;
 
             ++steps;
             if (cursor.slot >= THREAD_CAPACITY) {
@@ -254,26 +254,26 @@ static bool select_steal_candidate_from_victim(
 }
 
 bool smp_select_steal_candidate_filtered(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uint64_t online_slot_mask,
     size_t thief_slot,
     const uint64_t *quiesce_bitmap,
     size_t *victim_slot_out,
-    struct micros_thread_handle *thread_out
+    struct thread_handle *thread_out
 )
 {
     bool found = false;
     uint8_t best_prio = SCHEDULER_PRIORITY_COUNT;
     uint32_t best_load = 0U;
     size_t best_victim = 0U;
-    struct micros_thread_handle best_thread = {0, 0};
+    struct thread_handle best_thread = {0, 0};
 
     if (objects == NULL || victim_slot_out == NULL || thread_out == NULL) {
         return false;
     }
     for (size_t slot = 0; slot < HART_CAPACITY; ++slot) {
         uint8_t prio = SCHEDULER_PRIORITY_COUNT;
-        struct micros_thread_handle candidate = {0, 0};
+        struct thread_handle candidate = {0, 0};
 
         if (!select_steal_candidate_from_victim(
                 objects, online_slot_mask, thief_slot, slot, quiesce_bitmap, &prio, &candidate
@@ -301,11 +301,11 @@ bool smp_select_steal_candidate_filtered(
 }
 
 bool smp_select_steal_candidate(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uint64_t online_slot_mask,
     size_t thief_slot,
     size_t *victim_slot_out,
-    struct micros_thread_handle *thread_out
+    struct thread_handle *thread_out
 )
 {
     return smp_select_steal_candidate_filtered(
@@ -314,16 +314,16 @@ bool smp_select_steal_candidate(
 }
 
 static bool steal_selected_candidate(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle thief_handle,
+    struct kernel_objects *objects,
+    struct hart_handle thief_handle,
     size_t victim_slot,
-    struct micros_thread_handle candidate,
-    struct micros_thread_handle *stolen_out
+    struct thread_handle candidate,
+    struct thread_handle *stolen_out
 )
 {
-    struct micros_hart *victim = &objects->harts[victim_slot];
-    struct micros_hart *thief = &objects->harts[thief_handle.slot];
-    struct micros_thread *thread = &objects->threads[candidate.slot];
+    struct hart *victim = &objects->harts[victim_slot];
+    struct hart *thief = &objects->harts[thief_handle.slot];
+    struct thread *thread = &objects->threads[candidate.slot];
 
     if (
         scheduler_core_preflight_tail_enqueue(
@@ -347,16 +347,16 @@ static bool steal_selected_candidate(
 }
 
 bool smp_steal_from_victim_filtered(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     uint64_t online_slot_mask,
-    struct micros_hart_handle thief_handle,
+    struct hart_handle thief_handle,
     size_t victim_slot,
     const uint64_t *quiesce_bitmap,
-    struct micros_thread_handle *stolen_out
+    struct thread_handle *stolen_out
 )
 {
-    struct micros_thread_handle candidate = {0, 0};
-    struct micros_hart *thief;
+    struct thread_handle candidate = {0, 0};
+    struct hart *thief;
 
     if (
         objects == NULL
@@ -389,16 +389,16 @@ bool smp_steal_from_victim_filtered(
 }
 
 bool smp_steal_runnable_thread_filtered(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     uint64_t online_slot_mask,
-    struct micros_hart_handle thief_handle,
+    struct hart_handle thief_handle,
     const uint64_t *quiesce_bitmap,
-    struct micros_thread_handle *stolen_out
+    struct thread_handle *stolen_out
 )
 {
     size_t victim_slot = 0U;
-    struct micros_thread_handle candidate = {0, 0};
-    struct micros_hart *thief;
+    struct thread_handle candidate = {0, 0};
+    struct hart *thief;
 
     if (
         objects == NULL
@@ -428,14 +428,14 @@ bool smp_steal_runnable_thread_filtered(
 }
 
 bool smp_migrate_thread_to_hart(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
-    struct micros_hart_handle target_hart_handle
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle,
+    struct hart_handle target_hart_handle
 )
 {
-    struct micros_thread *thread;
-    struct micros_hart *old_hart;
-    struct micros_hart *target_hart;
+    struct thread *thread;
+    struct hart *old_hart;
+    struct hart *target_hart;
     bool was_linked;
 
     if (
@@ -504,10 +504,10 @@ bool smp_migrate_thread_to_hart(
 }
 
 bool smp_steal_runnable_thread(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     uint64_t online_slot_mask,
-    struct micros_hart_handle thief_handle,
-    struct micros_thread_handle *stolen_out
+    struct hart_handle thief_handle,
+    struct thread_handle *stolen_out
 )
 {
     return smp_steal_runnable_thread_filtered(

@@ -25,7 +25,7 @@
 
 struct pm_control_runtime_scenario {
     struct pm_control_test_context *context;
-    struct micros_kernel_objects objects;
+    struct kernel_objects objects;
     struct pm_control_state state;
     struct pm_control_reserve_plan reserve;
     struct vm_load_freeze_state_plan vm_freeze;
@@ -38,7 +38,7 @@ static bool initialize_reserved_runtime(
 )
 {
     const uint64_t frame_base = UINT64_C(0x00100000);
-    struct micros_physical_range range = {
+    struct physical_range range = {
         .base = frame_base,
         .size = 8 * FRAME_SIZE,
     };
@@ -109,11 +109,11 @@ static bool prepare_handed_off_vm(
         .vm_self_wired_frame_count = 1,
         .digest = UINT64_C(0x1234),
     };
-    struct micros_process_handle vm_process = {
+    struct process_handle vm_process = {
         .slot = 1,
         .generation = scenario->objects.processes[1].generation,
     };
-    struct micros_thread_handle vm_thread = {
+    struct thread_handle vm_thread = {
         .slot = 4,
         .generation = 9,
     };
@@ -129,12 +129,12 @@ static bool prepare_handed_off_vm(
             2,
             pm_control_test_process_endpoint(vm_process),
             1,
-            MICROS_PRIVILEGE_PROFILE_VM,
+            PRIVILEGE_PROFILE_VM,
             vm_process,
             vm_thread,
             UINT64_C(0x00200000),
             UINT64_C(0x00300000),
-            MICROS_VM_BOOT_INFO_SIZE,
+            VM_BOOT_INFO_SIZE,
             &summary
         ) == VM_HANDOFF_OK
     );
@@ -157,7 +157,7 @@ static bool begin_runtime_load(
 
     state_snapshot.active_transaction = 0;
     state_snapshot.reserved_process =
-        (struct micros_process_handle){0};
+        (struct process_handle){0};
     EXPECT_TRUE(
         pm_control_runtime_reserve_preflight(
             &state_snapshot,
@@ -362,7 +362,7 @@ static bool validate_frozen_runtime(
 )
 {
     struct pm_control_state state_snapshot;
-    struct micros_process *process =
+    struct process *process =
         &scenario->objects.processes[
             scenario->reserve.process.slot
         ];
@@ -418,7 +418,7 @@ static bool validate_frozen_runtime(
     state_snapshot = scenario->state;
     state_snapshot.active_transaction = 0;
     state_snapshot.reserved_process =
-        (struct micros_process_handle){0};
+        (struct process_handle){0};
     EXPECT_TRUE(
         pm_control_runtime_validate_reservation(
             &state_snapshot,
@@ -456,7 +456,7 @@ static bool validate_activated_pending_runtime(
     );
     scenario->state.active_transaction = 0;
     scenario->state.reserved_process =
-        (struct micros_process_handle){0};
+        (struct process_handle){0};
     EXPECT_TRUE(pm_control_runtime_validate_vm_reservation(
         &scenario->state, &scenario->objects, &scenario->context->runtime_ownership,
         &scenario->context->runtime_vm

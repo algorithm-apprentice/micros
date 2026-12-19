@@ -19,14 +19,14 @@ enum {
 };
 
 struct ipc_reply_test_context {
-    struct micros_endpoint_registry registry;
-    struct micros_kernel_objects objects;
-    struct micros_process_handle processes[REPLY_PROCESS_COUNT];
-    struct micros_thread_handle primary_threads[REPLY_PROCESS_COUNT];
-    struct micros_thread_handle client_extra_thread;
-    struct micros_thread_handle server_extra_thread;
+    struct endpoint_registry registry;
+    struct kernel_objects objects;
+    struct process_handle processes[REPLY_PROCESS_COUNT];
+    struct thread_handle primary_threads[REPLY_PROCESS_COUNT];
+    struct thread_handle client_extra_thread;
+    struct thread_handle server_extra_thread;
     endpoint_t endpoints[REPLY_PROCESS_COUNT];
-    struct micros_hart_handle hart;
+    struct hart_handle hart;
 };
 
 #define EXPECT_TRUE(expression) \
@@ -45,7 +45,7 @@ struct ipc_reply_test_context {
 
 #define EXPECT_IPC_ERROR(expected, expression) \
     do { \
-        enum micros_ipc_error actual = (expression); \
+        enum ipc_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \
@@ -61,7 +61,7 @@ struct ipc_reply_test_context {
 
 struct ipc_reply_test_context *ipc_reply_test_context_get(void);
 bool ipc_reply_test_run(void);
-bool ipc_reply_test_thread_handle_is_zero(struct micros_thread_handle handle);
+bool ipc_reply_test_thread_handle_is_zero(struct thread_handle handle);
 struct ipc_message ipc_reply_test_message_pattern(
     uint32_t source,
     uint32_t type,
@@ -76,12 +76,12 @@ bool ipc_reply_test_setup_reply_fixture(struct ipc_reply_test_context *fixture);
 bool ipc_reply_test_prepare_server_extra_thread(struct ipc_reply_test_context *fixture);
 bool ipc_reply_test_clear_staged_request(
     struct ipc_reply_test_context *fixture,
-    struct micros_thread_handle receiver_handle,
+    struct thread_handle receiver_handle,
     struct ipc_message *delivered
 );
 bool ipc_reply_test_stage_delivered_call(
     struct ipc_reply_test_context *fixture,
-    struct micros_thread_handle caller,
+    struct thread_handle caller,
     size_t server_index,
     struct ipc_message *request,
     uintptr_t receive_buffer,
@@ -89,7 +89,7 @@ bool ipc_reply_test_stage_delivered_call(
 );
 bool ipc_reply_test_prepare_delivered_call(
     struct ipc_reply_test_context *fixture,
-    struct micros_thread_handle caller,
+    struct thread_handle caller,
     size_t server_index,
     struct ipc_message *request,
     uintptr_t receive_buffer,
@@ -97,20 +97,20 @@ bool ipc_reply_test_prepare_delivered_call(
 );
 bool ipc_reply_test_complete_state_is_unchanged(
     struct ipc_reply_test_context *fixture,
-    const struct micros_endpoint_registry *registry_snapshot,
-    const struct micros_kernel_objects *objects_snapshot
+    const struct endpoint_registry *registry_snapshot,
+    const struct kernel_objects *objects_snapshot
 );
 bool ipc_reply_test_expect_reply_failure_unchanged(
     struct ipc_reply_test_context *fixture,
-    enum micros_ipc_error expected,
-    struct micros_thread_handle replier,
+    enum ipc_error expected,
+    struct thread_handle replier,
     uint64_t reply_token,
     const struct ipc_message *message
 );
 bool ipc_reply_test_expect_reply_receive_failure_unchanged(
     struct ipc_reply_test_context *fixture,
-    enum micros_ipc_error expected,
-    struct micros_thread_handle replier,
+    enum ipc_error expected,
+    struct thread_handle replier,
     uint64_t reply_token,
     const struct ipc_message *reply_message,
     endpoint_t source,
@@ -118,8 +118,8 @@ bool ipc_reply_test_expect_reply_receive_failure_unchanged(
 );
 bool ipc_reply_test_expect_send_failure_unchanged(
     struct ipc_reply_test_context *fixture,
-    enum micros_ipc_error expected,
-    struct micros_thread_handle sender,
+    enum ipc_error expected,
+    struct thread_handle sender,
     endpoint_t destination,
     const struct ipc_message *message
 );
@@ -130,11 +130,11 @@ bool test_reply_preserves_independent_caller_flags(struct ipc_reply_test_context
 bool test_reply_rejections_are_atomic(struct ipc_reply_test_context *fixture);
 bool ipc_reply_test_make_reply_wait_current(
     struct ipc_reply_test_context *fixture,
-    struct micros_thread_handle caller_handle
+    struct thread_handle caller_handle
 );
 bool ipc_reply_test_make_single_queued_sender_current(
     struct ipc_reply_test_context *fixture,
-    struct micros_thread_handle sender_handle,
+    struct thread_handle sender_handle,
     size_t destination_index
 );
 bool test_reply_scheduler_failure_preserves_token(struct ipc_reply_test_context *fixture);

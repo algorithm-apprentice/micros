@@ -20,9 +20,9 @@ bootstrap_control_find_binding(
 }
 
 enum kernel_object_error process_resolve(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle handle,
-    const struct micros_process **process
+    const struct kernel_objects *objects,
+    struct process_handle handle,
+    const struct process **process
 )
 {
     struct tty_handoff_test_fixture *fixture = tty_handoff_test_fixture();
@@ -40,9 +40,9 @@ enum kernel_object_error process_resolve(
 }
 
 enum kernel_object_error thread_resolve(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
-    const struct micros_thread **thread
+    const struct kernel_objects *objects,
+    struct thread_handle handle,
+    const struct thread **thread
 )
 {
     struct tty_handoff_test_fixture *fixture = tty_handoff_test_fixture();
@@ -59,9 +59,9 @@ enum kernel_object_error thread_resolve(
     return KERNEL_OBJECT_OK;
 }
 
-enum micros_endpoint_error endpoint_resolve_internal(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum endpoint_error endpoint_resolve_internal(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint,
     const struct endpoint_record **record
 )
@@ -80,25 +80,25 @@ enum micros_endpoint_error endpoint_resolve_internal(
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error endpoint_registry_validate_objects(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+enum endpoint_error endpoint_registry_validate_objects(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
     return registry == NULL || objects == NULL
         ? ENDPOINT_ERROR_ARGUMENT : ENDPOINT_OK;
 }
 
-enum micros_endpoint_error
+enum endpoint_error
 privilege_profile_allows_kernel_operation(
-    const struct micros_endpoint_registry *registry,
+    const struct endpoint_registry *registry,
     uint8_t profile_id,
     uint8_t operation
 )
 {
     return (
         registry != NULL
-        && profile_id == MICROS_PRIVILEGE_PROFILE_TTY
+        && profile_id == PRIVILEGE_PROFILE_TTY
         && operation == 3
     )
         ? ENDPOINT_OK

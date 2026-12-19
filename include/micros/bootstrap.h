@@ -9,20 +9,20 @@
 #include "micros/user_address_space.h"
 
 enum {
-    MICROS_BOOTSTRAP_MANIFEST_VERSION = 1,
-    MICROS_BOOTSTRAP_SERVICE_CAPACITY = 12,
+    BOOTSTRAP_MANIFEST_VERSION = 1,
+    BOOTSTRAP_SERVICE_CAPACITY = 12,
     BOOTSTRAP_SERVICE_ID_LIMIT = 63,
-    MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE = 64,
-    MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE = 192,
-    MICROS_BOOTSTRAP_MANIFEST_SIZE =
-        MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE
-        + MICROS_BOOTSTRAP_SERVICE_CAPACITY
-            * MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,
+    BOOTSTRAP_MANIFEST_HEADER_SIZE = 64,
+    BOOTSTRAP_MANIFEST_ENTRY_SIZE = 192,
+    BOOTSTRAP_MANIFEST_SIZE =
+        BOOTSTRAP_MANIFEST_HEADER_SIZE
+        + BOOTSTRAP_SERVICE_CAPACITY
+            * BOOTSTRAP_MANIFEST_ENTRY_SIZE,
     BOOTSTRAP_NAME_SIZE = 32,
-    MICROS_BOOTSTRAP_IMAGE_VERSION = 1,
+    BOOTSTRAP_IMAGE_VERSION = 1,
 };
 
-#define MICROS_BOOTSTRAP_MANIFEST_MAGIC UINT32_C(0x3153424d)
+#define BOOTSTRAP_MANIFEST_MAGIC UINT32_C(0x3153424d)
 #define KERNEL_OPERATION_BOOTSTRAP_CONTROL UINT64_C(0x1)
 #define KERNEL_OPERATION_VM_HANDOFF UINT64_C(0x2)
 #define KERNEL_OPERATION_PM_CONTROL UINT64_C(0x4)
@@ -39,16 +39,16 @@ enum {
 #define KERNEL_OPERATION_DEVICE_CONTROL UINT64_C(0x2000)
 #define KERNEL_OPERATION_DEVICE_POLICY UINT64_C(0x4000)
 #define IRQ_VIRTIO_MASK UINT32_C(0x000001fe)
-#define MICROS_BOOTSTRAP_ROLE_CONTROLLER UINT32_C(0x00000001)
-#define MICROS_BOOTSTRAP_ROLE_VM UINT32_C(0x00000002)
-#define MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER UINT32_C(0x00000004)
-#define MICROS_BOOTSTRAP_ROLE_PM UINT32_C(0x00000008)
-#define MICROS_BOOTSTRAP_ROLE_DEFINED_MASK \
+#define BOOTSTRAP_ROLE_CONTROLLER UINT32_C(0x00000001)
+#define BOOTSTRAP_ROLE_VM UINT32_C(0x00000002)
+#define BOOTSTRAP_ROLE_CONSOLE_OWNER UINT32_C(0x00000004)
+#define BOOTSTRAP_ROLE_PM UINT32_C(0x00000008)
+#define BOOTSTRAP_ROLE_DEFINED_MASK \
     ( \
-        MICROS_BOOTSTRAP_ROLE_CONTROLLER \
-        | MICROS_BOOTSTRAP_ROLE_VM \
-        | MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER \
-        | MICROS_BOOTSTRAP_ROLE_PM \
+        BOOTSTRAP_ROLE_CONTROLLER \
+        | BOOTSTRAP_ROLE_VM \
+        | BOOTSTRAP_ROLE_CONSOLE_OWNER \
+        | BOOTSTRAP_ROLE_PM \
     )
 #define KERNEL_EVENT_BOOTSTRAP_SEALED UINT64_C(0x1)
 #define KERNEL_EVENT_CONSOLE_MAP_REQUEST UINT64_C(0x2)
@@ -103,13 +103,13 @@ struct bootstrap_manifest_entry {
     uint64_t reserved2[8];
 };
 
-struct micros_bootstrap_manifest {
+struct bootstrap_manifest {
     struct bootstrap_manifest_header header;
     struct bootstrap_manifest_entry
-        entries[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        entries[BOOTSTRAP_SERVICE_CAPACITY];
 };
 
-struct micros_bootstrap_expected_service {
+struct bootstrap_expected_service {
     uint32_t service_id;
     uint32_t image_id;
     uint16_t process_slot;
@@ -147,8 +147,8 @@ struct bootstrap_manifest_plan {
     uint32_t vm_service_id;
     uint32_t console_service_id;
     uint32_t pm_service_id;
-    uint32_t ordered_service_ids[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
-    uint16_t ordered_manifest_indices[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+    uint32_t ordered_service_ids[BOOTSTRAP_SERVICE_CAPACITY];
+    uint16_t ordered_manifest_indices[BOOTSTRAP_SERVICE_CAPACITY];
 };
 
 enum bootstrap_error {
@@ -195,7 +195,7 @@ struct bootstrap_diagnostic {
     uint64_t detail;
 };
 
-enum micros_bootstrap_phase {
+enum bootstrap_phase {
     BOOTSTRAP_PHASE_UNINITIALIZED = 0,
     BOOTSTRAP_PHASE_PREPARING,
     BOOTSTRAP_PHASE_RUNNING,
@@ -234,37 +234,37 @@ struct bootstrap_runtime_entry {
     bool scheduler_assigned;
 };
 
-struct micros_bootstrap_runtime {
-    enum micros_bootstrap_phase phase;
+struct bootstrap_runtime {
+    enum bootstrap_phase phase;
     uint16_t entry_count;
     uint16_t next_order_index;
     uint32_t controller_service_id;
     uint32_t starting_service_id;
     struct bootstrap_runtime_entry
-        entries[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
-    uint32_t ordered_service_ids[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        entries[BOOTSTRAP_SERVICE_CAPACITY];
+    uint32_t ordered_service_ids[BOOTSTRAP_SERVICE_CAPACITY];
     uint8_t service_slots[BOOTSTRAP_SERVICE_ID_LIMIT + 1];
 };
 
 enum bootstrap_error bootstrap_manifest_validate(
-    const struct micros_bootstrap_manifest *manifest,
-    const struct micros_bootstrap_expected_service *expected_services,
+    const struct bootstrap_manifest *manifest,
+    const struct bootstrap_expected_service *expected_services,
     size_t expected_service_count,
     const struct bootstrap_image_info *images,
     size_t image_count,
-    const struct micros_privilege_profile *profiles,
+    const struct privilege_profile *profiles,
     size_t profile_count,
     uint64_t available_user_pages,
     struct bootstrap_manifest_plan *plan
 );
 
 enum bootstrap_error bootstrap_manifest_validate_detailed(
-    const struct micros_bootstrap_manifest *manifest,
-    const struct micros_bootstrap_expected_service *expected_services,
+    const struct bootstrap_manifest *manifest,
+    const struct bootstrap_expected_service *expected_services,
     size_t expected_service_count,
     const struct bootstrap_image_info *images,
     size_t image_count,
-    const struct micros_privilege_profile *profiles,
+    const struct privilege_profile *profiles,
     size_t profile_count,
     uint64_t available_user_pages,
     struct bootstrap_manifest_plan *plan,
@@ -272,37 +272,37 @@ enum bootstrap_error bootstrap_manifest_validate_detailed(
 );
 
 enum bootstrap_error bootstrap_runtime_initialize(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_manifest_plan *plan,
-    struct micros_bootstrap_runtime *runtime
+    struct bootstrap_runtime *runtime
 );
 
 enum bootstrap_error bootstrap_runtime_release(
-    struct micros_bootstrap_runtime *runtime,
+    struct bootstrap_runtime *runtime,
     uint32_t service_id,
     uint64_t now
 );
 
 enum bootstrap_error
 bootstrap_runtime_release_retaining_deadline(
-    struct micros_bootstrap_runtime *runtime,
+    struct bootstrap_runtime *runtime,
     uint32_t service_id,
     uint64_t now,
     uint64_t deadline
 );
 
 enum bootstrap_error bootstrap_runtime_accept_ready(
-    struct micros_bootstrap_runtime *runtime,
+    struct bootstrap_runtime *runtime,
     uint32_t service_id,
     uint64_t now
 );
 
 enum bootstrap_error bootstrap_runtime_complete(
-    struct micros_bootstrap_runtime *runtime
+    struct bootstrap_runtime *runtime
 );
 
 enum bootstrap_ready_class bootstrap_classify_ready(
-    const struct micros_bootstrap_runtime *runtime,
+    const struct bootstrap_runtime *runtime,
     uint32_t source_service_id,
     uint32_t payload_service_id,
     bool message_shape_valid
@@ -321,14 +321,14 @@ struct micros_bootstrap_service_config {
     uint32_t launcher_endpoint;
     uint32_t service_count;
     struct bootstrap_service_endpoint
-        services[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        services[BOOTSTRAP_SERVICE_CAPACITY];
     uint64_t manifest_view_address;
     uint64_t reserved[4];
 };
 
 _Static_assert(
     sizeof(struct bootstrap_manifest_header)
-        == MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE,
+        == BOOTSTRAP_MANIFEST_HEADER_SIZE,
     "bootstrap manifest header ABI changed"
 );
 _Static_assert(
@@ -381,7 +381,7 @@ _Static_assert(
 );
 _Static_assert(
     sizeof(struct bootstrap_manifest_entry)
-        == MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,
+        == BOOTSTRAP_MANIFEST_ENTRY_SIZE,
     "bootstrap manifest entry ABI changed"
 );
 _Static_assert(
@@ -453,14 +453,14 @@ _Static_assert(
     "bootstrap manifest entry offsets changed"
 );
 _Static_assert(
-    sizeof(struct micros_bootstrap_manifest)
-        == MICROS_BOOTSTRAP_MANIFEST_SIZE,
+    sizeof(struct bootstrap_manifest)
+        == BOOTSTRAP_MANIFEST_SIZE,
     "bootstrap manifest ABI changed"
 );
 _Static_assert(
-    offsetof(struct micros_bootstrap_manifest, header) == 0
-        && offsetof(struct micros_bootstrap_manifest, entries)
-            == MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE,
+    offsetof(struct bootstrap_manifest, header) == 0
+        && offsetof(struct bootstrap_manifest, entries)
+            == BOOTSTRAP_MANIFEST_HEADER_SIZE,
     "bootstrap manifest offsets changed"
 );
 _Static_assert(

@@ -17,13 +17,13 @@ struct ipc_message {
     uint8_t payload[48];
 };
 
-enum micros_ipc_queue_kind {
+enum ipc_queue_kind {
     IPC_QUEUE_NONE = 0,
     IPC_QUEUE_SENDER,
     IPC_QUEUE_RECEIVER,
 };
 
-enum micros_ipc_error {
+enum ipc_error {
     IPC_OK = 0,
     IPC_ERROR_ARGUMENT,
     IPC_ERROR_DEAD_ENDPOINT,

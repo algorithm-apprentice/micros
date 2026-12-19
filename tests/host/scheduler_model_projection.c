@@ -2,7 +2,7 @@
 
 static bool project_hart_accounting(
     struct scheduler_model_fixture *fixture,
-    const struct micros_hart *actual,
+    const struct hart *actual,
     const struct model_hart *expected,
     size_t step,
     const char *operation,
@@ -52,7 +52,7 @@ static bool project_hart_accounting(
 
 static bool project_hart_queues(
     struct scheduler_model_fixture *fixture,
-    const struct micros_hart *actual,
+    const struct hart *actual,
     const struct model_hart *expected,
     size_t step,
     const char *operation,
@@ -66,7 +66,7 @@ static bool project_hart_queues(
         priority < SCHEDULER_PRIORITY_COUNT;
         ++priority
     ) {
-        struct micros_thread_handle cursor =
+        struct thread_handle cursor =
             actual->ready_head[priority];
         size_t count = expected->queue_counts[priority];
         size_t queue_index;
@@ -115,7 +115,7 @@ static bool project_thread_state(
 {
     const struct model_thread *expected =
         &model->threads[thread_index];
-    const struct micros_thread *actual =
+    const struct thread *actual =
         &fixture->objects.threads[fixture->threads[thread_index].slot];
     bool expected_linked = false;
     size_t expected_next = MODEL_NONE;
@@ -200,13 +200,13 @@ bool scheduler_model_model_matches(
     size_t thread_index;
 
     if (
-        micros_scheduler_core_validate(&fixture->objects)
+        scheduler_core_validate(&fixture->objects)
             != KERNEL_OBJECT_OK
     ) {
         MODEL_FAIL(step, operation, value, "production validator");
     }
     for (hart_index = 0; hart_index < MODEL_HART_COUNT; ++hart_index) {
-        const struct micros_hart *actual =
+        const struct hart *actual =
             &fixture->objects.harts[fixture->harts[hart_index].slot];
         const struct model_hart *expected = &model->harts[hart_index];
 

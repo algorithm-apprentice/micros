@@ -21,7 +21,7 @@ static void initialize_catalog(
     memset(context->data, 0, sizeof(context->data));
     memset(images, 0, 2 * sizeof(images[0]));
     images[0] = (struct bootstrap_image){
-        .version = MICROS_BOOTSTRAP_IMAGE_VERSION,
+        .version = BOOTSTRAP_IMAGE_VERSION,
         .image_id = 101,
         .entry = USER_IMAGE_BASE,
         .segment_count = BOOTSTRAP_IMAGE_SEGMENT_COUNT,
@@ -93,7 +93,7 @@ static bool accept_catalog_metadata(
         USER_IMAGE_BASE + 93 * SV39_PAGE_SIZE;
     images[0].vm_boot_info_address =
         USER_IMAGE_BASE + 3 * SV39_PAGE_SIZE;
-    images[0].vm_boot_info_size = MICROS_VM_BOOT_INFO_SIZE;
+    images[0].vm_boot_info_size = VM_BOOT_INFO_SIZE;
     EXPECT_TRUE(
         bootstrap_image_catalog_validate(
             images,
@@ -103,7 +103,7 @@ static bool accept_catalog_metadata(
         ) == BOOTSTRAP_OK
         && infos[0].vm_boot_info_address
             == images[0].vm_boot_info_address
-        && infos[0].vm_boot_info_size == MICROS_VM_BOOT_INFO_SIZE
+        && infos[0].vm_boot_info_size == VM_BOOT_INFO_SIZE
         && infos[0].vm_boot_info_initially_zero
         && infos[1].vm_boot_info_address == 0
         && infos[1].vm_boot_info_size == 0
@@ -129,7 +129,7 @@ static bool reject_malformed_catalogs(
         ) == BOOTSTRAP_ERROR_IMAGE
     );
     images[0].vm_boot_info_address -= 1;
-    images[0].vm_boot_info_size = MICROS_VM_BOOT_INFO_SIZE - 1;
+    images[0].vm_boot_info_size = VM_BOOT_INFO_SIZE - 1;
     EXPECT_TRUE(
         bootstrap_image_catalog_validate(
             images,
@@ -138,7 +138,7 @@ static bool reject_malformed_catalogs(
             2
         ) == BOOTSTRAP_ERROR_IMAGE
     );
-    images[0].vm_boot_info_size = MICROS_VM_BOOT_INFO_SIZE;
+    images[0].vm_boot_info_size = VM_BOOT_INFO_SIZE;
     images[0].vm_boot_info_address = images[0].config_address;
     EXPECT_TRUE(
         bootstrap_image_catalog_validate(

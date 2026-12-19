@@ -3,7 +3,7 @@
 static void update_coverage(
     struct model_coverage *coverage,
     enum model_operation operation,
-    enum micros_ipc_error result
+    enum ipc_error result
 )
 {
     if ((size_t)operation < MODEL_OPERATION_COUNT) {
@@ -28,12 +28,12 @@ bool ipc_model_execute_step(
     size_t step,
     uint32_t seed,
     struct model_coverage *coverage,
-    enum micros_ipc_error *result
+    enum ipc_error *result
 )
 {
-    enum micros_ipc_error expected =
+    enum ipc_error expected =
         ipc_model_reference_execute_action(model, action);
-    enum micros_ipc_error actual =
+    enum ipc_error actual =
         ipc_model_production_execute_action(fixture, action);
 
     ipc_model_record_trace(fixture, step, action, expected);
@@ -62,13 +62,13 @@ bool ipc_model_run_checked_action(
     struct ipc_model_test_context *fixture,
     struct model_state *model,
     struct model_action action,
-    enum micros_ipc_error expected,
+    enum ipc_error expected,
     size_t *step,
     uint32_t seed,
     struct model_coverage *coverage
 )
 {
-    enum micros_ipc_error result;
+    enum ipc_error result;
 
     if (
         !ipc_model_execute_step(

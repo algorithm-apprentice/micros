@@ -36,8 +36,8 @@ static _Noreturn void panic_invariant(const char *reason)
 static enum user_address_space_error
 require_read_authority(
     struct user_address_space_runtime_view *view,
-    const struct micros_frame_ownership **ledger,
-    const struct micros_kernel_objects **objects,
+    const struct frame_ownership **ledger,
+    const struct kernel_objects **objects,
     const struct kernel_address_space_report **kernel_report
 )
 {
@@ -63,8 +63,8 @@ require_read_authority(
 
 static enum user_address_space_error resolve_process_with_root(
     struct user_address_space_runtime_view *view,
-    struct micros_process_handle process,
-    const struct micros_process **resolved
+    struct process_handle process,
+    const struct process **resolved
 )
 {
     return user_address_space_runtime_resolve_process(
@@ -110,7 +110,7 @@ static void copy_vm_action_mappings(
 
 static bool teardown_record_matches(
     const struct vm_handoff_state *state,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     const uint64_t
         table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
@@ -156,16 +156,16 @@ static bool teardown_record_matches(
 }
 
 struct vm_teardown_context {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *process;
+    const struct process *process;
 };
 
 static enum user_address_space_error
 preflight_vm_teardown(
     struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     const uint64_t
         table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
@@ -237,7 +237,7 @@ static enum user_address_space_error
 validate_vm_teardown_table_plan(
     struct user_address_space_runtime_view *runtime,
     struct user_address_space_scratch_lease *scratch,
-    struct micros_process_handle process,
+    struct process_handle process,
     const uint64_t
         table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct vm_kernel_mapping_entry *entries,
@@ -245,7 +245,7 @@ validate_vm_teardown_table_plan(
 )
 {
     struct user_address_space_vm_mapping
-        mappings[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+        mappings[APPLICATION_RESIDENT_PAGE_MAX];
     struct user_address_space_vm_table_plan table_plan;
     enum user_address_space_error error;
 
@@ -265,7 +265,7 @@ validate_vm_teardown_table_plan(
 }
 
 static void prepare_vm_teardown_candidate(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     const uint64_t
         table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
@@ -295,7 +295,7 @@ static void prepare_vm_teardown_candidate(
 
 enum user_address_space_error
 user_address_space_prepare_vm_teardown(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     const uint64_t
         table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
@@ -314,7 +314,7 @@ user_address_space_prepare_vm_teardown(
         table_frames == NULL
         || entries == NULL
         || plan == NULL
-        || entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        || entry_count > APPLICATION_RESIDENT_PAGE_MAX
     ) {
         return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
@@ -375,7 +375,7 @@ void user_address_space_commit_vm_teardown_prevalidated(
         plan == NULL
         || !plan->active
         || plan->entry_count
-            > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+            > APPLICATION_RESIDENT_PAGE_MAX
         || plan->process.slot >= PROCESS_CAPACITY
         || plan->process.generation == 0
         || plan->reserved1 != 0
@@ -406,12 +406,12 @@ void user_address_space_commit_vm_teardown_prevalidated(
 
 enum user_address_space_error
 user_address_space_prepare_vm_exec_swap(
-    struct micros_process_handle caller,
+    struct process_handle caller,
     uint64_t old_root_physical_address,
     const uint64_t old_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct vm_kernel_mapping_entry *old_entries,
     size_t old_entry_count,
-    struct micros_process_handle staging,
+    struct process_handle staging,
     uint64_t new_root_physical_address,
     const uint64_t new_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct vm_kernel_mapping_entry *new_entries,
@@ -421,12 +421,12 @@ user_address_space_prepare_vm_exec_swap(
 {
     struct user_address_space_runtime_view runtime;
     struct user_address_space_scratch_lease scratch;
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
     const struct vm_handoff_state *state;
-    const struct micros_process *caller_proc;
-    const struct micros_process *staging_proc;
+    const struct process *caller_proc;
+    const struct process *staging_proc;
     enum user_address_space_error error;
     uintptr_t saved_status;
     size_t index;
@@ -435,8 +435,8 @@ user_address_space_prepare_vm_exec_swap(
         old_table_frames == NULL || old_entries == NULL
         || new_table_frames == NULL || new_entries == NULL
         || plan == NULL
-        || old_entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
-        || new_entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        || old_entry_count > APPLICATION_RESIDENT_PAGE_MAX
+        || new_entry_count > APPLICATION_RESIDENT_PAGE_MAX
         || caller.slot == staging.slot
     ) {
         return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
@@ -476,7 +476,7 @@ user_address_space_prepare_vm_exec_swap(
         caller_proc->address_space_root != old_root_physical_address
         || caller_proc->live_thread_count != 1
         || caller_proc->primary_endpoint == PROCESS_ENDPOINT_NONE
-        || caller_proc->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || caller_proc->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
         || staging_proc->address_space_root != new_root_physical_address
         || staging_proc->live_thread_count != 0
         || staging_proc->primary_endpoint != PROCESS_ENDPOINT_NONE
@@ -538,7 +538,7 @@ void user_address_space_commit_vm_exec_swap_prevalidated(
     if (
         plan == NULL
         || !plan->active
-        || plan->old_entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        || plan->old_entry_count > APPLICATION_RESIDENT_PAGE_MAX
         || plan->caller.slot >= PROCESS_CAPACITY
         || plan->staging.slot >= PROCESS_CAPACITY
         || plan->caller.slot == plan->staging.slot

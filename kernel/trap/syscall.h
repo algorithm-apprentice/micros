@@ -4,8 +4,8 @@
 #include "micros/kernel_objects.h"
 #include "micros/syscall_abi.h"
 
-struct micros_hart;
-struct micros_trap_frame;
+struct hart;
+struct trap_frame;
 
 enum syscall_return {
     SYSCALL_RETURN_NORMAL = 0,
@@ -13,15 +13,15 @@ enum syscall_return {
 };
 
 struct syscall_context {
-    struct micros_kernel_objects *objects;
-    struct micros_hart_handle hart;
-    struct micros_thread_handle current;
-    struct micros_process_handle process;
+    struct kernel_objects *objects;
+    struct hart_handle hart;
+    struct thread_handle current;
+    struct process_handle process;
 };
 
 enum syscall_return syscall_handle_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
 #endif

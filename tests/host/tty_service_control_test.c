@@ -72,11 +72,11 @@ static bool test_commit_tuple(void)
         && captured.a2 == TTY_SERVICE_ID
         && captured.a3 == endpoint
         && captured.a4 == MICROS_TTY_UART_VIRTUAL_BASE
-        && captured.a5 == MICROS_TTY_UART_PHYSICAL_BASE
+        && captured.a5 == TTY_UART_PHYSICAL_BASE
         && captured.a6
             == (
-                (uint64_t)MICROS_TTY_UART_IRQ_SOURCE << 32
-                | MICROS_TTY_UART_MAPPED_LENGTH
+                (uint64_t)TTY_UART_IRQ_SOURCE << 32
+                | TTY_UART_MAPPED_LENGTH
             )
         && captured.a7 == SYSCALL_ABI_TTY_CONTROL
     );
@@ -92,7 +92,7 @@ static bool test_irq_complete_tuple(void)
         && syscall_count == 1
         && captured.a0 == TTY_CONTROL_IRQ_COMPLETE
         && captured.a1 == TTY_CONTROL_VERSION
-        && captured.a2 == MICROS_TTY_UART_IRQ_SOURCE
+        && captured.a2 == TTY_UART_IRQ_SOURCE
         && captured.a3 == 0
         && captured.a4 == 0
         && captured.a5 == 0

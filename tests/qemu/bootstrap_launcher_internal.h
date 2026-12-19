@@ -17,9 +17,9 @@ enum launcher_service_state {
 };
 
 struct bootstrap_launcher_context {
-    const struct micros_bootstrap_manifest *manifest;
-    uint32_t order[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
-    uint8_t state[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+    const struct bootstrap_manifest *manifest;
+    uint32_t order[BOOTSTRAP_SERVICE_CAPACITY];
+    uint8_t state[BOOTSTRAP_SERVICE_CAPACITY];
 };
 
 uint32_t bootstrap_launcher_read_u32_le(const uint8_t *bytes);
@@ -34,15 +34,15 @@ bool bootstrap_launcher_names_equal(
 );
 int bootstrap_launcher_find_config_endpoint(endpoint_t endpoint);
 int bootstrap_launcher_find_manifest_service(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     uint32_t service_id
 );
 bool bootstrap_launcher_validate_manifest(
-    const struct micros_bootstrap_manifest *manifest,
-    uint32_t order[MICROS_BOOTSTRAP_SERVICE_CAPACITY]
+    const struct bootstrap_manifest *manifest,
+    uint32_t order[BOOTSTRAP_SERVICE_CAPACITY]
 );
 bool bootstrap_launcher_validate_configuration(
-    const struct micros_bootstrap_manifest *manifest
+    const struct bootstrap_manifest *manifest
 );
 bool bootstrap_launcher_console_mapped_notification_is_canonical(
     const struct ipc_message *message

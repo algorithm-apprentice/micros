@@ -3,7 +3,7 @@
 
 #include "micros/grant_runtime.h"
 
-struct micros_grant_registry *
+struct grant_registry *
 grant_runtime_authoritative_registry(void);
 
 #endif

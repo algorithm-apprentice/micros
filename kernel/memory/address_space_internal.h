@@ -27,24 +27,24 @@ struct kernel_address_space_private_state {
     struct kernel_address_space_report report;
 };
 
-struct micros_frame_allocator;
-struct micros_frame_ownership;
+struct frame_allocator;
+struct frame_ownership;
 
 bool kernel_address_space_table_frame_is_valid(
-    const struct micros_frame_allocator *allocator,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_allocator *allocator,
+    const struct frame_ownership *ownership,
     uint64_t frame_index,
     uint16_t range_index,
     uint64_t physical_address
 );
 
 bool kernel_address_space_allocator_is_pristine(
-    const struct micros_frame_allocator *allocator
+    const struct frame_allocator *allocator
 );
 
 bool kernel_address_space_candidate_is_valid(
     const struct kernel_address_space_private_state *state,
-    const struct micros_frame_allocator *allocator
+    const struct frame_allocator *allocator
 );
 
 #endif

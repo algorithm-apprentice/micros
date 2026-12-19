@@ -16,14 +16,14 @@ _Static_assert(sizeof(struct scheduler_completion_commit) <= 256, "selected comp
 
 static enum scheduler_completion_error
 preflight_selected_completion(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle selected,
+    struct kernel_objects *objects,
+    struct thread_handle selected,
     struct scheduler_completion_commit *completion
 )
 {
-    const struct micros_endpoint_registry *registry;
-    const struct micros_thread *resolved;
-    struct micros_thread_handle request_caller = {0U, 0U};
+    const struct endpoint_registry *registry;
+    const struct thread *resolved;
+    struct thread_handle request_caller = {0U, 0U};
     enum ipc_buffer_error buffer_error;
 
     if (
@@ -103,7 +103,7 @@ preflight_selected_completion(
 
 static enum scheduler_completion_error commit_selected_completion(
     struct scheduler_runtime_context *runtime,
-    const struct micros_hart *hart,
+    const struct hart *hart,
     struct scheduler_completion_commit *completion
 )
 {
@@ -140,7 +140,7 @@ static enum scheduler_completion_error commit_selected_completion(
     }
     if (completion->request_caller != NULL) {
         completion->request_caller->ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
-        completion->request_caller->ipc_request_receiver = (struct micros_thread_handle){0, 0};
+        completion->request_caller->ipc_request_receiver = (struct thread_handle){0, 0};
     }
     runtime->selected_context[slot].a0 = completion->abi_result;
     scheduler_runtime_copy_user_context(
@@ -162,8 +162,8 @@ static enum scheduler_completion_error commit_selected_completion(
 }
 
 static _Noreturn void panic_completion(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum scheduler_completion_error error
 )
 {
@@ -177,7 +177,7 @@ static _Noreturn void panic_completion(
 }
 
 static uint64_t find_unwritable_buffer_page(
-    struct micros_process_handle owner,
+    struct process_handle owner,
     uint64_t receive_buffer
 )
 {
@@ -210,11 +210,11 @@ static uint64_t find_unwritable_buffer_page(
 }
 
 bool scheduler_runtime_preflight_completion(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle selected,
+    struct kernel_objects *objects,
+    struct thread_handle selected,
     struct scheduler_completion_commit *completion,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     enum scheduler_completion_error error =
@@ -228,10 +228,10 @@ bool scheduler_runtime_preflight_completion(
         return true;
     }
     if (error == SCHEDULER_COMPLETION_INVALID_BUFFER && objects != NULL) {
-        struct micros_thread *thread = &objects->threads[selected.slot];
-        const struct micros_process *process = NULL;
+        struct thread *thread = &objects->threads[selected.slot];
+        const struct process *process = NULL;
         bool can_route = false;
-        struct micros_process_handle owner = {0, 0};
+        struct process_handle owner = {0, 0};
         uint64_t receive_buffer = 0U;
         uint64_t user_sepc = 0U;
 
@@ -244,7 +244,7 @@ bool scheduler_runtime_preflight_completion(
             && thread->ipc_inbound_message.reply_token == 0U
             && process_resolve(objects, thread->owner, &process)
                 == KERNEL_OBJECT_OK
-            && process->privilege_profile == MICROS_PRIVILEGE_PROFILE_APPLICATION
+            && process->privilege_profile == PRIVILEGE_PROFILE_APPLICATION
         ) {
             can_route = true;
             owner = thread->owner;
@@ -294,8 +294,8 @@ bool scheduler_runtime_preflight_completion(
 void scheduler_runtime_commit_completion_or_panic(
     struct scheduler_runtime_context *runtime,
     struct scheduler_completion_commit *completion,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     enum scheduler_completion_error error =
@@ -308,10 +308,10 @@ void scheduler_runtime_commit_completion_or_panic(
 
 #ifdef MICROS_BUILD_SCHEDULER_TEST
 bool scheduler_test_rejects_malformed_completion(
-    struct micros_thread_handle thread
+    struct thread_handle thread
 )
 {
-    struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
+    struct kernel_objects *objects = scheduler_runtime_authoritative_objects();
     struct scheduler_completion_commit completion;
 
     return (

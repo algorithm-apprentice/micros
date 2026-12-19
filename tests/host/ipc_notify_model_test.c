@@ -356,8 +356,8 @@ static bool model_reject_zero_event(
     struct notify_model_step_state *state
 )
 {
-    struct micros_endpoint_registry registry_snapshot = fixture->registry;
-    struct micros_kernel_objects objects_snapshot = fixture->objects;
+    struct endpoint_registry registry_snapshot = fixture->registry;
+    struct kernel_objects objects_snapshot = fixture->objects;
 
     if (
         ipc_notify(
@@ -389,8 +389,8 @@ static bool model_reject_notification_operation(
     struct notify_model_step_state *state
 )
 {
-    struct micros_endpoint_registry registry_snapshot = fixture->registry;
-    struct micros_kernel_objects objects_snapshot = fixture->objects;
+    struct endpoint_registry registry_snapshot = fixture->registry;
+    struct kernel_objects objects_snapshot = fixture->objects;
 
     if (
         ipc_notify(
@@ -422,8 +422,8 @@ static bool model_reject_notification_target(
     struct notify_model_step_state *state
 )
 {
-    struct micros_endpoint_registry registry_snapshot = fixture->registry;
-    struct micros_kernel_objects objects_snapshot = fixture->objects;
+    struct endpoint_registry registry_snapshot = fixture->registry;
+    struct kernel_objects objects_snapshot = fixture->objects;
 
     if (
         ipc_notify(

@@ -20,26 +20,26 @@ pm_control_runtime_authoritative_state(void);
 
 enum pm_control_error pm_control_runtime_validate(
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 );
 enum pm_control_error pm_control_runtime_validate_vm_command(
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 );
 
 enum syscall_abi_result pm_control_runtime_clock_read(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t endpoint,
     uint64_t now_counter,
     struct pm_clock_info *info_out
 );
 
 enum syscall_abi_result pm_control_runtime_timer_arm(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     uint64_t deadline_ns,
     uint64_t now_counter
 );

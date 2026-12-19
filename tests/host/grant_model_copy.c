@@ -1,15 +1,15 @@
 #include "grant_test_internal.h"
 
 struct grant_model_authorization {
-    struct micros_grant_registry snapshot;
+    struct grant_registry snapshot;
     struct grant_copy_authority authority;
     struct grant_copy_authority sentinel;
     struct grant_copy_range_plan source_plan;
     struct grant_copy_range_plan destination_plan;
-    const struct micros_grant_record *record;
-    struct micros_process_handle candidate_grantee;
+    const struct grant_record *record;
+    struct process_handle candidate_grantee;
     endpoint_t candidate_grantor;
-    enum micros_grant_error expected_result;
+    enum grant_error expected_result;
     size_t selected_slot;
     size_t record_grantor;
     size_t record_grantee;

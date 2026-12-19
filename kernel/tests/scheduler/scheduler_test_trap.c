@@ -7,9 +7,9 @@
 
 static bool preflight_user_context(
     struct scheduler_test_context *fixture,
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame,
+    const struct kernel_objects *objects,
+    const struct hart *hart,
+    const struct trap_frame *frame,
     size_t thread_index
 )
 {
@@ -30,7 +30,7 @@ static bool preflight_user_context(
 
 static enum scheduler_test_trap_action start_idle_external(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t thread_index
 )
 {
@@ -54,8 +54,8 @@ static enum scheduler_test_trap_action start_idle_external(
 
 static enum scheduler_test_trap_action resume_supervisor(
     struct scheduler_test_context *fixture,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     size_t thread_index,
     uint64_t control_mask
 )
@@ -83,8 +83,8 @@ static enum scheduler_test_trap_action resume_supervisor(
 
 static enum scheduler_test_trap_action stage_message_completion(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects,
-    struct micros_trap_frame *frame,
+    struct kernel_objects *objects,
+    struct trap_frame *frame,
     size_t thread_index
 )
 {
@@ -107,7 +107,7 @@ static enum scheduler_test_trap_action stage_message_completion(
 
 static enum scheduler_test_trap_action stage_captured_completion(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t thread_index
 )
 {
@@ -173,9 +173,9 @@ static enum scheduler_test_trap_action stage_captured_completion(
 
 static enum scheduler_test_trap_action handle_user_ecall(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct kernel_objects *objects,
+    struct hart *hart,
+    struct trap_frame *frame,
     size_t thread_index,
     uint64_t cause_code
 )
@@ -219,8 +219,8 @@ static enum scheduler_test_trap_action handle_user_ecall(
 
 static enum scheduler_test_trap_action handle_user_timer(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects,
-    struct micros_trap_frame *frame,
+    struct kernel_objects *objects,
+    struct trap_frame *frame,
     size_t thread_index,
     uint64_t cause_code
 )
@@ -289,14 +289,14 @@ static enum scheduler_test_trap_action handle_user_timer(
 
 enum scheduler_test_trap_action
 scheduler_test_handle_user_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool user_timer
 )
 {
     struct scheduler_test_context *fixture =
         scheduler_test_state();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     size_t thread_index = scheduler_test_current_thread_index(fixture, hart);
     uint64_t cause_code;
@@ -306,7 +306,7 @@ scheduler_test_handle_user_trap(
         return SCHEDULER_TEST_MISMATCH;
     }
     cause_code = frame->scause & TEST_SCAUSE_CODE_MASK;
-    counter = *(const volatile uint64_t *)micros_phys_to_virt_const(
+    counter = *(const volatile uint64_t *)phys_to_virt_const(
         fixture->counter_physical[thread_index]
     );
     if (counter < fixture->previous_counter[thread_index]) {

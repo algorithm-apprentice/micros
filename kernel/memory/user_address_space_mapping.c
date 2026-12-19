@@ -24,8 +24,8 @@ static enum user_address_space_error decode_pte(
 static enum user_address_space_error
 require_read_authority(
     struct user_address_space_runtime_view *view,
-    const struct micros_frame_ownership **ledger,
-    const struct micros_kernel_objects **objects,
+    const struct frame_ownership **ledger,
+    const struct kernel_objects **objects,
     const struct kernel_address_space_report **kernel_report
 )
 {
@@ -51,8 +51,8 @@ require_read_authority(
 
 static enum user_address_space_error resolve_process_with_root(
     struct user_address_space_runtime_view *view,
-    struct micros_process_handle process,
-    const struct micros_process **resolved
+    struct process_handle process,
+    const struct process **resolved
 )
 {
     return user_address_space_runtime_resolve_process(
@@ -95,8 +95,8 @@ static void release_scratch(
 }
 
 struct user_mapping_walk {
-    struct micros_process_handle process_handle;
-    const struct micros_process *process;
+    struct process_handle process_handle;
+    const struct process *process;
     user_mapping_visitor visitor;
     void *visitor_context;
     struct tty_device_authority device_authority;
@@ -249,8 +249,8 @@ static enum user_address_space_error visit_middle_table(
 
 enum user_address_space_error
 user_address_space_visit_mappings_locked(
-    struct micros_process_handle process_handle,
-    const struct micros_process *process,
+    struct process_handle process_handle,
+    const struct process *process,
     user_mapping_visitor visitor,
     void *context,
     size_t *mapping_count
@@ -306,7 +306,7 @@ user_address_space_visit_mappings_locked(
 
 static bool selected_slot_is_required(
     const struct user_address_space_bindings *bindings,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root,
     uint64_t virtual_address)
 {
@@ -335,13 +335,13 @@ static bool selected_table_is_distinct(
 
 enum user_address_space_error user_address_space_select_path(
     struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     const struct user_address_space_bindings *bindings,
     struct user_address_space_path *path)
 {
     struct user_address_space_path candidate;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     enum user_address_space_error error;
     uint64_t page_address = virtual_address - virtual_address % SV39_PAGE_SIZE;
     unsigned int depth;
@@ -428,12 +428,12 @@ enum user_address_space_error user_address_space_select_path(
 
 static enum user_address_space_error prepare_selected_path(
     struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     struct user_address_space_path *path)
 {
     struct user_address_space_bindings bindings;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     enum user_address_space_error error;
 
     error = user_address_space_runtime_resolve_process(runtime, process, true, &resolved);
@@ -449,7 +449,7 @@ static enum user_address_space_error prepare_selected_path(
 
 static enum user_address_space_error read_selected_leaf(
     struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     struct sv39_decoded_pte *leaf)
 {
@@ -473,7 +473,7 @@ static enum user_address_space_error read_selected_leaf(
 enum user_address_space_error
 user_address_space_lookup_leaf_locked(
     struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     struct sv39_decoded_pte *leaf_entry,
     uint64_t **leaf_pte,
@@ -510,7 +510,7 @@ user_address_space_lookup_leaf_locked(
 enum user_address_space_error
 user_address_space_locate_leaf_slot_locked(
     struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     struct sv39_decoded_pte *leaf_entry,
     uint64_t **leaf_pte,
@@ -541,20 +541,20 @@ user_address_space_locate_leaf_slot_locked(
 }
 
 enum user_address_space_error user_address_space_validate_pm_execution_mapping(
-    struct micros_process_handle process,
+    struct process_handle process,
     const struct vm_kernel_mapping_record *mapping
 )
 {
     struct user_address_space_runtime_view runtime;
     struct user_address_space_scratch_lease scratch;
-    struct user_address_space_vm_mapping mappings[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    struct user_address_space_vm_mapping mappings[APPLICATION_RESIDENT_PAGE_MAX];
     struct user_address_space_vm_table_plan plan;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     enum user_address_space_error error;
     uintptr_t saved_status;
 
     if (mapping == NULL || mapping->entry_count < MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
-        || mapping->entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
+        || mapping->entry_count > APPLICATION_RESIDENT_PAGE_MAX) {
         return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     if (mapping->phase != VM_KERNEL_MAPPING_FROZEN
@@ -612,16 +612,16 @@ done:
 
 enum user_address_space_error
 user_address_space_lookup(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     uint64_t *physical_address,
     uint32_t *permissions
 )
 {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct sv39_decoded_pte leaf_entry;
     struct user_address_space_runtime_view runtime;
     enum user_address_space_error error;
@@ -667,17 +667,17 @@ done:
 
 enum user_address_space_error
 user_address_space_translate(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_address,
     uint64_t *physical_address,
     uint32_t *permissions,
     size_t *contiguous_bytes
 )
 {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct sv39_decoded_pte leaf_entry;
     struct user_address_space_runtime_view runtime;
     enum user_address_space_error error;
@@ -730,17 +730,17 @@ done:
 
 enum user_address_space_error
 user_address_space_inventory(
-    struct micros_process_handle process,
+    struct process_handle process,
     user_mapping_visitor visitor,
     void *context,
     uint64_t *root_physical_address,
     size_t *mapping_count
 )
 {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct user_address_space_runtime_view runtime;
     struct user_address_space_scratch_lease scratch;
     size_t observed_mapping_count;
@@ -804,17 +804,17 @@ done:
 
 enum user_address_space_error
 user_address_space_snapshot_visit_prevalidated(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root,
     size_t expected_mapping_count,
     user_mapping_visitor visitor,
     void *context
 )
 {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct user_address_space_runtime_view runtime;
     size_t count = 0;
     enum user_address_space_error error;

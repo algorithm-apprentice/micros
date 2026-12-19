@@ -12,7 +12,7 @@ struct pm_control_test_context *pm_control_test_context_get(void)
     return &test_context;
 }
 
-uint32_t pm_control_test_process_endpoint(struct micros_process_handle process)
+uint32_t pm_control_test_process_endpoint(struct process_handle process)
 {
     return (
         process.generation << ENDPOINT_SLOT_BITS
@@ -20,13 +20,13 @@ uint32_t pm_control_test_process_endpoint(struct micros_process_handle process)
 }
 
 bool pm_control_test_initialize_fixture(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct pm_control_state *state
 )
 {
-    struct micros_process_handle process;
-    struct micros_process_handle pm_process;
-    struct micros_thread_handle pm_thread;
+    struct process_handle process;
+    struct process_handle pm_process;
+    struct thread_handle pm_thread;
 
     memset(objects, 0, sizeof(*objects));
     memset(state, 0, sizeof(*state));
@@ -45,7 +45,7 @@ bool pm_control_test_initialize_fixture(
             state,
             3,
             pm_control_test_process_endpoint(pm_process),
-            MICROS_PRIVILEGE_PROFILE_PM,
+            PRIVILEGE_PROFILE_PM,
             pm_process,
             pm_thread
         ) == PM_CONTROL_OK

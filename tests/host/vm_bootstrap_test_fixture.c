@@ -22,7 +22,7 @@ void vm_bootstrap_test_initialize_valid_info(
     memset(&context->info, 0, sizeof(context->info));
     context->info.header.version = VM_BOOT_INFO_VERSION;
     context->info.header.header_size = VM_BOOT_HEADER_SIZE;
-    context->info.header.total_size = MICROS_VM_BOOT_INFO_SIZE;
+    context->info.header.total_size = VM_BOOT_INFO_SIZE;
     context->info.header.physical_range_size = VM_PHYSICAL_RANGE_SIZE;
     context->info.header.managed_range_size = VM_MANAGED_RANGE_SIZE;
     context->info.header.address_space_entry_size =
@@ -89,7 +89,7 @@ void vm_bootstrap_test_initialize_valid_info(
         .permissions =
             VM_PERMISSION_READ | VM_PERMISSION_EXECUTE,
         .role = VM_MAPPING_SELF_WIRED,
-        .virtual_address = MICROS_USER_VIRTUAL_BASE,
+        .virtual_address = USER_VIRTUAL_BASE,
         .physical_address = UINT64_C(0x80002000),
     };
     context->info.mappings[1] = (struct vm_mapping){
@@ -98,7 +98,7 @@ void vm_bootstrap_test_initialize_valid_info(
         .permissions =
             VM_PERMISSION_READ | VM_PERMISSION_WRITE,
         .role = VM_MAPPING_SELF_WIRED,
-        .virtual_address = MICROS_USER_VIRTUAL_BASE + FRAME_SIZE,
+        .virtual_address = USER_VIRTUAL_BASE + FRAME_SIZE,
         .physical_address = UINT64_C(0x80003000),
     };
     context->info.mappings[2] = (struct vm_mapping){
@@ -107,7 +107,7 @@ void vm_bootstrap_test_initialize_valid_info(
         .permissions =
             VM_PERMISSION_READ | VM_PERMISSION_EXECUTE,
         .role = VM_MAPPING_SERVICE_WIRED,
-        .virtual_address = MICROS_USER_VIRTUAL_BASE,
+        .virtual_address = USER_VIRTUAL_BASE,
         .physical_address = UINT64_C(0x80005000),
     };
     context->info.frame_states[0] = VM_FRAME_KERNEL;
@@ -137,7 +137,7 @@ bool vm_bootstrap_test_expect_error(
     memset(&sentinel, 0xa5, sizeof(sentinel));
     summary = sentinel;
     return (
-        micros_vm_boot_validate(&context->info, &summary) == expected
+        vm_boot_validate(&context->info, &summary) == expected
         && memcmp(&summary, &sentinel, sizeof(summary)) == 0
     );
 }
@@ -160,16 +160,16 @@ static bool initialize_build_allocator_and_owners(
     struct frame_owner owners[8]
 )
 {
-    const struct micros_physical_range memory = {
+    const struct physical_range memory = {
         .base = UINT64_C(0x80000000),
         .size = UINT64_C(0x00009000),
     };
-    const struct micros_physical_range reserved = {
+    const struct physical_range reserved = {
         .base = UINT64_C(0x80000000),
         .size = UINT64_C(0x00001000),
     };
-    const struct micros_process_handle vm_process = {1, 1};
-    const struct micros_process_handle service_process = {0, 1};
+    const struct process_handle vm_process = {1, 1};
+    const struct process_handle service_process = {0, 1};
 
     memset(&context->info, 0, sizeof(context->info));
     memset(&context->build_allocator, 0, sizeof(context->build_allocator));
@@ -303,7 +303,7 @@ static void populate_build_snapshot(
         .process_slot = 1,
         .permissions =
             VM_PERMISSION_READ | VM_PERMISSION_EXECUTE,
-        .virtual_address = MICROS_USER_VIRTUAL_BASE,
+        .virtual_address = USER_VIRTUAL_BASE,
         .physical_address = context->build_frames[1],
     };
     context->info.mappings[1] = (struct vm_mapping){
@@ -311,7 +311,7 @@ static void populate_build_snapshot(
         .process_slot = 1,
         .permissions =
             VM_PERMISSION_READ | VM_PERMISSION_WRITE,
-        .virtual_address = MICROS_USER_VIRTUAL_BASE + FRAME_SIZE,
+        .virtual_address = USER_VIRTUAL_BASE + FRAME_SIZE,
         .physical_address = context->build_frames[2],
     };
     context->info.mappings[2] = (struct vm_mapping){
@@ -319,7 +319,7 @@ static void populate_build_snapshot(
         .process_slot = 0,
         .permissions =
             VM_PERMISSION_READ | VM_PERMISSION_EXECUTE,
-        .virtual_address = MICROS_USER_VIRTUAL_BASE,
+        .virtual_address = USER_VIRTUAL_BASE,
         .physical_address = context->build_frames[4],
     };
 }

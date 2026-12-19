@@ -34,8 +34,8 @@
 #define IPC_FILTER_TEST_TIMER_INTERVAL UINT64_C(0x00000000000186a0)
 
 struct ipc_filter_test_state {
-    struct micros_process_handle processes[IPC_FILTER_ACTOR_COUNT];
-    struct micros_thread_handle threads[IPC_FILTER_ACTOR_COUNT];
+    struct process_handle processes[IPC_FILTER_ACTOR_COUNT];
+    struct thread_handle threads[IPC_FILTER_ACTOR_COUNT];
     endpoint_t endpoints[IPC_FILTER_ACTOR_COUNT];
     uint64_t image_vas[IPC_FILTER_ACTOR_COUNT][32];
     size_t image_page_counts[IPC_FILTER_ACTOR_COUNT];
@@ -48,46 +48,46 @@ struct ipc_filter_test_state {
 
 static struct ipc_filter_test_state test_state;
 
-static const struct micros_privilege_profile test_profiles[] = {
+static const struct privilege_profile test_profiles[] = {
     {
-        .id = MICROS_PRIVILEGE_PROFILE_RS,
+        .id = PRIVILEGE_PROFILE_RS,
         .name = "RS",
-        .operations = MICROS_PRIVILEGE_OPERATION_DEFINED_MASK,
-        .call_targets = (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS)
+        .operations = PRIVILEGE_OPERATION_DEFINED_MASK,
+        .call_targets = (UINT32_C(1) << PRIVILEGE_PROFILE_RS)
             | (UINT32_C(1) << 1) | (UINT32_C(1) << 2) | (UINT32_C(1) << 3),
-        .send_targets = (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS)
+        .send_targets = (UINT32_C(1) << PRIVILEGE_PROFILE_RS)
             | (UINT32_C(1) << 1) | (UINT32_C(1) << 2) | (UINT32_C(1) << 3),
-        .notify_targets = (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS)
+        .notify_targets = (UINT32_C(1) << PRIVILEGE_PROFILE_RS)
             | (UINT32_C(1) << 1) | (UINT32_C(1) << 2) | (UINT32_C(1) << 3),
     },
     {
         .id = 1,
         .name = "PEER",
-        .operations = MICROS_PRIVILEGE_OPERATION_DEFINED_MASK,
-        .call_targets = (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS)
+        .operations = PRIVILEGE_OPERATION_DEFINED_MASK,
+        .call_targets = (UINT32_C(1) << PRIVILEGE_PROFILE_RS)
             | (UINT32_C(1) << 1) | (UINT32_C(1) << 2),
-        .send_targets = (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS)
+        .send_targets = (UINT32_C(1) << PRIVILEGE_PROFILE_RS)
             | (UINT32_C(1) << 1) | (UINT32_C(1) << 2),
-        .notify_targets = (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS)
+        .notify_targets = (UINT32_C(1) << PRIVILEGE_PROFILE_RS)
             | (UINT32_C(1) << 1) | (UINT32_C(1) << 2),
     },
     {
         .id = 2,
         .name = "NOISE",
-        .operations = MICROS_PRIVILEGE_OPERATION_DEFINED_MASK
-            & ~MICROS_PRIVILEGE_OPERATION_IPC_FILTER,
-        .call_targets = (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) | (UINT32_C(1) << 1),
-        .send_targets = (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) | (UINT32_C(1) << 1),
-        .notify_targets = (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS) | (UINT32_C(1) << 1),
+        .operations = PRIVILEGE_OPERATION_DEFINED_MASK
+            & ~PRIVILEGE_OPERATION_IPC_FILTER,
+        .call_targets = (UINT32_C(1) << PRIVILEGE_PROFILE_RS) | (UINT32_C(1) << 1),
+        .send_targets = (UINT32_C(1) << PRIVILEGE_PROFILE_RS) | (UINT32_C(1) << 1),
+        .notify_targets = (UINT32_C(1) << PRIVILEGE_PROFILE_RS) | (UINT32_C(1) << 1),
     },
     {
         .id = 3,
         .name = "UNPRIV",
-        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_SEND
-            | MICROS_PRIVILEGE_OPERATION_CALL,
-        .call_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS,
-        .send_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS,
+        .operations = PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_SEND
+            | PRIVILEGE_OPERATION_CALL,
+        .call_targets = UINT32_C(1) << PRIVILEGE_PROFILE_RS,
+        .send_targets = UINT32_C(1) << PRIVILEGE_PROFILE_RS,
     },
 };
 
@@ -128,7 +128,7 @@ static uint32_t segment_sv39_permissions(uint32_t flags)
 
 static bool load_actor_image(size_t actor)
 {
-    struct micros_process_handle proc = test_state.processes[actor];
+    struct process_handle proc = test_state.processes[actor];
     const struct bootstrap_image *img = &ipc_filter_probe_image;
     uint64_t stack_va = USER_VIRTUAL_END - SV39_PAGE_SIZE;
     uint64_t pa = 0;
@@ -156,7 +156,7 @@ static bool load_actor_image(size_t actor)
                 return false;
             }
             test_state.image_vas[actor][test_state.image_page_counts[actor]++] = va;
-            zero_bytes(micros_phys_to_virt(frame_pa), SV39_PAGE_SIZE);
+            zero_bytes(phys_to_virt(frame_pa), SV39_PAGE_SIZE);
             if (va < seg_end_file && va + SV39_PAGE_SIZE > seg->virtual_address) {
                 uint64_t copy_start = va > seg->virtual_address ? va : seg->virtual_address;
                 uint64_t copy_end = va + SV39_PAGE_SIZE < seg_end_file
@@ -165,7 +165,7 @@ static bool load_actor_image(size_t actor)
                 size_t page_off = (size_t)(copy_start - va);
 
                 copy_bytes(
-                    (uint8_t *)micros_phys_to_virt(frame_pa) + page_off,
+                    (uint8_t *)phys_to_virt(frame_pa) + page_off,
                     seg->file_bytes + file_off,
                     (size_t)(copy_end - copy_start)
                 );
@@ -178,7 +178,7 @@ static bool load_actor_image(size_t actor)
         ) != USER_ADDRESS_SPACE_OK) {
         return false;
     }
-    zero_bytes(micros_phys_to_virt(pa), SV39_PAGE_SIZE);
+    zero_bytes(phys_to_virt(pa), SV39_PAGE_SIZE);
 
     if (user_address_space_translate(
             proc, ipc_filter_config_address, &pa, &perms, &contig
@@ -195,25 +195,25 @@ static bool load_actor_image(size_t actor)
         .noise_endpoint = test_state.endpoints[IPC_FILTER_ACTOR_NOISE],
         .unpriv_endpoint = test_state.endpoints[IPC_FILTER_ACTOR_UNPRIV],
     };
-    copy_bytes(micros_phys_to_virt(pa), &cfg, sizeof(cfg));
+    copy_bytes(phys_to_virt(pa), &cfg, sizeof(cfg));
     return true;
 }
 
 _Noreturn void ipc_filter_test_run(uint64_t hart_id)
 {
     static const uint8_t actor_profiles[IPC_FILTER_ACTOR_COUNT] = {
-        MICROS_PRIVILEGE_PROFILE_RS, 1U, 2U, 3U
+        PRIVILEGE_PROFILE_RS, 1U, 2U, 3U
     };
     static const uint8_t actor_priorities[IPC_FILTER_ACTOR_COUNT] = {7U, 10U, 9U, 8U};
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry;
-    const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
+    struct endpoint_registry *registry;
+    const struct frame_ownership *ledger = frame_ownership_runtime_ledger();
 
     zero_bytes(&test_state, sizeof(test_state));
     test_state.hart_id = hart_id;
     if (objects == NULL || ledger == NULL) {
-        MICROS_PANIC(hart_id, "ipc-filter-test-prereqs");
+        KERNEL_PANIC(hart_id, "ipc-filter-test-prereqs");
     }
     test_state.baseline_owned = ledger->owned_frame_count;
     test_state.baseline_free = ledger->allocator->free_frame_count;
@@ -221,7 +221,7 @@ _Noreturn void ipc_filter_test_run(uint64_t hart_id)
     if (ipc_runtime_initialize(
             test_profiles, sizeof(test_profiles) / sizeof(test_profiles[0])
         ) != ENDPOINT_OK) {
-        MICROS_PANIC(hart_id, "ipc-filter-test-init");
+        KERNEL_PANIC(hart_id, "ipc-filter-test-init");
     }
     registry = ipc_runtime_authoritative_registry();
 
@@ -235,7 +235,7 @@ _Noreturn void ipc_filter_test_run(uint64_t hart_id)
             ) != ENDPOINT_OK
             || endpoint_activate(registry, objects, test_state.endpoints[i])
                 != ENDPOINT_OK) {
-            MICROS_PANIC(hart_id, "ipc-filter-test-proc");
+            KERNEL_PANIC(hart_id, "ipc-filter-test-proc");
         }
     }
     for (size_t i = 0; i < IPC_FILTER_ACTOR_COUNT; ++i) {
@@ -244,41 +244,41 @@ _Noreturn void ipc_filter_test_run(uint64_t hart_id)
         if (!load_actor_image(i)
             || thread_create(objects, test_state.processes[i], &test_state.threads[i])
                 != KERNEL_OBJECT_OK) {
-            MICROS_PANIC(hart_id, "ipc-filter-test-load");
+            KERNEL_PANIC(hart_id, "ipc-filter-test-load");
         }
         zero_bytes(&ctx, sizeof(ctx));
         ctx.sp = USER_VIRTUAL_END;
         ctx.sepc = ipc_filter_probe_image.entry;
         if (user_execution_prepare(test_state.threads[i], &ctx)
                 != USER_EXECUTION_OK) {
-            MICROS_PANIC(hart_id, "ipc-filter-test-exec-prep");
+            KERNEL_PANIC(hart_id, "ipc-filter-test-exec-prep");
         }
     }
     __asm__ volatile("fence.i" ::: "memory");
     if (scheduler_initialize(IPC_FILTER_TEST_TIMER_INTERVAL)
             != SCHEDULER_OK) {
-        MICROS_PANIC(hart_id, "ipc-filter-test-sched-init");
+        KERNEL_PANIC(hart_id, "ipc-filter-test-sched-init");
     }
     for (size_t i = 0; i < IPC_FILTER_ACTOR_COUNT; ++i) {
         if (scheduler_admit(
                 test_state.threads[i], actor_priorities[i], UINT64_MAX
             ) != SCHEDULER_OK) {
-            MICROS_PANIC(hart_id, "ipc-filter-test-admit");
+            KERNEL_PANIC(hart_id, "ipc-filter-test-admit");
         }
     }
     if (ipc_runtime_validate() != ENDPOINT_OK
         || !ipc_async_runtime_validate()
         || !ipc_filter_runtime_validate()) {
-        MICROS_PANIC(hart_id, "ipc-filter-test-validate");
+        KERNEL_PANIC(hart_id, "ipc-filter-test-validate");
     }
     __asm__ volatile("mv %0, sp" : "=r"(test_state.saved_sp));
     (void)scheduler_start();
-    MICROS_PANIC(hart_id, "ipc-filter-test-returned");
+    KERNEL_PANIC(hart_id, "ipc-filter-test-returned");
 }
 
-static bool hold_non_current(struct micros_kernel_objects *objects, size_t actor)
+static bool hold_non_current(struct kernel_objects *objects, size_t actor)
 {
-    const struct micros_thread *t = NULL;
+    const struct thread *t = NULL;
 
     if (thread_resolve(objects, test_state.threads[actor], &t)
             != KERNEL_OBJECT_OK) {
@@ -298,40 +298,40 @@ static bool hold_non_current(struct micros_kernel_objects *objects, size_t actor
 
 static _Noreturn void finish_and_cleanup_on_boot_stack(void)
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry =
+    struct endpoint_registry *registry =
         ipc_runtime_authoritative_registry();
     const struct ipc_async_registry *async_reg =
         ipc_async_runtime_registry();
     const struct ipc_filter_registry *filter_reg =
         ipc_filter_runtime_registry();
-    const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ledger = frame_ownership_runtime_ledger();
     const struct kernel_address_space_report *kernel_as =
         kernel_address_space_report();
     struct scheduler_current_ipc_guard guard = {0};
     uint64_t released = 0;
 
     if (kernel_as == NULL) {
-        MICROS_PANIC(test_state.hart_id, "ipc-filter-test-kernel-as");
+        KERNEL_PANIC(test_state.hart_id, "ipc-filter-test-kernel-as");
     }
     (void)riscv_activate_sv39(kernel_as->root_physical_address);
 
     if (scheduler_begin_current_ipc(
             objects, kernel_object_runtime_boot_hart_handle(), &guard
         ) != KERNEL_OBJECT_OK) {
-        MICROS_PANIC(test_state.hart_id, "ipc-filter-test-hold-current");
+        KERNEL_PANIC(test_state.hart_id, "ipc-filter-test-hold-current");
     }
     for (size_t i = 0; i < IPC_FILTER_ACTOR_COUNT; ++i) {
         if (i != IPC_FILTER_ACTOR_RS && !hold_non_current(objects, i)) {
-            MICROS_PANIC(test_state.hart_id, "ipc-filter-test-hold-other");
+            KERNEL_PANIC(test_state.hart_id, "ipc-filter-test-hold-other");
         }
         if (!(i == IPC_FILTER_ACTOR_PEER && test_state.peer_closed)) {
             if (!ipc_async_runtime_close_endpoint(test_state.endpoints[i])
                 || !ipc_filter_runtime_close_endpoint(test_state.endpoints[i])
                 || ipc_endpoint_close(registry, objects, test_state.endpoints[i])
                     != IPC_OK) {
-                MICROS_PANIC(test_state.hart_id, "ipc-filter-test-close-all");
+                KERNEL_PANIC(test_state.hart_id, "ipc-filter-test-close-all");
             }
         }
         if (thread_scheduler_remove(objects, test_state.threads[i])
@@ -340,13 +340,13 @@ static _Noreturn void finish_and_cleanup_on_boot_stack(void)
                 != USER_EXECUTION_OK
             || thread_release(objects, test_state.threads[i])
                 != KERNEL_OBJECT_OK) {
-            MICROS_PANIC(test_state.hart_id, "ipc-filter-test-thread-cleanup");
+            KERNEL_PANIC(test_state.hart_id, "ipc-filter-test-thread-cleanup");
         }
         for (size_t p = 0; p < test_state.image_page_counts[i]; ++p) {
             if (user_address_space_release_page(
                     test_state.processes[i], test_state.image_vas[i][p], &released
                 ) != USER_ADDRESS_SPACE_OK) {
-                MICROS_PANIC(test_state.hart_id, "ipc-filter-test-page-cleanup");
+                KERNEL_PANIC(test_state.hart_id, "ipc-filter-test-page-cleanup");
             }
         }
         if (user_address_space_release_page(
@@ -359,7 +359,7 @@ static _Noreturn void finish_and_cleanup_on_boot_stack(void)
             || frame_ownership_runtime_release_process(
                 objects, test_state.processes[i]
             ) != KERNEL_OBJECT_OK) {
-            MICROS_PANIC(test_state.hart_id, "ipc-filter-test-as-cleanup");
+            KERNEL_PANIC(test_state.hart_id, "ipc-filter-test-as-cleanup");
         }
     }
     if (ledger == NULL
@@ -371,22 +371,22 @@ static _Noreturn void finish_and_cleanup_on_boot_stack(void)
         || filter_reg->active_count != 0
         || filter_reg->armed_bitmap != 0
         || ipc_runtime_validate() != ENDPOINT_OK) {
-        MICROS_PANIC(test_state.hart_id, "ipc-filter-test-baseline");
+        KERNEL_PANIC(test_state.hart_id, "ipc-filter-test-baseline");
     }
     uart_write(IPC_FILTER_TEST_PASS_MARKER);
     uart_flush();
     (void)sbi_system_reset(SBI_RESET_TYPE_SHUTDOWN, SBI_RESET_REASON_NONE);
-    MICROS_PANIC(test_state.hart_id, "ipc-filter-test-shutdown");
+    KERNEL_PANIC(test_state.hart_id, "ipc-filter-test-shutdown");
 }
 
 bool ipc_filter_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
-    struct micros_endpoint_registry *registry =
+    struct endpoint_registry *registry =
         ipc_runtime_authoritative_registry();
     const struct ipc_filter_registry *filter_reg =
         ipc_filter_runtime_registry();

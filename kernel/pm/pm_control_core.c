@@ -51,7 +51,7 @@ bool pm_control_pointer_is_aligned(
 }
 
 bool pm_control_process_handle_is_valid(
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     return (
@@ -62,44 +62,44 @@ bool pm_control_process_handle_is_valid(
 }
 
 bool pm_control_process_handle_is_zero(
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     return process.slot == 0U && process.generation == 0U;
 }
 
 bool pm_control_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return left.slot == right.slot && left.generation == right.generation;
 }
 
 bool pm_control_hart_handles_equal(
-    struct micros_hart_handle left,
-    struct micros_hart_handle right
+    struct hart_handle left,
+    struct hart_handle right
 )
 {
     return left.slot == right.slot && left.generation == right.generation;
 }
 
 bool pm_control_thread_handle_is_valid(
-    struct micros_thread_handle thread
+    struct thread_handle thread
 )
 {
     return thread.slot < THREAD_CAPACITY && thread.generation != 0U;
 }
 
 bool pm_control_thread_handle_is_zero(
-    struct micros_thread_handle thread
+    struct thread_handle thread
 )
 {
     return thread.slot == 0U && thread.generation == 0U;
 }
 
 bool pm_control_hart_handle_is_valid(
-    struct micros_hart_handle hart
+    struct hart_handle hart
 )
 {
     return hart.slot < HART_CAPACITY && hart.generation != 0U;
@@ -107,7 +107,7 @@ bool pm_control_hart_handle_is_valid(
 
 bool pm_control_endpoint_matches_process(
     uint32_t endpoint,
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     return (
@@ -119,7 +119,7 @@ bool pm_control_endpoint_matches_process(
 }
 
 bool pm_control_process_is_empty(
-    const struct micros_process *process
+    const struct process *process
 )
 {
     return (
@@ -137,8 +137,8 @@ enum pm_control_error pm_control_state_prepare(
     uint32_t service_id,
     uint32_t endpoint,
     uint32_t profile_id,
-    struct micros_process_handle process,
-    struct micros_thread_handle thread
+    struct process_handle process,
+    struct thread_handle thread
 )
 {
     struct pm_control_state candidate;
@@ -157,7 +157,7 @@ enum pm_control_error pm_control_state_prepare(
     if (
         service_id != 3U
         || process.slot != 2U
-        || profile_id != MICROS_PRIVILEGE_PROFILE_PM
+        || profile_id != PRIVILEGE_PROFILE_PM
         || !pm_control_endpoint_matches_process(endpoint, process)
         || !pm_control_thread_handle_is_valid(thread)
     ) {
@@ -178,7 +178,7 @@ enum pm_control_error pm_control_state_prepare(
 /* ---- Process slot reservation & abort ---- */
 
 static bool inspect_process_slot(
-    const struct micros_process *process,
+    const struct process *process,
     uint16_t slot,
     uint32_t *generation
 )
@@ -189,7 +189,7 @@ static bool inspect_process_slot(
     *generation = 0U;
     if (process->slot_state == KERNEL_OBJECT_SLOT_LIVE) {
         return pm_control_process_handle_is_valid(
-            (struct micros_process_handle){slot, process->generation}
+            (struct process_handle){slot, process->generation}
         );
     }
     if (
@@ -212,7 +212,7 @@ static bool inspect_process_slot(
 
 enum pm_control_error pm_control_reserve_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     struct pm_control_reserve_plan *plan
 )
 {
@@ -276,16 +276,16 @@ enum pm_control_error pm_control_reserve_preflight(
 
 void pm_control_reserve_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_reserve_plan *plan
 )
 {
-    struct micros_process *process = &objects->processes[plan->process.slot];
+    struct process *process = &objects->processes[plan->process.slot];
 
     process->slot_state = KERNEL_OBJECT_SLOT_LIVE;
     process->generation = plan->process.generation;
     process->live_thread_count = 0U;
-    process->sole_thread = (struct micros_thread_handle){0U, 0U};
+    process->sole_thread = (struct thread_handle){0U, 0U};
     process->address_space_root = 0U;
     process->primary_endpoint = PROCESS_ENDPOINT_NONE;
     process->privilege_profile = 0U;
@@ -301,7 +301,7 @@ void pm_control_reserve_commit_prevalidated(
 
 enum pm_control_error pm_control_abort_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uint64_t transaction,
     struct pm_control_abort_plan *plan
 )
@@ -357,17 +357,17 @@ enum pm_control_error pm_control_abort_preflight(
 
 void pm_control_abort_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_abort_plan *plan
 )
 {
-    struct micros_process *process = &objects->processes[plan->process.slot];
+    struct process *process = &objects->processes[plan->process.slot];
 
     process->slot_state = plan->quarantine
         ? KERNEL_OBJECT_SLOT_QUARANTINED
         : KERNEL_OBJECT_SLOT_FREE;
     process->live_thread_count = 0U;
-    process->sole_thread = (struct micros_thread_handle){0U, 0U};
+    process->sole_thread = (struct thread_handle){0U, 0U};
     process->address_space_root = 0U;
     process->primary_endpoint = PROCESS_ENDPOINT_NONE;
     process->privilege_profile = 0U;
@@ -376,15 +376,15 @@ void pm_control_abort_commit_prevalidated(
     process->default_cpu_affinity = 0U;
     --objects->live_process_count;
     state->active_transaction = 0U;
-    state->reserved_process = (struct micros_process_handle){0U, 0U};
+    state->reserved_process = (struct process_handle){0U, 0U};
 }
 
 /* ---- Prepared process activation ---- */
 
 enum pm_control_error pm_control_activate_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint64_t reservation_token,
     uint64_t load_token,
@@ -436,17 +436,17 @@ enum pm_control_error pm_control_activate_preflight(
 
 void pm_control_activate_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
     struct vm_handoff_state *vm,
     const struct pm_control_activate_plan *plan
 )
 {
-    struct micros_thread *thread = &objects->threads[plan->thread.slot];
-    struct micros_hart *hart = &objects->harts[plan->hart.slot];
-    struct micros_thread_handle *head =
+    struct thread *thread = &objects->threads[plan->thread.slot];
+    struct hart *hart = &objects->harts[plan->hart.slot];
+    struct thread_handle *head =
         &hart->ready_head[MICROS_APPLICATION_SCHEDULER_PRIORITY];
-    struct micros_thread_handle *tail =
+    struct thread_handle *tail =
         &hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY];
 
     registry->endpoints[plan->process.slot].state = ENDPOINT_STATE_ACTIVE;
@@ -465,6 +465,6 @@ void pm_control_activate_commit_prevalidated(
     }
     *tail = plan->thread;
     state->active_transaction = 0U;
-    state->reserved_process = (struct micros_process_handle){0U, 0U};
+    state->reserved_process = (struct process_handle){0U, 0U};
     pm_control_clear_bytes(&state->prepared, sizeof(state->prepared));
 }

@@ -10,7 +10,7 @@
 
 enum vm_handoff_error vm_handoff_frame_membership_prevalidated(
     const struct vm_handoff_state *state,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t physical_address,
     bool *present
 );
@@ -52,16 +52,16 @@ bool vm_handoff_pointer_is_aligned(
 );
 
 bool vm_handoff_process_is_valid(
-    struct micros_process_handle process
+    struct process_handle process
 );
 
 bool vm_handoff_thread_is_valid(
-    struct micros_thread_handle thread
+    struct thread_handle thread
 );
 
 bool vm_handoff_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 );
 
 bool vm_handoff_address_is_page_aligned(uint64_t address);
@@ -85,7 +85,7 @@ uint64_t vm_handoff_next_load_token(uint64_t previous, uint16_t slot);
 
 bool vm_handoff_endpoint_matches_process(
     uint32_t endpoint,
-    struct micros_process_handle process
+    struct process_handle process
 );
 
 bool vm_handoff_summary_is_valid(

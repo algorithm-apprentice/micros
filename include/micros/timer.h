@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-struct micros_hart;
+struct hart;
 
 enum timer_interrupt_result {
     TIMER_INTERRUPT_HANDLED,
@@ -14,18 +14,18 @@ enum timer_interrupt_result {
     TIMER_INTERRUPT_REARM_FAILED,
 };
 
-bool timer_initialize(struct micros_hart *hart);
-bool timer_start(struct micros_hart *hart, uint64_t interval);
-bool timer_stop(struct micros_hart *hart);
-bool timer_prepare_return(struct micros_hart *hart);
-uint64_t timer_ticks(const struct micros_hart *hart);
+bool timer_initialize(struct hart *hart);
+bool timer_start(struct hart *hart, uint64_t interval);
+bool timer_stop(struct hart *hart);
+bool timer_prepare_return(struct hart *hart);
+uint64_t timer_ticks(const struct hart *hart);
 enum timer_interrupt_result timer_handle_interrupt(
-    struct micros_hart *hart
+    struct hart *hart
 );
 
 #ifdef MICROS_BUILD_TIMER_TEST
 bool timer_run_self_test(
-    struct micros_hart *hart,
+    struct hart *hart,
     uint64_t interval,
     uint64_t stop_after
 );

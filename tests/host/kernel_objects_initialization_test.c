@@ -1,15 +1,15 @@
 #include "kernel_objects_test_internal.h"
 
 struct kernel_object_test_uninitialized_work {
-    struct micros_process_handle process;
-    struct micros_process_handle process_output;
-    struct micros_thread_handle thread;
-    struct micros_thread_handle thread_output;
-    struct micros_hart_handle hart;
-    struct micros_hart_handle hart_output;
-    const struct micros_process *resolved_process;
-    const struct micros_thread *resolved_thread;
-    const struct micros_hart *resolved_hart;
+    struct process_handle process;
+    struct process_handle process_output;
+    struct thread_handle thread;
+    struct thread_handle thread_output;
+    struct hart_handle hart;
+    struct hart_handle hart_output;
+    const struct process *resolved_process;
+    const struct thread *resolved_thread;
+    const struct hart *resolved_hart;
     struct micros_user_context context;
     struct micros_user_context context_output;
     struct micros_user_context context_before;
@@ -18,19 +18,19 @@ struct kernel_object_test_uninitialized_work {
 };
 
 struct kernel_object_test_capacity_work {
-    struct micros_process_handle processes[PROCESS_CAPACITY];
-    struct micros_thread_handle threads[THREAD_CAPACITY];
-    struct micros_hart_handle harts[HART_CAPACITY];
-    struct micros_process_handle process_output;
-    struct micros_thread_handle thread_output;
-    struct micros_hart_handle hart_output;
+    struct process_handle processes[PROCESS_CAPACITY];
+    struct thread_handle threads[THREAD_CAPACITY];
+    struct hart_handle harts[HART_CAPACITY];
+    struct process_handle process_output;
+    struct thread_handle thread_output;
+    struct hart_handle hart_output;
     size_t index;
 };
 
 bool kernel_object_test_initialization_is_checked_and_one_shot(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
-    struct micros_kernel_objects snapshot;
+    struct kernel_objects *fixture = kernel_object_test_registry();
+    struct kernel_objects snapshot;
 
     kernel_object_test_reset_objects(fixture);
     snapshot = *fixture;
@@ -96,7 +96,7 @@ bool kernel_object_test_initialization_is_checked_and_one_shot(void)
 }
 
 static bool kernel_object_test_uninitialized_process_operations(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_uninitialized_work *work
 )
 {
@@ -138,13 +138,13 @@ static bool kernel_object_test_uninitialized_process_operations(
     );
     EXPECT_TRUE(
         work->resolved_process
-        == (const struct micros_process *)(uintptr_t)1
+        == (const struct process *)(uintptr_t)1
     );
     return true;
 }
 
 static bool kernel_object_test_uninitialized_thread_context_operations(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_uninitialized_work *work
 )
 {
@@ -166,7 +166,7 @@ static bool kernel_object_test_uninitialized_thread_context_operations(
     );
     EXPECT_TRUE(
         work->resolved_thread
-        == (const struct micros_thread *)(uintptr_t)1
+        == (const struct thread *)(uintptr_t)1
     );
     EXPECT_ERROR_UNCHANGED(
         KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
@@ -207,7 +207,7 @@ static bool kernel_object_test_uninitialized_thread_context_operations(
 }
 
 static bool kernel_object_test_uninitialized_hart_operations(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_uninitialized_work *work
 )
 {
@@ -224,7 +224,7 @@ static bool kernel_object_test_uninitialized_hart_operations(
         hart_resolve(fixture, work->hart, &work->resolved_hart)
     );
     EXPECT_TRUE(
-        work->resolved_hart == (const struct micros_hart *)(uintptr_t)1
+        work->resolved_hart == (const struct hart *)(uintptr_t)1
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_ERROR_NOT_INITIALIZED,
@@ -258,26 +258,26 @@ static bool kernel_object_test_uninitialized_hart_operations(
 
 bool kernel_object_test_uninitialized_registry_rejects_every_operation(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
+    struct kernel_objects *fixture = kernel_object_test_registry();
     struct kernel_object_test_uninitialized_work work;
-    work.process = (struct micros_process_handle){0, 1};
-    work.process_output = (struct micros_process_handle){
+    work.process = (struct process_handle){0, 1};
+    work.process_output = (struct process_handle){
         UINT16_MAX,
         UINT32_MAX,
     };
-    work.thread = (struct micros_thread_handle){0, 1};
-    work.thread_output = (struct micros_thread_handle){
+    work.thread = (struct thread_handle){0, 1};
+    work.thread_output = (struct thread_handle){
         UINT16_MAX,
         UINT32_MAX,
     };
-    work.hart = (struct micros_hart_handle){0, 1};
-    work.hart_output = (struct micros_hart_handle){
+    work.hart = (struct hart_handle){0, 1};
+    work.hart_output = (struct hart_handle){
         UINT16_MAX,
         UINT32_MAX,
     };
-    work.resolved_process = (const struct micros_process *)(uintptr_t)1;
-    work.resolved_thread = (const struct micros_thread *)(uintptr_t)1;
-    work.resolved_hart = (const struct micros_hart *)(uintptr_t)1;
+    work.resolved_process = (const struct process *)(uintptr_t)1;
+    work.resolved_thread = (const struct thread *)(uintptr_t)1;
+    work.resolved_hart = (const struct hart *)(uintptr_t)1;
     work.context = kernel_object_test_context_pattern(UINT64_C(0x1000));
     work.context_output = kernel_object_test_context_pattern(UINT64_C(0x2000));
     work.context_before = work.context_output;
@@ -304,7 +304,7 @@ bool kernel_object_test_uninitialized_registry_rejects_every_operation(void)
 }
 
 static bool kernel_object_test_process_capacity_refusal(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_capacity_work *work
 )
 {
@@ -332,7 +332,7 @@ static bool kernel_object_test_process_capacity_refusal(
 }
 
 static bool kernel_object_test_thread_capacity_refusal(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_capacity_work *work
 )
 {
@@ -354,7 +354,7 @@ static bool kernel_object_test_thread_capacity_refusal(
         process_create(fixture, &work->processes[1])
     );
     for (work->index = 0; work->index < THREAD_CAPACITY; ++work->index) {
-        struct micros_process_handle owner =
+        struct process_handle owner =
             work->processes[work->index % 2];
 
         EXPECT_ERROR(
@@ -379,7 +379,7 @@ static bool kernel_object_test_thread_capacity_refusal(
 }
 
 static bool kernel_object_test_hart_capacity_refusal(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_capacity_work *work
 )
 {
@@ -420,17 +420,17 @@ static bool kernel_object_test_hart_capacity_refusal(
 
 bool kernel_object_test_fixed_capacities_report_exhaustion_atomically(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
+    struct kernel_objects *fixture = kernel_object_test_registry();
     struct kernel_object_test_capacity_work work;
-    work.process_output = (struct micros_process_handle){
+    work.process_output = (struct process_handle){
         UINT16_MAX,
         UINT32_MAX,
     };
-    work.thread_output = (struct micros_thread_handle){
+    work.thread_output = (struct thread_handle){
         UINT16_MAX,
         UINT32_MAX,
     };
-    work.hart_output = (struct micros_hart_handle){
+    work.hart_output = (struct hart_handle){
         UINT16_MAX,
         UINT32_MAX,
     };

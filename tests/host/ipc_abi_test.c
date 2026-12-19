@@ -8,7 +8,7 @@ bool ipc_abi_test_run(void);
 bool ipc_abi_test_run(void)
 {
     static const struct {
-        enum micros_ipc_error error;
+        enum ipc_error error;
         int64_t result;
     } mappings[] = {
         {IPC_OK, IPC_ABI_OK},

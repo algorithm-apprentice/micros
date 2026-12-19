@@ -28,10 +28,10 @@
 #define IPC_SYSCALL_TEST_SSTATUS_MXR (UINT64_C(1) << 19)
 #define IPC_SYSCALL_TEST_SSTATUS_SD (UINT64_C(1) << 63)
 
-#define IPC_SYSCALL_TEST_CODE_VIRTUAL_ADDRESS (MICROS_USER_VIRTUAL_BASE)
-#define IPC_SYSCALL_TEST_DATA_VIRTUAL_ADDRESS (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00002000))
-#define IPC_SYSCALL_TEST_DATA_SECOND_VIRTUAL_ADDRESS (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00003000))
-#define IPC_SYSCALL_TEST_STACK_VIRTUAL_ADDRESS (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00004000))
+#define IPC_SYSCALL_TEST_CODE_VIRTUAL_ADDRESS (USER_VIRTUAL_BASE)
+#define IPC_SYSCALL_TEST_DATA_VIRTUAL_ADDRESS (USER_VIRTUAL_BASE + UINT64_C(0x00002000))
+#define IPC_SYSCALL_TEST_DATA_SECOND_VIRTUAL_ADDRESS (USER_VIRTUAL_BASE + UINT64_C(0x00003000))
+#define IPC_SYSCALL_TEST_STACK_VIRTUAL_ADDRESS (USER_VIRTUAL_BASE + UINT64_C(0x00004000))
 #define IPC_SYSCALL_TEST_OUTBOUND_ADDRESS (IPC_SYSCALL_TEST_DATA_SECOND_VIRTUAL_ADDRESS - UINT64_C(32))
 #define IPC_SYSCALL_TEST_INBOUND_ADDRESS (IPC_SYSCALL_TEST_DATA_VIRTUAL_ADDRESS + UINT64_C(0x100))
 #define IPC_SYSCALL_TEST_TIMER_INTERVAL (UINT64_C(0x0000000010000000))
@@ -98,10 +98,10 @@ extern const unsigned char ipc_syscall_test_payload_end[];
 extern const unsigned char ipc_syscall_test_supervisor_resume[];
 
 struct ipc_syscall_test_context {
-    struct micros_process_handle processes[IPC_SYSCALL_PROCESS_COUNT];
-    struct micros_thread_handle threads[IPC_SYSCALL_PROCESS_COUNT];
+    struct process_handle processes[IPC_SYSCALL_PROCESS_COUNT];
+    struct thread_handle threads[IPC_SYSCALL_PROCESS_COUNT];
     endpoint_t endpoints[IPC_SYSCALL_PROCESS_COUNT];
-    struct micros_endpoint_registry *registry;
+    struct endpoint_registry *registry;
     struct ipc_thread_script scripts[IPC_SYSCALL_PROCESS_COUNT];
     uint64_t code_physical[IPC_SYSCALL_PROCESS_COUNT];
     uint64_t data_physical[IPC_SYSCALL_PROCESS_COUNT][2];
@@ -120,15 +120,15 @@ struct ipc_syscall_test_context {
     struct micros_user_context timer_expected_context;
     bool negative_snapshot_active;
     enum ipc_syscall_command negative_snapshot_command;
-    struct micros_endpoint_registry negative_registry_snapshot;
-    struct micros_kernel_objects negative_objects_snapshot;
-    struct micros_kernel_objects negative_objects_candidate;
+    struct endpoint_registry negative_registry_snapshot;
+    struct kernel_objects negative_objects_snapshot;
+    struct kernel_objects negative_objects_candidate;
     struct ipc_negative_buffer_snapshot negative_buffer_snapshots[IPC_SYSCALL_PROCESS_COUNT];
 };
 
 struct ipc_syscall_setup_state {
-    const struct micros_frame_ownership *ledger;
-    struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    struct kernel_objects *objects;
     size_t payload_size;
     size_t index;
 };
@@ -158,7 +158,7 @@ void ipc_syscall_test_fill_context_pattern(
     uint64_t base
 );
 uint64_t ipc_syscall_test_user_address_of(const unsigned char *symbol);
-size_t ipc_syscall_test_current_thread_index(struct ipc_syscall_test_context *fixture, const struct micros_hart *hart);
+size_t ipc_syscall_test_current_thread_index(struct ipc_syscall_test_context *fixture, const struct hart *hart);
 void ipc_syscall_test_copy_to_user_buffer(
     struct ipc_syscall_test_context *fixture,
     size_t process_index,
@@ -176,12 +176,12 @@ bool ipc_syscall_test_command_has_stable_error(
 );
 bool ipc_syscall_test_snapshot_negative_state(
     struct ipc_syscall_test_context *fixture,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     enum ipc_syscall_command command
 );
 bool ipc_syscall_test_negative_state_matches(
     struct ipc_syscall_test_context *fixture,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     enum ipc_syscall_command command
 );
 void ipc_syscall_test_fill_message(
@@ -270,21 +270,21 @@ void ipc_syscall_test_arm_notify(
 );
 bool ipc_syscall_test_transition_after_return(
     struct ipc_syscall_test_context *fixture,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     size_t thread_index,
     enum ipc_syscall_command command
 );
 bool ipc_syscall_test_prepare_process(
     struct ipc_syscall_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t index,
     const unsigned char *payload,
     size_t payload_size
 );
 bool ipc_syscall_test_cleanup_process(
     struct ipc_syscall_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t index
 );
 

@@ -2,8 +2,8 @@
 #include "kernel/diagnostic/diagnostic_history.h"
 
 uint64_t diagnostic_control_dispatch(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct tty_control_request *request,
     const struct tty_handoff_runtime_state *state
 )
@@ -179,7 +179,7 @@ bool plic_complete(uint32_t source)
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
     if (
-        source != MICROS_TTY_UART_IRQ_SOURCE
+        source != TTY_UART_IRQ_SOURCE
         || fixture->plic_phase != PLIC_ENABLED
         || fixture->operation_stage != 1
     ) {
@@ -197,12 +197,12 @@ void tty_owner_fault_record(void)
     fixture->owner_fault_count += 1;
 }
 
-_Noreturn void micros_trap_panic_entry(
+_Noreturn void trap_panic_entry(
     uintptr_t hart_id,
     const char *reason,
     const char *file,
     uint32_t line,
-    const struct micros_trap_frame *trap_frame
+    const struct trap_frame *trap_frame
 )
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();

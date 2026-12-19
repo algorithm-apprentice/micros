@@ -38,7 +38,7 @@ class BootstrapFixtureGeneratorTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            "65ed8a54f5d3d454b805cdedd19cfe084df54ebd83fedc3ab9cb4d582b2e03a0",
+            "63ef0024ebbee3b793826d1d8430a49516aa3526d7297f6cbc33f6b8b30aef4e",
             hashlib.sha256(output.encode("utf-8")).hexdigest(),
         )
         self.assertIn("bootstrap_test_images", output)

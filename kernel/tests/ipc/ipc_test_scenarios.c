@@ -30,7 +30,7 @@ bool ipc_test_immediate_send(
         0
     );
     {
-        const struct micros_thread_handle ready[] = {
+        const struct thread_handle ready[] = {
             state->threads[IPC_TEST_CLIENT],
             state->threads[IPC_TEST_SERVER],
         };
@@ -96,7 +96,7 @@ bool ipc_test_blocked_send(
         0
     );
     {
-        const struct micros_thread_handle ready[] = {
+        const struct thread_handle ready[] = {
             state->threads[IPC_TEST_SERVER],
             state->threads[IPC_TEST_PEER],
         };
@@ -183,7 +183,7 @@ bool ipc_test_call_reply_and_stale_token(
     }
     ipc_test_fill_message(&state->reply, UINT32_C(0x2002), UINT8_C(0x40));
     if (
-        micros_ipc_reply(
+        ipc_reply(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_SERVER],
@@ -212,7 +212,7 @@ bool ipc_test_call_reply_and_stale_token(
     }
     ipc_test_snapshot_state(fixture, state->objects);
     if (
-        micros_ipc_reply(
+        ipc_reply(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_SERVER],
@@ -442,7 +442,7 @@ static bool complete_reply_then_receive_pending_notification(
 {
     ipc_test_fill_message(&state->reply, UINT32_C(0x4002), UINT8_C(0x90));
     if (
-        micros_ipc_reply(
+        ipc_reply(
             fixture->registry,
             state->objects,
             state->threads[IPC_TEST_SERVER],

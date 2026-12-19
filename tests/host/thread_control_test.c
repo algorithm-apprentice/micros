@@ -154,13 +154,13 @@ static int test_decode_all_commands(void)
 static int test_futex_fifo_shared_and_timeouts(void)
 {
     struct futex_table table;
-    struct micros_process_handle p1 = {1U, 1U};
-    struct micros_process_handle p2 = {2U, 1U};
-    struct micros_thread_handle t1 = {10U, 1U};
-    struct micros_thread_handle t2 = {2U, 3U};
-    struct micros_thread_handle t3 = {7U, 2U};
-    struct micros_thread_handle t4 = {5U, 1U};
-    struct micros_thread_handle woken[4];
+    struct process_handle p1 = {1U, 1U};
+    struct process_handle p2 = {2U, 1U};
+    struct thread_handle t1 = {10U, 1U};
+    struct thread_handle t2 = {2U, 3U};
+    struct thread_handle t3 = {7U, 2U};
+    struct thread_handle t4 = {5U, 1U};
+    struct thread_handle woken[4];
     struct futex_key kp1 = futex_key_private(p1, 0x50000100ULL);
     struct futex_key kp2 = futex_key_private(p2, 0x50000100ULL);
     struct futex_key ksh = futex_key_shared(0x81234100ULL);
@@ -192,7 +192,7 @@ static int test_futex_fifo_shared_and_timeouts(void)
     CHECK(futex_thread_is_waiting(&table, t3));
 
     /* Cancel t3 (with wrong generation first -> false, then right generation -> true). */
-    CHECK(!futex_cancel_thread(&table, (struct micros_thread_handle){7U, 99U}));
+    CHECK(!futex_cancel_thread(&table, (struct thread_handle){7U, 99U}));
     CHECK(futex_cancel_thread(&table, t3));
     CHECK(table.active_count == 0U);
 
@@ -207,12 +207,12 @@ static int test_futex_fifo_shared_and_timeouts(void)
 
 static int test_multithread_process_helpers_and_deadlock(void)
 {
-    static struct micros_kernel_objects objects;
-    struct micros_hart_handle hart;
-    struct micros_process_handle p_app;
-    struct micros_thread_handle th[4];
-    struct micros_thread_handle collected[8];
-    struct micros_thread_handle found;
+    static struct kernel_objects objects;
+    struct hart_handle hart;
+    struct process_handle p_app;
+    struct thread_handle th[4];
+    struct thread_handle collected[8];
+    struct thread_handle found;
     struct micros_user_context uctx;
     endpoint_t app_ep = 0x1001U;
     endpoint_t srv_ep = 0x1002U;
@@ -227,8 +227,8 @@ static int test_multithread_process_helpers_and_deadlock(void)
         == KERNEL_OBJECT_OK);
     CHECK(hart_register(&objects, 0U, &hart) == KERNEL_OBJECT_OK);
     CHECK(hart_install_trap_stacks(
-        &objects, hart, 0x80300000ULL, 0x80300000ULL + MICROS_PRIMARY_TRAP_STACK_MIN_SIZE,
-        0x80305000ULL, 0x80305000ULL + MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE
+        &objects, hart, 0x80300000ULL, 0x80300000ULL + PRIMARY_TRAP_STACK_MIN_SIZE,
+        0x80305000ULL, 0x80305000ULL + EMERGENCY_TRAP_STACK_MIN_SIZE
     ) == KERNEL_OBJECT_OK);
     CHECK(scheduler_accounting_initialize(&objects, hart, 1000ULL)
         == KERNEL_OBJECT_OK);
@@ -258,11 +258,11 @@ static int test_multithread_process_helpers_and_deadlock(void)
     CHECK(thread_runtime_flags_set(&objects, th[1], THREAD_RTS_FUTEX)
         == KERNEL_OBJECT_OK);
     CHECK(!objects.threads[th[1].slot].ready_linked);
-    CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
+    CHECK(scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
     CHECK(thread_runtime_flags_unset(&objects, th[1], THREAD_RTS_FUTEX)
         == KERNEL_OBJECT_OK);
     CHECK(objects.threads[th[1].slot].ready_linked);
-    CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
+    CHECK(scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
 
     /* Mark th[0] blocked in WAIT and th[2] blocked in FORK on srv_ep -> by-type selects exact thread! */
     CHECK(thread_runtime_flags_set(&objects, th[0], THREAD_RTS_INACTIVE)

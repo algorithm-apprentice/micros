@@ -5,7 +5,7 @@ static bool tty_control_syscall_test_commit_orders_state_before_delivery(void)
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
     struct syscall_arguments arguments;
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
 
     tty_control_syscall_test_reset_fixture(fixture, false);
     arguments = tty_control_syscall_test_commit_arguments(fixture);
@@ -35,7 +35,7 @@ static bool tty_control_syscall_test_completion_orders_hardware_before_idle(void
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
     struct syscall_arguments arguments;
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
 
     tty_control_syscall_test_reset_fixture(fixture, true);
     arguments = tty_control_syscall_test_complete_arguments();
@@ -64,7 +64,7 @@ static bool tty_control_syscall_test_returned_failures_preserve_state(void)
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
     struct syscall_arguments arguments;
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
     struct tty_handoff snapshot;
 
     tty_control_syscall_test_reset_fixture(fixture, false);
@@ -85,7 +85,7 @@ static bool tty_control_syscall_test_returned_failures_preserve_state(void)
     if (
         tty_handoff_complete(
             &fixture->tty_state.handoff,
-            MICROS_TTY_UART_IRQ_SOURCE
+            TTY_UART_IRQ_SOURCE
         ) != TTY_HANDOFF_OK
     ) {
         return false;
@@ -129,7 +129,7 @@ static bool tty_control_syscall_test_returned_failures_preserve_state(void)
     if (
         tty_handoff_complete(
             &fixture->tty_state.handoff,
-            MICROS_TTY_UART_IRQ_SOURCE
+            TTY_UART_IRQ_SOURCE
         ) != TTY_HANDOFF_OK
     ) {
         return false;
@@ -161,7 +161,7 @@ static bool tty_control_syscall_test_invariant_failure_is_fatal_before_mutation(
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
 
     struct syscall_arguments arguments;
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
     struct tty_handoff snapshot;
 
     tty_control_syscall_test_reset_fixture(fixture, false);
@@ -189,7 +189,7 @@ static bool tty_control_syscall_test_authority_and_plic_failures_are_fatal(void)
 {
     struct tty_control_syscall_test_fixture *fixture = tty_control_syscall_test_fixture();
     struct syscall_arguments arguments;
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
     struct tty_handoff snapshot;
 
     tty_control_syscall_test_reset_fixture(fixture, false);
@@ -236,7 +236,7 @@ static bool test_clock_read_checks_authority(void)
         .a1 = TTY_CONTROL_VERSION,
         .a7 = SYSCALL_ABI_TTY_CONTROL,
     };
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
 
     tty_control_syscall_test_reset_fixture(fixture, true);
     fixture->authority_result = TTY_CONTROL_AUTHORITY_UNAUTHORIZED;

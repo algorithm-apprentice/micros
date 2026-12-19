@@ -6,8 +6,8 @@
 #include "micros/panic.h"
 
 _Noreturn void syscall_panic_syscall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const char *reason
 )
 {
@@ -19,14 +19,14 @@ _Noreturn void syscall_panic_syscall(
 }
 
 void syscall_resolve_context(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_arguments *arguments,
     struct syscall_context *context
 )
 {
-    const struct micros_thread *thread;
-    const struct micros_process *process;
+    const struct thread *thread;
+    const struct process *process;
 
     context->objects =
         kernel_object_runtime_authoritative_registry();

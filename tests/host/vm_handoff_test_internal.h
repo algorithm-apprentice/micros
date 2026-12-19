@@ -9,8 +9,8 @@
 #include "micros/sv39.h"
 
 struct vm_handoff_test_memory {
-    struct micros_frame_allocator allocator;
-    struct micros_frame_ownership ownership;
+    struct frame_allocator allocator;
+    struct frame_ownership ownership;
 };
 
 struct vm_handoff_test_memory *vm_handoff_test_memory_get(void);
@@ -29,7 +29,7 @@ struct syscall_arguments vm_handoff_test_valid_arguments(void);
 struct syscall_arguments
 vm_handoff_test_valid_tty_mapping_arguments(void);
 
-struct micros_process_handle vm_handoff_test_dynamic_process(void);
+struct process_handle vm_handoff_test_dynamic_process(void);
 struct vm_handoff_state vm_handoff_test_handed_off_state(void);
 
 struct vm_load_freeze_plan vm_handoff_test_valid_freeze_plan(

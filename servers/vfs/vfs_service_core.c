@@ -695,9 +695,9 @@ static bool validate_configuration_shape(
     if (
         config == NULL
         || endpoints == NULL
-        || config->version != MICROS_BOOTSTRAP_MANIFEST_VERSION
+        || config->version != BOOTSTRAP_MANIFEST_VERSION
         || config->manifest_version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || config->service_id != VFS_SERVICE_ID
         || config->service_count != service_count
         || config->self_endpoint
@@ -728,7 +728,7 @@ static bool validate_configuration_shape(
     }
     for (
         index = service_count;
-        index < MICROS_BOOTSTRAP_SERVICE_CAPACITY;
+        index < BOOTSTRAP_SERVICE_CAPACITY;
         ++index
     ) {
         if (
@@ -787,8 +787,8 @@ bool vfs_service_validate_mfs_configuration(
 {
     return validate_configuration_shape(
         config,
-        MICROS_INIT_SHELL_MFS_SERVICE_ID,
-        MICROS_INIT_SHELL_MFS_SERVICE_ID,
+        INIT_SHELL_MFS_SERVICE_ID,
+        INIT_SHELL_MFS_SERVICE_ID,
         endpoints
     );
 }
@@ -820,19 +820,19 @@ bool vfs_service_validate_full_os_configuration(
     if (
         !validate_configuration_shape(
             config,
-            MICROS_INIT_SHELL_FULL_OS_RS_SERVICE_ID,
-            MICROS_INIT_SHELL_MFS_SERVICE_ID,
+            INIT_SHELL_FULL_OS_RS_SERVICE_ID,
+            INIT_SHELL_MFS_SERVICE_ID,
             endpoints
         )
     ) {
         return false;
     }
     endpoints->net =
-        config->services[MICROS_INIT_SHELL_FULL_OS_NET_SERVICE_ID - 1U].endpoint;
+        config->services[INIT_SHELL_FULL_OS_NET_SERVICE_ID - 1U].endpoint;
     endpoints->ds =
-        config->services[MICROS_INIT_SHELL_FULL_OS_DS_SERVICE_ID - 1U].endpoint;
+        config->services[INIT_SHELL_FULL_OS_DS_SERVICE_ID - 1U].endpoint;
     endpoints->rs =
-        config->services[MICROS_INIT_SHELL_FULL_OS_RS_SERVICE_ID - 1U].endpoint;
+        config->services[INIT_SHELL_FULL_OS_RS_SERVICE_ID - 1U].endpoint;
     return endpoints->net != 0U && endpoints->ds != 0U && endpoints->rs != 0U;
 }
 

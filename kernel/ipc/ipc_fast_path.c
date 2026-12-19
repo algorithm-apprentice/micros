@@ -30,14 +30,14 @@ static bool ipc_fast_capture_endpoint(uint64_t value, endpoint_t *endpoint)
 }
 
 static bool ipc_fast_admit_current_locked(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle cur,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle cur,
     struct ipc_participant *participant
 )
 {
-    struct micros_thread *thread;
-    const struct micros_process *process;
+    struct thread *thread;
+    const struct process *process;
     const struct endpoint_record *record;
 
     if (cur.generation == 0U || cur.slot >= THREAD_CAPACITY) {
@@ -85,21 +85,21 @@ static bool ipc_fast_admit_current_locked(
 }
 
 static bool ipc_fast_wake_target_common(
-    struct micros_kernel_objects *objects,
-    struct micros_hart *self_hart,
+    struct kernel_objects *objects,
+    struct hart *self_hart,
     size_t self_slot,
-    const struct micros_thread *caller_thread,
-    struct micros_thread_handle target_handle,
+    const struct thread *caller_thread,
+    struct thread_handle target_handle,
     uint32_t expected_rts_flag,
     struct endpoint_record *unlink_endpoint,
-    struct micros_thread_handle unlink_prev,
+    struct thread_handle unlink_prev,
     const struct ipc_message *msg,
     bool clear_reply_state,
     size_t *wake_slot_out
 )
 {
-    struct micros_thread *target;
-    struct micros_hart *target_hart;
+    struct thread *target;
+    struct hart *target_hart;
     size_t target_slot;
 
     if (target_handle.generation == 0U || target_handle.slot >= THREAD_CAPACITY) {
@@ -178,7 +178,7 @@ static bool ipc_fast_wake_target_common(
         target->ipc_reply_callee = 0U;
         target->ipc_reply_phase = IPC_REPLY_PHASE_NONE;
         target->ipc_call_type = 0U;
-        target->ipc_request_receiver = (struct micros_thread_handle){0U, 0U};
+        target->ipc_request_receiver = (struct thread_handle){0U, 0U};
     }
     scheduler_commit_ipc_wake_prevalidated(objects, &wake_plan);
     if (target_slot != self_slot) {
@@ -190,7 +190,7 @@ static bool ipc_fast_wake_target_common(
 }
 
 static void ipc_fast_kick_woken(
-    struct micros_hart *self_hart,
+    struct hart *self_hart,
     size_t self_slot,
     size_t woken_slot
 )
@@ -203,12 +203,12 @@ static void ipc_fast_kick_woken(
 }
 
 static __attribute__((noinline)) bool ipc_fast_notify(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart *hart,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart *hart,
     size_t self_slot,
-    struct micros_thread_handle cur,
-    struct micros_trap_frame *frame
+    struct thread_handle cur,
+    struct trap_frame *frame
 )
 {
     const struct ipc_filter_registry *filter_reg =
@@ -223,7 +223,7 @@ static __attribute__((noinline)) bool ipc_fast_notify(
     size_t source_slot;
     size_t woken_slot = self_slot;
     bool woke = false;
-    enum micros_ipc_error err;
+    enum ipc_error err;
 
     if (
         frame->a2 != 0U || frame->a3 != 0U || event_mask == 0U
@@ -240,7 +240,7 @@ static __attribute__((noinline)) bool ipc_fast_notify(
         ipc_admit_active_endpoint(registry, objects, dest_ep, &target) != IPC_OK
         || privilege_profile_allows_target(
             registry, (uint8_t)notifier.endpoint.process->privilege_profile,
-            MICROS_PRIVILEGE_OPERATION_NOTIFY, (uint8_t)target.process->privilege_profile
+            PRIVILEGE_OPERATION_NOTIFY, (uint8_t)target.process->privilege_profile
         ) != ENDPOINT_OK
     ) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
@@ -297,20 +297,20 @@ static __attribute__((noinline)) bool ipc_fast_notify(
 }
 
 static __attribute__((noinline)) bool ipc_fast_reply(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart *hart,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart *hart,
     size_t self_slot,
-    struct micros_thread_handle cur,
-    struct micros_process_handle process,
-    struct micros_trap_frame *frame
+    struct thread_handle cur,
+    struct process_handle process,
+    struct trap_frame *frame
 )
 {
     struct ipc_message user_msg;
     struct ipc_message canonical;
     struct ipc_participant replier;
-    struct micros_thread_handle caller_handle;
-    struct micros_thread *caller;
+    struct thread_handle caller_handle;
+    struct thread *caller;
     const struct endpoint_record *caller_ep;
     uint64_t reply_token = frame->a0;
     uint16_t slot = 0U;
@@ -338,7 +338,7 @@ static __attribute__((noinline)) bool ipc_fast_reply(
         !ipc_fast_admit_current_locked(registry, objects, cur, &replier)
         || privilege_profile_allows_operation(
             registry, (uint8_t)replier.endpoint.process->privilege_profile,
-            MICROS_PRIVILEGE_OPERATION_REPLY
+            PRIVILEGE_OPERATION_REPLY
         ) != ENDPOINT_OK
     ) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
@@ -357,7 +357,7 @@ static __attribute__((noinline)) bool ipc_fast_reply(
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
         return false;
     }
-    caller_handle = (struct micros_thread_handle){slot, caller->generation};
+    caller_handle = (struct thread_handle){slot, caller->generation};
     caller_ep = &registry->endpoints[caller->owner.slot];
     if (
         caller_ep->state != ENDPOINT_STATE_ACTIVE
@@ -370,7 +370,7 @@ static __attribute__((noinline)) bool ipc_fast_reply(
     ipc_canonicalize_message(&canonical, &user_msg, replier.endpoint.record->value, 0U);
     if (!ipc_fast_wake_target_common(
         objects, hart, self_slot, replier.thread, caller_handle,
-        THREAD_RTS_IPC_REPLY, NULL, (struct micros_thread_handle){0U, 0U},
+        THREAD_RTS_IPC_REPLY, NULL, (struct thread_handle){0U, 0U},
         &canonical, true, &woken_slot
     )) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
@@ -383,13 +383,13 @@ static __attribute__((noinline)) bool ipc_fast_reply(
 }
 
 static __attribute__((noinline)) bool ipc_fast_send(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart *hart,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart *hart,
     size_t self_slot,
-    struct micros_thread_handle cur,
-    struct micros_process_handle process,
-    struct micros_trap_frame *frame,
+    struct thread_handle cur,
+    struct process_handle process,
+    struct trap_frame *frame,
     bool nonblocking
 )
 {
@@ -403,10 +403,10 @@ static __attribute__((noinline)) bool ipc_fast_send(
     struct endpoint_record *destination;
     endpoint_t dest_ep = ENDPOINT_NONE;
     uint32_t priv_op = nonblocking
-        ? MICROS_PRIVILEGE_OPERATION_SENDNB : MICROS_PRIVILEGE_OPERATION_SEND;
+        ? PRIVILEGE_OPERATION_SENDNB : PRIVILEGE_OPERATION_SEND;
     size_t woken_slot = self_slot;
     enum ipc_buffer_error berr;
-    enum micros_ipc_error err;
+    enum ipc_error err;
 
     if (frame->a2 != 0U || frame->a3 != 0U || !ipc_fast_capture_endpoint(frame->a0, &dest_ep)) {
         return false;
@@ -466,11 +466,11 @@ static __attribute__((noinline)) bool ipc_fast_send(
 }
 
 static __attribute__((noinline)) bool ipc_fast_receive_notification(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle cur,
-    struct micros_process_handle process,
-    struct micros_trap_frame *frame
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle cur,
+    struct process_handle process,
+    struct trap_frame *frame
 )
 {
     const struct ipc_filter_registry *filter_reg =
@@ -480,7 +480,7 @@ static __attribute__((noinline)) bool ipc_fast_receive_notification(
     struct endpoint_record *destination;
     endpoint_t source = ENDPOINT_NONE;
     uint64_t receive_buffer = frame->a1;
-    enum micros_ipc_error err;
+    enum ipc_error err;
 
     if (
         frame->a2 != 0U || frame->a3 != 0U
@@ -497,7 +497,7 @@ static __attribute__((noinline)) bool ipc_fast_receive_notification(
         !ipc_fast_admit_current_locked(registry, objects, cur, &receiver)
         || privilege_profile_allows_operation(
             registry, (uint8_t)receiver.endpoint.process->privilege_profile,
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
+            PRIVILEGE_OPERATION_RECEIVE
         ) != ENDPOINT_OK
     ) {
         smp_domain_lock_release(LOCK_DOMAIN_IPC);
@@ -536,19 +536,19 @@ static __attribute__((noinline)) bool ipc_fast_receive_notification(
 }
 
 bool ipc_try_bkl_free_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     const struct bootstrap_control_state *bootstrap;
     const struct vm_handoff_state *vm;
-    const struct micros_frame_ownership *ledger;
-    struct micros_kernel_objects *objects;
-    struct micros_endpoint_registry *registry;
-    struct micros_hart_handle hh;
-    struct micros_thread_handle cur;
-    struct micros_process_handle process;
-    const struct micros_thread *thread;
+    const struct frame_ownership *ledger;
+    struct kernel_objects *objects;
+    struct endpoint_registry *registry;
+    struct hart_handle hh;
+    struct thread_handle cur;
+    struct process_handle process;
+    const struct thread *thread;
     bool handled = false;
 
     if (

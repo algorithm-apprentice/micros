@@ -122,7 +122,7 @@ void handoff_test_write_pattern(
     size_t index;
 
     for (index = 0; index < length; ++index) {
-        *(unsigned char *)micros_phys_to_virt(handoff_test_physical_for(fixture,
+        *(unsigned char *)phys_to_virt(handoff_test_physical_for(fixture,
             process_index,
             virtual_address + index
         )) = (unsigned char)(seed + index);
@@ -141,7 +141,7 @@ bool handoff_test_pattern_matches(
 
     for (index = 0; index < length; ++index) {
         if (
-            *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
+            *(const unsigned char *)phys_to_virt_const(handoff_test_physical_for(fixture,
                 process_index,
                 virtual_address + index
             )) != (unsigned char)(seed + index)
@@ -164,7 +164,7 @@ void handoff_test_write_virtual(
     size_t index;
 
     for (index = 0; index < size; ++index) {
-        *(unsigned char *)micros_phys_to_virt(handoff_test_physical_for(fixture,
+        *(unsigned char *)phys_to_virt(handoff_test_physical_for(fixture,
             process_index,
             virtual_address + index
         )) = bytes[index];
@@ -184,7 +184,7 @@ bool handoff_test_virtual_matches(
 
     for (index = 0; index < size; ++index) {
         if (
-            *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
+            *(const unsigned char *)phys_to_virt_const(handoff_test_physical_for(fixture,
                 process_index,
                 virtual_address + index
             )) != bytes[index]
@@ -197,7 +197,7 @@ bool handoff_test_virtual_matches(
 
 bool handoff_test_frame_index_for_physical(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t physical_address,
     uint64_t *frame_index
 )
@@ -234,18 +234,18 @@ bool handoff_test_frame_index_for_physical(
 
 uint64_t *handoff_test_leaf_pte_for(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    const struct kernel_objects *objects,
+    struct process_handle process,
     uint64_t virtual_address
 )
 {
     struct page_table {
         uint64_t entries[SV39_TABLE_ENTRY_COUNT];
     };
-    const struct micros_process *record =
+    const struct process *record =
         &objects->processes[process.slot];
     struct page_table *root =
-        (struct page_table *)micros_phys_to_virt(record->address_space_root);
+        (struct page_table *)phys_to_virt(record->address_space_root);
     struct sv39_decoded_pte root_entry;
     struct sv39_decoded_pte middle_entry;
     struct page_table *middle;
@@ -273,7 +273,7 @@ uint64_t *handoff_test_leaf_pte_for(
     ) {
         return NULL;
     }
-    middle = (struct page_table *)micros_phys_to_virt(
+    middle = (struct page_table *)phys_to_virt(
         root_entry.physical_address
     );
     if (
@@ -285,7 +285,7 @@ uint64_t *handoff_test_leaf_pte_for(
     ) {
         return NULL;
     }
-    leaf = (struct page_table *)micros_phys_to_virt(
+    leaf = (struct page_table *)phys_to_virt(
         middle_entry.physical_address
     );
     return &leaf->entries[leaf_index];
@@ -354,7 +354,7 @@ uint64_t handoff_test_abi_result(int64_t result)
 
 size_t handoff_test_current_actor(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_hart *hart
+    const struct hart *hart
 )
 {
     size_t process_index;
@@ -380,15 +380,15 @@ size_t handoff_test_current_actor(
 
 bool handoff_test_scheduler_state_valid(
     struct address_space_handoff_test_context *fixture,
-    const struct micros_hart *hart,
+    const struct hart *hart,
     size_t actor,
     bool after_return
 )
 {
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
-    const struct micros_thread *thread;
-    const struct micros_process *process;
+    const struct thread *thread;
+    const struct process *process;
 
     if (
         objects == NULL
@@ -438,7 +438,7 @@ bool handoff_test_syscall_mismatch(
     uint64_t stage,
     size_t actor,
     enum handoff_syscall_command command,
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 )
 {
     (void)fixture;

@@ -37,7 +37,7 @@ static bool translated_pages_valid(const uint64_t pages[3])
 
 enum diagnostic_control_result diagnostic_register(
     struct diagnostic_reader *reader,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_base,
     uint64_t length
 )
@@ -120,7 +120,7 @@ static void copy_to_snapshot(
             count = length;
         }
         (void)micros_runtime_memcpy(
-            micros_phys_to_virt(reader->pages[page] + within),
+            phys_to_virt(reader->pages[page] + within),
             bytes,
             count
         );

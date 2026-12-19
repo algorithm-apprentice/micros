@@ -19,7 +19,7 @@
 
 static enum pm_control_error validate_frozen_mapping(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct vm_handoff_state *vm,
     uint64_t reservation_token,
     uint64_t load_token,
@@ -27,7 +27,7 @@ static enum pm_control_error validate_frozen_mapping(
 )
 {
     const struct vm_kernel_mapping_record *record;
-    const struct micros_process *process;
+    const struct process *process;
 
     if (
         state->prepared.token != 0
@@ -84,8 +84,8 @@ static enum pm_control_error validate_frozen_mapping(
 
 static bool prepare_environment_is_valid(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm
 )
 {
@@ -105,12 +105,12 @@ static bool prepare_environment_is_valid(
 
 static bool prepare_runtime_resources_are_valid(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry
 )
 {
     const struct endpoint_record *endpoint;
-    const struct micros_hart *hart;
+    const struct hart *hart;
 
     if (
         state->last_prepared_token == UINT64_MAX
@@ -119,7 +119,7 @@ static bool prepare_runtime_resources_are_valid(
             MICROS_APPLICATION_SCHEDULER_HART
         ].slot_state != KERNEL_OBJECT_SLOT_LIVE
         || scheduler_core_preflight_hart(
-            objects, (struct micros_hart_handle){
+            objects, (struct hart_handle){
                 MICROS_APPLICATION_SCHEDULER_HART,
                 objects->harts[MICROS_APPLICATION_SCHEDULER_HART].generation
             }, &hart
@@ -139,14 +139,14 @@ static bool prepare_runtime_resources_are_valid(
 }
 
 static enum pm_control_error select_prepare_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle *thread
+    const struct kernel_objects *objects,
+    struct thread_handle *thread
 )
 {
     size_t index;
 
     for (index = 0; index < THREAD_CAPACITY; ++index) {
-        const struct micros_thread *slot = &objects->threads[index];
+        const struct thread *slot = &objects->threads[index];
         enum kernel_object_error generation_error;
         uint32_t generation;
 
@@ -216,8 +216,8 @@ static void build_prepare_candidate(
 
 enum pm_control_error pm_control_prepare_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint64_t reservation_token,
     uint64_t load_token,
@@ -293,16 +293,16 @@ enum pm_control_error pm_control_prepare_preflight(
 
 void pm_control_prepare_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
     struct vm_handoff_state *vm,
     const struct pm_control_prepare_plan *plan,
     const struct pm_control_execution_binding *binding
 )
 {
-    struct micros_process *process =
+    struct process *process =
         &objects->processes[plan->process.slot];
-    struct micros_thread *thread =
+    struct thread *thread =
         &objects->threads[plan->thread.slot];
     struct endpoint_record *endpoint =
         &registry->endpoints[plan->process.slot];
@@ -339,7 +339,7 @@ void pm_control_prepare_commit_prevalidated(
     endpoint->value = plan->endpoint;
     process->primary_endpoint = plan->endpoint;
     process->privilege_profile =
-        MICROS_PRIVILEGE_PROFILE_APPLICATION;
+        PRIVILEGE_PROFILE_APPLICATION;
     process->endpoint_lifecycle_consumed = true;
 
     vm->mappings[plan->process.slot].phase =
@@ -375,8 +375,8 @@ static void write_u64_le(uint8_t *bytes, uint64_t value)
 
 enum pm_control_error pm_control_prepare_fork_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint64_t reservation_token,
     uint64_t load_token,
@@ -389,8 +389,8 @@ enum pm_control_error pm_control_prepare_fork_preflight(
     struct pm_control_prepare_plan candidate;
     enum pm_control_error mapping_error;
     const struct endpoint_record *parent_ep;
-    const struct micros_process *parent_process;
-    const struct micros_thread *parent_thread;
+    const struct process *parent_process;
+    const struct thread *parent_thread;
     uint32_t flags;
 
     if (
@@ -428,13 +428,13 @@ enum pm_control_error pm_control_prepare_fork_preflight(
         || pm_control_process_handles_equal(parent_ep->owner, state->reserved_process)
         || process_resolve(objects, parent_ep->owner, &parent_process)
             != KERNEL_OBJECT_OK
-        || parent_process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || parent_process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
         || parent_process->live_thread_count == 0
     ) {
         return PM_CONTROL_ERROR_STATE;
     }
     {
-        struct micros_thread_handle parent_thread_handle = {0, 0};
+        struct thread_handle parent_thread_handle = {0, 0};
 
         if (
             !process_find_ipc_reply_thread_by_type(
@@ -508,8 +508,8 @@ enum pm_control_error pm_control_prepare_fork_preflight(
 enum pm_control_error
 pm_control_abort_prepared_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint64_t reservation_token,
     uint64_t load_token,
@@ -578,15 +578,15 @@ pm_control_abort_prepared_preflight(
 
 void pm_control_abort_prepared_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
     struct vm_handoff_state *vm,
     const struct pm_control_abort_prepared_plan *plan
 )
 {
-    struct micros_process *process =
+    struct process *process =
         &objects->processes[plan->process.slot];
-    struct micros_thread *thread =
+    struct thread *thread =
         &objects->threads[plan->thread.slot];
     uint32_t generation = thread->generation; MICROS_TEST_STACK_DETACHING(objects, plan->thread);
 
@@ -597,7 +597,7 @@ void pm_control_abort_prepared_commit_prevalidated(
     thread->generation = generation;
     --process->live_thread_count;
     --objects->live_thread_count;
-    process->sole_thread = (struct micros_thread_handle){0, 0};
+    process->sole_thread = (struct thread_handle){0, 0};
     pm_control_clear_bytes(
         &registry->endpoints[plan->process.slot],
         sizeof(registry->endpoints[plan->process.slot])

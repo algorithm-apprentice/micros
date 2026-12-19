@@ -28,8 +28,8 @@ static void clear_bytes(void *storage, size_t size)
 }
 
 static bool process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return (
@@ -39,8 +39,8 @@ static bool process_handles_equal(
 }
 
 static bool thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return (
@@ -60,8 +60,8 @@ static bool owner_is_process_bound(struct frame_owner owner)
 }
 
 static bool process_frame_owners_are_live(
-    const struct micros_frame_ownership *ownership,
-    const struct micros_kernel_objects *objects
+    const struct frame_ownership *ownership,
+    const struct kernel_objects *objects
 )
 {
     uint64_t frame_index;
@@ -73,7 +73,7 @@ static bool process_frame_owners_are_live(
     ) {
         struct frame_owner owner =
             ownership->owners[frame_index];
-        const struct micros_process *process;
+        const struct process *process;
 
         if (!owner_is_process_bound(owner)) {
             continue;
@@ -102,7 +102,7 @@ enum pm_control_error pm_control_runtime_prepare(
         || entry == NULL
         || binding->service_id != entry->service_id
         || binding->process.slot != entry->process_slot
-        || entry->role_flags != MICROS_BOOTSTRAP_ROLE_PM
+        || entry->role_flags != BOOTSTRAP_ROLE_PM
     ) {
         return PM_CONTROL_ERROR_ARGUMENT;
     }
@@ -162,19 +162,19 @@ pm_control_runtime_authoritative_state(void)
 
 enum pm_control_error pm_control_runtime_validate(
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
     VM01_WORK_HIT("vm01-pm-runtime", MICROS_WORK_OWNER_KERNEL_PM,
                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
     const struct bootstrap_binding *binding;
     const struct bootstrap_manifest_entry *entry;
-    const struct micros_privilege_profile *profile;
-    const struct micros_process *process;
-    const struct micros_thread *thread;
+    const struct privilege_profile *profile;
+    const struct process *process;
+    const struct thread *thread;
     const struct endpoint_record *endpoint;
-    const struct micros_frame_ownership *ownership =
+    const struct frame_ownership *ownership =
         frame_ownership_runtime_ledger();
 
     if (
@@ -205,7 +205,7 @@ enum pm_control_error pm_control_runtime_validate(
     entry = &bootstrap->manifest.entries[binding->manifest_index];
     if (
         bootstrap->plan.pm_service_id != control_state.service_id
-        || entry->role_flags != MICROS_BOOTSTRAP_ROLE_PM
+        || entry->role_flags != BOOTSTRAP_ROLE_PM
         || entry->profile_id != control_state.profile_id
         || binding->endpoint != control_state.endpoint
         || !process_handles_equal(
@@ -264,15 +264,15 @@ enum pm_control_error pm_control_runtime_validate(
 
 enum pm_control_error pm_control_runtime_validate_vm_command(
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
     VM01_WORK_HIT("vm01-pm-selected", MICROS_WORK_OWNER_KERNEL_PM,
                         MICROS_WORK_KIND_INDEX_PROBE, 1);
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     const struct vm_handoff_state *vm = vm_handoff_runtime_state();
-    const struct micros_privilege_profile *profile;
+    const struct privilege_profile *profile;
     struct bootstrap_service_selection selected;
     struct frame_owner root;
 
@@ -283,7 +283,7 @@ enum pm_control_error pm_control_runtime_validate_vm_command(
             bootstrap, registry, objects, control_state.service_id, &selected
         ) != BOOTSTRAP_OK
         || bootstrap->plan.pm_service_id != control_state.service_id
-        || selected.manifest->role_flags != MICROS_BOOTSTRAP_ROLE_PM
+        || selected.manifest->role_flags != BOOTSTRAP_ROLE_PM
         || selected.manifest->profile_id != control_state.profile_id
         || selected.binding->endpoint != control_state.endpoint
         || !process_handles_equal(selected.binding->process, control_state.process)
@@ -311,8 +311,8 @@ static uint64_t pm_ticks_to_ns(uint64_t ticks)
 }
 
 enum syscall_abi_result pm_control_runtime_clock_read(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t endpoint,
     uint64_t now_counter,
     struct pm_clock_info *info_out
@@ -328,8 +328,8 @@ enum syscall_abi_result pm_control_runtime_clock_read(
         ? now_counter - pm_clock_boot_counter : 0;
     if (endpoint != 0) {
         const struct endpoint_record *ep_rec;
-        const struct micros_process *process;
-        struct micros_thread_handle threads[PROCESS_MAX_THREADS];
+        const struct process *process;
+        struct thread_handle threads[PROCESS_MAX_THREADS];
         size_t count = 0U;
         uint64_t total_ticks = 0U;
 
@@ -348,7 +348,7 @@ enum syscall_abi_result pm_control_runtime_clock_read(
         }
         total_ticks = process->exited_thread_cpu_ticks;
         for (size_t i = 0; i < count; ++i) {
-            const struct micros_thread *thread = &objects->threads[threads[i].slot];
+            const struct thread *thread = &objects->threads[threads[i].slot];
             uint64_t t_ticks;
 
             if (
@@ -356,7 +356,7 @@ enum syscall_abi_result pm_control_runtime_clock_read(
                 && thread->scheduler_hart.slot < HART_CAPACITY
             ) {
                 size_t th_slot = thread->scheduler_hart.slot;
-                const struct micros_hart *h = &objects->harts[th_slot];
+                const struct hart *h = &objects->harts[th_slot];
                 uint64_t sample_now;
 
                 smp_rq_lock(th_slot);
@@ -394,8 +394,8 @@ enum syscall_abi_result pm_control_runtime_clock_read(
 }
 
 enum syscall_abi_result pm_control_runtime_timer_arm(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     uint64_t deadline_ns,
     uint64_t now_counter
 )
@@ -443,8 +443,8 @@ enum syscall_abi_result pm_control_runtime_timer_arm(
 
 void pm_control_runtime_check_timer(uint64_t now_counter)
 {
-    struct micros_kernel_objects *objects;
-    struct micros_endpoint_registry *registry;
+    struct kernel_objects *objects;
+    struct endpoint_registry *registry;
     struct ipc_kernel_notification_plan plan;
 
     if (

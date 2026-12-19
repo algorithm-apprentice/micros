@@ -22,15 +22,15 @@
     } while (false)
 
 struct authority_fixture {
-    struct micros_kernel_objects objects;
+    struct kernel_objects objects;
     struct pm_control_state state;
     struct bootstrap_binding binding;
     struct bootstrap_manifest_entry entry;
     struct syscall_context context;
-    struct micros_process process;
-    struct micros_thread thread;
+    struct process process;
+    struct thread thread;
     struct endpoint_record endpoint;
-    struct micros_privilege_profile profile;
+    struct privilege_profile profile;
 };
 
 static bool initialize_authority_fixture(
@@ -52,8 +52,8 @@ static bool initialize_authority_fixture(
     fixture->binding.thread = fixture->state.thread;
     fixture->entry.service_id = fixture->state.service_id;
     fixture->entry.process_slot = fixture->state.process.slot;
-    fixture->entry.profile_id = MICROS_PRIVILEGE_PROFILE_PM;
-    fixture->entry.role_flags = MICROS_BOOTSTRAP_ROLE_PM;
+    fixture->entry.profile_id = PRIVILEGE_PROFILE_PM;
+    fixture->entry.role_flags = BOOTSTRAP_ROLE_PM;
     fixture->context.objects = &fixture->objects;
     fixture->context.current = fixture->state.thread;
     fixture->context.process = fixture->state.process;
@@ -63,11 +63,11 @@ static bool initialize_authority_fixture(
         fixture->objects.threads[fixture->state.thread.slot];
     fixture->process.primary_endpoint = fixture->state.endpoint;
     fixture->process.privilege_profile =
-        MICROS_PRIVILEGE_PROFILE_PM;
+        PRIVILEGE_PROFILE_PM;
     fixture->endpoint.state = ENDPOINT_STATE_ACTIVE;
     fixture->endpoint.owner = fixture->state.process;
     fixture->endpoint.value = fixture->state.endpoint;
-    fixture->profile.id = MICROS_PRIVILEGE_PROFILE_PM;
+    fixture->profile.id = PRIVILEGE_PROFILE_PM;
     fixture->profile.kernel_operations =
         KERNEL_OPERATION_PM_CONTROL;
     return true;
@@ -112,7 +112,7 @@ static bool test_authority_baseline_and_caller_corruption(void)
             == PM_CONTROL_AUTHORITY_INVARIANT
     );
     fixture.context.process = fixture.state.process;
-    fixture.endpoint.sender_head = (struct micros_thread_handle){
+    fixture.endpoint.sender_head = (struct thread_handle){
         .slot = 0,
         .generation = 1,
     };
@@ -155,7 +155,7 @@ static bool test_authority_binding_rejections(void)
         classify_authority(&fixture)
             == PM_CONTROL_AUTHORITY_UNAUTHORIZED
     );
-    fixture.entry.role_flags = MICROS_BOOTSTRAP_ROLE_PM;
+    fixture.entry.role_flags = BOOTSTRAP_ROLE_PM;
     fixture.profile.kernel_operations |= UINT64_C(0x2);
     EXPECT_TRUE(
         classify_authority(&fixture)
@@ -174,7 +174,7 @@ static bool test_authority_binding_rejections(void)
         ) == PM_CONTROL_AUTHORITY_UNAUTHORIZED
         && pm_control_syscall_authority_classify(
             &fixture.state,
-            MICROS_BOOTSTRAP_SERVICE_CAPACITY + 1,
+            BOOTSTRAP_SERVICE_CAPACITY + 1,
             fixture.state.service_id,
             &fixture.binding,
             &fixture.entry,
@@ -197,13 +197,13 @@ bool test_syscall_authority(void)
 }
 
 struct authority_resolution_fixture {
-    struct micros_kernel_objects objects;
+    struct kernel_objects objects;
     struct pm_control_state state;
     struct bootstrap_control_state bootstrap;
-    struct micros_endpoint_registry registry;
+    struct endpoint_registry registry;
     struct syscall_context context;
-    struct micros_process_handle foreign_process;
-    struct micros_thread_handle foreign_thread;
+    struct process_handle foreign_process;
+    struct thread_handle foreign_thread;
 };
 
 static bool initialize_authority_resolution_fixture(
@@ -213,7 +213,7 @@ static bool initialize_authority_resolution_fixture(
     struct bootstrap_binding *binding;
     struct bootstrap_manifest_entry *entry;
     struct endpoint_record *endpoint;
-    struct micros_privilege_profile *profile;
+    struct privilege_profile *profile;
 
     memset(fixture, 0, sizeof(*fixture));
     if (
@@ -224,7 +224,7 @@ static bool initialize_authority_resolution_fixture(
     ) {
         return false;
     }
-    fixture->foreign_process = (struct micros_process_handle){
+    fixture->foreign_process = (struct process_handle){
         .slot = 1,
         .generation = fixture->objects.processes[1].generation,
     };
@@ -240,7 +240,7 @@ static bool initialize_authority_resolution_fixture(
     fixture->objects.processes[fixture->state.process.slot]
         .primary_endpoint = fixture->state.endpoint;
     fixture->objects.processes[fixture->state.process.slot]
-        .privilege_profile = MICROS_PRIVILEGE_PROFILE_PM;
+        .privilege_profile = PRIVILEGE_PROFILE_PM;
     fixture->bootstrap.entry_count = 1;
     fixture->bootstrap.binding_slots[fixture->state.service_id] = 1;
     fixture->bootstrap.plan.pm_service_id =
@@ -253,19 +253,19 @@ static bool initialize_authority_resolution_fixture(
     entry = &fixture->bootstrap.manifest.entries[0];
     entry->service_id = fixture->state.service_id;
     entry->process_slot = fixture->state.process.slot;
-    entry->profile_id = MICROS_PRIVILEGE_PROFILE_PM;
-    entry->role_flags = MICROS_BOOTSTRAP_ROLE_PM;
+    entry->profile_id = PRIVILEGE_PROFILE_PM;
+    entry->role_flags = BOOTSTRAP_ROLE_PM;
     endpoint =
         &fixture->registry.endpoints[fixture->state.process.slot];
     endpoint->state = ENDPOINT_STATE_ACTIVE;
     endpoint->owner = fixture->state.process;
     endpoint->value = fixture->state.endpoint;
     profile =
-        &fixture->registry.profiles[MICROS_PRIVILEGE_PROFILE_PM];
-    profile->id = MICROS_PRIVILEGE_PROFILE_PM;
+        &fixture->registry.profiles[PRIVILEGE_PROFILE_PM];
+    profile->id = PRIVILEGE_PROFILE_PM;
     profile->kernel_operations = KERNEL_OPERATION_PM_CONTROL;
     fixture->registry.profile_count =
-        MICROS_PRIVILEGE_PROFILE_CAPACITY + 1;
+        PRIVILEGE_PROFILE_CAPACITY + 1;
     fixture->context.objects = &fixture->objects;
     fixture->context.process = fixture->state.process;
     fixture->context.current = fixture->state.thread;
@@ -300,7 +300,7 @@ bool test_syscall_authority_resolution(void)
     fixture.context.process = fixture.foreign_process;
     fixture.context.current = fixture.foreign_thread;
     fixture.bootstrap.entry_count =
-        MICROS_BOOTSTRAP_SERVICE_CAPACITY + 1;
+        BOOTSTRAP_SERVICE_CAPACITY + 1;
     endpoint->state = ENDPOINT_STATE_RESERVED;
     EXPECT_TRUE(
         resolve_authority(&fixture)
@@ -322,7 +322,7 @@ bool test_syscall_authority_resolution(void)
     fixture.context.process = fixture.state.process;
     fixture.context.current = fixture.state.thread;
     fixture.bootstrap.entry_count =
-        MICROS_BOOTSTRAP_SERVICE_CAPACITY + 1;
+        BOOTSTRAP_SERVICE_CAPACITY + 1;
     EXPECT_TRUE(
         resolve_authority(&fixture)
             == PM_CONTROL_AUTHORITY_INVARIANT
@@ -489,7 +489,7 @@ static bool test_output_failure_preservation(void)
 static bool test_preflight_failure_preserves_output(void)
 {
     struct pm_control_output_translation_fixture fixture;
-    struct micros_kernel_objects objects;
+    struct kernel_objects objects;
     struct pm_control_state state;
     struct pm_control_reserve_plan reserve;
     struct pm_control_output_plan plan;

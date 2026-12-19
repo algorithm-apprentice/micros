@@ -5,15 +5,15 @@
 #include "kernel/boot/bootstrap_syscall.h"
 
 _Noreturn void bootstrap_syscall_fail_active_bootstrap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum bootstrap_diagnostic_reason reason,
     uint32_t service_id,
     endpoint_t endpoint
 );
 
 enum syscall_return bootstrap_syscall_return_result(
-    struct micros_trap_frame *frame,
+    struct trap_frame *frame,
     enum syscall_abi_result result
 );
 
@@ -28,28 +28,28 @@ bool bootstrap_syscall_root_is_owned(
 
 bool bootstrap_syscall_role_gate_ready(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t service_id,
     bool release
 );
 
 enum syscall_return bootstrap_syscall_handle_console_begin(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry
+    struct endpoint_registry *registry
 );
 
 enum syscall_return bootstrap_syscall_handle_release(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct bootstrap_control_request *request,
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry
+    struct endpoint_registry *registry
 );
 
 #endif

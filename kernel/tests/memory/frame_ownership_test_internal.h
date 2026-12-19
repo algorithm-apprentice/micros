@@ -10,20 +10,20 @@
 #include "micros/frame_ownership_runtime.h"
 
 struct frame_ownership_test_context {
-    struct micros_frame_ownership ownership_state_snapshot;
-    struct micros_frame_allocator allocator_state_snapshot;
-    struct micros_kernel_objects object_state_snapshot;
-    struct micros_kernel_objects substitute_objects;
-    struct micros_kernel_objects substitute_state_snapshot;
-    struct micros_kernel_objects *objects;
+    struct frame_ownership ownership_state_snapshot;
+    struct frame_allocator allocator_state_snapshot;
+    struct kernel_objects object_state_snapshot;
+    struct kernel_objects substitute_objects;
+    struct kernel_objects substitute_state_snapshot;
+    struct kernel_objects *objects;
     const struct kernel_address_space_report *address_space;
-    const struct micros_frame_ownership *ledger;
-    struct micros_process_handle stale_process;
-    struct micros_process_handle replacement_process;
-    struct micros_process_handle second_process;
-    struct micros_process_handle substitute_stale_process;
-    struct micros_process_handle substitute_replacement_process;
-    struct micros_process_handle substitute_second_process;
+    const struct frame_ownership *ledger;
+    struct process_handle stale_process;
+    struct process_handle replacement_process;
+    struct process_handle second_process;
+    struct process_handle substitute_stale_process;
+    struct process_handle substitute_replacement_process;
+    struct process_handle substitute_second_process;
     struct frame_owner stale_user;
     struct frame_owner replacement_table;
     struct frame_owner replacement_user;
@@ -73,13 +73,13 @@ bool frame_ownership_test_owners_equal(
 );
 
 bool frame_ownership_test_frame_index_for_address(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t physical_address,
     uint64_t *frame_index
 );
 
 bool frame_ownership_test_frame_state_matches(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t frame_index,
     struct frame_owner expected_owner,
     enum frame_handoff_target expected_target,

@@ -53,13 +53,13 @@ struct notify_model_coverage {
 };
 
 struct ipc_notify_test_context {
-    struct micros_endpoint_registry registry;
-    struct micros_kernel_objects objects;
-    struct micros_process_handle processes[NOTIFY_PROCESS_COUNT];
-    struct micros_thread_handle primary_threads[NOTIFY_PROCESS_COUNT];
-    struct micros_thread_handle destination_extra_threads[2];
+    struct endpoint_registry registry;
+    struct kernel_objects objects;
+    struct process_handle processes[NOTIFY_PROCESS_COUNT];
+    struct thread_handle primary_threads[NOTIFY_PROCESS_COUNT];
+    struct thread_handle destination_extra_threads[2];
     endpoint_t endpoints[NOTIFY_PROCESS_COUNT];
-    struct micros_hart_handle hart;
+    struct hart_handle hart;
     struct notify_model_trace_entry notify_model_trace[NOTIFY_MODEL_TRACE_COUNT];
     size_t notify_model_trace_count;
 };
@@ -80,7 +80,7 @@ struct ipc_notify_test_context {
 
 #define EXPECT_IPC_ERROR(expected, expression) \
     do { \
-        enum micros_ipc_error actual = (expression); \
+        enum ipc_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \
@@ -96,7 +96,7 @@ struct ipc_notify_test_context {
 
 #define EXPECT_ENDPOINT_ERROR(expected, expression) \
     do { \
-        enum micros_endpoint_error actual = (expression); \
+        enum endpoint_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \
@@ -114,11 +114,11 @@ struct ipc_notify_test_context *ipc_notify_test_context_get(void);
 bool ipc_notify_model_test_run(void);
 bool ipc_notify_test_run(void);
 bool ipc_notify_test_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 );
 bool ipc_notify_test_thread_handle_is_zero(
-    struct micros_thread_handle handle
+    struct thread_handle handle
 );
 struct ipc_message ipc_notify_test_message_pattern(
     uint32_t source,
@@ -130,19 +130,19 @@ bool ipc_notify_test_setup_notify_fixture(struct ipc_notify_test_context *fixtur
 bool ipc_notify_test_prepare_destination_extra_threads(struct ipc_notify_test_context *fixture);
 bool ipc_notify_test_state_is_unchanged(
     struct ipc_notify_test_context *fixture,
-    const struct micros_endpoint_registry *registry_snapshot,
-    const struct micros_kernel_objects *objects_snapshot
+    const struct endpoint_registry *registry_snapshot,
+    const struct kernel_objects *objects_snapshot
 );
 bool ipc_notify_test_expect_notify_failure_unchanged(
     struct ipc_notify_test_context *fixture,
-    enum micros_ipc_error expected,
-    struct micros_thread_handle notifier,
+    enum ipc_error expected,
+    struct thread_handle notifier,
     endpoint_t destination,
     uint64_t event_mask
 );
 bool ipc_notify_test_expect_kernel_notify_failure_unchanged(
     struct ipc_notify_test_context *fixture,
-    enum micros_ipc_error expected,
+    enum ipc_error expected,
     endpoint_t destination,
     uint64_t event_mask
 );
@@ -153,23 +153,23 @@ bool ipc_notify_test_notification_message_matches(
 );
 bool ipc_notify_test_clear_staged_delivery(
     struct ipc_notify_test_context *fixture,
-    struct micros_thread_handle receiver_handle,
+    struct thread_handle receiver_handle,
     struct ipc_message *delivered
 );
-bool ipc_notify_test_hold_runnable_thread(struct ipc_notify_test_context *fixture, struct micros_thread_handle thread_handle);
+bool ipc_notify_test_hold_runnable_thread(struct ipc_notify_test_context *fixture, struct thread_handle thread_handle);
 bool ipc_notify_test_consume_staged_and_hold(
     struct ipc_notify_test_context *fixture,
-    struct micros_thread_handle receiver_handle,
+    struct thread_handle receiver_handle,
     struct ipc_message *delivered
 );
-bool ipc_notify_test_make_current_held(struct ipc_notify_test_context *fixture, struct micros_thread_handle thread_handle);
+bool ipc_notify_test_make_current_held(struct ipc_notify_test_context *fixture, struct thread_handle thread_handle);
 bool ipc_notify_test_make_reply_wait_current(
     struct ipc_notify_test_context *fixture,
-    struct micros_thread_handle caller_handle
+    struct thread_handle caller_handle
 );
 bool ipc_notify_test_make_single_receiver_current_blocked(
     struct ipc_notify_test_context *fixture,
-    struct micros_thread_handle receiver_handle
+    struct thread_handle receiver_handle
 );
 bool test_notify_coalesces_and_never_blocks(struct ipc_notify_test_context *fixture);
 bool test_kernel_notify_coalesces_and_any_receives(struct ipc_notify_test_context *fixture);

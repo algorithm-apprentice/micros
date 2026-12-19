@@ -19,13 +19,13 @@ extern const unsigned char __kernel_writable_start[];
 extern const unsigned char __kernel_writable_end[];
 
 static const struct kernel_page_table *table_at(uint64_t physical_address) {
-    return (const struct kernel_page_table *)micros_phys_to_virt_const(physical_address);
+    return (const struct kernel_page_table *)phys_to_virt_const(physical_address);
 }
 
 static bool candidate_table_is_valid(
     const struct kernel_address_space_private_state *state,
-    const struct micros_frame_allocator *allocator,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_allocator *allocator,
+    const struct frame_ownership *ownership,
     uint64_t index
 )
 {
@@ -43,7 +43,7 @@ static bool candidate_table_is_valid(
     );
 }
 
-static uint64_t allocator_allocated_bit_count(const struct micros_frame_allocator *allocator) {
+static uint64_t allocator_allocated_bit_count(const struct frame_allocator *allocator) {
     uint64_t allocated_count = 0;
     uint64_t bitmap_index;
 
@@ -59,7 +59,7 @@ static uint64_t allocator_allocated_bit_count(const struct micros_frame_allocato
 }
 
 bool kernel_address_space_allocator_is_pristine(
-    const struct micros_frame_allocator *allocator) {
+    const struct frame_allocator *allocator) {
     uint64_t bitmap_index;
 
     if (allocator == NULL || !allocator->initialized || allocator->managed_frame_count == 0 ||
@@ -84,14 +84,14 @@ static bool frame_owners_are_equal(struct frame_owner left,
 }
 
 bool kernel_address_space_table_frame_is_valid(
-    const struct micros_frame_allocator *allocator,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_allocator *allocator,
+    const struct frame_ownership *ownership,
     uint64_t frame_index,
     uint16_t range_index,
     uint64_t physical_address
 )
 {
-    const struct micros_managed_frame_range *range;
+    const struct managed_frame_range *range;
     const struct frame_range_snapshot *snapshot;
     struct frame_owner owner;
     uint8_t target;
@@ -141,8 +141,8 @@ bool kernel_address_space_table_frame_is_valid(
 
 static bool
 validation_authority_is_valid(const struct kernel_address_space_private_state *state,
-                              const struct micros_frame_allocator *allocator,
-                              const struct micros_frame_ownership *ownership,
+                              const struct frame_allocator *allocator,
+                              const struct frame_ownership *ownership,
                               struct frame_owner *expected_owner) {
     return (state != NULL && allocator != NULL && ownership != NULL &&
             state->table_count <= KERNEL_PAGE_TABLE_MAX_FRAMES &&
@@ -158,8 +158,8 @@ validation_authority_is_valid(const struct kernel_address_space_private_state *s
 
 static bool
 allocated_table_set_is_exact(const struct kernel_address_space_private_state *state,
-                             const struct micros_frame_allocator *allocator,
-                             const struct micros_frame_ownership *ownership,
+                             const struct frame_allocator *allocator,
+                             const struct frame_ownership *ownership,
                              struct frame_owner expected_owner) {
     uint64_t allocated_count = allocator->managed_frame_count - allocator->free_frame_count;
     uint64_t allocated_bit_count = allocator_allocated_bit_count(allocator);
@@ -348,9 +348,9 @@ every_candidate_table_is_reachable(const struct kernel_address_space_private_sta
 
 static bool
 tree_and_table_ownership_are_valid(const struct kernel_address_space_private_state *state,
-                                   const struct micros_frame_allocator *allocator) {
+                                   const struct frame_allocator *allocator) {
     bool reachable[KERNEL_PAGE_TABLE_MAX_FRAMES];
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     struct frame_owner expected_owner;
     uint64_t observed_leaf_count = 0;
     size_t table_index;
@@ -542,13 +542,13 @@ fixed_mappings_are_valid(const struct kernel_address_space_private_state *state,
 
     if (!(
         range_matches(state, text_start, text_end,
-                      micros_kernel_phys_base + (text_start - kernel_va_base),
+                      kernel_phys_base + (text_start - kernel_va_base),
                       SV39_PERMISSION_READ | SV39_PERMISSION_EXECUTE, expected_leaf_count) &&
         range_matches(state, rodata_start, rodata_end,
-                      micros_kernel_phys_base + (rodata_start - kernel_va_base),
+                      kernel_phys_base + (rodata_start - kernel_va_base),
                       SV39_PERMISSION_READ, expected_leaf_count) &&
         range_matches(state, writable_start, writable_end,
-                      micros_kernel_phys_base + (writable_start - kernel_va_base),
+                      kernel_phys_base + (writable_start - kernel_va_base),
                       SV39_PERMISSION_READ | SV39_PERMISSION_WRITE, expected_leaf_count) &&
         physmap_range_matches(state, uart_base, uart_base + uart_len,
                               SV39_PERMISSION_READ | SV39_PERMISSION_WRITE, expected_leaf_count)
@@ -616,12 +616,12 @@ fixed_mappings_are_valid(const struct kernel_address_space_private_state *state,
 }
 
 static bool managed_ranges_are_mapped(const struct kernel_address_space_private_state *state,
-                                      const struct micros_frame_allocator *allocator,
+                                      const struct frame_allocator *allocator,
                                       uint64_t *expected_leaf_count) {
     size_t index;
 
     for (index = 0; index < allocator->managed_range_count; ++index) {
-        const struct micros_managed_frame_range *range = &allocator->managed_ranges[index];
+        const struct managed_frame_range *range = &allocator->managed_ranges[index];
         uint64_t end = range->base + (range->frame_count * FRAME_SIZE);
 
         if (!physmap_range_matches(state, range->base, end,
@@ -654,7 +654,7 @@ static bool table_frames_are_mapped(const struct kernel_address_space_private_st
 
 static bool
 expected_mappings_are_valid(const struct kernel_address_space_private_state *state,
-                            const struct micros_frame_allocator *allocator) {
+                            const struct frame_allocator *allocator) {
     uint64_t expected_leaf_count = 0;
 
     return (fixed_mappings_are_valid(state, &expected_leaf_count)
@@ -664,7 +664,7 @@ expected_mappings_are_valid(const struct kernel_address_space_private_state *sta
 
 bool kernel_address_space_candidate_is_valid(
     const struct kernel_address_space_private_state *state,
-    const struct micros_frame_allocator *allocator) {
+    const struct frame_allocator *allocator) {
     return (tree_and_table_ownership_are_valid(state, allocator) &&
             expected_mappings_are_valid(state, allocator));
 }

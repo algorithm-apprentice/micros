@@ -173,14 +173,14 @@ bool pm_service_validate_configuration(void)
 
     if (
         micros_bootstrap_service_config.version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.manifest_version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
             != PM_SERVICE_ID
         || micros_bootstrap_service_config.service_count < 3
         || micros_bootstrap_service_config.service_count
-            > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+            > BOOTSTRAP_SERVICE_CAPACITY
         || micros_bootstrap_service_config.self_endpoint
             != micros_bootstrap_service_config.services[2].endpoint
         || micros_bootstrap_service_config.launcher_endpoint

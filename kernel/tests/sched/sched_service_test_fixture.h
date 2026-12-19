@@ -7,7 +7,7 @@
 #include "micros/tty.h"
 #include "tests/qemu/sched_service_protocol.h"
 
-extern const struct micros_bootstrap_manifest
+extern const struct bootstrap_manifest
     sched_service_test_manifest;
 extern const struct bootstrap_image
     sched_service_test_images[SCHED_TEST_SERVICE_COUNT];

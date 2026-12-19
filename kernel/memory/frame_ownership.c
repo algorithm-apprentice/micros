@@ -108,7 +108,7 @@ bool frame_owner_is_equal(
 }
 
 bool frame_process_handle_is_valid(
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     return (
@@ -138,7 +138,7 @@ bool frame_owner_is_valid(struct frame_owner owner)
     }
     if (frame_owner_kind_is_process_bound(owner.kind)) {
         return frame_process_handle_is_valid(
-            (struct micros_process_handle){
+            (struct process_handle){
                 owner.slot,
                 owner.generation,
             }
@@ -165,7 +165,7 @@ static bool range_snapshot_is_zero(
 }
 
 static bool managed_range_is_zero(
-    const struct micros_managed_frame_range *range
+    const struct managed_frame_range *range
 )
 {
     return (
@@ -176,7 +176,7 @@ static bool managed_range_is_zero(
 }
 
 static bool allocator_geometry_is_valid(
-    const struct micros_frame_allocator *allocator
+    const struct frame_allocator *allocator
 )
 {
     uint64_t expected_bitmap_offset = 0;
@@ -203,7 +203,7 @@ static bool allocator_geometry_is_valid(
         index < allocator->managed_range_count;
         ++index
     ) {
-        const struct micros_managed_frame_range *range =
+        const struct managed_frame_range *range =
             &allocator->managed_ranges[index];
         uint64_t range_size;
         uint64_t range_end;
@@ -247,7 +247,7 @@ static bool allocator_geometry_is_valid(
 }
 
 static bool allocator_is_pristine(
-    const struct micros_frame_allocator *allocator
+    const struct frame_allocator *allocator
 )
 {
     size_t index;
@@ -273,7 +273,7 @@ static bool allocator_is_pristine(
 }
 
 enum frame_ownership_error frame_ownership_require_initialized(
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 )
 {
     if (ownership == NULL) {
@@ -296,10 +296,10 @@ enum frame_ownership_error frame_ownership_require_initialized(
 }
 
 bool frame_ownership_geometry_matches(
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 )
 {
-    const struct micros_frame_allocator *allocator =
+    const struct frame_allocator *allocator =
         ownership->allocator;
     uint64_t expected_bitmap_offset = 0;
     uint64_t previous_end = 0;
@@ -328,7 +328,7 @@ bool frame_ownership_geometry_matches(
     ) {
         const struct frame_range_snapshot *snapshot =
             &ownership->managed_ranges[index];
-        const struct micros_managed_frame_range *current =
+        const struct managed_frame_range *current =
             &allocator->managed_ranges[index];
         uint64_t range_size;
         uint64_t range_end;
@@ -375,7 +375,7 @@ bool frame_ownership_geometry_matches(
 }
 
 enum frame_ownership_error frame_ownership_physical_address_to_index(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t physical_address,
     uint64_t *frame_index
 )
@@ -422,7 +422,7 @@ enum frame_ownership_error frame_ownership_physical_address_to_index(
 }
 
 bool frame_ownership_allocator_bit_is_set(
-    const struct micros_frame_allocator *allocator,
+    const struct frame_allocator *allocator,
     uint64_t frame_index
 )
 {
@@ -482,7 +482,7 @@ enum frame_ownership_error frame_owner_make_kernel(
 
 enum frame_ownership_error frame_owner_make_process(
     enum frame_owner_kind kind,
-    struct micros_process_handle process,
+    struct process_handle process,
     struct frame_owner *owner
 )
 {
@@ -513,8 +513,8 @@ enum frame_ownership_error frame_owner_make_process(
 }
 
 enum frame_ownership_error frame_ownership_initialize(
-    struct micros_frame_ownership *ownership,
-    struct micros_frame_allocator *allocator
+    struct frame_ownership *ownership,
+    struct frame_allocator *allocator
 )
 {
     size_t index;
@@ -554,7 +554,7 @@ enum frame_ownership_error frame_ownership_initialize(
 }
 
 void frame_ownership_allocator_mark_allocated(
-    struct micros_frame_allocator *allocator,
+    struct frame_allocator *allocator,
     uint64_t frame_index
 )
 {
@@ -565,7 +565,7 @@ void frame_ownership_allocator_mark_allocated(
 }
 
 void frame_ownership_allocator_mark_free(
-    struct micros_frame_allocator *allocator,
+    struct frame_allocator *allocator,
     uint64_t frame_index
 )
 {
@@ -579,10 +579,10 @@ void frame_ownership_allocator_mark_free(
 }
 
 bool frame_ownership_active_geometry_matches(
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 )
 {
-    const struct micros_frame_allocator *allocator;
+    const struct frame_allocator *allocator;
     uint64_t expected_bitmap_offset = 0;
     uint64_t previous_end = 0;
     size_t index;
@@ -608,7 +608,7 @@ bool frame_ownership_active_geometry_matches(
     for (index = 0; index < ownership->managed_range_count; ++index) {
         const struct frame_range_snapshot *snapshot =
             &ownership->managed_ranges[index];
-        const struct micros_managed_frame_range *current =
+        const struct managed_frame_range *current =
             &allocator->managed_ranges[index];
         uint64_t range_size;
 
@@ -779,7 +779,7 @@ bool frame_selection_clear(struct frame_selection *selection)
 }
 
 static bool index_owner_matches_slot(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint32_t encoded,
     uint16_t slot
 )
@@ -796,7 +796,7 @@ static bool index_owner_matches_slot(
 }
 
 static bool index_head_is_valid(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint16_t slot
 )
 {
@@ -824,7 +824,7 @@ static bool index_head_is_valid(
 }
 
 bool frame_ownership_index_can_insert(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint16_t slot,
     uint64_t frame_index,
     uint32_t additions
@@ -851,7 +851,7 @@ bool frame_ownership_index_can_insert(
 }
 
 bool frame_ownership_index_can_remove(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t frame_index
 )
 {
@@ -900,7 +900,7 @@ bool frame_ownership_index_can_remove(
 }
 
 void frame_ownership_index_insert_prevalidated(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     uint64_t frame_index
 )
 {
@@ -920,7 +920,7 @@ void frame_ownership_index_insert_prevalidated(
 }
 
 void frame_ownership_index_remove_prevalidated(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     uint64_t frame_index
 )
 {
@@ -948,8 +948,8 @@ void frame_ownership_index_remove_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_rotate_process_generation(
-    struct micros_frame_ownership *ownership,
-    struct micros_process_handle old_process,
+    struct frame_ownership *ownership,
+    struct process_handle old_process,
     uint32_t new_generation
 )
 {

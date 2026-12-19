@@ -290,16 +290,16 @@ static bool test_multithread_lock_stress(void)
 
 static bool test_affinity_steal_and_migrate(void)
 {
-    static struct micros_kernel_objects objects;
-    struct micros_hart_handle harts[4];
-    struct micros_process_handle proc;
-    struct micros_thread_handle t_pinned, t_pair, t_cur;
+    static struct kernel_objects objects;
+    struct hart_handle harts[4];
+    struct process_handle proc;
+    struct thread_handle t_pinned, t_pair, t_cur;
     struct micros_user_context uctx;
     uint64_t online = UINT64_C(0x0f);
     uint64_t stored = 0U, eff = 0U;
     size_t target_slot = 99U;
     size_t victim = 99U;
-    struct micros_thread_handle stolen = {0, 0};
+    struct thread_handle stolen = {0, 0};
 
     CHECK(smp_affinity_canonicalize(0x0fU, online, &stored, &eff) && stored == 0U && eff == 0x0fU);
     CHECK(smp_affinity_canonicalize(0x04U, online, &stored, &eff) && stored == 0x04U && eff == 0x04U);
@@ -315,12 +315,12 @@ static bool test_affinity_steal_and_migrate(void)
     CHECK(kernel_objects_initialize(&objects, 8U, 4U) == KERNEL_OBJECT_OK);
     for (size_t i = 0U; i < 4U; ++i) {
         uintptr_t pbot = UINT64_C(0x81000000) + i * UINT64_C(0x10000);
-        uintptr_t ebot = pbot + MICROS_PRIMARY_TRAP_STACK_MIN_SIZE;
+        uintptr_t ebot = pbot + PRIMARY_TRAP_STACK_MIN_SIZE;
 
         CHECK(hart_register(&objects, i, &harts[i]) == KERNEL_OBJECT_OK);
         CHECK(hart_install_trap_stacks(
-            &objects, harts[i], pbot, pbot + MICROS_PRIMARY_TRAP_STACK_MIN_SIZE,
-            ebot, ebot + MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE
+            &objects, harts[i], pbot, pbot + PRIMARY_TRAP_STACK_MIN_SIZE,
+            ebot, ebot + EMERGENCY_TRAP_STACK_MIN_SIZE
         ) == KERNEL_OBJECT_OK);
         objects.harts[i].trap_installed = true;
     }
@@ -330,7 +330,7 @@ static bool test_affinity_steal_and_migrate(void)
     CHECK(thread_create(&objects, proc, &t_pair) == KERNEL_OBJECT_OK);
 
     for (size_t k = 0U; k < 3U; ++k) {
-        struct micros_thread_handle th = (k == 0U) ? t_cur : ((k == 1U) ? t_pinned : t_pair);
+        struct thread_handle th = (k == 0U) ? t_cur : ((k == 1U) ? t_pinned : t_pair);
         uintptr_t kbot = UINT64_C(0x82000000) + k * THREAD_KERNEL_STACK_SIZE;
 
         CHECK(thread_attach_execution_context(
@@ -367,7 +367,7 @@ static bool test_affinity_steal_and_migrate(void)
     CHECK(objects.harts[2].ready_count == 1U);
     CHECK(objects.harts[0].ready_count == 1U);
     CHECK(kernel_objects_validate(&objects) == KERNEL_OBJECT_OK);
-    CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
+    CHECK(scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
     return true;
 }
 
@@ -466,8 +466,8 @@ static bool test_decode_lockstat_vfs_and_pm_affinity(void)
     /* 4a-bis. Per-key futex waiter check for BKL-free FUTEX_WAKE fast path */
     {
         static struct futex_table ftab;
-        struct micros_process_handle proc = {.slot = 2U, .generation = 1U};
-        struct micros_thread_handle th = {.slot = 3U, .generation = 1U};
+        struct process_handle proc = {.slot = 2U, .generation = 1U};
+        struct thread_handle th = {.slot = 3U, .generation = 1U};
         struct futex_key k1 = futex_key_private(proc, 0x40001000U);
         struct futex_key k2 = futex_key_private(proc, 0x40002000U);
 

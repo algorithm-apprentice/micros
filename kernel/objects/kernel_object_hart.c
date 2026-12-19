@@ -1,12 +1,12 @@
 #include "kernel/objects/kernel_object_private.h"
 
 enum kernel_object_error hart_resolve(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle handle,
-    const struct micros_hart **hart
+    const struct kernel_objects *objects,
+    struct hart_handle handle,
+    const struct hart **hart
 )
 {
-    const struct micros_hart *candidate;
+    const struct hart *candidate;
     enum kernel_object_error error;
 
     if (hart == NULL) {
@@ -31,9 +31,9 @@ enum kernel_object_error hart_resolve(
 }
 
 enum kernel_object_error hart_register(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     uintptr_t hardware_id,
-    struct micros_hart_handle *handle
+    struct hart_handle *handle
 )
 {
     enum kernel_object_error error;
@@ -46,7 +46,7 @@ enum kernel_object_error hart_register(
         return error;
     }
     for (size_t i = 0U; i < HART_CAPACITY; ++i) {
-        const struct micros_hart *hart = &objects->harts[i];
+        const struct hart *hart = &objects->harts[i];
 
         if (hart->slot_state == KERNEL_OBJECT_SLOT_LIVE && hart->hardware_id == hardware_id) {
             return KERNEL_OBJECT_ERROR_DUPLICATE_HART;
@@ -56,7 +56,7 @@ enum kernel_object_error hart_register(
         return KERNEL_OBJECT_ERROR_POLICY;
     }
     for (size_t i = 0U; i < HART_CAPACITY; ++i) {
-        struct micros_hart *hart = &objects->harts[i];
+        struct hart *hart = &objects->harts[i];
         uint32_t generation;
 
         if (hart->slot_state != KERNEL_OBJECT_SLOT_FREE) {
@@ -78,12 +78,12 @@ enum kernel_object_error hart_register(
 }
 
 enum kernel_object_error hart_resolve_context(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uintptr_t hart_context,
-    const struct micros_hart **hart
+    const struct hart **hart
 )
 {
-    const struct micros_hart *candidate;
+    const struct hart *candidate;
     enum kernel_object_error error;
     uintptr_t base;
     uintptr_t offset;
@@ -115,8 +115,8 @@ enum kernel_object_error hart_resolve_context(
 }
 
 static bool hart_stacks_avoid_existing(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
+    const struct kernel_objects *objects,
+    const struct hart *hart,
     uintptr_t primary_bottom,
     uintptr_t primary_top,
     uintptr_t emergency_bottom,
@@ -124,7 +124,7 @@ static bool hart_stacks_avoid_existing(
 )
 {
     for (size_t i = 0U; i < HART_CAPACITY; ++i) {
-        const struct micros_hart *other = &objects->harts[i];
+        const struct hart *other = &objects->harts[i];
 
         if (other == hart || other->slot_state != KERNEL_OBJECT_SLOT_LIVE || !other->trap_installed) {
             continue;
@@ -141,7 +141,7 @@ static bool hart_stacks_avoid_existing(
         }
     }
     for (size_t i = 0U; i < THREAD_CAPACITY; ++i) {
-        const struct micros_thread *thread = &objects->threads[i];
+        const struct thread *thread = &objects->threads[i];
 
         if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE || !thread->context_attached) {
             continue;
@@ -157,15 +157,15 @@ static bool hart_stacks_avoid_existing(
 }
 
 enum kernel_object_error hart_install_trap_stacks(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle handle,
+    struct kernel_objects *objects,
+    struct hart_handle handle,
     uintptr_t primary_stack_bottom,
     uintptr_t primary_stack_top,
     uintptr_t emergency_stack_bottom,
     uintptr_t emergency_stack_top
 )
 {
-    struct micros_hart *hart;
+    struct hart *hart;
     enum kernel_object_error error;
 
     error = kernel_object_require_initialized(objects);
@@ -181,10 +181,10 @@ enum kernel_object_error hart_install_trap_stacks(
     }
     if (
         !kernel_object_stack_range_is_valid(
-            primary_stack_bottom, primary_stack_top, MICROS_PRIMARY_TRAP_STACK_MIN_SIZE
+            primary_stack_bottom, primary_stack_top, PRIMARY_TRAP_STACK_MIN_SIZE
         )
         || !kernel_object_stack_range_is_valid(
-            emergency_stack_bottom, emergency_stack_top, MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE
+            emergency_stack_bottom, emergency_stack_top, EMERGENCY_TRAP_STACK_MIN_SIZE
         )
         || kernel_object_ranges_overlap(
             primary_stack_bottom, primary_stack_top, emergency_stack_bottom, emergency_stack_top
@@ -211,13 +211,13 @@ enum kernel_object_error hart_install_trap_stacks(
 }
 
 enum kernel_object_error hart_current_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
-    struct micros_thread_handle *thread
+    const struct kernel_objects *objects,
+    struct hart_handle hart_handle,
+    struct thread_handle *thread
 )
 {
-    const struct micros_hart *hart;
-    const struct micros_thread *current;
+    const struct hart *hart;
+    const struct thread *current;
     enum kernel_object_error error;
 
     if (thread == NULL) {

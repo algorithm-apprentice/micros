@@ -4,16 +4,16 @@
 
 #include "kernel/scheduler/scheduler_core_internal.h"
 
-static enum micros_ipc_error resolve_sender_destination(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
+static enum ipc_error resolve_sender_destination(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle handle,
     endpoint_t destination,
     struct ipc_participant *sender,
     struct endpoint_selection *target
 )
 {
-    enum micros_ipc_error error = ipc_admit_held_thread(registry, objects, handle, sender);
+    enum ipc_error error = ipc_admit_held_thread(registry, objects, handle, sender);
 
     if (error != IPC_OK) {
         return error;
@@ -26,14 +26,14 @@ static enum micros_ipc_error resolve_sender_destination(
         ? IPC_OK : IPC_ERROR_STATE;
 }
 
-static enum micros_ipc_error resolve_receive_destination(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
+static enum ipc_error resolve_receive_destination(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle handle,
     struct ipc_participant *receiver
 )
 {
-    enum micros_ipc_error error = ipc_admit_held_thread(registry, objects, handle, receiver);
+    enum ipc_error error = ipc_admit_held_thread(registry, objects, handle, receiver);
 
     if (error != IPC_OK) {
         return error;
@@ -43,10 +43,10 @@ static enum micros_ipc_error resolve_receive_destination(
 }
 
 void ipc_publish_sender_wait(
-    struct micros_endpoint_registry *registry,
+    struct endpoint_registry *registry,
     const struct ipc_participant *sender,
     const struct endpoint_selection *destination,
-    struct micros_thread *tail,
+    struct thread *tail,
     const struct ipc_message *message,
     uint64_t reply_token,
     uintptr_t reply_buffer
@@ -54,12 +54,12 @@ void ipc_publish_sender_wait(
 {
     struct endpoint_record *target =
         &registry->endpoints[destination->record->owner.slot];
-    struct micros_thread *thread = sender->thread;
+    struct thread *thread = sender->thread;
 
     thread->runtime_flags = THREAD_RTS_IPC_SEND
         | (reply_token == 0 ? 0 : THREAD_RTS_IPC_REPLY);
     thread->ipc_queue_kind = IPC_QUEUE_SENDER;
-    thread->ipc_next = (struct micros_thread_handle){0, 0};
+    thread->ipc_next = (struct thread_handle){0, 0};
     ipc_copy_bytes(&thread->ipc_outbound_message, message, sizeof(*message));
     thread->ipc_send_destination = destination->record->value;
     thread->ipc_receive_buffer = reply_buffer;
@@ -67,13 +67,13 @@ void ipc_publish_sender_wait(
     thread->ipc_reply_callee = reply_token == 0 ? 0 : destination->record->value;
     thread->ipc_reply_phase = reply_token == 0 ? IPC_REPLY_PHASE_NONE : IPC_REPLY_PHASE_QUEUED;
     thread->ipc_call_type = reply_token == 0 ? 0 : message->type;
-    thread->ipc_request_receiver = (struct micros_thread_handle){0, 0};
+    thread->ipc_request_receiver = (struct thread_handle){0, 0};
     ipc_append_thread(sender->handle, tail, &target->sender_head, NULL);
 }
 
-enum micros_ipc_error ipc_deliver_selected_sender(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+enum ipc_error ipc_deliver_selected_sender(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     const struct ipc_participant *sender,
     const struct endpoint_selection *destination,
     const struct ipc_queue_selection *selected,
@@ -84,7 +84,7 @@ enum micros_ipc_error ipc_deliver_selected_sender(
 {
     struct endpoint_record *target =
         &registry->endpoints[destination->record->owner.slot];
-    struct micros_thread *receiver = &objects->threads[selected->handle.slot];
+    struct thread *receiver = &objects->threads[selected->handle.slot];
     uintptr_t receive_buffer = receiver->ipc_receive_buffer;
     enum kernel_object_error error = reply_token == 0
         ? scheduler_commit_ipc_wake_pair(
@@ -100,7 +100,7 @@ enum micros_ipc_error ipc_deliver_selected_sender(
         objects, selected->previous, selected->handle, &target->receiver_head, &target->receiver_tail
     );
     receiver->ipc_queue_kind = IPC_QUEUE_NONE;
-    receiver->ipc_next = (struct micros_thread_handle){0, 0};
+    receiver->ipc_next = (struct thread_handle){0, 0};
     receiver->ipc_receive_source = 0;
     ipc_stage_delivery(receiver, receive_buffer, message);
     if (reply_token != 0) {
@@ -114,10 +114,10 @@ enum micros_ipc_error ipc_deliver_selected_sender(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_sender_enqueue(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
+enum ipc_error ipc_sender_enqueue(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle handle,
     endpoint_t destination,
     const struct ipc_message *message,
     uint64_t reply_token,
@@ -127,9 +127,9 @@ enum micros_ipc_error ipc_sender_enqueue(
     struct ipc_participant sender;
     struct endpoint_selection target;
     struct ipc_queue_selection receiver;
-    struct micros_thread *tail;
+    struct thread *tail;
     struct ipc_message snapshot;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     if (registry == NULL || objects == NULL || message == NULL
         || (message->type & IPC_TYPE_KERNEL_MASK) != 0
@@ -159,20 +159,20 @@ enum micros_ipc_error ipc_sender_enqueue(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_sender_commit_delivery(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
+enum ipc_error ipc_sender_commit_delivery(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle handle,
     endpoint_t destination,
     const struct ipc_message *message,
-    struct micros_thread_handle *matched_receiver
+    struct thread_handle *matched_receiver
 )
 {
     struct ipc_participant sender;
     struct endpoint_selection target;
     struct ipc_queue_selection receiver;
     struct ipc_message snapshot;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     if (registry == NULL || objects == NULL || message == NULL || matched_receiver == NULL
         || (message->type & IPC_TYPE_KERNEL_MASK) != 0) {
@@ -197,11 +197,11 @@ enum micros_ipc_error ipc_sender_commit_delivery(
     return error;
 }
 
-enum micros_ipc_error ipc_select_receive_with_async_and_filter(
-    const struct micros_endpoint_registry *registry,
+enum ipc_error ipc_select_receive_with_async_and_filter(
+    const struct endpoint_registry *registry,
     const struct ipc_async_registry *async_reg,
     const struct ipc_filter_registry *filter_reg,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct ipc_participant *receiver,
     endpoint_t source,
     uintptr_t receive_buffer,
@@ -209,7 +209,7 @@ enum micros_ipc_error ipc_select_receive_with_async_and_filter(
 )
 {
     struct ipc_receive_selection candidate;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     ipc_clear_bytes(&candidate, sizeof(candidate));
     candidate.receiver = *receiver;
@@ -270,10 +270,10 @@ enum micros_ipc_error ipc_select_receive_with_async_and_filter(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_select_receive_with_async(
-    const struct micros_endpoint_registry *registry,
+enum ipc_error ipc_select_receive_with_async(
+    const struct endpoint_registry *registry,
     const struct ipc_async_registry *async_reg,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct ipc_participant *receiver,
     endpoint_t source,
     uintptr_t receive_buffer,
@@ -286,9 +286,9 @@ enum micros_ipc_error ipc_select_receive_with_async(
     );
 }
 
-enum micros_ipc_error ipc_select_receive(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum ipc_error ipc_select_receive(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct ipc_participant *receiver,
     endpoint_t source,
     uintptr_t receive_buffer,
@@ -301,28 +301,28 @@ enum micros_ipc_error ipc_select_receive(
 }
 
 void ipc_publish_receive_wait(
-    struct micros_endpoint_registry *registry,
+    struct endpoint_registry *registry,
     const struct ipc_receive_selection *selection,
-    struct micros_thread *tail
+    struct thread *tail
 )
 {
     struct endpoint_record *endpoint =
         &registry->endpoints[selection->receiver.endpoint.record->owner.slot];
-    struct micros_thread *receiver = selection->receiver.thread;
+    struct thread *receiver = selection->receiver.thread;
 
     receiver->runtime_flags = THREAD_RTS_IPC_RECEIVE;
     receiver->ipc_queue_kind = IPC_QUEUE_RECEIVER;
-    receiver->ipc_next = (struct micros_thread_handle){0, 0};
+    receiver->ipc_next = (struct thread_handle){0, 0};
     receiver->ipc_receive_source = selection->source;
     receiver->ipc_receive_buffer = selection->receive_buffer;
     ipc_append_thread(selection->receiver.handle, tail, &endpoint->receiver_head, &endpoint->receiver_tail);
 }
 
-enum micros_ipc_error ipc_deliver_selected_receive_with_async_and_filter(
-    struct micros_endpoint_registry *registry,
+enum ipc_error ipc_deliver_selected_receive_with_async_and_filter(
+    struct endpoint_registry *registry,
     struct ipc_async_registry *async_reg,
     struct ipc_filter_registry *filter_reg,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct ipc_receive_selection *selection
 )
 {
@@ -366,7 +366,7 @@ enum micros_ipc_error ipc_deliver_selected_receive_with_async_and_filter(
             selection->receiver.thread, selection->receive_buffer, &selection->notification.message
         );
     } else {
-        struct micros_thread *sender = &objects->threads[selection->sender.handle.slot];
+        struct thread *sender = &objects->threads[selection->sender.handle.slot];
         struct ipc_message message;
 
         ipc_copy_bytes(&message, &sender->ipc_outbound_message, sizeof(message));
@@ -392,10 +392,10 @@ enum micros_ipc_error ipc_deliver_selected_receive_with_async_and_filter(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_deliver_selected_receive_with_async(
-    struct micros_endpoint_registry *registry,
+enum ipc_error ipc_deliver_selected_receive_with_async(
+    struct endpoint_registry *registry,
     struct ipc_async_registry *async_reg,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct ipc_receive_selection *selection
 )
 {
@@ -404,9 +404,9 @@ enum micros_ipc_error ipc_deliver_selected_receive_with_async(
     );
 }
 
-enum micros_ipc_error ipc_deliver_selected_receive(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+enum ipc_error ipc_deliver_selected_receive(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     const struct ipc_receive_selection *selection
 )
 {
@@ -415,18 +415,18 @@ enum micros_ipc_error ipc_deliver_selected_receive(
     );
 }
 
-enum micros_ipc_error ipc_receiver_commit_delivery(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
+enum ipc_error ipc_receiver_commit_delivery(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle handle,
     endpoint_t source,
     uintptr_t receive_buffer,
-    struct micros_thread_handle *matched_sender
+    struct thread_handle *matched_sender
 )
 {
     struct ipc_participant receiver;
     struct ipc_receive_selection selection;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     if (registry == NULL || objects == NULL || matched_sender == NULL
         || receive_buffer == 0 || receive_buffer % 8 != 0 || source == ENDPOINT_NONE) {
@@ -446,23 +446,23 @@ enum micros_ipc_error ipc_receiver_commit_delivery(
     error = ipc_deliver_selected_receive(registry, objects, &selection);
     if (error == IPC_OK) {
         *matched_sender = selection.choice == IPC_RECEIVE_SENDER
-            ? selection.sender.handle : (struct micros_thread_handle){0, 0};
+            ? selection.sender.handle : (struct thread_handle){0, 0};
     }
     return error;
 }
 
-enum micros_ipc_error ipc_receiver_enqueue(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
+enum ipc_error ipc_receiver_enqueue(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle handle,
     endpoint_t source,
     uintptr_t receive_buffer
 )
 {
     struct ipc_participant receiver;
     struct ipc_receive_selection selection;
-    struct micros_thread *tail;
-    enum micros_ipc_error error;
+    struct thread *tail;
+    enum ipc_error error;
 
     if (registry == NULL || objects == NULL || receive_buffer == 0
         || receive_buffer % 8 != 0 || source == ENDPOINT_NONE) {

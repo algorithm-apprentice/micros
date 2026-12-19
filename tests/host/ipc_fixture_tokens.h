@@ -18,12 +18,12 @@ static inline uint64_t ipc_fixture_next_token(uint64_t previous, uint16_t slot)
 }
 
 static inline bool ipc_fixture_return_request(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle receiver_handle
+    struct kernel_objects *objects,
+    struct thread_handle receiver_handle
 )
 {
-    const struct micros_thread *receiver;
-    struct micros_thread *caller = NULL;
+    const struct thread *receiver;
+    struct thread *caller = NULL;
 
     if (thread_resolve(objects, receiver_handle, &receiver) != KERNEL_OBJECT_OK
         || !receiver->ipc_delivery_pending) {
@@ -33,7 +33,7 @@ static inline bool ipc_fixture_return_request(
         return true;
     }
     for (size_t slot = 0; slot < THREAD_CAPACITY; ++slot) {
-        struct micros_thread *thread = &objects->threads[slot];
+        struct thread *thread = &objects->threads[slot];
 
         if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || thread->ipc_reply_token != receiver->ipc_inbound_message.reply_token) {
@@ -50,7 +50,7 @@ static inline bool ipc_fixture_return_request(
         return false;
     }
     caller->ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
-    caller->ipc_request_receiver = (struct micros_thread_handle){0, 0};
+    caller->ipc_request_receiver = (struct thread_handle){0, 0};
     return true;
 }
 

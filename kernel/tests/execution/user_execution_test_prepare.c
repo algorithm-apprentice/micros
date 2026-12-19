@@ -160,12 +160,12 @@ bool user_execution_test_install_payload(
         return false;
     }
     user_execution_test_copy_bytes(
-        micros_phys_to_virt(context->code_physical_address),
+        phys_to_virt(context->code_physical_address),
         user_execution_payload_start,
         payload_size
     );
     user_execution_test_copy_bytes(
-        micros_phys_to_virt(context->second_code_physical_address),
+        phys_to_virt(context->second_code_physical_address),
         user_execution_payload_start,
         payload_size
     );
@@ -328,7 +328,7 @@ bool user_execution_test_reject_invalid_preparations(
         sizeof(invalid_context)
     );
     invalid_context.sp =
-        MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00009000);
+        USER_VIRTUAL_BASE + UINT64_C(0x00009000);
     return preparation_is_rejected(
         context,
         &invalid_context,

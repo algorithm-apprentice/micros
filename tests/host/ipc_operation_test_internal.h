@@ -17,13 +17,13 @@ enum {
 };
 
 struct ipc_operation_test_context {
-    struct micros_endpoint_registry registry;
-    struct micros_kernel_objects objects;
-    struct micros_process_handle processes[OPERATION_PROCESS_COUNT];
-    struct micros_thread_handle primary_threads[OPERATION_PROCESS_COUNT];
-    struct micros_thread_handle destination_extra_thread;
+    struct endpoint_registry registry;
+    struct kernel_objects objects;
+    struct process_handle processes[OPERATION_PROCESS_COUNT];
+    struct thread_handle primary_threads[OPERATION_PROCESS_COUNT];
+    struct thread_handle destination_extra_thread;
     endpoint_t endpoints[OPERATION_PROCESS_COUNT];
-    struct micros_hart_handle hart;
+    struct hart_handle hart;
 };
 
 #define EXPECT_TRUE(expression) \
@@ -42,7 +42,7 @@ struct ipc_operation_test_context {
 
 #define EXPECT_IPC_ERROR(expected, expression) \
     do { \
-        enum micros_ipc_error actual = (expression); \
+        enum ipc_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \
@@ -59,8 +59,8 @@ struct ipc_operation_test_context {
 struct ipc_operation_test_context *ipc_operation_test_context_get(void);
 bool ipc_operation_test_run(void);
 bool ipc_operation_test_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 );
 struct ipc_message ipc_operation_test_message_pattern(
     uint32_t source,
@@ -76,21 +76,21 @@ bool ipc_operation_test_setup_operation_fixture(struct ipc_operation_test_contex
 bool ipc_operation_test_prepare_destination_extra_thread(struct ipc_operation_test_context *context);
 bool ipc_operation_test_expect_send_failure_unchanged(
     struct ipc_operation_test_context *context,
-    enum micros_ipc_error expected,
-    struct micros_thread_handle sender,
+    enum ipc_error expected,
+    struct thread_handle sender,
     endpoint_t destination,
     const struct ipc_message *message
 );
 bool ipc_operation_test_expect_receive_failure_unchanged(
     struct ipc_operation_test_context *context,
-    enum micros_ipc_error expected,
-    struct micros_thread_handle receiver,
+    enum ipc_error expected,
+    struct thread_handle receiver,
     endpoint_t source,
     uintptr_t receive_buffer
 );
 bool ipc_operation_test_make_current_held(
     struct ipc_operation_test_context *context,
-    struct micros_thread_handle thread
+    struct thread_handle thread
 );
 bool test_authorized_send_blocks_with_snapshot(struct ipc_operation_test_context *context);
 bool test_authorized_send_matches_first_receiver(struct ipc_operation_test_context *context);

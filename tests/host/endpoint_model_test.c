@@ -125,7 +125,7 @@ static bool endpoint_model_cleanup_run(
         }
         if (endpoint_model_phase_has_endpoint(run->model[run->step].endpoint_phase)) {
             if (
-                micros_endpoint_close(
+                endpoint_close(
                     &fixture->registry,
                     &fixture->objects,
                     run->model[run->step].endpoint

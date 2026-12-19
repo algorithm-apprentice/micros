@@ -9,9 +9,9 @@
 
 #include "micros/kernel_objects.h"
 
-void micros_ipc01_syscall_begin(uint64_t operation, struct micros_thread_handle thread);
+void micros_ipc01_syscall_begin(uint64_t operation, struct thread_handle thread);
 void micros_ipc01_syscall_end(bool accepted);
-void micros_ipc01_completion_begin(struct micros_thread_handle thread);
+void micros_ipc01_completion_begin(struct thread_handle thread);
 void micros_ipc01_completion_end(bool accepted, uint64_t result, size_t chunks, uint64_t token);
 bool ipc01_work_report(void);
 

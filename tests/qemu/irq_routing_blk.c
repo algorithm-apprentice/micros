@@ -76,9 +76,9 @@ static bool send_ready(void)
 
     clear_bytes(&msg, sizeof(msg));
     msg.type = BOOTSTRAP_MESSAGE_READY;
-    write_u32_le(&msg.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    write_u32_le(&msg.payload[0], BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(&msg.payload[4], IRQ_TEST_BLK_SERVICE_ID);
-    write_u32_le(&msg.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    write_u32_le(&msg.payload[8], BOOTSTRAP_MANIFEST_VERSION);
     write_u32_le(&msg.payload[16], micros_bootstrap_service_config.self_endpoint);
     return micros_runtime_call(micros_bootstrap_service_config.launcher_endpoint, &msg)
         == SYSCALL_ABI_OK
@@ -192,7 +192,7 @@ static int32_t handle_init(void)
             != SYSCALL_ABI_UNAUTHORIZED) {
         return -105;
     }
-    if (micros_runtime_irq_register(MICROS_TTY_UART_IRQ_SOURCE, IRQ_FLAG_SHARED,
+    if (micros_runtime_irq_register(TTY_UART_IRQ_SOURCE, IRQ_FLAG_SHARED,
                                     IRQ_TEST_BLK_NOTIFY_BIT, &bad_hook)
             != SYSCALL_ABI_UNAUTHORIZED) {
         return -106;

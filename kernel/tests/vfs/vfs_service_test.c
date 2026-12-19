@@ -29,147 +29,147 @@
 #define VFS_TEST_UART_LSR_TEMT UINT8_C(0x40)
 #define VFS_TEST_UART_DRAIN_LIMIT UINT64_C(1000000)
 
-static const struct micros_privilege_profile profiles[] = {
+static const struct privilege_profile profiles[] = {
     {
         .id =
-            MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+            PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
         .name = "BOOTSTRAP_LAUNCHER",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_REPLY,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_REPLY,
         .kernel_operations =
             KERNEL_OPERATION_BOOTSTRAP_CONTROL,
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_VM,
+        .id = PRIVILEGE_PROFILE_VM,
         .name = "VM",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_REPLY,
         .call_targets =
             UINT32_C(1)
-            << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+            << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
         .kernel_operations = KERNEL_OPERATION_VM_HANDOFF,
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_PM,
+        .id = PRIVILEGE_PROFILE_PM,
         .name = "PM",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY
-            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_REPLY
+            | PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets =
             UINT32_C(1)
-                << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
-            | UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM
-            | UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS,
+                << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
+            | UINT32_C(1) << PRIVILEGE_PROFILE_VM
+            | UINT32_C(1) << PRIVILEGE_PROFILE_VFS,
         .kernel_operations = KERNEL_OPERATION_PM_CONTROL,
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_TTY,
+        .id = PRIVILEGE_PROFILE_TTY,
         .name = "TTY",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY
-            | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_REPLY
+            | PRIVILEGE_OPERATION_NOTIFY,
         .call_targets =
             UINT32_C(1)
-            << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+            << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
         .notify_targets =
-            UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS,
+            UINT32_C(1) << PRIVILEGE_PROFILE_VFS,
         .kernel_operations = KERNEL_OPERATION_TTY_CONTROL,
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_RAMFS,
+        .id = PRIVILEGE_PROFILE_RAMFS,
         .name = "RAMFS",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY
-            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_REPLY
+            | PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets =
             UINT32_C(1)
-            << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+            << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_VFS,
+        .id = PRIVILEGE_PROFILE_VFS,
         .name = "VFS",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY
-            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_REPLY
+            | PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets =
             (
                 UINT32_C(1)
-                << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
+                << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
             ) | (
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_TTY
+                UINT32_C(1) << PRIVILEGE_PROFILE_TTY
             ) | (
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RAMFS
+                UINT32_C(1) << PRIVILEGE_PROFILE_RAMFS
             ),
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
+        .id = PRIVILEGE_PROFILE_APPLICATION,
         .name = "APPLICATION",
-        .operations = MICROS_PRIVILEGE_OPERATION_CALL,
+        .operations = PRIVILEGE_OPERATION_CALL,
         .call_targets =
             (
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM
+                UINT32_C(1) << PRIVILEGE_PROFILE_PM
             ) | (
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS
+                UINT32_C(1) << PRIVILEGE_PROFILE_VFS
             ),
     },
     {
         .id = VFS_TEST_APPLICATION_PROFILE_ID,
         .name = "VFS_TEST_APPLICATION",
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL,
         .call_targets =
             (
                 UINT32_C(1)
-                << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
+                << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
             ) | (
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS
+                UINT32_C(1) << PRIVILEGE_PROFILE_VFS
             ),
     },
 };
 
-static const struct micros_bootstrap_expected_service
+static const struct bootstrap_expected_service
     expected_services[] = {
         {
             .service_id = VFS_TEST_LAUNCHER_SERVICE_ID,
             .image_id = 101,
             .process_slot = 0,
             .profile_id =
-                MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+                PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
             .service_name = "bootstrap-launcher",
             .profile_name = "BOOTSTRAP_LAUNCHER",
             .call_targets = 0,
-            .role_flags = MICROS_BOOTSTRAP_ROLE_CONTROLLER,
+            .role_flags = BOOTSTRAP_ROLE_CONTROLLER,
         },
         {
             .service_id = VFS_TEST_VM_SERVICE_ID,
             .image_id = 102,
             .process_slot = 1,
-            .profile_id = MICROS_PRIVILEGE_PROFILE_VM,
+            .profile_id = PRIVILEGE_PROFILE_VM,
             .service_name = "vm",
             .profile_name = "VM",
             .prerequisites = UINT64_C(1),
             .call_targets =
                 UINT32_C(1)
-                << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
-            .role_flags = MICROS_BOOTSTRAP_ROLE_VM,
+                << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+            .role_flags = BOOTSTRAP_ROLE_VM,
         },
         {
             .service_id = VFS_TEST_PM_SERVICE_ID,
             .image_id = 103,
             .process_slot = 2,
-            .profile_id = MICROS_PRIVILEGE_PROFILE_PM,
+            .profile_id = PRIVILEGE_PROFILE_PM,
             .service_name = "pm",
             .profile_name = "PM",
             .prerequisites =
@@ -177,16 +177,16 @@ static const struct micros_bootstrap_expected_service
                 << (VFS_TEST_VM_SERVICE_ID - 1),
             .call_targets =
                 UINT32_C(1)
-                    << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
-                | UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM
-                | UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS,
-            .role_flags = MICROS_BOOTSTRAP_ROLE_PM,
+                    << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
+                | UINT32_C(1) << PRIVILEGE_PROFILE_VM
+                | UINT32_C(1) << PRIVILEGE_PROFILE_VFS,
+            .role_flags = BOOTSTRAP_ROLE_PM,
         },
         {
             .service_id = VFS_TEST_TTY_SERVICE_ID,
             .image_id = 104,
             .process_slot = 3,
-            .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
+            .profile_id = PRIVILEGE_PROFILE_TTY,
             .service_name = "tty",
             .profile_name = "TTY",
             .prerequisites =
@@ -194,17 +194,17 @@ static const struct micros_bootstrap_expected_service
                 << (VFS_TEST_PM_SERVICE_ID - 1),
             .call_targets =
                 UINT32_C(1)
-                << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
-            .role_flags = MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER,
-            .irq_source = MICROS_TTY_UART_IRQ_SOURCE,
-            .device_base = MICROS_TTY_UART_PHYSICAL_BASE,
-            .device_length = MICROS_TTY_UART_MAPPED_LENGTH,
+                << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+            .role_flags = BOOTSTRAP_ROLE_CONSOLE_OWNER,
+            .irq_source = TTY_UART_IRQ_SOURCE,
+            .device_base = TTY_UART_PHYSICAL_BASE,
+            .device_length = TTY_UART_MAPPED_LENGTH,
         },
         {
             .service_id = VFS_TEST_RAMFS_SERVICE_ID,
             .image_id = 105,
             .process_slot = 4,
-            .profile_id = MICROS_PRIVILEGE_PROFILE_RAMFS,
+            .profile_id = PRIVILEGE_PROFILE_RAMFS,
             .service_name = "ramfs",
             .profile_name = "RAMFS",
             .prerequisites =
@@ -212,13 +212,13 @@ static const struct micros_bootstrap_expected_service
                 << (VFS_TEST_TTY_SERVICE_ID - 1),
             .call_targets =
                 UINT32_C(1)
-                << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+                << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
         },
         {
             .service_id = VFS_TEST_VFS_SERVICE_ID,
             .image_id = 106,
             .process_slot = 5,
-            .profile_id = MICROS_PRIVILEGE_PROFILE_VFS,
+            .profile_id = PRIVILEGE_PROFILE_VFS,
             .service_name = "vfs",
             .profile_name = "VFS",
             .prerequisites =
@@ -227,11 +227,11 @@ static const struct micros_bootstrap_expected_service
             .call_targets =
                 (
                     UINT32_C(1)
-                    << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
+                    << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
                 ) | (
-                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_TTY
+                    UINT32_C(1) << PRIVILEGE_PROFILE_TTY
                 ) | (
-                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RAMFS
+                    UINT32_C(1) << PRIVILEGE_PROFILE_RAMFS
                 ),
         },
         {
@@ -249,9 +249,9 @@ static const struct micros_bootstrap_expected_service
             .call_targets =
                 (
                     UINT32_C(1)
-                    << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
+                    << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
                 ) | (
-                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS
+                    UINT32_C(1) << PRIVILEGE_PROFILE_VFS
                 ),
         },
     };
@@ -316,8 +316,8 @@ static const struct bootstrap_runtime_config runtime_config = {
 };
 
 static _Noreturn void vfs_test_failure(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const char *reason
 )
 {
@@ -330,7 +330,7 @@ static _Noreturn void vfs_test_failure(
 
 static bool vfs_test_uart_is_physically_drained(void)
 {
-    volatile uint8_t *uart = (volatile uint8_t *)micros_mmio_phys_to_virt(
+    volatile uint8_t *uart = (volatile uint8_t *)mmio_phys_to_virt(
         platform_uart_physical_base()
     );
     uint64_t attempt;
@@ -369,16 +369,16 @@ struct vfs_test_terminal_state {
     const struct bootstrap_control_state *bootstrap;
     const struct vm_handoff_state *vm;
     const struct tty_handoff_runtime_state *tty;
-    const struct micros_endpoint_registry *registry;
-    const struct micros_grant_registry *grants;
-    const struct micros_kernel_objects *objects;
+    const struct endpoint_registry *registry;
+    const struct grant_registry *grants;
+    const struct kernel_objects *objects;
     const struct bootstrap_binding *application;
-    struct micros_thread_handle current;
+    struct thread_handle current;
 };
 
 static bool vfs_test_match_report_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     struct vfs_test_terminal_state *state
 )
 {
@@ -420,8 +420,8 @@ static bool vfs_test_authenticate_reporter(
 }
 
 static void vfs_test_classify_report(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     switch (frame->a0) {
@@ -515,8 +515,8 @@ static _Noreturn void vfs_test_shutdown(void)
 
 enum vfs_service_test_trap_result
 vfs_service_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct vfs_test_terminal_state state;

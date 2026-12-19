@@ -9,15 +9,15 @@
 
 #if defined ( MICROS_BUILD_USER_EXECUTION_TEST ) || defined ( MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST ) || defined ( MICROS_BUILD_IPC_ECALL_CORE_TEST ) || defined ( MICROS_BUILD_GRANT_SYSCALL_TEST )
 _Noreturn void scheduler_test_enter_without_timer(
-    struct micros_thread_handle thread
+    struct thread_handle thread
 )
 {
     struct scheduler_runtime_context *runtime =
         scheduler_runtime_state();
-    struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
-    struct micros_hart *hart =
+    struct kernel_objects *objects = scheduler_runtime_authoritative_objects();
+    struct hart *hart =
         kernel_object_runtime_boot_hart();
-    struct micros_hart_handle hart_handle =
+    struct hart_handle hart_handle =
         kernel_object_runtime_boot_hart_handle();
     struct scheduler_return_plan plan;
     struct scheduler_accounting_commit accounting;
@@ -33,7 +33,7 @@ _Noreturn void scheduler_test_enter_without_timer(
             riscv_read_time()
         ) != KERNEL_OBJECT_OK
     ) {
-        MICROS_PANIC(
+        KERNEL_PANIC(
             hart == NULL ? 0 : hart->hardware_id,
             "scheduler-test-init"
         );
@@ -64,7 +64,7 @@ _Noreturn void scheduler_test_enter_without_timer(
         || scheduler_runtime_preflight_kernel_interval(hart, &accounting)
             != SCHEDULER_OK
     ) {
-        MICROS_PANIC(hart->hardware_id, "scheduler-test-entry");
+        KERNEL_PANIC(hart->hardware_id, "scheduler-test-entry");
     }
     scheduler_apply_return_plan(objects, &plan);
     scheduler_runtime_enter_selected_thread(
@@ -83,19 +83,19 @@ _Noreturn void scheduler_test_enter_without_timer(
 
 
 #if defined ( MICROS_BUILD_USER_EXECUTION_TEST ) || defined ( MICROS_BUILD_ADDRESS_SPACE_HANDOFF_TEST ) || defined ( MICROS_BUILD_SCHEDULER_TEST ) || defined ( MICROS_BUILD_IPC_ECALL_CORE_TEST ) || defined ( MICROS_BUILD_IPC_SYSCALL_TEST ) || defined ( MICROS_BUILD_GRANT_SYSCALL_TEST ) || defined ( MICROS_BUILD_USER_RUNTIME_TEST )
-enum micros_scheduler_error
+enum scheduler_error
 scheduler_test_prepare_supervisor_return(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct scheduler_runtime_context *runtime =
         scheduler_runtime_state();
-    struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
-    struct micros_hart_handle hart_handle =
+    struct kernel_objects *objects = scheduler_runtime_authoritative_objects();
+    struct hart_handle hart_handle =
         kernel_object_runtime_boot_hart_handle();
     struct scheduler_return_plan plan;
-    struct micros_thread_handle current;
+    struct thread_handle current;
 
     if (
         objects == NULL

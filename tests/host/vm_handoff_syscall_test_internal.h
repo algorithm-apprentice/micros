@@ -39,32 +39,32 @@ enum test_vm_operation {
 struct vm_handoff_syscall_test_context {
     _Alignas(SV39_PAGE_SIZE)
     unsigned char user_memory[3 * SV39_PAGE_SIZE];
-    struct micros_process_handle vm_process;
-    struct micros_thread_handle vm_thread;
-    struct micros_thread_handle launcher_thread;
-    struct micros_process_handle foreign_process;
-    struct micros_thread_handle foreign_thread;
-    struct micros_process_handle tty_process;
-    struct micros_process_handle child_process;
+    struct process_handle vm_process;
+    struct thread_handle vm_thread;
+    struct thread_handle launcher_thread;
+    struct process_handle foreign_process;
+    struct thread_handle foreign_thread;
+    struct process_handle tty_process;
+    struct process_handle child_process;
     endpoint_t launcher_endpoint;
     endpoint_t vm_endpoint;
     endpoint_t tty_endpoint;
-    struct micros_kernel_objects objects;
-    struct micros_endpoint_registry registry;
-    struct micros_process vm_process_record;
-    struct micros_process foreign_process_record;
-    struct micros_process child_process_record;
-    struct micros_thread vm_thread_record;
-    struct micros_thread launcher_thread_record;
-    struct micros_thread foreign_thread_record;
+    struct kernel_objects objects;
+    struct endpoint_registry registry;
+    struct process vm_process_record;
+    struct process foreign_process_record;
+    struct process child_process_record;
+    struct thread vm_thread_record;
+    struct thread launcher_thread_record;
+    struct thread foreign_thread_record;
     struct endpoint_record launcher_endpoint_record;
     struct endpoint_record vm_endpoint_record;
     struct bootstrap_control_state bootstrap;
     struct vm_handoff_state vm_state;
     struct pm_control_state pm_state;
     struct tty_handoff_runtime_state tty_state;
-    struct micros_frame_allocator allocator;
-    struct micros_frame_ownership ownership;
+    struct frame_allocator allocator;
+    struct frame_ownership ownership;
     jmp_buf panic_target;
     bool panic_armed;
     bool mapping_committed;
@@ -86,13 +86,13 @@ struct vm_handoff_syscall_test_context *
 vm_handoff_syscall_test_context(void);
 
 bool vm_handoff_syscall_test_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 );
 
 bool vm_handoff_syscall_test_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 );
 
 bool vm_handoff_syscall_test_bytes_are_zero(
@@ -115,13 +115,13 @@ vm_handoff_syscall_test_load_begin_arguments(void);
 bool vm_handoff_syscall_test_invoke_vm_command(
     struct vm_handoff_syscall_test_context *fixture,
     const struct syscall_arguments *arguments,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 );
 
 bool vm_handoff_syscall_test_invoke_vm_command_panics(
     struct vm_handoff_syscall_test_context *fixture,
     const struct syscall_arguments *arguments,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 );
 
 struct syscall_arguments
@@ -137,7 +137,7 @@ vm_handoff_syscall_test_scratch_commit_arguments(
 
 bool vm_handoff_syscall_test_begin_load(
     struct vm_handoff_syscall_test_context *fixture,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 );
 
 bool vm_handoff_syscall_test_append_load_page(
@@ -162,9 +162,9 @@ bool vm_handoff_syscall_test_freeze_load(
 
 bool vm_handoff_syscall_test_invoke_mapping(
     struct vm_handoff_syscall_test_context *fixture,
-    struct micros_process_handle process,
-    struct micros_thread_handle thread,
-    struct micros_trap_frame *frame
+    struct process_handle process,
+    struct thread_handle thread,
+    struct trap_frame *frame
 );
 
 bool vm_handoff_syscall_test_load_begin_dispatches(

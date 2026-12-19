@@ -15,7 +15,7 @@
 #include "micros/user_address_space.h"
 
 bool elf_spawn_test_read_process(
-    struct micros_process_handle process, uint64_t address,
+    struct process_handle process, uint64_t address,
     void *destination, size_t size, uint32_t required
 )
 {
@@ -23,7 +23,7 @@ bool elf_spawn_test_read_process(
     size_t offset = 0;
 
     if (
-        destination == NULL || address < MICROS_USER_VIRTUAL_BASE
+        destination == NULL || address < USER_VIRTUAL_BASE
         || address >= USER_VIRTUAL_END
         || size > USER_VIRTUAL_END - address
     ) {
@@ -43,7 +43,7 @@ bool elf_spawn_test_read_process(
         }
         chunk = size - offset < contiguous ? size - offset : contiguous;
         elf_spawn_resource_copy(
-            output + offset, micros_phys_to_virt_const(physical), chunk
+            output + offset, phys_to_virt_const(physical), chunk
         );
         offset += chunk;
     }
@@ -51,13 +51,13 @@ bool elf_spawn_test_read_process(
 }
 
 bool elf_spawn_test_current_process(
-    struct micros_process_handle *process, endpoint_t *endpoint
+    struct process_handle *process, endpoint_t *endpoint
 )
 {
-    const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
-    const struct micros_thread *thread;
-    const struct micros_process *resolved;
-    struct micros_thread_handle current;
+    const struct kernel_objects *objects = kernel_object_runtime_registry();
+    const struct thread *thread;
+    const struct process *resolved;
+    struct thread_handle current;
 
     if (
         objects == NULL
@@ -66,7 +66,7 @@ bool elf_spawn_test_current_process(
         ) != KERNEL_OBJECT_OK
         || thread_resolve(objects, current, &thread) != KERNEL_OBJECT_OK
         || process_resolve(objects, thread->owner, &resolved) != KERNEL_OBJECT_OK
-        || resolved->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || resolved->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
     ) {
         return false;
     }
@@ -75,13 +75,13 @@ bool elf_spawn_test_current_process(
     return true;
 }
 
-static bool elf_spawn_test_live_roots_valid(const struct micros_kernel_objects *objects)
+static bool elf_spawn_test_live_roots_valid(const struct kernel_objects *objects)
 {
     size_t index;
 
     for (index = 0; index < PROCESS_CAPACITY; ++index) {
-        const struct micros_process *process = &objects->processes[index];
-        struct micros_process_handle handle = {(uint16_t)index, process->generation};
+        const struct process *process = &objects->processes[index];
+        struct process_handle handle = {(uint16_t)index, process->generation};
 
         if (process->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && user_address_space_validate(handle) != USER_ADDRESS_SPACE_OK) {
@@ -89,7 +89,7 @@ static bool elf_spawn_test_live_roots_valid(const struct micros_kernel_objects *
         }
     }
     for (index = 0; index < THREAD_CAPACITY; ++index) {
-        const struct micros_thread *thread = &objects->threads[index];
+        const struct thread *thread = &objects->threads[index];
         struct ipc_message ignored;
 
         if (thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
@@ -107,8 +107,8 @@ static bool elf_spawn_test_live_roots_valid(const struct micros_kernel_objects *
 bool elf_spawn_test_runtime_valid(void)
 {
     const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
-    const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
-    const struct micros_endpoint_registry *endpoints = ipc_runtime_registry();
+    const struct kernel_objects *objects = kernel_object_runtime_registry();
+    const struct endpoint_registry *endpoints = ipc_runtime_registry();
     const struct tty_handoff_runtime_state *tty = tty_handoff_runtime_state();
     size_t index;
 

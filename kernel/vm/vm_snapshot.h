@@ -15,7 +15,7 @@ struct vm_snapshot_result {
 };
 
 enum bootstrap_error vm_snapshot_prepare(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_binding *bindings,
     size_t binding_count,
     const struct bootstrap_image *image,
@@ -23,7 +23,7 @@ enum bootstrap_error vm_snapshot_prepare(
 );
 
 enum bootstrap_error vm_snapshot_validate_current(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_binding *bindings,
     size_t binding_count,
     uint64_t boot_info_address,

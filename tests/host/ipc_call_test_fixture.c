@@ -7,14 +7,14 @@ struct ipc_call_test_context *ipc_call_test_context_get(void)
     return &call_context;
 }
 
-bool ipc_call_test_thread_handle_is_zero(struct micros_thread_handle handle)
+bool ipc_call_test_thread_handle_is_zero(struct thread_handle handle)
 {
     return handle.slot == 0 && handle.generation == 0;
 }
 
 bool ipc_call_test_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return (
@@ -91,10 +91,10 @@ struct ipc_message ipc_call_test_canonical_request(
 
 static bool prepare_thread(
     struct ipc_call_test_context *fixture,
-    struct micros_process_handle owner,
+    struct process_handle owner,
     uint64_t context_base,
     uintptr_t stack_bottom,
-    struct micros_thread_handle *thread
+    struct thread_handle *thread
 )
 {
     struct micros_user_context context =
@@ -125,27 +125,27 @@ static bool prepare_thread(
 
 bool ipc_call_test_setup_call_fixture(struct ipc_call_test_context *fixture)
 {
-    static const struct micros_privilege_profile profiles[] = {
+    static const struct privilege_profile profiles[] = {
         {
             .id = 1,
             .name = "CLIENT",
-            .operations = MICROS_PRIVILEGE_OPERATION_CALL,
+            .operations = PRIVILEGE_OPERATION_CALL,
             .call_targets = UINT32_C(1) << 2,
         },
         {
             .id = 2,
             .name = "SERVER",
-            .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+            .operations = PRIVILEGE_OPERATION_RECEIVE,
         },
         {
             .id = 3,
             .name = "NO_CALL",
-            .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+            .operations = PRIVILEGE_OPERATION_RECEIVE,
         },
         {
             .id = 4,
             .name = "ISOLATED_CALL",
-            .operations = MICROS_PRIVILEGE_OPERATION_CALL,
+            .operations = PRIVILEGE_OPERATION_CALL,
             .call_targets = UINT32_C(1) << 4,
         },
     };
@@ -240,8 +240,8 @@ bool ipc_call_test_setup_call_fixture(struct ipc_call_test_context *fixture)
 
 bool ipc_call_test_complete_state_is_unchanged(
     struct ipc_call_test_context *fixture,
-    const struct micros_endpoint_registry *registry_snapshot,
-    const struct micros_kernel_objects *objects_snapshot
+    const struct endpoint_registry *registry_snapshot,
+    const struct kernel_objects *objects_snapshot
 )
 {
     return (
@@ -260,14 +260,14 @@ bool ipc_call_test_complete_state_is_unchanged(
 
 bool ipc_call_test_expect_call_failure_unchanged(
     struct ipc_call_test_context *fixture,
-    enum micros_ipc_error expected,
-    struct micros_thread_handle caller,
+    enum ipc_error expected,
+    struct thread_handle caller,
     endpoint_t destination,
     struct ipc_message *message
 )
 {
-    struct micros_endpoint_registry registry_snapshot = fixture->registry;
-    struct micros_kernel_objects objects_snapshot = fixture->objects;
+    struct endpoint_registry registry_snapshot = fixture->registry;
+    struct kernel_objects objects_snapshot = fixture->objects;
     struct ipc_message message_snapshot = *message;
 
     EXPECT_IPC_ERROR(
@@ -292,7 +292,7 @@ bool ipc_call_test_expect_call_failure_unchanged(
     return true;
 }
 
-bool ipc_call_test_make_current_held(struct ipc_call_test_context *fixture, struct micros_thread_handle thread)
+bool ipc_call_test_make_current_held(struct ipc_call_test_context *fixture, struct thread_handle thread)
 {
     struct scheduler_return_plan plan;
 

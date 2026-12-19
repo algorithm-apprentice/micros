@@ -74,12 +74,12 @@ static int test_other_harts_mask(void)
 
 static int test_work_stealing_and_idle_selection(void)
 {
-    static struct micros_kernel_objects objects;
-    struct micros_hart_handle harts[4];
-    struct micros_process_handle procs[3];
-    struct micros_thread_handle threads[3];
+    static struct kernel_objects objects;
+    struct hart_handle harts[4];
+    struct process_handle procs[3];
+    struct thread_handle threads[3];
     struct micros_user_context uctx;
-    struct micros_thread_handle stolen = {0, 0};
+    struct thread_handle stolen = {0, 0};
     size_t idle_slot = 99U;
     uint64_t online_mask = 0x0fULL;
 
@@ -99,9 +99,9 @@ static int test_work_stealing_and_idle_selection(void)
                 &objects,
                 harts[i],
                 pbot,
-                pbot + MICROS_PRIMARY_TRAP_STACK_MIN_SIZE,
+                pbot + PRIMARY_TRAP_STACK_MIN_SIZE,
                 ebot,
-                ebot + MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE
+                ebot + EMERGENCY_TRAP_STACK_MIN_SIZE
             ) == KERNEL_OBJECT_OK
         );
         CHECK(
@@ -144,7 +144,7 @@ static int test_work_stealing_and_idle_selection(void)
     objects.harts[0].trap.primary_stack_top = objects.threads[threads[1].slot].kernel_stack_top;
     objects.harts[0].accounting_owner = SCHEDULER_ACCOUNTING_THREAD;
     objects.harts[0].accounted_thread = threads[1];
-    CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
+    CHECK(scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
 
     /* Idle selection skips hart 0 (busy) and selects hart 1. */
     CHECK(smp_select_idle_hart(&objects, online_mask, 0U, &idle_slot) && idle_slot == 1U);
@@ -154,13 +154,13 @@ static int test_work_stealing_and_idle_selection(void)
     CHECK(stolen.slot == threads[2].slot && stolen.generation == threads[2].generation);
     CHECK(objects.harts[0].ready_count == 2U && objects.harts[1].ready_count == 1U);
     CHECK(objects.threads[stolen.slot].scheduler_hart.slot == 1U);
-    CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
+    CHECK(scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
 
     /* Hart 2 steals remaining non-running thread -> thread[0] (prio 7). */
     CHECK(smp_steal_runnable_thread(&objects, online_mask, harts[2], &stolen));
     CHECK(stolen.slot == threads[0].slot && stolen.generation == threads[0].generation);
     CHECK(objects.harts[0].ready_count == 1U && objects.harts[2].ready_count == 1U);
-    CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
+    CHECK(scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
 
     /* Mark hart 1 and hart 2 as running their threads too -> hart 3 has nothing left to steal! */
     objects.harts[1].current_thread = threads[2];
@@ -175,7 +175,7 @@ static int test_work_stealing_and_idle_selection(void)
     objects.harts[2].accounting_owner = SCHEDULER_ACCOUNTING_THREAD;
     objects.harts[2].accounted_thread = threads[0];
 
-    CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
+    CHECK(scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
     CHECK(!smp_steal_runnable_thread(&objects, online_mask, harts[3], &stolen));
     CHECK(smp_select_idle_hart(&objects, online_mask, 0U, &idle_slot) && idle_slot == 3U);
     return 0;
@@ -321,10 +321,10 @@ static int test_fdt_cpus_discovery(void)
 
 static int test_cross_hart_priority_preemption(void)
 {
-    static struct micros_kernel_objects objects;
-    struct micros_hart_handle harts[2];
-    struct micros_process_handle procs[2];
-    struct micros_thread_handle threads[2];
+    static struct kernel_objects objects;
+    struct hart_handle harts[2];
+    struct process_handle procs[2];
+    struct thread_handle threads[2];
     struct micros_user_context uctx;
     struct scheduler_return_plan plan;
 
@@ -342,8 +342,8 @@ static int test_cross_hart_priority_preemption(void)
         CHECK(
             hart_install_trap_stacks(
                 &objects, harts[i],
-                pbot, pbot + MICROS_PRIMARY_TRAP_STACK_MIN_SIZE,
-                ebot, ebot + MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE
+                pbot, pbot + PRIMARY_TRAP_STACK_MIN_SIZE,
+                ebot, ebot + EMERGENCY_TRAP_STACK_MIN_SIZE
             ) == KERNEL_OBJECT_OK
         );
         CHECK(
@@ -390,7 +390,7 @@ static int test_cross_hart_priority_preemption(void)
     );
     CHECK(objects.harts[0].reschedule_pending);
     CHECK(objects.threads[threads[0].slot].runtime_flags == 0U);
-    CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
+    CHECK(scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
 
     /* Hart 0 traps on SSIP (still with remaining quantum > 0!) -> must immediately preempt to thread[1]! */
     CHECK(
@@ -403,18 +403,18 @@ static int test_cross_hart_priority_preemption(void)
     scheduler_apply_return_plan(&objects, &plan);
     CHECK(!objects.harts[0].reschedule_pending);
     CHECK(objects.harts[0].current_thread.slot == threads[1].slot);
-    CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
+    CHECK(scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
     return 0;
 }
 
 static int test_steal_from_single_victim_respects_lock_scope(void)
 {
-    struct micros_kernel_objects objects;
-    struct micros_hart_handle harts[3];
-    struct micros_process_handle procs[3];
-    struct micros_thread_handle threads[3];
+    struct kernel_objects objects;
+    struct hart_handle harts[3];
+    struct process_handle procs[3];
+    struct thread_handle threads[3];
     struct micros_user_context uctx;
-    struct micros_thread_handle stolen = {0, 0};
+    struct thread_handle stolen = {0, 0};
     uint64_t online_mask = UINT64_C(0x7);
 
     memset(&objects, 0, sizeof(objects));
@@ -431,8 +431,8 @@ static int test_steal_from_single_victim_respects_lock_scope(void)
         CHECK(
             hart_install_trap_stacks(
                 &objects, harts[i],
-                pbot, pbot + MICROS_PRIMARY_TRAP_STACK_MIN_SIZE,
-                ebot, ebot + MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE
+                pbot, pbot + PRIMARY_TRAP_STACK_MIN_SIZE,
+                ebot, ebot + EMERGENCY_TRAP_STACK_MIN_SIZE
             ) == KERNEL_OBJECT_OK
         );
         CHECK(
@@ -444,7 +444,7 @@ static int test_steal_from_single_victim_respects_lock_scope(void)
     /* Hart 0 runs threads[0] (prio 4) and queues threads[1] (prio 9); Hart 1 queues threads[2] (prio 2, higher!). */
     for (size_t i = 0; i < 3U; ++i) {
         uintptr_t kbot = UINT64_C(0x80400000) + (uintptr_t)i * 0x8000U;
-        struct micros_hart_handle target = (i < 2U) ? harts[0] : harts[1];
+        struct hart_handle target = (i < 2U) ? harts[0] : harts[1];
         uint8_t prio = (i == 0U) ? 4U : ((i == 1U) ? 9U : 2U);
 
         CHECK(process_create(&objects, &procs[i]) == KERNEL_OBJECT_OK);
@@ -476,7 +476,7 @@ static int test_steal_from_single_victim_respects_lock_scope(void)
     CHECK(objects.harts[1].ready_count == 1U);
     CHECK(objects.harts[2].ready_count == 1U);
     CHECK(objects.threads[threads[2].slot].scheduler_hart.slot == 1U);
-    CHECK(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
+    CHECK(scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
 
     /* Hart 1 has only 1 queued thread and no current_thread -> must refuse to steal from victim 1. */
     CHECK(

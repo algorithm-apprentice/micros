@@ -12,16 +12,16 @@
 #include "micros/frame_ownership.h"
 
 struct pm_control_syscall_runtime {
-    struct micros_hart *hart;
-    struct micros_trap_frame *frame;
+    struct hart *hart;
+    struct trap_frame *frame;
     const struct syscall_context *context;
     struct pm_control_state *state;
     struct bootstrap_control_state *bootstrap;
-    struct micros_endpoint_registry *registry;
-    struct micros_kernel_objects *objects;
+    struct endpoint_registry *registry;
+    struct kernel_objects *objects;
     struct vm_handoff_state *handoff;
-    const struct micros_frame_ownership *ownership;
-    struct micros_grant_registry *grants;
+    const struct frame_ownership *ownership;
+    struct grant_registry *grants;
 };
 
 _Static_assert(sizeof(struct pm_control_syscall_runtime) <= 96,

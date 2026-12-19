@@ -10,7 +10,7 @@
 
 extern const struct bootstrap_image
     blk_service_test_images[BLK_TEST_SERVICE_COUNT];
-extern const struct micros_bootstrap_manifest
+extern const struct bootstrap_manifest
     blk_service_test_manifest;
 extern const uint64_t blk_service_test_report_address;
 

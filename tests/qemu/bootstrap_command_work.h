@@ -10,8 +10,8 @@
 #include "kernel/boot/bootstrap_syscall.h"
 
 enum syscall_return micros_boot02_dispatch(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 );

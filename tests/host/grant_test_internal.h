@@ -45,17 +45,17 @@ struct grant_model_trace_entry {
     size_t offset;
     size_t length;
     uint32_t permission;
-    enum micros_grant_error result;
+    enum grant_error result;
 };
 
 struct grant_test_fixture {
-    struct micros_endpoint_registry endpoint_registry;
-    struct micros_grant_registry grant_registry;
-    struct micros_kernel_objects objects;
-    struct micros_process_handle processes[GRANT_PROCESS_COUNT];
-    struct micros_thread_handle threads[GRANT_PROCESS_COUNT];
+    struct endpoint_registry endpoint_registry;
+    struct grant_registry grant_registry;
+    struct kernel_objects objects;
+    struct process_handle processes[GRANT_PROCESS_COUNT];
+    struct thread_handle threads[GRANT_PROCESS_COUNT];
     endpoint_t endpoints[GRANT_PROCESS_COUNT];
-    struct micros_hart_handle hart;
+    struct hart_handle hart;
     struct grant_model_trace_entry model_trace[GRANT_MODEL_TRACE_COUNT];
     size_t model_trace_count;
 };
@@ -68,7 +68,7 @@ struct grant_model_index {
 };
 
 struct grant_model_run {
-    struct micros_grant_registry expected;
+    struct grant_registry expected;
     struct grant_model_index index;
     uint16_t expected_process_slot[GRANT_PROCESS_COUNT];
     uint32_t expected_process_generation[GRANT_PROCESS_COUNT];
@@ -90,7 +90,7 @@ struct grant_model_iteration {
     size_t trace_offset;
     size_t trace_length;
     uint32_t trace_permission;
-    enum micros_grant_error actual;
+    enum grant_error actual;
 };
 
 struct grant_test_fixture *grant_test_context(void);
@@ -109,8 +109,8 @@ bool grant_test_recreate_process(
 
 bool grant_test_expect_create_failure_unchanged(
     struct grant_test_fixture *fixture,
-    enum micros_grant_error expected,
-    struct micros_process_handle grantor,
+    enum grant_error expected,
+    struct process_handle grantor,
     endpoint_t grantee,
     uintptr_t base,
     size_t length,
@@ -134,26 +134,26 @@ bool grant_test_error_precedence_and_output_preservation(void);
 bool grant_test_validator_rejects_corruption(void);
 
 bool grant_test_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 );
 
 bool grant_test_records_equal(
-    const struct micros_grant_record *left,
-    const struct micros_grant_record *right
+    const struct grant_record *left,
+    const struct grant_record *right
 );
 
 bool grant_test_registries_equal(
-    const struct micros_grant_registry *left,
-    const struct micros_grant_registry *right
+    const struct grant_registry *left,
+    const struct grant_registry *right
 );
 
 void grant_test_model_initialize_reference(
-    struct micros_grant_registry *expected, struct grant_model_index *index, uint64_t magic);
+    struct grant_registry *expected, struct grant_model_index *index, uint64_t magic);
 void grant_test_model_project_indexes(
-    struct micros_grant_registry *expected, const struct grant_model_index *index);
+    struct grant_registry *expected, const struct grant_model_index *index);
 void grant_test_model_retire_reference(
-    struct micros_grant_registry *expected, struct grant_model_index *index, size_t slot);
+    struct grant_registry *expected, struct grant_model_index *index, size_t slot);
 
 uint32_t grant_test_model_next(uint32_t *state);
 
@@ -167,7 +167,7 @@ void grant_test_record_model_trace(
     size_t offset,
     size_t length,
     uint32_t permission,
-    enum micros_grant_error result
+    enum grant_error result
 );
 
 bool grant_test_model_fail(
@@ -179,7 +179,7 @@ bool grant_test_model_fail(
 bool grant_test_cancel_plan_matches_reference(
     struct grant_test_fixture *fixture,
     const struct grant_cancel_plan *plan,
-    const struct micros_grant_registry *model,
+    const struct grant_registry *model,
     endpoint_t endpoint
 );
 
@@ -260,7 +260,7 @@ bool grant_test_model_authorize(
 
 #define EXPECT_GRANT_ERROR(expected, expression) \
     do { \
-        enum micros_grant_error actual = (expression); \
+        enum grant_error actual = (expression); \
         if (actual != (expected)) { \
             fprintf( \
                 stderr, \

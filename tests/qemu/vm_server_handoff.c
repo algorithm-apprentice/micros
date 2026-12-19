@@ -12,7 +12,7 @@ bool vm_server_send_ready(void)
     message.type = BOOTSTRAP_MESSAGE_READY;
     vm_server_write_u32_le(
         &message.payload[0],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     vm_server_write_u32_le(
         &message.payload[4],
@@ -20,7 +20,7 @@ bool vm_server_send_ready(void)
     );
     vm_server_write_u32_le(
         &message.payload[8],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     vm_server_write_u32_le(&message.payload[12], 0);
     vm_server_write_u32_le(
@@ -37,11 +37,11 @@ bool vm_server_send_ready(void)
         || message.type != BOOTSTRAP_MESSAGE_READY_ACK
         || message.reply_token != 0
         || vm_server_read_u32_le(&message.payload[0])
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || vm_server_read_u32_le(&message.payload[4])
             != VM_HANDOFF_TEST_VM_SERVICE_ID
         || vm_server_read_u32_le(&message.payload[8])
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || vm_server_read_u32_le(&message.payload[12]) != 0
         || vm_server_read_u32_le(&message.payload[16])
             != micros_bootstrap_service_config.self_endpoint

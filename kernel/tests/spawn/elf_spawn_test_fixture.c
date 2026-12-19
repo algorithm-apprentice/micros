@@ -2,7 +2,7 @@
 
 #include "micros/tty.h"
 
-#define TARGET(profile) (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_##profile)
+#define TARGET(profile) (UINT32_C(1) << PRIVILEGE_PROFILE_##profile)
 
 static struct elf_spawn_test_context scenario_context;
 
@@ -11,102 +11,102 @@ struct elf_spawn_test_context *elf_spawn_test_context_get(void)
     return &scenario_context;
 }
 
-static const struct micros_privilege_profile profiles[] = {
+static const struct privilege_profile profiles[] = {
     {
-        .id = MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+        .id = PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
         .name = "BOOTSTRAP_LAUNCHER",
-        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_REPLY,
+        .operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_REPLY,
         .kernel_operations = KERNEL_OPERATION_BOOTSTRAP_CONTROL,
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_VM,
+        .id = PRIVILEGE_PROFILE_VM,
         .name = "VM",
-        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL | MICROS_PRIVILEGE_OPERATION_REPLY,
+        .operations = PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL | PRIVILEGE_OPERATION_REPLY,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
         .kernel_operations = KERNEL_OPERATION_VM_HANDOFF,
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_PM,
+        .id = PRIVILEGE_PROFILE_PM,
         .name = "PM",
-        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+        .operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_REPLY | PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(VM) | TARGET(VFS),
         .kernel_operations = KERNEL_OPERATION_PM_CONTROL,
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_TTY,
+        .id = PRIVILEGE_PROFILE_TTY,
         .name = "TTY",
-        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+        .operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_REPLY | PRIVILEGE_OPERATION_NOTIFY,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
         .notify_targets = TARGET(VFS),
         .kernel_operations = KERNEL_OPERATION_TTY_CONTROL,
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_RAMFS,
+        .id = PRIVILEGE_PROFILE_RAMFS,
         .name = "RAMFS",
-        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+        .operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_REPLY | PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_VFS,
+        .id = PRIVILEGE_PROFILE_VFS,
         .name = "VFS",
-        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+        .operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_REPLY | PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(TTY) | TARGET(RAMFS),
     },
     {
-        .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
+        .id = PRIVILEGE_PROFILE_APPLICATION,
         .name = "APPLICATION",
-        .operations = MICROS_PRIVILEGE_OPERATION_CALL,
+        .operations = PRIVILEGE_OPERATION_CALL,
         .call_targets = TARGET(PM) | TARGET(VFS),
     },
 };
 
-static const struct micros_bootstrap_expected_service expected_services[] = {
+static const struct bootstrap_expected_service expected_services[] = {
     {
         .service_id = ELF_SPAWN_LAUNCHER_SERVICE_ID,
         .image_id = 101, .process_slot = 0,
-        .profile_id = MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+        .profile_id = PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
         .service_name = "bootstrap-launcher", .profile_name = "BOOTSTRAP_LAUNCHER",
-        .role_flags = MICROS_BOOTSTRAP_ROLE_CONTROLLER,
+        .role_flags = BOOTSTRAP_ROLE_CONTROLLER,
     },
     {
         .service_id = ELF_SPAWN_VM_SERVICE_ID,
         .image_id = 102, .process_slot = 1,
-        .profile_id = MICROS_PRIVILEGE_PROFILE_VM,
+        .profile_id = PRIVILEGE_PROFILE_VM,
         .service_name = "vm", .profile_name = "VM",
         .prerequisites = UINT64_C(1),
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
-        .role_flags = MICROS_BOOTSTRAP_ROLE_VM,
+        .role_flags = BOOTSTRAP_ROLE_VM,
     },
     {
         .service_id = ELF_SPAWN_PM_SERVICE_ID,
         .image_id = 103, .process_slot = 2,
-        .profile_id = MICROS_PRIVILEGE_PROFILE_PM,
+        .profile_id = PRIVILEGE_PROFILE_PM,
         .service_name = "pm", .profile_name = "PM",
         .prerequisites = UINT64_C(2),
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(VM) | TARGET(VFS),
-        .role_flags = MICROS_BOOTSTRAP_ROLE_PM,
+        .role_flags = BOOTSTRAP_ROLE_PM,
     },
     {
         .service_id = ELF_SPAWN_TTY_SERVICE_ID,
         .image_id = 104, .process_slot = 3,
-        .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
+        .profile_id = PRIVILEGE_PROFILE_TTY,
         .service_name = "tty", .profile_name = "TTY",
         .prerequisites = UINT64_C(4),
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
-        .role_flags = MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER,
-        .irq_source = MICROS_TTY_UART_IRQ_SOURCE,
-        .device_base = MICROS_TTY_UART_PHYSICAL_BASE,
-        .device_length = MICROS_TTY_UART_MAPPED_LENGTH,
+        .role_flags = BOOTSTRAP_ROLE_CONSOLE_OWNER,
+        .irq_source = TTY_UART_IRQ_SOURCE,
+        .device_base = TTY_UART_PHYSICAL_BASE,
+        .device_length = TTY_UART_MAPPED_LENGTH,
     },
     {
         .service_id = ELF_SPAWN_RAMFS_SERVICE_ID,
         .image_id = 105, .process_slot = 4,
-        .profile_id = MICROS_PRIVILEGE_PROFILE_RAMFS,
+        .profile_id = PRIVILEGE_PROFILE_RAMFS,
         .service_name = "ramfs", .profile_name = "RAMFS",
         .prerequisites = UINT64_C(8),
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER),
@@ -114,7 +114,7 @@ static const struct micros_bootstrap_expected_service expected_services[] = {
     {
         .service_id = ELF_SPAWN_VFS_SERVICE_ID,
         .image_id = 106, .process_slot = 5,
-        .profile_id = MICROS_PRIVILEGE_PROFILE_VFS,
+        .profile_id = PRIVILEGE_PROFILE_VFS,
         .service_name = "vfs", .profile_name = "VFS",
         .prerequisites = UINT64_C(16),
         .call_targets = TARGET(BOOTSTRAP_LAUNCHER) | TARGET(TTY) | TARGET(RAMFS),

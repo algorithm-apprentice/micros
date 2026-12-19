@@ -6,14 +6,14 @@
 struct pm_completion_rejection_fixture {
     struct bootstrap_control_state state;
     struct bootstrap_control_state state_snapshot;
-    struct micros_bootstrap_manifest manifest;
-    struct micros_endpoint_registry registry;
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects;
-    struct micros_kernel_objects objects_snapshot;
-    struct micros_hart_handle hart;
+    struct bootstrap_manifest manifest;
+    struct endpoint_registry registry;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects;
+    struct kernel_objects objects_snapshot;
+    struct hart_handle hart;
     struct bootstrap_binding
-        bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        bindings[BOOTSTRAP_SERVICE_CAPACITY];
     struct bootstrap_complete_plan plan;
     struct bootstrap_complete_plan sentinel;
     struct bootstrap_ready_plan ready_plan;
@@ -22,33 +22,33 @@ struct pm_completion_rejection_fixture {
 struct launcher_dependency_fixture {
     struct bootstrap_control_state state;
     struct bootstrap_control_state state_snapshot;
-    struct micros_bootstrap_manifest manifest;
-    struct micros_endpoint_registry registry;
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects;
-    struct micros_kernel_objects objects_snapshot;
-    struct micros_hart_handle hart;
+    struct bootstrap_manifest manifest;
+    struct endpoint_registry registry;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects;
+    struct kernel_objects objects_snapshot;
+    struct hart_handle hart;
     struct bootstrap_binding
-        bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        bindings[BOOTSTRAP_SERVICE_CAPACITY];
     struct bootstrap_complete_plan plan;
     struct bootstrap_complete_plan sentinel;
     struct ipc_message request;
-    struct micros_thread *launcher_thread;
-    const struct micros_thread *pm_thread;
+    struct thread *launcher_thread;
+    const struct thread *pm_thread;
 };
 
 struct wake_any_fixture {
     struct bootstrap_control_state state;
-    struct micros_bootstrap_manifest manifest;
-    struct micros_endpoint_registry registry;
-    struct micros_kernel_objects objects;
-    struct micros_hart_handle hart;
+    struct bootstrap_manifest manifest;
+    struct endpoint_registry registry;
+    struct kernel_objects objects;
+    struct hart_handle hart;
     struct bootstrap_binding
-        bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        bindings[BOOTSTRAP_SERVICE_CAPACITY];
     struct bootstrap_complete_plan plan;
     struct scheduler_return_plan return_plan;
     const struct endpoint_record *pm_endpoint;
-    const struct micros_thread *pm_thread;
+    const struct thread *pm_thread;
 };
 
 static bool reject_starting_pm_and_accept_ready(
@@ -299,7 +299,7 @@ static bool reject_reply_wait_launcher_dependency(struct launcher_dependency_fix
     fixture->launcher_thread->ipc_staged_result = IPC_OK;
     fixture->objects.threads[fixture->bindings[2].thread.slot].ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
     fixture->objects.threads[fixture->bindings[2].thread.slot].ipc_request_receiver =
-        (struct micros_thread_handle){0, 0};
+        (struct thread_handle){0, 0};
     EXPECT_TRUE(
         endpoint_registry_validate_objects(
             &fixture->registry,
@@ -345,8 +345,8 @@ bool test_completion_rejects_launcher_ipc_dependencies(void)
 
 static bool sealed_service_selection_is_read_only(
     struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
     struct bootstrap_service_selection selected, sentinel;
@@ -357,7 +357,7 @@ static bool sealed_service_selection_is_read_only(
     EXPECT_TRUE(bootstrap_control_select_sealed_service(
         state, registry, objects, state->plan.pm_service_id, &selected
     ) == BOOTSTRAP_OK);
-    EXPECT_TRUE(selected.manifest->role_flags == MICROS_BOOTSTRAP_ROLE_PM
+    EXPECT_TRUE(selected.manifest->role_flags == BOOTSTRAP_ROLE_PM
                 && selected.runtime->state == BOOTSTRAP_SERVICE_READY
                 && selected.endpoint->state == ENDPOINT_STATE_ACTIVE
                 && memcmp(state, &before, sizeof(before)) == 0);
@@ -385,14 +385,14 @@ bool test_pm_completion_queues_sealed_event_once(void)
 {
     struct bootstrap_control_state state;
     struct bootstrap_control_state state_snapshot;
-    struct micros_bootstrap_manifest manifest;
-    struct micros_endpoint_registry registry;
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects;
-    struct micros_kernel_objects objects_snapshot;
-    struct micros_hart_handle hart;
+    struct bootstrap_manifest manifest;
+    struct endpoint_registry registry;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects;
+    struct kernel_objects objects_snapshot;
+    struct hart_handle hart;
     struct bootstrap_binding
-        bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        bindings[BOOTSTRAP_SERVICE_CAPACITY];
     struct bootstrap_complete_plan plan;
     struct bootstrap_complete_plan sentinel;
     const struct endpoint_record *pm_endpoint;
@@ -612,15 +612,15 @@ bool test_pm_completion_wakes_only_any_receiver(void)
 bool test_pm_completion_preserves_specific_receiver(void)
 {
     struct bootstrap_control_state state;
-    struct micros_bootstrap_manifest manifest;
-    struct micros_endpoint_registry registry;
-    struct micros_kernel_objects objects;
-    struct micros_hart_handle hart;
+    struct bootstrap_manifest manifest;
+    struct endpoint_registry registry;
+    struct kernel_objects objects;
+    struct hart_handle hart;
     struct bootstrap_binding
-        bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
+        bindings[BOOTSTRAP_SERVICE_CAPACITY];
     struct bootstrap_complete_plan plan;
     const struct endpoint_record *pm_endpoint;
-    const struct micros_thread *pm_thread;
+    const struct thread *pm_thread;
 
     EXPECT_TRUE(
         bootstrap_control_test_setup_ready_pm_fixture(

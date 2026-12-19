@@ -15,32 +15,32 @@
 
 static bool user_pc_is_canonical(uint64_t pc)
 {
-    return pc >= MICROS_USER_VIRTUAL_BASE
+    return pc >= USER_VIRTUAL_BASE
         && pc < USER_VIRTUAL_END
         && (pc % 2U) == 0;
 }
 
 static enum pm_control_error resolve_active_application_mode(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint_value,
     bool require_sole_thread,
     bool prefer_pm_reply,
-    struct micros_process_handle *process_handle,
-    struct micros_thread_handle *thread_handle,
-    const struct micros_thread **thread_out,
+    struct process_handle *process_handle,
+    struct thread_handle *thread_handle,
+    const struct thread **thread_out,
     const struct vm_kernel_mapping_record **record_out
 )
 {
     const struct endpoint_record *endpoint;
-    const struct micros_process *process;
+    const struct process *process;
     const struct vm_kernel_mapping_record *record;
-    const struct micros_thread *thread = NULL;
-    const struct micros_hart *hart;
-    struct micros_thread_handle selected = {0, 0};
-    enum micros_endpoint_error endpoint_error;
+    const struct thread *thread = NULL;
+    const struct hart *hart;
+    struct thread_handle selected = {0, 0};
+    enum endpoint_error endpoint_error;
 
     if (
         endpoint_value == ENDPOINT_NONE
@@ -60,7 +60,7 @@ static enum pm_control_error resolve_active_application_mode(
     if (process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
-    if (process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
+    if (process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION) {
         return PM_CONTROL_ERROR_STATE;
     }
     if (
@@ -99,7 +99,7 @@ static enum pm_control_error resolve_active_application_mode(
     ) {
         selected = vm->faults[endpoint->owner.slot].fault_thread;
     } else {
-        struct micros_thread_handle candidates[PROCESS_MAX_THREADS];
+        struct thread_handle candidates[PROCESS_MAX_THREADS];
         size_t count = 0U;
 
         if (!process_collect_live_threads(
@@ -109,7 +109,7 @@ static enum pm_control_error resolve_active_application_mode(
         }
         selected = candidates[0];
         for (size_t i = 0; i < count; ++i) {
-            const struct micros_thread *cand;
+            const struct thread *cand;
 
             if (
                 thread_resolve(objects, candidates[i], &cand) == KERNEL_OBJECT_OK
@@ -165,13 +165,13 @@ static enum pm_control_error resolve_active_application_mode(
 
 static enum pm_control_error resolve_active_application(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint_value,
-    struct micros_process_handle *process_handle,
-    struct micros_thread_handle *thread_handle,
-    const struct micros_thread **thread_out,
+    struct process_handle *process_handle,
+    struct thread_handle *thread_handle,
+    const struct thread **thread_out,
     const struct vm_kernel_mapping_record **record_out
 )
 {
@@ -185,7 +185,7 @@ static bool pm_claimed_fault_matches(
     const struct vm_handoff_state *vm,
     uint16_t process_slot,
     uint32_t endpoint,
-    const struct micros_thread *thread
+    const struct thread *thread
 )
 {
     uint32_t flags = thread->runtime_flags
@@ -203,8 +203,8 @@ static bool pm_claimed_fault_matches(
 
 enum pm_control_error pm_control_signal_stage_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     const struct pm_signal_delivery *delivery,
@@ -212,7 +212,7 @@ enum pm_control_error pm_control_signal_stage_preflight(
 )
 {
     struct pm_control_signal_stage_plan candidate;
-    const struct micros_thread *thread;
+    const struct thread *thread;
     enum pm_control_error error;
 
     if (
@@ -274,12 +274,12 @@ enum pm_control_error pm_control_signal_stage_preflight(
 }
 
 void pm_control_signal_stage_commit_prevalidated(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct vm_handoff_state *vm,
     const struct pm_control_signal_stage_plan *plan
 )
 {
-    struct micros_thread *thread = &objects->threads[plan->thread.slot];
+    struct thread *thread = &objects->threads[plan->thread.slot];
 
     thread->signal_frame_pending = true;
     pm_control_copy_bytes(
@@ -290,7 +290,7 @@ void pm_control_signal_stage_commit_prevalidated(
         | THREAD_TRACE_SYSCALL_IN_CALL
     );
     if (plan->clear_fault) {
-        struct micros_thread_handle siblings[PROCESS_MAX_THREADS];
+        struct thread_handle siblings[PROCESS_MAX_THREADS];
         size_t sibling_count = 0U;
 
         thread->syscall_trace_flags &= (uint8_t)~THREAD_TRACE_SYSCALL_EXIT_PENDING;
@@ -304,7 +304,7 @@ void pm_control_signal_stage_commit_prevalidated(
                 objects, plan->process, siblings, PROCESS_MAX_THREADS, &sibling_count
             )) {
             for (size_t i = 0; i < sibling_count; ++i) {
-                const struct micros_thread *sib = &objects->threads[siblings[i].slot];
+                const struct thread *sib = &objects->threads[siblings[i].slot];
 
                 if (
                     (siblings[i].slot != plan->thread.slot
@@ -323,8 +323,8 @@ void pm_control_signal_stage_commit_prevalidated(
 
 enum pm_control_error pm_control_signal_stop_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     bool stop,
@@ -332,7 +332,7 @@ enum pm_control_error pm_control_signal_stop_preflight(
 )
 {
     struct pm_control_signal_stop_plan candidate;
-    const struct micros_thread *thread;
+    const struct thread *thread;
     enum pm_control_error error;
 
     if (
@@ -368,11 +368,11 @@ enum pm_control_error pm_control_signal_stop_preflight(
 }
 
 void pm_control_signal_stop_commit_prevalidated(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_signal_stop_plan *plan
 )
 {
-    struct micros_thread_handle threads[PROCESS_MAX_THREADS];
+    struct thread_handle threads[PROCESS_MAX_THREADS];
     size_t count = 0U;
 
     if (
@@ -384,7 +384,7 @@ void pm_control_signal_stop_commit_prevalidated(
         count = 1U;
     }
     for (size_t i = 0; i < count; ++i) {
-        const struct micros_thread *thread = &objects->threads[threads[i].slot];
+        const struct thread *thread = &objects->threads[threads[i].slot];
 
         if (plan->stop) {
             if ((thread->runtime_flags & THREAD_RTS_SIGNAL_STOP) == 0) {
@@ -402,8 +402,8 @@ void pm_control_signal_stop_commit_prevalidated(
 
 enum pm_control_error pm_control_signal_return_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     const struct signal_frame *frame,
@@ -411,7 +411,7 @@ enum pm_control_error pm_control_signal_return_preflight(
 )
 {
     struct pm_control_signal_return_plan candidate;
-    const struct micros_thread *thread;
+    const struct thread *thread;
     uint32_t flags;
     uint64_t canonical_sstatus;
     enum pm_control_error error;
@@ -483,18 +483,18 @@ enum pm_control_error pm_control_signal_return_preflight(
 }
 
 void pm_control_signal_return_commit_prevalidated(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_signal_return_plan *plan
 )
 {
-    struct micros_thread *thread = &objects->threads[plan->thread.slot];
+    struct thread *thread = &objects->threads[plan->thread.slot];
 
     thread->ipc_receive_buffer = 0;
     thread->ipc_reply_token = 0;
     thread->ipc_reply_callee = 0;
     thread->ipc_reply_phase = IPC_REPLY_PHASE_NONE;
     thread->ipc_call_type = 0;
-    thread->ipc_request_receiver = (struct micros_thread_handle){0, 0};
+    thread->ipc_request_receiver = (struct thread_handle){0, 0};
     pm_control_copy_bytes(
         &thread->user_context, &plan->restored_context, sizeof(thread->user_context)
     );
@@ -505,18 +505,18 @@ void pm_control_signal_return_commit_prevalidated(
 
 enum pm_control_error pm_control_kill_begin_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     struct pm_control_exit_begin_plan *plan
 )
 {
     struct pm_control_exit_begin_plan candidate;
-    const struct micros_thread *thread;
+    const struct thread *thread;
     const struct vm_kernel_mapping_record *record;
     enum pm_control_error error;
-    enum micros_endpoint_error endpoint_error;
+    enum endpoint_error endpoint_error;
 
     if (
         state == NULL || objects == NULL || registry == NULL || vm == NULL || plan == NULL
@@ -584,13 +584,13 @@ enum pm_control_error pm_control_kill_begin_preflight(
 
 void pm_control_kill_begin_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
     struct vm_handoff_state *vm,
     const struct pm_control_exit_begin_plan *plan
 )
 {
-    struct micros_thread *thread = &objects->threads[plan->thread.slot];
+    struct thread *thread = &objects->threads[plan->thread.slot];
 
     endpoint_commit_source_only_prevalidated(registry, plan->endpoint);
     if ((thread->runtime_flags & THREAD_RTS_INACTIVE) == 0) {

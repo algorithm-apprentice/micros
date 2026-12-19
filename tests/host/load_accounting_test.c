@@ -15,15 +15,15 @@
         } \
     } while (false)
 
-static struct micros_kernel_objects objects;
+static struct kernel_objects objects;
 
 static bool setup_scheduler_objects(
-    struct micros_hart_handle *hart_out,
-    struct micros_thread_handle threads_out[4]
+    struct hart_handle *hart_out,
+    struct thread_handle threads_out[4]
 )
 {
-    struct micros_hart_handle hart;
-    struct micros_process_handle proc;
+    struct hart_handle hart;
+    struct process_handle proc;
     struct micros_user_context ctx = {0};
 
     memset(&objects, 0, sizeof(objects));
@@ -59,13 +59,13 @@ static bool setup_scheduler_objects(
 
 static bool test_ready_count_and_freshness(void)
 {
-    struct micros_hart_handle hart;
-    struct micros_thread_handle threads[4];
+    struct hart_handle hart;
+    struct thread_handle threads[4];
     struct load_accounting_state load;
     struct micros_load_info info;
 
     EXPECT_TRUE(setup_scheduler_objects(&hart, threads));
-    EXPECT_TRUE(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
+    EXPECT_TRUE(scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
     EXPECT_TRUE(objects.harts[hart.slot].ready_count == 4);
     EXPECT_TRUE(load_accounting_count_runnable(&objects) == 4);
 
@@ -75,7 +75,7 @@ static bool test_ready_count_and_freshness(void)
             == KERNEL_OBJECT_OK
         && thread_runtime_flags_set(&objects, threads[3], THREAD_RTS_PAGEFAULT)
             == KERNEL_OBJECT_OK
-        && micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK
+        && scheduler_core_validate(&objects) == KERNEL_OBJECT_OK
         && objects.harts[hart.slot].ready_count == 2
     );
 
@@ -102,23 +102,23 @@ static bool test_ready_count_and_freshness(void)
     EXPECT_TRUE(
         thread_runtime_flags_unset(&objects, threads[2], THREAD_RTS_NO_QUANTUM)
             == KERNEL_OBJECT_OK
-        && micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK
+        && scheduler_core_validate(&objects) == KERNEL_OBJECT_OK
         && load_accounting_snapshot(&load, &objects, 30000, &info)
         && info.current_runnable == 3
     );
 
     /* Corrupt ready_count -> scheduler_validate must detect invariant error! */
     objects.harts[hart.slot].ready_count = 99;
-    EXPECT_TRUE(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_ERROR_INVARIANT);
+    EXPECT_TRUE(scheduler_core_validate(&objects) == KERNEL_OBJECT_ERROR_INVARIANT);
     objects.harts[hart.slot].ready_count = 3;
-    EXPECT_TRUE(micros_scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
+    EXPECT_TRUE(scheduler_core_validate(&objects) == KERNEL_OBJECT_OK);
     return true;
 }
 
 static bool test_history_rollover_and_ewma_convergence(void)
 {
-    struct micros_hart_handle hart;
-    struct micros_thread_handle threads[4];
+    struct hart_handle hart;
+    struct thread_handle threads[4];
     struct load_accounting_state load;
     struct micros_load_info info;
     const uint64_t interval = LOAD_SAMPLE_INTERVAL_TICKS;

@@ -53,7 +53,7 @@ static _Noreturn void panic_report_claimed(
     const char *reason,
     const char *file,
     uint32_t line,
-    const struct micros_trap_frame *trap_frame,
+    const struct trap_frame *trap_frame,
     const struct panic_machine_context *context
 )
 {
@@ -144,12 +144,12 @@ static _Noreturn void panic_report_claimed(
     }
 }
 
-_Noreturn void micros_panic_report(
+_Noreturn void panic_report(
     uintptr_t hart_id,
     const char *reason,
     const char *file,
     uint32_t line,
-    const struct micros_trap_frame *trap_frame,
+    const struct trap_frame *trap_frame,
     const struct panic_machine_context *context
 )
 {

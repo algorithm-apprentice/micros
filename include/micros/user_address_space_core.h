@@ -32,7 +32,7 @@ struct user_address_space_vm_scratch_authority {
     bool active;
     uint8_t reserved0[7];
     uint64_t load_token;
-    struct micros_process_handle process;
+    struct process_handle process;
     uint32_t reserved1;
     uint64_t root_physical_address;
     uint64_t virtual_address;
@@ -54,7 +54,7 @@ struct user_address_space_vm_leaf_plan {
 };
 
 struct user_address_space_vm_table_plan {
-    struct micros_process_handle process;
+    struct process_handle process;
     uint32_t entry_count;
     uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
     uint16_t root_index;
@@ -65,7 +65,7 @@ struct user_address_space_vm_table_plan {
     uint64_t image_middle_pte;
     uint64_t stack_middle_pte;
     struct user_address_space_vm_leaf_plan
-        leaves[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+        leaves[APPLICATION_RESIDENT_PAGE_MAX];
 };
 
 enum user_address_space_error
@@ -78,14 +78,14 @@ enum user_address_space_error
 user_address_space_validate_frame_owner(
     enum frame_ownership_phase phase,
     enum user_address_space_frame_role role,
-    struct micros_process_handle process,
+    struct process_handle process,
     struct frame_owner owner
 );
 
 enum user_address_space_error
 user_address_space_classify_managed_leaf(
     enum frame_ownership_phase phase,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
     const struct sv39_decoded_pte *leaf,
@@ -97,7 +97,7 @@ user_address_space_classify_managed_leaf(
 
 enum user_address_space_error
 user_address_space_prepare_vm_table_plan(
-    struct micros_process_handle process,
+    struct process_handle process,
     const uint64_t
         table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct user_address_space_vm_mapping *mappings,

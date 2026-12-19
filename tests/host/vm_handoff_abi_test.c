@@ -92,9 +92,9 @@ bool vm_handoff_test_test_decodes_exact_tty_mapping(void)
         && request.service_id == TTY_SERVICE_ID
         && request.endpoint == UINT32_C(0x00007003)
         && request.virtual_base == MICROS_TTY_UART_VIRTUAL_BASE
-        && request.physical_base == MICROS_TTY_UART_PHYSICAL_BASE
-        && request.irq_source == MICROS_TTY_UART_IRQ_SOURCE
-        && request.mapped_length == MICROS_TTY_UART_MAPPED_LENGTH
+        && request.physical_base == TTY_UART_PHYSICAL_BASE
+        && request.irq_source == TTY_UART_IRQ_SOURCE
+        && request.mapped_length == TTY_UART_MAPPED_LENGTH
         && vm_tty_mapping_matches(&request,
             UINT32_C(0x00007003))
     );
@@ -170,7 +170,7 @@ static bool decodes_scratch_commands(void)
     struct syscall_arguments arguments = {
         .a0 = VM_SCRATCH_MAP,
         .a1 = UINT64_C(0x10),
-        .a2 = MICROS_USER_VIRTUAL_BASE,
+        .a2 = USER_VIRTUAL_BASE,
         .a3 = UINT64_C(0x00800000),
         .a4 = SV39_PERMISSION_USER
             | SV39_PERMISSION_READ
@@ -184,7 +184,7 @@ static bool decodes_scratch_commands(void)
     EXPECT_TRUE(
         vm_scratch_map_decode(&arguments, &map) == SYSCALL_ABI_OK
         && map.load_token == UINT64_C(0x10)
-        && map.virtual_address == MICROS_USER_VIRTUAL_BASE
+        && map.virtual_address == USER_VIRTUAL_BASE
         && map.physical_address == UINT64_C(0x00800000)
         && map.permissions
             == (SV39_PERMISSION_USER
@@ -195,7 +195,7 @@ static bool decodes_scratch_commands(void)
     arguments = (struct syscall_arguments){
         .a0 = VM_SCRATCH_COMMIT,
         .a1 = UINT64_C(0x10),
-        .a2 = MICROS_USER_VIRTUAL_BASE,
+        .a2 = USER_VIRTUAL_BASE,
         .a3 = UINT64_C(0x00800000),
         .a4 = VM_SCRATCH_VIRTUAL_ADDRESS,
         .a7 = SYSCALL_ABI_VM_HANDOFF,
@@ -204,7 +204,7 @@ static bool decodes_scratch_commands(void)
         vm_scratch_commit_decode(&arguments, &commit)
             == SYSCALL_ABI_OK
         && commit.load_token == UINT64_C(0x10)
-        && commit.virtual_address == MICROS_USER_VIRTUAL_BASE
+        && commit.virtual_address == USER_VIRTUAL_BASE
         && commit.physical_address == UINT64_C(0x00800000)
     );
     return true;

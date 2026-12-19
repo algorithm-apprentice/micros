@@ -27,7 +27,7 @@ static enum ipc_buffer_error map_address_error(
 }
 
 static enum ipc_buffer_error plan_buffer(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_address,
     uint32_t access,
     struct ipc_buffer_plan *plan
@@ -47,7 +47,7 @@ static enum ipc_buffer_error plan_buffer(
     }
     if (
         UINT64_MAX - user_address < sizeof(struct ipc_message) - 1U
-        || user_address < MICROS_USER_VIRTUAL_BASE
+        || user_address < USER_VIRTUAL_BASE
         || user_address + sizeof(struct ipc_message) > USER_VIRTUAL_END
     ) {
         return IPC_BUFFER_ERROR_MESSAGE_FAULT;
@@ -110,7 +110,7 @@ static void copy_from_plan(
     for (size_t i = 0U; i < plan->chunk_count; ++i) {
         (void)micros_runtime_memcpy(
             output + output_offset,
-            micros_phys_to_virt_const(plan->chunks[i].physical_address),
+            phys_to_virt_const(plan->chunks[i].physical_address),
             plan->chunks[i].size
         );
         output_offset += plan->chunks[i].size;
@@ -127,7 +127,7 @@ static void copy_to_plan(
 
     for (size_t i = 0U; i < plan->chunk_count; ++i) {
         (void)micros_runtime_memcpy(
-            micros_phys_to_virt(plan->chunks[i].physical_address),
+            phys_to_virt(plan->chunks[i].physical_address),
             input + input_offset,
             plan->chunks[i].size
         );
@@ -136,7 +136,7 @@ static void copy_to_plan(
 }
 
 enum ipc_buffer_error ipc_buffer_validate(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_address,
     uint32_t access
 )
@@ -147,7 +147,7 @@ enum ipc_buffer_error ipc_buffer_validate(
 }
 
 enum ipc_buffer_error ipc_buffer_snapshot(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_address,
     uint32_t access,
     struct ipc_message *message
@@ -168,7 +168,7 @@ enum ipc_buffer_error ipc_buffer_snapshot(
 }
 
 enum ipc_buffer_error ipc_buffer_write(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_address,
     const struct ipc_message *message
 )
@@ -188,7 +188,7 @@ enum ipc_buffer_error ipc_buffer_write(
 }
 
 enum ipc_buffer_error ipc_buffer_prepare_write(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_address,
     struct ipc_buffer_plan *plan
 )

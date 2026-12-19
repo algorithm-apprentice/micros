@@ -4,7 +4,7 @@
 #include "micros/work_observation.h"
 
 static bool thread_has_no_ipc_flags(
-    const struct micros_thread *thread
+    const struct thread *thread
 )
 {
     return (
@@ -14,13 +14,13 @@ static bool thread_has_no_ipc_flags(
 }
 
 bool endpoint_thread_ipc_state_is_valid(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct thread_handle handle
 )
 {
-    const struct micros_thread *thread;
-    const struct micros_process *process;
+    const struct thread *thread;
+    const struct process *process;
     struct endpoint_selection owner;
     struct endpoint_selection peer;
     uint16_t token_slot;
@@ -87,14 +87,14 @@ bool endpoint_thread_ipc_state_is_valid(
         || endpoint_staged_delivery_selected_is_valid(registry, objects, handle, thread, &owner);
 }
 
-static bool profile_table_is_canonical(const struct micros_endpoint_registry *registry)
+static bool profile_table_is_canonical(const struct endpoint_registry *registry)
 {
     uint32_t installed = 0U;
     size_t observed_count = 0U;
 
-    for (size_t i = 1U; i < MICROS_PRIVILEGE_PROFILE_CAPACITY; ++i) {
-        const struct micros_privilege_profile *profile = &registry->profiles[i];
-        struct micros_privilege_profile canonical;
+    for (size_t i = 1U; i < PRIVILEGE_PROFILE_CAPACITY; ++i) {
+        const struct privilege_profile *profile = &registry->profiles[i];
+        struct privilege_profile canonical;
 
         if (profile->id == 0U) {
             if (!endpoint_profile_is_zero(profile)) {
@@ -121,8 +121,8 @@ static bool profile_table_is_canonical(const struct micros_endpoint_registry *re
     if (observed_count != registry->profile_count) {
         return false;
     }
-    for (size_t i = 1U; i < MICROS_PRIVILEGE_PROFILE_CAPACITY; ++i) {
-        const struct micros_privilege_profile *profile = &registry->profiles[i];
+    for (size_t i = 1U; i < PRIVILEGE_PROFILE_CAPACITY; ++i) {
+        const struct privilege_profile *profile = &registry->profiles[i];
         uint32_t targets;
 
         if (profile->id == 0U) {
@@ -136,7 +136,7 @@ static bool profile_table_is_canonical(const struct micros_endpoint_registry *re
     return true;
 }
 
-static bool endpoint_records_are_canonical(const struct micros_endpoint_registry *registry)
+static bool endpoint_records_are_canonical(const struct endpoint_registry *registry)
 {
     for (size_t i = 0U; i < PROCESS_CAPACITY; ++i) {
         const struct endpoint_record *endpoint = &registry->endpoints[i];
@@ -184,22 +184,22 @@ static bool endpoint_records_are_canonical(const struct micros_endpoint_registry
     return true;
 }
 
-enum micros_endpoint_error endpoint_registry_validate(
-    const struct micros_endpoint_registry *registry
+enum endpoint_error endpoint_registry_validate(
+    const struct endpoint_registry *registry
 )
 {
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
     MICROS_TEST_WORK_HIT("ipc01-target-registry", MICROS_WORK_OWNER_KERNEL_ENDPOINT,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    enum micros_endpoint_error error = endpoint_require_initialized(registry);
+    enum endpoint_error error = endpoint_require_initialized(registry);
 
     if (error != ENDPOINT_OK) {
         return error;
     }
     if (
         registry->profile_count == 0U
-        || registry->profile_count >= MICROS_PRIVILEGE_PROFILE_CAPACITY
+        || registry->profile_count >= PRIVILEGE_PROFILE_CAPACITY
         || !endpoint_profile_is_zero(&registry->profiles[0])
         || !profile_table_is_canonical(registry)
         || !endpoint_records_are_canonical(registry)
@@ -210,8 +210,8 @@ enum micros_endpoint_error endpoint_registry_validate(
 }
 
 static bool process_relationships_are_canonical(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     bool queued_threads[THREAD_CAPACITY],
     endpoint_message_filter_fn filter_fn,
     const void *filter_context
@@ -222,9 +222,9 @@ static bool process_relationships_are_canonical(
     for (index = 0; index < PROCESS_CAPACITY; ++index) {
         const struct endpoint_record *endpoint =
             &registry->endpoints[index];
-        const struct micros_process *process =
+        const struct process *process =
             &objects->processes[index];
-        const struct micros_privilege_profile *unused_profile;
+        const struct privilege_profile *unused_profile;
 
         if (endpoint->state == ENDPOINT_STATE_FREE) {
             if (
@@ -251,7 +251,7 @@ static bool process_relationships_are_canonical(
         if (process->privilege_profile != 0) {
             if (
                 process->privilege_profile
-                    >= MICROS_PRIVILEGE_PROFILE_CAPACITY
+                    >= PRIVILEGE_PROFILE_CAPACITY
                 || privilege_profile_resolve(
                     registry,
                     (uint8_t)process->privilege_profile,
@@ -289,7 +289,7 @@ static bool process_relationships_are_canonical(
                     objects,
                     endpoint,
                     endpoint->sender_head,
-                    (struct micros_thread_handle){0, 0},
+                    (struct thread_handle){0, 0},
                     IPC_QUEUE_SENDER,
                     queued_threads
                 )
@@ -323,16 +323,16 @@ static bool process_relationships_are_canonical(
 }
 
 static bool thread_relationships_are_canonical(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const bool queued_threads[THREAD_CAPACITY]
 )
 {
     size_t index;
 
     for (index = 0; index < THREAD_CAPACITY; ++index) {
-        const struct micros_thread *thread = &objects->threads[index];
-        struct micros_thread_handle handle = {(uint16_t)index, thread->generation};
+        const struct thread *thread = &objects->threads[index];
+        struct thread_handle handle = {(uint16_t)index, thread->generation};
         uint16_t token_slot;
 
         if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
@@ -403,10 +403,10 @@ static bool thread_relationships_are_canonical(
     return true;
 }
 
-enum micros_endpoint_error
+enum endpoint_error
 endpoint_registry_validate_objects_with_filter(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_message_filter_fn filter_fn,
     const void *filter_context
 )
@@ -415,7 +415,7 @@ endpoint_registry_validate_objects_with_filter(
     MICROS_TEST_WORK_HIT("ipc01-target-endpoints", MICROS_WORK_OWNER_KERNEL_ENDPOINT,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    enum micros_endpoint_error endpoint_error;
+    enum endpoint_error endpoint_error;
     bool queued_threads[THREAD_CAPACITY];
     size_t index;
 
@@ -459,9 +459,9 @@ void endpoint_bind_runtime_message_filter(
     bound_runtime_filter_context = filter_context;
 }
 
-enum micros_endpoint_error endpoint_registry_validate_objects(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+enum endpoint_error endpoint_registry_validate_objects(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
     return endpoint_registry_validate_objects_with_filter(

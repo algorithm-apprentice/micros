@@ -7,9 +7,9 @@
 #include "micros/tty.h"
 #include "micros/diagnostic.h"
 
-static uint64_t tty_control_uart_physical_base = MICROS_TTY_UART_PHYSICAL_BASE;
-static uint64_t tty_control_uart_mapped_length = MICROS_TTY_UART_MAPPED_LENGTH;
-static uint32_t tty_control_uart_irq_source = MICROS_TTY_UART_IRQ_SOURCE;
+static uint64_t tty_control_uart_physical_base = TTY_UART_PHYSICAL_BASE;
+static uint64_t tty_control_uart_mapped_length = TTY_UART_MAPPED_LENGTH;
+static uint32_t tty_control_uart_irq_source = TTY_UART_IRQ_SOURCE;
 
 void tty_control_configure(
     uint64_t physical_base,

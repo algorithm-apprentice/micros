@@ -79,7 +79,7 @@ static bool test_reservation_decodes(void)
     struct pm_control_request request;
     struct syscall_arguments arguments = {
         .a0 = PM_CONTROL_RESERVE,
-        .a1 = MICROS_USER_VIRTUAL_BASE + 8,
+        .a1 = USER_VIRTUAL_BASE + 8,
         .a2 = PM_RESERVATION_SIZE,
         .a7 = SYSCALL_ABI_PM_CONTROL,
     };
@@ -114,7 +114,7 @@ static bool test_execution_decodes(void)
         .a1 = UINT64_C(0x10),
         .a2 = UINT64_C(0x20),
         .a3 = UINT64_C(0x30),
-        .a4 = MICROS_USER_VIRTUAL_BASE + 8,
+        .a4 = USER_VIRTUAL_BASE + 8,
         .a5 = PM_PREPARED_SIZE,
         .a7 = SYSCALL_ABI_PM_CONTROL,
     };
@@ -170,7 +170,7 @@ static bool test_exit_decodes(void)
     struct syscall_arguments arguments = {
         .a0 = PM_CONTROL_EXIT_BEGIN,
         .a1 = UINT32_C(0x00123004),
-        .a2 = MICROS_USER_VIRTUAL_BASE + 8,
+        .a2 = USER_VIRTUAL_BASE + 8,
         .a3 = PM_EXIT_BEGIN_SIZE,
         .a7 = SYSCALL_ABI_PM_CONTROL,
     };
@@ -295,7 +295,7 @@ static bool test_exit_decodes(void)
         .a3 = 33,
         .a4 = UINT32_C(0x00123004),
         .a5 = 7,
-        .a6 = MICROS_USER_VIRTUAL_BASE + 16,
+        .a6 = USER_VIRTUAL_BASE + 16,
         .a7 = SYSCALL_ABI_PM_CONTROL,
     };
     EXPECT_TRUE(
@@ -306,7 +306,7 @@ static bool test_exit_decodes(void)
         && request.mapping_generation == 33
         && request.endpoint == UINT32_C(0x00123004)
         && request.child_pid == 7
-        && request.output_address == MICROS_USER_VIRTUAL_BASE + 16
+        && request.output_address == USER_VIRTUAL_BASE + 16
     );
     arguments.a5 = 0;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
@@ -323,8 +323,8 @@ static bool test_exit_decodes(void)
         .a0 = PM_CONTROL_SIGNAL_STAGE,
         .a1 = UINT32_C(0x00123004),
         .a2 = (uint64_t)MICROS_SIGUSR1 | ((uint64_t)MICROS_SA_NODEFER << 32),
-        .a3 = MICROS_USER_VIRTUAL_BASE + 0x100,
-        .a4 = MICROS_USER_VIRTUAL_BASE + 0x200,
+        .a3 = USER_VIRTUAL_BASE + 0x100,
+        .a4 = USER_VIRTUAL_BASE + 0x200,
         .a5 = SIGNAL_BIT(MICROS_SIGUSR2),
         .a7 = SYSCALL_ABI_PM_CONTROL,
     };
@@ -334,8 +334,8 @@ static bool test_exit_decodes(void)
         && request.endpoint == UINT32_C(0x00123004)
         && request.signal_signo == MICROS_SIGUSR1
         && request.signal_flags == MICROS_SA_NODEFER
-        && request.signal_handler_pc == MICROS_USER_VIRTUAL_BASE + 0x100
-        && request.signal_restorer_pc == MICROS_USER_VIRTUAL_BASE + 0x200
+        && request.signal_handler_pc == USER_VIRTUAL_BASE + 0x100
+        && request.signal_restorer_pc == USER_VIRTUAL_BASE + 0x200
         && request.signal_saved_mask == SIGNAL_BIT(MICROS_SIGUSR2)
     );
     arguments.a2 = 0;
@@ -372,8 +372,8 @@ static bool test_exit_decodes(void)
     arguments = (struct syscall_arguments){
         .a0 = PM_CONTROL_SIGNAL_RETURN,
         .a1 = UINT32_C(0x00123004),
-        .a2 = MICROS_USER_VIRTUAL_BASE + 0x1000,
-        .a3 = MICROS_USER_VIRTUAL_BASE + 16,
+        .a2 = USER_VIRTUAL_BASE + 0x1000,
+        .a3 = USER_VIRTUAL_BASE + 16,
         .a4 = PM_SIGNAL_RETURN_SIZE,
         .a7 = SYSCALL_ABI_PM_CONTROL,
     };
@@ -381,8 +381,8 @@ static bool test_exit_decodes(void)
         pm_control_decode(&arguments, &request) == SYSCALL_ABI_OK
         && request.command == PM_CONTROL_SIGNAL_RETURN
         && request.endpoint == UINT32_C(0x00123004)
-        && request.signal_frame_sp == MICROS_USER_VIRTUAL_BASE + 0x1000
-        && request.output_address == MICROS_USER_VIRTUAL_BASE + 16
+        && request.signal_frame_sp == USER_VIRTUAL_BASE + 0x1000
+        && request.output_address == USER_VIRTUAL_BASE + 16
     );
     arguments.a2 += 8;
     EXPECT_TRUE(decode_failure_preserves_request(arguments));
@@ -410,7 +410,7 @@ static bool test_exit_decodes(void)
     arguments = (struct syscall_arguments){
         .a0 = PM_CONTROL_KILL_BEGIN,
         .a1 = UINT32_C(0x00123004),
-        .a2 = MICROS_USER_VIRTUAL_BASE + 16,
+        .a2 = USER_VIRTUAL_BASE + 16,
         .a3 = PM_EXIT_BEGIN_SIZE,
         .a7 = SYSCALL_ABI_PM_CONTROL,
     };
@@ -418,13 +418,13 @@ static bool test_exit_decodes(void)
         pm_control_decode(&arguments, &request) == SYSCALL_ABI_OK
         && request.command == PM_CONTROL_KILL_BEGIN
         && request.endpoint == UINT32_C(0x00123004)
-        && request.output_address == MICROS_USER_VIRTUAL_BASE + 16
+        && request.output_address == USER_VIRTUAL_BASE + 16
     );
     /* CLOCK_READ decode (both endpoint == 0 and canonical endpoint). */
     arguments = (struct syscall_arguments){
         .a0 = PM_CONTROL_CLOCK_READ,
         .a1 = 0,
-        .a2 = MICROS_USER_VIRTUAL_BASE + 16,
+        .a2 = USER_VIRTUAL_BASE + 16,
         .a3 = PM_CLOCK_INFO_SIZE,
         .a7 = SYSCALL_ABI_PM_CONTROL,
     };
@@ -432,7 +432,7 @@ static bool test_exit_decodes(void)
         pm_control_decode(&arguments, &request) == SYSCALL_ABI_OK
         && request.command == PM_CONTROL_CLOCK_READ
         && request.endpoint == 0
-        && request.output_address == MICROS_USER_VIRTUAL_BASE + 16
+        && request.output_address == USER_VIRTUAL_BASE + 16
     );
     arguments.a1 = UINT32_C(0x00123004);
     EXPECT_TRUE(
@@ -497,7 +497,7 @@ static bool test_reserve_decode_rejections(void)
 {
     struct syscall_arguments arguments = {
         .a0 = PM_CONTROL_RESERVE,
-        .a1 = MICROS_USER_VIRTUAL_BASE + 8,
+        .a1 = USER_VIRTUAL_BASE + 8,
         .a2 = PM_RESERVATION_SIZE,
         .a7 = SYSCALL_ABI_PM_CONTROL,
     };

@@ -70,9 +70,9 @@ static bool rt_notify_endpoint(
     uint64_t event_mask
 )
 {
-    struct micros_endpoint_registry *registry =
+    struct endpoint_registry *registry =
         ipc_runtime_authoritative_registry();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
     struct ipc_kernel_notification_plan plan;
 
@@ -226,8 +226,8 @@ bool irq_runtime_has_enabled_sources(void)
 }
 
 void irq_runtime_dispatch_external(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     uint32_t source = 0;
@@ -258,9 +258,9 @@ void irq_runtime_dispatch_external(
         return;
     }
     if (irq_runtime_handles_source(source)) {
-        const struct micros_endpoint_registry *registry =
+        const struct endpoint_registry *registry =
             ipc_runtime_registry();
-        const struct micros_kernel_objects *objects =
+        const struct kernel_objects *objects =
             kernel_object_runtime_registry();
         enum irq_dispatch_result res = irq_router_dispatch_claimed_on_hart(
             &irq_router,

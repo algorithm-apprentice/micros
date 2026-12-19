@@ -8,42 +8,42 @@
 #include "micros/perf.h"
 
 void perf_runtime_record_syscall(
-    const struct micros_hart *hart,
+    const struct hart *hart,
     uint64_t syscall_op
 );
 
 void perf_runtime_record_ext_irq(
-    const struct micros_hart *hart
+    const struct hart *hart
 );
 
 void perf_runtime_record_soft_irq(
-    const struct micros_hart *hart
+    const struct hart *hart
 );
 
 void perf_runtime_record_context_switch(
-    const struct micros_hart *hart
+    const struct hart *hart
 );
 
 void perf_runtime_record_thread_enter(
-    const struct micros_hart *hart,
-    struct micros_thread_handle next_thread
+    const struct hart *hart,
+    struct thread_handle next_thread
 );
 
 void perf_runtime_record_idle_enter(
-    const struct micros_hart *hart
+    const struct hart *hart
 );
 
 void perf_runtime_record_page_fault(
-    const struct micros_hart *hart
+    const struct hart *hart
 );
 
 void perf_runtime_record_tlb_shootdown(
-    const struct micros_hart *hart
+    const struct hart *hart
 );
 
 void perf_runtime_record_timer_tick(
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame,
+    const struct hart *hart,
+    const struct trap_frame *frame,
     uint32_t sample_mode
 );
 

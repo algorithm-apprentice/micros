@@ -31,11 +31,11 @@ struct user_address_space_page_indices {
 };
 
 struct user_address_space_runtime_view {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *process;
-    struct micros_process_handle process_handle;
+    const struct process *process;
+    struct process_handle process_handle;
     uint64_t process_root;
     enum frame_ownership_phase ownership_phase;
 };
@@ -61,7 +61,7 @@ struct user_address_space_tty_uart_plan {
     bool active;
     uint16_t leaf_index;
     uint8_t reserved[5];
-    struct micros_process_handle process;
+    struct process_handle process;
     uint64_t root_physical_address;
     uint64_t leaf_table_physical_address;
     uint64_t leaf_pte;
@@ -71,7 +71,7 @@ struct user_address_space_vm_scratch_plan {
     bool active;
     uint8_t reserved0[5];
     uint16_t leaf_index;
-    struct micros_process_handle process;
+    struct process_handle process;
     uint32_t reserved1;
     uint64_t root_physical_address;
     uint64_t leaf_table_physical_address;
@@ -95,13 +95,13 @@ struct user_address_space_vm_teardown_plan {
     bool active;
     uint8_t reserved0[3];
     uint32_t entry_count;
-    struct micros_process_handle process;
+    struct process_handle process;
     uint32_t reserved1;
     uint64_t root_physical_address;
     uint64_t
         table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
     uint64_t
-        data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+        data_frames[APPLICATION_RESIDENT_PAGE_MAX];
 };
 
 uintptr_t user_address_space_runtime_lock(void);
@@ -123,9 +123,9 @@ user_address_space_runtime_require_read(
 enum user_address_space_error
 user_address_space_runtime_resolve_process(
     struct user_address_space_runtime_view *view,
-    struct micros_process_handle process,
+    struct process_handle process,
     bool require_root,
-    const struct micros_process **resolved
+    const struct process **resolved
 );
 
 enum user_address_space_error
@@ -149,8 +149,8 @@ void user_address_space_release_scratch(
 );
 
 bool user_address_space_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 );
 
 uint64_t user_address_space_active_root(void);
@@ -178,7 +178,7 @@ user_address_space_table_at(
     uint64_t physical_address
 )
 {
-    return (struct user_address_space_page_table *)micros_phys_to_virt(physical_address);
+    return (struct user_address_space_page_table *)phys_to_virt(physical_address);
 }
 
 bool user_address_space_bytes_equal(
@@ -204,13 +204,13 @@ bool user_address_space_permissions_are_valid(
 );
 
 bool user_address_space_frame_index(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t physical_address,
     uint64_t *frame_index
 );
 
 bool user_address_space_physical_address(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t frame_index,
     uint64_t *physical_address
 );
@@ -261,7 +261,7 @@ bool user_address_space_leaf_matches_vm_scratch_authority(
     bool authority_active,
     const struct user_address_space_vm_scratch_authority
         *authority,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
     const struct sv39_decoded_pte *leaf
@@ -271,7 +271,7 @@ enum user_address_space_error
 user_address_space_classify_tty_device_leaf(
     bool authority_active,
     const struct tty_device_authority *authority,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
     const struct sv39_decoded_pte *leaf,
@@ -280,7 +280,7 @@ user_address_space_classify_tty_device_leaf(
 
 enum user_address_space_error
 user_address_space_reject_exceptional_leaf(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
     const struct sv39_decoded_pte *leaf
@@ -290,14 +290,14 @@ enum user_address_space_error
 user_address_space_validate_locked(
     struct user_address_space_runtime_view *runtime,
     const struct user_address_space_scratch_lease *lease,
-    struct micros_process_handle process,
-    const struct micros_process **resolved_process
+    struct process_handle process,
+    const struct process **resolved_process
 );
 
 enum user_address_space_error
 user_address_space_validate_all_process_roots_locked(
     struct user_address_space_runtime_view *runtime,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct user_address_space_scratch_lease *lease
 );
 
@@ -312,14 +312,14 @@ enum user_address_space_error user_address_space_validate_vm_kernel_root(
 );
 
 enum user_address_space_error user_address_space_validate_pm_execution_mapping(
-    struct micros_process_handle process,
+    struct process_handle process,
     const struct vm_kernel_mapping_record *mapping
 );
 
 enum user_address_space_error
 user_address_space_visit_mappings_locked(
-    struct micros_process_handle process_handle,
-    const struct micros_process *process,
+    struct process_handle process_handle,
+    const struct process *process,
     user_mapping_visitor visitor,
     void *context,
     size_t *mapping_count
@@ -328,7 +328,7 @@ user_address_space_visit_mappings_locked(
 enum user_address_space_error
 user_address_space_lookup_leaf_locked(
     struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     struct sv39_decoded_pte *leaf_entry,
     uint64_t **leaf_pte,
@@ -339,7 +339,7 @@ user_address_space_lookup_leaf_locked(
 enum user_address_space_error
 user_address_space_locate_leaf_slot_locked(
     struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     struct sv39_decoded_pte *leaf_entry,
     uint64_t **leaf_pte,
@@ -348,14 +348,14 @@ user_address_space_locate_leaf_slot_locked(
 
 enum user_address_space_error
 user_address_space_prepare_tty_uart_mapping(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address,
     struct user_address_space_tty_uart_plan *plan
 );
 
 enum user_address_space_error
 user_address_space_inspect_bootstrap_tty_uart(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address,
     bool mapped
 );
@@ -366,13 +366,13 @@ void user_address_space_commit_tty_uart_mapping(
 
 enum user_address_space_error
 user_address_space_validate_tty_uart_mapping(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address
 );
 
 enum user_address_space_error
 user_address_space_prepare_vm_scratch_mapping(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address,
     uint64_t physical_address,
     struct user_address_space_vm_scratch_plan *plan
@@ -384,7 +384,7 @@ void user_address_space_commit_vm_scratch_mapping(
 
 enum user_address_space_error
 user_address_space_prepare_vm_scratch_removal(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address,
     uint64_t physical_address,
     struct user_address_space_vm_scratch_plan *plan
@@ -416,7 +416,7 @@ void user_address_space_install_vm_freeze_prevalidated(
 
 enum user_address_space_error
 user_address_space_prepare_vm_teardown(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     const uint64_t
         table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
@@ -433,22 +433,22 @@ struct user_address_space_vm_exec_swap_plan {
     bool active;
     uint8_t reserved0[3];
     uint32_t old_entry_count;
-    struct micros_process_handle caller;
-    struct micros_process_handle staging;
+    struct process_handle caller;
+    struct process_handle staging;
     uint64_t old_root_physical_address;
     uint64_t new_root_physical_address;
     uint64_t old_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
-    uint64_t old_data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t old_data_frames[APPLICATION_RESIDENT_PAGE_MAX];
 };
 
 enum user_address_space_error
 user_address_space_prepare_vm_exec_swap(
-    struct micros_process_handle caller,
+    struct process_handle caller,
     uint64_t old_root_physical_address,
     const uint64_t old_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct vm_kernel_mapping_entry *old_entries,
     size_t old_entry_count,
-    struct micros_process_handle staging,
+    struct process_handle staging,
     uint64_t new_root_physical_address,
     const uint64_t new_table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
     const struct vm_kernel_mapping_entry *new_entries,
@@ -472,7 +472,7 @@ struct user_address_space_path {
     struct user_address_space_page_indices indices;
     uint16_t table_count;
     struct sv39_decoded_pte leaf;
-    struct micros_process_handle process;
+    struct process_handle process;
     bool exceptional;
 };
 
@@ -487,19 +487,19 @@ enum user_address_space_error user_address_space_load_selected_bindings(
     const struct user_address_space_runtime_view *runtime,
     struct user_address_space_bindings *bindings);
 enum user_address_space_error user_address_space_check_selected_table(
-    const struct micros_frame_ownership *ledger, struct micros_process_handle process, uint64_t physical_address);
+    const struct frame_ownership *ledger, struct process_handle process, uint64_t physical_address);
 enum user_address_space_error user_address_space_classify_selected_leaf(
-    const struct user_address_space_runtime_view *runtime, struct micros_process_handle process,
+    const struct user_address_space_runtime_view *runtime, struct process_handle process,
     uint64_t virtual_address, const struct sv39_decoded_pte *leaf,
     const struct user_address_space_bindings *bindings, bool *exceptional);
 enum user_address_space_error user_address_space_select_path(
-    struct user_address_space_runtime_view *runtime, struct micros_process_handle process, uint64_t virtual_address,
+    struct user_address_space_runtime_view *runtime, struct process_handle process, uint64_t virtual_address,
     const struct user_address_space_bindings *bindings, struct user_address_space_path *path);
 enum user_address_space_error user_address_space_validate_selected_root(
-    struct user_address_space_runtime_view *runtime, struct micros_process_handle process, const struct user_address_space_bindings *bindings);
+    struct user_address_space_runtime_view *runtime, struct process_handle process, const struct user_address_space_bindings *bindings);
 
 struct user_address_space_bootstrap_plan {
-    const struct micros_process *process;
+    const struct process *process;
     uint64_t root_physical_address;
     uint64_t frame_count;
     bool wired_targets;
@@ -527,7 +527,7 @@ enum user_address_space_error
 user_address_space_collect_bootstrap_release_locked(
     struct user_address_space_runtime_view *runtime,
     struct user_address_space_scratch_lease *lease,
-    struct micros_process_handle process,
+    struct process_handle process,
     struct user_address_space_bootstrap_plan *plan
 );
 
@@ -535,7 +535,7 @@ enum user_address_space_error
 user_address_space_collect_bootstrap_handoff_locked(
     struct user_address_space_runtime_view *runtime,
     struct user_address_space_scratch_lease *lease,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_owned_frames,
     struct user_address_space_bootstrap_plan *plan
 );

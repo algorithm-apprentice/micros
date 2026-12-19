@@ -13,15 +13,15 @@
 #include "micros/kernel_object_runtime.h"
 #include "micros/timer.h"
 
-enum micros_scheduler_error scheduler_user_trap_enter(
-    struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+enum scheduler_error scheduler_user_trap_enter(
+    struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     struct scheduler_runtime_context *runtime =
         scheduler_runtime_state();
-    struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
-    struct micros_hart_handle hart_handle =
+    struct kernel_objects *objects = scheduler_runtime_authoritative_objects();
+    struct hart_handle hart_handle =
         kernel_object_runtime_hart_handle(hart);
     enum kernel_object_error error;
 
@@ -50,7 +50,7 @@ enum micros_scheduler_error scheduler_user_trap_enter(
     return scheduler_runtime_map_object_error(error);
 }
 
-static enum micros_scheduler_error handle_timer_result(
+static enum scheduler_error handle_timer_result(
     enum timer_interrupt_result result
 )
 {
@@ -68,14 +68,14 @@ static enum micros_scheduler_error handle_timer_result(
     return SCHEDULER_ERROR_INVARIANT;
 }
 
-enum micros_scheduler_error scheduler_handle_user_timer(
-    struct micros_hart *hart
+enum scheduler_error scheduler_handle_user_timer(
+    struct hart *hart
 )
 {
     struct scheduler_runtime_context *runtime =
         scheduler_runtime_state();
     enum timer_interrupt_result timer_result;
-    enum micros_scheduler_error error;
+    enum scheduler_error error;
 
     if (!runtime->scheduler_initialized || hart == NULL) {
         return SCHEDULER_ERROR_NOT_INITIALIZED;
@@ -84,7 +84,7 @@ enum micros_scheduler_error scheduler_handle_user_timer(
     error = handle_timer_result(timer_result);
     if (error == SCHEDULER_OK) {
         uint64_t now = riscv_read_time();
-        struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
+        struct kernel_objects *objects = scheduler_runtime_authoritative_objects();
 
         bootstrap_runtime_check_deadline(now);
         if (
@@ -108,8 +108,8 @@ enum micros_scheduler_error scheduler_handle_user_timer(
 }
 
 bool scheduler_try_bkl_free_timer_tick(
-    struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    struct hart *hart,
+    const struct trap_frame *frame
 )
 {
 #if defined(MICROS_BUILD_SCHEDULER_TEST) || defined(MICROS_BUILD_TRAP_TEST)
@@ -118,10 +118,10 @@ bool scheduler_try_bkl_free_timer_tick(
     return false;
 #else
     struct scheduler_runtime_context *runtime = scheduler_runtime_state();
-    struct micros_kernel_objects *objects;
-    struct micros_hart_handle hh;
-    struct micros_thread_handle cur;
-    struct micros_thread *thread;
+    struct kernel_objects *objects;
+    struct hart_handle hh;
+    struct thread_handle cur;
+    struct thread *thread;
     size_t hart_slot;
     uint64_t now;
     uint64_t delta;
@@ -217,15 +217,15 @@ bool scheduler_try_bkl_free_timer_tick(
 #endif
 }
 
-enum micros_scheduler_error
+enum scheduler_error
 scheduler_enter_supervisor_interrupt(
-    struct micros_hart *hart
+    struct hart *hart
 )
 {
     struct scheduler_runtime_context *runtime =
         scheduler_runtime_state();
-    struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
-    struct micros_hart_handle hart_handle =
+    struct kernel_objects *objects = scheduler_runtime_authoritative_objects();
+    struct hart_handle hart_handle =
         kernel_object_runtime_hart_handle(hart);
     enum kernel_object_error error;
 
@@ -263,12 +263,12 @@ scheduler_enter_supervisor_interrupt(
     return SCHEDULER_OK;
 }
 
-enum micros_scheduler_error scheduler_handle_supervisor_timer(
-    struct micros_hart *hart
+enum scheduler_error scheduler_handle_supervisor_timer(
+    struct hart *hart
 )
 {
     enum timer_interrupt_result timer_result;
-    enum micros_scheduler_error scheduler_error;
+    enum scheduler_error scheduler_error;
 
     scheduler_error =
         scheduler_enter_supervisor_interrupt(hart);
@@ -281,7 +281,7 @@ enum micros_scheduler_error scheduler_handle_supervisor_timer(
         || timer_result == TIMER_INTERRUPT_HANDLED_SPURIOUS
     ) {
         uint64_t now = riscv_read_time();
-        struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
+        struct kernel_objects *objects = scheduler_runtime_authoritative_objects();
 
         bootstrap_runtime_check_deadline(now);
         /* Sample runnable count BEFORE waking sleeping timers/alarms so idle ticks record 0. */
@@ -297,7 +297,7 @@ enum micros_scheduler_error scheduler_handle_supervisor_timer(
         }
     }
     if (timer_result == TIMER_INTERRUPT_HANDLED) {
-        struct micros_hart_handle hh =
+        struct hart_handle hh =
             kernel_object_runtime_hart_handle(hart);
 
         if (hh.generation != 0U && hh.slot < HART_CAPACITY) {

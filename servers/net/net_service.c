@@ -194,13 +194,13 @@ static bool net_svc_validate_config(
 
     if (
         net_service_data != NET_SERVICE_DATA_MAGIC
-        || micros_bootstrap_service_config.version != MICROS_BOOTSTRAP_MANIFEST_VERSION
-        || micros_bootstrap_service_config.manifest_version != MICROS_BOOTSTRAP_MANIFEST_VERSION
+        || micros_bootstrap_service_config.version != BOOTSTRAP_MANIFEST_VERSION
+        || micros_bootstrap_service_config.manifest_version != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id != MICROS_NET_CONFIGURED_SERVICE_ID
         || micros_bootstrap_service_config.launcher_endpoint == 0U
         || micros_bootstrap_service_config.self_endpoint == 0U
         || micros_bootstrap_service_config.service_count < MICROS_NET_CONFIGURED_SERVICE_ID
-        || micros_bootstrap_service_config.service_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || micros_bootstrap_service_config.service_count > BOOTSTRAP_SERVICE_CAPACITY
         || (flags & ~BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U
         || micros_bootstrap_service_config.reserved[1] != 0U
         || micros_bootstrap_service_config.reserved[2] != 0U
@@ -216,7 +216,7 @@ static bool net_svc_validate_config(
             return false;
         }
     }
-    for (size_t i = micros_bootstrap_service_config.service_count; i < MICROS_BOOTSTRAP_SERVICE_CAPACITY; ++i) {
+    for (size_t i = micros_bootstrap_service_config.service_count; i < BOOTSTRAP_SERVICE_CAPACITY; ++i) {
         if (
             micros_bootstrap_service_config.services[i].service_id != 0U
             || micros_bootstrap_service_config.services[i].endpoint != 0U
@@ -237,18 +237,18 @@ static bool net_svc_send_ready(void)
 
     net_zero(&msg, sizeof(msg));
     msg.type = BOOTSTRAP_MESSAGE_READY;
-    net_svc_wr32_le(&msg.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    net_svc_wr32_le(&msg.payload[0], BOOTSTRAP_MANIFEST_VERSION);
     net_svc_wr32_le(&msg.payload[4], MICROS_NET_CONFIGURED_SERVICE_ID);
-    net_svc_wr32_le(&msg.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    net_svc_wr32_le(&msg.payload[8], BOOTSTRAP_MANIFEST_VERSION);
     net_svc_wr32_le(&msg.payload[16], micros_bootstrap_service_config.self_endpoint);
     return micros_runtime_call(micros_bootstrap_service_config.launcher_endpoint, &msg)
             == SYSCALL_ABI_OK
         && msg.source == micros_bootstrap_service_config.launcher_endpoint
         && msg.type == BOOTSTRAP_MESSAGE_READY_ACK
         && msg.reply_token == 0U
-        && net_svc_rd32_le(&msg.payload[0]) == MICROS_BOOTSTRAP_MANIFEST_VERSION
+        && net_svc_rd32_le(&msg.payload[0]) == BOOTSTRAP_MANIFEST_VERSION
         && net_svc_rd32_le(&msg.payload[4]) == MICROS_NET_CONFIGURED_SERVICE_ID
-        && net_svc_rd32_le(&msg.payload[8]) == MICROS_BOOTSTRAP_MANIFEST_VERSION
+        && net_svc_rd32_le(&msg.payload[8]) == BOOTSTRAP_MANIFEST_VERSION
         && net_svc_rd32_le(&msg.payload[12]) == 0U
         && net_svc_rd32_le(&msg.payload[16]) == micros_bootstrap_service_config.self_endpoint
         && net_svc_bytes_zero(&msg.payload[20], 28U);

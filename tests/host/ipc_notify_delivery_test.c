@@ -3,8 +3,8 @@
 bool test_notify_coalesces_and_never_blocks(struct ipc_notify_test_context *fixture)
 {
     struct endpoint_record *destination;
-    struct micros_thread *source;
-    struct micros_thread *receiver;
+    struct thread *source;
+    struct thread *receiver;
     uint64_t source_bit;
     const uint64_t first_mask = UINT64_C(0x0000000000000015);
     const uint64_t second_mask = UINT64_C(0x800000000000002a);
@@ -111,9 +111,9 @@ bool test_notify_coalesces_and_never_blocks(struct ipc_notify_test_context *fixt
 bool test_notify_wakes_first_matching_receiver(struct ipc_notify_test_context *fixture)
 {
     struct endpoint_record *destination;
-    struct micros_thread *unmatched;
-    struct micros_thread *matched;
-    struct micros_thread *later;
+    struct thread *unmatched;
+    struct thread *matched;
+    struct thread *later;
     const uint64_t event_mask = UINT64_C(0x00000000000000a5);
 
     EXPECT_TRUE(ipc_notify_test_setup_notify_fixture(fixture));
@@ -211,7 +211,7 @@ bool test_call_reply_wait_does_not_consume_notification(struct ipc_notify_test_c
         UINT8_C(0x40)
     );
     struct endpoint_record *destination;
-    struct micros_thread *caller;
+    struct thread *caller;
     uint64_t source_bit;
     const uint64_t event_mask = UINT64_C(0x0000000000000040);
     const uint64_t kernel_mask = UINT64_C(0x0000000000000080);
@@ -292,7 +292,7 @@ struct receive_prefers_lowest_notification_before_sender_case {
     struct ipc_message delivered;
     struct ipc_message expected_sent;
     struct endpoint_record *destination;
-    struct micros_thread *sender;
+    struct thread *sender;
     uint64_t kernel_mask;
     uint64_t low_mask;
     uint64_t high_mask;
@@ -531,9 +531,9 @@ struct reply_receive_prefers_pending_notification_case {
     struct ipc_message delivered_request;
     struct ipc_message expected_reply;
     struct endpoint_record *server_endpoint;
-    struct micros_thread *caller;
-    struct micros_thread *server;
-    struct micros_thread *sender;
+    struct thread *caller;
+    struct thread *server;
+    struct thread *sender;
     uint64_t reply_token;
     uint64_t event_mask;
     uint64_t kernel_mask;

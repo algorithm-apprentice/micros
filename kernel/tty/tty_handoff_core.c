@@ -26,7 +26,7 @@ static bool console_phase_has_device_mapping(enum tty_console_phase phase)
     );
 }
 
-static bool process_is_valid(struct micros_process_handle process)
+static bool process_is_valid(struct process_handle process)
 {
     return (
         process.slot < PROCESS_CAPACITY
@@ -36,8 +36,8 @@ static bool process_is_valid(struct micros_process_handle process)
 }
 
 static bool processes_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return left.slot == right.slot && left.generation == right.generation;
@@ -289,7 +289,7 @@ enum tty_handoff_error tty_handoff_panic(
 
 bool tty_device_leaf_required(
     const struct tty_device_authority *authority,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address
 )
 {
@@ -302,13 +302,13 @@ bool tty_device_leaf_required(
 
 bool tty_device_range_intersects(
     const struct tty_device_authority *authority,
-    struct micros_process_handle process,
+    struct process_handle process,
     uintptr_t base,
     size_t length
 )
 {
     const uintptr_t uart_base = (uintptr_t)MICROS_TTY_UART_VIRTUAL_BASE;
-    const uintptr_t uart_end = uart_base + (uintptr_t)MICROS_TTY_UART_MAPPED_LENGTH;
+    const uintptr_t uart_end = uart_base + (uintptr_t)TTY_UART_MAPPED_LENGTH;
 
     if (
         !device_authority_is_valid(authority)
@@ -324,7 +324,7 @@ bool tty_device_range_intersects(
 
 enum tty_handoff_error tty_device_leaf_classify(
     const struct tty_device_authority *authority,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
     uint64_t physical_address,

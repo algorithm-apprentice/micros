@@ -7,14 +7,14 @@ struct ipc_close_test_context *ipc_close_test_context_get(void)
     return &close_context;
 }
 
-bool ipc_close_test_thread_handle_is_zero(struct micros_thread_handle handle)
+bool ipc_close_test_thread_handle_is_zero(struct thread_handle handle)
 {
     return handle.slot == 0 && handle.generation == 0;
 }
 
 static bool thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return (
@@ -80,11 +80,11 @@ static bool setup_endpoints(
     size_t max_threads_per_process
 )
 {
-    static const struct micros_privilege_profile profiles[] = {
+    static const struct privilege_profile profiles[] = {
         {
             .id = 1,
             .name = "PEER",
-            .operations = MICROS_PRIVILEGE_OPERATION_DEFINED_MASK,
+            .operations = PRIVILEGE_OPERATION_DEFINED_MASK,
             .call_targets = UINT32_C(1) << 1,
             .send_targets = UINT32_C(1) << 1,
             .notify_targets = UINT32_C(1) << 1,
@@ -159,7 +159,7 @@ bool ipc_close_test_prepare_thread(
     struct ipc_close_test_context *fixture,
     size_t process_index,
     uint8_t priority,
-    struct micros_thread_handle *thread
+    struct thread_handle *thread
 )
 {
     struct micros_user_context context;
@@ -231,7 +231,7 @@ bool ipc_close_test_setup_fixture(
     ) == ENDPOINT_OK;
 }
 
-bool ipc_close_test_hold_thread_for_close(struct ipc_close_test_context *fixture, struct micros_thread_handle thread)
+bool ipc_close_test_hold_thread_for_close(struct ipc_close_test_context *fixture, struct thread_handle thread)
 {
     return (
         (
@@ -245,10 +245,10 @@ bool ipc_close_test_hold_thread_for_close(struct ipc_close_test_context *fixture
 
 bool ipc_close_test_thread_has_dead_endpoint_result(
     struct ipc_close_test_context *fixture,
-    struct micros_thread_handle handle
+    struct thread_handle handle
 )
 {
-    const struct micros_thread *thread = &fixture->objects.threads[handle.slot];
+    const struct thread *thread = &fixture->objects.threads[handle.slot];
 
     return (
         thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
@@ -283,10 +283,10 @@ bool ipc_close_test_thread_has_dead_endpoint_result(
 
 bool ipc_close_test_closing_thread_is_detached(
     struct ipc_close_test_context *fixture,
-    struct micros_thread_handle handle
+    struct thread_handle handle
 )
 {
-    const struct micros_thread *thread = &fixture->objects.threads[handle.slot];
+    const struct thread *thread = &fixture->objects.threads[handle.slot];
 
     return (
         thread->runtime_flags == THREAD_RTS_INACTIVE
@@ -297,10 +297,10 @@ bool ipc_close_test_closing_thread_is_detached(
 
 bool ipc_close_test_clear_staged_delivery(
     struct ipc_close_test_context *fixture,
-    struct micros_thread_handle handle
+    struct thread_handle handle
 )
 {
-    struct micros_thread *thread = &fixture->objects.threads[handle.slot];
+    struct thread *thread = &fixture->objects.threads[handle.slot];
 
     if (
         !thread->ipc_delivery_pending
@@ -336,12 +336,12 @@ bool ipc_close_test_endpoint_queue_is_empty(
 
 bool ipc_close_test_expect_close_failure_unchanged(
     struct ipc_close_test_context *fixture,
-    enum micros_ipc_error expected,
+    enum ipc_error expected,
     endpoint_t endpoint
 )
 {
-    struct micros_endpoint_registry registry_snapshot = fixture->registry;
-    struct micros_kernel_objects objects_snapshot = fixture->objects;
+    struct endpoint_registry registry_snapshot = fixture->registry;
+    struct kernel_objects objects_snapshot = fixture->objects;
 
     return (
         ipc_endpoint_close(
@@ -362,7 +362,7 @@ bool ipc_close_test_expect_close_failure_unchanged(
     );
 }
 
-static bool make_current_held(struct ipc_close_test_context *fixture, struct micros_thread_handle thread)
+static bool make_current_held(struct ipc_close_test_context *fixture, struct thread_handle thread)
 {
     struct scheduler_return_plan plan;
 
@@ -385,13 +385,13 @@ static bool make_current_held(struct ipc_close_test_context *fixture, struct mic
 
 bool ipc_close_test_make_single_sender_current_blocked(
     struct ipc_close_test_context *fixture,
-    struct micros_thread_handle sender,
+    struct thread_handle sender,
     endpoint_t destination
 )
 {
     struct endpoint_record *endpoint;
-    struct micros_thread saved;
-    struct micros_thread *thread;
+    struct thread saved;
+    struct thread *thread;
 
     endpoint = &fixture->registry.endpoints[
         fixture->processes[CLOSE_PROCESS_CLOSING].slot
@@ -407,10 +407,10 @@ bool ipc_close_test_make_single_sender_current_blocked(
         return false;
     }
     saved = *thread;
-    endpoint->sender_head = (struct micros_thread_handle){0, 0};
+    endpoint->sender_head = (struct thread_handle){0, 0};
     thread->runtime_flags = THREAD_RTS_INACTIVE;
     thread->ipc_queue_kind = IPC_QUEUE_NONE;
-    thread->ipc_next = (struct micros_thread_handle){0, 0};
+    thread->ipc_next = (struct thread_handle){0, 0};
     memset(
         &thread->ipc_outbound_message,
         0,

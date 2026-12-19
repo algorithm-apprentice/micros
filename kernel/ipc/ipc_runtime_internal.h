@@ -3,7 +3,7 @@
 
 #include "micros/ipc_runtime.h"
 
-struct micros_endpoint_registry *
+struct endpoint_registry *
 ipc_runtime_authoritative_registry(void);
 
 #endif

@@ -39,8 +39,8 @@ static _Noreturn void panic_invariant(const char *reason)
 static enum user_address_space_error
 require_read_authority(
     struct user_address_space_runtime_view *view,
-    const struct micros_frame_ownership **ledger,
-    const struct micros_kernel_objects **objects,
+    const struct frame_ownership **ledger,
+    const struct kernel_objects **objects,
     const struct kernel_address_space_report **kernel_report
 )
 {
@@ -66,8 +66,8 @@ require_read_authority(
 
 static enum user_address_space_error resolve_process_with_root(
     struct user_address_space_runtime_view *view,
-    struct micros_process_handle process,
-    const struct micros_process **resolved
+    struct process_handle process,
+    const struct process **resolved
 )
 {
     return user_address_space_runtime_resolve_process(
@@ -96,8 +96,8 @@ static void release_scratch(
 static enum user_address_space_error
 prepare_tty_uart_leaf(
     struct user_address_space_runtime_view *runtime,
-    const struct micros_frame_ownership *ledger,
-    struct micros_process_handle process,
+    const struct frame_ownership *ledger,
+    struct process_handle process,
     struct user_address_space_tty_uart_plan *candidate
 )
 {
@@ -160,7 +160,7 @@ prepare_tty_uart_leaf(
 
 enum user_address_space_error
 user_address_space_inspect_bootstrap_tty_uart(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address,
     bool mapped
 )
@@ -169,10 +169,10 @@ user_address_space_inspect_bootstrap_tty_uart(
     MICROS_TEST_WORK_HIT("boot02-uart-point", MICROS_WORK_OWNER_KERNEL_MEMORY,
                          MICROS_WORK_KIND_RANGE_VISIT, 1);
 #endif
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct user_address_space_runtime_view runtime;
     struct user_address_space_bindings bindings;
     struct user_address_space_path path;
@@ -263,7 +263,7 @@ done:
 
 enum user_address_space_error
 user_address_space_prepare_tty_uart_mapping(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address,
     struct user_address_space_tty_uart_plan *plan
 )
@@ -272,12 +272,12 @@ user_address_space_prepare_tty_uart_mapping(
     MICROS_TEST_WORK_HIT("boot02-uart-prepare", MICROS_WORK_OWNER_KERNEL_MEMORY,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
     struct user_address_space_runtime_view runtime;
     struct user_address_space_scratch_lease scratch;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct user_address_space_tty_uart_plan candidate;
     enum user_address_space_error error;
     uintptr_t saved_status;
@@ -389,7 +389,7 @@ void user_address_space_commit_tty_uart_mapping(
 
 enum user_address_space_error
 user_address_space_validate_tty_uart_mapping(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address
 )
 {
@@ -397,10 +397,10 @@ user_address_space_validate_tty_uart_mapping(
     MICROS_TEST_WORK_HIT("boot02-uart-full", MICROS_WORK_OWNER_KERNEL_MEMORY,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct tty_device_authority authority;
     struct sv39_decoded_pte leaf_entry;
     struct user_address_space_runtime_view runtime;
@@ -507,14 +507,14 @@ done:
 
 enum user_address_space_error
 user_address_space_map_device_mmio(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_base,
     uint64_t physical_base,
     size_t page_count
 )
 {
     struct user_address_space_runtime_view runtime;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct user_address_space_page_indices indices;
     struct sv39_decoded_pte leaf_entry;
     struct user_address_space_page_table *leaf_table;
@@ -631,14 +631,14 @@ done:
 
 enum user_address_space_error
 user_address_space_unmap_device_mmio(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_base,
     uint64_t physical_base,
     size_t page_count
 )
 {
     struct user_address_space_runtime_view runtime;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct user_address_space_page_indices indices;
     struct sv39_decoded_pte leaf_entry;
     struct user_address_space_page_table *leaf_table;

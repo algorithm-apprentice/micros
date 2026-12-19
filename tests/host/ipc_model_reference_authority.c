@@ -43,7 +43,7 @@ bool ipc_model_resolve_active_endpoint(
     return true;
 }
 
-enum micros_ipc_error ipc_model_resolve_operation_thread(
+enum ipc_error ipc_model_resolve_operation_thread(
     const struct model_state *model,
     size_t thread_slot,
     endpoint_t *source_endpoint
@@ -81,15 +81,15 @@ enum micros_ipc_error ipc_model_resolve_operation_thread(
 static uint32_t model_profile_operations(uint32_t profile)
 {
     if (profile == MODEL_FULL_PROFILE) {
-        return MICROS_PRIVILEGE_OPERATION_DEFINED_MASK;
+        return PRIVILEGE_OPERATION_DEFINED_MASK;
     }
     if (profile == MODEL_DENIED_PROFILE) {
-        return MICROS_PRIVILEGE_OPERATION_RECEIVE;
+        return PRIVILEGE_OPERATION_RECEIVE;
     }
     return 0;
 }
 
-enum micros_ipc_error ipc_model_authorize_operation(
+enum ipc_error ipc_model_authorize_operation(
     const struct model_state *model,
     endpoint_t source,
     uint32_t operation
@@ -109,7 +109,7 @@ enum micros_ipc_error ipc_model_authorize_operation(
         : IPC_ERROR_UNAUTHORIZED;
 }
 
-enum micros_ipc_error ipc_model_authorize_target(
+enum ipc_error ipc_model_authorize_target(
     const struct model_state *model,
     endpoint_t source,
     uint32_t operation,
@@ -156,13 +156,13 @@ bool ipc_model_find_receiver(
     const struct model_state *model,
     size_t endpoint_slot,
     endpoint_t source,
-    struct micros_thread_handle *previous,
+    struct thread_handle *previous,
     size_t *receiver_slot
 )
 {
-    struct micros_thread_handle current =
+    struct thread_handle current =
         model->endpoints[endpoint_slot].receiver_head;
-    struct micros_thread_handle prior = ipc_model_null_thread_handle();
+    struct thread_handle prior = ipc_model_null_thread_handle();
     size_t steps;
 
     for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
@@ -190,13 +190,13 @@ bool ipc_model_find_sender(
     const struct model_state *model,
     size_t endpoint_slot,
     endpoint_t source,
-    struct micros_thread_handle *previous,
+    struct thread_handle *previous,
     size_t *sender_slot
 )
 {
-    struct micros_thread_handle current =
+    struct thread_handle current =
         model->endpoints[endpoint_slot].sender_head;
-    struct micros_thread_handle prior = ipc_model_null_thread_handle();
+    struct thread_handle prior = ipc_model_null_thread_handle();
     size_t steps;
 
     for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
@@ -271,7 +271,7 @@ bool ipc_model_find_pending_notification(
     return false;
 }
 
-static enum micros_ipc_error model_sole_live_thread(
+static enum ipc_error model_sole_live_thread(
     const struct model_state *model,
     size_t process_slot,
     size_t *thread_slot
@@ -309,14 +309,14 @@ static enum micros_ipc_error model_sole_live_thread(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_model_deadlock_preflight(
+enum ipc_error ipc_model_deadlock_preflight(
     const struct model_state *model,
     size_t candidate_slot,
     endpoint_t dependency,
     size_t cleared_slot
 )
 {
-    struct micros_thread_handle visited[THREAD_CAPACITY];
+    struct thread_handle visited[THREAD_CAPACITY];
     size_t visited_count = 0;
     size_t steps;
 
@@ -333,7 +333,7 @@ enum micros_ipc_error ipc_model_deadlock_preflight(
         endpoint_t next = ENDPOINT_NONE;
         bool has_dependency = true;
         size_t index;
-        enum micros_ipc_error error;
+        enum ipc_error error;
 
         if (
             !ipc_model_resolve_active_endpoint(

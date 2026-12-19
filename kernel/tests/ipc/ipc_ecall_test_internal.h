@@ -26,9 +26,9 @@
 #define IPC_ECALL_TEST_SSTATUS_MXR (UINT64_C(1) << 19)
 #define IPC_ECALL_TEST_SSTATUS_SD (UINT64_C(1) << 63)
 
-#define IPC_ECALL_TEST_CODE_VIRTUAL_ADDRESS (MICROS_USER_VIRTUAL_BASE)
-#define IPC_ECALL_TEST_DATA_VIRTUAL_ADDRESS (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00002000))
-#define IPC_ECALL_TEST_STACK_VIRTUAL_ADDRESS (MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00004000))
+#define IPC_ECALL_TEST_CODE_VIRTUAL_ADDRESS (USER_VIRTUAL_BASE)
+#define IPC_ECALL_TEST_DATA_VIRTUAL_ADDRESS (USER_VIRTUAL_BASE + UINT64_C(0x00002000))
+#define IPC_ECALL_TEST_STACK_VIRTUAL_ADDRESS (USER_VIRTUAL_BASE + UINT64_C(0x00004000))
 #define IPC_ECALL_TEST_CONTROL_OFFSET (UINT64_C(0x80))
 #define IPC_ECALL_TEST_A4 (UINT64_C(0x4444444444444444))
 #define IPC_ECALL_TEST_A5 (UINT64_C(0x5555555555555555))
@@ -46,10 +46,10 @@ extern const unsigned char ipc_ecall_test_payload_end[];
 extern const unsigned char ipc_ecall_test_supervisor_resume[];
 
 struct ipc_ecall_test_context {
-    struct micros_process_handle processes[IPC_ECALL_PROCESS_COUNT];
-    struct micros_thread_handle client_thread;
+    struct process_handle processes[IPC_ECALL_PROCESS_COUNT];
+    struct thread_handle client_thread;
     endpoint_t endpoints[IPC_ECALL_PROCESS_COUNT];
-    struct micros_endpoint_registry *registry;
+    struct endpoint_registry *registry;
     uint64_t code_physical;
     uint64_t data_physical;
     uint64_t stack_physical;
@@ -61,8 +61,8 @@ struct ipc_ecall_test_context {
 };
 
 struct ipc_ecall_setup_state {
-    const struct micros_frame_ownership *ledger;
-    struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    struct kernel_objects *objects;
     struct micros_user_context context;
     struct ipc_message *message;
     uintptr_t kernel_stack_bottom;
@@ -74,7 +74,7 @@ struct ipc_ecall_setup_state {
 extern uintptr_t ipc_ecall_test_saved_sp;
 extern uintptr_t ipc_ecall_test_saved_gp;
 extern uintptr_t ipc_ecall_test_saved_tp;
-extern const struct micros_privilege_profile ipc_ecall_test_profiles[2];
+extern const struct privilege_profile ipc_ecall_test_profiles[2];
 extern const uint8_t ipc_ecall_test_profile_ids[IPC_ECALL_PROCESS_COUNT];
 struct ipc_ecall_test_context *ipc_ecall_test_context_get(void);
 bool ipc_ecall_test_prepare_environment(struct ipc_ecall_test_context *fixture, struct ipc_ecall_setup_state *state);
@@ -83,7 +83,7 @@ void ipc_ecall_test_clear_bytes(void *storage, size_t size);
 void ipc_ecall_test_copy_bytes(void *destination, const void *source, size_t size);
 uint64_t ipc_ecall_test_user_address_of(const unsigned char *symbol);
 bool ipc_ecall_test_thread_ipc_state_is_clear(
-    const struct micros_thread *thread
+    const struct thread *thread
 );
 
 #endif

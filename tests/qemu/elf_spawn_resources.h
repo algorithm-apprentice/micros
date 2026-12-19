@@ -25,7 +25,7 @@ enum {
     ELF_SPAWN_EXTRA_SERVICE_TABLES = 8,
     ELF_SPAWN_TABLE_CAPACITY =
 #ifdef MICROS_BUILD_SHELL_TEST
-        (MICROS_INIT_SHELL_SERVICE_COUNT + 1) * VM_LOAD_PAGE_TABLE_FRAME_COUNT
+        (INIT_SHELL_SERVICE_COUNT + 1) * VM_LOAD_PAGE_TABLE_FRAME_COUNT
             + ELF_SPAWN_EXTRA_SERVICE_TABLES,
 #else
         (ELF_SPAWN_SERVICE_COUNT + 1) * VM_LOAD_PAGE_TABLE_FRAME_COUNT
@@ -39,11 +39,11 @@ struct elf_spawn_page_table {
 };
 
 struct elf_spawn_kernel_resources {
-    struct micros_kernel_objects objects;
-    struct micros_endpoint_registry endpoints;
-    struct micros_grant_registry grants;
-    struct micros_frame_allocator allocator;
-    struct micros_frame_ownership ownership;
+    struct kernel_objects objects;
+    struct endpoint_registry endpoints;
+    struct grant_registry grants;
+    struct frame_allocator allocator;
+    struct frame_ownership ownership;
     struct vm_handoff_state vm;
     struct pm_control_state pm;
     uint32_t table_count;

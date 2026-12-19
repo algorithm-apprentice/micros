@@ -1,12 +1,12 @@
 #include "kernel/scheduler/scheduler_core_private.h"
 
 enum kernel_object_error scheduler_accounting_initialize(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
+    struct kernel_objects *objects,
+    struct hart_handle hart_handle,
     uint64_t counter
 )
 {
-    struct micros_hart *hart;
+    struct hart *hart;
     enum kernel_object_error error =
         scheduler_core_resolve_hart_mutable(objects, hart_handle, &hart);
 
@@ -27,13 +27,13 @@ enum kernel_object_error scheduler_accounting_initialize(
 }
 
 enum kernel_object_error scheduler_account_user_trap(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
+    struct kernel_objects *objects,
+    struct hart_handle hart_handle,
     uint64_t counter
 )
 {
-    struct micros_hart *hart;
-    struct micros_thread *thread;
+    struct hart *hart;
+    struct thread *thread;
     uint64_t delta;
     enum kernel_object_error error =
         scheduler_core_resolve_hart_mutable(objects, hart_handle, &hart);
@@ -76,12 +76,12 @@ enum kernel_object_error scheduler_account_user_trap(
 }
 
 enum kernel_object_error scheduler_account_idle_trap(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
+    struct kernel_objects *objects,
+    struct hart_handle hart_handle,
     uint64_t counter
 )
 {
-    struct micros_hart *hart;
+    struct hart *hart;
     uint64_t delta;
     enum kernel_object_error error =
         scheduler_core_resolve_hart_mutable(objects, hart_handle, &hart);
@@ -110,14 +110,14 @@ enum kernel_object_error scheduler_account_idle_trap(
 }
 
 enum kernel_object_error scheduler_account_enter_thread(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct hart_handle hart_handle,
+    struct thread_handle thread_handle,
     uint64_t counter
 )
 {
-    struct micros_hart *hart;
-    struct micros_thread *thread;
+    struct hart *hart;
+    struct thread *thread;
     uint64_t delta;
     enum kernel_object_error error =
         scheduler_core_resolve_hart_mutable(objects, hart_handle, &hart);
@@ -163,12 +163,12 @@ enum kernel_object_error scheduler_account_enter_thread(
 }
 
 enum kernel_object_error scheduler_account_enter_idle(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
+    struct kernel_objects *objects,
+    struct hart_handle hart_handle,
     uint64_t counter
 )
 {
-    struct micros_hart *hart;
+    struct hart *hart;
     uint64_t delta;
     enum kernel_object_error error =
         scheduler_core_resolve_hart_mutable(objects, hart_handle, &hart);

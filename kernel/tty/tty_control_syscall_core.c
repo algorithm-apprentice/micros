@@ -7,15 +7,15 @@ enum tty_control_authority_result
 tty_control_syscall_authority_resolve(
     const struct tty_handoff_runtime_state *state,
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct syscall_context *context
 )
 {
-    const struct micros_process *caller_process;
-    const struct micros_thread *caller_thread;
+    const struct process *caller_process;
+    const struct thread *caller_thread;
     const struct endpoint_record *endpoint;
-    const struct micros_privilege_profile *profile;
+    const struct privilege_profile *profile;
     uint16_t ep_slot;
 
     if (bootstrap == NULL || registry == NULL || objects == NULL || context == NULL) {
@@ -51,7 +51,7 @@ tty_control_syscall_authority_resolve(
     if (
         ep_slot >= PROCESS_CAPACITY
         || state->profile_id == 0U
-        || state->profile_id >= MICROS_PRIVILEGE_PROFILE_CAPACITY
+        || state->profile_id >= PRIVILEGE_PROFILE_CAPACITY
     ) {
         return TTY_CONTROL_AUTHORITY_INVARIANT;
     }

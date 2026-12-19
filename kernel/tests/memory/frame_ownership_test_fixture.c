@@ -112,7 +112,7 @@ bool frame_ownership_test_owners_equal(
 }
 
 bool frame_ownership_test_frame_index_for_address(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t physical_address,
     uint64_t *frame_index
 )
@@ -153,7 +153,7 @@ bool frame_ownership_test_frame_index_for_address(
 }
 
 bool frame_ownership_test_frame_state_matches(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t frame_index,
     struct frame_owner expected_owner,
     enum frame_handoff_target expected_target,

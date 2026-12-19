@@ -2,12 +2,12 @@
 
 bool kernel_object_test_seeded_lifecycle_model(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
+    struct kernel_objects *fixture = kernel_object_test_registry();
     enum {
         MODEL_STEPS = 4096,
     };
     struct lifecycle_model model = {0};
-    struct micros_hart_handle harts[2];
+    struct hart_handle harts[2];
     uint32_t random_state = UINT32_C(0x7a31d4c9);
     size_t step;
 

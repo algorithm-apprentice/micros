@@ -2,7 +2,7 @@
 
 bool test_runtime_transitions(void)
 {
-    struct micros_bootstrap_manifest manifest;
+    struct bootstrap_manifest manifest;
     struct bootstrap_manifest_plan plan = {
         .entry_count = 2,
         .total_user_page_limit = 7,
@@ -11,8 +11,8 @@ bool test_runtime_transitions(void)
         .ordered_service_ids = {1, 2},
         .ordered_manifest_indices = {1, 0},
     };
-    struct micros_bootstrap_runtime runtime;
-    struct micros_bootstrap_runtime snapshot;
+    struct bootstrap_runtime runtime;
+    struct bootstrap_runtime snapshot;
 
     bootstrap_manifest_test_initialize_manifest(&manifest);
     memset(&runtime, 0, sizeof(runtime));
@@ -110,7 +110,7 @@ bool test_runtime_transitions(void)
 
 bool test_retained_runtime_deadline(void)
 {
-    struct micros_bootstrap_manifest manifest;
+    struct bootstrap_manifest manifest;
     struct bootstrap_manifest_plan plan = {
         .entry_count = 2,
         .total_user_page_limit = 7,
@@ -119,8 +119,8 @@ bool test_retained_runtime_deadline(void)
         .ordered_service_ids = {1, 2},
         .ordered_manifest_indices = {1, 0},
     };
-    struct micros_bootstrap_runtime runtime;
-    struct micros_bootstrap_runtime snapshot;
+    struct bootstrap_runtime runtime;
+    struct bootstrap_runtime snapshot;
 
     bootstrap_manifest_test_initialize_manifest(&manifest);
     memset(&runtime, 0, sizeof(runtime));

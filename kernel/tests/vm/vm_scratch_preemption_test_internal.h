@@ -31,34 +31,34 @@ struct vm_scratch_preemption_test_context {
     bool timer_observed;
     uint64_t scratch_physical_address;
     uint64_t scratch_load_token;
-    struct micros_process_handle scratch_process;
+    struct process_handle scratch_process;
 };
 
 extern const struct bootstrap_runtime_config
     vm_scratch_test_runtime_config;
 struct vm_scratch_preemption_test_context *vm_scratch_test_context_get(void);
 _Noreturn void vm_scratch_test_failure(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const char *reason
 );
 uint64_t vm_scratch_test_read_satp(void);
 uint64_t vm_scratch_test_expected_satp(uint64_t root);
 bool vm_scratch_test_current_is(
-    const struct micros_hart *hart,
+    const struct hart *hart,
     const struct bootstrap_binding *binding
 );
 bool vm_scratch_test_runtime_is_valid(
     const struct bootstrap_control_state *bootstrap,
     const struct vm_handoff_state *handoff,
     const struct pm_control_state *control,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 );
 _Noreturn void vm_scratch_test_report_success(
     const struct vm_scratch_preemption_test_context *context,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
 #endif

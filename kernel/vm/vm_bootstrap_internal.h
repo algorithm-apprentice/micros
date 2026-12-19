@@ -5,7 +5,7 @@
 
 void vm_boot_initialize_header(
     struct vm_boot_header *header,
-    const struct micros_frame_allocator *allocator,
+    const struct frame_allocator *allocator,
     uint32_t vm_service_id,
     uint32_t vm_endpoint,
     size_t address_space_count,
@@ -13,9 +13,9 @@ void vm_boot_initialize_header(
 );
 
 enum vm_boot_error vm_boot_authoritative_frame_state(
-    const struct micros_frame_allocator *allocator,
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle vm_process,
+    const struct frame_allocator *allocator,
+    const struct frame_ownership *ownership,
+    struct process_handle vm_process,
     uint64_t frame_index,
     uint8_t *state
 );

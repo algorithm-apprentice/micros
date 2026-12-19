@@ -23,7 +23,7 @@ static void runtime_quiesce_mmio(
     if (offset == DEVICE_QUIESCE_NONE || (offset & 3U) != 0U) {
         return;
     }
-    reg = (volatile uint32_t *)micros_mmio_phys_to_virt(physical_base + (uint64_t)offset);
+    reg = (volatile uint32_t *)mmio_phys_to_virt(physical_base + (uint64_t)offset);
     *reg = value;
     riscv_mmio_fence();
     /* Read-back forces posted MMIO write completion so hardware DMA is halted. */
@@ -33,7 +33,7 @@ static void runtime_quiesce_mmio(
 
 static void runtime_unmap_mmio(
     void *context,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_base,
     uint64_t physical_base,
     size_t page_count
@@ -78,7 +78,7 @@ static bool runtime_ranges_overlap(uint64_t a_base, uint64_t a_len, uint64_t b_b
 
 void device_runtime_reset(void)
 {
-    const struct micros_platform_info *plat = micros_platform_info();
+    const struct platform_info *plat = platform_info();
 
     device_core_init(&device_state);
     if (plat == NULL) {
@@ -136,7 +136,7 @@ void device_runtime_detach_endpoint(endpoint_t endpoint)
 }
 
 bool device_runtime_classify_mmio_leaf(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     uint64_t physical_address,
     uint32_t permissions
@@ -152,7 +152,7 @@ bool device_runtime_classify_mmio_leaf(
 }
 
 bool device_runtime_page_is_dma_pinned(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address
 )
 {

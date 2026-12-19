@@ -22,9 +22,9 @@ struct syscall_arguments tty_control_syscall_test_commit_arguments(
         .a2 = TTY_SERVICE_ID,
         .a3 = fixture->tty_state.endpoint,
         .a4 = MICROS_TTY_UART_VIRTUAL_BASE,
-        .a5 = MICROS_TTY_UART_PHYSICAL_BASE,
-        .a6 = (uint64_t)MICROS_TTY_UART_IRQ_SOURCE << 32
-            | MICROS_TTY_UART_MAPPED_LENGTH,
+        .a5 = TTY_UART_PHYSICAL_BASE,
+        .a6 = (uint64_t)TTY_UART_IRQ_SOURCE << 32
+            | TTY_UART_MAPPED_LENGTH,
         .a7 = SYSCALL_ABI_TTY_CONTROL,
     };
 }
@@ -34,7 +34,7 @@ struct syscall_arguments tty_control_syscall_test_complete_arguments(void)
     return (struct syscall_arguments){
         .a0 = TTY_CONTROL_IRQ_COMPLETE,
         .a1 = TTY_CONTROL_VERSION,
-        .a2 = MICROS_TTY_UART_IRQ_SOURCE,
+        .a2 = TTY_UART_IRQ_SOURCE,
         .a7 = SYSCALL_ABI_TTY_CONTROL,
     };
 }
@@ -51,7 +51,7 @@ void tty_control_syscall_test_reset_fixture(
         .service_id = TTY_SERVICE_ID,
         .endpoint = UINT32_C(0x00007003),
         .image_id = 104,
-        .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
+        .profile_id = PRIVILEGE_PROFILE_TTY,
         .process = {
             .slot = TTY_PROCESS_SLOT,
             .generation = 7,
@@ -78,7 +78,7 @@ void tty_control_syscall_test_reset_fixture(
                     != TTY_HANDOFF_OK
                 || tty_handoff_claim(
                     &fixture->tty_state.handoff,
-                    MICROS_TTY_UART_IRQ_SOURCE
+                    TTY_UART_IRQ_SOURCE
                 ) != TTY_HANDOFF_OK
             )
         )
@@ -118,10 +118,10 @@ void tty_control_syscall_test_reset_fixture(
 enum syscall_return tty_control_syscall_test_invoke(
     struct tty_control_syscall_test_fixture *fixture,
     struct syscall_arguments *arguments,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
-    struct micros_hart hart = {
+    struct hart hart = {
         .hardware_id = 0,
     };
 

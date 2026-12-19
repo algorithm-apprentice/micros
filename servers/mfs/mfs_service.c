@@ -72,16 +72,16 @@ static bool bootstrap_ready(void)
     micros_runtime_memset(&message, 0, sizeof(message));
     message.type = BOOTSTRAP_MESSAGE_READY;
 
-    mfs_write_u32_le(message.payload, MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    mfs_write_u32_le(message.payload, BOOTSTRAP_MANIFEST_VERSION);
     mfs_write_u32_le(message.payload + 4, MICROS_MFS_CONFIGURED_SERVICE_ID);
-    mfs_write_u32_le(message.payload + 8, MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    mfs_write_u32_le(message.payload + 8, BOOTSTRAP_MANIFEST_VERSION);
     mfs_write_u32_le(message.payload + 16, self);
     return micros_runtime_call(launcher, &message) == SYSCALL_ABI_OK
         && message.source == launcher && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
-        && mfs_read_u32_le(message.payload) == MICROS_BOOTSTRAP_MANIFEST_VERSION
+        && mfs_read_u32_le(message.payload) == BOOTSTRAP_MANIFEST_VERSION
         && mfs_read_u32_le(message.payload + 4) == MICROS_MFS_CONFIGURED_SERVICE_ID
-        && mfs_read_u32_le(message.payload + 8) == MICROS_BOOTSTRAP_MANIFEST_VERSION
+        && mfs_read_u32_le(message.payload + 8) == BOOTSTRAP_MANIFEST_VERSION
         && mfs_read_u32_le(message.payload + 12) == 0
         && mfs_read_u32_le(message.payload + 16) == self
         && mfs_bytes_are_zero(message.payload + 20, 28);
@@ -669,9 +669,9 @@ void micros_service_main(void)
     micros_runtime_memset(&request, 0, sizeof(request));
 
     if (service_data != MFS_MAGIC
-        || micros_bootstrap_service_config.version != MICROS_BOOTSTRAP_MANIFEST_VERSION
-        || micros_bootstrap_service_config.manifest_version != MICROS_BOOTSTRAP_MANIFEST_VERSION
-        || micros_bootstrap_service_config.service_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || micros_bootstrap_service_config.version != BOOTSTRAP_MANIFEST_VERSION
+        || micros_bootstrap_service_config.manifest_version != BOOTSTRAP_MANIFEST_VERSION
+        || micros_bootstrap_service_config.service_count > BOOTSTRAP_SERVICE_CAPACITY
         || micros_bootstrap_service_config.service_id != MICROS_MFS_CONFIGURED_SERVICE_ID
         || micros_bootstrap_service_config.manifest_view_address != 0
         || (cfg_flags & ~BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U

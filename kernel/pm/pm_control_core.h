@@ -59,11 +59,11 @@ struct pm_control_state {
     uint32_t endpoint;
     uint32_t profile_id;
     uint32_t reserved;
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
+    struct process_handle process;
+    struct thread_handle thread;
     uint64_t last_transaction;
     uint64_t active_transaction;
-    struct micros_process_handle reserved_process;
+    struct process_handle reserved_process;
     uint64_t last_prepared_token;
     struct {
         uint64_t token;
@@ -71,9 +71,9 @@ struct pm_control_state {
         uint64_t load_token;
         uint64_t mapping_generation;
         uint64_t initial_sstatus;
-        struct micros_process_handle process;
-        struct micros_thread_handle thread;
-        struct micros_hart_handle hart;
+        struct process_handle process;
+        struct thread_handle thread;
+        struct hart_handle hart;
         uint32_t endpoint;
         uint32_t fork_parent_endpoint;
     } prepared;
@@ -84,16 +84,16 @@ struct pm_control_state {
         uint64_t token;
         uint64_t load_token;
         uint64_t mapping_generation;
-        struct micros_process_handle process;
-        struct micros_thread_handle thread;
+        struct process_handle process;
+        struct thread_handle thread;
         uint32_t endpoint;
         uint32_t reserved_tail;
     } exit;
     struct {
         enum pm_control_exec_phase phase;
         uint32_t caller_endpoint;
-        struct micros_process_handle caller;
-        struct micros_thread_handle caller_thread;
+        struct process_handle caller;
+        struct thread_handle caller_thread;
         uint64_t old_load_token;
         uint64_t old_mapping_generation;
         uint64_t staging_load_token;
@@ -104,20 +104,20 @@ struct pm_control_state {
 };
 
 struct pm_control_reserve_plan {
-    struct micros_process_handle process;
+    struct process_handle process;
     uint64_t transaction;
     struct pm_reservation_result result;
 };
 
 struct pm_control_abort_plan {
-    struct micros_process_handle process;
+    struct process_handle process;
     uint64_t transaction;
     bool quarantine;
 };
 
 struct pm_control_prepare_plan {
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
+    struct process_handle process;
+    struct thread_handle thread;
     uint32_t endpoint;
     uint32_t fork_parent_endpoint;
     uint64_t reservation_token;
@@ -131,30 +131,30 @@ struct pm_control_prepare_plan {
 };
 
 struct pm_control_execution_binding {
-    struct micros_thread_handle thread;
-    struct micros_hart_handle hart;
+    struct thread_handle thread;
+    struct hart_handle hart;
     uintptr_t kernel_stack_bottom;
     uintptr_t kernel_stack_top;
     struct micros_user_context context;
 };
 
 struct pm_control_abort_prepared_plan {
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
+    struct process_handle process;
+    struct thread_handle thread;
     uint32_t endpoint;
     bool quarantine_thread;
 };
 
 struct pm_control_activate_plan {
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
-    struct micros_hart_handle hart;
+    struct process_handle process;
+    struct thread_handle thread;
+    struct hart_handle hart;
     uint32_t endpoint;
 };
 
 struct pm_control_exit_begin_plan {
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
+    struct process_handle process;
+    struct thread_handle thread;
     uint32_t endpoint;
     uint32_t reserved;
     uint64_t exit_token;
@@ -164,8 +164,8 @@ struct pm_control_exit_begin_plan {
 };
 
 struct pm_control_exit_detach_plan {
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
+    struct process_handle process;
+    struct thread_handle thread;
     uint32_t endpoint;
     bool quarantine_thread;
     uint64_t exit_token;
@@ -174,14 +174,14 @@ struct pm_control_exit_detach_plan {
 };
 
 struct pm_control_release_exited_plan {
-    struct micros_process_handle process;
+    struct process_handle process;
     bool quarantine_process;
 };
 
 struct pm_control_exec_begin_plan {
-    struct micros_process_handle caller;
-    struct micros_thread_handle caller_thread;
-    struct micros_process_handle staging;
+    struct process_handle caller;
+    struct thread_handle caller_thread;
+    struct process_handle staging;
     uint32_t caller_endpoint;
     uint32_t reserved;
     uint64_t reservation_token;
@@ -192,10 +192,10 @@ struct pm_control_exec_begin_plan {
 };
 
 struct pm_control_exec_finish_plan {
-    struct micros_process_handle caller;
-    struct micros_thread_handle caller_thread;
-    struct micros_hart_handle caller_hart;
-    struct micros_process_handle staging;
+    struct process_handle caller;
+    struct thread_handle caller_thread;
+    struct hart_handle caller_hart;
+    struct process_handle staging;
     uint32_t caller_endpoint;
     uint8_t priority;
     bool quarantine_staging;
@@ -223,8 +223,8 @@ enum pm_control_error pm_control_state_prepare(
     uint32_t service_id,
     uint32_t endpoint,
     uint32_t profile_id,
-    struct micros_process_handle process,
-    struct micros_thread_handle thread
+    struct process_handle process,
+    struct thread_handle thread
 );
 
 enum pm_control_error pm_control_state_validate(
@@ -233,38 +233,38 @@ enum pm_control_error pm_control_state_validate(
 
 enum pm_control_error pm_control_state_validate_objects(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 );
 
 enum pm_control_error pm_control_reserve_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     struct pm_control_reserve_plan *plan
 );
 
 void pm_control_reserve_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_reserve_plan *plan
 );
 
 enum pm_control_error pm_control_abort_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uint64_t transaction,
     struct pm_control_abort_plan *plan
 );
 
 void pm_control_abort_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_abort_plan *plan
 );
 
 enum pm_control_error pm_control_prepare_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint64_t reservation_token,
     uint64_t load_token,
@@ -274,8 +274,8 @@ enum pm_control_error pm_control_prepare_preflight(
 
 void pm_control_prepare_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
     struct vm_handoff_state *vm,
     const struct pm_control_prepare_plan *plan,
     const struct pm_control_execution_binding *binding
@@ -283,8 +283,8 @@ void pm_control_prepare_commit_prevalidated(
 
 enum pm_control_error pm_control_prepare_fork_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint64_t reservation_token,
     uint64_t load_token,
@@ -297,8 +297,8 @@ enum pm_control_error pm_control_prepare_fork_preflight(
 enum pm_control_error
 pm_control_abort_prepared_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint64_t reservation_token,
     uint64_t load_token,
@@ -309,16 +309,16 @@ pm_control_abort_prepared_preflight(
 
 void pm_control_abort_prepared_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
     struct vm_handoff_state *vm,
     const struct pm_control_abort_prepared_plan *plan
 );
 
 enum pm_control_error pm_control_activate_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint64_t reservation_token,
     uint64_t load_token,
@@ -329,16 +329,16 @@ enum pm_control_error pm_control_activate_preflight(
 
 void pm_control_activate_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
     struct vm_handoff_state *vm,
     const struct pm_control_activate_plan *plan
 );
 
 enum pm_control_error pm_control_exit_begin_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     struct pm_control_exit_begin_plan *plan
@@ -346,15 +346,15 @@ enum pm_control_error pm_control_exit_begin_preflight(
 
 void pm_control_exit_begin_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
     const struct pm_control_exit_begin_plan *plan
 );
 
 enum pm_control_error pm_control_exit_detach_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint64_t exit_token,
     uint32_t endpoint,
@@ -363,7 +363,7 @@ enum pm_control_error pm_control_exit_detach_preflight(
 
 void pm_control_exit_detach_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct vm_handoff_state *vm,
     const struct pm_control_exit_detach_plan *plan
 );
@@ -371,7 +371,7 @@ void pm_control_exit_detach_commit_prevalidated(
 enum pm_control_error
 pm_control_release_exited_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct vm_handoff_state *vm,
     uint64_t exit_token,
     struct pm_control_release_exited_plan *plan
@@ -379,14 +379,14 @@ pm_control_release_exited_preflight(
 
 void pm_control_release_exited_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_release_exited_plan *plan
 );
 
 enum pm_control_error pm_control_exec_begin_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t caller_endpoint,
     uint64_t reservation_token,
@@ -397,7 +397,7 @@ enum pm_control_error pm_control_exec_begin_preflight(
 
 void pm_control_exec_begin_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_exec_begin_plan *plan
 );
 
@@ -408,8 +408,8 @@ void pm_control_exec_mark_swapped_prevalidated(
 
 enum pm_control_error pm_control_exec_finish_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t caller_endpoint,
     uint64_t reservation_token,
@@ -421,34 +421,34 @@ enum pm_control_error pm_control_exec_finish_preflight(
 
 void pm_control_exec_finish_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_exec_finish_plan *plan
 );
 
 struct pm_control_signal_stage_plan {
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
+    struct process_handle process;
+    struct thread_handle thread;
     struct pm_signal_delivery delivery;
     bool clear_fault;
 };
 
 struct pm_control_signal_stop_plan {
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
+    struct process_handle process;
+    struct thread_handle thread;
     bool stop;
 };
 
 struct pm_control_signal_return_plan {
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
+    struct process_handle process;
+    struct thread_handle thread;
     struct micros_user_context restored_context;
     struct pm_signal_return_result result;
 };
 
 enum pm_control_error pm_control_signal_stage_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     const struct pm_signal_delivery *delivery,
@@ -456,15 +456,15 @@ enum pm_control_error pm_control_signal_stage_preflight(
 );
 
 void pm_control_signal_stage_commit_prevalidated(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct vm_handoff_state *vm,
     const struct pm_control_signal_stage_plan *plan
 );
 
 enum pm_control_error pm_control_signal_stop_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     bool stop,
@@ -472,14 +472,14 @@ enum pm_control_error pm_control_signal_stop_preflight(
 );
 
 void pm_control_signal_stop_commit_prevalidated(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_signal_stop_plan *plan
 );
 
 enum pm_control_error pm_control_signal_return_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     const struct signal_frame *frame,
@@ -487,14 +487,14 @@ enum pm_control_error pm_control_signal_return_preflight(
 );
 
 void pm_control_signal_return_commit_prevalidated(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_signal_return_plan *plan
 );
 
 enum pm_control_error pm_control_kill_begin_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     struct pm_control_exit_begin_plan *plan
@@ -502,47 +502,47 @@ enum pm_control_error pm_control_kill_begin_preflight(
 
 void pm_control_kill_begin_commit_prevalidated(
     struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
     struct vm_handoff_state *vm,
     const struct pm_control_exit_begin_plan *plan
 );
 
-struct micros_frame_ownership;
+struct frame_ownership;
 
 struct pm_control_trace_regs_plan {
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
+    struct process_handle process;
+    struct thread_handle thread;
     bool write;
     struct micros_user_context context;
 };
 
 struct pm_control_trace_mem_plan {
-    struct micros_process_handle process;
+    struct process_handle process;
     uint64_t target_va;
     uint32_t length;
     uint32_t mode;
 };
 
 struct pm_control_trace_resume_plan {
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
+    struct process_handle process;
+    struct thread_handle thread;
 };
 
 enum pm_control_error pm_control_rusage_read_snapshot(
     const struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint32_t endpoint,
     struct pm_rusage_snapshot *snapshot_out
 );
 
 enum pm_control_error pm_control_trace_regs_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     bool write,
@@ -551,14 +551,14 @@ enum pm_control_error pm_control_trace_regs_preflight(
 );
 
 void pm_control_trace_regs_commit_prevalidated(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_trace_regs_plan *plan
 );
 
 enum pm_control_error pm_control_trace_mem_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     uint32_t mode,
@@ -569,8 +569,8 @@ enum pm_control_error pm_control_trace_mem_preflight(
 
 enum pm_control_error pm_control_trace_syscall_apply(
     const struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     bool enable
@@ -578,15 +578,15 @@ enum pm_control_error pm_control_trace_syscall_apply(
 
 enum pm_control_error pm_control_trace_resume_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     struct pm_control_trace_resume_plan *plan
 );
 
 enum pm_control_error pm_control_trace_resume_commit_prevalidated(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct vm_handoff_state *vm,
     const struct pm_control_trace_resume_plan *plan
 );
@@ -596,8 +596,8 @@ struct bootstrap_binding;
 
 enum pm_control_error pm_control_shutdown_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     bool bootstrap_sealed,
     uint32_t shutdown_mode
@@ -605,18 +605,18 @@ enum pm_control_error pm_control_shutdown_preflight(
 
 enum pm_control_error pm_control_query_load_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     bool bootstrap_sealed
 );
 
 enum pm_control_error pm_control_system_snapshot_fill(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     bool bootstrap_sealed,
     const struct bootstrap_manifest_entry *manifest_entries,
     const struct bootstrap_binding *bindings,
@@ -627,8 +627,8 @@ enum pm_control_error pm_control_system_snapshot_fill(
 
 enum pm_control_error pm_control_set_priority_apply(
     const struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     bool bootstrap_sealed,
     uint32_t endpoint,

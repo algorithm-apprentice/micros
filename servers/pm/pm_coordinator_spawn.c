@@ -250,7 +250,7 @@ static enum pm_coordinator_step activate_and_commit_peers(struct pm_coordinator_
     if (!spawn->init) {
         const struct pm_process_ext *cext =
             &spawn->coordinator->table->ext[spawn->child.slot];
-        uint64_t default_as = VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE;
+        uint64_t default_as = VM_DYNAMIC_LIMIT - USER_VIRTUAL_BASE;
 
         if (cext->rlim_as_cur != default_as || cext->rlim_data_cur != PM_RLIM_INFINITY) {
             uint64_t rlim_args[5] = {

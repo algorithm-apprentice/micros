@@ -21,7 +21,7 @@ struct translation_fixture {
 static struct translation_fixture translation;
 
 enum user_address_space_error user_address_space_translate(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t address,
     uint64_t *physical_address,
     uint32_t *permissions,
@@ -61,9 +61,9 @@ static void reset_translation(void)
     translation.rejected_result = USER_ADDRESS_SPACE_ERROR_NOT_MAPPED;
 }
 
-static struct micros_process_handle reader_process(void)
+static struct process_handle reader_process(void)
 {
-    return (struct micros_process_handle){.slot = 3, .generation = 7};
+    return (struct process_handle){.slot = 3, .generation = 7};
 }
 
 static uint8_t destination_byte(size_t offset)
@@ -94,7 +94,7 @@ static bool untouched_destination(size_t start)
 
 static bool registration_and_three_page_wrapped_read(void)
 {
-    struct micros_process_handle process = reader_process();
+    struct process_handle process = reader_process();
     struct diagnostic_reader reader = {0};
     struct diagnostic_reader before;
     struct diagnostic_history history = {0};
@@ -134,7 +134,7 @@ static bool registration_and_three_page_wrapped_read(void)
 
 static bool registration_failure_is_atomic(void)
 {
-    struct micros_process_handle process = reader_process();
+    struct process_handle process = reader_process();
     struct diagnostic_reader reader = {0};
     struct diagnostic_reader before = reader;
     unsigned page;
@@ -180,7 +180,7 @@ static bool registration_failure_is_atomic(void)
 
 static bool invalid_cursor_fails_before_copy(void)
 {
-    struct micros_process_handle process = reader_process();
+    struct process_handle process = reader_process();
     struct diagnostic_reader reader = {0};
     struct diagnostic_history history = {0};
 

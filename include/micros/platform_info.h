@@ -15,7 +15,7 @@ enum {
 };
 
 struct platform_uart {
-    enum micros_uart_kind kind;
+    enum uart_kind kind;
     uint64_t page_base;
     uint32_t page_offset;
     uint32_t mapped_length;
@@ -48,7 +48,7 @@ struct platform_plic {
     struct platform_plic_hart_context harts[FDT_MAX_CPUS];
 };
 
-struct micros_platform_info {
+struct platform_info {
     bool from_fdt;
     char model[FDT_MAX_MODEL_LEN];
     char compatible[FDT_MAX_MODEL_LEN];
@@ -66,7 +66,7 @@ struct micros_platform_info {
     uint64_t clamped_ram_bytes;
 };
 
-const struct micros_platform_info *micros_platform_info(void);
+const struct platform_info *platform_info(void);
 
 void platform_info_reset_defaults(void);
 
@@ -85,7 +85,7 @@ uint64_t platform_uart_physical_base(void);
 uint32_t platform_uart_page_offset(void);
 uint64_t platform_uart_mapped_length(void);
 uint32_t platform_uart_irq_source(void);
-enum micros_uart_kind platform_uart_kind(void);
+enum uart_kind platform_uart_kind(void);
 uint32_t platform_uart_reg_shift(void);
 uint32_t platform_uart_reg_io_width(void);
 

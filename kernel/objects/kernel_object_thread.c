@@ -5,12 +5,12 @@
 #include "micros/stack_observation.h"
 
 enum kernel_object_error thread_resolve(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
-    const struct micros_thread **thread
+    const struct kernel_objects *objects,
+    struct thread_handle handle,
+    const struct thread **thread
 )
 {
-    const struct micros_thread *candidate;
+    const struct thread *candidate;
     enum kernel_object_error error;
 
     if (thread == NULL) {
@@ -35,12 +35,12 @@ enum kernel_object_error thread_resolve(
 }
 
 enum kernel_object_error thread_create(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle owner,
-    struct micros_thread_handle *handle
+    struct kernel_objects *objects,
+    struct process_handle owner,
+    struct thread_handle *handle
 )
 {
-    struct micros_process *process;
+    struct process *process;
     enum kernel_object_error error;
 
     if (handle == NULL) {
@@ -59,7 +59,7 @@ enum kernel_object_error thread_create(
     }
 
     for (size_t i = 0U; i < THREAD_CAPACITY; ++i) {
-        struct micros_thread *thread = &objects->threads[i];
+        struct thread *thread = &objects->threads[i];
         uint32_t generation;
 
         if (thread->slot_state != KERNEL_OBJECT_SLOT_FREE) {
@@ -87,8 +87,8 @@ enum kernel_object_error thread_create(
         ++process->live_thread_count;
         ++objects->live_thread_count;
         process->sole_thread = process->live_thread_count == 1U
-            ? (struct micros_thread_handle){(uint16_t)i, generation}
-            : (struct micros_thread_handle){0U, 0U};
+            ? (struct thread_handle){(uint16_t)i, generation}
+            : (struct thread_handle){0U, 0U};
         handle->slot = (uint16_t)i;
         handle->generation = generation;
         return KERNEL_OBJECT_OK;
@@ -97,16 +97,16 @@ enum kernel_object_error thread_create(
 }
 
 static bool select_release_survivor(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle owner,
-    struct micros_thread_handle removed,
-    struct micros_thread_handle *survivor
+    const struct kernel_objects *objects,
+    struct process_handle owner,
+    struct thread_handle removed,
+    struct thread_handle *survivor
 )
 {
-    struct micros_thread_handle selected = {0U, 0U};
+    struct thread_handle selected = {0U, 0U};
 
     for (size_t i = 0U; i < THREAD_CAPACITY; ++i) {
-        const struct micros_thread *thread = &objects->threads[i];
+        const struct thread *thread = &objects->threads[i];
 
         if (
             i == removed.slot
@@ -119,7 +119,7 @@ static bool select_release_survivor(
         if (thread->generation == 0U || selected.generation != 0U) {
             return false;
         }
-        selected = (struct micros_thread_handle){(uint16_t)i, thread->generation};
+        selected = (struct thread_handle){(uint16_t)i, thread->generation};
     }
     if (selected.generation == 0U) {
         return false;
@@ -129,13 +129,13 @@ static bool select_release_survivor(
 }
 
 enum kernel_object_error thread_release(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle
+    struct kernel_objects *objects,
+    struct thread_handle handle
 )
 {
-    struct micros_thread *thread;
-    struct micros_process *owner;
-    struct micros_thread_handle survivor = {0U, 0U};
+    struct thread *thread;
+    struct process *owner;
+    struct thread_handle survivor = {0U, 0U};
     enum kernel_object_error error;
     uint32_t unused_generation;
 
@@ -157,7 +157,7 @@ enum kernel_object_error thread_release(
         return KERNEL_OBJECT_ERROR_STATE;
     }
     for (size_t i = 0U; i < HART_CAPACITY; ++i) {
-        const struct micros_hart *hart = &objects->harts[i];
+        const struct hart *hart = &objects->harts[i];
 
         if (
             hart->slot_state == KERNEL_OBJECT_SLOT_LIVE
@@ -188,7 +188,7 @@ enum kernel_object_error thread_release(
         UINT64_MAX - owner->exited_thread_cpu_ticks < thread->cpu_counter_ticks
             ? UINT64_MAX
             : owner->exited_thread_cpu_ticks + thread->cpu_counter_ticks;
-    thread->owner = (struct micros_process_handle){0U, 0U};
+    thread->owner = (struct process_handle){0U, 0U};
     kernel_object_clear_thread_scheduler_metadata(thread);
     kernel_object_clear_thread_ipc_state(thread);
     thread->context_attached = false;
@@ -205,14 +205,14 @@ enum kernel_object_error thread_release(
 }
 
 static bool stack_avoids_threads_and_harts(
-    const struct micros_kernel_objects *objects,
-    const struct micros_thread *thread,
+    const struct kernel_objects *objects,
+    const struct thread *thread,
     uintptr_t bottom,
     uintptr_t top
 )
 {
     for (size_t i = 0U; i < THREAD_CAPACITY; ++i) {
-        const struct micros_thread *other = &objects->threads[i];
+        const struct thread *other = &objects->threads[i];
 
         if (
             other != thread
@@ -226,7 +226,7 @@ static bool stack_avoids_threads_and_harts(
         }
     }
     for (size_t i = 0U; i < HART_CAPACITY; ++i) {
-        const struct micros_hart *hart = &objects->harts[i];
+        const struct hart *hart = &objects->harts[i];
 
         if (hart->slot_state != KERNEL_OBJECT_SLOT_LIVE || !hart->trap_installed) {
             continue;
@@ -246,14 +246,14 @@ static bool stack_avoids_threads_and_harts(
 }
 
 enum kernel_object_error thread_attach_execution_context(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle,
     uintptr_t kernel_stack_bottom,
     uintptr_t kernel_stack_top,
     const struct micros_user_context *context
 )
 {
-    struct micros_thread *thread;
+    struct thread *thread;
     enum kernel_object_error error;
 
     if (context == NULL) {
@@ -291,13 +291,13 @@ enum kernel_object_error thread_attach_execution_context(
 }
 
 enum kernel_object_error thread_capture_execution_context(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle,
     const struct micros_user_context *context
 )
 {
-    struct micros_thread *thread;
-    struct micros_hart *hart;
+    struct thread *thread;
+    struct hart *hart;
     enum kernel_object_error error;
 
     if (context == NULL) {
@@ -326,14 +326,14 @@ enum kernel_object_error thread_capture_execution_context(
 }
 
 enum kernel_object_error thread_inspect_execution_context(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
+    const struct kernel_objects *objects,
+    struct thread_handle thread_handle,
     struct micros_user_context *context,
     uintptr_t *kernel_stack_bottom,
     uintptr_t *kernel_stack_top
 )
 {
-    const struct micros_thread *thread;
+    const struct thread *thread;
     enum kernel_object_error error;
 
     if (context == NULL || kernel_stack_bottom == NULL || kernel_stack_top == NULL) {
@@ -353,11 +353,11 @@ enum kernel_object_error thread_inspect_execution_context(
 }
 
 enum kernel_object_error thread_detach_execution_context(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle
 )
 {
-    struct micros_thread *thread;
+    struct thread *thread;
     enum kernel_object_error error;
 
     error = kernel_object_require_initialized(objects);
@@ -377,7 +377,7 @@ enum kernel_object_error thread_detach_execution_context(
         return KERNEL_OBJECT_ERROR_STATE;
     }
     for (size_t i = 0U; i < HART_CAPACITY; ++i) {
-        const struct micros_hart *hart = &objects->harts[i];
+        const struct hart *hart = &objects->harts[i];
 
         if (
             hart->slot_state == KERNEL_OBJECT_SLOT_LIVE

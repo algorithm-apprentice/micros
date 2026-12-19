@@ -13,14 +13,14 @@ bool grant_syscall_test_arm_copy_from_cross(
         UINT8_C(0x10)
     );
     grant_syscall_test_fill_bytes(
-        micros_phys_to_virt(
+        phys_to_virt(
             fixture->user_physical[GRANT_SYSCALL_GRANTEE][2]
         ),
         UINT8_C(0xcc),
         SV39_PAGE_SIZE
     );
     grant_syscall_test_fill_bytes(
-        micros_phys_to_virt(
+        phys_to_virt(
             fixture->user_physical[GRANT_SYSCALL_GRANTEE][3]
         ),
         UINT8_C(0xcc),
@@ -60,14 +60,14 @@ bool grant_syscall_test_arm_copy_to_cross(
         UINT8_C(0x50)
     );
     grant_syscall_test_fill_bytes(
-        micros_phys_to_virt(
+        phys_to_virt(
             fixture->user_physical[GRANT_SYSCALL_GRANTOR][2]
         ),
         UINT8_C(0xdd),
         SV39_PAGE_SIZE
     );
     grant_syscall_test_fill_bytes(
-        micros_phys_to_virt(
+        phys_to_virt(
             fixture->user_physical[GRANT_SYSCALL_GRANTOR][3]
         ),
         UINT8_C(0xdd),
@@ -107,7 +107,7 @@ bool grant_syscall_test_arm_copy_from_local(
         UINT8_C(0x90)
     );
     grant_syscall_test_fill_bytes(
-        micros_phys_to_virt(grant_syscall_test_physical_for(
+        phys_to_virt(grant_syscall_test_physical_for(
             fixture,
             GRANT_SYSCALL_GRANTEE,
             TEST_DATA_ADDRESS + UINT64_C(0x0ff)
@@ -149,7 +149,7 @@ bool grant_syscall_test_arm_copy_to_local(
         UINT8_C(0xa0)
     );
     grant_syscall_test_fill_bytes(
-        micros_phys_to_virt(grant_syscall_test_physical_for(
+        phys_to_virt(grant_syscall_test_physical_for(
             fixture,
             GRANT_SYSCALL_GRANTOR,
             TEST_DATA_SECOND_ADDRESS + UINT64_C(0x3f)

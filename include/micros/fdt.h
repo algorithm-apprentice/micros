@@ -16,7 +16,7 @@ enum {
     FDT_MAX_MODEL_LEN = 64,
 };
 
-enum micros_uart_kind {
+enum uart_kind {
     UART_KIND_NONE = 0,
     UART_KIND_NS16550A = 1,
     UART_KIND_SIFIVE = 2,
@@ -29,7 +29,7 @@ struct fdt_range {
 };
 
 struct fdt_uart_info {
-    enum micros_uart_kind kind;
+    enum uart_kind kind;
     uint64_t base;
     uint64_t size;
     uint32_t irq_source;

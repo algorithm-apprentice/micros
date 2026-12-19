@@ -5,8 +5,8 @@
 
 #include "kernel/trap/syscall.h"
 
-struct micros_hart;
-struct micros_trap_frame;
+struct hart;
+struct trap_frame;
 
 enum user_runtime_test_trap_result {
     USER_RUNTIME_TEST_TRAP_MISMATCH = 0,
@@ -16,18 +16,18 @@ enum user_runtime_test_trap_result {
 
 enum user_runtime_test_trap_result
 user_runtime_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
 bool user_runtime_test_before_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
 bool user_runtime_test_after_dispatch(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum syscall_return syscall_return
 );
 

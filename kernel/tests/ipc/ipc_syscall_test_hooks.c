@@ -1,8 +1,8 @@
 #include "kernel/tests/ipc/ipc_syscall_test_internal.h"
 
 bool ipc_syscall_test_before_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct ipc_syscall_test_context *fixture = ipc_syscall_test_context_get();
@@ -40,7 +40,7 @@ bool ipc_syscall_test_before_ecall(
         );
     }
     if (fixture->scenario_phase == 1) {
-        const struct micros_thread *client =
+        const struct thread *client =
             &kernel_object_runtime_test_registry()
                 ->threads[fixture->threads[IPC_SYSCALL_CLIENT].slot];
 
@@ -59,7 +59,7 @@ bool ipc_syscall_test_before_ecall(
         script->command == IPC_COMMAND_PEER_NOTIFY_ONE
         || script->command == IPC_COMMAND_PEER_NOTIFY_TWO
     ) {
-        const struct micros_thread *server =
+        const struct thread *server =
             &kernel_object_runtime_test_registry()
                 ->threads[fixture->threads[IPC_SYSCALL_SERVER].slot];
 
@@ -103,7 +103,7 @@ bool ipc_syscall_test_before_ecall(
 static bool validate_return(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 )
 {
     const struct ipc_thread_script *script = &fixture->scripts[thread_index];
@@ -128,7 +128,7 @@ static bool validate_return(
 static void report_return_mismatch(
     struct ipc_syscall_test_context *fixture,
     size_t thread_index,
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 )
 {
     const struct ipc_thread_script *script = &fixture->scripts[thread_index];
@@ -148,8 +148,8 @@ static void report_return_mismatch(
 }
 
 bool ipc_syscall_test_after_return(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct ipc_syscall_test_context *fixture = ipc_syscall_test_context_get();
@@ -216,11 +216,11 @@ bool ipc_syscall_test_after_return(
 }
 
 static bool prepare_supervisor_exit(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     const uint64_t control_mask =
         RISCV_SSTATUS_SIE
@@ -257,11 +257,11 @@ static bool prepare_supervisor_exit(
 }
 
 bool ipc_syscall_test_before_timer_return(
-    struct micros_hart *hart
+    struct hart *hart
 )
 {
     struct ipc_syscall_test_context *fixture = ipc_syscall_test_context_get();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     enum kernel_object_error error;
 
@@ -297,14 +297,14 @@ bool ipc_syscall_test_before_timer_return(
 }
 
 bool ipc_syscall_test_after_timer_return(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct ipc_syscall_test_context *fixture = ipc_syscall_test_context_get();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
-    const struct micros_thread *client;
+    const struct thread *client;
     struct micros_user_context peer_expected;
 
     if (

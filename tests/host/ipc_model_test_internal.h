@@ -48,7 +48,7 @@ struct model_process {
 struct model_thread {
     enum kernel_object_slot_state slot_state;
     uint32_t generation;
-    struct micros_process_handle owner;
+    struct process_handle owner;
     bool context_attached;
     uintptr_t kernel_stack_bottom;
     uintptr_t kernel_stack_top;
@@ -56,46 +56,46 @@ struct model_thread {
     bool scheduler_assigned;
     bool scheduler_preemptible;
     uint8_t scheduler_priority;
-    struct micros_hart_handle scheduler_hart;
+    struct hart_handle scheduler_hart;
     uint64_t quantum_counter_ticks;
     uint64_t remaining_counter_ticks;
     bool ready_linked;
-    struct micros_thread_handle ready_next;
-    enum micros_ipc_queue_kind ipc_queue_kind;
-    struct micros_thread_handle ipc_next;
+    struct thread_handle ready_next;
+    enum ipc_queue_kind ipc_queue_kind;
+    struct thread_handle ipc_next;
     struct ipc_message ipc_outbound_message;
     endpoint_t ipc_send_destination;
     endpoint_t ipc_receive_source;
     uintptr_t ipc_receive_buffer;
     bool ipc_delivery_pending;
     struct ipc_message ipc_inbound_message;
-    enum micros_ipc_error ipc_staged_result;
+    enum ipc_error ipc_staged_result;
     uint64_t ipc_reply_token;
     endpoint_t ipc_reply_callee;
 };
 
 struct model_endpoint {
-    enum micros_endpoint_state state;
-    struct micros_process_handle owner;
+    enum endpoint_state state;
+    struct process_handle owner;
     endpoint_t value;
-    struct micros_thread_handle sender_head;
-    struct micros_thread_handle sender_tail;
-    struct micros_thread_handle receiver_head;
-    struct micros_thread_handle receiver_tail;
+    struct thread_handle sender_head;
+    struct thread_handle sender_tail;
+    struct thread_handle receiver_head;
+    struct thread_handle receiver_tail;
     uint64_t pending_notification_sources;
     uint64_t pending_kernel_events;
     uint64_t pending_events[PROCESS_CAPACITY];
 };
 
 struct model_hart {
-    struct micros_thread_handle current_thread;
-    struct micros_thread_handle
+    struct thread_handle current_thread;
+    struct thread_handle
         ready_head[SCHEDULER_PRIORITY_COUNT];
-    struct micros_thread_handle
+    struct thread_handle
         ready_tail[SCHEDULER_PRIORITY_COUNT];
     enum scheduler_accounting_owner accounting_owner;
     uint64_t accounting_started_at;
-    struct micros_thread_handle accounted_thread;
+    struct thread_handle accounted_thread;
     uint64_t kernel_counter_ticks;
     uint64_t idle_counter_ticks;
     bool reschedule_pending;
@@ -105,7 +105,7 @@ struct model_state {
     size_t live_process_count;
     size_t live_thread_count;
     uint64_t last_reply_token;
-    struct micros_hart_handle hart_handle;
+    struct hart_handle hart_handle;
     struct model_hart hart;
     struct model_process processes[PROCESS_CAPACITY];
     struct model_thread threads[THREAD_CAPACITY];
@@ -126,7 +126,7 @@ struct model_action {
 struct model_trace_entry {
     size_t step;
     struct model_action action;
-    enum micros_ipc_error result;
+    enum ipc_error result;
 };
 
 struct model_coverage {
@@ -144,8 +144,8 @@ struct model_transition {
 };
 
 struct ipc_model_test_context {
-    struct micros_endpoint_registry registry;
-    struct micros_kernel_objects objects;
+    struct endpoint_registry registry;
+    struct kernel_objects objects;
     struct ipc_message messages[MODEL_MESSAGE_COUNT];
     struct model_trace_entry model_trace[MODEL_TRACE_COUNT];
     size_t model_trace_count;
@@ -154,17 +154,17 @@ struct ipc_model_test_context {
 
 struct ipc_model_test_context *ipc_model_test_context_get(void);
 bool ipc_model_test_run(void);
-struct micros_thread_handle ipc_model_null_thread_handle(void);
-bool ipc_model_thread_handle_is_zero(struct micros_thread_handle handle);
+struct thread_handle ipc_model_null_thread_handle(void);
+bool ipc_model_thread_handle_is_zero(struct thread_handle handle);
 bool ipc_model_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 );
 bool ipc_model_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 );
-struct micros_thread_handle ipc_model_thread_handle(
+struct thread_handle ipc_model_thread_handle(
     const struct model_state *model,
     size_t slot
 );
@@ -180,7 +180,7 @@ void ipc_model_record_trace(
     struct ipc_model_test_context *fixture,
     size_t step,
     const struct model_action *action,
-    enum micros_ipc_error result
+    enum ipc_error result
 );
 void ipc_model_dump_trace(struct ipc_model_test_context *fixture, uint32_t seed, size_t step, const char *detail);
 void ipc_model_dump_state(struct ipc_model_test_context *fixture, const struct model_state *model);
@@ -197,12 +197,12 @@ bool ipc_model_setup_model(struct ipc_model_test_context *fixture, struct model_
 bool ipc_model_thread_is_held_clear(
     const struct model_thread *thread
 );
-enum micros_ipc_error ipc_model_apply_transitions(
+enum ipc_error ipc_model_apply_transitions(
     struct model_state *model,
     const struct model_transition *transitions,
     size_t transition_count
 );
-enum micros_ipc_error ipc_model_hold_thread(
+enum ipc_error ipc_model_hold_thread(
     struct model_state *model,
     size_t thread_slot
 );
@@ -213,7 +213,7 @@ void ipc_model_stage_delivery(
     uintptr_t receive_buffer,
     const struct ipc_message *message
 );
-enum micros_ipc_error ipc_model_drain_thread(
+enum ipc_error ipc_model_drain_thread(
     struct model_state *model,
     size_t thread_slot
 );
@@ -222,17 +222,17 @@ bool ipc_model_resolve_active_endpoint(
     endpoint_t endpoint,
     size_t *slot
 );
-enum micros_ipc_error ipc_model_resolve_operation_thread(
+enum ipc_error ipc_model_resolve_operation_thread(
     const struct model_state *model,
     size_t thread_slot,
     endpoint_t *source_endpoint
 );
-enum micros_ipc_error ipc_model_authorize_operation(
+enum ipc_error ipc_model_authorize_operation(
     const struct model_state *model,
     endpoint_t source,
     uint32_t operation
 );
-enum micros_ipc_error ipc_model_authorize_target(
+enum ipc_error ipc_model_authorize_target(
     const struct model_state *model,
     endpoint_t source,
     uint32_t operation,
@@ -251,29 +251,29 @@ void ipc_model_canonicalize_notification(
 );
 void ipc_model_ipc_append(
     struct model_state *model,
-    struct micros_thread_handle *head,
-    struct micros_thread_handle *tail,
+    struct thread_handle *head,
+    struct thread_handle *tail,
     size_t thread_slot
 );
 void ipc_model_ipc_unlink(
     struct model_state *model,
-    struct micros_thread_handle *head,
-    struct micros_thread_handle *tail,
-    struct micros_thread_handle previous,
+    struct thread_handle *head,
+    struct thread_handle *tail,
+    struct thread_handle previous,
     size_t thread_slot
 );
 bool ipc_model_find_receiver(
     const struct model_state *model,
     size_t endpoint_slot,
     endpoint_t source,
-    struct micros_thread_handle *previous,
+    struct thread_handle *previous,
     size_t *receiver_slot
 );
 bool ipc_model_find_sender(
     const struct model_state *model,
     size_t endpoint_slot,
     endpoint_t source,
-    struct micros_thread_handle *previous,
+    struct thread_handle *previous,
     size_t *sender_slot
 );
 bool ipc_model_find_pending_notification(
@@ -283,37 +283,37 @@ bool ipc_model_find_pending_notification(
     size_t *source_slot,
     uint64_t *event_mask
 );
-enum micros_ipc_error ipc_model_deadlock_preflight(
+enum ipc_error ipc_model_deadlock_preflight(
     const struct model_state *model,
     size_t candidate_slot,
     endpoint_t dependency,
     size_t cleared_slot
 );
-enum micros_ipc_error ipc_model_send(
+enum ipc_error ipc_model_send(
     struct model_state *model,
     size_t sender_slot,
     endpoint_t destination_endpoint,
     const struct ipc_message *message
 );
-enum micros_ipc_error ipc_model_receive(
+enum ipc_error ipc_model_receive(
     struct model_state *model,
     size_t receiver_slot,
     endpoint_t source_endpoint,
     uintptr_t receive_buffer
 );
-enum micros_ipc_error ipc_model_call(
+enum ipc_error ipc_model_call(
     struct model_state *model,
     size_t caller_slot,
     endpoint_t destination_endpoint,
     struct ipc_message *message
 );
-enum micros_ipc_error ipc_model_reply(
+enum ipc_error ipc_model_reply(
     struct model_state *model,
     size_t replier_slot,
     uint64_t reply_token,
     const struct ipc_message *message
 );
-enum micros_ipc_error ipc_model_reply_receive(
+enum ipc_error ipc_model_reply_receive(
     struct model_state *model,
     size_t replier_slot,
     uint64_t reply_token,
@@ -321,26 +321,26 @@ enum micros_ipc_error ipc_model_reply_receive(
     endpoint_t source_endpoint,
     uintptr_t receive_buffer
 );
-enum micros_ipc_error ipc_model_notify(
+enum ipc_error ipc_model_notify(
     struct model_state *model,
     size_t notifier_slot,
     endpoint_t destination_endpoint,
     uint64_t event_mask
 );
-enum micros_ipc_error ipc_model_kernel_notify(
+enum ipc_error ipc_model_kernel_notify(
     struct model_state *model,
     endpoint_t destination_endpoint,
     uint64_t event_mask
 );
-enum micros_ipc_error ipc_model_close_reuse(
+enum ipc_error ipc_model_close_reuse(
     struct model_state *model,
     size_t process_slot
 );
-enum micros_ipc_error ipc_model_reference_execute_action(
+enum ipc_error ipc_model_reference_execute_action(
     struct model_state *model,
     const struct model_action *action
 );
-enum micros_ipc_error ipc_model_production_execute_action(
+enum ipc_error ipc_model_production_execute_action(
     struct ipc_model_test_context *fixture,
     const struct model_action *action
 );
@@ -351,13 +351,13 @@ bool ipc_model_execute_step(
     size_t step,
     uint32_t seed,
     struct model_coverage *coverage,
-    enum micros_ipc_error *result
+    enum ipc_error *result
 );
 bool ipc_model_run_checked_action(
     struct ipc_model_test_context *fixture,
     struct model_state *model,
     struct model_action action,
-    enum micros_ipc_error expected,
+    enum ipc_error expected,
     size_t *step,
     uint32_t seed,
     struct model_coverage *coverage

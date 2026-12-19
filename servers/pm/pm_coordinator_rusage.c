@@ -275,7 +275,7 @@ enum pm_coordinator_error pm_coordinator_rlimit_request(
         } else if (request.time_arg0 == PM_RLIMIT_AS) {
             cur = ext->rlim_as_cur;
             max = ext->rlim_as_max;
-            ceiling = VM_DYNAMIC_LIMIT - MICROS_USER_VIRTUAL_BASE;
+            ceiling = VM_DYNAMIC_LIMIT - USER_VIRTUAL_BASE;
         } else if (request.time_arg0 == PM_RLIMIT_FSIZE) {
             cur = ext->rlim_fsize_cur;
             max = ext->rlim_fsize_max;
@@ -778,7 +778,7 @@ bool pm_core_dump_try_write(
     if (
         backend->trace_mem != NULL
         && cap > stack_off_cand
-        && regs.sp >= MICROS_USER_VIRTUAL_BASE
+        && regs.sp >= USER_VIRTUAL_BASE
         && regs.sp < USER_VIRTUAL_END
     ) {
         uint64_t max_stack = cap - stack_off_cand;

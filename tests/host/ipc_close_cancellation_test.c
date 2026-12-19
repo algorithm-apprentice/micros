@@ -1,11 +1,11 @@
 #include "ipc_close_test_internal.h"
 
 struct close_cancels_complete_transaction_case {
-    struct micros_thread_handle closing_extra[CLOSE_EXTRA_THREAD_COUNT];
-    struct micros_thread_handle closing_threads[CLOSE_EXTRA_THREAD_COUNT + 1];
-    struct micros_thread_handle affected_threads[4];
+    struct thread_handle closing_extra[CLOSE_EXTRA_THREAD_COUNT];
+    struct thread_handle closing_threads[CLOSE_EXTRA_THREAD_COUNT + 1];
+    struct thread_handle affected_threads[4];
     struct ipc_message messages[5];
-    struct micros_thread any_snapshot;
+    struct thread any_snapshot;
     struct endpoint_record any_endpoint_snapshot;
     uint64_t last_reply_token;
     size_t index;

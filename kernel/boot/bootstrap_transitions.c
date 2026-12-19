@@ -3,7 +3,7 @@
 #include "micros/work_observation.h"
 
 enum bootstrap_error bootstrap_runtime_select_slot(
-    const struct micros_bootstrap_runtime *runtime,
+    const struct bootstrap_runtime *runtime,
     uint32_t service_id,
     uint16_t *index
 )
@@ -20,7 +20,7 @@ enum bootstrap_error bootstrap_runtime_select_slot(
     }
     if (
         runtime->entry_count == 0
-        || runtime->entry_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || runtime->entry_count > BOOTSTRAP_SERVICE_CAPACITY
     ) {
         return BOOTSTRAP_ERROR_INVARIANT;
     }
@@ -39,7 +39,7 @@ enum bootstrap_error bootstrap_runtime_select_slot(
 }
 
 const struct bootstrap_runtime_entry *bootstrap_runtime_find_entry(
-    const struct micros_bootstrap_runtime *runtime,
+    const struct bootstrap_runtime *runtime,
     uint32_t service_id
 )
 {
@@ -50,7 +50,7 @@ const struct bootstrap_runtime_entry *bootstrap_runtime_find_entry(
 }
 
 bool bootstrap_runtime_validate_index(
-    const struct micros_bootstrap_runtime *runtime
+    const struct bootstrap_runtime *runtime
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
@@ -62,7 +62,7 @@ bool bootstrap_runtime_validate_index(
     if (
         runtime == NULL
         || runtime->entry_count == 0
-        || runtime->entry_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || runtime->entry_count > BOOTSTRAP_SERVICE_CAPACITY
         || runtime->service_slots[0] != 0
     ) {
         return false;
@@ -95,12 +95,12 @@ bool bootstrap_runtime_validate_index(
 }
 
 enum bootstrap_error bootstrap_runtime_initialize(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_manifest_plan *plan,
-    struct micros_bootstrap_runtime *runtime
+    struct bootstrap_runtime *runtime
 )
 {
-    struct micros_bootstrap_runtime candidate;
+    struct bootstrap_runtime candidate;
     uint64_t ordered_ids = 0;
     size_t index;
 
@@ -111,7 +111,7 @@ enum bootstrap_error bootstrap_runtime_initialize(
     if (
         !bootstrap_manifest_pointer_is_aligned(
             manifest,
-            _Alignof(struct micros_bootstrap_manifest)
+            _Alignof(struct bootstrap_manifest)
         )
         || !bootstrap_manifest_pointer_is_aligned(
             plan,
@@ -119,7 +119,7 @@ enum bootstrap_error bootstrap_runtime_initialize(
         )
         || !bootstrap_manifest_pointer_is_aligned(
             runtime,
-            _Alignof(struct micros_bootstrap_runtime)
+            _Alignof(struct bootstrap_runtime)
         )
     ) {
         return BOOTSTRAP_ERROR_ARGUMENT;
@@ -129,7 +129,7 @@ enum bootstrap_error bootstrap_runtime_initialize(
     }
     if (
         plan->entry_count == 0
-        || plan->entry_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || plan->entry_count > BOOTSTRAP_SERVICE_CAPACITY
         || plan->entry_count != manifest->header.entry_count
         || plan->controller_service_id == 0
         || plan->ordered_service_ids[0]
@@ -198,7 +198,7 @@ enum bootstrap_error bootstrap_runtime_initialize(
 }
 
 static void initialize_transition_plan(
-    const struct micros_bootstrap_runtime *runtime,
+    const struct bootstrap_runtime *runtime,
     uint16_t index,
     struct bootstrap_transition_plan *plan
 )
@@ -245,7 +245,7 @@ static uint32_t lowest_prerequisite_id(uint64_t bits)
 }
 
 enum bootstrap_error bootstrap_runtime_prepare_release(
-    const struct micros_bootstrap_runtime *runtime,
+    const struct bootstrap_runtime *runtime,
     uint32_t service_id,
     uint64_t now,
     uint64_t retained_deadline,
@@ -335,7 +335,7 @@ enum bootstrap_error bootstrap_runtime_prepare_release(
 }
 
 void bootstrap_runtime_commit_prevalidated(
-    struct micros_bootstrap_runtime *runtime,
+    struct bootstrap_runtime *runtime,
     const struct bootstrap_transition_plan *plan
 )
 {
@@ -349,7 +349,7 @@ void bootstrap_runtime_commit_prevalidated(
 }
 
 static enum bootstrap_error runtime_release(
-    struct micros_bootstrap_runtime *runtime,
+    struct bootstrap_runtime *runtime,
     uint32_t service_id,
     uint64_t now,
     uint64_t retained_deadline,
@@ -368,7 +368,7 @@ static enum bootstrap_error runtime_release(
 }
 
 enum bootstrap_error bootstrap_runtime_release(
-    struct micros_bootstrap_runtime *runtime,
+    struct bootstrap_runtime *runtime,
     uint32_t service_id,
     uint64_t now
 )
@@ -378,7 +378,7 @@ enum bootstrap_error bootstrap_runtime_release(
 
 enum bootstrap_error
 bootstrap_runtime_release_retaining_deadline(
-    struct micros_bootstrap_runtime *runtime,
+    struct bootstrap_runtime *runtime,
     uint32_t service_id,
     uint64_t now,
     uint64_t deadline
@@ -394,7 +394,7 @@ bootstrap_runtime_release_retaining_deadline(
 }
 
 enum bootstrap_error bootstrap_runtime_prepare_ready(
-    const struct micros_bootstrap_runtime *runtime,
+    const struct bootstrap_runtime *runtime,
     uint32_t service_id,
     uint64_t now,
     struct bootstrap_transition_plan *plan
@@ -442,7 +442,7 @@ enum bootstrap_error bootstrap_runtime_prepare_ready(
 }
 
 enum bootstrap_error bootstrap_runtime_prepare_complete(
-    const struct micros_bootstrap_runtime *runtime,
+    const struct bootstrap_runtime *runtime,
     struct bootstrap_transition_plan *plan
 )
 {
@@ -463,7 +463,7 @@ enum bootstrap_error bootstrap_runtime_prepare_complete(
     }
     if (
         runtime->entry_count == 0
-        || runtime->entry_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || runtime->entry_count > BOOTSTRAP_SERVICE_CAPACITY
     ) {
         return BOOTSTRAP_ERROR_INVARIANT;
     }
@@ -502,7 +502,7 @@ enum bootstrap_error bootstrap_runtime_prepare_complete(
 }
 
 enum bootstrap_error bootstrap_runtime_accept_ready(
-    struct micros_bootstrap_runtime *runtime,
+    struct bootstrap_runtime *runtime,
     uint32_t service_id,
     uint64_t now
 )
@@ -519,7 +519,7 @@ enum bootstrap_error bootstrap_runtime_accept_ready(
 }
 
 enum bootstrap_error bootstrap_runtime_complete(
-    struct micros_bootstrap_runtime *runtime
+    struct bootstrap_runtime *runtime
 )
 {
     struct bootstrap_transition_plan plan;
@@ -534,7 +534,7 @@ enum bootstrap_error bootstrap_runtime_complete(
 }
 
 enum bootstrap_ready_class bootstrap_classify_ready(
-    const struct micros_bootstrap_runtime *runtime,
+    const struct bootstrap_runtime *runtime,
     uint32_t source_service_id,
     uint32_t payload_service_id,
     bool message_shape_valid

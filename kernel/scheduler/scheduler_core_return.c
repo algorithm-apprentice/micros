@@ -2,9 +2,9 @@
 
 struct scheduler_return_cursor {
     struct scheduler_return_queue *queue;
-    struct micros_thread_handle initial_head;
-    struct micros_thread_handle initial_tail;
-    struct micros_thread_handle rotated_last;
+    struct thread_handle initial_head;
+    struct thread_handle initial_tail;
+    struct thread_handle rotated_last;
     bool tail_reached;
     bool wrapped;
 };
@@ -25,7 +25,7 @@ static struct scheduler_return_cursor *return_queue_at_priority(
 }
 
 static enum kernel_object_error prepare_return_queue(
-    const struct micros_hart *hart,
+    const struct hart *hart,
     uint8_t priority,
     struct scheduler_return_plan *candidate,
     struct scheduler_return_cursor cursors[2],
@@ -61,7 +61,7 @@ static enum kernel_object_error prepare_return_queue(
 }
 
 static enum kernel_object_error pick_return_queue(
-    const struct micros_hart *hart,
+    const struct hart *hart,
     struct scheduler_return_plan *candidate,
     struct scheduler_return_cursor cursors[2],
     struct scheduler_return_cursor **result
@@ -70,7 +70,7 @@ static enum kernel_object_error pick_return_queue(
     for (size_t priority = 0U; priority < SCHEDULER_PRIORITY_COUNT; ++priority) {
         struct scheduler_return_cursor *cursor =
             return_queue_at_priority(candidate, cursors, (uint8_t)priority);
-        struct micros_thread_handle head =
+        struct thread_handle head =
             cursor != NULL ? cursor->queue->after_head : hart->ready_head[priority];
 
         if (head.generation != 0U) {
@@ -82,13 +82,13 @@ static enum kernel_object_error pick_return_queue(
 }
 
 static enum kernel_object_error repair_preempted_candidate(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
+    const struct kernel_objects *objects,
+    const struct hart *hart,
     struct scheduler_return_plan *candidate,
     struct scheduler_return_cursor cursors[2]
 )
 {
-    const struct micros_thread *current;
+    const struct thread *current;
     struct scheduler_return_cursor *cursor;
     struct scheduler_return_queue *queue;
     enum kernel_object_error error;
@@ -123,15 +123,15 @@ static enum kernel_object_error repair_preempted_candidate(
 }
 
 static enum kernel_object_error rotate_return_head(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct scheduler_return_plan *candidate,
     struct scheduler_return_cursor *cursor,
-    struct micros_thread_handle selected,
-    const struct micros_thread *thread
+    struct thread_handle selected,
+    const struct thread *thread
 )
 {
     struct scheduler_return_queue *queue = cursor->queue;
-    struct micros_thread_handle next;
+    struct thread_handle next;
     bool inserted = candidate->publish_current
         && scheduler_core_thread_handles_equal(selected, candidate->outgoing);
 
@@ -150,7 +150,7 @@ static enum kernel_object_error rotate_return_head(
             }
             cursor->tail_reached = true;
             if (candidate->publish_current) {
-                const struct micros_thread *outgoing = &objects->threads[candidate->outgoing.slot];
+                const struct thread *outgoing = &objects->threads[candidate->outgoing.slot];
 
                 if (outgoing->scheduler_priority == queue->priority
                     && outgoing->remaining_counter_ticks == 0U) {
@@ -179,8 +179,8 @@ static enum kernel_object_error rotate_return_head(
 }
 
 static enum kernel_object_error select_and_renew_candidate(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
+    const struct kernel_objects *objects,
+    const struct hart *hart,
     struct scheduler_return_plan *candidate,
     struct scheduler_return_cursor cursors[2]
 )
@@ -208,8 +208,8 @@ static enum kernel_object_error select_and_renew_candidate(
     }
     while (cursor != NULL) {
         struct scheduler_return_queue *queue = cursor->queue;
-        struct micros_thread_handle selected = queue->after_head;
-        const struct micros_thread *thread;
+        struct thread_handle selected = queue->after_head;
+        const struct thread *thread;
         bool current = scheduler_core_thread_handles_equal(selected, candidate->outgoing);
 
         if (selected.slot >= THREAD_CAPACITY) {
@@ -261,8 +261,8 @@ static enum kernel_object_error select_and_renew_candidate(
 
 static enum kernel_object_error set_return_patch(
     struct scheduler_return_queue *queue,
-    struct micros_thread_handle thread,
-    struct micros_thread_handle next
+    struct thread_handle thread,
+    struct thread_handle next
 )
 {
     for (size_t index = 0U; index < queue->patch_count; ++index) {
@@ -281,7 +281,7 @@ static enum kernel_object_error set_return_patch(
 }
 
 static enum kernel_object_error finish_return_queue(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct scheduler_return_plan *candidate,
     struct scheduler_return_cursor *cursor
 )
@@ -290,7 +290,7 @@ static enum kernel_object_error finish_return_queue(
     enum kernel_object_error error;
 
     if (candidate->publish_current) {
-        const struct micros_thread *current = &objects->threads[candidate->outgoing.slot];
+        const struct thread *current = &objects->threads[candidate->outgoing.slot];
 
         if (current->scheduler_priority == queue->priority) {
             if (current->remaining_counter_ticks == 0U
@@ -325,12 +325,12 @@ static enum kernel_object_error finish_return_queue(
 }
 
 enum kernel_object_error hart_plan_user_return(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
+    const struct kernel_objects *objects,
+    struct hart_handle hart_handle,
     struct scheduler_return_plan *plan
 )
 {
-    const struct micros_hart *hart;
+    const struct hart *hart;
     struct scheduler_return_plan candidate;
     struct scheduler_return_cursor cursors[2];
     enum kernel_object_error error;
@@ -434,7 +434,7 @@ static bool plans_equal(
 }
 
 enum kernel_object_error hart_commit_user_return(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct scheduler_return_plan *plan
 )
 {
@@ -455,7 +455,7 @@ enum kernel_object_error hart_commit_user_return(
     return KERNEL_OBJECT_OK;
 }
 
-static void renew_return_thread(struct micros_thread *thread)
+static void renew_return_thread(struct thread *thread)
 {
     thread->runtime_flags |= THREAD_RTS_NO_QUANTUM;
     thread->remaining_counter_ticks = thread->quantum_counter_ticks;
@@ -463,11 +463,11 @@ static void renew_return_thread(struct micros_thread *thread)
 }
 
 void scheduler_apply_return_plan(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct scheduler_return_plan *plan
 )
 {
-    struct micros_hart *hart = &objects->harts[plan->hart.slot];
+    struct hart *hart = &objects->harts[plan->hart.slot];
 
     if (plan->repair_preempted) {
         objects->threads[plan->outgoing.slot].runtime_flags &= ~THREAD_RTS_PREEMPTED;
@@ -477,10 +477,10 @@ void scheduler_apply_return_plan(
     }
     for (size_t index = 0U; index < plan->queue_count; ++index) {
         const struct scheduler_return_queue *queue = &plan->queues[index];
-        struct micros_thread_handle cursor = queue->renew_first;
+        struct thread_handle cursor = queue->renew_first;
 
         for (size_t renewed = 0U; renewed < queue->renew_count; ++renewed) {
-            struct micros_thread *thread = &objects->threads[cursor.slot];
+            struct thread *thread = &objects->threads[cursor.slot];
 
             cursor = thread->ready_next;
             renew_return_thread(thread);
@@ -506,7 +506,7 @@ void scheduler_apply_return_plan(
         hart->trap.primary_stack_bottom = hart->idle_primary_stack_bottom;
         hart->trap.primary_stack_top = hart->idle_primary_stack_top;
     } else {
-        const struct micros_thread *selected = &objects->threads[plan->selected.slot];
+        const struct thread *selected = &objects->threads[plan->selected.slot];
 
         hart->trap.primary_stack_bottom = selected->kernel_stack_bottom;
         hart->trap.primary_stack_top = selected->kernel_stack_top;

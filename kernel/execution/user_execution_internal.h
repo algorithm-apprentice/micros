@@ -10,15 +10,15 @@ user_execution_map_object_error(
 
 enum user_execution_error
 user_execution_resolve_thread_and_process(
-    struct micros_thread_handle thread_handle,
-    struct micros_kernel_objects **objects,
-    const struct micros_thread **thread,
-    const struct micros_process **process
+    struct thread_handle thread_handle,
+    struct kernel_objects **objects,
+    const struct thread **thread,
+    const struct process **process
 );
 
 enum user_execution_error
 user_execution_prepare_post_handoff_context(
-    struct micros_process_handle process,
+    struct process_handle process,
     const struct micros_user_context *initial_context,
     const struct vm_kernel_mapping_record *mapping,
     struct micros_user_context *prepared
@@ -26,7 +26,7 @@ user_execution_prepare_post_handoff_context(
 
 enum user_execution_error
 user_execution_prepare_post_handoff_fork_context(
-    struct micros_process_handle process,
+    struct process_handle process,
     const struct micros_user_context *parent_context,
     const struct vm_kernel_mapping_record *mapping,
     struct micros_user_context *prepared
@@ -34,21 +34,21 @@ user_execution_prepare_post_handoff_fork_context(
 
 enum user_execution_error
 user_execution_prepare_bootstrap_context(
-    struct micros_process_handle process,
+    struct process_handle process,
     const struct micros_user_context *initial_context,
     struct micros_user_context *prepared
 );
 
 enum user_execution_error
 user_execution_validate_trap_capture(
-    struct micros_hart *hart,
-    const struct micros_trap_frame *frame,
-    struct micros_kernel_objects **objects,
-    struct micros_thread_handle *thread
+    struct hart *hart,
+    const struct trap_frame *frame,
+    struct kernel_objects **objects,
+    struct thread_handle *thread
 );
 
 bool user_execution_prepare_thread_stack(
-    struct micros_thread_handle thread,
+    struct thread_handle thread,
     uintptr_t *stack_bottom_out,
     uintptr_t *stack_top_out
 );

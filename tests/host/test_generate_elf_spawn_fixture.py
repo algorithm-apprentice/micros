@@ -54,7 +54,7 @@ class ElfSpawnFixtureTest(unittest.TestCase):
         images = self.images()
         output = generate_elf_spawn_fixture.render_fixture(images)
         self.assertIn("elf_spawn_test_images", output)
-        self.assertEqual(6, output.count(".version = MICROS_BOOTSTRAP_IMAGE_VERSION"))
+        self.assertEqual(6, output.count(".version = BOOTSTRAP_IMAGE_VERSION"))
         self.assertEqual(6, output.count(".stack_page_count = 1,"))
         self.assertIn(".entry_count = ELF_SPAWN_SERVICE_COUNT", output)
         self.assertNotIn(".image_id = 107", output)

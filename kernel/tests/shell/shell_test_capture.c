@@ -10,7 +10,7 @@
 #include "micros/kernel_object_runtime.h"
 
 static bool init_shell_frame_address(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t frame,
     uint64_t *address
 )
@@ -38,7 +38,7 @@ static bool init_shell_capture_page_tables(
     struct elf_spawn_kernel_resources *snapshot
 )
 {
-    const struct micros_frame_ownership *ledger =
+    const struct frame_ownership *ledger =
         &snapshot->ownership;
     uint64_t frame;
 
@@ -67,7 +67,7 @@ static bool init_shell_capture_page_tables(
             table->physical_address = address;
             elf_spawn_resource_copy(
                 table->entries,
-                micros_phys_to_virt_const(address),
+                phys_to_virt_const(address),
                 FRAME_SIZE
             );
         }
@@ -79,15 +79,15 @@ bool init_shell_test_capture_kernel(
     struct elf_spawn_kernel_resources *snapshot
 )
 {
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
-    const struct micros_endpoint_registry *endpoints =
+    const struct endpoint_registry *endpoints =
         ipc_runtime_registry();
-    const struct micros_grant_registry *grants =
+    const struct grant_registry *grants =
         grant_runtime_registry();
-    const struct micros_frame_allocator *allocator =
+    const struct frame_allocator *allocator =
         bootstrap_frame_allocator();
-    const struct micros_frame_ownership *ownership =
+    const struct frame_ownership *ownership =
         frame_ownership_runtime_ledger();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();

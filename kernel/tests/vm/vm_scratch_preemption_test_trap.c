@@ -17,8 +17,8 @@ struct scratch_trap_authority {
     const struct bootstrap_control_state *bootstrap;
     const struct vm_handoff_state *handoff;
     const struct pm_control_state *control;
-    const struct micros_endpoint_registry *registry;
-    struct micros_kernel_objects *objects;
+    const struct endpoint_registry *registry;
+    struct kernel_objects *objects;
     const struct bootstrap_binding *vm;
     const struct bootstrap_binding *peer;
 };
@@ -26,8 +26,8 @@ struct scratch_trap_authority {
 static bool peer_hold_trap_matches(
     const struct vm_scratch_preemption_test_context *context,
     const struct scratch_trap_authority *authority,
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    const struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     return (
@@ -57,8 +57,8 @@ static bool peer_hold_trap_matches(
 static bool vm_hook_trap_matches(
     const struct vm_scratch_preemption_test_context *context,
     const struct scratch_trap_authority *authority,
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    const struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     return (
@@ -79,7 +79,7 @@ static bool vm_hook_trap_matches(
         && authority->objects->threads[authority->peer->thread.slot].runtime_flags
             == THREAD_RTS_INACTIVE
         && authority->objects->threads[authority->peer->thread.slot].scheduler_assigned
-        && *(const volatile uint64_t *)micros_phys_to_virt_const(
+        && *(const volatile uint64_t *)phys_to_virt_const(
             authority->handoff->load.scratch.physical_address
         ) == VM_SCRATCH_PREEMPTION_SENTINEL
     );
@@ -88,8 +88,8 @@ static bool vm_hook_trap_matches(
 static bool peer_run_trap_matches(
     const struct vm_scratch_preemption_test_context *context,
     const struct scratch_trap_authority *authority,
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    const struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     return (
@@ -109,7 +109,7 @@ static bool peer_run_trap_matches(
         )
         && user_address_space_validate(authority->vm->process)
             == USER_ADDRESS_SPACE_OK
-        && *(const volatile uint64_t *)micros_phys_to_virt_const(context->scratch_physical_address)
+        && *(const volatile uint64_t *)phys_to_virt_const(context->scratch_physical_address)
             == VM_SCRATCH_PREEMPTION_SENTINEL
     );
 }
@@ -117,7 +117,7 @@ static bool peer_run_trap_matches(
 static enum vm_scratch_preemption_test_trap_result hold_peer(
     struct vm_scratch_preemption_test_context *context,
     const struct scratch_trap_authority *authority,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     frame->sepc = vm_scratch_preemption_peer_hold_resume_address;
@@ -134,7 +134,7 @@ static enum vm_scratch_preemption_test_trap_result hold_peer(
 static enum vm_scratch_preemption_test_trap_result arm_vm_preemption(
     struct vm_scratch_preemption_test_context *context,
     const struct scratch_trap_authority *authority,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     context->scratch_physical_address = authority->handoff->load.scratch.physical_address;
@@ -156,8 +156,8 @@ static enum vm_scratch_preemption_test_trap_result arm_vm_preemption(
 
 enum vm_scratch_preemption_test_trap_result
 vm_scratch_preemption_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct vm_scratch_preemption_test_context *context = vm_scratch_test_context_get();

@@ -233,7 +233,7 @@ void futex_table_init(struct futex_table *table)
 }
 
 struct futex_key futex_key_private(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_va
 )
 {
@@ -273,7 +273,7 @@ bool futex_keys_equal(
 
 bool futex_wait_register(
     struct futex_table *table,
-    struct micros_thread_handle thread,
+    struct thread_handle thread,
     struct futex_key key,
     uint64_t deadline_ticks
 )
@@ -305,7 +305,7 @@ bool futex_wait_register(
 
 bool futex_cancel_thread(
     struct futex_table *table,
-    struct micros_thread_handle thread
+    struct thread_handle thread
 )
 {
     struct futex_waiter *slot;
@@ -330,7 +330,7 @@ bool futex_cancel_thread(
 
 bool futex_thread_is_waiting(
     const struct futex_table *table,
-    struct micros_thread_handle thread
+    struct thread_handle thread
 )
 {
     const struct futex_waiter *slot;
@@ -368,7 +368,7 @@ size_t futex_wake(
     struct futex_table *table,
     struct futex_key key,
     uint32_t max_wake,
-    struct micros_thread_handle *woken_out,
+    struct thread_handle *woken_out,
     size_t woken_capacity
 )
 {
@@ -411,7 +411,7 @@ size_t futex_wake(
 size_t futex_expire_timeouts(
     struct futex_table *table,
     uint64_t now_ticks,
-    struct micros_thread_handle *expired_out,
+    struct thread_handle *expired_out,
     size_t expired_capacity
 )
 {
@@ -440,14 +440,14 @@ size_t futex_expire_timeouts(
 }
 
 bool process_collect_live_threads(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
-    struct micros_thread_handle *threads_out,
+    const struct kernel_objects *objects,
+    struct process_handle process,
+    struct thread_handle *threads_out,
     size_t capacity,
     size_t *count_out
 )
 {
-    const struct micros_process *proc;
+    const struct process *proc;
     size_t count = 0U;
 
     if (count_out != NULL) {
@@ -465,7 +465,7 @@ bool process_collect_live_threads(
         return true;
     }
     if (proc->live_thread_count == 1U) {
-        const struct micros_thread *sole;
+        const struct thread *sole;
 
         if (
             capacity < 1U
@@ -481,7 +481,7 @@ bool process_collect_live_threads(
         return true;
     }
     for (size_t i = 0; i < THREAD_CAPACITY; ++i) {
-        const struct micros_thread *thread = &objects->threads[i];
+        const struct thread *thread = &objects->threads[i];
 
         if (
             thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
@@ -493,7 +493,7 @@ bool process_collect_live_threads(
         if (count >= capacity) {
             return false;
         }
-        threads_out[count++] = (struct micros_thread_handle){
+        threads_out[count++] = (struct thread_handle){
             .slot = (uint16_t)i,
             .generation = thread->generation,
         };
@@ -506,15 +506,15 @@ bool process_collect_live_threads(
 }
 
 bool process_find_first_live_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
-    struct micros_thread_handle *thread_out
+    const struct kernel_objects *objects,
+    struct process_handle process,
+    struct thread_handle *thread_out
 )
 {
-    const struct micros_process *proc;
+    const struct process *proc;
 
     if (thread_out != NULL) {
-        *thread_out = (struct micros_thread_handle){0, 0};
+        *thread_out = (struct thread_handle){0, 0};
     }
     if (
         objects == NULL
@@ -525,7 +525,7 @@ bool process_find_first_live_thread(
         return false;
     }
     if (proc->live_thread_count == 1U) {
-        const struct micros_thread *sole;
+        const struct thread *sole;
 
         if (
             thread_resolve(objects, proc->sole_thread, &sole)
@@ -539,14 +539,14 @@ bool process_find_first_live_thread(
         return true;
     }
     for (size_t i = 0; i < THREAD_CAPACITY; ++i) {
-        const struct micros_thread *thread = &objects->threads[i];
+        const struct thread *thread = &objects->threads[i];
 
         if (
             thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
             && thread->owner.slot == process.slot
             && thread->owner.generation == process.generation
         ) {
-            *thread_out = (struct micros_thread_handle){
+            *thread_out = (struct thread_handle){
                 .slot = (uint16_t)i,
                 .generation = thread->generation,
             };
@@ -557,17 +557,17 @@ bool process_find_first_live_thread(
 }
 
 bool process_find_ipc_reply_thread_by_type(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    const struct kernel_objects *objects,
+    struct process_handle process,
     uint32_t callee_endpoint,
     uint32_t expected_call_type,
-    struct micros_thread_handle *thread_out
+    struct thread_handle *thread_out
 )
 {
-    const struct micros_process *proc;
+    const struct process *proc;
 
     if (thread_out != NULL) {
-        *thread_out = (struct micros_thread_handle){0, 0};
+        *thread_out = (struct thread_handle){0, 0};
     }
     if (
         objects == NULL
@@ -578,7 +578,7 @@ bool process_find_ipc_reply_thread_by_type(
         return false;
     }
     if (proc->live_thread_count == 1U) {
-        const struct micros_thread *sole;
+        const struct thread *sole;
 
         if (
             thread_resolve(objects, proc->sole_thread, &sole)
@@ -602,7 +602,7 @@ bool process_find_ipc_reply_thread_by_type(
         return false;
     }
     for (size_t i = 0; i < THREAD_CAPACITY; ++i) {
-        const struct micros_thread *thread = &objects->threads[i];
+        const struct thread *thread = &objects->threads[i];
 
         if (
             thread->slot_state == KERNEL_OBJECT_SLOT_LIVE
@@ -614,7 +614,7 @@ bool process_find_ipc_reply_thread_by_type(
             && thread->ipc_reply_phase == IPC_REPLY_PHASE_RETURNED
             && (expected_call_type == 0U || thread->ipc_call_type == expected_call_type)
         ) {
-            *thread_out = (struct micros_thread_handle){
+            *thread_out = (struct thread_handle){
                 .slot = (uint16_t)i,
                 .generation = thread->generation,
             };
@@ -625,10 +625,10 @@ bool process_find_ipc_reply_thread_by_type(
 }
 
 bool process_find_ipc_reply_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+    const struct kernel_objects *objects,
+    struct process_handle process,
     uint32_t callee_endpoint,
-    struct micros_thread_handle *thread_out
+    struct thread_handle *thread_out
 )
 {
     return process_find_ipc_reply_thread_by_type(

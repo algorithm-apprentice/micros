@@ -16,19 +16,19 @@
 #include "micros/ipc_core.h"
 #include "micros/panic.h"
 
-static const struct micros_process_handle tty_process = {
+static const struct process_handle tty_process = {
     .slot = TTY_PROCESS_SLOT,
     .generation = 7,
 };
-static const struct micros_thread_handle tty_thread = {
+static const struct thread_handle tty_thread = {
     .slot = 5,
     .generation = 9,
 };
 static const endpoint_t tty_endpoint = UINT32_C(0x00007003);
 
 static struct bootstrap_control_state bootstrap;
-static struct micros_endpoint_registry registry;
-static struct micros_kernel_objects objects;
+static struct endpoint_registry registry;
+static struct kernel_objects objects;
 static struct tty_handoff_runtime_state tty_state;
 static uint32_t claim_source;
 static unsigned int claim_count;
@@ -58,7 +58,7 @@ static void reset_fixture(uint32_t source)
         .service_id = TTY_SERVICE_ID,
         .endpoint = tty_endpoint,
         .image_id = 104,
-        .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
+        .profile_id = PRIVILEGE_PROFILE_TTY,
         .process = tty_process,
         .thread = tty_thread,
         .root_physical_address = UINT64_C(0x80200000),
@@ -93,10 +93,10 @@ static bool dispatch(
     enum tty_interrupt_result expected
 )
 {
-    struct micros_hart hart = {
+    struct hart hart = {
         .hardware_id = 0,
     };
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
 
     return (
         tty_interrupt_dispatch(&hart, &frame) == expected
@@ -125,7 +125,7 @@ static bool test_spurious_claim_is_observation(void)
 
 static bool test_source_ten_is_retained_and_notified(void)
 {
-    reset_fixture(MICROS_TTY_UART_IRQ_SOURCE);
+    reset_fixture(TTY_UART_IRQ_SOURCE);
     EXPECT_TRUE(
         dispatch(TTY_INTERRUPT_HANDLED)
         && claim_count == 1
@@ -137,7 +137,7 @@ static bool test_source_ten_is_retained_and_notified(void)
         && tty_state.handoff.route_phase
             == TTY_ROUTE_IN_SERVICE
         && tty_state.handoff.claimed_source
-            == MICROS_TTY_UART_IRQ_SOURCE
+            == TTY_UART_IRQ_SOURCE
         && operation_stage == 5
     );
     return true;
@@ -145,10 +145,10 @@ static bool test_source_ten_is_retained_and_notified(void)
 
 static bool test_wrong_source_is_fatal_without_completion(void)
 {
-    struct micros_hart hart = {
+    struct hart hart = {
         .hardware_id = 0,
     };
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
 
     reset_fixture(9);
     panic_armed = true;
@@ -168,12 +168,12 @@ static bool test_wrong_source_is_fatal_without_completion(void)
 
 static bool test_notification_failure_retains_claim(void)
 {
-    struct micros_hart hart = {
+    struct hart hart = {
         .hardware_id = 0,
     };
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
 
-    reset_fixture(MICROS_TTY_UART_IRQ_SOURCE);
+    reset_fixture(TTY_UART_IRQ_SOURCE);
     notification_should_fail = true;
     panic_armed = true;
     if (setjmp(panic_target) == 0) {
@@ -189,7 +189,7 @@ static bool test_notification_failure_retains_claim(void)
         && tty_state.handoff.route_phase
             == TTY_ROUTE_IN_SERVICE
         && tty_state.handoff.claimed_source
-            == MICROS_TTY_UART_IRQ_SOURCE
+            == TTY_UART_IRQ_SOURCE
     );
 }
 
@@ -231,13 +231,13 @@ _Noreturn void bootstrap_runtime_fail(
     abort();
 }
 
-struct micros_kernel_objects *
+struct kernel_objects *
 kernel_object_runtime_authoritative_registry(void)
 {
     return &objects;
 }
 
-struct micros_endpoint_registry *
+struct endpoint_registry *
 ipc_runtime_authoritative_registry(void)
 {
     return &registry;
@@ -251,8 +251,8 @@ tty_handoff_runtime_authoritative_state(void)
 
 enum tty_handoff_error tty_handoff_runtime_validate(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *kernel_objects
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *kernel_objects
 )
 {
     (void)state;
@@ -270,7 +270,7 @@ tty_handoff_runtime_prepare_claim(
     if (
         candidate == NULL
         || operation_stage != 1
-        || source != MICROS_TTY_UART_IRQ_SOURCE
+        || source != TTY_UART_IRQ_SOURCE
     ) {
         order_violation = true;
         return TTY_HANDOFF_ERROR_INVARIANT;
@@ -298,9 +298,9 @@ void tty_handoff_runtime_commit_claim_prevalidated(
     operation_stage = 3;
 }
 
-enum micros_ipc_error ipc_prepare_kernel_notification(
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *kernel_objects,
+enum ipc_error ipc_prepare_kernel_notification(
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *kernel_objects,
     endpoint_t destination,
     uint64_t event_mask,
     struct ipc_kernel_notification_plan *plan
@@ -331,8 +331,8 @@ enum micros_ipc_error ipc_prepare_kernel_notification(
 }
 
 void ipc_commit_kernel_notification_prevalidated(
-    struct micros_endpoint_registry *endpoint_registry,
-    struct micros_kernel_objects *kernel_objects,
+    struct endpoint_registry *endpoint_registry,
+    struct kernel_objects *kernel_objects,
     struct ipc_kernel_notification_plan *plan
 )
 {
@@ -385,7 +385,7 @@ void tty_owner_fault_record(void)
 
 enum user_address_space_error
 user_address_space_inspect_bootstrap_tty_uart(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address,
     bool mapped
 )
@@ -427,12 +427,12 @@ void smp_rq_unlock_mask(uint64_t slot_mask)
     (void)slot_mask;
 }
 
-_Noreturn void micros_trap_panic_entry(
+_Noreturn void trap_panic_entry(
     uintptr_t hart_id,
     const char *reason,
     const char *file,
     uint32_t line,
-    const struct micros_trap_frame *trap_frame
+    const struct trap_frame *trap_frame
 )
 {
     (void)hart_id;

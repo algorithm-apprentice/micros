@@ -73,7 +73,7 @@ static void initialize_reference_model(
 static bool run_model_allocation(
     struct frame_allocator_test_context *context,
     struct frame_allocator_model *model,
-    const struct micros_physical_range *memory_range,
+    const struct physical_range *memory_range,
     uint32_t seed,
     size_t step
 )
@@ -130,7 +130,7 @@ static bool run_model_allocation(
 static bool run_model_release(
     struct frame_allocator_test_context *context,
     struct frame_allocator_model *model,
-    const struct micros_physical_range *memory_range,
+    const struct physical_range *memory_range,
     uint32_t *random_state,
     uint32_t seed,
     size_t step
@@ -216,11 +216,11 @@ bool frame_allocator_test_matches_seeded_reference_model(
 )
 {
     const uint32_t seed = UINT32_C(0x17a110c);
-    const struct micros_physical_range memory_range = {
+    const struct physical_range memory_range = {
         UINT64_C(0x100000),
         MODEL_FRAME_COUNT * FRAME_SIZE,
     };
-    const struct micros_physical_range reserved_ranges[] = {
+    const struct physical_range reserved_ranges[] = {
         {UINT64_C(0x104000), UINT64_C(0x2000)},
         {UINT64_C(0x110000), UINT64_C(0x1000)},
     };

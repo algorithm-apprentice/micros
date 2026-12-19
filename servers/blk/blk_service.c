@@ -88,9 +88,9 @@ static bool blk_svc_validate_config(bool *reincarnated_out)
     if (
         blk_service_data != BLK_SERVICE_DATA_MAGIC
         || micros_bootstrap_service_config.version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.manifest_version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
             != MICROS_BLK_CONFIGURED_SERVICE_ID
         || micros_bootstrap_service_config.launcher_endpoint == 0
@@ -98,7 +98,7 @@ static bool blk_svc_validate_config(bool *reincarnated_out)
         || micros_bootstrap_service_config.service_count
             < MICROS_BLK_CONFIGURED_SERVICE_ID
         || micros_bootstrap_service_config.service_count
-            > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+            > BOOTSTRAP_SERVICE_CAPACITY
         || (flags & ~BOOTSTRAP_CONFIG_FLAG_REINCARNATED) != 0U
     ) {
         return false;
@@ -123,9 +123,9 @@ static bool blk_svc_send_ready(void)
 
     blk_svc_clear(&message, sizeof(message));
     message.type = BOOTSTRAP_MESSAGE_READY;
-    blk_svc_write_u32_le(&message.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    blk_svc_write_u32_le(&message.payload[0], BOOTSTRAP_MANIFEST_VERSION);
     blk_svc_write_u32_le(&message.payload[4], MICROS_BLK_CONFIGURED_SERVICE_ID);
-    blk_svc_write_u32_le(&message.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    blk_svc_write_u32_le(&message.payload[8], BOOTSTRAP_MANIFEST_VERSION);
     blk_svc_write_u32_le(
         &message.payload[16],
         micros_bootstrap_service_config.self_endpoint
@@ -138,11 +138,11 @@ static bool blk_svc_send_ready(void)
         && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && blk_svc_read_u32_le(&message.payload[0])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && blk_svc_read_u32_le(&message.payload[4])
             == MICROS_BLK_CONFIGURED_SERVICE_ID
         && blk_svc_read_u32_le(&message.payload[8])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && blk_svc_read_u32_le(&message.payload[12]) == 0
         && blk_svc_read_u32_le(&message.payload[16])
             == micros_bootstrap_service_config.self_endpoint

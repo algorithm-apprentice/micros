@@ -12,7 +12,7 @@ bool test_authorized_send_blocks_with_snapshot(struct ipc_operation_test_context
     const struct ipc_message original = message;
     struct ipc_message expected;
     const struct endpoint_record *destination;
-    const struct micros_thread *sender;
+    const struct thread *sender;
 
     EXPECT_TRUE(ipc_operation_test_setup_operation_fixture(fixture));
     expected = ipc_operation_test_canonical_message(
@@ -45,7 +45,7 @@ bool test_authorized_send_blocks_with_snapshot(struct ipc_operation_test_context
         )
         && ipc_operation_test_thread_handles_equal(
             sender->ipc_next,
-            (struct micros_thread_handle){0, 0}
+            (struct thread_handle){0, 0}
         )
         && memcmp(
             &sender->ipc_outbound_message,
@@ -79,9 +79,9 @@ bool test_authorized_send_matches_first_receiver(struct ipc_operation_test_conte
         );
     struct ipc_message expected;
     const struct endpoint_record *destination;
-    const struct micros_thread *unmatched;
-    const struct micros_thread *matched;
-    const struct micros_thread *sender;
+    const struct thread *unmatched;
+    const struct thread *matched;
+    const struct thread *sender;
 
     EXPECT_TRUE(ipc_operation_test_setup_operation_fixture(fixture));
     EXPECT_TRUE(ipc_operation_test_prepare_destination_extra_thread(fixture));

@@ -5,16 +5,16 @@
 #include "micros/scheduler_core.h"
 
 struct kernel_object_model_test_work {
-    struct micros_kernel_objects *objects;
-    struct micros_hart *hart;
-    struct micros_hart_handle hart_handle;
-    struct micros_process_handle first_process;
-    struct micros_process_handle replacement_process;
-    struct micros_thread_handle thread;
-    struct micros_thread_handle unchanged_thread;
-    struct micros_thread_handle current;
+    struct kernel_objects *objects;
+    struct hart *hart;
+    struct hart_handle hart_handle;
+    struct process_handle first_process;
+    struct process_handle replacement_process;
+    struct thread_handle thread;
+    struct thread_handle unchanged_thread;
+    struct thread_handle current;
     struct scheduler_return_plan plan;
-    const struct micros_process *resolved_process;
+    const struct process *resolved_process;
     enum kernel_object_error error;
 };
 

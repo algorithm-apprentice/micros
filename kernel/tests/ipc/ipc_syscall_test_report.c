@@ -3,7 +3,7 @@
 #include "tests/qemu/selected_ipc_work.h"
 static bool hold_syscall_fixture_threads(
     struct ipc_syscall_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     uint64_t *failure_stage
 )
 {
@@ -30,14 +30,14 @@ static bool hold_syscall_fixture_threads(
 
 static bool close_syscall_fixture_endpoints(
     struct ipc_syscall_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     uint64_t *failure_stage
 )
 {
     size_t index;
 
     for (index = 0; index < IPC_SYSCALL_PROCESS_COUNT; ++index) {
-        enum micros_ipc_error close_error =
+        enum ipc_error close_error =
             ipc_endpoint_close(
                 fixture->registry,
                 objects,
@@ -45,7 +45,7 @@ static bool close_syscall_fixture_endpoints(
             );
 
         if (close_error != IPC_OK) {
-            const struct micros_thread *thread =
+            const struct thread *thread =
                 &objects->threads[fixture->threads[index].slot];
             const struct endpoint_record *endpoint =
                 &fixture->registry->endpoints[fixture->processes[index].slot];
@@ -82,7 +82,7 @@ static bool close_syscall_fixture_endpoints(
 
 static bool cleanup_syscall_fixture_processes(
     struct ipc_syscall_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     uint64_t *failure_stage
 )
 {
@@ -101,9 +101,9 @@ static bool cleanup_syscall_fixture_processes(
 _Noreturn void ipc_syscall_test_finish(void)
 {
     struct ipc_syscall_test_context *fixture = ipc_syscall_test_context_get();
-    const struct micros_frame_ownership *ledger =
+    const struct frame_ownership *ledger =
         frame_ownership_runtime_ledger();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     uint64_t failure_stage = 1;
 

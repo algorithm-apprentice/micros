@@ -1,12 +1,12 @@
 #include "kernel/objects/kernel_object_private.h"
 
 enum kernel_object_error process_resolve(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle handle,
-    const struct micros_process **process
+    const struct kernel_objects *objects,
+    struct process_handle handle,
+    const struct process **process
 )
 {
-    const struct micros_process *candidate;
+    const struct process *candidate;
     enum kernel_object_error error;
 
     if (process == NULL) {
@@ -31,8 +31,8 @@ enum kernel_object_error process_resolve(
 }
 
 enum kernel_object_error process_create(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle *handle
+    struct kernel_objects *objects,
+    struct process_handle *handle
 )
 {
     enum kernel_object_error error;
@@ -60,12 +60,12 @@ enum kernel_object_error process_create(
 }
 
 enum kernel_object_error process_create_at(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     uint16_t slot,
-    struct micros_process_handle *handle
+    struct process_handle *handle
 )
 {
-    struct micros_process *process;
+    struct process *process;
     uint32_t generation;
     enum kernel_object_error error;
 
@@ -94,7 +94,7 @@ enum kernel_object_error process_create_at(
     process->primary_endpoint = PROCESS_ENDPOINT_NONE;
     process->privilege_profile = 0U;
     process->endpoint_lifecycle_consumed = false;
-    process->sole_thread = (struct micros_thread_handle){0U, 0U};
+    process->sole_thread = (struct thread_handle){0U, 0U};
     process->exited_thread_cpu_ticks = 0U;
     process->default_cpu_affinity = 0U;
     ++objects->live_process_count;
@@ -104,11 +104,11 @@ enum kernel_object_error process_create_at(
 }
 
 enum kernel_object_error process_release(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle handle
+    struct kernel_objects *objects,
+    struct process_handle handle
 )
 {
-    struct micros_process *process;
+    struct process *process;
     enum kernel_object_error error;
     uint32_t unused_generation;
 
@@ -141,7 +141,7 @@ enum kernel_object_error process_release(
     process->primary_endpoint = PROCESS_ENDPOINT_NONE;
     process->privilege_profile = 0U;
     process->endpoint_lifecycle_consumed = false;
-    process->sole_thread = (struct micros_thread_handle){0U, 0U};
+    process->sole_thread = (struct thread_handle){0U, 0U};
     process->exited_thread_cpu_ticks = 0U;
     process->default_cpu_affinity = 0U;
     --objects->live_process_count;
@@ -149,12 +149,12 @@ enum kernel_object_error process_release(
 }
 
 enum kernel_object_error process_attach_address_space(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process_handle,
+    struct kernel_objects *objects,
+    struct process_handle process_handle,
     uintptr_t root
 )
 {
-    struct micros_process *process;
+    struct process *process;
     enum kernel_object_error error;
 
     if (root == 0U) {
@@ -176,12 +176,12 @@ enum kernel_object_error process_attach_address_space(
 }
 
 enum kernel_object_error process_detach_address_space(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process_handle,
+    struct kernel_objects *objects,
+    struct process_handle process_handle,
     uintptr_t expected_root
 )
 {
-    struct micros_process *process;
+    struct process *process;
     enum kernel_object_error error;
 
     error = kernel_object_require_initialized(objects);
@@ -204,13 +204,13 @@ enum kernel_object_error process_detach_address_space(
 }
 
 enum kernel_object_error process_replace_address_space(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process_handle,
+    struct kernel_objects *objects,
+    struct process_handle process_handle,
     uintptr_t expected_old_root,
     uintptr_t new_root
 )
 {
-    struct micros_process *process;
+    struct process *process;
     enum kernel_object_error error;
 
     if (expected_old_root == 0U || new_root == 0U || expected_old_root == new_root) {

@@ -169,7 +169,7 @@ static bool verify_cross_page_grants(
         UINT8_C(0x70)
     );
     if (
-        micros_grant_copy_from(
+        grant_copy_from(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
@@ -196,7 +196,7 @@ static bool verify_cross_page_grants(
         UINT8_C(0x90)
     );
     if (
-        micros_grant_copy_to(
+        grant_copy_to(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
@@ -231,17 +231,17 @@ static bool verify_grant_boundaries(
         32,
         UINT8_C(0x11)
     );
-    *(unsigned char *)micros_phys_to_virt(handoff_test_physical_for(fixture,
+    *(unsigned char *)phys_to_virt(handoff_test_physical_for(fixture,
         HANDOFF_GRANTEE,
         TEST_DATA_ADDRESS + UINT64_C(0x2ff)
     )) = UINT8_C(0x5a);
-    *(unsigned char *)micros_phys_to_virt(handoff_test_physical_for(fixture,
+    *(unsigned char *)phys_to_virt(handoff_test_physical_for(fixture,
         HANDOFF_GRANTEE,
         TEST_DATA_ADDRESS + UINT64_C(0x320)
     )) = UINT8_C(0xa5);
 
     if (
-        micros_grant_copy_from(
+        grant_copy_from(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
@@ -258,11 +258,11 @@ static bool verify_grant_boundaries(
             32,
             UINT8_C(0x11)
         )
-        || *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
+        || *(const unsigned char *)phys_to_virt_const(handoff_test_physical_for(fixture,
             HANDOFF_GRANTEE,
             TEST_DATA_ADDRESS + UINT64_C(0x2ff)
         )) != UINT8_C(0x5a)
-        || *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
+        || *(const unsigned char *)phys_to_virt_const(handoff_test_physical_for(fixture,
             HANDOFF_GRANTEE,
             TEST_DATA_ADDRESS + UINT64_C(0x320)
         )) != UINT8_C(0xa5)
@@ -275,16 +275,16 @@ static bool verify_grant_boundaries(
         32,
         UINT8_C(0x22)
     );
-    *(unsigned char *)micros_phys_to_virt(handoff_test_physical_for(fixture,
+    *(unsigned char *)phys_to_virt(handoff_test_physical_for(fixture,
         HANDOFF_GRANTOR,
         TEST_DATA_SECOND_ADDRESS + UINT64_C(0x3f)
     )) = UINT8_C(0x6b);
-    *(unsigned char *)micros_phys_to_virt(handoff_test_physical_for(fixture,
+    *(unsigned char *)phys_to_virt(handoff_test_physical_for(fixture,
         HANDOFF_GRANTOR,
         TEST_DATA_SECOND_ADDRESS + UINT64_C(0x60)
     )) = UINT8_C(0xb6);
     if (
-        micros_grant_copy_to(
+        grant_copy_to(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
@@ -301,11 +301,11 @@ static bool verify_grant_boundaries(
             32,
             UINT8_C(0x22)
         )
-        || *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
+        || *(const unsigned char *)phys_to_virt_const(handoff_test_physical_for(fixture,
             HANDOFF_GRANTOR,
             TEST_DATA_SECOND_ADDRESS + UINT64_C(0x3f)
         )) != UINT8_C(0x6b)
-        || *(const unsigned char *)micros_phys_to_virt_const(handoff_test_physical_for(fixture,
+        || *(const unsigned char *)phys_to_virt_const(handoff_test_physical_for(fixture,
             HANDOFF_GRANTOR,
             TEST_DATA_SECOND_ADDRESS + UINT64_C(0x60)
         )) != UINT8_C(0xb6)
@@ -321,7 +321,7 @@ static bool verify_zero_length_grants(
 )
 {
     if (
-        micros_grant_copy_from(
+        grant_copy_from(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
@@ -332,7 +332,7 @@ static bool verify_zero_length_grants(
             0,
             0
         ) != GRANT_OK
-        || micros_grant_copy_to(
+        || grant_copy_to(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
@@ -396,7 +396,7 @@ bool handoff_test_verify_post_handoff_failures(
             TEST_READ_ONLY_ADDRESS,
             &fixture->message
         ) != IPC_BUFFER_ERROR_MESSAGE_FAULT
-        || micros_grant_copy_from(
+        || grant_copy_from(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
@@ -407,7 +407,7 @@ bool handoff_test_verify_post_handoff_failures(
             TEST_READ_ONLY_ADDRESS,
             64
         ) != GRANT_ERROR_FAULT
-        || micros_grant_copy_from(
+        || grant_copy_from(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
@@ -546,7 +546,7 @@ static bool reject_corrupt_frame_owners(
         64,
         UINT8_C(0xd0)
     );
-    ((struct micros_frame_ownership *)(uintptr_t)fixture->ledger)
+    ((struct frame_ownership *)(uintptr_t)fixture->ledger)
         ->owners[fixture->frame_index] =
         (struct frame_owner){
             .generation = fixture->processes[HANDOFF_GRANTOR].generation,
@@ -564,7 +564,7 @@ static bool reject_corrupt_frame_owners(
         || user_address_space_validate(
             fixture->processes[HANDOFF_GRANTEE]
         ) != USER_ADDRESS_SPACE_ERROR_OWNERSHIP
-        || micros_grant_copy_from(
+        || grant_copy_from(
             fixture->grant_registry,
             fixture->endpoint_registry,
             fixture->objects,
@@ -596,7 +596,7 @@ static bool reject_corrupt_frame_owners(
     ) {
         return false;
     }
-    ((struct micros_frame_ownership *)(uintptr_t)fixture->ledger)
+    ((struct frame_ownership *)(uintptr_t)fixture->ledger)
         ->owners[fixture->frame_index] = fixture->saved_owner;
 
     return reject_transferable_leaf(fixture);

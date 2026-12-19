@@ -225,7 +225,7 @@ enum bootstrap_ready_class bootstrap_runtime_reference_classify_ready(
 
 void bootstrap_runtime_project_reference(
     const struct reference_runtime *reference,
-    struct micros_bootstrap_runtime *runtime
+    struct bootstrap_runtime *runtime
 )
 {
     size_t index;

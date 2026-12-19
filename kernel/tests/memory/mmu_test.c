@@ -12,7 +12,7 @@
 #include "micros/kernel_memory_map.h"
 #include "micros/panic.h"
 
-static enum micros_mmu_test_trap_result mapping_test_handle_trap(struct micros_trap_frame *frame);
+static enum mmu_test_trap_result mapping_test_handle_trap(struct trap_frame *frame);
 static bool mapping_test_run(void);
 
 #define SCAUSE_INTERRUPT (UINT64_C(1) << 63)
@@ -44,7 +44,7 @@ static volatile enum mmu_test_state test_state;
 static volatile uint32_t test_trap_count;
 
 static bool frame_has_common_expected_state(
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 )
 {
     return (
@@ -56,15 +56,15 @@ static bool frame_has_common_expected_state(
     );
 }
 
-enum micros_mmu_test_trap_result
+enum mmu_test_trap_result
 kernel_address_space_handle_test_trap(
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     uint64_t cause;
-    enum micros_mmu_test_trap_result mapping_result = mapping_test_handle_trap(frame);
+    enum mmu_test_trap_result mapping_result = mapping_test_handle_trap(frame);
 
-    if (mapping_result != MICROS_MMU_TEST_TRAP_INACTIVE) {
+    if (mapping_result != MMU_TEST_TRAP_INACTIVE) {
         return mapping_result;
     }
 
@@ -72,10 +72,10 @@ kernel_address_space_handle_test_trap(
         test_state != MMU_TEST_STORE_ARMED
         && test_state != MMU_TEST_EXECUTE_ARMED
     ) {
-        return MICROS_MMU_TEST_TRAP_INACTIVE;
+        return MMU_TEST_TRAP_INACTIVE;
     }
     if (!frame_has_common_expected_state(frame)) {
-        return MICROS_MMU_TEST_TRAP_MISMATCH;
+        return MMU_TEST_TRAP_MISMATCH;
     }
     cause = frame->scause & SCAUSE_CODE_MASK;
 
@@ -85,12 +85,12 @@ kernel_address_space_handle_test_trap(
             || frame->sepc != (uintptr_t)mmu_store_fault
             || frame->stval != (uintptr_t)mmu_text_probe
         ) {
-            return MICROS_MMU_TEST_TRAP_MISMATCH;
+            return MMU_TEST_TRAP_MISMATCH;
         }
         ++test_trap_count;
         test_state = MMU_TEST_STORE_HANDLED;
         frame->sepc = (uintptr_t)mmu_store_resume;
-        return MICROS_MMU_TEST_TRAP_HANDLED;
+        return MMU_TEST_TRAP_HANDLED;
     }
 
     if (
@@ -98,12 +98,12 @@ kernel_address_space_handle_test_trap(
         || frame->sepc != (uintptr_t)mmu_writable_probe
         || frame->stval != (uintptr_t)mmu_writable_probe
     ) {
-        return MICROS_MMU_TEST_TRAP_MISMATCH;
+        return MMU_TEST_TRAP_MISMATCH;
     }
     ++test_trap_count;
     test_state = MMU_TEST_EXECUTE_HANDLED;
     frame->sepc = (uintptr_t)mmu_execute_resume;
-    return MICROS_MMU_TEST_TRAP_HANDLED;
+    return MMU_TEST_TRAP_HANDLED;
 }
 
 bool kernel_address_space_run_self_test(void)
@@ -170,26 +170,26 @@ static volatile uint64_t mapping_expected_address;
 static volatile uint32_t mapping_fault_count;
 static bool mapping_seen[KERNEL_PAGE_TABLE_MAX_FRAMES];
 
-static enum micros_mmu_test_trap_result mapping_test_handle_trap(struct micros_trap_frame *frame)
+static enum mmu_test_trap_result mapping_test_handle_trap(struct trap_frame *frame)
 {
     if (mapping_phase != MAPPING_TEST_LOAD_ARMED) {
-        return MICROS_MMU_TEST_TRAP_INACTIVE;
+        return MMU_TEST_TRAP_INACTIVE;
     }
     if (test_state != MMU_TEST_IDLE || !frame_has_common_expected_state(frame)
         || frame->scause != 13
         || frame->sepc != (uintptr_t)mmu_large_load_fault
         || frame->stval != mapping_expected_address) {
-        return MICROS_MMU_TEST_TRAP_MISMATCH;
+        return MMU_TEST_TRAP_MISMATCH;
     }
     ++mapping_fault_count;
     mapping_phase = MAPPING_TEST_LOAD_HANDLED;
     frame->sepc = (uintptr_t)mmu_large_load_resume;
-    return MICROS_MMU_TEST_TRAP_HANDLED;
+    return MMU_TEST_TRAP_HANDLED;
 }
 
 static bool mapping_kernel_frame_index(uint64_t physical, uint64_t *frame_index)
 {
-    const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
+    const struct frame_ownership *ledger = frame_ownership_runtime_ledger();
     const struct kernel_address_space_report *report = kernel_address_space_report();
     size_t index;
 
@@ -230,7 +230,7 @@ static const struct kernel_page_table *mapping_kernel_table(uint64_t physical)
     if (!mapping_kernel_frame_index(physical, &index)) {
         return NULL;
     }
-    return (const struct kernel_page_table *)micros_phys_to_virt_const(physical);
+    return (const struct kernel_page_table *)phys_to_virt_const(physical);
 }
 
 static bool mapping_domain_match(
@@ -254,7 +254,7 @@ static bool mapping_leaf_domain(
     struct mapping_test_observation *observation
 )
 {
-    const struct micros_frame_allocator *allocator = bootstrap_frame_allocator();
+    const struct frame_allocator *allocator = bootstrap_frame_allocator();
     const uint64_t va_base = (uintptr_t)__kernel_start;
     const uint64_t boundaries[] = {
         (uintptr_t)__kernel_text_start, (uintptr_t)__kernel_text_end,
@@ -280,14 +280,14 @@ static bool mapping_leaf_domain(
     }
     for (index = 0; index < 3; ++index) {
         if (mapping_domain_match(boundaries[index], boundaries[index + 1],
-                                 micros_kernel_phys_base + (boundaries[index] - va_base),
+                                 kernel_phys_base + (boundaries[index] - va_base),
                                  permissions[index], address, entry.physical_address,
                                  size, entry.permissions, &observation->largest)) {
             return true;
         }
     }
     for (index = 0; index < allocator->managed_range_count; ++index) {
-        const struct micros_managed_frame_range *range = &allocator->managed_ranges[index];
+        const struct managed_frame_range *range = &allocator->managed_ranges[index];
         uint64_t end = range->base + range->frame_count * FRAME_SIZE;
 
         if (mapping_domain_match(KERNEL_PHYSMAP_BASE + range->base,
@@ -489,7 +489,7 @@ static bool mapping_range_covered(
 
 static bool mapping_complete_cover(uint64_t root)
 {
-    const struct micros_frame_allocator *allocator = bootstrap_frame_allocator();
+    const struct frame_allocator *allocator = bootstrap_frame_allocator();
     const uint64_t va_base = (uintptr_t)__kernel_start;
     const uint64_t text_start = (uintptr_t)__kernel_text_start;
     const uint64_t rodata_start = (uintptr_t)__kernel_rodata_start;
@@ -503,16 +503,16 @@ static bool mapping_complete_cover(uint64_t root)
     size_t index;
 
     if (!mapping_range_covered(root, text_start, (uintptr_t)__kernel_text_end,
-                               micros_kernel_phys_base + (text_start - va_base),
+                               kernel_phys_base + (text_start - va_base),
                                read | SV39_PERMISSION_EXECUTE)
         || !mapping_range_covered(root, rodata_start, (uintptr_t)__kernel_rodata_end,
-                                  micros_kernel_phys_base + (rodata_start - va_base), read)
+                                  kernel_phys_base + (rodata_start - va_base), read)
         || !mapping_range_covered(root, writable_start, (uintptr_t)__kernel_writable_end,
-                                  micros_kernel_phys_base + (writable_start - va_base), rw)) {
+                                  kernel_phys_base + (writable_start - va_base), rw)) {
         return false;
     }
     for (index = 0; index < allocator->managed_range_count; ++index) {
-        const struct micros_managed_frame_range *range = &allocator->managed_ranges[index];
+        const struct managed_frame_range *range = &allocator->managed_ranges[index];
         uint64_t end = range->base + range->frame_count * FRAME_SIZE;
 
         if (!mapping_range_covered(root, KERNEL_PHYSMAP_BASE + range->base,
@@ -552,8 +552,8 @@ static bool mapping_complete_cover(uint64_t root)
 
 static bool mapping_resources_equal(const struct mapping_test_resources *original)
 {
-    const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
-    const struct micros_frame_allocator *allocator = bootstrap_frame_allocator();
+    const struct frame_ownership *ledger = frame_ownership_runtime_ledger();
+    const struct frame_allocator *allocator = bootstrap_frame_allocator();
     const struct kernel_address_space_report *report = kernel_address_space_report();
     uint64_t index;
 
@@ -582,7 +582,7 @@ static void mapping_activate(uint64_t root)
 {
     if (riscv_irq_is_enabled()
         || riscv_activate_sv39(root) != (RISCV_SATP_MODE_SV39 | (root >> 12))) {
-        MICROS_PANIC(0, "mmu-large-root-activation");
+        KERNEL_PANIC(0, "mmu-large-root-activation");
     }
 }
 
@@ -607,9 +607,9 @@ static bool mapping_load_probe(uint64_t temporary_root, uint64_t kernel_root, ui
 static bool mapping_aliases(uint64_t root_address, uint64_t middle_address, uint64_t kernel_root)
 {
     struct kernel_page_table *root =
-        (struct kernel_page_table *)micros_phys_to_virt(root_address);
+        (struct kernel_page_table *)phys_to_virt(root_address);
     struct kernel_page_table *middle =
-        (struct kernel_page_table *)micros_phys_to_virt(middle_address);
+        (struct kernel_page_table *)phys_to_virt(middle_address);
     const struct kernel_page_table *original = mapping_kernel_table(kernel_root);
     uint64_t sentinel = kernel_virt_to_phys(&mapping_test_sentinel);
     uint64_t address_2m = UINT64_C(0x100000000) + sentinel % UINT64_C(0x200000);
@@ -667,7 +667,7 @@ static bool mapping_temporary_probes(const struct mapping_test_resources *origin
     }
     if (frame_ownership_runtime_allocate(owner, &middle) != FRAME_OWNERSHIP_OK) {
         if (frame_ownership_runtime_release(owner, root) != FRAME_OWNERSHIP_OK) {
-            MICROS_PANIC(0, "mmu-large-root-release");
+            KERNEL_PANIC(0, "mmu-large-root-release");
         }
         return false;
     }
@@ -675,7 +675,7 @@ static bool mapping_temporary_probes(const struct mapping_test_resources *origin
     mapping_activate(original->root);
     if (frame_ownership_runtime_release(owner, middle) != FRAME_OWNERSHIP_OK
         || frame_ownership_runtime_release(owner, root) != FRAME_OWNERSHIP_OK) {
-        MICROS_PANIC(0, "mmu-large-frame-release");
+        KERNEL_PANIC(0, "mmu-large-frame-release");
     }
     return valid && mapping_resources_equal(original);
 }
@@ -703,8 +703,8 @@ static void mapping_print_observation(const struct mapping_test_observation *obs
 
 static bool mapping_test_run(void)
 {
-    const struct micros_frame_allocator *allocator = bootstrap_frame_allocator();
-    const struct micros_frame_ownership *ledger = frame_ownership_runtime_ledger();
+    const struct frame_allocator *allocator = bootstrap_frame_allocator();
+    const struct frame_ownership *ledger = frame_ownership_runtime_ledger();
     const struct kernel_address_space_report *report = kernel_address_space_report();
     struct mapping_test_resources original;
     struct mapping_test_observation before;

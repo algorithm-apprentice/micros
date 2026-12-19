@@ -140,7 +140,7 @@ enum pm_control_error pm_control_state_validate(
         state->initialization_magic != PM_CONTROL_MAGIC
         || state->service_id != 3
         || state->process.slot != 2
-        || state->profile_id != MICROS_PRIVILEGE_PROFILE_PM
+        || state->profile_id != PRIVILEGE_PROFILE_PM
         || state->reserved != 0
         || state->reservation_origin >= PROCESS_CAPACITY
         || !pm_control_endpoint_matches_process(
@@ -280,12 +280,12 @@ enum pm_control_error pm_control_state_validate(
 
 static enum pm_control_error validate_stopped_objects(
     const struct pm_control_state *state,
-    const struct micros_process *process,
-    const struct micros_kernel_objects *objects
+    const struct process *process,
+    const struct kernel_objects *objects
 )
 {
-    const struct micros_thread *thread;
-    const struct micros_hart *hart;
+    const struct thread *thread;
+    const struct hart *hart;
 
     if (
         process->live_thread_count != 1
@@ -294,7 +294,7 @@ static enum pm_control_error validate_stopped_objects(
         || process->address_space_root == 0
         || process->primary_endpoint != state->exit.endpoint
         || process->privilege_profile
-            != MICROS_PRIVILEGE_PROFILE_APPLICATION
+            != PRIVILEGE_PROFILE_APPLICATION
         || !process->endpoint_lifecycle_consumed
         || thread_resolve(
             objects,
@@ -347,11 +347,11 @@ static enum pm_control_error validate_stopped_objects(
 
 static enum pm_control_error validate_detached_objects(
     const struct pm_control_state *state,
-    const struct micros_process *process,
-    const struct micros_kernel_objects *objects
+    const struct process *process,
+    const struct kernel_objects *objects
 )
 {
-    const struct micros_thread *released =
+    const struct thread *released =
         &objects->threads[state->exit.thread.slot];
 
     return (
@@ -370,12 +370,12 @@ static enum pm_control_error validate_detached_objects(
 
 static enum pm_control_error validate_prepared_objects(
     const struct pm_control_state *state,
-    const struct micros_process *process,
-    const struct micros_kernel_objects *objects
+    const struct process *process,
+    const struct kernel_objects *objects
 )
 {
-    const struct micros_thread *thread;
-    const struct micros_hart *hart;
+    const struct thread *thread;
+    const struct hart *hart;
 
     if (
         process->live_thread_count != 1
@@ -384,7 +384,7 @@ static enum pm_control_error validate_prepared_objects(
         || process->address_space_root == 0
         || process->primary_endpoint != state->prepared.endpoint
         || process->privilege_profile
-            != MICROS_PRIVILEGE_PROFILE_APPLICATION
+            != PRIVILEGE_PROFILE_APPLICATION
         || !process->endpoint_lifecycle_consumed
         || thread_resolve(
             objects,
@@ -423,13 +423,13 @@ static enum pm_control_error validate_prepared_objects(
 
 static enum pm_control_error validate_exec_objects(
     const struct pm_control_state *state,
-    const struct micros_process *staging,
-    const struct micros_kernel_objects *objects
+    const struct process *staging,
+    const struct kernel_objects *objects
 )
 {
-    const struct micros_process *caller;
-    const struct micros_thread *thread;
-    const struct micros_hart *hart;
+    const struct process *caller;
+    const struct thread *thread;
+    const struct hart *hart;
 
     if (state->exec.phase == PM_CONTROL_EXEC_ACTIVE) {
         if (
@@ -452,7 +452,7 @@ static enum pm_control_error validate_exec_objects(
         || caller->sole_thread.generation != state->exec.caller_thread.generation
         || caller->address_space_root == 0
         || caller->primary_endpoint != state->exec.caller_endpoint
-        || caller->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+        || caller->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
         || !caller->endpoint_lifecycle_consumed
         || thread_resolve(objects, state->exec.caller_thread, &thread)
             != KERNEL_OBJECT_OK
@@ -476,17 +476,17 @@ static enum pm_control_error validate_exec_objects(
 
 enum pm_control_error pm_control_validate_vm_objects(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
-    const struct micros_process *process;
+    const struct process *process;
 
     if (
         state == NULL
         || objects == NULL
         || !pm_control_pointer_is_aligned(
             objects,
-            _Alignof(struct micros_kernel_objects)
+            _Alignof(struct kernel_objects)
         )
     ) {
         return PM_CONTROL_ERROR_ARGUMENT;
@@ -541,11 +541,11 @@ enum pm_control_error pm_control_validate_vm_objects(
 
 enum pm_control_error pm_control_state_validate_objects(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
     if (state == NULL || objects == NULL
-        || !pm_control_pointer_is_aligned(objects, _Alignof(struct micros_kernel_objects))) {
+        || !pm_control_pointer_is_aligned(objects, _Alignof(struct kernel_objects))) {
         return PM_CONTROL_ERROR_ARGUMENT;
     }
     if (pm_control_state_validate(state) != PM_CONTROL_OK
@@ -557,15 +557,15 @@ enum pm_control_error pm_control_state_validate_objects(
 
 enum pm_control_error pm_control_validate_selected_objects(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
-    const struct micros_thread *thread;
-    const struct micros_hart *hart;
-    struct micros_thread_handle handle;
+    const struct thread *thread;
+    const struct hart *hart;
+    struct thread_handle handle;
 
     if (state == NULL || objects == NULL
-        || !pm_control_pointer_is_aligned(objects, _Alignof(struct micros_kernel_objects))) {
+        || !pm_control_pointer_is_aligned(objects, _Alignof(struct kernel_objects))) {
         return PM_CONTROL_ERROR_ARGUMENT;
     }
     if (pm_control_state_validate(state) != PM_CONTROL_OK
@@ -614,21 +614,21 @@ enum pm_control_error pm_control_validate_selected_objects(
 }
 
 bool pm_control_application_profile_is_exact(
-    const struct micros_endpoint_registry *registry
+    const struct endpoint_registry *registry
 )
 {
-    const struct micros_privilege_profile *profile;
-    const struct micros_privilege_profile *ds_profile = NULL;
-    const struct micros_privilege_profile *rs_profile = NULL;
+    const struct privilege_profile *profile;
+    const struct privilege_profile *ds_profile = NULL;
+    const struct privilege_profile *rs_profile = NULL;
     const uint32_t base_targets =
-        (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM)
-        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS);
+        (UINT32_C(1) << PRIVILEGE_PROFILE_PM)
+        | (UINT32_C(1) << PRIVILEGE_PROFILE_VFS);
     uint32_t optional_targets = 0;
 
     if (
         privilege_profile_resolve(
             registry,
-            MICROS_PRIVILEGE_PROFILE_APPLICATION,
+            PRIVILEGE_PROFILE_APPLICATION,
             &profile
         ) != ENDPOINT_OK
     ) {
@@ -637,33 +637,33 @@ bool pm_control_application_profile_is_exact(
     if (
         privilege_profile_resolve(
             registry,
-            MICROS_PRIVILEGE_PROFILE_VM,
+            PRIVILEGE_PROFILE_VM,
             &ds_profile
         ) == ENDPOINT_OK
     ) {
-        optional_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM;
+        optional_targets |= UINT32_C(1) << PRIVILEGE_PROFILE_VM;
     }
     if (
         privilege_profile_resolve(
             registry,
-            MICROS_PRIVILEGE_PROFILE_DS,
+            PRIVILEGE_PROFILE_DS,
             &ds_profile
         ) == ENDPOINT_OK
     ) {
-        optional_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS;
+        optional_targets |= UINT32_C(1) << PRIVILEGE_PROFILE_DS;
     }
     if (
         privilege_profile_resolve(
             registry,
-            MICROS_PRIVILEGE_PROFILE_RS,
+            PRIVILEGE_PROFILE_RS,
             &rs_profile
         ) == ENDPOINT_OK
     ) {
-        optional_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS;
+        optional_targets |= UINT32_C(1) << PRIVILEGE_PROFILE_RS;
     }
     return (
-        profile->id == MICROS_PRIVILEGE_PROFILE_APPLICATION
-        && profile->operations == MICROS_PRIVILEGE_OPERATION_CALL
+        profile->id == PRIVILEGE_PROFILE_APPLICATION
+        && profile->operations == PRIVILEGE_OPERATION_CALL
         && (profile->call_targets & base_targets) == base_targets
         && (profile->call_targets & ~(base_targets | optional_targets)) == 0
         && profile->send_targets == 0
@@ -674,14 +674,14 @@ bool pm_control_application_profile_is_exact(
 
 bool pm_control_vm_prepared_binding_is_valid(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm
 )
 {
     const struct vm_kernel_mapping_record *record;
     const struct endpoint_record *endpoint;
-    const struct micros_thread *thread;
+    const struct thread *thread;
 
     if (
         vm->load.phase != VM_LOAD_PHASE_FROZEN
@@ -739,8 +739,8 @@ bool pm_control_vm_prepared_binding_is_valid(
 
 enum pm_control_error pm_control_validate_prepared_shape(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint64_t reservation_token,
     uint64_t load_token,

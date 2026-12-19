@@ -7,7 +7,7 @@
 
 #include "micros/kernel_objects.h"
 
-struct micros_trap_frame;
+struct trap_frame;
 
 typedef bool (*user_mapping_visitor)(
     void *context,
@@ -16,7 +16,7 @@ typedef bool (*user_mapping_visitor)(
     uint32_t permissions
 );
 
-#define MICROS_USER_VIRTUAL_BASE UINT64_C(0x0000000000010000)
+#define USER_VIRTUAL_BASE UINT64_C(0x0000000000010000)
 #define USER_VIRTUAL_END  UINT64_C(0x0000004000000000)
 
 #define USER_IMAGE_BASE   UINT64_C(0x0000000040000000)
@@ -42,14 +42,14 @@ enum user_address_space_error {
 };
 
 enum user_address_space_error
-user_address_space_create(struct micros_process_handle process);
+user_address_space_create(struct process_handle process);
 
 enum user_address_space_error
-user_address_space_destroy(struct micros_process_handle process);
+user_address_space_destroy(struct process_handle process);
 
 enum user_address_space_error
 user_address_space_allocate_page(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     uint32_t permissions,
     uint64_t *physical_address
@@ -57,14 +57,14 @@ user_address_space_allocate_page(
 
 enum user_address_space_error
 user_address_space_release_page(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     uint64_t *physical_address
 );
 
 enum user_address_space_error
 user_address_space_lookup(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     uint64_t *physical_address,
     uint32_t *permissions
@@ -72,7 +72,7 @@ user_address_space_lookup(
 
 enum user_address_space_error
 user_address_space_translate(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_address,
     uint64_t *physical_address,
     uint32_t *permissions,
@@ -81,7 +81,7 @@ user_address_space_translate(
 
 enum user_address_space_error
 user_address_space_inventory(
-    struct micros_process_handle process,
+    struct process_handle process,
     user_mapping_visitor visitor,
     void *context,
     uint64_t *root_physical_address,
@@ -96,7 +96,7 @@ user_address_space_complete_wired_handoff(void);
 
 enum user_address_space_error
 user_address_space_activate(
-    struct micros_process_handle process
+    struct process_handle process
 );
 
 enum user_address_space_error
@@ -104,7 +104,7 @@ user_address_space_activate_kernel(void);
 
 enum user_address_space_error
 user_address_space_map_device_mmio(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_base,
     uint64_t physical_base,
     size_t page_count
@@ -112,7 +112,7 @@ user_address_space_map_device_mmio(
 
 enum user_address_space_error
 user_address_space_unmap_device_mmio(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_base,
     uint64_t physical_base,
     size_t page_count
@@ -120,7 +120,7 @@ user_address_space_unmap_device_mmio(
 
 enum user_address_space_error
 user_address_space_validate(
-    struct micros_process_handle process
+    struct process_handle process
 );
 
 #ifdef MICROS_BUILD_USER_ADDRESS_SPACE_TEST
@@ -138,10 +138,10 @@ bool user_address_space_runtime_run_self_test(void);
 
 enum user_address_space_test_trap_result
 user_address_space_handle_test_trap(
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 );
 #endif
 
-enum user_address_space_error user_address_space_prepare_activation(struct micros_process_handle process, uint64_t *root_physical_address);
+enum user_address_space_error user_address_space_prepare_activation(struct process_handle process, uint64_t *root_physical_address);
 
 #endif

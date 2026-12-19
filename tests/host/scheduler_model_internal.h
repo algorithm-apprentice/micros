@@ -63,10 +63,10 @@ struct model_state {
 };
 
 struct scheduler_model_fixture {
-    struct micros_kernel_objects objects;
-    struct micros_process_handle process;
-    struct micros_thread_handle threads[MODEL_THREAD_COUNT];
-    struct micros_hart_handle harts[MODEL_HART_COUNT];
+    struct kernel_objects objects;
+    struct process_handle process;
+    struct thread_handle threads[MODEL_THREAD_COUNT];
+    struct hart_handle harts[MODEL_HART_COUNT];
 };
 
 #define MODEL_FAIL(step, operation, value, message) \
@@ -98,11 +98,11 @@ bool scheduler_model_apply_operation(
 );
 
 bool scheduler_model_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 );
 
-bool scheduler_model_handle_is_null(struct micros_thread_handle handle);
+bool scheduler_model_handle_is_null(struct thread_handle handle);
 
 bool scheduler_model_setup_fixture(struct scheduler_model_fixture *fixture);
 

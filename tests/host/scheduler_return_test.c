@@ -5,7 +5,7 @@ bool scheduler_host_test_current_selection_and_preemption_repair(void)
     struct scheduler_host_fixture *fixture =
         scheduler_host_fixture();
     struct scheduler_return_plan plan;
-    struct micros_thread_handle current;
+    struct thread_handle current;
 
     EXPECT_TRUE(scheduler_host_setup_fixture(fixture));
     EXPECT_ERROR(
@@ -96,7 +96,7 @@ bool scheduler_host_test_current_selection_and_preemption_repair(void)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_core_validate(&fixture->objects)
+        scheduler_core_validate(&fixture->objects)
     );
     return true;
 }

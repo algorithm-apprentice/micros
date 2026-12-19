@@ -39,8 +39,8 @@ enum vm_handoff_error vm_handoff_state_prepare(
     uint32_t endpoint,
     uint32_t image_id,
     uint32_t profile_id,
-    struct micros_process_handle process,
-    struct micros_thread_handle thread,
+    struct process_handle process,
+    struct thread_handle thread,
     uint64_t root_physical_address,
     uint64_t boot_info_address,
     uint32_t boot_info_size,
@@ -68,13 +68,13 @@ enum vm_handoff_error vm_handoff_state_prepare(
         || !vm_handoff_endpoint_matches_process(endpoint, process)
         || image_id == 0U
         || profile_id == 0U
-        || profile_id >= MICROS_PRIVILEGE_PROFILE_CAPACITY
+        || profile_id >= PRIVILEGE_PROFILE_CAPACITY
         || !vm_handoff_thread_is_valid(thread)
         || root_physical_address == 0U
         || root_physical_address % FRAME_SIZE != 0U
         || boot_info_address == 0U
         || boot_info_address % VM_BOOT_INFO_ALIGNMENT != 0U
-        || boot_info_size != MICROS_VM_BOOT_INFO_SIZE
+        || boot_info_size != VM_BOOT_INFO_SIZE
         || !vm_handoff_summary_is_valid(summary)
     ) {
         return VM_HANDOFF_ERROR_IDENTITY;
@@ -128,7 +128,7 @@ void vm_handoff_commit_prevalidated(
 }
 
 enum vm_self_fault_action vm_self_fault_classify(
-    enum micros_bootstrap_phase bootstrap_phase,
+    enum bootstrap_phase bootstrap_phase,
     enum bootstrap_service_state service_state
 )
 {
@@ -164,7 +164,7 @@ uint64_t vm_handoff_next_load_token(uint64_t previous, uint16_t slot)
 enum vm_handoff_error vm_load_begin_preflight(
     const struct vm_handoff_state *state,
     uint64_t process_reservation_token,
-    struct micros_process_handle process,
+    struct process_handle process,
     bool process_is_empty,
     struct vm_load_begin_plan *plan
 )
@@ -242,7 +242,7 @@ void vm_load_begin_commit_prevalidated(
 
 enum vm_handoff_error vm_scratch_map_preflight(
     const struct vm_handoff_state *state,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     const struct vm_scratch_map_request *request,
     struct vm_scratch_plan *plan
 )
@@ -393,7 +393,7 @@ void vm_scratch_commit_commit_prevalidated(
 
 static enum vm_handoff_error load_record_transition(
     struct vm_handoff_state *state,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t process_reservation_token,
     uint64_t load_token,
     uint64_t mapping_generation,
@@ -426,7 +426,7 @@ static enum vm_handoff_error load_record_transition(
 
 enum vm_handoff_error vm_load_mark_prepared(
     struct vm_handoff_state *state,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t process_reservation_token,
     uint64_t load_token,
     uint64_t mapping_generation
@@ -440,7 +440,7 @@ enum vm_handoff_error vm_load_mark_prepared(
 
 enum vm_handoff_error vm_load_mark_unprepared(
     struct vm_handoff_state *state,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t process_reservation_token,
     uint64_t load_token,
     uint64_t mapping_generation
@@ -454,7 +454,7 @@ enum vm_handoff_error vm_load_mark_unprepared(
 
 enum vm_handoff_error vm_load_mark_activated(
     struct vm_handoff_state *state,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t process_reservation_token,
     uint64_t load_token,
     uint64_t mapping_generation

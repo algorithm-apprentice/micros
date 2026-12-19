@@ -41,7 +41,7 @@
 
 #define EXPECT_ERROR_UNCHANGED(expected, expression) \
     do { \
-        struct micros_kernel_objects expected_objects = *fixture; \
+        struct kernel_objects expected_objects = *fixture; \
         enum kernel_object_error actual_error = (expression); \
         if (actual_error != (expected)) { \
             fprintf( \
@@ -81,7 +81,7 @@ struct lifecycle_model_process {
 struct lifecycle_model_thread {
     bool live;
     uint32_t generation;
-    struct micros_process_handle owner;
+    struct process_handle owner;
     bool context_attached;
     uintptr_t kernel_stack_bottom;
     uintptr_t kernel_stack_top;
@@ -103,68 +103,68 @@ struct kernel_object_test_model_iteration {
 };
 
 bool kernel_object_test_model_process_create(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 );
 
 bool kernel_object_test_model_process_release(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 );
 
 bool kernel_object_test_model_thread_create(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 );
 
 bool kernel_object_test_model_thread_release(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 );
 
 bool kernel_object_test_model_address_space_attach(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 );
 
 bool kernel_object_test_model_address_space_detach(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 );
 
 bool kernel_object_test_model_context_attach(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 );
 
 bool kernel_object_test_model_context_detach(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct lifecycle_model *model,
     size_t step,
     struct kernel_object_test_model_iteration *iteration
 );
 
-struct micros_kernel_objects *kernel_object_test_registry(void);
+struct kernel_objects *kernel_object_test_registry(void);
 
-void kernel_object_test_reset_objects(struct micros_kernel_objects *fixture);
+void kernel_object_test_reset_objects(struct kernel_objects *fixture);
 
 bool kernel_object_test_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 );
 
 struct micros_user_context kernel_object_test_context_pattern(uint64_t base);
@@ -210,12 +210,12 @@ size_t kernel_object_test_model_lowest_free_thread(
     const struct lifecycle_model *model
 );
 
-struct micros_process_handle kernel_object_test_model_process_handle(
+struct process_handle kernel_object_test_model_process_handle(
     const struct lifecycle_model *model,
     size_t slot
 );
 
-struct micros_thread_handle kernel_object_test_model_thread_handle(
+struct thread_handle kernel_object_test_model_thread_handle(
     const struct lifecycle_model *model,
     size_t slot
 );
@@ -228,7 +228,7 @@ bool kernel_object_test_model_reports_expected_error(
 );
 
 bool kernel_object_test_lifecycle_model_matches_registry(
-    const struct micros_kernel_objects *fixture,
+    const struct kernel_objects *fixture,
     const struct lifecycle_model *model,
     size_t step
 );

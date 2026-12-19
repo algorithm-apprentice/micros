@@ -19,7 +19,7 @@
 
 static bool trace_pc_is_canonical(uint64_t pc)
 {
-    return pc >= MICROS_USER_VIRTUAL_BASE
+    return pc >= USER_VIRTUAL_BASE
         && pc < USER_VIRTUAL_END
         && (pc % 2U) == 0;
 }
@@ -33,7 +33,7 @@ static bool trace_pm_claimed_fault_matches(
     const struct vm_handoff_state *vm,
     uint16_t process_slot,
     uint32_t endpoint,
-    const struct micros_thread *thread
+    const struct thread *thread
 )
 {
     uint32_t flags = thread->runtime_flags
@@ -53,7 +53,7 @@ static bool trace_thread_is_stopped(
     const struct vm_handoff_state *vm,
     uint16_t process_slot,
     uint32_t endpoint,
-    const struct micros_thread *thread
+    const struct thread *thread
 )
 {
     if ((thread->runtime_flags & THREAD_RTS_SIGNAL_STOP) != 0) {
@@ -64,22 +64,22 @@ static bool trace_thread_is_stopped(
 
 static enum pm_control_error trace_resolve_target(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint_value,
     bool allow_exit_stopped,
-    struct micros_process_handle *process_handle,
-    struct micros_thread_handle *thread_handle,
-    const struct micros_thread **thread_out,
+    struct process_handle *process_handle,
+    struct thread_handle *thread_handle,
+    const struct thread **thread_out,
     bool *is_exit_stopped_out
 )
 {
     const struct endpoint_record *endpoint;
-    const struct micros_process *process;
+    const struct process *process;
     const struct vm_kernel_mapping_record *record;
-    const struct micros_thread *thread;
-    enum micros_endpoint_error endpoint_error;
+    const struct thread *thread;
+    enum endpoint_error endpoint_error;
 
     if (is_exit_stopped_out != NULL) {
         *is_exit_stopped_out = false;
@@ -100,7 +100,7 @@ static enum pm_control_error trace_resolve_target(
         if (
             process_resolve(objects, state->exit.process, &process)
                 != KERNEL_OBJECT_OK
-            || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION
+            || process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION
             || process->live_thread_count != 1
             || !pm_control_process_handles_equal(
                 objects->threads[state->exit.thread.slot].owner, state->exit.process
@@ -141,7 +141,7 @@ static enum pm_control_error trace_resolve_target(
     if (process_resolve(objects, endpoint->owner, &process) != KERNEL_OBJECT_OK) {
         return PM_CONTROL_ERROR_INVARIANT;
     }
-    if (process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
+    if (process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION) {
         return PM_CONTROL_ERROR_STATE;
     }
     if (
@@ -165,7 +165,7 @@ static enum pm_control_error trace_resolve_target(
         return PM_CONTROL_ERROR_INVARIANT;
     }
     {
-        struct micros_thread_handle selected = {0, 0};
+        struct thread_handle selected = {0, 0};
 
         if (
             vm->faults[endpoint->owner.slot].state == VM_FAULT_STATE_PM_CLAIMED
@@ -196,18 +196,18 @@ static enum pm_control_error trace_resolve_target(
 
 enum pm_control_error pm_control_rusage_read_snapshot(
     const struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint32_t endpoint,
     struct pm_rusage_snapshot *snapshot_out
 )
 {
-    struct micros_process_handle process_handle;
-    struct micros_thread_handle thread_handle;
-    const struct micros_thread *thread = NULL;
-    struct micros_thread *mutable_thread;
+    struct process_handle process_handle;
+    struct thread_handle thread_handle;
+    const struct thread *thread = NULL;
+    struct thread *mutable_thread;
     uint32_t live_rss_kib = 0;
     enum pm_control_error error;
 
@@ -247,7 +247,7 @@ enum pm_control_error pm_control_rusage_read_snapshot(
         }
     }
     {
-        struct micros_thread_handle threads[PROCESS_MAX_THREADS];
+        struct thread_handle threads[PROCESS_MAX_THREADS];
         size_t count = 0U;
         uint64_t total_cpu = objects->processes[process_handle.slot].exited_thread_cpu_ticks;
         uint64_t total_sys = 0U;
@@ -263,7 +263,7 @@ enum pm_control_error pm_control_rusage_read_snapshot(
             count = 1U;
         }
         for (size_t i = 0; i < count; ++i) {
-            const struct micros_thread *t = &objects->threads[threads[i].slot];
+            const struct thread *t = &objects->threads[threads[i].slot];
 
             total_cpu = UINT64_MAX - total_cpu < t->cpu_counter_ticks
                 ? UINT64_MAX : total_cpu + t->cpu_counter_ticks;
@@ -292,8 +292,8 @@ enum pm_control_error pm_control_rusage_read_snapshot(
 
 enum pm_control_error pm_control_trace_regs_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     bool write,
@@ -302,7 +302,7 @@ enum pm_control_error pm_control_trace_regs_preflight(
 )
 {
     struct pm_control_trace_regs_plan candidate;
-    const struct micros_thread *thread = NULL;
+    const struct thread *thread = NULL;
     bool is_exit_stopped = false;
     enum pm_control_error error;
 
@@ -358,12 +358,12 @@ enum pm_control_error pm_control_trace_regs_preflight(
 }
 
 void pm_control_trace_regs_commit_prevalidated(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct pm_control_trace_regs_plan *plan
 )
 {
     if (plan->write) {
-        struct micros_thread *thread = &objects->threads[plan->thread.slot];
+        struct thread *thread = &objects->threads[plan->thread.slot];
 
         if (plan->context.sepc != thread->user_context.sepc) {
             thread->syscall_trace_flags &= (uint8_t)~(
@@ -380,8 +380,8 @@ void pm_control_trace_regs_commit_prevalidated(
 
 enum pm_control_error pm_control_trace_mem_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     uint32_t mode,
@@ -391,8 +391,8 @@ enum pm_control_error pm_control_trace_mem_preflight(
 )
 {
     struct pm_control_trace_mem_plan candidate;
-    struct micros_thread_handle thread_handle;
-    const struct micros_thread *thread = NULL;
+    struct thread_handle thread_handle;
+    const struct thread *thread = NULL;
     bool is_exit_stopped = false;
     bool write = (mode != PM_TRACE_MEM_READ);
     enum pm_control_error error;
@@ -436,16 +436,16 @@ enum pm_control_error pm_control_trace_mem_preflight(
 
 enum pm_control_error pm_control_trace_resume_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     struct pm_control_trace_resume_plan *plan
 )
 {
     struct pm_control_trace_resume_plan candidate;
-    const struct micros_thread *thread = NULL;
-    const struct micros_hart *hart = NULL;
+    const struct thread *thread = NULL;
+    const struct hart *hart = NULL;
     uint32_t clear_flags;
     uint32_t resulting_flags;
     enum pm_control_error error;
@@ -516,12 +516,12 @@ enum pm_control_error pm_control_trace_resume_preflight(
 }
 
 enum pm_control_error pm_control_trace_resume_commit_prevalidated(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct vm_handoff_state *vm,
     const struct pm_control_trace_resume_plan *plan
 )
 {
-    struct micros_thread *thread = &objects->threads[plan->thread.slot];
+    struct thread *thread = &objects->threads[plan->thread.slot];
     uint32_t clear_flags = THREAD_RTS_PAGEFAULT | THREAD_RTS_INACTIVE;
 
     if ((thread->runtime_flags & THREAD_RTS_SIGNAL_STOP) != 0) {
@@ -541,14 +541,14 @@ enum pm_control_error pm_control_trace_resume_commit_prevalidated(
         &vm->faults[plan->process.slot], sizeof(vm->faults[plan->process.slot])
     );
     {
-        struct micros_thread_handle siblings[PROCESS_MAX_THREADS];
+        struct thread_handle siblings[PROCESS_MAX_THREADS];
         size_t sibling_count = 0U;
 
         if (process_collect_live_threads(
                 objects, plan->process, siblings, PROCESS_MAX_THREADS, &sibling_count
             )) {
             for (size_t i = 0; i < sibling_count; ++i) {
-                const struct micros_thread *sib = &objects->threads[siblings[i].slot];
+                const struct thread *sib = &objects->threads[siblings[i].slot];
 
                 if (
                     (siblings[i].slot != plan->thread.slot
@@ -568,17 +568,17 @@ enum pm_control_error pm_control_trace_resume_commit_prevalidated(
 
 enum pm_control_error pm_control_trace_syscall_apply(
     const struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     uint32_t endpoint,
     bool enable
 )
 {
-    struct micros_process_handle process_handle;
-    struct micros_thread_handle thread_handle;
-    const struct micros_thread *thread = NULL;
-    struct micros_thread_handle threads[PROCESS_MAX_THREADS];
+    struct process_handle process_handle;
+    struct thread_handle thread_handle;
+    const struct thread *thread = NULL;
+    struct thread_handle threads[PROCESS_MAX_THREADS];
     size_t count = 0U;
     enum pm_control_error error;
 
@@ -610,7 +610,7 @@ enum pm_control_error pm_control_trace_syscall_apply(
         count = 1U;
     }
     for (size_t i = 0U; i < count; ++i) {
-        struct micros_thread *t = &objects->threads[threads[i].slot];
+        struct thread *t = &objects->threads[threads[i].slot];
 
         if (enable) {
             t->syscall_trace_flags |= THREAD_TRACE_SYSCALL_ARMED;
@@ -623,8 +623,8 @@ enum pm_control_error pm_control_trace_syscall_apply(
 
 enum pm_control_error pm_control_shutdown_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     bool bootstrap_sealed,
     uint32_t shutdown_mode
@@ -656,8 +656,8 @@ enum pm_control_error pm_control_shutdown_preflight(
 
 enum pm_control_error pm_control_query_load_preflight(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     bool bootstrap_sealed
 )
@@ -686,10 +686,10 @@ _Static_assert(
 
 enum pm_control_error pm_control_system_snapshot_fill(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     bool bootstrap_sealed,
     const struct bootstrap_manifest_entry *manifest_entries,
     const struct bootstrap_binding *bindings,
@@ -717,7 +717,7 @@ enum pm_control_error pm_control_system_snapshot_fill(
     snapshot_out->uptime_ns = uptime_ns;
 
     for (size_t slot = 0; slot < PROCESS_CAPACITY; ++slot) {
-        const struct micros_process *proc = &objects->processes[slot];
+        const struct process *proc = &objects->processes[slot];
         struct kernel_process_info *dst;
 
         if (proc->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
@@ -729,14 +729,14 @@ enum pm_control_error pm_control_system_snapshot_fill(
         dst->thread_count = proc->live_thread_count > UINT8_MAX
             ? UINT8_MAX : (uint8_t)proc->live_thread_count;
         if (proc->live_thread_count > 0) {
-            struct micros_process_handle ph = {(uint16_t)slot, proc->generation};
-            struct micros_thread_handle threads[PROCESS_MAX_THREADS];
+            struct process_handle ph = {(uint16_t)slot, proc->generation};
+            struct thread_handle threads[PROCESS_MAX_THREADS];
             size_t tcount = 0U;
 
             if (process_collect_live_threads(
                     objects, ph, threads, PROCESS_MAX_THREADS, &tcount
                 ) && tcount > 0U) {
-                const struct micros_thread *first = &objects->threads[threads[0].slot];
+                const struct thread *first = &objects->threads[threads[0].slot];
                 uint64_t total_ticks = 0U;
                 uint32_t max_rss = 0U;
                 uint64_t vcsw = 0U;
@@ -746,7 +746,7 @@ enum pm_control_error pm_control_system_snapshot_fill(
                 dst->runtime_flags = first->runtime_flags;
                 dst->priority = first->scheduler_priority;
                 for (size_t ti = 0; ti < tcount; ++ti) {
-                    const struct micros_thread *t = &objects->threads[threads[ti].slot];
+                    const struct thread *t = &objects->threads[threads[ti].slot];
                     uint64_t tt =
                         UINT64_MAX - t->cpu_counter_ticks < t->sys_counter_ticks
                             ? UINT64_MAX
@@ -785,14 +785,14 @@ enum pm_control_error pm_control_system_snapshot_fill(
             }
         }
         if (manifest_entries != NULL && bindings != NULL) {
-            size_t limit = binding_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
-                ? MICROS_BOOTSTRAP_SERVICE_CAPACITY : binding_count;
+            size_t limit = binding_count > BOOTSTRAP_SERVICE_CAPACITY
+                ? BOOTSTRAP_SERVICE_CAPACITY : binding_count;
 
             for (size_t b = 0; b < limit; ++b) {
                 if (
                     bindings[b].process.slot == (uint16_t)slot
                     && bindings[b].process.generation == proc->generation
-                    && bindings[b].manifest_index < MICROS_BOOTSTRAP_SERVICE_CAPACITY
+                    && bindings[b].manifest_index < BOOTSTRAP_SERVICE_CAPACITY
                 ) {
                     const char *sname =
                         manifest_entries[bindings[b].manifest_index].service_name;
@@ -822,17 +822,17 @@ enum pm_control_error pm_control_system_snapshot_fill(
 
 enum pm_control_error pm_control_set_priority_apply(
     const struct pm_control_state *state,
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     const struct vm_handoff_state *vm,
     bool bootstrap_sealed,
     uint32_t endpoint,
     uint8_t priority
 )
 {
-    struct micros_process_handle process_handle;
-    struct micros_thread_handle thread_handle;
-    const struct micros_thread *thread = NULL;
+    struct process_handle process_handle;
+    struct thread_handle thread_handle;
+    const struct thread *thread = NULL;
     enum pm_control_error err;
     enum kernel_object_error sched_err;
 
@@ -862,7 +862,7 @@ enum pm_control_error pm_control_set_priority_apply(
         return PM_CONTROL_ERROR_STATE;
     }
     {
-        struct micros_thread_handle threads[PROCESS_MAX_THREADS];
+        struct thread_handle threads[PROCESS_MAX_THREADS];
         size_t count = 0U;
 
         if (!process_collect_live_threads(
@@ -873,7 +873,7 @@ enum pm_control_error pm_control_set_priority_apply(
         }
         /* Pre-validate every thread before mutating any thread's priority (failure atomicity). */
         for (size_t i = 0; i < count; ++i) {
-            const struct micros_thread *t;
+            const struct thread *t;
 
             if (
                 thread_resolve(objects, threads[i], &t) != KERNEL_OBJECT_OK

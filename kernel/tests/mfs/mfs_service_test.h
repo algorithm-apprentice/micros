@@ -1,10 +1,10 @@
 #ifndef KERNEL_TESTS_MFS_MFS_SERVICE_TEST_H
 #define KERNEL_TESTS_MFS_MFS_SERVICE_TEST_H
 
-struct micros_hart;
-struct micros_trap_frame;
+struct hart;
+struct trap_frame;
 
 _Noreturn void mfs_service_test_launch(void);
-void mfs_service_test_handle_trap(struct micros_hart *hart, struct micros_trap_frame *frame);
+void mfs_service_test_handle_trap(struct hart *hart, struct trap_frame *frame);
 
 #endif

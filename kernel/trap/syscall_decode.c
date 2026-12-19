@@ -93,7 +93,7 @@ static enum syscall_abi_result decode_vm_handoff_request(
 }
 
 bool syscall_decode_controls(
-    struct micros_trap_frame *frame,
+    struct trap_frame *frame,
     const struct syscall_arguments *arguments
 )
 {

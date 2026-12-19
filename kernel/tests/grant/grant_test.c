@@ -24,18 +24,18 @@ enum {
 };
 
 static const uint64_t TEST_DATA_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + UINT64_C(0x2000);
+    USER_VIRTUAL_BASE + UINT64_C(0x2000);
 static const uint64_t TEST_DATA_SECOND_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + UINT64_C(0x3000);
+    USER_VIRTUAL_BASE + UINT64_C(0x3000);
 static const uint64_t TEST_READ_ONLY_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + UINT64_C(0x4000);
+    USER_VIRTUAL_BASE + UINT64_C(0x4000);
 static const uint64_t TEST_UNMAPPED_ADDRESS =
-    MICROS_USER_VIRTUAL_BASE + UINT64_C(0x6000);
+    USER_VIRTUAL_BASE + UINT64_C(0x6000);
 
 static uint64_t data_physical[GRANT_TEST_PROCESS_COUNT][3];
-static struct micros_grant_registry grant_failure_snapshot;
-static struct micros_endpoint_registry endpoint_failure_snapshot;
-static struct micros_kernel_objects object_failure_snapshot;
+static struct grant_registry grant_failure_snapshot;
+static struct endpoint_registry endpoint_failure_snapshot;
+static struct kernel_objects object_failure_snapshot;
 
 static void copy_storage(void *destination, const void *source, size_t size)
 {
@@ -67,9 +67,9 @@ static bool storage_matches(
 }
 
 static void snapshot_failure_state(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects
 )
 {
     copy_storage(
@@ -90,9 +90,9 @@ static void snapshot_failure_state(
 }
 
 static bool failure_state_matches(
-    const struct micros_grant_registry *grant_registry,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects
+    const struct grant_registry *grant_registry,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects
 )
 {
     return (
@@ -162,7 +162,7 @@ static void write_pattern(
             virtual_address + index
         );
 
-        *(unsigned char *)micros_phys_to_virt(physical) =
+        *(unsigned char *)phys_to_virt(physical) =
             (unsigned char)(seed + index);
     }
 }
@@ -183,7 +183,7 @@ static bool pattern_matches(
         );
 
         if (
-            *(const unsigned char *)micros_phys_to_virt_const(physical)
+            *(const unsigned char *)phys_to_virt_const(physical)
                 != (unsigned char)(seed + index)
         ) {
             return false;
@@ -207,7 +207,7 @@ static bool range_is_value(
             virtual_address + index
         );
 
-        if (*(const unsigned char *)micros_phys_to_virt_const(physical) != value) {
+        if (*(const unsigned char *)phys_to_virt_const(physical) != value) {
             return false;
         }
     }
@@ -215,12 +215,12 @@ static bool range_is_value(
 }
 
 struct grant_mechanism_case {
-    const struct micros_frame_ownership *ledger;
-    struct micros_kernel_objects *objects;
-    struct micros_endpoint_registry *endpoint_registry;
-    struct micros_grant_registry *grant_registry;
-    struct micros_process_handle processes[GRANT_TEST_PROCESS_COUNT];
-    struct micros_process_handle replacement;
+    const struct frame_ownership *ledger;
+    struct kernel_objects *objects;
+    struct endpoint_registry *endpoint_registry;
+    struct grant_registry *grant_registry;
+    struct process_handle processes[GRANT_TEST_PROCESS_COUNT];
+    struct process_handle replacement;
     endpoint_t endpoints[GRANT_TEST_PROCESS_COUNT];
     endpoint_t replacement_endpoint;
     struct grant_cancel_plan cancel_plan;
@@ -250,7 +250,7 @@ struct grant_mechanism_case {
 static bool grant_test_mechanism_authority_denials(struct grant_mechanism_case *work)
 {
     return !(
-        micros_grant_copy_from(
+        grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -261,7 +261,7 @@ static bool grant_test_mechanism_authority_denials(struct grant_mechanism_case *
             TEST_DATA_ADDRESS,
             1
         ) != GRANT_ERROR_UNAUTHORIZED
-        || micros_grant_copy_to(
+        || grant_copy_to(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -272,7 +272,7 @@ static bool grant_test_mechanism_authority_denials(struct grant_mechanism_case *
             TEST_DATA_ADDRESS,
             1
         ) != GRANT_ERROR_UNAUTHORIZED
-        || micros_grant_copy_from(
+        || grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -288,7 +288,7 @@ static bool grant_test_mechanism_authority_denials(struct grant_mechanism_case *
 
 static bool grant_test_mechanism_range_denials(struct grant_mechanism_case *work)
 {
-    return !( micros_grant_copy_from(
+    return !( grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -299,7 +299,7 @@ static bool grant_test_mechanism_range_denials(struct grant_mechanism_case *work
             TEST_DATA_ADDRESS,
             GRANT_COPY_MAX + 1
         ) != GRANT_ERROR_RANGE
-        || micros_grant_copy_from(
+        || grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -310,7 +310,7 @@ static bool grant_test_mechanism_range_denials(struct grant_mechanism_case *work
             TEST_DATA_ADDRESS,
             1
         ) != GRANT_ERROR_RANGE
-        || micros_grant_copy_from(
+        || grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -326,7 +326,7 @@ static bool grant_test_mechanism_range_denials(struct grant_mechanism_case *work
 
 static bool grant_test_mechanism_mapping_zero_and_outputs(struct grant_mechanism_case *work)
 {
-    return !( micros_grant_copy_from(
+    return !( grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -337,7 +337,7 @@ static bool grant_test_mechanism_mapping_zero_and_outputs(struct grant_mechanism
             TEST_UNMAPPED_ADDRESS,
             1
         ) != GRANT_ERROR_FAULT
-        || micros_grant_copy_from(
+        || grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -348,7 +348,7 @@ static bool grant_test_mechanism_mapping_zero_and_outputs(struct grant_mechanism
             TEST_READ_ONLY_ADDRESS,
             1
         ) != GRANT_ERROR_FAULT
-        || micros_grant_copy_to(
+        || grant_copy_to(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -359,7 +359,7 @@ static bool grant_test_mechanism_mapping_zero_and_outputs(struct grant_mechanism
             TEST_DATA_ADDRESS,
             1
         ) != GRANT_ERROR_FAULT
-        || micros_grant_copy_from(
+        || grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -370,7 +370,7 @@ static bool grant_test_mechanism_mapping_zero_and_outputs(struct grant_mechanism
             TEST_DATA_ADDRESS,
             1
         ) != GRANT_ERROR_FAULT
-        || micros_grant_copy_from(
+        || grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -381,23 +381,23 @@ static bool grant_test_mechanism_mapping_zero_and_outputs(struct grant_mechanism
             0,
             0
         ) != GRANT_OK
-        || *(const unsigned char *)micros_phys_to_virt_const(physical_for(
+        || *(const unsigned char *)phys_to_virt_const(physical_for(
             GRANT_TEST_WRONG,
             TEST_DATA_ADDRESS
         )) != work->wrong_local_before
-        || *(const unsigned char *)micros_phys_to_virt_const(physical_for(
+        || *(const unsigned char *)phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTOR,
             TEST_DATA_SECOND_ADDRESS - 64
         )) != work->grantor_remote_before
-        || *(const unsigned char *)micros_phys_to_virt_const(physical_for(
+        || *(const unsigned char *)phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTEE,
             TEST_DATA_ADDRESS
         )) != work->grantee_local_before
-        || *(const unsigned char *)micros_phys_to_virt_const(physical_for(
+        || *(const unsigned char *)phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTOR,
             TEST_READ_ONLY_ADDRESS
         )) != work->grantor_read_only_before
-        || *(const unsigned char *)micros_phys_to_virt_const(physical_for(
+        || *(const unsigned char *)phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTEE,
             TEST_READ_ONLY_ADDRESS
         )) != work->grantee_read_only_before
@@ -463,7 +463,7 @@ static bool grant_test_mechanism_prepare_processes(struct grant_mechanism_case *
                 return false;
             }
             fill_bytes(
-                micros_phys_to_virt(
+                phys_to_virt(
                     data_physical[work->process_index][work->page_index]
                 ),
                 (unsigned char)(UINT8_C(0xc0) + work->process_index),
@@ -479,7 +479,7 @@ static bool grant_test_mechanism_create_grants(struct grant_mechanism_case *work
     work->failure_stage = 2;
 
     if (
-        micros_grant_create(
+        grant_create(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -490,7 +490,7 @@ static bool grant_test_mechanism_create_grants(struct grant_mechanism_case *work
             GRANT_PERMISSION_READ,
             &work->read_grant
         ) != GRANT_OK
-        || micros_grant_create(
+        || grant_create(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -501,7 +501,7 @@ static bool grant_test_mechanism_create_grants(struct grant_mechanism_case *work
             GRANT_PERMISSION_WRITE,
             &work->write_grant
         ) != GRANT_OK
-        || micros_grant_create(
+        || grant_create(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -512,7 +512,7 @@ static bool grant_test_mechanism_create_grants(struct grant_mechanism_case *work
             GRANT_PERMISSION_WRITE,
             &work->remote_read_only_grant
         ) != GRANT_OK
-        || micros_grant_create(
+        || grant_create(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -523,7 +523,7 @@ static bool grant_test_mechanism_create_grants(struct grant_mechanism_case *work
             GRANT_PERMISSION_READ,
             &work->unmapped_grant
         ) != GRANT_OK
-        || micros_grant_create(
+        || grant_create(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -534,7 +534,7 @@ static bool grant_test_mechanism_create_grants(struct grant_mechanism_case *work
             GRANT_PERMISSION_WRITE,
             &work->cross_remote_permission_grant
         ) != GRANT_OK
-        || micros_grant_create(
+        || grant_create(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -561,17 +561,17 @@ static bool grant_test_mechanism_cross_from(struct grant_mechanism_case *work)
         UINT8_C(0x10)
     );
     fill_bytes(
-        micros_phys_to_virt(data_physical[GRANT_TEST_GRANTEE][0]),
+        phys_to_virt(data_physical[GRANT_TEST_GRANTEE][0]),
         UINT8_C(0xcc),
         SV39_PAGE_SIZE
     );
     fill_bytes(
-        micros_phys_to_virt(data_physical[GRANT_TEST_GRANTEE][1]),
+        phys_to_virt(data_physical[GRANT_TEST_GRANTEE][1]),
         UINT8_C(0xcc),
         SV39_PAGE_SIZE
     );
     if (
-        micros_grant_copy_from(
+        grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -617,17 +617,17 @@ static bool grant_test_mechanism_cross_to_and_local(struct grant_mechanism_case 
         UINT8_C(0x50)
     );
     fill_bytes(
-        micros_phys_to_virt(data_physical[GRANT_TEST_GRANTOR][0]),
+        phys_to_virt(data_physical[GRANT_TEST_GRANTOR][0]),
         UINT8_C(0xdd),
         SV39_PAGE_SIZE
     );
     fill_bytes(
-        micros_phys_to_virt(data_physical[GRANT_TEST_GRANTOR][1]),
+        phys_to_virt(data_physical[GRANT_TEST_GRANTOR][1]),
         UINT8_C(0xdd),
         SV39_PAGE_SIZE
     );
     if (
-        micros_grant_copy_to(
+        grant_copy_to(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -644,7 +644,7 @@ static bool grant_test_mechanism_cross_to_and_local(struct grant_mechanism_case 
             96,
             UINT8_C(0x50)
         )
-        || micros_grant_copy_from(
+        || grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -729,7 +729,7 @@ static bool grant_test_mechanism_cross_faults(struct grant_mechanism_case *work)
         work->objects
     );
     if (
-        micros_grant_copy_from(
+        grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -752,7 +752,7 @@ static bool grant_test_mechanism_cross_faults(struct grant_mechanism_case *work)
             64,
             UINT8_C(0xa1)
         )
-        || micros_grant_copy_to(
+        || grant_copy_to(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -775,7 +775,7 @@ static bool grant_test_mechanism_cross_faults(struct grant_mechanism_case *work)
             64,
             UINT8_C(0xc1)
         )
-        || micros_grant_copy_from(
+        || grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -819,7 +819,7 @@ static bool grant_test_mechanism_unmapped_local_fault(struct grant_mechanism_cas
         UINT8_C(0x31)
     );
     if (
-        micros_grant_copy_to(
+        grant_copy_to(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -856,27 +856,27 @@ static bool grant_test_mechanism_unmapped_local_fault(struct grant_mechanism_cas
 static bool grant_test_mechanism_authority_range_faults(struct grant_mechanism_case *work)
 {
     work->wrong_local_before =
-        *(const unsigned char *)micros_phys_to_virt_const(physical_for(
+        *(const unsigned char *)phys_to_virt_const(physical_for(
             GRANT_TEST_WRONG,
             TEST_DATA_ADDRESS
         ));
     work->grantor_remote_before =
-        *(const unsigned char *)micros_phys_to_virt_const(physical_for(
+        *(const unsigned char *)phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTOR,
             TEST_DATA_SECOND_ADDRESS - 64
         ));
     work->grantee_local_before =
-        *(const unsigned char *)micros_phys_to_virt_const(physical_for(
+        *(const unsigned char *)phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTEE,
             TEST_DATA_ADDRESS
         ));
     work->grantor_read_only_before =
-        *(const unsigned char *)micros_phys_to_virt_const(physical_for(
+        *(const unsigned char *)phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTOR,
             TEST_READ_ONLY_ADDRESS
         ));
     work->grantee_read_only_before =
-        *(const unsigned char *)micros_phys_to_virt_const(physical_for(
+        *(const unsigned char *)phys_to_virt_const(physical_for(
             GRANT_TEST_GRANTEE,
             TEST_READ_ONLY_ADDRESS
         ));
@@ -895,10 +895,10 @@ static bool grant_test_mechanism_phase_and_stale_grant(struct grant_mechanism_ca
     work->failure_stage = 5;
 
     work->saved_phase = work->ledger->phase;
-    ((struct micros_frame_ownership *)(uintptr_t)work->ledger)->phase =
+    ((struct frame_ownership *)(uintptr_t)work->ledger)->phase =
         FRAME_OWNERSHIP_PHASE_HANDED_OFF;
     if (
-        micros_grant_copy_from(
+        grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -910,11 +910,11 @@ static bool grant_test_mechanism_phase_and_stale_grant(struct grant_mechanism_ca
             0
         ) != GRANT_OK
     ) {
-        ((struct micros_frame_ownership *)(uintptr_t)work->ledger)->phase =
+        ((struct frame_ownership *)(uintptr_t)work->ledger)->phase =
             work->saved_phase;
         return false;
     }
-    ((struct micros_frame_ownership *)(uintptr_t)work->ledger)->phase =
+    ((struct frame_ownership *)(uintptr_t)work->ledger)->phase =
         work->saved_phase;
     if (
         frame_ownership_runtime_validate(work->objects)
@@ -929,7 +929,7 @@ static bool grant_test_mechanism_phase_and_stale_grant(struct grant_mechanism_ca
     }
 
     if (
-        micros_grant_create(
+        grant_create(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -940,7 +940,7 @@ static bool grant_test_mechanism_phase_and_stale_grant(struct grant_mechanism_ca
             GRANT_PERMISSION_READ,
             &work->stale_grant
         ) != GRANT_OK
-        || micros_grant_revoke(
+        || grant_revoke(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -968,7 +968,7 @@ static bool grant_test_mechanism_phase_and_stale_grant(struct grant_mechanism_ca
         work->objects
     );
     if (
-        micros_grant_copy_from(
+        grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -1022,7 +1022,7 @@ static bool grant_test_mechanism_stale_endpoint(struct grant_mechanism_case *wor
         work->objects
     );
     if (
-        micros_grant_copy_from(
+        grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -1124,7 +1124,7 @@ static bool grant_test_mechanism_cancel_close_reuse(struct grant_mechanism_case 
         work->objects
     );
     if (
-        micros_grant_copy_from(
+        grant_copy_from(
             work->grant_registry,
             work->endpoint_registry,
             work->objects,
@@ -1217,10 +1217,10 @@ static bool grant_test_mechanism_cleanup_baseline(struct grant_mechanism_case *w
 
 bool grant_runtime_run_self_test(void)
 {
-    static const struct micros_privilege_profile profile = {
+    static const struct privilege_profile profile = {
         .id = 1,
         .name = "GRANT_COPY_TEST",
-        .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+        .operations = PRIVILEGE_OPERATION_RECEIVE,
     };
     struct grant_mechanism_case work;
     uintptr_t saved_status;

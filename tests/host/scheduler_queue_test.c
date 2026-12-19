@@ -4,7 +4,7 @@ bool scheduler_host_test_priority_queues_and_tail_order(void)
 {
     struct scheduler_host_fixture *fixture =
         scheduler_host_fixture();
-    struct micros_thread_handle selected = {
+    struct thread_handle selected = {
         UINT16_MAX,
         UINT32_MAX,
     };
@@ -95,7 +95,7 @@ bool scheduler_host_test_priority_queues_and_tail_order(void)
     EXPECT_TRUE(scheduler_host_handles_equal(selected, fixture->threads[1]));
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_core_validate(&fixture->objects)
+        scheduler_core_validate(&fixture->objects)
     );
     return true;
 }
@@ -192,7 +192,7 @@ bool scheduler_host_test_policy_replacement_is_atomic(void)
 {
     struct scheduler_host_fixture *fixture =
         scheduler_host_fixture();
-    struct micros_thread_handle selected;
+    struct thread_handle selected;
 
     EXPECT_TRUE(scheduler_host_setup_fixture(fixture));
     EXPECT_ERROR(
@@ -274,7 +274,7 @@ bool scheduler_host_test_policy_replacement_is_atomic(void)
         && scheduler_host_handles_equal(
             fixture->objects.harts[fixture->harts[0].slot].ready_head[6], fixture->threads[1]
         )
-        && micros_scheduler_core_validate(&fixture->objects) == KERNEL_OBJECT_OK
+        && scheduler_core_validate(&fixture->objects) == KERNEL_OBJECT_OK
     );
     /* Blocked thread updates priority in place while preserving NO_QUANTUM and remaining ticks. */
     EXPECT_ERROR(
@@ -293,7 +293,7 @@ bool scheduler_host_test_policy_replacement_is_atomic(void)
             & THREAD_RTS_NO_QUANTUM) != 0
         && fixture->objects.threads[fixture->threads[1].slot].remaining_counter_ticks == 33
         && !fixture->objects.threads[fixture->threads[1].slot].ready_linked
-        && micros_scheduler_core_validate(&fixture->objects) == KERNEL_OBJECT_OK
+        && scheduler_core_validate(&fixture->objects) == KERNEL_OBJECT_OK
     );
     EXPECT_UNCHANGED(
         KERNEL_OBJECT_ERROR_POLICY,
@@ -308,8 +308,8 @@ bool scheduler_host_test_corrupt_queue_state_is_rejected(void)
 {
     struct scheduler_host_fixture *fixture =
         scheduler_host_fixture();
-    struct micros_kernel_objects snapshot;
-    struct micros_thread_handle output = {
+    struct kernel_objects snapshot;
+    struct thread_handle output = {
         UINT16_MAX,
         UINT32_MAX,
     };
@@ -341,7 +341,7 @@ bool scheduler_host_test_corrupt_queue_state_is_rejected(void)
         statement; \
         EXPECT_ERROR( \
             KERNEL_OBJECT_ERROR_INVARIANT, \
-            micros_scheduler_core_validate(&fixture->objects) \
+            scheduler_core_validate(&fixture->objects) \
         ); \
     } while (false)
 
@@ -376,13 +376,13 @@ bool scheduler_host_test_corrupt_queue_state_is_rejected(void)
     fixture->objects = snapshot;
     EXPECT_ERROR(
         KERNEL_OBJECT_OK,
-        micros_scheduler_core_validate(&fixture->objects)
+        scheduler_core_validate(&fixture->objects)
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_ERROR_STALE,
         hart_pick_ready(
             &fixture->objects,
-            (struct micros_hart_handle){fixture->harts[0].slot, fixture->harts[0].generation + 1U},
+            (struct hart_handle){fixture->harts[0].slot, fixture->harts[0].generation + 1U},
             &output
         )
     );

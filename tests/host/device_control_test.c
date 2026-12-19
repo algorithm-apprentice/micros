@@ -42,7 +42,7 @@ static void mock_quiesce(void *ctx, uint64_t pa, uint32_t off, uint32_t val)
 
 static void mock_unmap(
     void *ctx,
-    struct micros_process_handle proc,
+    struct process_handle proc,
     uint64_t va,
     uint64_t pa,
     size_t pages
@@ -60,16 +60,16 @@ static void mock_unmap(
 static bool test_static_driver_mmio_and_dma(void)
 {
     struct device_core_state state;
-    struct micros_privilege_profile blk_prof = {
-        .id = MICROS_PRIVILEGE_PROFILE_BLK,
+    struct privilege_profile blk_prof = {
+        .id = PRIVILEGE_PROFILE_BLK,
         .kernel_operations = KERNEL_OPERATION_DEVICE_CONTROL,
     };
-    struct micros_privilege_profile app_prof = {
-        .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
+    struct privilege_profile app_prof = {
+        .id = PRIVILEGE_PROFILE_APPLICATION,
         .kernel_operations = 0U,
     };
-    struct micros_process_handle blk_proc = {.slot = 4, .generation = 1};
-    struct micros_process_handle app_proc = {.slot = 12, .generation = 1};
+    struct process_handle blk_proc = {.slot = 4, .generation = 1};
+    struct process_handle app_proc = {.slot = 12, .generation = 1};
     endpoint_t blk_ep = UINT32_C(0x1004);
     endpoint_t app_ep = UINT32_C(0x100c);
     struct device_slot_snapshot snap;
@@ -168,15 +168,15 @@ static bool test_static_driver_mmio_and_dma(void)
 static bool test_dynamic_rs_policy_delegation_and_revocation(void)
 {
     struct device_core_state state;
-    struct micros_privilege_profile rs_prof = {
-        .id = MICROS_PRIVILEGE_PROFILE_RS,
+    struct privilege_profile rs_prof = {
+        .id = PRIVILEGE_PROFILE_RS,
         .kernel_operations = KERNEL_OPERATION_DEVICE_POLICY,
     };
-    struct micros_privilege_profile app_prof = {
-        .id = MICROS_PRIVILEGE_PROFILE_APPLICATION,
+    struct privilege_profile app_prof = {
+        .id = PRIVILEGE_PROFILE_APPLICATION,
         .kernel_operations = 0U,
     };
-    struct micros_process_handle drv_proc = {.slot = 15, .generation = 3};
+    struct process_handle drv_proc = {.slot = 15, .generation = 3};
     endpoint_t drv_ep = UINT32_C(0x300f);
     struct device_policy_spec spec = {0};
     struct device_policy_spec queried = {0};

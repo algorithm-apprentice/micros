@@ -3,12 +3,12 @@
 
 #include <stdbool.h>
 
-struct micros_hart;
-struct micros_trap_frame;
+struct hart;
+struct trap_frame;
 
 bool ipc_ecall_core_test_finish_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
 _Noreturn void ipc_ecall_core_runtime_run_self_test(void);

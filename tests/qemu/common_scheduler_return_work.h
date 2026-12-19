@@ -14,10 +14,10 @@ enum micros_obj02_return_mode {
 
 void micros_obj02_return_begin(
     enum micros_obj02_return_mode mode,
-    struct micros_thread_handle outgoing
+    struct thread_handle outgoing
 );
 void micros_obj02_return_validation(void);
-void micros_obj02_return_end(struct micros_thread_handle selected);
+void micros_obj02_return_end(struct thread_handle selected);
 void micros_obj02_return_cancel(void);
 bool obj02_return_report(void);
 

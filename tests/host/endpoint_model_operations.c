@@ -14,12 +14,12 @@ static bool endpoint_model_authorize_reply_receive(
     struct endpoint_model_run *run,
     struct endpoint_model_iteration *iteration,
     uint32_t *authorization_operation,
-    enum micros_endpoint_error *expected,
-    enum micros_endpoint_error *error
+    enum endpoint_error *expected,
+    enum endpoint_error *error
 )
 {
     *authorization_operation =
-        MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE;
+        PRIVILEGE_OPERATION_REPLY_RECEIVE;
     if (
         iteration->slot == MODEL_SLOT_COUNT
         || run->model[iteration->slot].endpoint_phase
@@ -67,12 +67,12 @@ static bool endpoint_model_authorize_reply(
     struct endpoint_model_run *run,
     struct endpoint_model_iteration *iteration,
     uint32_t *authorization_operation,
-    enum micros_endpoint_error *expected,
-    enum micros_endpoint_error *error
+    enum endpoint_error *expected,
+    enum endpoint_error *error
 )
 {
     *authorization_operation =
-        MICROS_PRIVILEGE_OPERATION_REPLY;
+        PRIVILEGE_OPERATION_REPLY;
     if (
         iteration->slot == MODEL_SLOT_COUNT
         || run->model[iteration->slot].endpoint_phase
@@ -132,7 +132,7 @@ static void endpoint_model_select_authorization_target(
         if ((iteration->value & 2) != 0) {
             *target = iteration->slot;
             *authorization_operation =
-                MICROS_PRIVILEGE_OPERATION_NOTIFY;
+                PRIVILEGE_OPERATION_NOTIFY;
         }
     }
     if (
@@ -152,12 +152,12 @@ static void endpoint_model_select_authorization_target(
         if (*target != MODEL_SLOT_COUNT) {
             if ((iteration->value & 1) != 0) {
                 *authorization_operation =
-                    MICROS_PRIVILEGE_OPERATION_NOTIFY;
+                    PRIVILEGE_OPERATION_NOTIFY;
             } else {
                 *authorization_operation =
                     run->model[iteration->slot].profile == 1
-                        ? MICROS_PRIVILEGE_OPERATION_CALL
-                        : MICROS_PRIVILEGE_OPERATION_SEND;
+                        ? PRIVILEGE_OPERATION_CALL
+                        : PRIVILEGE_OPERATION_SEND;
             }
         }
     }
@@ -176,8 +176,8 @@ static bool endpoint_model_authorize_selected_target(
     struct endpoint_model_iteration *iteration,
     size_t target,
     uint32_t authorization_operation,
-    enum micros_endpoint_error *expected,
-    enum micros_endpoint_error *error
+    enum endpoint_error *expected,
+    enum endpoint_error *error
 )
 {
     if (
@@ -219,7 +219,7 @@ static bool endpoint_model_authorize_selected_target(
         ++run->coverage.authorize_allowed;
         if (
             authorization_operation
-                == MICROS_PRIVILEGE_OPERATION_NOTIFY
+                == PRIVILEGE_OPERATION_NOTIFY
         ) {
             ++run->coverage.notify_allowed;
         }
@@ -227,7 +227,7 @@ static bool endpoint_model_authorize_selected_target(
         ++run->coverage.authorize_denied;
         if (
             authorization_operation
-                == MICROS_PRIVILEGE_OPERATION_NOTIFY
+                == PRIVILEGE_OPERATION_NOTIFY
         ) {
             ++run->coverage.notify_denied;
         }
@@ -250,8 +250,8 @@ bool endpoint_model_create(
         }
     }
     if (iteration->slot != MODEL_SLOT_COUNT) {
-        struct micros_process_handle process;
-        struct micros_thread_handle thread;
+        struct process_handle process;
+        struct thread_handle thread;
 
         if (
             process_create(&fixture->objects, &process)
@@ -300,7 +300,7 @@ bool endpoint_model_reserve(
         bool allowed =
             run->model[iteration->slot].endpoint_phase
                 == MODEL_ENDPOINT_UNUSED;
-        enum micros_endpoint_error error =
+        enum endpoint_error error =
             endpoint_reserve(
                 &fixture->registry,
                 &fixture->objects,
@@ -353,7 +353,7 @@ bool endpoint_model_install(
         bool installable =
             run->model[iteration->slot].endpoint_phase
                 == MODEL_ENDPOINT_RESERVED;
-        enum micros_endpoint_error expected =
+        enum endpoint_error expected =
             installable
                 ? (
                     profile <= 2
@@ -361,7 +361,7 @@ bool endpoint_model_install(
                         : ENDPOINT_ERROR_PROFILE
                 )
                 : ENDPOINT_ERROR_STATE;
-        enum micros_endpoint_error error =
+        enum endpoint_error error =
             endpoint_install_profile(
                 &fixture->registry,
                 &fixture->objects,
@@ -409,7 +409,7 @@ bool endpoint_model_activate(
         bool allowed =
             run->model[iteration->slot].endpoint_phase
                 == MODEL_ENDPOINT_PROFILED;
-        enum micros_endpoint_error error =
+        enum endpoint_error error =
             endpoint_activate(
                 &fixture->registry,
                 &fixture->objects,
@@ -449,9 +449,9 @@ bool endpoint_model_authorize(
 )
 {
     static const uint32_t operations[3] = {
-        MICROS_PRIVILEGE_OPERATION_CALL,
-        MICROS_PRIVILEGE_OPERATION_SEND,
-        MICROS_PRIVILEGE_OPERATION_NOTIFY,
+        PRIVILEGE_OPERATION_CALL,
+        PRIVILEGE_OPERATION_SEND,
+        PRIVILEGE_OPERATION_NOTIFY,
     };
     size_t target;
     uint32_t target_random = endpoint_model_next_random(&run->random_state);
@@ -459,8 +459,8 @@ bool endpoint_model_authorize(
         operations[
             (endpoint_model_next_random(&run->random_state) >> 16) % 3
         ];
-    enum micros_endpoint_error expected;
-    enum micros_endpoint_error error;
+    enum endpoint_error expected;
+    enum endpoint_error error;
 
     iteration->slot = endpoint_model_find_slot(run->model, iteration->value, endpoint_model_slot_has_endpoint);
     if ((iteration->value & 8) != 0) {
@@ -511,7 +511,7 @@ bool endpoint_model_close(
     }
     if (iteration->slot != MODEL_SLOT_COUNT) {
         if (
-            micros_endpoint_close(
+            endpoint_close(
                 &fixture->registry,
                 &fixture->objects,
                 run->model[iteration->slot].endpoint

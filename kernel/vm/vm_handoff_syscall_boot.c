@@ -12,7 +12,7 @@
 
 static const struct bootstrap_runtime_entry *
 runtime_entry(
-    const struct micros_bootstrap_runtime *runtime,
+    const struct bootstrap_runtime *runtime,
     uint32_t service_id
 )
 {
@@ -20,7 +20,7 @@ runtime_entry(
 
     if (
         runtime == NULL
-        || runtime->entry_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || runtime->entry_count > BOOTSTRAP_SERVICE_CAPACITY
     ) {
         return NULL;
     }
@@ -36,7 +36,7 @@ static enum tty_map_phase_result tty_map_phase(
     const struct bootstrap_control_state *bootstrap,
     const struct vm_handoff_state *vm,
     const struct tty_handoff_runtime_state *tty,
-    const struct micros_frame_ownership *ownership
+    const struct frame_ownership *ownership
 )
 {
     const struct bootstrap_runtime_entry *launcher_entry;
@@ -52,7 +52,7 @@ static enum tty_map_phase_result tty_map_phase(
     }
     if (
         bootstrap->transitions.entry_count
-            > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+            > BOOTSTRAP_SERVICE_CAPACITY
         || bootstrap->transitions.next_order_index
             > bootstrap->transitions.entry_count
         || tty_handoff_validate(&tty->handoff)
@@ -109,12 +109,12 @@ static enum tty_map_phase_result tty_map_phase(
 
 static bool vm_console_event_state_is_clear(
     const struct vm_handoff_state *vm,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
     const struct endpoint_record *endpoint;
-    const struct micros_thread *thread;
+    const struct thread *thread;
 
     return (
         vm != NULL
@@ -136,12 +136,12 @@ static bool vm_console_event_state_is_clear(
 
 static bool launcher_console_event_state_is_clear(
     const struct bootstrap_binding *launcher,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
     const struct endpoint_record *endpoint;
-    const struct micros_thread *thread;
+    const struct thread *thread;
 
     return (
         launcher != NULL
@@ -164,8 +164,8 @@ static bool launcher_console_event_state_is_clear(
 }
 
 static _Noreturn void fail_console_map(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct tty_handoff_runtime_state *tty,
     uint64_t detail
 )
@@ -189,11 +189,11 @@ static _Noreturn void fail_console_map(
 }
 
 enum syscall_return vm_handoff_syscall_handle_ready(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     struct vm_handoff_state *state,
     struct bootstrap_control_state *bootstrap,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     const struct vm_handoff_request *request
 )
 {
@@ -238,12 +238,12 @@ enum syscall_return vm_handoff_syscall_handle_ready(
 
 static const struct bootstrap_binding *
 require_tty_mapping_runtime(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct vm_handoff_state *vm,
     struct bootstrap_control_state *bootstrap,
-    struct micros_endpoint_registry *registry,
+    struct endpoint_registry *registry,
     struct tty_handoff_runtime_state *tty
 )
 {
@@ -290,11 +290,11 @@ require_tty_mapping_runtime(
 }
 
 static void require_clear_console_events(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct vm_handoff_state *vm,
-    const struct micros_endpoint_registry *registry,
+    const struct endpoint_registry *registry,
     const struct tty_handoff_runtime_state *tty,
     const struct bootstrap_binding *launcher
 )
@@ -316,10 +316,10 @@ static void require_clear_console_events(
 }
 
 static void prepare_tty_mapping_plans(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
-    struct micros_endpoint_registry *registry,
+    struct endpoint_registry *registry,
     const struct tty_handoff_runtime_state *tty,
     const struct bootstrap_binding *launcher,
     const struct vm_tty_mapping_request *request,
@@ -369,13 +369,13 @@ static void prepare_tty_mapping_plans(
 }
 
 enum syscall_return vm_handoff_syscall_handle_tty_mapping(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct vm_handoff_state *vm,
     struct bootstrap_control_state *bootstrap,
-    struct micros_endpoint_registry *registry,
-    const struct micros_frame_ownership *ownership,
+    struct endpoint_registry *registry,
+    const struct frame_ownership *ownership,
     const struct vm_tty_mapping_request *request
 )
 {

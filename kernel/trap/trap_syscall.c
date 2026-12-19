@@ -9,8 +9,8 @@
 #include "micros/scheduler.h"
 
 static _Noreturn void trap_fail_syscall_return(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     const struct bootstrap_control_state *state =
@@ -49,11 +49,11 @@ static _Noreturn void trap_fail_syscall_return(
 }
 
 void trap_handle_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
-    struct micros_thread_handle caller_thread = hart->current_thread;
+    struct thread_handle caller_thread = hart->current_thread;
 
     perf_runtime_record_syscall(hart, frame->a7);
     trap_test_hooks_before_ecall(hart, frame);
@@ -64,7 +64,7 @@ void trap_handle_user_ecall(
     if (syscall_return == SYSCALL_RETURN_CAPTURED) {
         sched_control_check_thread_quantum(NULL, caller_thread);
     }
-    enum micros_scheduler_error scheduler_error =
+    enum scheduler_error scheduler_error =
         syscall_return == SYSCALL_RETURN_CAPTURED
             ? scheduler_select_captured_user_return(
                 hart,

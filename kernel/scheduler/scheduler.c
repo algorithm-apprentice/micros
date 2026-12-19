@@ -13,16 +13,16 @@
 #include "micros/timer.h"
 #include "micros/user_execution.h"
 
-enum micros_scheduler_error scheduler_initialize(
+enum scheduler_error scheduler_initialize(
     uint64_t preemption_interval
 )
 {
     struct scheduler_runtime_context *runtime =
         scheduler_runtime_state();
-    struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
-    struct micros_hart *hart =
+    struct kernel_objects *objects = scheduler_runtime_authoritative_objects();
+    struct hart *hart =
         kernel_object_runtime_boot_hart();
-    struct micros_hart_handle hart_handle =
+    struct hart_handle hart_handle =
         kernel_object_runtime_boot_hart_handle();
     const struct kernel_address_space_report *kernel_report =
         kernel_address_space_report();
@@ -66,7 +66,7 @@ enum micros_scheduler_error scheduler_initialize(
             ) {
                 continue;
             }
-            struct micros_hart_handle sec_handle = {
+            struct hart_handle sec_handle = {
                 (uint16_t)h,
                 objects->harts[h].generation,
             };
@@ -108,16 +108,16 @@ bool scheduler_is_initialized(void)
     return runtime->scheduler_initialized;
 }
 
-enum micros_scheduler_error scheduler_admit(
-    struct micros_thread_handle thread,
+enum scheduler_error scheduler_admit(
+    struct thread_handle thread,
     uint8_t priority,
     uint64_t quantum_counter_ticks
 )
 {
     struct scheduler_runtime_context *runtime =
         scheduler_runtime_state();
-    struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
-    struct micros_hart_handle hart =
+    struct kernel_objects *objects = scheduler_runtime_authoritative_objects();
+    struct hart_handle hart =
         kernel_object_runtime_boot_hart_handle();
     uintptr_t saved_status = riscv_irq_save();
     enum kernel_object_error error;
@@ -151,12 +151,12 @@ enum micros_scheduler_error scheduler_admit(
     return scheduler_runtime_map_object_error(error);
 }
 
-enum micros_scheduler_error
+enum scheduler_error
 scheduler_prepare_start_timer(void)
 {
     struct scheduler_runtime_context *runtime =
         scheduler_runtime_state();
-    struct micros_hart *hart =
+    struct hart *hart =
         kernel_object_runtime_boot_hart();
     uintptr_t saved_status = riscv_irq_save();
 
@@ -184,10 +184,10 @@ scheduler_prepare_start_timer(void)
     return SCHEDULER_OK;
 }
 
-static enum micros_scheduler_error preflight_start_context_or_restore(
+static enum scheduler_error preflight_start_context_or_restore(
     struct scheduler_runtime_context *runtime,
-    struct micros_kernel_objects *objects,
-    struct micros_hart *hart,
+    struct kernel_objects *objects,
+    struct hart *hart,
     uintptr_t saved_status
 )
 {
@@ -202,9 +202,9 @@ static enum micros_scheduler_error preflight_start_context_or_restore(
     return SCHEDULER_OK;
 }
 
-static enum micros_scheduler_error prepare_start_timer_or_restore(
+static enum scheduler_error prepare_start_timer_or_restore(
     struct scheduler_runtime_context *runtime,
-    struct micros_hart *hart,
+    struct hart *hart,
     uintptr_t saved_status
 )
 {
@@ -231,36 +231,36 @@ static enum micros_scheduler_error prepare_start_timer_or_restore(
 }
 
 static void preflight_start_accounting_or_panic(
-    struct micros_hart *hart,
+    struct hart *hart,
     struct scheduler_accounting_commit *accounting
 )
 {
-    enum micros_scheduler_error scheduler_error;
+    enum scheduler_error scheduler_error;
 
     scheduler_error = scheduler_runtime_preflight_kernel_interval(hart, accounting);
     if (scheduler_error != SCHEDULER_OK) {
-        MICROS_PANIC(
+        KERNEL_PANIC(
             hart->hardware_id,
             "scheduler-start-accounting"
         );
     }
 }
 
-enum micros_scheduler_error scheduler_start(void)
+enum scheduler_error scheduler_start(void)
 {
     struct scheduler_runtime_context *runtime =
         scheduler_runtime_state();
-    struct micros_kernel_objects *objects = scheduler_runtime_authoritative_objects();
-    struct micros_hart *hart =
+    struct kernel_objects *objects = scheduler_runtime_authoritative_objects();
+    struct hart *hart =
         kernel_object_runtime_boot_hart();
-    struct micros_hart_handle hart_handle =
+    struct hart_handle hart_handle =
         kernel_object_runtime_boot_hart_handle();
     struct scheduler_return_plan plan;
     struct scheduler_accounting_commit accounting;
     struct scheduler_completion_commit completion;
     uintptr_t saved_status = riscv_irq_save();
     enum kernel_object_error error;
-    enum micros_scheduler_error scheduler_error;
+    enum scheduler_error scheduler_error;
 
     scheduler_error = preflight_start_context_or_restore(
         runtime, objects, hart, saved_status
@@ -302,7 +302,7 @@ enum micros_scheduler_error scheduler_start(void)
         hart,
         NULL
     )) {
-        MICROS_PANIC(
+        KERNEL_PANIC(
             hart->hardware_id,
             "scheduler-start-completion"
         );
@@ -341,7 +341,7 @@ enum micros_scheduler_error scheduler_start(void)
     );
 #ifdef MICROS_BUILD_SCHEDULER_TEST
     if (!scheduler_test_after_start(hart)) {
-        MICROS_PANIC(
+        KERNEL_PANIC(
             hart->hardware_id,
             "scheduler-start-test"
         );
@@ -360,24 +360,24 @@ enum micros_scheduler_error scheduler_start(void)
     );
 }
 
-void scheduler_secondary_hart_prepare(struct micros_hart *hart)
+void scheduler_secondary_hart_prepare(struct hart *hart)
 {
     struct scheduler_runtime_context *runtime = scheduler_runtime_state();
 
     if (hart == NULL || !runtime->scheduler_initialized) {
-        MICROS_PANIC(hart == NULL ? 0 : hart->hardware_id, "smp-secondary-sched-state");
+        KERNEL_PANIC(hart == NULL ? 0 : hart->hardware_id, "smp-secondary-sched-state");
     }
     if (!timer_initialize(hart)) {
-        MICROS_PANIC(hart->hardware_id, "smp-secondary-timer-init");
+        KERNEL_PANIC(hart->hardware_id, "smp-secondary-timer-init");
     }
     if (
         runtime->scheduler_timer_enabled
         && !timer_start(hart, runtime->scheduler_preemption_interval)
     ) {
-        MICROS_PANIC(hart->hardware_id, "smp-secondary-timer-start");
+        KERNEL_PANIC(hart->hardware_id, "smp-secondary-timer-start");
     }
     hart->accounting_started_at = riscv_read_time();
     hart->accounting_owner = SCHEDULER_ACCOUNTING_IDLE;
-    hart->accounted_thread = (struct micros_thread_handle){0, 0};
+    hart->accounted_thread = (struct thread_handle){0, 0};
     riscv_software_interrupt_raise_self();
 }

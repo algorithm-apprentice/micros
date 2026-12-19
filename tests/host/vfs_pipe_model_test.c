@@ -31,7 +31,7 @@ struct step {
     enum operation operation;
 };
 
-struct process {
+struct pipe_model_process {
     bool read_end;
     bool write_end;
     bool live;
@@ -39,7 +39,7 @@ struct process {
 };
 
 struct model {
-    struct process processes[PROCESS_COUNT];
+    struct pipe_model_process processes[PROCESS_COUNT];
     uint8_t bytes[2];
     bool head_wrapped;
     unsigned buffered;
@@ -167,7 +167,7 @@ static bool replay(unsigned length, struct model *model)
     for (unsigned i = 0; i < length; ++i) {
         const struct step *step = &trace[i];
         unsigned peer = step->process ^ 1U;
-        struct process *process = &model->processes[step->process];
+        struct pipe_model_process *process = &model->processes[step->process];
         endpoint_t endpoint = step->process == 0 ? fixture.application_endpoint : second_endpoint;
         struct expected_reply reply = {.result = VFS_RESULT_OK};
 
@@ -180,7 +180,7 @@ static bool replay(unsigned length, struct model *model)
                     != VFS_CORE_OK || !action.active || action.result != VFS_CONTROL_RESULT_OK) {
                 return fail(i + 1, "exit failed");
             }
-            *process = (struct process){0};
+            *process = (struct pipe_model_process){0};
         } else {
             struct vfs_request request = vfs_core_test_request(&fixture, VFS_MESSAGE_CLOSE);
             struct vfs_result_action action;
@@ -235,7 +235,7 @@ static bool replay(unsigned length, struct model *model)
     return true;
 }
 
-static unsigned process_state(const struct process *process)
+static unsigned process_state(const struct pipe_model_process *process)
 {
     if (!process->live) {
         return 0;
@@ -271,7 +271,7 @@ static bool explore(unsigned depth)
     }
     *seen = true;
     for (unsigned i = 0; i < PROCESS_COUNT; ++i) {
-        const struct process *process = &model.processes[i];
+        const struct pipe_model_process *process = &model.processes[i];
 
         if (!process->live) {
             continue;

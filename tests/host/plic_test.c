@@ -80,7 +80,7 @@ static bool test_route_transitions(void)
             == PLIC_OK
         && fixture.priority == 1
         && fixture.enable
-            == (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE)
+            == (UINT32_C(1) << TTY_UART_IRQ_SOURCE)
         && fixture.threshold == 0
         && fixture.controller.phase == PLIC_ENABLED
     );
@@ -92,18 +92,18 @@ static bool test_route_transitions(void)
         && source == 0
         && fixture.claim_complete == 0
     );
-    fixture.claim_complete = MICROS_TTY_UART_IRQ_SOURCE;
+    fixture.claim_complete = TTY_UART_IRQ_SOURCE;
     source = UINT32_MAX;
     EXPECT_TRUE(
         plic_controller_claim(&fixture.controller, &source)
             == PLIC_OK
-        && source == MICROS_TTY_UART_IRQ_SOURCE
-        && fixture.claim_complete == MICROS_TTY_UART_IRQ_SOURCE
+        && source == TTY_UART_IRQ_SOURCE
+        && fixture.claim_complete == TTY_UART_IRQ_SOURCE
         && plic_controller_complete(
             &fixture.controller,
-            MICROS_TTY_UART_IRQ_SOURCE
+            TTY_UART_IRQ_SOURCE
         ) == PLIC_OK
-        && fixture.claim_complete == MICROS_TTY_UART_IRQ_SOURCE
+        && fixture.claim_complete == TTY_UART_IRQ_SOURCE
     );
     EXPECT_TRUE(
         plic_controller_disable_tty(&fixture.controller)
@@ -154,7 +154,7 @@ static bool test_prevalidated_enable_order(void)
     EXPECT_TRUE(
         fixture.priority == 1
         && fixture.enable
-            == (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE)
+            == (UINT32_C(1) << TTY_UART_IRQ_SOURCE)
         && fixture.threshold == 0
         && fixture.controller.phase == PLIC_ENABLED
     );
@@ -252,7 +252,7 @@ static bool test_multi_source_routing(void)
     memset(&bank, 0xa5, sizeof(bank));
     memset(&bank.controller, 0, sizeof(bank.controller));
     regs = (struct plic_registers){
-        .priority = &bank.priorities[MICROS_TTY_UART_IRQ_SOURCE],
+        .priority = &bank.priorities[TTY_UART_IRQ_SOURCE],
         .priority_base = bank.priorities,
         .enable = &bank.enable,
         .threshold = &bank.threshold,
@@ -262,7 +262,7 @@ static bool test_multi_source_routing(void)
         plic_controller_initialize(&bank.controller, &regs) == PLIC_OK
         && bank.enable == 0
         && bank.priorities[1] == 0
-        && bank.priorities[MICROS_TTY_UART_IRQ_SOURCE] == 0
+        && bank.priorities[TTY_UART_IRQ_SOURCE] == 0
         && !plic_controller_has_enabled_sources(&bank.controller)
     );
 
@@ -287,9 +287,9 @@ static bool test_multi_source_routing(void)
     EXPECT_TRUE(
         plic_controller_prepare_tty(&bank.controller) == PLIC_OK
         && plic_controller_enable_tty(&bank.controller) == PLIC_OK
-        && bank.enable == ((UINT32_C(1) << 1) | (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE))
+        && bank.enable == ((UINT32_C(1) << 1) | (UINT32_C(1) << TTY_UART_IRQ_SOURCE))
         && plic_controller_configure_source(
-            &bank.controller, MICROS_TTY_UART_IRQ_SOURCE, true
+            &bank.controller, TTY_UART_IRQ_SOURCE, true
         ) == PLIC_ERROR_STATE
     );
 
@@ -301,14 +301,14 @@ static bool test_multi_source_routing(void)
         plic_controller_claim(&bank.controller, &claimed) == PLIC_OK
         && claimed == 1
         && plic_controller_mask_source(&bank.controller, 1) == PLIC_OK
-        && bank.enable == (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE)
+        && bank.enable == (UINT32_C(1) << TTY_UART_IRQ_SOURCE)
         && plic_controller_complete(&bank.controller, 1) == PLIC_ERROR_STATE
         && plic_controller_unmask_source(&bank.controller, 1) == PLIC_OK
         && plic_controller_complete(&bank.controller, 1) == PLIC_OK
         && bank.claim_complete == 1
         && plic_controller_unmask_source(&bank.controller, 2) == PLIC_OK
         && bank.enable == ((UINT32_C(1) << 1) | (UINT32_C(1) << 2)
-                           | (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE))
+                           | (UINT32_C(1) << TTY_UART_IRQ_SOURCE))
         && plic_controller_complete(&bank.controller, 3) == PLIC_ERROR_ARGUMENT
     );
 
@@ -316,11 +316,11 @@ static bool test_multi_source_routing(void)
     EXPECT_TRUE(
         plic_controller_unconfigure_source(&bank.controller, 2) == PLIC_OK
         && bank.priorities[2] == 0
-        && bank.enable == ((UINT32_C(1) << 1) | (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE))
+        && bank.enable == ((UINT32_C(1) << 1) | (UINT32_C(1) << TTY_UART_IRQ_SOURCE))
         && plic_controller_panic_disable(&bank.controller) == PLIC_OK
         && bank.enable == 0
         && bank.priorities[1] == 0
-        && bank.priorities[MICROS_TTY_UART_IRQ_SOURCE] == 0
+        && bank.priorities[TTY_UART_IRQ_SOURCE] == 0
         && !plic_controller_has_enabled_sources(&bank.controller)
         && plic_controller_validate(&bank.controller) == PLIC_OK
     );
@@ -493,12 +493,12 @@ static bool test_multi_context_affinity_and_in_service_migration(void)
         .enable = bank.enable[3], .threshold = &bank.threshold[3], .claim_complete = &bank.claim_complete[3],
     };
     regs = (struct plic_registers){
-        .priority = &bank.priorities[MICROS_TTY_UART_IRQ_SOURCE],
+        .priority = &bank.priorities[TTY_UART_IRQ_SOURCE],
         .priority_base = bank.priorities,
         .enable = bank.enable[0],
         .threshold = &bank.threshold[0],
         .claim_complete = &bank.claim_complete[0],
-        .tty_source = MICROS_TTY_UART_IRQ_SOURCE,
+        .tty_source = TTY_UART_IRQ_SOURCE,
         .source_count = 31U,
         .context_count = 4U,
         .boot_hart_id = 1U,
@@ -542,7 +542,7 @@ static bool test_multi_context_affinity_and_in_service_migration(void)
             == PLIC_OK
         && plic_controller_configure_source(&bank.controller, 5U, true)
             == PLIC_OK
-        && bank.enable[0][0] == (UINT32_C(1) << MICROS_TTY_UART_IRQ_SOURCE)
+        && bank.enable[0][0] == (UINT32_C(1) << TTY_UART_IRQ_SOURCE)
         && bank.enable[1][0] == 0U
         && bank.enable[2][0] == (UINT32_C(1) << 5)
         && bank.enable[3][0] == 0U

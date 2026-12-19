@@ -5,10 +5,10 @@ static bool grant_syscall_test_schedule_next(
     size_t current,
     size_t next,
     enum grant_syscall_command command,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     struct micros_user_context *context;
 
@@ -37,7 +37,7 @@ static bool grant_syscall_test_schedule_next(
 
 static bool grant_syscall_test_schedule_reuse(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     fixture->control_action = GRANT_CONTROL_REUSE_GRANTOR;
@@ -49,7 +49,7 @@ static bool grant_syscall_test_schedule_reuse(
 
 static bool grant_syscall_test_schedule_finish(
     struct grant_syscall_test_fixture *fixture,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     fixture->control_action = GRANT_CONTROL_FINISH;
@@ -119,7 +119,7 @@ bool grant_syscall_test_transition_after_return(
     struct grant_syscall_test_fixture *fixture,
     size_t actor,
     enum grant_syscall_command command,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     size_t index;

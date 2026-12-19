@@ -14,7 +14,7 @@ struct vm_handoff_test_memory *vm_handoff_test_memory_get(void)
 
 static void reset_memory(void)
 {
-    const struct micros_physical_range ranges[] = {
+    const struct physical_range ranges[] = {
         {UINT64_C(0x200000), 512 * FRAME_SIZE},
         {UINT64_C(0x800000), 3584 * FRAME_SIZE},
     };
@@ -48,9 +48,9 @@ bool vm_handoff_test_commit_freeze(
     struct vm_handoff_state *state, const struct vm_load_freeze_state_plan *plan)
 {
     struct frame_vm_freeze_plan freeze;
-    uint64_t frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t frames[APPLICATION_RESIDENT_PAGE_MAX];
 
-    if (plan->action.entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
+    if (plan->action.entry_count > APPLICATION_RESIDENT_PAGE_MAX) {
         return false;
     }
     for (size_t index = 0; index < plan->action.entry_count; ++index) {
@@ -69,10 +69,10 @@ bool vm_handoff_test_commit_freeze(
 bool vm_handoff_test_commit_abort(
     struct vm_handoff_state *state, const struct vm_load_abort_action *action)
 {
-    uint64_t frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t frames[APPLICATION_RESIDENT_PAGE_MAX];
     size_t count = action->entry_count;
 
-    if (count > MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
+    if (count > APPLICATION_RESIDENT_PAGE_MAX) {
         return false;
     }
     for (size_t index = 0; index < count; ++index) {
@@ -91,7 +91,7 @@ bool vm_handoff_test_commit_abort(
         struct frame_vm_transferable_release_plan release;
 
         if (action->scratch_mapped) {
-            if (count == MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
+            if (count == APPLICATION_RESIDENT_PAGE_MAX) {
                 return false;
             }
             frames[count++] = action->scratch_physical_address;
@@ -110,9 +110,9 @@ bool vm_handoff_test_commit_exit(
     struct vm_handoff_state *state, const struct vm_exit_release_action *action)
 {
     struct frame_vm_process_release_plan release;
-    uint64_t frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t frames[APPLICATION_RESIDENT_PAGE_MAX];
 
-    if (action->entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
+    if (action->entry_count > APPLICATION_RESIDENT_PAGE_MAX) {
         return false;
     }
     for (size_t index = 0; index < action->entry_count; ++index) {
@@ -164,17 +164,17 @@ struct syscall_arguments vm_handoff_test_valid_tty_mapping_arguments(void)
         .a2 = TTY_SERVICE_ID,
         .a3 = UINT32_C(0x00007003),
         .a4 = MICROS_TTY_UART_VIRTUAL_BASE,
-        .a5 = MICROS_TTY_UART_PHYSICAL_BASE,
+        .a5 = TTY_UART_PHYSICAL_BASE,
         .a6 = (
-            (uint64_t)MICROS_TTY_UART_IRQ_SOURCE << 32
-        ) | MICROS_TTY_UART_MAPPED_LENGTH,
+            (uint64_t)TTY_UART_IRQ_SOURCE << 32
+        ) | TTY_UART_MAPPED_LENGTH,
         .a7 = SYSCALL_ABI_VM_HANDOFF,
     };
 }
 
-struct micros_process_handle vm_handoff_test_dynamic_process(void)
+struct process_handle vm_handoff_test_dynamic_process(void)
 {
-    return (struct micros_process_handle){
+    return (struct process_handle){
         .slot = 7,
         .generation = 9,
     };
@@ -182,8 +182,8 @@ struct micros_process_handle vm_handoff_test_dynamic_process(void)
 
 struct vm_handoff_state vm_handoff_test_handed_off_state(void)
 {
-    const struct micros_process_handle process = {2, 7};
-    const struct micros_thread_handle thread = {4, 9};
+    const struct process_handle process = {2, 7};
+    const struct thread_handle thread = {4, 9};
     struct vm_boot_summary summary = vm_handoff_test_valid_summary();
     struct vm_handoff_state state;
 
@@ -200,7 +200,7 @@ struct vm_handoff_state vm_handoff_test_handed_off_state(void)
             thread,
             UINT64_C(0x80001000),
             UINT64_C(0x40003000),
-            MICROS_VM_BOOT_INFO_SIZE,
+            VM_BOOT_INFO_SIZE,
             &summary
         ) != VM_HANDOFF_OK
     ) {
@@ -317,7 +317,7 @@ bool vm_handoff_test_begin_and_fill_load(
 )
 {
     struct vm_load_begin_plan begin;
-    struct micros_process_handle process = vm_handoff_test_dynamic_process();
+    struct process_handle process = vm_handoff_test_dynamic_process();
 
     if (
         vm_load_begin_preflight(

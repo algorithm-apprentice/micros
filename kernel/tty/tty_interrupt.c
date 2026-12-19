@@ -21,8 +21,8 @@
 #endif
 
 static _Noreturn void fail_tty_interrupt(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct tty_handoff_runtime_state *state
 )
 {
@@ -46,14 +46,14 @@ static _Noreturn void fail_tty_interrupt(
 }
 
 enum tty_interrupt_result tty_interrupt_dispatch_claimed(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     uint32_t source
 )
 {
     struct tty_handoff_runtime_state *state;
-    struct micros_endpoint_registry *registry;
-    struct micros_kernel_objects *objects;
+    struct endpoint_registry *registry;
+    struct kernel_objects *objects;
     struct tty_handoff claimed_handoff;
     struct ipc_kernel_notification_plan notification;
     uint64_t rq_mask;
@@ -97,8 +97,8 @@ enum tty_interrupt_result tty_interrupt_dispatch_claimed(
 }
 
 enum tty_interrupt_result tty_interrupt_dispatch(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     uint32_t source;

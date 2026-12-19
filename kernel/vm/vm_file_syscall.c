@@ -20,7 +20,7 @@ _Static_assert((VM_FILE_ADDRESS >> 21) == (MICROS_APPLICATION_ENTRY >> 21),
     "file page must use the ELF level-zero table");
 
 static bool file_page_target_is_stopped(
-    const struct micros_thread *thread,
+    const struct thread *thread,
     endpoint_t callee,
     endpoint_t vm_endpoint,
     bool exiting,
@@ -44,7 +44,7 @@ static bool file_page_target_is_stopped(
 
 static enum syscall_abi_result file_page_transition(
     const struct syscall_context *context, const struct syscall_arguments *args,
-    struct vm_handoff_state *vm, const struct micros_endpoint_registry *registry,
+    struct vm_handoff_state *vm, const struct endpoint_registry *registry,
     endpoint_t vfs, endpoint_t pm
 )
 {
@@ -52,8 +52,8 @@ static enum syscall_abi_result file_page_transition(
     const bool exiting = args->a0 == VM_FILE_RELEASE_EXIT_PAGE;
     const uint32_t permissions = SV39_PERMISSION_USER | SV39_PERMISSION_READ;
     const struct endpoint_record *endpoint;
-    const struct micros_process *process;
-    const struct micros_thread *thread;
+    const struct process *process;
+    const struct thread *thread;
     struct vm_kernel_mapping_record *mapping;
     struct user_address_space_runtime_view runtime;
     struct sv39_decoded_pte current;
@@ -73,7 +73,7 @@ static enum syscall_abi_result file_page_transition(
         && pm_control->exec.phase == PM_CONTROL_EXEC_ACTIVE
         && pm_control->exec.caller_endpoint == (endpoint_t)args->a1;
 
-    struct micros_thread_handle target_thread = {0, 0};
+    struct thread_handle target_thread = {0, 0};
     enum syscall_abi_result result = SYSCALL_ABI_OK;
 
     if (endpoint_resolve_internal(registry, context->objects, (endpoint_t)args->a1, &endpoint)
@@ -82,7 +82,7 @@ static enum syscall_abi_result file_page_transition(
             != ((exiting && !exec_teardown)
                 ? ENDPOINT_STATE_SOURCE_ONLY : ENDPOINT_STATE_ACTIVE)
         || process_resolve(context->objects, endpoint->owner, &process) != KERNEL_OBJECT_OK
-        || process->privilege_profile != MICROS_PRIVILEGE_PROFILE_APPLICATION) {
+        || process->privilege_profile != PRIVILEGE_PROFILE_APPLICATION) {
         result = SYSCALL_ABI_STATE;
         goto out;
     }
@@ -132,7 +132,7 @@ static enum syscall_abi_result file_page_transition(
         result = SYSCALL_ABI_STATE;
         goto out;
     }
-    if (install && mapping->entry_count == MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
+    if (install && mapping->entry_count == APPLICATION_RESIDENT_PAGE_MAX) {
         result = SYSCALL_ABI_CAPACITY;
         goto out;
     }
@@ -168,7 +168,7 @@ static enum syscall_abi_result file_page_transition(
         goto out;
     }
     if (install) {
-        vm_handoff_syscall_read_fixed_object_prevalidated(&source, micros_phys_to_virt(physical));
+        vm_handoff_syscall_read_fixed_object_prevalidated(&source, phys_to_virt(physical));
         frame_ownership_runtime_file_page_commit(endpoint->owner, frame, true);
         mapping->file_page = physical;
         *leaf = pte;
@@ -187,16 +187,16 @@ out:
 }
 
 enum syscall_return vm_file_syscall_handle(
-    struct micros_hart *hart, struct micros_trap_frame *frame,
+    struct hart *hart, struct trap_frame *frame,
     const struct syscall_arguments *args, const struct syscall_context *context
 )
 {
     const struct bootstrap_control_state *bootstrap = bootstrap_runtime_state();
-    const struct micros_endpoint_registry *registry = ipc_runtime_registry();
+    const struct endpoint_registry *registry = ipc_runtime_registry();
     struct vm_handoff_state *vm = vm_handoff_runtime_authoritative_state();
     const struct bootstrap_binding *vfs;
     const struct bootstrap_binding *pm;
-    const struct micros_privilege_profile *profile;
+    const struct privilege_profile *profile;
 
     (void)hart;
     if (args->a1 > UINT32_MAX || args->a4 != 0 || args->a5 != 0 || args->a6 != 0
@@ -207,7 +207,7 @@ enum syscall_return vm_file_syscall_handle(
         return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_ARGUMENT);
     }
     if (!vm_handoff_syscall_vm_is_authorized(vm, registry, context->objects, context)
-        || privilege_profile_resolve(registry, MICROS_PRIVILEGE_PROFILE_VM, &profile) != ENDPOINT_OK
+        || privilege_profile_resolve(registry, PRIVILEGE_PROFILE_VM, &profile) != ENDPOINT_OK
         || (profile->kernel_operations & KERNEL_OPERATION_VM_FILE) == 0) {
         return vm_handoff_syscall_return_result(frame, SYSCALL_ABI_UNAUTHORIZED);
     }

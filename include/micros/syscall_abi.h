@@ -81,6 +81,6 @@ struct syscall_arguments {
     uint64_t a7;
 };
 
-bool grant_abi_map_error(enum micros_grant_error error, uint64_t *result);
+bool grant_abi_map_error(enum grant_error error, uint64_t *result);
 
 #endif

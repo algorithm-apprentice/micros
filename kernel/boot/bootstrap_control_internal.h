@@ -11,8 +11,8 @@ struct bootstrap_binding {
     uint16_t manifest_index;
     uint16_t reserved;
     uint32_t service_id;
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
+    struct process_handle process;
+    struct thread_handle thread;
     uintptr_t root;
     endpoint_t endpoint;
     uint32_t prepared_page_count;
@@ -26,8 +26,8 @@ struct bootstrap_service_selection {
     const struct bootstrap_binding *binding;
     const struct bootstrap_manifest_entry *manifest;
     const struct bootstrap_runtime_entry *runtime;
-    const struct micros_process *process;
-    const struct micros_thread *thread;
+    const struct process *process;
+    const struct thread *thread;
     const struct endpoint_record *endpoint;
     uint16_t binding_index;
     uint16_t runtime_index;
@@ -37,16 +37,16 @@ _Static_assert(sizeof(struct bootstrap_service_selection) <= 64,
                "Bootstrap selected service view exceeds its storage bound");
 
 struct bootstrap_control_state {
-    enum micros_bootstrap_phase phase;
+    enum bootstrap_phase phase;
     uint16_t entry_count;
     uint16_t reserved;
-    struct micros_bootstrap_manifest manifest;
+    struct bootstrap_manifest manifest;
     struct bootstrap_manifest_plan plan;
-    struct micros_bootstrap_runtime transitions;
+    struct bootstrap_runtime transitions;
     struct bootstrap_binding
-        bindings[MICROS_BOOTSTRAP_SERVICE_CAPACITY];
-    struct micros_process_handle controller_process;
-    struct micros_thread_handle controller_thread;
+        bindings[BOOTSTRAP_SERVICE_CAPACITY];
+    struct process_handle controller_process;
+    struct thread_handle controller_thread;
     endpoint_t controller_endpoint;
     uint8_t binding_slots[BOOTSTRAP_SERVICE_ID_LIMIT + 1];
 };
@@ -88,7 +88,7 @@ bootstrap_control_find_binding_bounded(
         || service_id == 0
         || service_id > BOOTSTRAP_SERVICE_ID_LIMIT
         || state->entry_count == 0
-        || state->entry_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || state->entry_count > BOOTSTRAP_SERVICE_CAPACITY
     ) {
         return NULL;
     }
@@ -102,7 +102,7 @@ bootstrap_control_find_binding_bounded(
 
 enum bootstrap_error bootstrap_control_state_prepare(
     struct bootstrap_control_state *state,
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_manifest_plan *plan,
     const struct bootstrap_binding *bindings,
     size_t binding_count
@@ -110,44 +110,44 @@ enum bootstrap_error bootstrap_control_state_prepare(
 
 enum bootstrap_error bootstrap_control_select_service(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t service_id,
     struct bootstrap_service_selection *selection
 );
 enum bootstrap_error bootstrap_control_select_sealed_service(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t service_id,
     struct bootstrap_service_selection *selection
 );
 
 enum bootstrap_error bootstrap_control_preflight_command(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     struct bootstrap_service_selection *controller
 );
 
 enum bootstrap_error
 bootstrap_control_publish_controller(
     struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 );
 
 enum bootstrap_error bootstrap_control_validate(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 );
 
 enum bootstrap_error bootstrap_control_release(
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle hart,
     uint32_t service_id,
     uint64_t now,
     bool role_gate_ready
@@ -156,9 +156,9 @@ enum bootstrap_error bootstrap_control_release(
 enum bootstrap_error
 bootstrap_control_release_console(
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle hart,
     uint32_t service_id,
     uint64_t now,
     uint64_t retained_deadline,
@@ -167,8 +167,8 @@ bootstrap_control_release_console(
 
 enum bootstrap_error bootstrap_control_prepare_ready(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t service_id,
     endpoint_t endpoint,
     uint64_t now,
@@ -184,16 +184,16 @@ void bootstrap_control_commit_ready_prevalidated(
 enum bootstrap_error
 bootstrap_control_prepare_complete(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    const struct micros_grant_registry *grants,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct grant_registry *grants,
     struct bootstrap_complete_plan *plan
 );
 
 void bootstrap_control_commit_complete_prevalidated(
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     struct bootstrap_complete_plan *plan
 );
 

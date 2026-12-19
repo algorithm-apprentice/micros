@@ -13,8 +13,8 @@
 
 bool user_runtime_test_preflight(
     struct user_runtime_test_context *runtime,
-    const struct micros_frame_ownership *ledger,
-    const struct micros_kernel_objects *objects
+    const struct frame_ownership *ledger,
+    const struct kernel_objects *objects
 )
 {
     if (
@@ -39,7 +39,7 @@ bool user_runtime_test_preflight(
 
 bool user_runtime_test_initialize_mechanisms(
     struct user_runtime_test_context *runtime,
-    const struct micros_privilege_profile *profiles,
+    const struct privilege_profile *profiles,
     size_t profile_count
 )
 {
@@ -65,7 +65,7 @@ bool user_runtime_test_initialize_mechanisms(
 
 bool user_runtime_test_prepare_identities(
     struct user_runtime_test_context *runtime,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 )
 {
     size_t actor;
@@ -100,7 +100,7 @@ bool user_runtime_test_prepare_identities(
 
 static bool user_runtime_test_prepare_process(
     struct user_runtime_test_context *runtime,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t actor
 )
 {
@@ -125,17 +125,17 @@ static bool user_runtime_test_prepare_process(
         return false;
     }
     user_runtime_test_fill_bytes(
-        micros_phys_to_virt(runtime->images[actor].stack_physical),
+        phys_to_virt(runtime->images[actor].stack_physical),
         (unsigned char)(UINT8_C(0xd0) + actor),
         SV39_PAGE_SIZE
     );
     user_runtime_test_clear_bytes(
-        micros_phys_to_virt(runtime->images[actor].stack_physical),
+        phys_to_virt(runtime->images[actor].stack_physical),
         SV39_PAGE_SIZE
     );
     if (
         !user_runtime_test_bytes_are_zero(
-            micros_phys_to_virt_const(runtime->images[actor].stack_physical),
+            phys_to_virt_const(runtime->images[actor].stack_physical),
             SV39_PAGE_SIZE
         )
         || !user_runtime_test_patch_configuration(runtime, actor)
@@ -167,7 +167,7 @@ static bool user_runtime_test_prepare_process(
 
 bool user_runtime_test_prepare_images(
     struct user_runtime_test_context *runtime,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 )
 {
     size_t actor;
@@ -184,7 +184,7 @@ bool user_runtime_test_prepare_images(
 
 bool user_runtime_test_admit_threads(
     const struct user_runtime_test_context *runtime,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     uint64_t interval
 )
 {

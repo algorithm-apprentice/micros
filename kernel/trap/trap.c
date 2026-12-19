@@ -18,11 +18,11 @@ extern unsigned char __trap_emergency_stack_bottom[];
 extern unsigned char __trap_emergency_stack_top[];
 extern unsigned char trap_entry[];
 
-void riscv_trap_install(struct micros_hart *hart);
+void riscv_trap_install(struct hart *hart);
 
 bool trap_install(void)
 {
-    struct micros_hart *hart;
+    struct hart *hart;
 
     if (
         kernel_object_runtime_install_trap_stacks(
@@ -46,14 +46,14 @@ bool trap_install(void)
     );
 }
 
-void micros_trap_dispatch(struct micros_trap_frame *frame)
+void trap_dispatch(struct trap_frame *frame)
 {
-    struct micros_hart *hart = trap_resolve_trap_hart(frame);
+    struct hart *hart = trap_resolve_trap_hart(frame);
     enum trap_interrupt_route interrupt_route;
     uint64_t cause_code;
 
     if (hart == NULL) {
-        struct micros_hart *boot_hart =
+        struct hart *boot_hart =
             kernel_object_runtime_boot_hart();
         uintptr_t hart_id =
             boot_hart == NULL ? 0 : boot_hart->hardware_id;
@@ -112,7 +112,7 @@ void micros_trap_dispatch(struct micros_trap_frame *frame)
     }
     if (trap_handle_supervisor_interrupt(hart, frame, interrupt_route)) {
         if (smp_is_active()) {
-            struct micros_hart_handle hh = kernel_object_runtime_hart_handle(hart);
+            struct hart_handle hh = kernel_object_runtime_hart_handle(hart);
 
             if (
                 hh.generation != 0U
@@ -131,14 +131,14 @@ void micros_trap_dispatch(struct micros_trap_frame *frame)
     );
 }
 
-_Noreturn void micros_trap_nested_panic(
-    struct micros_hart *hart,
-    const struct micros_trap_frame *outer_frame
+_Noreturn void trap_nested_panic(
+    struct hart *hart,
+    const struct trap_frame *outer_frame
 )
 {
 #ifdef MICROS_BUILD_NESTED_TRAP_TEST
     const uint64_t poison_tp = UINT64_C(0x4e45535445445450);
-    struct micros_hart *resolved =
+    struct hart *resolved =
         kernel_object_runtime_hart_from_context(
             (uintptr_t)hart
         );
@@ -161,12 +161,12 @@ _Noreturn void micros_trap_nested_panic(
         || trap_read_sscratch() != 0
         || trap_read_tp() != (uintptr_t)resolved
     ) {
-        struct micros_hart *boot_hart =
+        struct hart *boot_hart =
             kernel_object_runtime_boot_hart();
         uintptr_t hart_id =
             boot_hart == NULL ? 0 : boot_hart->hardware_id;
 
-        MICROS_PANIC(hart_id, "nested-trap-test-route");
+        KERNEL_PANIC(hart_id, "nested-trap-test-route");
     }
     uart_write(
         "MICROS_NESTED_TRAP_TEST_PASS "
@@ -183,11 +183,11 @@ _Noreturn void micros_trap_nested_panic(
         __asm__ volatile("wfi");
     }
 #else
-    struct micros_hart *resolved =
+    struct hart *resolved =
         kernel_object_runtime_hart_from_context(
             (uintptr_t)hart
         );
-    struct micros_hart *boot_hart =
+    struct hart *boot_hart =
         kernel_object_runtime_boot_hart();
     uintptr_t hart_id;
 
@@ -199,6 +199,6 @@ _Noreturn void micros_trap_nested_panic(
     } else {
         hart_id = 0;
     }
-    MICROS_PANIC(hart_id, "nested-trap");
+    KERNEL_PANIC(hart_id, "nested-trap");
 #endif
 }

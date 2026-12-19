@@ -23,11 +23,11 @@ enum {
     VM_MAX_MANAGED_RANGES =
         FRAME_ALLOCATOR_MAX_MANAGED_RANGES,
     VM_MAX_STATIC_ADDRESS_SPACES =
-        MICROS_BOOTSTRAP_SERVICE_CAPACITY,
+        BOOTSTRAP_SERVICE_CAPACITY,
     VM_MAX_STATIC_MAPPINGS = 4096,
     VM_MAX_MANAGED_FRAMES =
         FRAME_ALLOCATOR_MAX_MANAGED_FRAMES,
-    MICROS_VM_BOOT_INFO_SIZE = 364864,
+    VM_BOOT_INFO_SIZE = 364864,
 };
 
 #define VM_BOOT_INFO_ALIGNMENT UINT64_C(4096)
@@ -166,7 +166,7 @@ enum vm_boot_error vm_boot_digest(
     uint64_t *digest
 );
 
-enum vm_boot_error micros_vm_boot_validate(
+enum vm_boot_error vm_boot_validate(
     const struct micros_vm_boot_info *info,
     struct vm_boot_summary *summary
 );
@@ -180,19 +180,19 @@ enum vm_boot_error vm_boot_build(
     struct micros_vm_boot_info *info,
     size_t address_space_count,
     size_t mapping_count,
-    const struct micros_frame_allocator *allocator,
-    const struct micros_frame_ownership *ownership,
+    const struct frame_allocator *allocator,
+    const struct frame_ownership *ownership,
     uint32_t vm_service_id,
     uint32_t vm_endpoint,
-    struct micros_process_handle vm_process,
+    struct process_handle vm_process,
     struct vm_boot_summary *summary
 );
 
 enum vm_boot_error vm_boot_validate_authority(
     const struct micros_vm_boot_info *info,
-    const struct micros_frame_allocator *allocator,
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle vm_process
+    const struct frame_allocator *allocator,
+    const struct frame_ownership *ownership,
+    struct process_handle vm_process
 );
 
 _Static_assert(
@@ -363,7 +363,7 @@ _Static_assert(
     "VM mapping offsets changed"
 );
 _Static_assert(
-    sizeof(struct micros_vm_boot_info) == MICROS_VM_BOOT_INFO_SIZE,
+    sizeof(struct micros_vm_boot_info) == VM_BOOT_INFO_SIZE,
     "VM boot information ABI changed"
 );
 _Static_assert(
@@ -376,7 +376,7 @@ _Static_assert(
     "VM boot information offsets changed"
 );
 _Static_assert(
-    MICROS_VM_BOOT_INFO_SIZE <= 90 * FRAME_SIZE,
+    VM_BOOT_INFO_SIZE <= 90 * FRAME_SIZE,
     "VM boot information exceeds 90 pages"
 );
 

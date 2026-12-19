@@ -21,23 +21,23 @@
 #define BLK_TEST_EXCEPTION_BREAKPOINT UINT64_C(3)
 
 void blk_service_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     const struct bootstrap_control_state *bootstrap =
         bootstrap_runtime_state();
     const struct vm_handoff_state *vm =
         vm_handoff_runtime_state();
-    const struct micros_endpoint_registry *registry =
+    const struct endpoint_registry *registry =
         ipc_runtime_registry();
-    const struct micros_grant_registry *grants =
+    const struct grant_registry *grants =
         grant_runtime_registry();
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
     const struct bootstrap_binding *client;
-    const struct micros_privilege_profile *blk_profile = NULL;
-    struct micros_thread_handle current;
+    const struct privilege_profile *blk_profile = NULL;
+    struct thread_handle current;
     bool is_boot1;
     size_t index;
 
@@ -91,7 +91,7 @@ void blk_service_test_handle_trap(
         || vm->phase != VM_HANDOFF_PHASE_HANDED_OFF
         || privilege_profile_resolve(
             registry,
-            MICROS_PRIVILEGE_PROFILE_BLK,
+            PRIVILEGE_PROFILE_BLK,
             &blk_profile
         ) != ENDPOINT_OK
         || blk_profile->kernel_operations != KERNEL_OPERATION_DEVICE_CONTROL
@@ -100,7 +100,7 @@ void blk_service_test_handle_trap(
         || bootstrap_runtime_validate() != BOOTSTRAP_OK
         || vm_handoff_runtime_validate(bootstrap, registry, objects)
             != VM_HANDOFF_OK
-        || micros_scheduler_core_validate(objects) != KERNEL_OBJECT_OK
+        || scheduler_core_validate(objects) != KERNEL_OBJECT_OK
         || ipc_runtime_validate() != ENDPOINT_OK
         || grant_runtime_validate() != GRANT_OK
         || frame_ownership_runtime_validate_metadata(objects)

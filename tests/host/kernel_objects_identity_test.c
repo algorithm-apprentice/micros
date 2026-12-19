@@ -2,14 +2,14 @@
 
 struct kernel_object_test_generation_work {
     uint32_t next;
-    struct micros_process_handle process;
-    struct micros_process_handle stale_process;
-    struct micros_process_handle replacement;
-    struct micros_thread_handle thread;
-    struct micros_thread_handle stale_thread;
-    struct micros_thread_handle final_thread;
-    const struct micros_process *resolved_process;
-    const struct micros_thread *resolved_thread;
+    struct process_handle process;
+    struct process_handle stale_process;
+    struct process_handle replacement;
+    struct thread_handle thread;
+    struct thread_handle stale_thread;
+    struct thread_handle final_thread;
+    const struct process *resolved_process;
+    const struct thread *resolved_thread;
 };
 
 static bool kernel_object_test_generation_value_boundaries(
@@ -75,7 +75,7 @@ static bool kernel_object_test_generation_value_boundaries(
 }
 
 static bool kernel_object_test_thread_generation_quarantine(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_generation_work *work
 )
 {
@@ -134,7 +134,7 @@ static bool kernel_object_test_thread_generation_quarantine(
 }
 
 static bool kernel_object_test_process_generation_quarantine(
-    struct micros_kernel_objects *fixture,
+    struct kernel_objects *fixture,
     struct kernel_object_test_generation_work *work
 )
 {
@@ -197,15 +197,15 @@ static bool kernel_object_test_process_generation_quarantine(
 
 bool kernel_object_test_generation_boundaries_and_quarantine(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
+    struct kernel_objects *fixture = kernel_object_test_registry();
     struct kernel_object_test_generation_work work;
     work.next = UINT32_C(0xfeedface);
-    work.process = (struct micros_process_handle){0};
-    work.stale_process = (struct micros_process_handle){0};
-    work.replacement = (struct micros_process_handle){0};
-    work.thread = (struct micros_thread_handle){0};
-    work.stale_thread = (struct micros_thread_handle){0};
-    work.final_thread = (struct micros_thread_handle){0};
+    work.process = (struct process_handle){0};
+    work.stale_process = (struct process_handle){0};
+    work.replacement = (struct process_handle){0};
+    work.thread = (struct thread_handle){0};
+    work.stale_thread = (struct thread_handle){0};
+    work.final_thread = (struct thread_handle){0};
     work.resolved_process = NULL;
     work.resolved_thread = NULL;
 
@@ -225,19 +225,19 @@ bool kernel_object_test_generation_boundaries_and_quarantine(void)
 
 bool kernel_object_test_invalid_arguments_and_stale_handles_preserve_outputs(void)
 {
-    struct micros_kernel_objects *fixture = kernel_object_test_registry();
-    struct micros_process_handle process = {0};
-    struct micros_process_handle stale_process = {0};
-    struct micros_thread_handle thread = {0};
-    struct micros_thread_handle stale_thread = {0};
-    struct micros_hart_handle hart = {0};
-    struct micros_hart_handle stale_hart = {0};
-    const struct micros_process *process_output =
-        (const struct micros_process *)(uintptr_t)1;
-    const struct micros_thread *thread_output =
-        (const struct micros_thread *)(uintptr_t)1;
-    const struct micros_hart *hart_output =
-        (const struct micros_hart *)(uintptr_t)1;
+    struct kernel_objects *fixture = kernel_object_test_registry();
+    struct process_handle process = {0};
+    struct process_handle stale_process = {0};
+    struct thread_handle thread = {0};
+    struct thread_handle stale_thread = {0};
+    struct hart_handle hart = {0};
+    struct hart_handle stale_hart = {0};
+    const struct process *process_output =
+        (const struct process *)(uintptr_t)1;
+    const struct thread *thread_output =
+        (const struct thread *)(uintptr_t)1;
+    const struct hart *hart_output =
+        (const struct hart *)(uintptr_t)1;
 
     kernel_object_test_reset_objects(fixture);
     EXPECT_ERROR(
@@ -272,7 +272,7 @@ bool kernel_object_test_invalid_arguments_and_stale_handles_preserve_outputs(voi
     );
     EXPECT_TRUE(
         process_output
-        == (const struct micros_process *)(uintptr_t)1
+        == (const struct process *)(uintptr_t)1
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_ERROR_STALE,
@@ -280,14 +280,14 @@ bool kernel_object_test_invalid_arguments_and_stale_handles_preserve_outputs(voi
     );
     EXPECT_TRUE(
         thread_output
-        == (const struct micros_thread *)(uintptr_t)1
+        == (const struct thread *)(uintptr_t)1
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_ERROR_STALE,
         hart_resolve(fixture, stale_hart, &hart_output)
     );
     EXPECT_TRUE(
-        hart_output == (const struct micros_hart *)(uintptr_t)1
+        hart_output == (const struct hart *)(uintptr_t)1
     );
     EXPECT_ERROR(
         KERNEL_OBJECT_ERROR_ARGUMENT,

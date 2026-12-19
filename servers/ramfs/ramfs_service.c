@@ -93,16 +93,16 @@ static bool validate_configuration(
     if (
         vfs_endpoint == NULL
         || micros_bootstrap_service_config.version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.manifest_version
-            != MICROS_BOOTSTRAP_MANIFEST_VERSION
+            != BOOTSTRAP_MANIFEST_VERSION
         || micros_bootstrap_service_config.service_id
             != RAMFS_SERVICE_ID
         || (
             micros_bootstrap_service_config.service_count
                 < RAMFS_SERVICE_ID + 1
             || micros_bootstrap_service_config.service_count
-                > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+                > BOOTSTRAP_SERVICE_CAPACITY
         )
         || micros_bootstrap_service_config.self_endpoint
             != micros_bootstrap_service_config
@@ -139,7 +139,7 @@ static bool validate_configuration(
     }
     for (
         index = micros_bootstrap_service_config.service_count;
-        index < MICROS_BOOTSTRAP_SERVICE_CAPACITY;
+        index < BOOTSTRAP_SERVICE_CAPACITY;
         ++index
     ) {
         if (
@@ -173,7 +173,7 @@ static bool send_ready(void)
     message.type = BOOTSTRAP_MESSAGE_READY;
     service_write_u32_le(
         &message.payload[0],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     service_write_u32_le(
         &message.payload[4],
@@ -181,7 +181,7 @@ static bool send_ready(void)
     );
     service_write_u32_le(
         &message.payload[8],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     service_write_u32_le(
         &message.payload[16],
@@ -201,11 +201,11 @@ static bool send_ready(void)
         && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && service_read_u32_le(&message.payload[0])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && service_read_u32_le(&message.payload[4])
             == micros_bootstrap_service_config.service_id
         && service_read_u32_le(&message.payload[8])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && service_read_u32_le(&message.payload[12]) == 0
         && service_read_u32_le(&message.payload[16])
             == micros_bootstrap_service_config.self_endpoint

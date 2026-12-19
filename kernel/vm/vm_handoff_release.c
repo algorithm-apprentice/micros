@@ -86,7 +86,7 @@ void vm_load_abort_commit_prevalidated(
 
 enum vm_handoff_error vm_load_mark_exit_detached(
     struct vm_handoff_state *state,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t exit_token,
     uint64_t load_token,
     uint64_t mapping_generation
@@ -195,7 +195,7 @@ enum vm_handoff_error vm_exit_release_preflight(
 
 void vm_exit_release_commit_prevalidated(
     struct vm_handoff_state *state,
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     vm_handoff_clear_bytes(

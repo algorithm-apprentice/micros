@@ -4,17 +4,17 @@
 #include "kernel/trap/syscall.h"
 
 _Noreturn void syscall_panic_syscall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const char *reason
 );
 bool syscall_decode_controls(
-    struct micros_trap_frame *frame,
+    struct trap_frame *frame,
     const struct syscall_arguments *arguments
 );
 void syscall_resolve_context(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_arguments *arguments,
     struct syscall_context *context
 );

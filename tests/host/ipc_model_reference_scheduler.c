@@ -7,9 +7,9 @@ static void model_ready_append(
 {
     struct model_thread *thread = &model->threads[thread_slot];
     uint8_t priority = thread->scheduler_priority;
-    struct micros_thread_handle handle =
+    struct thread_handle handle =
         ipc_model_thread_handle(model, thread_slot);
-    struct micros_thread_handle tail =
+    struct thread_handle tail =
         model->hart.ready_tail[priority];
 
     thread->ready_linked = true;
@@ -29,15 +29,15 @@ static bool model_ready_remove(
 {
     struct model_thread *thread = &model->threads[thread_slot];
     uint8_t priority = thread->scheduler_priority;
-    struct micros_thread_handle current =
+    struct thread_handle current =
         model->hart.ready_head[priority];
-    struct micros_thread_handle previous = ipc_model_null_thread_handle();
-    struct micros_thread_handle target =
+    struct thread_handle previous = ipc_model_null_thread_handle();
+    struct thread_handle target =
         ipc_model_thread_handle(model, thread_slot);
     size_t steps;
 
     for (steps = 0; steps < THREAD_CAPACITY; ++steps) {
-        struct micros_thread_handle next;
+        struct thread_handle next;
 
         if (ipc_model_thread_handle_is_zero(current)) {
             return false;
@@ -67,7 +67,7 @@ static bool model_ready_remove(
     return false;
 }
 
-enum micros_ipc_error ipc_model_apply_transitions(
+enum ipc_error ipc_model_apply_transitions(
     struct model_state *model,
     const struct model_transition *transitions,
     size_t transition_count
@@ -153,7 +153,7 @@ enum micros_ipc_error ipc_model_apply_transitions(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_model_hold_thread(
+enum ipc_error ipc_model_hold_thread(
     struct model_state *model,
     size_t thread_slot
 )

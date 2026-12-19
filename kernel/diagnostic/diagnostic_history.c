@@ -19,7 +19,7 @@ const struct diagnostic_history *diagnostic_history_state(void)
 void diagnostic_record_byte(uint8_t byte)
 {
     if (!diagnostic_append(&diagnostic_history, byte)) {
-        MICROS_PANIC(0, "diagnostic-history-invariant");
+        KERNEL_PANIC(0, "diagnostic-history-invariant");
     }
 }
 
@@ -33,7 +33,7 @@ void diagnostic_record_end(void)
 void diagnostic_handoff(void)
 {
     if (diagnostic_routing.handed_off || !diagnostic_history_valid(&diagnostic_history)) {
-        MICROS_PANIC(0, "diagnostic-handoff-invariant");
+        KERNEL_PANIC(0, "diagnostic-handoff-invariant");
     }
     diagnostic_routing.handoff_cursor = diagnostic_history.next;
     diagnostic_routing.handed_off = true;

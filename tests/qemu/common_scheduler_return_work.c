@@ -6,8 +6,8 @@
 
 struct return_capture {
     struct micros_test_work_snapshot work;
-    struct micros_thread_handle outgoing;
-    struct micros_thread_handle selected;
+    struct thread_handle outgoing;
+    struct thread_handle selected;
     enum micros_obj02_return_mode mode;
     bool present;
 };
@@ -15,7 +15,7 @@ struct return_capture {
 struct return_observer {
     struct return_capture first[3];
     struct micros_test_work_snapshot completed;
-    struct micros_thread_handle outgoing;
+    struct thread_handle outgoing;
     enum micros_obj02_return_mode mode;
     uint64_t label;
     unsigned modes_seen;
@@ -28,14 +28,14 @@ static struct return_observer observer;
 
 _Static_assert(sizeof(struct return_observer) <= 4 * 4096, "OBJ02 capture storage is bounded");
 
-static bool exact_null(struct micros_thread_handle handle)
+static bool exact_null(struct thread_handle handle)
 {
     return handle.slot == 0 && handle.generation == 0;
 }
 
 void micros_obj02_return_begin(
     enum micros_obj02_return_mode mode,
-    struct micros_thread_handle outgoing
+    struct thread_handle outgoing
 )
 {
     if (
@@ -110,7 +110,7 @@ static void copy_snapshot(
     }
 }
 
-void micros_obj02_return_end(struct micros_thread_handle selected)
+void micros_obj02_return_end(struct thread_handle selected)
 {
     size_t index;
     struct return_capture *capture;

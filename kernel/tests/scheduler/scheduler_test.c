@@ -15,11 +15,11 @@ _Noreturn void scheduler_runtime_run_self_test(void)
 {
     struct scheduler_test_context *fixture =
         scheduler_test_state();
-    static const struct micros_privilege_profile profiles[] = {
+    static const struct privilege_profile profiles[] = {
         {
             .id = 1,
             .name = "SCHEDULER_TEST",
-            .operations = MICROS_PRIVILEGE_OPERATION_DEFINED_MASK,
+            .operations = PRIVILEGE_OPERATION_DEFINED_MASK,
             .call_targets = UINT32_C(1) << 1,
             .send_targets = UINT32_C(1) << 1,
             .notify_targets = UINT32_C(1) << 1,
@@ -31,8 +31,8 @@ _Noreturn void scheduler_runtime_run_self_test(void)
     const uint32_t data_permissions =
         SV39_PERMISSION_READ
         | SV39_PERMISSION_WRITE;
-    const struct micros_frame_ownership *ledger;
-    struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    struct kernel_objects *objects;
     size_t payload_size;
     size_t index;
     uintptr_t saved_status;
@@ -106,7 +106,7 @@ failure:
 
 void scheduler_test_start_production(void)
 {
-    enum micros_scheduler_error error = scheduler_start();
+    enum scheduler_error error = scheduler_start();
 
     uart_write("MICROS_TEST_FAILURE scheduler-start-returned error=");
     uart_write_hex64((uint64_t)error);

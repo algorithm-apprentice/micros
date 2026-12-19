@@ -9,7 +9,7 @@ bool vm_handoff_syscall_test_successful_mapping(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
 
     vm_handoff_syscall_test_reset(fixture);
     return (
@@ -28,7 +28,7 @@ bool vm_handoff_syscall_test_unauthorized_mapping(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
 
     vm_handoff_syscall_test_reset(fixture);
     return (
@@ -52,7 +52,7 @@ bool vm_handoff_syscall_test_wrong_phase(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
 
     vm_handoff_syscall_test_reset(fixture);
     if (
@@ -77,7 +77,7 @@ bool vm_handoff_syscall_test_notification_atomicity(
     struct vm_handoff_syscall_test_context *fixture
 )
 {
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
 
     vm_handoff_syscall_test_reset(fixture);
     fixture->notification_should_fail = true;
@@ -105,7 +105,7 @@ bool vm_handoff_syscall_test_uncleared_console_event(
     int event_state
 )
 {
-    struct micros_trap_frame frame = {0};
+    struct trap_frame frame = {0};
 
     vm_handoff_syscall_test_reset(fixture);
     if (event_state == 1) {

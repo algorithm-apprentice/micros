@@ -11,8 +11,8 @@
 
 static bool accumulated_evidence_is_complete(
     struct scheduler_test_context *fixture,
-    const struct micros_frame_ownership *ledger,
-    const struct micros_kernel_objects *objects
+    const struct frame_ownership *ledger,
+    const struct kernel_objects *objects
 )
 {
     if (
@@ -65,7 +65,7 @@ static bool accumulated_evidence_is_complete(
 
 static bool release_test_process(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t index
 )
 {
@@ -117,8 +117,8 @@ static bool release_test_process(
 
 static bool cleanup_balance_matches(
     struct scheduler_test_context *fixture,
-    const struct micros_frame_ownership *ledger,
-    struct micros_kernel_objects *objects
+    const struct frame_ownership *ledger,
+    struct kernel_objects *objects
 )
 {
     if (
@@ -161,9 +161,9 @@ static void report_scheduler_success(void)
 
 _Noreturn void scheduler_test_finish_test(struct scheduler_test_context *fixture)
 {
-    const struct micros_frame_ownership *ledger =
+    const struct frame_ownership *ledger =
         frame_ownership_runtime_ledger();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     size_t index;
 

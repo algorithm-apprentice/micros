@@ -60,7 +60,7 @@ bool frame_ownership_test_initialize_fixture(
     uint64_t frame_count
 )
 {
-    struct micros_physical_range range;
+    struct physical_range range;
 
     if (
         frame_count == 0

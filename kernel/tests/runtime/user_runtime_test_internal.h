@@ -44,8 +44,8 @@ struct process_image {
 };
 
 struct user_runtime_test_context {
-    struct micros_process_handle processes[USER_RUNTIME_PROCESS_COUNT];
-    struct micros_thread_handle threads[USER_RUNTIME_PROCESS_COUNT];
+    struct process_handle processes[USER_RUNTIME_PROCESS_COUNT];
+    struct thread_handle threads[USER_RUNTIME_PROCESS_COUNT];
     endpoint_t endpoints[USER_RUNTIME_PROCESS_COUNT];
     struct process_image images[USER_RUNTIME_PROCESS_COUNT];
     unsigned char writable_snapshots[
@@ -54,8 +54,8 @@ struct user_runtime_test_context {
     bool writable_snapshot_valid[
         USER_RUNTIME_PROCESS_COUNT
     ][USER_RUNTIME_MAX_IMAGE_PAGES];
-    struct micros_endpoint_registry *endpoint_registry;
-    struct micros_grant_registry *grant_registry;
+    struct endpoint_registry *endpoint_registry;
+    struct grant_registry *grant_registry;
     uint64_t baseline_owned;
     uint64_t baseline_free;
     size_t baseline_processes;
@@ -95,7 +95,7 @@ bool user_runtime_test_bytes_are_zero(const void *storage, size_t size);
 uint64_t user_runtime_test_read_satp(void);
 size_t user_runtime_test_current_actor(
     const struct user_runtime_test_context *runtime,
-    const struct micros_hart *hart
+    const struct hart *hart
 );
 
 bool user_runtime_test_allocate_image_pages(
@@ -130,25 +130,25 @@ bool user_runtime_test_read_configuration(
 
 bool user_runtime_test_preflight(
     struct user_runtime_test_context *runtime,
-    const struct micros_frame_ownership *ledger,
-    const struct micros_kernel_objects *objects
+    const struct frame_ownership *ledger,
+    const struct kernel_objects *objects
 );
 bool user_runtime_test_initialize_mechanisms(
     struct user_runtime_test_context *runtime,
-    const struct micros_privilege_profile *profiles,
+    const struct privilege_profile *profiles,
     size_t profile_count
 );
 bool user_runtime_test_prepare_identities(
     struct user_runtime_test_context *runtime,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 );
 bool user_runtime_test_prepare_images(
     struct user_runtime_test_context *runtime,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 );
 bool user_runtime_test_admit_threads(
     const struct user_runtime_test_context *runtime,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     uint64_t interval
 );
 

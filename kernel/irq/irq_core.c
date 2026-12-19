@@ -243,14 +243,14 @@ static bool irq_reconcile_source_after_change(
 }
 
 static bool irq_resolve_caller_profile(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
-    const struct micros_privilege_profile **profile_out
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
+    const struct privilege_profile **profile_out
 )
 {
-    const struct micros_process *process = NULL;
-    const struct micros_privilege_profile *profile = NULL;
+    const struct process *process = NULL;
+    const struct privilege_profile *profile = NULL;
 
     if (registry == NULL || objects == NULL || profile_out == NULL) {
         return false;
@@ -268,15 +268,15 @@ static bool irq_resolve_caller_profile(
 
 static bool irq_caller_authorized_for_source(
     const struct irq_router *router,
-    const struct micros_privilege_profile *profile,
-    struct micros_process_handle caller_process,
+    const struct privilege_profile *profile,
+    struct process_handle caller_process,
     endpoint_t caller_endpoint,
     uint32_t source
 )
 {
     uint32_t bit = UINT32_C(1) << source;
 
-    if ((profile->operations & MICROS_PRIVILEGE_OPERATION_RECEIVE) == 0) {
+    if ((profile->operations & PRIVILEGE_OPERATION_RECEIVE) == 0) {
         return false;
     }
     if ((profile->kernel_operations & KERNEL_OPERATION_IRQ_CONTROL) != 0
@@ -295,7 +295,7 @@ static bool irq_caller_authorized_for_source(
 
 static enum syscall_abi_result irq_resolve_owned_hook(
     struct irq_router *router,
-    struct micros_process_handle caller_process,
+    struct process_handle caller_process,
     endpoint_t caller_endpoint,
     irq_hook_t handle,
     size_t *slot_out
@@ -534,9 +534,9 @@ bool irq_router_validate(const struct irq_router *router)
 
 enum syscall_abi_result irq_router_register(
     struct irq_router *router,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
     endpoint_t caller_endpoint,
     uint32_t source,
     uint32_t flags,
@@ -545,7 +545,7 @@ enum syscall_abi_result irq_router_register(
     irq_hook_t *hook_out
 )
 {
-    const struct micros_privilege_profile *profile = NULL;
+    const struct privilege_profile *profile = NULL;
     struct irq_source_state *src;
     size_t free_slot = IRQ_HOOK_CAPACITY;
     bool start_masked;
@@ -650,7 +650,7 @@ enum syscall_abi_result irq_router_register(
 
 enum syscall_abi_result irq_router_unregister(
     struct irq_router *router,
-    struct micros_process_handle caller_process,
+    struct process_handle caller_process,
     endpoint_t caller_endpoint,
     irq_hook_t handle,
     const struct irq_ops *ops
@@ -677,7 +677,7 @@ enum syscall_abi_result irq_router_unregister(
 
 enum syscall_abi_result irq_router_reenable(
     struct irq_router *router,
-    struct micros_process_handle caller_process,
+    struct process_handle caller_process,
     endpoint_t caller_endpoint,
     irq_hook_t handle,
     const struct irq_ops *ops
@@ -723,7 +723,7 @@ enum syscall_abi_result irq_router_reenable(
 
 enum syscall_abi_result irq_router_mask(
     struct irq_router *router,
-    struct micros_process_handle caller_process,
+    struct process_handle caller_process,
     endpoint_t caller_endpoint,
     irq_hook_t handle,
     const struct irq_ops *ops
@@ -764,18 +764,18 @@ enum syscall_abi_result irq_router_mask(
 
 enum syscall_abi_result irq_router_set_policy(
     struct irq_router *router,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
     endpoint_t target_endpoint,
     uint32_t allowed_irq_mask,
     const struct irq_ops *ops
 )
 {
-    const struct micros_privilege_profile *caller_profile = NULL;
-    const struct micros_privilege_profile *target_profile = NULL;
-    struct micros_process_handle target_process;
-    const struct micros_process *target_proc_rec = NULL;
+    const struct privilege_profile *caller_profile = NULL;
+    const struct privilege_profile *target_profile = NULL;
+    struct process_handle target_process;
+    const struct process *target_proc_rec = NULL;
     uint32_t affected_sources = 0;
 
     if (router == NULL || router->magic != IRQ_ROUTER_MAGIC || !irq_ops_valid(ops)) {
@@ -807,7 +807,7 @@ enum syscall_abi_result irq_router_set_policy(
             registry, target_proc_rec->privilege_profile, &target_profile
         ) != ENDPOINT_OK
         || target_profile == NULL
-        || (target_profile->operations & MICROS_PRIVILEGE_OPERATION_RECEIVE) == 0) {
+        || (target_profile->operations & PRIVILEGE_OPERATION_RECEIVE) == 0) {
         return SYSCALL_ABI_UNAUTHORIZED;
     }
 
@@ -851,15 +851,15 @@ enum syscall_abi_result irq_router_set_policy(
 
 enum syscall_abi_result irq_router_query(
     const struct irq_router *router,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
     endpoint_t caller_endpoint,
     uint32_t source,
     struct irq_source_info *info_out
 )
 {
-    const struct micros_privilege_profile *profile = NULL;
+    const struct privilege_profile *profile = NULL;
     const struct irq_source_state *src;
 
     if (router == NULL || router->magic != IRQ_ROUTER_MAGIC) {
@@ -894,16 +894,16 @@ enum syscall_abi_result irq_router_query(
 
 enum syscall_abi_result irq_router_set_affinity(
     struct irq_router *router,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
     endpoint_t caller_endpoint,
     uint32_t source,
     uint64_t target_hart_id,
     const struct irq_ops *ops
 )
 {
-    const struct micros_privilege_profile *profile = NULL;
+    const struct privilege_profile *profile = NULL;
     struct irq_source_state *src;
     uint64_t resolved_hart = target_hart_id;
     bool explicit_pin = true;
@@ -952,16 +952,16 @@ enum syscall_abi_result irq_router_set_affinity(
 
 enum syscall_abi_result irq_router_get_affinity(
     const struct irq_router *router,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
     endpoint_t caller_endpoint,
     uint32_t source,
     const struct irq_ops *ops,
     struct irq_affinity_info *info_out
 )
 {
-    const struct micros_privilege_profile *profile = NULL;
+    const struct privilege_profile *profile = NULL;
     const struct irq_source_state *src;
     uint64_t target_hart = 0U;
     uint32_t target_ctx = 0U;
@@ -1005,8 +1005,8 @@ enum syscall_abi_result irq_router_get_affinity(
 
 enum irq_dispatch_result irq_router_dispatch_claimed_on_hart(
     struct irq_router *router,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t source,
     uint64_t claimed_hart_id,
     const struct irq_ops *ops
@@ -1082,8 +1082,8 @@ enum irq_dispatch_result irq_router_dispatch_claimed_on_hart(
 
 enum irq_dispatch_result irq_router_dispatch_claimed(
     struct irq_router *router,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t source,
     const struct irq_ops *ops
 )
@@ -1099,7 +1099,7 @@ bool irq_router_detach_endpoint(
     const struct irq_ops *ops
 )
 {
-    struct micros_process_handle owner_proc;
+    struct process_handle owner_proc;
     uint16_t owner_slot;
     uint32_t affected_sources = 0;
 

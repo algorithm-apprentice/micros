@@ -65,8 +65,8 @@ map_ownership_error(enum frame_ownership_error error)
 static enum user_address_space_error
 require_bootstrap(
     struct user_address_space_runtime_view *view,
-    const struct micros_frame_ownership **ledger,
-    const struct micros_kernel_objects **objects,
+    const struct frame_ownership **ledger,
+    const struct kernel_objects **objects,
     const struct kernel_address_space_report **kernel_report
 )
 {
@@ -84,8 +84,8 @@ require_bootstrap(
 
 static enum user_address_space_error resolve_process(
     struct user_address_space_runtime_view *view,
-    struct micros_process_handle process,
-    const struct micros_process **resolved
+    struct process_handle process,
+    const struct process **resolved
 )
 {
     return user_address_space_runtime_resolve_process(
@@ -98,8 +98,8 @@ static enum user_address_space_error resolve_process(
 
 static enum user_address_space_error resolve_process_with_root(
     struct user_address_space_runtime_view *view,
-    struct micros_process_handle process,
-    const struct micros_process **resolved
+    struct process_handle process,
+    const struct process **resolved
 )
 {
     return user_address_space_runtime_resolve_process(
@@ -111,7 +111,7 @@ static enum user_address_space_error resolve_process_with_root(
 }
 
 static bool physical_address_for_frame_index(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t frame_index,
     uint64_t *physical_address
 )
@@ -140,7 +140,7 @@ static void release_owned_frame_or_panic(
 
 static enum user_address_space_error make_process_owner(
     enum frame_owner_kind kind,
-    struct micros_process_handle process,
+    struct process_handle process,
     struct frame_owner *owner
 )
 {
@@ -186,12 +186,12 @@ static void copy_shared_kernel_entries(
 }
 
 enum user_address_space_error
-user_address_space_create(struct micros_process_handle process)
+user_address_space_create(struct process_handle process)
 {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct user_address_space_runtime_view runtime;
     struct user_address_space_scratch_lease scratch;
     const struct user_address_space_page_table *kernel_root;
@@ -297,7 +297,7 @@ done:
 }
 
 static void clear_released_frames_or_panic(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     const struct user_address_space_scratch_lease *scratch
 )
 {
@@ -326,17 +326,17 @@ static void clear_released_frames_or_panic(
 }
 
 enum user_address_space_error
-user_address_space_destroy(struct micros_process_handle process)
+user_address_space_destroy(struct process_handle process)
 {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct user_address_space_runtime_view runtime;
     struct user_address_space_scratch_lease scratch;
     struct user_address_space_bootstrap_plan plan;
-    struct micros_kernel_objects *mutable_objects;
-    struct micros_process *mutable_process;
+    struct kernel_objects *mutable_objects;
+    struct process *mutable_process;
     uint64_t root_physical_address;
     enum user_address_space_error error;
     uintptr_t saved_status;
@@ -414,8 +414,8 @@ done:
 static enum user_address_space_error
 require_read_authority(
     struct user_address_space_runtime_view *view,
-    const struct micros_frame_ownership **ledger,
-    const struct micros_kernel_objects **objects,
+    const struct frame_ownership **ledger,
+    const struct kernel_objects **objects,
     const struct kernel_address_space_report **kernel_report
 )
 {
@@ -440,14 +440,14 @@ require_read_authority(
 
 enum user_address_space_error
 user_address_space_prepare_activation(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t *root_physical_address
 )
 {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct user_address_space_runtime_view runtime;
     struct user_address_space_bindings bindings;
     enum user_address_space_error error;
@@ -482,7 +482,7 @@ user_address_space_prepare_activation(
 }
 
 enum user_address_space_error
-user_address_space_activate(struct micros_process_handle process)
+user_address_space_activate(struct process_handle process)
 {
     uint64_t root;
     uint64_t observed_satp;
@@ -523,8 +523,8 @@ user_address_space_activate_kernel(void)
 /* ---- Bootstrap wired handoff ---- */
 
 static bool build_handoff_summary(
-    const struct micros_frame_ownership *ledger,
-    const struct micros_kernel_objects *objects,
+    const struct frame_ownership *ledger,
+    const struct kernel_objects *objects,
     struct user_address_space_handoff_process summary[PROCESS_CAPACITY]
 )
 {
@@ -536,7 +536,7 @@ static bool build_handoff_summary(
     }
     for (uint64_t frame_index = 0U; frame_index < ledger->managed_frame_count; ++frame_index) {
         struct frame_owner owner = ledger->owners[frame_index];
-        const struct micros_process *process;
+        const struct process *process;
 
         if (
             owner.kind == FRAME_OWNER_FREE
@@ -553,7 +553,7 @@ static bool build_handoff_summary(
         }
     }
     for (size_t thread_index = 0U; thread_index < THREAD_CAPACITY; ++thread_index) {
-        const struct micros_thread *thread = &objects->threads[thread_index];
+        const struct thread *thread = &objects->threads[thread_index];
 
         if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
@@ -570,22 +570,22 @@ static bool build_handoff_summary(
 
 static enum user_address_space_error
 validate_handoff_processes(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct user_address_space_handoff_process summary[PROCESS_CAPACITY]
 )
 {
     for (size_t index = 0U; index < PROCESS_CAPACITY; ++index) {
-        const struct micros_process *record = &objects->processes[index];
+        const struct process *record = &objects->processes[index];
         const struct user_address_space_handoff_process *state = &summary[index];
-        const struct micros_thread *thread;
-        struct micros_process_handle process;
-        struct micros_thread_handle thread_handle;
+        const struct thread *thread;
+        struct process_handle process;
+        struct thread_handle thread_handle;
         enum user_execution_error execution_error;
 
         if (record->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
         }
-        process = (struct micros_process_handle){
+        process = (struct process_handle){
             .slot = (uint16_t)index,
             .generation = record->generation,
         };
@@ -613,7 +613,7 @@ validate_handoff_processes(
             || thread->owner.generation != process.generation) {
             return USER_ADDRESS_SPACE_ERROR_STATE;
         }
-        thread_handle = (struct micros_thread_handle){
+        thread_handle = (struct thread_handle){
             .slot = state->thread_slot,
             .generation = state->thread_generation,
         };
@@ -636,8 +636,8 @@ validate_handoff_processes(
 static enum user_address_space_error
 wired_handoff_step(bool complete)
 {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
     struct user_address_space_runtime_view runtime;
     struct user_address_space_scratch_lease scratch;
@@ -670,14 +670,14 @@ wired_handoff_step(bool complete)
         goto done;
     }
     for (size_t index = 0U; index < PROCESS_CAPACITY; ++index) {
-        const struct micros_process *record = &objects->processes[index];
-        struct micros_process_handle process;
+        const struct process *record = &objects->processes[index];
+        struct process_handle process;
 
         if (record->slot_state != KERNEL_OBJECT_SLOT_LIVE
             || record->address_space_root == 0U) {
             continue;
         }
-        process = (struct micros_process_handle){
+        process = (struct process_handle){
             .slot = (uint16_t)index,
             .generation = record->generation,
         };

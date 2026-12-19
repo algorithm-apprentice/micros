@@ -42,13 +42,13 @@ static bool tty_handoff_test_complete_handoff(void)
         && state.deadline == 150
         && tty_handoff_claim(
             &state,
-            MICROS_TTY_UART_IRQ_SOURCE
+            TTY_UART_IRQ_SOURCE
         ) == TTY_HANDOFF_OK
         && state.route_phase == TTY_ROUTE_IN_SERVICE
-        && state.claimed_source == MICROS_TTY_UART_IRQ_SOURCE
+        && state.claimed_source == TTY_UART_IRQ_SOURCE
         && tty_handoff_complete(
             &state,
-            MICROS_TTY_UART_IRQ_SOURCE
+            TTY_UART_IRQ_SOURCE
         ) == TTY_HANDOFF_OK
         && state.route_phase == TTY_ROUTE_IDLE
         && state.claimed_source == 0
@@ -95,7 +95,7 @@ static bool tty_handoff_test_ready_preserves_retained_route(void)
         tty_handoff_test_advance_to_phase(TTY_CONSOLE_OWNED, &state)
         && tty_handoff_claim(
             &state,
-            MICROS_TTY_UART_IRQ_SOURCE
+            TTY_UART_IRQ_SOURCE
         ) == TTY_HANDOFF_OK
     );
     EXPECT_TRUE(
@@ -103,12 +103,12 @@ static bool tty_handoff_test_ready_preserves_retained_route(void)
             == TTY_HANDOFF_OK
         && state.console_phase == TTY_CONSOLE_OWNED
         && state.route_phase == TTY_ROUTE_IN_SERVICE
-        && state.claimed_source == MICROS_TTY_UART_IRQ_SOURCE
+        && state.claimed_source == TTY_UART_IRQ_SOURCE
         && !state.deadline_armed
         && state.deadline == 0
         && tty_handoff_complete(
             &state,
-            MICROS_TTY_UART_IRQ_SOURCE
+            TTY_UART_IRQ_SOURCE
         ) == TTY_HANDOFF_OK
         && state.route_phase == TTY_ROUTE_IDLE
     );
@@ -201,7 +201,7 @@ static bool tty_handoff_test_failure_preservation(void)
         && memcmp(&state, &snapshot, sizeof(state)) == 0
         && tty_handoff_complete(
             &state,
-            MICROS_TTY_UART_IRQ_SOURCE
+            TTY_UART_IRQ_SOURCE
         ) == TTY_HANDOFF_ERROR_STATE
         && memcmp(&state, &snapshot, sizeof(state)) == 0
         && tty_handoff_accept_ready(&state, 11)
@@ -211,14 +211,14 @@ static bool tty_handoff_test_failure_preservation(void)
     EXPECT_TRUE(
         tty_handoff_claim(
             &state,
-            MICROS_TTY_UART_IRQ_SOURCE
+            TTY_UART_IRQ_SOURCE
         ) == TTY_HANDOFF_OK
     );
     snapshot = state;
     EXPECT_TRUE(
         tty_handoff_claim(
             &state,
-            MICROS_TTY_UART_IRQ_SOURCE
+            TTY_UART_IRQ_SOURCE
         ) == TTY_HANDOFF_ERROR_STATE
         && memcmp(&state, &snapshot, sizeof(state)) == 0
         && tty_handoff_complete(&state, 9)

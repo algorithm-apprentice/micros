@@ -16,7 +16,7 @@ enum elf_spawn_test_phase {
 
 struct elf_spawn_test_context {
     enum elf_spawn_test_phase phase;
-    struct micros_process_handle init_process;
+    struct process_handle init_process;
     endpoint_t init_endpoint;
     struct elf_spawn_resources baseline;
     struct elf_spawn_resources current;
@@ -26,10 +26,10 @@ extern const struct bootstrap_runtime_config elf_spawn_test_config;
 
 struct elf_spawn_test_context *elf_spawn_test_context_get(void);
 bool elf_spawn_test_read_process(
-    struct micros_process_handle process, uint64_t address,
+    struct process_handle process, uint64_t address,
     void *destination, size_t size, uint32_t permissions
 );
-bool elf_spawn_test_current_process(struct micros_process_handle *process, endpoint_t *endpoint);
+bool elf_spawn_test_current_process(struct process_handle *process, endpoint_t *endpoint);
 bool elf_spawn_test_runtime_valid(void);
 bool elf_spawn_test_capture_kernel(struct elf_spawn_kernel_resources *snapshot);
 bool elf_spawn_test_capture_services(struct elf_spawn_service_resources *snapshot);
@@ -40,6 +40,6 @@ bool elf_spawn_test_services_idle(const struct elf_spawn_service_resources *snap
                                    endpoint_t init_endpoint);
 bool elf_spawn_test_child_descriptors(const struct elf_spawn_service_resources *snapshot,
                                        endpoint_t init_endpoint, endpoint_t child_endpoint);
-bool elf_spawn_test_process_report(struct micros_hart *hart, struct micros_trap_frame *frame);
+bool elf_spawn_test_process_report(struct hart *hart, struct trap_frame *frame);
 
 #endif

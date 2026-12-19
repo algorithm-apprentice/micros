@@ -48,8 +48,8 @@ static _Noreturn void panic_invariant(const char *reason)
 static enum user_address_space_error
 require_read_authority(
     struct user_address_space_runtime_view *view,
-    const struct micros_frame_ownership **ledger,
-    const struct micros_kernel_objects **objects,
+    const struct frame_ownership **ledger,
+    const struct kernel_objects **objects,
     const struct kernel_address_space_report **kernel_report
 )
 {
@@ -75,8 +75,8 @@ require_read_authority(
 
 static enum user_address_space_error resolve_process(
     struct user_address_space_runtime_view *view,
-    struct micros_process_handle process,
-    const struct micros_process **resolved
+    struct process_handle process,
+    const struct process **resolved
 )
 {
     return user_address_space_runtime_resolve_process(
@@ -144,7 +144,7 @@ static bool freeze_action_matches_runtime(
         return (
             record->entry_count == 0
             && action->entry_count >= MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
-            && action->entry_count <= MICROS_APPLICATION_RESIDENT_PAGE_MAX
+            && action->entry_count <= APPLICATION_RESIDENT_PAGE_MAX
         );
     }
     return (
@@ -158,7 +158,7 @@ static bool freeze_action_matches_runtime(
 }
 
 static bool process_is_empty_for_vm_freeze(
-    const struct micros_process *process
+    const struct process *process
 )
 {
     return (
@@ -189,10 +189,10 @@ static void copy_vm_action_mappings(
 }
 
 struct vm_freeze_context {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *process;
+    const struct process *process;
 };
 
 static enum user_address_space_error
@@ -267,7 +267,7 @@ validate_vm_freeze_address_space(
 
 static enum user_address_space_error
 validate_vm_freeze_data_frames(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     const struct vm_load_freeze_action *action,
     enum frame_owner_kind expected_kind
 )
@@ -277,7 +277,7 @@ validate_vm_freeze_data_frames(
 
     if (
         action->entry_count
-            > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+            > APPLICATION_RESIDENT_PAGE_MAX
     ) {
         return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
@@ -301,7 +301,7 @@ validate_vm_freeze_data_frames(
 
 static enum user_address_space_error
 validate_vm_freeze_table_frames(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     const struct vm_load_freeze_action *action
 )
 {
@@ -337,7 +337,7 @@ prepare_vm_freeze_candidate(
 )
 {
     struct user_address_space_vm_mapping
-        mappings[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+        mappings[APPLICATION_RESIDENT_PAGE_MAX];
     enum user_address_space_error error;
 
     clear_bytes(mappings, sizeof(mappings));
@@ -549,7 +549,7 @@ void user_address_space_install_vm_freeze_prevalidated(
 {
     struct user_address_space_runtime_view runtime;
     struct user_address_space_scratch_lease scratch;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     enum user_address_space_error error;
     uintptr_t saved_status;
 

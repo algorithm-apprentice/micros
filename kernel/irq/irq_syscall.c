@@ -21,7 +21,7 @@ struct irq_user_span {
 };
 
 static enum syscall_abi_result resolve_user_write_spans(
-    struct micros_process_handle caller_process,
+    struct process_handle caller_process,
     uint64_t user_address,
     size_t length,
     struct irq_user_span spans[2],
@@ -35,7 +35,7 @@ static enum syscall_abi_result resolve_user_write_spans(
     if (
         length == 0
         || length > sizeof(struct irq_source_info)
-        || user_address < MICROS_USER_VIRTUAL_BASE
+        || user_address < USER_VIRTUAL_BASE
         || length > USER_VIRTUAL_END
         || user_address > USER_VIRTUAL_END - length
     ) {
@@ -83,7 +83,7 @@ static void copy_to_spans(
     size_t offset = 0;
 
     for (size_t i = 0; i < span_count; ++i) {
-        uint8_t *dst = (uint8_t *)micros_phys_to_virt((uint64_t)spans[i].physical_address);
+        uint8_t *dst = (uint8_t *)phys_to_virt((uint64_t)spans[i].physical_address);
 
         for (size_t j = 0; j < spans[i].length; ++j) {
             dst[j] = src[offset + j];
@@ -93,16 +93,16 @@ static void copy_to_spans(
 }
 
 enum syscall_return irq_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
     struct irq_router *router = irq_runtime_router();
     const struct irq_ops *ops = irq_runtime_ops();
-    const struct micros_endpoint_registry *registry = ipc_runtime_registry();
-    const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
+    const struct endpoint_registry *registry = ipc_runtime_registry();
+    const struct kernel_objects *objects = kernel_object_runtime_registry();
     endpoint_t caller_endpoint = ENDPOINT_NONE;
     enum syscall_abi_result result = SYSCALL_ABI_ARGUMENT;
 

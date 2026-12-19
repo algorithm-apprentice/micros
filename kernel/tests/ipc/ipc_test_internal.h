@@ -25,10 +25,10 @@ enum {
 
 struct ipc_test_context {
     _Alignas(4096) unsigned char ipc_test_stacks[IPC_TEST_PROCESS_COUNT][THREAD_KERNEL_STACK_SIZE];
-    struct micros_endpoint_registry *registry;
-    struct micros_endpoint_registry registry_snapshot;
-    struct micros_kernel_objects objects_snapshot;
-    struct micros_hart hart_snapshot;
+    struct endpoint_registry *registry;
+    struct endpoint_registry registry_snapshot;
+    struct kernel_objects objects_snapshot;
+    struct hart hart_snapshot;
     struct ipc_message receive_buffers[IPC_TEST_PROCESS_COUNT];
     struct ipc_message send_messages[8];
     struct micros_user_context context_snapshots[IPC_TEST_PROCESS_COUNT];
@@ -36,15 +36,15 @@ struct ipc_test_context {
 };
 
 struct ipc_test_run_state {
-    struct micros_kernel_objects *objects;
-    const struct micros_frame_ownership *ledger;
-    struct micros_hart *boot_hart;
-    struct micros_hart_handle hart;
-    struct micros_process_handle processes[IPC_TEST_PROCESS_COUNT];
-    struct micros_thread_handle threads[IPC_TEST_PROCESS_COUNT];
+    struct kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    struct hart *boot_hart;
+    struct hart_handle hart;
+    struct process_handle processes[IPC_TEST_PROCESS_COUNT];
+    struct thread_handle threads[IPC_TEST_PROCESS_COUNT];
     endpoint_t endpoints[IPC_TEST_PROCESS_COUNT];
-    struct micros_process_handle replacement_process;
-    struct micros_thread_handle replacement_thread;
+    struct process_handle replacement_process;
+    struct thread_handle replacement_thread;
     endpoint_t replacement_endpoint;
     struct ipc_message expected;
     struct ipc_message reply;
@@ -67,22 +67,22 @@ bool ipc_runtime_run_self_test(void);
 void ipc_test_copy_bytes(void *destination, const void *source, size_t size);
 bool ipc_test_bytes_equal(const void *left, const void *right, size_t size);
 bool ipc_test_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 );
-bool ipc_test_thread_handle_is_zero(struct micros_thread_handle handle);
+bool ipc_test_thread_handle_is_zero(struct thread_handle handle);
 struct micros_user_context ipc_test_context_pattern(uint64_t base);
 bool ipc_test_snapshot_execution_state(
     struct ipc_test_context *fixture,
-    const struct micros_kernel_objects *objects,
-    const struct micros_process_handle processes[IPC_TEST_PROCESS_COUNT],
-    const struct micros_thread_handle threads[IPC_TEST_PROCESS_COUNT]
+    const struct kernel_objects *objects,
+    const struct process_handle processes[IPC_TEST_PROCESS_COUNT],
+    const struct thread_handle threads[IPC_TEST_PROCESS_COUNT]
 );
 bool ipc_test_execution_state_matches(
     struct ipc_test_context *fixture,
-    const struct micros_kernel_objects *objects,
-    const struct micros_process_handle processes[IPC_TEST_PROCESS_COUNT],
-    const struct micros_thread_handle threads[IPC_TEST_PROCESS_COUNT]
+    const struct kernel_objects *objects,
+    const struct process_handle processes[IPC_TEST_PROCESS_COUNT],
+    const struct thread_handle threads[IPC_TEST_PROCESS_COUNT]
 );
 void ipc_test_fill_message(
     struct ipc_message *message,
@@ -101,37 +101,37 @@ bool ipc_test_notification_matches(
 );
 bool ipc_test_prepare_thread(
     struct ipc_test_context *fixture,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
-    struct micros_process_handle process,
+    struct kernel_objects *objects,
+    struct hart_handle hart,
+    struct process_handle process,
     size_t stack_index,
-    struct micros_thread_handle *thread
+    struct thread_handle *thread
 );
 bool ipc_test_hold_thread(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread
+    struct kernel_objects *objects,
+    struct thread_handle thread
 );
 bool ipc_test_consume_staged(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
-    enum micros_ipc_error expected_result,
+    struct kernel_objects *objects,
+    struct thread_handle thread,
+    enum ipc_error expected_result,
     const struct ipc_message *expected_message
 );
-void ipc_test_snapshot_state(struct ipc_test_context *fixture, const struct micros_kernel_objects *objects);
+void ipc_test_snapshot_state(struct ipc_test_context *fixture, const struct kernel_objects *objects);
 bool ipc_test_state_matches_snapshot(
     struct ipc_test_context *fixture,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 );
 bool ipc_test_ready_queue_matches(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
-    const struct micros_thread_handle *threads,
+    const struct kernel_objects *objects,
+    struct hart_handle hart,
+    const struct thread_handle *threads,
     size_t thread_count
 );
 bool ipc_test_endpoint_records_are_clear(struct ipc_test_context *fixture);
 bool ipc_test_cleanup_thread(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread
+    struct kernel_objects *objects,
+    struct thread_handle thread
 );
 bool ipc_test_prepare_environment(
     struct ipc_test_context *fixture,

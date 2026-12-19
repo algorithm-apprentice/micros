@@ -92,9 +92,9 @@ bool ds_test_send_ready(uint32_t expected_service_id)
 
     ds_test_clear(&message, sizeof(message));
     message.type = BOOTSTRAP_MESSAGE_READY;
-    ds_test_write_u32(&message.payload[0], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    ds_test_write_u32(&message.payload[0], BOOTSTRAP_MANIFEST_VERSION);
     ds_test_write_u32(&message.payload[4], expected_service_id);
-    ds_test_write_u32(&message.payload[8], MICROS_BOOTSTRAP_MANIFEST_VERSION);
+    ds_test_write_u32(&message.payload[8], BOOTSTRAP_MANIFEST_VERSION);
     ds_test_write_u32(
         &message.payload[16],
         micros_bootstrap_service_config.self_endpoint
@@ -111,10 +111,10 @@ bool ds_test_send_ready(uint32_t expected_service_id)
         && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && ds_test_read_u32(&message.payload[0])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && ds_test_read_u32(&message.payload[4]) == expected_service_id
         && ds_test_read_u32(&message.payload[8])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && ds_test_read_u32(&message.payload[12]) == 0
         && ds_test_read_u32(&message.payload[16])
             == micros_bootstrap_service_config.self_endpoint

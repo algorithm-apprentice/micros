@@ -47,7 +47,7 @@ static uint32_t read_u32_le(const uint8_t *src)
 static bool test_counters_and_snapshot(void)
 {
     static struct perf_state st;
-    static struct micros_kernel_objects objs;
+    static struct kernel_objects objs;
     struct perf_snapshot snap;
 
     memset(&objs, 0, sizeof(objs));
@@ -102,8 +102,8 @@ static bool test_counters_and_snapshot(void)
 
     /* Review regression (Finding #2): thread_enter/idle_enter accuracy */
     {
-        struct micros_thread_handle tA = { .slot = 1U, .generation = 1U };
-        struct micros_thread_handle tB = { .slot = 2U, .generation = 1U };
+        struct thread_handle tA = { .slot = 1U, .generation = 1U };
+        struct thread_handle tB = { .slot = 2U, .generation = 1U };
         uint64_t base_cs = st.harts[0].context_switches;
 
         perf_record_thread_enter(&st, 0U, tA); /* idle -> A (+1) */

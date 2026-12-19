@@ -4,14 +4,14 @@
 
 struct topology_fixture {
     struct validation_fixture base;
-    struct micros_bootstrap_manifest manifest;
-    struct micros_bootstrap_manifest valid_manifest;
+    struct bootstrap_manifest manifest;
+    struct bootstrap_manifest valid_manifest;
     struct bootstrap_manifest_entry temporary;
-    struct micros_bootstrap_expected_service expected[4];
-    struct micros_bootstrap_expected_service valid_expected[4];
+    struct bootstrap_expected_service expected[4];
+    struct bootstrap_expected_service valid_expected[4];
     struct bootstrap_image_info images[4];
-    struct micros_privilege_profile profiles[8];
-    struct micros_privilege_profile valid_profiles[8];
+    struct privilege_profile profiles[8];
+    struct privilege_profile valid_profiles[8];
     struct bootstrap_manifest_plan plan;
     struct bootstrap_manifest_plan sentinel;
     struct bootstrap_diagnostic diagnostic;
@@ -86,23 +86,23 @@ static void initialize_topology_inputs(struct topology_fixture *fixture)
             .prerequisites = UINT64_C(1) << 1,
             .ready_timeout_counter_ticks = 100,
             .user_page_limit = 3,
-            .role_flags = MICROS_BOOTSTRAP_ROLE_PM,
+            .role_flags = BOOTSTRAP_ROLE_PM,
         };
     bootstrap_manifest_test_set_name(fixture->manifest.entries[2].service_name, "pm");
     bootstrap_manifest_test_set_name(fixture->manifest.entries[2].profile_name, "PM");
     fixture->expected[0] = fixture->base.expected[0];
     fixture->expected[1] = fixture->base.expected[1];
-    fixture->expected[2] = (struct micros_bootstrap_expected_service){
+    fixture->expected[2] = (struct bootstrap_expected_service){
         .service_id = 3,
         .image_id = 103,
         .process_slot = 2,
         .profile_id = 3,
         .prerequisites = UINT64_C(1) << 1,
         .call_targets =
-            (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
-            | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM)
-            | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS),
-        .role_flags = MICROS_BOOTSTRAP_ROLE_PM,
+            (UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+            | (UINT32_C(1) << PRIVILEGE_PROFILE_VM)
+            | (UINT32_C(1) << PRIVILEGE_PROFILE_VFS),
+        .role_flags = BOOTSTRAP_ROLE_PM,
     };
     bootstrap_manifest_test_set_name(fixture->expected[2].service_name, "pm");
     bootstrap_manifest_test_set_name(fixture->expected[2].profile_name, "PM");
@@ -186,7 +186,7 @@ static bool reject_application_profile_changes(struct topology_fixture *fixture)
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     memcpy(fixture->profiles, fixture->valid_profiles, sizeof(fixture->profiles));
-    fixture->profiles[6].operations |= MICROS_PRIVILEGE_OPERATION_RECEIVE;
+    fixture->profiles[6].operations |= PRIVILEGE_OPERATION_RECEIVE;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
         bootstrap_manifest_validate(
@@ -225,7 +225,7 @@ static bool reject_standard_profile_changes(struct topology_fixture *fixture)
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     memcpy(fixture->profiles, fixture->valid_profiles, sizeof(fixture->profiles));
-    fixture->profiles[2].operations &= ~MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE;
+    fixture->profiles[2].operations &= ~PRIVILEGE_OPERATION_REPLY_RECEIVE;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
         bootstrap_manifest_validate(
@@ -243,7 +243,7 @@ static bool reject_standard_profile_changes(struct topology_fixture *fixture)
     );
     memcpy(fixture->profiles, fixture->valid_profiles, sizeof(fixture->profiles));
     fixture->profiles[2].call_targets |=
-        UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RAMFS;
+        UINT32_C(1) << PRIVILEGE_PROFILE_RAMFS;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
         bootstrap_manifest_validate(
@@ -320,7 +320,7 @@ static bool reject_pm_role_changes(struct topology_fixture *fixture)
         && memcmp(&fixture->plan, &fixture->sentinel, sizeof(fixture->plan)) == 0
     );
     fixture->manifest = fixture->valid_manifest;
-    fixture->manifest.entries[0].role_flags |= MICROS_BOOTSTRAP_ROLE_VM;
+    fixture->manifest.entries[0].role_flags |= BOOTSTRAP_ROLE_VM;
     fixture->plan = fixture->sentinel;
     EXPECT_TRUE(
         bootstrap_manifest_validate(
@@ -426,7 +426,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
         };
     bootstrap_manifest_test_set_name(fixture->manifest.entries[3].service_name, "probe");
     bootstrap_manifest_test_set_name(fixture->manifest.entries[3].profile_name, "PROBE");
-    fixture->expected[3] = (struct micros_bootstrap_expected_service){
+    fixture->expected[3] = (struct bootstrap_expected_service){
         .service_id = 4,
         .image_id = 104,
         .process_slot = 3,
@@ -456,29 +456,29 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
     );
     /* Verify canonical DS profile acceptance and malformed DS profile rejection */
     {
-        struct micros_bootstrap_manifest ds_manifest = fixture->manifest;
-        struct micros_bootstrap_expected_service ds_expected[4];
-        struct micros_privilege_profile ds_profiles[8];
+        struct bootstrap_manifest ds_manifest = fixture->manifest;
+        struct bootstrap_expected_service ds_expected[4];
+        struct privilege_profile ds_profiles[8];
 
         memcpy(ds_expected, fixture->expected, sizeof(ds_expected));
         memcpy(ds_profiles, fixture->profiles, sizeof(ds_profiles));
-        ds_manifest.entries[3].profile_id = MICROS_PRIVILEGE_PROFILE_DS;
+        ds_manifest.entries[3].profile_id = PRIVILEGE_PROFILE_DS;
         bootstrap_manifest_test_set_name(ds_manifest.entries[3].service_name, "ds");
         bootstrap_manifest_test_set_name(ds_manifest.entries[3].profile_name, "DS");
-        ds_expected[3].profile_id = MICROS_PRIVILEGE_PROFILE_DS;
+        ds_expected[3].profile_id = PRIVILEGE_PROFILE_DS;
         bootstrap_manifest_test_set_name(ds_expected[3].service_name, "ds");
         bootstrap_manifest_test_set_name(ds_expected[3].profile_name, "DS");
-        ds_profiles[7] = (struct micros_privilege_profile){
-            .id = MICROS_PRIVILEGE_PROFILE_DS,
+        ds_profiles[7] = (struct privilege_profile){
+            .id = PRIVILEGE_PROFILE_DS,
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_CALL
-                | MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_CALL
+                | PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_REPLY_RECEIVE
+                | PRIVILEGE_OPERATION_NOTIFY,
             .call_targets =
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
-            .notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM,
+                UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+            .notify_targets = UINT32_C(1) << PRIVILEGE_PROFILE_PM,
             .kernel_operations = 0,
         };
         bootstrap_manifest_test_set_name(ds_profiles[7].name, "DS");
@@ -497,7 +497,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
         );
         /* Reject DS profile notifying itself */
         ds_profiles[7].notify_targets |=
-            UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS;
+            UINT32_C(1) << PRIVILEGE_PROFILE_DS;
         EXPECT_TRUE(
             bootstrap_manifest_validate(
                 &ds_manifest,
@@ -513,9 +513,9 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
         );
         /* Reject DS calling a non-launcher target even on non-PM manifests */
         ds_profiles[7].notify_targets =
-            UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM;
+            UINT32_C(1) << PRIVILEGE_PROFILE_PM;
         ds_profiles[7].call_targets |=
-            UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM;
+            UINT32_C(1) << PRIVILEGE_PROFILE_PM;
         ds_expected[3].call_targets = ds_profiles[7].call_targets;
         EXPECT_TRUE(
             bootstrap_manifest_validate(
@@ -532,11 +532,11 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
         );
         /* Verify TTY -> DS call_targets passes both io_service_profiles_match and validate_console_profile */
         ds_profiles[7].call_targets =
-            UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER;
+            UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER;
         ds_expected[3].call_targets = ds_profiles[7].call_targets;
         {
-            struct micros_bootstrap_manifest tty_ds_manifest = ds_manifest;
-            struct micros_bootstrap_expected_service tty_ds_expected[5];
+            struct bootstrap_manifest tty_ds_manifest = ds_manifest;
+            struct bootstrap_expected_service tty_ds_expected[5];
             struct bootstrap_image_info tty_ds_images[5];
 
             memcpy(tty_ds_expected, ds_expected, sizeof(ds_expected));
@@ -549,27 +549,27 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 .image_id = 104,
                 .process_slot = 3,
                 .stack_page_count = 1,
-                .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
+                .profile_id = PRIVILEGE_PROFILE_TTY,
                 .prerequisites = UINT64_C(1) << 2,
                 .ready_timeout_counter_ticks = 100,
                 .user_page_limit = 3,
-                .role_flags = MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER,
+                .role_flags = BOOTSTRAP_ROLE_CONSOLE_OWNER,
                 .device_base = BOOTSTRAP_UART_BASE,
                 .device_length = BOOTSTRAP_UART_LENGTH,
                 .irq_source = BOOTSTRAP_UART_IRQ,
             };
             bootstrap_manifest_test_set_name(tty_ds_manifest.entries[3].service_name, "tty");
             bootstrap_manifest_test_set_name(tty_ds_manifest.entries[3].profile_name, "TTY");
-            tty_ds_expected[3] = (struct micros_bootstrap_expected_service){
+            tty_ds_expected[3] = (struct bootstrap_expected_service){
                 .service_id = 4,
                 .image_id = 104,
                 .process_slot = 3,
-                .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,
+                .profile_id = PRIVILEGE_PROFILE_TTY,
                 .prerequisites = UINT64_C(1) << 2,
                 .call_targets =
-                    (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
-                    | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS),
-                .role_flags = MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER,
+                    (UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                    | (UINT32_C(1) << PRIVILEGE_PROFILE_DS),
+                .role_flags = BOOTSTRAP_ROLE_CONSOLE_OWNER,
                 .irq_source = BOOTSTRAP_UART_IRQ,
                 .device_base = BOOTSTRAP_UART_BASE,
                 .device_length = BOOTSTRAP_UART_LENGTH,
@@ -590,7 +590,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
             tty_ds_images[4] = fixture->images[2];
             tty_ds_images[4].image_id = 105;
             ds_profiles[3].call_targets |=
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS;
+                UINT32_C(1) << PRIVILEGE_PROFILE_DS;
             EXPECT_TRUE(
                 bootstrap_manifest_validate(
                     &tty_ds_manifest,
@@ -607,23 +607,23 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
         }
         /* Verify canonical SCHED profile acceptance and invalid SCHED rejection */
         {
-            struct micros_bootstrap_manifest sched_manifest = ds_manifest;
-            struct micros_bootstrap_expected_service sched_expected[5];
+            struct bootstrap_manifest sched_manifest = ds_manifest;
+            struct bootstrap_expected_service sched_expected[5];
             struct bootstrap_image_info sched_images[5];
-            struct micros_privilege_profile sched_profiles[9];
+            struct privilege_profile sched_profiles[9];
 
             memcpy(sched_expected, ds_expected, sizeof(ds_expected));
             memcpy(sched_images, fixture->images, sizeof(fixture->images));
             memcpy(sched_profiles, ds_profiles, sizeof(ds_profiles));
             sched_profiles[3].call_targets =
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER;
+                UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER;
             sched_manifest.header.entry_count = 5;
             sched_manifest.header.total_user_page_limit = 16;
             sched_manifest.entries[4] = ds_manifest.entries[3];
             sched_manifest.entries[4].service_id = 5;
             sched_manifest.entries[4].image_id = 105;
             sched_manifest.entries[4].process_slot = 4;
-            sched_manifest.entries[4].profile_id = MICROS_PRIVILEGE_PROFILE_SCHED;
+            sched_manifest.entries[4].profile_id = PRIVILEGE_PROFILE_SCHED;
             sched_manifest.entries[4].prerequisites = UINT64_C(1) << 3;
             bootstrap_manifest_test_set_name(sched_manifest.entries[4].service_name, "sched");
             bootstrap_manifest_test_set_name(sched_manifest.entries[4].profile_name, "SCHED");
@@ -631,25 +631,25 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
             sched_expected[4].service_id = 5;
             sched_expected[4].image_id = 105;
             sched_expected[4].process_slot = 4;
-            sched_expected[4].profile_id = MICROS_PRIVILEGE_PROFILE_SCHED;
+            sched_expected[4].profile_id = PRIVILEGE_PROFILE_SCHED;
             sched_expected[4].prerequisites = UINT64_C(1) << 3;
             sched_expected[4].call_targets =
-                (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
-                | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS);
+                (UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                | (UINT32_C(1) << PRIVILEGE_PROFILE_DS);
             bootstrap_manifest_test_set_name(sched_expected[4].service_name, "sched");
             bootstrap_manifest_test_set_name(sched_expected[4].profile_name, "SCHED");
             sched_images[4] = fixture->images[2];
             sched_images[4].image_id = 105;
-            sched_profiles[8] = (struct micros_privilege_profile){
-                .id = MICROS_PRIVILEGE_PROFILE_SCHED,
+            sched_profiles[8] = (struct privilege_profile){
+                .id = PRIVILEGE_PROFILE_SCHED,
                 .operations =
-                    MICROS_PRIVILEGE_OPERATION_RECEIVE
-                    | MICROS_PRIVILEGE_OPERATION_CALL
-                    | MICROS_PRIVILEGE_OPERATION_REPLY
-                    | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+                    PRIVILEGE_OPERATION_RECEIVE
+                    | PRIVILEGE_OPERATION_CALL
+                    | PRIVILEGE_OPERATION_REPLY
+                    | PRIVILEGE_OPERATION_REPLY_RECEIVE,
                 .call_targets =
-                    (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
-                    | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS),
+                    (UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                    | (UINT32_C(1) << PRIVILEGE_PROFILE_DS),
                 .kernel_operations = KERNEL_OPERATION_SCHED_CONTROL,
             };
             bootstrap_manifest_test_set_name(sched_profiles[8].name, "SCHED");
@@ -685,7 +685,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
             sched_profiles[8].kernel_operations =
                 KERNEL_OPERATION_SCHED_CONTROL;
             sched_profiles[8].call_targets |=
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM;
+                UINT32_C(1) << PRIVILEGE_PROFILE_PM;
             sched_expected[4].call_targets = sched_profiles[8].call_targets;
             EXPECT_TRUE(
                 bootstrap_manifest_validate(
@@ -702,14 +702,14 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
             );
             /* Verify canonical RS profile acceptance and invalid RS rejection */
             {
-                struct micros_bootstrap_manifest rs_manifest = sched_manifest;
-                struct micros_bootstrap_expected_service rs_expected[6];
+                struct bootstrap_manifest rs_manifest = sched_manifest;
+                struct bootstrap_expected_service rs_expected[6];
                 struct bootstrap_image_info rs_images[6];
-                struct micros_privilege_profile rs_profiles[10];
+                struct privilege_profile rs_profiles[10];
 
                 sched_profiles[8].call_targets =
-                    (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
-                    | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS);
+                    (UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                    | (UINT32_C(1) << PRIVILEGE_PROFILE_DS);
                 sched_expected[4].call_targets = sched_profiles[8].call_targets;
                 memcpy(rs_expected, sched_expected, sizeof(sched_expected));
                 memcpy(rs_images, sched_images, sizeof(sched_images));
@@ -720,7 +720,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 rs_manifest.entries[5].service_id = 6;
                 rs_manifest.entries[5].image_id = 106;
                 rs_manifest.entries[5].process_slot = 5;
-                rs_manifest.entries[5].profile_id = MICROS_PRIVILEGE_PROFILE_RS;
+                rs_manifest.entries[5].profile_id = PRIVILEGE_PROFILE_RS;
                 rs_manifest.entries[5].prerequisites = UINT64_C(1) << 4;
                 bootstrap_manifest_test_set_name(
                     rs_manifest.entries[5].service_name,
@@ -734,12 +734,12 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 rs_expected[5].service_id = 6;
                 rs_expected[5].image_id = 106;
                 rs_expected[5].process_slot = 5;
-                rs_expected[5].profile_id = MICROS_PRIVILEGE_PROFILE_RS;
+                rs_expected[5].profile_id = PRIVILEGE_PROFILE_RS;
                 rs_expected[5].prerequisites = UINT64_C(1) << 4;
                 rs_expected[5].call_targets =
-                    (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
-                    | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS)
-                    | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_SCHED);
+                    (UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                    | (UINT32_C(1) << PRIVILEGE_PROFILE_DS)
+                    | (UINT32_C(1) << PRIVILEGE_PROFILE_SCHED);
                 bootstrap_manifest_test_set_name(
                     rs_expected[5].service_name,
                     "rs"
@@ -750,23 +750,23 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 );
                 rs_images[5] = sched_images[4];
                 rs_images[5].image_id = 106;
-                rs_profiles[9] = (struct micros_privilege_profile){
-                    .id = MICROS_PRIVILEGE_PROFILE_RS,
+                rs_profiles[9] = (struct privilege_profile){
+                    .id = PRIVILEGE_PROFILE_RS,
                     .operations =
-                        MICROS_PRIVILEGE_OPERATION_RECEIVE
-                        | MICROS_PRIVILEGE_OPERATION_CALL
-                        | MICROS_PRIVILEGE_OPERATION_REPLY
-                        | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
-                        | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+                        PRIVILEGE_OPERATION_RECEIVE
+                        | PRIVILEGE_OPERATION_CALL
+                        | PRIVILEGE_OPERATION_REPLY
+                        | PRIVILEGE_OPERATION_REPLY_RECEIVE
+                        | PRIVILEGE_OPERATION_NOTIFY,
                     .call_targets = rs_expected[5].call_targets,
-                    .notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS,
+                    .notify_targets = UINT32_C(1) << PRIVILEGE_PROFILE_VFS,
                     .kernel_operations = 0,
                 };
                 bootstrap_manifest_test_set_name(rs_profiles[9].name, "RS");
                 /* APPLICATION may also target installed DS and RS profiles */
                 rs_profiles[6].call_targets |=
-                    (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS)
-                    | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS);
+                    (UINT32_C(1) << PRIVILEGE_PROFILE_DS)
+                    | (UINT32_C(1) << PRIVILEGE_PROFILE_RS);
                 EXPECT_TRUE(
                     bootstrap_manifest_validate(
                         &rs_manifest,
@@ -799,7 +799,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 /* Reject RS notifying itself */
                 rs_profiles[9].kernel_operations = 0;
                 rs_profiles[9].notify_targets |=
-                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS;
+                    UINT32_C(1) << PRIVILEGE_PROFILE_RS;
                 EXPECT_TRUE(
                     bootstrap_manifest_validate(
                         &rs_manifest,
@@ -815,9 +815,9 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 );
                 /* Reject RS calling VM */
                 rs_profiles[9].notify_targets =
-                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS;
+                    UINT32_C(1) << PRIVILEGE_PROFILE_VFS;
                 rs_profiles[9].call_targets |=
-                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM;
+                    UINT32_C(1) << PRIVILEGE_PROFILE_VM;
                 rs_expected[5].call_targets = rs_profiles[9].call_targets;
                 EXPECT_TRUE(
                     bootstrap_manifest_validate(
@@ -834,15 +834,15 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                 );
                 /* Verify canonical BLK profile acceptance and invalid BLK rejection */
                 {
-                    struct micros_bootstrap_manifest blk_manifest = rs_manifest;
-                    struct micros_bootstrap_expected_service blk_expected[7];
+                    struct bootstrap_manifest blk_manifest = rs_manifest;
+                    struct bootstrap_expected_service blk_expected[7];
                     struct bootstrap_image_info blk_images[7];
-                    struct micros_privilege_profile blk_profiles[11];
+                    struct privilege_profile blk_profiles[11];
 
                     rs_profiles[9].call_targets =
-                        (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
-                        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS)
-                        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_SCHED);
+                        (UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                        | (UINT32_C(1) << PRIVILEGE_PROFILE_DS)
+                        | (UINT32_C(1) << PRIVILEGE_PROFILE_SCHED);
                     rs_expected[5].call_targets = rs_profiles[9].call_targets;
                     memcpy(blk_expected, rs_expected, sizeof(rs_expected));
                     memcpy(blk_images, rs_images, sizeof(rs_images));
@@ -853,7 +853,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     blk_manifest.entries[6].service_id = 7;
                     blk_manifest.entries[6].image_id = 107;
                     blk_manifest.entries[6].process_slot = 6;
-                    blk_manifest.entries[6].profile_id = MICROS_PRIVILEGE_PROFILE_BLK;
+                    blk_manifest.entries[6].profile_id = PRIVILEGE_PROFILE_BLK;
                     blk_manifest.entries[6].prerequisites = UINT64_C(1) << 4;
                     bootstrap_manifest_test_set_name(
                         blk_manifest.entries[6].service_name,
@@ -867,11 +867,11 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     blk_expected[6].service_id = 7;
                     blk_expected[6].image_id = 107;
                     blk_expected[6].process_slot = 6;
-                    blk_expected[6].profile_id = MICROS_PRIVILEGE_PROFILE_BLK;
+                    blk_expected[6].profile_id = PRIVILEGE_PROFILE_BLK;
                     blk_expected[6].prerequisites = UINT64_C(1) << 4;
                     blk_expected[6].call_targets =
-                        (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
-                        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS);
+                        (UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                        | (UINT32_C(1) << PRIVILEGE_PROFILE_DS);
                     bootstrap_manifest_test_set_name(
                         blk_expected[6].service_name,
                         "blk"
@@ -882,13 +882,13 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     );
                     blk_images[6] = rs_images[5];
                     blk_images[6].image_id = 107;
-                    blk_profiles[10] = (struct micros_privilege_profile){
-                        .id = MICROS_PRIVILEGE_PROFILE_BLK,
+                    blk_profiles[10] = (struct privilege_profile){
+                        .id = PRIVILEGE_PROFILE_BLK,
                         .operations =
-                            MICROS_PRIVILEGE_OPERATION_RECEIVE
-                            | MICROS_PRIVILEGE_OPERATION_CALL
-                            | MICROS_PRIVILEGE_OPERATION_REPLY
-                            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+                            PRIVILEGE_OPERATION_RECEIVE
+                            | PRIVILEGE_OPERATION_CALL
+                            | PRIVILEGE_OPERATION_REPLY
+                            | PRIVILEGE_OPERATION_REPLY_RECEIVE,
                         .call_targets = blk_expected[6].call_targets,
                         .notify_targets = 0,
                         .kernel_operations = KERNEL_OPERATION_DEVICE_CONTROL,
@@ -896,7 +896,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     bootstrap_manifest_test_set_name(blk_profiles[10].name, "BLK");
                     /* VFS may target installed BLK */
                     blk_profiles[5].call_targets |=
-                        UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK;
+                        UINT32_C(1) << PRIVILEGE_PROFILE_BLK;
                     EXPECT_TRUE(
                         bootstrap_manifest_validate(
                             &blk_manifest,
@@ -950,7 +950,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     blk_profiles[10].irq_mask = 0;
                     /* Reject APPLICATION attempting to call BLK directly */
                     blk_profiles[6].call_targets |=
-                        UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK;
+                        UINT32_C(1) << PRIVILEGE_PROFILE_BLK;
                     EXPECT_TRUE(
                         bootstrap_manifest_validate(
                             &blk_manifest,
@@ -966,7 +966,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     );
                     /* Reject BLK missing BLK_CONTROL kernel operation */
                     blk_profiles[6].call_targets &=
-                        ~(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK);
+                        ~(UINT32_C(1) << PRIVILEGE_PROFILE_BLK);
                     blk_profiles[10].kernel_operations = 0;
                     EXPECT_TRUE(
                         bootstrap_manifest_validate(
@@ -983,10 +983,10 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                     );
                     /* Verify canonical MFS profile acceptance and invalid MFS rejection */
                     {
-                        struct micros_bootstrap_manifest mfs_manifest = blk_manifest;
-                        struct micros_bootstrap_expected_service mfs_expected[7];
+                        struct bootstrap_manifest mfs_manifest = blk_manifest;
+                        struct bootstrap_expected_service mfs_expected[7];
                         struct bootstrap_image_info mfs_images[7];
-                        struct micros_privilege_profile mfs_profiles[12];
+                        struct privilege_profile mfs_profiles[12];
 
                         blk_profiles[10].kernel_operations =
                             KERNEL_OPERATION_DEVICE_CONTROL;
@@ -994,7 +994,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         memcpy(mfs_images, blk_images, sizeof(blk_images));
                         memcpy(mfs_profiles, blk_profiles, sizeof(blk_profiles));
                         /* Replace slot 5 (RS) with MFS so 7-entry manifest stays within capacity */
-                        mfs_manifest.entries[5].profile_id = MICROS_PRIVILEGE_PROFILE_MFS;
+                        mfs_manifest.entries[5].profile_id = PRIVILEGE_PROFILE_MFS;
                         mfs_manifest.entries[5].prerequisites = UINT64_C(1) << 6;
                         bootstrap_manifest_test_set_name(
                             mfs_manifest.entries[5].service_name,
@@ -1004,12 +1004,12 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                             mfs_manifest.entries[5].profile_name,
                             "MFS"
                         );
-                        mfs_expected[5].profile_id = MICROS_PRIVILEGE_PROFILE_MFS;
+                        mfs_expected[5].profile_id = PRIVILEGE_PROFILE_MFS;
                         mfs_expected[5].prerequisites = UINT64_C(1) << 6;
                         mfs_expected[5].call_targets =
-                            (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
-                            | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_DS)
-                            | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK);
+                            (UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+                            | (UINT32_C(1) << PRIVILEGE_PROFILE_DS)
+                            | (UINT32_C(1) << PRIVILEGE_PROFILE_BLK);
                         bootstrap_manifest_test_set_name(
                             mfs_expected[5].service_name,
                             "mfs"
@@ -1018,13 +1018,13 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                             mfs_expected[5].profile_name,
                             "MFS"
                         );
-                        mfs_profiles[11] = (struct micros_privilege_profile){
-                            .id = MICROS_PRIVILEGE_PROFILE_MFS,
+                        mfs_profiles[11] = (struct privilege_profile){
+                            .id = PRIVILEGE_PROFILE_MFS,
                             .operations =
-                                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                                | MICROS_PRIVILEGE_OPERATION_CALL
-                                | MICROS_PRIVILEGE_OPERATION_REPLY
-                                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+                                PRIVILEGE_OPERATION_RECEIVE
+                                | PRIVILEGE_OPERATION_CALL
+                                | PRIVILEGE_OPERATION_REPLY
+                                | PRIVILEGE_OPERATION_REPLY_RECEIVE,
                             .call_targets = mfs_expected[5].call_targets,
                             .notify_targets = 0,
                             .kernel_operations = 0,
@@ -1032,7 +1032,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         bootstrap_manifest_test_set_name(mfs_profiles[11].name, "MFS");
                         /* VFS may target installed MFS */
                         mfs_profiles[5].call_targets |=
-                            UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS;
+                            UINT32_C(1) << PRIVILEGE_PROFILE_MFS;
                         EXPECT_TRUE(
                             bootstrap_manifest_validate(
                                 &mfs_manifest,
@@ -1048,7 +1048,7 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         );
                         /* Reject APPLICATION targeting MFS directly */
                         mfs_profiles[6].call_targets |=
-                            UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS;
+                            UINT32_C(1) << PRIVILEGE_PROFILE_MFS;
                         EXPECT_TRUE(
                             bootstrap_manifest_validate(
                                 &mfs_manifest,
@@ -1064,12 +1064,12 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
                         );
                         /* Reject MFS claiming kernel privilege */
                         mfs_profiles[6].call_targets &=
-                            ~(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS);
+                            ~(UINT32_C(1) << PRIVILEGE_PROFILE_MFS);
                         {
                             uint32_t calls = mfs_profiles[11].call_targets;
 
                             mfs_profiles[11].call_targets &=
-                                ~(UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK);
+                                ~(UINT32_C(1) << PRIVILEGE_PROFILE_BLK);
                             mfs_expected[5].call_targets = mfs_profiles[11].call_targets;
                             EXPECT_TRUE(
                                 bootstrap_manifest_validate(
@@ -1106,13 +1106,13 @@ static bool accept_probe_configuration(struct topology_fixture *fixture)
 static bool reject_probe_role_and_application_profile(struct topology_fixture *fixture)
 {
     {
-        struct micros_bootstrap_manifest probe_manifest = fixture->manifest;
-        struct micros_bootstrap_expected_service probe_expected[4];
+        struct bootstrap_manifest probe_manifest = fixture->manifest;
+        struct bootstrap_expected_service probe_expected[4];
 
         memcpy(probe_expected, fixture->expected, sizeof(probe_expected));
         probe_manifest.entries[3].role_flags =
-            MICROS_BOOTSTRAP_ROLE_PM;
-        probe_expected[3].role_flags = MICROS_BOOTSTRAP_ROLE_PM;
+            BOOTSTRAP_ROLE_PM;
+        probe_expected[3].role_flags = BOOTSTRAP_ROLE_PM;
         fixture->plan = fixture->sentinel;
         EXPECT_TRUE(
             bootstrap_manifest_validate(
@@ -1130,25 +1130,25 @@ static bool reject_probe_role_and_application_profile(struct topology_fixture *f
         );
     }
     {
-        struct micros_bootstrap_manifest probe_manifest = fixture->manifest;
-        struct micros_bootstrap_expected_service probe_expected[4];
+        struct bootstrap_manifest probe_manifest = fixture->manifest;
+        struct bootstrap_expected_service probe_expected[4];
 
         memcpy(probe_expected, fixture->expected, sizeof(probe_expected));
         probe_manifest.entries[3].profile_id =
-            MICROS_PRIVILEGE_PROFILE_APPLICATION;
+            PRIVILEGE_PROFILE_APPLICATION;
         bootstrap_manifest_test_set_name(
             probe_manifest.entries[3].profile_name,
             "APPLICATION"
         );
         probe_expected[3].profile_id =
-            MICROS_PRIVILEGE_PROFILE_APPLICATION;
+            PRIVILEGE_PROFILE_APPLICATION;
         probe_expected[3].call_targets =
             (
                 UINT32_C(1)
-                << MICROS_PRIVILEGE_PROFILE_PM
+                << PRIVILEGE_PROFILE_PM
             ) | (
                 UINT32_C(1)
-                << MICROS_PRIVILEGE_PROFILE_VFS
+                << PRIVILEGE_PROFILE_VFS
             );
         bootstrap_manifest_test_set_name(probe_expected[3].profile_name, "APPLICATION");
         fixture->plan = fixture->sentinel;
@@ -1173,7 +1173,7 @@ static bool reject_probe_role_and_application_profile(struct topology_fixture *f
 static bool reject_probe_authority(struct topology_fixture *fixture)
 {
     {
-        struct micros_bootstrap_expected_service probe_expected[4];
+        struct bootstrap_expected_service probe_expected[4];
 
         memcpy(probe_expected, fixture->expected, sizeof(probe_expected));
         fixture->profiles[7].call_targets |= UINT32_C(1) << 9;
@@ -1221,18 +1221,18 @@ static bool check_handoff_probe_configuration(struct topology_fixture *fixture)
     memset(fixture->profiles, 0, sizeof(fixture->profiles));
     fixture->profiles[0] = fixture->valid_profiles[0];
     fixture->profiles[1] = fixture->valid_profiles[1];
-    fixture->profiles[2] = (struct micros_privilege_profile){
+    fixture->profiles[2] = (struct privilege_profile){
         .id = 3,
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL,
         .call_targets =
             (
                 UINT32_C(1)
-                << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
+                << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER
             ) | (
                 UINT32_C(1)
-                << MICROS_PRIVILEGE_PROFILE_VM
+                << PRIVILEGE_PROFILE_VM
             ),
     };
     bootstrap_manifest_test_set_name(fixture->profiles[2].name, "VM_HANDOFF_PROBE");
@@ -1288,10 +1288,10 @@ static bool check_handoff_probe_configuration(struct topology_fixture *fixture)
 
 static bool check_mfs_root_pm_rs_profile(struct topology_fixture *fixture)
 {
-    struct micros_bootstrap_manifest mfs_manifest = fixture->valid_manifest;
-    struct micros_bootstrap_expected_service mfs_expected[6];
+    struct bootstrap_manifest mfs_manifest = fixture->valid_manifest;
+    struct bootstrap_expected_service mfs_expected[6];
     struct bootstrap_image_info mfs_images[6];
-    struct micros_privilege_profile mfs_profiles[10];
+    struct privilege_profile mfs_profiles[10];
 
     memset(mfs_expected, 0, sizeof(mfs_expected));
     memset(mfs_images, 0, sizeof(mfs_images));
@@ -1301,52 +1301,52 @@ static bool check_mfs_root_pm_rs_profile(struct topology_fixture *fixture)
      * DS(6), SCHED(7), RS(8), BLK(9)... wait: omit RAMFS to select mfs_root! */
     mfs_profiles[0] = fixture->valid_profiles[0]; /* LAUNCHER */
     mfs_profiles[1] = fixture->valid_profiles[1]; /* VM */
-    mfs_profiles[1].operations |= MICROS_PRIVILEGE_OPERATION_NOTIFY;
-    mfs_profiles[1].notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS;
+    mfs_profiles[1].operations |= PRIVILEGE_OPERATION_NOTIFY;
+    mfs_profiles[1].notify_targets = UINT32_C(1) << PRIVILEGE_PROFILE_VFS;
     mfs_profiles[1].kernel_operations |= KERNEL_OPERATION_VM_FILE;
     mfs_profiles[2] = fixture->valid_profiles[2]; /* PM */
-    mfs_profiles[2].call_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS;
+    mfs_profiles[2].call_targets |= UINT32_C(1) << PRIVILEGE_PROFILE_RS;
     mfs_profiles[3] = fixture->valid_profiles[3]; /* TTY */
     mfs_profiles[4] = fixture->valid_profiles[5]; /* VFS */
     mfs_profiles[4].call_targets =
-        (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
-        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_TTY)
-        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS)
-        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM);
+        (UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+        | (UINT32_C(1) << PRIVILEGE_PROFILE_TTY)
+        | (UINT32_C(1) << PRIVILEGE_PROFILE_MFS)
+        | (UINT32_C(1) << PRIVILEGE_PROFILE_VM);
     mfs_profiles[5] = fixture->valid_profiles[6]; /* APPLICATION */
-    mfs_profiles[6] = (struct micros_privilege_profile){
-        .id = MICROS_PRIVILEGE_PROFILE_BLK,
+    mfs_profiles[6] = (struct privilege_profile){
+        .id = PRIVILEGE_PROFILE_BLK,
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY
-            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
-        .call_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_REPLY
+            | PRIVILEGE_OPERATION_REPLY_RECEIVE,
+        .call_targets = UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
         .kernel_operations = KERNEL_OPERATION_DEVICE_CONTROL,
     };
     bootstrap_manifest_test_set_name(mfs_profiles[6].name, "BLK");
-    mfs_profiles[7] = (struct micros_privilege_profile){
-        .id = MICROS_PRIVILEGE_PROFILE_MFS,
+    mfs_profiles[7] = (struct privilege_profile){
+        .id = PRIVILEGE_PROFILE_MFS,
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY
-            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_REPLY
+            | PRIVILEGE_OPERATION_REPLY_RECEIVE,
         .call_targets =
-            (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
-            | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BLK),
+            (UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER)
+            | (UINT32_C(1) << PRIVILEGE_PROFILE_BLK),
     };
     bootstrap_manifest_test_set_name(mfs_profiles[7].name, "MFS");
-    mfs_profiles[8] = (struct micros_privilege_profile){
-        .id = MICROS_PRIVILEGE_PROFILE_RS,
+    mfs_profiles[8] = (struct privilege_profile){
+        .id = PRIVILEGE_PROFILE_RS,
         .operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL
-            | MICROS_PRIVILEGE_OPERATION_REPLY
-            | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_NOTIFY,
-        .call_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
-        .notify_targets = UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS,
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL
+            | PRIVILEGE_OPERATION_REPLY
+            | PRIVILEGE_OPERATION_REPLY_RECEIVE
+            | PRIVILEGE_OPERATION_NOTIFY,
+        .call_targets = UINT32_C(1) << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,
+        .notify_targets = UINT32_C(1) << PRIVILEGE_PROFILE_VFS,
     };
     bootstrap_manifest_test_set_name(mfs_profiles[8].name, "RS");
 
@@ -1362,7 +1362,7 @@ static bool check_mfs_root_pm_rs_profile(struct topology_fixture *fixture)
     );
 
     /* 2. Reject PM targeting non-RS optional service (e.g. MFS) under mfs_root */
-    mfs_profiles[2].call_targets |= UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_MFS;
+    mfs_profiles[2].call_targets |= UINT32_C(1) << PRIVILEGE_PROFILE_MFS;
     mfs_expected[2].call_targets = mfs_profiles[2].call_targets;
     EXPECT_TRUE(
         bootstrap_manifest_validate(
@@ -1373,7 +1373,7 @@ static bool check_mfs_root_pm_rs_profile(struct topology_fixture *fixture)
     /* 3. Reject PM targeting RS under mfs_root when RS profile is absent */
     mfs_profiles[2].call_targets =
         fixture->valid_profiles[2].call_targets
-        | (UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RS);
+        | (UINT32_C(1) << PRIVILEGE_PROFILE_RS);
     mfs_expected[2].call_targets = mfs_profiles[2].call_targets;
     EXPECT_TRUE(
         bootstrap_manifest_validate(

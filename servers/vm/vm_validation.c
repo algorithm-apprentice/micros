@@ -356,7 +356,7 @@ static bool vm_core_transaction_header_is_canonical(
         || transaction->page_count
             != transaction->elf_plan.page_count + 1
         || transaction->page_count
-            > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+            > APPLICATION_RESIDENT_PAGE_MAX
         || transaction->completed_page_count
             > transaction->page_count
         || transaction->scratch_page > transaction->page_count
@@ -436,7 +436,7 @@ static bool vm_core_transaction_frames_are_ordered(
     }
     for (
         index = transaction->page_count;
-        index < MICROS_APPLICATION_RESIDENT_PAGE_MAX;
+        index < APPLICATION_RESIDENT_PAGE_MAX;
         ++index
     ) {
         if (transaction->data_frames[index] != 0) {

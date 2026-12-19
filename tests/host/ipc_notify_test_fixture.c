@@ -8,8 +8,8 @@ struct ipc_notify_test_context *ipc_notify_test_context_get(void)
 }
 
 bool ipc_notify_test_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return (
@@ -19,7 +19,7 @@ bool ipc_notify_test_thread_handles_equal(
 }
 
 bool ipc_notify_test_thread_handle_is_zero(
-    struct micros_thread_handle handle
+    struct thread_handle handle
 )
 {
     return handle.slot == 0 && handle.generation == 0;
@@ -67,10 +67,10 @@ struct ipc_message ipc_notify_test_message_pattern(
 
 static bool prepare_thread(
     struct ipc_notify_test_context *fixture,
-    struct micros_process_handle owner,
+    struct process_handle owner,
     uint64_t context_base,
     uintptr_t stack_bottom,
-    struct micros_thread_handle *thread
+    struct thread_handle *thread
 )
 {
     struct micros_user_context context =
@@ -147,13 +147,13 @@ static bool prepare_notification_processes(
 
 bool ipc_notify_test_setup_notify_fixture(struct ipc_notify_test_context *fixture)
 {
-    static const struct micros_privilege_profile profiles[] = {
+    static const struct privilege_profile profiles[] = {
         {
             .id = 1,
             .name = "NOTIFIER",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_NOTIFY,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_NOTIFY,
             .notify_targets =
                 (UINT32_C(1) << 2)
                 | (UINT32_C(1) << 4),
@@ -162,14 +162,14 @@ bool ipc_notify_test_setup_notify_fixture(struct ipc_notify_test_context *fixtur
             .id = 2,
             .name = "DESTINATION",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_CALL,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_CALL,
             .call_targets = UINT32_C(1) << 4,
         },
         {
             .id = 3,
             .name = "SENDER",
-            .operations = MICROS_PRIVILEGE_OPERATION_SEND,
+            .operations = PRIVILEGE_OPERATION_SEND,
             .send_targets =
                 (UINT32_C(1) << 2)
                 | (UINT32_C(1) << 4),
@@ -178,19 +178,19 @@ bool ipc_notify_test_setup_notify_fixture(struct ipc_notify_test_context *fixtur
             .id = 4,
             .name = "SERVER",
             .operations =
-                MICROS_PRIVILEGE_OPERATION_RECEIVE
-                | MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+                PRIVILEGE_OPERATION_RECEIVE
+                | PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_REPLY_RECEIVE,
         },
         {
             .id = 5,
             .name = "NO_NOTIFY",
-            .operations = MICROS_PRIVILEGE_OPERATION_RECEIVE,
+            .operations = PRIVILEGE_OPERATION_RECEIVE,
         },
         {
             .id = 6,
             .name = "ISOLATED_NOTIFY",
-            .operations = MICROS_PRIVILEGE_OPERATION_NOTIFY,
+            .operations = PRIVILEGE_OPERATION_NOTIFY,
             .notify_targets = UINT32_C(1) << 6,
         },
     };
@@ -256,8 +256,8 @@ bool ipc_notify_test_prepare_destination_extra_threads(struct ipc_notify_test_co
 
 bool ipc_notify_test_state_is_unchanged(
     struct ipc_notify_test_context *fixture,
-    const struct micros_endpoint_registry *registry_snapshot,
-    const struct micros_kernel_objects *objects_snapshot
+    const struct endpoint_registry *registry_snapshot,
+    const struct kernel_objects *objects_snapshot
 )
 {
     return (
@@ -276,14 +276,14 @@ bool ipc_notify_test_state_is_unchanged(
 
 bool ipc_notify_test_expect_notify_failure_unchanged(
     struct ipc_notify_test_context *fixture,
-    enum micros_ipc_error expected,
-    struct micros_thread_handle notifier,
+    enum ipc_error expected,
+    struct thread_handle notifier,
     endpoint_t destination,
     uint64_t event_mask
 )
 {
-    struct micros_endpoint_registry registry_snapshot = fixture->registry;
-    struct micros_kernel_objects objects_snapshot = fixture->objects;
+    struct endpoint_registry registry_snapshot = fixture->registry;
+    struct kernel_objects objects_snapshot = fixture->objects;
 
     EXPECT_IPC_ERROR(
         expected,
@@ -305,13 +305,13 @@ bool ipc_notify_test_expect_notify_failure_unchanged(
 
 bool ipc_notify_test_expect_kernel_notify_failure_unchanged(
     struct ipc_notify_test_context *fixture,
-    enum micros_ipc_error expected,
+    enum ipc_error expected,
     endpoint_t destination,
     uint64_t event_mask
 )
 {
-    struct micros_endpoint_registry registry_snapshot = fixture->registry;
-    struct micros_kernel_objects objects_snapshot = fixture->objects;
+    struct endpoint_registry registry_snapshot = fixture->registry;
+    struct kernel_objects objects_snapshot = fixture->objects;
 
     EXPECT_IPC_ERROR(
         expected,
@@ -370,11 +370,11 @@ bool ipc_notify_test_notification_message_matches(
 
 bool ipc_notify_test_clear_staged_delivery(
     struct ipc_notify_test_context *fixture,
-    struct micros_thread_handle receiver_handle,
+    struct thread_handle receiver_handle,
     struct ipc_message *delivered
 )
 {
-    struct micros_thread *receiver =
+    struct thread *receiver =
         &fixture->objects.threads[receiver_handle.slot];
 
     if (!receiver->ipc_delivery_pending
@@ -395,9 +395,9 @@ bool ipc_notify_test_clear_staged_delivery(
     return true;
 }
 
-bool ipc_notify_test_hold_runnable_thread(struct ipc_notify_test_context *fixture, struct micros_thread_handle thread_handle)
+bool ipc_notify_test_hold_runnable_thread(struct ipc_notify_test_context *fixture, struct thread_handle thread_handle)
 {
-    const struct micros_thread *thread =
+    const struct thread *thread =
         &fixture->objects.threads[thread_handle.slot];
 
     return (
@@ -410,7 +410,7 @@ bool ipc_notify_test_hold_runnable_thread(struct ipc_notify_test_context *fixtur
 
 bool ipc_notify_test_consume_staged_and_hold(
     struct ipc_notify_test_context *fixture,
-    struct micros_thread_handle receiver_handle,
+    struct thread_handle receiver_handle,
     struct ipc_message *delivered
 )
 {
@@ -424,7 +424,7 @@ bool ipc_notify_test_consume_staged_and_hold(
     );
 }
 
-bool ipc_notify_test_make_current_held(struct ipc_notify_test_context *fixture, struct micros_thread_handle thread_handle)
+bool ipc_notify_test_make_current_held(struct ipc_notify_test_context *fixture, struct thread_handle thread_handle)
 {
     struct scheduler_return_plan plan;
 
@@ -447,17 +447,17 @@ bool ipc_notify_test_make_current_held(struct ipc_notify_test_context *fixture, 
 
 bool ipc_notify_test_make_reply_wait_current(
     struct ipc_notify_test_context *fixture,
-    struct micros_thread_handle caller_handle
+    struct thread_handle caller_handle
 )
 {
-    struct micros_thread *caller =
+    struct thread *caller =
         &fixture->objects.threads[caller_handle.slot];
     uintptr_t reply_buffer = caller->ipc_receive_buffer;
     uint64_t reply_token = caller->ipc_reply_token;
     endpoint_t reply_callee = caller->ipc_reply_callee;
     uint32_t reply_phase = caller->ipc_reply_phase;
     uint32_t call_type = caller->ipc_call_type;
-    struct micros_thread_handle request_receiver = caller->ipc_request_receiver;
+    struct thread_handle request_receiver = caller->ipc_request_receiver;
 
     caller->runtime_flags = THREAD_RTS_INACTIVE;
     caller->ipc_receive_buffer = 0;
@@ -465,7 +465,7 @@ bool ipc_notify_test_make_reply_wait_current(
     caller->ipc_reply_callee = 0;
     caller->ipc_reply_phase = IPC_REPLY_PHASE_NONE;
     caller->ipc_call_type = 0;
-    caller->ipc_request_receiver = (struct micros_thread_handle){0, 0};
+    caller->ipc_request_receiver = (struct thread_handle){0, 0};
     if (
         endpoint_registry_validate_objects(
             &fixture->registry,
@@ -490,12 +490,12 @@ bool ipc_notify_test_make_reply_wait_current(
 
 bool ipc_notify_test_make_single_receiver_current_blocked(
     struct ipc_notify_test_context *fixture,
-    struct micros_thread_handle receiver_handle
+    struct thread_handle receiver_handle
 )
 {
     struct endpoint_record *endpoint =
         &fixture->registry.endpoints[fixture->processes[NOTIFY_PROCESS_DESTINATION].slot];
-    struct micros_thread *receiver =
+    struct thread *receiver =
         &fixture->objects.threads[receiver_handle.slot];
     endpoint_t receive_source = receiver->ipc_receive_source;
     uintptr_t receive_buffer = receiver->ipc_receive_buffer;

@@ -7,8 +7,8 @@ struct tty_handoff_device_work {
 
 static bool tty_handoff_test_check_device_exclusions(
     struct tty_handoff_device_work *work,
-    const struct micros_process_handle tty_process,
-    const struct micros_process_handle foreign_process,
+    const struct process_handle tty_process,
+    const struct process_handle foreign_process,
     const uint64_t tty_root,
     const uint32_t exact_permissions
 )
@@ -19,7 +19,7 @@ static bool tty_handoff_test_check_device_exclusions(
             tty_process,
             tty_root,
             MICROS_TTY_UART_VIRTUAL_BASE,
-            MICROS_TTY_UART_PHYSICAL_BASE,
+            TTY_UART_PHYSICAL_BASE,
             exact_permissions | SV39_PERMISSION_EXECUTE,
             &work->classification
         ) == TTY_HANDOFF_OK
@@ -29,8 +29,8 @@ static bool tty_handoff_test_check_device_exclusions(
             tty_process,
             tty_root,
             MICROS_TTY_UART_VIRTUAL_BASE
-                + MICROS_TTY_UART_MAPPED_LENGTH,
-            MICROS_TTY_UART_PHYSICAL_BASE,
+                + TTY_UART_MAPPED_LENGTH,
+            TTY_UART_PHYSICAL_BASE,
             exact_permissions,
             &work->classification
         ) == TTY_HANDOFF_OK
@@ -40,7 +40,7 @@ static bool tty_handoff_test_check_device_exclusions(
             foreign_process,
             UINT64_C(0x80300000),
             MICROS_TTY_UART_VIRTUAL_BASE,
-            MICROS_TTY_UART_PHYSICAL_BASE,
+            TTY_UART_PHYSICAL_BASE,
             exact_permissions,
             &work->classification
         ) == TTY_HANDOFF_OK
@@ -76,7 +76,7 @@ static bool tty_handoff_test_check_device_exclusions(
             tty_process,
             tty_root,
             MICROS_TTY_UART_VIRTUAL_BASE,
-            MICROS_TTY_UART_PHYSICAL_BASE,
+            TTY_UART_PHYSICAL_BASE,
             exact_permissions,
             &work->classification
         ) == TTY_HANDOFF_ERROR_STATE
@@ -87,8 +87,8 @@ static bool tty_handoff_test_check_device_exclusions(
 
 bool tty_handoff_test_device_leaf_classification(void)
 {
-    const struct micros_process_handle tty_process = {3, 7};
-    const struct micros_process_handle foreign_process = {2, 5};
+    const struct process_handle tty_process = {3, 7};
+    const struct process_handle foreign_process = {2, 5};
     const uint64_t tty_root = UINT64_C(0x80200000);
     const uint32_t exact_permissions =
         SV39_PERMISSION_READ
@@ -118,7 +118,7 @@ bool tty_handoff_test_device_leaf_classification(void)
             tty_process,
             tty_root,
             MICROS_TTY_UART_VIRTUAL_BASE,
-            MICROS_TTY_UART_PHYSICAL_BASE,
+            TTY_UART_PHYSICAL_BASE,
             exact_permissions,
             &work.classification
         ) == TTY_HANDOFF_OK
@@ -127,7 +127,7 @@ bool tty_handoff_test_device_leaf_classification(void)
             &work.authority,
             tty_process,
             MICROS_TTY_UART_VIRTUAL_BASE,
-            MICROS_TTY_UART_MAPPED_LENGTH
+            TTY_UART_MAPPED_LENGTH
         )
         && tty_device_range_intersects(
             &work.authority,
@@ -139,21 +139,21 @@ bool tty_handoff_test_device_leaf_classification(void)
             &work.authority,
             tty_process,
             MICROS_TTY_UART_VIRTUAL_BASE
-                - MICROS_TTY_UART_MAPPED_LENGTH,
-            MICROS_TTY_UART_MAPPED_LENGTH
+                - TTY_UART_MAPPED_LENGTH,
+            TTY_UART_MAPPED_LENGTH
         )
         && !tty_device_range_intersects(
             &work.authority,
             tty_process,
             MICROS_TTY_UART_VIRTUAL_BASE
-                + MICROS_TTY_UART_MAPPED_LENGTH,
+                + TTY_UART_MAPPED_LENGTH,
             1
         )
         && !tty_device_range_intersects(
             &work.authority,
             foreign_process,
             MICROS_TTY_UART_VIRTUAL_BASE,
-            MICROS_TTY_UART_MAPPED_LENGTH
+            TTY_UART_MAPPED_LENGTH
         )
     );
     return tty_handoff_test_check_device_exclusions(

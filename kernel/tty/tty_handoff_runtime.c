@@ -42,8 +42,8 @@ enum tty_handoff_error tty_handoff_runtime_prepare(
         || binding->thread.slot >= THREAD_CAPACITY
         || binding->thread.generation == 0U
         || entry->image_id == 0U
-        || entry->profile_id != MICROS_PRIVILEGE_PROFILE_TTY
-        || entry->role_flags != MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
+        || entry->profile_id != PRIVILEGE_PROFILE_TTY
+        || entry->role_flags != BOOTSTRAP_ROLE_CONSOLE_OWNER
         || entry->irq_source != platform_uart_irq_source()
         || entry->device_base != platform_uart_physical_base()
         || entry->device_length != platform_uart_mapped_length()
@@ -345,7 +345,7 @@ enum tty_handoff_error tty_handoff_runtime_panic(void)
 
 enum tty_device_authority_status
 tty_handoff_runtime_inspect_device_binding(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     struct tty_device_authority *binding
 )
 {
@@ -403,8 +403,8 @@ void tty_handoff_runtime_prepare_reincarnate(void)
 }
 
 void tty_handoff_runtime_rotate_identity(
-    struct micros_process_handle process,
-    struct micros_thread_handle thread,
+    struct process_handle process,
+    struct thread_handle thread,
     endpoint_t endpoint
 )
 {

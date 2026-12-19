@@ -4,7 +4,7 @@
 #include "kernel/boot/bootstrap_image.h"
 #include "tests/qemu/bootstrap_protocol.h"
 
-extern const struct micros_bootstrap_manifest
+extern const struct bootstrap_manifest
     bootstrap_test_manifest;
 extern const struct bootstrap_image
     bootstrap_test_images[

@@ -1,15 +1,15 @@
 #include "ipc_model_test_internal.h"
 
-static enum micros_ipc_error deliver_model_send_to_receiver(
+static enum ipc_error deliver_model_send_to_receiver(
     struct model_state *model,
     struct model_endpoint *destination,
     size_t sender_slot,
     size_t receiver_slot,
-    struct micros_thread_handle previous,
+    struct thread_handle previous,
     const struct ipc_message *snapshot
 )
 {
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     struct model_thread *receiver =
         &model->threads[receiver_slot];
@@ -47,7 +47,7 @@ static enum micros_ipc_error deliver_model_send_to_receiver(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_model_send(
+enum ipc_error ipc_model_send(
     struct model_state *model,
     size_t sender_slot,
     endpoint_t destination_endpoint,
@@ -56,12 +56,12 @@ enum micros_ipc_error ipc_model_send(
 {
     struct model_thread *sender;
     struct model_endpoint *destination;
-    struct micros_thread_handle previous = ipc_model_null_thread_handle();
+    struct thread_handle previous = ipc_model_null_thread_handle();
     struct ipc_message snapshot;
     endpoint_t source_endpoint;
     size_t destination_slot;
     size_t receiver_slot;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     if (
         message == NULL
@@ -85,7 +85,7 @@ enum micros_ipc_error ipc_model_send(
     error = ipc_model_authorize_target(
         model,
         source_endpoint,
-        MICROS_PRIVILEGE_OPERATION_SEND,
+        PRIVILEGE_OPERATION_SEND,
         destination_endpoint
     );
     if (error != IPC_OK) {
@@ -139,7 +139,7 @@ enum micros_ipc_error ipc_model_send(
     return IPC_OK;
 }
 
-static enum micros_ipc_error consume_model_pending_notification(
+static enum ipc_error consume_model_pending_notification(
     struct model_state *model,
     struct model_endpoint *destination,
     struct model_thread *receiver,
@@ -150,7 +150,7 @@ static enum micros_ipc_error consume_model_pending_notification(
 )
 {
     struct ipc_message incoming;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     const struct model_transition transition = {
         .thread_slot = receiver_slot,
@@ -181,13 +181,13 @@ static enum micros_ipc_error consume_model_pending_notification(
     return IPC_OK;
 }
 
-static enum micros_ipc_error consume_model_queued_sender(
+static enum ipc_error consume_model_queued_sender(
     struct model_state *model,
     struct model_endpoint *destination,
     struct model_thread *receiver,
     size_t receiver_slot,
     size_t sender_slot,
-    struct micros_thread_handle previous,
+    struct thread_handle previous,
     uintptr_t receive_buffer
 )
 {
@@ -203,7 +203,7 @@ static enum micros_ipc_error consume_model_queued_sender(
         },
     };
     struct ipc_message incoming;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     incoming = sender->ipc_outbound_message;
     error = ipc_model_apply_transitions(
@@ -226,7 +226,7 @@ static enum micros_ipc_error consume_model_queued_sender(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_model_receive(
+enum ipc_error ipc_model_receive(
     struct model_state *model,
     size_t receiver_slot,
     endpoint_t source_endpoint,
@@ -235,13 +235,13 @@ enum micros_ipc_error ipc_model_receive(
 {
     struct model_thread *receiver;
     struct model_endpoint *destination;
-    struct micros_thread_handle previous = ipc_model_null_thread_handle();
+    struct thread_handle previous = ipc_model_null_thread_handle();
     endpoint_t receiver_endpoint;
     size_t destination_slot;
     size_t notification_source_slot;
     size_t sender_slot;
     uint64_t event_mask;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     if (
         receive_buffer == 0
@@ -261,7 +261,7 @@ enum micros_ipc_error ipc_model_receive(
     error = ipc_model_authorize_operation(
         model,
         receiver_endpoint,
-        MICROS_PRIVILEGE_OPERATION_RECEIVE
+        PRIVILEGE_OPERATION_RECEIVE
     );
     if (error != IPC_OK) {
         return error;
@@ -334,20 +334,20 @@ enum micros_ipc_error ipc_model_receive(
     return IPC_OK;
 }
 
-static enum micros_ipc_error deliver_model_call_and_publish_token(
+static enum ipc_error deliver_model_call_and_publish_token(
     struct model_state *model,
     struct model_endpoint *destination,
     struct model_thread *caller,
     size_t caller_slot,
     size_t receiver_slot,
-    struct micros_thread_handle previous,
+    struct thread_handle previous,
     const struct ipc_message *snapshot,
     uint64_t reply_token,
     endpoint_t destination_endpoint,
     uintptr_t reply_buffer
 )
 {
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     struct model_thread *receiver =
         &model->threads[receiver_slot];
@@ -390,7 +390,7 @@ static enum micros_ipc_error deliver_model_call_and_publish_token(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_model_call(
+enum ipc_error ipc_model_call(
     struct model_state *model,
     size_t caller_slot,
     endpoint_t destination_endpoint,
@@ -399,13 +399,13 @@ enum micros_ipc_error ipc_model_call(
 {
     struct model_thread *caller;
     struct model_endpoint *destination;
-    struct micros_thread_handle previous = ipc_model_null_thread_handle();
+    struct thread_handle previous = ipc_model_null_thread_handle();
     struct ipc_message snapshot;
     endpoint_t source_endpoint;
     uint64_t reply_token;
     size_t destination_slot;
     size_t receiver_slot;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     if (
         message == NULL
@@ -429,7 +429,7 @@ enum micros_ipc_error ipc_model_call(
     error = ipc_model_authorize_target(
         model,
         source_endpoint,
-        MICROS_PRIVILEGE_OPERATION_CALL,
+        PRIVILEGE_OPERATION_CALL,
         destination_endpoint
     );
     if (error != IPC_OK) {
@@ -496,7 +496,7 @@ enum micros_ipc_error ipc_model_call(
     return IPC_OK;
 }
 
-static enum micros_ipc_error model_resolve_reply_waiter(
+static enum ipc_error model_resolve_reply_waiter(
     struct model_state *model,
     uint64_t reply_token,
     endpoint_t replying_endpoint,
@@ -542,7 +542,7 @@ static enum micros_ipc_error model_resolve_reply_waiter(
     return IPC_OK;
 }
 
-static enum micros_ipc_error model_reply_preflight(
+static enum ipc_error model_reply_preflight(
     struct model_state *model,
     size_t replier_slot,
     uint64_t reply_token,
@@ -553,7 +553,7 @@ static enum micros_ipc_error model_reply_preflight(
     struct ipc_message *snapshot
 )
 {
-    enum micros_ipc_error error;
+    enum ipc_error error;
     size_t index;
 
     if (
@@ -614,7 +614,7 @@ static enum micros_ipc_error model_reply_preflight(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_model_reply(
+enum ipc_error ipc_model_reply(
     struct model_state *model,
     size_t replier_slot,
     uint64_t reply_token,
@@ -625,7 +625,7 @@ enum micros_ipc_error ipc_model_reply(
     endpoint_t replying_endpoint;
     size_t caller_slot;
     uintptr_t reply_buffer;
-    enum micros_ipc_error error;
+    enum ipc_error error;
     struct model_transition transitions[2];
 
     error = model_reply_preflight(
@@ -633,7 +633,7 @@ enum micros_ipc_error ipc_model_reply(
         replier_slot,
         reply_token,
         message,
-        MICROS_PRIVILEGE_OPERATION_REPLY,
+        PRIVILEGE_OPERATION_REPLY,
         &replying_endpoint,
         &caller_slot,
         &snapshot
@@ -673,7 +673,7 @@ struct model_reply_receive_plan {
     struct ipc_message reply_snapshot;
     struct ipc_message incoming;
     struct model_endpoint *destination;
-    struct micros_thread_handle previous;
+    struct thread_handle previous;
     endpoint_t replying_endpoint;
     size_t caller_slot;
     size_t destination_slot;
@@ -684,7 +684,7 @@ struct model_reply_receive_plan {
     bool has_sender;
 };
 
-static enum micros_ipc_error preflight_model_combined_reply(
+static enum ipc_error preflight_model_combined_reply(
     struct model_state *model,
     size_t replier_slot,
     uint64_t reply_token,
@@ -693,14 +693,14 @@ static enum micros_ipc_error preflight_model_combined_reply(
     struct model_reply_receive_plan *plan
 )
 {
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     error = model_reply_preflight(
         model,
         replier_slot,
         reply_token,
         reply_message,
-        MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE,
+        PRIVILEGE_OPERATION_REPLY_RECEIVE,
         &plan->replying_endpoint,
         &plan->caller_slot,
         &plan->reply_snapshot
@@ -723,14 +723,14 @@ static enum micros_ipc_error preflight_model_combined_reply(
     return IPC_OK;
 }
 
-static enum micros_ipc_error select_model_combined_receive_input(
+static enum ipc_error select_model_combined_receive_input(
     struct model_state *model,
     size_t replier_slot,
     endpoint_t source_endpoint,
     struct model_reply_receive_plan *plan
 )
 {
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     plan->has_notification = ipc_model_find_pending_notification(
         model,
@@ -764,13 +764,13 @@ static enum micros_ipc_error select_model_combined_receive_input(
     return IPC_OK;
 }
 
-static enum micros_ipc_error commit_model_combined_scheduler(
+static enum ipc_error commit_model_combined_scheduler(
     struct model_state *model,
     size_t replier_slot,
     struct model_reply_receive_plan *plan
 )
 {
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     if (plan->has_notification) {
         const struct model_transition transitions[2] = {
@@ -903,7 +903,7 @@ static void publish_model_combined_reply_and_receive(
     }
 }
 
-enum micros_ipc_error ipc_model_reply_receive(
+enum ipc_error ipc_model_reply_receive(
     struct model_state *model,
     size_t replier_slot,
     uint64_t reply_token,
@@ -913,7 +913,7 @@ enum micros_ipc_error ipc_model_reply_receive(
 )
 {
     struct model_reply_receive_plan plan;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     plan.previous = ipc_model_null_thread_handle();
     if (

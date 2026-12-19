@@ -20,7 +20,7 @@ struct grant_ext_slot {
     uint32_t generation;
     uint32_t permissions;
     uint32_t flags;
-    struct micros_process_handle grantor;
+    struct process_handle grantor;
     endpoint_t grantor_endpoint;
     endpoint_t grantee_endpoint;
     endpoint_t target_endpoint;
@@ -47,14 +47,14 @@ struct grant_ext_resolution {
     bool try_enabled;
 };
 
-typedef enum micros_grant_error (*grant_ext_copy_fn)(
+typedef enum grant_error (*grant_ext_copy_fn)(
     void *context,
     const struct grant_copy_authority *authority,
     uintptr_t local_address,
     bool *remote_fault_out
 );
 
-enum micros_grant_error grant_ext_pack(
+enum grant_error grant_ext_pack(
     size_t slot,
     uint32_t generation,
     grant_ext_t *grant_out
@@ -62,7 +62,7 @@ enum micros_grant_error grant_ext_pack(
 
 bool grant_ext_is_ext(uint64_t token);
 
-enum micros_grant_error grant_ext_unpack(
+enum grant_error grant_ext_unpack(
     grant_ext_t token,
     size_t *slot_out,
     uint32_t *generation_out
@@ -74,25 +74,25 @@ void grant_ext_registry_initialize(
 
 bool grant_ext_registry_validate(
     const struct grant_ext_registry *ext_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects
 );
 
 struct grant_ext_create_plan {
     bool active;
     size_t slot_idx;
     uint32_t generation;
-    struct micros_process_handle caller_process;
+    struct process_handle caller_process;
     endpoint_t caller_endpoint;
-    struct micros_process_handle owner_process;
+    struct process_handle owner_process;
     struct grant_ext_create desc;
 };
 
-enum micros_grant_error grant_ext_prepare_create(
+enum grant_error grant_ext_prepare_create(
     const struct grant_ext_registry *ext_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
     const struct grant_ext_create *desc,
     struct grant_ext_create_plan *plan_out
 );
@@ -103,39 +103,39 @@ void grant_ext_commit_create_prevalidated(
     grant_ext_t *grant_out
 );
 
-enum micros_grant_error grant_ext_create(
+enum grant_error grant_ext_create(
     struct grant_ext_registry *ext_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
     const struct grant_ext_create *desc,
     grant_ext_t *grant_out
 );
 
-enum micros_grant_error grant_ext_revoke(
+enum grant_error grant_ext_revoke(
     struct grant_ext_registry *ext_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
     grant_ext_t grant,
     bool *faulted_out
 );
 
-enum micros_grant_error grant_ext_inspect(
+enum grant_error grant_ext_inspect(
     const struct grant_ext_registry *ext_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle caller_process,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle caller_process,
     grant_ext_t grant,
     struct grant_ext_info *info_out
 );
 
-enum micros_grant_error grant_ext_resolve_copy_authority(
+enum grant_error grant_ext_resolve_copy_authority(
     const struct grant_ext_registry *ext_reg,
-    const struct micros_grant_registry *direct_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle requester_process,
+    const struct grant_registry *direct_reg,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle requester_process,
     endpoint_t remote_endpoint,
     uint64_t grant_token,
     uint64_t grant_offset,
@@ -150,12 +150,12 @@ void grant_ext_mark_faulted(
     bool copy_try_flag
 );
 
-enum micros_grant_error grant_ext_validate_range(
+enum grant_error grant_ext_validate_range(
     const struct grant_ext_registry *ext_reg,
-    const struct micros_grant_registry *direct_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle requester_process,
+    const struct grant_registry *direct_reg,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle requester_process,
     endpoint_t remote_endpoint,
     uint64_t grant_token,
     uint64_t grant_offset,
@@ -163,12 +163,12 @@ enum micros_grant_error grant_ext_validate_range(
     uint32_t required_permissions
 );
 
-enum micros_grant_error grant_ext_vsafecopy(
+enum grant_error grant_ext_vsafecopy(
     struct grant_ext_registry *ext_reg,
-    const struct micros_grant_registry *direct_reg,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle requester_process,
+    const struct grant_registry *direct_reg,
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *objects,
+    struct process_handle requester_process,
     struct grant_vec_entry *entries,
     size_t count,
     grant_ext_copy_fn copy_fn,

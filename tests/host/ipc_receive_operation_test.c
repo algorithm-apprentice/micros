@@ -3,7 +3,7 @@
 bool test_authorized_receive_blocks(struct ipc_operation_test_context *fixture)
 {
     const struct endpoint_record *destination;
-    const struct micros_thread *receiver;
+    const struct thread *receiver;
 
     EXPECT_TRUE(ipc_operation_test_setup_operation_fixture(fixture));
     EXPECT_IPC_ERROR(
@@ -87,7 +87,7 @@ bool test_receive_specific_and_any_fifo(struct ipc_operation_test_context *fixtu
         ipc_operation_test_message_pattern(0, UINT32_C(0x5234), 0, UINT8_C(0x60));
     struct ipc_message expected;
     const struct endpoint_record *destination;
-    const struct micros_thread *receiver;
+    const struct thread *receiver;
 
     EXPECT_TRUE(prepare_ordered_senders(fixture, &first, &second));
     EXPECT_IPC_ERROR(
@@ -117,7 +117,7 @@ bool test_receive_specific_and_any_fifo(struct ipc_operation_test_context *fixtu
         )
         && ipc_operation_test_thread_handles_equal(
             fixture->objects.threads[fixture->primary_threads[OPERATION_PROCESS_SOURCE_B].slot].ipc_next,
-            (struct micros_thread_handle){0, 0}
+            (struct thread_handle){0, 0}
         )
         && receiver->ipc_delivery_pending
         && memcmp(
@@ -157,7 +157,7 @@ bool test_receive_specific_and_any_fifo(struct ipc_operation_test_context *fixtu
         )
         && ipc_operation_test_thread_handles_equal(
             fixture->objects.threads[fixture->primary_threads[OPERATION_PROCESS_SOURCE_A].slot].ipc_next,
-            (struct micros_thread_handle){0, 0}
+            (struct thread_handle){0, 0}
         )
         && receiver->ipc_delivery_pending
         && memcmp(
@@ -228,7 +228,7 @@ static bool reject_receive_shape_and_authority(struct ipc_operation_test_context
 
 static bool reject_receive_current_and_corruption(struct ipc_operation_test_context *fixture)
 {
-    struct micros_thread_handle corrupt = {
+    struct thread_handle corrupt = {
         THREAD_CAPACITY - 1,
         UINT32_C(0x55aa55aa),
     };

@@ -26,7 +26,7 @@ struct elf_spawn_service_object {
 
 extern const struct bootstrap_image
     elf_spawn_test_images[ELF_SPAWN_SERVICE_COUNT];
-extern const struct micros_bootstrap_manifest elf_spawn_test_manifest;
+extern const struct bootstrap_manifest elf_spawn_test_manifest;
 extern const struct elf_spawn_service_object
     elf_spawn_test_objects[ELF_SPAWN_OBJECT_COUNT];
 extern const uint64_t elf_spawn_report_addresses[2];

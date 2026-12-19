@@ -20,10 +20,10 @@ static void canonicalize_notification(
     }
 }
 
-enum micros_ipc_error ipc_find_pending_notification_filtered(
-    const struct micros_endpoint_registry *registry,
+enum ipc_error ipc_find_pending_notification_filtered(
+    const struct endpoint_registry *registry,
     const struct ipc_filter_registry *filter_reg,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct endpoint_record *destination,
     endpoint_t source_filter,
     struct ipc_pending_notification_plan *plan
@@ -33,7 +33,7 @@ enum micros_ipc_error ipc_find_pending_notification_filtered(
     const struct endpoint_record *resolved_source;
     size_t source_slot = PROCESS_CAPACITY;
     bool source_pending;
-    enum micros_endpoint_error endpoint_error;
+    enum endpoint_error endpoint_error;
 
     if (
         registry == NULL
@@ -170,9 +170,9 @@ enum micros_ipc_error ipc_find_pending_notification_filtered(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_find_pending_notification(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum ipc_error ipc_find_pending_notification(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     const struct endpoint_record *destination,
     endpoint_t source_filter,
     struct ipc_pending_notification_plan *plan
@@ -197,16 +197,16 @@ void ipc_consume_pending_notification(
     }
 }
 
-static enum micros_ipc_error resolve_notification_destination(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle notifier_handle,
+static enum ipc_error resolve_notification_destination(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle notifier_handle,
     endpoint_t destination_endpoint,
     struct ipc_participant *notifier,
     struct endpoint_selection *destination
 )
 {
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     error = ipc_admit_operation_thread(registry, objects, notifier_handle, notifier);
     if (error != IPC_OK) {
@@ -218,17 +218,17 @@ static enum micros_ipc_error resolve_notification_destination(
     }
     return ipc_endpoint_error_to_ipc(privilege_profile_allows_target(
         registry, (uint8_t)notifier->endpoint.process->privilege_profile,
-        MICROS_PRIVILEGE_OPERATION_NOTIFY, (uint8_t)destination->process->privilege_profile
+        PRIVILEGE_OPERATION_NOTIFY, (uint8_t)destination->process->privilege_profile
     ));
 }
 
-static enum micros_ipc_error deliver_notification_to_receiver(
-    struct micros_kernel_objects *objects,
+static enum ipc_error deliver_notification_to_receiver(
+    struct kernel_objects *objects,
     struct endpoint_record *destination,
-    struct micros_thread_handle notifier_handle,
-    struct micros_thread_handle previous,
-    struct micros_thread_handle receiver_handle,
-    struct micros_thread *receiver,
+    struct thread_handle notifier_handle,
+    struct thread_handle previous,
+    struct thread_handle receiver_handle,
+    struct thread *receiver,
     const struct ipc_message *notification
 )
 {
@@ -268,10 +268,10 @@ static enum micros_ipc_error deliver_notification_to_receiver(
     return IPC_OK;
 }
 
-static enum micros_ipc_error coalesce_notification(
-    struct micros_kernel_objects *objects,
+static enum ipc_error coalesce_notification(
+    struct kernel_objects *objects,
     struct endpoint_record *destination,
-    struct micros_thread_handle notifier_handle,
+    struct thread_handle notifier_handle,
     size_t source_slot,
     uint64_t event_mask
 )
@@ -291,11 +291,11 @@ static enum micros_ipc_error coalesce_notification(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_notify_with_filter(
-    struct micros_endpoint_registry *registry,
+enum ipc_error ipc_notify_with_filter(
+    struct endpoint_registry *registry,
     const struct ipc_filter_registry *filter_reg,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle notifier_handle,
+    struct kernel_objects *objects,
+    struct thread_handle notifier_handle,
     endpoint_t destination_endpoint,
     uint64_t event_mask
 )
@@ -306,7 +306,7 @@ enum micros_ipc_error ipc_notify_with_filter(
     struct ipc_queue_selection receiver;
     struct ipc_message notification;
     size_t source_slot;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     if (
         registry == NULL
@@ -362,10 +362,10 @@ enum micros_ipc_error ipc_notify_with_filter(
     );
 }
 
-enum micros_ipc_error ipc_notify(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle notifier_handle,
+enum ipc_error ipc_notify(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct thread_handle notifier_handle,
     endpoint_t destination_endpoint,
     uint64_t event_mask
 )
@@ -380,15 +380,15 @@ enum micros_ipc_error ipc_notify(
     );
 }
 
-enum micros_ipc_error ipc_inject_kernel_notification(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+enum ipc_error ipc_inject_kernel_notification(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     endpoint_t destination_endpoint,
     uint64_t event_mask
 )
 {
     struct ipc_kernel_notification_plan plan;
-    enum micros_ipc_error error;
+    enum ipc_error error;
 
     error = ipc_prepare_kernel_notification(
         registry,
@@ -408,10 +408,10 @@ enum micros_ipc_error ipc_inject_kernel_notification(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_prepare_kernel_notification_with_filter(
-    const struct micros_endpoint_registry *registry,
+enum ipc_error ipc_prepare_kernel_notification_with_filter(
+    const struct endpoint_registry *registry,
     const struct ipc_filter_registry *filter_reg,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     endpoint_t destination_endpoint,
     uint64_t event_mask,
     struct ipc_kernel_notification_plan *plan
@@ -420,7 +420,7 @@ enum micros_ipc_error ipc_prepare_kernel_notification_with_filter(
     struct ipc_kernel_notification_plan candidate;
     struct endpoint_selection destination;
     struct ipc_queue_selection receiver;
-    enum micros_ipc_error error;
+    enum ipc_error error;
     enum kernel_object_error scheduler_error;
 
     if (
@@ -471,9 +471,9 @@ enum micros_ipc_error ipc_prepare_kernel_notification_with_filter(
     return IPC_OK;
 }
 
-enum micros_ipc_error ipc_prepare_kernel_notification(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum ipc_error ipc_prepare_kernel_notification(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t destination_endpoint,
     uint64_t event_mask,
     struct ipc_kernel_notification_plan *plan
@@ -490,8 +490,8 @@ enum micros_ipc_error ipc_prepare_kernel_notification(
 }
 
 void ipc_commit_kernel_notification_prevalidated(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     struct ipc_kernel_notification_plan *plan
 )
 {
@@ -499,7 +499,7 @@ void ipc_commit_kernel_notification_prevalidated(
         &registry->endpoints[plan->destination_slot];
 
     if (plan->deliver_to_receiver) {
-        struct micros_thread *receiver =
+        struct thread *receiver =
             &objects->threads[plan->receiver.slot];
 
         scheduler_commit_ipc_wake_prevalidated(

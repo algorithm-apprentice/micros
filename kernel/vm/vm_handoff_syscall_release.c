@@ -6,14 +6,14 @@
 #include <stdint.h>
 
 static void prepare_frozen_abort_release(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct vm_handoff_state *state,
-    struct micros_process_handle process,
+    struct process_handle process,
     struct vm_abort_command_plans *plans
 )
 {
-    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t data_frames[APPLICATION_RESIDENT_PAGE_MAX];
     size_t index;
 
     vm_handoff_syscall_clear_bytes(
@@ -56,13 +56,13 @@ static void prepare_frozen_abort_release(
 }
 
 static void prepare_loading_abort_release(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct vm_handoff_state *state,
     struct vm_abort_command_plans *plans
 )
 {
-    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t data_frames[APPLICATION_RESIDENT_PAGE_MAX];
     size_t data_frame_count = plans->action.entry_count;
     size_t index;
 
@@ -75,7 +75,7 @@ static void prepare_loading_abort_release(
             plans->action.entries[index].physical_address;
     }
     if (plans->action.scratch_mapped) {
-        if (data_frame_count >= MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
+        if (data_frame_count >= APPLICATION_RESIDENT_PAGE_MAX) {
             vm_handoff_syscall_fail(
                 hart,
                 frame,
@@ -145,8 +145,8 @@ static void commit_abort_release(
 }
 
 enum syscall_return vm_handoff_syscall_handle_load_abort(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     struct vm_handoff_state *state,
     const struct pm_control_state *pm,
@@ -154,7 +154,7 @@ enum syscall_return vm_handoff_syscall_handle_load_abort(
 )
 {
     struct vm_abort_command_plans *plans = &vm_handoff_syscall_plans()->abort;
-    struct micros_process_handle reserved_process;
+    struct process_handle reserved_process;
     enum vm_handoff_error vm_error;
     enum reservation_check_result reservation;
     enum syscall_abi_result result;
@@ -222,8 +222,8 @@ enum syscall_return vm_handoff_syscall_handle_load_abort(
 }
 
 enum syscall_return vm_handoff_syscall_handle_exit_release(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     struct vm_handoff_state *state,
     const struct vm_exit_release_request *request
 )

@@ -1,15 +1,15 @@
 #include "kernel/scheduler/scheduler_core_private.h"
 
 enum kernel_object_error thread_scheduler_admit_preflight(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
-    struct micros_thread_handle thread_handle,
+    const struct kernel_objects *objects,
+    struct hart_handle hart_handle,
+    struct thread_handle thread_handle,
     uint8_t priority,
     uint64_t quantum_counter_ticks
 )
 {
-    const struct micros_thread *thread;
-    const struct micros_hart *hart;
+    const struct thread *thread;
+    const struct hart *hart;
     enum kernel_object_error error;
 
     if (objects == NULL) {
@@ -39,16 +39,16 @@ enum kernel_object_error thread_scheduler_admit_preflight(
 }
 
 void thread_scheduler_commit_admit_prevalidated(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct hart_handle hart_handle,
+    struct thread_handle thread_handle,
     uint8_t priority,
     uint64_t quantum_counter_ticks,
     bool preemptible
 )
 {
-    struct micros_thread *thread = &objects->threads[thread_handle.slot];
-    struct micros_hart *hart = &objects->harts[hart_handle.slot];
+    struct thread *thread = &objects->threads[thread_handle.slot];
+    struct hart *hart = &objects->harts[hart_handle.slot];
 
     thread->scheduler_assigned = true;
     thread->scheduler_preemptible = preemptible;
@@ -61,9 +61,9 @@ void thread_scheduler_commit_admit_prevalidated(
 }
 
 enum kernel_object_error thread_scheduler_admit(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct hart_handle hart_handle,
+    struct thread_handle thread_handle,
     uint8_t priority,
     uint64_t quantum_counter_ticks,
     bool preemptible
@@ -83,12 +83,12 @@ enum kernel_object_error thread_scheduler_admit(
 }
 
 enum kernel_object_error thread_scheduler_hold(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle
 )
 {
-    struct micros_thread *thread;
-    struct micros_hart *hart;
+    struct thread *thread;
+    struct hart *hart;
     enum kernel_object_error error =
         scheduler_core_resolve_thread_mutable(objects, thread_handle, &thread);
 
@@ -119,11 +119,11 @@ enum kernel_object_error thread_scheduler_hold(
 }
 
 enum kernel_object_error thread_scheduler_remove(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle
 )
 {
-    struct micros_thread *thread;
+    struct thread *thread;
     enum kernel_object_error error =
         scheduler_core_resolve_thread_mutable(objects, thread_handle, &thread);
 
@@ -144,7 +144,7 @@ enum kernel_object_error thread_scheduler_remove(
     thread->sched_managed = false;
     thread->sched_event_queued = false;
     thread->scheduler_priority = 0U;
-    thread->scheduler_hart = (struct micros_hart_handle){0U, 0U};
+    thread->scheduler_hart = (struct hart_handle){0U, 0U};
     thread->quantum_counter_ticks = 0U;
     thread->remaining_counter_ticks = 0U;
     thread->ready_next = scheduler_core_null_thread_handle();
@@ -152,13 +152,13 @@ enum kernel_object_error thread_scheduler_remove(
 }
 
 enum kernel_object_error thread_runtime_flags_set(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle,
     uint32_t flags
 )
 {
-    struct micros_thread *thread;
-    struct micros_hart *hart;
+    struct thread *thread;
+    struct hart *hart;
     enum kernel_object_error error;
 
     if (
@@ -200,13 +200,13 @@ enum kernel_object_error thread_runtime_flags_set(
 }
 
 enum kernel_object_error thread_runtime_flags_unset(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle,
     uint32_t flags
 )
 {
-    struct micros_thread *thread;
-    struct micros_hart *hart;
+    struct thread *thread;
+    struct hart *hart;
     uint32_t resulting_flags;
     enum kernel_object_error error;
 
@@ -249,14 +249,14 @@ enum kernel_object_error thread_runtime_flags_unset(
 }
 
 enum kernel_object_error thread_install_policy(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle,
     uint8_t priority,
     uint64_t quantum_counter_ticks
 )
 {
-    struct micros_thread *thread;
-    struct micros_hart *hart;
+    struct thread *thread;
+    struct hart *hart;
     uint32_t resulting_flags;
     enum kernel_object_error error;
 
@@ -301,13 +301,13 @@ enum kernel_object_error thread_install_policy(
 }
 
 enum kernel_object_error thread_set_priority(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle,
     uint8_t priority
 )
 {
-    struct micros_thread *thread;
-    struct micros_hart *hart;
+    struct thread *thread;
+    struct hart *hart;
     enum kernel_object_error error;
 
     if (priority >= SCHEDULER_PRIORITY_COUNT) {
@@ -348,13 +348,13 @@ enum kernel_object_error thread_set_priority(
 }
 
 enum kernel_object_error hart_pick_ready(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
-    struct micros_thread_handle *thread
+    const struct kernel_objects *objects,
+    struct hart_handle hart_handle,
+    struct thread_handle *thread
 )
 {
-    const struct micros_hart *hart;
-    struct micros_thread_handle selected;
+    const struct hart *hart;
+    struct thread_handle selected;
     enum kernel_object_error error;
 
     if (thread == NULL) {

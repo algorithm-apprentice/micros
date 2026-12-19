@@ -12,8 +12,8 @@
 #include "micros/frame_ownership.h"
 
 struct pm_control_test_context {
-    struct micros_frame_allocator runtime_allocator;
-    struct micros_frame_ownership runtime_ownership;
+    struct frame_allocator runtime_allocator;
+    struct frame_ownership runtime_ownership;
     struct vm_handoff_state runtime_vm;
 };
 
@@ -32,11 +32,11 @@ struct pm_control_test_context *pm_control_test_context_get(void);
 bool pm_control_test_run(void);
 
 uint32_t pm_control_test_process_endpoint(
-    struct micros_process_handle process
+    struct process_handle process
 );
 
 bool pm_control_test_initialize_fixture(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct pm_control_state *state
 );
 

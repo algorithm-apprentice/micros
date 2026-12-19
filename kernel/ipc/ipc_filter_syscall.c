@@ -25,7 +25,7 @@ struct ipc_filter_user_span {
 };
 
 static enum syscall_abi_result resolve_user_spans(
-    struct micros_process_handle caller_process,
+    struct process_handle caller_process,
     uint64_t user_address,
     size_t length,
     uint32_t required_permissions,
@@ -40,7 +40,7 @@ static enum syscall_abi_result resolve_user_spans(
     if (
         length == 0
         || length > IPC_FILTER_MAX_ELEMENTS * sizeof(struct ipc_filter_element)
-        || user_address < MICROS_USER_VIRTUAL_BASE
+        || user_address < USER_VIRTUAL_BASE
         || length > USER_VIRTUAL_END
         || user_address > USER_VIRTUAL_END - length
     ) {
@@ -86,7 +86,7 @@ static void copy_from_spans(
     for (size_t i = 0U; i < span_count; ++i) {
         (void)micros_runtime_memcpy(
             dst + offset,
-            micros_phys_to_virt_const((uint64_t)spans[i].physical_address),
+            phys_to_virt_const((uint64_t)spans[i].physical_address),
             spans[i].length
         );
         offset += spans[i].length;
@@ -103,7 +103,7 @@ static void copy_to_spans(
 
     for (size_t i = 0U; i < span_count; ++i) {
         (void)micros_runtime_memcpy(
-            micros_phys_to_virt((uint64_t)spans[i].physical_address),
+            phys_to_virt((uint64_t)spans[i].physical_address),
             src + offset,
             spans[i].length
         );
@@ -112,9 +112,9 @@ static void copy_to_spans(
 }
 
 static uint64_t map_ipc_result_u64(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
-    enum micros_ipc_error err
+    struct hart *hart,
+    struct trap_frame *frame,
+    enum ipc_error err
 )
 {
     uint64_t mapped = 0;
@@ -128,17 +128,17 @@ static uint64_t map_ipc_result_u64(
 }
 
 enum syscall_return ipc_filter_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
-    struct micros_endpoint_registry *registry =
+    struct endpoint_registry *registry =
         ipc_runtime_authoritative_registry();
     struct ipc_filter_registry *filter_reg =
         ipc_filter_runtime_authoritative_registry();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
     endpoint_t caller_endpoint = ENDPOINT_NONE;
 
@@ -169,7 +169,7 @@ enum syscall_return ipc_filter_handle_captured_user_ecall(
             ? IPC_FILTER_TYPE_BLACKLIST
             : IPC_FILTER_TYPE_WHITELIST;
         enum syscall_abi_result span_res;
-        enum micros_ipc_error ipc_err;
+        enum ipc_error ipc_err;
 
         if (arguments->a2 == 0 || arguments->a2 > IPC_FILTER_MAX_ELEMENTS
             || arguments->a3 != 0 || arguments->a4 != 0
@@ -204,7 +204,7 @@ enum syscall_return ipc_filter_handle_captured_user_ecall(
     }
     case IPC_FILTER_CLEAR: {
         size_t cleared = 0;
-        enum micros_ipc_error ipc_err;
+        enum ipc_error ipc_err;
 
         if (arguments->a1 != 0 || arguments->a2 != 0
             || arguments->a3 != 0 || arguments->a4 != 0) {
@@ -227,7 +227,7 @@ enum syscall_return ipc_filter_handle_captured_user_ecall(
         struct ipc_filter_status status;
         struct ipc_filter_user_span spans[2];
         size_t span_count = 0;
-        enum micros_ipc_error ipc_err;
+        enum ipc_error ipc_err;
         enum syscall_abi_result span_res;
 
         (void)micros_runtime_memset(&status, 0, sizeof(status));
@@ -266,7 +266,7 @@ enum syscall_return ipc_filter_handle_captured_user_ecall(
         break;
     }
     case IPC_FILTER_SET_ALARM: {
-        enum micros_ipc_error ipc_err;
+        enum ipc_error ipc_err;
 
         if (arguments->a2 != 0 || arguments->a3 != 0 || arguments->a4 != 0) {
             frame->a0 = (uint64_t)(int64_t)SYSCALL_ABI_ARGUMENT;

@@ -13,75 +13,75 @@ void bootstrap_manifest_test_set_name(
     memcpy(output, name, length);
 }
 
-struct micros_privilege_profile bootstrap_manifest_test_profile(
+struct privilege_profile bootstrap_manifest_test_profile(
     uint8_t id,
     const char *name
 )
 {
-    struct micros_privilege_profile result;
+    struct privilege_profile result;
 
     memset(&result, 0, sizeof(result));
     result.id = id;
     bootstrap_manifest_test_set_name(result.name, name);
-    if (id == MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER) {
+    if (id == PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER) {
         result.operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_REPLY;
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_REPLY;
         result.kernel_operations =
             KERNEL_OPERATION_BOOTSTRAP_CONTROL;
-    } else if (id == MICROS_PRIVILEGE_PROFILE_APPLICATION) {
-        result.operations = MICROS_PRIVILEGE_OPERATION_CALL;
+    } else if (id == PRIVILEGE_PROFILE_APPLICATION) {
+        result.operations = PRIVILEGE_OPERATION_CALL;
         result.call_targets =
             (
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_PM
+                UINT32_C(1) << PRIVILEGE_PROFILE_PM
             )
             | (
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS
+                UINT32_C(1) << PRIVILEGE_PROFILE_VFS
             );
     } else {
         result.operations =
-            MICROS_PRIVILEGE_OPERATION_RECEIVE
-            | MICROS_PRIVILEGE_OPERATION_CALL;
+            PRIVILEGE_OPERATION_RECEIVE
+            | PRIVILEGE_OPERATION_CALL;
         result.call_targets =
             UINT32_C(1)
-            << MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER;
-        if (id == MICROS_PRIVILEGE_PROFILE_VM) {
-            result.operations |= MICROS_PRIVILEGE_OPERATION_REPLY;
+            << PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER;
+        if (id == PRIVILEGE_PROFILE_VM) {
+            result.operations |= PRIVILEGE_OPERATION_REPLY;
             result.kernel_operations =
                 KERNEL_OPERATION_VM_HANDOFF;
-        } else if (id == MICROS_PRIVILEGE_PROFILE_PM) {
+        } else if (id == PRIVILEGE_PROFILE_PM) {
             result.operations |=
-                MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE;
+                PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_REPLY_RECEIVE;
             result.call_targets |=
                 (
-                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VM
+                    UINT32_C(1) << PRIVILEGE_PROFILE_VM
                 ) | (
-                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS
+                    UINT32_C(1) << PRIVILEGE_PROFILE_VFS
                 );
             result.kernel_operations =
                 KERNEL_OPERATION_PM_CONTROL;
-        } else if (id == MICROS_PRIVILEGE_PROFILE_TTY) {
+        } else if (id == PRIVILEGE_PROFILE_TTY) {
             result.operations |=
-                MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_NOTIFY;
+                PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_NOTIFY;
             result.notify_targets =
-                UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_VFS;
+                UINT32_C(1) << PRIVILEGE_PROFILE_VFS;
             result.kernel_operations =
                 KERNEL_OPERATION_TTY_CONTROL;
-        } else if (id == MICROS_PRIVILEGE_PROFILE_RAMFS) {
+        } else if (id == PRIVILEGE_PROFILE_RAMFS) {
             result.operations |=
-                MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE;
-        } else if (id == MICROS_PRIVILEGE_PROFILE_VFS) {
+                PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_REPLY_RECEIVE;
+        } else if (id == PRIVILEGE_PROFILE_VFS) {
             result.operations |=
-                MICROS_PRIVILEGE_OPERATION_REPLY
-                | MICROS_PRIVILEGE_OPERATION_REPLY_RECEIVE;
+                PRIVILEGE_OPERATION_REPLY
+                | PRIVILEGE_OPERATION_REPLY_RECEIVE;
             result.call_targets |=
                 (
-                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_TTY
+                    UINT32_C(1) << PRIVILEGE_PROFILE_TTY
                 ) | (
-                    UINT32_C(1) << MICROS_PRIVILEGE_PROFILE_RAMFS
+                    UINT32_C(1) << PRIVILEGE_PROFILE_RAMFS
                 );
         }
     }
@@ -89,24 +89,24 @@ struct micros_privilege_profile bootstrap_manifest_test_profile(
 }
 
 void bootstrap_manifest_test_initialize_manifest(
-    struct micros_bootstrap_manifest *manifest
+    struct bootstrap_manifest *manifest
 )
 {
     struct bootstrap_manifest_entry *launcher;
     struct bootstrap_manifest_entry *vm;
 
     memset(manifest, 0, sizeof(*manifest));
-    manifest->header.magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC;
-    manifest->header.version = MICROS_BOOTSTRAP_MANIFEST_VERSION;
+    manifest->header.magic = BOOTSTRAP_MANIFEST_MAGIC;
+    manifest->header.version = BOOTSTRAP_MANIFEST_VERSION;
     manifest->header.header_size =
-        MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE;
+        BOOTSTRAP_MANIFEST_HEADER_SIZE;
     manifest->header.entry_size =
-        MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE;
+        BOOTSTRAP_MANIFEST_ENTRY_SIZE;
     manifest->header.entry_capacity =
-        MICROS_BOOTSTRAP_SERVICE_CAPACITY;
+        BOOTSTRAP_SERVICE_CAPACITY;
     manifest->header.entry_count = 2;
     manifest->header.total_user_page_limit = 7;
-    manifest->header.manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE;
+    manifest->header.manifest_size = BOOTSTRAP_MANIFEST_SIZE;
 
     vm = &manifest->entries[0];
     vm->service_id = 2;
@@ -119,7 +119,7 @@ void bootstrap_manifest_test_initialize_manifest(
     vm->prerequisites = UINT64_C(1);
     vm->ready_timeout_counter_ticks = 100;
     vm->user_page_limit = 3;
-    vm->role_flags = MICROS_BOOTSTRAP_ROLE_VM;
+    vm->role_flags = BOOTSTRAP_ROLE_VM;
 
     launcher = &manifest->entries[1];
     launcher->service_id = 1;
@@ -130,7 +130,7 @@ void bootstrap_manifest_test_initialize_manifest(
     bootstrap_manifest_test_set_name(launcher->service_name, "bootstrap-launcher");
     bootstrap_manifest_test_set_name(launcher->profile_name, "BOOTSTRAP_LAUNCHER");
     launcher->user_page_limit = 4;
-    launcher->role_flags = MICROS_BOOTSTRAP_ROLE_CONTROLLER;
+    launcher->role_flags = BOOTSTRAP_ROLE_CONTROLLER;
 }
 
 void bootstrap_manifest_test_initialize_validation_fixture(
@@ -140,12 +140,12 @@ void bootstrap_manifest_test_initialize_validation_fixture(
     bootstrap_manifest_test_initialize_manifest(&fixture->manifest);
     memset(fixture->expected, 0, sizeof(fixture->expected));
     fixture->expected[0] =
-        (struct micros_bootstrap_expected_service){
+        (struct bootstrap_expected_service){
             .service_id = 1,
             .image_id = 101,
             .process_slot = 0,
             .profile_id = 1,
-            .role_flags = MICROS_BOOTSTRAP_ROLE_CONTROLLER,
+            .role_flags = BOOTSTRAP_ROLE_CONTROLLER,
         };
     bootstrap_manifest_test_set_name(
         fixture->expected[0].service_name,
@@ -156,19 +156,19 @@ void bootstrap_manifest_test_initialize_validation_fixture(
         "BOOTSTRAP_LAUNCHER"
     );
     fixture->expected[1] =
-        (struct micros_bootstrap_expected_service){
+        (struct bootstrap_expected_service){
             .service_id = 2,
             .image_id = 102,
             .process_slot = 1,
             .profile_id = 2,
             .prerequisites = UINT64_C(1),
             .call_targets = UINT32_C(1) << 1,
-            .role_flags = MICROS_BOOTSTRAP_ROLE_VM,
+            .role_flags = BOOTSTRAP_ROLE_VM,
         };
     bootstrap_manifest_test_set_name(fixture->expected[1].service_name, "vm");
     bootstrap_manifest_test_set_name(fixture->expected[1].profile_name, "VM");
     fixture->images[0] = (struct bootstrap_image_info){
-        .version = MICROS_BOOTSTRAP_IMAGE_VERSION,
+        .version = BOOTSTRAP_IMAGE_VERSION,
         .image_id = 101,
         .entry = USER_IMAGE_BASE,
         .config_address = USER_IMAGE_BASE + 0x1000,
@@ -181,7 +181,7 @@ void bootstrap_manifest_test_initialize_validation_fixture(
     fixture->images[1].image_id = 102;
     fixture->images[1].vm_boot_info_address =
         USER_IMAGE_BASE + 0x2000;
-    fixture->images[1].vm_boot_info_size = MICROS_VM_BOOT_INFO_SIZE;
+    fixture->images[1].vm_boot_info_size = VM_BOOT_INFO_SIZE;
     fixture->images[1].vm_boot_info_initially_zero = true;
     fixture->profiles[0] =
         bootstrap_manifest_test_profile(1, "BOOTSTRAP_LAUNCHER");

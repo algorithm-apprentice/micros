@@ -3,10 +3,10 @@
 struct grant_test_precedence_case {
     struct grant_cancel_plan plan;
     struct grant_cancel_plan plan_sentinel;
-    struct micros_grant_record record;
-    struct micros_grant_record record_sentinel;
-    struct micros_grant_registry valid;
-    struct micros_process_handle stale_process;
+    struct grant_record record;
+    struct grant_record record_sentinel;
+    struct grant_registry valid;
+    struct process_handle stale_process;
     grant_t grant;
     grant_t stale_grant;
 };
@@ -19,13 +19,13 @@ static bool grant_test_precedence_range_before_invariant(
     EXPECT_TRUE(grant_test_setup_fixture(fixture));
     EXPECT_GRANT_ERROR(
         GRANT_OK,
-        micros_grant_create(
+        grant_create(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->processes[0],
             fixture->endpoints[1],
-            MICROS_USER_VIRTUAL_BASE,
+            USER_VIRTUAL_BASE,
             64,
             GRANT_PERMISSION_READ,
             &work->grant
@@ -83,7 +83,7 @@ static bool grant_test_selected_count_scope(
     struct grant_test_precedence_case *work
 )
 {
-    struct micros_grant_registry before;
+    struct grant_registry before;
 
     ++fixture->grant_registry.active_count;
     before = fixture->grant_registry;
@@ -203,7 +203,7 @@ static bool grant_test_precedence_closed_endpoint(
     EXPECT_TRUE(memcmp(&work->record, &work->record_sentinel, sizeof(work->record)) == 0);
     EXPECT_GRANT_ERROR(
         GRANT_ERROR_DEAD_ENDPOINT,
-        micros_grant_revoke(
+        grant_revoke(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
@@ -241,19 +241,19 @@ bool grant_test_validator_rejects_corruption(void)
 {
     struct grant_test_fixture *fixture = grant_test_context();
 
-    struct micros_grant_registry valid;
+    struct grant_registry valid;
     grant_t grant;
 
     EXPECT_TRUE(grant_test_setup_fixture(fixture));
     EXPECT_GRANT_ERROR(
         GRANT_OK,
-        micros_grant_create(
+        grant_create(
             &fixture->grant_registry,
             &fixture->endpoint_registry,
             &fixture->objects,
             fixture->processes[0],
             fixture->endpoints[1],
-            MICROS_USER_VIRTUAL_BASE,
+            USER_VIRTUAL_BASE,
             64,
             GRANT_PERMISSION_READ,
             &grant

@@ -33,13 +33,13 @@ struct sim_mem {
 };
 
 struct grant_env {
-    struct micros_kernel_objects objects;
-    struct micros_endpoint_registry registry;
-    struct micros_grant_registry direct_reg;
+    struct kernel_objects objects;
+    struct endpoint_registry registry;
+    struct grant_registry direct_reg;
     struct grant_ext_registry ext_reg;
-    struct micros_hart_handle hart;
-    struct micros_process_handle procs[TEST_PROC_COUNT];
-    struct micros_thread_handle threads[TEST_PROC_COUNT];
+    struct hart_handle hart;
+    struct process_handle procs[TEST_PROC_COUNT];
+    struct thread_handle threads[TEST_PROC_COUNT];
     endpoint_t eps[TEST_PROC_COUNT];
     struct sim_mem sim;
 };
@@ -82,7 +82,7 @@ static bool setup_slot(struct grant_env *env, size_t i, uint8_t pid)
 
 static bool env_init(struct grant_env *env, size_t count)
 {
-    struct micros_privilege_profile profiles[3];
+    struct privilege_profile profiles[3];
 
     memset(env, 0, sizeof(*env));
     CHECK(kernel_objects_initialize(&env->objects, 1, 1) == KERNEL_OBJECT_OK);
@@ -92,19 +92,19 @@ static bool env_init(struct grant_env *env, size_t count)
     /* Profile 1: NORMAL (no MAGIC, no WILDCARD) */
     profiles[0].id = 1;
     strcpy(profiles[0].name, "NORMAL");
-    profiles[0].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE | MICROS_PRIVILEGE_OPERATION_SEND;
+    profiles[0].operations = PRIVILEGE_OPERATION_RECEIVE | PRIVILEGE_OPERATION_SEND;
     profiles[0].send_targets = (UINT32_C(1) << 1) | (UINT32_C(1) << 2) | (UINT32_C(1) << 3);
 
     /* Profile 2: MAGIC_ONLY (GRANT_MAGIC, no WILDCARD) */
     profiles[1].id = 2;
     strcpy(profiles[1].name, "MAGIC_ONLY");
-    profiles[1].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE;
+    profiles[1].operations = PRIVILEGE_OPERATION_RECEIVE;
     profiles[1].kernel_operations = KERNEL_OPERATION_GRANT_MAGIC;
 
     /* Profile 3: TRUSTED_BOTH (GRANT_MAGIC | GRANT_WILDCARD) */
     profiles[2].id = 3;
     strcpy(profiles[2].name, "TRUSTED");
-    profiles[2].operations = MICROS_PRIVILEGE_OPERATION_RECEIVE;
+    profiles[2].operations = PRIVILEGE_OPERATION_RECEIVE;
     profiles[2].kernel_operations =
         KERNEL_OPERATION_GRANT_MAGIC | KERNEL_OPERATION_GRANT_WILDCARD;
 
@@ -124,7 +124,7 @@ static bool env_init(struct grant_env *env, size_t count)
     return true;
 }
 
-static enum micros_grant_error sim_copy_cb(
+static enum grant_error sim_copy_cb(
     void *ctx,
     const struct grant_copy_authority *auth,
     uintptr_t local_address,
@@ -178,7 +178,7 @@ static bool close_and_recreate(struct grant_env *env, size_t idx, uint8_t pid)
           == GRANT_OK);
     CHECK(grant_commit_endpoint_cancel(&env->direct_reg, &dplan) == GRANT_OK);
     CHECK(grant_ext_close_endpoint(&env->ext_reg, ep));
-    CHECK(micros_endpoint_close(&env->registry, &env->objects, ep) == ENDPOINT_OK);
+    CHECK(endpoint_close(&env->registry, &env->objects, ep) == ENDPOINT_OK);
     CHECK(thread_scheduler_remove(&env->objects, env->threads[idx])
           == KERNEL_OBJECT_OK);
     CHECK(thread_detach_execution_context(&env->objects, env->threads[idx])
@@ -267,7 +267,7 @@ static bool test_unit(void)
 
     /* 2. Indirect delegation chain: legacy direct (0->1) -> indirect depth 5 (1->2->3->4->5->6) PASS;
      * depth 6 (6->7) FAIL with STATE! Plus permission & sub-range narrowing! */
-    CHECK(micros_grant_create(
+    CHECK(grant_create(
               &env.direct_reg, &env.registry, &env.objects,
               env.procs[0], env.eps[1], SIM_BASE, 1024,
               GRANT_PERMISSION_READ | GRANT_PERMISSION_WRITE, &direct_g
@@ -797,7 +797,7 @@ static bool test_random_model(void)
                      step, kind, a, b, c, (unsigned)wildcard);
             ++trace_pos;
 
-            enum micros_grant_error err = grant_ext_create(
+            enum grant_error err = grant_ext_create(
                 &env.ext_reg, &env.registry, &env.objects, env.procs[a], &d, &tok
             );
             bool has_wc = (a == 7);
@@ -865,7 +865,7 @@ static bool test_random_model(void)
                          "step=%zu REVOKE sl=%zu caller=%zu owner=%zu",
                          step, sl, caller, ref[sl].grantor);
                 ++trace_pos;
-                enum micros_grant_error err = grant_ext_revoke(
+                enum grant_error err = grant_ext_revoke(
                     &env.ext_reg, &env.registry, &env.objects,
                     env.procs[caller], ref[sl].token, &faulted
                 );

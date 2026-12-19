@@ -86,7 +86,7 @@ bool ipc_model_test_run(void)
         uint32_t random = model_random_next(&random_state);
         struct model_action action =
             ipc_model_build_random_action(fixture, &model, random, step);
-        enum micros_ipc_error result;
+        enum ipc_error result;
 
         if (
             !ipc_model_execute_step(

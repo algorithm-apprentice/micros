@@ -27,7 +27,7 @@ static inline grant_t grant_tok(uint32_t gen, size_t slot)
 static void reset_resources(void)
 {
     struct elf_spawn_resources *baseline = &resource_context.baseline;
-    struct micros_kernel_objects *objects = &baseline->kernel.objects;
+    struct kernel_objects *objects = &baseline->kernel.objects;
     struct pm_process_record *init = &baseline->services.pm.records[0];
 
     memset(&resource_context, 0, sizeof(resource_context));
@@ -36,11 +36,11 @@ static void reset_resources(void)
     objects->processes[6].slot_state = KERNEL_OBJECT_SLOT_LIVE;
     objects->processes[6].generation = 1;
     objects->processes[6].primary_endpoint = UINT32_C(0x1006);
-    objects->processes[6].privilege_profile = MICROS_PRIVILEGE_PROFILE_APPLICATION;
+    objects->processes[6].privilege_profile = PRIVILEGE_PROFILE_APPLICATION;
     objects->processes[6].address_space_root = UINT64_C(0x90000000);
     objects->threads[0].slot_state = KERNEL_OBJECT_SLOT_LIVE;
     objects->threads[0].generation = 1;
-    objects->threads[0].owner = (struct micros_process_handle){6, 1};
+    objects->threads[0].owner = (struct process_handle){6, 1};
     objects->threads[0].context_attached = true;
     objects->threads[0].scheduler_assigned = true;
     objects->threads[0].ready_linked = true;
@@ -54,7 +54,7 @@ static void reset_resources(void)
     baseline->kernel.vm.last_mapping_generation = 1;
     baseline->kernel.grants.free_head = grant_tok(1, 0);
     for (size_t slot = 0; slot < GRANT_CAPACITY; ++slot) {
-        struct micros_grant_record *record = &baseline->kernel.grants.grants[slot];
+        struct grant_record *record = &baseline->kernel.grants.grants[slot];
 
         record->generation = 1;
         record->free_next = slot == GRANT_CAPACITY - 1
@@ -133,20 +133,20 @@ static bool test_quiescent_grant_history(void)
 static bool test_corrupt_quiescent_grants(void)
 {
     static const size_t dirty_offsets[] = {
-        offsetof(struct micros_grant_record, grantor_link.previous),
-        offsetof(struct micros_grant_record, grantor_link.next),
-        offsetof(struct micros_grant_record, grantee_link.previous),
-        offsetof(struct micros_grant_record, grantee_link.next),
-        offsetof(struct micros_grant_record, grantor.slot),
-        offsetof(struct micros_grant_record, grantor.generation),
-        offsetof(struct micros_grant_record, grantor_endpoint),
-        offsetof(struct micros_grant_record, grantee_endpoint),
-        offsetof(struct micros_grant_record, base),
-        offsetof(struct micros_grant_record, length),
-        offsetof(struct micros_grant_record, permissions),
-        sizeof(struct micros_grant_record) - 1,
+        offsetof(struct grant_record, grantor_link.previous),
+        offsetof(struct grant_record, grantor_link.next),
+        offsetof(struct grant_record, grantee_link.previous),
+        offsetof(struct grant_record, grantee_link.next),
+        offsetof(struct grant_record, grantor.slot),
+        offsetof(struct grant_record, grantor.generation),
+        offsetof(struct grant_record, grantor_endpoint),
+        offsetof(struct grant_record, grantee_endpoint),
+        offsetof(struct grant_record, base),
+        offsetof(struct grant_record, length),
+        offsetof(struct grant_record, permissions),
+        sizeof(struct grant_record) - 1,
     };
-    struct micros_grant_registry *grants = &resource_context.current.kernel.grants;
+    struct grant_registry *grants = &resource_context.current.kernel.grants;
     uint8_t *record = (uint8_t *)&grants->grants[0];
 
     for (size_t index = 0; index < sizeof(dirty_offsets) / sizeof(dirty_offsets[0]); ++index) {
@@ -198,7 +198,7 @@ static bool test_quarantined_grant_resources(void)
     const size_t last = GRANT_CAPACITY - 1;
     const struct elf_spawn_kernel_resources *baseline = &resource_context.baseline.kernel;
     struct elf_spawn_kernel_resources *current = &resource_context.current.kernel;
-    struct micros_grant_record *record = &current->grants.grants[last];
+    struct grant_record *record = &current->grants.grants[last];
 
     reset_resources();
     record->state = GRANT_SLOT_QUARANTINED;
@@ -260,13 +260,13 @@ bool test_elf_spawn_kernel_resource_oracle(void)
     current->objects.threads[0].ipc_reply_phase = IPC_REPLY_PHASE_RETURNED;
     CHECK(!elf_spawn_same_kernel_resources(baseline, current));
     reset_resources();
-    current->objects.threads[0].ipc_request_receiver = (struct micros_thread_handle){7, 3};
+    current->objects.threads[0].ipc_request_receiver = (struct thread_handle){7, 3};
     CHECK(!elf_spawn_same_kernel_resources(baseline, current));
     reset_resources();
     current->endpoints.endpoints[6].pending_kernel_events = 1;
     CHECK(!elf_spawn_same_kernel_resources(baseline, current));
     reset_resources();
-    current->endpoints.profiles[1].operations = MICROS_PRIVILEGE_OPERATION_SEND;
+    current->endpoints.profiles[1].operations = PRIVILEGE_OPERATION_SEND;
     CHECK(!elf_spawn_same_kernel_resources(baseline, current));
     reset_resources();
     current->grants.grants[0].state = GRANT_SLOT_ACTIVE;
@@ -444,17 +444,17 @@ bool test_elf_spawn_resource_counter_and_inactive_byte_policy(void)
         base->kernel.objects.processes[7].generation = 1;
         base->kernel.objects.processes[7].primary_endpoint =
             (UINT32_C(1) << ENDPOINT_SLOT_BITS) | 7U;
-        base->kernel.objects.processes[7].privilege_profile = MICROS_PRIVILEGE_PROFILE_NET;
-        base->kernel.objects.processes[7].sole_thread = (struct micros_thread_handle){7, 1};
+        base->kernel.objects.processes[7].privilege_profile = PRIVILEGE_PROFILE_NET;
+        base->kernel.objects.processes[7].sole_thread = (struct thread_handle){7, 1};
         base->kernel.objects.threads[7].slot_state = KERNEL_OBJECT_SLOT_LIVE;
         base->kernel.objects.threads[7].generation = 1;
-        base->kernel.objects.threads[7].owner = (struct micros_process_handle){7, 1};
+        base->kernel.objects.threads[7].owner = (struct process_handle){7, 1};
         base->kernel.endpoints.endpoints[7].state = ENDPOINT_STATE_ACTIVE;
-        base->kernel.endpoints.endpoints[7].owner = (struct micros_process_handle){7, 1};
+        base->kernel.endpoints.endpoints[7].owner = (struct process_handle){7, 1};
         base->kernel.endpoints.endpoints[7].value =
             (UINT32_C(1) << ENDPOINT_SLOT_BITS) | 7U;
-        base->kernel.endpoints.endpoints[7].receiver_head = (struct micros_thread_handle){7, 1};
-        base->kernel.endpoints.endpoints[7].receiver_tail = (struct micros_thread_handle){7, 1};
+        base->kernel.endpoints.endpoints[7].receiver_head = (struct thread_handle){7, 1};
+        base->kernel.endpoints.endpoints[7].receiver_tail = (struct thread_handle){7, 1};
         base->kernel.ownership.owners[2] = (struct frame_owner){
             .generation = 1, .slot = 7, .kind = FRAME_OWNER_PROCESS_USER, .reserved = 0
         };

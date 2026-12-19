@@ -9,8 +9,8 @@ struct tty_handoff_runtime_state {
     endpoint_t endpoint;
     uint32_t image_id;
     uint32_t profile_id;
-    struct micros_process_handle process;
-    struct micros_thread_handle thread;
+    struct process_handle process;
+    struct thread_handle thread;
     uint64_t root_physical_address;
     struct tty_handoff handoff;
 };
@@ -35,8 +35,8 @@ enum tty_handoff_error tty_handoff_runtime_reset(void);
 void tty_handoff_runtime_prepare_reincarnate(void);
 
 void tty_handoff_runtime_rotate_identity(
-    struct micros_process_handle process,
-    struct micros_thread_handle thread,
+    struct process_handle process,
+    struct thread_handle thread,
     endpoint_t endpoint
 );
 
@@ -124,8 +124,8 @@ void tty_handoff_runtime_commit_ready_prevalidated(
 );
 
 bool tty_handoff_runtime_role_ready(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 );
 
 bool tty_handoff_runtime_deadline_expired(uint64_t now);
@@ -134,27 +134,27 @@ enum tty_handoff_error tty_handoff_runtime_panic(void);
 
 enum tty_device_authority_status
 tty_handoff_runtime_device_authority(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     struct tty_device_authority *authority
 );
 
 enum tty_handoff_error tty_handoff_runtime_validate(
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 );
 
 enum tty_handoff_error
 tty_handoff_runtime_validate_bootstrap_binding(
     const struct bootstrap_control_state *bootstrap,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 );
 
 enum tty_device_authority_status
 tty_handoff_runtime_inspect_device_binding(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     struct tty_device_authority *binding);
 
 #endif

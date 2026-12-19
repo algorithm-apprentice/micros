@@ -24,7 +24,7 @@ static struct user_address_space_page_table *table_at(
 }
 
 static bool frame_index_for_physical_address(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t physical_address,
     uint64_t *frame_index
 )
@@ -65,8 +65,8 @@ static bool scratch_bitmap_add(
 static enum user_address_space_error
 require_read_authority(
     struct user_address_space_runtime_view *view,
-    const struct micros_frame_ownership **ledger,
-    const struct micros_kernel_objects **objects,
+    const struct frame_ownership **ledger,
+    const struct kernel_objects **objects,
     const struct kernel_address_space_report **kernel_report,
     enum frame_owner_kind *leaf_owner_kind
 )
@@ -96,8 +96,8 @@ require_read_authority(
 
 static enum user_address_space_error resolve_process(
     struct user_address_space_runtime_view *view,
-    struct micros_process_handle process,
-    const struct micros_process **resolved
+    struct process_handle process,
+    const struct process **resolved
 )
 {
     return user_address_space_runtime_resolve_process(
@@ -110,8 +110,8 @@ static enum user_address_space_error resolve_process(
 
 static enum user_address_space_error resolve_process_with_root(
     struct user_address_space_runtime_view *view,
-    struct micros_process_handle process,
-    const struct micros_process **resolved
+    struct process_handle process,
+    const struct process **resolved
 )
 {
     return user_address_space_runtime_resolve_process(
@@ -146,11 +146,11 @@ static void release_scratch(
 }
 
 static enum user_address_space_error mark_owned_frame(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     const struct user_address_space_scratch_lease *lease,
     uint64_t physical_address,
     enum user_address_space_frame_role role,
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     struct frame_owner observed;
@@ -195,9 +195,9 @@ user_address_space_load_tty_device_authority(
     struct tty_device_authority *authority
 )
 {
-    const struct micros_endpoint_registry *registry =
+    const struct endpoint_registry *registry =
         ipc_runtime_registry();
-    const struct micros_kernel_objects *objects =
+    const struct kernel_objects *objects =
         kernel_object_runtime_registry();
     enum tty_device_authority_status status;
 
@@ -251,7 +251,7 @@ bool user_address_space_leaf_matches_vm_scratch_authority(
     bool authority_active,
     const struct user_address_space_vm_scratch_authority
         *authority,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
     const struct sv39_decoded_pte *leaf
@@ -284,7 +284,7 @@ enum user_address_space_error
 user_address_space_classify_tty_device_leaf(
     bool authority_active,
     const struct tty_device_authority *authority,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
     const struct sv39_decoded_pte *leaf,
@@ -322,7 +322,7 @@ user_address_space_classify_tty_device_leaf(
 
 enum user_address_space_error
 user_address_space_reject_exceptional_leaf(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
     const struct sv39_decoded_pte *leaf
@@ -382,9 +382,9 @@ user_address_space_reject_exceptional_leaf(
 }
 
 static enum user_address_space_error mark_managed_leaf(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     const struct user_address_space_scratch_lease *lease,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     uint64_t virtual_address,
     const struct sv39_decoded_pte *leaf,
@@ -448,11 +448,11 @@ static enum user_address_space_error mark_managed_leaf(
 }
 
 struct user_address_space_validation_context {
-    const struct micros_frame_ownership *ledger;
+    const struct frame_ownership *ledger;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     const struct user_address_space_scratch_lease *lease;
-    struct micros_process_handle process;
+    struct process_handle process;
     struct tty_device_authority device_authority;
     struct user_address_space_vm_scratch_authority
         scratch_authority;
@@ -467,11 +467,11 @@ static enum user_address_space_error
 initialize_validation_context(
     struct user_address_space_runtime_view *runtime,
     const struct user_address_space_scratch_lease *lease,
-    struct micros_process_handle process,
+    struct process_handle process,
     struct user_address_space_validation_context *context
 )
 {
-    const struct micros_kernel_objects *objects;
+    const struct kernel_objects *objects;
     enum user_address_space_error error;
 
     user_address_space_clear_bitmap(
@@ -519,7 +519,7 @@ static enum user_address_space_error bind_validation_process(
 static enum user_address_space_error load_validation_context(
     struct user_address_space_runtime_view *runtime,
     const struct user_address_space_scratch_lease *lease,
-    struct micros_process_handle process,
+    struct process_handle process,
     struct user_address_space_validation_context *context
 )
 {
@@ -875,7 +875,7 @@ validate_owned_frame_set(
 
 static enum user_address_space_error validate_context_root(
     struct user_address_space_validation_context *context,
-    const struct micros_process **resolved_process
+    const struct process **resolved_process
 )
 {
     enum user_address_space_error error;
@@ -905,8 +905,8 @@ static enum user_address_space_error validate_context_root(
 enum user_address_space_error user_address_space_validate_locked(
     struct user_address_space_runtime_view *runtime,
     const struct user_address_space_scratch_lease *lease,
-    struct micros_process_handle process,
-    const struct micros_process **resolved_process
+    struct process_handle process,
+    const struct process **resolved_process
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
@@ -950,8 +950,8 @@ user_address_space_load_selected_bindings(
 }
 
 enum user_address_space_error user_address_space_check_selected_table(
-    const struct micros_frame_ownership *ledger,
-    struct micros_process_handle process,
+    const struct frame_ownership *ledger,
+    struct process_handle process,
     uint64_t physical_address)
 {
     struct frame_owner owner;
@@ -967,7 +967,7 @@ enum user_address_space_error user_address_space_check_selected_table(
 
 enum user_address_space_error user_address_space_classify_selected_leaf(
     const struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t virtual_address,
     const struct sv39_decoded_pte *leaf,
     const struct user_address_space_bindings *bindings,
@@ -1064,7 +1064,7 @@ static enum user_address_space_error validate_selected_shared_entries(
 
 static enum user_address_space_error validate_selected_private_descriptor(
     const struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process)
+    struct process_handle process)
 {
     const struct user_address_space_page_table *root = table_at(runtime->process_root);
     size_t root_index;
@@ -1099,13 +1099,13 @@ static enum user_address_space_error validate_selected_private_descriptor(
 
 static enum user_address_space_error validate_selected_controller_slots(
     struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     const struct user_address_space_bindings *bindings)
 {
     unsigned int slot;
 
     for (slot = 0; slot < 2; ++slot) {
-        struct micros_process_handle owner = slot == 0 ? bindings->vm.process : bindings->tty.process;
+        struct process_handle owner = slot == 0 ? bindings->vm.process : bindings->tty.process;
         uint64_t root = slot == 0 ? bindings->vm.root_physical_address : bindings->tty.root_physical_address;
         uint64_t virtual_address = slot == 0 ? bindings->vm.virtual_address : MICROS_TTY_UART_VIRTUAL_BASE;
         struct user_address_space_path path;
@@ -1125,7 +1125,7 @@ static enum user_address_space_error validate_selected_controller_slots(
 
 enum user_address_space_error user_address_space_validate_selected_root(
     struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     const struct user_address_space_bindings *bindings)
 {
     enum user_address_space_error error;
@@ -1149,15 +1149,15 @@ enum user_address_space_error user_address_space_validate_selected_root(
 }
 
 static bool next_root_process(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     size_t *cursor,
-    struct micros_process_handle *process
+    struct process_handle *process
 )
 {
     size_t index;
 
     for (index = *cursor; index < PROCESS_CAPACITY; ++index) {
-        const struct micros_process *record =
+        const struct process *record =
             &objects->processes[index];
 
         if (
@@ -1166,7 +1166,7 @@ static bool next_root_process(
         ) {
             continue;
         }
-        *process = (struct micros_process_handle){
+        *process = (struct process_handle){
             .slot = (uint16_t)index,
             .generation = record->generation,
         };
@@ -1179,13 +1179,13 @@ static bool next_root_process(
 
 enum user_address_space_error user_address_space_validate_all_process_roots_locked(
     struct user_address_space_runtime_view *runtime,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     const struct user_address_space_scratch_lease *lease
 )
 {
     VM01_WORK_HIT("vm01-root-enumeration", MICROS_WORK_OWNER_KERNEL_MEMORY,
                         MICROS_WORK_KIND_RECORD_VISIT, 1);
-    struct micros_process_handle process;
+    struct process_handle process;
     size_t cursor = 0;
 
     while (next_root_process(objects, &cursor, &process)) {
@@ -1201,17 +1201,17 @@ enum user_address_space_error user_address_space_validate_all_process_roots_lock
 
 enum user_address_space_error
 user_address_space_validate(
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
     MICROS_TEST_WORK_HIT("boot02-root", MICROS_WORK_OWNER_KERNEL_MEMORY,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
     const struct kernel_address_space_report *kernel_report;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     struct user_address_space_runtime_view runtime;
     struct user_address_space_scratch_lease scratch;
     enum user_address_space_error error;
@@ -1274,7 +1274,7 @@ static bool vm_table_plan_matches_memory(
         || kernel_report == NULL
         || plan->entry_count < MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
         || plan->entry_count
-            > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+            > APPLICATION_RESIDENT_PAGE_MAX
         || plan->reserved != 0
         || plan->root_index != USER_ADDRESS_SPACE_USER_ROOT_INDEX
         || plan->image_middle_index != 0
@@ -1340,7 +1340,7 @@ static bool vm_table_plan_matches_memory(
 }
 
 static enum user_address_space_error collect_vm_plan_frames(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     struct frame_selection *selection,
     const struct user_address_space_vm_table_plan *plan
 )
@@ -1379,8 +1379,8 @@ static enum user_address_space_error collect_vm_plan_frames(
 }
 
 static bool vm_owner_chain_matches_selection(
-    const struct micros_frame_ownership *ledger,
-    struct micros_process_handle process,
+    const struct frame_ownership *ledger,
+    struct process_handle process,
     const struct frame_selection *selection,
     uint64_t expected_count
 )
@@ -1408,7 +1408,7 @@ enum user_address_space_error user_address_space_validate_vm_table_plan_locked(
 {
     VM01_WORK_HIT("vm01-memory-root", MICROS_WORK_OWNER_KERNEL_MEMORY,
                         MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
-    const struct micros_process *resolved;
+    const struct process *resolved;
     enum user_address_space_error error;
     enum frame_ownership_error ownership_error;
     uint64_t count;
@@ -1416,7 +1416,7 @@ enum user_address_space_error user_address_space_validate_vm_table_plan_locked(
 
     if (runtime == NULL || lease == NULL || plan == NULL
         || plan->entry_count < MICROS_APPLICATION_IMAGE_PAGE_MIN + 1
-        || plan->entry_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX) {
+        || plan->entry_count > APPLICATION_RESIDENT_PAGE_MAX) {
         return USER_ADDRESS_SPACE_ERROR_ARGUMENT;
     }
     error = user_address_space_runtime_require_read(runtime);
@@ -1473,9 +1473,9 @@ enum user_address_space_error user_address_space_validate_vm_table_plan_locked(
 }
 
 static enum user_address_space_error bootstrap_collect_frame(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     struct user_address_space_scratch_lease *lease,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t physical_address,
     enum frame_owner_kind kind,
     bool include_tables,
@@ -1509,9 +1509,9 @@ static enum user_address_space_error bootstrap_collect_frame(
 }
 
 static enum user_address_space_error bootstrap_collect_leaf_table(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     struct user_address_space_scratch_lease *lease,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t physical_address,
     bool include_tables,
     struct user_address_space_bootstrap_plan *plan
@@ -1551,9 +1551,9 @@ static enum user_address_space_error bootstrap_collect_leaf_table(
 }
 
 static enum user_address_space_error bootstrap_collect_middle_table(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     struct user_address_space_scratch_lease *lease,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t physical_address,
     bool include_tables,
     struct user_address_space_bootstrap_plan *plan
@@ -1593,13 +1593,13 @@ static enum user_address_space_error bootstrap_collect_middle_table(
 static enum user_address_space_error bootstrap_collect_root(
     struct user_address_space_runtime_view *runtime,
     struct user_address_space_scratch_lease *lease,
-    struct micros_process_handle process,
+    struct process_handle process,
     bool include_tables,
     struct user_address_space_bootstrap_plan *plan
 )
 {
     struct user_address_space_bootstrap_plan candidate;
-    const struct micros_process *resolved;
+    const struct process *resolved;
     const struct user_address_space_page_table *root;
     struct sv39_decoded_pte entry;
     enum user_address_space_error error;
@@ -1673,7 +1673,7 @@ enum user_address_space_error
 user_address_space_collect_bootstrap_release_locked(
     struct user_address_space_runtime_view *runtime,
     struct user_address_space_scratch_lease *lease,
-    struct micros_process_handle process,
+    struct process_handle process,
     struct user_address_space_bootstrap_plan *plan
 )
 {
@@ -1718,7 +1718,7 @@ enum user_address_space_error
 user_address_space_collect_bootstrap_handoff_locked(
     struct user_address_space_runtime_view *runtime,
     struct user_address_space_scratch_lease *lease,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_owned_frames,
     struct user_address_space_bootstrap_plan *plan
 )

@@ -45,7 +45,7 @@ bool vm_server_map_tty_uart(struct vm_server_context *context)
     if (
         tty_index < 0
         || context->tty_mapping.mapped
-        || !micros_console_config_unpack(
+        || !console_config_unpack(
             micros_bootstrap_service_config.reserved[1],
             micros_bootstrap_service_config.reserved[2],
             &console_cfg

@@ -60,7 +60,7 @@ static struct uart_console_state uart_console_state = {
 
 static uintptr_t uart_mmio_base(void)
 {
-    return micros_mmio_phys_to_virt(active_uart.page_base + (uint64_t)active_uart.page_offset);
+    return mmio_phys_to_virt(active_uart.page_base + (uint64_t)active_uart.page_offset);
 }
 
 static uint32_t uart_ns_read(uint32_t reg)
@@ -172,7 +172,7 @@ static void uart_write_character(char character)
 static void uart_write_direct(const char *text)
 {
     if (!uart_console_output_allowed(&uart_console_state)) {
-        MICROS_PANIC(0, "console-owner-violation");
+        KERNEL_PANIC(0, "console-owner-violation");
     }
     while (*text != '\0') {
         if (*text == '\n') {
@@ -220,7 +220,7 @@ static void uart_write_record(const char *text)
         uart_console_validate(&uart_console_state) != UART_CONSOLE_OK
         || uart_console_state.owner == UART_CONSOLE_OWNER_PANIC
     ) {
-        MICROS_PANIC(0, "diagnostic-console-invariant");
+        KERNEL_PANIC(0, "diagnostic-console-invariant");
     }
     while (*text != '\0') {
         uart_write_logical_byte((uint8_t)*text);
@@ -240,7 +240,7 @@ static void uart_write_hex64_record(uint64_t value)
         uart_console_validate(&uart_console_state) != UART_CONSOLE_OK
         || uart_console_state.owner == UART_CONSOLE_OWNER_PANIC
     ) {
-        MICROS_PANIC(0, "diagnostic-console-invariant");
+        KERNEL_PANIC(0, "diagnostic-console-invariant");
     }
     uart_write_logical_byte((uint8_t)'0');
     uart_write_logical_byte((uint8_t)'x');
@@ -405,7 +405,7 @@ void uart_console_begin_quiesce_prevalidated(void)
         uart_console_quiesce(&uart_console_state)
         != UART_CONSOLE_OK
     ) {
-        MICROS_PANIC(0, "console-quiesce-invariant");
+        KERNEL_PANIC(0, "console-quiesce-invariant");
     }
     diagnostic_handoff();
 }
@@ -416,7 +416,7 @@ void uart_console_handoff_commit_prevalidated(void)
         uart_console_commit_handoff(&uart_console_state)
         != UART_CONSOLE_OK
     ) {
-        MICROS_PANIC(0, "console-handoff-invariant");
+        KERNEL_PANIC(0, "console-handoff-invariant");
     }
 }
 

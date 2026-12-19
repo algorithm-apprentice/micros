@@ -12,7 +12,7 @@ enum {
 
 struct ipc01_capture {
     struct micros_test_work_snapshot work;
-    struct micros_thread_handle thread;
+    struct thread_handle thread;
     uint64_t operation;
     uint64_t result;
     uint64_t token;
@@ -24,7 +24,7 @@ struct ipc01_capture {
 struct ipc01_observer {
     struct ipc01_capture first[IPC01_CAPTURE_CLASSES];
     struct micros_test_work_snapshot completed;
-    struct micros_thread_handle thread;
+    struct thread_handle thread;
     uint64_t operation;
     uint64_t label;
     uint64_t audits;
@@ -41,7 +41,7 @@ static struct ipc01_observer observer;
 
 _Static_assert(sizeof(observer) <= 12 * 4096, "IPC01 target snapshots have bounded test-owned storage");
 
-static void begin_scope(unsigned kind, uint64_t operation, struct micros_thread_handle thread)
+static void begin_scope(unsigned kind, uint64_t operation, struct thread_handle thread)
 {
     if (observer.active || observer.reported || observer.label == UINT64_MAX
         || thread.generation == 0 || thread.slot >= THREAD_CAPACITY
@@ -66,12 +66,12 @@ static void begin_scope(unsigned kind, uint64_t operation, struct micros_thread_
     observer.active = true;
 }
 
-void micros_ipc01_syscall_begin(uint64_t operation, struct micros_thread_handle thread)
+void micros_ipc01_syscall_begin(uint64_t operation, struct thread_handle thread)
 {
     begin_scope(IPC01_SYSCALL_SCOPE, operation, thread);
 }
 
-void micros_ipc01_completion_begin(struct micros_thread_handle thread)
+void micros_ipc01_completion_begin(struct thread_handle thread)
 {
     begin_scope(IPC01_COMPLETION_SCOPE, 0, thread);
 }

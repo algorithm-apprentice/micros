@@ -145,7 +145,7 @@ uint64_t ipc_syscall_test_user_address_of(const unsigned char *symbol)
         );
 }
 
-size_t ipc_syscall_test_current_thread_index(struct ipc_syscall_test_context *fixture, const struct micros_hart *hart)
+size_t ipc_syscall_test_current_thread_index(struct ipc_syscall_test_context *fixture, const struct hart *hart)
 {
     size_t index;
 
@@ -183,7 +183,7 @@ void ipc_syscall_test_copy_to_user_buffer(
                 : fixture->data_physical[process_index][1]
                     + offset - SV39_PAGE_SIZE;
 
-        *(unsigned char *)micros_phys_to_virt(physical) = input[index];
+        *(unsigned char *)phys_to_virt(physical) = input[index];
     }
 }
 
@@ -207,7 +207,7 @@ void ipc_syscall_test_copy_from_user_buffer(
                     + offset - SV39_PAGE_SIZE;
 
         output[index] =
-            *(const unsigned char *)micros_phys_to_virt_const(physical);
+            *(const unsigned char *)phys_to_virt_const(physical);
     }
 }
 
@@ -224,7 +224,7 @@ bool ipc_syscall_test_command_has_stable_error(
 
 bool ipc_syscall_test_snapshot_negative_state(
     struct ipc_syscall_test_context *fixture,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     enum ipc_syscall_command command
 )
 {
@@ -268,11 +268,11 @@ bool ipc_syscall_test_snapshot_negative_state(
 
 bool ipc_syscall_test_negative_state_matches(
     struct ipc_syscall_test_context *fixture,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     enum ipc_syscall_command command
 )
 {
-    struct micros_hart_handle hart_handle =
+    struct hart_handle hart_handle =
         kernel_object_runtime_boot_hart_handle();
     struct ipc_negative_buffer_snapshot observed;
     size_t index;
@@ -320,7 +320,7 @@ bool ipc_syscall_test_negative_state_matches(
         &fixture->negative_objects_snapshot.harts[
             hart_handle.slot
         ].accounted_thread,
-        sizeof(struct micros_thread_handle)
+        sizeof(struct thread_handle)
     );
     fixture->negative_objects_candidate.threads[
         fixture->threads[IPC_SYSCALL_CLIENT].slot

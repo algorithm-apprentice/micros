@@ -70,8 +70,8 @@ void tty_handoff_runtime_commit_mapped_prevalidated(
 
 enum tty_handoff_error tty_handoff_runtime_validate(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *kernel_objects
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *kernel_objects
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -121,7 +121,7 @@ user_address_space_complete_wired_handoff(void)
 }
 
 enum user_address_space_error user_address_space_validate(
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     struct vm_handoff_syscall_test_context *fixture =
@@ -139,7 +139,7 @@ enum user_address_space_error user_address_space_validate(
 
 enum user_address_space_error
 user_address_space_prepare_tty_uart_mapping(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address,
     struct user_address_space_tty_uart_plan *plan
 )
@@ -189,9 +189,9 @@ void user_address_space_commit_tty_uart_mapping(
     fixture->operation_stage = 4;
 }
 
-enum micros_ipc_error ipc_prepare_kernel_notification(
-    const struct micros_endpoint_registry *endpoint_registry,
-    const struct micros_kernel_objects *kernel_objects,
+enum ipc_error ipc_prepare_kernel_notification(
+    const struct endpoint_registry *endpoint_registry,
+    const struct kernel_objects *kernel_objects,
     endpoint_t destination,
     uint64_t event_mask,
     struct ipc_kernel_notification_plan *plan
@@ -225,8 +225,8 @@ enum micros_ipc_error ipc_prepare_kernel_notification(
 }
 
 void ipc_commit_kernel_notification_prevalidated(
-    struct micros_endpoint_registry *endpoint_registry,
-    struct micros_kernel_objects *kernel_objects,
+    struct endpoint_registry *endpoint_registry,
+    struct kernel_objects *kernel_objects,
     struct ipc_kernel_notification_plan *plan
 )
 {

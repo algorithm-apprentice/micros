@@ -19,7 +19,7 @@ struct reference_runtime_entry {
 };
 
 struct reference_runtime {
-    enum micros_bootstrap_phase phase;
+    enum bootstrap_phase phase;
     uint16_t entry_count;
     uint16_t next_order_index;
     uint32_t controller_service_id;
@@ -71,7 +71,7 @@ enum bootstrap_ready_class bootstrap_runtime_reference_classify_ready(
 );
 void bootstrap_runtime_project_reference(
     const struct reference_runtime *reference,
-    struct micros_bootstrap_runtime *runtime
+    struct bootstrap_runtime *runtime
 );
 
 #endif

@@ -38,7 +38,7 @@
 
 #define EXPECT_UNCHANGED(expected, expression) \
     do { \
-        struct micros_kernel_objects before = fixture->objects; \
+        struct kernel_objects before = fixture->objects; \
         EXPECT_ERROR((expected), (expression)); \
         EXPECT_TRUE(memcmp(&fixture->objects, &before, sizeof(fixture->objects)) == 0); \
     } while (false)
@@ -48,17 +48,17 @@ enum {
 };
 
 struct scheduler_host_fixture {
-    struct micros_kernel_objects objects;
-    struct micros_process_handle process;
-    struct micros_thread_handle threads[TEST_THREAD_COUNT];
-    struct micros_hart_handle harts[2];
+    struct kernel_objects objects;
+    struct process_handle process;
+    struct thread_handle threads[TEST_THREAD_COUNT];
+    struct hart_handle harts[2];
 };
 
 struct scheduler_host_fixture *scheduler_host_fixture(void);
 bool scheduler_host_setup_fixture(struct scheduler_host_fixture *fixture);
 bool scheduler_host_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 );
 
 bool scheduler_host_test_priority_queues_and_tail_order(void);

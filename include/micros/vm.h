@@ -67,7 +67,7 @@ struct vm_fork_clone_plan {
     uint64_t parent_load_token;
     uint64_t child_load_token;
     uint64_t table_frames[VM_LOAD_PAGE_TABLE_FRAME_COUNT];
-    uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
+    uint64_t data_frames[APPLICATION_RESIDENT_PAGE_MAX];
 };
 
 _Static_assert(sizeof(struct vm_load_begin_result) == VM_LOAD_BEGIN_RESULT_SIZE,

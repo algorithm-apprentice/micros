@@ -26,7 +26,7 @@
 #include "tests/qemu/vm_command_work.h"
 
 static struct syscall_arguments capture_arguments(
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 )
 {
     return (struct syscall_arguments){
@@ -42,8 +42,8 @@ static struct syscall_arguments capture_arguments(
 }
 
 static enum syscall_return syscall_dispatch_operation(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
@@ -157,15 +157,15 @@ static enum syscall_return syscall_dispatch_operation(
 }
 
 static bool syscall_try_trace_entry(
-    struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    struct hart *hart,
+    const struct trap_frame *frame
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
-    struct micros_hart_handle hart_handle;
-    struct micros_thread_handle current;
-    struct micros_thread *thread;
+    struct hart_handle hart_handle;
+    struct thread_handle current;
+    struct thread *thread;
 
     if (objects == NULL || hart == NULL) {
         return false;
@@ -207,8 +207,8 @@ static bool syscall_try_trace_entry(
 }
 
 enum syscall_return syscall_handle_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct syscall_context context;

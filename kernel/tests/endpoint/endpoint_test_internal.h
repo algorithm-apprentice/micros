@@ -5,15 +5,15 @@
 #include "micros/grant.h"
 
 struct endpoint_qemu_work {
-    struct micros_kernel_objects *objects;
-    struct micros_endpoint_registry *registry;
-    struct micros_grant_registry *grant_registry;
+    struct kernel_objects *objects;
+    struct endpoint_registry *registry;
+    struct grant_registry *grant_registry;
     struct grant_cancel_plan cancel_plan;
-    struct micros_grant_record grant_record;
-    struct micros_process_handle processes[2];
-    struct micros_process_handle replacement_process;
-    struct micros_thread_handle threads[2];
-    struct micros_thread_handle replacement_thread;
+    struct grant_record grant_record;
+    struct process_handle processes[2];
+    struct process_handle replacement_process;
+    struct thread_handle threads[2];
+    struct thread_handle replacement_thread;
     endpoint_t endpoints[2];
     endpoint_t replacement_endpoint;
     grant_t read_grant;

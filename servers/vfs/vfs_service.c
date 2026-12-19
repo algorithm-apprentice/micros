@@ -248,7 +248,7 @@ static bool send_ready(
     message.type = BOOTSTRAP_MESSAGE_READY;
     runtime_write_u32_le(
         &message.payload[0],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     runtime_write_u32_le(
         &message.payload[4],
@@ -256,7 +256,7 @@ static bool send_ready(
     );
     runtime_write_u32_le(
         &message.payload[8],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     runtime_write_u32_le(
         &message.payload[16],
@@ -275,11 +275,11 @@ static bool send_ready(
         && message.type == BOOTSTRAP_MESSAGE_READY_ACK
         && message.reply_token == 0
         && runtime_read_u32_le(&message.payload[0])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && runtime_read_u32_le(&message.payload[4])
             == VFS_SERVICE_ID
         && runtime_read_u32_le(&message.payload[8])
-            == MICROS_BOOTSTRAP_MANIFEST_VERSION
+            == BOOTSTRAP_MANIFEST_VERSION
         && runtime_read_u32_le(&message.payload[12]) == 0
         && runtime_read_u32_le(&message.payload[16])
             == endpoints->self

@@ -5,7 +5,7 @@
 
 static bool release_completed_thread(
     struct user_execution_test_context *context,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 )
 {
     struct micros_user_context observed;
@@ -35,7 +35,7 @@ static bool release_completed_thread(
 
 static bool create_replacement_thread(
     struct user_execution_test_context *context,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 )
 {
     user_execution_test_fill_stack(
@@ -98,7 +98,7 @@ static bool stale_thread_operations_are_rejected(
 
 static bool replacement_thread_lifecycle_is_valid(
     struct user_execution_test_context *context,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 )
 {
     return (
@@ -122,7 +122,7 @@ static bool replacement_thread_lifecycle_is_valid(
 
 static bool second_thread_is_released(
     struct user_execution_test_context *context,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 )
 {
     return (
@@ -135,7 +135,7 @@ static bool second_thread_is_released(
 
 static bool second_process_is_released(
     struct user_execution_test_context *context,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 )
 {
     uint64_t released;
@@ -162,7 +162,7 @@ static bool second_process_is_released(
 
 static bool test_process_is_released(
     struct user_execution_test_context *context,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 )
 {
     uint64_t released;
@@ -191,8 +191,8 @@ static bool test_process_is_released(
 
 static bool baseline_is_restored(
     const struct user_execution_test_context *context,
-    const struct micros_frame_ownership *ledger,
-    struct micros_kernel_objects *objects
+    const struct frame_ownership *ledger,
+    struct kernel_objects *objects
 )
 {
     return (
@@ -210,9 +210,9 @@ bool user_execution_test_finish(
     struct user_execution_test_context *context
 )
 {
-    const struct micros_frame_ownership *ledger =
+    const struct frame_ownership *ledger =
         frame_ownership_runtime_ledger();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
 
     return (

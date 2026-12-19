@@ -29,7 +29,7 @@
 #include "micros/panic.h"
 
 static enum syscall_return return_result(
-    struct micros_trap_frame *frame,
+    struct trap_frame *frame,
     enum syscall_abi_result result
 )
 {
@@ -38,8 +38,8 @@ static enum syscall_return return_result(
 }
 
 static _Noreturn void fail_tty_control(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum bootstrap_diagnostic_reason reason,
     const struct tty_handoff_runtime_state *state
 )
@@ -59,8 +59,8 @@ static _Noreturn void fail_tty_control(
 }
 
 static enum syscall_return handle_commit(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct tty_control_request *request,
     const struct tty_handoff_runtime_state *state,
     const struct bootstrap_control_state *bootstrap
@@ -112,8 +112,8 @@ static enum syscall_return handle_commit(
 }
 
 static enum syscall_return handle_complete(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct tty_control_request *request,
     const struct tty_handoff_runtime_state *state
 )
@@ -155,8 +155,8 @@ static enum syscall_return handle_complete(
 }
 
 enum syscall_return tty_control_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
@@ -164,7 +164,7 @@ enum syscall_return tty_control_handle_captured_user_ecall(
     struct tty_control_request request;
     struct tty_handoff_runtime_state *state;
     const struct bootstrap_control_state *bootstrap;
-    const struct micros_endpoint_registry *registry;
+    const struct endpoint_registry *registry;
     enum tty_control_authority_result authority;
 
     if (tty_control_decode(arguments, &request) != SYSCALL_ABI_OK) {

@@ -45,7 +45,7 @@ void sched_control_runtime_reset(void)
 }
 
 void sched_control_runtime_cancel_thread_event(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     endpoint_t target_endpoint
 )
 {
@@ -57,8 +57,8 @@ void sched_control_runtime_cancel_thread_event(
 }
 
 void sched_control_runtime_force_detach_endpoint(
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     endpoint_t endpoint
 )
 {
@@ -97,7 +97,7 @@ bool sched_control_consume_user_timer_tick(void)
 }
 
 static enum syscall_abi_result copy_bytes_to_user(
-    struct micros_process_handle caller_process,
+    struct process_handle caller_process,
     uint64_t user_address,
     const void *data,
     size_t length
@@ -119,7 +119,7 @@ static enum syscall_abi_result copy_bytes_to_user(
         data == NULL
         || length == 0
         || length > SV39_PAGE_SIZE
-        || user_address < MICROS_USER_VIRTUAL_BASE
+        || user_address < USER_VIRTUAL_BASE
         || remaining > USER_VIRTUAL_END
         || user_address > USER_VIRTUAL_END - remaining
     ) {
@@ -158,7 +158,7 @@ static enum syscall_abi_result copy_bytes_to_user(
     }
     for (span_index = 0; span_index < span_count; ++span_index) {
         (void)micros_runtime_memcpy(
-            micros_phys_to_virt((uint64_t)spans[span_index].physical_address),
+            phys_to_virt((uint64_t)spans[span_index].physical_address),
             src + offset,
             spans[span_index].length
         );
@@ -169,14 +169,14 @@ static enum syscall_abi_result copy_bytes_to_user(
 }
 
 void sched_control_check_thread_quantum(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle
 )
 {
-    struct micros_endpoint_registry *registry;
+    struct endpoint_registry *registry;
     struct ipc_kernel_notification_plan plan;
     bool should_notify = false;
-    enum micros_ipc_error ipc_error;
+    enum ipc_error ipc_error;
     enum syscall_abi_result result;
 
     if (!__atomic_load_n(&sched_control_state.attached, __ATOMIC_ACQUIRE)) {
@@ -284,8 +284,8 @@ void sched_control_check_thread_quantum(
 
 void sched_control_runtime_timer_tick(void)
 {
-    struct micros_kernel_objects *objects;
-    struct micros_endpoint_registry *registry;
+    struct kernel_objects *objects;
+    struct endpoint_registry *registry;
     struct ipc_kernel_notification_plan plan;
     bool should_balance = false;
     uint64_t rq_mask;
@@ -346,15 +346,15 @@ void sched_control_runtime_timer_tick(void)
 }
 
 enum syscall_return sched_control_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_authoritative_registry();
-    const struct micros_endpoint_registry *registry =
+    const struct endpoint_registry *registry =
         ipc_runtime_registry();
     struct sched_control_request request;
     enum syscall_abi_result result;
@@ -382,7 +382,7 @@ enum syscall_return sched_control_handle_captured_user_ecall(
     smp_domain_lock_acquire(LOCK_DOMAIN_OBJECTS);
     switch (request.command) {
     case SCHED_CONTROL_ATTACH: {
-        const struct micros_process *caller =
+        const struct process *caller =
             &objects->processes[context->process.slot];
 
         result = sched_control_attach(
@@ -530,7 +530,7 @@ enum syscall_return sched_control_handle_captured_user_ecall(
             break;
         }
         {
-            const struct micros_frame_ownership *ownership =
+            const struct frame_ownership *ownership =
                 frame_ownership_runtime_ledger();
 
             if (ownership != NULL && ownership->allocator != NULL) {

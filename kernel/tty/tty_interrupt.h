@@ -3,8 +3,8 @@
 
 #include <stdint.h>
 
-struct micros_hart;
-struct micros_trap_frame;
+struct hart;
+struct trap_frame;
 
 enum tty_interrupt_result {
     TTY_INTERRUPT_SPURIOUS = 0,
@@ -12,14 +12,14 @@ enum tty_interrupt_result {
 };
 
 enum tty_interrupt_result tty_interrupt_dispatch_claimed(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     uint32_t source
 );
 
 enum tty_interrupt_result tty_interrupt_dispatch(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
 #endif

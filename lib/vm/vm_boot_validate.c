@@ -358,7 +358,7 @@ bool vm_boot_header_is_valid(
     return (
         info->header.version == VM_BOOT_INFO_VERSION
         && info->header.header_size == VM_BOOT_HEADER_SIZE
-        && info->header.total_size == MICROS_VM_BOOT_INFO_SIZE
+        && info->header.total_size == VM_BOOT_INFO_SIZE
         && info->header.physical_range_size
             == VM_PHYSICAL_RANGE_SIZE
         && info->header.managed_range_size
@@ -581,7 +581,7 @@ static enum vm_boot_error vm_boot_validate_mappings(
                 || mapping->process_generation > PROCESS_GENERATION_MAX
                 || !vm_boot_permissions_are_valid(mapping->permissions)
                 || mapping->virtual_address % FRAME_SIZE != 0
-                || mapping->virtual_address < MICROS_USER_VIRTUAL_BASE
+                || mapping->virtual_address < USER_VIRTUAL_BASE
                 || mapping->virtual_address >= USER_VIRTUAL_END
                 || !vm_boot_physical_to_frame_index(info, mapping->physical_address, &frame_index)
                 || mapping->role != (expected_state == VM_FRAME_SELF_WIRED
@@ -706,7 +706,7 @@ void vm_boot_publish_summary(
     vm_boot_copy_bytes(summary, &candidate, sizeof(*summary));
 }
 
-enum vm_boot_error micros_vm_boot_validate(
+enum vm_boot_error vm_boot_validate(
     const struct micros_vm_boot_info *info,
     struct vm_boot_summary *summary
 )

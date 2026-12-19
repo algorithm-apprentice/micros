@@ -1,8 +1,8 @@
 #include "kernel_objects_test_internal.h"
 
 bool kernel_object_test_process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return (
@@ -39,12 +39,12 @@ size_t kernel_object_test_model_lowest_free_thread(
     return THREAD_CAPACITY;
 }
 
-struct micros_process_handle kernel_object_test_model_process_handle(
+struct process_handle kernel_object_test_model_process_handle(
     const struct lifecycle_model *model,
     size_t slot
 )
 {
-    struct micros_process_handle handle = {
+    struct process_handle handle = {
         (uint16_t)slot,
         model->processes[slot].generation,
     };
@@ -55,12 +55,12 @@ struct micros_process_handle kernel_object_test_model_process_handle(
     return handle;
 }
 
-struct micros_thread_handle kernel_object_test_model_thread_handle(
+struct thread_handle kernel_object_test_model_thread_handle(
     const struct lifecycle_model *model,
     size_t slot
 )
 {
-    struct micros_thread_handle handle = {
+    struct thread_handle handle = {
         (uint16_t)slot,
         model->threads[slot].generation,
     };

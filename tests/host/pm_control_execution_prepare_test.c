@@ -90,8 +90,8 @@ static bool prepared_execution_is_valid(
     const struct pm_control_prepare_plan *prepare
 )
 {
-    const struct micros_process *process;
-    const struct micros_thread *thread;
+    const struct process *process;
+    const struct thread *thread;
     const struct endpoint_record *endpoint;
 
     return (
@@ -108,7 +108,7 @@ static bool prepared_execution_is_valid(
         && process->sole_thread.generation == prepare->thread.generation
         && process->primary_endpoint == prepare->endpoint
         && process->privilege_profile
-            == MICROS_PRIVILEGE_PROFILE_APPLICATION
+            == PRIVILEGE_PROFILE_APPLICATION
         && process->endpoint_lifecycle_consumed
         && thread_resolve(
             &context->objects,
@@ -150,7 +150,7 @@ static bool abort_initial_execution(
     struct pm_control_abort_prepared_plan abort;
     struct pm_control_abort_plan reserved, sentinel;
     struct pm_control_state before_state = context->control;
-    struct micros_kernel_objects before_objects = context->objects;
+    struct kernel_objects before_objects = context->objects;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     reserved = sentinel;
@@ -332,9 +332,9 @@ static bool activation_rejects_invariant(
 {
     struct pm_control_activate_plan activate;
     struct pm_control_activate_plan sentinel;
-    struct micros_kernel_objects before_objects = context->objects;
+    struct kernel_objects before_objects = context->objects;
     struct pm_control_state before_state = context->control;
-    struct micros_endpoint_registry before_endpoints = context->endpoints;
+    struct endpoint_registry before_endpoints = context->endpoints;
     struct vm_handoff_state before_vm = context->vm;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
@@ -365,12 +365,12 @@ bool test_prepared_corruption_is_invariant(
 {
     struct pm_control_prepare_plan prepare;
     struct pm_control_execution_binding binding;
-    struct micros_thread *thread;
-    struct micros_process *process;
+    struct thread *thread;
+    struct process *process;
     struct endpoint_record *endpoint;
     struct frame_owner owner;
     struct pm_control_abort_prepared_plan abort;
-    struct micros_hart *hart;
+    struct hart *hart;
 
     EXPECT_TRUE(
         pm_control_execution_test_initialize_fixture(context)
@@ -399,7 +399,7 @@ bool test_prepared_corruption_is_invariant(
     endpoint = &context->endpoints.endpoints[prepare.process.slot];
     hart = &context->objects.harts[context->hart.slot];
 
-    process->sole_thread = (struct micros_thread_handle){0, 0};
+    process->sole_thread = (struct thread_handle){0, 0};
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
     process->sole_thread = context->pm_thread;
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
@@ -410,8 +410,8 @@ bool test_prepared_corruption_is_invariant(
     --thread->kernel_stack_bottom;
     hart->current_thread = prepare.thread;
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
-    hart->current_thread = (struct micros_thread_handle){0, 0};
-    hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY] = (struct micros_thread_handle){127, 1};
+    hart->current_thread = (struct thread_handle){0, 0};
+    hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY] = (struct thread_handle){127, 1};
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token)
                 && kernel_objects_validate(&context->objects) == KERNEL_OBJECT_ERROR_INVARIANT
                 && pm_control_abort_prepared_preflight(
@@ -420,7 +420,7 @@ bool test_prepared_corruption_is_invariant(
                     prepare.prepared_token, &abort
                 ) == PM_CONTROL_OK
                 && abort.thread.slot == prepare.thread.slot && abort.thread.generation == prepare.thread.generation);
-    hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY] = (struct micros_thread_handle){0, 0};
+    hart->ready_tail[MICROS_APPLICATION_SCHEDULER_PRIORITY] = (struct thread_handle){0, 0};
 
     ++thread->scheduler_priority;
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
@@ -434,9 +434,9 @@ bool test_prepared_corruption_is_invariant(
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
     thread->user_context.sstatus ^= UINT64_C(1) << 40;
 
-    process->privilege_profile = MICROS_PRIVILEGE_PROFILE_PM;
+    process->privilege_profile = PRIVILEGE_PROFILE_PM;
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));
-    process->privilege_profile = MICROS_PRIVILEGE_PROFILE_APPLICATION;
+    process->privilege_profile = PRIVILEGE_PROFILE_APPLICATION;
 
     endpoint->state = ENDPOINT_STATE_ACTIVE;
     EXPECT_TRUE(activation_rejects_invariant(context, prepare.prepared_token));

@@ -8,14 +8,14 @@
 
 static bool user_runtime_test_hold_other_threads(
     const struct user_runtime_test_context *runtime,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t current
 )
 {
     size_t actor;
 
     for (actor = 0; actor < USER_RUNTIME_PROCESS_COUNT; ++actor) {
-        const struct micros_thread *thread;
+        const struct thread *thread;
 
         if (actor == current) {
             continue;
@@ -47,8 +47,8 @@ static bool user_runtime_test_hold_other_threads(
 }
 
 bool user_runtime_test_before_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct user_runtime_test_context *runtime = user_runtime_test_state();
@@ -77,13 +77,13 @@ bool user_runtime_test_before_ecall(
 }
 
 bool user_runtime_test_after_dispatch(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     enum syscall_return syscall_return
 )
 {
     struct user_runtime_test_context *runtime = user_runtime_test_state();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
 
     (void)hart;
@@ -106,12 +106,12 @@ bool user_runtime_test_after_dispatch(
 
 enum user_runtime_test_trap_result
 user_runtime_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct user_runtime_test_context *runtime = user_runtime_test_state();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     const uint64_t control_mask =
         RISCV_SSTATUS_SIE

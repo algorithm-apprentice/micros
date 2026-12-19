@@ -21,8 +21,8 @@ static bool bytes_are_zero(const void *storage, size_t size)
 }
 
 static bool process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return (
@@ -31,7 +31,7 @@ static bool process_handles_equal(
     );
 }
 
-static bool process_is_empty(const struct micros_process *process)
+static bool process_is_empty(const struct process *process)
 {
     return (
         process->live_thread_count == 0
@@ -45,10 +45,10 @@ static bool process_is_empty(const struct micros_process *process)
 }
 
 static bool frame_has_process_owner(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t physical_address,
     enum frame_owner_kind kind,
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     struct frame_owner owner;
@@ -67,8 +67,8 @@ static bool frame_has_process_owner(
 }
 
 bool pm_control_runtime_endpoint_slot_is_empty(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_grant_registry *grants,
+    const struct endpoint_registry *registry,
+    const struct grant_registry *grants,
     uint16_t slot
 )
 {
@@ -87,9 +87,9 @@ bool pm_control_runtime_endpoint_slot_is_empty(
 
 bool pm_control_runtime_slot_is_empty(
     const struct vm_handoff_state *vm,
-    const struct micros_frame_ownership *ownership,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_grant_registry *grants,
+    const struct frame_ownership *ownership,
+    const struct endpoint_registry *registry,
+    const struct grant_registry *grants,
     uint16_t slot
 )
 {
@@ -100,9 +100,9 @@ bool pm_control_runtime_slot_is_empty(
 }
 
 static bool mapping_frames_match(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     const struct vm_kernel_mapping_record *record,
-    struct micros_process_handle process
+    struct process_handle process
 )
 {
     const uint64_t expected = record->entry_count + VM_LOAD_PAGE_TABLE_FRAME_COUNT
@@ -132,13 +132,13 @@ static bool mapping_frames_match(
 }
 
 enum pm_control_error pm_control_runtime_validate_active_mapping(
-    const struct micros_kernel_objects *objects,
-    const struct micros_frame_ownership *ownership,
+    const struct kernel_objects *objects,
+    const struct frame_ownership *ownership,
     const struct vm_handoff_state *vm,
-    struct micros_process_handle handle
+    struct process_handle handle
 )
 {
-    const struct micros_process *process;
+    const struct process *process;
     const struct vm_kernel_mapping_record *record;
 
     if (objects == NULL || ownership == NULL || vm == NULL
@@ -163,8 +163,8 @@ enum pm_control_error pm_control_runtime_validate_active_mapping(
 
 static bool frozen_vm_reservation_relation_is_valid(
     const struct pm_control_state *state,
-    const struct micros_process *process,
-    const struct micros_frame_ownership *ownership,
+    const struct process *process,
+    const struct frame_ownership *ownership,
     const struct vm_handoff_state *vm
 )
 {
@@ -246,8 +246,8 @@ static bool frozen_vm_reservation_relation_is_valid(
 
 static bool prepared_vm_reservation_relation_is_valid(
     const struct pm_control_state *state,
-    const struct micros_process *process,
-    const struct micros_frame_ownership *ownership,
+    const struct process *process,
+    const struct frame_ownership *ownership,
     const struct vm_handoff_state *vm
 )
 {
@@ -397,8 +397,8 @@ static bool activated_pending_vm_load_relation_is_valid(
 
 static bool exit_vm_state_relation_is_valid(
     const struct pm_control_state *state,
-    const struct micros_process *process,
-    const struct micros_frame_ownership *ownership,
+    const struct process *process,
+    const struct frame_ownership *ownership,
     const struct vm_handoff_state *vm
 )
 {
@@ -442,8 +442,8 @@ static bool exit_vm_state_relation_is_valid(
 
 static bool frozen_vm_reservation_is_valid(
     const struct pm_control_state *state,
-    const struct micros_process *process,
-    const struct micros_frame_ownership *ownership,
+    const struct process *process,
+    const struct frame_ownership *ownership,
     const struct vm_handoff_state *vm
 )
 {
@@ -453,8 +453,8 @@ static bool frozen_vm_reservation_is_valid(
 
 static bool prepared_vm_reservation_is_valid(
     const struct pm_control_state *state,
-    const struct micros_process *process,
-    const struct micros_frame_ownership *ownership,
+    const struct process *process,
+    const struct frame_ownership *ownership,
     const struct vm_handoff_state *vm
 )
 {
@@ -481,8 +481,8 @@ static bool activated_pending_vm_load_is_valid(
 
 static bool exit_vm_state_is_valid(
     const struct pm_control_state *state,
-    const struct micros_process *process,
-    const struct micros_frame_ownership *ownership,
+    const struct process *process,
+    const struct frame_ownership *ownership,
     const struct vm_handoff_state *vm
 )
 {
@@ -582,13 +582,13 @@ static bool active_vm_load_matches_reservation(
 
 static bool exec_vm_state_relation_is_valid(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_process *reserved_process,
-    const struct micros_frame_ownership *ownership,
+    const struct kernel_objects *objects,
+    const struct process *reserved_process,
+    const struct frame_ownership *ownership,
     const struct vm_handoff_state *vm
 )
 {
-    const struct micros_process *caller;
+    const struct process *caller;
     const struct vm_kernel_mapping_record *caller_record;
     uint64_t frame_count = 0;
 
@@ -683,12 +683,12 @@ static bool exec_vm_state_is_shallow_valid(
 enum pm_control_error
 pm_control_runtime_validate_reservation(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_frame_ownership *ownership,
+    const struct kernel_objects *objects,
+    const struct frame_ownership *ownership,
     const struct vm_handoff_state *vm
 )
 {
-    const struct micros_process *process;
+    const struct process *process;
     uint64_t frame_count = 0;
 
     if (
@@ -801,12 +801,12 @@ pm_control_runtime_validate_reservation(
 
 enum pm_control_error pm_control_runtime_validate_vm_reservation(
     const struct pm_control_state *state,
-    const struct micros_kernel_objects *objects,
-    const struct micros_frame_ownership *ownership,
+    const struct kernel_objects *objects,
+    const struct frame_ownership *ownership,
     const struct vm_handoff_state *vm
 )
 {
-    const struct micros_process *process;
+    const struct process *process;
     uint64_t frame_count = 0;
 
     if (state == NULL || objects == NULL || ownership == NULL || vm == NULL

@@ -8,7 +8,7 @@
 #include "kernel/boot/bootstrap_image.h"
 #include "micros/syscall_abi.h"
 
-struct micros_grant_registry;
+struct grant_registry;
 struct vm_handoff_state;
 
 struct bootstrap_scheduler_policy {
@@ -20,12 +20,12 @@ struct bootstrap_scheduler_policy {
 };
 
 struct bootstrap_runtime_config {
-    const struct micros_bootstrap_manifest *manifest;
-    const struct micros_bootstrap_expected_service *expected_services;
+    const struct bootstrap_manifest *manifest;
+    const struct bootstrap_expected_service *expected_services;
     size_t expected_service_count;
     const struct bootstrap_image *images;
     size_t image_count;
-    const struct micros_privilege_profile *profiles;
+    const struct privilege_profile *profiles;
     size_t profile_count;
     const struct bootstrap_scheduler_policy *policies;
     size_t policy_count;
@@ -55,7 +55,7 @@ enum bootstrap_error
 bootstrap_runtime_validate_vm_prepared(void);
 
 bool bootstrap_runtime_is_active_controller(
-    struct micros_process_handle process
+    struct process_handle process
 );
 
 _Noreturn void bootstrap_runtime_fail(
@@ -76,30 +76,30 @@ void bootstrap_runtime_check_deadline_locked(uint64_t now);
 void bootstrap_runtime_check_deadline(uint64_t now);
 
 bool bootstrap_runtime_teardown_faulted_core_service(
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
-    struct micros_grant_registry *grants,
-    const struct micros_hart *current_hart,
-    struct micros_process_handle proc_handle,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct grant_registry *grants,
+    const struct hart *current_hart,
+    struct process_handle proc_handle,
+    struct thread_handle thread_handle,
     endpoint_t old_endpoint,
     uint8_t profile_id
 );
 
 void bootstrap_runtime_teardown_faulted_core_endpoint(
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
-    struct micros_grant_registry *grants,
-    const struct micros_hart *current_hart,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct grant_registry *grants,
+    const struct hart *current_hart,
     endpoint_t old_endpoint
 );
 
 enum syscall_abi_result bootstrap_runtime_reincarnate_core_service(
-    struct micros_kernel_objects *objects,
-    struct micros_endpoint_registry *registry,
-    struct micros_grant_registry *grants,
+    struct kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct grant_registry *grants,
     struct vm_handoff_state *vm,
-    struct micros_hart *current_hart,
+    struct hart *current_hart,
     endpoint_t old_endpoint,
     endpoint_t *new_endpoint_out
 );

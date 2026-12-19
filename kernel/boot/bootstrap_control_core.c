@@ -51,8 +51,8 @@ static bool bytes_are_zero(const void *storage, size_t size)
 }
 
 static bool process_handles_equal(
-    struct micros_process_handle left,
-    struct micros_process_handle right
+    struct process_handle left,
+    struct process_handle right
 )
 {
     return (
@@ -62,8 +62,8 @@ static bool process_handles_equal(
 }
 
 static bool thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return (
@@ -74,7 +74,7 @@ static bool thread_handles_equal(
 
 static bool staged_launcher_acknowledgments_are_valid(
     const struct bootstrap_control_state *state,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     endpoint_t launcher
 );
 
@@ -96,7 +96,7 @@ static bool binding_matches_manifest(
 )
 {
     const struct bootstrap_manifest_entry *entry;
-    struct micros_process_handle endpoint_owner;
+    struct process_handle endpoint_owner;
 
     if (
         binding->manifest_index >= state->entry_count
@@ -161,14 +161,14 @@ static bool binding_index_is_valid(
 static bool binding_matches_objects(
     const struct bootstrap_control_state *state,
     const struct bootstrap_binding *binding,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
     const struct bootstrap_manifest_entry *manifest_entry =
         &state->manifest.entries[binding->manifest_index];
-    const struct micros_process *process;
-    const struct micros_thread *thread;
+    const struct process *process;
+    const struct thread *thread;
     const struct endpoint_record *endpoint;
     const struct bootstrap_runtime_entry *transition;
 
@@ -185,11 +185,11 @@ static bool binding_matches_objects(
     }
     if (
         state->phase == BOOTSTRAP_PHASE_SEALED
-        && (manifest_entry->profile_id == MICROS_PRIVILEGE_PROFILE_BLK
-            || manifest_entry->profile_id == MICROS_PRIVILEGE_PROFILE_TTY
-            || manifest_entry->profile_id == MICROS_PRIVILEGE_PROFILE_MFS
-            || manifest_entry->profile_id == MICROS_PRIVILEGE_PROFILE_NET
-            || manifest_entry->profile_id == MICROS_PRIVILEGE_PROFILE_SCHED)
+        && (manifest_entry->profile_id == PRIVILEGE_PROFILE_BLK
+            || manifest_entry->profile_id == PRIVILEGE_PROFILE_TTY
+            || manifest_entry->profile_id == PRIVILEGE_PROFILE_MFS
+            || manifest_entry->profile_id == PRIVILEGE_PROFILE_NET
+            || manifest_entry->profile_id == PRIVILEGE_PROFILE_SCHED)
         && process->primary_endpoint == PROCESS_ENDPOINT_NONE
         && process->privilege_profile == 0U
         && process->endpoint_lifecycle_consumed
@@ -281,7 +281,7 @@ static enum bootstrap_error require_selection_header(
 {
     if (
         state->entry_count == 0
-        || state->entry_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || state->entry_count > BOOTSTRAP_SERVICE_CAPACITY
         || state->entry_count != state->manifest.header.entry_count
         || state->entry_count != state->plan.entry_count
         || state->entry_count != state->transitions.entry_count
@@ -314,7 +314,7 @@ static enum bootstrap_error require_running_header(
 }
 
 static bool selected_runtime_shape(
-    const struct micros_bootstrap_runtime *runtime,
+    const struct bootstrap_runtime *runtime,
     const struct bootstrap_runtime_entry *entry
 )
 {
@@ -337,8 +337,8 @@ static bool selected_runtime_shape(
 
 static enum bootstrap_error select_service_relation(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t service_id,
     struct bootstrap_service_selection *selection
 )
@@ -370,7 +370,7 @@ static enum bootstrap_error select_service_relation(
     runtime = &state->transitions.entries[runtime_index];
     if (
         runtime_index != binding->manifest_index
-        || (manifest->role_flags & ~MICROS_BOOTSTRAP_ROLE_DEFINED_MASK) != 0
+        || (manifest->role_flags & ~BOOTSTRAP_ROLE_DEFINED_MASK) != 0
         || (manifest->role_flags != 0
             && (manifest->role_flags & (manifest->role_flags - 1)) != 0)
         || runtime->prerequisites != manifest->prerequisites
@@ -393,8 +393,8 @@ static enum bootstrap_error select_service_relation(
 
 enum bootstrap_error bootstrap_control_select_service(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t service_id,
     struct bootstrap_service_selection *selection
 )
@@ -411,8 +411,8 @@ enum bootstrap_error bootstrap_control_select_service(
 
 enum bootstrap_error bootstrap_control_select_sealed_service(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t service_id,
     struct bootstrap_service_selection *selection
 )
@@ -444,9 +444,9 @@ enum bootstrap_error bootstrap_control_select_sealed_service(
     if (error != BOOTSTRAP_OK) {
         return error;
     }
-    if (selected.manifest->role_flags == MICROS_BOOTSTRAP_ROLE_CONTROLLER
+    if (selected.manifest->role_flags == BOOTSTRAP_ROLE_CONTROLLER
         || selected.manifest->profile_id == 0
-        || selected.manifest->profile_id >= MICROS_PRIVILEGE_PROFILE_CAPACITY
+        || selected.manifest->profile_id >= PRIVILEGE_PROFILE_CAPACITY
         || selected.runtime->state != BOOTSTRAP_SERVICE_READY) {
         return BOOTSTRAP_ERROR_INVARIANT;
     }
@@ -456,8 +456,8 @@ enum bootstrap_error bootstrap_control_select_sealed_service(
 
 enum bootstrap_error bootstrap_control_preflight_command(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     struct bootstrap_service_selection *controller
 )
 {
@@ -474,7 +474,7 @@ enum bootstrap_error bootstrap_control_preflight_command(
         return error == BOOTSTRAP_ERROR_STATE ? error : BOOTSTRAP_ERROR_INVARIANT;
     }
     if (
-        selected.manifest->role_flags != MICROS_BOOTSTRAP_ROLE_CONTROLLER
+        selected.manifest->role_flags != BOOTSTRAP_ROLE_CONTROLLER
         || selected.runtime->state != BOOTSTRAP_SERVICE_READY
         || !process_handles_equal(state->controller_process, selected.binding->process)
         || !thread_handles_equal(state->controller_thread, selected.binding->thread)
@@ -498,7 +498,7 @@ enum bootstrap_error bootstrap_control_preflight_command(
 
 enum bootstrap_error bootstrap_control_state_prepare(
     struct bootstrap_control_state *state,
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     const struct bootstrap_manifest_plan *plan,
     const struct bootstrap_binding *bindings,
     size_t binding_count
@@ -523,7 +523,7 @@ enum bootstrap_error bootstrap_control_state_prepare(
         binding_count == 0
         || binding_count != plan->entry_count
         || plan->entry_count != manifest->header.entry_count
-        || binding_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || binding_count > BOOTSTRAP_SERVICE_CAPACITY
     ) {
         return BOOTSTRAP_ERROR_INVARIANT;
     }
@@ -558,8 +558,8 @@ enum bootstrap_error bootstrap_control_state_prepare(
 
 enum bootstrap_error bootstrap_control_validate(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
@@ -580,7 +580,7 @@ enum bootstrap_error bootstrap_control_validate(
     }
     if (
         state->entry_count == 0
-        || state->entry_count > MICROS_BOOTSTRAP_SERVICE_CAPACITY
+        || state->entry_count > BOOTSTRAP_SERVICE_CAPACITY
         || state->entry_count != state->manifest.header.entry_count
         || state->entry_count != state->plan.entry_count
         || kernel_objects_validate(objects)
@@ -680,14 +680,14 @@ enum bootstrap_error bootstrap_control_validate(
 enum bootstrap_error
 bootstrap_control_publish_controller(
     struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects
 )
 {
-    struct micros_bootstrap_runtime transitions;
+    struct bootstrap_runtime transitions;
     const struct bootstrap_binding *controller;
-    const struct micros_thread *thread;
-    const struct micros_process *process;
+    const struct thread *thread;
+    const struct process *process;
     const struct endpoint_record *endpoint;
     enum bootstrap_error error;
 
@@ -761,7 +761,7 @@ bootstrap_control_publish_controller(
 }
 
 static enum bootstrap_error map_endpoint_error(
-    enum micros_endpoint_error error
+    enum endpoint_error error
 )
 {
     switch (error) {
@@ -782,9 +782,9 @@ static enum bootstrap_error map_endpoint_error(
 
 static enum bootstrap_error control_release(
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle hart,
     uint32_t service_id,
     uint64_t now,
     uint64_t retained_deadline,
@@ -798,7 +798,7 @@ static enum bootstrap_error control_release(
     const struct bootstrap_binding *binding;
     const struct bootstrap_manifest_entry *entry;
     enum bootstrap_error error;
-    enum micros_endpoint_error endpoint_error;
+    enum endpoint_error endpoint_error;
     enum kernel_object_error scheduler_error;
 
     if (state == NULL || registry == NULL || objects == NULL) {
@@ -822,7 +822,7 @@ static enum bootstrap_error control_release(
         return BOOTSTRAP_ERROR_INVARIANT;
     }
     if (
-        (entry->role_flags & MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER)
+        (entry->role_flags & BOOTSTRAP_ROLE_CONSOLE_OWNER)
             != 0
         ? (!retain_deadline || !role_gate_ready)
         : retain_deadline
@@ -887,9 +887,9 @@ static enum bootstrap_error control_release(
 
 enum bootstrap_error bootstrap_control_release(
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle hart,
     uint32_t service_id,
     uint64_t now,
     bool role_gate_ready
@@ -911,9 +911,9 @@ enum bootstrap_error bootstrap_control_release(
 enum bootstrap_error
 bootstrap_control_release_console(
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct hart_handle hart,
     uint32_t service_id,
     uint64_t now,
     uint64_t retained_deadline,
@@ -953,8 +953,8 @@ static uint32_t read_u32_le(const unsigned char *bytes)
 
 enum bootstrap_error bootstrap_control_prepare_ready(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     uint32_t service_id,
     endpoint_t endpoint,
     uint64_t now,
@@ -1001,8 +1001,8 @@ enum bootstrap_error bootstrap_control_prepare_ready(
         (
             entry->role_flags
             & (
-                MICROS_BOOTSTRAP_ROLE_VM
-                | MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER
+                BOOTSTRAP_ROLE_VM
+                | BOOTSTRAP_ROLE_CONSOLE_OWNER
             )
         ) != 0
         && !role_gate_ready
@@ -1020,7 +1020,7 @@ enum bootstrap_error bootstrap_control_prepare_ready(
         BOOTSTRAP_MESSAGE_READY_ACK;
     write_u32_le(
         &candidate.acknowledgment.payload[0],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     write_u32_le(
         &candidate.acknowledgment.payload[4],
@@ -1028,7 +1028,7 @@ enum bootstrap_error bootstrap_control_prepare_ready(
     );
     write_u32_le(
         &candidate.acknowledgment.payload[8],
-        MICROS_BOOTSTRAP_MANIFEST_VERSION
+        BOOTSTRAP_MANIFEST_VERSION
     );
     write_u32_le(&candidate.acknowledgment.payload[12], 0);
     write_u32_le(
@@ -1049,7 +1049,7 @@ void bootstrap_control_commit_ready_prevalidated(
 }
 
 static bool launcher_has_grant_dependency(
-    const struct micros_grant_registry *grants,
+    const struct grant_registry *grants,
     endpoint_t launcher
 )
 {
@@ -1059,7 +1059,7 @@ static bool launcher_has_grant_dependency(
         return false;
     }
     for (index = 0; index < GRANT_CAPACITY; ++index) {
-        const struct micros_grant_record *grant =
+        const struct grant_record *grant =
             &grants->grants[index];
 
         if (
@@ -1077,7 +1077,7 @@ static bool launcher_has_grant_dependency(
 
 static bool staged_launcher_acknowledgments_are_valid(
     const struct bootstrap_control_state *state,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     endpoint_t launcher
 )
 {
@@ -1088,7 +1088,7 @@ static bool staged_launcher_acknowledgments_are_valid(
         thread_index < THREAD_CAPACITY;
         ++thread_index
     ) {
-        const struct micros_thread *thread =
+        const struct thread *thread =
             &objects->threads[thread_index];
         const struct ipc_message *message;
         const struct bootstrap_binding *binding;
@@ -1109,9 +1109,9 @@ static bool staged_launcher_acknowledgments_are_valid(
             message->type != BOOTSTRAP_MESSAGE_READY_ACK
             || message->reply_token != 0
             || read_u32_le(&message->payload[0])
-                != MICROS_BOOTSTRAP_MANIFEST_VERSION
+                != BOOTSTRAP_MANIFEST_VERSION
             || read_u32_le(&message->payload[8])
-                != MICROS_BOOTSTRAP_MANIFEST_VERSION
+                != BOOTSTRAP_MANIFEST_VERSION
             || read_u32_le(&message->payload[12]) != 0
         ) {
             return false;
@@ -1166,7 +1166,7 @@ static enum bootstrap_error find_ready_pm_endpoint(
         const struct bootstrap_manifest_entry *entry =
             &state->manifest.entries[index];
 
-        if ((entry->role_flags & MICROS_BOOTSTRAP_ROLE_PM) == 0) {
+        if ((entry->role_flags & BOOTSTRAP_ROLE_PM) == 0) {
             continue;
         }
         if (pm_entry != NULL) {
@@ -1190,8 +1190,8 @@ static enum bootstrap_error find_ready_pm_endpoint(
     if (
         pm_entry == NULL
         || pm_entry->service_id != state->plan.pm_service_id
-        || pm_entry->role_flags != MICROS_BOOTSTRAP_ROLE_PM
-        || pm_entry->profile_id != MICROS_PRIVILEGE_PROFILE_PM
+        || pm_entry->role_flags != BOOTSTRAP_ROLE_PM
+        || pm_entry->profile_id != PRIVILEGE_PROFILE_PM
         || binding == NULL
         || &state->manifest.entries[binding->manifest_index]
             != pm_entry
@@ -1211,7 +1211,7 @@ static enum bootstrap_error find_ready_pm_endpoint(
 }
 
 static enum bootstrap_error map_notification_error(
-    enum micros_ipc_error error
+    enum ipc_error error
 )
 {
     switch (error) {
@@ -1227,16 +1227,16 @@ static enum bootstrap_error map_notification_error(
 enum bootstrap_error
 bootstrap_control_prepare_complete(
     const struct bootstrap_control_state *state,
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
-    const struct micros_grant_registry *grants,
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
+    const struct grant_registry *grants,
     struct bootstrap_complete_plan *plan
 )
 {
     struct bootstrap_complete_plan candidate;
     struct bootstrap_service_selection selected;
     const struct bootstrap_binding *controller;
-    const struct micros_thread *controller_thread;
+    const struct thread *controller_thread;
     endpoint_t pm_endpoint;
     enum bootstrap_error error;
 
@@ -1328,17 +1328,17 @@ bootstrap_control_prepare_complete(
 
 void bootstrap_control_commit_complete_prevalidated(
     struct bootstrap_control_state *state,
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     struct bootstrap_complete_plan *plan
 )
 {
     bootstrap_runtime_commit_prevalidated(&state->transitions, &plan->transition);
     state->phase = BOOTSTRAP_PHASE_SEALED;
     state->controller_process =
-        (struct micros_process_handle){0, 0};
+        (struct process_handle){0, 0};
     state->controller_thread =
-        (struct micros_thread_handle){0, 0};
+        (struct thread_handle){0, 0};
     state->controller_endpoint = 0;
     if (plan->pm_notification.active) {
         ipc_commit_kernel_notification_prevalidated(

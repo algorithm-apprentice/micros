@@ -6,13 +6,13 @@
 #include "micros/kernel_object_runtime.h"
 
 bool scheduler_invalid_test_before_user_timer(
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    const struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     struct scheduler_invalid_test_context *fixture =
         scheduler_invalid_test_state();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
 
     if (
@@ -37,15 +37,15 @@ bool scheduler_invalid_test_before_user_timer(
 }
 
 bool scheduler_invalid_test_after_user_timer(
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    const struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     struct scheduler_invalid_test_context *fixture =
         scheduler_invalid_test_state();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
-    struct micros_hart_handle hart_handle =
+    struct hart_handle hart_handle =
         kernel_object_runtime_boot_hart_handle();
 
     if (
@@ -79,8 +79,8 @@ bool scheduler_invalid_test_after_user_timer(
 }
 
 bool scheduler_invalid_test_handle_user_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     bool user_timer
 )
 {
@@ -113,18 +113,18 @@ bool scheduler_invalid_test_handle_user_trap(
 }
 
 bool scheduler_invalid_test_report(
-    struct micros_hart *hart,
-    const struct micros_trap_frame *frame,
+    struct hart *hart,
+    const struct trap_frame *frame,
     bool outgoing
 )
 {
     struct scheduler_invalid_test_context *fixture =
         scheduler_invalid_test_state();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
-    struct micros_hart_handle hart_handle =
+    struct hart_handle hart_handle =
         kernel_object_runtime_boot_hart_handle();
-    const struct micros_process *process;
+    const struct process *process;
     bool expected_outgoing;
 
 #ifdef MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST

@@ -27,7 +27,7 @@ struct platform_user_span {
 };
 
 static enum syscall_abi_result resolve_user_spans(
-    struct micros_process_handle caller_process,
+    struct process_handle caller_process,
     uint64_t user_address,
     size_t length,
     uint32_t required_perm,
@@ -42,7 +42,7 @@ static enum syscall_abi_result resolve_user_spans(
     if (
         length == 0U
         || length > sizeof(platform_snapshot_scratch)
-        || user_address < MICROS_USER_VIRTUAL_BASE
+        || user_address < USER_VIRTUAL_BASE
         || length > USER_VIRTUAL_END
         || user_address > USER_VIRTUAL_END - length
     ) {
@@ -91,7 +91,7 @@ static void copy_to_spans(
     size_t offset = 0U;
 
     for (size_t i = 0U; i < span_count && offset < length; ++i) {
-        uint8_t *dst = (uint8_t *)micros_phys_to_virt((uint64_t)spans[i].physical_address);
+        uint8_t *dst = (uint8_t *)phys_to_virt((uint64_t)spans[i].physical_address);
         size_t take = length - offset;
 
         if (take > spans[i].length) {
@@ -105,14 +105,14 @@ static void copy_to_spans(
 }
 
 enum syscall_return platform_control_handle_captured_user_ecall(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame,
+    struct hart *hart,
+    struct trap_frame *frame,
     const struct syscall_context *context,
     const struct syscall_arguments *arguments
 )
 {
-    const struct micros_endpoint_registry *registry = ipc_runtime_registry();
-    const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
+    const struct endpoint_registry *registry = ipc_runtime_registry();
+    const struct kernel_objects *objects = kernel_object_runtime_registry();
     enum syscall_abi_result result = SYSCALL_ABI_ARGUMENT;
 
     (void)hart;
@@ -129,7 +129,7 @@ enum syscall_return platform_control_handle_captured_user_ecall(
     if (arguments->a0 == PLATFORM_CONTROL_QUERY_INFO) {
         struct platform_user_span spans[PLATFORM_USER_MAX_SPANS];
         size_t span_count = 0U;
-        const struct micros_hart *boot_hart = kernel_object_runtime_boot_hart();
+        const struct hart *boot_hart = kernel_object_runtime_boot_hart();
         uint64_t boot_hart_id = boot_hart != NULL ? boot_hart->hardware_id : 0U;
         uint32_t online_harts = (uint32_t)smp_online_hart_count();
 
@@ -156,7 +156,7 @@ enum syscall_return platform_control_handle_captured_user_ecall(
             );
             if (result == SYSCALL_ABI_OK) {
                 result = platform_control_fill_snapshot(
-                    micros_platform_info(),
+                    platform_info(),
                     boot_hart_id,
                     online_harts,
                     &platform_snapshot_scratch

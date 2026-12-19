@@ -48,7 +48,7 @@ _start_entry:
     j 1b
 2:
     /* Record runtime physical base P and image size. */
-    la t0, micros_kernel_phys_base
+    la t0, kernel_phys_base
     sd s2, 0(t0)
 
     la t0, __kernel_start
@@ -62,7 +62,7 @@ _start_entry:
      *   - VPN2 [slot_start..slot_end]: temporary 1 GiB RWX identity trampoline for P
      */
     la t4, early_boot_l2         /* t4 = physical PA of early L2 root */
-    la t0, micros_early_boot_root_pa
+    la t0, early_boot_root_pa
     sd t4, 0(t0)
     la t5, early_boot_l1         /* t5 = physical PA of early L1 kernel table */
 
@@ -164,11 +164,11 @@ _start_high:
 .size _start, . - _start
 
 .balign 4
-.globl micros_early_boot_identity_enable
-.type micros_early_boot_identity_enable, @function
-micros_early_boot_identity_enable:
+.globl early_boot_identity_enable
+.type early_boot_identity_enable, @function
+early_boot_identity_enable:
     la t4, early_boot_l2
-    la t0, micros_kernel_phys_base
+    la t0, kernel_phys_base
     ld t1, 0(t0)                        /* P */
     la t2, __kernel_start
     la t3, __kernel_end
@@ -189,14 +189,14 @@ micros_early_boot_identity_enable:
 2:
     fence rw, rw
     ret
-.size micros_early_boot_identity_enable, . - micros_early_boot_identity_enable
+.size early_boot_identity_enable, . - early_boot_identity_enable
 
 .balign 4
-.globl micros_early_boot_identity_disable
-.type micros_early_boot_identity_disable, @function
-micros_early_boot_identity_disable:
+.globl early_boot_identity_disable
+.type early_boot_identity_disable, @function
+early_boot_identity_disable:
     la t4, early_boot_l2
-    la t0, micros_kernel_phys_base
+    la t0, kernel_phys_base
     ld t1, 0(t0)
     la t2, __kernel_start
     la t3, __kernel_end
@@ -216,7 +216,7 @@ micros_early_boot_identity_disable:
     fence rw, rw
     sfence.vma x0, x0
     ret
-.size micros_early_boot_identity_disable, . - micros_early_boot_identity_disable
+.size early_boot_identity_disable, . - early_boot_identity_disable
 
 .balign 4
 .globl secondary_hart_entry
@@ -224,8 +224,8 @@ micros_early_boot_identity_disable:
 secondary_hart_entry:
     /*
      * OpenSBI HSM entry (satp = Bare, PC = physical P + offset):
-     *   a0 = hart_id, a1 = higher-half struct micros_hart *.
-     * Pivot through micros_early_boot_root_pa to higher half without using a stack,
+     *   a0 = hart_id, a1 = higher-half struct hart *.
+     * Pivot through early_boot_root_pa to higher half without using a stack,
      * then switch immediately to the final W^X smp_kernel_root_pa.
      */
     csrci sstatus, 2
@@ -233,7 +233,7 @@ secondary_hart_entry:
     mv s1, a1
     la s2, _start
 
-    la t0, micros_early_boot_root_pa
+    la t0, early_boot_root_pa
     ld t0, 0(t0)
     sfence.vma x0, x0
     srli t0, t0, 12

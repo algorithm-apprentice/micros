@@ -12,7 +12,7 @@
 #define SCAUSE_CODE_MASK (SCAUSE_INTERRUPT - 1)
 
 static bool frame_has_user_origin(
-    const struct micros_trap_frame *frame,
+    const struct trap_frame *frame,
     uint64_t cause,
     uint64_t sepc
 )
@@ -30,7 +30,7 @@ static bool frame_has_user_origin(
 
 static bool inspect_matches_frame(
     const struct user_execution_test_context *context,
-    const struct micros_trap_frame *frame
+    const struct trap_frame *frame
 )
 {
     struct micros_user_context observed;
@@ -50,7 +50,7 @@ static bool inspect_matches_frame(
 
 static bool frame_matches_expected_context(
     const struct user_execution_test_context *context,
-    const struct micros_trap_frame *frame,
+    const struct trap_frame *frame,
     uint64_t expected_sepc,
     uint64_t expected_a0,
     uint64_t expected_a7
@@ -116,12 +116,12 @@ static bool frame_matches_expected_context(
 
 static bool current_thread_and_hart_are_valid(
     const struct user_execution_test_context *context,
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart_handle,
-    struct micros_hart *hart
+    struct kernel_objects *objects,
+    struct hart_handle hart_handle,
+    struct hart *hart
 )
 {
-    struct micros_thread_handle current;
+    struct thread_handle current;
 
     return (
         hart_current_thread(
@@ -137,8 +137,8 @@ static bool current_thread_and_hart_are_valid(
 
 static bool trap_stack_is_valid(
     const struct user_execution_test_context *context,
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    const struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     uintptr_t frame_address = (uintptr_t)frame;
@@ -156,10 +156,10 @@ static bool trap_stack_is_valid(
 
 static bool active_root_is_valid(
     const struct user_execution_test_context *context,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 )
 {
-    const struct micros_process *process;
+    const struct process *process;
 
     return (
         process_resolve(
@@ -218,15 +218,15 @@ static void report_pre_capture_failure(const char *reason)
 }
 
 bool user_execution_test_pre_capture(
-    struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     struct user_execution_test_context *context =
         user_execution_test_context();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
-    struct micros_hart_handle hart_handle =
+    struct hart_handle hart_handle =
         kernel_object_runtime_boot_hart_handle();
     uint64_t expected_sepc;
     uint64_t expected_a0;
@@ -281,11 +281,11 @@ bool user_execution_test_pre_capture(
 }
 
 static bool invalid_entry_returns_are_rejected(
-    struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    struct hart *hart,
+    const struct trap_frame *frame
 )
 {
-    struct micros_trap_frame invalid_return;
+    struct trap_frame invalid_return;
 
     user_execution_test_copy_bytes(
         &invalid_return,
@@ -320,11 +320,11 @@ static bool invalid_entry_returns_are_rejected(
 }
 
 static bool invalid_stack_returns_are_rejected(
-    struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    struct hart *hart,
+    const struct trap_frame *frame
 )
 {
-    struct micros_trap_frame invalid_return;
+    struct trap_frame invalid_return;
 
     user_execution_test_copy_bytes(
         &invalid_return,
@@ -348,7 +348,7 @@ static bool invalid_stack_returns_are_rejected(
         sizeof(invalid_return)
     );
     invalid_return.sp =
-        MICROS_USER_VIRTUAL_BASE + UINT64_C(0x00009000);
+        USER_VIRTUAL_BASE + UINT64_C(0x00009000);
     if (
         user_execution_validate_return(
             hart,
@@ -372,8 +372,8 @@ static bool invalid_stack_returns_are_rejected(
 }
 
 static bool invalid_status_returns_are_rejected(
-    struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     static const struct {
@@ -395,7 +395,7 @@ static bool invalid_status_returns_are_rejected(
         },
         {0, USER_EXECUTION_TEST_SSTATUS_SD},
     };
-    struct micros_trap_frame invalid_return;
+    struct trap_frame invalid_return;
     size_t index;
 
     for (
@@ -438,7 +438,7 @@ static bool invalid_status_returns_are_rejected(
 static enum user_execution_test_trap_result
 handle_kernel_fault(
     struct user_execution_test_context *context,
-    struct micros_trap_frame *frame
+    struct trap_frame *frame
 )
 {
     if (
@@ -462,8 +462,8 @@ handle_kernel_fault(
 
 static enum user_execution_test_trap_result handle_first_ecall(
     struct user_execution_test_context *context,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     if (
@@ -491,11 +491,11 @@ static enum user_execution_test_trap_result handle_first_ecall(
 
 static enum user_execution_test_trap_result handle_second_ecall(
     struct user_execution_test_context *context,
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
     uint64_t control_mask =
         RISCV_SSTATUS_SIE
@@ -538,8 +538,8 @@ static enum user_execution_test_trap_result handle_second_ecall(
 
 enum user_execution_test_trap_result
 user_execution_handle_test_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 )
 {
     struct user_execution_test_context *context =

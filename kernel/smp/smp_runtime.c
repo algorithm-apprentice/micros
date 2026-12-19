@@ -18,23 +18,23 @@
 #include "micros/sv39.h"
 
 extern void secondary_hart_entry(void);
-extern void riscv_trap_install(struct micros_hart *hart);
+extern void riscv_trap_install(struct hart *hart);
 extern _Noreturn void riscv_exit_user_trap(
-    struct micros_hart *hart,
+    struct hart *hart,
     const struct micros_user_context *context,
     uint32_t *old_stack_busy,
     uint32_t *new_stack_busy
 );
-extern void scheduler_secondary_hart_prepare(struct micros_hart *hart);
+extern void scheduler_secondary_hart_prepare(struct hart *hart);
 
 uint64_t smp_kernel_root_pa;
 
 static _Alignas(4096) unsigned char
     smp_secondary_primary_stacks[HART_CAPACITY - 1]
-                                [MICROS_PRIMARY_TRAP_STACK_MIN_SIZE];
+                                [PRIMARY_TRAP_STACK_MIN_SIZE];
 static _Alignas(4096) unsigned char
     smp_secondary_emergency_stacks[HART_CAPACITY - 1]
-                                  [MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE];
+                                  [EMERGENCY_TRAP_STACK_MIN_SIZE];
 static struct micros_user_context smp_return_contexts[HART_CAPACITY];
 
 static volatile uint64_t g_smp_online_hart_id_mask;
@@ -67,7 +67,7 @@ static inline uint32_t smp_quiesce_refs(uint64_t packed)
 
 static size_t current_hart_slot(void)
 {
-    struct micros_hart_handle handle =
+    struct hart_handle handle =
         kernel_object_runtime_current_hart_handle();
 
     return handle.generation != 0U && handle.slot < HART_CAPACITY
@@ -75,9 +75,9 @@ static size_t current_hart_slot(void)
         : 0U;
 }
 
-static size_t slot_for_hart(const struct micros_hart *hart)
+static size_t slot_for_hart(const struct hart *hart)
 {
-    struct micros_hart_handle handle =
+    struct hart_handle handle =
         kernel_object_runtime_hart_handle(hart);
 
     return handle.generation != 0U && handle.slot < HART_CAPACITY
@@ -94,7 +94,7 @@ void smp_initialize(
     uintptr_t secondary_ids[HART_CAPACITY];
     size_t secondary_count = 0U;
     uint64_t expected_slot_mask;
-    struct micros_hart_handle boot_handle =
+    struct hart_handle boot_handle =
         kernel_object_runtime_boot_hart_handle();
 
     smp_kernel_root_pa = kernel_root_pa;
@@ -121,7 +121,7 @@ void smp_initialize(
             : UINT64_C(1);
 
     {
-        const struct micros_platform_info *platform = micros_platform_info();
+        const struct platform_info *platform = platform_info();
         size_t cpu_count = platform->from_fdt
             ? platform->sv39_cpu_count
             : (memory_map != NULL ? memory_map->cpu_count : 0U);
@@ -150,18 +150,18 @@ void smp_initialize(
         kernel_object_runtime_expand_max_harts(1U + secondary_count)
             != KERNEL_OBJECT_OK
     ) {
-        MICROS_PANIC(boot_hart_id, "smp-expand-harts");
+        KERNEL_PANIC(boot_hart_id, "smp-expand-harts");
     }
 
     expected_slot_mask = g_smp_online_slot_mask;
-    micros_early_boot_identity_enable();
+    early_boot_identity_enable();
     for (size_t i = 0; i < secondary_count; ++i) {
-        struct micros_hart_handle sec_handle = {0, 0};
-        struct micros_hart *sec_hart = NULL;
+        struct hart_handle sec_handle = {0, 0};
+        struct hart *sec_hart = NULL;
         uintptr_t pbot = (uintptr_t)&smp_secondary_primary_stacks[i][0];
-        uintptr_t ptop = pbot + MICROS_PRIMARY_TRAP_STACK_MIN_SIZE;
+        uintptr_t ptop = pbot + PRIMARY_TRAP_STACK_MIN_SIZE;
         uintptr_t ebot = (uintptr_t)&smp_secondary_emergency_stacks[i][0];
-        uintptr_t etop = ebot + MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE;
+        uintptr_t etop = ebot + EMERGENCY_TRAP_STACK_MIN_SIZE;
 
         if (
             kernel_object_runtime_register_secondary_hart(
@@ -175,8 +175,8 @@ void smp_initialize(
             ) != KERNEL_OBJECT_OK
             || sec_hart == NULL
         ) {
-            micros_early_boot_identity_disable();
-            MICROS_PANIC(boot_hart_id, "smp-register-hart");
+            early_boot_identity_disable();
+            KERNEL_PANIC(boot_hart_id, "smp-register-hart");
         }
         expected_slot_mask |= UINT64_C(1) << sec_handle.slot;
         __asm__ volatile("fence rw, rw" : : : "memory");
@@ -187,8 +187,8 @@ void smp_initialize(
                 (uintptr_t)sec_hart
             ) != 0
         ) {
-            micros_early_boot_identity_disable();
-            MICROS_PANIC(boot_hart_id, "smp-hart-start");
+            early_boot_identity_disable();
+            KERNEL_PANIC(boot_hart_id, "smp-hart-start");
         }
     }
 
@@ -202,12 +202,12 @@ void smp_initialize(
                 != expected_slot_mask
         ) {
             if (riscv_read_time() >= deadline) {
-                micros_early_boot_identity_disable();
-                MICROS_PANIC(boot_hart_id, "smp-hart-timeout");
+                early_boot_identity_disable();
+                KERNEL_PANIC(boot_hart_id, "smp-hart-timeout");
             }
         }
     }
-    micros_early_boot_identity_disable();
+    early_boot_identity_disable();
 
     /*
      * PLIC S-mode context routes external interrupts to the discovered target
@@ -221,7 +221,7 @@ void smp_initialize(
             || (__atomic_load_n(&g_smp_online_hart_id_mask, __ATOMIC_ACQUIRE)
                 & (UINT64_C(1) << (unsigned int)plic_hart)) == 0U
         ) {
-            MICROS_PANIC(boot_hart_id, "smp-plic-hart-missing");
+            KERNEL_PANIC(boot_hart_id, "smp-plic-hart-missing");
         }
     }
 
@@ -230,7 +230,7 @@ void smp_initialize(
      * after OpenSBI HSM starts secondary harts.
      */
     if (!plic_initialize()) {
-        MICROS_PANIC(boot_hart_id, "smp-plic-reinit");
+        KERNEL_PANIC(boot_hart_id, "smp-plic-reinit");
     }
 
     riscv_software_interrupt_enable();
@@ -282,7 +282,7 @@ void smp_kernel_lock_acquire(void)
     (void)riscv_irq_save();
     slot = current_hart_slot();
     if (!smp_lock_acquire(smp_lock_table_global(), slot, LOCK_DOMAIN_KERNEL)) {
-        MICROS_PANIC(slot, "smp-lock-order");
+        KERNEL_PANIC(slot, "smp-lock-order");
     }
 }
 
@@ -296,7 +296,7 @@ void smp_kernel_lock_release(void)
     slot = current_hart_slot();
     if (smp_lock_is_held(smp_lock_table_global(), slot, LOCK_DOMAIN_KERNEL)) {
         if (!smp_lock_release(smp_lock_table_global(), slot, LOCK_DOMAIN_KERNEL)) {
-            MICROS_PANIC(slot, "smp-unlock-mismatch");
+            KERNEL_PANIC(slot, "smp-unlock-mismatch");
         }
     }
 }
@@ -308,7 +308,7 @@ void smp_kernel_lock_release_if_held(void)
         uint16_t old_slot = smp_hart_stack_slot[slot];
 
         if (smp_lock_table_global()->harts[slot].held_mask != 0U) {
-            MICROS_PANIC(slot, "smp-idle-lock-leak");
+            KERNEL_PANIC(slot, "smp-idle-lock-leak");
         }
         if (old_slot < THREAD_CAPACITY) {
             smp_hart_stack_slot[slot] = SMP_NO_STACK_SLOT;
@@ -333,7 +333,7 @@ struct ticket_lock *smp_kernel_lock_prepare_exit(void)
         smp_lock_table_global(), slot, LOCK_DOMAIN_KERNEL
     );
     if (lock == NULL) {
-        MICROS_PANIC(slot, "smp-exit-unlock-mismatch");
+        KERNEL_PANIC(slot, "smp-exit-unlock-mismatch");
     }
     return lock;
 }
@@ -357,7 +357,7 @@ void smp_domain_lock_acquire(uint32_t domain)
     }
     slot = current_hart_slot();
     if (!smp_lock_acquire(smp_lock_table_global(), slot, domain)) {
-        MICROS_PANIC(slot, "smp-domain-lock-order");
+        KERNEL_PANIC(slot, "smp-domain-lock-order");
     }
 }
 
@@ -370,7 +370,7 @@ void smp_domain_lock_release(uint32_t domain)
     }
     slot = current_hart_slot();
     if (!smp_lock_release(smp_lock_table_global(), slot, domain)) {
-        MICROS_PANIC(slot, "smp-domain-unlock-mismatch");
+        KERNEL_PANIC(slot, "smp-domain-unlock-mismatch");
     }
 }
 
@@ -399,7 +399,7 @@ void smp_rq_lock_two(size_t rq_a, size_t rq_b)
     }
     slot = current_hart_slot();
     if (!smp_rq_lock_pair(smp_lock_table_global(), slot, rq_a, rq_b)) {
-        MICROS_PANIC(slot, "smp-rq-pair-lock-order");
+        KERNEL_PANIC(slot, "smp-rq-pair-lock-order");
     }
 }
 
@@ -412,7 +412,7 @@ void smp_rq_unlock_two(size_t rq_a, size_t rq_b)
     }
     slot = current_hart_slot();
     if (!smp_rq_unlock_pair(smp_lock_table_global(), slot, rq_a, rq_b)) {
-        MICROS_PANIC(slot, "smp-rq-pair-unlock-mismatch");
+        KERNEL_PANIC(slot, "smp-rq-pair-unlock-mismatch");
     }
 }
 
@@ -429,7 +429,7 @@ void smp_rq_lock_mask(uint64_t slot_mask)
     for (size_t s = 0U; s < LOCK_DOMAIN_RQ_COUNT; ++s) {
         if ((slot_mask & (UINT64_C(1) << s)) != 0U) {
             if (!smp_lock_acquire(table, self, LOCK_DOMAIN_RQ_BASE + (uint32_t)s)) {
-                MICROS_PANIC(self, "smp-rq-mask-lock-order");
+                KERNEL_PANIC(self, "smp-rq-mask-lock-order");
             }
         }
     }
@@ -450,21 +450,21 @@ void smp_rq_unlock_mask(uint64_t slot_mask)
 
         if ((slot_mask & (UINT64_C(1) << s)) != 0U) {
             if (!smp_lock_release(table, self, LOCK_DOMAIN_RQ_BASE + (uint32_t)s)) {
-                MICROS_PANIC(self, "smp-rq-mask-unlock-mismatch");
+                KERNEL_PANIC(self, "smp-rq-mask-unlock-mismatch");
             }
         }
     }
 }
 
 struct micros_user_context *smp_return_context_for_hart(
-    const struct micros_hart *hart
+    const struct hart *hart
 )
 {
     return &smp_return_contexts[slot_for_hart(hart)];
 }
 
 _Noreturn void smp_exit_to_user(
-    struct micros_hart *hart,
+    struct hart *hart,
     const struct micros_user_context *context
 )
 {
@@ -472,7 +472,7 @@ _Noreturn void smp_exit_to_user(
 }
 
 _Noreturn void smp_exit_to_user_unlocked(
-    struct micros_hart *hart,
+    struct hart *hart,
     const struct micros_user_context *context
 )
 {
@@ -493,7 +493,7 @@ _Noreturn void smp_exit_to_user_unlocked(
             : SMP_NO_STACK_SLOT;
 
         if (smp_lock_table_global()->harts[slot].held_mask != 0U) {
-            MICROS_PANIC(slot, "smp-exit-lock-leak");
+            KERNEL_PANIC(slot, "smp-exit-lock-leak");
         }
         if (old_slot != new_slot) {
             if (old_slot < THREAD_CAPACITY) {
@@ -513,8 +513,8 @@ _Noreturn void smp_exit_to_user_unlocked(
 
 void smp_send_reschedule_ipi_to_slot(size_t target_slot)
 {
-    const struct micros_kernel_objects *objects;
-    const struct micros_hart *target;
+    const struct kernel_objects *objects;
+    const struct hart *target;
 
     if (!smp_is_active() || target_slot >= HART_CAPACITY) {
         return;
@@ -533,9 +533,9 @@ void smp_send_reschedule_ipi_to_slot(size_t target_slot)
     (void)sbi_send_ipi(UINT64_C(1) << (unsigned int)target->hardware_id, 0U);
 }
 
-void smp_kick_idle_hart(const struct micros_hart *exclude_hart)
+void smp_kick_idle_hart(const struct hart *exclude_hart)
 {
-    const struct micros_kernel_objects *objects;
+    const struct kernel_objects *objects;
     size_t exclude_slot;
     size_t target_slot = 0U;
 
@@ -559,7 +559,7 @@ void smp_kick_idle_hart(const struct micros_hart *exclude_hart)
     }
 }
 
-void smp_kick_all_other_harts(const struct micros_hart *exclude_hart)
+void smp_kick_all_other_harts(const struct hart *exclude_hart)
 {
     uintptr_t self_id;
     uint64_t mask;
@@ -578,12 +578,12 @@ void smp_kick_all_other_harts(const struct micros_hart *exclude_hart)
 }
 
 void smp_notify_runnable_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
-    const struct micros_hart *current_hart
+    const struct kernel_objects *objects,
+    struct thread_handle thread_handle,
+    const struct hart *current_hart
 )
 {
-    const struct micros_thread *thread;
+    const struct thread *thread;
     size_t self_slot;
     size_t owner_slot;
 
@@ -608,7 +608,7 @@ void smp_notify_runnable_thread(
     owner_slot = thread->scheduler_hart.slot;
     self_slot = current_hart != NULL ? slot_for_hart(current_hart) : current_hart_slot();
     if (owner_slot < HART_CAPACITY && owner_slot != self_slot) {
-        const struct micros_hart *owner_hart = &objects->harts[owner_slot];
+        const struct hart *owner_hart = &objects->harts[owner_slot];
 
         if (
             owner_hart->current_thread.generation == 0U
@@ -642,8 +642,8 @@ void smp_notify_runnable_thread(
 }
 
 void smp_dispatch_pending_work(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *current_hart
+    const struct kernel_objects *objects,
+    const struct hart *current_hart
 )
 {
     uint64_t online_slots;
@@ -659,7 +659,7 @@ void smp_dispatch_pending_work(
     self_slot = current_hart != NULL ? slot_for_hart(current_hart) : current_hart_slot();
 
     for (size_t slot = 0; slot < HART_CAPACITY; ++slot) {
-        const struct micros_hart *h = &objects->harts[slot];
+        const struct hart *h = &objects->harts[slot];
 
         if ((online_slots & (UINT64_C(1) << slot)) == 0U) {
             continue;
@@ -696,7 +696,7 @@ void smp_dispatch_pending_work(
 
     if (excess_work > 0U) {
         for (size_t slot = 0; slot < HART_CAPACITY && excess_work > 0U; ++slot) {
-            const struct micros_hart *h = &objects->harts[slot];
+            const struct hart *h = &objects->harts[slot];
 
             if (slot == self_slot || (online_slots & (UINT64_C(1) << slot)) == 0U) {
                 continue;
@@ -727,7 +727,7 @@ void smp_dispatch_pending_work(
 
 static void smp_tlb_shootdown_all_inner(void)
 {
-    const struct micros_hart *self;
+    const struct hart *self;
     uint64_t other_mask;
 
     if (!smp_is_active()) {
@@ -746,7 +746,7 @@ static void smp_tlb_shootdown_all_inner(void)
 
 static void smp_tlb_shootdown_page_inner(uint64_t virtual_address)
 {
-    const struct micros_hart *self;
+    const struct hart *self;
     uint64_t other_mask;
 
     if (!smp_is_active()) {
@@ -770,7 +770,7 @@ static void smp_tlb_shootdown_page_inner(uint64_t virtual_address)
 
 static void smp_icache_shootdown_all_inner(void)
 {
-    const struct micros_hart *self;
+    const struct hart *self;
     uint64_t other_mask;
 
     if (!smp_is_active()) {
@@ -852,9 +852,9 @@ void riscv_publish_instructions(void)
     smp_icache_shootdown_all();
 }
 
-static bool thread_is_pending_vm_commit(struct micros_thread_handle thread)
+static bool thread_is_pending_vm_commit(struct thread_handle thread)
 {
-    const struct micros_kernel_objects *objects;
+    const struct kernel_objects *objects;
     const struct vm_handoff_state *vm;
     uint16_t proc_slot;
 
@@ -880,7 +880,7 @@ static bool thread_is_pending_vm_commit(struct micros_thread_handle thread)
     );
 }
 
-bool smp_process_is_quiesced(struct micros_process_handle process)
+bool smp_process_is_quiesced(struct process_handle process)
 {
     uint64_t packed;
 
@@ -900,7 +900,7 @@ bool smp_thread_stack_is_busy(uint16_t slot)
     return __atomic_load_n(&smp_thread_stack_busy[slot], __ATOMIC_ACQUIRE) != 0U;
 }
 
-bool smp_thread_is_quiesced(struct micros_thread_handle thread)
+bool smp_thread_is_quiesced(struct thread_handle thread)
 {
     uint64_t packed;
 
@@ -918,7 +918,7 @@ bool smp_thread_is_quiesced(struct micros_thread_handle thread)
 }
 
 static enum smp_quiesce_result smp_thread_quiesce_acquire_ref(
-    struct micros_thread_handle thread
+    struct thread_handle thread
 )
 {
     uint64_t expected = __atomic_load_n(&smp_thread_quiesce_state[thread.slot], __ATOMIC_ACQUIRE);
@@ -950,7 +950,7 @@ static enum smp_quiesce_result smp_thread_quiesce_acquire_ref(
     }
 }
 
-static bool smp_thread_quiesce_release_one(struct micros_thread_handle thread)
+static bool smp_thread_quiesce_release_one(struct thread_handle thread)
 {
     uint64_t expected = __atomic_load_n(&smp_thread_quiesce_state[thread.slot], __ATOMIC_ACQUIRE);
 
@@ -980,12 +980,12 @@ static bool smp_thread_quiesce_release_one(struct micros_thread_handle thread)
 }
 
 enum smp_quiesce_result smp_quiesce_thread(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
-    const struct micros_hart *current_hart
+    struct kernel_objects *objects,
+    struct thread_handle thread,
+    const struct hart *current_hart
 )
 {
-    const struct micros_thread *resolved;
+    const struct thread *resolved;
     uint64_t deadline;
 
     if (
@@ -1008,7 +1008,7 @@ enum smp_quiesce_result smp_quiesce_thread(
     deadline =
         riscv_read_time() + platform_ns_to_ticks_ceil(UINT64_C(5000000000));
     for (;;) {
-        struct micros_hart *running_hart = NULL;
+        struct hart *running_hart = NULL;
         size_t running_slot = HART_CAPACITY;
         bool relock_objects;
 
@@ -1017,7 +1017,7 @@ enum smp_quiesce_result smp_quiesce_thread(
             return SMP_QUIESCE_NOT_NEEDED;
         }
         for (size_t i = 0; i < HART_CAPACITY; ++i) {
-            struct micros_hart *h = &objects->harts[i];
+            struct hart *h = &objects->harts[i];
             bool match = false;
 
             if (h == current_hart || h->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
@@ -1076,19 +1076,19 @@ enum smp_quiesce_result smp_quiesce_thread(
 }
 
 enum smp_quiesce_result smp_quiesce_endpoint(
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     uint32_t endpoint,
-    const struct micros_hart *current_hart,
-    struct micros_thread_handle *quiesced_out
+    const struct hart *current_hart,
+    struct thread_handle *quiesced_out
 )
 {
     const struct endpoint_record *record;
-    const struct micros_process *process;
+    const struct process *process;
     enum smp_quiesce_result result;
 
     if (quiesced_out != NULL) {
-        *quiesced_out = (struct micros_thread_handle){0, 0};
+        *quiesced_out = (struct thread_handle){0, 0};
     }
     if (!smp_is_active() || objects == NULL || registry == NULL) {
         return SMP_QUIESCE_NOT_NEEDED;
@@ -1109,7 +1109,7 @@ enum smp_quiesce_result smp_quiesce_endpoint(
     return result;
 }
 
-void smp_clear_quiesced_thread(struct micros_thread_handle thread)
+void smp_clear_quiesced_thread(struct thread_handle thread)
 {
     uint64_t expected;
 
@@ -1141,9 +1141,9 @@ void smp_clear_quiesced_thread(struct micros_thread_handle thread)
 }
 
 void smp_unquiesce_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
-    const struct micros_hart *current_hart
+    const struct kernel_objects *objects,
+    struct thread_handle thread,
+    const struct hart *current_hart
 )
 {
     if (thread.generation == 0U || thread.slot >= THREAD_CAPACITY) {
@@ -1155,9 +1155,9 @@ void smp_unquiesce_thread(
 }
 
 void smp_unquiesce_set(
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     struct smp_quiesce_set *set,
-    const struct micros_hart *current_hart
+    const struct hart *current_hart
 )
 {
     if (set == NULL) {
@@ -1194,13 +1194,13 @@ void smp_unquiesce_set(
         }
     }
     set->process_locked = false;
-    set->process = (struct micros_process_handle){0, 0};
+    set->process = (struct process_handle){0, 0};
     set->count = 0U;
 }
 
 static bool qset_contains(
     const struct smp_quiesce_set *set,
-    struct micros_thread_handle thread
+    struct thread_handle thread
 )
 {
     for (size_t i = 0; i < set->count; ++i) {
@@ -1215,20 +1215,20 @@ static bool qset_contains(
 }
 
 enum smp_quiesce_result smp_quiesce_process(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
-    const struct micros_hart *current_hart,
-    struct micros_thread_handle skip_thread,
+    struct kernel_objects *objects,
+    struct process_handle process,
+    const struct hart *current_hart,
+    struct thread_handle skip_thread,
     struct smp_quiesce_set *set_out
 )
 {
-    struct micros_thread_handle collected[PROCESS_MAX_THREADS];
+    struct thread_handle collected[PROCESS_MAX_THREADS];
     size_t count = 0U;
 
     if (set_out != NULL) {
         set_out->count = 0U;
         set_out->process_locked = false;
-        set_out->process = (struct micros_process_handle){0, 0};
+        set_out->process = (struct process_handle){0, 0};
     }
     if (
         !smp_is_active()
@@ -1312,10 +1312,10 @@ enum smp_quiesce_result smp_quiesce_process(
 }
 
 enum smp_quiesce_result smp_quiesce_endpoint_all(
-    struct micros_kernel_objects *objects,
-    const struct micros_endpoint_registry *registry,
+    struct kernel_objects *objects,
+    const struct endpoint_registry *registry,
     uint32_t endpoint,
-    const struct micros_hart *current_hart,
+    const struct hart *current_hart,
     struct smp_quiesce_set *set_out
 )
 {
@@ -1337,26 +1337,26 @@ enum smp_quiesce_result smp_quiesce_endpoint_all(
         objects,
         record->owner,
         current_hart,
-        (struct micros_thread_handle){0, 0},
+        (struct thread_handle){0, 0},
         set_out
     );
 }
 
-struct micros_hart_handle smp_select_target_hart_for_mask(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *current_hart,
+struct hart_handle smp_select_target_hart_for_mask(
+    const struct kernel_objects *objects,
+    const struct hart *current_hart,
     uint64_t affinity_mask
 )
 {
     static size_t rr_cursor;
-    struct micros_hart_handle fallback = kernel_object_runtime_boot_hart_handle();
+    struct hart_handle fallback = kernel_object_runtime_boot_hart_handle();
     size_t current_slot = HART_CAPACITY;
     size_t idle_slot = HART_CAPACITY;
     uint64_t online_slots;
     uint64_t eff_mask;
 
     if (current_hart != NULL) {
-        struct micros_hart_handle cur = kernel_object_runtime_hart_handle(current_hart);
+        struct hart_handle cur = kernel_object_runtime_hart_handle(current_hart);
 
         if (cur.generation != 0U && cur.slot < HART_CAPACITY) {
             fallback = cur;
@@ -1371,7 +1371,7 @@ struct micros_hart_handle smp_select_target_hart_for_mask(
     if (smp_select_idle_hart_for_mask(objects, online_slots, eff_mask, current_slot, &idle_slot)
         && idle_slot < HART_CAPACITY
         && objects->harts[idle_slot].slot_state == KERNEL_OBJECT_SLOT_LIVE) {
-        return (struct micros_hart_handle){
+        return (struct hart_handle){
             .slot = (uint16_t)idle_slot,
             .generation = objects->harts[idle_slot].generation,
         };
@@ -1385,7 +1385,7 @@ struct micros_hart_handle smp_select_target_hart_for_mask(
             && slot != current_slot
         ) {
             rr_cursor = slot;
-            return (struct micros_hart_handle){
+            return (struct hart_handle){
                 .slot = (uint16_t)slot,
                 .generation = objects->harts[slot].generation,
             };
@@ -1396,7 +1396,7 @@ struct micros_hart_handle smp_select_target_hart_for_mask(
             (eff_mask & (UINT64_C(1) << slot)) != 0U
             && objects->harts[slot].slot_state == KERNEL_OBJECT_SLOT_LIVE
         ) {
-            return (struct micros_hart_handle){
+            return (struct hart_handle){
                 .slot = (uint16_t)slot,
                 .generation = objects->harts[slot].generation,
             };
@@ -1405,22 +1405,22 @@ struct micros_hart_handle smp_select_target_hart_for_mask(
     return fallback;
 }
 
-struct micros_hart_handle smp_select_target_hart(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *current_hart
+struct hart_handle smp_select_target_hart(
+    const struct kernel_objects *objects,
+    const struct hart *current_hart
 )
 {
     return smp_select_target_hart_for_mask(objects, current_hart, 0U);
 }
 
 bool smp_migrate_thread_runtime(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
-    struct micros_hart_handle target_hart_handle,
-    const struct micros_hart *current_hart
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle,
+    struct hart_handle target_hart_handle,
+    const struct hart *current_hart
 )
 {
-    struct micros_thread *thread;
+    struct thread *thread;
     size_t old_slot;
     size_t new_slot;
     size_t self_slot;
@@ -1490,17 +1490,17 @@ bool smp_migrate_thread_runtime(
 }
 
 bool smp_set_thread_affinity(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread_handle,
+    struct kernel_objects *objects,
+    struct thread_handle thread_handle,
     uint64_t requested_mask,
-    const struct micros_hart *current_hart,
+    const struct hart *current_hart,
     uint64_t *effective_mask_out
 )
 {
     uint64_t online_slots = smp_online_slot_mask();
     uint64_t stored_mask = 0U;
     uint64_t eff_mask = 0U;
-    struct micros_thread *thread;
+    struct thread *thread;
 
     if (
         objects == NULL
@@ -1530,7 +1530,7 @@ bool smp_set_thread_affinity(
         && !smp_affinity_allows_slot(stored_mask, online_slots, thread->scheduler_hart.slot)
     ) {
         size_t old_slot = thread->scheduler_hart.slot;
-        struct micros_hart *old_hart = &objects->harts[old_slot];
+        struct hart *old_hart = &objects->harts[old_slot];
         bool is_current;
 
         smp_rq_lock(old_slot);
@@ -1547,7 +1547,7 @@ bool smp_set_thread_affinity(
                 smp_send_reschedule_ipi_to_slot(old_slot);
             }
         } else {
-            struct micros_hart_handle target = smp_select_target_hart_for_mask(
+            struct hart_handle target = smp_select_target_hart_for_mask(
                 objects, current_hart, stored_mask
             );
             if (!smp_migrate_thread_runtime(objects, thread_handle, target, current_hart)) {
@@ -1568,18 +1568,18 @@ bool smp_set_thread_affinity(
 }
 
 bool smp_set_process_affinity(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process_handle,
+    struct kernel_objects *objects,
+    struct process_handle process_handle,
     uint64_t requested_mask,
-    const struct micros_hart *current_hart,
+    const struct hart *current_hart,
     uint64_t *effective_mask_out
 )
 {
     uint64_t online_slots = smp_online_slot_mask();
     uint64_t stored_mask = 0U;
     uint64_t eff_mask = 0U;
-    struct micros_process *process;
-    struct micros_thread_handle threads[PROCESS_MAX_THREADS];
+    struct process *process;
+    struct thread_handle threads[PROCESS_MAX_THREADS];
     size_t count = 0U;
 
     if (
@@ -1616,8 +1616,8 @@ bool smp_set_process_affinity(
 }
 
 bool smp_try_steal_for_hart(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle thief_handle
+    struct kernel_objects *objects,
+    struct hart_handle thief_handle
 )
 {
     uint64_t combined_mask[(THREAD_CAPACITY + 63U) / 64U];
@@ -1648,7 +1648,7 @@ bool smp_try_steal_for_hart(
                 == VM_KERNEL_MAPPING_ACTIVATED_PENDING_COMMIT
             && objects->processes[pslot].slot_state == KERNEL_OBJECT_SLOT_LIVE
         ) {
-            struct micros_thread_handle sole = objects->processes[pslot].sole_thread;
+            struct thread_handle sole = objects->processes[pslot].sole_thread;
 
             if (sole.generation != 0U && sole.slot < THREAD_CAPACITY) {
                 combined_mask[sole.slot / 64U] |=
@@ -1659,7 +1659,7 @@ bool smp_try_steal_for_hart(
     uint64_t online_mask = smp_online_slot_mask();
 
     for (size_t slot = 0U; slot < HART_CAPACITY; ++slot) {
-        const struct micros_hart *victim;
+        const struct hart *victim;
 
         if (slot == thief_handle.slot || (online_mask & (UINT64_C(1) << slot)) == 0U) {
             continue;
@@ -1703,10 +1703,10 @@ void smp_sync_local_external_interrupt_enable(void)
 
 _Noreturn void smp_secondary_main(
     uintptr_t hart_id,
-    struct micros_hart *hart
+    struct hart *hart
 )
 {
-    struct micros_hart_handle handle;
+    struct hart_handle handle;
 
     riscv_trap_install(hart);
     riscv_software_interrupt_enable();

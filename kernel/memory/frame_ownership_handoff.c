@@ -26,7 +26,7 @@ static struct frame_owner resulting_owner(
 
 enum frame_ownership_error
 frame_ownership_prepare_handoff(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     uint64_t physical_address,
     struct frame_owner expected_owner,
     enum frame_handoff_target target
@@ -85,7 +85,7 @@ frame_ownership_prepare_handoff(
 
 enum frame_ownership_error
 frame_ownership_prepare_wired_process_user_set(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_selection *selection
 )
 {
@@ -164,7 +164,7 @@ frame_ownership_prepare_wired_process_user_set(
 
 enum frame_ownership_error
 frame_ownership_complete_handoff(
-    struct micros_frame_ownership *ownership
+    struct frame_ownership *ownership
 )
 {
     uint64_t resulting_counts[FRAME_OWNER_KIND_COUNT];
@@ -239,7 +239,7 @@ frame_ownership_complete_handoff(
 
 enum frame_ownership_error
 frame_ownership_vm_claim_preflight(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     uint64_t physical_address,
     struct frame_vm_claim_plan *plan
 )
@@ -286,7 +286,7 @@ frame_ownership_vm_claim_preflight(
 }
 
 void frame_ownership_vm_claim_commit_prevalidated(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_vm_claim_plan *plan
 )
 {
@@ -311,8 +311,8 @@ void frame_ownership_vm_claim_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_vm_freeze_preflight(
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle process,
+    const struct frame_ownership *ownership,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
@@ -361,7 +361,7 @@ frame_ownership_vm_freeze_preflight(
 }
 
 void frame_ownership_vm_freeze_commit_prevalidated(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_vm_freeze_plan *plan
 )
 {
@@ -402,8 +402,8 @@ void frame_ownership_vm_freeze_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_vm_fork_clone_preflight(
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle process,
+    const struct frame_ownership *ownership,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
@@ -451,7 +451,7 @@ frame_ownership_vm_fork_clone_preflight(
 }
 
 void frame_ownership_vm_fork_clone_commit_prevalidated(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_vm_freeze_plan *plan
 )
 {
@@ -496,7 +496,7 @@ void frame_ownership_vm_fork_clone_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_vm_release_transferable_preflight(
-    const struct micros_frame_ownership *ownership,
+    const struct frame_ownership *ownership,
     const uint64_t *physical_addresses,
     size_t physical_address_count,
     struct frame_vm_transferable_release_plan *plan
@@ -508,7 +508,7 @@ frame_ownership_vm_release_transferable_preflight(
 
     if (
         plan == NULL
-        || physical_address_count > MICROS_APPLICATION_RESIDENT_PAGE_MAX
+        || physical_address_count > APPLICATION_RESIDENT_PAGE_MAX
         || (physical_address_count != 0U && physical_addresses == NULL)
     ) {
         return FRAME_OWNERSHIP_ERROR_ARGUMENT;
@@ -570,7 +570,7 @@ frame_ownership_vm_release_transferable_preflight(
 }
 
 void frame_ownership_vm_release_transferable_commit_prevalidated(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_vm_transferable_release_plan *plan
 )
 {
@@ -588,8 +588,8 @@ void frame_ownership_vm_release_transferable_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_vm_release_process_preflight(
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle process,
+    const struct frame_ownership *ownership,
+    struct process_handle process,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
     const uint64_t table_physical_addresses[VM_LOAD_PAGE_TABLE_FRAME_COUNT],
@@ -635,7 +635,7 @@ frame_ownership_vm_release_process_preflight(
 }
 
 void frame_ownership_vm_release_process_commit_prevalidated(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_vm_process_release_plan *plan
 )
 {
@@ -666,9 +666,9 @@ void frame_ownership_vm_release_process_commit_prevalidated(
 
 enum frame_ownership_error
 frame_ownership_vm_rebind_process_preflight(
-    const struct micros_frame_ownership *ownership,
-    struct micros_process_handle from_process,
-    struct micros_process_handle to_process,
+    const struct frame_ownership *ownership,
+    struct process_handle from_process,
+    struct process_handle to_process,
     uint32_t expected_to_frame_count,
     const uint64_t *data_physical_addresses,
     size_t data_physical_address_count,
@@ -722,7 +722,7 @@ frame_ownership_vm_rebind_process_preflight(
 }
 
 void frame_ownership_vm_rebind_process_commit_prevalidated(
-    struct micros_frame_ownership *ownership,
+    struct frame_ownership *ownership,
     const struct frame_vm_process_rebind_plan *plan
 )
 {

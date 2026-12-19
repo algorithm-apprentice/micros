@@ -1,8 +1,8 @@
 #include "kernel/endpoint/endpoint_private.h"
 
-static enum micros_endpoint_error owned_threads_idle(
-    const struct micros_kernel_objects *objects,
-    struct micros_process_handle process,
+static enum endpoint_error owned_threads_idle(
+    const struct kernel_objects *objects,
+    struct process_handle process,
     bool require_unassigned
 )
 {
@@ -10,7 +10,7 @@ static enum micros_endpoint_error owned_threads_idle(
         return ENDPOINT_ERROR_STATE;
     }
     for (size_t i = 0U; i < THREAD_CAPACITY; ++i) {
-        const struct micros_thread *thread = &objects->threads[i];
+        const struct thread *thread = &objects->threads[i];
 
         if (
             thread->slot_state != KERNEL_OBJECT_SLOT_LIVE
@@ -29,8 +29,8 @@ static enum micros_endpoint_error owned_threads_idle(
     return ENDPOINT_OK;
 }
 
-static enum micros_endpoint_error pending_source_references_clear(
-    const struct micros_endpoint_registry *registry,
+static enum endpoint_error pending_source_references_clear(
+    const struct endpoint_registry *registry,
     const struct endpoint_record *source
 )
 {
@@ -44,14 +44,14 @@ static enum micros_endpoint_error pending_source_references_clear(
     return ENDPOINT_OK;
 }
 
-static enum micros_endpoint_error foreign_thread_references_clear(
-    const struct micros_kernel_objects *objects,
+static enum endpoint_error foreign_thread_references_clear(
+    const struct kernel_objects *objects,
     const struct endpoint_record *endpoint,
     bool include_staged
 )
 {
     for (size_t i = 0U; i < THREAD_CAPACITY; ++i) {
-        const struct micros_thread *thread = &objects->threads[i];
+        const struct thread *thread = &objects->threads[i];
 
         if (thread->slot_state != KERNEL_OBJECT_SLOT_LIVE) {
             continue;
@@ -71,17 +71,17 @@ static enum micros_endpoint_error foreign_thread_references_clear(
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error endpoint_reserve(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process_handle,
+enum endpoint_error endpoint_reserve(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct process_handle process_handle,
     endpoint_t *endpoint
 )
 {
-    const struct micros_process *resolved_process;
-    struct micros_process *process;
+    const struct process *resolved_process;
+    struct process *process;
     struct endpoint_record *record;
-    enum micros_endpoint_error error;
+    enum endpoint_error error;
     endpoint_t value;
 
     if (endpoint == NULL) {
@@ -116,18 +116,18 @@ enum micros_endpoint_error endpoint_reserve(
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error endpoint_install_profile(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle process_handle,
+enum endpoint_error endpoint_install_profile(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct process_handle process_handle,
     uint8_t profile_id
 )
 {
-    const struct micros_process *resolved_process;
-    const struct micros_privilege_profile *unused_profile;
-    struct micros_process *process;
+    const struct process *resolved_process;
+    const struct privilege_profile *unused_profile;
+    struct process *process;
     struct endpoint_selection selected;
-    enum micros_endpoint_error error;
+    enum endpoint_error error;
 
     error = endpoint_preflight_process(registry, objects, process_handle, &resolved_process);
     if (error != ENDPOINT_OK) {
@@ -156,14 +156,14 @@ enum micros_endpoint_error endpoint_install_profile(
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error endpoint_activate(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+enum endpoint_error endpoint_activate(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     endpoint_t endpoint
 )
 {
     struct endpoint_selection selected;
-    enum micros_endpoint_error error = endpoint_select(registry, objects, endpoint, &selected);
+    enum endpoint_error error = endpoint_select(registry, objects, endpoint, &selected);
 
     if (error != ENDPOINT_OK) {
         return error;
@@ -178,16 +178,16 @@ enum micros_endpoint_error endpoint_activate(
     return ENDPOINT_OK;
 }
 
-enum micros_endpoint_error endpoint_preflight_publish(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum endpoint_error endpoint_preflight_publish(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint,
     uint8_t profile_id
 )
 {
     struct endpoint_selection selected;
-    const struct micros_privilege_profile *profile;
-    enum micros_endpoint_error error = endpoint_select(registry, objects, endpoint, &selected);
+    const struct privilege_profile *profile;
+    enum endpoint_error error = endpoint_select(registry, objects, endpoint, &selected);
 
     if (error != ENDPOINT_OK) {
         return error;
@@ -207,27 +207,27 @@ enum micros_endpoint_error endpoint_preflight_publish(
 }
 
 void endpoint_commit_publish_prevalidated(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     endpoint_t endpoint,
     uint8_t profile_id
 )
 {
-    struct micros_process_handle owner;
+    struct process_handle owner;
 
     (void)endpoint_unpack(endpoint, &owner);
     objects->processes[owner.slot].privilege_profile = profile_id;
     registry->endpoints[owner.slot].state = ENDPOINT_STATE_ACTIVE;
 }
 
-enum micros_endpoint_error endpoint_preflight_source_only_for_teardown(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum endpoint_error endpoint_preflight_source_only_for_teardown(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint
 )
 {
     struct endpoint_selection selection;
-    enum micros_endpoint_error error = endpoint_select(registry, objects, endpoint, &selection);
+    enum endpoint_error error = endpoint_select(registry, objects, endpoint, &selection);
 
     if (error != ENDPOINT_OK) {
         return error;
@@ -237,14 +237,14 @@ enum micros_endpoint_error endpoint_preflight_source_only_for_teardown(
         : ENDPOINT_ERROR_STATE;
 }
 
-static enum micros_endpoint_error preflight_plain_source_only(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+static enum endpoint_error preflight_plain_source_only(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint,
     struct endpoint_selection *selection
 )
 {
-    enum micros_endpoint_error error = endpoint_select(registry, objects, endpoint, selection);
+    enum endpoint_error error = endpoint_select(registry, objects, endpoint, selection);
 
     if (error != ENDPOINT_OK) {
         return error;
@@ -262,9 +262,9 @@ static enum micros_endpoint_error preflight_plain_source_only(
     return foreign_thread_references_clear(objects, selection->record, false);
 }
 
-enum micros_endpoint_error endpoint_preflight_source_only(
-    const struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum endpoint_error endpoint_preflight_source_only(
+    const struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint
 )
 {
@@ -274,24 +274,24 @@ enum micros_endpoint_error endpoint_preflight_source_only(
 }
 
 void endpoint_commit_source_only_prevalidated(
-    struct micros_endpoint_registry *registry,
+    struct endpoint_registry *registry,
     endpoint_t endpoint
 )
 {
-    struct micros_process_handle owner;
+    struct process_handle owner;
 
     (void)endpoint_unpack(endpoint, &owner);
     registry->endpoints[owner.slot].state = ENDPOINT_STATE_SOURCE_ONLY;
 }
 
-enum micros_endpoint_error endpoint_seal_source_only(
-    struct micros_endpoint_registry *registry,
-    const struct micros_kernel_objects *objects,
+enum endpoint_error endpoint_seal_source_only(
+    struct endpoint_registry *registry,
+    const struct kernel_objects *objects,
     endpoint_t endpoint
 )
 {
     struct endpoint_selection selection;
-    enum micros_endpoint_error error = preflight_plain_source_only(registry, objects, endpoint, &selection);
+    enum endpoint_error error = preflight_plain_source_only(registry, objects, endpoint, &selection);
 
     if (error != ENDPOINT_OK) {
         return error;
@@ -305,9 +305,9 @@ enum micros_endpoint_error endpoint_seal_source_only(
 }
 
 void endpoint_close_commit_prevalidated(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle owner
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
+    struct process_handle owner
 )
 {
     endpoint_clear_endpoint_record(&registry->endpoints[owner.slot]);
@@ -315,14 +315,14 @@ void endpoint_close_commit_prevalidated(
     objects->processes[owner.slot].privilege_profile = 0U;
 }
 
-enum micros_endpoint_error micros_endpoint_close(
-    struct micros_endpoint_registry *registry,
-    struct micros_kernel_objects *objects,
+enum endpoint_error endpoint_close(
+    struct endpoint_registry *registry,
+    struct kernel_objects *objects,
     endpoint_t endpoint
 )
 {
     struct endpoint_selection selection;
-    enum micros_endpoint_error error = endpoint_select(registry, objects, endpoint, &selection);
+    enum endpoint_error error = endpoint_select(registry, objects, endpoint, &selection);
 
     if (error != ENDPOINT_OK) {
         return error;

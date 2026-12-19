@@ -235,7 +235,7 @@ static bool test_system_snapshot_merge_and_load_protocol(void)
     ksnap.size = KERNEL_SYSTEM_SNAPSHOT_SIZE;
     ksnap.record_count = 3;
     ksnap.records[0].endpoint = UINT32_C(0x00001001);
-    ksnap.records[0].privilege_profile = MICROS_PRIVILEGE_PROFILE_VM;
+    ksnap.records[0].privilege_profile = PRIVILEGE_PROFILE_VM;
     ksnap.records[0].priority = 2;
     ksnap.records[0].thread_count = 1;
     ksnap.records[0].ready_linked = 0;
@@ -245,7 +245,7 @@ static bool test_system_snapshot_merge_and_load_protocol(void)
     memcpy(ksnap.records[0].name, "vm", 2);
 
     ksnap.records[1].endpoint = UINT32_C(0x00001002);
-    ksnap.records[1].privilege_profile = MICROS_PRIVILEGE_PROFILE_PM;
+    ksnap.records[1].privilege_profile = PRIVILEGE_PROFILE_PM;
     ksnap.records[1].priority = 3;
     ksnap.records[1].thread_count = 1;
     ksnap.records[1].ready_linked = 1;
@@ -255,7 +255,7 @@ static bool test_system_snapshot_merge_and_load_protocol(void)
     memcpy(ksnap.records[1].name, "pm", 2);
 
     ksnap.records[2].endpoint = table.records[init.slot].endpoint;
-    ksnap.records[2].privilege_profile = MICROS_PRIVILEGE_PROFILE_APPLICATION;
+    ksnap.records[2].privilege_profile = PRIVILEGE_PROFILE_APPLICATION;
     ksnap.records[2].priority = 7;
     ksnap.records[2].thread_count = 1;
     ksnap.records[2].ready_linked = 1;

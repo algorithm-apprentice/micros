@@ -7,8 +7,8 @@
 #include "micros/trap.h"
 
 bool init_shell_test_handle_trap(
-    struct micros_hart *hart,
-    struct micros_trap_frame *frame
+    struct hart *hart,
+    struct trap_frame *frame
 );
 
 #endif

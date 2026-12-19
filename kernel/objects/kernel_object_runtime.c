@@ -6,13 +6,13 @@
 #include "arch/riscv64/interrupt.h"
 #include "kernel/objects/kernel_object_runtime_internal.h"
 
-static struct micros_kernel_objects kernel_objects;
-static struct micros_hart_handle boot_hart_handle;
+static struct kernel_objects kernel_objects;
+static struct hart_handle boot_hart_handle;
 static bool runtime_ready;
 
 enum kernel_object_error kernel_object_runtime_initialize(uintptr_t boot_hart_id)
 {
-    struct micros_hart_handle handle;
+    struct hart_handle handle;
     enum kernel_object_error error;
     uintptr_t saved_status = riscv_irq_save();
 
@@ -54,26 +54,26 @@ enum kernel_object_error kernel_object_runtime_install_trap_stacks(
     return error;
 }
 
-const struct micros_kernel_objects *kernel_object_runtime_registry(void)
+const struct kernel_objects *kernel_object_runtime_registry(void)
 {
     return runtime_ready ? &kernel_objects : NULL;
 }
 
-struct micros_hart *kernel_object_runtime_boot_hart(void)
+struct hart *kernel_object_runtime_boot_hart(void)
 {
     return runtime_ready ? &kernel_objects.harts[boot_hart_handle.slot] : NULL;
 }
 
-struct micros_hart_handle kernel_object_runtime_boot_hart_handle(void)
+struct hart_handle kernel_object_runtime_boot_hart_handle(void)
 {
-    return runtime_ready ? boot_hart_handle : (struct micros_hart_handle){0U, 0U};
+    return runtime_ready ? boot_hart_handle : (struct hart_handle){0U, 0U};
 }
 
-struct micros_hart *kernel_object_runtime_hart_from_context(uintptr_t hart_context)
+struct hart *kernel_object_runtime_hart_from_context(uintptr_t hart_context)
 {
     uintptr_t base;
     uintptr_t offset;
-    struct micros_hart *candidate;
+    struct hart *candidate;
 
     if (!runtime_ready) {
         return NULL;
@@ -93,9 +93,9 @@ struct micros_hart *kernel_object_runtime_hart_from_context(uintptr_t hart_conte
     return candidate;
 }
 
-struct micros_hart *kernel_object_runtime_current_hart(void)
+struct hart *kernel_object_runtime_current_hart(void)
 {
-    struct micros_hart *hart;
+    struct hart *hart;
 
     if (!runtime_ready) {
         return NULL;
@@ -104,14 +104,14 @@ struct micros_hart *kernel_object_runtime_current_hart(void)
     return hart != NULL ? hart : &kernel_objects.harts[boot_hart_handle.slot];
 }
 
-struct micros_hart_handle kernel_object_runtime_hart_handle(const struct micros_hart *hart)
+struct hart_handle kernel_object_runtime_hart_handle(const struct hart *hart)
 {
     uintptr_t base;
     uintptr_t addr;
     size_t slot;
 
     if (!runtime_ready || hart == NULL) {
-        return (struct micros_hart_handle){0U, 0U};
+        return (struct hart_handle){0U, 0U};
     }
     base = (uintptr_t)&kernel_objects.harts[0];
     addr = (uintptr_t)hart;
@@ -120,26 +120,26 @@ struct micros_hart_handle kernel_object_runtime_hart_handle(const struct micros_
         || (addr - base) >= sizeof(kernel_objects.harts)
         || ((addr - base) % sizeof(kernel_objects.harts[0])) != 0U
     ) {
-        return (struct micros_hart_handle){0U, 0U};
+        return (struct hart_handle){0U, 0U};
     }
     slot = (size_t)(addr - base) / sizeof(kernel_objects.harts[0]);
     if (
         kernel_objects.harts[slot].slot_state != KERNEL_OBJECT_SLOT_LIVE
         || kernel_objects.harts[slot].generation == 0U
     ) {
-        return (struct micros_hart_handle){0U, 0U};
+        return (struct hart_handle){0U, 0U};
     }
-    return (struct micros_hart_handle){(uint16_t)slot, kernel_objects.harts[slot].generation};
+    return (struct hart_handle){(uint16_t)slot, kernel_objects.harts[slot].generation};
 }
 
-struct micros_hart_handle kernel_object_runtime_current_hart_handle(void)
+struct hart_handle kernel_object_runtime_current_hart_handle(void)
 {
-    struct micros_hart *hart = kernel_object_runtime_current_hart();
+    struct hart *hart = kernel_object_runtime_current_hart();
 
     if (hart == NULL) {
-        return (struct micros_hart_handle){0U, 0U};
+        return (struct hart_handle){0U, 0U};
     }
-    return (struct micros_hart_handle){
+    return (struct hart_handle){
         (uint16_t)(hart - kernel_objects.harts),
         hart->generation,
     };
@@ -171,11 +171,11 @@ enum kernel_object_error kernel_object_runtime_register_secondary_hart(
     uintptr_t primary_stack_top,
     uintptr_t emergency_stack_bottom,
     uintptr_t emergency_stack_top,
-    struct micros_hart_handle *handle_out,
-    struct micros_hart **hart_out
+    struct hart_handle *handle_out,
+    struct hart **hart_out
 )
 {
-    struct micros_hart_handle handle = {0U, 0U};
+    struct hart_handle handle = {0U, 0U};
     enum kernel_object_error error;
     uintptr_t saved_status;
 
@@ -214,13 +214,13 @@ enum kernel_object_error kernel_object_runtime_validate(void)
     return kernel_objects_validate(&kernel_objects);
 }
 
-struct micros_kernel_objects *kernel_object_runtime_authoritative_registry(void)
+struct kernel_objects *kernel_object_runtime_authoritative_registry(void)
 {
     return runtime_ready ? &kernel_objects : NULL;
 }
 
 enum kernel_object_error kernel_object_runtime_attach_address_space(
-    struct micros_process_handle process,
+    struct process_handle process,
     uintptr_t root
 )
 {
@@ -237,7 +237,7 @@ enum kernel_object_error kernel_object_runtime_attach_address_space(
 }
 
 enum kernel_object_error kernel_object_runtime_detach_address_space(
-    struct micros_process_handle process,
+    struct process_handle process,
     uintptr_t expected_root
 )
 {
@@ -254,7 +254,7 @@ enum kernel_object_error kernel_object_runtime_detach_address_space(
 }
 
 enum kernel_object_error kernel_object_runtime_replace_address_space(
-    struct micros_process_handle process,
+    struct process_handle process,
     uintptr_t expected_old_root,
     uintptr_t new_root
 )
@@ -288,7 +288,7 @@ enum kernel_object_error kernel_object_runtime_replace_address_space(
     || defined(MICROS_BUILD_SCHEDULER_INVALID_OUTGOING_TEST) \
     || defined(MICROS_BUILD_SCHEDULER_INVALID_NEXT_TEST) \
     || defined(MICROS_BUILD_PANIC_TRACE_TEST)
-struct micros_kernel_objects *kernel_object_runtime_test_registry(void)
+struct kernel_objects *kernel_object_runtime_test_registry(void)
 {
     return runtime_ready ? &kernel_objects : NULL;
 }
@@ -300,7 +300,7 @@ bool kernel_object_runtime_set_test_emergency_stack(
     uintptr_t emergency_stack_top
 )
 {
-    struct micros_hart *hart;
+    struct hart *hart;
     uintptr_t saved_status;
     bool valid;
 
@@ -316,7 +316,7 @@ bool kernel_object_runtime_set_test_emergency_stack(
         && emergency_stack_top > emergency_stack_bottom
         && (emergency_stack_bottom % TRAP_STACK_ALIGNMENT) == 0U
         && (emergency_stack_top % TRAP_STACK_ALIGNMENT) == 0U
-        && (emergency_stack_top - emergency_stack_bottom) >= MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE
+        && (emergency_stack_top - emergency_stack_bottom) >= EMERGENCY_TRAP_STACK_MIN_SIZE
         && (
             emergency_stack_top <= hart->trap.primary_stack_bottom
             || emergency_stack_bottom >= hart->trap.primary_stack_top

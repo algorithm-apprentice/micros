@@ -38,8 +38,8 @@ static _Noreturn void panic_invariant(const char *reason)
 static enum user_address_space_error
 require_read_authority(
     struct user_address_space_runtime_view *view,
-    const struct micros_frame_ownership **ledger,
-    const struct micros_kernel_objects **objects,
+    const struct frame_ownership **ledger,
+    const struct kernel_objects **objects,
     const struct kernel_address_space_report **kernel_report
 )
 {
@@ -65,8 +65,8 @@ require_read_authority(
 
 static enum user_address_space_error resolve_process_with_root(
     struct user_address_space_runtime_view *view,
-    struct micros_process_handle process,
-    const struct micros_process **resolved
+    struct process_handle process,
+    const struct process **resolved
 )
 {
     return user_address_space_runtime_resolve_process(
@@ -92,7 +92,7 @@ static bool owner_is_ownerless_kind(
 
 static enum user_address_space_error
 require_vm_scratch_state(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t root_physical_address,
     enum vm_scratch_phase scratch_phase,
     uint64_t physical_address,
@@ -134,15 +134,15 @@ require_vm_scratch_state(
 }
 
 struct vm_scratch_operation_context {
-    const struct micros_frame_ownership *ledger;
-    const struct micros_kernel_objects *objects;
-    const struct micros_process *resolved;
+    const struct frame_ownership *ledger;
+    const struct kernel_objects *objects;
+    const struct process *resolved;
 };
 
 static enum user_address_space_error
 preflight_vm_scratch_operation(
     struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address,
     enum vm_scratch_phase scratch_phase,
     uint64_t physical_address,
@@ -193,7 +193,7 @@ preflight_vm_scratch_operation(
 
 static enum user_address_space_error
 validate_vm_scratch_frame(
-    const struct micros_frame_ownership *ledger,
+    const struct frame_ownership *ledger,
     uint64_t physical_address,
     enum frame_owner_kind expected_kind
 )
@@ -216,7 +216,7 @@ validate_vm_scratch_frame(
 static enum user_address_space_error
 prepare_vm_scratch_mapping_leaf(
     struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t physical_address,
     struct user_address_space_vm_scratch_plan *candidate
 )
@@ -261,7 +261,7 @@ prepare_vm_scratch_mapping_leaf(
 static enum user_address_space_error
 prepare_vm_scratch_removal_leaf(
     struct user_address_space_runtime_view *runtime,
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t physical_address,
     struct user_address_space_vm_scratch_plan *candidate
 )
@@ -304,7 +304,7 @@ prepare_vm_scratch_removal_leaf(
 
 enum user_address_space_error
 user_address_space_prepare_vm_scratch_mapping(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address,
     uint64_t physical_address,
     struct user_address_space_vm_scratch_plan *plan
@@ -417,7 +417,7 @@ void user_address_space_commit_vm_scratch_mapping(
 
 enum user_address_space_error
 user_address_space_prepare_vm_scratch_removal(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t expected_root_physical_address,
     uint64_t physical_address,
     struct user_address_space_vm_scratch_plan *plan

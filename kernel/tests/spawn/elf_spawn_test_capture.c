@@ -10,7 +10,7 @@
 #include "micros/kernel_object_runtime.h"
 
 static bool elf_spawn_frame_address(
-    const struct micros_frame_ownership *ledger, uint64_t frame, uint64_t *address
+    const struct frame_ownership *ledger, uint64_t frame, uint64_t *address
 )
 {
     size_t index;
@@ -29,7 +29,7 @@ static bool elf_spawn_frame_address(
 
 static bool elf_spawn_capture_page_tables(struct elf_spawn_kernel_resources *snapshot)
 {
-    const struct micros_frame_ownership *ledger = &snapshot->ownership;
+    const struct frame_ownership *ledger = &snapshot->ownership;
     uint64_t frame;
 
     snapshot->table_count = 0;
@@ -48,7 +48,7 @@ static bool elf_spawn_capture_page_tables(struct elf_spawn_kernel_resources *sna
             table = &snapshot->tables[snapshot->table_count++];
             table->physical_address = address;
             elf_spawn_resource_copy(
-                table->entries, micros_phys_to_virt_const(address), FRAME_SIZE
+                table->entries, phys_to_virt_const(address), FRAME_SIZE
             );
         }
     }
@@ -57,11 +57,11 @@ static bool elf_spawn_capture_page_tables(struct elf_spawn_kernel_resources *sna
 
 bool elf_spawn_test_capture_kernel(struct elf_spawn_kernel_resources *snapshot)
 {
-    const struct micros_kernel_objects *objects = kernel_object_runtime_registry();
-    const struct micros_endpoint_registry *endpoints = ipc_runtime_registry();
-    const struct micros_grant_registry *grants = grant_runtime_registry();
-    const struct micros_frame_allocator *allocator = bootstrap_frame_allocator();
-    const struct micros_frame_ownership *ownership = frame_ownership_runtime_ledger();
+    const struct kernel_objects *objects = kernel_object_runtime_registry();
+    const struct endpoint_registry *endpoints = ipc_runtime_registry();
+    const struct grant_registry *grants = grant_runtime_registry();
+    const struct frame_allocator *allocator = bootstrap_frame_allocator();
+    const struct frame_ownership *ownership = frame_ownership_runtime_ledger();
     const struct vm_handoff_state *vm = vm_handoff_runtime_state();
     const struct pm_control_state *pm = pm_control_runtime_state();
 

@@ -9,11 +9,11 @@ enum {
     GUARD_THREAD_COUNT = 3,
 };
 
-static struct micros_kernel_objects objects;
-static struct micros_process_handle process;
-static struct micros_thread_handle threads[GUARD_THREAD_COUNT];
-static struct micros_hart_handle hart;
-static struct micros_hart_handle other_hart;
+static struct kernel_objects objects;
+static struct process_handle process;
+static struct thread_handle threads[GUARD_THREAD_COUNT];
+static struct hart_handle hart;
+static struct hart_handle other_hart;
 
 bool ipc_current_guard_test_run(void);
 
@@ -150,12 +150,12 @@ static bool setup_guard_fixture(void)
 }
 
 static bool queue_is(
-    const struct micros_thread_handle *expected,
+    const struct thread_handle *expected,
     size_t count
 )
 {
-    const struct micros_hart *resolved = &objects.harts[hart.slot];
-    struct micros_thread_handle current =
+    const struct hart *resolved = &objects.harts[hart.slot];
+    struct thread_handle current =
         resolved->ready_head[SCHEDULER_PRIORITY_DEFAULT_USER];
     size_t index;
 
@@ -212,7 +212,7 @@ static bool test_begin_and_rollback(void)
 static bool test_immediate_commit_restores_head(void)
 {
     struct scheduler_current_ipc_guard guard = {0};
-    const struct micros_thread_handle temporary_order[] = {
+    const struct thread_handle temporary_order[] = {
         threads[1],
         threads[2],
         threads[0],
@@ -267,7 +267,7 @@ static bool test_blocked_commit_leaves_thread_detached(void)
         !guard.active
         && !objects.threads[threads[0].slot].ready_linked
         && queue_is(&threads[1], 2)
-        && micros_scheduler_core_validate(&objects)
+        && scheduler_core_validate(&objects)
             == KERNEL_OBJECT_OK
     );
     return true;
@@ -330,8 +330,8 @@ static bool test_higher_priority_wakeup_still_preempts(void)
 static bool test_corrupt_guard_hart_is_atomic(void)
 {
     struct scheduler_current_ipc_guard guard = {0};
-    struct micros_kernel_objects snapshot;
-    struct micros_hart_handle original_hart;
+    struct kernel_objects snapshot;
+    struct hart_handle original_hart;
 
     EXPECT_TRUE(setup_guard_fixture());
     EXPECT_ERROR(
@@ -360,7 +360,7 @@ static bool test_corrupt_guard_hart_is_atomic(void)
 static bool test_non_ipc_blocker_is_rejected_atomically(void)
 {
     struct scheduler_current_ipc_guard guard = {0};
-    struct micros_kernel_objects snapshot;
+    struct kernel_objects snapshot;
 
     EXPECT_TRUE(setup_guard_fixture());
     EXPECT_ERROR(

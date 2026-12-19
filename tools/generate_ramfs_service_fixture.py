@@ -161,7 +161,7 @@ def _render_vfs_entry(vfs_limit):
         "                .image_id = 106,",
         "                .process_slot = 5,",
         "                .stack_page_count = 1,",
-        "                .profile_id = MICROS_PRIVILEGE_PROFILE_VFS,",
+        "                .profile_id = PRIVILEGE_PROFILE_VFS,",
         '                .service_name = "ramfs-test-vfs",',
         '                .profile_name = "VFS",',
         "                .prerequisites = "
@@ -182,12 +182,12 @@ def _render_launcher_entry(launcher_limit):
         "                .process_slot = 0,",
         "                .stack_page_count = 1,",
         "                .profile_id = "
-        "MICROS_PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,",
+        "PRIVILEGE_PROFILE_BOOTSTRAP_LAUNCHER,",
         '                .service_name = "bootstrap-launcher",',
         '                .profile_name = "BOOTSTRAP_LAUNCHER",',
         f"                .user_page_limit = {launcher_limit},",
         "                .role_flags = "
-        "MICROS_BOOTSTRAP_ROLE_CONTROLLER,",
+        "BOOTSTRAP_ROLE_CONTROLLER,",
         "            },",
     )
 
@@ -199,7 +199,7 @@ def _render_ramfs_entry():
         "                .image_id = 105,",
         "                .process_slot = 4,",
         "                .stack_page_count = 1,",
-        "                .profile_id = MICROS_PRIVILEGE_PROFILE_RAMFS,",
+        "                .profile_id = PRIVILEGE_PROFILE_RAMFS,",
         '                .service_name = "ramfs",',
         '                .profile_name = "RAMFS",',
         "                .prerequisites = "
@@ -220,7 +220,7 @@ def _render_tty_entry(tty_limit):
         "                .image_id = 104,",
         "                .process_slot = 3,",
         "                .stack_page_count = 1,",
-        "                .profile_id = MICROS_PRIVILEGE_PROFILE_TTY,",
+        "                .profile_id = PRIVILEGE_PROFILE_TTY,",
         '                .service_name = "tty",',
         '                .profile_name = "TTY",',
         "                .prerequisites = "
@@ -230,13 +230,13 @@ def _render_tty_entry(tty_limit):
         "MICROS_RAMFS_TEST_READY_TIMEOUT,",
         f"                .user_page_limit = {tty_limit},",
         "                .role_flags = "
-        "MICROS_BOOTSTRAP_ROLE_CONSOLE_OWNER,",
+        "BOOTSTRAP_ROLE_CONSOLE_OWNER,",
         "                .irq_source = "
-        "MICROS_TTY_UART_IRQ_SOURCE,",
+        "TTY_UART_IRQ_SOURCE,",
         "                .device_base = "
-        "MICROS_TTY_UART_PHYSICAL_BASE,",
+        "TTY_UART_PHYSICAL_BASE,",
         "                .device_length = "
-        "MICROS_TTY_UART_MAPPED_LENGTH,",
+        "TTY_UART_MAPPED_LENGTH,",
         "            },",
     )
 
@@ -248,7 +248,7 @@ def _render_pm_entry(pm_limit):
         "                .image_id = 103,",
         "                .process_slot = 2,",
         "                .stack_page_count = 1,",
-        "                .profile_id = MICROS_PRIVILEGE_PROFILE_PM,",
+        "                .profile_id = PRIVILEGE_PROFILE_PM,",
         '                .service_name = "pm",',
         '                .profile_name = "PM",',
         "                .prerequisites = "
@@ -257,7 +257,7 @@ def _render_pm_entry(pm_limit):
         "                .ready_timeout_counter_ticks = "
         "MICROS_RAMFS_TEST_READY_TIMEOUT,",
         f"                .user_page_limit = {pm_limit},",
-        "                .role_flags = MICROS_BOOTSTRAP_ROLE_PM,",
+        "                .role_flags = BOOTSTRAP_ROLE_PM,",
         "            },",
     )
 
@@ -269,14 +269,14 @@ def _render_vm_entry(vm_limit):
         "                .image_id = 102,",
         "                .process_slot = 1,",
         "                .stack_page_count = 1,",
-        "                .profile_id = MICROS_PRIVILEGE_PROFILE_VM,",
+        "                .profile_id = PRIVILEGE_PROFILE_VM,",
         '                .service_name = "vm",',
         '                .profile_name = "VM",',
         "                .prerequisites = UINT64_C(1),",
         "                .ready_timeout_counter_ticks = "
         "MICROS_RAMFS_TEST_READY_TIMEOUT,",
         f"                .user_page_limit = {vm_limit},",
-        "                .role_flags = MICROS_BOOTSTRAP_ROLE_VM,",
+        "                .role_flags = BOOTSTRAP_ROLE_VM,",
         "            },",
     )
 
@@ -301,17 +301,17 @@ def _render_manifest(
     return (
         "};",
         "",
-        "const struct micros_bootstrap_manifest",
+        "const struct bootstrap_manifest",
         "    ramfs_service_test_manifest = {",
         "        .header = {",
-        "            .magic = MICROS_BOOTSTRAP_MANIFEST_MAGIC,",
-        "            .version = MICROS_BOOTSTRAP_MANIFEST_VERSION,",
-        "            .header_size = MICROS_BOOTSTRAP_MANIFEST_HEADER_SIZE,",
-        "            .entry_size = MICROS_BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
-        "            .entry_capacity = MICROS_BOOTSTRAP_SERVICE_CAPACITY,",
+        "            .magic = BOOTSTRAP_MANIFEST_MAGIC,",
+        "            .version = BOOTSTRAP_MANIFEST_VERSION,",
+        "            .header_size = BOOTSTRAP_MANIFEST_HEADER_SIZE,",
+        "            .entry_size = BOOTSTRAP_MANIFEST_ENTRY_SIZE,",
+        "            .entry_capacity = BOOTSTRAP_SERVICE_CAPACITY,",
         "            .entry_count = RAMFS_TEST_SERVICE_COUNT,",
         f"            .total_user_page_limit = {total_limit},",
-        "            .manifest_size = MICROS_BOOTSTRAP_MANIFEST_SIZE,",
+        "            .manifest_size = BOOTSTRAP_MANIFEST_SIZE,",
         "        },",
         "        .entries = {",
         *_render_vfs_entry(vfs_limit),

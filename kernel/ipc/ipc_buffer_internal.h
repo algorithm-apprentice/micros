@@ -17,7 +17,7 @@ struct ipc_buffer_plan {
 };
 
 enum ipc_buffer_error ipc_buffer_prepare_write(
-    struct micros_process_handle process,
+    struct process_handle process,
     uint64_t user_address,
     struct ipc_buffer_plan *plan
 );

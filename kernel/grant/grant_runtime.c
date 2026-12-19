@@ -10,14 +10,14 @@
 #include "micros/ipc_runtime.h"
 #include "micros/kernel_object_runtime.h"
 
-static struct micros_grant_registry authoritative_registry;
+static struct grant_registry authoritative_registry;
 static struct grant_ext_registry authoritative_ext_registry;
 static bool runtime_ready;
 static bool ext_runtime_ready;
 
-enum micros_grant_error grant_runtime_initialize(void)
+enum grant_error grant_runtime_initialize(void)
 {
-    enum micros_grant_error error;
+    enum grant_error error;
     uintptr_t saved_status = riscv_irq_save();
 
     if (runtime_ready) {
@@ -40,25 +40,25 @@ done:
     return error;
 }
 
-const struct micros_grant_registry *grant_runtime_registry(void)
+const struct grant_registry *grant_runtime_registry(void)
 {
     return runtime_ready ? &authoritative_registry : NULL;
 }
 
-struct micros_grant_registry *grant_runtime_authoritative_registry(void)
+struct grant_registry *grant_runtime_authoritative_registry(void)
 {
     return runtime_ready ? &authoritative_registry : NULL;
 }
 
-enum micros_grant_error grant_runtime_validate(void)
+enum grant_error grant_runtime_validate(void)
 {
 #ifdef MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS
     MICROS_TEST_WORK_HIT("boot02-grant-runtime", MICROS_WORK_OWNER_KERNEL_GRANT,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    const struct micros_endpoint_registry *endpoint_registry;
-    const struct micros_kernel_objects *objects;
-    enum micros_grant_error error;
+    const struct endpoint_registry *endpoint_registry;
+    const struct kernel_objects *objects;
+    enum grant_error error;
     uintptr_t saved_status = riscv_irq_save();
 
     if (!runtime_ready) {

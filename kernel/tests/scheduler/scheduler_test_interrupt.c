@@ -9,7 +9,7 @@
 
 static volatile uint8_t *test_uart_interrupt_enable(void)
 {
-    return (volatile uint8_t *)micros_mmio_phys_to_virt(
+    return (volatile uint8_t *)mmio_phys_to_virt(
         (uint64_t)TEST_UART_INTERRUPT_ENABLE
     );
 }
@@ -73,8 +73,8 @@ bool scheduler_test_run_supervisor_external_test(struct scheduler_test_context *
 }
 
 bool scheduler_test_handle_external_interrupt(
-    struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    struct hart *hart,
+    const struct trap_frame *frame
 )
 {
     struct scheduler_test_context *fixture =
@@ -117,7 +117,7 @@ bool scheduler_test_handle_external_interrupt(
             )
         )
         || !plic_claim(&source)
-        || source != MICROS_TTY_UART_IRQ_SOURCE
+        || source != TTY_UART_IRQ_SOURCE
     ) {
         return false;
     }
@@ -125,7 +125,7 @@ bool scheduler_test_handle_external_interrupt(
     riscv_mmio_fence();
     riscv_external_interrupt_disable();
     if (
-        !plic_complete(MICROS_TTY_UART_IRQ_SOURCE)
+        !plic_complete(TTY_UART_IRQ_SOURCE)
         || !plic_disable_tty()
     ) {
         return false;
@@ -136,7 +136,7 @@ bool scheduler_test_handle_external_interrupt(
     } else if (origin == TEST_EXTERNAL_SUPERVISOR) {
         fixture->supervisor_external_observed = true;
     } else {
-        struct micros_kernel_objects *objects =
+        struct kernel_objects *objects =
             kernel_object_runtime_test_registry();
 
         if (objects == NULL) {
@@ -173,11 +173,11 @@ void scheduler_test_note_selector_entry(void)
     ++fixture->selector_entry_count;
 }
 
-bool scheduler_test_handle_idle_timer(struct micros_hart *hart)
+bool scheduler_test_handle_idle_timer(struct hart *hart)
 {
     struct scheduler_test_context *fixture =
         scheduler_test_state();
-    struct micros_kernel_objects *objects =
+    struct kernel_objects *objects =
         kernel_object_runtime_test_registry();
 
     if (

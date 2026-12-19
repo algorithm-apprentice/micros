@@ -38,10 +38,10 @@ enum test_completion_kind {
 };
 
 struct scheduler_test_context {
-    struct micros_process_handle processes[2];
-    struct micros_thread_handle threads[2];
+    struct process_handle processes[2];
+    struct thread_handle threads[2];
     endpoint_t endpoints[2];
-    struct micros_endpoint_registry *registry;
+    struct endpoint_registry *registry;
     struct micros_user_context prepared_contexts[2];
     uint64_t code_physical[2];
     uint64_t counter_physical[2];
@@ -64,7 +64,7 @@ struct scheduler_test_context {
     uint64_t selector_entry_count;
     uint64_t selector_entries_before_spurious;
     uint64_t kernel_ticks_before_start;
-    struct micros_kernel_objects start_snapshot;
+    struct kernel_objects start_snapshot;
     uint64_t start_satp_snapshot;
     bool start_sie_snapshot;
     bool start_stie_snapshot;
@@ -116,7 +116,7 @@ void scheduler_test_start_production(void);
 
 bool scheduler_test_reserve_process(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t index,
     uint32_t code_permissions,
     uint32_t data_permissions
@@ -129,15 +129,15 @@ bool scheduler_test_prepare_process_image(
 bool scheduler_test_admit_threads(struct scheduler_test_context *fixture);
 bool scheduler_test_prove_malformed_completion(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 );
 bool scheduler_test_stage_start_completion(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 );
 bool scheduler_test_prove_start_program_failure(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects
+    struct kernel_objects *objects
 );
 
 bool scheduler_test_arm_external_interrupt(
@@ -148,8 +148,8 @@ bool scheduler_test_arm_external_interrupt(
 bool scheduler_test_run_supervisor_external_test(struct scheduler_test_context *fixture);
 
 bool scheduler_test_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 );
 
 void scheduler_test_copy_bytes(void *destination, const void *source, size_t size);
@@ -164,21 +164,21 @@ void scheduler_test_clear_bytes(void *storage, size_t size);
 
 bool scheduler_test_observe_completion(
     struct scheduler_test_context *fixture,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     size_t thread_index
 );
 
 bool scheduler_test_expect_no_message_completion(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t thread_index,
-    enum micros_ipc_error result,
+    enum ipc_error result,
     enum test_completion_kind kind
 );
 
 bool scheduler_test_expect_message_completion(
     struct scheduler_test_context *fixture,
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t thread_index
 );
 
@@ -195,23 +195,23 @@ void scheduler_test_fill_context_pattern(
 uint64_t scheduler_test_user_address_of(const unsigned char *symbol);
 
 size_t scheduler_test_current_thread_index(
-    struct scheduler_test_context *fixture,const struct micros_hart *hart);
+    struct scheduler_test_context *fixture,const struct hart *hart);
 
 bool scheduler_test_user_registers_match(
     struct scheduler_test_context *fixture,
     size_t thread_index,
-    const struct micros_hart *hart,
-    const struct micros_trap_frame *frame
+    const struct hart *hart,
+    const struct trap_frame *frame
 );
 
 bool scheduler_test_snapshot_start_state(
     struct scheduler_test_context *fixture,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 );
 
 bool scheduler_test_start_state_matches(
     struct scheduler_test_context *fixture,
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 );
 
 _Noreturn void scheduler_test_finish_test(struct scheduler_test_context *fixture);

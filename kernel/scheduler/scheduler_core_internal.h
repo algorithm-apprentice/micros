@@ -4,49 +4,49 @@
 #include "micros/scheduler_core.h"
 
 enum kernel_object_error kernel_objects_validate_base(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 );
 
 enum kernel_object_error scheduler_core_preflight_registry(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 );
 
 enum kernel_object_error scheduler_core_preflight_thread(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
-    const struct micros_thread **result
+    const struct kernel_objects *objects,
+    struct thread_handle handle,
+    const struct thread **result
 );
 
 enum kernel_object_error scheduler_core_preflight_hart(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle handle,
-    const struct micros_hart **result
+    const struct kernel_objects *objects,
+    struct hart_handle handle,
+    const struct hart **result
 );
 
 enum kernel_object_error scheduler_core_preflight_queue_endpoints(
-    const struct micros_kernel_objects *objects,
-    const struct micros_hart *hart,
+    const struct kernel_objects *objects,
+    const struct hart *hart,
     uint8_t priority
 );
 
 bool scheduler_core_thread_is_current(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread
+    const struct kernel_objects *objects,
+    struct thread_handle thread
 );
 
 enum kernel_object_error
 thread_scheduler_admit_preflight(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
-    struct micros_thread_handle thread,
+    const struct kernel_objects *objects,
+    struct hart_handle hart,
+    struct thread_handle thread,
     uint8_t priority,
     uint64_t quantum_counter_ticks
 );
 
 void thread_scheduler_commit_admit_prevalidated(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart,
-    struct micros_thread_handle thread,
+    struct kernel_objects *objects,
+    struct hart_handle hart,
+    struct thread_handle thread,
     uint8_t priority,
     uint64_t quantum_counter_ticks,
     bool preemptible
@@ -54,72 +54,72 @@ void thread_scheduler_commit_admit_prevalidated(
 
 enum kernel_object_error
 scheduler_preflight_current_ipc(
-    const struct micros_kernel_objects *objects,
-    struct micros_hart_handle hart
+    const struct kernel_objects *objects,
+    struct hart_handle hart
 );
 
 void scheduler_apply_return_plan(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct scheduler_return_plan *plan
 );
 
 struct scheduler_ipc_transition {
-    struct micros_thread_handle handle;
+    struct thread_handle handle;
     uint32_t clear_flags;
     uint32_t set_flags;
 };
 
 enum kernel_object_error scheduler_prepare_ipc_wake(
-    const struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
+    const struct kernel_objects *objects,
+    struct thread_handle thread,
     uint32_t clear_flag,
     struct scheduler_ipc_wake_plan *plan
 );
 
 void scheduler_commit_ipc_wake_prevalidated(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     struct scheduler_ipc_wake_plan *plan
 );
 
 enum kernel_object_error scheduler_commit_ipc_transitions(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     const struct scheduler_ipc_transition *requests,
     size_t request_count
 );
 
 enum kernel_object_error scheduler_commit_ipc_wake(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle thread,
+    struct kernel_objects *objects,
+    struct thread_handle thread,
     uint32_t clear_flag
 );
 
 enum kernel_object_error scheduler_commit_ipc_wake_pair(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle first_thread,
+    struct kernel_objects *objects,
+    struct thread_handle first_thread,
     uint32_t first_clear_flag,
-    struct micros_thread_handle second_thread,
+    struct thread_handle second_thread,
     uint32_t second_clear_flag
 );
 
 enum kernel_object_error scheduler_commit_ipc_call_delivery(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle caller,
-    struct micros_thread_handle receiver
+    struct kernel_objects *objects,
+    struct thread_handle caller,
+    struct thread_handle receiver
 );
 
 enum kernel_object_error
 scheduler_commit_ipc_reply_receive_wait(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle caller,
-    struct micros_thread_handle replier
+    struct kernel_objects *objects,
+    struct thread_handle caller,
+    struct thread_handle replier
 );
 
 enum kernel_object_error
 scheduler_commit_ipc_reply_receive_delivery(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle caller,
-    struct micros_thread_handle replier,
-    struct micros_thread_handle sender
+    struct kernel_objects *objects,
+    struct thread_handle caller,
+    struct thread_handle replier,
+    struct thread_handle sender
 );
 
 #endif

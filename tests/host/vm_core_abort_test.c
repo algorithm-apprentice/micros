@@ -44,7 +44,7 @@ bool test_abort_paths(
         && vm_core_test_prepare_minimal_load(context)
         && vm_load_bind(
             &context->state,
-            (struct micros_process_handle){2, 7},
+            (struct process_handle){2, 7},
             UINT64_C(0x2202)
         ) == VM_CORE_OK
         && vm_load_next_page(&context->state, &action)

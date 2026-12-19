@@ -38,13 +38,13 @@ static uint32_t message_shape_detail(
     }
     if (
         bootstrap_launcher_read_u32_le(&message->payload[0])
-        != MICROS_BOOTSTRAP_MANIFEST_VERSION
+        != BOOTSTRAP_MANIFEST_VERSION
     ) {
         return 3;
     }
     if (
         bootstrap_launcher_read_u32_le(&message->payload[8])
-        != MICROS_BOOTSTRAP_MANIFEST_VERSION
+        != BOOTSTRAP_MANIFEST_VERSION
     ) {
         return 5;
     }
@@ -60,7 +60,7 @@ static uint32_t message_shape_detail(
 }
 
 static int resolve_ready_source(
-    const struct micros_bootstrap_manifest *manifest,
+    const struct bootstrap_manifest *manifest,
     uint32_t service_id,
     const struct ipc_message *message
 )
@@ -105,7 +105,7 @@ static void classify_ready_source(
     int source_manifest_index
 )
 {
-    const struct micros_bootstrap_manifest *manifest = launcher->manifest;
+    const struct bootstrap_manifest *manifest = launcher->manifest;
 
     if (
         launcher->state[source_manifest_index]

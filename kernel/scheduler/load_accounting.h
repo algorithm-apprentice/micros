@@ -28,7 +28,7 @@ void load_accounting_initialize(
 );
 
 uint32_t load_accounting_count_runnable(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 );
 
 void load_accounting_record_sample(
@@ -39,13 +39,13 @@ void load_accounting_record_sample(
 
 void load_accounting_on_tick(
     struct load_accounting_state *state,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uint64_t counter
 );
 
 bool load_accounting_snapshot(
     const struct load_accounting_state *state,
-    const struct micros_kernel_objects *objects,
+    const struct kernel_objects *objects,
     uint64_t now_counter,
     struct micros_load_info *out
 );

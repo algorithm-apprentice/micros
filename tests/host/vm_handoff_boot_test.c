@@ -21,8 +21,8 @@
 
 bool vm_handoff_test_test_prepares_matches_and_commits(void)
 {
-    const struct micros_process_handle process = {2, 7};
-    const struct micros_thread_handle thread = {4, 9};
+    const struct process_handle process = {2, 7};
+    const struct thread_handle thread = {4, 9};
     struct vm_boot_summary summary = vm_handoff_test_valid_summary();
     struct syscall_arguments arguments = vm_handoff_test_valid_arguments();
     struct vm_handoff_request request;
@@ -39,7 +39,7 @@ bool vm_handoff_test_test_prepares_matches_and_commits(void)
             thread,
             UINT64_C(0x80001000),
             UINT64_C(0x40003000),
-            MICROS_VM_BOOT_INFO_SIZE,
+            VM_BOOT_INFO_SIZE,
             &summary) == VM_HANDOFF_OK
         && state.phase == VM_HANDOFF_PHASE_PREPARED
         && vm_handoff_state_validate(&state)
@@ -81,8 +81,8 @@ bool vm_handoff_test_test_prepares_matches_and_commits(void)
 
 bool vm_handoff_test_test_rejects_invalid_state_without_mutation(void)
 {
-    const struct micros_process_handle process = {2, 7};
-    const struct micros_thread_handle thread = {4, 9};
+    const struct process_handle process = {2, 7};
+    const struct thread_handle thread = {4, 9};
     struct vm_boot_summary summary = vm_handoff_test_valid_summary();
     struct vm_handoff_state state;
     struct vm_handoff_state sentinel;
@@ -99,7 +99,7 @@ bool vm_handoff_test_test_rejects_invalid_state_without_mutation(void)
             thread,
             UINT64_C(0x80001000),
             UINT64_C(0x40003000),
-            MICROS_VM_BOOT_INFO_SIZE,
+            VM_BOOT_INFO_SIZE,
             &summary) == VM_HANDOFF_ERROR_STORAGE
         && memcmp(&state, &sentinel, sizeof(state)) == 0
     );
@@ -116,7 +116,7 @@ bool vm_handoff_test_test_rejects_invalid_state_without_mutation(void)
             thread,
             UINT64_C(0x80001000),
             UINT64_C(0x40003000),
-            MICROS_VM_BOOT_INFO_SIZE,
+            VM_BOOT_INFO_SIZE,
             &summary) == VM_HANDOFF_ERROR_IDENTITY
         && memcmp(&state,
             &(struct vm_handoff_state){0},

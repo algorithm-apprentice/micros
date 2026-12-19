@@ -47,7 +47,7 @@ static void clear_bytes(void *storage, size_t size)
     }
 }
 
-bool kernel_object_process_handle_is_valid(struct micros_process_handle handle)
+bool kernel_object_process_handle_is_valid(struct process_handle handle)
 {
     return (
         handle.slot < PROCESS_CAPACITY
@@ -56,31 +56,31 @@ bool kernel_object_process_handle_is_valid(struct micros_process_handle handle)
     );
 }
 
-bool kernel_object_thread_handle_is_valid(struct micros_thread_handle handle)
+bool kernel_object_thread_handle_is_valid(struct thread_handle handle)
 {
     return handle.slot < THREAD_CAPACITY && handle.generation != 0U;
 }
 
-bool kernel_object_hart_handle_is_valid(struct micros_hart_handle handle)
+bool kernel_object_hart_handle_is_valid(struct hart_handle handle)
 {
     return handle.slot < HART_CAPACITY && handle.generation != 0U;
 }
 
 bool kernel_object_thread_handles_equal(
-    struct micros_thread_handle left,
-    struct micros_thread_handle right
+    struct thread_handle left,
+    struct thread_handle right
 )
 {
     return left.slot == right.slot && left.generation == right.generation;
 }
 
 bool kernel_object_process_thread_index_is_valid(
-    const struct micros_kernel_objects *objects,
-    const struct micros_process *process,
-    struct micros_process_handle owner
+    const struct kernel_objects *objects,
+    const struct process *process,
+    struct process_handle owner
 )
 {
-    const struct micros_thread *thread;
+    const struct thread *thread;
 
     if (
         objects->max_threads_per_process == 0U
@@ -107,7 +107,7 @@ bool kernel_object_process_thread_index_is_valid(
 }
 
 enum kernel_object_error kernel_object_require_initialized(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
     if (objects == NULL) {
@@ -120,12 +120,12 @@ enum kernel_object_error kernel_object_require_initialized(
 }
 
 enum kernel_object_error kernel_object_resolve_process_mutable(
-    struct micros_kernel_objects *objects,
-    struct micros_process_handle handle,
-    struct micros_process **process
+    struct kernel_objects *objects,
+    struct process_handle handle,
+    struct process **process
 )
 {
-    struct micros_process *candidate;
+    struct process *candidate;
 
     if (!kernel_object_process_handle_is_valid(handle)) {
         return KERNEL_OBJECT_ERROR_STALE;
@@ -142,12 +142,12 @@ enum kernel_object_error kernel_object_resolve_process_mutable(
 }
 
 enum kernel_object_error kernel_object_resolve_thread_mutable(
-    struct micros_kernel_objects *objects,
-    struct micros_thread_handle handle,
-    struct micros_thread **thread
+    struct kernel_objects *objects,
+    struct thread_handle handle,
+    struct thread **thread
 )
 {
-    struct micros_thread *candidate;
+    struct thread *candidate;
 
     if (!kernel_object_thread_handle_is_valid(handle)) {
         return KERNEL_OBJECT_ERROR_STALE;
@@ -164,12 +164,12 @@ enum kernel_object_error kernel_object_resolve_thread_mutable(
 }
 
 enum kernel_object_error kernel_object_resolve_hart_mutable(
-    struct micros_kernel_objects *objects,
-    struct micros_hart_handle handle,
-    struct micros_hart **hart
+    struct kernel_objects *objects,
+    struct hart_handle handle,
+    struct hart **hart
 )
 {
-    struct micros_hart *candidate;
+    struct hart *candidate;
 
     if (!kernel_object_hart_handle_is_valid(handle)) {
         return KERNEL_OBJECT_ERROR_STALE;
@@ -228,7 +228,7 @@ enum kernel_object_error thread_next_generation(
     return KERNEL_OBJECT_OK;
 }
 
-static bool thread_scheduler_metadata_is_zero(const struct micros_thread *thread)
+static bool thread_scheduler_metadata_is_zero(const struct thread *thread)
 {
     return (
         thread->runtime_flags == 0U
@@ -252,7 +252,7 @@ static bool thread_scheduler_metadata_is_zero(const struct micros_thread *thread
     );
 }
 
-void kernel_object_clear_thread_scheduler_metadata(struct micros_thread *thread)
+void kernel_object_clear_thread_scheduler_metadata(struct thread *thread)
 {
     thread->runtime_flags = 0U;
     thread->scheduler_assigned = false;
@@ -260,7 +260,7 @@ void kernel_object_clear_thread_scheduler_metadata(struct micros_thread *thread)
     thread->sched_managed = false;
     thread->sched_event_queued = false;
     thread->scheduler_priority = 0U;
-    thread->scheduler_hart = (struct micros_hart_handle){0U, 0U};
+    thread->scheduler_hart = (struct hart_handle){0U, 0U};
     thread->cpu_affinity_mask = 0U;
     thread->quantum_counter_ticks = 0U;
     thread->remaining_counter_ticks = 0U;
@@ -271,13 +271,13 @@ void kernel_object_clear_thread_scheduler_metadata(struct micros_thread *thread)
     thread->involuntary_switches = 0U;
     thread->maxrss_kib = 0U;
     thread->ready_linked = false;
-    thread->ready_next = (struct micros_thread_handle){0U, 0U};
+    thread->ready_next = (struct thread_handle){0U, 0U};
     thread->signal_frame_pending = false;
     thread->syscall_trace_flags = 0U;
     clear_bytes(&thread->signal_delivery, sizeof(thread->signal_delivery));
 }
 
-bool thread_ipc_state_is_clear(const struct micros_thread *thread)
+bool thread_ipc_state_is_clear(const struct thread *thread)
 {
     if (thread == NULL) {
         return false;
@@ -302,7 +302,7 @@ bool thread_ipc_state_is_clear(const struct micros_thread *thread)
     );
 }
 
-bool kernel_object_thread_resources_are_clear(const struct micros_thread *thread)
+bool kernel_object_thread_resources_are_clear(const struct thread *thread)
 {
     return (
         thread != NULL
@@ -319,10 +319,10 @@ bool kernel_object_thread_resources_are_clear(const struct micros_thread *thread
     );
 }
 
-void kernel_object_clear_thread_ipc_state(struct micros_thread *thread)
+void kernel_object_clear_thread_ipc_state(struct thread *thread)
 {
     thread->ipc_queue_kind = IPC_QUEUE_NONE;
-    thread->ipc_next = (struct micros_thread_handle){0U, 0U};
+    thread->ipc_next = (struct thread_handle){0U, 0U};
     clear_bytes(&thread->ipc_outbound_message, sizeof(thread->ipc_outbound_message));
     thread->ipc_send_destination = 0U;
     thread->ipc_receive_source = 0U;
@@ -334,7 +334,7 @@ void kernel_object_clear_thread_ipc_state(struct micros_thread *thread)
     thread->ipc_reply_callee = 0U;
     thread->ipc_reply_phase = IPC_REPLY_PHASE_NONE;
     thread->ipc_call_type = 0U;
-    thread->ipc_request_receiver = (struct micros_thread_handle){0U, 0U};
+    thread->ipc_request_receiver = (struct thread_handle){0U, 0U};
 }
 
 void kernel_object_copy_user_context(
@@ -426,11 +426,11 @@ bool kernel_object_trap_anchor_stacks_are_valid(const struct hart_trap_anchor *t
     return (
         kernel_object_stack_range_is_valid(
             trap->primary_stack_bottom, trap->primary_stack_top,
-            MICROS_PRIMARY_TRAP_STACK_MIN_SIZE
+            PRIMARY_TRAP_STACK_MIN_SIZE
         )
         && kernel_object_stack_range_is_valid(
             trap->emergency_stack_bottom, trap->emergency_stack_top,
-            MICROS_EMERGENCY_TRAP_STACK_MIN_SIZE
+            EMERGENCY_TRAP_STACK_MIN_SIZE
         )
         && !kernel_object_ranges_overlap(
             trap->primary_stack_bottom, trap->primary_stack_top,
@@ -440,7 +440,7 @@ bool kernel_object_trap_anchor_stacks_are_valid(const struct hart_trap_anchor *t
 }
 
 enum kernel_object_error kernel_objects_initialize(
-    struct micros_kernel_objects *objects,
+    struct kernel_objects *objects,
     size_t max_threads_per_process,
     size_t max_harts
 )
@@ -472,12 +472,12 @@ enum kernel_object_error kernel_objects_initialize(
 }
 
 enum kernel_object_error kernel_objects_validate(
-    const struct micros_kernel_objects *objects
+    const struct kernel_objects *objects
 )
 {
 #if defined(MICROS_BUILD_IPC_SYSCALL_TEST) || defined(MICROS_TEST_BOOTSTRAP_COMMAND_COUNTS)
     MICROS_TEST_WORK_HIT("ipc01-target-objects", MICROS_WORK_OWNER_KERNEL_OBJECTS,
                          MICROS_WORK_KIND_COMPLETE_VALIDATOR_CALL, 1);
 #endif
-    return micros_scheduler_core_validate(objects);
+    return scheduler_core_validate(objects);
 }

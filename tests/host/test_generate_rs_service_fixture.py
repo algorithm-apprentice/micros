@@ -40,9 +40,9 @@ class RsServiceFixtureGeneratorTest(unittest.TestCase):
 
         self.assertIn("rs_service_test_images", output)
         self.assertIn(".entry_count = RS_TEST_SERVICE_COUNT", output)
-        self.assertIn(".profile_id = MICROS_PRIVILEGE_PROFILE_DS", output)
-        self.assertIn(".profile_id = MICROS_PRIVILEGE_PROFILE_SCHED", output)
-        self.assertIn(".profile_id = MICROS_PRIVILEGE_PROFILE_RS", output)
+        self.assertIn(".profile_id = PRIVILEGE_PROFILE_DS", output)
+        self.assertIn(".profile_id = PRIVILEGE_PROFILE_SCHED", output)
+        self.assertIn(".profile_id = PRIVILEGE_PROFILE_RS", output)
         self.assertIn("rs_service_test_report_address", output)
 
     def test_renders_embedded_worker_bytes(self):

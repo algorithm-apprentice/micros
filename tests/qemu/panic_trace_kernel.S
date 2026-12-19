@@ -102,7 +102,7 @@ micros_panic_trace_test_synthetic:
     la a1, .Ltrace_reason
     la a2, .Ltrace_file
     li a3, __LINE__ + 1
-    call micros_panic_entry
+    call panic_entry
 .Ltrace_input_error:
     call micros_panic_trace_test_error
 .size micros_panic_trace_test_synthetic, . - micros_panic_trace_test_synthetic
