@@ -1118,12 +1118,12 @@ static enum micros_pm_coordinator_error drain_bg_ttin_waiters(
     const struct micros_pm_process_handle none = {0, 0, 0};
 
     for (size_t iter = 0; iter < MICROS_PM_PROCESS_CAPACITY; ++iter) {
-        uint64_t peek_args[5] = {MICROS_VFS_BG_TTIN_PEEK, 0, 0, 0, 0};
+        uint64_t peek_args[5];
         struct micros_pm_coordinator_control_result peek_res;
         micros_endpoint_t ep;
         struct micros_pm_process_handle target;
         uint64_t pid = 0;
-        uint64_t reply_args[5] = {0, 0, 0, 0, 0};
+        uint64_t reply_args[5];
         struct micros_pm_coordinator_control_result reply_res;
         uint64_t job_flags;
         bool is_pty;
@@ -1132,6 +1132,10 @@ static enum micros_pm_coordinator_error drain_bg_ttin_waiters(
         uint32_t send_signal = 0;
         uint64_t target_pgid = 0;
         uint64_t target_sid = 0;
+
+        pm_common_zero_bytes(peek_args, sizeof(peek_args));
+        peek_args[0] = MICROS_VFS_BG_TTIN_PEEK;
+        pm_common_zero_bytes(reply_args, sizeof(reply_args));
 
         if (
             pm_coordinator_vfs_exchange(
@@ -1149,7 +1153,7 @@ static enum micros_pm_coordinator_error drain_bg_ttin_waiters(
         job_flags = peek_res.output[1];
         is_pty = (job_flags & MICROS_VFS_BG_JOB_PTY) != 0;
         is_ttou = (job_flags & MICROS_VFS_BG_JOB_TTOU) != 0;
-        if (micros_pm_find_running_by_endpoint(table, ep, &target, &pid) == MICROS_PM_MODEL_OK) {
+        if (pm_core_find_running_by_endpoint_prevalidated(table, ep, &target, &pid) == MICROS_PM_MODEL_OK) {
             const struct micros_pm_process_record *rec = &table->records[target.slot];
             uint32_t signo = is_ttou ? MICROS_SIGTTOU : MICROS_SIGTTIN;
             uint64_t sig_bit = MICROS_SIGNAL_BIT(signo);

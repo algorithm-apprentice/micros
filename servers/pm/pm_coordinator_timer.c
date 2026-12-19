@@ -1015,7 +1015,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_clock(
         }
         response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
         response->reply_token = request->reply_token;
-        response->message = ok_reply;
+        pm_common_copy_bytes(&response->message, &ok_reply, sizeof(response->message));
         return MICROS_PM_COORDINATOR_OK;
     }
 }
@@ -1415,7 +1415,7 @@ static enum micros_pm_coordinator_error pm_tmr_handle_posix_timer(
             }
             response->kind = MICROS_PM_COORDINATOR_RESPONSE_REPLY;
             response->reply_token = request->reply_token;
-            response->message = ok_reply;
+            pm_common_copy_bytes(&response->message, &ok_reply, sizeof(response->message));
             return MICROS_PM_COORDINATOR_OK;
         }
     }

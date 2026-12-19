@@ -1369,7 +1369,7 @@ static enum micros_pm_coordinator_error handle_sigaction(
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
-    *response = built;
+    pm_common_copy_bytes(response, &built, sizeof(*response));
     return MICROS_PM_COORDINATOR_OK;
 }
 
@@ -1431,7 +1431,7 @@ static enum micros_pm_coordinator_error handle_sigprocmask(
         pm_coordinator_no_reply_response(MICROS_PM_COORDINATOR_RESPONSE_SIGNAL_HANDLED, response);
         return MICROS_PM_COORDINATOR_OK;
     }
-    *response = built;
+    pm_common_copy_bytes(response, &built, sizeof(*response));
     return MICROS_PM_COORDINATOR_OK;
 }
 
@@ -1642,7 +1642,7 @@ static enum micros_pm_coordinator_error build_sigwait_reply(
     ) {
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
-    *response = built;
+    pm_common_copy_bytes(response, &built, sizeof(*response));
     return MICROS_PM_COORDINATOR_OK;
 }
 
@@ -1902,7 +1902,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_signal_request(
                 != MICROS_PM_MODEL_OK) {
                 return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
             }
-            *response = built;
+            pm_common_copy_bytes(response, &built, sizeof(*response));
             return MICROS_PM_COORDINATOR_OK;
         }
         if (message->type == MICROS_PM_MESSAGE_SIGPROCMASK) {
@@ -1915,7 +1915,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_signal_request(
                 != MICROS_PM_MODEL_OK) {
                 return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
             }
-            *response = built;
+            pm_common_copy_bytes(response, &built, sizeof(*response));
             return MICROS_PM_COORDINATOR_OK;
         }
         if (message->type == MICROS_PM_MESSAGE_SIGTIMEDWAIT) {

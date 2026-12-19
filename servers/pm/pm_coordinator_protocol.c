@@ -241,7 +241,7 @@ static void build_control_message(
     for (index = 0; index < 5; ++index) {
         pm_common_write_u64_le(&built.payload[(index + 1) * 8], arguments[index]);
     }
-    *message = built;
+    pm_common_copy_bytes(message, &built, sizeof(*message));
 }
 
 enum micros_pm_coordinator_protocol_status
@@ -442,7 +442,7 @@ micros_pm_coordinator_decode_vfs_result(
     ) {
         return MICROS_PM_COORDINATOR_PROTOCOL_ERROR_MESSAGE;
     }
-    *result = decoded;
+    pm_common_copy_bytes(result, &decoded, sizeof(*result));
     return MICROS_PM_COORDINATOR_PROTOCOL_OK;
 }
 
@@ -469,6 +469,6 @@ micros_pm_coordinator_decode_vm_result(
     ) {
         return MICROS_PM_COORDINATOR_PROTOCOL_ERROR_MESSAGE;
     }
-    *result = decoded;
+    pm_common_copy_bytes(result, &decoded, sizeof(*result));
     return MICROS_PM_COORDINATOR_PROTOCOL_OK;
 }

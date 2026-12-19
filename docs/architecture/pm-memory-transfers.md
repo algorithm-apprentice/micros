@@ -31,7 +31,7 @@ Keep these eight helper names, signatures, visibility and original callers:
 | Same | `micros_pm_control_clear_bytes` | Existing storage/size to zero-valued `micros_runtime_memset` |
 | `kernel/pm/pm_control_syscall_core.c` | Private `copy_bytes` | Existing destination/source/size to `micros_runtime_memcpy` |
 | `kernel/pm/pm_control_runtime.c` | Private `clear_bytes` | Existing storage/size to zero-valued `micros_runtime_memset` |
-| `servers/pm/pm_common.c` | `pm_common_zero_bytes` | Existing storage/size to zero-valued `micros_runtime_memset` |
+| `servers/pm/pm_core.c` | `pm_common_zero_bytes` / `pm_common_copy_bytes` | Existing storage/size to zero-valued `micros_runtime_memset` / `micros_runtime_memcpy` (consolidated from `pm_common.c` under ADR-0266 Phase S4b) |
 | `servers/pm/pm_service_fixture.c` | `pm_service_clear_bytes` | Existing storage/size to zero-valued `micros_runtime_memset` |
 | Same, `MICROS_PM_SERVICE_TEST` only | `pm_service_copy_bytes` | Existing destination/source/size to `micros_runtime_memcpy` |
 | Same, `MICROS_PM_SERVICE_TEST` only | `pm_service_fill_bytes` | Existing storage, unsigned-byte value and size to `micros_runtime_memset`, preserving argument order |

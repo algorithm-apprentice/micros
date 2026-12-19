@@ -259,7 +259,7 @@ static enum micros_pm_coordinator_error sync_cgroup_to_vm(
         return MICROS_PM_COORDINATOR_ERROR_INVARIANT;
     }
     if (out_res != NULL) {
-        *out_res = res;
+        pm_common_copy_bytes(out_res, &res, sizeof(*out_res));
     }
     return MICROS_PM_COORDINATOR_OK;
 }
@@ -788,7 +788,9 @@ enum micros_pm_coordinator_error micros_pm_coordinator_container_request(
             uint8_t old_uts = cp->uts_ns;
             bool old_uts_freed = false;
 
-            table->uts_ns[new_uts] = table->uts_ns[old_uts];
+            pm_common_copy_bytes(
+                &table->uts_ns[new_uts], &table->uts_ns[old_uts], sizeof(table->uts_ns[new_uts])
+            );
             table->uts_ns[new_uts].in_use = 1U;
             table->uts_ns[new_uts].refcount = 1U;
             cp->uts_ns = new_uts;

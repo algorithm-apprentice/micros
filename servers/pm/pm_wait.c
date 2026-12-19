@@ -374,7 +374,7 @@ enum micros_pm_model_error micros_pm_wait_begin(
     ) {
         committed.action = MICROS_PM_WAIT_ACTION_REPLY;
         committed.result = MICROS_PM_RESULT_BUSY;
-        *outcome = committed;
+        pm_common_copy_bytes(outcome, &committed, sizeof(*outcome));
         return MICROS_PM_MODEL_OK;
     }
 
@@ -449,7 +449,7 @@ enum micros_pm_model_error micros_pm_wait_begin(
         parent_record->wait.reply_token = reply_token;
         committed.action = MICROS_PM_WAIT_ACTION_BLOCKED;
     }
-    *outcome = committed;
+    pm_common_copy_bytes(outcome, &committed, sizeof(*outcome));
     return MICROS_PM_MODEL_OK;
 }
 
@@ -493,7 +493,7 @@ enum micros_pm_model_error micros_pm_wait_resume(
     committed.action = MICROS_PM_WAIT_ACTION_BLOCKED;
     committed.reply_token = parent_record->wait.reply_token;
     (void)pm_wait_stage_result(table, parent, &committed);
-    *outcome = committed;
+    pm_common_copy_bytes(outcome, &committed, sizeof(*outcome));
     return MICROS_PM_MODEL_OK;
 }
 

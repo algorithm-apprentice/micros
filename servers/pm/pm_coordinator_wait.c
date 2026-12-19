@@ -245,7 +245,7 @@ enum micros_pm_coordinator_error micros_pm_coordinator_wait_request(
     coordinator->table->ext[caller.slot].wait_rusage_grant = 0;
     pm_common_zero_bytes(&outcomes, sizeof(outcomes));
     outcomes.count = 1;
-    outcomes.entries[0] = outcome;
+    pm_common_copy_bytes(&outcomes.entries[0], &outcome, sizeof(outcomes.entries[0]));
     error = pm_coordinator_complete_wait_outcomes(coordinator, backend, backend_context, &outcomes);
     if (error != MICROS_PM_COORDINATOR_OK) {
         return error;

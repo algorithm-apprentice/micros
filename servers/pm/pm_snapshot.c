@@ -100,7 +100,7 @@ enum micros_pm_model_error micros_pm_command_name_build(
     if (!micros_pm_command_name_validate(&candidate)) {
         return MICROS_PM_MODEL_ERROR_INVARIANT;
     }
-    *command = candidate;
+    pm_common_copy_bytes(command, &candidate, sizeof(*command));
     return MICROS_PM_MODEL_OK;
 }
 

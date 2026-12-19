@@ -135,7 +135,7 @@ enum micros_pm_model_error micros_pm_spawn_rollback_begin(
         record->spawn.rollback_parent_lost = parent_lost;
         populate_rollback_action(record, &committed);
     }
-    *action = committed;
+    pm_common_copy_bytes(action, &committed, sizeof(*action));
     return MICROS_PM_MODEL_OK;
 }
 
@@ -247,6 +247,6 @@ enum micros_pm_model_error micros_pm_spawn_rollback_ack(
     } else {
         populate_rollback_action(record, &committed);
     }
-    *action = committed;
+    pm_common_copy_bytes(action, &committed, sizeof(*action));
     return MICROS_PM_MODEL_OK;
 }
