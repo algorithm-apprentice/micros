@@ -330,9 +330,9 @@ static micros_runtime_result_t service_test_exit(
     return SYSCALL_ABI_OK;
 }
 
-const struct micros_vm_service_backend *vm_service_test_backend(void)
+const struct vm_service_backend *vm_service_test_backend(void)
 {
-    static const struct micros_vm_service_backend backend = {
+    static const struct vm_service_backend backend = {
         .copy_from = service_test_copy,
         .load_begin = service_test_begin,
         .scratch_map = service_test_map,

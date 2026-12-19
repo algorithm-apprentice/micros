@@ -45,7 +45,7 @@ enum ramfs_copy_result {
     RAMFS_COPY_INVARIANT,
 };
 
-struct micros_ramfs_request {
+struct ramfs_request {
     uint32_t type;
     endpoint_t source;
     uint64_t reply_token;
@@ -89,7 +89,7 @@ struct ramfs_node {
     uint16_t blocks[RAMFS_BLOCK_CAPACITY];
 };
 
-struct micros_ramfs_state {
+struct ramfs_state {
     uint64_t initialization_magic;
     endpoint_t vfs_endpoint;
     enum ramfs_phase phase;
@@ -115,7 +115,7 @@ typedef enum ramfs_copy_result
     size_t length
 );
 
-struct micros_ramfs_io {
+struct ramfs_io {
     ramfs_copy_fn copy;
     void *context;
 };
@@ -130,7 +130,7 @@ uint64_t ramfs_handle(uint16_t slot, uint32_t generation);
 
 enum ramfs_protocol_status ramfs_decode_request(
     const struct ipc_message *message,
-    struct micros_ramfs_request *request
+    struct ramfs_request *request
 );
 
 enum ramfs_core_error ramfs_build_result(
@@ -145,20 +145,20 @@ enum ramfs_core_error ramfs_build_result(
 );
 
 enum ramfs_core_error ramfs_state_initialize(
-    struct micros_ramfs_state *state,
+    struct ramfs_state *state,
     endpoint_t vfs_endpoint,
     const uint8_t *seed_image,
     size_t seed_image_size
 );
 
 enum ramfs_core_error ramfs_state_validate(
-    const struct micros_ramfs_state *state
+    const struct ramfs_state *state
 );
 
 enum ramfs_core_error ramfs_handle_call(
-    struct micros_ramfs_state *state,
+    struct ramfs_state *state,
     const struct ipc_message *message,
-    const struct micros_ramfs_io *io,
+    const struct ramfs_io *io,
     struct ramfs_reply_action *action
 );
 

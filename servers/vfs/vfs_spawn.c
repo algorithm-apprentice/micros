@@ -49,7 +49,7 @@ static bool spawn_path_components_fit(
 }
 
 static enum vfs_core_error create_spawn_grant(
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     endpoint_t endpoint,
     uint8_t *address,
     size_t length,
@@ -99,8 +99,8 @@ static enum vfs_core_error create_spawn_grant(
 }
 
 static enum vfs_core_error discard_spawn_preparation(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     uint64_t node,
     grant_t executable_grant,
     grant_t request_grant,
@@ -138,12 +138,12 @@ static enum vfs_core_error discard_spawn_preparation(
 }
 
 static enum vfs_core_error call_spawn_lookup(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_process_record *caller_proc,
-    const struct micros_spawn_request *decoded,
+    const struct spawn_request *decoded,
     uint16_t start_vnode,
     uint16_t root_vnode,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum vfs_control_result *result,
     uint8_t *mount_id_out
@@ -254,10 +254,10 @@ static enum vfs_core_error call_spawn_lookup(
 }
 
 static enum vfs_core_error read_spawn_executable(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_ramfs_response *lookup,
     uint64_t read_limit,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     size_t *written_bytes,
     enum vfs_control_result *result
 )
@@ -343,7 +343,7 @@ static enum vfs_core_error read_spawn_executable(
 }
 
 static bool spawn_image_request_is_valid(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     const struct vfs_control_request *request
 )
 {
@@ -384,17 +384,17 @@ static bool spawn_image_request_is_valid(
 }
 
 static enum vfs_core_error load_spawn_request(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_vfs_io *io,
-    struct micros_spawn_request *decoded,
+    const struct vfs_io *io,
+    struct spawn_request *decoded,
     uint16_t *root_vnode,
     uint16_t *start_vnode,
     enum vfs_control_result *result,
     struct vfs_control_result_action *action
 )
 {
-    struct micros_spawn_stack_layout stack_layout;
+    struct spawn_stack_layout stack_layout;
     enum vfs_client_result client_result;
 
     if (
@@ -498,7 +498,7 @@ static enum vfs_core_error load_spawn_request(
 }
 
 static void classify_spawn_executable(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_ramfs_response *lookup,
     bool opened_exec,
     size_t *reserved_vnode_slot,
@@ -533,12 +533,12 @@ static void classify_spawn_executable(
 }
 
 static enum vfs_core_error lookup_interp_path(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_process_record *caller_proc,
     uint16_t root_vnode,
     const char *interp_path,
     uint32_t interp_path_size,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum vfs_control_result *result,
     uint8_t *mount_id_out
@@ -618,9 +618,9 @@ static enum vfs_core_error lookup_interp_path(
 }
 
 static enum vfs_core_error maybe_resolve_elf_interp(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_spawn_request *decoded,
+    const struct spawn_request *decoded,
     const struct vfs_process_record *caller_proc,
     uint16_t root_vnode,
     const struct vfs_ramfs_response *target_lookup,
@@ -628,7 +628,7 @@ static enum vfs_core_error maybe_resolve_elf_interp(
     bool by_fd,
     uint32_t exec_fd,
     bool fd_can_interp,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     size_t *written_bytes,
     uint32_t *effective_exec_size,
     uint32_t *effective_req_size,
@@ -798,9 +798,9 @@ static enum vfs_core_error maybe_resolve_elf_interp(
 }
 
 static enum vfs_core_error transfer_spawn_executable(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_spawn_request *decoded,
+    const struct spawn_request *decoded,
     const struct vfs_process_record *caller_proc,
     uint16_t root_vnode,
     const struct vfs_ramfs_response *lookup,
@@ -808,7 +808,7 @@ static enum vfs_core_error transfer_spawn_executable(
     bool by_fd,
     uint32_t exec_fd,
     bool fd_can_interp,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     size_t *written_bytes,
     uint32_t *effective_exec_size,
     uint32_t *effective_req_size,
@@ -891,11 +891,11 @@ static enum vfs_core_error transfer_spawn_executable(
 }
 
 static enum vfs_core_error commit_spawn_image(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_spawn_request *decoded,
+    const struct spawn_request *decoded,
     const struct vfs_ramfs_response *lookup,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     bool by_fd,
     uint8_t exec_mount_id,
     size_t reserved_vnode_slot,
@@ -966,13 +966,13 @@ static enum vfs_core_error commit_spawn_image(
 }
 
 enum vfs_core_error vfs_spawn_prepare_image(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_control_result_action *action
 )
 {
-    struct micros_spawn_request decoded;
+    struct spawn_request decoded;
     struct vfs_ramfs_response lookup;
     grant_t executable_grant = GRANT_NONE;
     grant_t request_grant = GRANT_NONE;
@@ -1209,7 +1209,7 @@ struct spawn_descriptor_preparation {
 };
 
 static bool spawn_descriptor_request_is_valid(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     const struct vfs_control_request *request
 )
 {
@@ -1238,7 +1238,7 @@ static bool spawn_descriptor_request_is_valid(
 
 static enum vfs_core_error
 reserve_trusted_spawn_descriptors(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct spawn_descriptor_preparation *preparation,
     enum vfs_control_result *result
 )
@@ -1272,7 +1272,7 @@ reserve_trusted_spawn_descriptors(
 
 static enum vfs_core_error
 reserve_public_spawn_descriptors(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct spawn_descriptor_preparation *preparation,
     enum vfs_control_result *result
 )
@@ -1364,7 +1364,7 @@ rollback:
 }
 
 static enum vfs_core_error reserve_spawn_descriptor_state(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct spawn_descriptor_preparation *preparation,
     enum vfs_control_result *result
 )
@@ -1383,7 +1383,7 @@ static enum vfs_core_error reserve_spawn_descriptor_state(
 }
 
 static void commit_spawn_descriptors(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct spawn_descriptor_preparation *preparation
 )
 {
@@ -1431,7 +1431,7 @@ static void commit_spawn_descriptors(
 }
 
 enum vfs_core_error vfs_spawn_prepare_descriptors(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
     struct vfs_control_result_action *action
 )
@@ -1477,9 +1477,9 @@ enum vfs_core_error vfs_spawn_prepare_descriptors(
 }
 
 enum vfs_core_error vfs_spawn_abort_descriptors(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_control_result_action *action
 )
 {
@@ -1585,7 +1585,7 @@ enum vfs_core_error vfs_spawn_abort_descriptors(
 }
 
 static bool hidden_control_request_is_canonical(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     const struct vfs_control_request *request
 )
 {
@@ -1611,7 +1611,7 @@ static bool hidden_control_request_is_canonical(
 }
 
 enum vfs_core_error vfs_spawn_commit_hidden(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
     struct vfs_control_result_action *action
 )
@@ -1716,7 +1716,7 @@ enum vfs_core_error vfs_spawn_commit_hidden(
 }
 
 enum vfs_core_error vfs_spawn_revert_hidden(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
     struct vfs_control_result_action *action
 )
@@ -1767,9 +1767,9 @@ enum vfs_core_error vfs_spawn_revert_hidden(
 }
 
 enum vfs_core_error vfs_spawn_release_image(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_control_result_action *action
 )
 {
@@ -1842,9 +1842,9 @@ enum vfs_core_error vfs_spawn_release_image(
 }
 
 enum vfs_core_error vfs_spawn_exec_commit(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_control_result_action *action
 )
 {
@@ -1941,7 +1941,7 @@ enum vfs_core_error vfs_spawn_exec_commit(
 }
 
 enum vfs_core_error vfs_spawn_fork_process(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
     struct vfs_control_result_action *action
 )

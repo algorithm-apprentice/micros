@@ -22,7 +22,7 @@ bool test_spawn_request_contract(struct spawn_abi_test_context *context)
             .operation = SPAWN_DESCRIPTOR_DUPLICATE,
         },
     };
-    struct micros_spawn_request request;
+    struct spawn_request request;
     size_t request_size = spawn_abi_test_build_spawn_request(context,
         &path,
         arguments,
@@ -92,7 +92,7 @@ bool test_spawn_request_boundaries(struct spawn_abi_test_context *context)
     struct spawn_descriptor_action actions[
         SPAWN_DESCRIPTOR_ACTION_CAPACITY
     ];
-    struct micros_spawn_request request;
+    struct spawn_request request;
     size_t request_size;
     size_t index;
 
@@ -178,8 +178,8 @@ bool test_spawn_request_boundaries(struct spawn_abi_test_context *context)
 static bool decode_rejects_current_request(
     struct spawn_abi_test_context *context, size_t request_size)
 {
-    struct micros_spawn_request request;
-    struct micros_spawn_request sentinel;
+    struct spawn_request request;
+    struct spawn_request sentinel;
 
     memset(&sentinel, 0xa5, sizeof(sentinel));
     request = sentinel;

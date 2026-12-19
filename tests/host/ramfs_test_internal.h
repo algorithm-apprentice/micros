@@ -37,9 +37,9 @@ struct test_bus {
 struct ramfs_test_fixture {
     uint8_t seed_image[MICROS_RAMFS_SEED_IMAGE_MAX];
     size_t seed_image_size;
-    struct micros_ramfs_state state;
-    struct micros_ramfs_state state_snapshot;
-    struct micros_ramfs_state corrupt_state;
+    struct ramfs_state state;
+    struct ramfs_state state_snapshot;
+    struct ramfs_state corrupt_state;
     uint8_t storage_snapshot[TEST_GRANT_CAPACITY];
     struct test_bus bus;
 };
@@ -170,6 +170,6 @@ struct ramfs_test_fixture *ramfs_test_context(void);
 
 extern const endpoint_t ramfs_test_vfs_endpoint;
 
-extern const struct micros_ramfs_io ramfs_test_io;
+extern const struct ramfs_io ramfs_test_io;
 
 #endif

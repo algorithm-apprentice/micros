@@ -49,7 +49,7 @@ static bool coordinator_bindings_are_valid(
 }
 
 enum pm_coordinator_error pm_coordinator_initialize(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     struct pm_table *table,
     const struct pm_coordinator_bindings *bindings
 )
@@ -88,7 +88,7 @@ bool pm_coordinator_spawn_backend_is_complete(const struct pm_coordinator_backen
 }
 
 enum pm_coordinator_error pm_coordinator_validate_instance(
-    const struct micros_pm_coordinator *coordinator
+    const struct pm_coordinator *coordinator
 )
 {
     return (
@@ -104,11 +104,11 @@ enum pm_coordinator_error pm_coordinator_validate_instance(
 }
 
 enum pm_coordinator_step pm_coordinator_prepare_snapshot(
-    struct micros_pm_coordinator *coordinator, const uint8_t *bytes, size_t size,
-    bool init, struct micros_spawn_stack_layout *layout, enum micros_pm_result *rejection
+    struct pm_coordinator *coordinator, const uint8_t *bytes, size_t size,
+    bool init, struct spawn_stack_layout *layout, enum micros_pm_result *rejection
 )
 {
-    struct micros_spawn_request request;
+    struct spawn_request request;
     enum spawn_stack_layout_error error;
 
     if (
@@ -168,7 +168,7 @@ void pm_coordinator_no_reply_response(
 }
 
 enum pm_coordinator_step pm_coordinator_preflight_call(
-    const struct micros_pm_coordinator *coordinator, uint32_t expected_type,
+    const struct pm_coordinator *coordinator, uint32_t expected_type,
     const struct ipc_message *message, struct pm_request *request,
     struct pm_process_handle *caller, enum micros_pm_result *rejection
 )
@@ -265,7 +265,7 @@ enum pm_coordinator_step pm_coordinator_classify_vfs_result(
 }
 
 enum pm_coordinator_error pm_coordinator_vfs_exchange(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend, void *context, uint32_t command,
     const uint64_t arguments[5], struct pm_coordinator_control_result *result
 )
@@ -300,7 +300,7 @@ enum pm_coordinator_step pm_coordinator_vfs_call(
 }
 
 enum pm_coordinator_error pm_coordinator_vm_exchange(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend, void *context, uint32_t command,
     const uint64_t arguments[5], struct pm_coordinator_control_result *result
 )
@@ -356,7 +356,7 @@ enum pm_coordinator_step pm_coordinator_vm_call(
 /* ---- Init spawn, parent-loss notification, and public spawn request ---- */
 
 enum pm_coordinator_error pm_coordinator_spawn_init(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const uint8_t *request_bytes,
@@ -365,7 +365,7 @@ enum pm_coordinator_error pm_coordinator_spawn_init(
 )
 {
     struct pm_coordinator_spawn spawn;
-    struct micros_spawn_stack_layout layout;
+    struct spawn_stack_layout layout;
     struct pm_coordinator_child activated;
     struct pm_command_name command;
     enum pm_model_error model_error;
@@ -435,7 +435,7 @@ enum pm_coordinator_error pm_coordinator_spawn_init(
 }
 
 enum pm_coordinator_error pm_coordinator_parent_lost(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     uint64_t reply_token
 )
 {
@@ -480,7 +480,7 @@ static bool parent_grant_failure_is_expected(micros_runtime_result_t status)
 
 static enum pm_coordinator_step copy_parent_request(
     struct pm_coordinator_spawn *spawn, const struct pm_request *request,
-    struct micros_spawn_stack_layout *layout
+    struct spawn_stack_layout *layout
 )
 {
     micros_runtime_result_t status;
@@ -617,7 +617,7 @@ static enum pm_coordinator_error reserve_public_child(
 }
 
 enum pm_coordinator_error pm_coordinator_spawn_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,
@@ -626,7 +626,7 @@ enum pm_coordinator_error pm_coordinator_spawn_request(
 {
     struct pm_request request;
     struct pm_process_handle parent;
-    struct micros_spawn_stack_layout layout;
+    struct spawn_stack_layout layout;
     struct pm_coordinator_spawn spawn;
     enum micros_pm_result result;
     enum pm_coordinator_step step;

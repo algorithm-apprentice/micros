@@ -7,7 +7,7 @@ static size_t vfs_perf_pending_len;
 static uint32_t vfs_perf_pending_batches;
 static bool vfs_perf_pending_final;
 
-static bool vfs_perf_owner_is_active(const struct micros_vfs_state *state)
+static bool vfs_perf_owner_is_active(const struct vfs_state *state)
 {
     uintptr_t owner_addr = (uintptr_t)vfs_perf_pending_owner;
     uintptr_t lo = (uintptr_t)&state->open_files[0];
@@ -25,7 +25,7 @@ static bool vfs_perf_owner_is_active(const struct micros_vfs_state *state)
 
 
 bool vfs_proc_sys_perf_try_acquire_slot(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     struct vfs_open_file *slot_ptr
 )
 {
@@ -89,7 +89,7 @@ static const char *perf_syscall_name(size_t op)
 }
 
 static size_t format_proc_stat(
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     char *buf,
     size_t cap
 )
@@ -208,7 +208,7 @@ static size_t format_proc_stat(
 }
 
 static size_t format_proc_vmstat(
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     char *buf,
     size_t cap
 )
@@ -279,8 +279,8 @@ static size_t format_proc_vmstat(
 }
 
 static size_t format_proc_perf_stat(
-    const struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    const struct vfs_state *state,
+    const struct vfs_io *io,
     char *buf,
     size_t cap
 )
@@ -449,7 +449,7 @@ static const char *platform_virtio_id_str(uint32_t device_id)
 }
 
 static size_t format_proc_platform(
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     char *buf,
     size_t cap
 )
@@ -602,12 +602,12 @@ static size_t format_proc_platform(
 }
 
 size_t vfs_proc_sys_format_file(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t caller_slot,
     uint8_t subkind,
     uint16_t special,
     endpoint_t proc_endpoint,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     char *buf,
     size_t cap
 )
@@ -1157,7 +1157,7 @@ size_t vfs_proc_sys_format_file(
 
 
 static size_t format_perf_sample_batch(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     const struct perf_sample_batch *batch,
     char *buf,
     size_t cap
@@ -1213,11 +1213,11 @@ static size_t format_perf_sample_batch(
 }
 
 enum vfs_core_error vfs_proc_sys_handle_perf_samples_read(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1330,10 +1330,10 @@ enum vfs_core_error vfs_proc_sys_handle_perf_samples_read(
 }
 
 enum vfs_core_error vfs_proc_sys_handle_perf_ctl_write(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1429,10 +1429,10 @@ enum vfs_core_error vfs_proc_sys_handle_perf_ctl_write(
 }
 
 enum vfs_core_error vfs_proc_sys_handle_aslr_write(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1502,10 +1502,10 @@ enum vfs_core_error vfs_proc_sys_handle_aslr_write(
 }
 
 enum vfs_core_error vfs_proc_sys_handle_vm_reclaim_write(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1584,10 +1584,10 @@ enum vfs_core_error vfs_proc_sys_handle_vm_reclaim_write(
 }
 
 enum vfs_core_error vfs_proc_sys_handle_rng_driver_read(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1646,10 +1646,10 @@ enum vfs_core_error vfs_proc_sys_handle_rng_driver_read(
 }
 
 enum vfs_core_error vfs_proc_sys_handle_rng_driver_write(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1723,10 +1723,10 @@ static bool svc_ctl_cmd_eq(const uint8_t *buf, size_t len, const char *lit)
 }
 
 enum vfs_core_error vfs_proc_sys_handle_service_ctl_write(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {

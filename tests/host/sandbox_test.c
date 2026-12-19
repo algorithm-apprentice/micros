@@ -94,7 +94,7 @@ static enum syscall_abi_result vm_mock_ok_unmap(void *c, endpoint_t e, uint64_t 
 
 static bool test_vm_prot_exec_pledge(void)
 {
-    static struct micros_vm_region_store store;
+    static struct vm_region_store store;
     const struct vm_dynamic_backend be = {
         .resolve_application = vm_mock_resolve,
         .alloc_frame = vm_mock_alloc,
@@ -171,7 +171,7 @@ static bool test_vm_prot_exec_pledge(void)
 
 struct vfs_sb_harness {
     struct vfs_core_test_context vfs;
-    struct micros_vfs_io io;
+    struct vfs_io io;
     uint64_t pm_events;
 };
 
@@ -645,7 +645,7 @@ static uint32_t rd32(const uint8_t *p)
 static bool test_pm_sandbox_policy(void)
 {
     static struct pm_table table;
-    static struct micros_pm_coordinator coord;
+    static struct pm_coordinator coord;
     struct pm_coordinator_bindings bindings = {
         .self = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 1U),
         .vm = (endpoint_t)((UINT32_C(1) << ENDPOINT_SLOT_BITS) | 2U),

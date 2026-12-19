@@ -31,7 +31,7 @@ bool test_record_abi(
         && sizeof(struct vm_mapping_record) == VM_MAPPING_RECORD_SIZE
         && sizeof(context->state.mapping_records) == 64 * VM_MAPPING_RECORD_SIZE
         && sizeof(context->state.free_bitmap) == 32768
-        && sizeof(struct micros_vm_state)
+        && sizeof(struct vm_state)
             <= 192 * MICROS_APPLICATION_STACK_PAGE_SIZE
         && offsetof(struct vm_mapping_record, entries) == 32
         && VM_MAPPING_ENTRY_CAPACITY == 132
@@ -42,7 +42,7 @@ bool test_boot_import(
     struct vm_core_test_context *context
 )
 {
-    struct micros_vm_state sentinel;
+    struct vm_state sentinel;
 
     EXPECT_TRUE(vm_core_test_initialize_boot_info(context, TEST_MANAGED_FRAME_COUNT));
     memset(&context->state, 0xa5, sizeof(context->state));

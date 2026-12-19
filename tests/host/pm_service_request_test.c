@@ -157,7 +157,7 @@ static bool test_success(void)
 
 static bool test_production_init_request(void)
 {
-    struct micros_spawn_request decoded;
+    struct spawn_request decoded;
     uint8_t bytes[SPAWN_REQUEST_SIZE_MAX];
     size_t size;
 

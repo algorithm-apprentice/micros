@@ -29,13 +29,13 @@ enum {
     UART_DRAIN_LIMIT = 256,
 };
 
-static bool bus_is_valid(const struct micros_tty_uart_bus *bus)
+static bool bus_is_valid(const struct tty_uart_bus *bus)
 {
     return bus != NULL && bus->read != NULL && bus->write != NULL;
 }
 
 static uint8_t bus_read(
-    const struct micros_tty_uart_bus *bus,
+    const struct tty_uart_bus *bus,
     uint8_t offset
 )
 {
@@ -43,7 +43,7 @@ static uint8_t bus_read(
 }
 
 static void bus_write(
-    const struct micros_tty_uart_bus *bus,
+    const struct tty_uart_bus *bus,
     uint8_t offset,
     uint8_t value
 )
@@ -52,7 +52,7 @@ static void bus_write(
 }
 
 static enum tty_uart_error discard_stale_receive(
-    const struct micros_tty_uart_bus *bus
+    const struct tty_uart_bus *bus
 )
 {
     size_t count;
@@ -79,7 +79,7 @@ static enum tty_uart_error discard_stale_receive(
 }
 
 static enum tty_uart_error discard_stale_interrupts(
-    const struct micros_tty_uart_bus *bus
+    const struct tty_uart_bus *bus
 )
 {
     size_t iteration;
@@ -160,7 +160,7 @@ static bool uart_metadata_is_valid(const struct tty_uart_state *uart)
 
 enum tty_uart_error tty_uart_validate_metadata(
     const struct tty_uart_state *uart,
-    const struct micros_tty_state *terminal
+    const struct tty_state *terminal
 )
 {
     if (uart == NULL || terminal == NULL) {
@@ -178,7 +178,7 @@ enum tty_uart_error tty_uart_validate_metadata(
 
 enum tty_uart_error tty_uart_validate(
     const struct tty_uart_state *uart,
-    const struct micros_tty_state *terminal
+    const struct tty_state *terminal
 )
 {
     enum tty_uart_error error = tty_uart_validate_metadata(uart, terminal);
@@ -215,7 +215,7 @@ enum tty_uart_error tty_uart_input_span(
 
 enum tty_uart_error tty_uart_consume_input(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
+    const struct tty_uart_bus *bus,
     size_t count
 )
 {
@@ -242,8 +242,8 @@ enum tty_uart_error tty_uart_consume_input(
 
 enum tty_uart_error tty_uart_initialize(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
-    const struct micros_tty_state *terminal
+    const struct tty_uart_bus *bus,
+    const struct tty_state *terminal
 )
 {
     if (
@@ -319,7 +319,7 @@ static void record_line_status(
 
 static void receive_available(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
+    const struct tty_uart_bus *bus,
     uint8_t line_status,
     struct tty_uart_drain_effects *effects
 )
@@ -347,7 +347,7 @@ static void receive_available(
 
 static void update_transmit_interrupt(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus
+    const struct tty_uart_bus *bus
 )
 {
     uint8_t expected = UART_IER_RECEIVED_DATA | UART_IER_LINE_STATUS;
@@ -363,7 +363,7 @@ static void update_transmit_interrupt(
 
 static bool transmit_available(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus
+    const struct tty_uart_bus *bus
 )
 {
     uint8_t byte = uart->output[uart->output_tail];
@@ -378,7 +378,7 @@ static bool transmit_available(
 
 enum tty_uart_error tty_uart_flush(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
+    const struct tty_uart_bus *bus,
     uint32_t queue
 )
 {
@@ -411,8 +411,8 @@ enum tty_uart_error tty_uart_flush(
 
 enum tty_uart_error tty_uart_set_output_stopped(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
-    struct micros_tty_state *terminal,
+    const struct tty_uart_bus *bus,
+    struct tty_state *terminal,
     bool stopped
 )
 {
@@ -445,8 +445,8 @@ bool tty_uart_output_pending(const struct tty_uart_state *uart)
 
 enum tty_uart_error tty_uart_output_drained(
     const struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
-    struct micros_tty_state *terminal,
+    const struct tty_uart_bus *bus,
+    struct tty_state *terminal,
     bool *drained
 )
 {
@@ -496,7 +496,7 @@ enum tty_uart_error tty_uart_output_span(
 
 static enum tty_uart_error uart_commit_output_prevalidated(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
+    const struct tty_uart_bus *bus,
     uint32_t output_flags,
     size_t copied_count,
     struct tty_uart_output_effects *effects
@@ -555,7 +555,7 @@ static enum tty_uart_error uart_commit_output_prevalidated(
 
 enum tty_uart_error tty_uart_commit_output(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
+    const struct tty_uart_bus *bus,
     uint32_t output_flags,
     size_t copied_count,
     struct tty_uart_output_effects *effects
@@ -572,7 +572,7 @@ enum tty_uart_error tty_uart_commit_output(
 
 enum tty_uart_error tty_uart_echo(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
+    const struct tty_uart_bus *bus,
     uint32_t output_flags,
     uint8_t byte,
     struct tty_uart_output_effects *effects
@@ -599,8 +599,8 @@ enum tty_uart_error tty_uart_echo(
 
 enum tty_uart_error tty_uart_drain(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
-    const struct micros_tty_state *terminal,
+    const struct tty_uart_bus *bus,
+    const struct tty_state *terminal,
     struct tty_uart_drain_effects *effects
 )
 {

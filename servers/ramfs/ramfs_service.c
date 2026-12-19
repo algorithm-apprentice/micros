@@ -18,7 +18,7 @@
 volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
-static struct micros_ramfs_state ramfs_state;
+static struct ramfs_state ramfs_state;
 static volatile uint64_t ramfs_service_data =
     RAMFS_SERVICE_DATA_MAGIC;
 
@@ -288,7 +288,7 @@ static enum ramfs_copy_result service_copy(
 void micros_service_main(void)
 {
     endpoint_t vfs_endpoint;
-    const struct micros_ramfs_io io = {
+    const struct ramfs_io io = {
         .copy = service_copy,
         .context = NULL,
     };
@@ -300,8 +300,8 @@ void micros_service_main(void)
         || ramfs_state_initialize(
             &ramfs_state,
             vfs_endpoint,
-            micros_ramfs_embedded_seed,
-            micros_ramfs_embedded_seed_size
+            ramfs_embedded_seed,
+            ramfs_embedded_seed_size
         ) != RAMFS_CORE_OK
         || !send_ready()
     ) {

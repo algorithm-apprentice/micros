@@ -1,8 +1,8 @@
 #include "servers/ramfs/ramfs_internal.h"
 
 enum ramfs_copy_result ramfs_copy_grant(
-    const struct micros_ramfs_state *state,
-    const struct micros_ramfs_io *io,
+    const struct ramfs_state *state,
+    const struct ramfs_io *io,
     enum ramfs_copy_direction direction,
     grant_t grant,
     uint64_t grant_offset,

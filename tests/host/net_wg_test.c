@@ -137,8 +137,8 @@ struct frame_q {
 };
 
 struct wg_bus {
-    struct micros_net_state a;
-    struct micros_net_state b;
+    struct net_state a;
+    struct net_state b;
     struct frame_q a_to_b;
     struct frame_q b_to_a;
     uint64_t now_ms;
@@ -225,12 +225,12 @@ static size_t bus_pump(struct wg_bus *bus)
 }
 
 static bool cfg_apply(
-    struct micros_net_state *st,
+    struct net_state *st,
     const struct net_io *io,
     const struct net_config_req *req
 )
 {
-    return micros_net_config(st, io, req, NULL) == VFS_RESULT_OK;
+    return net_config(st, io, req, NULL) == VFS_RESULT_OK;
 }
 
 static bool setup_two_wg_nodes(struct wg_bus *bus, const uint8_t *psk_a, const uint8_t *psk_b)
@@ -930,7 +930,7 @@ static bool test_review_regressions(void)
         memcpy(r.key_a, pk2, 32U);
         r.u8_a = 6U;
         r.u8_b = 0U;
-        CHECK(micros_net_config(&bus->a, &io_a, &r, NULL) == VFS_RESULT_NO_SPACE);
+        CHECK(net_config(&bus->a, &io_a, &r, NULL) == VFS_RESULT_NO_SPACE);
         CHECK(bus->a.wg.peers[0].allowed_count == p0_before);
     }
 

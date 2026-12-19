@@ -68,7 +68,7 @@ bool ramfs_node_is_socket(const struct ramfs_node *node)
 }
 
 void ramfs_link_child(
-    struct micros_ramfs_state *state,
+    struct ramfs_state *state,
     uint16_t parent_slot,
     uint16_t child_slot
 )
@@ -95,7 +95,7 @@ void ramfs_link_child(
 }
 
 void ramfs_unlink_child(
-    struct micros_ramfs_state *state,
+    struct ramfs_state *state,
     uint16_t parent_slot,
     uint16_t child_slot
 )
@@ -117,7 +117,7 @@ void ramfs_unlink_child(
     child->next_sibling = RAMFS_NODE_NONE;
 }
 
-void ramfs_reclaim_node(struct micros_ramfs_state *state, uint16_t slot)
+void ramfs_reclaim_node(struct ramfs_state *state, uint16_t slot)
 {
     struct ramfs_node *node = &state->nodes[slot];
     uint32_t saved_generation = node->generation;
@@ -210,7 +210,7 @@ uint64_t ramfs_node_handle(
 }
 
 static enum ramfs_result resolve_node(
-    const struct micros_ramfs_state *state,
+    const struct ramfs_state *state,
     uint64_t handle,
     uint16_t *slot,
     const struct ramfs_node **node
@@ -233,7 +233,7 @@ static enum ramfs_result resolve_node(
 }
 
 enum ramfs_result ramfs_resolve_referenced_node(
-    const struct micros_ramfs_state *state,
+    const struct ramfs_state *state,
     uint64_t handle,
     uint16_t *slot,
     const struct ramfs_node **node
@@ -289,7 +289,7 @@ bool ramfs_name_equals_bytes(
 }
 
 bool ramfs_find_free_node(
-    const struct micros_ramfs_state *state,
+    const struct ramfs_state *state,
     uint16_t *slot
 )
 {
@@ -311,7 +311,7 @@ bool ramfs_find_free_node(
 }
 
 bool ramfs_find_free_block(
-    const struct micros_ramfs_state *state,
+    const struct ramfs_state *state,
     uint16_t *block
 )
 {
@@ -330,7 +330,7 @@ bool ramfs_find_free_block(
 }
 
 enum ramfs_result ramfs_handle_mount(
-    struct micros_ramfs_state *state,
+    struct ramfs_state *state,
     struct ramfs_result_fields *fields
 )
 {
@@ -348,7 +348,7 @@ enum ramfs_result ramfs_handle_mount(
 }
 
 enum ramfs_result ramfs_handle_statvfs(
-    const struct micros_ramfs_state *state,
+    const struct ramfs_state *state,
     struct ramfs_result_fields *fields
 )
 {
@@ -366,8 +366,8 @@ enum ramfs_result ramfs_handle_statvfs(
 }
 
 enum ramfs_result ramfs_handle_stat(
-    const struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
+    const struct ramfs_state *state,
+    const struct ramfs_request *request,
     struct ramfs_result_fields *fields
 )
 {
@@ -388,8 +388,8 @@ enum ramfs_result ramfs_handle_stat(
 }
 
 enum ramfs_result ramfs_handle_putnode(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request
+    struct ramfs_state *state,
+    const struct ramfs_request *request
 )
 {
     const struct ramfs_node *resolved_node;

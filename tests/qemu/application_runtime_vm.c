@@ -23,19 +23,19 @@ bool vm_application_test_fill_page(
         return false;
     }
     if (page_index == MICROS_APPLICATION_ELF_SEGMENT_COUNT) {
-        struct micros_application_stack_values values = {
+        struct application_stack_values values = {
             .pm_endpoint = pm_endpoint,
             .vfs_endpoint = metadata_peer,
             .vm_endpoint = vm_endpoint,
             .pid = PM_TEST_APPLICATION_PID,
         };
-        struct micros_application_stack_plan plan;
+        struct application_stack_plan plan;
 
         return (
-            micros_application_stack_build(
+            application_stack_build(
                 image->request_bytes, image->request_size, &values,
                 page, MICROS_APPLICATION_STACK_PAGE_SIZE, &plan
-            ) == MICROS_APPLICATION_STACK_OK
+            ) == APPLICATION_STACK_OK
         );
     }
     {
@@ -65,13 +65,13 @@ bool vm_application_test_stack_pointer(uint64_t *stack_pointer)
 {
     const struct micros_application_test_image *image =
         &micros_application_runtime_test_image;
-    struct micros_application_stack_plan plan;
+    struct application_stack_plan plan;
 
     if (
         stack_pointer == NULL
-        || micros_application_stack_plan(
+        || application_stack_plan(
             image->request_bytes, image->request_size, &plan
-        ) != MICROS_APPLICATION_STACK_OK
+        ) != APPLICATION_STACK_OK
     ) {
         return false;
     }

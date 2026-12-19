@@ -8,7 +8,7 @@
 #define DHCP_MSG_NAK 6U
 
 static void dhcp_send_message(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t msg_type,
     uint32_t req_ip_be,
@@ -89,7 +89,7 @@ static void dhcp_send_message(
 }
 
 void net_dhcp_start(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io
 )
 {
@@ -99,7 +99,7 @@ void net_dhcp_start(
         return;
     }
     net_zero(&state->dhcp, sizeof(state->dhcp));
-    state->dhcp.phase = MICROS_DHCP_SELECTING;
+    state->dhcp.phase = DHCP_SELECTING;
     state->dhcp.xid = UINT32_C(0x4d494300) ^ ((uint32_t)state->cfg.mac[4] << 8)
         ^ (uint32_t)state->cfg.mac[5];
     state->dhcp.next_retry_ms = now_ms + 500U;
@@ -107,7 +107,7 @@ void net_dhcp_start(
 }
 
 void net_dhcp_rx(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     const uint8_t *payload,
     size_t len
@@ -169,8 +169,8 @@ void net_dhcp_rx(
 
     uint64_t now_ms = (io != NULL && io->now_ms != NULL) ? io->now_ms(io->context) : 0U;
 
-    if (state->dhcp.phase == MICROS_DHCP_SELECTING && msg_type == DHCP_MSG_OFFER && yiaddr != 0U) {
-        state->dhcp.phase = MICROS_DHCP_REQUESTING;
+    if (state->dhcp.phase == DHCP_SELECTING && msg_type == DHCP_MSG_OFFER && yiaddr != 0U) {
+        state->dhcp.phase = DHCP_REQUESTING;
         state->dhcp.offered_ip_be = yiaddr;
         state->dhcp.server_ip_be = server_be;
         state->dhcp.mask_be = mask_be;
@@ -180,8 +180,8 @@ void net_dhcp_rx(
         state->dhcp.retries = 0U;
         state->dhcp.next_retry_ms = now_ms + 500U;
         dhcp_send_message(state, io, DHCP_MSG_REQUEST, yiaddr, server_be);
-    } else if (state->dhcp.phase == MICROS_DHCP_REQUESTING && msg_type == DHCP_MSG_ACK && yiaddr != 0U) {
-        state->dhcp.phase = MICROS_DHCP_BOUND;
+    } else if (state->dhcp.phase == DHCP_REQUESTING && msg_type == DHCP_MSG_ACK && yiaddr != 0U) {
+        state->dhcp.phase = DHCP_BOUND;
         state->dhcp.offered_ip_be = yiaddr;
         state->dhcp.mask_be = mask_be;
         state->dhcp.gw_be = gw_be != 0U ? gw_be : state->dhcp.gw_be;
@@ -196,20 +196,20 @@ void net_dhcp_rx(
             state->dhcp.dns_be != 0U ? state->dhcp.dns_be : state->cfg.dns_v4_be
         );
     } else if (msg_type == DHCP_MSG_NAK) {
-        state->dhcp.phase = MICROS_DHCP_IDLE;
+        state->dhcp.phase = DHCP_IDLE;
         state->dhcp.next_retry_ms = 0U;
     }
 }
 
 void net_dhcp_tick(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io
 )
 {
     uint64_t now_ms = (io != NULL && io->now_ms != NULL) ? io->now_ms(io->context) : 0U;
 
     if (
-        (state->dhcp.phase != MICROS_DHCP_SELECTING && state->dhcp.phase != MICROS_DHCP_REQUESTING)
+        (state->dhcp.phase != DHCP_SELECTING && state->dhcp.phase != DHCP_REQUESTING)
         || state->dhcp.next_retry_ms == 0U
         || now_ms < state->dhcp.next_retry_ms
     ) {
@@ -217,13 +217,13 @@ void net_dhcp_tick(
     }
     if (state->dhcp.retries >= 4U) {
         /* Keep configured static fallback address cleanly. */
-        state->dhcp.phase = MICROS_DHCP_IDLE;
+        state->dhcp.phase = DHCP_IDLE;
         state->dhcp.next_retry_ms = 0U;
         return;
     }
     ++state->dhcp.retries;
     state->dhcp.next_retry_ms = now_ms + (UINT64_C(500) << state->dhcp.retries);
-    if (state->dhcp.phase == MICROS_DHCP_SELECTING) {
+    if (state->dhcp.phase == DHCP_SELECTING) {
         dhcp_send_message(state, io, DHCP_MSG_DISCOVER, 0U, 0U);
     } else {
         dhcp_send_message(

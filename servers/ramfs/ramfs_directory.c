@@ -18,8 +18,8 @@ static void write_directory_record(
 }
 
 static void build_directory_records(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
     uint16_t directory_slot,
     uint64_t *cursor,
     uint32_t *output_count
@@ -95,9 +95,9 @@ static void build_directory_records(
 }
 
 enum ramfs_core_error ramfs_handle_getdents(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
-    const struct micros_ramfs_io *io,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
+    const struct ramfs_io *io,
     struct ramfs_result_fields *fields,
     enum ramfs_result *result
 )

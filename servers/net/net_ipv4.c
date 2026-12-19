@@ -1,6 +1,6 @@
 #include "servers/net/net_internal.h"
 
-static bool ipv4_on_link(const struct micros_net_state *state, uint32_t dst_be)
+static bool ipv4_on_link(const struct net_state *state, uint32_t dst_be)
 {
     if (state->cfg.ipv4_be == 0U || state->cfg.netmask_be == 0U) {
         return true;
@@ -9,7 +9,7 @@ static bool ipv4_on_link(const struct micros_net_state *state, uint32_t dst_be)
 }
 
 static void ipv4_handle_icmp(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint32_t src_be,
@@ -48,7 +48,7 @@ static void ipv4_handle_icmp(
 }
 
 void net_ipv4_rx(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint8_t rx_iface,
@@ -100,8 +100,8 @@ void net_ipv4_rx(
         if (
             ns == 0U
             && rx_iface == NET_IFACE_ETH0
-            && (state->dhcp.phase == MICROS_DHCP_SELECTING
-                || state->dhcp.phase == MICROS_DHCP_REQUESTING)
+            && (state->dhcp.phase == DHCP_SELECTING
+                || state->dhcp.phase == DHCP_REQUESTING)
             && proto == VFS_IPPROTO_UDP
         ) {
             /* Fall through to local UDP/DHCP delivery. */
@@ -135,7 +135,7 @@ void net_ipv4_rx(
 }
 
 bool net_ipv4_tx(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint32_t src_be,
@@ -237,7 +237,7 @@ bool net_ipv4_tx(
 }
 
 bool net_ipv4_tx_raw_packet(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     const uint8_t *raw_ip_pkt,

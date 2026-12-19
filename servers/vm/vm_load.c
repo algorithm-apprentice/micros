@@ -4,7 +4,7 @@
 #include "micros/endpoint.h"
 #include "micros/sv39.h"
 
-static void vm_core_clear_input_buffers(struct micros_vm_state *state)
+static void vm_core_clear_input_buffers(struct vm_state *state)
 {
     vm_core_zero_bytes(
         state->executable_header,
@@ -20,14 +20,14 @@ static void vm_core_clear_input_buffers(struct micros_vm_state *state)
     );
 }
 
-static void vm_core_clear_transaction(struct micros_vm_state *state)
+static void vm_core_clear_transaction(struct vm_state *state)
 {
     vm_core_zero_bytes(&state->transaction, sizeof(state->transaction));
     vm_core_clear_input_buffers(state);
 }
 
 static enum vm_core_error vm_core_prepare_failure(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     enum vm_core_error error
 )
 {
@@ -36,7 +36,7 @@ static enum vm_core_error vm_core_prepare_failure(
 }
 
 static bool prepare_source_shape_is_valid(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
     const uint8_t *executable_header,
@@ -44,7 +44,7 @@ static bool prepare_source_shape_is_valid(
     size_t executable_size,
     const uint8_t *request_bytes,
     size_t request_size,
-    const struct micros_application_stack_values *stack_values
+    const struct application_stack_values *stack_values
 )
 {
     bool header_is_staged = executable_header == state->executable_header;
@@ -80,14 +80,14 @@ static bool prepare_source_shape_is_valid(
 }
 
 static enum vm_core_error prepare_binary_plans(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     const uint8_t *executable_header,
     size_t executable_header_size,
     size_t executable_size,
     const uint8_t *request_bytes,
     size_t request_size,
     struct vm_elf_plan *elf_plan,
-    struct micros_application_stack_plan *stack_plan
+    struct application_stack_plan *stack_plan
 )
 {
     if (executable_size > MICROS_APPLICATION_EXECUTABLE_SIZE_MAX) {
@@ -109,14 +109,14 @@ static enum vm_core_error prepare_binary_plans(
     default:
         return vm_core_prepare_failure(state, VM_CORE_ERROR_EXECUTABLE);
     }
-    switch (micros_application_stack_plan(request_bytes, request_size, stack_plan)) {
-    case MICROS_APPLICATION_STACK_OK:
+    switch (application_stack_plan(request_bytes, request_size, stack_plan)) {
+    case APPLICATION_STACK_OK:
         return VM_CORE_OK;
-    case MICROS_APPLICATION_STACK_ERROR_TOO_BIG:
+    case APPLICATION_STACK_ERROR_TOO_BIG:
         return vm_core_prepare_failure(state, VM_CORE_ERROR_TOO_BIG);
-    case MICROS_APPLICATION_STACK_ERROR_ARGUMENT:
+    case APPLICATION_STACK_ERROR_ARGUMENT:
         return VM_CORE_ERROR_ARGUMENT;
-    case MICROS_APPLICATION_STACK_ERROR_MALFORMED:
+    case APPLICATION_STACK_ERROR_MALFORMED:
     default:
         return vm_core_prepare_failure(state, VM_CORE_ERROR_REQUEST);
     }
@@ -138,7 +138,7 @@ static void publish_load_input(
 }
 
 static enum vm_core_error vm_load_prepare_transaction(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
     uint64_t exec_replace_load_token,
@@ -147,10 +147,10 @@ static enum vm_core_error vm_load_prepare_transaction(
     size_t executable_size,
     const uint8_t *request_bytes,
     size_t request_size,
-    const struct micros_application_stack_values *stack_values
+    const struct application_stack_values *stack_values
 )
 {
-    struct micros_application_stack_plan stack_plan;
+    struct application_stack_plan stack_plan;
     uint64_t table_frames[VM_PAGE_TABLE_FRAME_COUNT] = {0};
     enum vm_core_error error;
     size_t page_count;
@@ -220,7 +220,7 @@ static enum vm_core_error vm_load_prepare_transaction(
 }
 
 enum vm_core_error vm_load_prepare(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
     const uint8_t *executable_header,
@@ -228,7 +228,7 @@ enum vm_core_error vm_load_prepare(
     size_t executable_size,
     const uint8_t *request_bytes,
     size_t request_size,
-    const struct micros_application_stack_values *stack_values
+    const struct application_stack_values *stack_values
 )
 {
     enum vm_core_error error;
@@ -261,7 +261,7 @@ enum vm_core_error vm_load_prepare(
 }
 
 enum vm_core_error vm_exec_load_prepare(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
     uint64_t old_load_token,
@@ -270,7 +270,7 @@ enum vm_core_error vm_exec_load_prepare(
     size_t executable_size,
     const uint8_t *request_bytes,
     size_t request_size,
-    const struct micros_application_stack_values *stack_values
+    const struct application_stack_values *stack_values
 )
 {
     const struct vm_mapping_record *replaced;
@@ -320,7 +320,7 @@ enum vm_core_error vm_exec_load_prepare(
 }
 
 enum vm_core_error vm_fork_load_prepare(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
     uint64_t parent_load_token
@@ -394,7 +394,7 @@ enum vm_core_error vm_fork_load_prepare(
 }
 
 enum vm_core_error vm_fork_load_plan(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     uint32_t parent_endpoint,
     struct vm_fork_clone_plan *plan
 )
@@ -435,7 +435,7 @@ enum vm_core_error vm_fork_load_plan(
 }
 
 enum vm_core_error vm_fork_load_frozen(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t mapping_generation
 )
 {
@@ -479,7 +479,7 @@ enum vm_core_error vm_fork_load_frozen(
 }
 
 bool vm_state_is_frozen_fork_child(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     uint32_t application
 )
 {
@@ -503,7 +503,7 @@ bool vm_state_is_frozen_fork_child(
 }
 
 static bool load_record_identity_is_available(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     uint64_t load_token
 )
 {
@@ -532,7 +532,7 @@ static bool load_record_identity_is_available(
 }
 
 static bool selected_frame_is_available(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     const struct vm_core_membership_view *membership,
     uint64_t physical_address
 )
@@ -551,7 +551,7 @@ static bool selected_frame_is_available(
 }
 
 static bool build_load_table_entries(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     const struct vm_core_membership_view *membership,
     struct vm_mapping_record *candidate
 )
@@ -577,7 +577,7 @@ static bool build_load_table_entries(
 }
 
 static bool build_load_data_entries(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     const struct vm_core_membership_view *membership,
     struct vm_mapping_record *candidate
 )
@@ -622,7 +622,7 @@ static bool build_load_data_entries(
 }
 
 enum vm_core_error vm_load_bind(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     struct micros_process_handle process,
     uint64_t load_token
 )
@@ -688,7 +688,7 @@ enum vm_core_error vm_load_bind(
 }
 
 enum vm_core_error vm_load_next_page(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     struct vm_load_page_action *action
 )
 {
@@ -743,7 +743,7 @@ enum vm_core_error vm_load_next_page(
 }
 
 enum vm_core_error vm_load_scratch_mapped(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint32_t page_index
 )
 {
@@ -776,7 +776,7 @@ enum vm_core_error vm_load_scratch_mapped(
 }
 
 enum vm_core_error vm_load_fill_scratch(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint32_t page_index,
     const uint8_t *image_bytes,
     size_t image_bytes_size,
@@ -784,7 +784,7 @@ enum vm_core_error vm_load_fill_scratch(
     size_t page_size
 )
 {
-    struct micros_application_stack_plan stack_plan;
+    struct application_stack_plan stack_plan;
     enum vm_core_error error;
 
     if (
@@ -866,14 +866,14 @@ enum vm_core_error vm_load_fill_scratch(
             return VM_CORE_ERROR_ARGUMENT;
         }
         if (
-            micros_application_stack_build(
+            application_stack_build(
                 state->request_bytes,
                 state->transaction.request_size,
                 &state->transaction.stack_values,
                 page,
                 page_size,
                 &stack_plan
-            ) != MICROS_APPLICATION_STACK_OK
+            ) != APPLICATION_STACK_OK
             || !vm_core_stack_plan_equal(
                 &stack_plan,
                 &state->transaction.stack_plan
@@ -887,7 +887,7 @@ enum vm_core_error vm_load_fill_scratch(
 }
 
 enum vm_core_error vm_load_scratch_committed(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint32_t page_index
 )
 {
@@ -920,7 +920,7 @@ enum vm_core_error vm_load_scratch_committed(
 }
 
 enum vm_core_error vm_load_freeze_plan(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     struct vm_freeze_plan *plan
 )
 {
@@ -963,7 +963,7 @@ enum vm_core_error vm_load_freeze_plan(
 }
 
 enum vm_core_error vm_load_frozen(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t mapping_generation
 )
 {
@@ -1054,7 +1054,7 @@ enum vm_core_error vm_load_frozen(
 }
 
 enum vm_core_error vm_load_aborted(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t load_token,
     uint64_t mapping_generation
 )
@@ -1123,7 +1123,7 @@ enum vm_core_error vm_load_aborted(
 }
 
 enum vm_core_error vm_load_committed(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t load_token,
     uint64_t mapping_generation,
     uint64_t semantic_pid
@@ -1154,7 +1154,7 @@ enum vm_core_error vm_load_committed(
 }
 
 enum vm_core_error vm_exec_committed(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t old_load_token,
     uint64_t staging_load_token,
     uint64_t staging_mapping_generation,

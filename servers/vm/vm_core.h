@@ -108,7 +108,7 @@ struct vm_service_load_transaction {
     uint64_t exec_replace_load_token;
     uint64_t fork_parent_load_token;
     struct micros_process_handle process;
-    struct micros_application_stack_values stack_values;
+    struct application_stack_values stack_values;
     uint32_t executable_size;
     uint32_t request_size;
     uint32_t page_count;
@@ -118,7 +118,7 @@ struct vm_service_load_transaction {
     uint64_t table_frames[VM_PAGE_TABLE_FRAME_COUNT];
     uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX];
     struct vm_elf_plan elf_plan;
-    struct micros_application_stack_plan stack_plan;
+    struct application_stack_plan stack_plan;
 };
 
 struct vm_load_page_action {
@@ -150,7 +150,7 @@ struct vm_exit_action {
     uint16_t reserved;
 };
 
-struct micros_vm_state {
+struct vm_state {
     uint64_t initialization_magic;
     uint32_t phase;
     uint32_t reserved;
@@ -175,7 +175,7 @@ struct micros_vm_state {
 };
 
 enum vm_core_error vm_state_initialize(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     struct micros_vm_boot_info *boot_info,
     uint32_t expected_service_id,
     uint32_t expected_self_endpoint,
@@ -183,11 +183,11 @@ enum vm_core_error vm_state_initialize(
 );
 
 enum vm_core_error vm_state_validate(
-    const struct micros_vm_state *state
+    const struct vm_state *state
 );
 
 enum vm_core_error vm_load_prepare(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
     const uint8_t *executable_header,
@@ -195,11 +195,11 @@ enum vm_core_error vm_load_prepare(
     size_t executable_size,
     const uint8_t *request_bytes,
     size_t request_size,
-    const struct micros_application_stack_values *stack_values
+    const struct application_stack_values *stack_values
 );
 
 enum vm_core_error vm_exec_load_prepare(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
     uint64_t old_load_token,
@@ -208,50 +208,50 @@ enum vm_core_error vm_exec_load_prepare(
     size_t executable_size,
     const uint8_t *request_bytes,
     size_t request_size,
-    const struct micros_application_stack_values *stack_values
+    const struct application_stack_values *stack_values
 );
 
 enum vm_core_error vm_fork_load_prepare(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t process_reservation_token,
     uint64_t semantic_pid,
     uint64_t parent_load_token
 );
 
 enum vm_core_error vm_fork_load_plan(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     uint32_t parent_endpoint,
     struct vm_fork_clone_plan *plan
 );
 
 enum vm_core_error vm_fork_load_frozen(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t mapping_generation
 );
 
 bool vm_state_is_frozen_fork_child(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     uint32_t application
 );
 
 enum vm_core_error vm_load_bind(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     struct micros_process_handle process,
     uint64_t load_token
 );
 
 enum vm_core_error vm_load_next_page(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     struct vm_load_page_action *action
 );
 
 enum vm_core_error vm_load_scratch_mapped(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint32_t page_index
 );
 
 enum vm_core_error vm_load_fill_scratch(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint32_t page_index,
     const uint8_t *image_bytes,
     size_t image_bytes_size,
@@ -260,35 +260,35 @@ enum vm_core_error vm_load_fill_scratch(
 );
 
 enum vm_core_error vm_load_scratch_committed(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint32_t page_index
 );
 
 enum vm_core_error vm_load_freeze_plan(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     struct vm_freeze_plan *plan
 );
 
 enum vm_core_error vm_load_frozen(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t mapping_generation
 );
 
 enum vm_core_error vm_load_aborted(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t load_token,
     uint64_t mapping_generation
 );
 
 enum vm_core_error vm_load_committed(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t load_token,
     uint64_t mapping_generation,
     uint64_t semantic_pid
 );
 
 enum vm_core_error vm_exec_committed(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t old_load_token,
     uint64_t staging_load_token,
     uint64_t staging_mapping_generation,
@@ -297,7 +297,7 @@ enum vm_core_error vm_exec_committed(
 );
 
 enum vm_core_error vm_exit_release_begin(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     uint64_t load_token,
     uint64_t mapping_generation,
     uint64_t semantic_pid,
@@ -305,7 +305,7 @@ enum vm_core_error vm_exit_release_begin(
 );
 
 enum vm_core_error vm_exit_release_complete(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     const struct vm_exit_action *action
 );
 
@@ -347,22 +347,22 @@ _Static_assert(
     "VM mapping record offsets changed"
 );
 _Static_assert(
-    sizeof(((struct micros_vm_state *)0)->mapping_records)
+    sizeof(((struct vm_state *)0)->mapping_records)
         == VM_MAPPING_RECORD_ARRAY_SIZE,
     "VM mapping record array must remain exactly fifty pages"
 );
 _Static_assert(
-    sizeof(((struct micros_vm_state *)0)->free_bitmap)
+    sizeof(((struct vm_state *)0)->free_bitmap)
         == 32768,
     "VM current free-frame bitmap must remain exactly eight pages"
 );
 _Static_assert(
-    offsetof(struct micros_vm_state, executable_header)
-        - offsetof(struct micros_vm_state, allocation_origin) <= 128,
+    offsetof(struct vm_state, executable_header)
+        - offsetof(struct vm_state, allocation_origin) <= 128,
     "VM allocator metadata exceeds its existing-image allowance"
 );
 _Static_assert(
-    sizeof(struct micros_vm_state)
+    sizeof(struct vm_state)
         <= 68 * MICROS_APPLICATION_STACK_PAGE_SIZE,
     "VM portable state exceeds its streaming resident-memory budget"
 );

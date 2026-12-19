@@ -92,10 +92,10 @@ static bool result_is_defined(enum ramfs_result result)
 
 enum ramfs_protocol_status ramfs_decode_request(
     const struct ipc_message *message,
-    struct micros_ramfs_request *request
+    struct ramfs_request *request
 )
 {
-    struct micros_ramfs_request decoded;
+    struct ramfs_request decoded;
     uint32_t version;
     uint32_t flags;
 

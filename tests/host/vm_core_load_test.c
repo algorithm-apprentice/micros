@@ -256,7 +256,7 @@ static bool commit_and_preserve_active_load(
         && vm_state_validate(&context->state) == VM_CORE_OK
     );
     {
-        struct micros_application_stack_values values =
+        struct application_stack_values values =
             vm_core_test_stack_values(8);
         size_t executable_size = vm_core_test_build_elf(context, 1, 1, 1);
         size_t request_size = vm_core_test_build_request(context);
@@ -359,7 +359,7 @@ static bool test_exec_load_rollback_and_commit(
     struct vm_core_test_context *context
 )
 {
-    struct micros_application_stack_values values = vm_core_test_stack_values(7);
+    struct application_stack_values values = vm_core_test_stack_values(7);
     struct vm_freeze_plan freeze;
     struct vm_exit_action exit_action;
     size_t executable_size = vm_core_test_build_elf(context, 1, 1, 1);

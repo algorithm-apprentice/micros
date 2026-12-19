@@ -177,7 +177,7 @@ enum vfs_elf_interp_status vfs_elf_parse_interp(
 
 enum vfs_control_result vfs_elf_rewrite_interp_request(
     const uint8_t *orig_request_bytes,
-    const struct micros_spawn_request *orig_decoded,
+    const struct spawn_request *orig_decoded,
     const char *interp_path,
     bool by_fd,
     uint32_t exec_fd,
@@ -194,8 +194,8 @@ enum vfs_control_result vfs_elf_rewrite_interp_request(
     size_t new_argc = 0U;
     size_t new_envc = 0U;
     size_t built_size = 0U;
-    struct micros_spawn_request re_decoded;
-    struct micros_spawn_stack_layout layout;
+    struct spawn_request re_decoded;
+    struct spawn_stack_layout layout;
 
     if (
         orig_request_bytes == NULL

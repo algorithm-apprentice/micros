@@ -30,7 +30,7 @@ static uint8_t transmitted_byte;
 static bool uart_ready;
 static size_t transmitted_count;
 
-_Static_assert(sizeof(struct micros_tty_diagnostic) == 12288, "one three-page consumer");
+_Static_assert(sizeof(struct tty_diagnostic) == 12288, "one three-page consumer");
 
 static uint8_t uart_read(void *context, uint8_t offset)
 {
@@ -60,7 +60,7 @@ static void uart_write(void *context, uint8_t offset, uint8_t value)
     }
 }
 
-static const struct micros_tty_uart_bus bus = {.read = uart_read, .write = uart_write};
+static const struct tty_uart_bus bus = {.read = uart_read, .write = uart_write};
 static const struct tty_service_io diagnostic_io = {.uart = &uart, .bus = &bus};
 
 static void put_u32(uint8_t *bytes, uint32_t value)
@@ -115,7 +115,7 @@ int64_t micros_runtime_raw_syscall(
     }
     ++raw.reads;
     if (raw.failure != 0) {
-        struct micros_tty_diagnostic *diagnostic = (struct micros_tty_diagnostic *)(void *)raw.snapshot;
+        struct tty_diagnostic *diagnostic = (struct tty_diagnostic *)(void *)raw.snapshot;
 
         switch (raw.failed_mutation) {
         case 0: break;
@@ -145,7 +145,7 @@ int64_t micros_runtime_raw_syscall(
 }
 
 static bool initialize(
-    struct micros_tty_diagnostic *diagnostic,
+    struct tty_diagnostic *diagnostic,
     struct tty_service_state *service
 )
 {
@@ -168,7 +168,7 @@ static bool initialize(
     return true;
 }
 
-static bool take_byte(const struct micros_tty_state *terminal, uint8_t expected)
+static bool take_byte(const struct tty_state *terminal, uint8_t expected)
 {
     struct tty_uart_drain_effects effects;
     size_t before = transmitted_count;
@@ -182,7 +182,7 @@ static bool take_byte(const struct micros_tty_state *terminal, uint8_t expected)
 }
 
 static bool drain_payload(
-    struct micros_tty_state *terminal,
+    struct tty_state *terminal,
     uint32_t start,
     uint32_t length,
     bool expect_empty
@@ -203,7 +203,7 @@ static bool drain_payload(
 
 static bool occupied_spool_and_uncollected_completion(void)
 {
-    struct micros_tty_diagnostic diagnostic;
+    struct tty_diagnostic diagnostic;
     struct tty_service_state service;
     struct tty_service_completion before;
     struct tty_uart_output_effects effects;
@@ -214,7 +214,7 @@ static bool occupied_spool_and_uncollected_completion(void)
     };
     before = service.write_completion;
     DIAGNOSTIC_EXPECT(tty_uart_echo(&uart, &bus, TERMIOS_DEFAULT_OFLAG, 'v', &effects) == TTY_UART_OK);
-    DIAGNOSTIC_EXPECT(micros_tty_service_validate(&service) == TTY_SERVICE_OK);
+    DIAGNOSTIC_EXPECT(tty_service_validate(&service) == TTY_SERVICE_OK);
     raw.length = 5000;
     DIAGNOSTIC_EXPECT(tty_diagnostic_progress(&diagnostic, &service, &diagnostic_io, true));
     DIAGNOSTIC_EXPECT(raw.reads == 1 && diagnostic.previous == 4980);
@@ -234,7 +234,7 @@ static bool occupied_spool_and_uncollected_completion(void)
     DIAGNOSTIC_EXPECT(drain_payload(&service.terminal, 0, 3, true));
     DIAGNOSTIC_EXPECT(memcmp(&service.write_completion, &before, sizeof(before)) == 0);
     DIAGNOSTIC_EXPECT(!service.pending_read.active && !service.read_completion.active);
-    DIAGNOSTIC_EXPECT(micros_tty_service_validate(&service) == TTY_SERVICE_OK);
+    DIAGNOSTIC_EXPECT(tty_service_validate(&service) == TTY_SERVICE_OK);
     return true;
 }
 
@@ -266,7 +266,7 @@ static enum tty_service_copy_result copy_vfs(
 
 static bool diagnostic_and_vfs_output_share_fifo(void)
 {
-    struct micros_tty_diagnostic diagnostic;
+    struct tty_diagnostic diagnostic;
     struct tty_service_state service;
     struct tty_service_reply_action action;
     struct ipc_message request = {0};
@@ -299,7 +299,7 @@ static bool diagnostic_and_vfs_output_share_fifo(void)
 
 static bool pending_writer_defers_diagnostic_enqueue(void)
 {
-    struct micros_tty_diagnostic diagnostic;
+    struct tty_diagnostic diagnostic;
     struct tty_service_state service;
     struct tty_uart_output_effects effects;
     struct tty_service_reply_action action;
@@ -351,7 +351,7 @@ static bool pending_writer_defers_diagnostic_enqueue(void)
 
 static bool malformed_control_and_snapshots_do_not_advance(void)
 {
-    struct micros_tty_diagnostic diagnostic;
+    struct tty_diagnostic diagnostic;
     struct tty_service_state service;
     unsigned malformed;
 
@@ -409,7 +409,7 @@ static bool exact_kernel_envelopes(void)
 
 static bool probe_deferral_preserves_then_completes_the_same_snapshot(void)
 {
-    struct micros_tty_diagnostic diagnostic;
+    struct tty_diagnostic diagnostic;
     struct tty_service_state service;
 
     DIAGNOSTIC_EXPECT(initialize(&diagnostic, &service));
@@ -430,7 +430,7 @@ static bool probe_deferral_preserves_then_completes_the_same_snapshot(void)
 
 static bool probe_deferral_rejects_mutation_and_other_results(void)
 {
-    struct micros_tty_diagnostic diagnostic;
+    struct tty_diagnostic diagnostic;
     struct tty_service_state service;
     unsigned mutation;
     int64_t result;

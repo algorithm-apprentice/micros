@@ -139,7 +139,7 @@ bool vfs_service_test_initialize_fixture(struct vfs_service_test_context *contex
     return (vfs_state_initialize(
                 &context->state, context->vfs_endpoint, context->vm_endpoint, context->pm_endpoint,
                 context->ramfs_endpoint, context->tty_endpoint) == VFS_CORE_OK &&
-            micros_vfs_mount(&context->state, &context->fixture.io) == VFS_CORE_OK &&
+            vfs_mount(&context->state, &context->fixture.io) == VFS_CORE_OK &&
             vfs_attach_console(&context->state, context->application_endpoint, 0, &result) ==
                 VFS_CORE_OK &&
             result == VFS_TRUSTED_OK);

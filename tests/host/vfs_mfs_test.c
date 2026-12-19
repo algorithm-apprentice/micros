@@ -30,7 +30,7 @@ static bool exhaust_second_grant;
 static bool bad_root_stat;
 static uint32_t expected_permission = GRANT_PERMISSION_READ;
 static struct micros_mfs_stat *stat_target;
-static struct micros_vfs_state state;
+static struct vfs_state state;
 
 static enum vfs_backend_grant_result grant_create(
     void *context, endpoint_t grantee, uint8_t *data, size_t length,
@@ -143,7 +143,7 @@ static micros_runtime_result_t exchange_lookup(
     return SYSCALL_ABI_OK;
 }
 
-static const struct micros_vfs_io io = {
+static const struct vfs_io io = {
     .backend_grant_create = grant_create,
     .backend_grant_revoke = grant_revoke,
 };
@@ -151,7 +151,7 @@ static const struct micros_vfs_io io = {
 static void test_lookup(void)
 {
     static const uint8_t path[] = "/../etc//motd";
-    const struct micros_vfs_mfs mount = {
+    const struct vfs_mfs mount = {
         .io = &io, .exchange = exchange_lookup, .endpoint = endpoint,
     };
     const struct vfs_ramfs_request lookup = {
@@ -208,7 +208,7 @@ static micros_runtime_result_t exchange_mount(
 
 static void test_mount(void)
 {
-    const struct micros_vfs_mfs mount = {
+    const struct vfs_mfs mount = {
         .io = &io, .exchange = exchange_mount, .endpoint = endpoint,
     };
     const struct vfs_ramfs_request request = {.operation = VFS_RAMFS_MOUNT};
@@ -290,11 +290,11 @@ static enum vfs_backend_status test_filesystem_call(
     struct vfs_ramfs_response *reply
 )
 {
-    const struct micros_vfs_io flex_io = {
+    const struct vfs_io flex_io = {
         .backend_grant_create = flex_grant_create,
         .backend_grant_revoke = grant_revoke,
     };
-    const struct micros_vfs_mfs mount = {
+    const struct vfs_mfs mount = {
         .io = &flex_io,
         .exchange = request->operation == VFS_RAMFS_MOUNT ? exchange_mount : exchange_symlink,
         .endpoint = endpoint,
@@ -346,7 +346,7 @@ static void test_symlink_policy(void)
     };
     const endpoint_t application = UINT32_C(0x1007);
     enum vfs_trusted_result attached;
-    struct micros_vfs_io backend = io;
+    struct vfs_io backend = io;
 
     backend.backend_grant_create = flex_grant_create;
     backend.ramfs_call = test_filesystem_call;
@@ -356,7 +356,7 @@ static void test_symlink_policy(void)
     state.mfs_root = true;
     calls = 0;
     bad_root_stat = false;
-    CHECK(micros_vfs_mount(&state, &backend) == VFS_CORE_OK);
+    CHECK(vfs_mount(&state, &backend) == VFS_CORE_OK);
     CHECK(vfs_attach_console(&state, application, 0, &attached) == VFS_CORE_OK
         && attached == VFS_TRUSTED_OK);
     for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); ++index) {
@@ -601,11 +601,11 @@ static enum vfs_backend_status multi_grant_revoke(void *context, grant_t grant)
 
 static void test_mfs_mutations_and_fifo(void)
 {
-    const struct micros_vfs_io multi_io = {
+    const struct vfs_io multi_io = {
         .backend_grant_create = multi_grant_create,
         .backend_grant_revoke = multi_grant_revoke,
     };
-    const struct micros_vfs_mfs mount = {
+    const struct vfs_mfs mount = {
         .endpoint = endpoint, .io = &multi_io, .exchange = exchange_mutations,
     };
     struct vfs_ramfs_response reply = {0};
@@ -842,14 +842,14 @@ static enum vfs_backend_status fsync_err_ramfs(
 
 static void test_fsync_errors_and_map_file_truncate(void)
 {
-    static struct micros_vfs_state state;
+    static struct vfs_state state;
     struct vfs_file_pending pending = {0};
     struct vfs_result_action action;
     struct vfs_service_reply_action svc_action;
     uint8_t page[VM_FILE_PAGE_SIZE] = {0};
     enum ramfs_result injected;
-    struct micros_vfs_io mount_backend = io;
-    struct micros_vfs_io fsync_io = {.context = &injected, .ramfs_call = fsync_err_ramfs};
+    struct vfs_io mount_backend = io;
+    struct vfs_io fsync_io = {.context = &injected, .ramfs_call = fsync_err_ramfs};
     enum vfs_trusted_result attached;
     const endpoint_t app = (endpoint_t)0x50001U;
     const endpoint_t vm_ep = (endpoint_t)0x30001U;
@@ -862,7 +862,7 @@ static void test_fsync_errors_and_map_file_truncate(void)
     expected_permission = GRANT_PERMISSION_WRITE;
     calls = 0;
     bad_root_stat = false;
-    CHECK(micros_vfs_mount(&state, &mount_backend) == VFS_CORE_OK);
+    CHECK(vfs_mount(&state, &mount_backend) == VFS_CORE_OK);
     CHECK(vfs_attach_console(&state, app, 0, &attached) == VFS_CORE_OK
           && attached == VFS_TRUSTED_OK);
     state.vnodes[1] = (struct vfs_vnode){
@@ -966,7 +966,7 @@ static enum vfs_backend_status quiesce_mfs_ramfs(
     struct vfs_ramfs_response *response
 )
 {
-    const struct micros_vfs_mfs *mount = context;
+    const struct vfs_mfs *mount = context;
 
     return vfs_mfs_call(mount, request, response);
 }
@@ -1078,10 +1078,10 @@ static micros_runtime_result_t real_mfs_exchange(
 
 static void test_mfs_sync_and_quiesce_unmount(void)
 {
-    static struct micros_vfs_state vstate;
-    struct micros_vfs_io mount_backend = io;
-    struct micros_vfs_mfs mount = {.endpoint = endpoint, .io = &io, .exchange = exchange_quiesce};
-    struct micros_vfs_io quiesce_io = {.context = &mount, .ramfs_call = quiesce_mfs_ramfs};
+    static struct vfs_state vstate;
+    struct vfs_io mount_backend = io;
+    struct vfs_mfs mount = {.endpoint = endpoint, .io = &io, .exchange = exchange_quiesce};
+    struct vfs_io quiesce_io = {.context = &mount, .ramfs_call = quiesce_mfs_ramfs};
     struct vfs_result_action action;
     struct vfs_control_result_action cact;
     enum vfs_trusted_result attached;
@@ -1111,7 +1111,7 @@ static void test_mfs_sync_and_quiesce_unmount(void)
     vstate.mfs_root = true;
     calls = 0;
     bad_root_stat = false;
-    CHECK(micros_vfs_mount(&vstate, &mount_backend) == VFS_CORE_OK);
+    CHECK(vfs_mount(&vstate, &mount_backend) == VFS_CORE_OK);
     CHECK(vfs_attach_console(&vstate, app, 0, &attached) == VFS_CORE_OK
           && attached == VFS_TRUSTED_OK);
     vstate.vnodes[1] = (struct vfs_vnode){
@@ -1159,7 +1159,7 @@ static void test_mfs_sync_and_quiesce_unmount(void)
         CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MFS_RESULT_OK);
     }
     {
-        struct micros_vfs_io real_vfs_io = {
+        struct vfs_io real_vfs_io = {
             .backend_grant_create = real_grant_create,
             .backend_grant_revoke = real_grant_revoke,
             .client_validate = real_client_validate,
@@ -1168,7 +1168,7 @@ static void test_mfs_sync_and_quiesce_unmount(void)
             .reply_application = real_async_reply,
         };
         real_tty_drain_calls = 0;
-        struct micros_vfs_mfs real_mount = {
+        struct vfs_mfs real_mount = {
             .endpoint = endpoint,
             .io = &real_vfs_io,
             .exchange = real_mfs_exchange,
@@ -1179,7 +1179,7 @@ static void test_mfs_sync_and_quiesce_unmount(void)
         CHECK(vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U)
               == VFS_CORE_OK);
         vstate.mfs_root = true;
-        CHECK(micros_vfs_mount(&vstate, &real_vfs_io) == VFS_CORE_OK);
+        CHECK(vfs_mount(&vstate, &real_vfs_io) == VFS_CORE_OK);
         CHECK(vfs_attach_console(&vstate, app, 0, &attached) == VFS_CORE_OK
               && attached == VFS_TRUSTED_OK);
         CHECK(vfs_attach_console(&vstate, app2, 0, &attached) == VFS_CORE_OK
@@ -1410,12 +1410,12 @@ static void test_mfs_sync_and_quiesce_unmount(void)
 
 static void test_mfs_posix_getdents_generation(void)
 {
-    static struct micros_vfs_state vstate;
+    static struct vfs_state vstate;
     const endpoint_t pm_ep = 0x20001U;
     const endpoint_t app = 0x50001U;
     enum vfs_trusted_result attached;
     struct vfs_result_action action;
-    struct micros_vfs_io real_vfs_io = {
+    struct vfs_io real_vfs_io = {
         .backend_grant_create = real_grant_create,
         .backend_grant_revoke = real_grant_revoke,
         .client_validate = real_client_validate,
@@ -1423,7 +1423,7 @@ static void test_mfs_posix_getdents_generation(void)
         .tty_call = real_tty_call,
         .reply_application = real_async_reply,
     };
-    struct micros_vfs_mfs real_mount = {
+    struct vfs_mfs real_mount = {
         .endpoint = endpoint,
         .io = &real_vfs_io,
         .exchange = real_mfs_exchange,
@@ -1446,7 +1446,7 @@ static void test_mfs_posix_getdents_generation(void)
     CHECK(vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U)
           == VFS_CORE_OK);
     vstate.mfs_root = true;
-    CHECK(micros_vfs_mount(&vstate, &real_vfs_io) == VFS_CORE_OK);
+    CHECK(vfs_mount(&vstate, &real_vfs_io) == VFS_CORE_OK);
     CHECK(vfs_attach_console(&vstate, app, 0, &attached) == VFS_CORE_OK
           && attached == VFS_TRUSTED_OK);
 
@@ -1570,12 +1570,12 @@ static enum vfs_backend_status sio_counting_ramfs(
 
 static void test_mfs_synchronized_io(void)
 {
-    static struct micros_vfs_state vstate;
+    static struct vfs_state vstate;
     const endpoint_t pm_ep = 0x20001U;
     const endpoint_t app = 0x50001U;
     enum vfs_trusted_result attached;
     struct vfs_result_action action;
-    struct micros_vfs_io sio_io = {
+    struct vfs_io sio_io = {
         .context = NULL,
         .backend_grant_create = real_grant_create,
         .backend_grant_revoke = real_grant_revoke,
@@ -1585,7 +1585,7 @@ static void test_mfs_synchronized_io(void)
         .tty_call = real_tty_call,
         .reply_application = real_async_reply,
     };
-    struct micros_vfs_mfs real_mount = {
+    struct vfs_mfs real_mount = {
         .endpoint = endpoint,
         .io = &sio_io,
         .exchange = real_mfs_exchange,
@@ -1608,7 +1608,7 @@ static void test_mfs_synchronized_io(void)
     CHECK(vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U)
           == VFS_CORE_OK);
     vstate.mfs_root = true;
-    CHECK(micros_vfs_mount(&vstate, &sio_io) == VFS_CORE_OK);
+    CHECK(vfs_mount(&vstate, &sio_io) == VFS_CORE_OK);
     CHECK(vfs_attach_console(&vstate, app, 0, &attached) == VFS_CORE_OK
           && attached == VFS_TRUSTED_OK);
 
@@ -1749,7 +1749,7 @@ static void test_mfs_synchronized_io(void)
 
 static void test_mfs_chroot_inode2_regression(void)
 {
-    static struct micros_vfs_state vstate;
+    static struct vfs_state vstate;
     struct vfs_result_action action;
     enum vfs_trusted_result attached;
     const endpoint_t pm_ep = (endpoint_t)0x20001U;
@@ -1766,13 +1766,13 @@ static void test_mfs_chroot_inode2_regression(void)
         struct ipc_message rep;
         CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MFS_RESULT_OK);
     }
-    struct micros_vfs_io vfs_io = {
+    struct vfs_io vfs_io = {
         .backend_grant_create = real_grant_create,
         .backend_grant_revoke = real_grant_revoke,
         .client_validate = real_client_validate,
         .client_copy = real_client_copy,
     };
-    struct micros_vfs_mfs mount = {
+    struct vfs_mfs mount = {
         .endpoint = endpoint,
         .io = &vfs_io,
         .exchange = real_mfs_exchange,
@@ -1783,7 +1783,7 @@ static void test_mfs_chroot_inode2_regression(void)
     CHECK(vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U)
           == VFS_CORE_OK);
     vstate.mfs_root = true;
-    CHECK(micros_vfs_mount(&vstate, &vfs_io) == VFS_CORE_OK);
+    CHECK(vfs_mount(&vstate, &vfs_io) == VFS_CORE_OK);
     CHECK(vfs_attach_console(&vstate, app, 0, &attached) == VFS_CORE_OK
           && attached == VFS_TRUSTED_OK);
     CHECK(vfs_attach_console(&vstate, app2, 0, &attached) == VFS_CORE_OK
@@ -1942,13 +1942,13 @@ static void fill_mount_wire_in_client_buf(
 
 static void test_mfs_dynamic_mounts_nested_quiesce(void)
 {
-    static struct micros_vfs_state vstate;
+    static struct vfs_state vstate;
     struct vfs_result_action action;
     struct vfs_control_result_action cact;
     enum vfs_trusted_result attached;
     const endpoint_t pm_ep = (endpoint_t)0x20001U;
     const endpoint_t app = (endpoint_t)0x50001U;
-    struct micros_vfs_io vfs_io = {
+    struct vfs_io vfs_io = {
         .backend_grant_create = real_grant_create,
         .backend_grant_revoke = real_grant_revoke,
         .client_validate = real_client_validate,
@@ -1956,7 +1956,7 @@ static void test_mfs_dynamic_mounts_nested_quiesce(void)
         .tty_call = real_tty_call,
         .reply_application = real_async_reply,
     };
-    struct micros_vfs_mfs real_mount = {
+    struct vfs_mfs real_mount = {
         .endpoint = endpoint,
         .io = &vfs_io,
         .exchange = real_mfs_exchange,
@@ -1975,7 +1975,7 @@ static void test_mfs_dynamic_mounts_nested_quiesce(void)
     CHECK(vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U)
           == VFS_CORE_OK);
     vstate.mfs_root = true;
-    CHECK(micros_vfs_mount(&vstate, &vfs_io) == VFS_CORE_OK);
+    CHECK(vfs_mount(&vstate, &vfs_io) == VFS_CORE_OK);
     CHECK(vfs_attach_console(&vstate, app, 0, &attached) == VFS_CORE_OK
           && attached == VFS_TRUSTED_OK);
 
@@ -2170,14 +2170,14 @@ static bool mock_vfs_query_vm_stats(void *ctx, struct vm_stats_snapshot *out)
 
 static void test_vfs_mfs_swap_and_proc(void)
 {
-    static struct micros_vfs_state vstate;
+    static struct vfs_state vstate;
     struct vfs_result_action action;
     struct vfs_control_result_action cact;
     enum vfs_trusted_result attached;
     const endpoint_t pm_ep = (endpoint_t)0x20001U;
     const endpoint_t app = (endpoint_t)0x50001U;
     const size_t app_slot = app & ((UINT32_C(1) << ENDPOINT_SLOT_BITS) - 1U);
-    struct micros_vfs_io vfs_io = {
+    struct vfs_io vfs_io = {
         .backend_grant_create = real_grant_create,
         .backend_grant_revoke = real_grant_revoke,
         .client_validate = real_client_validate,
@@ -2187,7 +2187,7 @@ static void test_vfs_mfs_swap_and_proc(void)
         .query_vm_stats = mock_vfs_query_vm_stats,
         .vm_swap_ctl = mock_vfs_vm_swap_ctl,
     };
-    struct micros_vfs_mfs real_mount = {
+    struct vfs_mfs real_mount = {
         .endpoint = endpoint,
         .io = &vfs_io,
         .exchange = real_mfs_exchange,
@@ -2209,7 +2209,7 @@ static void test_vfs_mfs_swap_and_proc(void)
     CHECK(vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U)
           == VFS_CORE_OK);
     vstate.mfs_root = true;
-    CHECK(micros_vfs_mount(&vstate, &vfs_io) == VFS_CORE_OK);
+    CHECK(vfs_mount(&vstate, &vfs_io) == VFS_CORE_OK);
     CHECK(vfs_attach_console(&vstate, app, 0, &attached) == VFS_CORE_OK
           && attached == VFS_TRUSTED_OK);
 
@@ -2550,11 +2550,11 @@ static micros_runtime_result_t exchange_failed_volume(
 
 static void test_mfs_failed_volume_putnode_io_no_invariant(void)
 {
-    struct micros_vfs_io io = {
+    struct vfs_io io = {
         .backend_grant_create = grant_create,
         .backend_grant_revoke = grant_revoke,
     };
-    struct micros_vfs_mfs mount = {
+    struct vfs_mfs mount = {
         .io = &io,
         .exchange = exchange_failed_volume,
         .endpoint = endpoint,

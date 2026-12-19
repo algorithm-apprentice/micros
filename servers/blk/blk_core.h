@@ -19,7 +19,7 @@ struct blk_cache_slot {
     uint8_t data[BLK_BLOCK_SIZE];
 };
 
-struct micros_blk_state {
+struct blk_state {
     bool initialized;
     struct blk_device_info device_info;
     struct blk_cache_slot cache[BLK_CACHE_BLOCK_CAPACITY];
@@ -68,12 +68,12 @@ struct blk_backend {
 };
 
 bool blk_state_initialize(
-    struct micros_blk_state *state,
+    struct blk_state *state,
     const struct blk_device_info *info
 );
 
 void blk_handle_request(
-    struct micros_blk_state *state,
+    struct blk_state *state,
     const struct blk_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response

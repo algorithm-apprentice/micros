@@ -48,14 +48,14 @@ static bool drain_request_shape_is_valid(const struct ipc_message *message, uint
 static bool drain_state_is_valid(
     const struct tty_service_state *service,
     const struct tty_uart_state *uart,
-    const struct micros_tty_diagnostic *diagnostic
+    const struct tty_diagnostic *diagnostic
 )
 {
     return service != NULL && uart != NULL && diagnostic != NULL && service->owned
         && service->vfs_endpoint != ENDPOINT_NONE && service->vfs_endpoint != ENDPOINT_ANY
         && tty_service_validate_metadata(service) == TTY_SERVICE_OK
         && tty_uart_validate_metadata(uart, &service->terminal) == TTY_UART_OK
-        && (uintptr_t)diagnostic % _Alignof(struct micros_tty_diagnostic) == 0
+        && (uintptr_t)diagnostic % _Alignof(struct tty_diagnostic) == 0
         && diagnostic->initialized && diagnostic->previous < DIAGNOSTIC_RING_CAPACITY
         && diagnostic->length < DIAGNOSTIC_RING_CAPACITY && diagnostic->offset <= diagnostic->length;
 }
@@ -68,7 +68,7 @@ static bool drain_requests_are_resolved(const struct tty_service_state *service)
 
 static bool drain_output_is_empty(
     const struct tty_uart_state *uart,
-    const struct micros_tty_diagnostic *diagnostic
+    const struct tty_diagnostic *diagnostic
 )
 {
     return !tty_uart_output_pending(uart) && !diagnostic->pending
@@ -80,7 +80,7 @@ enum tty_test_drain_result tty_test_drain_handle(
     const struct ipc_message *message,
     const struct tty_service_state *service,
     const struct tty_uart_state *uart,
-    const struct micros_tty_diagnostic *diagnostic
+    const struct tty_diagnostic *diagnostic
 )
 {
     struct ipc_message reply = {.type = TTY_MESSAGE_RESULT};
@@ -130,7 +130,7 @@ bool tty_test_drain_progress(
     struct tty_test_drain_state *drain,
     const struct tty_service_state *service,
     const struct tty_uart_state *uart,
-    const struct micros_tty_diagnostic *diagnostic
+    const struct tty_diagnostic *diagnostic
 )
 {
     if (drain == NULL) {

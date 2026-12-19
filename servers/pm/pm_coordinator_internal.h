@@ -16,7 +16,7 @@ enum pm_coordinator_step {
 };
 
 struct pm_coordinator_spawn {
-    struct micros_pm_coordinator *coordinator;
+    struct pm_coordinator *coordinator;
     const struct pm_coordinator_backend *backend;
     void *context;
     struct pm_process_handle child;
@@ -39,14 +39,14 @@ bool pm_coordinator_spawn_backend_is_complete(
     const struct pm_coordinator_backend *backend
 );
 enum pm_coordinator_error pm_coordinator_validate_instance(
-    const struct micros_pm_coordinator *coordinator
+    const struct pm_coordinator *coordinator
 );
 enum pm_coordinator_step pm_coordinator_prepare_snapshot(
-    struct micros_pm_coordinator *coordinator, const uint8_t *bytes, size_t size,
-    bool init, struct micros_spawn_stack_layout *layout, enum micros_pm_result *rejection
+    struct pm_coordinator *coordinator, const uint8_t *bytes, size_t size,
+    bool init, struct spawn_stack_layout *layout, enum micros_pm_result *rejection
 );
 enum pm_coordinator_step pm_coordinator_preflight_call(
-    const struct micros_pm_coordinator *coordinator, uint32_t expected_type,
+    const struct pm_coordinator *coordinator, uint32_t expected_type,
     const struct ipc_message *message, struct pm_request *request,
     struct pm_process_handle *caller, enum micros_pm_result *rejection
 );
@@ -60,13 +60,13 @@ void pm_coordinator_no_reply_response(
     struct pm_coordinator_response *response
 );
 enum pm_coordinator_error pm_coordinator_vfs_exchange(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend, void *context,
     uint32_t command, const uint64_t arguments[5],
     struct pm_coordinator_control_result *result
 );
 enum pm_coordinator_error pm_coordinator_vm_exchange(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend, void *context,
     uint32_t command, const uint64_t arguments[5],
     struct pm_coordinator_control_result *result
@@ -76,7 +76,7 @@ void pm_coordinator_attach_waitid_info(
     struct ipc_message *message
 );
 enum pm_coordinator_error pm_coordinator_complete_wait_outcomes(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend, void *context,
     const struct pm_wait_outcomes *outcomes
 );
@@ -98,7 +98,7 @@ enum pm_coordinator_error pm_coordinator_rollback_spawn(
     struct pm_coordinator_spawn *spawn
 );
 enum pm_coordinator_error pm_coordinator_kill_process(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target,
@@ -106,7 +106,7 @@ enum pm_coordinator_error pm_coordinator_kill_process(
     bool *deferred
 );
 enum pm_coordinator_error pm_coordinator_post_signal(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target,
@@ -115,7 +115,7 @@ enum pm_coordinator_error pm_coordinator_post_signal(
     bool *target_died
 );
 enum pm_coordinator_error pm_coordinator_post_signal_info(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target,
@@ -131,7 +131,7 @@ enum pm_coordinator_error pm_coordinator_post_signal_info(
     uint16_t *orphan_witness
 );
 enum pm_coordinator_error pm_coordinator_post_group_signal(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target,
@@ -141,7 +141,7 @@ enum pm_coordinator_error pm_coordinator_post_group_signal(
     uint16_t *orphan_witness
 );
 enum pm_coordinator_error pm_coordinator_deliver_pending_signals(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target,
@@ -149,7 +149,7 @@ enum pm_coordinator_error pm_coordinator_deliver_pending_signals(
     bool *target_died
 );
 bool pm_coordinator_try_deliver_fault_signal(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target,
@@ -157,7 +157,7 @@ bool pm_coordinator_try_deliver_fault_signal(
     enum pm_coordinator_error *error_out
 );
 enum pm_coordinator_error pm_coordinator_flush_caller_signals(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle caller,
@@ -166,7 +166,7 @@ enum pm_coordinator_error pm_coordinator_flush_caller_signals(
     bool *reply_consumed
 );
 enum pm_coordinator_error pm_coordinator_deliver_ptrace_signal(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target_handle,
@@ -188,7 +188,7 @@ bool pm_job_scan_orphan_witness(
     const struct pm_table *table, uint64_t pgid, uint64_t sid, uint16_t *witness
 );
 enum pm_coordinator_error pm_job_post_signal_to_pgrp(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t pgid,
@@ -208,13 +208,13 @@ bool pm_cred_can_signal(
     uint32_t signo
 );
 enum pm_coordinator_error pm_cred_sync_ids_to_vfs(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_process_record *record
 );
 enum pm_coordinator_error pm_cred_apply_exec_setid(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_record *record,
@@ -223,25 +223,25 @@ enum pm_coordinator_error pm_cred_apply_exec_setid(
 );
 bool pm_sandbox_blocks_setid(const struct pm_table *table, uint16_t slot);
 enum pm_coordinator_error pm_sandbox_sync_peers(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     endpoint_t target_endpoint,
     const struct pm_sandbox_state *sb
 );
 enum pm_coordinator_error pm_sandbox_on_exec(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint16_t slot
 );
 enum pm_coordinator_error pm_sandbox_drain_vfs_kills(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 );
 enum pm_coordinator_error pm_sandbox_enforce_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,
@@ -249,23 +249,23 @@ enum pm_coordinator_error pm_sandbox_enforce_request(
     bool *blocked_out
 );
 enum pm_coordinator_error pm_timer_interrupt_sleep(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target
 );
 enum pm_coordinator_error pm_timer_arm_kernel(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 );
 enum pm_coordinator_error pm_timer_rearm_kernel(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 );
 enum pm_coordinator_error pm_job_on_process_exit(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t exiting_pid,
@@ -297,7 +297,7 @@ enum pm_coordinator_error pm_rusage_copy_wait_grant(
 );
 
 bool pm_core_dump_try_write(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle process,
@@ -316,7 +316,7 @@ bool pm_ptrace_tracer_is_root(
 );
 
 enum pm_coordinator_error pm_ptrace_stop_and_notify(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target_handle,
@@ -326,7 +326,7 @@ enum pm_coordinator_error pm_ptrace_stop_and_notify(
 );
 
 enum pm_coordinator_error pm_ptrace_stop_syscall(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target_handle,
@@ -334,51 +334,51 @@ enum pm_coordinator_error pm_ptrace_stop_syscall(
 );
 
 enum pm_coordinator_error pm_ptrace_on_tracer_exit(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle exiting_tracer
 );
 
 enum pm_coordinator_error pm_ptrace_on_tracee_exit(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle exiting_tracee,
     struct pm_process_handle former_tracer
 );
 enum pm_coordinator_error pm_shutdown_on_process_exit(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 );
 enum pm_coordinator_error pm_shutdown_on_timer_tick(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t mono_ns
 );
 void pm_service_on_process_exit(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     struct pm_process_handle exited_process,
     endpoint_t exited_endpoint
 );
 bool pm_service_on_core_fault(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     endpoint_t faulted_endpoint
 );
 enum pm_coordinator_error pm_service_drain_pending_restarts(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 );
 void pm_service_on_shutdown(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 );
 enum pm_coordinator_error pm_container_sync_proc_before_activate(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     endpoint_t child_endpoint,
@@ -392,14 +392,14 @@ enum pm_coordinator_error pm_container_sync_proc_before_activate(
     uint8_t *net_ns_out
 );
 enum pm_coordinator_error pm_container_sync_child_peers(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint16_t child_slot,
     bool sync_vm_cgroup
 );
 enum pm_coordinator_error pm_container_on_process_exit(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint8_t exited_pid_ns,
@@ -408,13 +408,13 @@ enum pm_coordinator_error pm_container_on_process_exit(
     uint64_t cpu_usage_ns
 );
 enum pm_coordinator_error pm_container_sync_cgroup_vfs(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint8_t cgroup_id
 );
 enum pm_coordinator_error pm_container_sync_uts_vfs(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint8_t uts_id

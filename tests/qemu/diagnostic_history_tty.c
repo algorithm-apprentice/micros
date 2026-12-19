@@ -13,7 +13,7 @@ static uint32_t read_u32(const uint8_t *bytes)
 }
 
 enum diagnostic_test_transfer_result diagnostic_test_tty_transfer(
-    struct micros_tty_diagnostic *diagnostic
+    struct tty_diagnostic *diagnostic
 )
 {
     size_t index;

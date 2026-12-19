@@ -27,7 +27,7 @@ enum vfs_elf_interp_status vfs_elf_parse_interp(
 
 enum vfs_control_result vfs_elf_rewrite_interp_request(
     const uint8_t *orig_request_bytes,
-    const struct micros_spawn_request *orig_decoded,
+    const struct spawn_request *orig_decoded,
     const char *interp_path,
     bool by_fd,
     uint32_t exec_fd,

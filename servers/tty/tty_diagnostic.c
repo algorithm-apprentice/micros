@@ -5,7 +5,7 @@
 #include "servers/tty/tty_control.h"
 #include "micros/bootstrap.h"
 
-_Static_assert(sizeof(struct micros_tty_diagnostic) == 12288, "one static three-page snapshot owner");
+_Static_assert(sizeof(struct tty_diagnostic) == 12288, "one static three-page snapshot owner");
 
 static uint32_t tty_diagnostic_read_u32(const uint8_t *bytes)
 {
@@ -14,14 +14,14 @@ static uint32_t tty_diagnostic_read_u32(const uint8_t *bytes)
 }
 
 bool tty_diagnostic_initialize(
-    struct micros_tty_diagnostic *diagnostic,
+    struct tty_diagnostic *diagnostic,
     endpoint_t self_endpoint
 )
 {
     micros_runtime_result_t result;
 
     if (
-        diagnostic == NULL || (uintptr_t)diagnostic % _Alignof(struct micros_tty_diagnostic) != 0
+        diagnostic == NULL || (uintptr_t)diagnostic % _Alignof(struct tty_diagnostic) != 0
         || diagnostic->initialized || diagnostic->pending
         || diagnostic->previous != 0 || diagnostic->length != 0 || diagnostic->offset != 0
     ) {
@@ -36,7 +36,7 @@ bool tty_diagnostic_initialize(
     return true;
 }
 
-static bool accept_snapshot(struct micros_tty_diagnostic *diagnostic)
+static bool accept_snapshot(struct tty_diagnostic *diagnostic)
 {
     uint32_t next;
     uint32_t length;
@@ -63,7 +63,7 @@ static bool accept_snapshot(struct micros_tty_diagnostic *diagnostic)
 }
 
 bool tty_diagnostic_progress(
-    struct micros_tty_diagnostic *diagnostic,
+    struct tty_diagnostic *diagnostic,
     struct tty_service_state *service,
     const struct tty_service_io *io,
     bool notified
@@ -72,7 +72,7 @@ bool tty_diagnostic_progress(
     if (
         diagnostic == NULL || service == NULL || io == NULL || io->uart == NULL || io->bus == NULL
         || io->bus->read == NULL || io->bus->write == NULL || !service->owned
-        || (uintptr_t)diagnostic % _Alignof(struct micros_tty_diagnostic) != 0
+        || (uintptr_t)diagnostic % _Alignof(struct tty_diagnostic) != 0
         || !diagnostic->initialized || diagnostic->previous >= DIAGNOSTIC_RING_CAPACITY
         || diagnostic->length >= DIAGNOSTIC_RING_CAPACITY
         || diagnostic->offset > diagnostic->length

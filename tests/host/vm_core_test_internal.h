@@ -19,7 +19,7 @@ enum {
 struct vm_core_test_context {
     _Alignas(VM_BOOT_INFO_ALIGNMENT)
     struct micros_vm_boot_info boot_info;
-    struct micros_vm_state state;
+    struct vm_state state;
     uint8_t executable[MICROS_APPLICATION_EXECUTABLE_SIZE_MAX];
     uint8_t request[SPAWN_REQUEST_SIZE_MAX];
     uint8_t scratch_page[MICROS_APPLICATION_STACK_PAGE_SIZE];
@@ -50,7 +50,7 @@ size_t vm_core_test_build_elf(
     uint64_t rodata_pages,
     uint64_t data_pages
 );
-struct micros_application_stack_values vm_core_test_stack_values(
+struct application_stack_values vm_core_test_stack_values(
     uint64_t pid
 );
 bool vm_core_test_prepare_minimal_load(

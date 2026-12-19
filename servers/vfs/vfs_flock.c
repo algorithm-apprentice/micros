@@ -42,7 +42,7 @@ static bool flock_entry_conflicts(
 }
 
 static bool flock_find_conflict(
-    const struct micros_vfs_state *state, uint16_t vnode,
+    const struct vfs_state *state, uint16_t vnode,
     uint16_t owner_slot, uint8_t owner_is_ofd,
     uint8_t lock_type, uint64_t start, uint64_t end, size_t *best_slot
 )
@@ -125,7 +125,7 @@ static enum micros_vfs_result flock_normalize_range(
     return VFS_RESULT_OK;
 }
 
-static bool flock_alloc_slot(const struct micros_vfs_state *state, size_t *slot_out)
+static bool flock_alloc_slot(const struct vfs_state *state, size_t *slot_out)
 {
     for (size_t i = 0; i < VFS_LOCK_CAPACITY; ++i) {
         if (state->locks[i].vnode == 0) {
@@ -137,7 +137,7 @@ static bool flock_alloc_slot(const struct micros_vfs_state *state, size_t *slot_
 }
 
 static enum micros_vfs_result flock_apply_owner_range(
-    struct micros_vfs_state *state, uint16_t vnode, uint16_t owner_slot, uint8_t owner_is_ofd,
+    struct vfs_state *state, uint16_t vnode, uint16_t owner_slot, uint8_t owner_is_ofd,
     uint8_t lock_type, uint64_t start, uint64_t end
 )
 {
@@ -247,7 +247,7 @@ static enum micros_vfs_result flock_apply_owner_range(
 }
 
 static bool flock_would_deadlock(
-    const struct micros_vfs_state *state, size_t waiter_slot, uint16_t vnode,
+    const struct vfs_state *state, size_t waiter_slot, uint16_t vnode,
     uint8_t lock_type, uint64_t start, uint64_t end
 )
 {
@@ -303,7 +303,7 @@ static bool flock_would_deadlock(
     return false;
 }
 
-static void flock_unlink_waiter(struct micros_vfs_state *state, size_t process_slot)
+static void flock_unlink_waiter(struct vfs_state *state, size_t process_slot)
 {
     struct vfs_lock_waiter *w = &state->waiters[process_slot].flock;
     struct vfs_vnode *vnode = &state->vnodes[w->vnode - 1];
@@ -325,7 +325,7 @@ static void flock_unlink_waiter(struct micros_vfs_state *state, size_t process_s
 }
 
 static enum vfs_core_error flock_wake_waiters(
-    struct micros_vfs_state *state, uint16_t vnode_ref, const struct micros_vfs_io *io
+    struct vfs_state *state, uint16_t vnode_ref, const struct vfs_io *io
 )
 {
     struct vfs_vnode *vnode = &state->vnodes[vnode_ref - 1];
@@ -370,8 +370,8 @@ static enum vfs_core_error flock_wake_waiters(
 }
 
 enum vfs_core_error vfs_flock_release_process_vnode(
-    struct micros_vfs_state *state, size_t process_slot, uint16_t vnode,
-    const struct micros_vfs_io *io
+    struct vfs_state *state, size_t process_slot, uint16_t vnode,
+    const struct vfs_io *io
 )
 {
     uint16_t owner = (uint16_t)(process_slot + 1);
@@ -389,8 +389,8 @@ enum vfs_core_error vfs_flock_release_process_vnode(
 }
 
 enum vfs_core_error vfs_flock_release_ofd(
-    struct micros_vfs_state *state, uint16_t open_file_ref, uint16_t vnode,
-    const struct micros_vfs_io *io
+    struct vfs_state *state, uint16_t open_file_ref, uint16_t vnode,
+    const struct vfs_io *io
 )
 {
     bool released = false;
@@ -407,7 +407,7 @@ enum vfs_core_error vfs_flock_release_ofd(
 }
 
 enum vfs_core_error vfs_flock_cancel_waiter(
-    struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_io *io,
+    struct vfs_state *state, size_t process_slot, const struct vfs_io *io,
     bool notify_interrupted
 )
 {
@@ -434,8 +434,8 @@ enum vfs_core_error vfs_flock_cancel_waiter(
 }
 
 enum vfs_core_error vfs_flock_handle(
-    struct micros_vfs_state *state, size_t process_slot, const struct vfs_request *request,
-    const struct micros_vfs_io *io, struct vfs_result_action *action
+    struct vfs_state *state, size_t process_slot, const struct vfs_request *request,
+    const struct vfs_io *io, struct vfs_result_action *action
 )
 {
     struct vfs_process_record *process = &state->processes[process_slot];
@@ -581,7 +581,7 @@ enum vfs_core_error vfs_flock_handle(
 }
 
 static bool process_holds_vnode_descriptor(
-    const struct micros_vfs_state *state, size_t process_slot, uint16_t vnode
+    const struct vfs_state *state, size_t process_slot, uint16_t vnode
 )
 {
     const struct vfs_process_record *proc = &state->processes[process_slot];
@@ -597,7 +597,7 @@ static bool process_holds_vnode_descriptor(
     return false;
 }
 
-bool vfs_flock_state_is_valid(const struct micros_vfs_state *state)
+bool vfs_flock_state_is_valid(const struct vfs_state *state)
 {
     bool seen_waiters[VFS_PROCESS_CAPACITY];
 

@@ -36,7 +36,7 @@ struct net_io {
 };
 
 struct net_addr {
-    uint16_t family;   /* MICROS_VFS_AF_INET or MICROS_VFS_AF_INET6 or MICROS_VFS_AF_UNSPEC */
+    uint16_t family;   /* VFS_AF_INET or VFS_AF_INET6 or VFS_AF_UNSPEC */
     uint16_t port;     /* host byte order */
     uint32_t flowinfo; /* IPv6 flowinfo */
     uint32_t scope_id; /* IPv6 scope_id */
@@ -147,10 +147,10 @@ struct net_pending_tx {
 };
 
 enum net_dhcp_phase {
-    MICROS_DHCP_IDLE = 0,
-    MICROS_DHCP_SELECTING = 1,
-    MICROS_DHCP_REQUESTING = 2,
-    MICROS_DHCP_BOUND = 3,
+    DHCP_IDLE = 0,
+    DHCP_SELECTING = 1,
+    DHCP_REQUESTING = 2,
+    DHCP_BOUND = 3,
 };
 
 struct net_dhcp_state {
@@ -245,7 +245,7 @@ struct net_fw_state {
     struct net_ct_entry conntrack[NET_CONNTRACK_CAPACITY];
 };
 
-struct micros_net_config {
+struct net_config {
     uint8_t mac[6];
     uint32_t mtu;
     uint32_t ipv4_be;
@@ -462,11 +462,11 @@ struct net_nat_state {
     uint8_t fwd_buf[NET_MTU_DEFAULT];
 };
 
-struct micros_net_state {
+struct net_state {
     bool initialized;
     bool readiness_dirty;
     bool fw_sending_reject;
-    struct micros_net_config cfg;
+    struct net_config cfg;
     uint16_t next_ephemeral_port;
     uint16_t ipv4_id_seq;
     uint32_t tcp_isn_seq;
@@ -510,12 +510,12 @@ struct micros_net_state {
 };
 
 void net_init(
-    struct micros_net_state *state,
+    struct net_state *state,
     const uint8_t mac[6]
 );
 
 void net_set_ipv4(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint32_t ip_be,
     uint32_t netmask_be,
     uint32_t gateway_be,
@@ -523,40 +523,40 @@ void net_set_ipv4(
 );
 
 void net_set_ipv6(
-    struct micros_net_state *state,
+    struct net_state *state,
     const uint8_t global_addr[16],
     uint8_t prefix_len,
     const uint8_t gateway[16]
 );
 
 void net_dhcp_start(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io
 );
 
 void net_rx_frame(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     const uint8_t *frame,
     size_t len
 );
 
 void net_tick(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io
 );
 
 /* Returns ms until next TCP/ARP/DHCP timer deadline, or 0 if no timer armed. */
 uint64_t net_next_timeout_ms(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint64_t now_ms
 );
 
-bool net_consume_readiness_dirty(struct micros_net_state *state);
+bool net_consume_readiness_dirty(struct net_state *state);
 
-/* Socket operations (return MICROS_VFS_RESULT_* codes) */
+/* Socket operations (return VFS_RESULT_* codes) */
 enum micros_vfs_result net_socket_create_ns(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint8_t net_ns,
     uint16_t domain,
     uint16_t sock_type,
@@ -566,7 +566,7 @@ enum micros_vfs_result net_socket_create_ns(
 );
 
 enum micros_vfs_result net_socket_create(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint16_t domain,
     uint16_t sock_type,
     uint8_t protocol,
@@ -575,32 +575,32 @@ enum micros_vfs_result net_socket_create(
 );
 
 enum micros_vfs_result net_socket_close(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint32_t handle
 );
 
 enum micros_vfs_result net_socket_bind(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint32_t handle,
     const struct net_addr *addr
 );
 
 enum micros_vfs_result net_socket_listen(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint32_t handle,
     uint32_t backlog
 );
 
 enum micros_vfs_result net_socket_accept(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint32_t handle,
     uint32_t *new_handle_out,
     struct net_addr *peer_out
 );
 
 enum micros_vfs_result net_socket_connect(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
     const struct net_addr *addr,
@@ -608,7 +608,7 @@ enum micros_vfs_result net_socket_connect(
 );
 
 enum micros_vfs_result net_socket_send(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
     const uint8_t *data,
@@ -619,7 +619,7 @@ enum micros_vfs_result net_socket_send(
 );
 
 enum micros_vfs_result net_socket_recv(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
     uint8_t *data_out,
@@ -631,26 +631,26 @@ enum micros_vfs_result net_socket_recv(
 );
 
 enum micros_vfs_result net_socket_shutdown(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint32_t handle,
     uint32_t how
 );
 
 enum micros_vfs_result net_socket_getsockname(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint32_t handle,
     struct net_addr *out
 );
 
 enum micros_vfs_result net_socket_getpeername(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint32_t handle,
     struct net_addr *out
 );
 
 enum micros_vfs_result net_socket_getsockopt(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint32_t handle,
     uint32_t level,
     uint32_t optname,
@@ -659,7 +659,7 @@ enum micros_vfs_result net_socket_getsockopt(
 );
 
 enum micros_vfs_result net_socket_setsockopt(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint32_t handle,
     uint32_t level,
     uint32_t optname,
@@ -668,96 +668,96 @@ enum micros_vfs_result net_socket_setsockopt(
 );
 
 uint16_t net_socket_poll_mask(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint32_t handle
 );
 
 void net_fill_poll_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     struct net_poll_snapshot *out
 );
 
 void net_fill_info_snapshot_ns(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     struct net_info_snapshot *out
 );
 
 void net_fill_info_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     struct net_info_snapshot *out
 );
 
 void net_fill_route_snapshot_ns(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     struct net_route_snapshot *out
 );
 
 void net_fill_route_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     struct net_route_snapshot *out
 );
 
 void net_fill_netns_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     struct net_netns_snapshot *out
 );
 
 void net_fill_nat_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     uint64_t now_ms,
     struct net_nat_snapshot *out
 );
 
 void net_fill_route6_snapshot_ns(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     struct net_route6_snapshot *out
 );
 
 void net_fill_bridge_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     uint64_t now_ms,
     struct net_bridge_snapshot *out
 );
 
 void net_fill_fw_snapshot_ns(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     uint64_t now_ms,
     struct net_fw_snapshot *out
 );
 
 void net_fill_fw_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint64_t now_ms,
     struct net_fw_snapshot *out
 );
 
 void net_fill_conntrack_snapshot_ns(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     uint64_t now_ms,
     struct net_conntrack_snapshot *out
 );
 
 void net_fill_conntrack_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint64_t now_ms,
     struct net_conntrack_snapshot *out
 );
 
 void net_fill_wg_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     struct net_wg_snapshot *out
 );
 
-enum micros_vfs_result micros_net_config(
-    struct micros_net_state *state,
+enum micros_vfs_result net_config(
+    struct net_state *state,
     const struct net_io *io,
     const struct net_config_req *req,
     uint32_t *val_out

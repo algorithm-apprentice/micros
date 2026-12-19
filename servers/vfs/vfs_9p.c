@@ -266,7 +266,7 @@ static uint64_t p9_timespec_to_ns(uint64_t sec, uint64_t nsec)
 
 static bool p9_rpc(
     const struct vfs_9p_vol *vol,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint32_t tx_len,
     uint32_t *rx_len_out
 )
@@ -294,7 +294,7 @@ static bool p9_rpc(
 
 static void p9_clunk_fid(
     struct vfs_9p_vol *vol,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint32_t fid
 )
 {
@@ -315,7 +315,7 @@ static void p9_clunk_fid(
 
 static enum micros_vfs_result p9_do_getattr(
     struct vfs_9p_vol *vol,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint32_t fid,
     struct p9_getattr *out
 )
@@ -340,7 +340,7 @@ static enum micros_vfs_result p9_do_getattr(
 
 static enum micros_vfs_result p9_do_walk_single(
     struct vfs_9p_vol *vol,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint32_t fid,
     uint32_t newfid,
     const uint8_t *name,
@@ -381,7 +381,7 @@ static enum micros_vfs_result p9_do_walk_single(
 
 static enum micros_vfs_result p9_do_lopen(
     struct vfs_9p_vol *vol,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint32_t fid,
     uint32_t flags,
     uint32_t *iounit_out
@@ -408,7 +408,7 @@ static enum micros_vfs_result p9_do_lopen(
 
 static enum micros_vfs_result p9_ensure_io_fid(
     struct vfs_9p_vol *vol,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_9p_node *node,
     uint8_t want_mode
 )
@@ -476,7 +476,7 @@ static enum micros_vfs_result p9_ensure_io_fid(
 }
 
 static struct vfs_9p_vol *p9_vol_for_node(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t node
 )
 {
@@ -501,7 +501,7 @@ static struct vfs_9p_vol *p9_vol_for_node(
 }
 
 static struct vfs_9p_node *p9_resolve_node(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t node,
     struct vfs_9p_vol **vol_out,
     uint16_t *slot_out
@@ -546,7 +546,7 @@ static uint64_t p9_effective_size(uint32_t canon_mode, uint64_t raw_size)
 }
 
 static void p9_sync_active_vnode(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t node_handle,
     uint32_t canon_mode,
     uint32_t uid,
@@ -584,9 +584,9 @@ static void p9_fill_node_resp(
 }
 
 static enum micros_vfs_result p9_register_or_dedup_node(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct vfs_9p_vol *vol,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint32_t walk_fid,
     uint32_t opt_io_fid,
     uint8_t opt_io_mode,
@@ -680,7 +680,7 @@ static enum micros_vfs_result p9_register_or_dedup_node(
     return VFS_RESULT_OK;
 }
 
-bool vfs_node_is_9p(const struct micros_vfs_state *state, uint64_t node)
+bool vfs_node_is_9p(const struct vfs_state *state, uint64_t node)
 {
     uint8_t mid;
 
@@ -692,14 +692,14 @@ bool vfs_node_is_9p(const struct micros_vfs_state *state, uint64_t node)
         && state->mounts[mid].kind == VFS_MOUNT_KIND_9P;
 }
 
-bool vfs_9p_node_is_valid(const struct micros_vfs_state *state, uint64_t node)
+bool vfs_9p_node_is_valid(const struct vfs_state *state, uint64_t node)
 {
-    return p9_resolve_node((struct micros_vfs_state *)state, node, NULL, NULL) != NULL;
+    return p9_resolve_node((struct vfs_state *)state, node, NULL, NULL) != NULL;
 }
 
 enum micros_vfs_result vfs_9p_mount(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     uint8_t mount_id,
     const char *tag,
     bool readonly,
@@ -849,7 +849,7 @@ enum micros_vfs_result vfs_9p_mount(
 }
 
 enum micros_vfs_result vfs_9p_set_readonly(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint8_t vol_slot,
     bool readonly
 )
@@ -863,8 +863,8 @@ enum micros_vfs_result vfs_9p_set_readonly(
 }
 
 enum micros_vfs_result vfs_9p_unmount(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     uint8_t vol_slot
 )
 {
@@ -890,8 +890,8 @@ enum micros_vfs_result vfs_9p_unmount(
 }
 
 enum micros_vfs_result vfs_9p_fsync(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     uint64_t node
 )
 {
@@ -928,8 +928,8 @@ enum micros_vfs_result vfs_9p_fsync(
 }
 
 static enum vfs_backend_status p9_handle_lookup(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )
@@ -1072,8 +1072,8 @@ static enum vfs_backend_status p9_handle_lookup(
 }
 
 static enum vfs_backend_status p9_handle_create_or_mkdir(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )
@@ -1138,7 +1138,7 @@ static enum vfs_backend_status p9_handle_create_or_mkdir(
         return VFS_BACKEND_OK;
     }
 
-    /* MICROS_VFS_RAMFS_CREATE: preflight free node slot before Tlcreate so table
+    /* VFS_RAMFS_CREATE: preflight free node slot before Tlcreate so table
      * exhaustion cannot leave an orphaned file on the host. */
     bool has_free_node = false;
     for (size_t i = 0U; i < VFS_9P_NODE_CAPACITY; ++i) {
@@ -1223,8 +1223,8 @@ static enum vfs_backend_status p9_handle_create_or_mkdir(
 }
 
 static enum vfs_backend_status p9_handle_read_write(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )
@@ -1360,8 +1360,8 @@ static enum vfs_backend_status p9_handle_read_write(
 }
 
 static enum vfs_backend_status p9_handle_getdents(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )
@@ -1488,8 +1488,8 @@ static enum vfs_backend_status p9_handle_getdents(
 }
 
 enum vfs_backend_status vfs_9p_call(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     const struct vfs_ramfs_request *req,
     struct vfs_ramfs_response *resp
 )

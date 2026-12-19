@@ -1,7 +1,7 @@
 #include "kernel/tests/shell/shell_test_internal.h"
 
 static const struct vfs_process_record *init_shell_vfs_process(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     endpoint_t endpoint
 )
 {
@@ -68,7 +68,7 @@ static bool init_shell_only_init_pm(
 }
 
 static bool init_shell_only_init_vfs(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     endpoint_t endpoint
 )
 {
@@ -132,7 +132,7 @@ static bool init_shell_only_init_vfs(
 }
 
 static bool init_shell_only_init_vm(
-    const struct micros_vm_state *state
+    const struct vm_state *state
 )
 {
     size_t mappings = 0;

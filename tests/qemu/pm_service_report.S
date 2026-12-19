@@ -1,9 +1,9 @@
     .section .text
     .align 2
-    .globl micros_pm_service_report
-    .type micros_pm_service_report, @function
-micros_pm_service_report:
+    .globl pm_service_report
+    .type pm_service_report, @function
+pm_service_report:
     ebreak
 1:
     j 1b
-    .size micros_pm_service_report, .-micros_pm_service_report
+    .size pm_service_report, .-pm_service_report

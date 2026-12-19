@@ -278,9 +278,9 @@ static micros_runtime_result_t model_vm_exit(
     return SYSCALL_ABI_OK;
 }
 
-const struct micros_vm_service_backend *elf_model_vm_backend(void)
+const struct vm_service_backend *elf_model_vm_backend(void)
 {
-    static const struct micros_vm_service_backend backend = {
+    static const struct vm_service_backend backend = {
         .copy_from = model_vm_copy,
         .load_begin = model_vm_begin,
         .scratch_map = model_vm_map,

@@ -20,13 +20,13 @@ struct vm_service_bindings {
     endpoint_t blk;
 };
 
-struct micros_vm_service {
+struct vm_service {
     uint64_t initialization_magic;
-    struct micros_vm_state *state;
+    struct vm_state *state;
     struct vm_service_bindings bindings;
 };
 
-struct micros_vm_service_backend {
+struct vm_service_backend {
     micros_runtime_result_t (*copy_from)(
         void *context, endpoint_t grantor, grant_t grant,
         size_t offset, uintptr_t destination, size_t size
@@ -82,12 +82,12 @@ struct micros_vm_service_backend {
 };
 
 enum vm_service_error vm_service_initialize(
-    struct micros_vm_service *service, struct micros_vm_state *state,
+    struct vm_service *service, struct vm_state *state,
     const struct vm_service_bindings *bindings
 );
-const struct micros_vm_service_backend *vm_service_runtime_backend(void);
+const struct vm_service_backend *vm_service_runtime_backend(void);
 enum vm_service_error vm_service_handle_message(
-    struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
+    struct vm_service *service, const struct vm_service_backend *backend,
     void *backend_context, const struct ipc_message *request,
     struct ipc_message *reply
 );

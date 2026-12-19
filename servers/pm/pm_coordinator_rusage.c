@@ -146,7 +146,7 @@ static void build_custom_reply(
 }
 
 enum pm_coordinator_error pm_coordinator_rusage_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,
@@ -225,7 +225,7 @@ enum pm_coordinator_error pm_coordinator_rusage_request(
 }
 
 enum pm_coordinator_error pm_coordinator_rlimit_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,
@@ -436,7 +436,7 @@ static bool priority_record_matches(
 }
 
 enum pm_coordinator_error pm_coordinator_priority_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,
@@ -578,7 +578,7 @@ enum pm_coordinator_error pm_coordinator_priority_request(
 }
 
 enum pm_coordinator_error pm_coordinator_affinity_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,
@@ -647,7 +647,7 @@ enum pm_coordinator_error pm_coordinator_affinity_request(
         return PM_COORDINATOR_OK;
     }
 
-    /* MICROS_PM_AFFINITY_SET */
+    /* PM_AFFINITY_SET */
     if (
         !pm_common_handles_equal(caller, target)
         && proc->euid != MICROS_CRED_UID_ROOT
@@ -718,7 +718,7 @@ static bool process_is_dumpable(
 }
 
 bool pm_core_dump_try_write(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle process,

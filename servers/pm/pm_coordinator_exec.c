@@ -30,7 +30,7 @@ static bool caller_grant_failure_is_expected(micros_runtime_result_t status)
 }
 
 static enum pm_coordinator_error rollback_exec_staging(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t exec_token,
@@ -61,7 +61,7 @@ static enum pm_coordinator_error rollback_exec_staging(
 }
 
 static enum pm_coordinator_error finish_exec_rejection(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t reply_token,
@@ -143,7 +143,7 @@ static enum pm_coordinator_step classify_exec_vm_load(
 }
 
 enum pm_coordinator_error pm_coordinator_exec_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,
@@ -153,8 +153,8 @@ enum pm_coordinator_error pm_coordinator_exec_request(
     struct pm_request request;
     struct pm_process_handle caller;
     const struct pm_process_record *record;
-    struct micros_spawn_request decoded_spawn;
-    struct micros_spawn_stack_layout layout;
+    struct spawn_request decoded_spawn;
+    struct spawn_stack_layout layout;
     struct pm_command_name new_command;
     struct pm_reservation_result reservation;
     struct pm_coordinator_control_result vfs_result;

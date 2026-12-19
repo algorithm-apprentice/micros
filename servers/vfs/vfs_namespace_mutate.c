@@ -52,10 +52,10 @@ static bool map_mutation_result(
 }
 
 enum vfs_core_error vfs_namespace_truncate_node(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t node,
     uint64_t new_size,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *result
 )
 {
@@ -94,14 +94,14 @@ enum vfs_core_error vfs_namespace_truncate_node(
 }
 
 static enum vfs_core_error copy_path_slice(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t source,
     grant_t grant,
     uint64_t offset,
     uint32_t length,
     bool has_dirfd,
     uint32_t dirfd,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *result
 )
 {
@@ -118,13 +118,13 @@ static enum vfs_core_error copy_path_slice(
 }
 
 static enum vfs_core_error check_sticky_entry(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_process_record *process,
     const struct vfs_ramfs_response *parent,
     uint8_t parent_mid,
     const uint8_t *name,
     size_t name_length,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *result
 )
 {
@@ -195,11 +195,11 @@ static enum vfs_core_error check_sticky_entry(
 }
 
 static enum vfs_core_error resolve_parent_and_name(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_process_record *process,
     const struct vfs_request *request,
     bool strip_trailing_separators,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint8_t name[VFS_NAME_MAX + 1],
     size_t *name_length,
     struct vfs_ramfs_response *parent_out,
@@ -366,10 +366,10 @@ static enum vfs_core_error resolve_parent_and_name(
 }
 
 enum vfs_core_error vfs_namespace_handle_mkfifo(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -433,10 +433,10 @@ enum vfs_core_error vfs_namespace_handle_mkfifo(
 }
 
 enum vfs_core_error vfs_namespace_handle_unlink_or_rmdir(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -553,10 +553,10 @@ enum vfs_core_error vfs_namespace_handle_unlink_or_rmdir(
 }
 
 enum vfs_core_error vfs_namespace_handle_rename(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -793,10 +793,10 @@ enum vfs_core_error vfs_namespace_handle_rename(
 }
 
 enum vfs_core_error vfs_namespace_handle_link(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -999,10 +999,10 @@ enum vfs_core_error vfs_namespace_handle_link(
 }
 
 enum vfs_core_error vfs_namespace_handle_truncate(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1084,10 +1084,10 @@ enum vfs_core_error vfs_namespace_handle_truncate(
 }
 
 enum vfs_core_error vfs_namespace_handle_symlink(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1254,10 +1254,10 @@ enum vfs_core_error vfs_namespace_handle_symlink(
 }
 
 enum vfs_core_error vfs_namespace_handle_readlink(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1367,11 +1367,11 @@ enum vfs_core_error vfs_namespace_handle_readlink(
 }
 
 enum vfs_core_error vfs_namespace_create_socket_node(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const uint8_t *path,
     uint32_t path_len,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint64_t *node_out,
     enum micros_vfs_result *result
 )
@@ -1518,11 +1518,11 @@ enum vfs_core_error vfs_namespace_create_socket_node(
 }
 
 enum vfs_core_error vfs_namespace_lookup_socket_node(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const uint8_t *path,
     uint32_t path_len,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint64_t *node_out,
     enum micros_vfs_result *result
 )
@@ -1613,9 +1613,9 @@ static enum vfs_control_result map_core_vfs_result(enum micros_vfs_result result
 }
 
 enum vfs_core_error vfs_namespace_write_core(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_control_result_action *action
 )
 {
@@ -1905,9 +1905,9 @@ enum vfs_core_error vfs_namespace_write_core(
 }
 
 enum vfs_core_error vfs_namespace_handle_sync(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1939,8 +1939,8 @@ enum vfs_core_error vfs_namespace_handle_sync(
 }
 
 enum vfs_core_error vfs_namespace_query_statvfs(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     bool synthetic_dev,
     uint8_t mount_id,
     struct vfs_statvfs *out,
@@ -2014,10 +2014,10 @@ enum vfs_core_error vfs_namespace_query_statvfs(
 }
 
 enum vfs_core_error vfs_namespace_handle_statvfs(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -2171,9 +2171,9 @@ enum vfs_core_error vfs_namespace_handle_statvfs(
 }
 
 enum vfs_core_error vfs_namespace_handle_quiesce(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_control_result_action *action
 )
 {
@@ -2184,7 +2184,7 @@ enum vfs_core_error vfs_namespace_handle_quiesce(
     state->shutdown_flags |= VFS_SHUTDOWN_QUIESCING;
 
     /* Best-effort drain of any pending console output before hardware reset.
-     * MICROS_TTY_MESSAGE_DRAIN requires a nonzero request_id and returns AGAIN
+     * TTY_MESSAGE_DRAIN requires a nonzero request_id and returns AGAIN
      * while UART output is still draining, so poll in a bounded loop. */
     if (io != NULL && io->tty_call != NULL) {
         for (size_t attempt = 0; attempt < 64; ++attempt) {
@@ -2317,14 +2317,14 @@ enum vfs_core_error vfs_namespace_handle_quiesce(
             bool progress = false;
 
             for (uint8_t mid = 1U; mid < VFS_MOUNT_CAPACITY; ++mid) {
-                struct micros_vfs_mount *m = &state->mounts[mid];
+                struct vfs_mount *m = &state->mounts[mid];
                 bool has_child = false;
 
                 if (m->kind == VFS_MOUNT_KIND_FREE) {
                     continue;
                 }
                 for (uint8_t j = 1U; j < VFS_MOUNT_CAPACITY; ++j) {
-                    const struct micros_vfs_mount *other = &state->mounts[j];
+                    const struct vfs_mount *other = &state->mounts[j];
 
                     if (j != mid && other->kind != VFS_MOUNT_KIND_FREE
                         && (other->parent_mount_id == mid

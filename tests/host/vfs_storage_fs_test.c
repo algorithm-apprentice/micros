@@ -76,7 +76,7 @@ enum {
 
 struct storage_harness {
     struct vfs_core_test_context vfs;
-    struct micros_vfs_io io;
+    struct vfs_io io;
     uint8_t disk0[DISK_SECTORS * 512]; /* GPT: vdb1=FAT32, vdb2=ext2 */
     uint8_t disk1[DISK_SECTORS * 512]; /* MBR: vdc1=FAT32, vdc2=ext2 */
     uint32_t flushes[2];

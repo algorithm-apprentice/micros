@@ -100,7 +100,7 @@ static enum sched_result map_kernel_result(int64_t result)
     }
 }
 
-static void remove_slot(struct micros_sched_state *state, uint16_t slot_index)
+static void remove_slot(struct sched_state *state, uint16_t slot_index)
 {
     struct sched_slot *slot = &state->slots[slot_index];
     uint16_t pos;
@@ -125,7 +125,7 @@ static void remove_slot(struct micros_sched_state *state, uint16_t slot_index)
 }
 
 static void insert_slot(
-    struct micros_sched_state *state,
+    struct sched_state *state,
     uint16_t slot_index,
     endpoint_t endpoint,
     uint8_t max_priority,
@@ -172,7 +172,7 @@ static void format_reply(
 }
 
 bool sched_state_initialize(
-    struct micros_sched_state *state,
+    struct sched_state *state,
     endpoint_t self_endpoint,
     endpoint_t controller_endpoint
 )
@@ -193,7 +193,7 @@ bool sched_state_initialize(
 }
 
 static void handle_start(
-    struct micros_sched_state *state,
+    struct sched_state *state,
     const struct sched_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
@@ -298,7 +298,7 @@ static void handle_start(
 }
 
 static void handle_stop(
-    struct micros_sched_state *state,
+    struct sched_state *state,
     const struct sched_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
@@ -393,7 +393,7 @@ static void handle_stop(
 }
 
 static void handle_set_nice(
-    struct micros_sched_state *state,
+    struct sched_state *state,
     const struct sched_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
@@ -511,7 +511,7 @@ static void handle_set_nice(
 }
 
 static void handle_query(
-    const struct micros_sched_state *state,
+    const struct sched_state *state,
     const struct ipc_message *request,
     struct ipc_message *response
 )
@@ -794,7 +794,7 @@ static void handle_perf_drain(
 }
 
 void sched_handle_request(
-    struct micros_sched_state *state,
+    struct sched_state *state,
     const struct sched_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
@@ -880,7 +880,7 @@ void sched_handle_request(
 }
 
 void sched_handle_no_quantum(
-    struct micros_sched_state *state,
+    struct sched_state *state,
     const struct sched_backend *backend,
     const struct sched_quantum_event *event
 )
@@ -929,7 +929,7 @@ void sched_handle_no_quantum(
 }
 
 void sched_balance_queues(
-    struct micros_sched_state *state,
+    struct sched_state *state,
     const struct sched_backend *backend
 )
 {

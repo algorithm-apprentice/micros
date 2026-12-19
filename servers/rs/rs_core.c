@@ -170,7 +170,7 @@ static size_t rs_build_prefixed_key(
 }
 
 static int16_t rs_find_service_by_label(
-    const struct micros_rs_state *state,
+    const struct rs_state *state,
     const char *label,
     size_t length
 )
@@ -186,7 +186,7 @@ static int16_t rs_find_service_by_label(
             return -1;
         }
         if (entry >= 0 && entry < RS_SERVICE_CAPACITY) {
-            const struct micros_rs_service *svc = &state->services[entry];
+            const struct rs_service *svc = &state->services[entry];
 
             if (
                 svc->in_use
@@ -200,7 +200,7 @@ static int16_t rs_find_service_by_label(
 }
 
 static void rs_hash_insert(
-    struct micros_rs_state *state,
+    struct rs_state *state,
     const char *label,
     size_t length,
     int16_t slot_index
@@ -221,7 +221,7 @@ static void rs_hash_insert(
 }
 
 static int16_t rs_find_service_by_endpoint(
-    const struct micros_rs_state *state,
+    const struct rs_state *state,
     endpoint_t endpoint
 )
 {
@@ -245,7 +245,7 @@ static int16_t rs_find_service_by_endpoint(
 }
 
 static void rs_bind_endpoint(
-    struct micros_rs_state *state,
+    struct rs_state *state,
     int16_t svc_idx,
     endpoint_t endpoint
 )
@@ -259,7 +259,7 @@ static void rs_bind_endpoint(
 }
 
 static void rs_unbind_endpoint(
-    struct micros_rs_state *state,
+    struct rs_state *state,
     int16_t svc_idx
 )
 {
@@ -276,7 +276,7 @@ static void rs_unbind_endpoint(
 }
 
 static bool rs_endpoint_is_bound(
-    const struct micros_rs_state *state,
+    const struct rs_state *state,
     endpoint_t endpoint,
     int16_t ignore_svc_idx
 )
@@ -294,9 +294,9 @@ static bool rs_endpoint_is_bound(
         && state->services[existing].endpoint != ENDPOINT_NONE;
 }
 
-static void rs_active_add(struct micros_rs_state *state, uint16_t svc_idx)
+static void rs_active_add(struct rs_state *state, uint16_t svc_idx)
 {
-    struct micros_rs_service *svc = &state->services[svc_idx];
+    struct rs_service *svc = &state->services[svc_idx];
 
     if (svc->in_active_list || state->active_count >= RS_SERVICE_CAPACITY) {
         return;
@@ -307,9 +307,9 @@ static void rs_active_add(struct micros_rs_state *state, uint16_t svc_idx)
     ++state->active_count;
 }
 
-static void rs_active_remove(struct micros_rs_state *state, uint16_t svc_idx)
+static void rs_active_remove(struct rs_state *state, uint16_t svc_idx)
 {
-    struct micros_rs_service *svc = &state->services[svc_idx];
+    struct rs_service *svc = &state->services[svc_idx];
     uint16_t pos;
     uint16_t last_pos;
     uint16_t swapped_idx;
@@ -331,7 +331,7 @@ static void rs_active_remove(struct micros_rs_state *state, uint16_t svc_idx)
 }
 
 static void rs_purge_dependency_subscriber(
-    struct micros_rs_state *state,
+    struct rs_state *state,
     endpoint_t subscriber
 )
 {
@@ -356,8 +356,8 @@ static void rs_purge_dependency_subscriber(
 }
 
 static uint32_t rs_notify_dependencies(
-    const struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    const struct rs_state *state,
+    const struct rs_backend *backend,
     const char *label,
     size_t label_len,
     uint64_t event_mask
@@ -387,7 +387,7 @@ static uint32_t rs_notify_dependencies(
 }
 
 static uint32_t rs_count_dependencies(
-    const struct micros_rs_state *state,
+    const struct rs_state *state,
     const char *label,
     size_t label_len
 )
@@ -412,7 +412,7 @@ static void rs_format_reply(
     struct ipc_message *response,
     uint32_t request_type,
     enum rs_result result,
-    const struct micros_rs_service *svc,
+    const struct rs_service *svc,
     uint32_t aux0
 )
 {
@@ -434,7 +434,7 @@ static void rs_format_reply(
 }
 
 static bool rs_copy_validated_label(
-    const struct micros_rs_backend *backend,
+    const struct rs_backend *backend,
     endpoint_t caller,
     grant_t grant,
     uint32_t length,
@@ -468,12 +468,12 @@ static bool rs_copy_validated_label(
 }
 
 static void rs_cleanup_dead_instance(
-    struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    struct rs_state *state,
+    const struct rs_backend *backend,
     int16_t svc_idx
 )
 {
-    struct micros_rs_service *svc = &state->services[svc_idx];
+    struct rs_service *svc = &state->services[svc_idx];
     endpoint_t old_ep = svc->endpoint;
     char key_buf[DS_KEY_BUFFER_SIZE];
     size_t key_len;
@@ -509,12 +509,12 @@ static void rs_cleanup_dead_instance(
 }
 
 static void rs_transition_to_failed(
-    struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    struct rs_state *state,
+    const struct rs_backend *backend,
     uint16_t svc_idx
 )
 {
-    struct micros_rs_service *svc = &state->services[svc_idx];
+    struct rs_service *svc = &state->services[svc_idx];
     char key_buf[DS_KEY_BUFFER_SIZE];
     size_t key_len;
 
@@ -555,7 +555,7 @@ static void rs_transition_to_failed(
 }
 
 bool rs_state_initialize(
-    struct micros_rs_state *state,
+    struct rs_state *state,
     endpoint_t self_endpoint,
     endpoint_t admin_endpoint
 )
@@ -584,7 +584,7 @@ bool rs_state_initialize(
 }
 
 static bool rs_publish_and_sched_start(
-    const struct micros_rs_backend *backend,
+    const struct rs_backend *backend,
     const char *label,
     size_t label_len,
     endpoint_t endpoint,
@@ -670,8 +670,8 @@ static bool rs_hw_policy_is_valid(const struct rs_hw_policy *hw)
 }
 
 static void rs_handle_up(
-    struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    struct rs_state *state,
+    const struct rs_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
 )
@@ -694,7 +694,7 @@ static void rs_handle_up(
     char label[RS_LABEL_BUFFER_SIZE];
     enum rs_result err = RS_RESULT_OK;
     int16_t svc_idx;
-    struct micros_rs_service *svc;
+    struct rs_service *svc;
     size_t i;
 
     if (request->source != state->admin_endpoint) {
@@ -906,8 +906,8 @@ static void rs_handle_up(
 }
 
 static void rs_handle_ready(
-    struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    struct rs_state *state,
+    const struct rs_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
 )
@@ -916,7 +916,7 @@ static void rs_handle_ready(
     uint32_t init_status;
     uint64_t initial_checkpoint;
     int16_t svc_idx;
-    struct micros_rs_service *svc;
+    struct rs_service *svc;
     char key_buf[DS_KEY_BUFFER_SIZE];
     size_t key_len;
     bool is_restart;
@@ -1089,8 +1089,8 @@ static void rs_handle_ready(
 }
 
 static void rs_handle_heartbeat(
-    struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    struct rs_state *state,
+    const struct rs_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
 )
@@ -1099,7 +1099,7 @@ static void rs_handle_heartbeat(
     uint32_t instance_id;
     uint64_t checkpoint_value;
     int16_t svc_idx;
-    struct micros_rs_service *svc;
+    struct rs_service *svc;
 
     if (
         rs_read_u32_le(&request->payload[12]) != 0
@@ -1160,8 +1160,8 @@ static void rs_handle_heartbeat(
 }
 
 static void rs_handle_crash_report(
-    struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    struct rs_state *state,
+    const struct rs_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
 )
@@ -1174,7 +1174,7 @@ static void rs_handle_crash_report(
     char label[RS_LABEL_BUFFER_SIZE];
     enum rs_result err = RS_RESULT_OK;
     int16_t svc_idx;
-    struct micros_rs_service *svc;
+    struct rs_service *svc;
     bool already_tripped_by_watchdog = false;
 
     if (request->source != state->admin_endpoint) {
@@ -1331,8 +1331,8 @@ static void rs_handle_crash_report(
 }
 
 static void rs_handle_heartbeat_tick(
-    struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    struct rs_state *state,
+    const struct rs_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
 )
@@ -1360,7 +1360,7 @@ static void rs_handle_heartbeat_tick(
 
     while (index < state->active_count) {
         uint16_t svc_idx = state->active_services[index];
-        struct micros_rs_service *svc = &state->services[svc_idx];
+        struct rs_service *svc = &state->services[svc_idx];
 
         if (svc->state != RS_STATE_RUNNING || svc->heartbeat_limit == 0) {
             ++index;
@@ -1389,12 +1389,12 @@ static void rs_handle_heartbeat_tick(
 }
 
 static void rs_stop_service_slot(
-    struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    struct rs_state *state,
+    const struct rs_backend *backend,
     uint16_t svc_idx
 )
 {
-    struct micros_rs_service *svc = &state->services[svc_idx];
+    struct rs_service *svc = &state->services[svc_idx];
     char key_buf[DS_KEY_BUFFER_SIZE];
     size_t key_len;
 
@@ -1449,11 +1449,11 @@ static void rs_stop_service_slot(
 }
 
 static bool rs_service_has_active_dependent(
-    const struct micros_rs_state *state,
+    const struct rs_state *state,
     uint16_t target_idx
 )
 {
-    const struct micros_rs_service *target = &state->services[target_idx];
+    const struct rs_service *target = &state->services[target_idx];
 
     for (uint16_t d = 0; d < state->dependency_count; ++d) {
         const struct rs_dependency *dep = &state->dependencies[d];
@@ -1481,8 +1481,8 @@ static bool rs_service_has_active_dependent(
 }
 
 static void rs_handle_shutdown(
-    struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    struct rs_state *state,
+    const struct rs_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
 )
@@ -1522,8 +1522,8 @@ static void rs_handle_shutdown(
 }
 
 static void rs_handle_down(
-    struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    struct rs_state *state,
+    const struct rs_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
 )
@@ -1533,7 +1533,7 @@ static void rs_handle_down(
     char label[RS_LABEL_BUFFER_SIZE];
     enum rs_result err = RS_RESULT_OK;
     int16_t svc_idx;
-    struct micros_rs_service *svc;
+    struct rs_service *svc;
 
     if (request->source != state->admin_endpoint) {
         rs_format_reply(response, RS_MESSAGE_DOWN, RS_RESULT_ACCESS, NULL, 0);
@@ -1578,8 +1578,8 @@ static void rs_handle_down(
 }
 
 static void rs_handle_subscribe_dep(
-    struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    struct rs_state *state,
+    const struct rs_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
 )
@@ -1664,8 +1664,8 @@ static void rs_handle_subscribe_dep(
 }
 
 static void rs_handle_query(
-    const struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    const struct rs_state *state,
+    const struct rs_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
 )
@@ -1714,8 +1714,8 @@ static void rs_handle_query(
 }
 
 static void rs_handle_list(
-    struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    struct rs_state *state,
+    const struct rs_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
 )
@@ -1752,7 +1752,7 @@ static void rs_handle_list(
     capacity = buffer_size / RS_SERVICE_INFO_SIZE;
     rs_clear_bytes(records, sizeof(state->list_scratch));
     for (uint16_t i = 0; i < state->service_count && count < capacity; ++i) {
-        const struct micros_rs_service *svc = &state->services[i];
+        const struct rs_service *svc = &state->services[i];
         struct rs_service_info *dst;
 
         if (!svc->in_use) {
@@ -1793,8 +1793,8 @@ static void rs_handle_list(
 }
 
 void rs_handle_request(
-    struct micros_rs_state *state,
-    const struct micros_rs_backend *backend,
+    struct rs_state *state,
+    const struct rs_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
 )

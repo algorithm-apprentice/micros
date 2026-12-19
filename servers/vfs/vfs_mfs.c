@@ -95,7 +95,7 @@ static struct ipc_message make_request(uint32_t type, uint64_t node)
     return message;
 }
 
-static bool mfs_exchange(const struct micros_vfs_mfs *mount, struct ipc_message *message,
+static bool mfs_exchange(const struct vfs_mfs *mount, struct ipc_message *message,
                          struct mfs_reply *reply)
 {
     uint32_t type = message->type;
@@ -181,7 +181,7 @@ static bool decode_node(const struct mfs_reply *wire, struct vfs_ramfs_response 
     return true;
 }
 
-static bool put_node(const struct micros_vfs_mfs *mount, uint64_t node, uint32_t count)
+static bool put_node(const struct vfs_mfs *mount, uint64_t node, uint32_t count)
 {
     struct ipc_message message = make_request(MFS_MESSAGE_PUTNODE, node);
     struct mfs_reply reply;
@@ -192,7 +192,7 @@ static bool put_node(const struct micros_vfs_mfs *mount, uint64_t node, uint32_t
         && zero_bytes(message.payload + 12, 36);
 }
 
-static bool lookup_component(const struct micros_vfs_mfs *mount, uint64_t directory,
+static bool lookup_component(const struct vfs_mfs *mount, uint64_t directory,
                              const uint8_t *component, size_t length,
                              struct vfs_ramfs_response *reply)
 {
@@ -223,7 +223,7 @@ static bool lookup_component(const struct micros_vfs_mfs *mount, uint64_t direct
         || (zero_bytes(message.payload + 40, 8) && decode_node(&wire, reply));
 }
 
-static bool mfs_start_within_root(const struct micros_vfs_mfs *mount,
+static bool mfs_start_within_root(const struct vfs_mfs *mount,
                                   uint64_t root_node,
                                   uint64_t start_node,
                                   struct vfs_ramfs_response *reply,
@@ -289,7 +289,7 @@ static bool mfs_start_within_root(const struct micros_vfs_mfs *mount,
     return true;
 }
 
-static bool mfs_lookup_path(const struct micros_vfs_mfs *mount,
+static bool mfs_lookup_path(const struct vfs_mfs *mount,
                             const struct vfs_ramfs_request *request,
                             struct vfs_ramfs_response *reply)
 {
@@ -365,7 +365,7 @@ static bool mfs_lookup_path(const struct micros_vfs_mfs *mount,
     return held || lookup_component(mount, current, &dot, 1, reply);
 }
 
-static bool create_node(const struct micros_vfs_mfs *mount,
+static bool create_node(const struct vfs_mfs *mount,
                         const struct vfs_ramfs_request *request,
                         struct vfs_ramfs_response *reply)
 {
@@ -411,7 +411,7 @@ static bool create_node(const struct micros_vfs_mfs *mount,
     return true;
 }
 
-static bool unlink_or_rmdir(const struct micros_vfs_mfs *mount,
+static bool unlink_or_rmdir(const struct vfs_mfs *mount,
                             const struct vfs_ramfs_request *request,
                             struct vfs_ramfs_response *reply)
 {
@@ -438,7 +438,7 @@ static bool unlink_or_rmdir(const struct micros_vfs_mfs *mount,
     return wire.result != MFS_RESULT_OK || zero_bytes(message.payload + 12, 36);
 }
 
-static bool link_node(const struct micros_vfs_mfs *mount,
+static bool link_node(const struct vfs_mfs *mount,
                       const struct vfs_ramfs_request *request,
                       struct vfs_ramfs_response *reply)
 {
@@ -464,7 +464,7 @@ static bool link_node(const struct micros_vfs_mfs *mount,
     return wire.result != MFS_RESULT_OK || zero_bytes(message.payload + 12, 36);
 }
 
-static bool rename_node(const struct micros_vfs_mfs *mount,
+static bool rename_node(const struct vfs_mfs *mount,
                         const struct vfs_ramfs_request *request,
                         struct vfs_ramfs_response *reply)
 {
@@ -527,7 +527,7 @@ static bool rename_node(const struct micros_vfs_mfs *mount,
     return wire.result != MFS_RESULT_OK || zero_bytes(message.payload + 12, 36);
 }
 
-static bool truncate_node(const struct micros_vfs_mfs *mount,
+static bool truncate_node(const struct vfs_mfs *mount,
                           const struct vfs_ramfs_request *request,
                           struct vfs_ramfs_response *reply)
 {
@@ -551,7 +551,7 @@ static bool truncate_node(const struct micros_vfs_mfs *mount,
     return true;
 }
 
-static bool fsync_node(const struct micros_vfs_mfs *mount,
+static bool fsync_node(const struct vfs_mfs *mount,
                        const struct vfs_ramfs_request *request,
                        struct vfs_ramfs_response *reply)
 {
@@ -568,7 +568,7 @@ static bool fsync_node(const struct micros_vfs_mfs *mount,
         || (zero_bytes(message.payload + 12, 12) && zero_bytes(message.payload + 32, 16));
 }
 
-static bool unmount_volume(const struct micros_vfs_mfs *mount,
+static bool unmount_volume(const struct vfs_mfs *mount,
                            struct vfs_ramfs_response *reply)
 {
     struct ipc_message message = make_request(MFS_MESSAGE_UNMOUNT, 0);
@@ -581,7 +581,7 @@ static bool unmount_volume(const struct micros_vfs_mfs *mount,
         || (zero_bytes(message.payload + 12, 12) && zero_bytes(message.payload + 32, 16));
 }
 
-static bool transfer(const struct micros_vfs_mfs *mount,
+static bool transfer(const struct vfs_mfs *mount,
                      const struct vfs_ramfs_request *request,
                      struct vfs_ramfs_response *reply)
 {
@@ -618,7 +618,7 @@ static bool transfer(const struct micros_vfs_mfs *mount,
     return true;
 }
 
-static bool getdents(const struct micros_vfs_mfs *mount,
+static bool getdents(const struct vfs_mfs *mount,
                      const struct vfs_ramfs_request *request,
                      struct vfs_ramfs_response *reply)
 {
@@ -665,7 +665,7 @@ static bool getdents(const struct micros_vfs_mfs *mount,
     return true;
 }
 
-static bool mount_volume(const struct micros_vfs_mfs *mount, struct vfs_ramfs_response *reply)
+static bool mount_volume(const struct vfs_mfs *mount, struct vfs_ramfs_response *reply)
 {
     struct ipc_message message = make_request(MFS_MESSAGE_MOUNT, 0);
     struct mfs_reply wire;
@@ -718,7 +718,7 @@ static bool mount_volume(const struct micros_vfs_mfs *mount, struct vfs_ramfs_re
     return true;
 }
 
-static bool setattr_node(const struct micros_vfs_mfs *mount,
+static bool setattr_node(const struct vfs_mfs *mount,
                          const struct vfs_ramfs_request *request,
                          struct vfs_ramfs_response *reply)
 {
@@ -761,7 +761,7 @@ static bool setattr_node(const struct micros_vfs_mfs *mount,
     return true;
 }
 
-static bool stat_meta_node(const struct micros_vfs_mfs *mount,
+static bool stat_meta_node(const struct vfs_mfs *mount,
                            const struct vfs_ramfs_request *request,
                            struct vfs_ramfs_response *reply)
 {
@@ -819,7 +819,7 @@ static bool stat_meta_node(const struct micros_vfs_mfs *mount,
     return true;
 }
 
-static bool symlink_node(const struct micros_vfs_mfs *mount,
+static bool symlink_node(const struct vfs_mfs *mount,
                          const struct vfs_ramfs_request *request,
                          struct vfs_ramfs_response *reply)
 {
@@ -892,7 +892,7 @@ static bool symlink_node(const struct micros_vfs_mfs *mount,
     return ok;
 }
 
-static bool readlink_node(const struct micros_vfs_mfs *mount,
+static bool readlink_node(const struct vfs_mfs *mount,
                           const struct vfs_ramfs_request *request,
                           struct vfs_ramfs_response *reply)
 {
@@ -922,7 +922,7 @@ static bool readlink_node(const struct micros_vfs_mfs *mount,
     return true;
 }
 
-static bool statvfs_volume(const struct micros_vfs_mfs *mount,
+static bool statvfs_volume(const struct vfs_mfs *mount,
                            struct vfs_ramfs_response *reply)
 {
     struct ipc_message message = make_request(MFS_MESSAGE_STATVFS, 0);
@@ -959,7 +959,7 @@ static bool statvfs_volume(const struct micros_vfs_mfs *mount,
     return true;
 }
 
-static bool swap_map_node(const struct micros_vfs_mfs *mount,
+static bool swap_map_node(const struct vfs_mfs *mount,
                           const struct vfs_ramfs_request *request,
                           struct vfs_ramfs_response *reply)
 {
@@ -997,7 +997,7 @@ static bool swap_map_node(const struct micros_vfs_mfs *mount,
     return true;
 }
 
-static bool swap_unpin_node(const struct micros_vfs_mfs *mount,
+static bool swap_unpin_node(const struct vfs_mfs *mount,
                             const struct vfs_ramfs_request *request,
                             struct vfs_ramfs_response *reply)
 {
@@ -1014,7 +1014,7 @@ static bool swap_unpin_node(const struct micros_vfs_mfs *mount,
 }
 
 enum vfs_backend_status vfs_mfs_call(
-    const struct micros_vfs_mfs *mount,
+    const struct vfs_mfs *mount,
     const struct vfs_ramfs_request *request,
     struct vfs_ramfs_response *response
 )

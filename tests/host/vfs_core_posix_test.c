@@ -2527,7 +2527,7 @@ static bool pty_and_console_job_control_flow_winch_test(struct vfs_core_test_con
      * (a) GRANTPT/UNLOCKPT/PTSNAME on a non-terminal (pipe) return MALFORMED (EINVAL), not NOT_TTY.
      * (b) Background TCSETS with a write-only grant fails immediately with GRANT without parking.
      * (c) Background mutating TTY_IOCTL while same endpoint holds state->pending returns BUSY cleanly.
-     * (d) micros_vfs_state_validate rejects a bg_job pointing at an invalid or mismatched descriptor. */
+     * (d) vfs_state_validate rejects a bg_job pointing at an invalid or mismatched descriptor. */
     {
         uint32_t pr;
         uint32_t pw;

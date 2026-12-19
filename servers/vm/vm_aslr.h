@@ -15,7 +15,7 @@ enum {
     /*
      * Randomize across Sv39 user root slots [2..254] (0x80000000..0x3fbfffffff):
      * - keeps VPN2=0..1 free for low hints and fixed static image/stack windows;
-     * - leaves VPN2=255 (1 GiB - 2 MiB) headroom below MICROS_VM_DYNAMIC_LIMIT;
+     * - leaves VPN2=255 (1 GiB - 2 MiB) headroom below VM_DYNAMIC_LIMIT;
      * - 253 root slots * 512 L0 windows * 384 pages = 49,741,824 positions (~25.6 bits).
      */
     VM_ASLR_ROOT_SLOT_MIN = 2,

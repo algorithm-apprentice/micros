@@ -25,23 +25,23 @@ bool vm_core_endpoint_is_canonical(uint32_t endpoint);
 bool vm_core_process_is_canonical(struct micros_process_handle process);
 bool vm_core_user_permissions_are_canonical(uint32_t permissions);
 bool vm_core_stack_plan_equal(
-    const struct micros_application_stack_plan *left,
-    const struct micros_application_stack_plan *right
+    const struct application_stack_plan *left,
+    const struct application_stack_plan *right
 );
 bool vm_core_initial_frame_is_free(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     uint64_t frame_index
 );
-bool vm_core_frame_availability_is_valid(const struct micros_vm_state *state, uint64_t frame_index);
-bool vm_core_allocator_metadata_is_valid(const struct micros_vm_state *state);
-uint64_t vm_core_load_page_digest(const struct micros_vm_state *state);
+bool vm_core_frame_availability_is_valid(const struct vm_state *state, uint64_t frame_index);
+bool vm_core_allocator_metadata_is_valid(const struct vm_state *state);
+uint64_t vm_core_load_page_digest(const struct vm_state *state);
 bool vm_core_physical_to_frame_index(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     uint64_t physical_address,
     uint64_t *frame_index
 );
 bool vm_core_frame_index_to_physical(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     uint64_t frame_index,
     uint64_t *physical_address
 );
@@ -59,7 +59,7 @@ _Static_assert(sizeof(struct vm_core_membership_view) <= 64,
                "VM membership borrows must remain bounded");
 
 enum vm_core_error vm_core_membership_begin(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     struct vm_core_membership_view *view
 );
 enum vm_core_error vm_core_membership_query(
@@ -69,25 +69,25 @@ enum vm_core_error vm_core_membership_query(
     bool *present
 );
 bool vm_core_membership_end(struct vm_core_membership_view *view);
-enum vm_core_error vm_core_reserve_file_frame(struct micros_vm_state *state, uint64_t *physical);
-bool vm_core_has_free_frames(const struct micros_vm_state *state, size_t required);
+enum vm_core_error vm_core_reserve_file_frame(struct vm_state *state, uint64_t *physical);
+bool vm_core_has_free_frames(const struct vm_state *state, size_t required);
 enum vm_core_error vm_core_reserve_frames(
-    struct micros_vm_state *state,
+    struct vm_state *state,
     size_t data_count,
     uint64_t table_frames[VM_PAGE_TABLE_FRAME_COUNT],
     uint64_t data_frames[MICROS_APPLICATION_RESIDENT_PAGE_MAX]
 );
-void vm_core_release_frame_prevalidated(struct micros_vm_state *state, uint64_t frame_index);
-bool vm_core_transaction_frames_match(const struct micros_vm_state *state);
+void vm_core_release_frame_prevalidated(struct vm_state *state, uint64_t frame_index);
+bool vm_core_transaction_frames_match(const struct vm_state *state);
 enum vm_core_error vm_core_validate_state(
-    const struct micros_vm_state *state,
+    const struct vm_state *state,
     bool allow_staged_idle_inputs
 );
-bool vm_core_record_header_is_valid(const struct micros_vm_state *state, size_t slot);
-bool vm_core_selected_record_is_valid(const struct micros_vm_state *state, size_t slot);
+bool vm_core_record_header_is_valid(const struct vm_state *state, size_t slot);
+bool vm_core_selected_record_is_valid(const struct vm_state *state, size_t slot);
 
 static inline enum vm_core_error vm_core_state_is_initialized(
-    const struct micros_vm_state *state
+    const struct vm_state *state
 )
 {
     if (state == NULL) {

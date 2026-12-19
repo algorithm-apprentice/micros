@@ -54,7 +54,7 @@ static uint32_t va_l0_table_key(uint64_t virtual_address)
 }
 
 static size_t tables_needed_for_va(
-    const struct micros_vm_region_store *store,
+    const struct vm_region_store *store,
     uint16_t slot,
     uint64_t virtual_address
 )
@@ -130,7 +130,7 @@ static bool fault_allowed_by_prot(uint32_t cause, uint32_t prot)
 }
 
 static bool ensure_l0_table(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t endpoint,
@@ -207,7 +207,7 @@ static bool ensure_l0_table(
 }
 
 static void release_empty_l0_table(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t endpoint,
@@ -248,7 +248,7 @@ static void release_empty_l0_table(
 }
 
 static bool page_block_is_cow(
-    const struct micros_vm_region_store *store,
+    const struct vm_region_store *store,
     uint16_t page_node
 )
 {
@@ -259,7 +259,7 @@ static bool page_block_is_cow(
 }
 
 static bool page_block_is_shared_rw(
-    const struct micros_vm_region_store *store,
+    const struct vm_region_store *store,
     uint16_t page_node
 )
 {
@@ -270,7 +270,7 @@ static bool page_block_is_shared_rw(
 }
 
 static bool remove_region_and_drain_object(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     uint16_t slot,
@@ -300,7 +300,7 @@ static bool remove_region_and_drain_object(
 }
 
 static bool page_is_evictable_candidate(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint16_t node,
     uint16_t avoid_slot,
     uint64_t avoid_va
@@ -348,7 +348,7 @@ static bool page_is_evictable_candidate(
 }
 
 static bool clock_next_live_page(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint16_t *node_out
 )
 {
@@ -394,7 +394,7 @@ static bool clock_next_live_page(
 }
 
 static bool reclaim_one_page(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     uint16_t avoid_slot,
@@ -517,7 +517,7 @@ static bool reclaim_one_page(
 }
 
 static bool memory_pressure_active(
-    const struct micros_vm_region_store *store,
+    const struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     size_t need_frames,
@@ -540,7 +540,7 @@ static bool memory_pressure_active(
 }
 
 static void ensure_reclaim_budget(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     uint16_t avoid_slot,
@@ -568,7 +568,7 @@ static void ensure_reclaim_budget(
 }
 
 static bool materialize_page(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t endpoint,
@@ -939,7 +939,7 @@ static bool materialize_page(
 }
 
 static bool unmap_resident_pages_in_range(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t endpoint,
@@ -996,7 +996,7 @@ static bool unmap_resident_pages_in_range(
 }
 
 static enum vm_user_result handle_munmap(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t endpoint,
@@ -1005,7 +1005,7 @@ static enum vm_user_result handle_munmap(
 );
 
 static enum vm_user_result handle_mmap(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t endpoint,
@@ -1267,7 +1267,7 @@ static enum vm_user_result handle_mmap(
 }
 
 static enum vm_user_result handle_munmap(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t endpoint,
@@ -1369,7 +1369,7 @@ static enum vm_user_result handle_munmap(
 }
 
 static enum vm_user_result handle_mprotect(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t endpoint,
@@ -1543,7 +1543,7 @@ static enum vm_user_result handle_mprotect(
 }
 
 static enum vm_user_result handle_populate_page(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t grant_source,
@@ -1837,7 +1837,7 @@ static enum vm_user_result handle_populate_page(
 }
 
 static enum vm_user_result handle_msync_check(
-    const struct micros_vm_region_store *store,
+    const struct vm_region_store *store,
     uint16_t slot,
     const struct vm_user_request *req
 )
@@ -1853,7 +1853,7 @@ static enum vm_user_result handle_msync_check(
 }
 
 static enum vm_user_result lock_dynamic_range(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t endpoint,
@@ -1935,7 +1935,7 @@ rollback_not_mapped:
 }
 
 static void unlock_dynamic_range(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint16_t slot,
     uint64_t start,
     uint64_t end
@@ -1950,7 +1950,7 @@ static void unlock_dynamic_range(
 }
 
 static enum vm_user_result handle_mlock_or_munlock(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t endpoint,
@@ -1996,7 +1996,7 @@ static enum vm_user_result handle_mlock_or_munlock(
 }
 
 static enum vm_user_result handle_mlockall(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t endpoint,
@@ -2035,7 +2035,7 @@ static enum vm_user_result handle_mlockall(
 }
 
 static enum vm_user_result handle_munlockall(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint16_t slot,
     const struct vm_user_request *req
 )
@@ -2049,7 +2049,7 @@ static enum vm_user_result handle_munlockall(
 }
 
 static enum vm_user_result handle_authorize_shared(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t source,
@@ -2078,7 +2078,7 @@ static enum vm_user_result handle_authorize_shared(
 }
 
 static enum vm_user_result handle_query_stats(
-    const struct micros_vm_region_store *store,
+    const struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t source,
@@ -2148,7 +2148,7 @@ static enum vm_user_result handle_query_stats(
 }
 
 static enum vm_user_result handle_query_maps(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t source,
@@ -2281,7 +2281,7 @@ static enum vm_user_result handle_query_maps(
 }
 
 static enum vm_user_result handle_aslr_ctl(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t source,
@@ -2332,7 +2332,7 @@ static void swap_heapsort_sift_down(uint32_t *a, size_t root, size_t end)
 }
 
 static bool swap_blocks_are_valid_and_unique(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint32_t count
 )
 {
@@ -2379,7 +2379,7 @@ static bool swap_backend_ready(const struct vm_dynamic_backend *backend)
         && backend->load_page != NULL;
 }
 
-static void swap_clear_staging(struct micros_vm_region_store *store)
+static void swap_clear_staging(struct vm_region_store *store)
 {
     store->swap_staging_active = false;
     store->swap_staging_total = 0U;
@@ -2387,7 +2387,7 @@ static void swap_clear_staging(struct micros_vm_region_store *store)
 }
 
 static enum vm_user_result handle_swap_ctl(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     endpoint_t source,
@@ -2655,7 +2655,7 @@ static enum vm_user_result handle_swap_ctl(
 }
 
 void vm_dynamic_handle_user_message(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     const struct ipc_message *request,
@@ -2742,7 +2742,7 @@ void vm_dynamic_handle_user_message(
 }
 
 bool vm_dynamic_handle_page_fault(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     const struct vm_page_fault_info *fault
@@ -2783,7 +2783,7 @@ bool vm_dynamic_handle_page_fault(
     )) {
         if (retry) {
             /* BLK endpoint rotated mid-swap-in; resume thread to re-fault cleanly after
-             * VM receives PM's MICROS_VM_CONTROL_UPDATE_BLK rotation message. */
+             * VM receives PM's VM_CONTROL_UPDATE_BLK rotation message. */
             return backend->fault_resume(context, fault->endpoint, fault->fault_token)
                 == SYSCALL_ABI_OK;
         }
@@ -2800,7 +2800,7 @@ bool vm_dynamic_handle_page_fault(
 }
 
 static bool release_process_dynamic_state(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     uint16_t process_slot,
@@ -2916,7 +2916,7 @@ static bool release_process_dynamic_state(
 }
 
 bool vm_dynamic_release_process_exit(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     uint16_t process_slot,
@@ -2932,7 +2932,7 @@ bool vm_dynamic_release_process_exit(
 }
 
 bool vm_dynamic_release_process_exec(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     uint16_t process_slot,
@@ -2946,7 +2946,7 @@ bool vm_dynamic_release_process_exec(
 }
 
 static void release_fork_staging_tables(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     size_t start_index,
@@ -2964,7 +2964,7 @@ static void release_fork_staging_tables(
 }
 
 bool vm_dynamic_clone_fork(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     const struct vm_dynamic_backend *backend,
     void *context,
     uint16_t parent_slot,
@@ -3266,7 +3266,7 @@ bool vm_dynamic_clone_fork(
 }
 
 bool vm_dynamic_set_rlimit(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint16_t process_slot,
     uint64_t rlim_as_bytes,
     uint64_t rlim_data_bytes
@@ -3281,7 +3281,7 @@ bool vm_dynamic_set_rlimit(
 }
 
 bool vm_dynamic_set_sandbox(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint16_t process_slot,
     uint32_t sandbox_flags,
     uint32_t sandbox_promises
@@ -3301,7 +3301,7 @@ bool vm_dynamic_set_sandbox(
 }
 
 bool vm_dynamic_cgroup_set_limit(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint8_t cgroup_id,
     uint32_t memory_max_pages
 )
@@ -3314,7 +3314,7 @@ bool vm_dynamic_cgroup_set_limit(
 }
 
 bool vm_dynamic_cgroup_attach(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint16_t process_slot,
     uint8_t new_cgroup_id
 )
@@ -3346,7 +3346,7 @@ bool vm_dynamic_cgroup_attach(
 }
 
 bool vm_dynamic_cgroup_query(
-    const struct micros_vm_region_store *store,
+    const struct vm_region_store *store,
     uint8_t cgroup_id,
     uint32_t *pages_used_out,
     uint32_t *pages_max_out,
@@ -3369,7 +3369,7 @@ bool vm_dynamic_cgroup_query(
 }
 
 bool vm_dynamic_cgroup_reset(
-    struct micros_vm_region_store *store,
+    struct vm_region_store *store,
     uint8_t cgroup_id
 )
 {

@@ -62,9 +62,9 @@ bool vfs_application_type_is_known(uint32_t type)
     }
 }
 
-enum vfs_core_error micros_vfs_mount(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io
+enum vfs_core_error vfs_mount(
+    struct vfs_state *state,
+    const struct vfs_io *io
 )
 {
     enum vfs_core_error error;
@@ -89,7 +89,7 @@ enum vfs_core_error micros_vfs_mount(
 }
 
 enum vfs_core_error vfs_attach_console(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t endpoint,
     uint16_t root_vnode,
     enum vfs_trusted_result *result
@@ -127,7 +127,7 @@ enum vfs_core_error vfs_attach_console(
 }
 
 enum vfs_core_error vfs_share_descriptor(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t source_endpoint,
     uint32_t source_descriptor,
     endpoint_t destination_endpoint,
@@ -166,9 +166,9 @@ enum vfs_core_error vfs_share_descriptor(
 }
 
 enum vfs_core_error vfs_detach(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t endpoint,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum vfs_trusted_result *result
 )
 {
@@ -203,9 +203,9 @@ enum vfs_core_error vfs_detach(
 }
 
 enum vfs_core_error vfs_handle_tty_notification(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t events,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -236,10 +236,10 @@ enum vfs_core_error vfs_handle_tty_notification(
 
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
 enum vfs_core_error vfs_begin_test_drain(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t endpoint,
     uint64_t reply_token,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -268,9 +268,9 @@ enum vfs_core_error vfs_begin_test_drain(
 #endif
 
 enum vfs_core_error vfs_handle_control(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_control_result_action *action
 )
 {
@@ -436,7 +436,7 @@ enum vfs_core_error vfs_handle_control(
 }
 
 static enum vfs_core_error prepare_application_request(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_request *request,
     size_t *process_slot,
     struct vfs_result_action *action
@@ -542,10 +542,10 @@ static enum vfs_core_error prepare_application_request(
 }
 
 static enum vfs_core_error dispatch_application_request(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -710,9 +710,9 @@ static enum vfs_core_error dispatch_application_request(
 }
 
 enum vfs_core_error vfs_handle_request(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {

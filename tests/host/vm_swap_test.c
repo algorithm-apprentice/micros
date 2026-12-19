@@ -51,7 +51,7 @@ struct swap_env {
     uint64_t last_mapped_pa[2];
 };
 
-static struct micros_vm_region_store g_store;
+static struct vm_region_store g_store;
 static struct swap_env g_env;
 
 static uint64_t env_pa(size_t idx)

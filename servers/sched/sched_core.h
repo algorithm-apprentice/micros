@@ -27,7 +27,7 @@ struct sched_slot {
     uint64_t balance_boost_count;
 };
 
-struct micros_sched_state {
+struct sched_state {
     bool initialized;
     uint8_t reserved0[3];
     endpoint_t self_endpoint;
@@ -81,26 +81,26 @@ struct sched_backend {
 };
 
 bool sched_state_initialize(
-    struct micros_sched_state *state,
+    struct sched_state *state,
     endpoint_t self_endpoint,
     endpoint_t controller_endpoint
 );
 
 void sched_handle_request(
-    struct micros_sched_state *state,
+    struct sched_state *state,
     const struct sched_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
 );
 
 void sched_handle_no_quantum(
-    struct micros_sched_state *state,
+    struct sched_state *state,
     const struct sched_backend *backend,
     const struct sched_quantum_event *event
 );
 
 void sched_balance_queues(
-    struct micros_sched_state *state,
+    struct sched_state *state,
     const struct sched_backend *backend
 );
 

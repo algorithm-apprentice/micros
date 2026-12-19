@@ -30,7 +30,7 @@ enum tty_uart_error {
     TTY_UART_ERROR_INVARIANT,
 };
 
-struct micros_tty_uart_bus {
+struct tty_uart_bus {
     uint8_t (*read)(void *context, uint8_t offset);
     void (*write)(void *context, uint8_t offset, uint8_t value);
     uint64_t (*clock_read)(void *context);
@@ -72,18 +72,18 @@ _Static_assert(sizeof(struct tty_uart_output_effects) <= 32, "bounded output eff
 
 enum tty_uart_error tty_uart_initialize(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
-    const struct micros_tty_state *terminal
+    const struct tty_uart_bus *bus,
+    const struct tty_state *terminal
 );
 
 enum tty_uart_error tty_uart_validate(
     const struct tty_uart_state *uart,
-    const struct micros_tty_state *terminal
+    const struct tty_state *terminal
 );
 
 enum tty_uart_error tty_uart_validate_metadata(
     const struct tty_uart_state *uart,
-    const struct micros_tty_state *terminal
+    const struct tty_state *terminal
 );
 
 enum tty_uart_error tty_uart_input_span(
@@ -94,7 +94,7 @@ enum tty_uart_error tty_uart_input_span(
 
 enum tty_uart_error tty_uart_consume_input(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
+    const struct tty_uart_bus *bus,
     size_t count
 );
 
@@ -106,7 +106,7 @@ enum tty_uart_error tty_uart_output_span(
 
 enum tty_uart_error tty_uart_commit_output(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
+    const struct tty_uart_bus *bus,
     uint32_t output_flags,
     size_t copied_count,
     struct tty_uart_output_effects *effects
@@ -114,7 +114,7 @@ enum tty_uart_error tty_uart_commit_output(
 
 enum tty_uart_error tty_uart_echo(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
+    const struct tty_uart_bus *bus,
     uint32_t output_flags,
     uint8_t byte,
     struct tty_uart_output_effects *effects
@@ -124,28 +124,28 @@ bool tty_uart_output_pending(const struct tty_uart_state *uart);
 
 enum tty_uart_error tty_uart_output_drained(
     const struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
-    struct micros_tty_state *terminal,
+    const struct tty_uart_bus *bus,
+    struct tty_state *terminal,
     bool *drained
 );
 
 enum tty_uart_error tty_uart_flush(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
+    const struct tty_uart_bus *bus,
     uint32_t queue
 );
 
 enum tty_uart_error tty_uart_set_output_stopped(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
-    struct micros_tty_state *terminal,
+    const struct tty_uart_bus *bus,
+    struct tty_state *terminal,
     bool stopped
 );
 
 enum tty_uart_error tty_uart_drain(
     struct tty_uart_state *uart,
-    const struct micros_tty_uart_bus *bus,
-    const struct micros_tty_state *terminal,
+    const struct tty_uart_bus *bus,
+    const struct tty_state *terminal,
     struct tty_uart_drain_effects *effects
 );
 

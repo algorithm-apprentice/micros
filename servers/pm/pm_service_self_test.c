@@ -348,7 +348,7 @@ _Noreturn void pm_service_run_self_test(struct pm_service_context *context)
     ) {
         __builtin_trap();
     }
-    micros_pm_service_report(
+    pm_service_report(
         PM_TEST_REPORT_MAGIC, scenario.reservation.transaction
     );
 }

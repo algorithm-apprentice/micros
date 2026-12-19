@@ -1,7 +1,7 @@
 #include "tty_model_internal.h"
 
 struct tty_model_validation_work {
-    const struct micros_tty_state *terminal;
+    const struct tty_state *terminal;
     const struct model_reference *reference;
     size_t index;
 };
@@ -57,7 +57,7 @@ bool tty_model_validate(struct tty_model *model)
     work.reference = &model->reference;
     MODEL_EXPECT(
         model,
-        micros_tty_service_validate(&model->service)
+        tty_service_validate(&model->service)
             == TTY_SERVICE_OK
     );
     MODEL_EXPECT(

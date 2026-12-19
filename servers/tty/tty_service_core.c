@@ -12,7 +12,7 @@ static bool tty_service_endpoint_is_valid(endpoint_t endpoint)
 }
 
 static bool tty_service_request_is_clear(
-    const struct micros_tty_service_request *request
+    const struct tty_service_request *request
 )
 {
     return (
@@ -172,7 +172,7 @@ enum tty_service_error tty_service_validate_metadata(
     return TTY_SERVICE_OK;
 }
 
-enum tty_service_error micros_tty_service_validate(
+enum tty_service_error tty_service_validate(
     const struct tty_service_state *state
 )
 {
@@ -264,7 +264,7 @@ enum tty_service_copy_result tty_service_copy_grant(
 
 enum tty_service_error tty_service_validate_submit(
     const struct tty_service_state *state,
-    const struct micros_tty_request *request,
+    const struct tty_request *request,
     struct tty_service_reply_action *action
 )
 {
@@ -295,7 +295,7 @@ enum tty_service_error tty_service_validate_submit(
 
 static enum tty_service_error tty_service_handle_cancel(
     struct tty_service_state *state,
-    const struct micros_tty_request *request,
+    const struct tty_request *request,
     struct tty_service_reply_action *action
 )
 {
@@ -333,7 +333,7 @@ static enum tty_service_error tty_service_handle_cancel(
 
 static enum tty_service_error tty_service_handle_collect(
     struct tty_service_state *state,
-    const struct micros_tty_request *request,
+    const struct tty_request *request,
     struct tty_service_reply_action *action
 )
 {
@@ -454,7 +454,7 @@ static enum micros_tty_result output_drain_status(
 
 static enum tty_service_error tty_service_handle_termios_ctl(
     struct tty_service_state *state,
-    const struct micros_tty_request *request,
+    const struct tty_request *request,
     const struct tty_service_io *io,
     struct tty_service_reply_action *action
 )
@@ -719,7 +719,7 @@ enum tty_service_error tty_service_commit_ownership(
     if (state == NULL) {
         return TTY_SERVICE_ERROR_ARGUMENT;
     }
-    error = micros_tty_service_validate(state);
+    error = tty_service_validate(state);
     if (error != TTY_SERVICE_OK) {
         return error;
     }
@@ -737,7 +737,7 @@ enum tty_service_error tty_service_handle_call(
     struct tty_service_reply_action *action
 )
 {
-    struct micros_tty_request request;
+    struct tty_request request;
     enum tty_protocol_status status;
     enum tty_service_error error;
     uint64_t notification = 0;

@@ -344,7 +344,7 @@ static int64_t mock_perf_drain(void *ctx, struct perf_sample_batch *out, uint32_
 
 static bool test_sched_service_perf_ipc(void)
 {
-    static struct micros_sched_state sstate;
+    static struct sched_state sstate;
     static struct mock_sched_perf_env env;
     struct sched_backend backend = {
         .context = &env,

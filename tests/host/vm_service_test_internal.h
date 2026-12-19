@@ -30,7 +30,7 @@ enum vm_service_test_failure_point {
 
 struct vm_service_test_fixture {
     struct vm_core_test_context *context;
-    struct micros_vm_service service;
+    struct vm_service service;
     size_t executable_size;
     size_t request_size;
     size_t copies;
@@ -53,7 +53,7 @@ struct vm_service_test_fixture {
     bool violation;
 };
 
-const struct micros_vm_service_backend *vm_service_test_backend(void);
+const struct vm_service_backend *vm_service_test_backend(void);
 bool vm_service_test_initialize(
     struct vm_service_test_fixture *fixture, struct vm_core_test_context *context
 );

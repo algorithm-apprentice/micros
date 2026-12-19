@@ -29,7 +29,7 @@ struct mframe {
 };
 
 struct model_env {
-    struct micros_net_state nodes[2];
+    struct net_state nodes[2];
     struct net_io ios[2];
     uint64_t clock_ms;
     struct mframe q[MODEL_Q_CAP];

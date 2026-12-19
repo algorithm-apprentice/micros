@@ -2,22 +2,22 @@
 
 #include "lib/runtime/memory.h"
 
-static bool ends_before(const struct micros_mfs_lock *lock, uint64_t start)
+static bool ends_before(const struct mfs_lock *lock, uint64_t start)
 {
     return !lock->unbounded && lock->end <= start;
 }
 
-static bool overlaps(const struct micros_mfs_lock *a, const struct micros_mfs_lock *b)
+static bool overlaps(const struct mfs_lock *a, const struct mfs_lock *b)
 {
     return !ends_before(a, b->start) && !ends_before(b, a->start);
 }
 
-static const struct micros_mfs_lock *find_conflict(
-    const struct mfs_state *state, const struct micros_mfs_lock *wanted
+static const struct mfs_lock *find_conflict(
+    const struct mfs_state *state, const struct mfs_lock *wanted
 )
 {
     for (size_t i = 0; i < state->lock_count; ++i) {
-        const struct micros_mfs_lock *held = &state->locks[i];
+        const struct mfs_lock *held = &state->locks[i];
 
         if (held->ino == wanted->ino && held->owner_id != wanted->owner_id
             && (held->type == MFS_LOCK_WRLCK || wanted->type == MFS_LOCK_WRLCK)
@@ -28,7 +28,7 @@ static const struct micros_mfs_lock *find_conflict(
     return NULL;
 }
 
-static bool precedes(const struct micros_mfs_lock *a, const struct micros_mfs_lock *b)
+static bool precedes(const struct mfs_lock *a, const struct mfs_lock *b)
 {
     if (a->ino != b->ino) {
         return a->ino < b->ino;
@@ -40,11 +40,11 @@ static bool precedes(const struct micros_mfs_lock *a, const struct micros_mfs_lo
 }
 
 static bool append_lock(
-    struct mfs_state *state, size_t *count, const struct micros_mfs_lock *lock
+    struct mfs_state *state, size_t *count, const struct mfs_lock *lock
 )
 {
     if (*count != 0) {
-        struct micros_mfs_lock *previous = &state->lock_plan[*count - 1];
+        struct mfs_lock *previous = &state->lock_plan[*count - 1];
 
         if (previous->ino == lock->ino && previous->owner_id == lock->owner_id
             && previous->type == lock->type && previous->end == lock->start) {
@@ -61,8 +61,8 @@ static bool append_lock(
 }
 
 static bool append_with_replacement(
-    struct mfs_state *state, size_t *count, const struct micros_mfs_lock *next,
-    const struct micros_mfs_lock *wanted, bool *pending
+    struct mfs_state *state, size_t *count, const struct mfs_lock *next,
+    const struct mfs_lock *wanted, bool *pending
 )
 {
     if (*pending && !precedes(next, wanted)) {
@@ -74,13 +74,13 @@ static bool append_with_replacement(
     return append_lock(state, count, next);
 }
 
-static bool replace_lock(struct mfs_state *state, const struct micros_mfs_lock *wanted)
+static bool replace_lock(struct mfs_state *state, const struct mfs_lock *wanted)
 {
     bool pending = wanted->type != MFS_LOCK_UNLCK;
     size_t count = 0;
 
     for (size_t i = 0; i < state->lock_count; ++i) {
-        struct micros_mfs_lock old;
+        struct mfs_lock old;
 
         micros_runtime_memcpy(&old, &state->locks[i], sizeof(old));
         if (old.ino != wanted->ino || old.owner_id != wanted->owner_id || !overlaps(&old, wanted)) {
@@ -90,7 +90,7 @@ static bool replace_lock(struct mfs_state *state, const struct micros_mfs_lock *
             continue;
         }
         if (old.start < wanted->start) {
-            struct micros_mfs_lock left;
+            struct mfs_lock left;
 
             micros_runtime_memcpy(&left, &old, sizeof(left));
             left.end = wanted->start;
@@ -120,8 +120,8 @@ enum mfs_result mfs_lock(struct mfs_request *request)
     const uint32_t op = mfs_read_u32_le(payload + 4);
     const uint32_t type = mfs_read_u32_le(payload + 20);
     const uint64_t length = mfs_read_u64_le(payload + 32);
-    const struct micros_mfs_lock *conflict = NULL;
-    struct micros_mfs_lock wanted = {
+    const struct mfs_lock *conflict = NULL;
+    struct mfs_lock wanted = {
         .owner_id = mfs_read_u32_le(payload + 16), .type = (uint8_t)type,
         .start = mfs_read_u64_le(payload + 24), .unbounded = length == 0,
     };

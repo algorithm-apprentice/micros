@@ -43,7 +43,7 @@ typedef enum ds_io_result (*ds_notify_fn)(
     endpoint_t target
 );
 
-struct micros_ds_io {
+struct ds_io {
     void *context;
     ds_copy_fn copy;
     ds_notify_fn notify;
@@ -106,7 +106,7 @@ struct ds_subscriber {
         events[DS_SUBSCRIBER_EVENT_CAPACITY];
 };
 
-struct micros_ds_state {
+struct ds_state {
     uint64_t initialization_magic;
     endpoint_t self_endpoint;
     endpoint_t controller_endpoint;
@@ -126,18 +126,18 @@ struct micros_ds_state {
 };
 
 enum ds_model_error ds_initialize(
-    struct micros_ds_state *state,
+    struct ds_state *state,
     endpoint_t self_endpoint,
     endpoint_t controller_endpoint
 );
 
-enum ds_model_error micros_ds_validate(
-    const struct micros_ds_state *state
+enum ds_model_error ds_validate(
+    const struct ds_state *state
 );
 
 enum ds_model_error ds_handle_message(
-    struct micros_ds_state *state,
-    const struct micros_ds_io *io,
+    struct ds_state *state,
+    const struct ds_io *io,
     const struct ipc_message *request,
     struct ipc_message *reply
 );

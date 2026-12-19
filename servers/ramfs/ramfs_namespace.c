@@ -1,7 +1,7 @@
 #include "servers/ramfs/ramfs_internal.h"
 
 static bool find_child(
-    const struct micros_ramfs_state *state,
+    const struct ramfs_state *state,
     uint16_t parent_slot,
     const uint8_t *name,
     size_t name_length,
@@ -23,7 +23,7 @@ static bool find_child(
 }
 
 static bool is_ancestor(
-    const struct micros_ramfs_state *state,
+    const struct ramfs_state *state,
     uint16_t ancestor,
     uint16_t node
 )
@@ -55,7 +55,7 @@ static bool is_ancestor(
 }
 
 static enum ramfs_core_error publish_lookup_reference(
-    struct micros_ramfs_state *state,
+    struct ramfs_state *state,
     uint16_t current_slot,
     size_t staged_length,
     struct ramfs_result_fields *fields,
@@ -77,7 +77,7 @@ static enum ramfs_core_error publish_lookup_reference(
 }
 
 static enum ramfs_core_error walk_staged_lookup(
-    struct micros_ramfs_state *state,
+    struct ramfs_state *state,
     uint16_t start_slot,
     uint16_t root_slot,
     size_t path_size,
@@ -209,9 +209,9 @@ lookup_done:
 }
 
 enum ramfs_core_error ramfs_handle_lookup(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
-    const struct micros_ramfs_io *io,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
+    const struct ramfs_io *io,
     struct ramfs_result_fields *fields,
     enum ramfs_result *result
 )
@@ -308,7 +308,7 @@ enum ramfs_core_error ramfs_handle_lookup(
 }
 
 static bool directory_has_children(
-    const struct micros_ramfs_state *state,
+    const struct ramfs_state *state,
     uint16_t directory_slot
 )
 {
@@ -359,7 +359,7 @@ static bool component_bytes_are_valid(
 }
 
 static void detach_or_reclaim_node(
-    struct micros_ramfs_state *state,
+    struct ramfs_state *state,
     uint16_t slot
 )
 {
@@ -378,8 +378,8 @@ static void detach_or_reclaim_node(
 }
 
 static void publish_created_node(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
     struct ramfs_result_fields *fields,
     uint16_t parent_slot,
     uint16_t free_slot,
@@ -427,8 +427,8 @@ static void publish_created_node(
 }
 
 static enum ramfs_core_error create_from_staged_name(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
     struct ramfs_result_fields *fields,
     enum ramfs_result *result,
     uint16_t parent_slot
@@ -482,9 +482,9 @@ create_done:
 }
 
 enum ramfs_core_error ramfs_handle_create_or_mkdir(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
-    const struct micros_ramfs_io *io,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
+    const struct ramfs_io *io,
     struct ramfs_result_fields *fields,
     enum ramfs_result *result
 )
@@ -561,9 +561,9 @@ enum ramfs_core_error ramfs_handle_create_or_mkdir(
 }
 
 enum ramfs_core_error ramfs_handle_unlink_or_rmdir(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
-    const struct micros_ramfs_io *io,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
+    const struct ramfs_io *io,
     enum ramfs_result *result
 )
 {
@@ -637,9 +637,9 @@ done:
 }
 
 enum ramfs_core_error ramfs_handle_rename(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
-    const struct micros_ramfs_io *io,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
+    const struct ramfs_io *io,
     enum ramfs_result *result
 )
 {
@@ -769,8 +769,8 @@ done:
 }
 
 enum ramfs_core_error ramfs_handle_setattr(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
     struct ramfs_result_fields *fields,
     enum ramfs_result *result
 )
@@ -828,9 +828,9 @@ enum ramfs_core_error ramfs_handle_setattr(
 }
 
 enum ramfs_core_error ramfs_handle_symlink(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
-    const struct micros_ramfs_io *io,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
+    const struct ramfs_io *io,
     enum ramfs_result *result
 )
 {
@@ -943,9 +943,9 @@ symlink_done:
 }
 
 enum ramfs_core_error ramfs_handle_readlink(
-    struct micros_ramfs_state *state,
-    const struct micros_ramfs_request *request,
-    const struct micros_ramfs_io *io,
+    struct ramfs_state *state,
+    const struct ramfs_request *request,
+    const struct ramfs_io *io,
     struct ramfs_result_fields *fields,
     enum ramfs_result *result
 )

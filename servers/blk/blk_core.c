@@ -78,7 +78,7 @@ static uint32_t blk_hash_block(uint64_t block_index)
 }
 
 static uint32_t blk_valid_sectors(
-    const struct micros_blk_state *state,
+    const struct blk_state *state,
     uint64_t block_index
 )
 {
@@ -95,7 +95,7 @@ static uint32_t blk_valid_sectors(
 }
 
 static int16_t blk_hash_find(
-    const struct micros_blk_state *state,
+    const struct blk_state *state,
     uint64_t block_index
 )
 {
@@ -122,7 +122,7 @@ static int16_t blk_hash_find(
 }
 
 static void blk_hash_insert(
-    struct micros_blk_state *state,
+    struct blk_state *state,
     uint64_t block_index,
     int16_t slot
 )
@@ -143,7 +143,7 @@ static void blk_hash_insert(
 
 /* Linear-probe backward-shift deletion (guarantees zero tombstones) */
 static void blk_hash_remove(
-    struct micros_blk_state *state,
+    struct blk_state *state,
     uint64_t block_index
 )
 {
@@ -190,7 +190,7 @@ static void blk_hash_remove(
     }
 }
 
-static void blk_lru_detach(struct micros_blk_state *state, int16_t slot)
+static void blk_lru_detach(struct blk_state *state, int16_t slot)
 {
     struct blk_cache_slot *entry = &state->cache[slot];
 
@@ -208,7 +208,7 @@ static void blk_lru_detach(struct micros_blk_state *state, int16_t slot)
     entry->lru_next = BLK_INDEX_NONE;
 }
 
-static void blk_lru_push_front(struct micros_blk_state *state, int16_t slot)
+static void blk_lru_push_front(struct blk_state *state, int16_t slot)
 {
     struct blk_cache_slot *entry = &state->cache[slot];
 
@@ -222,7 +222,7 @@ static void blk_lru_push_front(struct micros_blk_state *state, int16_t slot)
     state->lru_head = slot;
 }
 
-static void blk_lru_touch(struct micros_blk_state *state, int16_t slot)
+static void blk_lru_touch(struct blk_state *state, int16_t slot)
 {
     if (state->lru_head == slot) {
         return;
@@ -232,7 +232,7 @@ static void blk_lru_touch(struct micros_blk_state *state, int16_t slot)
 }
 
 static bool blk_flush_slot(
-    struct micros_blk_state *state,
+    struct blk_state *state,
     const struct blk_backend *backend,
     int16_t slot
 )
@@ -263,7 +263,7 @@ static bool blk_flush_slot(
 }
 
 static bool blk_fetch_block(
-    struct micros_blk_state *state,
+    struct blk_state *state,
     const struct blk_backend *backend,
     uint64_t block_index,
     bool skip_disk_read,
@@ -393,7 +393,7 @@ static bool blk_fetch_block(
 }
 
 static bool blk_flush_all(
-    struct micros_blk_state *state,
+    struct blk_state *state,
     const struct blk_backend *backend,
     uint32_t *flushed_out
 )
@@ -446,7 +446,7 @@ static void blk_format_reply(
 }
 
 bool blk_state_initialize(
-    struct micros_blk_state *state,
+    struct blk_state *state,
     const struct blk_device_info *info
 )
 {
@@ -478,7 +478,7 @@ bool blk_state_initialize(
 }
 
 static void blk_handle_read(
-    struct micros_blk_state *state,
+    struct blk_state *state,
     const struct blk_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
@@ -574,7 +574,7 @@ static void blk_handle_read(
 }
 
 static void blk_handle_write(
-    struct micros_blk_state *state,
+    struct blk_state *state,
     const struct blk_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response
@@ -694,7 +694,7 @@ static void blk_handle_write(
 }
 
 void blk_handle_request(
-    struct micros_blk_state *state,
+    struct blk_state *state,
     const struct blk_backend *backend,
     const struct ipc_message *request,
     struct ipc_message *response

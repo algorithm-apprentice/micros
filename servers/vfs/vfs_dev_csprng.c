@@ -79,9 +79,9 @@ static void csprng_load_key_le(uint32_t key[8], const uint8_t bytes[32])
 }
 
 static __attribute__((noinline)) void csprng_seed_if_needed(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t ticks,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
     if (state->csprng_seeded) {
@@ -120,11 +120,11 @@ static __attribute__((noinline)) void csprng_seed_if_needed(
 }
 
 static __attribute__((noinline)) void csprng_mix_entropy(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const uint8_t *data,
     size_t len,
     uint64_t ticks,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
     uint8_t block[64];
@@ -154,10 +154,10 @@ static __attribute__((noinline)) void csprng_mix_entropy(
 }
 
 static __attribute__((noinline)) void csprng_fill_bytes(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t ticks,
     uint64_t pid,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     bool prefer_hw_reseed,
     uint8_t *out,
     size_t len
@@ -221,10 +221,10 @@ static __attribute__((noinline)) void csprng_fill_bytes(
 
 
 enum vfs_core_error vfs_dev_handle_chardev_write(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -271,11 +271,11 @@ enum vfs_core_error vfs_dev_handle_chardev_write(
 }
 
 enum vfs_core_error vfs_dev_handle_chardev_read(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {

@@ -129,7 +129,7 @@ static enum ramfs_copy_result model_copy(
     return RAMFS_COPY_OK;
 }
 
-const struct micros_ramfs_io ramfs_model_io = {
+const struct ramfs_io ramfs_model_io = {
     .copy = model_copy,
     .context = &model,
 };

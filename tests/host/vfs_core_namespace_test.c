@@ -27,7 +27,7 @@ bool vfs_core_namespace_mount_run(
     context->backend.mount_node =
         UINT64_C(0x0000000100000001);
     EXPECT_TRUE(
-        micros_vfs_mount(
+        vfs_mount(
             &context->state,
             &context->backend_io
         ) == VFS_CORE_ERROR_INVARIANT
@@ -40,7 +40,7 @@ bool vfs_core_namespace_mount_run(
     );
     memset(&context->backend, 0, sizeof(context->backend));
     EXPECT_TRUE(
-        micros_vfs_mount(
+        vfs_mount(
             &context->state,
             &context->backend_io
         ) == VFS_CORE_OK

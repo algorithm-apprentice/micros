@@ -3,11 +3,11 @@
 #include "lib/vm/vm_load_token.h"
 
 static enum vm_service_error service_copy_inputs(
-    struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
+    struct vm_service *service, const struct vm_service_backend *backend,
     void *context, const struct vm_service_request *request, size_t *header_size_out
 )
 {
-    struct micros_vm_state *state = service->state;
+    struct vm_state *state = service->state;
     size_t executable_size = (size_t)(request->arguments[2] >> 32);
     size_t request_size = (size_t)(request->arguments[3] >> 32);
     size_t header_size = executable_size < VM_ELF_HEADER_BYTES
@@ -37,7 +37,7 @@ static enum vm_service_error service_copy_inputs(
 }
 
 static enum vm_service_error service_bind_load(
-    struct micros_vm_state *state, const struct micros_vm_service_backend *backend,
+    struct vm_state *state, const struct vm_service_backend *backend,
     void *context
 )
 {
@@ -61,11 +61,11 @@ static enum vm_service_error service_bind_load(
 }
 
 static enum vm_service_error service_fill_pages(
-    struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
+    struct vm_service *service, const struct vm_service_backend *backend,
     void *context, grant_t executable_grant
 )
 {
-    struct micros_vm_state *state = service->state;
+    struct vm_state *state = service->state;
     uint32_t index;
 
     for (index = 0; index < state->transaction.page_count; ++index) {
@@ -119,7 +119,7 @@ static enum vm_service_error service_fill_pages(
 }
 
 static enum vm_service_error service_freeze_load(
-    struct micros_vm_state *state, const struct micros_vm_service_backend *backend,
+    struct vm_state *state, const struct vm_service_backend *backend,
     void *context
 )
 {
@@ -186,7 +186,7 @@ static enum vm_service_error service_prepare_result(
 }
 
 static enum vm_service_error service_fork_static(
-    struct micros_vm_state *state, const struct micros_vm_service_backend *backend,
+    struct vm_state *state, const struct vm_service_backend *backend,
     void *backend_context, const struct vm_service_request *request,
     enum vm_control_result *result, uint64_t outputs[4]
 )
@@ -247,13 +247,13 @@ static enum vm_service_error service_fork_static(
 }
 
 enum vm_service_error vm_service_load(
-    struct micros_vm_service *service, const struct micros_vm_service_backend *backend,
+    struct vm_service *service, const struct vm_service_backend *backend,
     void *backend_context, const struct vm_service_request *request,
     enum vm_control_result *result, uint64_t outputs[4]
 )
 {
-    struct micros_vm_state *state = service->state;
-    struct micros_application_stack_values values = {
+    struct vm_state *state = service->state;
+    struct application_stack_values values = {
         .pm_endpoint = service->bindings.pm,
         .vfs_endpoint = service->bindings.vfs,
         .vm_endpoint = service->bindings.self,

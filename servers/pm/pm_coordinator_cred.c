@@ -30,7 +30,7 @@ bool pm_cred_can_signal(
 }
 
 enum pm_coordinator_error pm_cred_sync_ids_to_vfs(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_process_record *record
@@ -57,7 +57,7 @@ enum pm_coordinator_error pm_cred_sync_ids_to_vfs(
 }
 
 static enum pm_coordinator_error cred_sync_groups_to_vfs(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct pm_process_record *record
@@ -86,7 +86,7 @@ static enum pm_coordinator_error cred_sync_groups_to_vfs(
 }
 
 enum pm_coordinator_error pm_cred_apply_exec_setid(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_record *record,
@@ -210,7 +210,7 @@ static enum micros_pm_result cred_apply_uid_or_gid(
 }
 
 enum pm_coordinator_error pm_coordinator_cred_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,

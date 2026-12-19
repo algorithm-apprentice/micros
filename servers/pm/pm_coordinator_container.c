@@ -90,7 +90,7 @@ static uint64_t pack_container_ids(
 }
 
 static enum pm_coordinator_error sync_proc_to_vfs(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint16_t slot
@@ -133,7 +133,7 @@ static enum pm_coordinator_error sync_proc_to_vfs(
 }
 
 static enum pm_coordinator_error sync_hostname_to_vfs(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint8_t uts_id
@@ -177,7 +177,7 @@ static enum pm_coordinator_error sync_hostname_to_vfs(
 }
 
 static enum pm_coordinator_error sync_cgroup_to_vfs(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint8_t cg_id
@@ -224,7 +224,7 @@ static enum pm_coordinator_error sync_cgroup_to_vfs(
 }
 
 static enum pm_coordinator_error sync_cgroup_to_vm(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint64_t sub_op,
@@ -265,7 +265,7 @@ static enum pm_coordinator_error sync_cgroup_to_vm(
 }
 
 enum pm_coordinator_error pm_container_sync_proc_before_activate(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     endpoint_t child_endpoint,
@@ -322,7 +322,7 @@ enum pm_coordinator_error pm_container_sync_proc_before_activate(
 }
 
 enum pm_coordinator_error pm_container_sync_child_peers(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint16_t child_slot,
@@ -350,7 +350,7 @@ enum pm_coordinator_error pm_container_sync_child_peers(
 }
 
 enum pm_coordinator_error pm_container_sync_cgroup_vfs(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint8_t cgroup_id
@@ -363,7 +363,7 @@ enum pm_coordinator_error pm_container_sync_cgroup_vfs(
 }
 
 enum pm_coordinator_error pm_container_sync_uts_vfs(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint8_t uts_id
@@ -376,7 +376,7 @@ enum pm_coordinator_error pm_container_sync_uts_vfs(
 }
 
 enum pm_coordinator_error pm_container_on_process_exit(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint8_t exited_pid_ns,
@@ -542,7 +542,7 @@ static void apply_cgroup_priorities(
 }
 
 enum pm_coordinator_error pm_coordinator_container_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,
@@ -1085,7 +1085,7 @@ enum pm_coordinator_error pm_coordinator_container_request(
             return PM_COORDINATOR_OK;
         }
 
-        /* MICROS_PM_CONTAINER_CGROUP_ATTACH */
+        /* PM_CONTAINER_CGROUP_ATTACH */
         uint8_t target_cg = 0U;
         if (!find_cgroup_by_name(table, name_buf, &target_cg)) {
             build_container_reply(PM_RESULT_NOT_FOUND, 0U, 0U, 0U, &response->message);

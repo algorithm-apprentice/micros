@@ -75,7 +75,7 @@ bool vfs_endpoint_is_canonical(endpoint_t endpoint)
     );
 }
 
-bool vfs_state_header_is_valid(const struct micros_vfs_state *state)
+bool vfs_state_header_is_valid(const struct vfs_state *state)
 {
     if (
         state == NULL
@@ -195,7 +195,7 @@ bool vfs_ramfs_handle_is_canonical(uint64_t node)
     );
 }
 
-bool vfs_filesystem_node_is_valid(const struct micros_vfs_state *state, uint64_t node)
+bool vfs_filesystem_node_is_valid(const struct vfs_state *state, uint64_t node)
 {
     if (vfs_node_is_tmpfs(node)) {
         return vfs_tmpfs_node_is_valid(state, node);
@@ -206,12 +206,12 @@ bool vfs_filesystem_node_is_valid(const struct micros_vfs_state *state, uint64_t
     return vfs_ramfs_handle_is_canonical(node);
 }
 
-uint64_t vfs_file_size_limit(const struct micros_vfs_state *state)
+uint64_t vfs_file_size_limit(const struct vfs_state *state)
 {
     return state->mfs_root ? MICROS_MFS_FILE_SIZE_MAX : RAMFS_FILE_SIZE_MAX;
 }
 
-uint64_t vfs_node_file_size_limit(const struct micros_vfs_state *state, uint64_t node)
+uint64_t vfs_node_file_size_limit(const struct vfs_state *state, uint64_t node)
 {
     if (vfs_node_is_tmpfs(node)) {
         uint8_t mid = vfs_tmpfs_node_mount_id(node);
@@ -231,12 +231,12 @@ uint64_t vfs_node_file_size_limit(const struct micros_vfs_state *state, uint64_t
     return vfs_file_size_limit(state);
 }
 
-uint64_t vfs_directory_end(const struct micros_vfs_state *state)
+uint64_t vfs_directory_end(const struct vfs_state *state)
 {
     return state->mfs_root ? MFS_DIRECTORY_SLOTS_MAX : RAMFS_DIRECTORY_CURSOR_END;
 }
 
-uint64_t vfs_node_directory_end(const struct micros_vfs_state *state, uint64_t node)
+uint64_t vfs_node_directory_end(const struct vfs_state *state, uint64_t node)
 {
     if (vfs_node_is_tmpfs(node)) {
         uint8_t mid = vfs_tmpfs_node_mount_id(node);
@@ -393,7 +393,7 @@ static bool pending_debt_is_canonical(
 }
 
 static enum vfs_core_error validate_processes(
-    const struct micros_vfs_state *state
+    const struct vfs_state *state
 )
 {
     size_t process_slot;
@@ -532,7 +532,7 @@ static enum vfs_core_error validate_processes(
 }
 
 static enum vfs_core_error validate_open_file_shape(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t open_file_slot
 )
 {
@@ -622,7 +622,7 @@ static enum vfs_core_error validate_open_file_shape(
             || !vfs_reference_is_valid(open_file->pipe, VFS_PIPE_CAPACITY)) {
             return VFS_CORE_ERROR_INVARIANT;
         }
-        const struct micros_vfs_pipe *pipe = &state->pipes[open_file->pipe - 1];
+        const struct vfs_pipe *pipe = &state->pipes[open_file->pipe - 1];
 
         if (pipe->vnode == 0) {
             if (open_file->pipe_mount_id != 0U
@@ -712,7 +712,7 @@ static enum vfs_core_error validate_open_file_shape(
 }
 
 static enum vfs_core_error validate_descriptor_references(
-    const struct micros_vfs_state *state
+    const struct vfs_state *state
 )
 {
     size_t process_slot;
@@ -776,7 +776,7 @@ static enum vfs_core_error validate_descriptor_references(
 }
 
 static enum vfs_core_error validate_reference_counts(
-    const struct micros_vfs_state *state
+    const struct vfs_state *state
 )
 {
     size_t slot;
@@ -823,7 +823,7 @@ static enum vfs_core_error validate_reference_counts(
 }
 
 static enum vfs_core_error validate_open_files(
-    const struct micros_vfs_state *state
+    const struct vfs_state *state
 )
 {
     size_t open_file_slot;
@@ -852,7 +852,7 @@ static enum vfs_core_error validate_open_files(
 }
 
 static enum vfs_core_error validate_vnodes(
-    const struct micros_vfs_state *state
+    const struct vfs_state *state
 )
 {
     uint8_t seen_hash[VFS_VNODE_CAPACITY / 8];
@@ -1004,7 +1004,7 @@ static enum vfs_core_error validate_pending_shape(
 }
 
 static enum vfs_core_error validate_pending_owner(
-    const struct micros_vfs_state *state
+    const struct vfs_state *state
 )
 {
     const struct vfs_pending_operation *pending =
@@ -1031,7 +1031,7 @@ static enum vfs_core_error validate_pending_owner(
 }
 
 static enum vfs_core_error validate_pending_resources(
-    const struct micros_vfs_state *state
+    const struct vfs_state *state
 )
 {
     const struct vfs_pending_operation *pending =
@@ -1119,7 +1119,7 @@ static enum vfs_core_error validate_pending_resources(
 }
 
 static enum vfs_core_error validate_pending(
-    const struct micros_vfs_state *state
+    const struct vfs_state *state
 )
 {
     if (
@@ -1152,7 +1152,7 @@ static bool spawn_descriptor_metadata_is_zero(
 
 static enum vfs_core_error
 validate_trusted_spawn_descriptors(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     const struct vfs_spawn_transaction *spawn
 )
 {
@@ -1215,7 +1215,7 @@ validate_trusted_spawn_descriptors(
 static enum vfs_core_error
 validate_public_spawn_descriptors(
     const struct vfs_spawn_transaction *spawn,
-    const struct micros_spawn_request *decoded,
+    const struct spawn_request *decoded,
     const struct vfs_process_record *parent
 )
 {
@@ -1295,8 +1295,8 @@ validate_hidden_spawn_process(
 
 static enum vfs_core_error
 validate_spawn_descriptor_state(
-    const struct micros_vfs_state *state,
-    const struct micros_spawn_request *decoded,
+    const struct vfs_state *state,
+    const struct spawn_request *decoded,
     const struct vfs_process_record *parent,
     bool hidden_committed
 )
@@ -1368,15 +1368,15 @@ validate_spawn_descriptor_state(
 }
 
 static enum vfs_core_error validate_spawn_stage_metadata(
-    const struct micros_vfs_state *state,
-    struct micros_spawn_request *decoded,
+    const struct vfs_state *state,
+    struct spawn_request *decoded,
     bool *descriptors_reserved,
     bool *hidden_committed
 )
 {
     const struct vfs_spawn_transaction *spawn =
         &state->spawn;
-    struct micros_spawn_stack_layout stack_layout;
+    struct spawn_stack_layout stack_layout;
 
     *hidden_committed =
         spawn->phase == VFS_SPAWN_HIDDEN_COMMITTED;
@@ -1454,8 +1454,8 @@ static enum vfs_core_error validate_spawn_stage_metadata(
 }
 
 static enum vfs_core_error validate_spawn_image_ownership(
-    const struct micros_vfs_state *state,
-    const struct micros_spawn_request *decoded,
+    const struct vfs_state *state,
+    const struct spawn_request *decoded,
     const struct vfs_process_record **parent
 )
 {
@@ -1537,13 +1537,13 @@ static enum vfs_core_error validate_spawn_image_ownership(
 }
 
 static enum vfs_core_error validate_spawn(
-    const struct micros_vfs_state *state
+    const struct vfs_state *state
 )
 {
     const struct vfs_spawn_transaction *spawn =
         &state->spawn;
     const struct vfs_process_record *parent = NULL;
-    struct micros_spawn_request decoded;
+    struct spawn_request decoded;
     bool descriptors_reserved;
     bool hidden_committed;
 
@@ -1589,7 +1589,7 @@ static enum vfs_core_error validate_spawn(
 }
 
 enum vfs_core_error vfs_state_initialize(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t self_endpoint,
     endpoint_t vm_endpoint,
     endpoint_t pm_endpoint,
@@ -1630,7 +1630,7 @@ enum vfs_core_error vfs_state_initialize(
 }
 
 static enum vfs_core_error validate_state_core(
-    const struct micros_vfs_state *state
+    const struct vfs_state *state
 )
 {
     if (state == NULL) {
@@ -1751,7 +1751,7 @@ static enum vfs_core_error validate_state_core(
     return VFS_CORE_OK;
 }
 
-enum vfs_core_error vfs_state_validate(const struct micros_vfs_state *state)
+enum vfs_core_error vfs_state_validate(const struct vfs_state *state)
 {
     enum vfs_core_error error = validate_state_core(state);
 

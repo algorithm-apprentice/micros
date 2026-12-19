@@ -28,8 +28,8 @@ bool test_coordinator_initialization(void)
 {
     struct pm_table table;
     struct pm_table table_snapshot;
-    struct micros_pm_coordinator coordinator;
-    struct micros_pm_coordinator snapshot;
+    struct pm_coordinator coordinator;
+    struct pm_coordinator snapshot;
     struct pm_coordinator_bindings bindings = valid_bindings();
 
     memset(&table, 0, sizeof(table));
@@ -63,7 +63,7 @@ bool test_coordinator_initialization(void)
 bool test_coordinator_embedded_bindings(void)
 {
     struct pm_table table;
-    struct micros_pm_coordinator coordinator;
+    struct pm_coordinator coordinator;
     struct pm_coordinator_bindings bindings = valid_bindings();
 
     memset(&table, 0, sizeof(table));
@@ -83,8 +83,8 @@ bool test_coordinator_embedded_bindings(void)
 bool test_coordinator_binding_failures(void)
 {
     struct pm_table table;
-    struct micros_pm_coordinator coordinator;
-    struct micros_pm_coordinator snapshot;
+    struct pm_coordinator coordinator;
+    struct pm_coordinator snapshot;
     struct pm_coordinator_bindings bindings = valid_bindings();
     endpoint_t invalid[] = {
         ENDPOINT_NONE, ENDPOINT_ANY, UINT32_C(1),
@@ -147,8 +147,8 @@ bool test_coordinator_table_failures(void)
 {
     struct pm_table table;
     struct pm_table table_snapshot;
-    struct micros_pm_coordinator coordinator;
-    struct micros_pm_coordinator snapshot;
+    struct pm_coordinator coordinator;
+    struct pm_coordinator snapshot;
     struct pm_coordinator_bindings bindings = valid_bindings();
     struct pm_process_handle child;
     struct ipc_message event;

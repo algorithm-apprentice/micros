@@ -152,7 +152,7 @@ static bool verify_reply(
 }
 
 static bool verify_invariants(
-    const struct micros_sched_state *sut,
+    const struct sched_state *sut,
     const struct ref_slot ref[MODEL_SLOT_POOL],
     uint64_t seed,
     size_t step
@@ -244,7 +244,7 @@ int main(void)
 {
     const uint64_t seed = UINT64_C(0x53434845444d4f44);
     uint64_t rng = seed;
-    struct micros_sched_state sut;
+    struct sched_state sut;
     struct model_env env;
     struct ref_slot ref[MODEL_SLOT_POOL];
     struct sched_backend backend = {

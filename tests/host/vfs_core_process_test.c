@@ -255,7 +255,7 @@ bool vfs_core_process_attach_share_detach_run(
 }
 
 static bool find_process_slot(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     endpoint_t endpoint,
     size_t *process_slot
 )

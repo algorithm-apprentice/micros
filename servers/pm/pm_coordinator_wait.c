@@ -23,7 +23,7 @@ void pm_coordinator_attach_waitid_info(
 }
 
 enum pm_coordinator_error pm_coordinator_complete_wait_outcomes(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend, void *context,
     const struct pm_wait_outcomes *outcomes
 )
@@ -130,7 +130,7 @@ enum pm_coordinator_error pm_coordinator_complete_wait_outcomes(
 }
 
 enum pm_coordinator_error pm_coordinator_wait_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,

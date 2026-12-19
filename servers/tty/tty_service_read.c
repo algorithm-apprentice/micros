@@ -49,11 +49,11 @@ enum tty_service_error tty_service_start_read_timeout(
 /* Inspect only the prefix this read can consume. Unstamped bytes predate the
  * active timed mode; treat them as available when first examined. */
 static size_t read_eligible_prefix(
-    const struct micros_tty_state *terminal, size_t count, uint64_t now, uint64_t deadline,
+    const struct tty_state *terminal, size_t count, uint64_t now, uint64_t deadline,
     uint64_t interval, uint64_t admitted_at, uint64_t *last_arrival
 )
 {
-    const struct micros_tty_ldisc *line = &terminal->ldisc;
+    const struct tty_ldisc *line = &terminal->ldisc;
     size_t eligible = 0;
 
     while (eligible < count && eligible < line->input_count) {
@@ -240,7 +240,7 @@ enum tty_service_error tty_service_receive_byte(
         || effects.echo_count > sizeof(effects.echo)) {
         return TTY_SERVICE_ERROR_INVARIANT;
     }
-    const struct micros_tty_ldisc *ld = &state->terminal.ldisc;
+    const struct tty_ldisc *ld = &state->terminal.ldisc;
     if (ld->input_count > previous_count) {
         size_t index = (ld->input_head + previous_count) % TTY_INPUT_CAPACITY;
 
@@ -295,7 +295,7 @@ enum tty_service_error tty_service_receive_byte(
 
 enum tty_service_error tty_service_handle_submit_read(
     struct tty_service_state *state,
-    const struct micros_tty_request *request,
+    const struct tty_request *request,
     const struct tty_service_io *io,
     struct tty_service_reply_action *action
 )
@@ -533,7 +533,7 @@ enum tty_service_error tty_service_complete_write(
 
 enum tty_service_error tty_service_handle_submit_write(
     struct tty_service_state *state,
-    const struct micros_tty_request *request,
+    const struct tty_request *request,
     const struct tty_service_io *io,
     struct tty_service_reply_action *action
 )

@@ -36,7 +36,7 @@
 volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
-static struct micros_sched_state sched_state;
+static struct sched_state sched_state;
 static volatile uint64_t sched_service_data = SCHED_SERVICE_DATA_MAGIC;
 static uint8_t sched_ds_key_buffer[DS_KEY_BUFFER_SIZE];
 #ifdef MICROS_SCHED_SERVICE_TEST

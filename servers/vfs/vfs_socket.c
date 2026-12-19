@@ -41,7 +41,7 @@ static void sock_copy_bytes(void *dst, const void *src, size_t n)
     vfs_copy_bytes(dst, src, n);
 }
 
-static bool sock_find_free(const struct micros_vfs_state *state, size_t *slot_out)
+static bool sock_find_free(const struct vfs_state *state, size_t *slot_out)
 {
     for (size_t i = 0; i < VFS_SOCKET_CAPACITY; ++i) {
         if (state->sockets[i].state == VFS_SOCK_FREE) {
@@ -52,7 +52,7 @@ static bool sock_find_free(const struct micros_vfs_state *state, size_t *slot_ou
     return false;
 }
 
-static bool sock_find_two_free(const struct micros_vfs_state *state, size_t slots[2])
+static bool sock_find_two_free(const struct vfs_state *state, size_t slots[2])
 {
     size_t found = 0;
 
@@ -65,7 +65,7 @@ static bool sock_find_two_free(const struct micros_vfs_state *state, size_t slot
 }
 
 static void sock_init_slot(
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     uint8_t domain,
     uint8_t sock_type,
     uint8_t protocol
@@ -121,7 +121,7 @@ static bool sock_validate_domain_type_proto(
 }
 
 static bool sock_port_in_use(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     uint8_t sock_type,
     uint32_t ipv4_nbo,
     uint16_t port_nbo,
@@ -130,7 +130,7 @@ static bool sock_port_in_use(
 )
 {
     for (size_t i = 0; i < VFS_SOCKET_CAPACITY; ++i) {
-        const struct micros_vfs_socket *other = &state->sockets[i];
+        const struct vfs_socket *other = &state->sockets[i];
 
         if (i == ignore_slot || other->state == VFS_SOCK_FREE
             || other->domain != VFS_AF_INET || other->sock_type != sock_type
@@ -151,7 +151,7 @@ static bool sock_port_in_use(
 }
 
 static bool sock_alloc_ephemeral_port(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint8_t sock_type,
     uint32_t ipv4_nbo,
     uint16_t *port_nbo_out
@@ -182,7 +182,7 @@ static bool sock_alloc_ephemeral_port(
 }
 
 bool vfs_socket_find_unix_bound(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     uint64_t node,
     uint16_t *socket_ref
 )
@@ -191,7 +191,7 @@ bool vfs_socket_find_unix_bound(
         return false;
     }
     for (size_t i = 0; i < VFS_SOCKET_CAPACITY; ++i) {
-        const struct micros_vfs_socket *s = &state->sockets[i];
+        const struct vfs_socket *s = &state->sockets[i];
 
         if (s->state != VFS_SOCK_FREE && s->domain == VFS_AF_UNIX
             && s->bound_node == node
@@ -207,7 +207,7 @@ bool vfs_socket_find_unix_bound(
 }
 
 static bool sock_find_inet_listener(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     uint32_t dst_ipv4_nbo,
     uint16_t dst_port_nbo,
     uint16_t *socket_ref
@@ -216,7 +216,7 @@ static bool sock_find_inet_listener(
     uint16_t wildcard = 0;
 
     for (size_t i = 0; i < VFS_SOCKET_CAPACITY; ++i) {
-        const struct micros_vfs_socket *s = &state->sockets[i];
+        const struct vfs_socket *s = &state->sockets[i];
 
         if (s->state == VFS_SOCK_LISTENING && s->domain == VFS_AF_INET
             && s->sock_type == VFS_SOCK_STREAM && s->local_port == dst_port_nbo) {
@@ -237,7 +237,7 @@ static bool sock_find_inet_listener(
 }
 
 void vfs_socket_fill_addr_wire(
-    const struct micros_vfs_socket *sock,
+    const struct vfs_socket *sock,
     bool peer_addr,
     struct vfs_socket_addr_wire *out
 )
@@ -264,14 +264,14 @@ void vfs_socket_fill_addr_wire(
 }
 
 void vfs_socket_enqueue_waiter(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     uint16_t socket_ref,
     bool is_tx,
     const struct vfs_socket_waiter *waiter
 )
 {
-    struct micros_vfs_socket *sock = &state->sockets[socket_ref - 1];
+    struct vfs_socket *sock = &state->sockets[socket_ref - 1];
     uint16_t *first = is_tx ? &sock->tx_waiter_first : &sock->rx_waiter_first;
     uint16_t *last = is_tx ? &sock->tx_waiter_last : &sock->rx_waiter_last;
     uint16_t self = (uint16_t)(process_slot + 1U);
@@ -291,10 +291,10 @@ void vfs_socket_enqueue_waiter(
     state->processes[process_slot].waiter_kind = VFS_WAITER_SOCKET;
 }
 
-void vfs_socket_unlink_waiter(struct micros_vfs_state *state, size_t process_slot)
+void vfs_socket_unlink_waiter(struct vfs_state *state, size_t process_slot)
 {
     struct vfs_socket_waiter w = state->waiters[process_slot].socket;
-    struct micros_vfs_socket *sock = &state->sockets[w.socket - 1];
+    struct vfs_socket *sock = &state->sockets[w.socket - 1];
     bool is_tx = w.op == VFS_SOCK_WAIT_SEND || w.op == VFS_SOCK_WAIT_CONNECT;
     uint16_t *first = is_tx ? &sock->tx_waiter_first : &sock->rx_waiter_first;
     uint16_t *last = is_tx ? &sock->tx_waiter_last : &sock->rx_waiter_last;
@@ -314,9 +314,9 @@ void vfs_socket_unlink_waiter(struct micros_vfs_state *state, size_t process_slo
 }
 
 enum vfs_core_error vfs_socket_cancel_waiter(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     bool notify_interrupted
 )
 {
@@ -347,9 +347,9 @@ enum vfs_core_error vfs_socket_cancel_waiter(
 }
 
 static enum vfs_core_error sock_drain_rights(
-    struct micros_vfs_state *state,
-    struct micros_vfs_socket *sock,
-    const struct micros_vfs_io *io
+    struct vfs_state *state,
+    struct vfs_socket *sock,
+    const struct vfs_io *io
 )
 {
     uint16_t saved[VFS_SOCKET_RIGHTS_MAX];
@@ -374,10 +374,10 @@ static enum vfs_core_error sock_drain_rights(
 }
 
 static enum vfs_core_error sock_detach_peer_on_close(
-    struct micros_vfs_state *state,
-    struct micros_vfs_socket *closing,
+    struct vfs_state *state,
+    struct vfs_socket *closing,
     bool force_reset,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
     uint16_t peer_ref = closing->peer;
@@ -385,7 +385,7 @@ static enum vfs_core_error sock_detach_peer_on_close(
     if (peer_ref == 0) {
         return VFS_CORE_OK;
     }
-    struct micros_vfs_socket *peer = &state->sockets[peer_ref - 1];
+    struct vfs_socket *peer = &state->sockets[peer_ref - 1];
 
     closing->peer = 0;
     if (closing->sock_type == VFS_SOCK_STREAM) {
@@ -424,15 +424,15 @@ static enum vfs_core_error sock_detach_peer_on_close(
 }
 
 enum vfs_core_error vfs_socket_release(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t socket_slot,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
     if (socket_slot >= VFS_SOCKET_CAPACITY) {
         return VFS_CORE_ERROR_INVARIANT;
     }
-    struct micros_vfs_socket *sock = &state->sockets[socket_slot];
+    struct vfs_socket *sock = &state->sockets[socket_slot];
 
     if (sock->state == VFS_SOCK_FREE || sock->open_refs == 0) {
         return VFS_CORE_ERROR_INVARIANT;
@@ -456,7 +456,7 @@ enum vfs_core_error vfs_socket_release(
         if (!vfs_reference_is_valid(child_ref, VFS_SOCKET_CAPACITY)) {
             return VFS_CORE_ERROR_INVARIANT;
         }
-        struct micros_vfs_socket *child = &state->sockets[child_ref - 1];
+        struct vfs_socket *child = &state->sockets[child_ref - 1];
 
         child->listener = 0;
         if (sock_detach_peer_on_close(state, child, true, io) != VFS_CORE_OK
@@ -483,7 +483,7 @@ enum vfs_core_error vfs_socket_release(
 }
 
 void vfs_socket_poll_masks(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     uint16_t socket_ref,
     bool want_in,
     bool want_out,
@@ -493,7 +493,7 @@ void vfs_socket_poll_masks(
     bool *got_err
 )
 {
-    const struct micros_vfs_socket *sock = &state->sockets[socket_ref - 1];
+    const struct vfs_socket *sock = &state->sockets[socket_ref - 1];
 
     *got_in = false;
     *got_out = false;
@@ -524,7 +524,7 @@ void vfs_socket_poll_masks(
         }
         if (sock->sock_type == VFS_SOCK_STREAM) {
             if (sock->peer != 0) {
-                const struct micros_vfs_socket *peer = &state->sockets[sock->peer - 1];
+                const struct vfs_socket *peer = &state->sockets[sock->peer - 1];
 
                 if (peer->shut_rd && !sock->shut_wr) {
                     *got_err = true;
@@ -542,7 +542,7 @@ void vfs_socket_poll_masks(
                 if (sock->peer == 0) {
                     *got_out = true;
                 } else {
-                    const struct micros_vfs_socket *peer = &state->sockets[sock->peer - 1];
+                    const struct vfs_socket *peer = &state->sockets[sock->peer - 1];
 
                     if (peer->rx_count < VFS_SOCKET_BUF_SIZE
                         && peer->dgram_count < VFS_SOCKET_DGRAM_MAX) {
@@ -580,7 +580,7 @@ void vfs_socket_poll_masks(
 
 static enum vfs_core_error copy_wire_from_app(
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_socket_wire *wire,
     enum micros_vfs_result *result
 )
@@ -612,7 +612,7 @@ static enum vfs_core_error copy_wire_from_app(
 
 static enum vfs_core_error copy_wire_to_app(
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     const struct vfs_socket_wire *wire,
     enum micros_vfs_result *result
 )
@@ -659,7 +659,7 @@ static uint16_t sock_flags_to_open_flags(uint32_t flags)
 }
 
 static enum vfs_core_error handle_create(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
     struct vfs_result_action *action
@@ -716,7 +716,7 @@ static enum vfs_core_error handle_create(
 }
 
 static enum vfs_core_error handle_pair(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
     struct vfs_result_action *action
@@ -766,7 +766,7 @@ static enum vfs_core_error handle_pair(
         return VFS_CORE_OK;
     }
     for (size_t i = 0; i < 2; ++i) {
-        struct micros_vfs_socket *s = &state->sockets[socks[i]];
+        struct vfs_socket *s = &state->sockets[socks[i]];
 
         sock_init_slot(s, VFS_AF_UNIX, (uint8_t)sock_type, resolved_proto);
         s->state = VFS_SOCK_CONNECTED;
@@ -793,12 +793,12 @@ static enum vfs_core_error handle_pair(
 }
 
 static enum vfs_core_error handle_bind(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     size_t sock_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -876,9 +876,9 @@ static enum vfs_core_error handle_bind(
 }
 
 static enum vfs_core_error handle_listen(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     const struct vfs_request *request,
     struct vfs_result_action *action
 )
@@ -931,12 +931,12 @@ static enum vfs_core_error handle_listen(
 }
 
 static enum vfs_core_error complete_accept_now(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
-    struct micros_vfs_socket *listener,
+    struct vfs_socket *listener,
     uint32_t accept_flags,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -957,7 +957,7 @@ static enum vfs_core_error complete_accept_now(
         return VFS_CORE_OK;
     }
     uint16_t child_ref = listener->accept_queue[listener->accept_head];
-    struct micros_vfs_socket *child = &state->sockets[child_ref - 1];
+    struct vfs_socket *child = &state->sockets[child_ref - 1];
 
     vfs_socket_fill_addr_wire(child, true, &wire.addr);
     if (request->grant != 0) {
@@ -993,13 +993,13 @@ static enum vfs_core_error complete_accept_now(
 }
 
 static enum vfs_core_error handle_accept(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_open_file *open_file,
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     uint16_t sock_ref,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1060,13 +1060,13 @@ static enum vfs_core_error handle_accept(
 }
 
 static enum vfs_core_error handle_connect(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_open_file *open_file,
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     uint16_t sock_ref,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1138,7 +1138,7 @@ static enum vfs_core_error handle_connect(
             vfs_prepare_result(request, VFS_RESULT_CONN_REFUSED, action);
             return VFS_CORE_OK;
         }
-        struct micros_vfs_socket *target = &state->sockets[target_ref - 1];
+        struct vfs_socket *target = &state->sockets[target_ref - 1];
 
         if (target->sock_type != sock->sock_type) {
             vfs_prepare_result(request, VFS_RESULT_PROTO_TYPE, action);
@@ -1165,7 +1165,7 @@ static enum vfs_core_error handle_connect(
             return VFS_CORE_OK;
         }
         uint16_t child_ref = (uint16_t)(child_slot + 1U);
-        struct micros_vfs_socket *child = &state->sockets[child_slot];
+        struct vfs_socket *child = &state->sockets[child_slot];
 
         sock_init_slot(child, VFS_AF_UNIX, VFS_SOCK_STREAM, 0);
         child->state = VFS_SOCK_CONNECTED;
@@ -1240,7 +1240,7 @@ static enum vfs_core_error handle_connect(
         vfs_prepare_result(request, VFS_RESULT_CONN_REFUSED, action);
         return VFS_CORE_OK;
     }
-    struct micros_vfs_socket *listener = &state->sockets[listener_ref - 1];
+    struct vfs_socket *listener = &state->sockets[listener_ref - 1];
 
     if (listener->accept_count >= listener->backlog_limit) {
         vfs_prepare_result(request, VFS_RESULT_CONN_REFUSED, action);
@@ -1265,7 +1265,7 @@ static enum vfs_core_error handle_connect(
         sock->local_ipv4 = sock_loopback_ipv4_nbo();
     }
     uint16_t child_ref = (uint16_t)(child_slot + 1U);
-    struct micros_vfs_socket *child = &state->sockets[child_slot];
+    struct vfs_socket *child = &state->sockets[child_slot];
 
     sock_init_slot(child, VFS_AF_INET, VFS_SOCK_STREAM, VFS_IPPROTO_TCP);
     child->state = VFS_SOCK_CONNECTED;
@@ -1304,11 +1304,11 @@ static enum vfs_core_error handle_connect(
 }
 
 static enum vfs_core_error handle_shutdown(
-    struct micros_vfs_state *state,
-    struct micros_vfs_socket *sock,
+    struct vfs_state *state,
+    struct vfs_socket *sock,
     uint16_t sock_ref,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1347,10 +1347,10 @@ static enum vfs_core_error handle_shutdown(
 }
 
 static enum vfs_core_error handle_getname(
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     bool peer_addr,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1386,9 +1386,9 @@ static enum vfs_core_error handle_getname(
 }
 
 static enum vfs_core_error handle_getsockopt(
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1490,9 +1490,9 @@ static enum vfs_core_error handle_getsockopt(
 }
 
 static enum vfs_core_error handle_setsockopt(
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1579,10 +1579,10 @@ static enum vfs_core_error handle_setsockopt(
 }
 
 enum vfs_core_error vfs_socket_handle(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1619,7 +1619,7 @@ enum vfs_core_error vfs_socket_handle(
         return VFS_CORE_OK;
     }
     uint16_t sock_ref = open_file->socket;
-    struct micros_vfs_socket *sock = &state->sockets[sock_ref - 1];
+    struct vfs_socket *sock = &state->sockets[sock_ref - 1];
 
     if (sock->net_handle != 0U || sock->net_reset != 0U) {
         return vfs_net_handle_socket(
@@ -1659,13 +1659,13 @@ enum vfs_core_error vfs_socket_handle(
 }
 
 static bool validate_waiter_chain(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     uint16_t sock_ref,
     bool is_tx,
     size_t *total_waiters
 )
 {
-    const struct micros_vfs_socket *sock = &state->sockets[sock_ref - 1];
+    const struct vfs_socket *sock = &state->sockets[sock_ref - 1];
     uint16_t head = is_tx ? sock->tx_waiter_first : sock->rx_waiter_first;
     uint16_t tail = is_tx ? sock->tx_waiter_last : sock->rx_waiter_last;
     uint16_t prev = 0;
@@ -1702,13 +1702,13 @@ static bool validate_waiter_chain(
     return prev == tail;
 }
 
-bool vfs_socket_state_is_valid(const struct micros_vfs_state *state)
+bool vfs_socket_state_is_valid(const struct vfs_state *state)
 {
     size_t counted_waiters = 0;
     size_t active_waiters = 0;
 
     for (size_t s = 0; s < VFS_SOCKET_CAPACITY; ++s) {
-        const struct micros_vfs_socket *sock = &state->sockets[s];
+        const struct vfs_socket *sock = &state->sockets[s];
         uint16_t self_ref = (uint16_t)(s + 1U);
 
         if (sock->state == VFS_SOCK_FREE) {
@@ -1755,7 +1755,7 @@ bool vfs_socket_state_is_valid(const struct micros_vfs_state *state)
             if (!vfs_reference_is_valid(sock->listener, VFS_SOCKET_CAPACITY)) {
                 return false;
             }
-            const struct micros_vfs_socket *l = &state->sockets[sock->listener - 1];
+            const struct vfs_socket *l = &state->sockets[sock->listener - 1];
             bool found = false;
 
             for (uint16_t k = 0; k < l->accept_count; ++k) {
@@ -1778,7 +1778,7 @@ bool vfs_socket_state_is_valid(const struct micros_vfs_state *state)
                 || (sock->sock_type == VFS_SOCK_STREAM && sock->peer == self_ref)) {
                 return false;
             }
-            const struct micros_vfs_socket *peer = &state->sockets[sock->peer - 1];
+            const struct vfs_socket *peer = &state->sockets[sock->peer - 1];
 
             if (peer->state == VFS_SOCK_FREE) {
                 return false;

@@ -254,7 +254,7 @@ static void m_notify(void *ctx, endpoint_t s, uint64_t mask)
 }
 
 static bool check_invariants(
-    const struct micros_rs_state *sut,
+    const struct rs_state *sut,
     struct model_ctx *ctx,
     const struct ref_service ref[LABEL_POOL],
     uint64_t seed,
@@ -362,7 +362,7 @@ static bool check_invariants(
 
     /* 4. Per-service state + DS key consistency + SCHED consistency */
     for (i = 0; i < LABEL_POOL; ++i) {
-        const struct micros_rs_service *found = NULL;
+        const struct rs_service *found = NULL;
         char svc_key[32];
         char state_key[32];
         struct model_ds_entry *ds_svc;
@@ -528,11 +528,11 @@ int main(void)
 {
     const uint64_t seed = UINT64_C(0x52534d4f44454c01);
     uint64_t rng = seed;
-    struct micros_rs_state sut;
+    struct rs_state sut;
     struct model_ctx ctx;
     struct ref_service ref[LABEL_POOL];
     uint32_t next_gen[LABEL_POOL];
-    const struct micros_rs_backend backend = {
+    const struct rs_backend backend = {
         .context = &ctx,
         .copy_label_from_caller = m_copy_label,
         .ds_publish_endpoint = m_ds_pub_ep,

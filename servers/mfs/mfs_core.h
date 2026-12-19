@@ -10,7 +10,7 @@
 #include "micros/ipc.h"
 #include "micros/mfs.h"
 
-struct micros_mfs_lock {
+struct mfs_lock {
     uint32_t ino;
     uint32_t owner_id;
     uint8_t type;
@@ -66,8 +66,8 @@ struct mfs_state {
     uint64_t cache_misses;
     struct mfs_cache_slot data_cache[MFS_DATA_CACHE_SLOTS];
     size_t lock_count;
-    struct micros_mfs_lock locks[MFS_LOCK_CAPACITY];
-    struct micros_mfs_lock lock_plan[MFS_LOCK_CAPACITY];
+    struct mfs_lock locks[MFS_LOCK_CAPACITY];
+    struct mfs_lock lock_plan[MFS_LOCK_CAPACITY];
     union mfs_block scratch;
     union mfs_block indirect_scratch;
     union mfs_block dindirect_scratch;

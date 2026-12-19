@@ -33,7 +33,7 @@ static uint16_t vnet_open_flags(uint32_t flags)
     );
 }
 
-static bool vnet_find_free_sock(const struct micros_vfs_state *state, size_t *slot_out)
+static bool vnet_find_free_sock(const struct vfs_state *state, size_t *slot_out)
 {
     for (size_t i = 0; i < VFS_SOCKET_CAPACITY; ++i) {
         if (state->sockets[i].state == VFS_SOCK_FREE) {
@@ -45,8 +45,8 @@ static bool vnet_find_free_sock(const struct micros_vfs_state *state, size_t *sl
 }
 
 bool vfs_net_is_active(
-    const struct micros_vfs_state *state,
-    const struct micros_vfs_io *io
+    const struct vfs_state *state,
+    const struct vfs_io *io
 )
 {
     return state != NULL
@@ -56,8 +56,8 @@ bool vfs_net_is_active(
 }
 
 static enum vfs_core_error vnet_try_rotate(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     bool *rotated_out
 )
 {
@@ -82,8 +82,8 @@ static enum vfs_core_error vnet_try_rotate(
 }
 
 static enum vfs_core_error vnet_exchange(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     uint32_t cmd,
     uint32_t handle,
     uint32_t arg0,
@@ -196,8 +196,8 @@ static enum vfs_core_error vnet_exchange(
 }
 
 static void vnet_close_handle(
-    const struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    const struct vfs_state *state,
+    const struct vfs_io *io,
     uint32_t handle
 )
 {
@@ -214,7 +214,7 @@ static void vnet_close_handle(
 }
 
 static void vnet_init_vfs_slot(
-    struct micros_vfs_socket *s,
+    struct vfs_socket *s,
     uint8_t domain,
     uint8_t sock_type,
     uint8_t protocol,
@@ -235,10 +235,10 @@ static void vnet_init_vfs_slot(
 }
 
 enum vfs_core_error vfs_net_handle_create(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -327,15 +327,15 @@ enum vfs_core_error vfs_net_handle_create(
 }
 
 static enum vfs_core_error vnet_try_accept(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     uint32_t accept_flags,
     endpoint_t app_ep,
     grant_t app_grant,
     uint64_t app_offset,
     uint32_t app_count,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *res_out,
     uint32_t *new_fd_out
 )
@@ -452,11 +452,11 @@ static enum vfs_core_error vnet_try_accept(
 }
 
 static enum vfs_core_error vnet_try_send_buf(
-    struct micros_vfs_state *state,
-    struct micros_vfs_socket *sock,
+    struct vfs_state *state,
+    struct vfs_socket *sock,
     uint32_t msg_flags,
     uint32_t payload_len,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *res_out,
     uint32_t *sent_out
 )
@@ -483,11 +483,11 @@ static enum vfs_core_error vnet_try_send_buf(
 }
 
 static enum vfs_core_error vnet_try_recv_buf(
-    struct micros_vfs_state *state,
-    struct micros_vfs_socket *sock,
+    struct vfs_state *state,
+    struct vfs_socket *sock,
     uint32_t msg_flags,
     uint32_t cap,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *res_out,
     uint32_t *got_out
 )
@@ -514,13 +514,13 @@ static enum vfs_core_error vnet_try_recv_buf(
 }
 
 enum vfs_core_error vfs_net_handle_socket(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     struct vfs_open_file *open_file,
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     uint16_t sock_ref,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1084,13 +1084,13 @@ enum vfs_core_error vfs_net_handle_socket(
 }
 
 enum vfs_core_error vfs_net_handle_rw(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_open_file *open_file,
-    struct micros_vfs_socket *sock,
+    struct vfs_socket *sock,
     uint16_t sock_ref,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1230,9 +1230,9 @@ enum vfs_core_error vfs_net_handle_rw(
 }
 
 void vfs_net_release_socket(
-    struct micros_vfs_state *state,
-    struct micros_vfs_socket *sock,
-    const struct micros_vfs_io *io
+    struct vfs_state *state,
+    struct vfs_socket *sock,
+    const struct vfs_io *io
 )
 {
     uint32_t h = sock->net_handle;
@@ -1249,7 +1249,7 @@ void vfs_net_release_socket(
 }
 
 void vfs_net_poll_masks(
-    const struct micros_vfs_socket *sock,
+    const struct vfs_socket *sock,
     bool want_in,
     bool want_out,
     bool *got_in,
@@ -1275,8 +1275,8 @@ void vfs_net_poll_masks(
 }
 
 void vfs_net_refresh_poll_masks(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io
+    struct vfs_state *state,
+    const struct vfs_io *io
 )
 {
     struct ipc_message msg;
@@ -1340,12 +1340,12 @@ void vfs_net_refresh_poll_masks(
 }
 
 static enum vfs_core_error vnet_wake_socket_waiters(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint16_t sock_ref,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
-    struct micros_vfs_socket *sock = &state->sockets[sock_ref - 1U];
+    struct vfs_socket *sock = &state->sockets[sock_ref - 1U];
 
     if (state->client_page_owner != VFS_PAGE_FREE || io == NULL
         || io->client_copy == NULL || io->reply_application == NULL) {
@@ -1402,7 +1402,7 @@ static enum vfs_core_error vnet_wake_socket_waiters(
             }
             continue;
         }
-        /* MICROS_VFS_SOCK_WAIT_SEND */
+        /* VFS_SOCK_WAIT_SEND */
         if ((sock->net_poll_mask & (NET_POLL_OUT | NET_POLL_ERR | NET_POLL_HUP)) == 0U) {
             break;
         }
@@ -1503,7 +1503,7 @@ static enum vfs_core_error vnet_wake_socket_waiters(
             continue;
         }
 
-        /* MICROS_VFS_SOCK_WAIT_RECV */
+        /* VFS_SOCK_WAIT_RECV */
         uint32_t cap = w.req_type == VFS_MESSAGE_READ
             ? w.count
             : (w.count - VFS_SOCKET_WIRE_HEADER_SIZE);
@@ -1581,8 +1581,8 @@ static enum vfs_core_error vnet_wake_socket_waiters(
 }
 
 enum vfs_core_error vfs_net_on_notification(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io
+    struct vfs_state *state,
+    const struct vfs_io *io
 )
 {
     if (!vfs_net_is_active(state, io)) {
@@ -1603,9 +1603,9 @@ enum vfs_core_error vfs_net_on_notification(
 }
 
 static enum vfs_core_error vnet_fail_waiter_reset(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t pslot,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
     struct vfs_socket_waiter w = state->waiters[pslot].socket;
@@ -1627,8 +1627,8 @@ static enum vfs_core_error vnet_fail_waiter_reset(
 }
 
 enum vfs_core_error vfs_reset_net_sockets(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io
+    struct vfs_state *state,
+    const struct vfs_io *io
 )
 {
     uint8_t released_ns_mask = 0U;
@@ -1637,7 +1637,7 @@ enum vfs_core_error vfs_reset_net_sockets(
         return VFS_CORE_ERROR_ARGUMENT;
     }
     for (size_t s = 0U; s < VFS_SOCKET_CAPACITY; ++s) {
-        struct micros_vfs_socket *sock = &state->sockets[s];
+        struct vfs_socket *sock = &state->sockets[s];
 
         if (sock->state == VFS_SOCK_FREE || sock->net_handle == 0U) {
             continue;
@@ -1696,9 +1696,9 @@ enum vfs_core_error vfs_reset_net_sockets(
 }
 
 enum vfs_core_error vfs_handle_net_endpoint_rotated(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     endpoint_t new_endpoint,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
     if (state == NULL || !vfs_endpoint_is_canonical(new_endpoint)) {
@@ -1712,8 +1712,8 @@ enum vfs_core_error vfs_handle_net_endpoint_rotated(
 }
 
 enum vfs_core_error vfs_handle_net_notification(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io
+    struct vfs_state *state,
+    const struct vfs_io *io
 )
 {
     return vfs_net_on_notification(state, io);

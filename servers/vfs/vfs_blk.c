@@ -134,7 +134,7 @@ bool vfs_blk_open_file_is_blkdev(const struct vfs_open_file *file)
 }
 
 static bool blk_parent_has_busy_parts(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     enum vfs_blk_dev_kind parent_kind,
     uint8_t parent_slot
 )
@@ -151,7 +151,7 @@ static bool blk_parent_has_busy_parts(
 }
 
 static void blk_clear_child_parts(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     enum vfs_blk_dev_kind parent_kind,
     uint8_t parent_slot
 )
@@ -166,8 +166,8 @@ static void blk_clear_child_parts(
 }
 
 struct blk_part_scan_ctx {
-    struct micros_vfs_state *state;
-    const struct micros_vfs_io *io;
+    struct vfs_state *state;
+    const struct vfs_io *io;
     enum vfs_blk_dev_kind kind;
     uint8_t slot;
 };
@@ -181,8 +181,8 @@ static bool blk_part_scan_read_sec(void *raw_ctx, uint64_t lba, uint8_t out[512]
 }
 
 static void blk_scan_partitions(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     enum vfs_blk_dev_kind parent_kind,
     uint8_t parent_slot
 )
@@ -232,7 +232,7 @@ static void blk_scan_partitions(
     }
 }
 
-void vfs_blk_probe_virtio_disks(struct micros_vfs_state *state, const struct micros_vfs_io *io)
+void vfs_blk_probe_virtio_disks(struct vfs_state *state, const struct vfs_io *io)
 {
     if (state == NULL) {
         return;
@@ -273,7 +273,7 @@ void vfs_blk_probe_virtio_disks(struct micros_vfs_state *state, const struct mic
 }
 
 void vfs_blk_format_part_name(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     uint8_t part_slot,
     char *out,
     size_t cap
@@ -309,7 +309,7 @@ void vfs_blk_format_part_name(
     }
 }
 
-bool vfs_blk_node_is_pinned(const struct micros_vfs_state *state, uint64_t node)
+bool vfs_blk_node_is_pinned(const struct vfs_state *state, uint64_t node)
 {
     if (state == NULL || node == 0U) {
         return false;
@@ -332,7 +332,7 @@ bool vfs_blk_node_is_pinned(const struct micros_vfs_state *state, uint64_t node)
 }
 
 bool vfs_blk_resolve_dev_path_ex(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     const char *path,
     enum vfs_blk_dev_kind *kind_out,
     uint8_t *slot_out
@@ -455,7 +455,7 @@ bool vfs_blk_resolve_dev_path_ex(
 }
 
 bool vfs_blk_resolve_dev_path(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     const char *path,
     bool *is_crypt_out,
     uint8_t *slot_out
@@ -480,7 +480,7 @@ bool vfs_blk_resolve_dev_path(
 }
 
 uint64_t vfs_blk_dev_size_bytes_ex(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     enum vfs_blk_dev_kind kind,
     uint8_t slot
 )
@@ -508,7 +508,7 @@ uint64_t vfs_blk_dev_size_bytes_ex(
 }
 
 bool vfs_blk_dev_is_readonly_ex(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     enum vfs_blk_dev_kind kind,
     uint8_t slot
 )
@@ -544,7 +544,7 @@ bool vfs_blk_dev_is_readonly_ex(
 }
 
 bool vfs_blk_dev_is_busy_for_mount(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     enum vfs_blk_dev_kind kind,
     uint8_t slot
 )
@@ -595,7 +595,7 @@ bool vfs_blk_dev_is_busy_for_mount(
 }
 
 void vfs_blk_dev_set_mounted_ex(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     enum vfs_blk_dev_kind kind,
     uint8_t slot,
     bool mounted
@@ -634,7 +634,7 @@ void vfs_blk_dev_set_mounted_ex(
 }
 
 uint64_t vfs_blk_dev_size_bytes(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     bool is_crypt,
     uint8_t slot
 )
@@ -645,7 +645,7 @@ uint64_t vfs_blk_dev_size_bytes(
 }
 
 bool vfs_blk_dev_is_readonly(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     bool is_crypt,
     uint8_t slot
 )
@@ -656,7 +656,7 @@ bool vfs_blk_dev_is_readonly(
 }
 
 bool vfs_blk_dev_is_mounted(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     bool is_crypt,
     uint8_t slot
 )
@@ -675,7 +675,7 @@ bool vfs_blk_dev_is_mounted(
 }
 
 void vfs_blk_dev_set_mounted(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     bool is_crypt,
     uint8_t slot,
     bool mounted
@@ -686,7 +686,7 @@ void vfs_blk_dev_set_mounted(
     );
 }
 
-void vfs_blk_on_open(struct micros_vfs_state *state, uint8_t subkind, uint16_t slot)
+void vfs_blk_on_open(struct vfs_state *state, uint8_t subkind, uint16_t slot)
 {
     if (state == NULL) {
         return;
@@ -706,7 +706,7 @@ void vfs_blk_on_open(struct micros_vfs_state *state, uint8_t subkind, uint16_t s
     }
 }
 
-void vfs_blk_on_close(struct micros_vfs_state *state, uint8_t subkind, uint16_t slot)
+void vfs_blk_on_close(struct vfs_state *state, uint8_t subkind, uint16_t slot)
 {
     if (state == NULL) {
         return;
@@ -729,8 +729,8 @@ void vfs_blk_on_close(struct micros_vfs_state *state, uint8_t subkind, uint16_t 
 /* ---------- Low-level 4 KiB Backing File Block I/O ---------- */
 
 static enum micros_vfs_result backing_node_read_block(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     uint64_t backing_node,
     uint64_t backing_size,
     uint64_t block_index,
@@ -788,8 +788,8 @@ static enum micros_vfs_result backing_node_read_block(
 }
 
 static enum micros_vfs_result backing_node_write_block(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     uint64_t backing_node,
     uint64_t backing_size,
     uint8_t backing_mount_id,
@@ -853,8 +853,8 @@ static enum micros_vfs_result backing_node_write_block(
 }
 
 static enum micros_vfs_result backing_node_sync(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     uint64_t backing_node
 )
 {
@@ -880,8 +880,8 @@ static enum micros_vfs_result backing_node_sync(
 /* ---------- Loop & Crypt 4 KiB Block Layer ---------- */
 
 static enum micros_vfs_result crypt_read_phys_block(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     const struct vfs_crypt_dev *c,
     uint64_t phys_block,
     uint8_t out_block[BLK_CRYPT_BLOCK_SIZE]
@@ -910,8 +910,8 @@ static enum micros_vfs_result crypt_read_phys_block(
 }
 
 static enum micros_vfs_result crypt_write_phys_block(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     const struct vfs_crypt_dev *c,
     uint64_t phys_block,
     const uint8_t in_block[BLK_CRYPT_BLOCK_SIZE]
@@ -944,8 +944,8 @@ static enum micros_vfs_result crypt_write_phys_block(
 }
 
 enum micros_vfs_result vfs_blk_read_block(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     bool is_crypt,
     uint8_t slot,
     uint64_t block_index,
@@ -999,8 +999,8 @@ enum micros_vfs_result vfs_blk_read_block(
 }
 
 enum micros_vfs_result vfs_blk_write_block(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     bool is_crypt,
     uint8_t slot,
     uint64_t block_index,
@@ -1071,8 +1071,8 @@ enum micros_vfs_result vfs_blk_write_block(
 }
 
 enum micros_vfs_result vfs_blk_sync_dev(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     bool is_crypt,
     uint8_t slot
 )
@@ -1097,8 +1097,8 @@ enum micros_vfs_result vfs_blk_sync_dev(
 /* ---------- Unified 512 B Sector / 4 KiB Block Layer (All Kinds) ---------- */
 
 enum micros_vfs_result vfs_blk_read_sectors(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     enum vfs_blk_dev_kind kind,
     uint8_t slot,
     uint64_t lba,
@@ -1199,8 +1199,8 @@ enum micros_vfs_result vfs_blk_read_sectors(
 }
 
 enum micros_vfs_result vfs_blk_write_sectors(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     enum vfs_blk_dev_kind kind,
     uint8_t slot,
     uint64_t lba,
@@ -1312,8 +1312,8 @@ enum micros_vfs_result vfs_blk_write_sectors(
 }
 
 enum micros_vfs_result vfs_blk_read_block_ex(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     enum vfs_blk_dev_kind kind,
     uint8_t slot,
     uint64_t block_index,
@@ -1333,8 +1333,8 @@ enum micros_vfs_result vfs_blk_read_block_ex(
 }
 
 enum micros_vfs_result vfs_blk_write_block_ex(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     enum vfs_blk_dev_kind kind,
     uint8_t slot,
     uint64_t block_index,
@@ -1354,8 +1354,8 @@ enum micros_vfs_result vfs_blk_write_block_ex(
 }
 
 enum micros_vfs_result vfs_blk_sync_dev_ex(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    struct vfs_state *state,
+    const struct vfs_io *io,
     enum vfs_blk_dev_kind kind,
     uint8_t slot
 )
@@ -1401,13 +1401,13 @@ static enum vfs_blk_dev_kind blk_subkind_to_kind(uint8_t subkind)
 /* ---------- Arbitrary-Offset Byte Read/Write on Block Device FDs ---------- */
 
 enum vfs_core_error vfs_blk_handle_rw(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct vfs_open_file *file,
     bool is_write,
     bool use_explicit_offset,
     uint64_t explicit_offset,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1558,12 +1558,12 @@ enum vfs_core_error vfs_blk_handle_rw(
 /* ---------- MICROS_VFS_MESSAGE_BLKCTL Handler ---------- */
 
 static enum vfs_core_error blk_pin_regular_file(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_process_record *proc,
     const char *path,
     uint32_t path_len,
     bool require_writable,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint16_t *vnode_ref_out,
     uint64_t *node_out,
     uint64_t *size_out,
@@ -1669,7 +1669,7 @@ static enum vfs_core_error blk_pin_regular_file(
 
 static enum vfs_core_error blk_write_wire_reply(
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct micros_blkctl_wire *wire,
     struct vfs_result_action *action
 )
@@ -1691,10 +1691,10 @@ static enum vfs_core_error blk_write_wire_reply(
 }
 
 enum vfs_core_error vfs_blk_handle_blkctl(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -2200,7 +2200,7 @@ done:
 /* ---------- /proc/blk Read-Only Formatter (Never Exposes Keys) ---------- */
 
 size_t vfs_blk_format_proc_blk(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     char *buf,
     size_t cap
 )
@@ -2322,8 +2322,8 @@ size_t vfs_blk_format_proc_blk(
 }
 
 bool vfs_blk_quiesce_unmounted(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io
+    struct vfs_state *state,
+    const struct vfs_io *io
 )
 {
     bool detached = false;
@@ -2368,8 +2368,8 @@ bool vfs_blk_quiesce_unmounted(
 }
 
 enum vfs_core_error vfs_blk_quiesce_all(
-    struct micros_vfs_state *state,
-    const struct micros_vfs_io *io
+    struct vfs_state *state,
+    const struct vfs_io *io
 )
 {
     for (uint8_t i = 0U; i < VFS_MFS_BLK_CAPACITY; ++i) {
@@ -2402,7 +2402,7 @@ enum vfs_core_error vfs_blk_quiesce_all(
     return VFS_CORE_OK;
 }
 
-bool vfs_blk_mount_has_pinned(const struct micros_vfs_state *state, uint8_t mount_id)
+bool vfs_blk_mount_has_pinned(const struct vfs_state *state, uint8_t mount_id)
 {
     if (state == NULL) {
         return false;
@@ -2421,7 +2421,7 @@ bool vfs_blk_mount_has_pinned(const struct micros_vfs_state *state, uint8_t moun
     return false;
 }
 
-bool vfs_blk_state_is_valid(const struct micros_vfs_state *state)
+bool vfs_blk_state_is_valid(const struct vfs_state *state)
 {
     if (state == NULL) {
         return false;

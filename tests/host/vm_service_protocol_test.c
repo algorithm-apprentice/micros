@@ -3,12 +3,12 @@
 bool test_vm_service_configuration(struct vm_core_test_context *context)
 {
     struct vm_service_test_fixture fixture;
-    struct micros_vm_service service = {0};
-    struct micros_vm_service previous;
+    struct vm_service service = {0};
+    struct vm_service previous;
     struct vm_service_bindings bindings = {
         .self = TEST_VM_ENDPOINT, .pm = UINT32_C(0x1002), .vfs = UINT32_C(0x1005),
     };
-    struct micros_vm_service_backend backend;
+    struct vm_service_backend backend;
     struct ipc_message request;
     struct ipc_message reply;
     const uint64_t arguments[5] = {

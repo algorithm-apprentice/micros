@@ -107,7 +107,7 @@ void vfs_cred_copy_process(
 }
 
 static enum vfs_core_error cred_apply_backend_setattr_ex(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t node_handle,
     uint32_t attr_mask,
     uint32_t new_mode_bits,
@@ -116,7 +116,7 @@ static enum vfs_core_error cred_apply_backend_setattr_ex(
     uint64_t new_atime_ns,
     uint64_t new_mtime_ns,
     uint64_t new_ctime_ns,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *result
 )
 {
@@ -176,13 +176,13 @@ static enum vfs_core_error cred_apply_backend_setattr_ex(
 }
 
 static enum vfs_core_error cred_apply_backend_setattr(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t node_handle,
     uint32_t attr_mask,
     uint32_t new_mode_bits,
     uint32_t new_uid,
     uint32_t new_gid,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *result
 )
 {
@@ -192,7 +192,7 @@ static enum vfs_core_error cred_apply_backend_setattr(
 }
 
 static bool cred_resolve_fd_vnode(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t process_slot,
     uint32_t descriptor,
     const struct vfs_vnode **vnode_out,
@@ -208,7 +208,7 @@ static bool cred_resolve_fd_vnode(
         *mount_id_out = 0U;
     }
     *result = vfs_resolve_descriptor(
-        (struct micros_vfs_state *)state, process_slot, descriptor, &open_slot, &open_file
+        (struct vfs_state *)state, process_slot, descriptor, &open_slot, &open_file
     );
     if (*result != VFS_RESULT_OK) {
         return false;
@@ -221,7 +221,7 @@ static bool cred_resolve_fd_vnode(
         return true;
     }
     if (open_file->kind == VFS_OBJECT_PIPE) {
-        const struct micros_vfs_pipe *pipe = &state->pipes[open_file->pipe - 1];
+        const struct vfs_pipe *pipe = &state->pipes[open_file->pipe - 1];
 
         if (pipe->vnode != 0) {
             *vnode_out = &state->vnodes[pipe->vnode - 1];
@@ -236,7 +236,7 @@ static bool cred_resolve_fd_vnode(
 }
 
 enum vfs_core_error vfs_cred_handle_umask(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
     struct vfs_result_action *action
@@ -262,10 +262,10 @@ enum vfs_core_error vfs_cred_handle_umask(
 }
 
 enum vfs_core_error vfs_cred_handle_chmod(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -371,10 +371,10 @@ enum vfs_core_error vfs_cred_handle_chmod(
 }
 
 enum vfs_core_error vfs_cred_handle_chown(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -423,7 +423,7 @@ enum vfs_core_error vfs_cred_handle_chown(
             return VFS_CORE_OK;
         }
         if (open_file->kind == VFS_OBJECT_PTY_SLAVE) {
-            struct micros_vfs_pty *pty = &state->ptys[open_file->pty - 1];
+            struct vfs_pty *pty = &state->ptys[open_file->pty - 1];
             uint32_t pnew_uid = req_uid == MICROS_CRED_NO_CHANGE ? pty->uid : req_uid;
             uint32_t pnew_gid = req_gid == MICROS_CRED_NO_CHANGE ? pty->gid : req_gid;
 
@@ -523,10 +523,10 @@ enum vfs_core_error vfs_cred_handle_chown(
 }
 
 enum vfs_core_error vfs_cred_handle_access(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -651,8 +651,8 @@ static uint64_t cred_realtime_from_mono(uint64_t monotonic_ns, int64_t offset_ns
 }
 
 static bool cred_read_realtime_ns(
-    const struct micros_vfs_state *state,
-    const struct micros_vfs_io *io,
+    const struct vfs_state *state,
+    const struct vfs_io *io,
     uint64_t *now_ns_out
 )
 {
@@ -739,10 +739,10 @@ static uint32_t utimens_attr_mask(uint32_t tf)
 }
 
 enum vfs_core_error vfs_cred_handle_utimens(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -814,7 +814,7 @@ enum vfs_core_error vfs_cred_handle_utimens(
             break;
         }
         case VFS_OBJECT_PIPE: {
-            const struct micros_vfs_pipe *pipe = &state->pipes[open_file->pipe - 1];
+            const struct vfs_pipe *pipe = &state->pipes[open_file->pipe - 1];
 
             if (pipe->vnode != 0) {
                 const struct vfs_vnode *vnode = &state->vnodes[pipe->vnode - 1];
@@ -1051,7 +1051,7 @@ enum vfs_core_error vfs_cred_handle_utimens(
 }
 
 enum vfs_core_error vfs_cred_handle_sync_clock(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
     struct vfs_control_result_action *action
 )
@@ -1071,7 +1071,7 @@ enum vfs_core_error vfs_cred_handle_sync_clock(
 }
 
 enum vfs_core_error vfs_cred_handle_sync(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
     struct vfs_control_result_action *action
 )
@@ -1129,7 +1129,7 @@ enum vfs_core_error vfs_cred_handle_sync(
 }
 
 void vfs_rlimit_init_defaults(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot
 )
 {
@@ -1168,7 +1168,7 @@ void vfs_rlimit_init_defaults(
 }
 
 void vfs_rlimit_copy_process(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t dst_slot,
     size_t src_slot
 )
@@ -1181,7 +1181,7 @@ void vfs_rlimit_copy_process(
 }
 
 enum vfs_core_error vfs_cred_handle_sync_rlimit(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_control_request *request,
     struct vfs_control_result_action *action
 )

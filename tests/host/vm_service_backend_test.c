@@ -29,7 +29,7 @@ static bool service_backend_registers_are(
 
 bool test_vm_service_runtime_backend(struct vm_core_test_context *context)
 {
-    const struct micros_vm_service_backend *backend = vm_service_runtime_backend();
+    const struct vm_service_backend *backend = vm_service_runtime_backend();
     struct vm_load_begin_result begin;
     struct vm_load_freeze_plan plan = {0};
     struct vm_load_freeze_result freeze;

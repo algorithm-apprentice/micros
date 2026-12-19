@@ -105,10 +105,10 @@ static bool map_write_result(
 }
 
 enum vfs_core_error vfs_io_handle_close(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -159,15 +159,15 @@ enum vfs_core_error vfs_io_handle_close(
     return VFS_CORE_OK;
 }
 
-static uint64_t io_node_file_size_limit(const struct micros_vfs_state *state, uint64_t node)
+static uint64_t io_node_file_size_limit(const struct vfs_state *state, uint64_t node)
 {
     return vfs_node_file_size_limit(state, node);
 }
 
 static enum vfs_core_error prepare_regular_read_transfer(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_request *ramfs_request,
     grant_t *grant,
     enum micros_vfs_result *result,
@@ -218,10 +218,10 @@ static enum vfs_core_error prepare_regular_read_transfer(
 }
 
 static enum vfs_core_error call_regular_read_backend(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     const struct vfs_ramfs_request *ramfs_request,
     grant_t grant,
     struct vfs_ramfs_response *response
@@ -272,10 +272,10 @@ static enum vfs_core_error call_regular_read_backend(
 }
 
 static enum vfs_core_error commit_regular_read(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     const struct vfs_ramfs_response *response,
     struct vfs_result_action *action
 )
@@ -317,9 +317,9 @@ static enum vfs_core_error commit_regular_read(
 }
 
 static enum vfs_core_error sync_regular_vnode(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     const struct vfs_vnode *vnode,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *result_out
 )
 {
@@ -341,15 +341,15 @@ static enum vfs_core_error sync_regular_vnode(
                     &state->mfs_vols[state->mounts[mid].tmpfs_slot];
 
                 *result_out = vfs_blk_sync_dev_ex(
-                    (struct micros_vfs_state *)state, io,
+                    (struct vfs_state *)state, io,
                     (enum vfs_blk_dev_kind)vol->dev_kind, vol->dev_slot
                 );
             } else if (state->mounts[mid].kind == VFS_MOUNT_KIND_9P) {
-                *result_out = vfs_9p_fsync((struct micros_vfs_state *)state, io, vnode->node);
+                *result_out = vfs_9p_fsync((struct vfs_state *)state, io, vnode->node);
             } else if (state->mounts[mid].kind == VFS_MOUNT_KIND_VFAT) {
-                *result_out = vfs_vfat_fsync((struct micros_vfs_state *)state, io, vnode->node);
+                *result_out = vfs_vfat_fsync((struct vfs_state *)state, io, vnode->node);
             } else if (state->mounts[mid].kind == VFS_MOUNT_KIND_EXT2) {
-                *result_out = vfs_ext2_fsync((struct micros_vfs_state *)state, io, vnode->node);
+                *result_out = vfs_ext2_fsync((struct vfs_state *)state, io, vnode->node);
             }
         }
         return VFS_CORE_OK;
@@ -384,10 +384,10 @@ static enum vfs_core_error sync_regular_vnode(
 }
 
 enum vfs_core_error vfs_io_handle_regular_read(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -467,11 +467,11 @@ enum vfs_core_error vfs_io_handle_regular_read(
 }
 
 enum vfs_core_error vfs_io_handle_regular_write(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -625,7 +625,7 @@ enum vfs_core_error vfs_io_handle_regular_write(
 }
 
 static size_t backend_directory_record_size(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     bool is_tmpfs,
     bool posix_mode
 )
@@ -662,7 +662,7 @@ static uint32_t mfs_directory_mode(uint32_t type)
 }
 
 static bool parse_backend_directory_record(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     bool is_tmpfs,
     bool posix_mode,
     const uint8_t *source,
@@ -732,7 +732,7 @@ static bool parse_backend_directory_record(
 }
 
 static bool translate_directory_record(
-    const struct micros_vfs_state *state, bool is_tmpfs, const uint8_t *source, uint8_t *destination
+    const struct vfs_state *state, bool is_tmpfs, const uint8_t *source, uint8_t *destination
 )
 {
     uint64_t ino = 0;
@@ -752,7 +752,7 @@ static bool translate_directory_record(
 }
 
 static enum vfs_core_error translate_directory_records(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     bool is_tmpfs,
     size_t backend_count,
     size_t *application_count
@@ -789,7 +789,7 @@ static enum vfs_core_error translate_directory_records(
 }
 
 static enum vfs_core_error translate_posix_directory_records(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     bool is_tmpfs,
     size_t backend_count,
     size_t max_bytes,
@@ -849,9 +849,9 @@ static enum vfs_core_error translate_posix_directory_records(
 }
 
 static enum vfs_core_error prepare_getdents_transfer(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_request *ramfs_request,
     size_t *backend_count,
     grant_t *grant,
@@ -926,9 +926,9 @@ static enum vfs_core_error prepare_getdents_transfer(
 }
 
 static enum vfs_core_error call_getdents_backend(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_open_file *open_file,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     const struct vfs_ramfs_request *ramfs_request,
     size_t backend_count,
     grant_t grant,
@@ -970,10 +970,10 @@ static enum vfs_core_error call_getdents_backend(
 }
 
 static enum vfs_core_error copy_getdents_records(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     bool is_tmpfs,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     size_t backend_count,
     size_t *application_count,
     enum micros_vfs_result *result,
@@ -1038,10 +1038,10 @@ static enum vfs_core_error copy_getdents_records(
 }
 
 enum vfs_core_error vfs_io_handle_getdents(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1175,7 +1175,7 @@ static enum vfs_core_error validate_transfer_request(
 }
 
 static enum vfs_core_error resolve_transfer_target(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
     size_t *open_file_slot,
@@ -1258,11 +1258,11 @@ static enum vfs_core_error resolve_transfer_target(
 }
 
 static enum vfs_core_error route_console_transfer(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     size_t open_file_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *result,
     struct vfs_result_action *action
 )
@@ -1304,11 +1304,11 @@ static enum vfs_core_error route_console_transfer(
 }
 
 static enum vfs_core_error route_regular_transfer(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     struct vfs_open_file *open_file,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1349,10 +1349,10 @@ static enum vfs_core_error route_regular_transfer(
 }
 
 enum vfs_core_error vfs_io_handle_transfer(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1427,9 +1427,9 @@ enum vfs_core_error vfs_io_handle_transfer(
 }
 
 enum vfs_core_error vfs_release_process_map_pins(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
-    const struct micros_vfs_io *io
+    const struct vfs_io *io
 )
 {
     struct vfs_process_record *process = &state->processes[process_slot];
@@ -1451,10 +1451,10 @@ enum vfs_core_error vfs_release_process_map_pins(
 }
 
 static enum vfs_core_error map_io_pread(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_vnode *vnode,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {
@@ -1535,11 +1535,11 @@ static enum vfs_core_error map_io_pread(
 }
 
 static enum vfs_core_error map_io_pwrite(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     struct vfs_vnode *vnode,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     bool force_sync,
     struct vfs_result_action *action
 )
@@ -1664,10 +1664,10 @@ static enum vfs_core_error map_io_pwrite(
 }
 
 enum vfs_core_error vfs_io_handle_map_io(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {

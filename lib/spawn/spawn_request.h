@@ -29,7 +29,7 @@ struct spawn_string_reference {
     uint16_t size;
 };
 
-struct micros_spawn_request {
+struct spawn_request {
     uint32_t total_size;
     uint16_t argument_count;
     uint16_t environment_count;
@@ -44,7 +44,7 @@ struct micros_spawn_request {
         descriptor_actions[SPAWN_DESCRIPTOR_ACTION_CAPACITY];
 };
 
-struct micros_spawn_stack_layout {
+struct spawn_stack_layout {
     uint32_t frame_size;
     uint32_t occupied_size;
     uint32_t environment_offset;
@@ -68,13 +68,13 @@ enum spawn_request_build_error micros_spawn_request_build(
 enum spawn_request_error spawn_request_decode(
     const uint8_t *bytes,
     size_t byte_count,
-    struct micros_spawn_request *request
+    struct spawn_request *request
 );
 
 enum spawn_stack_layout_error
 spawn_stack_layout_plan(
-    const struct micros_spawn_request *request,
-    struct micros_spawn_stack_layout *layout
+    const struct spawn_request *request,
+    struct spawn_stack_layout *layout
 );
 
 #endif

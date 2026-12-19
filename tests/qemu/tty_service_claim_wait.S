@@ -1,7 +1,7 @@
     .section .text
-    .globl micros_tty_service_test_enable_and_wait
-    .type micros_tty_service_test_enable_and_wait, @function
-micros_tty_service_test_enable_and_wait:
+    .globl tty_service_test_enable_and_wait
+    .type tty_service_test_enable_and_wait, @function
+tty_service_test_enable_and_wait:
     addi sp, sp, -16
     sd s11, 8(sp)
     li s11, 0
@@ -13,4 +13,4 @@ micros_tty_service_test_enable_and_wait:
     ld s11, 8(sp)
     addi sp, sp, 16
     ret
-    .size micros_tty_service_test_enable_and_wait, . - micros_tty_service_test_enable_and_wait
+    .size tty_service_test_enable_and_wait, . - tty_service_test_enable_and_wait

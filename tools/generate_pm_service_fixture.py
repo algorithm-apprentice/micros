@@ -12,7 +12,7 @@ from tools import check_user_elf
 from tools import generate_bootstrap_fixture
 
 
-REPORT_SYMBOL = "micros_pm_service_report"
+REPORT_SYMBOL = "pm_service_report"
 
 
 def _validated_descriptors(launcher_image, vm_image, pm_image, probe_image):

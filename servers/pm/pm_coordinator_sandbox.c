@@ -55,7 +55,7 @@ bool pm_sandbox_blocks_setid(const struct pm_table *table, uint16_t slot)
 }
 
 enum pm_coordinator_error pm_sandbox_sync_peers(
-    const struct micros_pm_coordinator *coordinator,
+    const struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     endpoint_t target_endpoint,
@@ -109,7 +109,7 @@ enum pm_coordinator_error pm_sandbox_sync_peers(
 }
 
 enum pm_coordinator_error pm_sandbox_on_exec(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     uint16_t slot
@@ -129,7 +129,7 @@ enum pm_coordinator_error pm_sandbox_on_exec(
 }
 
 enum pm_coordinator_error pm_sandbox_drain_vfs_kills(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context
 )
@@ -270,7 +270,7 @@ static uint32_t pm_message_required_promise(
 }
 
 enum pm_coordinator_error pm_sandbox_enforce_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,
@@ -344,7 +344,7 @@ enum pm_coordinator_error pm_sandbox_enforce_request(
 }
 
 enum pm_coordinator_error pm_coordinator_sandbox_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,

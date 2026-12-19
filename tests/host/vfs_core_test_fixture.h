@@ -16,19 +16,19 @@ struct vfs_core_test_backend {
 };
 
 struct vfs_core_test_corrupting_ramfs {
-    const struct micros_vfs_io *delegate;
-    struct micros_vfs_state *state;
+    const struct vfs_io *delegate;
+    struct vfs_state *state;
     bool corrupted;
 };
 
 struct vfs_core_test_context {
-    struct micros_vfs_state state;
-    struct micros_vfs_state snapshot;
+    struct vfs_state state;
+    struct vfs_state snapshot;
     struct vfs_test_fixture fixture;
     struct vfs_core_test_backend backend;
-    struct micros_vfs_io backend_io;
+    struct vfs_io backend_io;
     struct vfs_core_test_corrupting_ramfs corrupting_ramfs;
-    struct micros_vfs_io corrupting_io;
+    struct vfs_io corrupting_io;
     endpoint_t application_endpoint;
     uint64_t note;
 };
@@ -66,7 +66,7 @@ bool vfs_core_test_control_action_is_exact(
 );
 
 bool vfs_core_test_state_names_endpoint(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     endpoint_t endpoint
 );
 

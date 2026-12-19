@@ -29,7 +29,7 @@ static bool route_mask_to_prefix(uint32_t mask_be, uint8_t *pfx_out)
     return true;
 }
 
-static void route_refresh_cfg_gateway(struct micros_net_state *state)
+static void route_refresh_cfg_gateway(struct net_state *state)
 {
     uint32_t best_gw = 0U;
     uint16_t best_metric = UINT16_MAX;
@@ -56,7 +56,7 @@ static void route_refresh_cfg_gateway(struct micros_net_state *state)
 }
 
 static bool route_insert_slot(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint8_t ns,
     bool is_system,
     uint8_t iface,
@@ -139,7 +139,7 @@ static bool route6_prefix_matches(
 }
 
 static bool route6_insert_slot(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint8_t ns,
     bool is_system,
     uint8_t iface,
@@ -175,7 +175,7 @@ static bool route6_insert_slot(
     return false;
 }
 
-static void net_route6_sync_system_ns(struct micros_net_state *state, uint8_t ns)
+static void net_route6_sync_system_ns(struct net_state *state, uint8_t ns)
 {
     if (state == NULL || ns >= NET_NS_MAX || !state->netns[ns].in_use) {
         return;
@@ -270,7 +270,7 @@ static void net_route6_sync_system_ns(struct micros_net_state *state, uint8_t ns
     }
 }
 
-void net_route_clear_ns(struct micros_net_state *state, uint8_t ns)
+void net_route_clear_ns(struct net_state *state, uint8_t ns)
 {
     if (state == NULL || ns >= NET_NS_MAX) {
         return;
@@ -279,7 +279,7 @@ void net_route_clear_ns(struct micros_net_state *state, uint8_t ns)
     net_zero(state->ns_routes_v6[ns], sizeof(state->ns_routes_v6[ns]));
 }
 
-void net_route_remove_iface(struct micros_net_state *state, uint8_t ns, uint8_t iface)
+void net_route_remove_iface(struct net_state *state, uint8_t ns, uint8_t iface)
 {
     if (state == NULL || ns >= NET_NS_MAX) {
         return;
@@ -296,7 +296,7 @@ void net_route_remove_iface(struct micros_net_state *state, uint8_t ns, uint8_t 
     }
 }
 
-void net_route_sync_system_ns(struct micros_net_state *state, uint8_t ns)
+void net_route_sync_system_ns(struct net_state *state, uint8_t ns)
 {
     if (state == NULL || ns >= NET_NS_MAX || !state->netns[ns].in_use) {
         return;
@@ -426,12 +426,12 @@ void net_route_sync_system_ns(struct micros_net_state *state, uint8_t ns)
     net_route6_sync_system_ns(state, ns);
 }
 
-void net_route_sync_system(struct micros_net_state *state)
+void net_route_sync_system(struct net_state *state)
 {
     net_route_sync_system_ns(state, 0U);
 }
 
-void net_route_init(struct micros_net_state *state)
+void net_route_init(struct net_state *state)
 {
     if (state == NULL) {
         return;
@@ -441,7 +441,7 @@ void net_route_init(struct micros_net_state *state)
     net_route_sync_system_ns(state, 0U);
 }
 
-static bool route_iface_is_up(const struct micros_net_state *state, uint8_t ns, uint8_t iface)
+static bool route_iface_is_up(const struct net_state *state, uint8_t ns, uint8_t iface)
 {
     if (iface == NET_IFACE_LO) {
         return true;
@@ -471,7 +471,7 @@ static bool route_iface_is_up(const struct micros_net_state *state, uint8_t ns, 
 }
 
 uint8_t net_route_peek_iface_v4(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t ns,
     uint32_t dst_be
 )
@@ -508,7 +508,7 @@ uint8_t net_route_peek_iface_v4(
 }
 
 bool net_route_lookup_v4(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint8_t ns,
     uint32_t dst_be,
     uint32_t *next_hop_out,
@@ -559,7 +559,7 @@ bool net_route_lookup_v4(
 }
 
 static uint8_t route6_find_linklocal_iface(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t ns,
     const uint8_t dst[16]
 )
@@ -616,7 +616,7 @@ static uint8_t route6_find_linklocal_iface(
 }
 
 uint32_t net_iface_mtu(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t ns,
     uint8_t iface
 )
@@ -647,7 +647,7 @@ uint32_t net_iface_mtu(
 }
 
 uint8_t net_route6_peek_iface(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t ns,
     const uint8_t dst[16]
 )
@@ -703,7 +703,7 @@ uint8_t net_route6_peek_iface(
 }
 
 bool net_route6_lookup(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint8_t ns,
     const uint8_t dst[16],
     uint8_t next_hop_out[16],
@@ -787,7 +787,7 @@ bool net_route6_lookup(
 }
 
 enum micros_vfs_result net_cfg_iface_set(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_config_req *req
 )
 {
@@ -1029,7 +1029,7 @@ enum micros_vfs_result net_cfg_iface_set(
     }
     if (ip_changed) {
         /* Static admin configuration supersedes in-flight DHCP negotiation. */
-        state->dhcp.phase = MICROS_DHCP_IDLE;
+        state->dhcp.phase = DHCP_IDLE;
         state->dhcp.next_retry_ms = 0U;
         net_route_sync_system(state);
     }
@@ -1037,7 +1037,7 @@ enum micros_vfs_result net_cfg_iface_set(
 }
 
 enum micros_vfs_result net_cfg_route_add(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_config_req *req
 )
 {
@@ -1137,7 +1137,7 @@ enum micros_vfs_result net_cfg_route_add(
 }
 
 enum micros_vfs_result net_cfg_route_del(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_config_req *req
 )
 {
@@ -1180,7 +1180,7 @@ enum micros_vfs_result net_cfg_route_del(
 }
 
 enum micros_vfs_result net_cfg_route6_add(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_config_req *req
 )
 {
@@ -1245,7 +1245,7 @@ enum micros_vfs_result net_cfg_route6_add(
 }
 
 enum micros_vfs_result net_cfg_route6_del(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_config_req *req
 )
 {
@@ -1286,7 +1286,7 @@ enum micros_vfs_result net_cfg_route6_del(
 }
 
 enum micros_vfs_result net_cfg_arp_set(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     const struct net_config_req *req
 )
@@ -1357,7 +1357,7 @@ enum micros_vfs_result net_cfg_arp_set(
 }
 
 enum micros_vfs_result net_cfg_arp_del(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_config_req *req
 )
 {
@@ -1377,7 +1377,7 @@ enum micros_vfs_result net_cfg_arp_del(
 }
 
 enum micros_vfs_result net_cfg_arp_flush(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_config_req *req
 )
 {
@@ -1396,7 +1396,7 @@ enum micros_vfs_result net_cfg_arp_flush(
 }
 
 void net_fill_route_snapshot_ns(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     struct net_route_snapshot *out
 )
@@ -1454,7 +1454,7 @@ void net_fill_route_snapshot_ns(
 }
 
 void net_fill_route_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     struct net_route_snapshot *out
 )
 {
@@ -1462,7 +1462,7 @@ void net_fill_route_snapshot(
 }
 
 void net_fill_route6_snapshot_ns(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     struct net_route6_snapshot *out
 )

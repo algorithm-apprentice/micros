@@ -114,7 +114,7 @@ static bool m_hw_flush(void *ctx)
 }
 
 static bool check_invariants(
-    const struct micros_blk_state *sut,
+    const struct blk_state *sut,
     const struct model_env *env,
     const uint8_t oracle[MODEL_SECTORS * BLK_SECTOR_SIZE],
     uint64_t seed,
@@ -214,7 +214,7 @@ static bool check_invariants(
 
 int main(void)
 {
-    static struct micros_blk_state sut;
+    static struct blk_state sut;
     static struct model_env env;
     static uint8_t oracle[MODEL_SECTORS * BLK_SECTOR_SIZE];
     const uint64_t seed = UINT64_C(0x424c4b4d4f44454c);

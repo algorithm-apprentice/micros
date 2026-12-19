@@ -2146,9 +2146,9 @@ static enum vfs_service_error publish_control_result(
 }
 
 static enum vfs_service_error dispatch_pm_control_message(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct ipc_message *message,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_control_result_action *result
 )
 {
@@ -2194,9 +2194,9 @@ static enum vfs_service_error dispatch_pm_control_message(
 }
 
 static enum vfs_service_error dispatch_tty_notification(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct ipc_message *message,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *result
 )
 {
@@ -2252,9 +2252,9 @@ static enum vfs_service_error dispatch_tty_notification(
 
 static enum vfs_service_error
 dispatch_application_message(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct ipc_message *message,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *result
 )
 {
@@ -2309,9 +2309,9 @@ dispatch_application_message(
 }
 
 enum vfs_service_error vfs_service_handle_message(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct ipc_message *message,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_service_reply_action *action
 )
 {

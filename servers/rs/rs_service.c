@@ -34,7 +34,7 @@
 volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
-static struct micros_rs_state rs_state;
+static struct rs_state rs_state;
 static volatile uint64_t rs_service_data = RS_SERVICE_DATA_MAGIC;
 static uint8_t rs_ds_key_buffer[DS_KEY_BUFFER_SIZE];
 
@@ -731,7 +731,7 @@ void micros_service_main(void)
         .ds_endpoint = ENDPOINT_NONE,
         .sched_endpoint = ENDPOINT_NONE,
     };
-    const struct micros_rs_backend backend = {
+    const struct rs_backend backend = {
         .context = &env,
         .copy_label_from_caller = rs_backend_copy_label,
         .copy_to_caller = rs_backend_copy_to_caller,

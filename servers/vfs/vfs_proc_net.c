@@ -177,7 +177,7 @@ static const char *fw_proto_str(uint8_t p)
 static char vfs_veth_route_names[NET_VETH_EP_CAPACITY][16];
 static char vfs_bridge_route_names[NET_BRIDGE_CAPACITY][16];
 
-static void vfs_load_ns_iface_names(uint8_t caller_ns, const struct micros_vfs_io *io)
+static void vfs_load_ns_iface_names(uint8_t caller_ns, const struct vfs_io *io)
 {
     vfs_zero_bytes(vfs_veth_route_names, sizeof(vfs_veth_route_names));
     vfs_zero_bytes(vfs_bridge_route_names, sizeof(vfs_bridge_route_names));
@@ -263,7 +263,7 @@ static size_t append_b64_32(char *dst, size_t cap, size_t pos, const uint8_t in[
 }
 
 static size_t format_proc_net_wg(
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     char *buf,
     size_t cap
 )
@@ -419,7 +419,7 @@ static size_t append_hex_u16_fixed4(char *dst, size_t cap, size_t pos, uint16_t 
 static size_t format_proc_net_fw_and_ct(
     uint16_t special,
     uint8_t caller_ns,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     char *buf,
     size_t cap
 )
@@ -563,7 +563,7 @@ static size_t format_proc_net_fw_and_ct(
         return pos;
     }
 
-    /* MICROS_VFS_VIRT_PROC_NET_CONNTRACK */
+    /* VFS_VIRT_PROC_NET_CONNTRACK */
     bool ok = false;
 
     vfs_zero_bytes(&vfs_net_snap_scratch.ct, sizeof(vfs_net_snap_scratch.ct));
@@ -636,7 +636,7 @@ static size_t format_proc_net_fw_and_ct(
 
 static size_t format_proc_net_netns(
     uint8_t caller_ns,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     char *buf,
     size_t cap
 )
@@ -752,7 +752,7 @@ static const char *nat_proto_str(uint8_t proto)
 
 static size_t format_proc_net_nat(
     uint8_t caller_ns,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     char *buf,
     size_t cap
 )
@@ -874,7 +874,7 @@ static size_t format_proc_net_nat(
 
 static size_t format_proc_net_bridge(
     uint8_t caller_ns,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     char *buf,
     size_t cap
 )
@@ -981,7 +981,7 @@ static size_t format_proc_net_bridge(
 
 static size_t format_proc_net_route6(
     uint8_t caller_ns,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     char *buf,
     size_t cap
 )
@@ -1033,7 +1033,7 @@ static size_t format_proc_net_route6(
 size_t vfs_proc_net_format(
     uint16_t special,
     uint8_t caller_ns,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     char *buf,
     size_t cap
 )
@@ -1490,10 +1490,10 @@ size_t vfs_proc_net_format(
 
 
 enum vfs_core_error vfs_proc_net_handle_ctl_write(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     const struct vfs_request *request,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_result_action *action
 )
 {

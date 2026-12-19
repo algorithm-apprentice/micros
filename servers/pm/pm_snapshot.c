@@ -50,7 +50,7 @@ enum pm_model_error pm_command_name_build(
     struct pm_command_name *command
 )
 {
-    struct micros_spawn_request request;
+    struct spawn_request request;
     struct pm_command_name candidate;
     const uint8_t *path;
     size_t end;

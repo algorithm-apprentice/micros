@@ -17,7 +17,7 @@ static micros_runtime_result_t file_page_syscall(enum vm_file_operation operatio
         SYSCALL_ABI_VM_FILE);
 }
 
-static bool file_record_matches_application(const struct micros_vm_state *state, endpoint_t application)
+static bool file_record_matches_application(const struct vm_state *state, endpoint_t application)
 {
     const struct vm_mapping_record *mapping = &state->mapping_records[file_application_slot(application)];
 
@@ -27,8 +27,8 @@ static bool file_record_matches_application(const struct micros_vm_state *state,
 
 static enum vm_file_result prepare_file(void *opaque, endpoint_t application)
 {
-    const struct micros_vm_service *service = opaque;
-    const struct micros_vm_state *state = service->state;
+    const struct vm_service *service = opaque;
+    const struct vm_state *state = service->state;
     size_t slot = file_application_slot(application);
 
     if (!file_record_matches_application(state, application) || state->file_pages[slot] != 0) {
@@ -40,8 +40,8 @@ static enum vm_file_result prepare_file(void *opaque, endpoint_t application)
 
 static enum vm_file_result install_file(void *opaque, endpoint_t application, grant_t grant)
 {
-    struct micros_vm_service *service = opaque;
-    struct micros_vm_state *state = service->state;
+    struct vm_service *service = opaque;
+    struct vm_state *state = service->state;
     size_t slot = file_application_slot(application);
     enum vm_core_error allocated;
     enum vm_file_result admission;
@@ -84,8 +84,8 @@ static enum vm_file_result install_file(void *opaque, endpoint_t application, gr
 
 static enum vm_file_result unmap_file(void *opaque, endpoint_t application, bool exiting)
 {
-    struct micros_vm_service *service = opaque;
-    struct micros_vm_state *state = service->state;
+    struct vm_service *service = opaque;
+    struct vm_state *state = service->state;
     size_t slot = file_application_slot(application);
     uint64_t physical = state->file_pages[slot];
     micros_runtime_result_t status;
@@ -120,7 +120,7 @@ static enum vm_file_result unmap_file(void *opaque, endpoint_t application, bool
 }
 
 bool vm_file_serve(
-    struct micros_vm_service *service, struct vm_file_pending *pending,
+    struct vm_service *service, struct vm_file_pending *pending,
     const struct ipc_message *message
 )
 {

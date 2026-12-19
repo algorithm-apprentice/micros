@@ -396,7 +396,7 @@ static bool notify_sets_equal(
     return true;
 }
 
-static struct micros_ds_state sut;
+static struct ds_state sut;
 static struct ref_model ref;
 
 static const char *const KEY_POOL[MODEL_KEY_POOL] = {
@@ -493,7 +493,7 @@ int main(void)
         endpoint_t caller = peers[(r >> 8) % MODEL_PEER_POOL];
         struct io_harness sut_io;
         struct io_harness ref_io;
-        struct micros_ds_io ds_io = {&sut_io, harness_copy, harness_notify};
+        struct ds_io ds_io = {&sut_io, harness_copy, harness_notify};
         struct ipc_message req;
         struct ipc_message reply;
 
@@ -1171,7 +1171,7 @@ int main(void)
             );
             return 1;
         }
-        if (micros_ds_validate(&sut) != DS_MODEL_OK) {
+        if (ds_validate(&sut) != DS_MODEL_OK) {
             fprintf(
                 stderr,
                 "seed=0x%llx step=%u: DS structural invariant violated\n",

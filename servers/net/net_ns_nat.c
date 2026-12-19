@@ -72,7 +72,7 @@ static bool ns_ifname_valid(const char *name)
 }
 
 static bool ns_ifname_conflicts(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t ns,
     const char *name,
     int ignore_veth_slot,
@@ -153,7 +153,7 @@ static bool ipv6_prefix_match(
     return true;
 }
 
-void net_ns_nat_init(struct micros_net_state *state)
+void net_ns_nat_init(struct net_state *state)
 {
     if (state == NULL) {
         return;
@@ -171,7 +171,7 @@ void net_ns_nat_init(struct micros_net_state *state)
     state->nat.next_nat_id = 1U;
 }
 
-void net_ns_nat_tick(struct micros_net_state *state, uint64_t now_ms)
+void net_ns_nat_tick(struct net_state *state, uint64_t now_ms)
 {
     if (state == NULL) {
         return;
@@ -198,7 +198,7 @@ void net_ns_nat_tick(struct micros_net_state *state, uint64_t now_ms)
 }
 
 bool net_veth_find_by_name(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t ns,
     const char *name,
     uint8_t *slot_out
@@ -220,7 +220,7 @@ bool net_veth_find_by_name(
 }
 
 bool net_bridge_find_by_name(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t ns,
     const char *name,
     uint8_t *slot_out
@@ -242,7 +242,7 @@ bool net_bridge_find_by_name(
 }
 
 uint8_t net_resolve_iface_name(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t ns,
     const char *name,
     uint8_t fallback_iface
@@ -358,7 +358,7 @@ static bool bridge_fdb_lookup(
 }
 
 static bool bridge_find_dst_member_mac(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t br_slot,
     int ignore_port_slot,
     const uint8_t *ip_pkt,
@@ -409,7 +409,7 @@ static bool bridge_find_dst_member_mac(
 }
 
 static void bridge_rx_from_port(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t br_slot,
     uint8_t in_port_slot,
@@ -504,7 +504,7 @@ static void bridge_rx_from_port(
 }
 
 bool net_bridge_tx_packet(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t br_slot,
     const uint8_t *ip_pkt,
@@ -577,7 +577,7 @@ bool net_bridge_tx_packet(
 }
 
 bool net_veth_tx_packet(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ep_slot,
     const uint8_t *ip_pkt,
@@ -626,7 +626,7 @@ bool net_veth_tx_packet(
 }
 
 bool net_veth_find_v6_egress(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t ns,
     const uint8_t dst[16],
     uint8_t *ep_slot_out
@@ -677,7 +677,7 @@ bool net_veth_find_v6_egress(
     return false;
 }
 
-static void bridge_delete_internal(struct micros_net_state *state, uint8_t br_slot)
+static void bridge_delete_internal(struct net_state *state, uint8_t br_slot)
 {
     if (br_slot >= NET_BRIDGE_CAPACITY || !state->bridges[br_slot].in_use) {
         return;
@@ -695,7 +695,7 @@ static void bridge_delete_internal(struct micros_net_state *state, uint8_t br_sl
     net_route_sync_system_ns(state, ns);
 }
 
-static void veth_delete_pair(struct micros_net_state *state, uint8_t any_slot)
+static void veth_delete_pair(struct net_state *state, uint8_t any_slot)
 {
     if (any_slot >= NET_VETH_EP_CAPACITY || !state->veth[any_slot].in_use) {
         return;
@@ -728,7 +728,7 @@ static void veth_delete_pair(struct micros_net_state *state, uint8_t any_slot)
     }
 }
 
-static void netns_destroy_internal(struct micros_net_state *state, uint8_t ns)
+static void netns_destroy_internal(struct net_state *state, uint8_t ns)
 {
     if (ns == 0U || ns >= NET_NS_MAX) {
         return;
@@ -766,7 +766,7 @@ static void netns_destroy_internal(struct micros_net_state *state, uint8_t ns)
 /* ---------- Stateful NAT & L3 IPv4 Forwarding ---------- */
 
 static uint8_t nat_veth_peer_ns(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t iface,
     uint32_t match_ip_be
 )
@@ -803,7 +803,7 @@ static uint8_t nat_veth_peer_ns(
 }
 
 bool net_nat_port_in_use(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t proto,
     uint16_t port
 )
@@ -822,7 +822,7 @@ bool net_nat_port_in_use(
 }
 
 static bool host_socket_uses_port(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t proto,
     uint16_t port
 )
@@ -852,7 +852,7 @@ static bool nat_ipv4_is_valid_unicast(uint32_t ip_be)
 }
 
 static bool dnat_rule_uses_port(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t proto,
     uint16_t port
 )
@@ -870,7 +870,7 @@ static bool dnat_rule_uses_port(
     return false;
 }
 
-static uint16_t nat_alloc_port(struct micros_net_state *state, uint8_t proto)
+static uint16_t nat_alloc_port(struct net_state *state, uint8_t proto)
 {
     uint32_t span = (uint32_t)(NET_NAT_PORT_MAX - NET_NAT_PORT_MIN + 1U);
 
@@ -892,7 +892,7 @@ static uint16_t nat_alloc_port(struct micros_net_state *state, uint8_t proto)
 }
 
 static struct net_nat_entry *nat_alloc_entry(
-    struct micros_net_state *state,
+    struct net_state *state,
     uint64_t now_ms
 )
 {
@@ -1026,7 +1026,7 @@ static void nat_recompute_checksums(
 }
 
 static void nat_send_ttl_exceeded(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     const uint8_t *orig_pkt,
@@ -1071,7 +1071,7 @@ static void nat_send_ttl_exceeded(
 }
 
 static bool nat_egress_send(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint8_t out_iface,
@@ -1128,7 +1128,7 @@ static bool nat_egress_send(
 }
 
 bool net_nat_prerouting_v4(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t rx_iface,
     const uint8_t *pkt,
@@ -1328,7 +1328,7 @@ bool net_nat_prerouting_v4(
 }
 
 bool net_nat_forward_v4(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint8_t rx_iface,
@@ -1498,7 +1498,7 @@ static bool ipv6_is_routable_unicast(const uint8_t ip[16])
 }
 
 static void ipv6_send_icmpv6_error(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint8_t type,
@@ -1547,7 +1547,7 @@ static void ipv6_send_icmpv6_error(
 }
 
 bool net_ipv6_forward(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     uint8_t ns,
     uint8_t rx_iface,
@@ -1660,7 +1660,7 @@ bool net_ipv6_forward(
 /* ---------- Config Control Plane Dispatch ---------- */
 
 enum micros_vfs_result net_cfg_ns_nat_dispatch(
-    struct micros_net_state *state,
+    struct net_state *state,
     const struct net_io *io,
     const struct net_config_req *req,
     uint32_t *val_out
@@ -2142,7 +2142,7 @@ enum micros_vfs_result net_cfg_ns_nat_dispatch(
 /* ---------- Public Snapshots ---------- */
 
 void net_fill_netns_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     struct net_netns_snapshot *out
 )
@@ -2239,7 +2239,7 @@ void net_fill_netns_snapshot(
 }
 
 void net_fill_nat_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     uint64_t now_ms,
     struct net_nat_snapshot *out
@@ -2318,7 +2318,7 @@ void net_fill_nat_snapshot(
 }
 
 void net_fill_bridge_snapshot(
-    const struct micros_net_state *state,
+    const struct net_state *state,
     uint8_t caller_ns,
     uint64_t now_ms,
     struct net_bridge_snapshot *out

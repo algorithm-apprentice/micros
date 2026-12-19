@@ -270,7 +270,7 @@ bool test_coordinator_public_capacity_and_unknown_grant(void)
 
 struct exec_mock_env {
     struct pm_table table;
-    struct micros_pm_coordinator coordinator;
+    struct pm_coordinator coordinator;
     uint8_t request_bytes[SPAWN_REQUEST_SIZE_MAX];
     size_t request_size;
     uint64_t expected_stack;
@@ -476,8 +476,8 @@ static bool init_exec_mock_env(struct exec_mock_env *env, const char *path)
         .vfs = UINT32_C(0x00001005),
     };
     const char *args[1] = {path};
-    struct micros_spawn_request decoded;
-    struct micros_spawn_stack_layout layout;
+    struct spawn_request decoded;
+    struct spawn_stack_layout layout;
     struct pm_process_handle init_handle;
     struct pm_command_name init_cmd = {.length = 4, .bytes = "init"};
     struct ipc_message sealed_event;
@@ -622,7 +622,7 @@ bool test_coordinator_exec_rollback_and_commit(void)
 
 struct fork_mock_env {
     struct pm_table table;
-    struct micros_pm_coordinator coordinator;
+    struct pm_coordinator coordinator;
     enum vm_control_result vm_fork_static_result;
     enum vm_control_result vm_fork_dynamic_result;
     enum vfs_control_result vfs_fork_result;

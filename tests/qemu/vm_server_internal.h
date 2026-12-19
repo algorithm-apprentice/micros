@@ -147,8 +147,8 @@ enum vm_server_control_mode {
 
 struct vm_server_context {
     volatile uint64_t vm_data;
-    struct micros_vm_state vm_state;
-    struct micros_vm_service control;
+    struct vm_state vm_state;
+    struct vm_service control;
     enum vm_server_control_mode control_mode;
 #if defined(MICROS_TEST_VM_COMMAND_COUNTS)
     struct micros_vm01_work_capture work;

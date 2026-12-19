@@ -10,7 +10,7 @@ bool tty_output_drain_test_run(void);
 
 static struct tty_service_state service;
 static struct tty_uart_state uart;
-static struct micros_tty_diagnostic diagnostic;
+static struct tty_diagnostic diagnostic;
 static struct ipc_message last_reply;
 static size_t replies;
 static size_t notices;
@@ -43,7 +43,7 @@ static void write_register(void *context, uint8_t offset, uint8_t value)
     (void)value;
 }
 
-static const struct micros_tty_uart_bus bus = {
+static const struct tty_uart_bus bus = {
     .read = read_register, .write = write_register,
 };
 
@@ -171,7 +171,7 @@ static bool unresolved_request_cannot_report_empty(void)
     for (unsigned slot = 0; slot < 5; ++slot) {
         EXPECT(initialize());
         if (slot == 0) service.owned = false;
-        if (slot == 1) service.pending_read = (struct micros_tty_service_request){
+        if (slot == 1) service.pending_read = (struct tty_service_request){
             .active = true, .request_id = 21, .grant = 7, .count = 1,
         };
         if (slot == 2) service.pending_write = (struct tty_service_write_request){true, 21, 7, 0, 1, 0};

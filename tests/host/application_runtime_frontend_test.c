@@ -16,7 +16,7 @@ enum frontend_stop {
 struct frontend_test_state {
     jmp_buf escape;
     struct ipc_message message;
-    struct micros_application_stack_values values;
+    struct application_stack_values values;
     uint64_t arguments_address;
     uint64_t environment_address;
     uint32_t main_calls;

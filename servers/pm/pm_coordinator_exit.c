@@ -2,7 +2,7 @@
 #include "servers/pm/pm_internal.h"
 
 struct coordinator_exit_transaction {
-    struct micros_pm_coordinator *coordinator;
+    struct pm_coordinator *coordinator;
     const struct pm_coordinator_backend *backend;
     void *context;
     struct pm_process_handle process;
@@ -255,7 +255,7 @@ static enum pm_coordinator_error stop_and_commit_exit(
 }
 
 enum pm_coordinator_error pm_coordinator_exit_request(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     const struct ipc_message *message,
@@ -329,7 +329,7 @@ enum pm_coordinator_error pm_coordinator_exit_request(
 }
 
 enum pm_coordinator_error pm_coordinator_fault_exit(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     endpoint_t endpoint,
@@ -450,7 +450,7 @@ enum pm_coordinator_error pm_coordinator_fault_exit(
 }
 
 enum pm_coordinator_error pm_coordinator_kill_process(
-    struct micros_pm_coordinator *coordinator,
+    struct pm_coordinator *coordinator,
     const struct pm_coordinator_backend *backend,
     void *backend_context,
     struct pm_process_handle target,

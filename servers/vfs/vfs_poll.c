@@ -9,7 +9,7 @@ struct poll_masks {
     bool watches_console_in;
 };
 
-static bool poll_query_console_in(const struct micros_vfs_io *io, bool *ready_out)
+static bool poll_query_console_in(const struct vfs_io *io, bool *ready_out)
 {
     struct vfs_tty_request req;
     struct vfs_tty_response resp;
@@ -34,9 +34,9 @@ static bool poll_query_console_in(const struct micros_vfs_io *io, bool *ready_ou
 }
 
 static bool poll_evaluate_process(
-    struct micros_vfs_state *state, size_t process_slot,
+    struct vfs_state *state, size_t process_slot,
     uint32_t want_in, uint32_t want_out, uint32_t check_valid,
-    const struct micros_vfs_io *io, struct poll_masks *out
+    const struct vfs_io *io, struct poll_masks *out
 )
 {
     const struct vfs_process_record *proc = &state->processes[process_slot];
@@ -71,7 +71,7 @@ static bool poll_evaluate_process(
             }
             break;
         case VFS_OBJECT_PIPE: {
-            const struct micros_vfs_pipe *pipe = &state->pipes[file->pipe - 1];
+            const struct vfs_pipe *pipe = &state->pipes[file->pipe - 1];
 
             if ((file->access & VFS_ACCESS_READ) != 0) {
                 if (pipe->count != 0 && (want_in & bit) != 0) {
@@ -91,7 +91,7 @@ static bool poll_evaluate_process(
             break;
         }
         case VFS_OBJECT_PTY_MASTER: {
-            const struct micros_vfs_pty *pty = &state->ptys[file->pty - 1];
+            const struct vfs_pty *pty = &state->ptys[file->pty - 1];
             bool hung_up = pty->slave_closed && pty->slave_refs == 0;
 
             if (!pty->line.output_stopped && pty->output_count != 0 && (want_in & bit) != 0) {
@@ -106,7 +106,7 @@ static bool poll_evaluate_process(
             break;
         }
         case VFS_OBJECT_PTY_SLAVE: {
-            const struct micros_vfs_pty *pty = &state->ptys[file->pty - 1];
+            const struct vfs_pty *pty = &state->ptys[file->pty - 1];
 
             if (!pty->master_open) {
                 out->got_hup |= bit;
@@ -195,8 +195,8 @@ static uint64_t poll_pack_count(const struct poll_masks *m)
 }
 
 enum vfs_core_error vfs_poll_handle(
-    struct micros_vfs_state *state, size_t process_slot, const struct vfs_request *request,
-    const struct micros_vfs_io *io, struct vfs_result_action *action
+    struct vfs_state *state, size_t process_slot, const struct vfs_request *request,
+    const struct vfs_io *io, struct vfs_result_action *action
 )
 {
     struct vfs_process_record *proc = &state->processes[process_slot];
@@ -258,7 +258,7 @@ enum vfs_core_error vfs_poll_handle(
 }
 
 enum vfs_core_error vfs_poll_wake(
-    struct micros_vfs_state *state, const struct micros_vfs_io *io
+    struct vfs_state *state, const struct vfs_io *io
 )
 {
     if (state->poll_waiter_count == 0) {
@@ -302,7 +302,7 @@ enum vfs_core_error vfs_poll_wake(
 }
 
 enum vfs_core_error vfs_poll_cancel_waiter(
-    struct micros_vfs_state *state, size_t process_slot, const struct micros_vfs_io *io,
+    struct vfs_state *state, size_t process_slot, const struct vfs_io *io,
     bool notify_interrupted
 )
 {
@@ -333,7 +333,7 @@ enum vfs_core_error vfs_poll_cancel_waiter(
     return VFS_CORE_OK;
 }
 
-bool vfs_poll_state_is_valid(const struct micros_vfs_state *state)
+bool vfs_poll_state_is_valid(const struct vfs_state *state)
 {
     size_t count = 0;
 

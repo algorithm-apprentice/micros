@@ -22,7 +22,7 @@
 volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
-static struct micros_ds_state ds_state;
+static struct ds_state ds_state;
 static volatile uint64_t ds_service_data = DS_SERVICE_DATA_MAGIC;
 
 static void clear_bytes(void *storage, size_t size)
@@ -285,7 +285,7 @@ static enum ds_io_result service_notify(
 void micros_service_main(void)
 {
     endpoint_t controller_endpoint;
-    const struct micros_ds_io io = {
+    const struct ds_io io = {
         .context = NULL,
         .copy = service_copy,
         .notify = service_notify,

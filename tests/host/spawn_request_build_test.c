@@ -27,7 +27,7 @@ static bool test_exact_requests(struct spawn_abi_test_context *context)
         {1, 1, SPAWN_DESCRIPTOR_DUPLICATE},
         {2, 2, SPAWN_DESCRIPTOR_DUPLICATE},
     };
-    struct micros_spawn_request decoded;
+    struct spawn_request decoded;
     size_t size = 0;
 
     memset(context->request_bytes, 0xa5, sizeof(context->request_bytes));

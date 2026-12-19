@@ -10,7 +10,7 @@
 
 struct tty_service_state;
 struct tty_uart_state;
-struct micros_tty_diagnostic;
+struct tty_diagnostic;
 
 struct tty_test_drain_state {
     bool armed;
@@ -27,14 +27,14 @@ enum tty_test_drain_result tty_test_drain_handle(
     const struct ipc_message *message,
     const struct tty_service_state *service,
     const struct tty_uart_state *uart,
-    const struct micros_tty_diagnostic *diagnostic
+    const struct tty_diagnostic *diagnostic
 );
 
 bool tty_test_drain_progress(
     struct tty_test_drain_state *drain,
     const struct tty_service_state *service,
     const struct tty_uart_state *uart,
-    const struct micros_tty_diagnostic *diagnostic
+    const struct tty_diagnostic *diagnostic
 );
 
 #endif

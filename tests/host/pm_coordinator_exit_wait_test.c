@@ -292,7 +292,7 @@ static bool coordinator_fault_exit_wakes_waiter(void)
 }
 
 struct signal_mock_ctx {
-    struct micros_pm_coordinator *coordinator;
+    struct pm_coordinator *coordinator;
     uint32_t stage_count;
     uint32_t replies_at_last_stage;
     endpoint_t last_stage_ep;
@@ -802,7 +802,7 @@ static bool coordinator_signal_full_lifecycle(void)
     );
     fixture.table.records[1].signals.pending = 0;
 
-    /* 7. Async SIGKILL terminates child3 with MICROS_PM_EXIT_SIGNALED + SIGKILL,
+    /* 7. Async SIGKILL terminates child3 with PM_EXIT_SIGNALED + SIGKILL,
      * and kill(zombie_pid, 0) / kill(zombie_pid, SIGTERM) succeed as no-ops (Finding 9). */
     ctx.vfs_interrupt_count = 0;
     memset(&msg, 0, sizeof(msg));

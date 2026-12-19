@@ -47,12 +47,12 @@ static bool map_lookup_result(
 
 
 enum vfs_core_error vfs_ns_readlink_backend(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t node,
     uint8_t *buffer,
     uint32_t capacity,
     bool use_backend_page,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     uint32_t *copied_out,
     enum micros_vfs_result *result
 )
@@ -158,14 +158,14 @@ static void splice_path_bytes(
 }
 
 enum vfs_core_error vfs_ns_ramfs_lookup_raw(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t start_node,
     uint64_t root_node,
     uint8_t *path,
     uint32_t path_length,
     bool lookup_final_symlink,
     bool use_backend_page,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result,
     bool *hit_symlink
@@ -273,12 +273,12 @@ enum vfs_core_error vfs_ns_ramfs_lookup_raw(
 }
 
 enum vfs_core_error vfs_namespace_lookup_child(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     uint64_t parent_node,
     uint64_t root_node,
     const uint8_t *name,
     size_t name_length,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result
 )
@@ -308,7 +308,7 @@ bool vfs_ns_dir_is_sticky_world_writable(uint32_t mode)
 }
 
 enum vfs_core_error vfs_namespace_check_unveil_node(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     size_t process_slot,
     uint8_t mount_id,
     uint64_t node,
@@ -320,7 +320,7 @@ enum vfs_core_error vfs_namespace_check_unveil_node(
     size_t final_len,
     uint8_t required_perms,
     bool use_backend_page,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     enum micros_vfs_result *result_out
 )
 {
@@ -399,7 +399,7 @@ enum vfs_core_error vfs_namespace_check_unveil_node(
                 break;
             }
             while (cur_m != 0U && cur_n == state->mounts[cur_m].root_node) {
-                const struct micros_vfs_mount *m = &state->mounts[cur_m];
+                const struct vfs_mount *m = &state->mounts[cur_m];
                 const struct vfs_vnode *mp_vn = &state->vnodes[m->mountpoint_vnode - 1U];
 
                 if (walk_held) {
@@ -483,7 +483,7 @@ enum vfs_core_error vfs_namespace_check_unveil_node(
 }
 
 static bool path_is_virtual_selected(
-    const struct micros_vfs_state *state,
+    const struct vfs_state *state,
     size_t pslot,
     bool has_dirfd,
     uint32_t dirfd,
@@ -500,7 +500,7 @@ static bool path_is_virtual_selected(
 }
 
 static enum vfs_core_error lookup_path_walk(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_process_record *process,
     const uint8_t *path,
     uint32_t path_length,
@@ -509,7 +509,7 @@ static enum vfs_core_error lookup_path_walk(
     bool use_real_ids,
     bool lookup_final_symlink,
     uint8_t *scratch,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result,
     uint32_t *resolved_path_length,
@@ -763,7 +763,7 @@ static enum vfs_core_error lookup_path_walk(
                 continue;
             }
             while (cur_mount_id != 0U && cur_node == state->mounts[cur_mount_id].root_node) {
-                const struct micros_vfs_mount *m = &state->mounts[cur_mount_id];
+                const struct vfs_mount *m = &state->mounts[cur_mount_id];
                 const struct vfs_vnode *mp_vn = &state->vnodes[m->mountpoint_vnode - 1U];
 
                 if (held && vfs_putnode(state, io, cur_node, 1) != VFS_CORE_OK) {
@@ -1123,7 +1123,7 @@ walk_cleanup_scratch:
 }
 
 enum vfs_core_error vfs_namespace_lookup_path_ex(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_process_record *process,
     const uint8_t *path,
     uint32_t path_length,
@@ -1132,7 +1132,7 @@ enum vfs_core_error vfs_namespace_lookup_path_ex(
     bool use_real_ids,
     bool lookup_final_symlink,
     uint8_t *scratch,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result,
     uint8_t *mount_id_out
@@ -1145,11 +1145,11 @@ enum vfs_core_error vfs_namespace_lookup_path_ex(
 }
 
 enum vfs_core_error vfs_namespace_lookup_for_unveil(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_process_record *process,
     const uint8_t *path,
     uint32_t path_length,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result,
     uint8_t *mount_id_out,
@@ -1163,11 +1163,11 @@ enum vfs_core_error vfs_namespace_lookup_for_unveil(
 }
 
 enum vfs_core_error vfs_namespace_lookup_mount_target(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_process_record *process,
     const uint8_t *path,
     uint32_t path_length,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result,
     uint8_t *mount_id_out,
@@ -1181,7 +1181,7 @@ enum vfs_core_error vfs_namespace_lookup_mount_target(
 }
 
 enum vfs_core_error vfs_namespace_lookup_path_at(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_process_record *process,
     const uint8_t *path,
     uint32_t path_length,
@@ -1190,7 +1190,7 @@ enum vfs_core_error vfs_namespace_lookup_path_at(
     bool use_real_ids,
     bool lookup_final_symlink,
     uint8_t *scratch,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result
 )
@@ -1202,14 +1202,14 @@ enum vfs_core_error vfs_namespace_lookup_path_at(
 }
 
 enum vfs_core_error vfs_namespace_lookup_path_checked(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_process_record *process,
     const uint8_t *path,
     uint32_t path_length,
     bool use_real_ids,
     bool lookup_final_symlink,
     uint8_t *scratch,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result
 )
@@ -1221,11 +1221,11 @@ enum vfs_core_error vfs_namespace_lookup_path_checked(
 }
 
 enum vfs_core_error vfs_ns_lookup_path_resolved(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_request *request,
     const struct vfs_process_record *process,
     bool lookup_final_symlink,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result,
     uint32_t *resolved_path_length,
@@ -1248,10 +1248,10 @@ enum vfs_core_error vfs_ns_lookup_path_resolved(
 }
 
 enum vfs_core_error vfs_ns_lookup_parent_path(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_request *request,
     const struct vfs_process_record *process,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result,
     bool *used_dirfd_search_out,
@@ -1279,11 +1279,11 @@ enum vfs_core_error vfs_ns_lookup_parent_path(
 }
 
 enum vfs_core_error vfs_ns_lookup_path_mount(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_request *request,
     const struct vfs_process_record *process,
     bool lookup_final_symlink,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result,
     uint8_t *mount_id_out
@@ -1296,11 +1296,11 @@ enum vfs_core_error vfs_ns_lookup_path_mount(
 }
 
 enum vfs_core_error vfs_ns_lookup_path(
-    struct micros_vfs_state *state,
+    struct vfs_state *state,
     const struct vfs_request *request,
     const struct vfs_process_record *process,
     bool lookup_final_symlink,
-    const struct micros_vfs_io *io,
+    const struct vfs_io *io,
     struct vfs_ramfs_response *response,
     enum micros_vfs_result *result
 )
