@@ -229,3 +229,6 @@ jobs:
           if [ "${{ matrix.suite }}" = "net" ]; then
             cmake --build build/riscv64-os-full-test --target test-qemu-ext2-root
           fi
+          if [ "${{ matrix.suite }}" = "toolchain" ]; then
+            cmake --build build/riscv64-os-full-test --target test-qemu-nvme-ext2-root
+          fi

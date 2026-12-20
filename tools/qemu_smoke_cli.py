@@ -171,6 +171,8 @@ def main(argv=None):
                 ),
                 "smp": arguments.smp,
             }
+            if getattr(arguments, "nvme_drive", None) is not None:
+                cmd_kwargs["nvme_drive"] = str(arguments.nvme_drive.resolve())
             if virtio_net_spec is not None:
                 cmd_kwargs["virtio_net"] = virtio_net_spec
             if getattr(arguments, "virtio_blk_extra", None):

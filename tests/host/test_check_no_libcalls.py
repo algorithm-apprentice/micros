@@ -57,28 +57,45 @@ class CollectTargetObjectsTest(unittest.TestCase):
             (root / "servers" / "vfs").mkdir(parents=True)
             (root / "servers" / "vm").mkdir(parents=True)
             (root / "lib" / "virtio").mkdir(parents=True)
+            (root / "lib" / "pcie").mkdir(parents=True)
+            (root / "lib" / "nvme").mkdir(parents=True)
             (root / "user" / "drivers").mkdir(parents=True)
             (root / "kernel" / "trap" / "trap.c").write_text("", encoding="ascii")
             (root / "servers" / "vfs" / "vfs_core.c").write_text("", encoding="ascii")
             (root / "servers" / "vm" / "vm_core.c").write_text("", encoding="ascii")
             (root / "lib" / "virtio" / "virtio_blk.c").write_text("", encoding="ascii")
             (root / "lib" / "virtio" / "virtio_rng.c").write_text("", encoding="ascii")
+            (root / "lib" / "pcie" / "pcie.c").write_text("", encoding="ascii")
+            (root / "lib" / "nvme" / "nvme.c").write_text("", encoding="ascii")
             (root / "user" / "drivers" / "virtio_rngd.c").write_text("", encoding="ascii")
 
             k_obj = build / "CMakeFiles" / "micros.dir" / "kernel" / "trap" / "trap.c.obj"
             s_obj = build / "CMakeFiles" / "micros_vfs_service.dir" / "servers" / "vfs" / "vfs_core.c.obj"
             vm_obj = build / "CMakeFiles" / "micros_vm_server.dir" / "servers" / "vm" / "vm_core.c.obj"
             v_obj = build / "CMakeFiles" / "micros_blk_service.dir" / "lib" / "virtio" / "virtio_blk.c.obj"
+            pcie_obj = build / "CMakeFiles" / "micros_blk_service.dir" / "lib" / "pcie" / "pcie.c.obj"
+            nvme_obj = build / "CMakeFiles" / "micros_blk_service.dir" / "lib" / "nvme" / "nvme.c.obj"
             rng_lib_obj = build / "CMakeFiles" / "micros_virtio_rngd.dir" / "lib" / "virtio" / "virtio_rng.c.obj"
             rng_hosted_obj = build / "CMakeFiles" / "micros_virtio_rngd.dir" / "user" / "drivers" / "virtio_rngd.c.obj"
             stale_obj = build / "CMakeFiles" / "micros_vfs_service.dir" / "servers" / "vfs" / "deleted.c.obj"
             app_obj = build / "CMakeFiles" / "micros_posix_utils.dir" / "user" / "posix_utils" / "u.c.obj"
-            for path in (k_obj, s_obj, vm_obj, v_obj, rng_lib_obj, rng_hosted_obj, stale_obj, app_obj):
+            for path in (
+                k_obj,
+                s_obj,
+                vm_obj,
+                v_obj,
+                pcie_obj,
+                nvme_obj,
+                rng_lib_obj,
+                rng_hosted_obj,
+                stale_obj,
+                app_obj,
+            ):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"")
 
             found = check_no_libcalls.collect_target_objects(build, root)
-            self.assertEqual(found, [k_obj, v_obj, s_obj, vm_obj, rng_lib_obj])
+            self.assertEqual(found, [k_obj, v_obj, pcie_obj, nvme_obj, s_obj, vm_obj, rng_lib_obj])
 
 
 class MainFailClosedTest(unittest.TestCase):

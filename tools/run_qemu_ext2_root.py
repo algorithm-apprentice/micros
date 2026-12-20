@@ -50,9 +50,9 @@ def verify_host_ext2(disk: Path, expected_files: dict[str, bytes]) -> None:
             )
 
 
-def _boot_commands(boot_number: int) -> tuple[tuple[str, tuple[str, ...]], ...]:
+def _boot_commands(boot_number: int, *, nvme: bool = False) -> tuple[tuple[str, tuple[str, ...]], ...]:
     if boot_number == 1:
-        return (
+        cmds: list[tuple[str, tuple[str, ...]]] = [
             # 1. Verify /proc/mounts reports native ext2 root + /etc/fstab /run tmpfs
             (
                 "head -n 1 /proc/mounts && grep -q '^ext2 / ext2 rw 0 0$' /proc/mounts && echo E2_MNT_OK",
@@ -85,7 +85,7 @@ def _boot_commands(boot_number: int) -> tuple[tuple[str, tuple[str, ...]], ...]:
                 "mkdir -p /persist/mv_a/sub /persist/mv_b && mv /persist/mv_a/sub /persist/mv_b/sub2 && [ -d /persist/mv_b/sub2 ] && rmdir /persist/mv_b/sub2 /persist/mv_b /persist/mv_a && echo E2_MV_OK",
                 ("E2_MV_OK",),
             ),
-            # 5. VM swap on 4 KiB ext2 root + RS live MFS crash recovery with active swap + clean swapoff
+            # 5. VM swap on 4 KiB ext2 root + RS live crash recovery with active swap + clean swapoff
             (
                 "dd if=/dev/zero of=/persist/e2swp bs=4096 count=16 2>/dev/null && chmod 600 /persist/e2swp && mkswap /persist/e2swp >/dev/null && swapon /persist/e2swp && echo E2_SWP_OK",
                 ("E2_SWP_OK",),
@@ -94,6 +94,14 @@ def _boot_commands(boot_number: int) -> tuple[tuple[str, tuple[str, ...]], ...]:
                 "echo 'PRE_CRASH' > /persist/rec.txt && echo 'crash mfs' > /proc/service_ctl && /sbin/service status mfs | grep -q restarts=1/4 && echo E2_CRASH_OK",
                 ("E2_CRASH_OK",),
             ),
+        ]
+        if nvme:
+            # Verify live NVMe BLK hardware-fault crash recovery (kernel CC=0 quiesce + warm BAR0 reuse + RS reincarnation).
+            cmds.append((
+                "echo 'crash blk' > /proc/service_ctl && /sbin/service status blk | grep -q restarts=1/4 && echo E2_NVME_BLK_CRASH_OK",
+                ("E2_NVME_BLK_CRASH_OK",),
+            ))
+        cmds.extend((
             (
                 "grep -q PRE_CRASH /persist/rec.txt && echo 'POST_CRASH' >> /persist/rec.txt && swapoff /persist/e2swp && rm -f /persist/e2swp && echo E2_REC_OK",
                 ("E2_REC_OK",),
@@ -101,7 +109,8 @@ def _boot_commands(boot_number: int) -> tuple[tuple[str, tuple[str, ...]], ...]:
             # 6. Clean unmount /run + exit (verifies resources=baseline)
             ("umount /run && echo RUN_UM_OK", ("RUN_UM_OK",)),
             ("exit", (PASS,)),
-        )
+        ))
+        return tuple(cmds)
     return (
         (
             "head -n 1 /proc/mounts && grep -q '^ext2 / ext2 rw 0 0$' /proc/mounts && echo E2_B2_MNT_OK",
@@ -121,19 +130,45 @@ def _boot_commands(boot_number: int) -> tuple[tuple[str, tuple[str, ...]], ...]:
 
 
 def run_boot(args, disk: Path, extra_disk: Path, share_dir: Path, *, boot_number: int) -> int:
-    argv = build_smoke_argv(args, disk, PASS)
-    argv.extend((
-        "--memory", "256M",
-        "--smp", "4",
-        "--virtio-blk-extra", str(extra_disk),
-        "--virtio-net", "peer",
-        "--virtio-rng",
-        "--virtio-9p", f"hostshare:{share_dir}",
-        "--report-transcript",
-    ))
+    if args.nvme:
+        argv = [
+            "--qemu", args.qemu,
+            "--kernel", str(args.kernel),
+            "--nvme-drive", str(disk),
+            "--require-fdt-events",
+            "--require-fdt-reservations",
+            "--require-trap-ready",
+            "--require-frame-allocator-ready",
+            "--require-mmu-ready",
+            "--require-frame-ownership-ready",
+            "--require-objects-ready",
+            "--timeout", str(args.timeout),
+        ]
+        for marker in args.marker:
+            argv.extend(["--marker", marker])
+        argv.extend(["--marker", PASS])
+        argv.extend((
+            "--memory", "256M",
+            "--smp", "4",
+            "--virtio-net", "peer",
+            "--virtio-rng",
+            "--virtio-9p", f"hostshare:{share_dir}",
+            "--report-transcript",
+        ))
+    else:
+        argv = build_smoke_argv(args, disk, PASS)
+        argv.extend((
+            "--memory", "256M",
+            "--smp", "4",
+            "--virtio-blk-extra", str(extra_disk),
+            "--virtio-net", "peer",
+            "--virtio-rng",
+            "--virtio-9p", f"hostshare:{share_dir}",
+            "--report-transcript",
+        ))
     for line in ("MICROS_INIT_TEST_READY pid=1", "micros posix shell 0.1.0"):
         argv.extend(("--exact-transcript-line", line))
-    for command, lines in _boot_commands(boot_number):
+    for command, lines in _boot_commands(boot_number, nvme=args.nvme):
         if len(command.encode("ascii")) > 254:
             raise ValueError(f"command exceeds 254-byte canonical TTY limit: {len(command)}")
         argv.extend((
@@ -151,6 +186,7 @@ def main(argv=None) -> int:
     parser.add_argument("--qemu", default=os.environ.get("MICROS_QEMU", "qemu-system-riscv64"))
     parser.add_argument("--kernel", required=True, type=Path)
     parser.add_argument("--mfs-seed-image", required=True, type=Path)
+    parser.add_argument("--nvme", action="store_true", help="Attach root ext2 disk via PCIe NVMe instead of VirtIO-Blk")
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--marker", action="append", default=[])
     args = parser.parse_args(argv)

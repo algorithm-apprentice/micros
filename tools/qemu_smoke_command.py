@@ -42,6 +42,7 @@ def build_qemu_command(
     memory="128M",
     virtio_blk_drive=None,
     virtio_blk_extra=(),
+    nvme_drive=None,
     virtio_net=None,
     virtio_rng=False,
     virtio_9p=(),
@@ -108,6 +109,15 @@ def build_qemu_command(
                 f"file={extra_path},if=none,format=raw,id={hd_id}",
                 "-device",
                 f"virtio-blk-device,drive={hd_id}",
+            ]
+        )
+    if nvme_drive is not None:
+        command.extend(
+            [
+                "-drive",
+                f"file={nvme_drive},if=none,format=raw,id=nvme0",
+                "-device",
+                "nvme,drive=nvme0,serial=micros0",
             ]
         )
     if virtio_net is not None:

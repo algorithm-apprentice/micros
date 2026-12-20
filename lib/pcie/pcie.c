@@ -1,0 +1,329 @@
+#include "lib/pcie/pcie.h"
+
+static void pcie_zero(void *dst, size_t len)
+{
+    uint8_t *p = (uint8_t *)dst;
+
+    for (size_t i = 0U; i < len; ++i) {
+        p[i] = 0U;
+    }
+}
+
+static void pcie_copy(void *dst, const void *src, size_t len)
+{
+    uint8_t *d = (uint8_t *)dst;
+    const uint8_t *s = (const uint8_t *)src;
+
+    for (size_t i = 0U; i < len; ++i) {
+        d[i] = s[i];
+    }
+}
+
+static bool pcie_ops_valid(const struct pcie_ops *ops)
+{
+    return ops != NULL && ops->cfg_read32 != NULL && ops->cfg_write32 != NULL;
+}
+
+uint32_t pcie_swizzle_intx(const uint32_t intx_irqs[4], uint8_t dev, uint8_t irq_pin)
+{
+    if (intx_irqs == NULL || irq_pin < 1U || irq_pin > 4U) {
+        return 0U;
+    }
+    return intx_irqs[((uint32_t)dev + (uint32_t)irq_pin - 1U) & 3U];
+}
+
+static bool pcie_probe_function(
+    const struct pcie_ops *ops,
+    const struct pcie_bus_info *bus_info,
+    uint8_t bus,
+    uint8_t dev,
+    uint8_t func,
+    struct pcie_device_info *out,
+    bool *multifunc_out
+)
+{
+    uint32_t id = ops->cfg_read32(ops->context, bus, dev, func, PCIE_REG_VENDOR_DEVICE);
+    uint16_t vendor = (uint16_t)(id & 0xffffU);
+    uint16_t device = (uint16_t)((id >> 16) & 0xffffU);
+    uint32_t class_rev;
+    uint32_t hdr;
+    uint32_t irq_reg;
+
+    if (vendor == 0xffffU || vendor == 0x0000U) {
+        return false;
+    }
+    class_rev = ops->cfg_read32(ops->context, bus, dev, func, PCIE_REG_CLASS_REV);
+    hdr = ops->cfg_read32(ops->context, bus, dev, func, PCIE_REG_HEADER_TYPE);
+    irq_reg = ops->cfg_read32(ops->context, bus, dev, func, PCIE_REG_IRQ_LINE_PIN);
+
+    if (multifunc_out != NULL) {
+        *multifunc_out = (((hdr >> 16) & 0x80U) != 0U);
+    }
+    pcie_zero(out, sizeof(*out));
+    out->bus = bus;
+    out->dev = dev;
+    out->func = func;
+    out->header_type = (uint8_t)((hdr >> 16) & 0x7fU);
+    out->vendor_id = vendor;
+    out->device_id = device;
+    out->class_code = (uint8_t)((class_rev >> 24) & 0xffU);
+    out->subclass = (uint8_t)((class_rev >> 16) & 0xffU);
+    out->prog_if = (uint8_t)((class_rev >> 8) & 0xffU);
+    out->irq_pin = (uint8_t)((irq_reg >> 8) & 0xffU);
+    out->irq_source = pcie_swizzle_intx(bus_info->intx_irqs, dev, out->irq_pin);
+    return true;
+}
+
+size_t pcie_enumerate_bus(
+    const struct pcie_ops *ops,
+    const struct pcie_bus_info *bus_info,
+    uint8_t bus,
+    struct pcie_device_info *devices_out,
+    size_t capacity
+)
+{
+    size_t count = 0U;
+
+    if (!pcie_ops_valid(ops) || bus_info == NULL || devices_out == NULL || capacity == 0U) {
+        return 0U;
+    }
+    for (uint8_t dev = 0U; dev < PCIE_MAX_DEVICES; ++dev) {
+        struct pcie_device_info info;
+        bool multifunc = false;
+
+        if (!pcie_probe_function(ops, bus_info, bus, dev, 0U, &info, &multifunc)) {
+            continue;
+        }
+        if (count < capacity) {
+            pcie_copy(&devices_out[count++], &info, sizeof(info));
+        }
+        if (!multifunc) {
+            continue;
+        }
+        for (uint8_t func = 1U; func < PCIE_MAX_FUNCTIONS; ++func) {
+            if (!pcie_probe_function(ops, bus_info, bus, dev, func, &info, NULL)) {
+                continue;
+            }
+            if (count < capacity) {
+                pcie_copy(&devices_out[count++], &info, sizeof(info));
+            }
+        }
+    }
+    return count;
+}
+
+bool pcie_find_class(
+    const struct pcie_ops *ops,
+    const struct pcie_bus_info *bus_info,
+    uint8_t class_code,
+    uint8_t subclass,
+    uint8_t prog_if,
+    struct pcie_device_info *device_out
+)
+{
+    if (!pcie_ops_valid(ops) || bus_info == NULL || device_out == NULL) {
+        return false;
+    }
+    for (uint8_t dev = 0U; dev < PCIE_MAX_DEVICES; ++dev) {
+        struct pcie_device_info info;
+        bool multifunc = false;
+
+        if (!pcie_probe_function(ops, bus_info, bus_info->bus_start, dev, 0U, &info, &multifunc)) {
+            continue;
+        }
+        if (
+            info.class_code == class_code
+            && info.subclass == subclass
+            && info.prog_if == prog_if
+        ) {
+            pcie_copy(device_out, &info, sizeof(info));
+            return true;
+        }
+        if (!multifunc) {
+            continue;
+        }
+        for (uint8_t func = 1U; func < PCIE_MAX_FUNCTIONS; ++func) {
+            if (!pcie_probe_function(
+                    ops, bus_info, bus_info->bus_start, dev, func, &info, NULL
+                )) {
+                continue;
+            }
+            if (
+                info.class_code == class_code
+                && info.subclass == subclass
+                && info.prog_if == prog_if
+            ) {
+                pcie_copy(device_out, &info, sizeof(info));
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static void pcie_restore_bar0(
+    const struct pcie_ops *ops,
+    const struct pcie_device_info *dev,
+    bool is_64bit,
+    uint32_t orig_bar0,
+    uint32_t orig_bar1,
+    uint32_t orig_cmd
+)
+{
+    ops->cfg_write32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR0, orig_bar0);
+    if (is_64bit) {
+        ops->cfg_write32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR1, orig_bar1);
+    }
+    ops->cfg_write32(
+        ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_COMMAND_STATUS, orig_cmd
+    );
+}
+
+bool pcie_assign_bar0_and_enable(
+    const struct pcie_ops *ops,
+    const struct pcie_bus_info *bus_info,
+    uint64_t *mmio32_cursor,
+    struct pcie_device_info *dev,
+    bool disable_intx
+)
+{
+    uint32_t cmd_status;
+    uint32_t orig_cmd;
+    uint32_t orig_bar0;
+    uint32_t orig_bar1 = 0U;
+    uint32_t bar_type;
+    bool is_64bit;
+    uint32_t mask0;
+    uint32_t mask1 = 0xffffffffU;
+    uint64_t full_mask;
+    uint64_t bar_size;
+    uint64_t orig_base;
+    uint64_t assigned = 0U;
+    uint64_t aperture_end;
+    uint64_t map_align;
+    uint32_t new_cmd;
+
+    if (
+        !pcie_ops_valid(ops)
+        || bus_info == NULL
+        || dev == NULL
+        || dev->header_type != 0x00U
+        || bus_info->mmio32_base == 0U
+        || bus_info->mmio32_size == 0U
+        || bus_info->mmio32_size > UINT64_MAX - bus_info->mmio32_base
+    ) {
+        return false;
+    }
+    aperture_end = bus_info->mmio32_base + bus_info->mmio32_size;
+
+    cmd_status = ops->cfg_read32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_COMMAND_STATUS);
+    orig_cmd = cmd_status & 0xffffU;
+    orig_bar0 = ops->cfg_read32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR0);
+    /* Require Memory Space BAR (bit 0 == 0). */
+    if ((orig_bar0 & 1U) != 0U) {
+        return false;
+    }
+    bar_type = (orig_bar0 >> 1) & 3U;
+    if (bar_type != 0U && bar_type != 2U) {
+        return false;
+    }
+    is_64bit = (bar_type == 2U);
+    if (is_64bit) {
+        orig_bar1 = ops->cfg_read32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR1);
+    }
+
+    /* Temporarily disable IO/MEM decoding and Bus Master DMA while probing BAR size. */
+    ops->cfg_write32(
+        ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_COMMAND_STATUS,
+        orig_cmd & ~(PCIE_CMD_IO_SPACE | PCIE_CMD_MEM_SPACE | PCIE_CMD_BUS_MASTER)
+    );
+    ops->cfg_write32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR0, 0xffffffffU);
+    if (is_64bit) {
+        ops->cfg_write32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR1, 0xffffffffU);
+    }
+    mask0 = ops->cfg_read32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR0)
+        & ~UINT32_C(0xf);
+    if (is_64bit) {
+        mask1 = ops->cfg_read32(ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR1);
+    }
+
+    full_mask = (uint64_t)mask0 | ((uint64_t)mask1 << 32);
+    if (mask0 == 0U || full_mask == UINT64_MAX) {
+        pcie_restore_bar0(ops, dev, is_64bit, orig_bar0, orig_bar1, orig_cmd);
+        return false;
+    }
+    bar_size = (~full_mask) + 1U;
+    if (bar_size == 0U || (bar_size & (bar_size - 1U)) != 0U || bar_size > UINT64_C(0x100000)) {
+        pcie_restore_bar0(ops, dev, is_64bit, orig_bar0, orig_bar1, orig_cmd);
+        return false;
+    }
+
+    map_align = bar_size < PCIE_CONFIG_PAGE_SIZE ? PCIE_CONFIG_PAGE_SIZE : bar_size;
+    orig_base = (uint64_t)(orig_bar0 & ~UINT32_C(0xf))
+        | (is_64bit ? ((uint64_t)orig_bar1 << 32) : 0U);
+
+    if (
+        orig_base != 0U
+        && orig_base >= bus_info->mmio32_base
+        && orig_base < aperture_end
+        && orig_base <= UINT64_C(0x100000000) - map_align
+        && map_align <= aperture_end - orig_base
+        && (orig_base & (map_align - 1U)) == 0U
+    ) {
+        /* Warm restart (e.g. RS driver reincarnation): preserve existing valid BAR0 address. */
+        assigned = orig_base;
+    } else {
+        uint64_t cursor = (mmio32_cursor != NULL && *mmio32_cursor >= bus_info->mmio32_base)
+            ? *mmio32_cursor
+            : bus_info->mmio32_base;
+        uint64_t rem = cursor & (map_align - 1U);
+
+        if (cursor >= aperture_end) {
+            pcie_restore_bar0(ops, dev, is_64bit, orig_bar0, orig_bar1, orig_cmd);
+            return false;
+        }
+        if (rem != 0U) {
+            uint64_t add = map_align - rem;
+
+            if (add > aperture_end - cursor) {
+                pcie_restore_bar0(ops, dev, is_64bit, orig_bar0, orig_bar1, orig_cmd);
+                return false;
+            }
+            cursor += add;
+        }
+        if (
+            map_align > aperture_end - cursor
+            || cursor > UINT64_C(0x100000000) - map_align
+        ) {
+            pcie_restore_bar0(ops, dev, is_64bit, orig_bar0, orig_bar1, orig_cmd);
+            return false;
+        }
+        assigned = cursor;
+        if (mmio32_cursor != NULL) {
+            *mmio32_cursor = assigned + map_align;
+        }
+    }
+
+    ops->cfg_write32(
+        ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR0, (uint32_t)assigned
+    );
+    if (is_64bit) {
+        ops->cfg_write32(
+            ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_BAR1, (uint32_t)(assigned >> 32)
+        );
+    }
+    new_cmd = orig_cmd | PCIE_CMD_MEM_SPACE | PCIE_CMD_BUS_MASTER;
+    if (disable_intx) {
+        new_cmd |= PCIE_CMD_INTX_DISABLE;
+    } else {
+        new_cmd &= ~PCIE_CMD_INTX_DISABLE;
+    }
+    ops->cfg_write32(
+        ops->context, dev->bus, dev->dev, dev->func, PCIE_REG_COMMAND_STATUS, new_cmd
+    );
+
+    dev->bar0_base = assigned;
+    dev->bar0_size = map_align;
+    dev->bar0_is_64bit = is_64bit;
+    return true;
+}

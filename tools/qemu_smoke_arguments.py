@@ -103,6 +103,11 @@ def _add_execution_arguments(
         help="Optional raw disk image path attached as a QEMU virtio-blk-device",
     )
     parser.add_argument(
+        "--nvme-drive",
+        type=Path,
+        help="Optional raw disk image path attached as a QEMU PCIe nvme device",
+    )
+    parser.add_argument(
         "--virtio-net",
         choices=("peer", "user"),
         default=None,
