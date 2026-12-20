@@ -543,6 +543,136 @@ static void run_pthread_smp_tests(void)
     }
 }
 
+static uint64_t bench_cpu_unit(uint32_t worker_id)
+{
+    uint64_t x = UINT64_C(0x9e3779b97f4a7c15) ^ ((uint64_t)worker_id + 1U);
+
+    for (uint32_t k = 0U; k < 2400000U; ++k) {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x += k + 1U;
+    }
+    return x | 1U;
+}
+
+static uint64_t thread_cpu_ns(void)
+{
+    struct timespec ts;
+
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) {
+        return 0U;
+    }
+    return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
+}
+
+struct smp_bench_arg {
+    pthread_barrier_t *barrier;
+    uint32_t id;
+    uint64_t result;
+    uint64_t start_ns;
+    uint64_t end_ns;
+    uint64_t cpu_ns;
+};
+
+static void *smp_bench_thread(void *raw)
+{
+    struct smp_bench_arg *arg = (struct smp_bench_arg *)raw;
+    uint64_t c0;
+
+    (void)pthread_barrier_wait(arg->barrier);
+    arg->start_ns = monotonic_ns();
+    c0 = thread_cpu_ns();
+    arg->result = bench_cpu_unit(arg->id);
+    arg->cpu_ns = thread_cpu_ns() - c0;
+    arg->end_ns = monotonic_ns();
+    return NULL;
+}
+
+static void run_smp_throughput_benchmark(void)
+{
+    pthread_barrier_t bar;
+    pthread_t tids[SMP_HARTS - 1];
+    struct smp_bench_arg args[SMP_HARTS];
+    uint64_t seq_sum = 0U;
+    uint64_t par_sum = 0U;
+    uint64_t t0;
+    uint64_t t1_ns;
+    uint64_t t4_ns;
+    uint64_t c0;
+
+    /* 1-hart sequential baseline (4 work units on 1 thread). */
+    t0 = monotonic_ns();
+    for (uint32_t i = 0U; i < SMP_HARTS; ++i) {
+        uint64_t r = bench_cpu_unit(i);
+
+        if (r == 0U) {
+            fail_step(80);
+        }
+        seq_sum ^= r;
+    }
+    t1_ns = monotonic_ns() - t0;
+
+    /* 4-hart parallel execution (same 4 work units across 4 threads behind barrier). */
+    if (pthread_barrier_init(&bar, NULL, SMP_HARTS) != 0) {
+        fail_step(81);
+    }
+    for (uint32_t i = 0U; i < SMP_HARTS; ++i) {
+        args[i].barrier = &bar;
+        args[i].id = i;
+        args[i].result = 0U;
+        args[i].start_ns = 0U;
+        args[i].end_ns = 0U;
+        args[i].cpu_ns = 0U;
+    }
+    for (uint32_t i = 1U; i < SMP_HARTS; ++i) {
+        if (pthread_create(&tids[i - 1U], NULL, smp_bench_thread, &args[i]) != 0) {
+            fail_step(82);
+        }
+    }
+    (void)pthread_barrier_wait(&bar);
+    t0 = monotonic_ns();
+    args[0].start_ns = t0;
+    c0 = thread_cpu_ns();
+    args[0].result = bench_cpu_unit(0U);
+    args[0].cpu_ns = thread_cpu_ns() - c0;
+    args[0].end_ns = monotonic_ns();
+    for (uint32_t i = 1U; i < SMP_HARTS; ++i) {
+        if (pthread_join(tids[i - 1U], NULL) != 0) {
+            fail_step(83);
+        }
+    }
+    t4_ns = monotonic_ns() - t0;
+    (void)pthread_barrier_destroy(&bar);
+
+    for (uint32_t i = 0U; i < SMP_HARTS; ++i) {
+        if (args[i].result == 0U) {
+            fail_step(84);
+        }
+        par_sum ^= args[i].result;
+    }
+    if (par_sum != seq_sum || t1_ns == 0U || t4_ns == 0U || t4_ns >= t1_ns) {
+        printf(
+            "MICROS_SMP_BENCH_DEBUG seq=%lu par=%lu t1_ms=%lu t4_ms=%lu\n",
+            (unsigned long)seq_sum,
+            (unsigned long)par_sum,
+            (unsigned long)(t1_ns / 1000000U),
+            (unsigned long)(t4_ns / 1000000U)
+        );
+        for (uint32_t i = 0U; i < SMP_HARTS; ++i) {
+            printf(
+                "  w%u: start=+%lu ms end=+%lu ms wall=%lu ms cpu=%lu ms\n",
+                i,
+                (unsigned long)((args[i].start_ns >= t0 ? args[i].start_ns - t0 : 0U) / 1000000U),
+                (unsigned long)((args[i].end_ns >= t0 ? args[i].end_ns - t0 : 0U) / 1000000U),
+                (unsigned long)((args[i].end_ns >= args[i].start_ns ? args[i].end_ns - args[i].start_ns : 0U) / 1000000U),
+                (unsigned long)(args[i].cpu_ns / 1000000U)
+            );
+        }
+        fail_step(85);
+    }
+}
+
 int main(int argc, char *argv[])
 {
     struct micros_load_info li;
@@ -733,6 +863,9 @@ int main(int argc, char *argv[])
 
     /* 5-7. True 1:1 4-hart parallel pthreads, futexes, concurrent faults/malloc/VFS, exec/kill/exit. */
     run_pthread_smp_tests();
+
+    /* 8. Milestone 20.3: deterministic 1-hart vs 4-hart parallel throughput benchmark. */
+    run_smp_throughput_benchmark();
 
     if (munmap(g_shm, 4096) != 0) {
         fail_step(20);

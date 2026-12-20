@@ -749,8 +749,8 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     req.grant = tty_grant;
     req.count = sizeof(tty_buf);
     CHECK(vfs_dispatch(&h, &req, &act) && !act.active);
-    CHECK(h.vfs.state.backend_page_owner == VFS_PAGE_TTY_READ);
-    h.vfs.state.backend_page[0] = 0xA5U;
+    CHECK(h.vfs.state.tty_page_owner == VFS_PAGE_TTY_READ);
+    h.vfs.state.tty_page[0] = 0xA5U;
 
     static const uint8_t msg2[] = "tty-live";
     CHECK(add_grant(&h, p2, msg2, 8U, GRANT_PERMISSION_READ, &g));
@@ -784,8 +784,8 @@ static bool test_vfs_net_tcp_ipv6_raw_and_unix(void)
     CHECK(memcmp(buf + sizeof(*sw), "tty-live", 8U) == 0);
     CHECK(vfs_test_fixture_revoke_application_grant(&h.vfs.fixture, g));
     CHECK(vfs_handle_net_notification(&h.vfs.state, &h.io) == VFS_CORE_OK);
-    CHECK(h.vfs.state.backend_page_owner == VFS_PAGE_TTY_READ
-          && h.vfs.state.backend_page[0] == 0xA5U);
+    CHECK(h.vfs.state.tty_page_owner == VFS_PAGE_TTY_READ
+          && h.vfs.state.tty_page[0] == 0xA5U);
 
     /* Detach p3 cleanly (cancels pending TTY read and releases backend_page) */
     CHECK(vfs_detach(&h.vfs.state, p3, &h.io, &trusted) == VFS_CORE_OK

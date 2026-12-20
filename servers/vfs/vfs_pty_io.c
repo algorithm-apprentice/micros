@@ -849,7 +849,7 @@ bool vfs_pty_state_is_valid(const struct vfs_state *state)
                 const struct vfs_pty_waiter *waiter = &state->waiters[ref - 1].pty;
 
                 if (waiter->queue != q || waiter->pair != i + 1 || waiter->previous != previous
-                    || state->pending.endpoint == waiter->endpoint) {
+                    || vfs_endpoint_has_tty_pending(state, waiter->endpoint)) {
                     return false;
                 }
                 seen[ref - 1] = true;

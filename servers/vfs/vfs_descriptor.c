@@ -104,8 +104,14 @@ static enum micros_vfs_result duplicate(
             return VFS_RESULT_NO_SPACE;
         }
         if (prior != 0) {
-            if (state->pending.endpoint == request->source && state->pending.descriptor == target) {
-                return VFS_RESULT_BUSY;
+            if (vfs_descriptor_has_pending(state, request->source, (uint32_t)target)) {
+                if (vfs_io_drain_mfs_if_needed(state, io) != VFS_CORE_OK) {
+                    *error = VFS_CORE_ERROR_INVARIANT;
+                    return VFS_RESULT_STATE;
+                }
+                if (vfs_descriptor_has_pending(state, request->source, (uint32_t)target)) {
+                    return VFS_RESULT_BUSY;
+                }
             }
             *error = vfs_close_descriptor(state, process_slot, (uint32_t)target, io);
             if (*error != VFS_CORE_OK) {
@@ -243,7 +249,7 @@ static enum micros_vfs_result fcntl_descriptor(
 }
 
 static enum micros_vfs_result seek_file(
-    const struct vfs_state *state, size_t process_slot,
+    struct vfs_state *state, size_t process_slot,
     struct vfs_open_file *file,
     const struct vfs_request *request, const struct vfs_io *io,
     struct vfs_result_action *action
@@ -263,6 +269,11 @@ static enum micros_vfs_result seek_file(
     case VFS_OBJECT_VIRTUAL:
         return vfs_virtual_seek(state, process_slot, file, request, io, action);
     case VFS_OBJECT_RAMFS:
+        if (vfs_vnode_has_pending_mfs(state, file->vnode)) {
+            if (vfs_io_drain_mfs_if_needed(state, io) != VFS_CORE_OK) {
+                return VFS_RESULT_IO;
+            }
+        }
         node = &state->vnodes[file->vnode - 1];
         break;
     case VFS_OBJECT_NONE:
@@ -314,6 +325,12 @@ static enum micros_vfs_result stat_file(
 
     switch ((enum vfs_object_kind)file->kind) {
     case VFS_OBJECT_RAMFS: {
+        if (vfs_vnode_has_pending_mfs(state, file->vnode)) {
+            *error = vfs_io_drain_mfs_if_needed(state, io);
+            if (*error != VFS_CORE_OK) {
+                return VFS_RESULT_STATE;
+            }
+        }
         const struct vfs_vnode *node = &state->vnodes[file->vnode - 1];
 
         action->mode = node->mode;
@@ -374,7 +391,7 @@ static enum micros_vfs_result stat_file(
         if (backend_node != 0) {
             enum micros_vfs_result meta_res = VFS_RESULT_OK;
 
-            if (state->pending.state != VFS_PENDING_NONE) {
+            if (vfs_endpoint_has_tty_pending(state, request->source)) {
                 vfs_prepare_result(request, VFS_RESULT_BUSY, action);
                 return VFS_RESULT_BUSY;
             }
@@ -423,7 +440,7 @@ static enum micros_vfs_result fchdir_file(
     struct vfs_process_record *process = &state->processes[process_slot];
     struct vfs_vnode *vnode;
 
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, process->endpoint)) {
         return VFS_RESULT_BUSY;
     }
     if (file->kind != VFS_OBJECT_RAMFS || file->vnode == 0) {
@@ -463,7 +480,7 @@ static enum micros_vfs_result ftruncate_file(
     const struct vfs_vnode *node;
     enum micros_vfs_result result = VFS_RESULT_OK;
 
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         return VFS_RESULT_BUSY;
     }
     if ((file->access & VFS_ACCESS_WRITE) == 0) {
@@ -508,7 +525,7 @@ static enum micros_vfs_result ftruncate_file(
 }
 
 static enum micros_vfs_result fsync_file(
-    const struct vfs_state *state, const struct vfs_open_file *file,
+    struct vfs_state *state, size_t process_slot, const struct vfs_open_file *file,
     const struct vfs_io *io, enum vfs_core_error *error
 )
 {
@@ -517,8 +534,14 @@ static enum micros_vfs_result fsync_file(
 
     vfs_zero_bytes(&resp, sizeof(resp));
 
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, state->processes[process_slot].endpoint)) {
         return VFS_RESULT_BUSY;
+    }
+    if (file->kind == VFS_OBJECT_RAMFS && vfs_vnode_has_pending_mfs(state, file->vnode)) {
+        *error = vfs_io_drain_mfs_if_needed(state, io);
+        if (*error != VFS_CORE_OK) {
+            return VFS_RESULT_STATE;
+        }
     }
     switch ((enum vfs_object_kind)file->kind) {
     case VFS_OBJECT_CONSOLE:
@@ -617,7 +640,7 @@ static enum micros_vfs_result fstatvfs_file(
     bool synthetic_dev = true;
     uint8_t mount_id = 0U;
 
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         return VFS_RESULT_BUSY;
     }
     switch ((enum vfs_object_kind)file->kind) {
@@ -713,7 +736,7 @@ enum vfs_core_error vfs_descriptor_handle_request(
         result = ftruncate_file(state, process_slot, file, request, io, &error);
         break;
     case VFS_MESSAGE_FSYNC:
-        result = fsync_file(state, file, io, &error);
+        result = fsync_file(state, process_slot, file, io, &error);
         break;
     case VFS_MESSAGE_FSTATVFS:
         result = fstatvfs_file(state, file, request, io, action, &error);

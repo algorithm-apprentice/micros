@@ -293,7 +293,7 @@ enum vfs_core_error vfs_cred_handle_chmod(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
@@ -406,7 +406,7 @@ enum vfs_core_error vfs_cred_handle_chown(
         vfs_prepare_result(request, VFS_RESULT_MALFORMED, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
@@ -788,7 +788,7 @@ enum vfs_core_error vfs_cred_handle_utimens(
             return VFS_CORE_OK;
         }
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }

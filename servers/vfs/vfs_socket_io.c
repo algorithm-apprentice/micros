@@ -930,7 +930,7 @@ enum vfs_core_error vfs_socket_handle_send(
         return err;
     }
     if (would_block) {
-        if (state->pending.endpoint == request->source) {
+        if (vfs_endpoint_has_tty_pending(state, request->source)) {
             vfs_prepare_result(request, VFS_RESULT_BUSY, action);
             return VFS_CORE_OK;
         }
@@ -1026,7 +1026,7 @@ enum vfs_core_error vfs_socket_handle_recv(
     }
     if (would_block) {
         state->client_page_owner = VFS_PAGE_FREE;
-        if (state->pending.endpoint == request->source) {
+        if (vfs_endpoint_has_tty_pending(state, request->source)) {
             vfs_prepare_result(request, VFS_RESULT_BUSY, action);
             return VFS_CORE_OK;
         }
@@ -1134,7 +1134,7 @@ enum vfs_core_error vfs_socket_handle_rw(
         }
         if (would_block) {
             state->client_page_owner = VFS_PAGE_FREE;
-            if (state->pending.endpoint == request->source) {
+            if (vfs_endpoint_has_tty_pending(state, request->source)) {
                 vfs_prepare_result(request, VFS_RESULT_BUSY, action);
                 return VFS_CORE_OK;
             }
@@ -1276,7 +1276,7 @@ enum vfs_core_error vfs_socket_handle_rw(
         return err;
     }
     if (would_block) {
-        if (state->pending.endpoint == request->source) {
+        if (vfs_endpoint_has_tty_pending(state, request->source)) {
             vfs_prepare_result(request, VFS_RESULT_BUSY, action);
             return VFS_CORE_OK;
         }

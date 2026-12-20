@@ -981,9 +981,9 @@ enum vfs_core_error vfs_namespace_handle_open(
         vfs_prepare_result(request, result, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE || !vfs_find_free_vnode(state, &vnode_scratch)) {
+    if (vfs_endpoint_has_tty_pending(state, request->source) || !vfs_find_free_vnode(state, &vnode_scratch)) {
         state->client_page_owner = VFS_PAGE_FREE;
-        vfs_prepare_result(request, state->pending.state != VFS_PENDING_NONE
+        vfs_prepare_result(request, vfs_endpoint_has_tty_pending(state, request->source)
                            ? VFS_RESULT_BUSY : VFS_RESULT_NO_SPACE, action);
         return VFS_CORE_OK;
     }
@@ -1097,7 +1097,7 @@ enum vfs_core_error vfs_ns_prepare_mkdir_request(
         vfs_prepare_result(request, *result, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         *result = VFS_RESULT_BUSY;
         vfs_prepare_result(request, *result, action);
         return VFS_CORE_OK;
@@ -1476,7 +1476,7 @@ static enum vfs_core_error change_process_dir_vnode(
         vfs_prepare_result(request, VFS_RESULT_PERM, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.state != VFS_PENDING_NONE) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }

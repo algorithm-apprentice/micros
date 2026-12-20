@@ -640,7 +640,7 @@ enum vfs_core_error vfs_net_handle_socket(
         state->client_page_owner = VFS_PAGE_FREE;
         if (err != VFS_CORE_OK) return err;
         if (res == VFS_RESULT_AGAIN && !nonblock) {
-            if (state->pending.endpoint == request->source) {
+            if (vfs_endpoint_has_tty_pending(state, request->source)) {
                 vfs_prepare_result(request, VFS_RESULT_BUSY, action);
                 return VFS_CORE_OK;
             }
@@ -707,7 +707,7 @@ enum vfs_core_error vfs_net_handle_socket(
             return VFS_CORE_OK;
         }
         if (res == VFS_RESULT_AGAIN && !nonblock) {
-            if (state->pending.endpoint == request->source) {
+            if (vfs_endpoint_has_tty_pending(state, request->source)) {
                 vfs_prepare_result(request, VFS_RESULT_BUSY, action);
                 return VFS_CORE_OK;
             }
@@ -778,7 +778,7 @@ enum vfs_core_error vfs_net_handle_socket(
         state->client_page_owner = VFS_PAGE_FREE;
         if (err != VFS_CORE_OK) return err;
         if (res == VFS_RESULT_AGAIN && !nb) {
-            if (state->pending.endpoint == request->source) {
+            if (vfs_endpoint_has_tty_pending(state, request->source)) {
                 vfs_prepare_result(request, VFS_RESULT_BUSY, action);
                 return VFS_CORE_OK;
             }
@@ -840,7 +840,7 @@ enum vfs_core_error vfs_net_handle_socket(
         }
         if (res == VFS_RESULT_AGAIN && !nb) {
             state->client_page_owner = VFS_PAGE_FREE;
-            if (state->pending.endpoint == request->source) {
+            if (vfs_endpoint_has_tty_pending(state, request->source)) {
                 vfs_prepare_result(request, VFS_RESULT_BUSY, action);
                 return VFS_CORE_OK;
             }
@@ -1137,7 +1137,7 @@ enum vfs_core_error vfs_net_handle_rw(
         }
         if (res == VFS_RESULT_AGAIN && !nonblock) {
             state->client_page_owner = VFS_PAGE_FREE;
-            if (state->pending.endpoint == request->source) {
+            if (vfs_endpoint_has_tty_pending(state, request->source)) {
                 vfs_prepare_result(request, VFS_RESULT_BUSY, action);
                 return VFS_CORE_OK;
             }
@@ -1203,7 +1203,7 @@ enum vfs_core_error vfs_net_handle_rw(
     state->client_page_owner = VFS_PAGE_FREE;
     if (err != VFS_CORE_OK) return err;
     if (res == VFS_RESULT_AGAIN && !nonblock) {
-        if (state->pending.endpoint == request->source) {
+        if (vfs_endpoint_has_tty_pending(state, request->source)) {
             vfs_prepare_result(request, VFS_RESULT_BUSY, action);
             return VFS_CORE_OK;
         }

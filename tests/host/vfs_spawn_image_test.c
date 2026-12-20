@@ -454,10 +454,10 @@ static bool non_root_prepare_image_preserves_pending_tty_backend_page(
                     vfs_handle_request(&context->state, &read_req, &context->fixture.io,
                                               &read_action) == VFS_CORE_OK &&
                     !read_action.active &&
-                    context->state.pending.state == VFS_PENDING_TTY_READ_WAIT_COMPLETION &&
-                    context->state.backend_page_owner == VFS_PAGE_TTY_READ);
+                    context->state.pending_ops[0].state == VFS_PENDING_TTY_READ_WAIT_COMPLETION &&
+                    context->state.tty_page_owner == VFS_PAGE_TTY_READ);
     }
-    memcpy(context->state.backend_page, sentinel, sizeof(sentinel));
+    memcpy(context->state.tty_page, sentinel, sizeof(sentinel));
 
     /* Non-root PREPARE_IMAGE succeeds without touching backend_page or backend_page_owner. */
     request_size = vfs_spawn_test_build_request(context, "/child");
@@ -465,8 +465,8 @@ static bool non_root_prepare_image_preserves_pending_tty_backend_page(
     EXPECT_TRUE(vfs_handle_control(&context->state, &request, &context->fixture.io,
                                           &action) == VFS_CORE_OK &&
                 action.result == VFS_CONTROL_RESULT_OK &&
-                context->state.backend_page_owner == VFS_PAGE_TTY_READ &&
-                memcmp(context->state.backend_page, sentinel, sizeof(sentinel)) == 0);
+                context->state.tty_page_owner == VFS_PAGE_TTY_READ &&
+                memcmp(context->state.tty_page, sentinel, sizeof(sentinel)) == 0);
     request = vfs_spawn_test_release_request(context, UINT64_C(0x405), action.image_token);
     EXPECT_TRUE(vfs_handle_control(&context->state, &request, &context->fixture.io,
                                           &action) == VFS_CORE_OK &&
@@ -478,8 +478,8 @@ static bool non_root_prepare_image_preserves_pending_tty_backend_page(
     EXPECT_TRUE(vfs_handle_control(&context->state, &request, &context->fixture.io,
                                           &action) == VFS_CORE_OK &&
                 action.result == VFS_CONTROL_RESULT_ACCESS &&
-                context->state.backend_page_owner == VFS_PAGE_TTY_READ &&
-                memcmp(context->state.backend_page, sentinel, sizeof(sentinel)) == 0 &&
+                context->state.tty_page_owner == VFS_PAGE_TTY_READ &&
+                memcmp(context->state.tty_page, sentinel, sizeof(sentinel)) == 0 &&
                 vfs_spawn_test_bytes_are_zero(context->state.spawn_executable_bytes,
                                               sizeof(context->state.spawn_executable_bytes)) &&
                 vfs_state_validate(&context->state) == VFS_CORE_OK);
@@ -510,8 +510,8 @@ static bool non_root_prepare_image_preserves_pending_tty_backend_page(
     EXPECT_TRUE(vfs_handle_control(&context->state, &request, &context->fixture.io,
                                           &action) == VFS_CORE_OK &&
                 action.result == VFS_CONTROL_RESULT_OK &&
-                context->state.backend_page_owner == VFS_PAGE_TTY_READ &&
-                memcmp(context->state.backend_page, sentinel, sizeof(sentinel)) == 0);
+                context->state.tty_page_owner == VFS_PAGE_TTY_READ &&
+                memcmp(context->state.tty_page, sentinel, sizeof(sentinel)) == 0);
     /* Complete pending TTY read so backend_page is free, then verify a symlink lookup while
      * SPAWN_IMAGE_PREPARED is active never corrupts spawn_request_bytes! */
     {
@@ -532,7 +532,7 @@ static bool non_root_prepare_image_preserves_pending_tty_backend_page(
         EXPECT_TRUE(vfs_handle_control(&context->state, &intr, &context->fixture.io, &intr_act)
                         == VFS_CORE_OK &&
                     intr_act.result == VFS_CONTROL_RESULT_OK &&
-                    context->state.backend_page_owner == VFS_PAGE_FREE);
+                    context->state.tty_page_owner == VFS_PAGE_FREE);
         memcpy(saved_spawn, context->state.spawn_request_bytes, sizeof(saved_spawn));
         sg = vfs_test_fixture_add_application_grant(
             &context->fixture, context->parent_endpoint, GRANT_PERMISSION_READ,
@@ -762,7 +762,7 @@ static bool exec_commit_closes_cloexec_and_wakes_pipe_reader(
                 &context->state, &blocked_console_read, &context->fixture.io, &app_action
             ) == VFS_CORE_OK
             && !app_action.active
-            && context->state.pending.endpoint == context->parent_endpoint
+            && context->state.pending_ops[0].endpoint == context->parent_endpoint
         );
         EXPECT_TRUE(
             vfs_handle_control(
@@ -1111,14 +1111,14 @@ bool vfs_spawn_image_grant_alias_run(struct vfs_spawn_test_context *context) {
                 vfs_handle_request(&context->state, &read_request, &context->fixture.io,
                                           &application_action) == VFS_CORE_OK &&
                 !application_action.active &&
-                context->state.pending.tty_grant != GRANT_NONE &&
+                context->state.pending_ops[0].tty_grant != GRANT_NONE &&
                 vfs_state_validate(&context->state) == VFS_CORE_OK);
 
     context->snapshot = context->state;
-    context->snapshot.spawn.executable_grant = context->snapshot.pending.tty_grant;
+    context->snapshot.spawn.executable_grant = context->snapshot.pending_ops[0].tty_grant;
     EXPECT_TRUE(vfs_state_validate(&context->snapshot) == VFS_CORE_ERROR_INVARIANT);
     context->snapshot = context->state;
-    context->snapshot.spawn.request_grant = context->snapshot.pending.tty_grant;
+    context->snapshot.spawn.request_grant = context->snapshot.pending_ops[0].tty_grant;
     EXPECT_TRUE(vfs_state_validate(&context->snapshot) == VFS_CORE_ERROR_INVARIANT);
 
     EXPECT_TRUE(

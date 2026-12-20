@@ -3,7 +3,7 @@
 
 #include "servers/mfs/mfs_core.h"
 
-enum { MFS_TEST_BLOCKS = 160, MFS_TEST_GRANTS = 4 };
+enum { MFS_TEST_BLOCKS = 160, MFS_TEST_GRANTS = 16 };
 
 #define MFS_TEST_CLIENT UINT32_C(0x1004)
 

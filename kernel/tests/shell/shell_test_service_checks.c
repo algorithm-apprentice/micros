@@ -82,11 +82,18 @@ static bool init_shell_only_init_vfs(
     if (
         init == NULL
         || state->spawn.phase != VFS_SPAWN_IDLE
-        || state->pending.state != VFS_PENDING_NONE
         || state->client_page_owner != VFS_PAGE_FREE
         || state->backend_page_owner != VFS_PAGE_FREE
+        || state->tty_page_owner != VFS_PAGE_FREE
+        || state->async_mfs_inflight != 0U
+        || state->async_buf_in_use_mask != 0U
     ) {
         return false;
+    }
+    for (index = 0; index < VFS_PENDING_OPERATION_CAPACITY; ++index) {
+        if (state->pending_ops[index].state != VFS_PENDING_NONE) {
+            return false;
+        }
     }
     for (index = 0; index < VFS_PROCESS_CAPACITY; ++index) {
         processes += state->processes[index].state

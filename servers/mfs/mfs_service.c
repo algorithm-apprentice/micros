@@ -723,6 +723,31 @@ void micros_service_main(void)
         }
         if (request.reply_token != 0) {
             serve_request(&backend, &request, &reply);
+        } else if (
+            request.source == service_state.client
+            && (request.type == MFS_MESSAGE_READ || request.type == MFS_MESSAGE_WRITE)
+        ) {
+            uint32_t async_id = mfs_read_u32_le(&request.payload[40]);
+
+            if (async_id != 0U && mfs_read_u32_le(&request.payload[44]) == 0U) {
+                struct ipc_async_entry async_reply;
+
+                mfs_write_u32_le(&request.payload[40], 0U);
+                serve_request(&backend, &request, &reply);
+                reply.type = MFS_MESSAGE_ASYNC_RESULT;
+                mfs_write_u32_le(&reply.payload[40], async_id);
+                mfs_write_u32_le(&reply.payload[44], 0U);
+                micros_runtime_memset(&async_reply, 0, sizeof(async_reply));
+                async_reply.destination = service_state.client;
+                async_reply.flags = IPC_ASYNC_FLAG_VALID;
+                micros_runtime_memcpy(&async_reply.message, &reply, sizeof(reply));
+                if (
+                    micros_runtime_senda(&async_reply, 1U) != 1
+                    || async_reply.result != SYSCALL_ABI_OK
+                ) {
+                    __builtin_trap();
+                }
+            }
         }
     }
 }

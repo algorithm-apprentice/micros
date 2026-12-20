@@ -75,6 +75,187 @@ bool vfs_endpoint_is_canonical(endpoint_t endpoint)
     );
 }
 
+bool vfs_pending_is_tty_active_state(enum vfs_pending_state st)
+{
+    return (
+        st == VFS_PENDING_TTY_READ_WAIT_COMPLETION
+        || st == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
+        || st == VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
+        || st == VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE
+#endif
+    );
+}
+
+bool vfs_pending_is_tty_queued_state(enum vfs_pending_state st)
+{
+    return (
+        st == VFS_PENDING_TTY_READ_QUEUED
+        || st == VFS_PENDING_TTY_WRITE_QUEUED
+    );
+}
+
+bool vfs_pending_is_mfs_active_state(enum vfs_pending_state st)
+{
+    return (
+        st == VFS_PENDING_MFS_READ_ASYNC
+        || st == VFS_PENDING_MFS_WRITE_ASYNC
+        || st == VFS_PENDING_MFS_CANCELLED
+    );
+}
+
+bool vfs_pending_is_mfs_queued_state(enum vfs_pending_state st)
+{
+    return (
+        st == VFS_PENDING_MFS_READ_QUEUED
+        || st == VFS_PENDING_MFS_WRITE_QUEUED
+    );
+}
+
+size_t vfs_find_active_tty_pending(const struct vfs_state *state)
+{
+    for (size_t i = 0; i < VFS_PENDING_OPERATION_CAPACITY; ++i) {
+        if (vfs_pending_is_tty_active_state(state->pending_ops[i].state)) {
+            return i;
+        }
+    }
+    return VFS_PENDING_OPERATION_CAPACITY;
+}
+
+size_t vfs_find_free_pending_slot(const struct vfs_state *state)
+{
+    for (size_t i = 0; i < VFS_PENDING_OPERATION_CAPACITY; ++i) {
+        if (state->pending_ops[i].state == VFS_PENDING_NONE) {
+            return i;
+        }
+    }
+    return VFS_PENDING_OPERATION_CAPACITY;
+}
+
+size_t vfs_find_pending_by_endpoint(const struct vfs_state *state, endpoint_t endpoint)
+{
+    if (endpoint == ENDPOINT_NONE) {
+        return VFS_PENDING_OPERATION_CAPACITY;
+    }
+    for (size_t i = 0; i < VFS_PENDING_OPERATION_CAPACITY; ++i) {
+        if (
+            state->pending_ops[i].state != VFS_PENDING_NONE
+            && state->pending_ops[i].endpoint == endpoint
+        ) {
+            return i;
+        }
+    }
+    return VFS_PENDING_OPERATION_CAPACITY;
+}
+
+size_t vfs_find_tty_pending_by_endpoint(const struct vfs_state *state, endpoint_t endpoint)
+{
+    if (endpoint == ENDPOINT_NONE) {
+        return VFS_PENDING_OPERATION_CAPACITY;
+    }
+    for (size_t i = 0; i < VFS_PENDING_OPERATION_CAPACITY; ++i) {
+        enum vfs_pending_state st = state->pending_ops[i].state;
+
+        if (
+            (vfs_pending_is_tty_active_state(st) || vfs_pending_is_tty_queued_state(st))
+            && state->pending_ops[i].endpoint == endpoint
+        ) {
+            return i;
+        }
+    }
+    return VFS_PENDING_OPERATION_CAPACITY;
+}
+
+bool vfs_endpoint_has_tty_pending(const struct vfs_state *state, endpoint_t endpoint)
+{
+    return vfs_find_tty_pending_by_endpoint(state, endpoint) < VFS_PENDING_OPERATION_CAPACITY;
+}
+
+bool vfs_endpoint_has_any_pending(const struct vfs_state *state, endpoint_t endpoint)
+{
+    return vfs_find_pending_by_endpoint(state, endpoint) < VFS_PENDING_OPERATION_CAPACITY;
+}
+
+bool vfs_descriptor_has_pending(
+    const struct vfs_state *state,
+    endpoint_t endpoint,
+    uint32_t descriptor
+)
+{
+    if (endpoint == ENDPOINT_NONE) {
+        return false;
+    }
+    for (size_t i = 0; i < VFS_PENDING_OPERATION_CAPACITY; ++i) {
+        const struct vfs_pending_operation *p = &state->pending_ops[i];
+
+        if (
+            p->state != VFS_PENDING_NONE
+            && p->endpoint == endpoint
+            && p->descriptor == descriptor
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool vfs_vnode_has_pending_mfs(
+    const struct vfs_state *state,
+    uint16_t vnode_ref
+)
+{
+    if (vnode_ref == 0U || vnode_ref > VFS_VNODE_CAPACITY) {
+        return false;
+    }
+    const struct vfs_vnode *v = &state->vnodes[vnode_ref - 1];
+
+    for (size_t i = 0; i < VFS_PENDING_OPERATION_CAPACITY; ++i) {
+        const struct vfs_pending_operation *p = &state->pending_ops[i];
+
+        if (p->vnode != vnode_ref) {
+            continue;
+        }
+        if (p->state == VFS_PENDING_MFS_CANCELLED) {
+            if (v->state == VFS_VNODE_ACTIVE && v->node == p->enqueue_seq) {
+                return true;
+            }
+            continue;
+        }
+        if (vfs_pending_is_mfs_active_state(p->state) || vfs_pending_is_mfs_queued_state(p->state)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool vfs_has_any_pending_mfs(const struct vfs_state *state)
+{
+    if (state->async_mfs_inflight != 0U) {
+        return true;
+    }
+    for (size_t i = 0; i < VFS_PENDING_OPERATION_CAPACITY; ++i) {
+        if (vfs_pending_is_mfs_queued_state(state->pending_ops[i].state)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool vfs_pending_has_grant(const struct vfs_state *state, grant_t grant)
+{
+    if (grant == 0U || grant == GRANT_NONE) {
+        return false;
+    }
+    for (size_t i = 0; i < VFS_PENDING_OPERATION_CAPACITY; ++i) {
+        const struct vfs_pending_operation *p = &state->pending_ops[i];
+
+        if (p->state != VFS_PENDING_NONE && p->tty_grant == grant) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool vfs_state_header_is_valid(const struct vfs_state *state)
 {
     if (
@@ -105,11 +286,18 @@ bool vfs_state_header_is_valid(const struct vfs_state *state)
         || state->reserved != 0
         || (state->shutdown_flags & ~VFS_SHUTDOWN_DEFINED_MASK) != 0
         || state->client_page_owner != VFS_PAGE_FREE
+        || state->backend_page_owner != VFS_PAGE_FREE
+        || state->async_mfs_inflight > VFS_ASYNC_MFS_SLOTS
+        || state->async_reserved != 0
         || state->spawn.phase > VFS_SPAWN_HIDDEN_COMMITTED
     ) {
         return false;
     }
     if (state->phase == VFS_PHASE_MOUNTED) {
+        size_t active_tty = vfs_find_active_tty_pending(state);
+        enum vfs_pending_state active_tty_state = active_tty < VFS_PENDING_OPERATION_CAPACITY
+            ? state->pending_ops[active_tty].state : VFS_PENDING_NONE;
+
         if (
             state->vnodes[0].state != VFS_VNODE_ACTIVE
             || !state->vnodes[0].mount_root
@@ -120,26 +308,33 @@ bool vfs_state_header_is_valid(const struct vfs_state *state)
         ) {
             return false;
         }
-        switch (state->pending.state) {
+        switch (active_tty_state) {
         case VFS_PENDING_NONE:
         case VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT:
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
         case VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE:
 #endif
-            if (state->backend_page_owner != VFS_PAGE_FREE) {
+            if (state->tty_page_owner != VFS_PAGE_FREE) {
                 return false;
             }
             break;
         case VFS_PENDING_TTY_READ_WAIT_COMPLETION:
-            if (state->backend_page_owner != VFS_PAGE_TTY_READ) {
+            if (state->tty_page_owner != VFS_PAGE_TTY_READ) {
                 return false;
             }
             break;
         case VFS_PENDING_TTY_WRITE_WAIT_COMPLETION:
-            if (state->backend_page_owner != VFS_PAGE_TTY_WRITE) {
+            if (state->tty_page_owner != VFS_PAGE_TTY_WRITE) {
                 return false;
             }
             break;
+        case VFS_PENDING_TTY_READ_QUEUED:
+        case VFS_PENDING_TTY_WRITE_QUEUED:
+        case VFS_PENDING_MFS_READ_ASYNC:
+        case VFS_PENDING_MFS_WRITE_ASYNC:
+        case VFS_PENDING_MFS_READ_QUEUED:
+        case VFS_PENDING_MFS_WRITE_QUEUED:
+        case VFS_PENDING_MFS_CANCELLED:
         default:
             return false;
         }
@@ -173,7 +368,10 @@ bool vfs_state_header_is_valid(const struct vfs_state *state)
     } else if (
         state->vnodes[0].state != VFS_VNODE_FREE
         || state->backend_page_owner != VFS_PAGE_FREE
-        || state->pending.state != VFS_PENDING_NONE
+        || state->tty_page_owner != VFS_PAGE_FREE
+        || state->async_mfs_inflight != 0
+        || state->async_buf_in_use_mask != 0
+        || vfs_find_active_tty_pending(state) != VFS_PENDING_OPERATION_CAPACITY
         || state->spawn.phase != VFS_SPAWN_IDLE
     ) {
         return false;
@@ -471,7 +669,7 @@ static enum vfs_core_error validate_processes(
                 )
                 || job->pty > VFS_PTY_CAPACITY
                 || job->descriptor >= VFS_DESCRIPTOR_CAPACITY
-                || state->pending.endpoint == process->endpoint
+                || vfs_endpoint_has_tty_pending(state, process->endpoint)
                 || (job->is_ttou
                     ? ((job->type != VFS_MESSAGE_WRITE || job->count == 0
                         || job->count > VFS_TRANSFER_MAX
@@ -944,12 +1142,17 @@ static bool pending_has_process_owner(uint32_t pending_state)
 {
     return (
         pending_state == VFS_PENDING_TTY_READ_WAIT_COMPLETION
-        || pending_state
-            == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
+        || pending_state == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
+        || pending_state == VFS_PENDING_TTY_READ_QUEUED
+        || pending_state == VFS_PENDING_TTY_WRITE_QUEUED
+        || pending_state == VFS_PENDING_MFS_READ_ASYNC
+        || pending_state == VFS_PENDING_MFS_WRITE_ASYNC
+        || pending_state == VFS_PENDING_MFS_READ_QUEUED
+        || pending_state == VFS_PENDING_MFS_WRITE_QUEUED
     );
 }
 
-static enum vfs_core_error validate_pending_shape(
+static enum vfs_core_error validate_pending_slot_shape(
     const struct vfs_pending_operation *pending
 )
 {
@@ -958,17 +1161,13 @@ static enum vfs_core_error validate_pending_shape(
             ? VFS_CORE_OK
             : VFS_CORE_ERROR_INVARIANT;
     }
-    if (
-        pending->state
-            == VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
-    ) {
-        return VFS_CORE_OK;
+    if (pending->state == VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT) {
+        return pending_debt_is_canonical(pending)
+            ? VFS_CORE_OK
+            : VFS_CORE_ERROR_INVARIANT;
     }
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
-    if (
-        pending->state
-            == VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE
-    ) {
+    if (pending->state == VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE) {
         return (
             pending->reply_token != 0
             && pending->request_id != 0
@@ -977,15 +1176,42 @@ static enum vfs_core_error validate_pending_shape(
             && pending->process_slot == 0
             && pending->descriptor == 0
             && pending->open_file == 0
+            && pending->vnode == 0
             && pending->reserved == 0
             && pending->endpoint == 0
             && pending->application_offset == 0
             && pending->count == 0
+            && pending->enqueue_seq == 0
+            && pending->file_offset == 0
+            && pending->read_interval == 0
+            && pending->async_buf_slot == 0
         )
             ? VFS_CORE_OK
             : VFS_CORE_ERROR_INVARIANT;
     }
 #endif
+    if (pending->state == VFS_PENDING_MFS_CANCELLED) {
+        return (
+            pending->process_slot == 0
+            && pending->descriptor == 0
+            && pending->open_file == 0
+            && pending->vnode > 0
+            && pending->vnode <= VFS_VNODE_CAPACITY
+            && pending->flags <= 1U
+            && pending->endpoint == 0
+            && pending->reply_token == 0
+            && pending->application_grant == GRANT_NONE
+            && pending->tty_grant != GRANT_NONE
+            && pending->count > 0
+            && pending->count <= VFS_TRANSFER_MAX
+            && pending->request_id != 0
+            && pending->enqueue_seq != 0
+            && pending->async_buf_slot < VFS_ASYNC_MFS_SLOTS
+            && pending->reserved == 0
+        )
+            ? VFS_CORE_OK
+            : VFS_CORE_ERROR_INVARIANT;
+    }
     if (
         !pending_has_process_owner(pending->state)
         || pending->process_slot >= VFS_PROCESS_CAPACITY
@@ -996,19 +1222,27 @@ static enum vfs_core_error validate_pending_shape(
         || pending->reply_token == 0
         || pending->count == 0
         || pending->count > VFS_TRANSFER_MAX
-        || pending->request_id == 0
     ) {
         return VFS_CORE_ERROR_INVARIANT;
+    }
+    if (
+        pending->state == VFS_PENDING_TTY_READ_WAIT_COMPLETION
+        || pending->state == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION
+        || pending->state == VFS_PENDING_MFS_READ_ASYNC
+        || pending->state == VFS_PENDING_MFS_WRITE_ASYNC
+    ) {
+        if (pending->request_id == 0) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
     }
     return VFS_CORE_OK;
 }
 
-static enum vfs_core_error validate_pending_owner(
-    const struct vfs_state *state
+static enum vfs_core_error validate_pending_slot_owner(
+    const struct vfs_state *state,
+    const struct vfs_pending_operation *pending
 )
 {
-    const struct vfs_pending_operation *pending =
-        &state->pending;
     const struct vfs_process_record *process;
     const struct vfs_open_file *open_file;
 
@@ -1020,113 +1254,215 @@ static enum vfs_core_error validate_pending_owner(
     if (
         process->state != VFS_PROCESS_ACTIVE
         || process->endpoint != pending->endpoint
-        || process->descriptors[pending->descriptor]
-            != pending->open_file + 1
+        || process->descriptors[pending->descriptor] != pending->open_file + 1
         || open_file->state != VFS_OPEN_FILE_ACTIVE
-        || open_file->kind != VFS_OBJECT_CONSOLE
     ) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    if (
+        pending->state == VFS_PENDING_MFS_READ_ASYNC
+        || pending->state == VFS_PENDING_MFS_WRITE_ASYNC
+        || pending->state == VFS_PENDING_MFS_READ_QUEUED
+        || pending->state == VFS_PENDING_MFS_WRITE_QUEUED
+    ) {
+        if (
+            open_file->kind != VFS_OBJECT_RAMFS
+            || pending->vnode == 0
+            || pending->vnode != open_file->vnode
+            || pending->vnode > VFS_VNODE_CAPACITY
+            || state->vnodes[pending->vnode - 1].state != VFS_VNODE_ACTIVE
+        ) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+        return VFS_CORE_OK;
+    }
+    if (open_file->kind != VFS_OBJECT_CONSOLE || pending->vnode != 0) {
         return VFS_CORE_ERROR_INVARIANT;
     }
     return VFS_CORE_OK;
-}
-
-static enum vfs_core_error validate_pending_resources(
-    const struct vfs_state *state
-)
-{
-    const struct vfs_pending_operation *pending =
-        &state->pending;
-    const struct vfs_open_file *open_file;
-
-    if (state->client_page_owner != VFS_PAGE_FREE) {
-        return VFS_CORE_ERROR_INVARIANT;
-    }
-    if (pending->state == VFS_PENDING_NONE) {
-        return state->backend_page_owner == VFS_PAGE_FREE
-            ? VFS_CORE_OK
-            : VFS_CORE_ERROR_INVARIANT;
-    }
-    if (
-        pending->state
-            == VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
-    ) {
-        return (
-            pending_debt_is_canonical(pending)
-            && state->backend_page_owner == VFS_PAGE_FREE
-        )
-            ? VFS_CORE_OK
-            : VFS_CORE_ERROR_INVARIANT;
-    }
-#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
-    if (
-        pending->state
-            == VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE
-    ) {
-        return (
-            state->next_tty_request_id == pending->request_id
-            && state->backend_page_owner == VFS_PAGE_FREE
-        )
-            ? VFS_CORE_OK
-            : VFS_CORE_ERROR_INVARIANT;
-    }
-#endif
-    open_file = &state->open_files[pending->open_file];
-    switch (pending->state) {
-    case VFS_PENDING_TTY_READ_WAIT_COMPLETION:
-        if (
-            pending->application_grant == GRANT_NONE
-            || pending->tty_grant == GRANT_NONE
-            || (
-                open_file->access & VFS_ACCESS_READ
-            ) == 0
-            || UINT64_MAX - pending->application_offset
-                < pending->count
-            || state->next_tty_request_id
-                != vfs_tty_request_id_successor(
-                    pending->request_id
-                )
-            || state->backend_page_owner
-                != VFS_PAGE_TTY_READ
-        ) {
-            return VFS_CORE_ERROR_INVARIANT;
-        }
-        return VFS_CORE_OK;
-    case VFS_PENDING_TTY_WRITE_WAIT_COMPLETION:
-        if (
-            pending->application_grant != GRANT_NONE
-            || pending->tty_grant == GRANT_NONE
-            || (
-                open_file->access & VFS_ACCESS_WRITE
-            ) == 0
-            || pending->application_offset != 0
-            || state->next_tty_request_id
-                != vfs_tty_request_id_successor(
-                    pending->request_id
-                )
-            || state->backend_page_owner != VFS_PAGE_TTY_WRITE
-        ) {
-            return VFS_CORE_ERROR_INVARIANT;
-        }
-        return VFS_CORE_OK;
-    case VFS_PENDING_NONE:
-    case VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT:
-#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
-    case VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE:
-#endif
-        return VFS_CORE_ERROR_INVARIANT;
-    }
-    return VFS_CORE_ERROR_INVARIANT;
 }
 
 static enum vfs_core_error validate_pending(
     const struct vfs_state *state
 )
 {
+    size_t active_tty_count = 0;
+    size_t queued_tty_count = 0;
+    size_t active_mfs_count = 0;
+    size_t queued_mfs_count = 0;
+    enum vfs_page_owner expected_tty_owner = VFS_PAGE_FREE;
+    uint8_t seen_buf_mask = 0U;
+
     if (
-        validate_pending_shape(&state->pending)
-            != VFS_CORE_OK
-        || validate_pending_owner(state) != VFS_CORE_OK
-        || validate_pending_resources(state) != VFS_CORE_OK
+        state->client_page_owner != VFS_PAGE_FREE
+        || state->backend_page_owner != VFS_PAGE_FREE
+    ) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
+    for (size_t i = 0; i < VFS_PENDING_OPERATION_CAPACITY; ++i) {
+        const struct vfs_pending_operation *p = &state->pending_ops[i];
+        const struct vfs_open_file *open_file = NULL;
+
+        if (
+            validate_pending_slot_shape(p) != VFS_CORE_OK
+            || validate_pending_slot_owner(state, p) != VFS_CORE_OK
+        ) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+        if (p->state == VFS_PENDING_NONE) {
+            continue;
+        }
+        if (pending_has_process_owner(p->state)) {
+            open_file = &state->open_files[p->open_file];
+        }
+        for (size_t j = 0; j < i; ++j) {
+            const struct vfs_pending_operation *q = &state->pending_ops[j];
+
+            if (q->state == VFS_PENDING_NONE) {
+                continue;
+            }
+            if (p->reply_token != 0 && p->reply_token == q->reply_token) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+            if (
+                vfs_pending_is_mfs_active_state(p->state)
+                && vfs_pending_is_mfs_active_state(q->state)
+                && p->request_id == q->request_id
+            ) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+        }
+        switch (p->state) {
+        case VFS_PENDING_TTY_READ_WAIT_COMPLETION:
+            ++active_tty_count;
+            expected_tty_owner = VFS_PAGE_TTY_READ;
+            if (
+                p->application_grant == GRANT_NONE
+                || p->tty_grant == GRANT_NONE
+                || (open_file->access & VFS_ACCESS_READ) == 0
+                || UINT64_MAX - p->application_offset < p->count
+                || state->next_tty_request_id != vfs_tty_request_id_successor(p->request_id)
+            ) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+            break;
+        case VFS_PENDING_TTY_WRITE_WAIT_COMPLETION:
+            ++active_tty_count;
+            expected_tty_owner = VFS_PAGE_TTY_WRITE;
+            if (
+                p->application_grant != GRANT_NONE
+                || p->tty_grant == GRANT_NONE
+                || (open_file->access & VFS_ACCESS_WRITE) == 0
+                || p->application_offset != 0
+                || state->next_tty_request_id != vfs_tty_request_id_successor(p->request_id)
+            ) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+            break;
+        case VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT:
+            ++active_tty_count;
+            break;
+#if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
+        case VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE:
+            ++active_tty_count;
+            if (state->next_tty_request_id != p->request_id) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+            break;
+#endif
+        case VFS_PENDING_TTY_READ_QUEUED:
+            ++queued_tty_count;
+            if (
+                p->application_grant == GRANT_NONE
+                || p->tty_grant != GRANT_NONE
+                || (open_file->access & VFS_ACCESS_READ) == 0
+                || UINT64_MAX - p->application_offset < p->count
+                || p->enqueue_seq == 0
+            ) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+            break;
+        case VFS_PENDING_TTY_WRITE_QUEUED:
+            ++queued_tty_count;
+            if (
+                p->application_grant == GRANT_NONE
+                || p->tty_grant != GRANT_NONE
+                || (open_file->access & VFS_ACCESS_WRITE) == 0
+                || UINT64_MAX - p->application_offset < p->count
+                || p->enqueue_seq == 0
+            ) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+            break;
+        case VFS_PENDING_MFS_READ_ASYNC:
+            ++active_mfs_count;
+            if (
+                p->application_grant == GRANT_NONE
+                || p->tty_grant == GRANT_NONE
+                || (open_file->access & VFS_ACCESS_READ) == 0
+                || UINT64_MAX - p->application_offset < p->count
+                || p->async_buf_slot >= VFS_ASYNC_MFS_SLOTS
+                || (seen_buf_mask & (uint8_t)(1U << p->async_buf_slot)) != 0U
+            ) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+            seen_buf_mask |= (uint8_t)(1U << p->async_buf_slot);
+            break;
+        case VFS_PENDING_MFS_WRITE_ASYNC:
+            ++active_mfs_count;
+            if (
+                p->application_grant != GRANT_NONE
+                || p->tty_grant == GRANT_NONE
+                || (open_file->access & VFS_ACCESS_WRITE) == 0
+                || p->async_buf_slot >= VFS_ASYNC_MFS_SLOTS
+                || (seen_buf_mask & (uint8_t)(1U << p->async_buf_slot)) != 0U
+            ) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+            seen_buf_mask |= (uint8_t)(1U << p->async_buf_slot);
+            break;
+        case VFS_PENDING_MFS_CANCELLED:
+            ++active_mfs_count;
+            if ((seen_buf_mask & (uint8_t)(1U << p->async_buf_slot)) != 0U) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+            seen_buf_mask |= (uint8_t)(1U << p->async_buf_slot);
+            break;
+        case VFS_PENDING_MFS_READ_QUEUED:
+            ++queued_mfs_count;
+            if (
+                p->application_grant == GRANT_NONE
+                || p->tty_grant != GRANT_NONE
+                || (open_file->access & VFS_ACCESS_READ) == 0
+                || UINT64_MAX - p->application_offset < p->count
+                || p->enqueue_seq == 0
+            ) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+            break;
+        case VFS_PENDING_MFS_WRITE_QUEUED:
+            ++queued_mfs_count;
+            if (
+                p->application_grant == GRANT_NONE
+                || p->tty_grant != GRANT_NONE
+                || (open_file->access & VFS_ACCESS_WRITE) == 0
+                || UINT64_MAX - p->application_offset < p->count
+                || p->enqueue_seq == 0
+            ) {
+                return VFS_CORE_ERROR_INVARIANT;
+            }
+            break;
+        case VFS_PENDING_NONE:
+            break;
+        }
+    }
+    if (
+        active_tty_count > 1
+        || (queued_tty_count != 0 && active_tty_count == 0)
+        || state->tty_page_owner != expected_tty_owner
+        || active_mfs_count != state->async_mfs_inflight
+        || seen_buf_mask != state->async_buf_in_use_mask
+        || (queued_mfs_count != 0 && active_mfs_count == 0)
     ) {
         return VFS_CORE_ERROR_INVARIANT;
     }
@@ -1474,16 +1810,8 @@ static enum vfs_core_error validate_spawn_image_ownership(
         || spawn->request_grant == 0
         || spawn->request_grant == GRANT_NONE
         || spawn->request_grant == spawn->executable_grant
-        || (
-            state->pending.tty_grant != 0
-            && state->pending.tty_grant != GRANT_NONE
-            && (
-                spawn->executable_grant
-                    == state->pending.tty_grant
-                || spawn->request_grant
-                    == state->pending.tty_grant
-            )
-        )
+        || vfs_pending_has_grant(state, spawn->executable_grant)
+        || vfs_pending_has_grant(state, spawn->request_grant)
         || !vfs_bytes_are_zero(
             &state->spawn_request_bytes[spawn->request_size],
             sizeof(state->spawn_request_bytes)
@@ -1626,6 +1954,8 @@ enum vfs_core_error vfs_state_initialize(
     state->ramfs_endpoint = ramfs_endpoint;
     state->tty_endpoint = tty_endpoint;
     state->next_tty_request_id = 1;
+    state->next_pending_seq = 1;
+    state->next_mfs_async_id = 1;
     return VFS_CORE_OK;
 }
 
@@ -1714,8 +2044,8 @@ static enum vfs_core_error validate_state_core(
                 sizeof(state->parts)
             )
             || !vfs_bytes_are_zero(
-                &state->pending,
-                sizeof(state->pending)
+                state->pending_ops,
+                sizeof(state->pending_ops)
             )
             || state->last_image_token != 0
             || state->last_descriptor_token != 0
@@ -1725,6 +2055,9 @@ static enum vfs_core_error validate_state_core(
             )
             || state->client_page_owner != VFS_PAGE_FREE
             || state->backend_page_owner != VFS_PAGE_FREE
+            || state->tty_page_owner != VFS_PAGE_FREE
+            || state->async_mfs_inflight != 0
+            || state->async_buf_in_use_mask != 0
             || !vfs_bytes_are_zero(
                 state->spawn_request_bytes,
                 sizeof(state->spawn_request_bytes)

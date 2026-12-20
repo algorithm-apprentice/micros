@@ -178,7 +178,7 @@ struct elf_spawn_model_context {
     enum elf_model_frame_owner frame_owners[TEST_MANAGED_FRAME_COUNT];
     uint8_t initial_frames[TEST_MANAGED_FRAME_COUNT];
     struct vfs_spawn_transaction idle_vfs_spawn;
-    struct vfs_pending_operation idle_vfs_pending;
+    struct vfs_pending_operation idle_vfs_pending[VFS_PENDING_OPERATION_CAPACITY];
     struct vfs_vnode root_vnode;
     uint64_t initial_tty_request;
     uint64_t last_reservation;

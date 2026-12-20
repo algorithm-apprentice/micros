@@ -828,6 +828,9 @@ static void futex_wake_by_key(
         total += (uint32_t)n;
         remaining -= (uint32_t)n;
     }
+    if (total > 1U) {
+        smp_dispatch_pending_work(objects, current_hart);
+    }
     if (woken_total_out != NULL) {
         *woken_total_out = total;
     }

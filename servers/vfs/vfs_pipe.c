@@ -60,8 +60,7 @@ static bool open_waiter_owner_is_valid(
         && (access == VFS_ACCESS_READ || access == VFS_ACCESS_WRITE)
         && process->state == VFS_PROCESS_ACTIVE
         && process->endpoint == waiter->endpoint
-        && (state->pending.state == VFS_PENDING_NONE
-            || state->pending.endpoint != waiter->endpoint);
+        && !vfs_endpoint_has_tty_pending(state, waiter->endpoint);
 }
 
 static bool io_waiter_owner_is_valid(
@@ -92,8 +91,7 @@ static bool io_waiter_owner_is_valid(
         || process->state != VFS_PROCESS_ACTIVE
         || process->endpoint != waiter->endpoint
         || waiter->descriptor >= VFS_DESCRIPTOR_CAPACITY
-        || (state->pending.state != VFS_PENDING_NONE
-            && state->pending.endpoint == waiter->endpoint)
+        || vfs_endpoint_has_tty_pending(state, waiter->endpoint)
     ) {
         return false;
     }

@@ -115,6 +115,8 @@ static bool same_vfs(
             tty_req_off - after_net_off
         )
         && b->next_tty_request_id >= a->next_tty_request_id
+        && b->next_pending_seq >= a->next_pending_seq
+        && b->next_mfs_async_id >= a->next_mfs_async_id
         && b->last_image_token >= a->last_image_token
         && b->last_descriptor_token >= a->last_descriptor_token
         && elf_spawn_resource_bytes_equal(

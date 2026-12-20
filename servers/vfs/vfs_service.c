@@ -48,6 +48,10 @@ struct vfs_grant_rebind_entry {
     grant_t live_grant;
 };
 
+enum {
+    VFS_GRANT_CACHE_CAPACITY = 16,
+};
+
 struct vfs_service_runtime {
     struct vfs_service_endpoints endpoints;
     endpoint_t sched_endpoint;
@@ -56,7 +60,7 @@ struct vfs_service_runtime {
     bool recovering_tty;
     bool in_mfs_call;
     bool mfs_exchange_stale;
-    struct vfs_grant_rebind_entry grant_cache[4];
+    struct vfs_grant_rebind_entry grant_cache[VFS_GRANT_CACHE_CAPACITY];
 #ifdef MICROS_VFS_MFS_ROOT
     struct vfs_mfs mfs;
     struct vfs_file_pending file;
@@ -89,7 +93,7 @@ static void grant_cache_record(
     if (runtime == NULL || grant == GRANT_NONE) {
         return;
     }
-    for (size_t i = 0U; i < 4U; ++i) {
+    for (size_t i = 0U; i < VFS_GRANT_CACHE_CAPACITY; ++i) {
         if (!runtime->grant_cache[i].active) {
             runtime->grant_cache[i] = (struct vfs_grant_rebind_entry){
                 .active = true,
@@ -114,7 +118,7 @@ static bool grant_cache_rebind(
     if (runtime == NULL || orig_grant == GRANT_NONE || new_grant_out == NULL) {
         return false;
     }
-    for (size_t i = 0U; i < 4U; ++i) {
+    for (size_t i = 0U; i < VFS_GRANT_CACHE_CAPACITY; ++i) {
         struct vfs_grant_rebind_entry *e = &runtime->grant_cache[i];
 
         if (e->active && e->orig_grant == orig_grant) {
@@ -145,13 +149,27 @@ static bool grant_cache_rebind(
 }
 
 #ifdef MICROS_VFS_MFS_ROOT
+static void runtime_clear_bytes(void *storage, size_t size);
+static void runtime_copy_bytes(void *destination, const void *source, size_t size);
+static enum vfs_backend_status mfs_drain_async(void *context);
+
 static micros_runtime_result_t vfs_mfs_exchange(
     endpoint_t endpoint,
     struct ipc_message *message
 )
 {
-    micros_runtime_result_t res = micros_runtime_call(endpoint, message);
+    micros_runtime_result_t res;
 
+    if (
+        vfs_active_runtime != NULL
+        && !vfs_active_runtime->recovering_mfs
+        && vfs_state.async_mfs_inflight != 0U
+    ) {
+        if (mfs_drain_async(vfs_active_runtime) != VFS_BACKEND_OK) {
+            return SYSCALL_ABI_STATE;
+        }
+    }
+    res = micros_runtime_call(endpoint, message);
     if (
         (res == SYSCALL_ABI_DEAD_ENDPOINT
             || res == SYSCALL_ABI_ENDPOINT_CLOSING)
@@ -160,6 +178,150 @@ static micros_runtime_result_t vfs_mfs_exchange(
         vfs_active_runtime->mfs_exchange_stale = true;
     }
     return res;
+}
+
+static enum vfs_backend_status mfs_send_async(
+    void *context,
+    const struct vfs_ramfs_request *request,
+    uint32_t async_id
+)
+{
+    struct vfs_service_runtime *runtime = context;
+    struct ipc_async_entry entry;
+    int64_t submitted;
+
+    if (runtime == NULL || request == NULL || async_id == 0U) {
+        return VFS_BACKEND_INVARIANT;
+    }
+    runtime_clear_bytes(&entry, sizeof(entry));
+    if (!vfs_mfs_build_async_io(request, async_id, &entry.message)) {
+        return VFS_BACKEND_INVARIANT;
+    }
+    entry.destination = runtime->endpoints.ramfs;
+    entry.flags = IPC_ASYNC_FLAG_VALID;
+    submitted = micros_runtime_senda(&entry, 1U);
+    if (submitted == 1 && entry.result == SYSCALL_ABI_OK) {
+        return VFS_BACKEND_OK;
+    }
+    if (
+        entry.result == SYSCALL_ABI_DEAD_ENDPOINT
+        || entry.result == SYSCALL_ABI_ENDPOINT_CLOSING
+    ) {
+        runtime->mfs_exchange_stale = true;
+        if (runtime->endpoints.ds != 0U && !runtime->recovering_mfs) {
+            endpoint_t old_ep = runtime->endpoints.ramfs;
+
+            if (vfs_recover_mfs(runtime, old_ep)) {
+                struct vfs_ramfs_request retry_req;
+                grant_t fresh = GRANT_NONE;
+
+                runtime_copy_bytes(&retry_req, request, sizeof(retry_req));
+                if (
+                    retry_req.grant != GRANT_NONE
+                    && !grant_cache_rebind(
+                        runtime, retry_req.grant, runtime->endpoints.ramfs, &fresh
+                    )
+                ) {
+                    return VFS_BACKEND_INVARIANT;
+                }
+                if (retry_req.grant != GRANT_NONE) {
+                    retry_req.grant = fresh;
+                }
+                runtime_clear_bytes(&entry, sizeof(entry));
+                if (!vfs_mfs_build_async_io(&retry_req, async_id, &entry.message)) {
+                    return VFS_BACKEND_INVARIANT;
+                }
+                entry.destination = runtime->endpoints.ramfs;
+                entry.flags = IPC_ASYNC_FLAG_VALID;
+                submitted = micros_runtime_senda(&entry, 1U);
+                if (submitted == 1 && entry.result == SYSCALL_ABI_OK) {
+                    return VFS_BACKEND_OK;
+                }
+            }
+        }
+    }
+    return VFS_BACKEND_INVARIANT;
+}
+
+static bool mfs_handle_async_message(
+    struct vfs_service_runtime *runtime,
+    const struct ipc_message *message,
+    struct vfs_service_reply_action *action_out
+)
+{
+    uint32_t async_id = 0U;
+    uint32_t req_type = 0U;
+    struct vfs_ramfs_response resp;
+    struct vfs_result_action core_action;
+
+    runtime_clear_bytes(&resp, sizeof(resp));
+    runtime_clear_bytes(&core_action, sizeof(core_action));
+    runtime_clear_bytes(action_out, sizeof(*action_out));
+    if (
+        !vfs_mfs_decode_async_result(
+            runtime->endpoints.ramfs,
+            message,
+            &async_id,
+            &req_type,
+            &resp
+        )
+        || vfs_handle_mfs_async_result(
+            &vfs_state,
+            async_id,
+            req_type,
+            &resp,
+            runtime->io,
+            &core_action
+        ) != VFS_CORE_OK
+    ) {
+        return false;
+    }
+    if (core_action.active) {
+        action_out->active = true;
+        action_out->reply_token = core_action.reply_token;
+        if (vfs_service_build_result(&core_action, &action_out->message) != VFS_SERVICE_OK) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static enum vfs_backend_status mfs_drain_async(void *context)
+{
+    struct vfs_service_runtime *runtime = context;
+
+    if (runtime == NULL) {
+        return VFS_BACKEND_INVARIANT;
+    }
+    while (vfs_state.async_mfs_inflight != 0U) {
+        struct ipc_message async_msg;
+        struct vfs_service_reply_action reply_act;
+        micros_runtime_result_t r;
+
+        runtime_clear_bytes(&async_msg, sizeof(async_msg));
+        r = micros_runtime_receive(runtime->endpoints.ramfs, &async_msg);
+        if (r == SYSCALL_ABI_DEAD_ENDPOINT || r == SYSCALL_ABI_ENDPOINT_CLOSING) {
+            (void)vfs_abort_all_mfs_async(&vfs_state, runtime->io);
+            runtime->mfs_exchange_stale = true;
+            return VFS_BACKEND_OK;
+        }
+        if (r != SYSCALL_ABI_OK) {
+            return VFS_BACKEND_INVARIANT;
+        }
+        if (!mfs_handle_async_message(runtime, &async_msg, &reply_act)) {
+            return VFS_BACKEND_INVARIANT;
+        }
+        if (reply_act.active) {
+            micros_runtime_result_t rep = micros_runtime_reply(
+                reply_act.reply_token,
+                &reply_act.message
+            );
+            if (rep != SYSCALL_ABI_OK && rep != SYSCALL_ABI_REPLY_TOKEN) {
+                return VFS_BACKEND_INVARIANT;
+            }
+        }
+    }
+    return VFS_BACKEND_OK;
 }
 #endif
 
@@ -509,7 +671,7 @@ static enum vfs_backend_status backend_grant_revoke(
         return VFS_BACKEND_INVARIANT;
     }
     if (runtime != NULL) {
-        for (size_t i = 0U; i < 4U; ++i) {
+        for (size_t i = 0U; i < VFS_GRANT_CACHE_CAPACITY; ++i) {
             if (runtime->grant_cache[i].active && runtime->grant_cache[i].orig_grant == grant) {
                 target = runtime->grant_cache[i].live_grant;
                 runtime->grant_cache[i].active = false;
@@ -539,6 +701,13 @@ static enum vfs_backend_status ramfs_call(
     enum vfs_backend_status status;
 
     if (runtime == NULL || request == NULL || response == NULL) {
+        return VFS_BACKEND_INVARIANT;
+    }
+    if (
+        !runtime->recovering_mfs
+        && vfs_state.async_mfs_inflight != 0U
+        && mfs_drain_async(runtime) != VFS_BACKEND_OK
+    ) {
         return VFS_BACKEND_INVARIANT;
     }
     runtime->mfs_exchange_stale = false;
@@ -1141,6 +1310,7 @@ static bool vfs_recover_mfs(
         return false;
     }
     runtime->recovering_mfs = true;
+    (void)vfs_abort_all_mfs_async(&vfs_state, runtime->io);
     new_mfs = resolve_core_endpoint_via_ds_rs(
         runtime, "service.mfs", 11U, "mfs", 3U, stale_ep
     );
@@ -1364,66 +1534,73 @@ static bool vfs_recover_tty(
     }
 
     /* Recover any in-flight pending console read or write against the new TTY. */
-    if (vfs_state.pending.state == VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT) {
-        runtime_clear_bytes(&vfs_state.pending, sizeof(vfs_state.pending));
-    } else if (
-        resubmit_pending
-        && (vfs_state.pending.state == VFS_PENDING_TTY_READ_WAIT_COMPLETION
-            || vfs_state.pending.state == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION)
-    ) {
-        bool is_read =
-            vfs_state.pending.state == VFS_PENDING_TTY_READ_WAIT_COMPLETION;
-        grant_t old_g = vfs_state.pending.tty_grant;
-        grant_t fresh_g = GRANT_NONE;
-        uint64_t keep_id = vfs_state.pending.request_id != 0U
-            ? vfs_state.pending.request_id : 1U;
-        struct vfs_tty_request req;
-        struct ipc_message msg;
-        struct vfs_tty_response resp = {0};
+    {
+        size_t active_tty = vfs_find_active_tty_pending(&vfs_state);
 
-        if (
-            micros_runtime_grant_create(
-                new_tty,
-                (uintptr_t)vfs_state.backend_page,
-                (size_t)vfs_state.pending.count,
-                is_read ? GRANT_PERMISSION_WRITE : GRANT_PERMISSION_READ,
-                &fresh_g
-            ) != SYSCALL_ABI_OK
-            || fresh_g == GRANT_NONE
-        ) {
-            runtime->recovering_tty = false;
-            return false;
+        if (active_tty < VFS_PENDING_OPERATION_CAPACITY) {
+            struct vfs_pending_operation *tp = &vfs_state.pending_ops[active_tty];
+
+            if (tp->state == VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT) {
+                runtime_clear_bytes(tp, sizeof(*tp));
+                (void)vfs_console_pump_queued(&vfs_state, runtime->io);
+            } else if (
+                resubmit_pending
+                && (tp->state == VFS_PENDING_TTY_READ_WAIT_COMPLETION
+                    || tp->state == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION)
+            ) {
+                bool is_read = tp->state == VFS_PENDING_TTY_READ_WAIT_COMPLETION;
+                grant_t old_g = tp->tty_grant;
+                grant_t fresh_g = GRANT_NONE;
+                uint64_t keep_id = tp->request_id != 0U ? tp->request_id : 1U;
+                struct vfs_tty_request req;
+                struct ipc_message msg;
+                struct vfs_tty_response resp = {0};
+
+                if (
+                    micros_runtime_grant_create(
+                        new_tty,
+                        (uintptr_t)vfs_state.tty_page,
+                        (size_t)tp->count,
+                        is_read ? GRANT_PERMISSION_WRITE : GRANT_PERMISSION_READ,
+                        &fresh_g
+                    ) != SYSCALL_ABI_OK
+                    || fresh_g == GRANT_NONE
+                ) {
+                    runtime->recovering_tty = false;
+                    return false;
+                }
+                req = (struct vfs_tty_request){
+                    .operation = is_read ? VFS_TTY_SUBMIT_READ : VFS_TTY_SUBMIT_WRITE,
+                    .flags = 0U,
+                    .grant = fresh_g,
+                    .count = tp->count,
+                    .request_id = keep_id,
+                };
+                if (
+                    vfs_service_build_tty_call(&req, &msg) != VFS_SERVICE_OK
+                    || micros_runtime_call(new_tty, &msg) != SYSCALL_ABI_OK
+                    || vfs_service_decode_tty_result(new_tty, &req, &msg, &resp)
+                        != VFS_SERVICE_OK
+                    || resp.result != TTY_RESULT_OK
+                ) {
+                    (void)micros_runtime_grant_revoke(fresh_g);
+                    runtime->recovering_tty = false;
+                    return false;
+                }
+                if (old_g != GRANT_NONE) {
+                    (void)backend_grant_revoke(runtime, old_g);
+                }
+                tp->tty_grant = fresh_g;
+                tp->request_id = keep_id;
+                grant_cache_record(
+                    runtime,
+                    vfs_state.tty_page,
+                    (size_t)tp->count,
+                    is_read ? GRANT_PERMISSION_WRITE : GRANT_PERMISSION_READ,
+                    fresh_g
+                );
+            }
         }
-        req = (struct vfs_tty_request){
-            .operation = is_read ? VFS_TTY_SUBMIT_READ : VFS_TTY_SUBMIT_WRITE,
-            .flags = 0U,
-            .grant = fresh_g,
-            .count = vfs_state.pending.count,
-            .request_id = keep_id,
-        };
-        if (
-            vfs_service_build_tty_call(&req, &msg) != VFS_SERVICE_OK
-            || micros_runtime_call(new_tty, &msg) != SYSCALL_ABI_OK
-            || vfs_service_decode_tty_result(new_tty, &req, &msg, &resp)
-                != VFS_SERVICE_OK
-            || resp.result != TTY_RESULT_OK
-        ) {
-            (void)micros_runtime_grant_revoke(fresh_g);
-            runtime->recovering_tty = false;
-            return false;
-        }
-        if (old_g != GRANT_NONE) {
-            (void)backend_grant_revoke(runtime, old_g);
-        }
-        vfs_state.pending.tty_grant = fresh_g;
-        vfs_state.pending.request_id = keep_id;
-        grant_cache_record(
-            runtime,
-            vfs_state.backend_page,
-            (size_t)vfs_state.pending.count,
-            is_read ? GRANT_PERMISSION_WRITE : GRANT_PERMISSION_READ,
-            fresh_g
-        );
     }
 
     runtime->recovering_tty = false;
@@ -2507,6 +2684,9 @@ static enum micros_vfs_result service_ctl(void *context, uint32_t target)
         struct ipc_message msg;
         micros_runtime_result_t call_res;
 
+        if (mfs_drain_async(runtime) != VFS_BACKEND_OK) {
+            return VFS_RESULT_IO;
+        }
         runtime_clear_bytes(&msg, sizeof(msg));
         msg.type = MFS_MESSAGE_INJECT_FAULT;
         cp_write_u32_le(&msg.payload[0], MFS_PROTOCOL_VERSION);
@@ -2518,6 +2698,9 @@ static enum micros_vfs_result service_ctl(void *context, uint32_t target)
             ? VFS_RESULT_OK : VFS_RESULT_IO;
     }
     if (target == VFS_SVC_CTL_CRASH_BLK) {
+        if (mfs_drain_async(runtime) != VFS_BACKEND_OK) {
+            return VFS_RESULT_IO;
+        }
         for (int attempt = 0; attempt < 2; ++attempt) {
             endpoint_t mfs_ep = runtime->endpoints.ramfs;
             struct ipc_message msg;
@@ -2555,7 +2738,7 @@ static enum micros_vfs_result service_ctl(void *context, uint32_t target)
 void micros_service_main(void)
 {
     static struct vfs_service_runtime runtime;
-    static const struct vfs_io io = {
+    static const struct vfs_io io_template = {
         .client_validate = client_validate,
         .client_copy = client_copy,
         .backend_grant_create = backend_grant_create,
@@ -2607,6 +2790,7 @@ void micros_service_main(void)
 #endif
         .context = &runtime,
     };
+    static struct vfs_io io;
     static struct ipc_message message;
     static struct vfs_service_reply_action action;
     static struct ipc_message next;
@@ -2617,6 +2801,7 @@ void micros_service_main(void)
     bool configuration_is_valid;
 
     runtime_clear_bytes(&runtime, sizeof(runtime));
+    runtime_copy_bytes(&io, &io_template, sizeof(io));
     vfs_active_runtime = &runtime;
     runtime.sched_endpoint = ENDPOINT_NONE;
     runtime.io = &io;
@@ -2665,6 +2850,15 @@ void micros_service_main(void)
     vfs_state.net_endpoint = runtime.endpoints.net;
     vfs_state.rs_endpoint = runtime.endpoints.rs;
 #ifdef MICROS_VFS_MFS_ROOT
+    {
+        struct ipc_async_status async_st;
+
+        runtime_clear_bytes(&async_st, sizeof(async_st));
+        if (micros_runtime_senda_status(&async_st) == SYSCALL_ABI_OK) {
+            io.mfs_send_async = mfs_send_async;
+            io.mfs_drain_async = mfs_drain_async;
+        }
+    }
     runtime.mfs.io = &io;
     runtime.mfs.exchange = vfs_mfs_exchange;
     runtime.mfs.endpoint = runtime.endpoints.ramfs;
@@ -2702,8 +2896,22 @@ void micros_service_main(void)
         micros_runtime_result_t result;
 
 #ifdef MICROS_VFS_MFS_ROOT
-        if (message.type == VFS_MESSAGE_MAP_FILE || message.type == VFS_MESSAGE_UNMAP_FILE
+        if (
+            message.type == MFS_MESSAGE_ASYNC_RESULT
+            && message.source == runtime.endpoints.ramfs
+            && message.reply_token == 0U
+        ) {
+            if (!mfs_handle_async_message(&runtime, &message, &action)) {
+                __builtin_trap();
+            }
+        } else if (message.type == VFS_MESSAGE_MAP_FILE || message.type == VFS_MESSAGE_UNMAP_FILE
             || (message.type == IPC_TYPE_KERNEL_NOTIFICATION && message.source == runtime.endpoints.vm)) {
+            if (
+                vfs_state.async_mfs_inflight != 0U
+                && mfs_drain_async(&runtime) != VFS_BACKEND_OK
+            ) {
+                __builtin_trap();
+            }
             if (!vfs_file_handle(&vfs_state, &runtime.file, &io, vfs_state.client_page, &message, &action)) {
                 __builtin_trap();
             }

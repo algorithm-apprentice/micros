@@ -616,6 +616,7 @@ enum vfs_core_error vfs_io_handle_close(
 
 enum vfs_core_error vfs_io_handle_regular_read(
     struct vfs_state *state,
+    size_t process_slot,
     struct vfs_open_file *open_file,
     const struct vfs_request *request,
     const struct vfs_io *io,
@@ -912,6 +913,40 @@ enum vfs_core_error vfs_console_handle_write(
     const struct vfs_io *io,
     bool allow_bg,
     enum micros_vfs_result *immediate_result
+);
+
+bool vfs_pending_is_tty_active_state(enum vfs_pending_state st);
+bool vfs_pending_is_tty_queued_state(enum vfs_pending_state st);
+bool vfs_pending_is_mfs_active_state(enum vfs_pending_state st);
+bool vfs_pending_is_mfs_queued_state(enum vfs_pending_state st);
+
+size_t vfs_find_free_pending_slot(const struct vfs_state *state);
+size_t vfs_find_pending_by_endpoint(const struct vfs_state *state, endpoint_t endpoint);
+size_t vfs_find_tty_pending_by_endpoint(const struct vfs_state *state, endpoint_t endpoint);
+bool vfs_endpoint_has_tty_pending(const struct vfs_state *state, endpoint_t endpoint);
+bool vfs_endpoint_has_any_pending(const struct vfs_state *state, endpoint_t endpoint);
+bool vfs_descriptor_has_pending(
+    const struct vfs_state *state,
+    endpoint_t endpoint,
+    uint32_t descriptor
+);
+bool vfs_vnode_has_pending_mfs(
+    const struct vfs_state *state,
+    uint16_t vnode_ref
+);
+bool vfs_has_any_pending_mfs(const struct vfs_state *state);
+bool vfs_pending_has_grant(const struct vfs_state *state, grant_t grant);
+
+enum vfs_core_error vfs_io_drain_mfs_if_needed(
+    struct vfs_state *state,
+    const struct vfs_io *io
+);
+
+enum vfs_core_error vfs_io_cleanup_mfs_pending(
+    struct vfs_state *state,
+    endpoint_t endpoint,
+    const struct vfs_io *io,
+    bool send_interrupted
 );
 
 enum vfs_core_error vfs_console_cleanup_pending_operation(

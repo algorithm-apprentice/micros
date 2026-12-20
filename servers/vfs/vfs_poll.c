@@ -235,7 +235,7 @@ enum vfs_core_error vfs_poll_handle(
         vfs_prepare_result(request, VFS_RESULT_AGAIN, action);
         return VFS_CORE_OK;
     }
-    if (state->pending.endpoint == request->source) {
+    if (vfs_endpoint_has_tty_pending(state, request->source)) {
         vfs_prepare_result(request, VFS_RESULT_BUSY, action);
         return VFS_CORE_OK;
     }
@@ -346,7 +346,7 @@ bool vfs_poll_state_is_valid(const struct vfs_state *state)
         const struct vfs_poll_waiter *w = &state->waiters[p].poll;
 
         if (w->reply_token == 0 || w->endpoint != proc->endpoint
-            || state->pending.endpoint == proc->endpoint
+            || vfs_endpoint_has_tty_pending(state, proc->endpoint)
             || w->check_valid == 0
             || ((w->want_in | w->want_out) & ~w->check_valid) != 0
             || !vfs_bytes_are_zero(w->reserved1, sizeof(w->reserved1))) {

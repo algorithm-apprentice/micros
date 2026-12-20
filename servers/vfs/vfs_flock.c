@@ -481,6 +481,13 @@ enum vfs_core_error vfs_flock_handle(
             return VFS_CORE_OK;
         }
     }
+    if (
+        (whence == VFS_SEEK_CUR || whence == VFS_SEEK_END)
+        && vfs_vnode_has_pending_mfs(state, file->vnode)
+        && vfs_io_drain_mfs_if_needed(state, io) != VFS_CORE_OK
+    ) {
+        return VFS_CORE_ERROR_INVARIANT;
+    }
     res = flock_normalize_range(
         file, &state->vnodes[file->vnode - 1], whence, request->seek_offset, request->lock_length,
         &start, &end
@@ -527,7 +534,7 @@ enum vfs_core_error vfs_flock_handle(
             vfs_prepare_result(request, VFS_RESULT_DEADLK, action);
             return VFS_CORE_OK;
         }
-        if (state->pending.endpoint == request->source) {
+        if (vfs_endpoint_has_tty_pending(state, request->source)) {
             vfs_prepare_result(request, VFS_RESULT_BUSY, action);
             return VFS_CORE_OK;
         }

@@ -4,11 +4,16 @@ static bool pending_cleanup_debt_exists(
     const struct vfs_state *state
 )
 {
+    size_t active = vfs_find_active_tty_pending(state);
+
+    if (active >= VFS_PENDING_OPERATION_CAPACITY) {
+        return false;
+    }
     return (
-        state->pending.state
+        state->pending_ops[active].state
             == VFS_PENDING_TTY_COMPLETION_NOTICE_DEBT
 #if defined(MICROS_BUILD_VFS_SERVICE_TEST) || defined(MICROS_BUILD_ELF_SPAWN_TEST) || defined(MICROS_BUILD_SHELL_TEST)
-        || state->pending.state
+        || state->pending_ops[active].state
             == VFS_PENDING_TTY_TEST_DRAIN_WAIT_WRITABLE
 #endif
     );
@@ -93,7 +98,10 @@ static enum vfs_core_error release_process_owned_state(
         ? state->waiters[process_slot].pty.pair : 0;
     uint16_t pipe;
 
-    if (vfs_console_cleanup_pending_operation(state, endpoint, io, debt) != VFS_CORE_OK) {
+    if (
+        vfs_console_cleanup_pending_operation(state, endpoint, io, debt) != VFS_CORE_OK
+        || vfs_io_cleanup_mfs_pending(state, endpoint, io, false) != VFS_CORE_OK
+    ) {
         return VFS_CORE_ERROR_INVARIANT;
     }
     if (vfs_flock_cancel_waiter(state, process_slot, io, false) != VFS_CORE_OK
@@ -361,7 +369,7 @@ static bool vfs_state_names_process(
 
     return (
         vfs_find_process(state, endpoint, &process_slot)
-        || state->pending.endpoint == endpoint
+        || vfs_endpoint_has_any_pending(state, endpoint)
         || state->spawn.parent_endpoint == endpoint
         || state->spawn.child_endpoint == endpoint
     );
@@ -576,20 +584,18 @@ enum vfs_core_error vfs_process_interrupt(
         if (pipe != 0 && vfs_pipe_wake(state, pipe, io) != VFS_CORE_OK) {
             return VFS_CORE_ERROR_INVARIANT;
         }
-    } else if (
-        state->pending.endpoint == request->child_endpoint
-        && (state->pending.state == VFS_PENDING_TTY_READ_WAIT_COMPLETION
-            || state->pending.state == VFS_PENDING_TTY_WRITE_WAIT_COMPLETION)
-    ) {
+    } else if (vfs_endpoint_has_tty_pending(state, request->child_endpoint)) {
+        size_t tty_slot = vfs_find_tty_pending_by_endpoint(state, request->child_endpoint);
         struct vfs_pending_operation saved;
         struct vfs_request req;
         struct vfs_result_action reply;
         bool debt = false;
         struct vfs_tty_response completion;
 
-        vfs_copy_bytes(&saved, &state->pending, sizeof(saved));
+        vfs_copy_bytes(&saved, &state->pending_ops[tty_slot], sizeof(saved));
         vfs_zero_bytes(&req, sizeof(req));
-        req.type = saved.state == VFS_PENDING_TTY_READ_WAIT_COMPLETION
+        req.type = (saved.state == VFS_PENDING_TTY_READ_WAIT_COMPLETION
+                    || saved.state == VFS_PENDING_TTY_READ_QUEUED)
             ? VFS_MESSAGE_READ : VFS_MESSAGE_WRITE;
         req.source = saved.endpoint;
         req.reply_token = saved.reply_token;
@@ -614,7 +620,7 @@ enum vfs_core_error vfs_process_interrupt(
                     copy_result = io->client_copy(
                         io->context, VFS_CLIENT_TO_APPLICATION,
                         saved.endpoint, saved.application_grant, saved.application_offset,
-                        state->backend_page, collected
+                        state->tty_page, collected
                     );
                 }
                 if (copy_result == VFS_CLIENT_INVARIANT) {
@@ -637,6 +643,11 @@ enum vfs_core_error vfs_process_interrupt(
             vfs_prepare_result(&req, VFS_RESULT_INTERRUPTED, &reply);
         }
         if (io->reply_application(io->context, &reply) != VFS_BACKEND_OK) {
+            return VFS_CORE_ERROR_INVARIANT;
+        }
+    }
+    if (!console_only && vfs_endpoint_has_any_pending(state, request->child_endpoint)) {
+        if (vfs_io_cleanup_mfs_pending(state, request->child_endpoint, io, true) != VFS_CORE_OK) {
             return VFS_CORE_ERROR_INVARIANT;
         }
     }
@@ -824,7 +835,7 @@ enum vfs_core_error vfs_process_pop_bg_ttin(
                     return VFS_CORE_ERROR_INVARIANT;
                 }
                 if (file->kind == VFS_OBJECT_CONSOLE) {
-                    if (state->pending.state != VFS_PENDING_NONE) {
+                    if (vfs_endpoint_has_tty_pending(state, req.source)) {
                         vfs_prepare_result(&req, VFS_RESULT_BUSY, &reply);
                     } else {
                         enum micros_vfs_result immediate = VFS_RESULT_OK;

@@ -1389,6 +1389,53 @@ static bool check_mfs_root_pm_rs_profile(struct topology_fixture *fixture)
             &mfs_manifest, mfs_expected, 3, mfs_images, 3, mfs_profiles, 8, 40, &fixture->plan
         ) == BOOTSTRAP_OK
     );
+
+    /* 5. Accept optional SENDA between VFS <-> MFS under mfs_root (Milestone 20.3) */
+    mfs_profiles[4].operations |= PRIVILEGE_OPERATION_SENDA;
+    mfs_profiles[4].send_targets = UINT32_C(1) << PRIVILEGE_PROFILE_MFS;
+    mfs_profiles[7].operations |= PRIVILEGE_OPERATION_SENDA;
+    mfs_profiles[7].send_targets = UINT32_C(1) << PRIVILEGE_PROFILE_VFS;
+    EXPECT_TRUE(
+        bootstrap_manifest_validate(
+            &mfs_manifest, mfs_expected, 3, mfs_images, 3, mfs_profiles, 8, 40, &fixture->plan
+        ) == BOOTSTRAP_OK
+    );
+
+    /* 6. Reject VFS SENDA targeting unauthorized profile (TTY) */
+    mfs_profiles[4].send_targets |= UINT32_C(1) << PRIVILEGE_PROFILE_TTY;
+    EXPECT_TRUE(
+        bootstrap_manifest_validate(
+            &mfs_manifest, mfs_expected, 3, mfs_images, 3, mfs_profiles, 8, 40, &fixture->plan
+        ) == BOOTSTRAP_ERROR_PROFILE
+    );
+    mfs_profiles[4].send_targets = UINT32_C(1) << PRIVILEGE_PROFILE_MFS;
+
+    /* 7. Reject MFS SENDA targeting unauthorized profile (BLK) */
+    mfs_profiles[7].send_targets |= UINT32_C(1) << PRIVILEGE_PROFILE_BLK;
+    EXPECT_TRUE(
+        bootstrap_manifest_validate(
+            &mfs_manifest, mfs_expected, 3, mfs_images, 3, mfs_profiles, 8, 40, &fixture->plan
+        ) == BOOTSTRAP_ERROR_PROFILE
+    );
+    mfs_profiles[7].send_targets = UINT32_C(1) << PRIVILEGE_PROFILE_VFS;
+
+    /* 8. Reject asymmetric SENDA (VFS without MFS, and MFS without VFS) */
+    mfs_profiles[7].operations &= ~PRIVILEGE_OPERATION_SENDA;
+    mfs_profiles[7].send_targets = 0;
+    EXPECT_TRUE(
+        bootstrap_manifest_validate(
+            &mfs_manifest, mfs_expected, 3, mfs_images, 3, mfs_profiles, 8, 40, &fixture->plan
+        ) == BOOTSTRAP_ERROR_PROFILE
+    );
+    mfs_profiles[7].operations |= PRIVILEGE_OPERATION_SENDA;
+    mfs_profiles[7].send_targets = UINT32_C(1) << PRIVILEGE_PROFILE_VFS;
+    mfs_profiles[4].operations &= ~PRIVILEGE_OPERATION_SENDA;
+    mfs_profiles[4].send_targets = 0;
+    EXPECT_TRUE(
+        bootstrap_manifest_validate(
+            &mfs_manifest, mfs_expected, 3, mfs_images, 3, mfs_profiles, 8, 40, &fixture->plan
+        ) == BOOTSTRAP_ERROR_PROFILE
+    );
     return true;
 }
 

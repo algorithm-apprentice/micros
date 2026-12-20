@@ -91,7 +91,7 @@ static bool initialize_services(struct elf_spawn_model_context *context)
         (size_t)(vfs_test_fixture_find_path(&context->filesystem, "/app") & UINT64_C(0xffff));
     ELF_MODEL_EXPECT(context, context->executable_node < RAMFS_NODE_CAPACITY);
     context->idle_vfs_spawn = context->vfs.spawn;
-    context->idle_vfs_pending = context->vfs.pending;
+    memcpy(context->idle_vfs_pending, context->vfs.pending_ops, sizeof(context->idle_vfs_pending));
     context->root_vnode = context->vfs.vnodes[0];
     context->initial_tty_request = context->vfs.next_tty_request_id;
     return true;

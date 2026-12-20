@@ -1026,7 +1026,7 @@ static enum vfs_backend_grant_result real_grant_create(
 {
     (void)context;
     CHECK(grantee == endpoint);
-    for (uint32_t g = 1; g < 4; ++g) {
+    for (uint32_t g = 1; g < MFS_TEST_GRANTS; ++g) {
         if (real_mfs_disk.grants[g].bytes == NULL) {
             real_mfs_disk.grants[g] = (struct mfs_test_grant){data, length, direction};
             *grant = g;
@@ -1039,7 +1039,7 @@ static enum vfs_backend_grant_result real_grant_create(
 static enum vfs_backend_status real_grant_revoke(void *context, grant_t grant)
 {
     (void)context;
-    CHECK(grant >= 1 && grant < 4 && real_mfs_disk.grants[grant].bytes != NULL);
+    CHECK(grant >= 1 && grant < MFS_TEST_GRANTS && real_mfs_disk.grants[grant].bytes != NULL);
     real_mfs_disk.grants[grant] = (struct mfs_test_grant){0};
     return VFS_BACKEND_OK;
 }
@@ -2595,6 +2595,474 @@ static void test_mfs_failed_volume_putnode_io_no_invariant(void)
     CHECK(vfs_mfs_call(&mount, &req, &resp) == VFS_BACKEND_INVARIANT);
 }
 
+struct async_mfs_wire_item {
+    bool active;
+    uint32_t async_id;
+    struct ipc_message req_msg;
+};
+
+struct async_mfs_harness {
+    struct vfs_mfs mount;
+    struct vfs_state *vstate;
+    struct vfs_io *io;
+    struct async_mfs_wire_item inflight[VFS_ASYNC_MFS_SLOTS];
+    size_t inflight_count;
+    size_t drain_calls;
+    size_t async_replies;
+    struct vfs_result_action last_reply;
+    uint64_t reply_tokens_seen[64];
+    enum micros_vfs_result reply_results_seen[64];
+    uint64_t reply_counts_seen[64];
+    size_t reply_log_count;
+    uint8_t client_bufs[16][64];
+};
+
+static enum vfs_client_result async_mfs_client_copy(
+    void *context, enum vfs_client_direction direction, endpoint_t source,
+    grant_t grant, size_t offset, uint8_t *bytes, size_t length
+)
+{
+    struct async_mfs_harness *h = context;
+
+    (void)source;
+    if (grant == 1U) {
+        return real_client_copy(context, direction, source, grant, offset, bytes, length);
+    }
+    CHECK(grant >= 2U && grant < 18U && offset + length <= sizeof(h->client_bufs[0]));
+    if (direction == VFS_CLIENT_FROM_APPLICATION) {
+        memcpy(bytes, h->client_bufs[grant - 2U] + offset, length);
+    } else {
+        memcpy(h->client_bufs[grant - 2U] + offset, bytes, length);
+    }
+    return VFS_CLIENT_OK;
+}
+
+static enum vfs_backend_status async_mfs_record_reply(
+    void *context, const struct vfs_result_action *result
+)
+{
+    struct async_mfs_harness *h = context;
+
+    h->last_reply = *result;
+    if (h->reply_log_count < 64U) {
+        h->reply_tokens_seen[h->reply_log_count] = result->reply_token;
+        h->reply_results_seen[h->reply_log_count] = result->result;
+        h->reply_counts_seen[h->reply_log_count] = result->transferred_count;
+        ++h->reply_log_count;
+    }
+    ++h->async_replies;
+    return VFS_BACKEND_OK;
+}
+
+static enum vfs_backend_status async_mfs_send(
+    void *context, const struct vfs_ramfs_request *request, uint32_t async_id
+)
+{
+    struct async_mfs_harness *h = context;
+
+    for (size_t i = 0; i < VFS_ASYNC_MFS_SLOTS; ++i) {
+        if (!h->inflight[i].active) {
+            CHECK(vfs_mfs_build_async_io(request, async_id, &h->inflight[i].req_msg));
+            h->inflight[i].active = true;
+            h->inflight[i].async_id = async_id;
+            ++h->inflight_count;
+            return VFS_BACKEND_OK;
+        }
+    }
+    return VFS_BACKEND_INVARIANT;
+}
+
+static void async_mfs_complete_slot(struct async_mfs_harness *h, size_t idx)
+{
+    struct ipc_message req_msg;
+    struct ipc_message mfs_rep;
+    uint32_t async_id;
+    uint32_t decoded_id = 0U;
+    uint32_t decoded_type = 0U;
+    struct vfs_ramfs_response resp;
+    struct vfs_result_action action;
+
+    CHECK(idx < VFS_ASYNC_MFS_SLOTS && h->inflight[idx].active);
+    req_msg = h->inflight[idx].req_msg;
+    async_id = load32(req_msg.payload + 40);
+    CHECK(async_id == h->inflight[idx].async_id && async_id != 0U);
+    h->inflight[idx].active = false;
+    --h->inflight_count;
+
+    /* Mirror mfs_service.c async SENDA handling over real mfs_handle_request(). */
+    store32(req_msg.payload + 40, 0U);
+    req_msg.source = MFS_TEST_CLIENT;
+    mfs_handle_request(&real_mfs_state, &real_mfs_backend, &req_msg, &mfs_rep);
+    mfs_rep.source = endpoint;
+    mfs_rep.reply_token = 0U;
+    mfs_rep.type = MFS_MESSAGE_ASYNC_RESULT;
+    store32(mfs_rep.payload + 40, async_id);
+    store32(mfs_rep.payload + 44, 0U);
+
+    memset(&resp, 0, sizeof(resp));
+    CHECK(vfs_mfs_decode_async_result(endpoint, &mfs_rep, &decoded_id, &decoded_type, &resp));
+    CHECK(decoded_id == async_id);
+    CHECK(vfs_handle_mfs_async_result(h->vstate, decoded_id, decoded_type, &resp, h->io, &action)
+          == VFS_CORE_OK);
+    if (action.active) {
+        CHECK(async_mfs_record_reply(h, &action) == VFS_BACKEND_OK);
+    }
+    CHECK(vfs_state_validate(h->vstate) == VFS_CORE_OK);
+}
+
+static enum vfs_backend_status async_mfs_drain(void *context)
+{
+    struct async_mfs_harness *h = context;
+
+    ++h->drain_calls;
+    for (size_t i = 0; i < VFS_ASYNC_MFS_SLOTS; ++i) {
+        if (h->inflight[i].active) {
+            async_mfs_complete_slot(h, i);
+            return VFS_BACKEND_OK;
+        }
+    }
+    return VFS_BACKEND_INVARIANT;
+}
+
+static enum vfs_backend_status async_mfs_sync_ramfs(
+    void *context, const struct vfs_ramfs_request *request,
+    struct vfs_ramfs_response *response
+)
+{
+    struct async_mfs_harness *h = context;
+
+    while (h->inflight_count > 0U) {
+        CHECK(async_mfs_drain(h) == VFS_BACKEND_OK);
+    }
+    return vfs_mfs_call(&h->mount, request, response);
+}
+
+static void test_mfs_async_senda_multi_pending(void)
+{
+    static struct vfs_state vstate;
+    static struct async_mfs_harness h;
+    const endpoint_t pm_ep = 0x20001U;
+    const endpoint_t app1 = 0x50001U;
+    const endpoint_t app2 = 0x50002U;
+    enum vfs_trusted_result attached;
+    struct vfs_result_action action;
+    struct vfs_io aio = {
+        .context = &h,
+        .backend_grant_create = real_grant_create,
+        .backend_grant_revoke = real_grant_revoke,
+        .client_validate = real_client_validate,
+        .client_copy = async_mfs_client_copy,
+        .ramfs_call = async_mfs_sync_ramfs,
+        .tty_call = real_tty_call,
+        .reply_application = async_mfs_record_reply,
+        .mfs_send_async = async_mfs_send,
+        .mfs_drain_async = async_mfs_drain,
+    };
+    uint32_t fds[12];
+
+    memset(&h, 0, sizeof(h));
+    memset(&real_mfs_disk, 0, sizeof(real_mfs_disk));
+    real_mfs_backend = mfs_test_backend(&real_mfs_disk);
+    CHECK(mfs_state_initialize(&real_mfs_state, MFS_TEST_BLOCKS, MFS_TEST_CLIENT));
+    {
+        struct ipc_message req = mfs_test_request(MFS_MESSAGE_MKFS, (struct mfs_test_node){0});
+        struct ipc_message rep;
+        CHECK(mfs_test_call(&real_mfs_state, &real_mfs_backend, &req, &rep) == MFS_RESULT_OK);
+    }
+    h.mount = (struct vfs_mfs){
+        .endpoint = endpoint,
+        .io = &aio,
+        .exchange = real_mfs_exchange,
+    };
+    h.vstate = &vstate;
+    h.io = &aio;
+
+    CHECK(vfs_state_initialize(&vstate, 0x10001U, 0x30001U, pm_ep, endpoint, 0x40001U) == VFS_CORE_OK);
+    vstate.mfs_root = true;
+    CHECK(vfs_mount(&vstate, &aio) == VFS_CORE_OK);
+    CHECK(vfs_attach_console(&vstate, app1, 0, &attached) == VFS_CORE_OK && attached == VFS_TRUSTED_OK);
+    CHECK(vfs_attach_console(&vstate, app2, 0, &attached) == VFS_CORE_OK && attached == VFS_TRUSTED_OK);
+
+    /* 1. Open 12 distinct MFS files and submit 12 concurrent async WRITEs:
+     *    first 8 dispatch immediately over SENDA (inflight == 8, mask == 0xff),
+     *    next 4 enqueue cleanly in pending_ops[32] and promote as slots complete OUT OF ORDER! */
+    for (size_t i = 0; i < 12; ++i) {
+        char name[16];
+        int n = snprintf(name, sizeof(name), "/af%zu", i);
+        CHECK(n > 0);
+        memcpy(real_client_buf, name, (size_t)n + 1U);
+        struct vfs_request oreq = {
+            .type = VFS_MESSAGE_OPEN, .version = VFS_PROTOCOL_VERSION,
+            .source = app1, .reply_token = 1000U + i,
+            .open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
+            .mode = 0644, .grant = 1U, .path_length = (uint32_t)n + 1U,
+        };
+        CHECK(vfs_handle_request(&vstate, &oreq, &aio, &action) == VFS_CORE_OK
+              && action.active && action.result == VFS_RESULT_OK);
+        fds[i] = action.descriptor;
+        memset(h.client_bufs[i], (int)(0x30U + i), 32U);
+    }
+
+    for (size_t i = 0; i < 12; ++i) {
+        struct vfs_request wreq = {
+            .type = VFS_MESSAGE_WRITE, .version = VFS_PROTOCOL_VERSION,
+            .source = app1, .reply_token = 2000U + i,
+            .descriptor = fds[i], .grant = (grant_t)(2U + i), .count = 32U,
+        };
+        CHECK(vfs_handle_request(&vstate, &wreq, &aio, &action) == VFS_CORE_OK
+              && !action.active);
+    }
+    CHECK(vstate.async_mfs_inflight == VFS_ASYNC_MFS_SLOTS
+          && vstate.async_buf_in_use_mask == 0xffU
+          && h.inflight_count == VFS_ASYNC_MFS_SLOTS
+          && vfs_state_validate(&vstate) == VFS_CORE_OK);
+
+    /* Complete in-flight slots in REVERSE order until all 12 writes finish. */
+    while (h.inflight_count > 0U) {
+        for (size_t idx = VFS_ASYNC_MFS_SLOTS; idx > 0U; --idx) {
+            if (h.inflight[idx - 1U].active) {
+                async_mfs_complete_slot(&h, idx - 1U);
+                break;
+            }
+        }
+    }
+    CHECK(vstate.async_mfs_inflight == 0U && vstate.async_buf_in_use_mask == 0U
+          && h.async_replies == 12U && vfs_state_validate(&vstate) == VFS_CORE_OK);
+    for (size_t i = 0; i < 12; ++i) {
+        CHECK(h.reply_results_seen[i] == VFS_RESULT_OK && h.reply_counts_seen[i] == 32U);
+    }
+
+    /* 2. Concurrent async READ back on all 12 files (verifies every byte written out-of-order!). */
+    h.reply_log_count = 0U;
+    h.async_replies = 0U;
+    for (size_t i = 0; i < 12; ++i) {
+        struct vfs_request sreq = {
+            .type = VFS_MESSAGE_LSEEK, .version = VFS_PROTOCOL_VERSION,
+            .source = app1, .reply_token = 3000U + i,
+            .descriptor = fds[i], .command = VFS_SEEK_SET, .seek_offset = 0,
+        };
+        CHECK(vfs_handle_request(&vstate, &sreq, &aio, &action) == VFS_CORE_OK
+              && action.active && action.result == VFS_RESULT_OK);
+        memset(h.client_bufs[i], 0, 32U);
+    }
+    for (size_t i = 0; i < 12; ++i) {
+        struct vfs_request rreq = {
+            .type = VFS_MESSAGE_READ, .version = VFS_PROTOCOL_VERSION,
+            .source = app1, .reply_token = 3100U + i,
+            .descriptor = fds[i], .grant = (grant_t)(2U + i), .count = 32U,
+        };
+        CHECK(vfs_handle_request(&vstate, &rreq, &aio, &action) == VFS_CORE_OK
+              && !action.active);
+    }
+    CHECK(vstate.async_mfs_inflight == VFS_ASYNC_MFS_SLOTS);
+    while (h.inflight_count > 0U) {
+        for (size_t idx = 0; idx < VFS_ASYNC_MFS_SLOTS; ++idx) {
+            if (h.inflight[idx].active) {
+                async_mfs_complete_slot(&h, idx);
+                break;
+            }
+        }
+    }
+    CHECK(h.async_replies == 12U && vstate.async_mfs_inflight == 0U);
+    for (size_t i = 0; i < 12; ++i) {
+        for (size_t b = 0; b < 32U; ++b) {
+            CHECK(h.client_bufs[i][b] == (uint8_t)(0x30U + i));
+        }
+    }
+
+    /* 3. Same-vnode linearizability: async WRITE to fresh empty file followed immediately by READ
+     *    on same vnode queues READ until WRITE finishes, and LSEEK(SEEK_END) drains automatically! */
+    {
+        uint32_t fd_w, fd_r;
+        memcpy(real_client_buf, "/seq", 5);
+        struct vfs_request oreq = {
+            .type = VFS_MESSAGE_OPEN, .version = VFS_PROTOCOL_VERSION,
+            .source = app1, .reply_token = 4000U,
+            .open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
+            .mode = 0644, .grant = 1U, .path_length = 5U,
+        };
+        CHECK(vfs_handle_request(&vstate, &oreq, &aio, &action) == VFS_CORE_OK
+              && action.active && action.result == VFS_RESULT_OK);
+        fd_w = action.descriptor;
+        oreq.source = app2;
+        oreq.reply_token = 4001U;
+        oreq.open_flags = VFS_OPEN_READ;
+        oreq.mode = 0;
+        CHECK(vfs_handle_request(&vstate, &oreq, &aio, &action) == VFS_CORE_OK
+              && action.active && action.result == VFS_RESULT_OK);
+        fd_r = action.descriptor;
+
+        memcpy(h.client_bufs[12], "LINEARIZABLE-M20", 16U);
+        memset(h.client_bufs[13], 0, 16U);
+        struct vfs_request wreq = {
+            .type = VFS_MESSAGE_WRITE, .version = VFS_PROTOCOL_VERSION,
+            .source = app1, .reply_token = 4002U,
+            .descriptor = fd_w, .grant = 14U, .count = 16U,
+        };
+        struct vfs_request rreq = {
+            .type = VFS_MESSAGE_READ, .version = VFS_PROTOCOL_VERSION,
+            .source = app2, .reply_token = 4003U,
+            .descriptor = fd_r, .grant = 15U, .count = 16U,
+        };
+        CHECK(vfs_handle_request(&vstate, &wreq, &aio, &action) == VFS_CORE_OK && !action.active);
+        CHECK(vfs_handle_request(&vstate, &rreq, &aio, &action) == VFS_CORE_OK && !action.active);
+        /* Only the WRITE is in flight; READ is queued behind it on the same vnode! */
+        CHECK(vstate.async_mfs_inflight == 1U && h.inflight_count == 1U
+              && vfs_state_validate(&vstate) == VFS_CORE_OK);
+
+        /* LSEEK(SEEK_END) automatically drains both queued/in-flight ops on /seq! */
+        size_t drains_before = h.drain_calls;
+        struct vfs_request lreq = {
+            .type = VFS_MESSAGE_LSEEK, .version = VFS_PROTOCOL_VERSION,
+            .source = app1, .reply_token = 4004U,
+            .descriptor = fd_w, .command = VFS_SEEK_END, .seek_offset = 0,
+        };
+        CHECK(vfs_handle_request(&vstate, &lreq, &aio, &action) == VFS_CORE_OK
+              && action.active && action.result == VFS_RESULT_OK && action.position == 16U
+              && h.drain_calls > drains_before
+              && memcmp(h.client_bufs[13], "LINEARIZABLE-M20", 16U) == 0);
+    }
+
+    /* 4. PROCESS_EXIT mid-flight on an EOF-extending WRITE converts active MFS op into
+     *    VFS_PENDING_MFS_CANCELLED, keeps same-vnode ordering, updates vnode->size on late reply
+     *    for surviving holders, and fstat (count == 0) + O_SYNC drain cleanly! */
+    {
+        uint32_t fd1_ext, fd2_ext, fd1_sync;
+        memcpy(real_client_buf, "/ext", 5);
+        struct vfs_request oreq = {
+            .type = VFS_MESSAGE_OPEN, .version = VFS_PROTOCOL_VERSION,
+            .source = app1, .reply_token = 5000U,
+            .open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_CREATE,
+            .mode = 0644, .grant = 1U, .path_length = 5U,
+        };
+        CHECK(vfs_handle_request(&vstate, &oreq, &aio, &action) == VFS_CORE_OK
+              && action.active && action.result == VFS_RESULT_OK);
+        fd1_ext = action.descriptor;
+        oreq.source = app2;
+        oreq.reply_token = 5001U;
+        oreq.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE;
+        oreq.mode = 0;
+        CHECK(vfs_handle_request(&vstate, &oreq, &aio, &action) == VFS_CORE_OK
+              && action.active && action.result == VFS_RESULT_OK);
+        fd2_ext = action.descriptor;
+
+        memcpy(h.client_bufs[12], "EXTENDED-BY-EXIT", 16U);
+        struct vfs_request wreq = {
+            .type = VFS_MESSAGE_WRITE, .version = VFS_PROTOCOL_VERSION,
+            .source = app2, .reply_token = 5002U,
+            .descriptor = fd2_ext, .grant = 14U, .count = 16U,
+        };
+        CHECK(vfs_handle_request(&vstate, &wreq, &aio, &action) == VFS_CORE_OK && !action.active);
+        CHECK(vstate.async_mfs_inflight == 1U);
+
+        struct vfs_control_request ectrl = {
+            .version = VFS_PROTOCOL_VERSION,
+            .command = VFS_CONTROL_EXIT_PROCESS,
+            .source = pm_ep,
+            .reply_token = 5003U,
+            .lifecycle_token = 5003U,
+            .semantic_pid = 2U,
+            .child_endpoint = app2,
+        };
+        struct vfs_control_result_action cact;
+        size_t replies_before = h.async_replies;
+        CHECK(vfs_handle_control(&vstate, &ectrl, &aio, &cact) == VFS_CORE_OK
+              && cact.result == VFS_CONTROL_RESULT_OK);
+        /* Slot stays CANCELLED holding grant AND same-vnode serialization until late MFS reply! */
+        CHECK(vstate.async_mfs_inflight == 1U && vfs_state_validate(&vstate) == VFS_CORE_OK);
+
+        /* Surviving app1 issues READ on /ext while CANCELLED write is in flight -> must queue! */
+        memset(h.client_bufs[13], 0, 16U);
+        struct vfs_request rreq = {
+            .type = VFS_MESSAGE_READ, .version = VFS_PROTOCOL_VERSION,
+            .source = app1, .reply_token = 5004U,
+            .descriptor = fd1_ext, .grant = 15U, .count = 16U,
+        };
+        CHECK(vfs_handle_request(&vstate, &rreq, &aio, &action) == VFS_CORE_OK && !action.active);
+        CHECK(vstate.async_mfs_inflight == 1U && h.inflight_count == 1U
+              && vfs_state_validate(&vstate) == VFS_CORE_OK);
+
+        /* Complete late CANCELLED write -> updates vnode->size to 16 and promotes app1's READ! */
+        for (size_t idx = 0; idx < VFS_ASYNC_MFS_SLOTS; ++idx) {
+            if (h.inflight[idx].active) {
+                async_mfs_complete_slot(&h, idx);
+                break;
+            }
+        }
+        /* No reply sent to dead app2; app1's queued READ was promoted and is now inflight! */
+        CHECK(h.async_replies == replies_before && vstate.async_mfs_inflight == 1U);
+        /* Basic fstat (count == 0) on fd1_ext drains the pending READ and reports size == 16! */
+        struct vfs_request fstat_req = {
+            .type = VFS_MESSAGE_FSTAT, .version = VFS_PROTOCOL_VERSION,
+            .source = app1, .reply_token = 5005U,
+            .descriptor = fd1_ext,
+        };
+        CHECK(vfs_handle_request(&vstate, &fstat_req, &aio, &action) == VFS_CORE_OK
+              && action.active && action.result == VFS_RESULT_OK
+              && action.transferred_count == 16U
+              && vstate.async_mfs_inflight == 0U
+              && memcmp(h.client_bufs[13], "EXTENDED-BY-EXIT", 16U) == 0);
+
+        /* O_SYNC read while an async append write is in flight drains and observes new size! */
+        memcpy(real_client_buf, "/ext", 5);
+        oreq.source = app1;
+        oreq.reply_token = 5006U;
+        oreq.open_flags = VFS_OPEN_READ | VFS_OPEN_WRITE | VFS_OPEN_SYNC;
+        oreq.mode = 0;
+        CHECK(vfs_handle_request(&vstate, &oreq, &aio, &action) == VFS_CORE_OK
+              && action.active && action.result == VFS_RESULT_OK);
+        fd1_sync = action.descriptor;
+        memcpy(h.client_bufs[12], "+SYNC-TAIL", 10U);
+        struct vfs_request aw2 = {
+            .type = VFS_MESSAGE_WRITE, .version = VFS_PROTOCOL_VERSION,
+            .source = app1, .reply_token = 5007U,
+            .descriptor = fd1_ext, .grant = 14U, .count = 10U,
+        };
+        CHECK(vfs_handle_request(&vstate, &aw2, &aio, &action) == VFS_CORE_OK && !action.active);
+        CHECK(vstate.async_mfs_inflight == 1U);
+        memset(h.client_bufs[13], 0, 26U);
+        struct vfs_request sr = {
+            .type = VFS_MESSAGE_READ, .version = VFS_PROTOCOL_VERSION,
+            .source = app1, .reply_token = 5008U,
+            .descriptor = fd1_sync, .grant = 15U, .count = 26U,
+        };
+        CHECK(vfs_handle_request(&vstate, &sr, &aio, &action) == VFS_CORE_OK
+              && action.active && action.result == VFS_RESULT_OK
+              && action.transferred_count == 26U
+              && vstate.async_mfs_inflight == 0U
+              && memcmp(h.client_bufs[13], "EXTENDED-BY-EXIT+SYNC-TAIL", 26U) == 0);
+
+        /* MFS crash abort test: 3 concurrent in-flight reads aborted cleanly with VFS_RESULT_IO. */
+        h.reply_log_count = 0U;
+        h.async_replies = 0U;
+        for (size_t i = 0; i < 3; ++i) {
+            struct vfs_request sreq = {
+                .type = VFS_MESSAGE_LSEEK, .version = VFS_PROTOCOL_VERSION,
+                .source = app1, .reply_token = 6000U + i,
+                .descriptor = fds[i], .command = VFS_SEEK_SET, .seek_offset = 0,
+            };
+            CHECK(vfs_handle_request(&vstate, &sreq, &aio, &action) == VFS_CORE_OK
+                  && action.result == VFS_RESULT_OK);
+            struct vfs_request rreq = {
+                .type = VFS_MESSAGE_READ, .version = VFS_PROTOCOL_VERSION,
+                .source = app1, .reply_token = 6100U + i,
+                .descriptor = fds[i], .grant = (grant_t)(2U + i), .count = 16U,
+            };
+            CHECK(vfs_handle_request(&vstate, &rreq, &aio, &action) == VFS_CORE_OK && !action.active);
+        }
+        CHECK(vstate.async_mfs_inflight == 3U);
+        CHECK(vfs_abort_all_mfs_async(&vstate, &aio) == VFS_CORE_OK);
+        CHECK(vstate.async_mfs_inflight == 0U && vstate.async_buf_in_use_mask == 0U
+              && h.async_replies == 3U && vfs_state_validate(&vstate) == VFS_CORE_OK);
+        for (size_t i = 0; i < 3; ++i) {
+            CHECK(h.reply_results_seen[i] == VFS_RESULT_IO);
+        }
+        for (size_t g = 1; g < MFS_TEST_GRANTS; ++g) {
+            CHECK(real_mfs_disk.grants[g].bytes == NULL);
+        }
+    }
+}
+
 int main(void)
 {
     test_lookup();
@@ -2609,5 +3077,6 @@ int main(void)
     test_mfs_dynamic_mounts_nested_quiesce();
     test_vfs_mfs_swap_and_proc();
     test_mfs_failed_volume_putnode_io_no_invariant();
+    test_mfs_async_senda_multi_pending();
     return EXIT_SUCCESS;
 }
