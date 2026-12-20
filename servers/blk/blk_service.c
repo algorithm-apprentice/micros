@@ -2,6 +2,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lib/nvme/nvme.h"
+#include "lib/pcie/pcie.h"
 #include "lib/virtio/virtio_blk.h"
 #include "lib/virtio/virtio_mmio_user.h"
 #include "micros/blk.h"
@@ -27,14 +29,35 @@
 volatile struct micros_bootstrap_service_config
     micros_bootstrap_service_config;
 
+enum blk_hw_kind {
+    BLK_HW_NONE = 0,
+    BLK_HW_VIRTIO = 1,
+    BLK_HW_NVME = 2,
+};
+
+union blk_dma_pool {
+    struct virtio_blk_dma virtio;
+    struct nvme_dma nvme;
+};
+
+_Static_assert(
+    NVME_DMA_PAGE_COUNT <= VIRTIO_DMA_REGION_MAX_PAGES
+        && NVME_DMA_PAGE_COUNT <= DEVICE_DMA_PIN_BATCH_MAX,
+    "NVMe DMA page count must fit blk_dma_region and pin batch"
+);
+
 static struct blk_state blk_state;
 static volatile uint64_t blk_service_data = BLK_SERVICE_DATA_MAGIC;
 static uint8_t blk_ds_key_buffer[DS_KEY_BUFFER_SIZE];
-static uint8_t blk_virtio_dma_raw[sizeof(struct virtio_blk_dma) + VIRTIO_DMA_PAGE_SIZE];
+static uint8_t blk_dma_raw[sizeof(union blk_dma_pool) + VIRTIO_DMA_PAGE_SIZE];
+static enum blk_hw_kind blk_hw_kind;
 static struct virtio_blk_dma *blk_virtio_dma;
+static struct nvme_dma *blk_nvme_dma;
 static struct virtio_dma_region blk_dma_region;
 static struct virtio_mmio_ops blk_mmio_ops;
+static struct nvme_mmio_ops blk_nvme_ops;
 static struct virtio_blk_device blk_virtio_dev;
+static struct nvme_device blk_nvme_dev;
 
 static void blk_svc_clear(void *dst, size_t len)
 {
@@ -249,10 +272,223 @@ static void blk_svc_copy(void *dst, const void *src, size_t len)
     }
 }
 
+struct blk_pcie_ecam_ctx {
+    uint64_t ecam_base;
+    uint64_t ecam_size;
+    uint8_t bus_start;
+    uint64_t mapped_pa;
+    uint64_t mapped_va;
+};
+
+static void blk_pcie_ecam_close(struct blk_pcie_ecam_ctx *ctx)
+{
+    if (ctx->mapped_va != 0U) {
+        (void)micros_runtime_device_mmio_unmap(ctx->mapped_va);
+        ctx->mapped_va = 0U;
+        ctx->mapped_pa = 0U;
+    }
+}
+
+static bool blk_pcie_ecam_map_bdf(
+    struct blk_pcie_ecam_ctx *ctx, uint8_t bus, uint8_t dev, uint8_t func
+)
+{
+    uint64_t offset;
+    uint64_t page_pa;
+    struct device_mmio_map_request req;
+    uint64_t va = 0U;
+
+    if (bus < ctx->bus_start) {
+        return false;
+    }
+    offset = ((uint64_t)(bus - ctx->bus_start) << 20)
+        | ((uint64_t)dev << 15)
+        | ((uint64_t)func << 12);
+    if (offset >= ctx->ecam_size || ctx->ecam_size - offset < PCIE_CONFIG_PAGE_SIZE) {
+        return false;
+    }
+    page_pa = ctx->ecam_base + offset;
+    if (ctx->mapped_va != 0U && ctx->mapped_pa == page_pa) {
+        return true;
+    }
+    blk_pcie_ecam_close(ctx);
+    blk_svc_clear(&req, sizeof(req));
+    req.version = DEVICE_CONTROL_VERSION;
+    req.physical_base = page_pa;
+    req.length = PCIE_CONFIG_PAGE_SIZE;
+    req.quiesce_offset = DEVICE_QUIESCE_NONE;
+    if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK || va == 0U) {
+        return false;
+    }
+    ctx->mapped_pa = page_pa;
+    ctx->mapped_va = va;
+    return true;
+}
+
+static uint32_t blk_pcie_cfg_read32(
+    void *context, uint8_t bus, uint8_t dev, uint8_t func, uint16_t reg
+)
+{
+    struct blk_pcie_ecam_ctx *ctx = (struct blk_pcie_ecam_ctx *)context;
+    uint32_t value;
+
+    if ((reg & 3U) != 0U || reg >= PCIE_CONFIG_PAGE_SIZE) {
+        return 0xffffffffU;
+    }
+    if (!blk_pcie_ecam_map_bdf(ctx, bus, dev, func)) {
+        return 0xffffffffU;
+    }
+    virtio_user_fence(NULL);
+    value = *(const volatile uint32_t *)(uintptr_t)(ctx->mapped_va + (uint64_t)reg);
+    virtio_user_fence(NULL);
+    return value;
+}
+
+static void blk_pcie_cfg_write32(
+    void *context, uint8_t bus, uint8_t dev, uint8_t func, uint16_t reg, uint32_t value
+)
+{
+    struct blk_pcie_ecam_ctx *ctx = (struct blk_pcie_ecam_ctx *)context;
+
+    if ((reg & 3U) != 0U || reg >= PCIE_CONFIG_PAGE_SIZE) {
+        return;
+    }
+    if (!blk_pcie_ecam_map_bdf(ctx, bus, dev, func)) {
+        return;
+    }
+    virtio_user_fence(NULL);
+    *(volatile uint32_t *)(uintptr_t)(ctx->mapped_va + (uint64_t)reg) = value;
+    virtio_user_fence(NULL);
+}
+
+static uint64_t blk_nvme_mmio_read64(void *context, uintptr_t base, uint32_t offset)
+{
+    (void)context;
+    return *(const volatile uint64_t *)(base + (uintptr_t)offset);
+}
+
+static void blk_nvme_mmio_write64(void *context, uintptr_t base, uint32_t offset, uint64_t value)
+{
+    (void)context;
+    *(volatile uint64_t *)(base + (uintptr_t)offset) = value;
+}
+
+static bool blk_hw_probe_nvme(
+    const struct device_slot_snapshot *snap,
+    struct blk_device_info *info_out
+)
+{
+    const struct device_slot_entry *ecam = NULL;
+    const struct device_slot_entry *mmio = NULL;
+    struct blk_pcie_ecam_ctx ecam_ctx;
+    struct pcie_ops p_ops;
+    struct pcie_bus_info bus_info;
+    struct pcie_device_info nvme_pci;
+    uint64_t mmio_cursor;
+    struct device_mmio_map_request req;
+    uint64_t bar_va = 0U;
+
+    for (uint32_t i = 0U; i < snap->slot_count; ++i) {
+        if (snap->slots[i].bus_kind == DEVICE_BUS_PCIE_ECAM) {
+            ecam = &snap->slots[i];
+        } else if (snap->slots[i].bus_kind == DEVICE_BUS_PCIE_MMIO) {
+            mmio = &snap->slots[i];
+        }
+    }
+    if (ecam == NULL || mmio == NULL) {
+        return false;
+    }
+
+    blk_svc_clear(&bus_info, sizeof(bus_info));
+    bus_info.ecam_base = ecam->physical_base;
+    bus_info.ecam_size = ecam->length;
+    bus_info.mmio32_base = mmio->physical_base;
+    bus_info.mmio32_size = mmio->length;
+    bus_info.bus_start = (uint8_t)(mmio->aux & 0xffU);
+    bus_info.bus_end = (uint8_t)((mmio->aux >> 8) & 0xffU);
+    bus_info.intx_irqs[0] = ecam->aux & 0xffU;
+    bus_info.intx_irqs[1] = (ecam->aux >> 8) & 0xffU;
+    bus_info.intx_irqs[2] = (ecam->aux >> 16) & 0xffU;
+    bus_info.intx_irqs[3] = (ecam->aux >> 24) & 0xffU;
+
+    blk_svc_clear(&ecam_ctx, sizeof(ecam_ctx));
+    ecam_ctx.ecam_base = bus_info.ecam_base;
+    ecam_ctx.ecam_size = bus_info.ecam_size;
+    ecam_ctx.bus_start = bus_info.bus_start;
+    p_ops = (struct pcie_ops){
+        .context = &ecam_ctx,
+        .cfg_read32 = blk_pcie_cfg_read32,
+        .cfg_write32 = blk_pcie_cfg_write32,
+    };
+
+    if (!pcie_find_class(
+            &p_ops, &bus_info,
+            PCIE_CLASS_MASS_STORAGE, PCIE_SUBCLASS_NVM, PCIE_PROGIF_NVME,
+            &nvme_pci
+        )) {
+        blk_pcie_ecam_close(&ecam_ctx);
+        return false;
+    }
+    mmio_cursor = bus_info.mmio32_base;
+    if (!pcie_assign_bar0_and_enable(&p_ops, &bus_info, &mmio_cursor, &nvme_pci, true)) {
+        blk_pcie_ecam_close(&ecam_ctx);
+        return false;
+    }
+    blk_pcie_ecam_close(&ecam_ctx);
+
+    /* Map NVMe BAR0 with kernel crash quiesce writing CC=0 to halt DMA on service crash. */
+    blk_svc_clear(&req, sizeof(req));
+    req.version = DEVICE_CONTROL_VERSION;
+    req.physical_base = nvme_pci.bar0_base;
+    req.length = nvme_pci.bar0_size;
+    req.quiesce_offset = NVME_REG_CC;
+    req.quiesce_value = 0U;
+    if (micros_runtime_device_mmio_map(&req, &bar_va) != SYSCALL_ABI_OK || bar_va == 0U) {
+        return false;
+    }
+
+    blk_nvme_dma = (struct nvme_dma *)virtio_align_page(blk_dma_raw);
+    blk_svc_clear(&blk_dma_region, sizeof(blk_dma_region));
+    blk_dma_region.va_base = (uintptr_t)blk_nvme_dma;
+    blk_dma_region.page_count = sizeof(*blk_nvme_dma) / VIRTIO_DMA_PAGE_SIZE;
+    if (
+        micros_runtime_device_dma_pin(
+            blk_dma_region.va_base, blk_dma_region.page_count, blk_dma_region.pas
+        ) != SYSCALL_ABI_OK
+    ) {
+        (void)micros_runtime_device_mmio_unmap(bar_va);
+        return false;
+    }
+
+    blk_nvme_ops = (struct nvme_mmio_ops){
+        .context = &blk_dma_region,
+        .read32 = virtio_user_mmio_read32,
+        .write32 = virtio_user_mmio_write32,
+        .read64 = blk_nvme_mmio_read64,
+        .write64 = blk_nvme_mmio_write64,
+        .fence = virtio_user_fence,
+        .virt_to_phys = virtio_user_virt_to_phys,
+    };
+    if (
+        nvme_init(
+            &blk_nvme_dev, blk_nvme_dma, &blk_nvme_ops,
+            (uintptr_t)bar_va, (uint32_t)nvme_pci.bar0_size, nvme_pci.irq_source, false
+        )
+    ) {
+        blk_hw_kind = BLK_HW_NVME;
+        *info_out = blk_nvme_dev.info;
+        return true;
+    }
+    (void)micros_runtime_device_mmio_unmap(bar_va);
+    (void)micros_runtime_device_dma_unpin(blk_dma_region.va_base, blk_dma_region.page_count);
+    return false;
+}
+
 static bool blk_hw_probe_and_init(struct blk_device_info *info_out)
 {
     struct device_slot_snapshot snap;
 
+    blk_hw_kind = BLK_HW_NONE;
     blk_svc_clear(&snap, sizeof(snap));
     if (micros_runtime_device_query_slots(&snap) != SYSCALL_ABI_OK) {
         return false;
@@ -303,7 +539,7 @@ static bool blk_hw_probe_and_init(struct blk_device_info *info_out)
         if (micros_runtime_device_mmio_map(&req, &va) != SYSCALL_ABI_OK) {
             continue;
         }
-        blk_virtio_dma = (struct virtio_blk_dma *)virtio_align_page(blk_virtio_dma_raw);
+        blk_virtio_dma = (struct virtio_blk_dma *)virtio_align_page(blk_dma_raw);
         blk_svc_clear(&blk_dma_region, sizeof(blk_dma_region));
         blk_dma_region.va_base = (uintptr_t)blk_virtio_dma;
         blk_dma_region.page_count = sizeof(*blk_virtio_dma) / VIRTIO_DMA_PAGE_SIZE;
@@ -328,13 +564,14 @@ static bool blk_hw_probe_and_init(struct blk_device_info *info_out)
                 entry->irq_source
             )
         ) {
+            blk_hw_kind = BLK_HW_VIRTIO;
             *info_out = blk_virtio_dev.info;
             return true;
         }
         (void)micros_runtime_device_mmio_unmap(va);
         (void)micros_runtime_device_dma_unpin(blk_dma_region.va_base, blk_dma_region.page_count);
     }
-    return false;
+    return blk_hw_probe_nvme(&snap, info_out);
 }
 
 static bool blk_backend_hw_read(
@@ -347,10 +584,15 @@ static bool blk_backend_hw_read(
     (void)context;
     if (
         dst == NULL
-        || blk_virtio_dma == NULL
         || sector_count == 0U
         || sector_count > BLK_MAX_TRANSFER_SECTORS
     ) {
+        return false;
+    }
+    if (blk_hw_kind == BLK_HW_NVME) {
+        return nvme_read(&blk_nvme_dev, &blk_nvme_ops, lba, sector_count, dst);
+    }
+    if (blk_hw_kind != BLK_HW_VIRTIO || blk_virtio_dma == NULL) {
         return false;
     }
     if (
@@ -374,10 +616,15 @@ static bool blk_backend_hw_write(
     (void)context;
     if (
         src == NULL
-        || blk_virtio_dma == NULL
         || sector_count == 0U
         || sector_count > BLK_MAX_TRANSFER_SECTORS
     ) {
+        return false;
+    }
+    if (blk_hw_kind == BLK_HW_NVME) {
+        return nvme_write(&blk_nvme_dev, &blk_nvme_ops, lba, sector_count, src);
+    }
+    if (blk_hw_kind != BLK_HW_VIRTIO || blk_virtio_dma == NULL) {
         return false;
     }
     blk_svc_copy(blk_virtio_dma->bounce, src, (size_t)sector_count * BLK_SECTOR_SIZE);
@@ -389,7 +636,11 @@ static bool blk_backend_hw_write(
 static bool blk_backend_hw_flush(void *context)
 {
     (void)context;
-    return virtio_blk_flush(&blk_virtio_dev, &blk_mmio_ops);
+    if (blk_hw_kind == BLK_HW_NVME) {
+        return nvme_flush(&blk_nvme_dev, &blk_nvme_ops);
+    }
+    return blk_hw_kind == BLK_HW_VIRTIO
+        && virtio_blk_flush(&blk_virtio_dev, &blk_mmio_ops);
 }
 
 void micros_service_main(void)

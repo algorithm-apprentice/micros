@@ -486,6 +486,8 @@ if(
             micros_blk_service
             micros-blk-service
             lib/virtio/virtio_blk.c
+            lib/pcie/pcie.c
+            lib/nvme/nvme.c
             servers/blk/blk_core.c
             servers/blk/blk_service.c
         )
