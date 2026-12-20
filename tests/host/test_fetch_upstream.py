@@ -7,6 +7,8 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -24,6 +26,8 @@ class FetchUpstreamTest(unittest.TestCase):
         self.assertIn("zlib", specs)
         self.assertIn("lua", specs)
         self.assertIn("sqlite", specs)
+        self.assertIn("bmake", specs)
+        self.assertIn("netbsd", specs)
         zlib_path = fetch_upstream.ensure_package(
             repo_root,
             manifest,
@@ -148,6 +152,119 @@ class FetchUpstreamTest(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 fetch_upstream.parse_manifest(bad_manifest)
+
+    def test_git_sparse_manifest_guards(self) -> None:
+        base_pkg = {
+            "version": "10",
+            "license": "BSD-3-Clause",
+            "kind": "git_sparse",
+            "url": "https://example.invalid/netbsd.git",
+            "commit": "a" * 40,
+            "sparse_paths": ["bin/sh"],
+        }
+        bad_variants = [
+            {**base_pkg, "url": "http://example.invalid/netbsd.git"},
+            {**base_pkg, "commit": "1234"},
+            {**base_pkg, "commit": "g" * 40},
+            {**base_pkg, "sparse_paths": []},
+            {**base_pkg, "sparse_paths": ["../etc"]},
+            {**base_pkg, "sparse_paths": [".git"]},
+            {**base_pkg, "sparse_paths": ["bin/./sh"]},
+            {**base_pkg, "sparse_paths": ["bin/*"]},
+            {**base_pkg, "sparse_paths": ["!bin/sh"]},
+            {**base_pkg, "sparse_paths": ["bin/sh\n/etc"]},
+            {**base_pkg, "sparse_paths": ["bin\\sh"]},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for idx, entry in enumerate(bad_variants):
+                mpath = root / f"bad_{idx}.json"
+                mpath.write_text(
+                    json.dumps({"schema_version": 1, "packages": {"nb": entry}}),
+                    encoding="utf-8",
+                )
+                with self.assertRaises(ValueError, msg=f"variant {idx} should fail: {entry}"):
+                    fetch_upstream.parse_manifest(mpath)
+
+    def test_git_sparse_fetch_cache_and_dirty_invalidation(self) -> None:
+        git = shutil.which("git")
+        if git is None:
+            self.skipTest("git not available")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "work"
+            bare = root / "origin.git"
+            cache = root / "cache"
+            extract = root / "extract"
+            work.mkdir()
+
+            def _git(cwd: Path, *args: str) -> str:
+                return subprocess.run(
+                    [git, "-C", str(cwd), *args],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    check=True,
+                ).stdout.strip()
+
+            _git(work, "init", "--quiet")
+            _git(work, "config", "user.email", "test@micros.invalid")
+            _git(work, "config", "user.name", "micros-test")
+            (work / "bin" / "demo").mkdir(parents=True)
+            (work / "bin" / "demo" / "hello.c").write_text("int main(void) { return 0; }\n", encoding="ascii")
+            (work / "other").mkdir()
+            (work / "other" / "ignored.txt").write_text("ignored\n", encoding="ascii")
+            _git(work, "add", ".")
+            _git(work, "commit", "--quiet", "-m", "initial")
+            commit = _git(work, "rev-parse", "HEAD").lower()
+
+            subprocess.run([git, "clone", "--quiet", "--bare", str(work), str(bare)], check=True)
+            _git(bare, "config", "uploadpack.allowFilter", "true")
+            _git(bare, "config", "uploadpack.allowAnySHA1InWant", "true")
+
+            pkg = fetch_upstream.GitSparsePackage(
+                name="demo",
+                version="1.0",
+                license_name="BSD-3-Clause",
+                url=bare.as_uri(),
+                commit=commit,
+                sparse_paths=("bin/demo",),
+            )
+            out1 = fetch_upstream.fetch_git_sparse_package(pkg, cache, extract)
+            self.assertEqual(out1, cache / f"demo-{commit[:12]}")
+            self.assertTrue((out1 / "bin" / "demo" / "hello.c").is_file())
+            self.assertFalse((out1 / "other").exists())
+
+            # Second call with remote removed must hit the verified clean cache offline.
+            bare_backup = root / "origin.bak.git"
+            bare.rename(bare_backup)
+            out2 = fetch_upstream.fetch_git_sparse_package(pkg, cache, root / "extract2")
+            self.assertEqual(out2, out1)
+
+            # Dirtying a tracked file or adding an unexpected untracked file invalidates cache.
+            (out1 / "bin" / "demo" / "hello.c").write_text("tampered\n", encoding="ascii")
+            (out1 / "injected.txt").write_text("nope\n", encoding="ascii")
+            bare_backup.rename(bare)
+            out3 = fetch_upstream.fetch_git_sparse_package(pkg, cache, root / "extract3")
+            self.assertEqual(out3, out1)
+            self.assertEqual(
+                (out3 / "bin" / "demo" / "hello.c").read_text(encoding="ascii"),
+                "int main(void) { return 0; }\n",
+            )
+            self.assertFalse((out3 / "injected.txt").exists())
+
+            # Wrong commit SHA must fail cleanly without leaving temp directories behind.
+            bad_pkg = fetch_upstream.GitSparsePackage(
+                name="demo",
+                version="1.0",
+                license_name="BSD-3-Clause",
+                url=bare.as_uri(),
+                commit="f" * 40,
+                sparse_paths=("bin/demo",),
+            )
+            with self.assertRaises((subprocess.CalledProcessError, RuntimeError)):
+                fetch_upstream.fetch_git_sparse_package(bad_pkg, cache, root / "extract4")
+            self.assertEqual([p for p in cache.iterdir() if p.name.startswith(".demo-")], [])
 
 
 if __name__ == "__main__":
