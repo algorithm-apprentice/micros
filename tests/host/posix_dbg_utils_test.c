@@ -1843,6 +1843,7 @@ static bool test_dwarf_and_mdb_source_debugging(void)
         dbg_w32(pie + 0x198, 0x00013403U); /* ld s0, 0(sp) */
         dbg_w32(pie + 0x19c, 0x01010113U); /* addi sp, sp, 16 */
         dbg_w32(pie + 0x1a0, 0x00008067U); /* ret */
+        dbg_w32(pie + 0x1fc, 0x00000013U); /* _start: nop -> falls through to main@0x200 */
 
         dbg_w32(pie + 0x200, 0xff010113U); /* addi sp, sp, -16 */
         dbg_w32(pie + 0x204, 0x00113423U); /* sd ra, 8(sp) */
@@ -2035,6 +2036,24 @@ static bool test_dwarf_and_mdb_source_debugging(void)
     CHECK(strstr(buf, "0x0000000040a12200 <main> at ") != NULL);       /* start stopped at PIE main */
     CHECK(strstr(buf, "0x0000000040a12210 <main+0x10> at ") != NULL);  /* 1st step -> line 7 */
     CHECK(strstr(buf, "0x0000000040a12190 <helper+0x10> at ") != NULL);/* 2nd step -> inside helper line 3 (past prologue!) */
+    CHECK(strstr(buf, "Process 99 exited with status 4") != NULL);
+
+    /* 4b. Live PIE with distinct crt0 _start (e_entry != main): `start` must stop at main. */
+    memset(ctx.stack, 0, sizeof(ctx.stack));
+    memcpy(ctx.pie_text, pie + 0x180U, 0x100U);
+    ctx.pie_entry = ctx.pie_bias + 0x1fcU;
+    of = fopen(out_path, "wb+");
+    CHECK(of != NULL);
+    {
+        char *av[] = {"mdb", "-b", "-ex", "start", "-ex", "c", pie_path, NULL};
+        CHECK(dbg_mdb_run(&ops, 7, av, stdin, of) == 0);
+    }
+    rewind(of);
+    n = fread(buf, 1U, sizeof(buf) - 1U, of);
+    buf[n] = '\0';
+    fclose(of);
+    ctx.pie_entry = ctx.pie_bias + 0x200U;
+    CHECK(strstr(buf, "0x0000000040a12200 <main> at ") != NULL);
     CHECK(strstr(buf, "Process 99 exited with status 4") != NULL);
 
     /* 5. Review regressions:

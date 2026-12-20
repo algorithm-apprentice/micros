@@ -813,12 +813,20 @@ int main(void)
     "bigpie.c": """\
 #include <stdio.h>
 
-static unsigned char big[9437184] = {0x5a, 0xa5, 0x3c, 0xc3};
+unsigned char big[9437184] = {
+    [0] = 0x5a,
+    [1] = 0xa5,
+    [2] = 0x3c,
+    [3] = 0xc3,
+    [9437182] = 0x42,
+};
 
 int main(void)
 {
-    big[9437183] = 0x7eU;
-    if (big[0] != 0x5aU || big[3] != 0xc3U || big[4718592] != 0U || big[9437183] != 0x7eU) {
+    volatile unsigned char *p = big;
+    p[9437183] = 0x7eU;
+    if (p[0] != 0x5aU || p[3] != 0xc3U || p[4718592] != 0U
+        || p[9437182] != 0x42U || p[9437183] != 0x7eU) {
         return 1;
     }
     printf("M17_PIE_OK=9M\\n");
