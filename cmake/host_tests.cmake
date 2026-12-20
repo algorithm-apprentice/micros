@@ -1901,21 +1901,6 @@ add_executable(
     user/posix_ext_utils/xu_pax.c
 )
 add_executable(
-    posix_lang_utils_test
-    tests/host/posix_lang_utils_test.c
-    user/posix_lang_utils/lu_main.c
-    user/posix_lang_utils/lu_ed.c
-    user/posix_lang_utils/lu_bc.c
-    user/posix_lang_utils/lu_m4.c
-    user/posix_lang_utils/lu_msg.c
-    lib/posix/posix_libintl_core.c
-    lib/posix/posix_issue8_core.c
-    lib/posix/posix_fpfmt_core.c
-    lib/posix/posix_softfp_core.c
-    lib/posix/posix_wchar_core.c
-)
-target_compile_definitions(posix_lang_utils_test PRIVATE MICROS_HOST_TEST=1)
-add_executable(
     posix_base_utils_test
     tests/host/posix_base_utils_test.c
     user/posix_base_utils/bu_main.c
@@ -1925,41 +1910,6 @@ add_executable(
     user/posix_base_utils/bu_mount.c
 )
 target_compile_definitions(posix_base_utils_test PRIVATE MICROS_HOST_TEST=1)
-add_executable(
-    posix_dev_utils_test
-    tests/host/posix_dev_utils_test.c
-    user/posix_dev_utils/du_main.c
-    user/posix_dev_utils/du_make.c
-    user/posix_dev_utils/du_vi.c
-)
-target_compile_definitions(posix_dev_utils_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700)
-if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/zlib/zlib.h")
-    message(FATAL_ERROR
-        "third_party/zlib submodule is not initialized. "
-        "Run: git submodule update --init --recursive"
-    )
-endif()
-add_executable(
-    posix_c17_test
-    tests/host/posix_c17_test.c
-    lib/posix/posix_dlfcn_core.c
-    user/posix_c17/c17_pp.c
-    user/posix_c17/c17_lex_parse.c
-    user/posix_c17/c17_codegen.c
-    user/posix_c17/c17_link.c
-    user/posix_c17/c17_main.c
-    user/posix_tool_utils/tu_main.c
-    user/posix_tool_utils/tu_ar.c
-    user/posix_tool_utils/tu_nm_str_strip.c
-)
-target_compile_definitions(
-    posix_c17_test
-    PRIVATE
-        MICROS_HOST_TEST=1
-        _XOPEN_SOURCE=700
-        "MICROS_TEST_INCLUDE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/include/posix\""
-        "MICROS_TEST_ROOT_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\""
-)
 add_executable(
     posix_tool_utils_test
     tests/host/posix_tool_utils_test.c
@@ -1999,19 +1949,6 @@ check_library_exists(crypt crypt "" MICROS_HOST_HAVE_LIBCRYPT)
 if(MICROS_HOST_HAVE_LIBCRYPT)
     target_link_libraries(posix_auth_utils_test PRIVATE crypt)
 endif()
-add_executable(
-    posix_lex_yacc_test
-    tests/host/posix_lex_yacc_test.c
-    user/posix_lex_yacc/ly_main.c
-    user/posix_lex_yacc/ly_lex.c
-    user/posix_lex_yacc/ly_yacc.c
-    user/posix_c17/c17_pp.c
-    user/posix_c17/c17_lex_parse.c
-    user/posix_c17/c17_codegen.c
-    user/posix_c17/c17_link.c
-    user/posix_c17/c17_main.c
-)
-target_compile_definitions(posix_lex_yacc_test PRIVATE MICROS_HOST_TEST=1 _XOPEN_SOURCE=700)
 add_executable(
     posix_net_utils_test
     tests/host/posix_net_utils_test.c
@@ -2112,7 +2049,6 @@ endif()
 check_library_exists(m fegetround "" MICROS_HOST_HAVE_LIBM)
 if(MICROS_HOST_HAVE_LIBM)
     target_link_libraries(posix_conformance_workload_test PRIVATE m)
-    target_link_libraries(posix_c17_test PRIVATE m)
 endif()
 add_executable(
     pm_service_request_test
@@ -2541,13 +2477,9 @@ foreach(
         posix_shell_test
         posix_utils_test
         posix_ext_utils_test
-        posix_lang_utils_test
         posix_base_utils_test
-        posix_dev_utils_test
-        posix_c17_test
         posix_tool_utils_test
         posix_auth_utils_test
-        posix_lex_yacc_test
         posix_net_utils_test
         posix_tls_utils_test
         posix_ssh_utils_test
@@ -2645,13 +2577,9 @@ add_test(NAME tty-ldisc COMMAND tty_ldisc_test)
 add_test(NAME posix-shell COMMAND posix_shell_test)
 add_test(NAME posix-utils COMMAND posix_utils_test)
 add_test(NAME posix-ext-utils COMMAND posix_ext_utils_test)
-add_test(NAME posix-lang-utils COMMAND posix_lang_utils_test)
 add_test(NAME posix-base-utils COMMAND posix_base_utils_test)
-add_test(NAME posix-dev-utils COMMAND posix_dev_utils_test)
-add_test(NAME posix-c17 COMMAND posix_c17_test)
 add_test(NAME posix-tool-utils COMMAND posix_tool_utils_test)
 add_test(NAME posix-auth-utils COMMAND posix_auth_utils_test)
-add_test(NAME posix-lex-yacc COMMAND posix_lex_yacc_test)
 add_test(NAME posix-net-utils COMMAND posix_net_utils_test)
 add_test(NAME posix-tls-utils COMMAND posix_tls_utils_test)
 add_test(NAME posix-ssh-utils COMMAND posix_ssh_utils_test)
@@ -2729,13 +2657,9 @@ add_dependencies(
     posix_shell_test
     posix_utils_test
     posix_ext_utils_test
-    posix_lang_utils_test
     posix_base_utils_test
-    posix_dev_utils_test
-    posix_c17_test
     posix_tool_utils_test
     posix_auth_utils_test
-    posix_lex_yacc_test
     posix_net_utils_test
     posix_tls_utils_test
     posix_ssh_utils_test
@@ -2812,13 +2736,9 @@ add_dependencies(
     posix_shell_test
     posix_utils_test
     posix_ext_utils_test
-    posix_lang_utils_test
     posix_base_utils_test
-    posix_dev_utils_test
-    posix_c17_test
     posix_tool_utils_test
     posix_auth_utils_test
-    posix_lex_yacc_test
     posix_net_utils_test
     posix_tls_utils_test
     posix_ssh_utils_test

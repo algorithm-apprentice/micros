@@ -52,14 +52,6 @@ FORBIDDEN_EXACT = frozenset({
     "_dl_debug_state",
 })
 
-# Legacy /bin/c17 runtime helpers defined in lib/ldso/ldso_main.c
-C17_HELPER_ALIASES = (
-    ("__c17_errno", "c17_rt_errno"),
-    ("__c17_stderr", "c17_rt_stderr"),
-    ("__c17_stdin", "c17_rt_stdin"),
-    ("__c17_stdout", "c17_rt_stdout"),
-)
-
 NM_LINE_RE = re.compile(r"^[0-9a-fA-F]+\s+([0-9a-fA-F]+)\s+([A-Za-z])\s+([^\s]+)$")
 NM_NOSIZE_RE = re.compile(r"^[0-9a-fA-F]+\s+([A-Za-z])\s+([^\s]+)$")
 
@@ -116,11 +108,7 @@ def collect_archive_symbols(nm_path: str, archive_path: Path) -> list[tuple[str,
 
 
 def write_exports_c(out_path: Path, symbols: list[tuple[str, str, int]]) -> None:
-    entries: list[tuple[str, str]] = []
-    for name, _kind, _size in symbols:
-        entries.append((name, name))
-    for alias, target in C17_HELPER_ALIASES:
-        entries.append((alias, target))
+    entries: list[tuple[str, str]] = [(name, name) for name, _kind, _size in symbols]
     entries.sort(key=lambda item: item[0])
 
     lines = [

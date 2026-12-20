@@ -1090,13 +1090,20 @@ static bool mdb_pie_rendezvous(struct mdb_state *m, bool stop_at_entry, int init
     mdb_install_all_bps(m);
 
     if (stop_at_entry) {
-        if (m->pie_entry != 0U && (m->pie_entry & 1U) == 0U) {
+        uint64_t stop_va = m->pie_entry;
+        const struct dbg_sym *main_sym = dbg_elf_find_sym_name(&m->prog_elf, "main");
+        if (main_sym != NULL && main_sym->shndx < 0xff00U
+            && main_sym->value != 0U && (main_sym->value & 1U) == 0U
+            && main_sym->value <= UINT64_MAX - m->load_bias) {
+            stop_va = m->load_bias + main_sym->value;
+        }
+        if (stop_va != 0U && (stop_va & 1U) == 0U) {
             bool hit_bp = false;
-            if (mdb_run_until_pc(m, m->pie_entry, 0U, &hit_bp)) {
+            if (mdb_run_until_pc(m, stop_va, 0U, &hit_bp)) {
                 mdb_print_stop(m, (SIGTRAP << 8) | 0x7f);
             }
         } else {
-            fprintf(m->out, "Invalid PIE entry address 0x%" PRIx64 "\n", m->pie_entry);
+            fprintf(m->out, "Invalid PIE entry address 0x%" PRIx64 "\n", stop_va);
             mdb_print_stop(m, ws);
         }
         return true;

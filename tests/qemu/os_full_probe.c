@@ -765,7 +765,7 @@ static int run_rv64imac_abi_checks(int check_persisted_elfs)
         char *const av[] = {"bad_fpabi_pie", NULL};
         char *const ev[] = {NULL};
 
-        CHECK(copy_and_patch_eflags("/persist/libfplug.so", "/tmp/bad_fpabi.so", 0644, 0x4U) == 0, 183);
+        CHECK(copy_and_patch_eflags("/usr/libexec/osfull/libfplug.so", "/tmp/bad_fpabi.so", 0644, 0x4U) == 0, 183);
         h = dlopen("/tmp/bad_fpabi.so", RTLD_NOW);
         de = dlerror();
         (void)unlink("/tmp/bad_fpabi.so");
@@ -773,7 +773,7 @@ static int run_rv64imac_abi_checks(int check_persisted_elfs)
         CHECK(de != NULL && strstr(de, "incompatible RISC-V ABI") != NULL, 185);
 
         /* Verify VFS execve() rejects EF_RISCV_FLOAT_ABI_DOUBLE (0x4) PT_INTERP PIE with ENOEXEC. */
-        CHECK(copy_and_patch_eflags("/persist/hello", "/tmp/bad_fpabi_pie", 0755, 0x4U) == 0, 186);
+        CHECK(copy_and_patch_eflags("/usr/libexec/osfull/hello", "/tmp/bad_fpabi_pie", 0755, 0x4U) == 0, 186);
         errno = 0;
         {
             int rc = execve("/tmp/bad_fpabi_pie", av, ev);

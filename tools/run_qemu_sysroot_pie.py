@@ -54,6 +54,7 @@ int libcalc_bump(int delta)
 """
 
 PROBE_C = r"""
+#include <arpa/inet.h>
 #include <dlfcn.h>
 #include <err.h>
 #include <errno.h>
@@ -62,12 +63,15 @@ PROBE_C = r"""
 #include <fts.h>
 #include <getopt.h>
 #include <langinfo.h>
+#include <libintl.h>
 #include <locale.h>
 #include <math.h>
+#include <netdb.h>
 #include <paths.h>
 #include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -80,6 +84,7 @@ PROBE_C = r"""
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <sysexits.h>
+#include <time.h>
 #include <unistd.h>
 #include <util.h>
 #include <utime.h>
@@ -121,6 +126,232 @@ static int fts_cmp(const FTSENT **a, const FTSENT **b)
 }
 
 static int g_pie_ctor_ok = 0;
+
+static void mo_put_u32_le(unsigned char *p, uint32_t v)
+{
+    p[0] = (unsigned char)(v & 0xffU);
+    p[1] = (unsigned char)((v >> 8) & 0xffU);
+    p[2] = (unsigned char)((v >> 16) & 0xffU);
+    p[3] = (unsigned char)((v >> 24) & 0xffU);
+}
+
+static void check_libintl_and_issue8_apis(void)
+{
+    static const char k0[] = "";
+    static const char v0[] =
+        "Content-Type: text/plain; charset=UTF-8\n"
+        "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : "
+        "n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n";
+    static const char k1[] = "hello";
+    static const char v1[] = "bonjour";
+    static const char k2[] = "item\0items";
+    static const char v2[] = "un\0peu\0beaucoup";
+    const struct {
+        const char *orig;
+        uint32_t olen;
+        const char *trans;
+        uint32_t tlen;
+    } ent[3] = {
+        {k0, (uint32_t)(sizeof(k0) - 1U), v0, (uint32_t)(sizeof(v0) - 1U)},
+        {k1, (uint32_t)(sizeof(k1) - 1U), v1, (uint32_t)(sizeof(v1) - 1U)},
+        {k2, (uint32_t)(sizeof(k2) - 1U), v2, (uint32_t)(sizeof(v2) - 1U)},
+    };
+    unsigned char buf[512];
+    uint32_t pos = 28U + 3U * 8U * 2U;
+
+    if (mkdir("/tmp/loc", 0755) != 0 && errno != EEXIST) err(6, "mkdir /tmp/loc");
+    if (mkdir("/tmp/loc/C.UTF-8", 0755) != 0 && errno != EEXIST) err(6, "mkdir C.UTF-8");
+    if (mkdir("/tmp/loc/C.UTF-8/LC_MESSAGES", 0755) != 0 && errno != EEXIST) err(6, "mkdir LC_MESSAGES");
+    memset(buf, 0, sizeof(buf));
+    mo_put_u32_le(buf + 0U, UINT32_C(0x950412de));
+    mo_put_u32_le(buf + 8U, 3U);
+    mo_put_u32_le(buf + 12U, 28U);
+    mo_put_u32_le(buf + 16U, 52U);
+    for (uint32_t i = 0; i < 3U; ++i) {
+        mo_put_u32_le(buf + 28U + i * 8U, ent[i].olen);
+        mo_put_u32_le(buf + 28U + i * 8U + 4U, pos);
+        memcpy(buf + pos, ent[i].orig, ent[i].olen + 1U);
+        pos += ent[i].olen + 1U;
+    }
+    for (uint32_t i = 0; i < 3U; ++i) {
+        mo_put_u32_le(buf + 52U + i * 8U, ent[i].tlen);
+        mo_put_u32_le(buf + 52U + i * 8U + 4U, pos);
+        memcpy(buf + pos, ent[i].trans, ent[i].tlen + 1U);
+        pos += ent[i].tlen + 1U;
+    }
+    int fd = open("/tmp/loc/C.UTF-8/LC_MESSAGES/demo.mo", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0 || write(fd, buf, pos) != (ssize_t)pos || close(fd) != 0) {
+        err(6, "write demo.mo");
+    }
+
+    locale_t loc_c = newlocale(LC_ALL_MASK, "C", (locale_t)0);
+    locale_t loc_u = newlocale(LC_ALL_MASK, "C.UTF-8", (locale_t)0);
+    locale_t loc_msg_only = newlocale(LC_MESSAGES_MASK, "C.UTF-8", (locale_t)0);
+    locale_t loc_ct_only = newlocale(LC_CTYPE_MASK, "C.UTF-8", (locale_t)0);
+    if (loc_c == (locale_t)0 || loc_u == (locale_t)0
+        || loc_msg_only == (locale_t)0 || loc_ct_only == (locale_t)0) {
+        errx(6, "newlocale failed");
+    }
+    if (bindtextdomain("demo", "/tmp/loc") == NULL
+        || bind_textdomain_codeset("demo", "UTF-8") == NULL
+        || strcmp(textdomain("demo"), "demo") != 0) {
+        errx(6, "bindtextdomain/textdomain failed");
+    }
+    if (setlocale(LC_ALL, "C") == NULL || setlocale(LC_CTYPE, "C.UTF-8") == NULL
+        || strcmp(gettext("hello"), "hello") != 0) {
+        errx(6, "LC_CTYPE isolation failed");
+    }
+    if (setlocale(LC_ALL, "C") == NULL || setlocale(LC_MESSAGES, "C.UTF-8") == NULL
+        || MB_CUR_MAX != 1U || strcmp(gettext("hello"), "bonjour") != 0) {
+        errx(6, "LC_MESSAGES-only translation failed");
+    }
+    if (setlocale(LC_ALL, "C.UTF-8") == NULL) errx(6, "setlocale C.UTF-8");
+    errno = EPROTO;
+    if (strcmp(gettext("hello"), "bonjour") != 0 || errno != EPROTO
+        || strcmp(dgettext("demo", "hello"), "bonjour") != 0 || errno != EPROTO
+        || strcmp(dcgettext("demo", "hello", LC_MESSAGES), "bonjour") != 0 || errno != EPROTO
+        || strcmp(ngettext("item", "items", 1), "un") != 0 || errno != EPROTO
+        || strcmp(dngettext("demo", "item", "other_pl", 2), "peu") != 0 || errno != EPROTO
+        || strcmp(dcngettext("demo", "item", "items", 14, LC_MESSAGES), "beaucoup") != 0
+        || errno != EPROTO
+        || strcmp(gettext_l("hello", loc_c), "hello") != 0
+        || strcmp(gettext_l("hello", loc_ct_only), "hello") != 0
+        || strcmp(gettext_l("hello", loc_msg_only), "bonjour") != 0
+        || strcmp(dgettext_l("demo", "hello", loc_c), "hello") != 0
+        || strcmp(dcgettext_l("demo", "hello", LC_MESSAGES, loc_u), "bonjour") != 0
+        || strcmp(ngettext_l("item", "items", 2, loc_c), "items") != 0
+        || strcmp(dngettext_l("demo", "item", "items", 2, loc_u), "peu") != 0
+        || strcmp(dcngettext_l("demo", "item", "items", 1, LC_MESSAGES, loc_u), "un") != 0) {
+        errx(6, "libintl translation/plural/errno mismatch");
+    }
+    errno = ESTALE;
+    if (strcmp(dgettext("nonexistent_dom", "raw"), "raw") != 0 || errno != ESTALE) {
+        errx(6, "dgettext missing-domain errno mismatch");
+    }
+    freelocale(loc_c);
+    freelocale(loc_u);
+    freelocale(loc_msg_only);
+    freelocale(loc_ct_only);
+    (void)setlocale(LC_ALL, "C");
+    (void)unlink("/tmp/loc/C.UTF-8/LC_MESSAGES/demo.mo");
+    (void)rmdir("/tmp/loc/C.UTF-8/LC_MESSAGES");
+    (void)rmdir("/tmp/loc/C.UTF-8");
+    (void)rmdir("/tmp/loc");
+
+    /* Remaining Base <errno.h> macros, psignal/psiginfo, strftime_l, getsubopt, V8, <netdb.h>. */
+    static const int errs[] = {
+        ETXTBSY, EIDRM, ENOLINK, EPROTO, EMULTIHOP, EBADMSG, ENETRESET, ESTALE, EDQUOT
+    };
+    for (size_t i = 0; i < sizeof(errs) / sizeof(errs[0]); ++i) {
+        const char *s = strerror(errs[i]);
+        if (s == NULL || s[0] == '\0' || strcmp(s, "Unknown error") == 0) {
+            errx(6, "strerror missing for errno %d", errs[i]);
+        }
+    }
+    {
+        int pfd[2];
+        char pbuf[128];
+        siginfo_t si;
+        if (pipe(pfd) != 0) err(6, "pipe");
+        (void)fflush(stderr);
+        int save_err = dup(STDERR_FILENO);
+        if (save_err < 0) err(6, "dup stderr");
+        (void)dup2(pfd[1], STDERR_FILENO);
+        (void)close(pfd[1]);
+        psignal(SIGUSR1, "psig");
+        memset(&si, 0, sizeof(si));
+        si.si_signo = SIGTERM;
+        psiginfo(&si, "pinfo");
+        (void)fflush(stderr);
+        (void)dup2(save_err, STDERR_FILENO);
+        (void)close(save_err);
+        ssize_t n = read(pfd[0], pbuf, sizeof(pbuf) - 1U);
+        (void)close(pfd[0]);
+        if (n <= 0) errx(6, "psignal read failed");
+        pbuf[n] = '\0';
+        if (strstr(pbuf, "psig: ") == NULL || strstr(pbuf, "pinfo: ") == NULL) {
+            errx(6, "psignal/psiginfo output mismatch");
+        }
+    }
+    {
+        locale_t tloc = newlocale(LC_TIME_MASK, "C.UTF-8", (locale_t)0);
+        struct tm tv;
+        char tbuf[64];
+        memset(&tv, 0, sizeof(tv));
+        tv.tm_year = 126;
+        tv.tm_mon = 11;
+        tv.tm_mday = 10;
+        if (tloc == (locale_t)0 || strftime_l(tbuf, sizeof(tbuf), "%Y-%m-%d", &tv, tloc) == 0
+            || strcmp(tbuf, "2026-12-10") != 0) {
+            errx(6, "strftime_l failed");
+        }
+        freelocale(tloc);
+    }
+    {
+        char *const keys[] = {"ro", "size", NULL};
+        char opts[] = "ro,size=64,bad";
+        char *p = opts;
+        char *v = NULL;
+        if (getsubopt(&p, keys, &v) != 0 || v != NULL
+            || getsubopt(&p, keys, &v) != 1 || v == NULL || strcmp(v, "64") != 0
+            || getsubopt(&p, keys, &v) != -1 || v == NULL || strcmp(v, "bad") != 0) {
+            errx(6, "getsubopt failed");
+        }
+    }
+    {
+        char cbuf[64];
+        if (_POSIX_V8_LP64_OFF64 != 1 || _POSIX_V8_LPBIG_OFFBIG != 1
+            || _POSIX_V8_ILP32_OFF32 != -1 || _POSIX_V8_ILP32_OFFBIG != -1
+            || sysconf(_SC_V8_LP64_OFF64) != 1 || sysconf(_SC_V8_LPBIG_OFFBIG) != 1
+            || sysconf(_SC_V8_ILP32_OFF32) != -1 || sysconf(_SC_V8_ILP32_OFFBIG) != -1
+            || confstr(_CS_POSIX_V8_WIDTH_RESTRICTED_ENVS, cbuf, sizeof(cbuf)) == 0
+            || strstr(cbuf, "POSIX_V8_LP64_OFF64") == NULL
+            || confstr(_CS_POSIX_V8_LP64_OFF64_CFLAGS, cbuf, sizeof(cbuf)) != 1U || cbuf[0] != '\0'
+            || confstr(_CS_V8_ENV, cbuf, sizeof(cbuf)) != 1U) {
+            errx(6, "POSIX V8 sysconf/confstr mismatch");
+        }
+        errno = 0;
+        if (confstr(_CS_POSIX_V8_ILP32_OFF32_CFLAGS, cbuf, sizeof(cbuf)) != 0 || errno != 0) {
+            errx(6, "POSIX V8 ILP32 confstr mismatch");
+        }
+    }
+    {
+        struct hostent *he;
+        struct netent *ne;
+        struct protoent *pe;
+        struct servent *se;
+        int pcnt = 0;
+        int scnt = 0;
+        if (IPPORT_RESERVED != 1024) errx(6, "IPPORT_RESERVED mismatch");
+        sethostent(0);
+        he = gethostent();
+        if (he == NULL || strcmp(he->h_name, "localhost") != 0 || gethostent() != NULL) {
+            errx(6, "gethostent mismatch");
+        }
+        endhostent();
+        setnetent(0);
+        ne = getnetent();
+        if (ne == NULL || strcmp(ne->n_name, "loopback") != 0 || getnetent() != NULL
+            || getnetbyname("loopback") == NULL || getnetbyaddr(0x7f000000U, AF_INET) == NULL) {
+            errx(6, "getnetent mismatch");
+        }
+        endnetent();
+        setprotoent(0);
+        while ((pe = getprotoent()) != NULL) {
+            if (pe->p_name == NULL) errx(6, "getprotoent null name");
+            ++pcnt;
+        }
+        endprotoent();
+        if (pcnt < 3) errx(6, "getprotoent count < 3");
+        setservent(0);
+        while ((se = getservent()) != NULL) {
+            if (se->s_name == NULL || se->s_proto == NULL) errx(6, "getservent null field");
+            ++scnt;
+        }
+        endservent();
+        if (scnt < 5) errx(6, "getservent count < 5");
+    }
+}
 
 __attribute__((constructor))
 static void probe_init(void)
@@ -304,6 +535,8 @@ int main(int argc, char **argv)
         (void)unlink("/tmp/lch_lnk");
         (void)unlink("/tmp/lch_tgt");
     }
+
+    check_libintl_and_issue8_apis();
 
     void *h = dlopen("/lib/libcalc.so", RTLD_NOW);
     if (h == NULL) {

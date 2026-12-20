@@ -375,10 +375,10 @@ class ValidationPlanTests(unittest.TestCase):
                         "test-qemu-posix-shell",
                         "test-qemu-posix-utils",
                         "test-qemu-posix-ext-utils",
-                        "test-qemu-posix-lang-utils",
                         "test-qemu-posix-base-utils",
-                        "test-qemu-posix-dev-utils",
                         "test-qemu-posix-conformance",
+                        "test-qemu-sysroot-pie",
+                        "test-qemu-netbsd-userland",
                         "test-qemu-dlfcn",
                         "test-qemu-math",
                         "test-qemu-rt-signals",
@@ -1184,10 +1184,10 @@ class ValidationPlanTests(unittest.TestCase):
             "test-qemu-posix-shell": "tests/qemu/posix_shell_unlink.c",
             "test-qemu-posix-utils": "user/posix_utils/pu_main.c",
             "test-qemu-posix-ext-utils": "user/posix_ext_utils/xu_main.c",
-            "test-qemu-posix-lang-utils": "user/posix_lang_utils/lu_main.c",
             "test-qemu-posix-base-utils": "user/posix_base_utils/bu_main.c",
-            "test-qemu-posix-dev-utils": "user/posix_dev_utils/du_main.c",
             "test-qemu-posix-conformance": "tests/qemu/posix_conformance_workload.c",
+            "test-qemu-sysroot-pie": "tools/run_qemu_sysroot_pie.py",
+            "test-qemu-netbsd-userland": "tools/run_qemu_netbsd_userland.py",
             "test-qemu-dlfcn": "tests/qemu/dlfcn_probe.c",
             "test-qemu-math": "tests/qemu/math_fenv_probe.c",
             "test-qemu-rt-signals": "tests/qemu/rt_signals_probe.c",
@@ -1206,31 +1206,30 @@ class ValidationPlanTests(unittest.TestCase):
                     )
                 )
                 self.assert_workflow_selected(path, expected)
-        self.assertNotIn("user/posix_dev_utils/", validation_plan.GATE_INPUTS["test-qemu-net"])
         for suite_dir in (
             "user/posix_sh/",
             "user/posix_utils/",
             "user/posix_ext_utils/",
             "user/posix_base_utils/",
-            "user/posix_lang_utils/",
-            "user/posix_dev_utils/",
-            "user/posix_c17/",
-            "user/posix_lex_yacc/",
             "user/posix_net_utils/",
             "user/posix_tool_utils/",
             "user/posix_auth_utils/",
+            "lib/ldso/",
+            "lib/bsd/",
         ):
             self.assertIn(suite_dir, validation_plan.GATE_INPUTS["test-qemu-os-full"])
         self.assertIn("include/posix/", validation_plan.IMAGE_INPUTS["build-os-full-image"])
         self.assertIn("lib/posix/", validation_plan.IMAGE_INPUTS["build-os-full-image"])
-        self.assertIn(
-            "user/posix_dev_utils/",
-            validation_plan.GATE_INPUTS["test-qemu-posix-dev-utils"],
-        )
 
     def test_mfs_production_and_block_backend_select_recovery_gate(self):
         self.assertEqual(
-            ["test-qemu-mfs", "test-qemu-mfs-root", "test-qemu-os-full"],
+            [
+                "test-qemu-mfs",
+                "test-qemu-mfs-root",
+                "test-qemu-os-full",
+                "test-qemu-sysroot-pie",
+                "test-qemu-netbsd-userland",
+            ],
             validation_plan.affected_workflows(["servers/mfs/mfs_storage.c"]),
         )
         self.assertEqual(
@@ -1240,7 +1239,14 @@ class ValidationPlanTests(unittest.TestCase):
         for path in ("servers/blk/blk_core.c", "tools/run_qemu_blk_reboot.py"):
             with self.subTest(path=path):
                 self.assertEqual(
-                    ["test-qemu-blk", "test-qemu-mfs", "test-qemu-mfs-root", "test-qemu-os-full"],
+                    [
+                        "test-qemu-blk",
+                        "test-qemu-mfs",
+                        "test-qemu-mfs-root",
+                        "test-qemu-os-full",
+                        "test-qemu-sysroot-pie",
+                        "test-qemu-netbsd-userland",
+                    ],
                     validation_plan.affected_workflows([path]),
                 )
 
