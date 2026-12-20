@@ -51,6 +51,8 @@ def main(argv: list[str] | None = None) -> int:
     # 1. Populate usr/include with POSIX.1-2024 + XSI and BSD compatibility headers.
     _copy_header_tree(repo / "include" / "posix", inc_dir)
     _copy_header_tree(repo / "include" / "bsd", inc_dir)
+    (inc_dir / "micros").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(repo / "include" / "micros" / "load_info.h", inc_dir / "micros" / "load_info.h")
 
     # 2. Build usr/lib/libc.so stub shared library from generated stub assembly.
     stub_obj = lib_dir / ".libc_stub.o"
